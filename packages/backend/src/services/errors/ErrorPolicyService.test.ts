@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import {
 	ErrorNotificationEnvironmentRoute,
 	ErrorNotificationPolicyUpsertRequest,
@@ -16,7 +16,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, IssueEscalations } from "@maple/db/tables"
 import { Clock, Effect, Layer, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ErrorPolicyService } from "./ErrorPolicyService"
 
 // Compile-time guard: broadening policy persistence to Env, notifications,
@@ -35,12 +35,10 @@ const MEMBER_ROLES = Policy.grantsOf([asRoleName("org:member")])
 const ORG = asOrgId("org_error_policy_service_test")
 const OTHER_ORG = asOrgId("org_error_policy_service_other")
 const USER = asUserId("user_error_policy_service_test")
-const createdDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const makeLayer = () => {
-	const database = createTestDb(createdDbs).layer
+	const database = freshDb().layer
 	return databaseOnlyLayer.pipe(Layer.provide(database), Layer.provideMerge(database))
 }
 
@@ -53,7 +51,7 @@ const makeInterleavingLayer = () => {
 			const database = yield* Database
 			return Database.of({ execute: (fn) => Effect.andThen(Effect.yieldNow, database.execute(fn)) })
 		}),
-	).pipe(Layer.provide(createTestDb(createdDbs).layer))
+	).pipe(Layer.provide(freshDb().layer))
 	return databaseOnlyLayer.pipe(Layer.provide(interleaving), Layer.provideMerge(interleaving))
 }
 
@@ -89,168 +87,172 @@ const insertDestination = (
 describe("ErrorPolicyService", () => {
 	it.effect("provides row-less notification defaults and persists partial updates", () =>
 		Effect.gen(function* () {
-			const policies = yield* ErrorPolicyService
+			yield* Effect.gen(function* () {
+				const policies = yield* ErrorPolicyService
 
-			const initial = yield* policies.getNotificationPolicy(ORG)
-			assert.isTrue(initial.enabled)
-			assert.deepStrictEqual(initial.destinationIds, [])
-			assert.deepStrictEqual(initial.environmentRoutes, [])
-			assert.isTrue(initial.notifyOnFirstSeen)
-			assert.strictEqual(initial.updatedBy, "system")
+				const initial = yield* policies.getNotificationPolicy(ORG)
+				assert.isTrue(initial.enabled)
+				assert.deepStrictEqual(initial.destinationIds, [])
+				assert.deepStrictEqual(initial.environmentRoutes, [])
+				assert.isTrue(initial.notifyOnFirstSeen)
+				assert.strictEqual(initial.updatedBy, "system")
 
-			const destinationId = asDestinationId(randomUUID())
-			const qaDestinationId = asDestinationId(randomUUID())
-			yield* insertDestination(destinationId, ORG)
-			yield* insertDestination(qaDestinationId, ORG)
-			const updated = yield* policies.upsertNotificationPolicy(
-				ORG,
-				USER,
-				ADMIN_ROLES,
-				new ErrorNotificationPolicyUpsertRequest({
-					destinationIds: [destinationId],
-					environmentRoutes: [
-						new ErrorNotificationEnvironmentRoute({
-							environments: [" qa ", "QA"],
-							destinationIds: [qaDestinationId, qaDestinationId],
-						}),
-					],
-					notifyOnResolve: true,
-					minOccurrenceCount: 7,
-				}),
-			)
-
-			assert.deepStrictEqual(updated.destinationIds, [destinationId])
-			assert.deepStrictEqual(updated.environmentRoutes, [
-				new ErrorNotificationEnvironmentRoute({
-					environments: ["qa"],
-					destinationIds: [qaDestinationId],
-				}),
-			])
-			assert.isTrue(updated.notifyOnFirstSeen)
-			assert.isTrue(updated.notifyOnResolve)
-			assert.strictEqual(updated.minOccurrenceCount, 7)
-			assert.strictEqual(updated.updatedBy, USER)
-
-			const row = yield* policies.loadNotificationPolicyRow(ORG)
-			assert.isNotNull(row)
-			assert.deepStrictEqual(policies.parseNotificationDestinationIds(row?.destinationIdsJson), [
-				destinationId,
-			])
-			assert.deepStrictEqual(policies.parseNotificationEnvironmentRoutes(row?.environmentRoutesJson), [
-				new ErrorNotificationEnvironmentRoute({
-					environments: ["qa"],
-					destinationIds: [qaDestinationId],
-				}),
-			])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("rejects unknown destinations referenced inside environmentRoutes", () =>
-		Effect.gen(function* () {
-			const policies = yield* ErrorPolicyService
-			const ownedId = asDestinationId(randomUUID())
-			const foreignId = asDestinationId(randomUUID())
-			yield* insertDestination(ownedId, ORG)
-			yield* insertDestination(foreignId, OTHER_ORG)
-
-			const failure = yield* Effect.flip(
-				policies.upsertNotificationPolicy(
+				const destinationId = asDestinationId(randomUUID())
+				const qaDestinationId = asDestinationId(randomUUID())
+				yield* insertDestination(destinationId, ORG)
+				yield* insertDestination(qaDestinationId, ORG)
+				const updated = yield* policies.upsertNotificationPolicy(
 					ORG,
 					USER,
 					ADMIN_ROLES,
 					new ErrorNotificationPolicyUpsertRequest({
-						destinationIds: [ownedId],
+						destinationIds: [destinationId],
 						environmentRoutes: [
 							new ErrorNotificationEnvironmentRoute({
-								environments: ["qa"],
-								destinationIds: [foreignId],
+								environments: [" qa ", "QA"],
+								destinationIds: [qaDestinationId, qaDestinationId],
 							}),
 						],
+						notifyOnResolve: true,
+						minOccurrenceCount: 7,
 					}),
-				),
-			)
+				)
 
-			expect(failure).toMatchObject({
-				_tag: "@maple/http/errors/ErrorNotificationUnknownDestinationError",
-				destinationIds: [foreignId],
-			})
-			assert.isNull(yield* policies.loadNotificationPolicyRow(ORG))
-		}).pipe(Effect.provide(makeLayer())),
+				assert.deepStrictEqual(updated.destinationIds, [destinationId])
+				assert.deepStrictEqual(updated.environmentRoutes, [
+					new ErrorNotificationEnvironmentRoute({
+						environments: ["qa"],
+						destinationIds: [qaDestinationId],
+					}),
+				])
+				assert.isTrue(updated.notifyOnFirstSeen)
+				assert.isTrue(updated.notifyOnResolve)
+				assert.strictEqual(updated.minOccurrenceCount, 7)
+				assert.strictEqual(updated.updatedBy, USER)
+
+				const row = yield* policies.loadNotificationPolicyRow(ORG)
+				assert.isNotNull(row)
+				assert.deepStrictEqual(policies.parseNotificationDestinationIds(row?.destinationIdsJson), [
+					destinationId,
+				])
+				assert.deepStrictEqual(
+					policies.parseNotificationEnvironmentRoutes(row?.environmentRoutesJson),
+					[
+						new ErrorNotificationEnvironmentRoute({
+							environments: ["qa"],
+							destinationIds: [qaDestinationId],
+						}),
+					],
+				)
+			}).pipe(Effect.provide(makeLayer()))
+
+			// rejects unknown destinations referenced inside environmentRoutes
+			yield* Effect.gen(function* () {
+				const policies = yield* ErrorPolicyService
+				const ownedId = asDestinationId(randomUUID())
+				const foreignId = asDestinationId(randomUUID())
+				yield* insertDestination(ownedId, ORG)
+				yield* insertDestination(foreignId, OTHER_ORG)
+
+				const failure = yield* Effect.flip(
+					policies.upsertNotificationPolicy(
+						ORG,
+						USER,
+						ADMIN_ROLES,
+						new ErrorNotificationPolicyUpsertRequest({
+							destinationIds: [ownedId],
+							environmentRoutes: [
+								new ErrorNotificationEnvironmentRoute({
+									environments: ["qa"],
+									destinationIds: [foreignId],
+								}),
+							],
+						}),
+					),
+				)
+
+				expect(failure).toMatchObject({
+					_tag: "@maple/http/errors/ErrorNotificationUnknownDestinationError",
+					destinationIds: [foreignId],
+				})
+				assert.isNull(yield* policies.loadNotificationPolicyRow(ORG))
+			}).pipe(Effect.provide(makeLayer()))
+		}),
 	)
 
 	it.effect("rejects notification destinations the org does not own and keeps the stored ones", () =>
 		Effect.gen(function* () {
-			const policies = yield* ErrorPolicyService
-			const ownedId = asDestinationId(randomUUID())
-			const foreignId = asDestinationId(randomUUID())
-			yield* insertDestination(ownedId, ORG)
-			yield* insertDestination(foreignId, OTHER_ORG)
-			yield* policies.upsertNotificationPolicy(
-				ORG,
-				USER,
-				ADMIN_ROLES,
-				new ErrorNotificationPolicyUpsertRequest({ destinationIds: [ownedId] }),
-			)
-
-			const failure = yield* Effect.flip(
-				policies.upsertNotificationPolicy(
+			yield* Effect.gen(function* () {
+				const policies = yield* ErrorPolicyService
+				const ownedId = asDestinationId(randomUUID())
+				const foreignId = asDestinationId(randomUUID())
+				yield* insertDestination(ownedId, ORG)
+				yield* insertDestination(foreignId, OTHER_ORG)
+				yield* policies.upsertNotificationPolicy(
 					ORG,
 					USER,
 					ADMIN_ROLES,
-					new ErrorNotificationPolicyUpsertRequest({ destinationIds: [ownedId, foreignId] }),
-				),
-			)
+					new ErrorNotificationPolicyUpsertRequest({ destinationIds: [ownedId] }),
+				)
 
-			expect(failure).toMatchObject({
-				_tag: "@maple/http/errors/ErrorNotificationUnknownDestinationError",
-				destinationIds: [foreignId],
-			})
-			assert.deepStrictEqual((yield* policies.getNotificationPolicy(ORG)).destinationIds, [ownedId])
-		}).pipe(Effect.provide(makeLayer())),
-	)
+				const failure = yield* Effect.flip(
+					policies.upsertNotificationPolicy(
+						ORG,
+						USER,
+						ADMIN_ROLES,
+						new ErrorNotificationPolicyUpsertRequest({ destinationIds: [ownedId, foreignId] }),
+					),
+				)
 
-	it.effect("keeps every field when writes of different fields run concurrently", () =>
-		Effect.gen(function* () {
-			const policies = yield* ErrorPolicyService
-			const destinationId = asDestinationId(randomUUID())
-			yield* insertDestination(destinationId, ORG)
-			const write = (request: ErrorNotificationPolicyUpsertRequest) =>
-				policies.upsertNotificationPolicy(ORG, USER, ADMIN_ROLES, request)
+				expect(failure).toMatchObject({
+					_tag: "@maple/http/errors/ErrorNotificationUnknownDestinationError",
+					destinationIds: [foreignId],
+				})
+				assert.deepStrictEqual((yield* policies.getNotificationPolicy(ORG)).destinationIds, [ownedId])
+			}).pipe(Effect.provide(makeLayer()))
 
-			yield* Effect.all(
-				[
-					write(new ErrorNotificationPolicyUpsertRequest({ destinationIds: [destinationId] })),
-					write(new ErrorNotificationPolicyUpsertRequest({ minOccurrenceCount: 9 })),
-					write(new ErrorNotificationPolicyUpsertRequest({ notifyOnResolve: true })),
-				],
-				{ concurrency: "unbounded" },
-			)
+			// keeps every field when writes of different fields run concurrently
+			yield* Effect.gen(function* () {
+				const policies = yield* ErrorPolicyService
+				const destinationId = asDestinationId(randomUUID())
+				yield* insertDestination(destinationId, ORG)
+				const write = (request: ErrorNotificationPolicyUpsertRequest) =>
+					policies.upsertNotificationPolicy(ORG, USER, ADMIN_ROLES, request)
 
-			const policy = yield* policies.getNotificationPolicy(ORG)
-			assert.deepStrictEqual(policy.destinationIds, [destinationId])
-			assert.strictEqual(policy.minOccurrenceCount, 9)
-			assert.isTrue(policy.notifyOnResolve)
-		}).pipe(Effect.provide(makeInterleavingLayer())),
-	)
+				yield* Effect.all(
+					[
+						write(new ErrorNotificationPolicyUpsertRequest({ destinationIds: [destinationId] })),
+						write(new ErrorNotificationPolicyUpsertRequest({ minOccurrenceCount: 9 })),
+						write(new ErrorNotificationPolicyUpsertRequest({ notifyOnResolve: true })),
+					],
+					{ concurrency: "unbounded" },
+				)
 
-	// The gate lives here rather than on the v1 route because the MCP tool and
-	// the chat apply path reach the same mutation.
-	it.effect("refuses a notification policy write from a non-admin", () =>
-		Effect.gen(function* () {
-			const policies = yield* ErrorPolicyService
+				const policy = yield* policies.getNotificationPolicy(ORG)
+				assert.deepStrictEqual(policy.destinationIds, [destinationId])
+				assert.strictEqual(policy.minOccurrenceCount, 9)
+				assert.isTrue(policy.notifyOnResolve)
+			}).pipe(Effect.provide(makeInterleavingLayer()))
 
-			const failure = yield* Effect.flip(
-				policies.upsertNotificationPolicy(
-					ORG,
-					USER,
-					MEMBER_ROLES,
-					new ErrorNotificationPolicyUpsertRequest({ enabled: false }),
-				),
-			)
+			// The gate lives here rather than on the v1 route because the MCP tool and
+			// the chat apply path reach the same mutation.
+			// refuses a notification policy write from a non-admin
+			yield* Effect.gen(function* () {
+				const policies = yield* ErrorPolicyService
 
-			assert.strictEqual(failure._tag, "@maple/http/errors/ErrorForbiddenError")
-			assert.isNull(yield* policies.loadNotificationPolicyRow(ORG))
-		}).pipe(Effect.provide(makeLayer())),
+				const failure = yield* Effect.flip(
+					policies.upsertNotificationPolicy(
+						ORG,
+						USER,
+						MEMBER_ROLES,
+						new ErrorNotificationPolicyUpsertRequest({ enabled: false }),
+					),
+				)
+
+				assert.strictEqual(failure._tag, "@maple/http/errors/ErrorForbiddenError")
+				assert.isNull(yield* policies.loadNotificationPolicyRow(ORG))
+			}).pipe(Effect.provide(makeLayer()))
+		}),
 	)
 
 	it.effect("validates duplicate severities and destination ownership before policy writes", () =>

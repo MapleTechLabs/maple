@@ -66,29 +66,25 @@ describe("nextScrapeDelayMs", () => {
 	it("holds the base interval on success and on scrape_failed, ignoring the counter", () => {
 		assert.strictEqual(delay(null, 3), 10_000)
 		assert.strictEqual(delay(failed("scrape_failed"), 4), 10_000)
-	})
 
-	it("doubles per consecutive backoff for every backing-off reason", () => {
+		// doubles per consecutive backoff for every backing-off reason
 		for (const reason of ["rate_limited", "auth_failed", "target_error", "target_rejected"] as const) {
 			assert.deepStrictEqual(
 				Arr.map([0, 1, 3], (n) => delay(failed(reason), n)),
 				[10_000, 20_000, 80_000],
 			)
 		}
-	})
 
-	it("caps the ladder at five minutes", () => {
+		// caps the ladder at five minutes
 		assert.strictEqual(delay(failed("rate_limited"), 5, 60_000), maxMs)
-	})
 
-	it("honors a longer Retry-After and ignores a shorter one", () => {
+		// honors a longer Retry-After and ignores a shorter one
 		assert.strictEqual(delay(failed("rate_limited", 120_000), 0), 120_000)
 		assert.strictEqual(delay(failed("rate_limited", 5_000), 2), 40_000)
-	})
 
-	// A 402 clears only when a human fixes the subscription; probing hourly
-	// instead of climbing the 5-minute ladder saves 11 of every 12 scrapes.
-	it("parks a billing block flat, independent of interval and history", () => {
+		// A 402 clears only when a human fixes the subscription; probing hourly
+		// instead of climbing the 5-minute ladder saves 11 of every 12 scrapes.
+		// parks a billing block flat, independent of interval and history
 		assert.strictEqual(delay(failed("delivery_blocked"), 0), blockedMs)
 		assert.strictEqual(delay(failed("delivery_blocked"), 5, 300_000), blockedMs)
 		assert.isAbove(blockedMs, maxMs)
@@ -102,20 +98,17 @@ describe("backoffLogMessage", () => {
 	})
 })
 
-describe("startJitterMs", () => {
-	it("stays within [0, baseMs) and is deterministic for a key", () => {
-		const jitter = startJitterMs("target_a:branch-1", 30_000)
-		assert.isAtLeast(jitter, 0)
-		assert.isBelow(jitter, 30_000)
-		assert.strictEqual(startJitterMs("target_a:branch-1", 30_000), jitter)
-	})
+it("startJitterMs", () => {
+	// stays within [0, baseMs) and is deterministic for a key
+	const jitter = startJitterMs("target_a:branch-1", 30_000)
+	assert.isAtLeast(jitter, 0)
+	assert.isBelow(jitter, 30_000)
+	assert.strictEqual(startJitterMs("target_a:branch-1", 30_000), jitter)
 
-	it("spreads keys sharing an interval", () => {
-		const offsets = Arr.map(["a:", "b:", "a:branch-1", "a:branch-2"], (key) => startJitterMs(key, 30_000))
-		assert.lengthOf(new Set(offsets), offsets.length)
-	})
+	// spreads keys sharing an interval
+	const offsets = Arr.map(["a:", "b:", "a:branch-1", "a:branch-2"], (key) => startJitterMs(key, 30_000))
+	assert.lengthOf(new Set(offsets), offsets.length)
 
-	it("returns 0 when the interval is non-positive", () => {
-		assert.strictEqual(startJitterMs("a:", 0), 0)
-	})
+	// returns 0 when the interval is non-positive
+	assert.strictEqual(startJitterMs("a:", 0), 0)
 })

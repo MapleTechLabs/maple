@@ -43,8 +43,8 @@ const entered = (
 	})
 
 describe("create your first organization", () => {
-	it("creating sends the name and region, then opens the new org", () =>
-		expect(
+	it("creating sends the name and region, then opens the new org", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [])
@@ -60,10 +60,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org created but not opened is opened on retry, never created twice", () =>
-		expect(
+		// an org created but not opened is opened on retry, never created twice
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [])
@@ -85,10 +85,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a created org reopens in the region it was made in; the region and name stay fixed", () =>
-		expect(
+		// a created org reopens in the region it was made in; the region and name stay fixed
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(CreateOrgPageNoDeps, {
@@ -118,10 +118,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an invitation can be joined instead of creating a new org", () =>
-		expect(
+		// an invitation can be joined instead of creating a new org
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [INVITATION])
@@ -139,10 +139,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org the user already belongs to can be opened instead of creating another", () =>
-		expect(
+		// an org the user already belongs to can be opened instead of creating another
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([MEMBER], [])
@@ -153,10 +153,11 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("if Clerk will not open the org, the page stays and says so", () =>
-		expect(
+	it("if Clerk will not open the org, the page stays and says so and signing out asks Clerk to sign out", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([MEMBER], [])
@@ -171,10 +172,9 @@ describe("create your first organization", () => {
 						.toBeDisabled(false)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("signing out asks Clerk to sign out", () =>
-		expect(
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [])
@@ -183,5 +183,6 @@ describe("create your first organization", () => {
 						.resolve(SignOutOfClerk, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

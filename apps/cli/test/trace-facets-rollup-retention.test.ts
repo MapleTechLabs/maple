@@ -60,16 +60,18 @@ describeWithChdb("trace facets past the rollup's retention", () => {
 	})
 
 	test("facets count hours the rollup has dropped from the raw rows", () => {
-		const sql = CH.compileUnionUnsafe(CH.tracesFacetsQuery({ facet: "service" }), params).sql
-		const rows = decodeFacets(db.query(asJsonEachRow(sql)))
-		expect(Arr.map(rows, (r) => [r.name, Number(r.count)])).toEqual([["api", 2]])
-	})
-
-	test("duration stats see the dropped hour's spans", () => {
-		const sql = CH.compileUnsafe(CH.tracesDurationStatsQuery({}), params).sql
-		const [stats] = decodeStats(db.query(asJsonEachRow(sql)))
-		expect(Number(stats?.minDurationMs)).toBe(100)
-		expect(Number(stats?.maxDurationMs)).toBe(900)
+		{
+			const sql = CH.compileUnionUnsafe(CH.tracesFacetsQuery({ facet: "service" }), params).sql
+			const rows = decodeFacets(db.query(asJsonEachRow(sql)))
+			expect(Arr.map(rows, (r) => [r.name, Number(r.count)])).toEqual([["api", 2]])
+		}
+		{
+			// duration stats see the dropped hour's spans
+			const sql = CH.compileUnsafe(CH.tracesDurationStatsQuery({}), params).sql
+			const [stats] = decodeStats(db.query(asJsonEachRow(sql)))
+			expect(Number(stats?.minDurationMs)).toBe(100)
+			expect(Number(stats?.maxDurationMs)).toBe(900)
+		}
 	})
 })
 
@@ -123,9 +125,8 @@ describeWithChdb("trace facets keep each source's period", () => {
 			[7, 1],
 			[30, 1],
 		])
-	})
 
-	test("facets sum the period rows of an hour", () => {
+		// facets sum the period rows of an hour
 		const sql = CH.compileUnionUnsafe(CH.tracesFacetsQuery({ facet: "service" }), params).sql
 		const rows = decodeFacets(db.query(asJsonEachRow(sql)))
 		// t-expired still sits in the local trace_list_mv, whose TTL is fixed at 30 days, but its

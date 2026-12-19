@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import {
 	PromqlBadQueryError,
 	PromqlQueryService,
@@ -21,8 +21,7 @@ import type { McpToolRequirements } from "./runtime-services"
 import type { ToolDoc } from "../lib/tool-doc"
 import { unimplementedMcpToolServices } from "../../../test/mcp/unimplemented-tool-services"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const WINDOW = { start_time: "2026-11-15 10:00:00", end_time: "2026-11-15 11:00:00" }
 const END_MS = Date.parse("2026-11-15T11:00:00Z")
@@ -86,7 +85,7 @@ const run = (
 				}),
 			).pipe(
 				Layer.provideMerge(unimplementedMcpToolServices),
-				Layer.provide(Layer.mergeAll(createTestDb(trackedDbs).layer, EdgeCacheServiceLive)),
+				Layer.provide(Layer.mergeAll(freshDb().layer, EdgeCacheServiceLive)),
 				Layer.provideMerge(Env.layer),
 				Layer.provide(
 					ConfigProvider.layer(
@@ -113,64 +112,55 @@ const series = (job: string, values: ReadonlyArray<number>, stepMs = 30_000) => 
 
 const QUERY = "sum by (job, http_route) (rate(http_server_request_duration_seconds_count[5m]))"
 
-describe("query_promql", () => {
-	it.effect("evaluates once at end_time for an instant query", () =>
-		Effect.gen(function* () {
-			const calls: Array<PromqlQuery> = []
-			const { output, text } = yield* run(
-				{ query: "up", ...WINDOW, instant: true },
-				() =>
-					Effect.succeed({
-						resultType: "vector" as const,
-						result: [{ labels: { __name__: "up", job: "api" }, value: 1, t: END_MS }],
-					}),
-				calls,
-			)
-			expect(calls).toEqual([{ query: "up", startMs: END_MS, endMs: END_MS, stepMs: 0 }])
-			expect(output).toMatchObject({
-				resultType: "vector",
-				instant: true,
-				stepSeconds: 0,
-				totalSeries: 1,
-			})
-			expect(text).toContain("| Series | Value |")
-			expect(text).toContain('| up{job="api"} | 1 |')
-			expect(text).not.toContain("Step:")
-		}),
-	)
+it.effect("query_promql", () =>
+	Effect.gen(function* () {
+		// evaluates once at end_time for an instant query
+		const calls: Array<PromqlQuery> = []
+		const { output, text } = yield* run(
+			{ query: "up", ...WINDOW, instant: true },
+			() =>
+				Effect.succeed({
+					resultType: "vector" as const,
+					result: [{ labels: { __name__: "up", job: "api" }, value: 1, t: END_MS }],
+				}),
+			calls,
+		)
+		expect(calls).toEqual([{ query: "up", startMs: END_MS, endMs: END_MS, stepMs: 0 }])
+		expect(output).toMatchObject({
+			resultType: "vector",
+			instant: true,
+			stepSeconds: 0,
+			totalSeries: 1,
+		})
+		expect(text).toContain("| Series | Value |")
+		expect(text).toContain('| up{job="api"} | 1 |')
+		expect(text).not.toContain("Step:")
 
-	it.effect("reports invalid PromQL as invalid input with the parser's message", () =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(
-				run({ query: "sum(rate(x[5m]", ...WINDOW }, () =>
-					Effect.fail(
-						new PromqlBadQueryError({ message: "unclosed left parenthesis", position: 4 }),
-					),
-				),
-			)
-			expect(error).toMatchObject({
+		// reports invalid PromQL as invalid input with the parser's message
+		const error = yield* Effect.flip(
+			run({ query: "sum(rate(x[5m]", ...WINDOW }, () =>
+				Effect.fail(new PromqlBadQueryError({ message: "unclosed left parenthesis", position: 4 })),
+			),
+		)
+		expect(error).toMatchObject({
+			_tag: "@maple/mcp/errors/McpInvalidInputError",
+			parameter: "query",
+			message: "Invalid PromQL: unclosed left parenthesis (at position 4)",
+		})
+
+		// refuses a sub-millisecond or overflowing step before querying
+		const errors = yield* Effect.forEach(
+			["0.0004", "1000.0004", "1000.0005", "1e308", "999999999999999999y"],
+			(step) => Effect.flip(run({ query: "up", ...WINDOW, step }, () => Effect.die("not reached"))),
+		)
+		expect(errors).toMatchObject(
+			Arr.map(errors, () => ({
 				_tag: "@maple/mcp/errors/McpInvalidInputError",
-				parameter: "query",
-				message: "Invalid PromQL: unclosed left parenthesis (at position 4)",
-			})
-		}),
-	)
-
-	it.effect("refuses a sub-millisecond or overflowing step before querying", () =>
-		Effect.gen(function* () {
-			const errors = yield* Effect.forEach(
-				["0.0004", "1000.0004", "1000.0005", "1e308", "999999999999999999y"],
-				(step) => Effect.flip(run({ query: "up", ...WINDOW, step }, () => Effect.die("not reached"))),
-			)
-			expect(errors).toMatchObject(
-				Arr.map(errors, () => ({
-					_tag: "@maple/mcp/errors/McpInvalidInputError",
-					parameter: "step",
-				})),
-			)
-		}),
-	)
-})
+				parameter: "step",
+			})),
+		)
+	}),
+)
 
 describe("query_promql steps", () => {
 	it("keeps an infinite series when capping, the way a peak ranks", () => {

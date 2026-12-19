@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { afterEach, expect, it } from "@effect/vitest"
 import {
 	AlertMemberDirectoryUnavailableError,
 	ApiSchemaErrors,
@@ -121,8 +121,9 @@ const logsView = (name: string, visibility: "private" | "org" = "private") => ({
 	visibility,
 })
 
-describe("/internal/saved-views", () => {
-	it("names the owner of a view someone else shared, and leaves the caller's own unnamed", async () => {
+it("/internal/saved-views", async () => {
+	{
+		// names the owner of a view someone else shared, and leaves the caller's own unnamed
 		const harness = makeHarness()
 		try {
 			expect((await harness.call(ANA, "POST", "/", logsView("Ana shared", "org"))).status).toBe(200)
@@ -159,9 +160,9 @@ describe("/internal/saved-views", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("answers a view of another org as missing, and a shared one of a teammate as theirs to change", async () => {
+	}
+	{
+		// answers a view of another org as missing, and a shared one of a teammate as theirs to change
 		const harness = makeHarness()
 		try {
 			const created = await harness.call(ANA, "POST", "/", logsView("Ana shared", "org"))
@@ -184,5 +185,5 @@ describe("/internal/saved-views", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

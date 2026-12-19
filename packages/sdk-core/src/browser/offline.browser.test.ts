@@ -46,6 +46,80 @@ afterEach(() => {
 })
 
 describe("offline queue", () => {
+	it.each([true, false])(
+		"honors a reconnect during an active POST with Web Locks available = %s",
+		async (locks) => {
+			if (!locks) vi.stubGlobal("navigator", { onLine: true })
+			let answer = () => {}
+			const post = vi
+				.fn()
+				.mockImplementationOnce(
+					() => new Promise<Response>((resolve) => (answer = () => resolve(new Response(null)))),
+				)
+				.mockResolvedValue(new Response(null))
+			vi.stubGlobal("fetch", post)
+			const queue = startOfflineQueue(CONFIG)
+			stop = queue.stop
+			await queue.resend()
+			queue.stash("traces", body("first"))
+			const active = queue.resend()
+			await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+			queue.stash("logs", body("later"))
+			window.dispatchEvent(new Event("online"))
+			expect(queue.resend()).toBe(active)
+			answer()
+			await active
+			expect(post).toHaveBeenCalledTimes(2)
+			expect(await storedCount()).toBe(0)
+		},
+	)
+
+	it.each([true, false])(
+		"drains both pending stashes on reconnect with Web Locks available = %s",
+		async (locks) => {
+			if (!locks) vi.stubGlobal("navigator", { onLine: true })
+			const posts: Uint8Array[] = []
+			vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+				posts.push(init.body as Uint8Array)
+				return new Response(null)
+			})
+			const queue = startOfflineQueue(CONFIG)
+			stop = queue.stop
+			await queue.resend()
+			queue.stash("traces", body("one"))
+			queue.stash("traces", body("two"))
+			// The online event races the IndexedDB writes. Join its drain without waiting for storage.
+			window.dispatchEvent(new Event("online"))
+			await queue.resend()
+			expect(posts).toEqual([body("one"), body("two")])
+			expect(await storedCount()).toBe(0)
+		},
+	)
+
+	it("joins an active resend after connectivity drops", async () => {
+		const connection = { onLine: true }
+		vi.stubGlobal("navigator", connection)
+		let answer = (): void => {}
+		const post = vi.fn(
+			() => new Promise<Response>((resolve) => (answer = () => resolve(new Response(null)))),
+		)
+		vi.stubGlobal("fetch", post)
+		const queue = startOfflineQueue(CONFIG)
+		stop = queue.stop
+		await queue.resend()
+		queue.stash("traces", body("in flight"))
+		await vi.waitFor(async () => expect(await storedCount()).toBe(1))
+		const first = queue.resend()
+		await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+		connection.onLine = false
+		const second = queue.resend()
+		answer()
+		await first
+		expect(second).toBe(first)
+		expect(post).toHaveBeenCalledTimes(1)
+		expect(await storedCount()).toBe(0)
+	})
+
 	it("stores batches the exporter gave up on and sends them once back online", async () => {
 		const posts: Array<{ url: string; body: string }> = []
 		let online = false

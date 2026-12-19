@@ -1,7 +1,7 @@
 import type { ChatBlock } from "@maple/chat-platform"
 import { CancellationModelRead } from "@maple/domain/http"
 import { Array as Arr, Option, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { buildCancellationChatBlocks } from "./chat-message"
 import { CANCELLATION_FIXTURES } from "./fixtures"
 import { type CancellationReport, OTHER_ORGS_SHOWN, type OtherOrg } from "./report"
@@ -66,9 +66,11 @@ const otherOrg = (overrides: Partial<OtherOrg> = {}): OtherOrg => ({
 	...overrides,
 })
 
-describe("buildCancellationChatBlocks", () => {
-	it("leads with the org as written, the plan's remaining access and every link", () => {
-		expect(sections(buildCancellationChatBlocks(report("pipeline-off")))[0]).toBe(
+it("buildCancellationChatBlocks", () => {
+	// leads with the org as written, the plan's remaining access and every link
+	expect
+		.soft(sections(buildCancellationChatBlocks(report("pipeline-off")))[0])
+		.toBe(
 			Arr.join(
 				[
 					"**Acme <Labs> & Co cancelled the startup plan**",
@@ -78,11 +80,12 @@ describe("buildCancellationChatBlocks", () => {
 				"\n",
 			),
 		)
-		expect(markdownOf(report("pipeline-off"))).toContain("**Likely reason:** Stopped sending telemetry")
-	})
+	expect.soft(markdownOf(report("pipeline-off"))).toContain("**Likely reason:** Stopped sending telemetry")
 
-	it("lists each stat against the month before, worrying rows first", () => {
-		expect(section(report("pipeline-off"), "**Last 30 days**")).toEqual([
+	// lists each stat against the month before, worrying rows first
+	expect
+		.soft(section(report("pipeline-off"), "**Last 30 days**"))
+		.toEqual([
 			"**Last 30 days**",
 			"- 🔴 Telemetry: **3.0 GB** (month before 42 GB · last data 24 days ago)",
 			"- 🔴 Days in the app: **2** (month before 15 · peak 1 person a day · last visit 20 days ago)",
@@ -90,17 +93,19 @@ describe("buildCancellationChatBlocks", () => {
 			"- Last invoice: **$39** (month before $39)",
 			"- Dashboards / alerts: **9 / 14**",
 		])
-	})
 
-	it("lists what no stat covers, such as a past-due payment, after the reason", () => {
+	{
+		// lists what no stat covers, such as a past-due payment, after the reason
 		const shown = sections(buildCancellationChatBlocks(report("past-due")))
-		expect(shown).toContain("🔴 Payment is past due")
-		expect(shown.indexOf("🔴 Payment is past due")).toBeGreaterThan(
-			Option.getOrElse(Arr.findFirstIndex(shown, Str.startsWith("**Likely reason:**")), () => -1),
-		)
-	})
-
-	it("quotes the model's company and read and the customer's words, with its findings as a list", () => {
+		expect.soft(shown).toContain("🔴 Payment is past due")
+		expect
+			.soft(shown.indexOf("🔴 Payment is past due"))
+			.toBeGreaterThan(
+				Option.getOrElse(Arr.findFirstIndex(shown, Str.startsWith("**Likely reason:**")), () => -1),
+			)
+	}
+	{
+		// quotes the model's company and read and the customer's words, with its findings as a list
 		const shown = sections(
 			buildCancellationChatBlocks(
 				report("pipeline-off", {
@@ -123,16 +128,18 @@ describe("buildCancellationChatBlocks", () => {
 				}),
 			),
 		)
-		expect(shown.slice(1, 6)).toEqual([
-			"> 🏢 **Acme Robotics**, Berlin, DE: Warehouse robots  _(medium confidence: domain)_",
-			"**Likely reason:** Needed SSO  _(model's read; rules said: Stopped sending telemetry)_",
-			"> **Told Stripe:** too expensive “Too much”",
-			"**What stands out**\n- Revoked both ingest keys.\n- Cloudflare failing.",
-			"> 🤖 **Model's read:** Moved off Maple after the integration broke.",
-		])
-	})
-
-	it("lists integrations and the members' other orgs, and says when there are none", () => {
+		expect
+			.soft(shown.slice(1, 6))
+			.toEqual([
+				"> 🏢 **Acme Robotics**, Berlin, DE: Warehouse robots  _(medium confidence: domain)_",
+				"**Likely reason:** Needed SSO  _(model's read; rules said: Stopped sending telemetry)_",
+				"> **Told Stripe:** too expensive “Too much”",
+				"**What stands out**\n- Revoked both ingest keys.\n- Cloudflare failing.",
+				"> 🤖 **Model's read:** Moved off Maple after the integration broke.",
+			])
+	}
+	{
+		// lists integrations and the members' other orgs, and says when there are none
 		const base = report("healthy-team")
 		const listed = {
 			...base,
@@ -152,33 +159,34 @@ describe("buildCancellationChatBlocks", () => {
 				otherOrgs: Arr.makeBy(OTHER_ORGS_SHOWN + 1, (index) => otherOrg({ orgId: `org_${index}` })),
 			},
 		}
-		expect(section(listed, "**Integrations**")).toEqual([
-			"**Integrations**",
-			"- **GitHub**  acme  ·  🔴 failing",
-		])
+		expect
+			.soft(section(listed, "**Integrations**"))
+			.toEqual(["**Integrations**", "- **GitHub**  acme  ·  🔴 failing"])
 		const orgs = section(listed, "**Members' other orgs**") ?? []
-		expect(orgs.slice(1, 3)).toEqual([
-			"**Acme (new)**  `org_0`",
-			"Created Oct 3  ·  2 members  ·  `pro`  ·  via a@acme.test  ·  [Clerk](https://clerk.test/organizations/org_new)  ·  [Autumn](https://autumn.test/customers/org_new)",
-		])
-		expect(orgs.at(-1)).toBe("And 1 older org")
+		expect
+			.soft(orgs.slice(1, 3))
+			.toEqual([
+				"**Acme (new)**  `org_0`",
+				"Created Oct 3  ·  2 members  ·  `pro`  ·  via a@acme.test  ·  [Clerk](https://clerk.test/organizations/org_new)  ·  [Autumn](https://autumn.test/customers/org_new)",
+			])
+		expect.soft(orgs.at(-1)).toBe("And 1 older org")
 
 		const none = { ...base, subject: { ...base.subject, integrations: [], otherOrgs: [] } }
-		expect(section(none, "**Integrations**")).toEqual(["**Integrations**", "None connected"])
-		expect(section(none, "**Members' other orgs**")).toEqual([
-			"**Members' other orgs**",
-			"None. Every member belongs only to this org.",
-		])
-		expect(markdownOf(base)).not.toContain("**Integrations**")
-		expect(markdownOf(base)).toContain("Could not check: the Clerk lookup failed")
-	})
+		expect.soft(section(none, "**Integrations**")).toEqual(["**Integrations**", "None connected"])
+		expect
+			.soft(section(none, "**Members' other orgs**"))
+			.toEqual(["**Members' other orgs**", "None. Every member belongs only to this org."])
+		expect.soft(markdownOf(base)).not.toContain("**Integrations**")
+		expect.soft(markdownOf(base)).toContain("Could not check: the Clerk lookup failed")
+	}
 
-	it("names what it could not read, and nothing when it read everything", () => {
-		expect(
+	// names what it could not read, and nothing when it read everything
+	expect
+		.soft(
 			sections(buildCancellationChatBlocks(report("pipeline-off", { unreadEvidence: ["Stripe"] }))).at(
 				-1,
 			),
-		).toBe("_Could not read: Stripe_")
-		expect(markdownOf(report("pipeline-off"))).not.toContain("Could not read")
-	})
+		)
+		.toBe("_Could not read: Stripe_")
+	expect.soft(markdownOf(report("pipeline-off"))).not.toContain("Could not read")
 })

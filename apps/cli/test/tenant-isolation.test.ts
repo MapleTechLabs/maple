@@ -90,42 +90,49 @@ describeWithChdb("tenant isolation against two orgs' rows", () => {
 	}
 
 	test("service overview, across the raw and hourly tiers", async () => {
-		const output = await runAsOrgA(CH.compile(CH.serviceOverviewQuery({}), { orgId: ORG_A, ...window }))
-		expectOnlyOrgA(output, "api")
-		const spanCounts = Arr.map(decodeOverview(output), (row) => [row.serviceName, Number(row.spanCount)])
-		expect(spanCounts.sort()).toEqual([
-			["a-api", 3],
-			["a-front", 3],
-		])
-	})
-
-	test("service usage", async () => {
-		const output = await runAsOrgA(CH.compile(CH.serviceUsageQuery({}), { orgId: ORG_A, ...window }))
-		expectOnlyOrgA(output, "api")
-	})
-
-	test("alert check group totals", async () => {
-		const since = DateTime.makeUnsafe(currentHourMs - 5 * HOUR_MS)
-		const until = DateTime.makeUnsafe(nowMs)
-		const output = await runAsOrgA(
-			CH.compile(CH.alertCheckGroupTotalsQuery({ since, until }), {
-				orgId: ORG_A,
-				ruleId: RULE_ID,
-				since,
-				until,
-			}),
-		)
-		expectOnlyOrgA(output, "group")
-	})
-
-	test("service map address resolutions, on both join sides", async () => {
-		const output = await runAsOrgA(
-			CH.serviceMapResolutionsRollupSQL({
-				orgId: ORG_A,
-				hourStart: seconds(currentHourMs - 3 * HOUR_MS),
-				hourEnd: seconds(currentHourMs - 2 * HOUR_MS),
-			}),
-		)
-		expectOnlyOrgA(output, "api")
+		{
+			const output = await runAsOrgA(
+				CH.compile(CH.serviceOverviewQuery({}), { orgId: ORG_A, ...window }),
+			)
+			expectOnlyOrgA(output, "api")
+			const spanCounts = Arr.map(decodeOverview(output), (row) => [
+				row.serviceName,
+				Number(row.spanCount),
+			])
+			expect(spanCounts.sort()).toEqual([
+				["a-api", 3],
+				["a-front", 3],
+			])
+		}
+		{
+			// service usage
+			const output = await runAsOrgA(CH.compile(CH.serviceUsageQuery({}), { orgId: ORG_A, ...window }))
+			expectOnlyOrgA(output, "api")
+		}
+		{
+			// alert check group totals
+			const since = DateTime.makeUnsafe(currentHourMs - 5 * HOUR_MS)
+			const until = DateTime.makeUnsafe(nowMs)
+			const output = await runAsOrgA(
+				CH.compile(CH.alertCheckGroupTotalsQuery({ since, until }), {
+					orgId: ORG_A,
+					ruleId: RULE_ID,
+					since,
+					until,
+				}),
+			)
+			expectOnlyOrgA(output, "group")
+		}
+		{
+			// service map address resolutions, on both join sides
+			const output = await runAsOrgA(
+				CH.serviceMapResolutionsRollupSQL({
+					orgId: ORG_A,
+					hourStart: seconds(currentHourMs - 3 * HOUR_MS),
+					hourEnd: seconds(currentHourMs - 2 * HOUR_MS),
+				}),
+			)
+			expectOnlyOrgA(output, "api")
+		}
 	})
 })

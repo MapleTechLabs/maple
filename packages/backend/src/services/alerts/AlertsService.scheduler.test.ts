@@ -7,7 +7,7 @@ import {
 	WarehouseQueryError,
 } from "@maple/domain/http"
 
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	Number as Num,
 	Array as Arr,
@@ -27,13 +27,7 @@ import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, OrgId } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
@@ -53,13 +47,11 @@ import {
 } from "./alerts-service-test-support"
 import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 describe("AlertsService raw log counts", () => {
 	it.effect("claimed rules keep independent counts and retry individually on a batch timeout", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const queries: string[] = []
 		let timeout = false
 		const warehouse: WarehouseQueryServiceApi = {
@@ -184,7 +176,7 @@ describe("AlertsService check intervals", () => {
 		)
 
 	it.effect("checks a rule on the interval its author picked", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
@@ -214,7 +206,7 @@ describe("AlertsService check intervals", () => {
 	})
 
 	it.effect("rejects a check interval longer than the window", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const alerts = yield* alertServices
 			const exit = yield* createIntervalRule(alerts, asOrgId("org_interval_gap"), {
@@ -281,7 +273,7 @@ describe("AlertsService check intervals", () => {
 		)
 
 	it.effect("gives a slowed rule its own interval back when it is edited", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state: TimingOutState = { failing: true, limits: [], checkDurations: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
@@ -328,7 +320,7 @@ describe("AlertsService claim fence", () => {
 	it.effect(
 		"a tick whose claim expired mid-notification leaves the rule to the tick that re-claimed it",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const rows = Ref.makeUnsafe<ReadonlyArray<Record<string, unknown>>>([
 				groupRow("checkout", 42),
 				groupRow("payments", 42),
@@ -545,7 +537,7 @@ describe("AlertsService investigation starts", () => {
 	}
 
 	it.effect("starts a grouped rule's investigations after its state is written, several at once", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const { groups, turns, createRule, committedStates, layer } = setupTriageStorm(testDb, 12)
 
 		return Effect.gen(function* () {

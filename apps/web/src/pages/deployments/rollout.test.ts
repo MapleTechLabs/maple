@@ -1,5 +1,5 @@
 import { Array as Arr } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { deploymentDetail, deploymentsList, fleetDeployment } from "../../lab/deployments-fixture"
 import {
 	latestSnapshots,
@@ -16,151 +16,146 @@ import { rolloutTargets } from "./rollout"
 
 const d = fleetDeployment(Date.UTC(2026, 9, 24, 15))
 
-describe("service resource identity", () => {
-	it("keeps historical service types scoped to the requested environment and time", () => {
-		const newer = { ...d, services: ["fleet-web"], finished_at: "2026-10-25T10:00:00Z" }
-		const staging = { ...d, stage: "test", environment: "staging" }
-		const records = [newer, staging, d]
-		expect(latestSnapshots(records, Date.UTC(2026, 9, 25), ["production"])).toEqual([d])
-		// A service removed by the latest snapshot must not reappear via an older deploy.
-		expect(latestSnapshots(records, undefined, ["production"])).toEqual([newer])
-	})
+it("service resource identity", () => {
+	// keeps historical service types scoped to the requested environment and time
+	const newer = { ...d, services: ["fleet-web"], finished_at: "2026-10-25T10:00:00Z" }
+	const staging = { ...d, stage: "test", environment: "staging" }
+	const records = [newer, staging, d]
+	expect.soft(latestSnapshots(records, Date.UTC(2026, 9, 25), ["production"])).toEqual([d])
+	// A service removed by the latest snapshot must not reappear via an older deploy.
+	expect.soft(latestSnapshots(records, undefined, ["production"])).toEqual([newer])
 
-	it("deduplicates replicas and preserves multiple resource kinds for the same service", () => {
-		assert.isNotNull(d.snapshot)
-		const worker = {
-			fqn: "gateway",
-			type: "Cloudflare.Worker",
-			status: "updated",
-			service: "fleet-api",
-			ids: { workerName: "gateway-worker" },
-		}
-		const extra = { ...d, snapshot: { ...d.snapshot, resources: [worker] } }
-		const kinds = serviceKinds([d, extra, extra, { ...extra, environment: "staging" }])
-		expect(Arr.map(kinds.get(serviceKey("fleet-api", "production")) ?? [], (k) => k.label)).toEqual([
-			"Cloud Run service",
-			"Cloudflare Worker",
-		])
-		expect(kinds.get(serviceKey("fleet-api", "staging"))).toEqual([resourceKind("Cloudflare.Worker")])
-		expect(kinds.get(serviceKey("fleet-api", null))).toBeUndefined()
-		expect(kinds.get(serviceKey("fleet-worker", "production"))?.[0]?.label).toBe("AWS ECS service")
-		expect(resourceName(worker)).toBe("gateway-worker")
-		expect(resourceName({ ...worker, ids: {} })).toBe("gateway")
-		expect(resourceKind("Custom.Engine").label).toBe("Custom.Engine")
-	})
+	// deduplicates replicas and preserves multiple resource kinds for the same service
+	assert.isNotNull(d.snapshot)
+	const worker = {
+		fqn: "gateway",
+		type: "Cloudflare.Worker",
+		status: "updated",
+		service: "fleet-api",
+		ids: { workerName: "gateway-worker" },
+	}
+	const extra = { ...d, snapshot: { ...d.snapshot, resources: [worker] } }
+	const kinds = serviceKinds([d, extra, extra, { ...extra, environment: "staging" }])
+	expect(Arr.map(kinds.get(serviceKey("fleet-api", "production")) ?? [], (k) => k.label)).toEqual([
+		"Cloud Run service",
+		"Cloudflare Worker",
+	])
+	expect(kinds.get(serviceKey("fleet-api", "staging"))).toEqual([resourceKind("Cloudflare.Worker")])
+	expect(kinds.get(serviceKey("fleet-api", null))).toBeUndefined()
+	expect(kinds.get(serviceKey("fleet-worker", "production"))?.[0]?.label).toBe("AWS ECS service")
+	expect(resourceName(worker)).toBe("gateway-worker")
+	expect(resourceName({ ...worker, ids: {} })).toBe("gateway")
+	expect(resourceKind("Custom.Engine").label).toBe("Custom.Engine")
 })
 
-describe("rollout evidence", () => {
-	it("honors independent builds and suppresses conflicting targets", () => {
-		assert.isNotNull(d.snapshot)
-		const [first] = d.snapshot.resources
-		assert.isDefined(first)
-		const snapshot = { ...d.snapshot, resources: [{ ...first, release: "other" }] }
-		expect(rolloutTargets({ ...d, snapshot })[0]?.release).toBe("other")
-		expect(
-			rolloutTargets({ ...d, snapshot: { ...snapshot, resources: [...snapshot.resources, first] } })[0]
-				?.release,
-		).toBe("")
+it("rollout evidence", () => {
+	// honors independent builds and suppresses conflicting targets
+	assert.isNotNull(d.snapshot)
+	const [first] = d.snapshot.resources
+	assert.isDefined(first)
+	const snapshot = { ...d.snapshot, resources: [{ ...first, release: "other" }] }
+	expect(rolloutTargets({ ...d, snapshot })[0]?.release).toBe("other")
+	expect(
+		rolloutTargets({ ...d, snapshot: { ...snapshot, resources: [...snapshot.resources, first] } })[0]
+			?.release,
+	).toBe("")
+
+	// groups attempts independently of revisions first seen in traffic
+	const at = d.started_at ?? d.finished_at
+	const seen = { bucket: at, label: "abc", commits: [{ sha: "abc", count: 7 }] }
+	const [marker] = recordedMarkers([{ ...d, release: "abc" }], [seen])
+	assert.isDefined(marker)
+	expect(marker.commits).toEqual(seen.commits)
+	const [same] = layoutMarkerLabels([{ marker, x: 30 }], 0, 600)
+	assert.isDefined(same)
+	expect(markerCount(same)).toBe(1)
+	const [failed] = recordedMarkers([{ ...d, release: null, outcome: "failed" }], [])
+	assert.isDefined(failed)
+	expect(failed.commits).toEqual([])
+	const [merged] = layoutMarkerLabels(
+		[
+			{ marker: seen, x: 20 },
+			{ marker: failed, x: 21 },
+		],
+		0,
+		600,
+	)
+	expect(merged).toMatchObject({
+		label: "fleet/prd · failed",
+		attempts: [{ id: d.id, outcome: "failed", release: null }],
+		commits: seen.commits,
 	})
 
-	it("groups attempts independently of revisions first seen in traffic", () => {
-		const at = d.started_at ?? d.finished_at
-		const seen = { bucket: at, label: "abc", commits: [{ sha: "abc", count: 7 }] }
-		const [marker] = recordedMarkers([{ ...d, release: "abc" }], [seen])
-		assert.isDefined(marker)
-		expect(marker.commits).toEqual(seen.commits)
-		const [same] = layoutMarkerLabels([{ marker, x: 30 }], 0, 600)
-		assert.isDefined(same)
-		expect(markerCount(same)).toBe(1)
-		const [failed] = recordedMarkers([{ ...d, release: null, outcome: "failed" }], [])
-		assert.isDefined(failed)
-		expect(failed.commits).toEqual([])
-		const [merged] = layoutMarkerLabels(
-			[
-				{ marker: seen, x: 20 },
-				{ marker: failed, x: 21 },
+	// resolves external Workers only for a unique matching deployment
+	assert.isNotNull(d.snapshot)
+	const worker = {
+		type: "Cloudflare.Worker",
+		status: "updated",
+		service: "api",
+		fqn: "api",
+		ids: { workerName: "back-api", accountId: "account-b" },
+	}
+	const target = { ...d, stack: "backend", snapshot: { ...d.snapshot, resources: [worker], edges: [] } }
+	const source = {
+		...d,
+		stack: "frontend",
+		snapshot: {
+			...d.snapshot,
+			resources: [
+				{
+					...worker,
+					fqn: "web",
+					service: "web",
+					ids: { workerName: "front", accountId: "account-b" },
+				},
 			],
-			0,
-			600,
-		)
-		expect(merged).toMatchObject({
-			label: "fleet/prd · failed",
-			attempts: [{ id: d.id, outcome: "failed", release: null }],
-			commits: seen.commits,
-		})
-	})
+			edges: [{ from: "web", to: "external:worker/back-api", kind: "service" as const }],
+		},
+	}
+	const call = { sourceService: "web", targetService: "api" }
+	const other = {
+		...target,
+		snapshot: {
+			...target.snapshot,
+			resources: [{ ...worker, ids: { ...worker.ids, accountId: "account-a" } }],
+		},
+	}
+	const legacy = {
+		...source,
+		snapshot: {
+			...source.snapshot,
+			resources: [{ ...worker, fqn: "web", service: "web", ids: { workerName: "front" } }],
+		},
+	}
+	expect(compareTopology([source, other], [call], []).both).toEqual([])
+	expect(compareTopology([legacy, target], [call], []).both).toEqual([])
+	expect(compareTopology([source, other, target], [call], []).both).toEqual([call])
+	expect(compareTopology([source, target], [call], []).both).toEqual([call])
+	expect(compareTopology([source, { ...target, environment: "staging" }], [call], []).both).toEqual([])
+	expect(compareTopology([source, target, { ...target, stack: "other" }], [call], []).both).toEqual([])
 
-	it("resolves external Workers only for a unique matching deployment", () => {
-		assert.isNotNull(d.snapshot)
-		const worker = {
-			type: "Cloudflare.Worker",
-			status: "updated",
-			service: "api",
-			fqn: "api",
-			ids: { workerName: "back-api", accountId: "account-b" },
-		}
-		const target = { ...d, stack: "backend", snapshot: { ...d.snapshot, resources: [worker], edges: [] } }
-		const source = {
-			...d,
-			stack: "frontend",
-			snapshot: {
-				...d.snapshot,
-				resources: [
-					{
-						...worker,
-						fqn: "web",
-						service: "web",
-						ids: { workerName: "front", accountId: "account-b" },
-					},
-				],
-				edges: [{ from: "web", to: "external:worker/back-api", kind: "service" as const }],
-			},
-		}
-		const call = { sourceService: "web", targetService: "api" }
-		const other = {
-			...target,
-			snapshot: {
-				...target.snapshot,
-				resources: [{ ...worker, ids: { ...worker.ids, accountId: "account-a" } }],
-			},
-		}
-		const legacy = {
-			...source,
-			snapshot: {
-				...source.snapshot,
-				resources: [{ ...worker, fqn: "web", service: "web", ids: { workerName: "front" } }],
-			},
-		}
-		expect(compareTopology([source, other], [call], []).both).toEqual([])
-		expect(compareTopology([legacy, target], [call], []).both).toEqual([])
-		expect(compareTopology([source, other, target], [call], []).both).toEqual([call])
-		expect(compareTopology([source, target], [call], []).both).toEqual([call])
-		expect(compareTopology([source, { ...target, environment: "staging" }], [call], []).both).toEqual([])
-		expect(compareTopology([source, target, { ...target, stack: "other" }], [call], []).both).toEqual([])
+	// separates direct calls from wiring, avoids guessing shared ownership and surfaces unbound storage
+	const { edges, overview } = MAP_RUNTIMES_BUNDLE
+	const calls = Arr.map(edges, ({ sourceService, targetService }) => ({ sourceService, targetService }))
+	expect(
+		compareTopology(
+			[d],
+			calls,
+			Arr.map(overview, (s) => s.serviceName),
+		),
+	).toEqual({
+		both: [{ sourceService: "fleet-web", targetService: "fleet-gateway" }],
+		idle: [{ sourceService: "fleet-gateway", targetService: "fleet-search" }],
+		observedOnly: [
+			{ sourceService: "fleet-web", targetService: "fleet-api" },
+			{ sourceService: "fleet-worker", targetService: "fleet-api" },
+		],
+		quiet: ["fleet-search"],
 	})
-	it("separates direct calls from wiring, avoids guessing shared ownership and surfaces unbound storage", () => {
-		const { edges, overview } = MAP_RUNTIMES_BUNDLE
-		const calls = Arr.map(edges, ({ sourceService, targetService }) => ({ sourceService, targetService }))
-		expect(
-			compareTopology(
-				[d],
-				calls,
-				Arr.map(overview, (s) => s.serviceName),
-			),
-		).toEqual({
-			both: [{ sourceService: "fleet-web", targetService: "fleet-gateway" }],
-			idle: [{ sourceService: "fleet-gateway", targetService: "fleet-search" }],
-			observedOnly: [
-				{ sourceService: "fleet-web", targetService: "fleet-api" },
-				{ sourceService: "fleet-worker", targetService: "fleet-api" },
-			],
-			quiet: ["fleet-search"],
-		})
-		const shop = deploymentDetail(deploymentsList[0]?.id ?? "")
-		assert.isDefined(shop)
-		expect(costOwner([d], "example-site")).toBe("fleet-web")
-		expect(costOwner([shop], "shop-orders")).toBeUndefined()
-		expect(costOwner([shop], "shop-images")).toBe("shop-api")
-		expect(unboundResources(shop)).toMatchObject([{ fqn: "archive" }])
-	})
+	const shop = deploymentDetail(deploymentsList[0]?.id ?? "")
+	assert.isDefined(shop)
+	expect(costOwner([d], "example-site")).toBe("fleet-web")
+	expect(costOwner([shop], "shop-orders")).toBeUndefined()
+	expect(costOwner([shop], "shop-images")).toBe("shop-api")
+	expect(unboundResources(shop)).toMatchObject([{ fqn: "archive" }])
 })

@@ -471,95 +471,100 @@ describeWithChdb("product event funnels over example products", () => {
 	})
 
 	test("a step that repeats needs the event that many times", () => {
-		const dataset = caseDataset("repeats")
-		expect(counts(dataset, byUser([ev("search"), ev("search")]))).toEqual([3, 2])
-		expect(counts(dataset, byUser([ev("search"), ev("search"), ev("search")]))).toEqual([3, 2, 1])
-	})
+		{
+			const dataset = caseDataset("repeats")
+			expect(counts(dataset, byUser([ev("search"), ev("search")]))).toEqual([3, 2])
+			expect(counts(dataset, byUser([ev("search"), ev("search"), ev("search")]))).toEqual([3, 2, 1])
+		}
 
-	test("rows in the same millisecond convert only in their recorded order", () => {
+		// rows in the same millisecond convert only in their recorded order
 		expect(counts(caseDataset("sameMillisecond"), byUser([ev("cart"), ev("pay")]))).toEqual([2, 1])
-	})
 
-	test("the window includes its last millisecond and nothing after", () => {
+		// the window includes its last millisecond and nothing after
 		expect(counts(caseDataset("windowEdge"), byUser([ev("start"), ev("finish")]))).toEqual([4, 2])
-	})
 
-	test("a later attempt converts when the first one ran out of time", () => {
-		const opts = byUser([ev("start"), ev("middle"), ev("finish")])
-		expect(counts(caseDataset("restart"), opts)).toEqual([1, 1, 1])
-		// The times are the converting attempt's: 5 minutes, then 15, not a span from the abandoned one.
-		expect(sqlTiming(db, "case_restart", opts)).toEqual([
-			{ step: 2, ...both(5 * MINUTE_MS), ...sinceStart(5 * MINUTE_MS) },
-			{ step: 3, ...both(15 * MINUTE_MS), ...sinceStart(20 * MINUTE_MS) },
-		])
-	})
-
-	test("where a leaver went is read after the attempt that got furthest", () => {
-		const opts = byUser([ev("start"), ev("finish"), ev("never_happens")])
-		expect(sqlLeavers(db, "case_restart", opts)).toEqual([[3, "settings_opened", 1]])
-	})
-
-	test("two events in one millisecond with nothing to order them convert, in either order", () => {
-		const dataset = caseDataset("tiedServerEvents")
-		const converted = byUser([ev("signup"), ev("plan")])
-		expect(counts(dataset, converted)).toEqual([2, 2])
-		expect(sqlTiming(db, dataset.orgId, converted)).toEqual([{ step: 2, ...both(0), ...sinceStart(0) }])
-		// Counted as converted, so neither is a leaver of step 2; both went on to `later`.
-		expect(sqlLeavers(db, dataset.orgId, byUser([ev("signup"), ev("plan"), ev("never")]))).toEqual([
-			[3, "later", 2],
-		])
+		{
+			// a later attempt converts when the first one ran out of time
+			const opts = byUser([ev("start"), ev("middle"), ev("finish")])
+			expect(counts(caseDataset("restart"), opts)).toEqual([1, 1, 1])
+			// The times are the converting attempt's: 5 minutes, then 15, not a span from the abandoned one.
+			expect(sqlTiming(db, "case_restart", opts)).toEqual([
+				{ step: 2, ...both(5 * MINUTE_MS), ...sinceStart(5 * MINUTE_MS) },
+				{ step: 3, ...both(15 * MINUTE_MS), ...sinceStart(20 * MINUTE_MS) },
+			])
+		}
+		{
+			// where a leaver went is read after the attempt that got furthest
+			const opts = byUser([ev("start"), ev("finish"), ev("never_happens")])
+			expect(sqlLeavers(db, "case_restart", opts)).toEqual([[3, "settings_opened", 1]])
+		}
+		{
+			// two events in one millisecond with nothing to order them convert, in either order
+			const dataset = caseDataset("tiedServerEvents")
+			const converted = byUser([ev("signup"), ev("plan")])
+			expect(counts(dataset, converted)).toEqual([2, 2])
+			expect(sqlTiming(db, dataset.orgId, converted)).toEqual([
+				{ step: 2, ...both(0), ...sinceStart(0) },
+			])
+			// Counted as converted, so neither is a leaver of step 2; both went on to `later`.
+			expect(sqlLeavers(db, dataset.orgId, byUser([ev("signup"), ev("plan"), ev("never")]))).toEqual([
+				[3, "later", 2],
+			])
+		}
 	})
 
 	test("the same event twice in one millisecond is two events, with no time between them", () => {
-		const dataset = caseDataset("tiedServerEvents")
-		const twice = byUser([ev("search"), ev("search")])
-		expect(counts(dataset, twice)).toEqual([1, 1])
-		expect(sqlTiming(db, dataset.orgId, twice)).toEqual([{ step: 2, ...both(0), ...sinceStart(0) }])
-		expect(sqlLeavers(db, dataset.orgId, byUser([ev("search"), ev("search"), ev("never")]))).toEqual([
-			[3, "later", 1],
-		])
-	})
-
-	test("a long session keeps its order inside a millisecond past seq 1024", () => {
-		expect(counts(caseDataset("longSession"), byUser([ev("cart"), ev("pay")]))).toEqual([1, 1])
-	})
-
-	test("one page view is not both a $pageview event step and a page step", () => {
-		const byVisitor = (steps: ReadonlyArray<CH.FunnelStep>): Opts => ({
-			steps,
-			keyBy: "visitor",
-			windowSeconds: 3_600,
-		})
-		expect(counts(VIEWS, byVisitor([ev("$pageview"), page("/pricing")]))).toEqual([2, 1])
-		expect(counts(VIEWS, byVisitor([page("/pricing"), ev("$pageview")]))).toEqual([2, 1])
-	})
-
-	test("a session entry comes before the session's first event, and a visitor who sent nothing is a leaver", () => {
-		const opts: Opts = {
-			steps: [{ kind: "session", dimension: "utmSource", value: "twitter" }, page("/")],
-			keyBy: "visitor",
-			windowSeconds: 3_600,
+		{
+			const dataset = caseDataset("tiedServerEvents")
+			const twice = byUser([ev("search"), ev("search")])
+			expect(counts(dataset, twice)).toEqual([1, 1])
+			expect(sqlTiming(db, dataset.orgId, twice)).toEqual([{ step: 2, ...both(0), ...sinceStart(0) }])
+			expect(sqlLeavers(db, dataset.orgId, byUser([ev("search"), ev("search"), ev("never")]))).toEqual([
+				[3, "later", 1],
+			])
 		}
-		expect(counts(ENTRIES, opts)).toEqual([2, 1])
-		expect(sqlLeavers(db, ENTRIES.orgId, opts)).toEqual([[2, "", 1]])
-	})
 
-	test("steps done before the first one do not count", () => {
+		// a long session keeps its order inside a millisecond past seq 1024
+		expect(counts(caseDataset("longSession"), byUser([ev("cart"), ev("pay")]))).toEqual([1, 1])
+
+		{
+			// one page view is not both a $pageview event step and a page step
+			const byVisitor = (steps: ReadonlyArray<CH.FunnelStep>): Opts => ({
+				steps,
+				keyBy: "visitor",
+				windowSeconds: 3_600,
+			})
+			expect(counts(VIEWS, byVisitor([ev("$pageview"), page("/pricing")]))).toEqual([2, 1])
+			expect(counts(VIEWS, byVisitor([page("/pricing"), ev("$pageview")]))).toEqual([2, 1])
+		}
+		{
+			// a session entry comes before the session's first event, and a visitor who sent nothing is a leaver
+			const opts: Opts = {
+				steps: [{ kind: "session", dimension: "utmSource", value: "twitter" }, page("/")],
+				keyBy: "visitor",
+				windowSeconds: 3_600,
+			}
+			expect(counts(ENTRIES, opts)).toEqual([2, 1])
+			expect(sqlLeavers(db, ENTRIES.orgId, opts)).toEqual([[2, "", 1]])
+		}
+
+		// steps done before the first one do not count
 		expect(counts(caseDataset("outOfOrder"), byUser([ev("start"), ev("middle"), ev("finish")]))).toEqual([
 			2, 1, 1,
 		])
-	})
 
-	test("thousands of repeats of one event stay cheap to walk", () => {
-		const opts = byUser([ev("search"), ev("search"), ev("search"), ev("checkout")])
-		expect(counts(caseDataset("heavyRepeats"), opts)).toEqual([1, 1, 1, 1])
-		// The earliest attempt that still fits the hour starts 3,600 s before the checkout:
-		// three searches a second apart, then the wait for the checkout.
-		expect(sqlTiming(db, "case_heavyRepeats", opts)).toEqual([
-			{ step: 2, ...both(1_000), ...sinceStart(1_000) },
-			{ step: 3, ...both(1_000), ...sinceStart(2_000) },
-			{ step: 4, ...both(3_598_000), ...sinceStart(3_600_000) },
-		])
+		{
+			// thousands of repeats of one event stay cheap to walk
+			const opts = byUser([ev("search"), ev("search"), ev("search"), ev("checkout")])
+			expect(counts(caseDataset("heavyRepeats"), opts)).toEqual([1, 1, 1, 1])
+			// The earliest attempt that still fits the hour starts 3,600 s before the checkout:
+			// three searches a second apart, then the wait for the checkout.
+			expect(sqlTiming(db, "case_heavyRepeats", opts)).toEqual([
+				{ step: 2, ...both(1_000), ...sinceStart(1_000) },
+				{ step: 3, ...both(1_000), ...sinceStart(2_000) },
+				{ step: 4, ...both(3_598_000), ...sinceStart(3_600_000) },
+			])
+		}
 	})
 
 	test("quotes, backslashes and non-Latin names match literally", () => {
@@ -567,9 +572,8 @@ describeWithChdb("product event funnels over example products", () => {
 		const quoted = 'it\'s "quoted" \\ back'
 		expect(counts(dataset, byUser([ev(quoted), ev("bestellt · 注文 🎉")]))).toEqual([2, 1])
 		expect(counts(dataset, byUser([ev(quoted, { "plan's": "pro' OR '1'='1" })]))).toEqual([1])
-	})
 
-	test("a campaign visit stitches to the signup in a later session and the server-side plan", () => {
+		// a campaign visit stitches to the signup in a later session and the server-side plan
 		const steps: ReadonlyArray<CH.FunnelStep> = [
 			{ kind: "session", dimension: "utmSource", value: "twitter" },
 			ev("signup_started"),
@@ -583,9 +587,8 @@ describeWithChdb("product event funnels over example products", () => {
 		expect(
 			counts(ACQUISITION, { steps, keyBy: "person", windowSeconds: week, filters: { country: "DE" } }),
 		).toEqual([1, 1, 1])
-	})
 
-	test("the event list counts a visitor who signs in as one person", () => {
+		// the event list counts a visitor who signs in as one person
 		// Ann, Bob and Cy viewed a page, Ann once anonymous and once signed in. The plan came from the backend.
 		expect(sqlEventPersons(db, ACQUISITION.orgId)).toEqual({
 			$pageview: 3,
@@ -881,15 +884,15 @@ describeWithChdb("product event funnels over example products", () => {
 		},
 	]
 
-	for (const breakdown of BREAKDOWNS) {
-		test(`breakdown: ${breakdown.name}`, () => {
+	test("attributes funnels across breakdowns", () => {
+		for (const breakdown of BREAKDOWNS) {
 			const expected = referenceBreakdown(breakdown.dataset, breakdown.opts)
 			expect(expected.length).toBeGreaterThan(1)
 			expect(sqlBreakdown(db, breakdown.dataset.orgId, breakdown.opts)).toEqual(
 				Arr.map(expected, ([group, groupCounts]) => [group, [...groupCounts]] as const),
 			)
-		})
-	}
+		}
+	})
 
 	test(
 		"random small histories agree with the reference under every key and window",
@@ -922,21 +925,22 @@ describeWithChdb("product event funnels over example products", () => {
 	})
 
 	test("an excluded event between two steps drops the attempt, and only between them", () => {
-		const funnel = (exclusions: Opts["exclusions"]): Opts => ({
-			steps: [ev("cart"), ev("address"), ev("pay")],
-			keyBy: "user",
-			windowSeconds: 3_600,
-			...(exclusions === undefined ? undefined : { exclusions }),
-		})
-		// `clean` goes straight through; `left` opens support between address and pay;
-		// `early` opens it between cart and address and then finishes.
-		expect(counts(EXCLUSIONS, funnel(undefined))).toEqual([3, 3, 3])
-		expect(counts(EXCLUSIONS, funnel([excluding("support_opened")]))).toEqual([3, 2, 1])
-		expect(counts(EXCLUSIONS, funnel([excluding("support_opened", 2, 3)]))).toEqual([3, 3, 2])
-		expect(counts(EXCLUSIONS, funnel([excluding("support_opened", 1, 2)]))).toEqual([3, 2, 2])
-	})
+		{
+			const funnel = (exclusions: Opts["exclusions"]): Opts => ({
+				steps: [ev("cart"), ev("address"), ev("pay")],
+				keyBy: "user",
+				windowSeconds: 3_600,
+				...(exclusions === undefined ? undefined : { exclusions }),
+			})
+			// `clean` goes straight through; `left` opens support between address and pay;
+			// `early` opens it between cart and address and then finishes.
+			expect(counts(EXCLUSIONS, funnel(undefined))).toEqual([3, 3, 3])
+			expect(counts(EXCLUSIONS, funnel([excluding("support_opened")]))).toEqual([3, 2, 1])
+			expect(counts(EXCLUSIONS, funnel([excluding("support_opened", 2, 3)]))).toEqual([3, 3, 2])
+			expect(counts(EXCLUSIONS, funnel([excluding("support_opened", 1, 2)]))).toEqual([3, 2, 2])
+		}
 
-	test("a dropped attempt can still convert from a step the exclusion did not cover", () => {
+		// a dropped attempt can still convert from a step the exclusion did not cover
 		// address, support, address again, pay: the second address is after the excluded event.
 		expect(
 			counts(RETRY, {
@@ -955,50 +959,51 @@ describeWithChdb("product event funnels over example products", () => {
 				exclusions: [excluding("support_opened")],
 			}),
 		).toEqual([1, 1, 0])
-	})
 
-	test("the row that reaches a bound is that step, not an excluded event", () => {
-		const funnel = (exclusions: Opts["exclusions"]): Opts => ({
-			steps: [ev("cart"), ev("address"), ev("pay")],
-			keyBy: "user",
-			windowSeconds: 3_600,
-			...(exclusions === undefined ? undefined : { exclusions }),
-		})
-		expect(counts(BOUNDS, funnel(undefined))).toEqual([4, 4, 4])
-		// No return to the cart before paying. `back` returns before the address and its second
-		// cart is a fresh attempt that converts; `restarted` returns after it, and that attempt
-		// has no address.
-		expect(counts(BOUNDS, funnel([excluding("cart")]))).toEqual([4, 4, 3])
-		// No pay between the cart and the address: `paidEarly` has no other cart to start from.
-		expect(counts(BOUNDS, funnel([excluding("pay", 1, 2)]))).toEqual([4, 3, 3])
-		// A pay anywhere before the final pay: the final pay itself is the `before` bound.
-		expect(counts(BOUNDS, funnel([excluding("pay")]))).toEqual([4, 3, 3])
-		Arr.forEach([[excluding("cart")], [excluding("pay", 1, 2)], [excluding("pay")]], (exclusions) =>
-			expect(counts(BOUNDS, funnel(exclusions))).toEqual([
-				...referenceFunnel(BOUNDS, funnel(exclusions)),
-			]),
-		)
-	})
-
-	test("a row read only for an exclusion does not name the person's breakdown group", () => {
-		const opts = {
-			steps: [ev("cart"), ev("pay")],
-			keyBy: "user",
-			windowSeconds: 3_600,
-			exclusions: [excluding("support_opened")],
-			breakdownBy: "attribute:plan",
-		} as const
-		// ann's earliest row is the support ticket on `free`; her funnel rows are `pro`.
-		expect(sqlBreakdown(db, EXCLUDED_GROUP.orgId, opts)).toEqual([
-			["free", [1, 1]],
-			["pro", [1, 1]],
-		])
-		expect(sqlBreakdown(db, EXCLUDED_GROUP.orgId, opts)).toEqual(
-			Arr.map(
-				referenceBreakdown(EXCLUDED_GROUP, opts),
-				([group, groupCounts]) => [group, [...groupCounts]] as const,
-			),
-		)
+		{
+			// the row that reaches a bound is that step, not an excluded event
+			const funnel = (exclusions: Opts["exclusions"]): Opts => ({
+				steps: [ev("cart"), ev("address"), ev("pay")],
+				keyBy: "user",
+				windowSeconds: 3_600,
+				...(exclusions === undefined ? undefined : { exclusions }),
+			})
+			expect(counts(BOUNDS, funnel(undefined))).toEqual([4, 4, 4])
+			// No return to the cart before paying. `back` returns before the address and its second
+			// cart is a fresh attempt that converts; `restarted` returns after it, and that attempt
+			// has no address.
+			expect(counts(BOUNDS, funnel([excluding("cart")]))).toEqual([4, 4, 3])
+			// No pay between the cart and the address: `paidEarly` has no other cart to start from.
+			expect(counts(BOUNDS, funnel([excluding("pay", 1, 2)]))).toEqual([4, 3, 3])
+			// A pay anywhere before the final pay: the final pay itself is the `before` bound.
+			expect(counts(BOUNDS, funnel([excluding("pay")]))).toEqual([4, 3, 3])
+			Arr.forEach([[excluding("cart")], [excluding("pay", 1, 2)], [excluding("pay")]], (exclusions) =>
+				expect(counts(BOUNDS, funnel(exclusions))).toEqual([
+					...referenceFunnel(BOUNDS, funnel(exclusions)),
+				]),
+			)
+		}
+		{
+			// a row read only for an exclusion does not name the person's breakdown group
+			const opts = {
+				steps: [ev("cart"), ev("pay")],
+				keyBy: "user",
+				windowSeconds: 3_600,
+				exclusions: [excluding("support_opened")],
+				breakdownBy: "attribute:plan",
+			} as const
+			// ann's earliest row is the support ticket on `free`; her funnel rows are `pro`.
+			expect(sqlBreakdown(db, EXCLUDED_GROUP.orgId, opts)).toEqual([
+				["free", [1, 1]],
+				["pro", [1, 1]],
+			])
+			expect(sqlBreakdown(db, EXCLUDED_GROUP.orgId, opts)).toEqual(
+				Arr.map(
+					referenceBreakdown(EXCLUDED_GROUP, opts),
+					([group, groupCounts]) => [group, [...groupCounts]] as const,
+				),
+			)
+		}
 	})
 
 	test("rejects an exclusion that is not between two steps, and details with any", () => {

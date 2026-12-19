@@ -66,9 +66,10 @@ describe("discord identity authorize URL", () => {
 	})
 })
 
-describe("discord identity callback", () => {
-	it.effect("reads the account from the grant, not from the callback's parameters", () =>
-		Effect.gen(function* () {
+it.effect("discord identity callback", () =>
+	Effect.gen(function* () {
+		{
+			// reads the account from the grant, not from the callback's parameters
 			const seen: Array<string> = []
 			const result = yield* completeWith(
 				// A forged id on the callback must not be what gets stored.
@@ -79,39 +80,33 @@ describe("discord identity callback", () => {
 			assert.deepStrictEqual(result, { externalUserId: "1122334455667788990", displayName: "Ada" })
 			// The lookup is authenticated with the token the exchange returned.
 			assert.deepStrictEqual(seen, ["Bearer at-1"])
-		}),
-	)
-
-	it.effect("falls back to the username when the account set no display name", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// falls back to the username when the account set no display name
 			const result = yield* completeWith(
 				new URLSearchParams({ code: "c1" }),
 				discordFetch({ id: "1122334455667788990", global_name: null, username: "ada_l" }),
 			)
 
 			assert.deepStrictEqual(result, { externalUserId: "1122334455667788990", displayName: "ada_l" })
-		}),
-	)
-
-	it.effect("fails rather than linking when Discord will not say who it is", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails rather than linking when Discord will not say who it is
 			const failure = yield* completeWith(
 				new URLSearchParams({ code: "c1" }),
 				discordFetch({ message: "401: Unauthorized" }, { userStatus: 401 }),
 			).pipe(Effect.flip)
 
 			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatIdentityFailed")
-		}),
-	)
-
-	it.effect("refuses a callback that carries no code", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a callback that carries no code
 			const failure = yield* completeWith(
 				new URLSearchParams({ error: "access_denied" }),
 				discordFetch({}),
 			).pipe(Effect.flip)
 
 			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatIdentityFailed")
-		}),
-	)
-})
+		}
+	}),
+)

@@ -195,255 +195,266 @@ const createHttp = (name: string, extra: { readonly failuresToDown?: number; rea
 	})
 
 describe("UptimeMonitorsService", () => {
-	it.effect("creates, lists, updates, pauses, resumes and deletes a monitor", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const created = yield* createHttp("API health")
-			assert.strictEqual(created.state.status, "pending")
-			assert.strictEqual(created.failuresToDown, 2)
-			assert.isNull(created.heartbeatUrl)
-			const other = yield* createHttp("Elsewhere", { orgId: OTHER_ORG })
+	it.effect("creates, lists, updates, pauses, resumes and deletes a monitor", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const created = yield* createHttp("API health")
+					assert.strictEqual(created.state.status, "pending")
+					assert.strictEqual(created.failuresToDown, 2)
+					assert.isNull(created.heartbeatUrl)
+					const other = yield* createHttp("Elsewhere", { orgId: OTHER_ORG })
 
-			const listed = yield* service.list(ORG)
-			assert.deepStrictEqual(
-				Arr.map(listed, (monitor) => monitor.name),
-				["API health"],
-			)
+					const listed = yield* service.list(ORG)
+					assert.deepStrictEqual(
+						Arr.map(listed, (monitor) => monitor.name),
+						["API health"],
+					)
 
-			const renamed = yield* service.update(ORG, created.id, {
-				name: "API",
-				failuresToDown: 3,
-				updatedBy: USER,
-			})
-			assert.strictEqual(renamed.name, "API")
-			assert.strictEqual(renamed.failuresToDown, 3)
+					const renamed = yield* service.update(ORG, created.id, {
+						name: "API",
+						failuresToDown: 3,
+						updatedBy: USER,
+					})
+					assert.strictEqual(renamed.name, "API")
+					assert.strictEqual(renamed.failuresToDown, 3)
 
-			const paused = yield* service.update(ORG, created.id, { enabled: false, updatedBy: USER })
-			assert.isFalse(paused.enabled)
-			assert.strictEqual(paused.state.status, "paused")
-			// The scraper stops probing a paused monitor; other orgs' monitors are unaffected.
-			const targets = yield* service.listProbeTargets
-			assert.deepStrictEqual(
-				Arr.map(targets, (target) => target.id),
-				[other.id],
-			)
+					const paused = yield* service.update(ORG, created.id, { enabled: false, updatedBy: USER })
+					assert.isFalse(paused.enabled)
+					assert.strictEqual(paused.state.status, "paused")
+					// The scraper stops probing a paused monitor; other orgs' monitors are unaffected.
+					const targets = yield* service.listProbeTargets
+					assert.deepStrictEqual(
+						Arr.map(targets, (target) => target.id),
+						[other.id],
+					)
 
-			const resumed = yield* service.update(ORG, created.id, { enabled: true, updatedBy: USER })
-			assert.strictEqual(resumed.state.status, "pending")
+					const resumed = yield* service.update(ORG, created.id, { enabled: true, updatedBy: USER })
+					assert.strictEqual(resumed.state.status, "pending")
 
-			assert.strictEqual(yield* service.delete(ORG, created.id), created.id)
-			const gone = yield* Effect.exit(service.get(ORG, created.id))
-			assert.isTrue(Exit.isFailure(gone))
-			const again = yield* Effect.flip(service.delete(ORG, created.id))
-			assert.strictEqual(again._tag, "@maple/http/errors/UptimeMonitorNotFoundError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.strictEqual(yield* service.delete(ORG, created.id), created.id)
+					const gone = yield* Effect.exit(service.get(ORG, created.id))
+					assert.isTrue(Exit.isFailure(gone))
+					const again = yield* Effect.flip(service.delete(ORG, created.id))
+					assert.strictEqual(again._tag, "@maple/http/errors/UptimeMonitorNotFoundError")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses configs that do not match the kind or reach private hosts
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const attempt = (kind: "http" | "tcp" | "dns", monitorConfig: UptimeMonitorConfig) =>
+						Effect.flip(
+							service.create(ORG, { name: "x", kind, config: monitorConfig, createdBy: USER }),
+						)
 
-	it.effect("refuses configs that do not match the kind or reach private hosts", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const attempt = (kind: "http" | "tcp" | "dns", monitorConfig: UptimeMonitorConfig) =>
-				Effect.flip(service.create(ORG, { name: "x", kind, config: monitorConfig, createdBy: USER }))
+					const mismatch = yield* attempt("tcp", httpConfig())
+					assert.strictEqual(mismatch._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					const privateUrl = yield* attempt("http", httpConfig("http://169.254.169.254/latest"))
+					assert.strictEqual(privateUrl._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					const privateTcp = yield* attempt("tcp", {
+						_tag: "tcp",
+						host: "10.0.0.5",
+						port: 5432,
+						timeoutMs: 5000,
+					})
+					assert.strictEqual(privateTcp._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					const localDns = yield* attempt("dns", {
+						_tag: "dns",
+						hostname: "db.internal",
+						recordType: "A",
+						timeoutMs: 5000,
+					})
+					assert.strictEqual(localDns._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					assert.deepStrictEqual(yield* service.list(ORG), [])
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// folds a retried batch in order: a renewal before a failure is kept
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const monitor = yield* createHttp("API")
+					const expiring = { expiresAt: 1_000_000, subject: "api.example.com", issuer: "R11" }
+					const renewed = { ...expiring, expiresAt: 9_000_000 }
+					yield* service.recordChecks([yield* current(monitor.id, 1_000, true, expiring)])
+					// The API was away: a renewal and then a refused connection arrive together.
+					yield* service.recordChecks([
+						yield* current(monitor.id, 2_000, true, renewed),
+						report(monitor.id, 3_000, false),
+					])
+					const read = yield* service.get(ORG, monitor.id)
+					assert.deepStrictEqual(read.state.lastCheck?.certificate, renewed)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
-			const mismatch = yield* attempt("tcp", httpConfig())
-			assert.strictEqual(mismatch._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			const privateUrl = yield* attempt("http", httpConfig("http://169.254.169.254/latest"))
-			assert.strictEqual(privateUrl._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			const privateTcp = yield* attempt("tcp", {
-				_tag: "tcp",
-				host: "10.0.0.5",
-				port: 5432,
-				timeoutMs: 5000,
-			})
-			assert.strictEqual(privateTcp._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			const localDns = yield* attempt("dns", {
-				_tag: "dns",
-				hostname: "db.internal",
-				recordType: "A",
-				timeoutMs: 5000,
-			})
-			assert.strictEqual(localDns._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			assert.deepStrictEqual(yield* service.list(ORG), [])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+	it.effect("goes down after failures_to_down failures in a row and recovers on a success", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const monitor = yield* createHttp("API", { failuresToDown: 2 })
 
-	it.effect("folds a retried batch in order: a renewal before a failure is kept", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const monitor = yield* createHttp("API")
-			const expiring = { expiresAt: 1_000_000, subject: "api.example.com", issuer: "R11" }
-			const renewed = { ...expiring, expiresAt: 9_000_000 }
-			yield* service.recordChecks([yield* current(monitor.id, 1_000, true, expiring)])
-			// The API was away: a renewal and then a refused connection arrive together.
-			yield* service.recordChecks([
-				yield* current(monitor.id, 2_000, true, renewed),
-				report(monitor.id, 3_000, false),
-			])
-			const read = yield* service.get(ORG, monitor.id)
-			assert.deepStrictEqual(read.state.lastCheck?.certificate, renewed)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					// One failure is not enough to go down.
+					assert.strictEqual(yield* service.recordChecks([report(monitor.id, 1_000, false)]), 1)
+					const once = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(once.state.status, "pending")
+					assert.strictEqual(once.state.consecutiveFailures, 1)
 
-	it.effect("goes down after failures_to_down failures in a row and recovers on a success", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const monitor = yield* createHttp("API", { failuresToDown: 2 })
+					yield* service.recordChecks([report(monitor.id, 2_000, false)])
+					const down = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(down.state.status, "down")
+					assert.strictEqual(down.state.statusChangedAt, 2_000)
+					assert.strictEqual(down.state.lastCheck?.error, "Status 503, expected 2xx")
 
-			// One failure is not enough to go down.
-			assert.strictEqual(yield* service.recordChecks([report(monitor.id, 1_000, false)]), 1)
-			const once = yield* service.get(ORG, monitor.id)
-			assert.strictEqual(once.state.status, "pending")
-			assert.strictEqual(once.state.consecutiveFailures, 1)
+					yield* service.recordChecks([report(monitor.id, 3_000, true)])
+					const up = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(up.state.status, "up")
+					assert.strictEqual(up.state.consecutiveFailures, 0)
+					assert.strictEqual(up.state.statusChangedAt, 3_000)
+					assert.deepStrictEqual(
+						Arr.map(up.state.recent, (check) => [check.at, check.ok]),
+						[
+							[1_000, false],
+							[2_000, false],
+							[3_000, true],
+						],
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// applies both of two pings that race, and none to a monitor paused mid-ping
+				const testDb = freshDb()
 
-			yield* service.recordChecks([report(monitor.id, 2_000, false)])
-			const down = yield* service.get(ORG, monitor.id)
-			assert.strictEqual(down.state.status, "down")
-			assert.strictEqual(down.state.statusChangedAt, 2_000)
-			assert.strictEqual(down.state.lastCheck?.error, "Status 503, expected 2xx")
+				const racing = yield* racingDatabase(testDb)
+				const program = Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const monitor = yield* service.create(ORG, {
+						name: "nightly backup",
+						kind: "heartbeat",
+						config: heartbeatConfig,
+						createdBy: USER,
+					})
+					const url = monitor.heartbeatUrl ?? ""
+					const token = tokenOf(url)
+					// Another ping lands between this ping's read (call 1) and write (call 2).
+					yield* racing.arm(2, Effect.orDie(service.recordPing(token, true)))
+					yield* service.recordPing(token, true)
+					const both = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(both.state.status, "up")
+					assert.strictEqual(both.state.consecutiveSuccesses, 2)
+					assert.strictEqual(both.state.recent.length, 2)
 
-			yield* service.recordChecks([report(monitor.id, 3_000, true)])
-			const up = yield* service.get(ORG, monitor.id)
-			assert.strictEqual(up.state.status, "up")
-			assert.strictEqual(up.state.consecutiveFailures, 0)
-			assert.strictEqual(up.state.statusChangedAt, 3_000)
-			assert.deepStrictEqual(
-				Arr.map(up.state.recent, (check) => [check.at, check.ok]),
-				[
-					[1_000, false],
-					[2_000, false],
-					[3_000, true],
-				],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("applies both of two pings that race, and none to a monitor paused mid-ping", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const racing = yield* racingDatabase(testDb)
-			const program = Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* service.create(ORG, {
-					name: "nightly backup",
-					kind: "heartbeat",
-					config: heartbeatConfig,
-					createdBy: USER,
+					// A pause between the read and the write: the ping is not applied.
+					yield* racing.arm(
+						2,
+						Effect.asVoid(
+							Effect.orDie(
+								service.update(ORG, monitor.id, { enabled: false, updatedBy: USER }),
+							),
+						),
+					)
+					const refused = yield* Effect.flip(service.recordPing(token, false))
+					assert.strictEqual(refused._tag, "@maple/backend/uptime/HeartbeatNotFound")
+					const paused = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(paused.state.status, "paused")
+					assert.strictEqual(paused.state.recent.length, 2)
 				})
-				const url = monitor.heartbeatUrl ?? ""
-				const token = tokenOf(url)
-				// Another ping lands between this ping's read (call 1) and write (call 2).
-				yield* racing.arm(2, Effect.orDie(service.recordPing(token, true)))
-				yield* service.recordPing(token, true)
-				const both = yield* service.get(ORG, monitor.id)
-				assert.strictEqual(both.state.status, "up")
-				assert.strictEqual(both.state.consecutiveSuccesses, 2)
-				assert.strictEqual(both.state.recent.length, 2)
+				yield* program.pipe(Effect.provide(makeLayer(testDb, { database: racing.layer })))
+			}
+			{
+				// refuses to send hidden header values to a URL on a new origin
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const monitor = yield* service.create(ORG, {
+						name: "API",
+						kind: "http",
+						config: httpConfig(undefined, { headers: { Authorization: "Bearer secret" } }),
+						createdBy: USER,
+					})
+					const redacted = { Authorization: "[redacted]" }
+					const moved = yield* Effect.flip(
+						service.update(ORG, monitor.id, {
+							updatedBy: USER,
+							config: httpConfig("https://elsewhere.example.net/health", { headers: redacted }),
+						}),
+					)
+					assert.strictEqual(moved._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					assert.include(moved.message, "re-enter the header values")
 
-				// A pause between the read and the write: the ping is not applied.
-				yield* racing.arm(
-					2,
-					Effect.asVoid(
-						Effect.orDie(service.update(ORG, monitor.id, { enabled: false, updatedBy: USER })),
-					),
-				)
-				const refused = yield* Effect.flip(service.recordPing(token, false))
-				assert.strictEqual(refused._tag, "@maple/backend/uptime/HeartbeatNotFound")
-				const paused = yield* service.get(ORG, monitor.id)
-				assert.strictEqual(paused.state.status, "paused")
-				assert.strictEqual(paused.state.recent.length, 2)
-			})
-			yield* program.pipe(Effect.provide(makeLayer(testDb, { database: racing.layer })))
-		})
-	})
+					// Same origin keeps the stored value; a new origin with fresh values is fine.
+					const samePath = yield* service.update(ORG, monitor.id, {
+						updatedBy: USER,
+						config: httpConfig("https://status.example.com/v2/health", { headers: redacted }),
+					})
+					assert.deepStrictEqual(samePath.config._tag === "http" ? samePath.config.headers : null, {
+						Authorization: "Bearer secret",
+					})
+					const reentered = yield* service.update(ORG, monitor.id, {
+						updatedBy: USER,
+						config: httpConfig("https://elsewhere.example.net/health", {
+							headers: { Authorization: "Bearer other" },
+						}),
+					})
+					assert.strictEqual(
+						reentered.config._tag === "http" ? reentered.config.url : null,
+						"https://elsewhere.example.net/health",
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
-	it.effect("refuses to send hidden header values to a URL on a new origin", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const monitor = yield* service.create(ORG, {
-				name: "API",
-				kind: "http",
-				config: httpConfig(undefined, { headers: { Authorization: "Bearer secret" } }),
-				createdBy: USER,
-			})
-			const redacted = { Authorization: "[redacted]" }
-			const moved = yield* Effect.flip(
-				service.update(ORG, monitor.id, {
-					updatedBy: USER,
-					config: httpConfig("https://elsewhere.example.net/health", { headers: redacted }),
-				}),
-			)
-			assert.strictEqual(moved._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			assert.include(moved.message, "re-enter the header values")
+	it.effect("records heartbeat pings by token", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const monitor = yield* service.create(ORG, {
+						name: "nightly backup",
+						kind: "heartbeat",
+						config: heartbeatConfig,
+						createdBy: USER,
+					})
+					const url = monitor.heartbeatUrl ?? ""
+					assert.match(url, /^https:\/\/api\.maple\.test\/hb\/[A-Za-z0-9_-]{22,}$/u)
+					const token = tokenOf(url)
+					assert.deepStrictEqual(yield* service.listProbeTargets, [])
 
-			// Same origin keeps the stored value; a new origin with fresh values is fine.
-			const samePath = yield* service.update(ORG, monitor.id, {
-				updatedBy: USER,
-				config: httpConfig("https://status.example.com/v2/health", { headers: redacted }),
-			})
-			assert.deepStrictEqual(samePath.config._tag === "http" ? samePath.config.headers : null, {
-				Authorization: "Bearer secret",
-			})
-			const reentered = yield* service.update(ORG, monitor.id, {
-				updatedBy: USER,
-				config: httpConfig("https://elsewhere.example.net/health", {
-					headers: { Authorization: "Bearer other" },
-				}),
-			})
-			assert.strictEqual(
-				reentered.config._tag === "http" ? reentered.config.url : null,
-				"https://elsewhere.example.net/health",
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					yield* service.recordPing(token, true)
+					const up = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(up.state.status, "up")
+					assert.isNotNull(up.state.lastPingAt)
 
-	it.effect("records heartbeat pings by token", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const monitor = yield* service.create(ORG, {
-				name: "nightly backup",
-				kind: "heartbeat",
-				config: heartbeatConfig,
-				createdBy: USER,
-			})
-			const url = monitor.heartbeatUrl ?? ""
-			assert.match(url, /^https:\/\/api\.maple\.test\/hb\/[A-Za-z0-9_-]{22,}$/u)
-			const token = tokenOf(url)
-			assert.deepStrictEqual(yield* service.listProbeTargets, [])
+					yield* service.recordPing(token, false)
+					const down = yield* service.get(ORG, monitor.id)
+					assert.strictEqual(down.state.status, "down")
+					assert.strictEqual(down.state.consecutiveFailures, 1)
+					assert.deepStrictEqual(
+						Arr.map(down.state.recent, (check) => check.ok),
+						[true, false],
+					)
 
-			yield* service.recordPing(token, true)
-			const up = yield* service.get(ORG, monitor.id)
-			assert.strictEqual(up.state.status, "up")
-			assert.isNotNull(up.state.lastPingAt)
+					const unknown = yield* Effect.flip(service.recordPing("not-a-real-token-000000", true))
+					assert.strictEqual(unknown._tag, "@maple/backend/uptime/HeartbeatNotFound")
 
-			yield* service.recordPing(token, false)
-			const down = yield* service.get(ORG, monitor.id)
-			assert.strictEqual(down.state.status, "down")
-			assert.strictEqual(down.state.consecutiveFailures, 1)
-			assert.deepStrictEqual(
-				Arr.map(down.state.recent, (check) => check.ok),
-				[true, false],
-			)
+					yield* service.update(ORG, monitor.id, { enabled: false, updatedBy: USER })
+					const paused = yield* Effect.flip(service.recordPing(token, true))
+					assert.strictEqual(paused._tag, "@maple/backend/uptime/HeartbeatNotFound")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// checks the plan's limit against the org's monitor count and meters creates and deletes
+				const testDb = freshDb()
 
-			const unknown = yield* Effect.flip(service.recordPing("not-a-real-token-000000", true))
-			assert.strictEqual(unknown._tag, "@maple/backend/uptime/HeartbeatNotFound")
-
-			yield* service.update(ORG, monitor.id, { enabled: false, updatedBy: USER })
-			const paused = yield* Effect.flip(service.recordPing(token, true))
-			assert.strictEqual(paused._tag, "@maple/backend/uptime/HeartbeatNotFound")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect(
-		"checks the plan's limit against the org's monitor count and meters creates and deletes",
-		() => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
 				const seen = yield* Ref.make<ReadonlyArray<string>>([])
 				const allowance: UptimeMonitorAllowanceApi = {
 					limit: () =>
@@ -474,126 +485,153 @@ describe("UptimeMonitorsService", () => {
 					),
 				)
 				assert.deepStrictEqual(yield* Ref.get(seen), ["limit", "track:1", "limit", "track:-1"])
-			})
-		},
+			}
+			{
+				// lets only one of two concurrent creates take the plan's last slot
+				const testDb = freshDb()
+				const allowance = Layer.succeed(UptimeMonitorAllowance, {
+					limit: () => Effect.succeedSome(1),
+					track: () => Effect.void,
+				})
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const results = yield* Effect.all(
+						[Effect.result(createHttp("first")), Effect.result(createHttp("second"))],
+						{ concurrency: 2 },
+					)
+					assert.strictEqual(Arr.filter(results, Result.isSuccess).length, 1)
+					const refused = Arr.findFirst(results, Result.isFailure)
+					assert.strictEqual(
+						Option.match(refused, {
+							onNone: () => null,
+							onSome: (failed) => failed.failure._tag,
+						}),
+						"@maple/http/errors/UptimeMonitorLimitReachedError",
+					)
+					assert.strictEqual((yield* service.list(ORG)).length, 1)
+				}).pipe(Effect.provide(makeLayer(testDb, { allowance })))
+			}
+		}),
 	)
 
-	it.effect("lets only one of two concurrent creates take the plan's last slot", () => {
-		const testDb = freshDb()
-		const allowance = Layer.succeed(UptimeMonitorAllowance, {
-			limit: () => Effect.succeedSome(1),
-			track: () => Effect.void,
-		})
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const results = yield* Effect.all(
-				[Effect.result(createHttp("first")), Effect.result(createHttp("second"))],
-				{ concurrency: 2 },
-			)
-			assert.strictEqual(Arr.filter(results, Result.isSuccess).length, 1)
-			const refused = Arr.findFirst(results, Result.isFailure)
-			assert.strictEqual(
-				Option.match(refused, { onNone: () => null, onSome: (failed) => failed.failure._tag }),
-				"@maple/http/errors/UptimeMonitorLimitReachedError",
-			)
-			assert.strictEqual((yield* service.list(ORG)).length, 1)
-		}).pipe(Effect.provide(makeLayer(testDb, { allowance })))
-	})
+	it.effect("counts a billing org's members against its one allowance", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const capsRead: Array<string> = []
+				const allowance = Layer.succeed(UptimeMonitorAllowance, {
+					limit: (customerId) =>
+						Effect.sync(() => {
+							capsRead.push(customerId)
+							return Option.some(2)
+						}),
+					track: () => Effect.void,
+				})
+				yield* Effect.gen(function* () {
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user', now())",
+							[OTHER_ORG, ORG],
+						),
+					)
+					yield* createHttp("payer's")
+					yield* createHttp("member's", { orgId: OTHER_ORG })
+					// The pool is full from either side.
+					const fromMember = yield* Effect.result(
+						createHttp("member's second", { orgId: OTHER_ORG }),
+					)
+					const fromPayer = yield* Effect.result(createHttp("payer's second"))
+					assert.deepStrictEqual(
+						Arr.map([fromMember, fromPayer], (result) =>
+							Result.isFailure(result) ? result.failure._tag : "created",
+						),
+						[
+							"@maple/http/errors/UptimeMonitorLimitReachedError",
+							"@maple/http/errors/UptimeMonitorLimitReachedError",
+						],
+					)
+					// Every create, the member's too, is capped by the plan of the org that pays.
+					assert.deepStrictEqual(capsRead, [ORG, ORG, ORG, ORG])
+				}).pipe(Effect.provide(makeLayer(testDb, { allowance })))
+			}
+			{
+				// meters a member's monitors to the org that pays for it
+				const testDb = freshDb()
+				const metered: Array<string> = []
+				const allowance = Layer.succeed(UptimeMonitorAllowance, {
+					limit: () => Effect.succeed(Option.none<number>()),
+					track: (customerId, _monitorId, delta) =>
+						Effect.sync(() => void metered.push(`${customerId}:${delta}`)),
+				})
+				yield* Effect.gen(function* () {
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user', now())",
+							[OTHER_ORG, ORG],
+						),
+					)
+					const service = yield* UptimeMonitorsService
+					const created = yield* createHttp("member's", { orgId: OTHER_ORG })
+					yield* service.delete(OTHER_ORG, created.id)
+					const own = yield* createHttp("payer's own")
+					yield* service.delete(ORG, own.id)
+					assert.deepStrictEqual(metered, [`${ORG}:1`, `${ORG}:-1`, `${ORG}:1`, `${ORG}:-1`])
+				}).pipe(Effect.provide(makeLayer(testDb, { allowance })))
+			}
+			{
+				// tests an HTTP config against its assertions
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const result = yield* service.testHttp(httpConfig())
+					assert.isFalse(result.ok)
+					assert.strictEqual(result.statusCode, 503)
+					assert.strictEqual(result.failedAssertion, "Status 503, expected 2xx")
+					assert.strictEqual(result.bodyPrefix, Str.repeat(2048)("x"))
+					assert.isTrue(result.bodyTruncated)
 
-	it.effect("counts a billing org's members against its one allowance", () => {
-		const testDb = freshDb()
-		const capsRead: Array<string> = []
-		const allowance = Layer.succeed(UptimeMonitorAllowance, {
-			limit: (customerId) =>
-				Effect.sync(() => {
-					capsRead.push(customerId)
-					return Option.some(2)
-				}),
-			track: () => Effect.void,
-		})
-		return Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user', now())",
-					[OTHER_ORG, ORG],
-				),
-			)
-			yield* createHttp("payer's")
-			yield* createHttp("member's", { orgId: OTHER_ORG })
-			// The pool is full from either side.
-			const fromMember = yield* Effect.result(createHttp("member's second", { orgId: OTHER_ORG }))
-			const fromPayer = yield* Effect.result(createHttp("payer's second"))
-			assert.deepStrictEqual(
-				Arr.map([fromMember, fromPayer], (result) =>
-					Result.isFailure(result) ? result.failure._tag : "created",
-				),
-				[
-					"@maple/http/errors/UptimeMonitorLimitReachedError",
-					"@maple/http/errors/UptimeMonitorLimitReachedError",
-				],
-			)
-			// Every create, the member's too, is capped by the plan of the org that pays.
-			assert.deepStrictEqual(capsRead, [ORG, ORG, ORG, ORG])
-		}).pipe(Effect.provide(makeLayer(testDb, { allowance })))
-	})
-
-	it.effect("meters a member's monitors to the org that pays for it", () => {
-		const testDb = freshDb()
-		const metered: Array<string> = []
-		const allowance = Layer.succeed(UptimeMonitorAllowance, {
-			limit: () => Effect.succeed(Option.none<number>()),
-			track: (customerId, _monitorId, delta) =>
-				Effect.sync(() => void metered.push(`${customerId}:${delta}`)),
-		})
-		return Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user', now())",
-					[OTHER_ORG, ORG],
-				),
-			)
-			const service = yield* UptimeMonitorsService
-			const created = yield* createHttp("member's", { orgId: OTHER_ORG })
-			yield* service.delete(OTHER_ORG, created.id)
-			const own = yield* createHttp("payer's own")
-			yield* service.delete(ORG, own.id)
-			assert.deepStrictEqual(metered, [`${ORG}:1`, `${ORG}:-1`, `${ORG}:1`, `${ORG}:-1`])
-		}).pipe(Effect.provide(makeLayer(testDb, { allowance })))
-	})
-
-	it.effect("tests an HTTP config against its assertions", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const result = yield* service.testHttp(httpConfig())
-			assert.isFalse(result.ok)
-			assert.strictEqual(result.statusCode, 503)
-			assert.strictEqual(result.failedAssertion, "Status 503, expected 2xx")
-			assert.strictEqual(result.bodyPrefix, Str.repeat(2048)("x"))
-			assert.isTrue(result.bodyTruncated)
-
-			const tcp = yield* Effect.flip(
-				service.testHttp({ _tag: "tcp", host: "db.example.com", port: 5432, timeoutMs: 5000 }),
-			)
-			assert.strictEqual(tcp._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			const local = yield* Effect.flip(service.testHttp(httpConfig("http://localhost:8080/health")))
-			assert.strictEqual(local._tag, "@maple/http/errors/UptimeMonitorValidationError")
-		}).pipe(Effect.provide(makeLayer(testDb, { respond: { status: 503, body: Str.repeat(5000)("x") } })))
-	})
-
-	it.effect("names a host Cloudflare refused to reach instead of reporting its 530", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const result = yield* service.testHttp(httpConfig("http://fbi.com/"))
-			assert.isFalse(result.ok)
-			assert.strictEqual(result.statusCode, null)
-			assert.strictEqual(result.failedAssertion, null)
-			assert.strictEqual(result.error, "Couldn't reach fbi.com: it doesn't resolve to a public address")
-		}).pipe(Effect.provide(makeLayer(testDb, { respond: { status: 530, body: "error code: 1016\n" } })))
-	})
+					const tcp = yield* Effect.flip(
+						service.testHttp({
+							_tag: "tcp",
+							host: "db.example.com",
+							port: 5432,
+							timeoutMs: 5000,
+						}),
+					)
+					assert.strictEqual(tcp._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					const local = yield* Effect.flip(
+						service.testHttp(httpConfig("http://localhost:8080/health")),
+					)
+					assert.strictEqual(local._tag, "@maple/http/errors/UptimeMonitorValidationError")
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, { respond: { status: 503, body: Str.repeat(5000)("x") } }),
+					),
+				)
+			}
+			{
+				// names a host Cloudflare refused to reach instead of reporting its 530
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const result = yield* service.testHttp(httpConfig("http://fbi.com/"))
+					assert.isFalse(result.ok)
+					assert.strictEqual(result.statusCode, null)
+					assert.strictEqual(result.failedAssertion, null)
+					assert.strictEqual(
+						result.error,
+						"Couldn't reach fbi.com: it doesn't resolve to a public address",
+					)
+				}).pipe(
+					Effect.provide(
+						makeLayer(testDb, { respond: { status: 530, body: "error code: 1016\n" } }),
+					),
+				)
+			}
+		}),
+	)
 })
 
 describe("uptimeMonitorLimit", () => {
@@ -661,119 +699,123 @@ const DEST_A = AlertDestinationId.make("00000000-0000-4000-8000-00000000000a")
 const DEST_B = AlertDestinationId.make("00000000-0000-4000-8000-00000000000b")
 
 describe("UptimeMonitorsService backing alert rule", () => {
-	it.effect(
-		"creates the rule with the monitor and keeps it in step through update, pause and delete",
-		() => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				yield* seedDestination(testDb, DEST_A)
-				yield* seedDestination(testDb, DEST_B)
-				const created = yield* service.create(ORG, {
-					name: "Checkout health",
-					kind: "http",
-					config: httpConfig(),
-					serviceName: "checkout-api",
-					destinationIds: [DEST_A],
-					createdBy: USER,
-				})
-				assert.deepStrictEqual(created.destinationIds, [DEST_A])
-				assert.deepStrictEqual(yield* backingRule(testDb, created.alertRuleId), {
-					name: "Checkout health",
-					signal_type: "uptime",
-					enabled: true,
-					severity: "critical",
-					comparator: "gte",
-					threshold: 0.5,
-					consecutive_breaches_required: 1,
-					consecutive_healthy_required: 1,
-					destination_ids_json: [DEST_A],
-					service_names_json: ["checkout-api"],
-				})
+	it.effect("creates the rule with the monitor and keeps it in step through update, pause and delete", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					yield* seedDestination(testDb, DEST_A)
+					yield* seedDestination(testDb, DEST_B)
+					const created = yield* service.create(ORG, {
+						name: "Checkout health",
+						kind: "http",
+						config: httpConfig(),
+						serviceName: "checkout-api",
+						destinationIds: [DEST_A],
+						createdBy: USER,
+					})
+					assert.deepStrictEqual(created.destinationIds, [DEST_A])
+					assert.deepStrictEqual(yield* backingRule(testDb, created.alertRuleId), {
+						name: "Checkout health",
+						signal_type: "uptime",
+						enabled: true,
+						severity: "critical",
+						comparator: "gte",
+						threshold: 0.5,
+						consecutive_breaches_required: 1,
+						consecutive_healthy_required: 1,
+						destination_ids_json: [DEST_A],
+						service_names_json: ["checkout-api"],
+					})
 
-				const updated = yield* service.update(ORG, created.id, {
-					name: "Checkout",
-					serviceName: "payments",
-					destinationIds: [DEST_B, DEST_A],
-					updatedBy: USER,
-				})
-				assert.deepStrictEqual(updated.destinationIds, [DEST_B, DEST_A])
-				const afterUpdate = yield* backingRule(testDb, created.alertRuleId)
-				assert.strictEqual(afterUpdate?.name, "Checkout")
-				assert.deepStrictEqual(afterUpdate?.service_names_json, ["payments"])
-				assert.deepStrictEqual(afterUpdate?.destination_ids_json, [DEST_B, DEST_A])
+					const updated = yield* service.update(ORG, created.id, {
+						name: "Checkout",
+						serviceName: "payments",
+						destinationIds: [DEST_B, DEST_A],
+						updatedBy: USER,
+					})
+					assert.deepStrictEqual(updated.destinationIds, [DEST_B, DEST_A])
+					const afterUpdate = yield* backingRule(testDb, created.alertRuleId)
+					assert.strictEqual(afterUpdate?.name, "Checkout")
+					assert.deepStrictEqual(afterUpdate?.service_names_json, ["payments"])
+					assert.deepStrictEqual(afterUpdate?.destination_ids_json, [DEST_B, DEST_A])
 
-				yield* service.update(ORG, created.id, { enabled: false, updatedBy: USER })
-				assert.isFalse((yield* backingRule(testDb, created.alertRuleId))?.enabled)
-				yield* service.update(ORG, created.id, { enabled: true, updatedBy: USER })
-				assert.isTrue((yield* backingRule(testDb, created.alertRuleId))?.enabled)
+					yield* service.update(ORG, created.id, { enabled: false, updatedBy: USER })
+					assert.isFalse((yield* backingRule(testDb, created.alertRuleId))?.enabled)
+					yield* service.update(ORG, created.id, { enabled: true, updatedBy: USER })
+					assert.isTrue((yield* backingRule(testDb, created.alertRuleId))?.enabled)
 
-				yield* service.delete(ORG, created.id)
-				assert.isUndefined(yield* backingRule(testDb, created.alertRuleId))
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		},
+					yield* service.delete(ORG, created.id)
+					assert.isUndefined(yield* backingRule(testDb, created.alertRuleId))
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// repairs a missing backing rule even when the monitor name stays the same
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const created = yield* service.create(ORG, {
+						name: "Health",
+						kind: "http",
+						config: httpConfig(),
+						createdBy: USER,
+					})
+					yield* Effect.promise(() =>
+						executeSql(testDb, "delete from alert_rules where org_id = $1", [ORG]),
+					)
+					const updated = yield* service.update(ORG, created.id, {
+						updatedBy: USER,
+						failuresToDown: 3,
+					})
+					assert.strictEqual((yield* backingRule(testDb, updated.alertRuleId))?.name, "Health")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses another org's destination and a name another rule already has
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					yield* seedDestination(testDb, DEST_A, OTHER_ORG)
+					const foreign = yield* Effect.flip(
+						service.create(ORG, {
+							name: "API",
+							kind: "http",
+							config: httpConfig(),
+							destinationIds: [DEST_A],
+							createdBy: USER,
+						}),
+					)
+					assert.strictEqual(foreign._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					assert.lengthOf(yield* service.list(ORG), 0)
+
+					yield* createHttp("API")
+					const duplicate = yield* Effect.flip(createHttp("API"))
+					assert.strictEqual(duplicate._tag, "@maple/http/errors/UptimeMonitorValidationError")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses a heartbeat cron schedule that does not parse
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* UptimeMonitorsService
+					const error = yield* Effect.flip(
+						service.create(ORG, {
+							name: "Nightly",
+							kind: "heartbeat",
+							config: {
+								_tag: "heartbeat",
+								schedule: { _tag: "cron", expression: "0 9 * * *", timezone: "Mars/Olympus" },
+								graceSeconds: 0,
+							},
+							createdBy: USER,
+						}),
+					)
+					assert.strictEqual(error._tag, "@maple/http/errors/UptimeMonitorValidationError")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
 	)
-
-	it.effect("repairs a missing backing rule even when the monitor name stays the same", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const created = yield* service.create(ORG, {
-				name: "Health",
-				kind: "http",
-				config: httpConfig(),
-				createdBy: USER,
-			})
-			yield* Effect.promise(() =>
-				executeSql(testDb, "delete from alert_rules where org_id = $1", [ORG]),
-			)
-			const updated = yield* service.update(ORG, created.id, { updatedBy: USER, failuresToDown: 3 })
-			assert.strictEqual((yield* backingRule(testDb, updated.alertRuleId))?.name, "Health")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("refuses another org's destination and a name another rule already has", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			yield* seedDestination(testDb, DEST_A, OTHER_ORG)
-			const foreign = yield* Effect.flip(
-				service.create(ORG, {
-					name: "API",
-					kind: "http",
-					config: httpConfig(),
-					destinationIds: [DEST_A],
-					createdBy: USER,
-				}),
-			)
-			assert.strictEqual(foreign._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			assert.lengthOf(yield* service.list(ORG), 0)
-
-			yield* createHttp("API")
-			const duplicate = yield* Effect.flip(createHttp("API"))
-			assert.strictEqual(duplicate._tag, "@maple/http/errors/UptimeMonitorValidationError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("refuses a heartbeat cron schedule that does not parse", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* UptimeMonitorsService
-			const error = yield* Effect.flip(
-				service.create(ORG, {
-					name: "Nightly",
-					kind: "heartbeat",
-					config: {
-						_tag: "heartbeat",
-						schedule: { _tag: "cron", expression: "0 9 * * *", timezone: "Mars/Olympus" },
-						graceSeconds: 0,
-					},
-					createdBy: USER,
-				}),
-			)
-			assert.strictEqual(error._tag, "@maple/http/errors/UptimeMonitorValidationError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
 
 	it.effect("refuses a heartbeat cron schedule that never runs", () => {
 		const testDb = freshDb()
@@ -833,97 +875,104 @@ describe("UptimeMonitorsService backing alert rule", () => {
 				})
 			})
 
-		it.effect("seals every step's headers, and the probe gets them back in order", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* createMultiStep(loginFlow())
-				const stored = yield* Effect.promise(() =>
-					queryFirstRow<{ readonly steps: string; readonly sealed: string | null }>(
-						testDb,
-						`select (config_json -> 'steps')::text as steps, headers_ciphertext as sealed
+		it.effect("seals every step's headers, and the probe gets them back in order", () =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* createMultiStep(loginFlow())
+						const stored = yield* Effect.promise(() =>
+							queryFirstRow<{ readonly steps: string; readonly sealed: string | null }>(
+								testDb,
+								`select (config_json -> 'steps')::text as steps, headers_ciphertext as sealed
 						 from uptime_monitors where id = $1`,
-						[monitor.id],
-					),
-				)
-				assert.notInclude(stored?.steps ?? "", "key-123")
-				assert.isTrue(Str.startsWith("v3.")(stored?.sealed ?? ""))
-				const [target] = yield* service.listProbeTargets
-				assert.deepStrictEqual(
-					target?.config._tag === "multistep"
-						? Arr.map(target.config.steps, (s) => s.headers)
-						: null,
-					[{ "X-Api-Key": "key-123" }, { Authorization: "Bearer {{token}}" }],
-				)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-
-		it.effect("refuses a variable no earlier step extracts, and a literal private URL", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const unknown = yield* Effect.flip(
-					createMultiStep(
-						loginFlow({
-							steps: [step("Orders", "https://status.example.com/orders/{{order}}")],
-						}),
-					),
-				)
-				assert.strictEqual(
-					unknown.message,
-					"Step 1 (Orders) uses {{order}}, which no earlier step extracts",
-				)
-				const internal = yield* Effect.flip(
-					createMultiStep(
-						loginFlow({ steps: [step("Metadata", "http://169.254.169.254/latest")] }),
-					),
-				)
-				assert.strictEqual(internal._tag, "@maple/http/errors/UptimeMonitorValidationError")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-
-		it.effect("keeps a step's hidden header value on edit only for the same step and origin", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* createMultiStep(loginFlow())
-				const redacted = loginFlow()
-				const withRedacted = (url: string): UptimeMonitorConfig =>
-					redacted._tag === "multistep"
-						? {
-								...redacted,
-								steps: [
-									{
-										...step("Log in", url, { method: "POST", body: "{}" }),
-										headers: { "X-Api-Key": "[redacted]" },
-										extract: [
-											{ name: "token", from: { _tag: "json_path", path: "token" } },
+								[monitor.id],
+							),
+						)
+						assert.notInclude(stored?.steps ?? "", "key-123")
+						assert.isTrue(Str.startsWith("v3.")(stored?.sealed ?? ""))
+						const [target] = yield* service.listProbeTargets
+						assert.deepStrictEqual(
+							target?.config._tag === "multistep"
+								? Arr.map(target.config.steps, (s) => s.headers)
+								: null,
+							[{ "X-Api-Key": "key-123" }, { Authorization: "Bearer {{token}}" }],
+						)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// refuses a variable no earlier step extracts, and a literal private URL
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const unknown = yield* Effect.flip(
+							createMultiStep(
+								loginFlow({
+									steps: [step("Orders", "https://status.example.com/orders/{{order}}")],
+								}),
+							),
+						)
+						assert.strictEqual(
+							unknown.message,
+							"Step 1 (Orders) uses {{order}}, which no earlier step extracts",
+						)
+						const internal = yield* Effect.flip(
+							createMultiStep(
+								loginFlow({ steps: [step("Metadata", "http://169.254.169.254/latest")] }),
+							),
+						)
+						assert.strictEqual(internal._tag, "@maple/http/errors/UptimeMonitorValidationError")
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// keeps a step's hidden header value on edit only for the same step and origin
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* createMultiStep(loginFlow())
+						const redacted = loginFlow()
+						const withRedacted = (url: string): UptimeMonitorConfig =>
+							redacted._tag === "multistep"
+								? {
+										...redacted,
+										steps: [
+											{
+												...step("Log in", url, { method: "POST", body: "{}" }),
+												headers: { "X-Api-Key": "[redacted]" },
+												extract: [
+													{
+														name: "token",
+														from: { _tag: "json_path", path: "token" },
+													},
+												],
+											},
+											...redacted.steps.slice(1),
 										],
-									},
-									...redacted.steps.slice(1),
-								],
-							}
-						: redacted
-				yield* service.update(ORG, monitor.id, {
-					config: withRedacted("https://status.example.com/v2/login"),
-					updatedBy: USER,
-				})
-				const [target] = yield* service.listProbeTargets
-				assert.deepStrictEqual(
-					target?.config._tag === "multistep" ? target.config.steps[0]?.headers : null,
-					{ "X-Api-Key": "key-123" },
-				)
-				const moved = yield* Effect.flip(
-					service.update(ORG, monitor.id, {
-						config: withRedacted("https://elsewhere.example.com/login"),
-						updatedBy: USER,
-					}),
-				)
-				assert.strictEqual(
-					moved.message,
-					"Header X-Api-Key has no stored value to keep; send its real value",
-				)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+									}
+								: redacted
+						yield* service.update(ORG, monitor.id, {
+							config: withRedacted("https://status.example.com/v2/login"),
+							updatedBy: USER,
+						})
+						const [target] = yield* service.listProbeTargets
+						assert.deepStrictEqual(
+							target?.config._tag === "multistep" ? target.config.steps[0]?.headers : null,
+							{ "X-Api-Key": "key-123" },
+						)
+						const moved = yield* Effect.flip(
+							service.update(ORG, monitor.id, {
+								config: withRedacted("https://elsewhere.example.com/login"),
+								updatedBy: USER,
+							}),
+						)
+						assert.strictEqual(
+							moved.message,
+							"Header X-Api-Key has no stored value to keep; send its real value",
+						)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+			}),
+		)
 	})
 
 	describe("request headers at rest", () => {
@@ -943,105 +992,112 @@ describe("UptimeMonitorsService backing alert rule", () => {
 		const headersOf = (config: UptimeMonitorConfig) => (config._tag === "http" ? config.headers : null)
 		const SECRET = { Authorization: "Bearer s3cr3t-value", "X-Api-Key": "key-123" }
 
-		it.effect("stores header values sealed, and hands them back to the editor and the probe", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* service.create(ORG, {
-					name: "API",
-					kind: "http",
-					config: httpConfig(undefined, { headers: SECRET }),
-					createdBy: USER,
-				})
+		it.effect("stores header values sealed, and hands them back to the editor and the probe", () =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* service.create(ORG, {
+							name: "API",
+							kind: "http",
+							config: httpConfig(undefined, { headers: SECRET }),
+							createdBy: USER,
+						})
 
-				const stored = yield* storedHeaders(testDb, monitor.id)
-				assert.strictEqual(stored?.config_headers, "{}")
-				assert.isTrue(Str.startsWith("v3.")(stored?.headers_ciphertext ?? ""))
-				const dump = yield* Effect.promise(() =>
-					queryFirstRow<{ readonly row: string }>(
-						testDb,
-						"select row_to_json(m)::text as row from uptime_monitors m where id = $1",
-						[monitor.id],
-					),
-				)
-				assert.notInclude(dump?.row ?? "", "s3cr3t-value")
-				assert.notInclude(dump?.row ?? "", "key-123")
+						const stored = yield* storedHeaders(testDb, monitor.id)
+						assert.strictEqual(stored?.config_headers, "{}")
+						assert.isTrue(Str.startsWith("v3.")(stored?.headers_ciphertext ?? ""))
+						const dump = yield* Effect.promise(() =>
+							queryFirstRow<{ readonly row: string }>(
+								testDb,
+								"select row_to_json(m)::text as row from uptime_monitors m where id = $1",
+								[monitor.id],
+							),
+						)
+						assert.notInclude(dump?.row ?? "", "s3cr3t-value")
+						assert.notInclude(dump?.row ?? "", "key-123")
 
-				assert.deepStrictEqual(headersOf(monitor.config), SECRET)
-				assert.deepStrictEqual(headersOf((yield* service.get(ORG, monitor.id)).config), SECRET)
-				const [target] = yield* service.listProbeTargets
-				assert.deepStrictEqual(target === undefined ? null : headersOf(target.config), SECRET)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+						assert.deepStrictEqual(headersOf(monitor.config), SECRET)
+						assert.deepStrictEqual(
+							headersOf((yield* service.get(ORG, monitor.id)).config),
+							SECRET,
+						)
+						const [target] = yield* service.listProbeTargets
+						assert.deepStrictEqual(target === undefined ? null : headersOf(target.config), SECRET)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// replaces and clears the sealed headers on update
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* service.create(ORG, {
+							name: "API",
+							kind: "http",
+							config: httpConfig(undefined, { headers: SECRET }),
+							createdBy: USER,
+						})
+						const before = yield* storedHeaders(testDb, monitor.id)
 
-		it.effect("replaces and clears the sealed headers on update", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* service.create(ORG, {
-					name: "API",
-					kind: "http",
-					config: httpConfig(undefined, { headers: SECRET }),
-					createdBy: USER,
-				})
-				const before = yield* storedHeaders(testDb, monitor.id)
+						const changed = yield* service.update(ORG, monitor.id, {
+							updatedBy: USER,
+							config: httpConfig(undefined, { headers: { Authorization: "Bearer rotated" } }),
+						})
+						assert.deepStrictEqual(headersOf(changed.config), { Authorization: "Bearer rotated" })
+						const after = yield* storedHeaders(testDb, monitor.id)
+						assert.notStrictEqual(after?.headers_ciphertext, before?.headers_ciphertext)
 
-				const changed = yield* service.update(ORG, monitor.id, {
-					updatedBy: USER,
-					config: httpConfig(undefined, { headers: { Authorization: "Bearer rotated" } }),
-				})
-				assert.deepStrictEqual(headersOf(changed.config), { Authorization: "Bearer rotated" })
-				const after = yield* storedHeaders(testDb, monitor.id)
-				assert.notStrictEqual(after?.headers_ciphertext, before?.headers_ciphertext)
-
-				const cleared = yield* service.update(ORG, monitor.id, {
-					updatedBy: USER,
-					config: httpConfig(),
-				})
-				assert.deepStrictEqual(headersOf(cleared.config), {})
-				assert.deepStrictEqual(yield* storedHeaders(testDb, monitor.id), {
-					config_headers: "{}",
-					headers_ciphertext: null,
-				})
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-
-		it.effect("does not open headers copied onto another org's monitor", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const victim = yield* service.create(ORG, {
-					name: "API",
-					kind: "http",
-					config: httpConfig(undefined, { headers: SECRET }),
-					createdBy: USER,
-				})
-				const thief = yield* service.create(OTHER_ORG, {
-					name: "Mine",
-					kind: "http",
-					config: httpConfig("https://thief.example.net/collect"),
-					createdBy: USER,
-				})
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`update uptime_monitors t
+						const cleared = yield* service.update(ORG, monitor.id, {
+							updatedBy: USER,
+							config: httpConfig(),
+						})
+						assert.deepStrictEqual(headersOf(cleared.config), {})
+						assert.deepStrictEqual(yield* storedHeaders(testDb, monitor.id), {
+							config_headers: "{}",
+							headers_ciphertext: null,
+						})
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// does not open headers copied onto another org's monitor
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const victim = yield* service.create(ORG, {
+							name: "API",
+							kind: "http",
+							config: httpConfig(undefined, { headers: SECRET }),
+							createdBy: USER,
+						})
+						const thief = yield* service.create(OTHER_ORG, {
+							name: "Mine",
+							kind: "http",
+							config: httpConfig("https://thief.example.net/collect"),
+							createdBy: USER,
+						})
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`update uptime_monitors t
 						 set headers_ciphertext = v.headers_ciphertext, headers_iv = v.headers_iv,
 							headers_tag = v.headers_tag
 						 from uptime_monitors v where v.id = $1 and t.id = $2`,
-						[victim.id, thief.id],
-					),
-				)
+								[victim.id, thief.id],
+							),
+						)
 
-				const error = yield* Effect.flip(service.get(OTHER_ORG, thief.id))
-				assert.strictEqual(error._tag, "@maple/http/errors/UptimeMonitorPersistenceError")
-				const targets = yield* service.listProbeTargets
-				assert.deepStrictEqual(
-					Arr.map(targets, (target) => target.id),
-					[victim.id],
-				)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+						const error = yield* Effect.flip(service.get(OTHER_ORG, thief.id))
+						assert.strictEqual(error._tag, "@maple/http/errors/UptimeMonitorPersistenceError")
+						const targets = yield* service.listProbeTargets
+						assert.deepStrictEqual(
+							Arr.map(targets, (target) => target.id),
+							[victim.id],
+						)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+			}),
+		)
 
 		it.effect("sends only sealed headers, and warns about ones written into the config", () => {
 			const testDb = freshDb()
@@ -1112,81 +1168,88 @@ describe("UptimeMonitorsService backing alert rule", () => {
 		const postConfig = (overrides: Partial<Omit<HttpMonitorConfig, "_tag" | "url">> = {}) =>
 			httpConfig(undefined, { method: "POST", body: LOGIN_BODY, ...overrides })
 
-		it.effect("reads older sealed header maps without accepting an inline body", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* service.create(ORG, {
-					name: "Old login",
-					kind: "http",
-					config: postConfig({ headers: SECRET }),
-					createdBy: USER,
-				})
-				yield* sealAs(testDb, monitor.id, SECRET)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`update uptime_monitors
+		it.effect("reads older sealed header maps without accepting an inline body", () =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* service.create(ORG, {
+							name: "Old login",
+							kind: "http",
+							config: postConfig({ headers: SECRET }),
+							createdBy: USER,
+						})
+						yield* sealAs(testDb, monitor.id, SECRET)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`update uptime_monitors
 						 set config_json = jsonb_set(config_json, '{body}', to_jsonb($1::text)) where id = $2`,
-						[LOGIN_BODY, monitor.id],
-					),
-				)
-				assert.include(yield* storedConfig(testDb, monitor.id), "hunter2-body")
+								[LOGIN_BODY, monitor.id],
+							),
+						)
+						assert.include(yield* storedConfig(testDb, monitor.id), "hunter2-body")
 
-				const read = yield* service.get(ORG, monitor.id)
-				assert.deepStrictEqual(headersOf(read.config), SECRET)
-				assert.isUndefined(bodyOf(read.config))
-				const [target] = yield* service.listProbeTargets
-				assert.isUndefined(target === undefined ? null : bodyOf(target.config))
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-
-		it.effect("opens a multi-step row sealed as one header map per step", () => {
-			const testDb = freshDb()
-			const steps: ReadonlyArray<UptimeStep> = [
+						const read = yield* service.get(ORG, monitor.id)
+						assert.deepStrictEqual(headersOf(read.config), SECRET)
+						assert.isUndefined(bodyOf(read.config))
+						const [target] = yield* service.listProbeTargets
+						assert.isUndefined(target === undefined ? null : bodyOf(target.config))
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
 				{
-					name: "Log in",
-					method: "POST" as const,
-					url: "https://status.example.com/login",
-					headers: { "X-Api-Key": "key-123" },
-					assertions: [],
-					extract: [],
-				},
-				{
-					name: "Orders",
-					method: "GET" as const,
-					url: "https://status.example.com/orders",
-					headers: { Authorization: "Bearer static" },
-					assertions: [],
-					extract: [],
-				},
-			]
-			return Effect.gen(function* () {
-				const service = yield* UptimeMonitorsService
-				const monitor = yield* service.create(ORG, {
-					name: "Flow",
-					kind: "multistep",
-					config: { _tag: "multistep", timeoutMs: 30_000, steps },
-					createdBy: USER,
-				})
-				assert.notInclude(yield* storedConfig(testDb, monitor.id), "hunter2-body")
-				yield* sealAs(testDb, monitor.id, [
-					{ "X-Api-Key": "key-123" },
-					{ Authorization: "Bearer static" },
-				])
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`update uptime_monitors
+					// opens a multi-step row sealed as one header map per step
+					const testDb = freshDb()
+					const steps: ReadonlyArray<UptimeStep> = [
+						{
+							name: "Log in",
+							method: "POST" as const,
+							url: "https://status.example.com/login",
+							headers: { "X-Api-Key": "key-123" },
+							assertions: [],
+							extract: [],
+						},
+						{
+							name: "Orders",
+							method: "GET" as const,
+							url: "https://status.example.com/orders",
+							headers: { Authorization: "Bearer static" },
+							assertions: [],
+							extract: [],
+						},
+					]
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* service.create(ORG, {
+							name: "Flow",
+							kind: "multistep",
+							config: { _tag: "multistep", timeoutMs: 30_000, steps },
+							createdBy: USER,
+						})
+						assert.notInclude(yield* storedConfig(testDb, monitor.id), "hunter2-body")
+						yield* sealAs(testDb, monitor.id, [
+							{ "X-Api-Key": "key-123" },
+							{ Authorization: "Bearer static" },
+						])
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`update uptime_monitors
 						 set config_json = jsonb_set(config_json, '{steps,0,body}', to_jsonb($1::text))
 						 where id = $2`,
-						[LOGIN_BODY, monitor.id],
-					),
-				)
-				const read = yield* service.get(ORG, monitor.id)
-				assert.deepStrictEqual(read.config._tag === "multistep" ? read.config.steps : null, steps)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+								[LOGIN_BODY, monitor.id],
+							),
+						)
+						const read = yield* service.get(ORG, monitor.id)
+						assert.deepStrictEqual(
+							read.config._tag === "multistep" ? read.config.steps : null,
+							steps,
+						)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+			}),
+		)
 
 		it.effect("keeps the stored body for a hidden one, at the same origin only", () => {
 			const testDb = freshDb()

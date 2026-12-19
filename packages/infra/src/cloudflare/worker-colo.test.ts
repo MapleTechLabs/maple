@@ -18,17 +18,18 @@ const answering = (body: string, status = 200) => {
 	return { client, urls }
 }
 
-describe("lookupColo", () => {
-	it("reads the data center from the trace endpoint", async () => {
+it("lookupColo", async () => {
+	{
+		// reads the data center from the trace endpoint
 		const { client, urls } = answering(TRACE_BODY)
 		const colo = await Effect.runPromise(
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, client)),
 		)
 		expect(colo).toEqual(Option.some("IAD"))
 		expect(urls).toEqual([TRACE_URL])
-	})
-
-	it("answers none when the trace request fails", async () => {
+	}
+	{
+		// answers none when the trace request fails
 		const client = HttpClient.make((request: HttpClientRequest.HttpClientRequest) =>
 			Effect.fail(
 				new HttpClientError.HttpClientError({
@@ -40,7 +41,7 @@ describe("lookupColo", () => {
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, client)),
 		)
 		expect(colo).toEqual(Option.none())
-	})
+	}
 })
 
 describe("isolateColoCache", () => {

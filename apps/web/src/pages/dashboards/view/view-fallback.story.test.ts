@@ -60,55 +60,55 @@ const isEditing = (s: Scene) => writeGateOf(s.current.props, s.model, s.current.
 /** The snapshot read and shown. */
 const snapshotShown = Effect.map(timedOut, (s) => s.loaded("snapshot", BOARD))
 
-describe("dashboard view: board load fallback", () => {
-	it("a silent live board reads the HTTP snapshot once and asks the collections to reconnect", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timedOut
-				assert.deepStrictEqual(argsOf(s, "snapshot"), { dashboardId: "dash_platform", attempt: 0 })
-				s.keepPending("snapshot")
-				s.send(ViewMessage.TimedOutLiveBoard())
-				s.resolve(ReconnectOrgCollections, Component.noop)
-				assert.deepStrictEqual(argsOf(s, "snapshot"), { dashboardId: "dash_platform", attempt: 0 })
-			}),
-		))
+it("dashboard view: board load fallback", async () => {
+	// a silent live board reads the HTTP snapshot once and asks the collections to reconnect
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* timedOut
+			assert.deepStrictEqual(argsOf(s, "snapshot"), { dashboardId: "dash_platform", attempt: 0 })
+			s.keepPending("snapshot")
+			s.send(ViewMessage.TimedOutLiveBoard())
+			s.resolve(ReconnectOrgCollections, Component.noop)
+			assert.deepStrictEqual(argsOf(s, "snapshot"), { dashboardId: "dash_platform", attempt: 0 })
+		}),
+	)
 
-	it("the snapshot renders read-only, and its tiles still plan their requests", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* snapshotShown
-				assert.match(breadcrumbOf(s) ?? "", /Platform overview/)
-				assert.isFalse(isEditing(s))
-				s.send(ViewMessage.RevealedTile({ widgetId: "total-errors" }))
-				s.send(ViewMessage.HidTile({ widgetId: "total-errors" }))
-				assert.strictEqual(s.model.tiles["total-errors"]?.held?.gate?._tag, "Request")
-				s.send(ViewMessage.ClickedTitle())
-				assert.strictEqual(s.model.titleDraft, null)
-			}),
-		))
+	// the snapshot renders read-only, and its tiles still plan their requests
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* snapshotShown
+			assert.match(breadcrumbOf(s) ?? "", /Platform overview/)
+			assert.isFalse(isEditing(s))
+			s.send(ViewMessage.RevealedTile({ widgetId: "total-errors" }))
+			s.send(ViewMessage.HidTile({ widgetId: "total-errors" }))
+			assert.strictEqual(s.model.tiles["total-errors"]?.held?.gate?._tag, "Request")
+			s.send(ViewMessage.ClickedTitle())
+			assert.strictEqual(s.model.titleDraft, null)
+		}),
+	)
 
-	it("any other failure shows an error, and Retry reads the board again", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* timedOut
-				s.loadFailed("snapshot", outage)
-				// An outage is not a missing board.
-				assert.match(breadcrumbOf(s) ?? "", /Couldn't load/)
-				s.send(ViewMessage.ClickedRetrySync()).expectExact(ReconnectOrgCollections)
-				s.resolve(ReconnectOrgCollections, Component.noop)
-				assert.match(breadcrumbOf(s) ?? "", /Loading/)
-				assert.deepStrictEqual(argsOf(s, "board"), {
-					orgId: "org_story",
-					dashboardId: "dash_platform",
-					attempt: 1,
-				})
-				s.loaded("board", { _tag: "Unavailable" })
-				s.resolve(ReconnectOrgCollections, Component.noop)
-				assert.deepStrictEqual(argsOf(s, "snapshot"), { dashboardId: "dash_platform", attempt: 1 })
-				s.loaded("snapshot", BOARD)
-				assert.match(breadcrumbOf(s) ?? "", /Platform overview/)
-			}),
-		))
+	// any other failure shows an error, and Retry reads the board again
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* timedOut
+			s.loadFailed("snapshot", outage)
+			// An outage is not a missing board.
+			assert.match(breadcrumbOf(s) ?? "", /Couldn't load/)
+			s.send(ViewMessage.ClickedRetrySync()).expectExact(ReconnectOrgCollections)
+			s.resolve(ReconnectOrgCollections, Component.noop)
+			assert.match(breadcrumbOf(s) ?? "", /Loading/)
+			assert.deepStrictEqual(argsOf(s, "board"), {
+				orgId: "org_story",
+				dashboardId: "dash_platform",
+				attempt: 1,
+			})
+			s.loaded("board", { _tag: "Unavailable" })
+			s.resolve(ReconnectOrgCollections, Component.noop)
+			assert.deepStrictEqual(argsOf(s, "snapshot"), { dashboardId: "dash_platform", attempt: 1 })
+			s.loaded("snapshot", BOARD)
+			assert.match(breadcrumbOf(s) ?? "", /Platform overview/)
+		}),
+	)
 })
 
 /** The same entry drawn as HTML. */

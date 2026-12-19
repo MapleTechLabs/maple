@@ -87,9 +87,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Detect chats fills its own token's only chat, never an older token's", async () => {
+		// Detect chats fills its own token's only chat, never an older token's
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -116,9 +115,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a linked Slack workspace lists its channels; picking one makes the destination savable", async () => {
+		// a linked Slack workspace lists its channels; picking one makes the destination savable
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -141,9 +139,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("linking a chat workspace from here needs integrations:manage", async () => {
+		// linking a chat workspace from here needs integrations:manage
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -156,9 +153,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Connect on an unlinked Slack links it in a popup, then the new workspace is the form's", async () => {
+		// Connect on an unlinked Slack links it in a popup, then the new workspace is the form's
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -202,9 +198,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a failed teams read re-checks the connection once", async () => {
+		// a failed teams read re-checks the connection once
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -216,9 +211,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("email recipients are picked by name and their chips read the name", async () => {
+		// email recipients are picked by name and their chips read the name
 		await expect(
 			run(
 				Effect.gen(function* () {

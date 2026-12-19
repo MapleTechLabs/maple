@@ -134,9 +134,8 @@ describeWithChdb("v50 -> v51 service-overview SLO latency ladder", () => {
 		const zeros = Rec.fromEntries(Arr.map(LADDER, (column) => [column, "0"] as const))
 		expect(old.hourly).toEqual({ spans: "2", ...zeros })
 		expect(old.minutely).toEqual({ spans: "2", ...zeros })
-	})
 
-	test("the recreated views count sampling-weighted entry-point spans strictly under each rung", async () => {
+		// the recreated views count sampling-weighted entry-point spans strictly under each rung
 		const fresh = await openStore(
 			targetDataDir,
 			(db) => {

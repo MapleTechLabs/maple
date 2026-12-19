@@ -5,7 +5,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 
 import { Array as Arr, Effect, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { chainDestinations } from "../model/shared/escalation-test-fixtures"
 import { SCHEDULE_IN_USE_CODE } from "../model/shared/oncall-schedules"
 import {
@@ -54,98 +54,93 @@ const onTab = (
 	schedules: ReadonlyArray<V2OnCallSchedule> | null,
 ) => given(answersOn(tab, grants, schedules))
 
-describe("alerts hub, on-call schedules", () => {
-	it("a member sees the schedules with create, edit and delete locked", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* onTab("on-call", MEMBER, SCHEDULES)
-					s.expect(text("Checkout primary")).toExist()
-					s.expect(link("New schedule")).toBeAbsent()
-					s.expect(button("New schedule")).toBeDisabled()
-					s.expect(
-						HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
-					).toExist()
-					// The row menu stays, its items disabled with the same reason (hub.grants.test.ts).
-					s.expect(button("Actions for Checkout primary")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("alerts hub, on-call schedules", async () => {
+	// a member sees the schedules with create, edit and delete locked
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* onTab("on-call", MEMBER, SCHEDULES)
+				s.expect(text("Checkout primary")).toExist()
+				s.expect(link("New schedule")).toBeAbsent()
+				s.expect(button("New schedule")).toBeDisabled()
+				s.expect(
+					HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
+				).toExist()
+				// The row menu stays, its items disabled with the same reason (hub.grants.test.ts).
+				s.expect(button("Actions for Checkout primary")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a custom role holding only Manage on-call schedules can create and change schedules", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* onTab("on-call", ONCALL_ONLY, SCHEDULES)
-					s.expect(link("New schedule")).toExist()
-					s.expect(
-						HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
-					).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a custom role holding only Manage on-call schedules can create and change schedules
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* onTab("on-call", ONCALL_ONLY, SCHEDULES)
+				s.expect(link("New schedule")).toExist()
+				s.expect(
+					HtmlLocator.role("group", { name: Policy.denialFor("oncall:manage").message }),
+				).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the clock reads the schedules again once a shown shift has handed off, not before", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(answersOn("on-call", ENGINEER, SCHEDULES))
-					s.send(Msg.TickedClock({ nowMs: ONCALL_NOW + 60_000 })).expectNone()
-					s.send(Msg.TickedClock({ nowMs: ONCALL_NOW + 4 * HOUR })).expectExact(
-						RefreshHubReads.make({ section: "schedules" }),
-					)
-					s.resolve(RefreshHubReads, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// the clock reads the schedules again once a shown shift has handed off, not before
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(answersOn("on-call", ENGINEER, SCHEDULES))
+				s.send(Msg.TickedClock({ nowMs: ONCALL_NOW + 60_000 })).expectNone()
+				s.send(Msg.TickedClock({ nowMs: ONCALL_NOW + 4 * HOUR })).expectExact(
+					RefreshHubReads.make({ section: "schedules" }),
+				)
+				s.resolve(RefreshHubReads, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a refused delete names the chains that still page the schedule", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(answersOn("on-call", ENGINEER, SCHEDULES))
-					s.send(Msg.PickedRowAction({ menuId: scheduleMenuId(SCHEDULE_1), value: "delete" }))
-					s.send(Msg.ClickedConfirmDeleteSchedule()).expectExact(
-						DeleteSchedule.make({ scheduleId: SCHEDULE_1 }),
-					)
-					s.resolve(
-						DeleteSchedule,
-						Msg.FailedDeleteSchedule({
-							scheduleId: SCHEDULE_1,
-							failure: {
-								_tag: "@maple/http/errors/OnCallScheduleInUseError",
-								type: "conflict_error",
-								code: SCHEDULE_IN_USE_CODE,
-								title: "Schedule is in use",
-								message: "An escalation chain pages this schedule.",
-								retryable: false,
-								recovery: "fix_request",
-							},
-						}),
-					)
-					expect(s.model.deleteScheduleError).toBe(
-						"Still paged by Checkout on-call. Remove it from those chains first.",
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a refused delete names the chains that still page the schedule
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(answersOn("on-call", ENGINEER, SCHEDULES))
+				s.send(Msg.PickedRowAction({ menuId: scheduleMenuId(SCHEDULE_1), value: "delete" }))
+				s.send(Msg.ClickedConfirmDeleteSchedule()).expectExact(
+					DeleteSchedule.make({ scheduleId: SCHEDULE_1 }),
+				)
+				s.resolve(
+					DeleteSchedule,
+					Msg.FailedDeleteSchedule({
+						scheduleId: SCHEDULE_1,
+						failure: {
+							_tag: "@maple/http/errors/OnCallScheduleInUseError",
+							type: "conflict_error",
+							code: SCHEDULE_IN_USE_CODE,
+							title: "Schedule is in use",
+							message: "An escalation chain pages this schedule.",
+							retryable: false,
+							recovery: "fix_request",
+						},
+					}),
+				)
+				expect(s.model.deleteScheduleError).toBe(
+					"Still paged by Checkout on-call. Remove it from those chains first.",
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("members are read only by the tabs that name people", async () => {
-		const enabled = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> }) =>
-			Arr.some(s.queryInfo, (info) => info.name === "members" && info.args !== undefined)
-		await expect(
-			run(
-				Effect.gen(function* () {
-					expect(enabled(yield* onTab("rules", ENGINEER, SCHEDULES))).toBe(false)
-					expect(enabled(yield* onTab("on-call", ENGINEER, SCHEDULES))).toBe(true)
-					expect(enabled(yield* onTab("routing", ENGINEER, SCHEDULES))).toBe(true)
-					expect(enabled(yield* onTab("inbox", ENGINEER, SCHEDULES))).toBe(true)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// members are read only by the tabs that name people
+	const enabled = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> }) =>
+		Arr.some(s.queryInfo, (info) => info.name === "members" && info.args !== undefined)
+	await expect(
+		run(
+			Effect.gen(function* () {
+				expect(enabled(yield* onTab("rules", ENGINEER, SCHEDULES))).toBe(false)
+				expect(enabled(yield* onTab("on-call", ENGINEER, SCHEDULES))).toBe(true)
+				expect(enabled(yield* onTab("routing", ENGINEER, SCHEDULES))).toBe(true)
+				expect(enabled(yield* onTab("inbox", ENGINEER, SCHEDULES))).toBe(true)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

@@ -1,6 +1,6 @@
 import { Effect, Layer, Option, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { PlansListResponse, loadPlans, resolveOffer } from "./pricing-offer"
 
 /** A `POST /v1/plans.list` body as Autumn returns it (trimmed of fields the offer ignores). */
@@ -94,8 +94,9 @@ const clientReplying = (
 		}),
 	)
 
-describe("pricing offer", () => {
-	it("posts to plans.list with the bearer key and the pinned api version", async () => {
+it("pricing offer", async () => {
+	{
+		// posts to plans.list with the bearer key and the pinned api version
 		const seen: Array<HttpClientRequest.HttpClientRequest> = []
 		const plans = await Effect.runPromise(
 			loadPlans("sk_test").pipe(Effect.provide(clientReplying(200, recorded, seen))),
@@ -104,9 +105,9 @@ describe("pricing offer", () => {
 		expect(
 			seen.map((r) => [r.method, r.url, r.headers.authorization, r.headers["x-api-version"]]),
 		).toEqual([["POST", "https://api.useautumn.com/v1/plans.list", "Bearer sk_test", "2.3.0"]])
-	})
-
-	it("prices each GB signal's retention apart from its ingestion, from that signal's storage feature", () => {
+	}
+	{
+		// prices each GB signal's retention apart from its ingestion, from that signal's storage feature
 		const storageItem = (featureId: string, included: number) => ({
 			feature_id: featureId,
 			included,
@@ -136,20 +137,20 @@ describe("pricing offer", () => {
 			],
 		}
 		const offer = resolveOffer(Option.some(Schema.decodeSync(PlansListResponse)(withStorage)))
-		expect(offer.allotments.map((a) => [a.featureId, a.retention])).toEqual([
+		expect.soft(offer.allotments.map((a) => [a.featureId, a.retention])).toEqual([
 			// Logs have a storage feature on this plan; traces do not, so their retention has no rate.
 			["logs", { days: 30, rate: 0.15 }],
 			["traces", { days: 30, rate: undefined }],
 			["product_events", undefined],
 		])
-	})
-
-	it("falls back without a request when the secret key is missing", async () => {
+	}
+	{
+		// falls back without a request when the secret key is missing
 		const seen: Array<HttpClientRequest.HttpClientRequest> = []
 		const plans = await Effect.runPromise(
 			loadPlans(undefined).pipe(Effect.provide(clientReplying(200, recorded, seen))),
 		)
 		expect(Option.isNone(plans)).toBe(true)
 		expect(seen).toEqual([])
-	})
+	}
 })

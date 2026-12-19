@@ -57,62 +57,62 @@ describe("evaluateAlertObservation", () => {
 	})
 })
 
-describe("planAlertLifecycle", () => {
-	it("pages a reopen above the severity the earlier notification was for", () => {
-		const tiered = { ...policy, severities: ["warning" as const, "critical" as const] }
-		const critical: AlertEvaluation = {
-			...breached,
-			levels: [
-				{ severity: "warning", status: "breach" },
-				{ severity: "critical", status: "breach" },
-			],
-		}
-		const reopen = (previousNotificationSeverity: "warning" | "critical") =>
-			planAlertLifecycle({
-				policy: tiered,
-				evaluation: critical,
-				state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [10] },
-				openIncident: null,
-				nowMs: 600_000,
-				previousNotificationAtMs: 300_000,
-				previousNotificationSeverity,
-			})
+it("planAlertLifecycle", () => {
+	// pages a reopen above the severity the earlier notification was for
+	const tiered = { ...policy, severities: ["warning" as const, "critical" as const] }
+	const critical: AlertEvaluation = {
+		...breached,
+		levels: [
+			{ severity: "warning", status: "breach" },
+			{ severity: "critical", status: "breach" },
+		],
+	}
+	const reopen = (previousNotificationSeverity: "warning" | "critical") =>
+		planAlertLifecycle({
+			policy: tiered,
+			evaluation: critical,
+			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [10] },
+			openIncident: null,
+			nowMs: 600_000,
+			previousNotificationAtMs: 300_000,
+			previousNotificationSeverity,
+		})
 
-		expect(reopen("warning")).toMatchObject({
-			transition: "opened",
-			severity: "critical",
-			eventType: "trigger",
-			notificationSuppression: null,
-		})
-		expect(reopen("critical")).toMatchObject({
-			transition: "opened",
-			eventType: null,
-			notificationSuppression: "flapping",
-		})
+	expect.soft(reopen("warning")).toMatchObject({
+		transition: "opened",
+		severity: "critical",
+		eventType: "trigger",
+		notificationSuppression: null,
+	})
+	expect.soft(reopen("critical")).toMatchObject({
+		transition: "opened",
+		eventType: null,
+		notificationSuppression: "flapping",
 	})
 
-	it("never turns insufficient samples or invalid scalars into empty-window recovery", () => {
-		for (const observation of [
-			{ value: 5, sampleCount: 1, hasData: true },
-			{ value: null, sampleCount: 3, hasData: true },
-			{ value: Number.NaN, sampleCount: 3, hasData: true },
-		]) {
-			const evaluation = evaluateAlertObservation(
-				{
-					comparator: "gt",
-					threshold: 10,
-					thresholdUpper: null,
-					tiers: [{ severity: "warning", value: 10, upper: null, recoveryValue: null }],
-					minimumSampleCount: 2,
-					noDataBehavior: "skip",
-				},
-				observation,
-				"above threshold",
-			)
-			expect(evaluation.status).toBe("skipped")
-			expect(evaluation.skipReason).not.toBe("no_data")
-			const state = { consecutiveBreaches: 2, consecutiveHealthy: 1, history: [2, 0] }
-			expect(
+	// never turns insufficient samples or invalid scalars into empty-window recovery
+	for (const observation of [
+		{ value: 5, sampleCount: 1, hasData: true },
+		{ value: null, sampleCount: 3, hasData: true },
+		{ value: Number.NaN, sampleCount: 3, hasData: true },
+	]) {
+		const evaluation = evaluateAlertObservation(
+			{
+				comparator: "gt",
+				threshold: 10,
+				thresholdUpper: null,
+				tiers: [{ severity: "warning", value: 10, upper: null, recoveryValue: null }],
+				minimumSampleCount: 2,
+				noDataBehavior: "skip",
+			},
+			observation,
+			"above threshold",
+		)
+		expect.soft(evaluation.status).toBe("skipped")
+		expect.soft(evaluation.skipReason).not.toBe("no_data")
+		const state = { consecutiveBreaches: 2, consecutiveHealthy: 1, history: [2, 0] }
+		expect
+			.soft(
 				planAlertLifecycle({
 					policy,
 					evaluation,
@@ -126,9 +126,9 @@ describe("planAlertLifecycle", () => {
 					nowMs: 1_000,
 					allowNoDataResolution: true,
 				}),
-			).toMatchObject({ transition: "none", hold: null, state })
-		}
-	})
+			)
+			.toMatchObject({ transition: "none", hold: null, state })
+	}
 })
 
 describe("interleaveAlertRulesByTenant", () => {
@@ -149,52 +149,49 @@ describe("interleaveAlertRulesByTenant", () => {
 	})
 })
 
-describe("delivery policy", () => {
-	it("projects lifecycle intents into deterministic common CloudEvents", () => {
-		const input = {
-			tenantId: "org-1",
-			ruleId: "rule-1",
-			ruleName: "High errors",
-			incidentId: "incident-1",
-			eventType: "trigger" as const,
-			incidentStatus: "open",
-			groupKey: "checkout",
-			signalType: "error_rate",
-			severity: "critical",
-			comparator: "gt" as const,
-			threshold: 5,
-			thresholdUpper: null,
-			tiers: [{ severity: "warning", value: 5, upper: null, recoveryValue: null }],
-			windowMinutes: 5,
-			value: 7.2,
-			sampleCount: 12,
-			occurredAtMs: 1_786_131_720_123,
-		}
-		const event = projectAlertLifecycleEvent(input)
-		expect(event).toEqual(projectAlertLifecycleEvent(input))
-		expect(event).toMatchObject({
-			type: "dev.maple.alert.lifecycle.trigger.v1",
-			subject: "alert-incidents/incident-1",
-			tenantid: "org-1",
-			projectionid: "alert-lifecycle",
-			data: { eventType: "trigger", incidentId: "incident-1" },
-		})
-		expect(() => projectAlertLifecycleEvent({ ...input, occurredAtMs: Number.MAX_SAFE_INTEGER })).toThrow(
-			"outside the supported date range",
-		)
+it("delivery policy", () => {
+	// projects lifecycle intents into deterministic common CloudEvents
+	const input = {
+		tenantId: "org-1",
+		ruleId: "rule-1",
+		ruleName: "High errors",
+		incidentId: "incident-1",
+		eventType: "trigger" as const,
+		incidentStatus: "open",
+		groupKey: "checkout",
+		signalType: "error_rate",
+		severity: "critical",
+		comparator: "gt" as const,
+		threshold: 5,
+		thresholdUpper: null,
+		tiers: [{ severity: "warning", value: 5, upper: null, recoveryValue: null }],
+		windowMinutes: 5,
+		value: 7.2,
+		sampleCount: 12,
+		occurredAtMs: 1_786_131_720_123,
+	}
+	const event = projectAlertLifecycleEvent(input)
+	expect(event).toEqual(projectAlertLifecycleEvent(input))
+	expect(event).toMatchObject({
+		type: "dev.maple.alert.lifecycle.trigger.v1",
+		subject: "alert-incidents/incident-1",
+		tenantid: "org-1",
+		projectionid: "alert-lifecycle",
+		data: { eventType: "trigger", incidentId: "incident-1" },
 	})
+	expect(() => projectAlertLifecycleEvent({ ...input, occurredAtMs: Number.MAX_SAFE_INTEGER })).toThrow(
+		"outside the supported date range",
+	)
 
-	it("builds stable idempotency keys", () => {
-		expect(makeAlertDeliveryKey("incident", "destination", "trigger", 42)).toBe(
-			"incident:destination:trigger:42",
-		)
-	})
+	// builds stable idempotency keys
+	expect
+		.soft(makeAlertDeliveryKey("incident", "destination", "trigger", 42))
+		.toBe("incident:destination:trigger:42")
 
-	it("caps exponential retry delay and attempts", () => {
-		expect(alertDeliveryRetryDelayMs(1, 123)).toBe(60_123)
-		expect(alertDeliveryRetryDelayMs(5, 999)).toBe(900_999)
-		expect(canRetryAlertDelivery(4, true)).toBe(true)
-		expect(canRetryAlertDelivery(5, true)).toBe(false)
-		expect(canRetryAlertDelivery(1, false)).toBe(false)
-	})
+	// caps exponential retry delay and attempts
+	expect.soft(alertDeliveryRetryDelayMs(1, 123)).toBe(60_123)
+	expect.soft(alertDeliveryRetryDelayMs(5, 999)).toBe(900_999)
+	expect.soft(canRetryAlertDelivery(4, true)).toBe(true)
+	expect.soft(canRetryAlertDelivery(5, true)).toBe(false)
+	expect.soft(canRetryAlertDelivery(1, false)).toBe(false)
 })

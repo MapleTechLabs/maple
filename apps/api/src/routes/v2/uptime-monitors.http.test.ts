@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -13,7 +13,7 @@ import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -36,8 +36,7 @@ import { HttpV2UptimeMonitorsLive } from "./uptime-monitors.http"
 
 /** `/v2/uptime_monitors` over an embedded PGlite with the real service. */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_uptime_e2e")
 const USER = Schema.decodeSync(UserId)("user_uptime_e2e")
@@ -62,7 +61,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = (allowance: Layer.Layer<UptimeMonitorAllowance> = UptimeMonitorAllowance.unmetered) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,

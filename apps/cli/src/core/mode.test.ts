@@ -35,28 +35,24 @@ const fakeClient = (routes: Readonly<Record<string, Route>>) =>
 const probe = (routes: Readonly<Record<string, Route>>) =>
 	Effect.runPromise(probeLocal(fakeClient(routes), "http://127.0.0.1:4318", Duration.millis(50)))
 
-describe("local server probe", () => {
-	it("accepts a server that identifies as maple-local", async () => {
-		assert.equal(
-			await probe({ "/local/status": { status: 200, body: '{"service":"maple-local","pid":1}' } }),
-			"maple",
-		)
-	})
+it("local server probe", async () => {
+	// accepts a server that identifies as maple-local
+	assert.equal(
+		await probe({ "/local/status": { status: 200, body: '{"service":"maple-local","pid":1}' } }),
+		"maple",
+	)
 
-	it("falls back to /health for binaries that predate /local/status", async () => {
-		assert.equal(await probe({ "/health": { status: 200, body: "OK" } }), "maple")
-	})
+	// falls back to /health for binaries that predate /local/status
+	assert.equal(await probe({ "/health": { status: 200, body: "OK" } }), "maple")
 
 	// An unrelated dev server answering 2xx used to be taken for Maple.
-	it("rejects an unrelated app that answers 2xx", async () => {
-		assert.equal(await probe({ "/local/status": { status: 200, body: "<html></html>" } }), "foreign")
-		assert.equal(await probe({ "/health": { status: 200, body: '{"status":"healthy"}' } }), "foreign")
-	})
+	// rejects an unrelated app that answers 2xx
+	assert.equal(await probe({ "/local/status": { status: 200, body: "<html></html>" } }), "foreign")
+	assert.equal(await probe({ "/health": { status: 200, body: '{"status":"healthy"}' } }), "foreign")
 
-	it("tells a busy server from an absent one", async () => {
-		assert.equal(await probe({ "/local/status": "hang" }), "busy")
-		assert.equal(await probe({ "/local/status": "refuse" }), "absent")
-	})
+	// tells a busy server from an absent one
+	assert.equal(await probe({ "/local/status": "hang" }), "busy")
+	assert.equal(await probe({ "/local/status": "refuse" }), "absent")
 })
 
 describe("server discovery file", () => {
@@ -75,7 +71,7 @@ describe("server discovery file", () => {
 		}
 	}
 
-	it("uses the advertised URL while the server's pid is alive", async () => {
+	it("uses the advertised URL while the server's pid is alive and ignores a stale file and a malformed one", async () => {
 		const url = await withFile(
 			JSON.stringify({
 				// The test runner's parent: a live process that is not this one.
@@ -86,9 +82,7 @@ describe("server discovery file", () => {
 			}),
 		)
 		assert.deepStrictEqual(url, Option.some("http://127.0.0.1:4393"))
-	})
 
-	it("ignores a stale file and a malformed one", async () => {
 		// Far above any real pid limit, so it is never alive.
 		assert.deepStrictEqual(
 			await withFile(JSON.stringify({ pid: 2 ** 30, url: "http://x" })),
@@ -128,9 +122,8 @@ describe("server discovery scan", () => {
 			"dev.maple-server.json": alive("http://b"),
 		})
 		assert.deepStrictEqual(other.url, Option.some("http://b"))
-	})
 
-	it("reports several live servers instead of guessing", async () => {
+		// reports several live servers instead of guessing
 		const found = await scan({
 			"a.maple-server.json": alive("http://a"),
 			"b.maple-server.json": alive("http://b"),
@@ -140,14 +133,12 @@ describe("server discovery scan", () => {
 	})
 })
 
-describe("auto mode", () => {
+it("auto mode", () => {
 	// Logged-in users set MAPLE_LOCAL_URL to reach a local server and got prod instead.
-	it("prefers an explicit MAPLE_LOCAL_URL over a stored login", () => {
-		assert.equal(autoBackend({ localUrlFromEnv: true, remoteConfigured: true }), "local")
-	})
+	// prefers an explicit MAPLE_LOCAL_URL over a stored login
+	assert.equal(autoBackend({ localUrlFromEnv: true, remoteConfigured: true }), "local")
 
-	it("uses the login, else probes the local URL", () => {
-		assert.equal(autoBackend({ localUrlFromEnv: false, remoteConfigured: true }), "remote")
-		assert.equal(autoBackend({ localUrlFromEnv: false, remoteConfigured: false }), "probe")
-	})
+	// uses the login, else probes the local URL
+	assert.equal(autoBackend({ localUrlFromEnv: false, remoteConfigured: true }), "remote")
+	assert.equal(autoBackend({ localUrlFromEnv: false, remoteConfigured: false }), "probe")
 })

@@ -19,55 +19,49 @@ const noCredits = provider(new QuotaExhaustedError({}))
 const policy = (limit: AgentPolicyError["limit"]) =>
 	Cause.fail(AgentPolicyError.make({ limit, message: `${limit} exceeded` }))
 
-describe("reviewFailureReason", () => {
-	it("names the limit that stopped the run", () => {
-		assert.equal(reviewFailureReason(policy("duration"), MAPLE_KEY), "time_limit")
-		assert.equal(reviewFailureReason(policy("tool-calls"), MAPLE_KEY), "step_limit")
-		assert.equal(reviewFailureReason(policy("tokens"), MAPLE_KEY), "step_limit")
-		assert.equal(reviewFailureReason(policy("repeated-failures"), MAPLE_KEY), "stuck")
-	})
+it("reviewFailureReason", () => {
+	// names the limit that stopped the run
+	assert.equal(reviewFailureReason(policy("duration"), MAPLE_KEY), "time_limit")
+	assert.equal(reviewFailureReason(policy("tool-calls"), MAPLE_KEY), "step_limit")
+	assert.equal(reviewFailureReason(policy("tokens"), MAPLE_KEY), "step_limit")
+	assert.equal(reviewFailureReason(policy("repeated-failures"), MAPLE_KEY), "stuck")
 
-	it("tells a context overflow from anything else", () => {
-		const overflow = Cause.fail(
-			ContextBudgetError.make({
-				message: "too big",
-				estimatedTokens: 200_000,
-				targetTokens: 128_000,
-				completionReserveTokens: 0,
-			}),
-		)
-		assert.equal(reviewFailureReason(overflow, MAPLE_KEY), "context_limit")
-		assert.equal(reviewFailureReason(Cause.die("boom"), MAPLE_KEY), "agent_error")
-	})
+	// tells a context overflow from anything else
+	const overflow = Cause.fail(
+		ContextBudgetError.make({
+			message: "too big",
+			estimatedTokens: 200_000,
+			targetTokens: 128_000,
+			completionReserveTokens: 0,
+		}),
+	)
+	assert.equal(reviewFailureReason(overflow, MAPLE_KEY), "context_limit")
+	assert.equal(reviewFailureReason(Cause.die("boom"), MAPLE_KEY), "agent_error")
 })
 
-describe("reviewFailureReason over a provider failure", () => {
-	it("puts an exhausted quota on whoever owns the key", () => {
-		assert.equal(reviewFailureReason(noCredits, MAPLE_KEY), "service_misconfigured")
-		assert.equal(reviewFailureReason(noCredits, ORG_KEY), "org_key_no_credits")
-	})
+it("reviewFailureReason over a provider failure", () => {
+	// puts an exhausted quota on whoever owns the key
+	assert.equal(reviewFailureReason(noCredits, MAPLE_KEY), "service_misconfigured")
+	assert.equal(reviewFailureReason(noCredits, ORG_KEY), "org_key_no_credits")
 
-	it("reads a rate limit as a passing outage", () => {
-		assert.equal(reviewFailureReason(provider(new RateLimitError({})), ORG_KEY), "provider_unavailable")
-	})
+	// reads a rate limit as a passing outage
+	assert.equal(reviewFailureReason(provider(new RateLimitError({})), ORG_KEY), "provider_unavailable")
 
-	it("reads an error part inside a streamed response as a passing outage", () => {
-		const midStream = Cause.fail(
-			ModelProtocolError.make({
-				message: "Model response failed: The server had an error while processing your request.",
-			}),
-		)
-		assert.equal(reviewFailureReason(midStream, ORG_KEY), "provider_unavailable")
-	})
+	// reads an error part inside a streamed response as a passing outage
+	const midStream = Cause.fail(
+		ModelProtocolError.make({
+			message: "Model response failed: The server had an error while processing your request.",
+		}),
+	)
+	assert.equal(reviewFailureReason(midStream, ORG_KEY), "provider_unavailable")
 
-	it("reads a malformed response as the model's error, not Maple's", () => {
-		const cutShort = Cause.fail(
-			ModelProtocolError.make({
-				message: "Model response declared Tool Call call-1 before its parameters completed",
-			}),
-		)
-		assert.equal(reviewFailureReason(cutShort, ORG_KEY), "model_error")
-	})
+	// reads a malformed response as the model's error, not Maple's
+	const cutShort = Cause.fail(
+		ModelProtocolError.make({
+			message: "Model response declared Tool Call call-1 before its parameters completed",
+		}),
+	)
+	assert.equal(reviewFailureReason(cutShort, ORG_KEY), "model_error")
 })
 
 describe("providerErrorDetails", () => {

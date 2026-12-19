@@ -15,36 +15,36 @@ const transportError = (request: HttpClientRequest.HttpClientRequest, cause?: un
 		reason: new HttpClientError.TransportError({ request, cause }),
 	})
 
-describe("isRetryableTransportError", () => {
-	it("retries transport failures on idempotent requests", () => {
+it("isRetryableTransportError", () => {
+	{
+		// retries transport failures on idempotent requests
 		const error = transportError(HttpClientRequest.get("https://api.maple.dev/v1/services"))
-		expect(isRetryableTransportError(error)).toBe(true)
-	})
-
-	it("never replays mutations", () => {
+		expect.soft(isRetryableTransportError(error)).toBe(true)
+	}
+	{
+		// never replays mutations
 		const error = transportError(HttpClientRequest.post("https://api.maple.dev/v1/dashboards"))
-		expect(isRetryableTransportError(error)).toBe(false)
-	})
-
-	it("does not multiply the client timeout", () => {
+		expect.soft(isRetryableTransportError(error)).toBe(false)
+	}
+	{
+		// does not multiply the client timeout
 		const error = transportError(
 			HttpClientRequest.get("https://api.maple.dev/v1/services"),
 			new DOMException("timed out", "TimeoutError"),
 		)
-		expect(isRetryableTransportError(error)).toBe(false)
-	})
-
-	it("does not replay aborted requests", () => {
+		expect.soft(isRetryableTransportError(error)).toBe(false)
+	}
+	{
+		// does not replay aborted requests
 		const error = transportError(
 			HttpClientRequest.get("https://api.maple.dev/v1/services"),
 			new DOMException("aborted", "AbortError"),
 		)
-		expect(isRetryableTransportError(error)).toBe(false)
-	})
+		expect.soft(isRetryableTransportError(error)).toBe(false)
+	}
 
-	it("ignores non-HttpClientError values", () => {
-		expect(isRetryableTransportError(new Error("Failed to fetch"))).toBe(false)
-	})
+	// ignores non-HttpClientError values
+	expect.soft(isRetryableTransportError(new Error("Failed to fetch"))).toBe(false)
 })
 
 describe("isRetryableResponse", () => {
@@ -53,40 +53,47 @@ describe("isRetryableResponse", () => {
 
 	it("retries transient read failures", () => {
 		for (const status of [500, 502, 503]) {
-			expect(
-				isRetryableResponse(
-					response(HttpClientRequest.get("https://api.maple.dev/v1/services"), status),
-				),
-				String(status),
-			).toBe(true)
+			expect
+				.soft(
+					isRetryableResponse(
+						response(HttpClientRequest.get("https://api.maple.dev/v1/services"), status),
+					),
+					String(status),
+				)
+				.toBe(true)
 		}
-	})
 
-	it("surfaces actionable errors", () => {
+		// surfaces actionable errors
 		for (const status of [400, 401, 408, 429, 504]) {
-			expect(
-				isRetryableResponse(
-					response(HttpClientRequest.get("https://api.maple.dev/v1/services"), status),
-				),
-				String(status),
-			).toBe(false)
+			expect
+				.soft(
+					isRetryableResponse(
+						response(HttpClientRequest.get("https://api.maple.dev/v1/services"), status),
+					),
+					String(status),
+				)
+				.toBe(false)
 		}
-	})
 
-	it("never replays a mutation response", () => {
-		expect(
-			isRetryableResponse(response(HttpClientRequest.post("https://api.maple.dev/v1/dashboards"), 503)),
-		).toBe(false)
-	})
-
-	it("defers v2 retries to the decoded error", () => {
-		for (const status of [500, 502, 503]) {
-			expect(
+		// never replays a mutation response
+		expect
+			.soft(
 				isRetryableResponse(
-					response(HttpClientRequest.get("https://api.maple.dev/v2/services"), status),
+					response(HttpClientRequest.post("https://api.maple.dev/v1/dashboards"), 503),
 				),
-				String(status),
-			).toBe(false)
+			)
+			.toBe(false)
+
+		// defers v2 retries to the decoded error
+		for (const status of [500, 502, 503]) {
+			expect
+				.soft(
+					isRetryableResponse(
+						response(HttpClientRequest.get("https://api.maple.dev/v2/services"), status),
+					),
+					String(status),
+				)
+				.toBe(false)
 		}
 	})
 

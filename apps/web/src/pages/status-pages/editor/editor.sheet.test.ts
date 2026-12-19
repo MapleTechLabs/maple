@@ -44,13 +44,16 @@ describe("the sheet, the previews and the reads they wait on", () => {
 			getAttribute: (name) => attributes[name] ?? null,
 			isInside: () => inList,
 		})
-		expect(popupOwnsEscape(focused({ "aria-expanded": "true" }))).toBe(false)
-		expect(popupOwnsEscape(focused({ "aria-expanded": "true", "aria-haspopup": "listbox" }))).toBe(true)
-		expect(popupOwnsEscape(focused({ "aria-expanded": "false", "aria-haspopup": "menu" }))).toBe(false)
-		expect(popupOwnsEscape(focused({}, true))).toBe(true)
-	})
+		expect.soft(popupOwnsEscape(focused({ "aria-expanded": "true" }))).toBe(false)
+		expect
+			.soft(popupOwnsEscape(focused({ "aria-expanded": "true", "aria-haspopup": "listbox" })))
+			.toBe(true)
+		expect
+			.soft(popupOwnsEscape(focused({ "aria-expanded": "false", "aria-haspopup": "menu" })))
+			.toBe(false)
+		expect.soft(popupOwnsEscape(focused({}, true))).toBe(true)
 
-	it("completed maintenance lasts from its first In progress update to completion, else its window", () => {
+		// completed maintenance lasts from its first In progress update to completion, else its window
 		const done = incident(1, {
 			kind: "maintenance",
 			status: "completed",
@@ -64,8 +67,8 @@ describe("the sheet, the previews and the reads they wait on", () => {
 				created_at: "2026-10-01T02:05:00.000Z",
 			})),
 		})
-		expect(maintenanceDurationMs(done)).toBe(19 * 60_000)
-		expect(maintenanceDurationMs({ ...done, updates: [] })).toBe(60 * 60_000)
+		expect.soft(maintenanceDurationMs(done)).toBe(19 * 60_000)
+		expect.soft(maintenanceDurationMs({ ...done, updates: [] })).toBe(60 * 60_000)
 	})
 
 	it("a failed custom domain read can be retried, and Who can view does not offer Internal until it is known", () => {
@@ -97,70 +100,58 @@ const shownTo = (grants: ReadonlyArray<Policy.Permission>, row: ReturnType<typeo
 	return drawn(entered(fixture).send(Msg.ClickedIncident({ incidentId: row.id })).model, fixture)
 }
 
-describe("status page editor, analyst", () => {
-	it("Declare incident is offered to a member and locked for an analyst", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const analyst = { tab: "incidents", grants: ANALYST }
-					const s = yield* drawn(entered(analyst).model, analyst)
-					s.expect(text("No incidents yet")).toExist()
-					s.expect(role("button", { name: "Declare incident" })).toBeDisabled()
-					s.expect(role("group", { name: POST_DENIAL })).toExist()
-					const member = { tab: "incidents", grants: MEMBER }
-					const m = yield* drawn(entered(member).model, member)
-					m.expect(role("button", { name: "Declare incident" })).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("status page editor, analyst", async () => {
+	// Declare incident is offered to a member and locked for an analyst
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const analyst = { tab: "incidents", grants: ANALYST }
+				const s = yield* drawn(entered(analyst).model, analyst)
+				s.expect(text("No incidents yet")).toExist()
+				s.expect(role("button", { name: "Declare incident" })).toBeDisabled()
+				s.expect(role("group", { name: POST_DENIAL })).toExist()
+				const member = { tab: "incidents", grants: MEMBER }
+				const m = yield* drawn(entered(member).model, member)
+				m.expect(role("button", { name: "Declare incident" })).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an analyst reads an open incident's updates and sees its actions locked", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shownTo(ANALYST, DRAFT)
-					s.expect(text("Draft, not public")).toExist()
-					s.expect(role("region", { name: "Updates" })).toExist()
-					for (const name of [
-						"Publish",
-						"Post update",
-						"Resolve",
-						"Edit details",
-						"Delete incident",
-					])
-						s.expect(role("button", { name })).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an analyst reads an open incident's updates and sees its actions locked
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* shownTo(ANALYST, DRAFT)
+				s.expect(text("Draft, not public")).toExist()
+				s.expect(role("region", { name: "Updates" })).toExist()
+				for (const name of ["Publish", "Post update", "Resolve", "Edit details", "Delete incident"])
+					s.expect(role("button", { name })).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member publishes, updates, resolves, edits and deletes an incident", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* shownTo(MEMBER, DRAFT)
-					for (const name of [
-						"Publish",
-						"Post update",
-						"Resolve",
-						"Edit details",
-						"Delete incident",
-					])
-						s.expect(role("button", { name })).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a member publishes, updates, resolves, edits and deletes an incident
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* shownTo(MEMBER, DRAFT)
+				for (const name of ["Publish", "Post update", "Resolve", "Edit details", "Delete incident"])
+					s.expect(role("button", { name })).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a maintenance notice is the same: a member completes or deletes it, an analyst reads it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const analyst = yield* shownTo(ANALYST, MAINTENANCE)
-					analyst.expect(role("button", { name: "Complete" })).toBeDisabled()
-					analyst.expect(role("button", { name: "Delete maintenance" })).toBeDisabled()
-					const member = yield* shownTo(MEMBER, MAINTENANCE)
-					member.expect(role("button", { name: "Complete" })).toBeDisabled(false)
-					member.expect(role("button", { name: "Delete maintenance" })).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a maintenance notice is the same: a member completes or deletes it, an analyst reads it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const analyst = yield* shownTo(ANALYST, MAINTENANCE)
+				analyst.expect(role("button", { name: "Complete" })).toBeDisabled()
+				analyst.expect(role("button", { name: "Delete maintenance" })).toBeDisabled()
+				const member = yield* shownTo(MEMBER, MAINTENANCE)
+				member.expect(role("button", { name: "Complete" })).toBeDisabled(false)
+				member.expect(role("button", { name: "Delete maintenance" })).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

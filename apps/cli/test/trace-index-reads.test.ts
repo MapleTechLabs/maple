@@ -191,66 +191,65 @@ describeWithChdb("trace index reads on chDB", () => {
 	})
 
 	test("the materialized view counts each trace's spans and marks a stored root", () => {
-		const rows = rowsOf(
-			db.query(
-				`SELECT TraceId AS traceId, toUInt32(sum(SpanCount)) AS spans, max(HasRoot) AS hasRoot, min(AllSpansCounted) AS counted FROM trace_index WHERE OrgId = '${ORG}' GROUP BY TraceId ORDER BY TraceId FORMAT JSONEachRow`,
-			),
-		)
-		expect(rows).toEqual([
-			{ traceId: ROOTED, spans: 3, hasRoot: 1, counted: 1 },
-			{ traceId: ROOTLESS, spans: 2, hasRoot: 0, counted: 1 },
-			{ traceId: BIG, spans: 6, hasRoot: 1, counted: 1 },
-			{ traceId: OLD, spans: 0, hasRoot: 0, counted: 0 },
-		])
-	})
+		{
+			const rows = rowsOf(
+				db.query(
+					`SELECT TraceId AS traceId, toUInt32(sum(SpanCount)) AS spans, max(HasRoot) AS hasRoot, min(AllSpansCounted) AS counted FROM trace_index WHERE OrgId = '${ORG}' GROUP BY TraceId ORDER BY TraceId FORMAT JSONEachRow`,
+				),
+			)
+			expect(rows).toEqual([
+				{ traceId: ROOTED, spans: 3, hasRoot: 1, counted: 1 },
+				{ traceId: ROOTLESS, spans: 2, hasRoot: 0, counted: 1 },
+				{ traceId: BIG, spans: 6, hasRoot: 1, counted: 1 },
+				{ traceId: OLD, spans: 0, hasRoot: 0, counted: 0 },
+			])
+		}
+		{
+			// the default list is the stored roots, none of them marked rootless
+			const rows = list({})
+			expect(Arr.map(rows, (trace) => [trace.traceId, trace.spanCount, trace.rootless])).toEqual([
+				[OLD, 2, 0],
+				[BIG, 6, 0],
+				[ROOTED, 3, 0],
+			])
+		}
+		{
+			// a trace with no stored root is listed and marked
+			const rows = list({ root: "missing" })
+			expect(rows).toHaveLength(1)
+			const [trace] = rows
+			expect(trace?.traceId).toBe(ROOTLESS)
+			expect(trace?.rootless).toBe(1)
+			expect(trace?.spanCount).toBe(2)
+			expect(trace?.services).toEqual(["worker"])
+			// The earliest stored span stands in for the root.
+			expect(trace ? DateTime.toEpochMillis(trace.startTime) : undefined).toBe(AT_MS + 60_000)
+		}
+		{
+			// listing every trace returns each one once, history included
+			const rows = list({ root: "any" })
+			expect(Arr.map(rows, (trace) => [trace.traceId, trace.rootless])).toEqual([
+				[OLD, 0],
+				[BIG, 0],
+				[ROOTLESS, 1],
+				[ROOTED, 0],
+			])
+		}
 
-	test("the default list is the stored roots, none of them marked rootless", () => {
-		const rows = list({})
-		expect(Arr.map(rows, (trace) => [trace.traceId, trace.spanCount, trace.rootless])).toEqual([
-			[OLD, 2, 0],
-			[BIG, 6, 0],
-			[ROOTED, 3, 0],
-		])
-	})
-
-	test("a trace with no stored root is listed and marked", () => {
-		const rows = list({ root: "missing" })
-		expect(rows).toHaveLength(1)
-		const [trace] = rows
-		expect(trace?.traceId).toBe(ROOTLESS)
-		expect(trace?.rootless).toBe(1)
-		expect(trace?.spanCount).toBe(2)
-		expect(trace?.services).toEqual(["worker"])
-		// The earliest stored span stands in for the root.
-		expect(trace ? DateTime.toEpochMillis(trace.startTime) : undefined).toBe(AT_MS + 60_000)
-	})
-
-	test("listing every trace returns each one once, history included", () => {
-		const rows = list({ root: "any" })
-		expect(Arr.map(rows, (trace) => [trace.traceId, trace.rootless])).toEqual([
-			[OLD, 0],
-			[BIG, 0],
-			[ROOTLESS, 1],
-			[ROOTED, 0],
-		])
-	})
-
-	test("the list sorts by span count, and skips traces whose count is unknown", () => {
+		// the list sorts by span count, and skips traces whose count is unknown
 		expect(ids({ sortBy: "spanCount" })).toEqual([BIG, ROOTED])
 		expect(ids({ sortBy: "spanCount", sortDir: "asc", root: "any" })).toEqual([ROOTLESS, ROOTED, BIG])
 		expect(Arr.map(list({ sortBy: "spanCount", root: "any" }), (trace) => trace.spanCount)).toEqual([
 			6, 3, 2,
 		])
-	})
 
-	test("the list filters by span count", () => {
+		// the list filters by span count
 		expect(ids({ minSpanCount: 3 })).toEqual([BIG, ROOTED])
 		expect(ids({ minSpanCount: 3, maxSpanCount: 5 })).toEqual([ROOTED])
 		expect(ids({ maxSpanCount: 2, root: "any" })).toEqual([ROOTLESS])
 		expect(ids({ minSpanCount: 7, root: "any" })).toEqual([])
-	})
 
-	test("root filters still pick the root span, and service filters match any span without one", () => {
+		// root filters still pick the root span, and service filters match any span without one
 		// `worker` is a child of ROOTED, not its root.
 		expect(ids({ minSpanCount: 1, serviceName: "checkout" })).toEqual([BIG])
 		expect(ids({ minSpanCount: 1, serviceName: "worker" })).toEqual([])
@@ -267,9 +266,8 @@ describeWithChdb("trace index reads on chDB", () => {
 		expect(ids({ root: "any", limit: 2 })).toEqual([OLD, BIG])
 		expect(ids({ root: "any", limit: 2, offset: 2 })).toEqual([ROOTLESS, ROOTED])
 		expect(ids({ root: "any", sortBy: "spanCount", limit: 1, offset: 1 })).toEqual([ROOTED])
-	})
 
-	test("the root facet counts every trace once, with unknown history apart", () => {
+		// the root facet counts every trace once, with unknown history apart
 		const facet = (opts: CH.TraceRootFacetOpts) =>
 			run(CH.compile(CH.traceRootFacetQuery(opts), { orgId: ORG, ...window }))
 		expect(facet({})).toEqual([
@@ -281,11 +279,10 @@ describeWithChdb("trace index reads on chDB", () => {
 			{ name: "missing", count: 1 },
 			{ name: "stored", count: 1 },
 		])
-	})
 
-	// The bucket at the deploy: a row from before it (no measures) and one from after share a key.
-	// Merged, the sum is an undercount and the root marker may be lost, so the trace stays unknown.
-	test("a trace indexed across the deploy reads unknown before and after its rows merge", () => {
+		// The bucket at the deploy: a row from before it (no measures) and one from after share a key.
+		// Merged, the sum is an undercount and the root marker may be lost, so the trace stays unknown.
+		// a trace indexed across the deploy reads unknown before and after its rows merge
 		const key = `OrgId = '${CUTOVER_ORG}' AND TraceId = '${CUTOVER}'`
 		const at = (offsetMs: number) => `toDateTime64('${ts(AT_MS + offsetMs)}', 9)`
 		const bucket = `toStartOfFiveMinutes(${at(300_000)})`
@@ -336,15 +333,13 @@ describeWithChdb("trace index reads on chDB", () => {
 		// One row now: the count and the root marker are wrong, and the marker says so.
 		expect(stored()).toEqual([{ spans: 1, hasRoot: 0, counted: 0 }])
 		expect(reads()).toEqual(unknown)
-	})
 
-	test("a window that holds none of the traces lists none", () => {
+		// a window that holds none of the traces lists none
 		const later = { startTime: seconds(AT_MS + 1_200_000), endTime: seconds(AT_MS + 1_800_000) }
 		expect(run(CH.compile(CH.traceListQuery({ root: "any" }), { orgId: ORG, ...later }))).toEqual([])
 		expect(run(CH.compile(CH.traceRootFacetQuery({}), { orgId: ORG, ...later }))).toEqual([])
-	})
 
-	test("span_links holds one row per link, without the empty one", () => {
+		// span_links holds one row per link, without the empty one
 		const rows = rowsOf(
 			db.query(
 				`SELECT LinkedTraceId AS linked, LinkedSpanId AS linkedSpan, SpanId AS spanId FROM span_links WHERE OrgId = '${ORG}' ORDER BY linked, spanId FORMAT JSONEachRow`,
@@ -393,90 +388,100 @@ describeWithChdb("trace index reads on chDB", () => {
 	const linked = (input: LinkedFromInput) => onStore(linkedFrom(input))
 
 	test("a page of trace ids reads its span counts and root state from the index alone", async () => {
-		const measures = await onStore(
-			traceIndexMeasures({ traceIds: [BIG, ROOTLESS, ROOTED, BIG, OLD, "absent"], timeRange: window }),
-		)
-		// OLD's index rows predate the measures: it is left out, not counted as 0 or as rootless.
-		expect(measures).toEqual({
-			[BIG]: { spanCount: 6, rootless: false },
-			[ROOTLESS]: { spanCount: 2, rootless: true },
-			[ROOTED]: { spanCount: 3, rootless: false },
-		})
-		expect(await onStore(traceIndexMeasures({ traceIds: [], timeRange: window }))).toEqual({})
-		// Another tenant's rootless trace is not this org's to read.
-		expect(
-			await onStore(
-				traceIndexMeasures({ traceIds: ["c1a000000000000000000000000000ee"], timeRange: window }),
-			),
-		).toEqual({})
-	})
+		{
+			const measures = await onStore(
+				traceIndexMeasures({
+					traceIds: [BIG, ROOTLESS, ROOTED, BIG, OLD, "absent"],
+					timeRange: window,
+				}),
+			)
+			// OLD's index rows predate the measures: it is left out, not counted as 0 or as rootless.
+			expect(measures).toEqual({
+				[BIG]: { spanCount: 6, rootless: false },
+				[ROOTLESS]: { spanCount: 2, rootless: true },
+				[ROOTED]: { spanCount: 3, rootless: false },
+			})
+			expect(await onStore(traceIndexMeasures({ traceIds: [], timeRange: window }))).toEqual({})
+			// Another tenant's rootless trace is not this org's to read.
+			expect(
+				await onStore(
+					traceIndexMeasures({ traceIds: ["c1a000000000000000000000000000ee"], timeRange: window }),
+				),
+			).toEqual({})
+		}
+		{
+			// linkedFrom returns the spans that link to a trace, newest first, for this org only
+			const result = await linked({ traceId: ROOTED })
+			expect(result.truncated).toBe(false)
+			expect(result.links).toEqual([
+				{
+					traceId: OLD,
+					spanId: "c1a000000000d002",
+					serviceName: "api",
+					spanName: "work",
+					spanKind: "Internal",
+					timestamp: ts(AT_MS + 180_005),
+					linkedSpanId: ROOTED_ROOT,
+				},
+				{
+					traceId: BIG,
+					spanId: LINKER,
+					serviceName: "checkout",
+					spanName: "work",
+					spanKind: "Internal",
+					timestamp: ts(AT_MS + 120_001),
+					linkedSpanId: ROOTED_CHILD,
+				},
+			])
+		}
+		{
+			// linkedFrom narrows to one span, a time range and a limit
+			const toChild = await linked({ traceId: ROOTED, spanId: ROOTED_CHILD })
+			expect(Arr.map(toChild.links, (link) => link.spanId)).toEqual([LINKER])
+			expect(toChild.spanId).toBe(ROOTED_CHILD)
 
-	test("linkedFrom returns the spans that link to a trace, newest first, for this org only", async () => {
-		const result = await linked({ traceId: ROOTED })
-		expect(result.truncated).toBe(false)
-		expect(result.links).toEqual([
-			{
-				traceId: OLD,
-				spanId: "c1a000000000d002",
-				serviceName: "api",
-				spanName: "work",
-				spanKind: "Internal",
-				timestamp: ts(AT_MS + 180_005),
-				linkedSpanId: ROOTED_ROOT,
-			},
-			{
-				traceId: BIG,
-				spanId: LINKER,
-				serviceName: "checkout",
-				spanName: "work",
-				spanKind: "Internal",
-				timestamp: ts(AT_MS + 120_001),
-				linkedSpanId: ROOTED_CHILD,
-			},
-		])
-	})
+			const capped = await linked({ traceId: ROOTED, limit: 1 })
+			expect(Arr.map(capped.links, (link) => link.traceId)).toEqual([OLD])
+			expect(capped.truncated).toBe(true)
 
-	test("linkedFrom narrows to one span, a time range and a limit", async () => {
-		const toChild = await linked({ traceId: ROOTED, spanId: ROOTED_CHILD })
-		expect(Arr.map(toChild.links, (link) => link.spanId)).toEqual([LINKER])
-		expect(toChild.spanId).toBe(ROOTED_CHILD)
-
-		const capped = await linked({ traceId: ROOTED, limit: 1 })
-		expect(Arr.map(capped.links, (link) => link.traceId)).toEqual([OLD])
-		expect(capped.truncated).toBe(true)
-
-		const early = await linked({
-			traceId: ROOTED,
-			timeRange: { startTime: seconds(AT_MS), endTime: seconds(AT_MS + 150_000) },
-		})
-		expect(Arr.map(early.links, (link) => link.traceId)).toEqual([BIG])
-	})
-
-	test("a link that names no span reads as a link to the trace", async () => {
-		const result = await linked({ traceId: ROOTLESS })
-		expect(Arr.map(result.links, (link) => [link.spanId, link.linkedSpanId])).toEqual([[LINKER, null]])
-		expect((await linked({ traceId: BIG })).links).toEqual([])
-	})
-
-	test("a span adds at most 128 links", () => {
-		const target = "c1a000000000000000000000000000f0"
-		db.exec(
-			`INSERT INTO traces (${COLUMNS}) VALUES ${row({
-				traceId: "c1a000000000000000000000000000f1",
-				spanId: "c1a000000000f001",
-				parentSpanId: "",
-				service: "fanin",
-				offsetMs: 240_000,
-				linksTraceId: Arr.makeBy(200, () => target),
-				linksSpanId: Arr.makeBy(200, (index) => `c1a000000000${Str.padStart(4, "0")(String(index))}`),
-			})}`,
-		)
-		const rows = rowsOf(
-			db.query(
-				`SELECT toUInt32(count()) AS links FROM span_links WHERE LinkedTraceId = '${target}' FORMAT JSONEachRow`,
-			),
-		)
-		expect(rows).toEqual([{ links: 128 }])
+			const early = await linked({
+				traceId: ROOTED,
+				timeRange: { startTime: seconds(AT_MS), endTime: seconds(AT_MS + 150_000) },
+			})
+			expect(Arr.map(early.links, (link) => link.traceId)).toEqual([BIG])
+		}
+		{
+			// a link that names no span reads as a link to the trace
+			const result = await linked({ traceId: ROOTLESS })
+			expect(Arr.map(result.links, (link) => [link.spanId, link.linkedSpanId])).toEqual([
+				[LINKER, null],
+			])
+			expect((await linked({ traceId: BIG })).links).toEqual([])
+		}
+		{
+			// a span adds at most 128 links
+			const target = "c1a000000000000000000000000000f0"
+			db.exec(
+				`INSERT INTO traces (${COLUMNS}) VALUES ${row({
+					traceId: "c1a000000000000000000000000000f1",
+					spanId: "c1a000000000f001",
+					parentSpanId: "",
+					service: "fanin",
+					offsetMs: 240_000,
+					linksTraceId: Arr.makeBy(200, () => target),
+					linksSpanId: Arr.makeBy(
+						200,
+						(index) => `c1a000000000${Str.padStart(4, "0")(String(index))}`,
+					),
+				})}`,
+			)
+			const rows = rowsOf(
+				db.query(
+					`SELECT toUInt32(count()) AS links FROM span_links WHERE LinkedTraceId = '${target}' FORMAT JSONEachRow`,
+				),
+			)
+			expect(rows).toEqual([{ links: 128 }])
+		}
 	})
 
 	// Two links of one span to the same target are two rows of `span_links` and one linking span.

@@ -1,3 +1,4 @@
+import { claimSeriesName } from "../series-name"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Folding N breakdown results into chart-ready rows.
@@ -42,11 +43,13 @@ export function mergeBreakdownResults(
 
 	const rowsByName = new Map<string, Record<string, string | number>>()
 	const columnNames: string[] = []
+	const usedNames = new Set(["name"])
 	const queriesById = new Map(Arr.map(enabledQueries, (q) => [q.id, q]))
 
 	for (const result of successful) {
 		const query = queriesById.get(result.queryId)
-		const displayName = query ? toDisplayName(query) : result.queryName
+		const label = query ? toDisplayName(query) : result.queryName
+		const displayName = claimSeriesName(usedNames, Str.trim(label) || "unnamed")
 		columnNames.push(displayName)
 
 		for (const item of result.data) {

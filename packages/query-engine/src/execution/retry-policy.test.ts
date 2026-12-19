@@ -25,21 +25,22 @@ describe("transient read retries", () => {
 			assert.strictEqual(yield* Fiber.join(fiber), error)
 			return attempts
 		})
-	it.effect("does not retry a 429 that names a plan limit", () =>
-		Effect.gen(function* () {
-			const daily = yield* attemptsUntilFailure(
-				"HTTP status 429: Organization daily request limit exceeded (1000/day)",
-			)
-			assert.strictEqual(daily, 1)
-		}),
-	)
+	it.effect(
+		"does not retry a 429 that names a plan limit and still retries a 429 that is a plain rate limit",
+		() =>
+			Effect.gen(function* () {
+				const daily = yield* attemptsUntilFailure(
+					"HTTP status 429: Organization daily request limit exceeded (1000/day)",
+				)
+				assert.strictEqual(daily, 1)
 
-	it.effect("still retries a 429 that is a plain rate limit", () =>
-		Effect.gen(function* () {
-			assert.strictEqual(yield* attemptsUntilFailure("HTTP status 429: Too many requests"), 3)
-			assert.strictEqual(yield* attemptsUntilFailure("HTTP status 429: vCPU usage limit exceeded"), 3)
-			assert.strictEqual(yield* attemptsUntilFailure("HTTP status 429: vCPU quota exceeded"), 3)
-		}),
+				assert.strictEqual(yield* attemptsUntilFailure("HTTP status 429: Too many requests"), 3)
+				assert.strictEqual(
+					yield* attemptsUntilFailure("HTTP status 429: vCPU usage limit exceeded"),
+					3,
+				)
+				assert.strictEqual(yield* attemptsUntilFailure("HTTP status 429: vCPU quota exceeded"), 3)
+			}),
 	)
 })
 

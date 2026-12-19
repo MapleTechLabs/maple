@@ -1,15 +1,14 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Context, Effect, Layer, Result, Schema } from "effect"
 import { OrgId, PortableDashboardDocument, RoleName, UserId } from "@maple/domain/http"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const config = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
@@ -29,7 +28,7 @@ const SQL = "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeF
 const layerFor = (permissions: Policy.Grants) =>
 	Layer.mergeAll(
 		DashboardPersistenceService.layer.pipe(
-			Layer.provide(createTestDb(createdDbs).layer),
+			Layer.provide(freshDb().layer),
 			Layer.provide(Env.layer),
 			Layer.provide(config),
 		),
@@ -75,59 +74,51 @@ const denied = {
 	message: Policy.denialFor("query:sql").message,
 }
 
-describe("raw SQL on dashboards over MCP", () => {
-	it.effect("refuses a new dashboard with a raw SQL widget without query:sql", () =>
-		Effect.gen(function* () {
+it.effect("raw SQL on dashboards over MCP", () =>
+	Effect.gen(function* () {
+		// refuses a new dashboard with a raw SQL widget without query:sql
+		yield* Effect.gen(function* () {
 			const result = yield* call("create_dashboard", {
 				name: "SQL",
 				dashboard_json: JSON.stringify(sqlBoard("SQL")),
 				validate: false,
 			})
 			expect(refusal(result)).toEqual(denied)
-		}).pipe(Effect.provide(layerFor(DASHBOARDS_ONLY))),
-	)
+		}).pipe(Effect.provide(layerFor(DASHBOARDS_ONLY)))
 
-	it.effect("saves it with query:sql", () =>
-		Effect.gen(function* () {
+		// saves it with query:sql
+		yield* Effect.gen(function* () {
 			const result = yield* call("create_dashboard", {
 				name: "SQL",
 				dashboard_json: JSON.stringify(sqlBoard("SQL")),
 				validate: false,
 			})
 			expect(refusal(result)).toBe("saved")
-		}).pipe(Effect.provide(layerFor(WITH_SQL))),
-	)
+		}).pipe(Effect.provide(layerFor(WITH_SQL)))
 
-	it.effect(
-		"refuses adding a raw SQL widget without query:sql, and keeps the board's own SQL on other edits",
-		() =>
-			Effect.gen(function* () {
-				const persistence = yield* DashboardPersistenceService
-				const tenant = yield* CurrentMcpTenant
-				const { document } = yield* persistence.create(
-					tenant.orgId,
-					tenant.userId,
-					sqlBoard("Existing"),
-				)
+		// refuses adding a raw SQL widget without query:sql, and keeps the board's own SQL on other edits
+		yield* Effect.gen(function* () {
+			const persistence = yield* DashboardPersistenceService
+			const tenant = yield* CurrentMcpTenant
+			const { document } = yield* persistence.create(tenant.orgId, tenant.userId, sqlBoard("Existing"))
 
-				const added = yield* call("add_dashboard_widget", {
-					dashboard_id: document.id,
-					panel_type: "stat",
-					title: "Count",
-					sql: SQL.replace("count()", "uniq(TraceId)"),
-				})
-				expect(refusal(added)).toEqual(denied)
+			const added = yield* call("add_dashboard_widget", {
+				dashboard_id: document.id,
+				panel_type: "stat",
+				title: "Count",
+				sql: SQL.replace("count()", "uniq(TraceId)"),
+			})
+			expect(refusal(added)).toEqual(denied)
 
-				const renamed = yield* call("update_dashboard", {
-					dashboard_id: document.id,
-					name: "Renamed",
-				})
-				expect(refusal(renamed)).toBe("saved")
-			}).pipe(Effect.provide(layerFor(DASHBOARDS_ONLY))),
-	)
+			const renamed = yield* call("update_dashboard", {
+				dashboard_id: document.id,
+				name: "Renamed",
+			})
+			expect(refusal(renamed)).toBe("saved")
+		}).pipe(Effect.provide(layerFor(DASHBOARDS_ONLY)))
 
-	it.effect("refuses to inspect a raw SQL widget's data without query:sql, the stored SQL unrun", () =>
-		Effect.gen(function* () {
+		// refuses to inspect a raw SQL widget's data without query:sql, the stored SQL unrun
+		yield* Effect.gen(function* () {
 			const persistence = yield* DashboardPersistenceService
 			const tenant = yield* CurrentMcpTenant
 			const { document } = yield* persistence.create(tenant.orgId, tenant.userId, sqlBoard("Existing"))
@@ -137,6 +128,6 @@ describe("raw SQL on dashboards over MCP", () => {
 				widget_id: "w-sql",
 			})
 			expect(refusal(inspected)).toEqual(denied)
-		}).pipe(Effect.provide(layerFor(["telemetry:read"]))),
-	)
-})
+		}).pipe(Effect.provide(layerFor(["telemetry:read"])))
+	}),
+)

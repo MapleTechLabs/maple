@@ -1,3 +1,4 @@
+import type { BreakdownRowKind } from "./series/breakdown-rows"
 import * as Num from "effect/Number"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 
@@ -7,6 +8,7 @@ import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 
 export interface FunnelChartInputs {
 	readonly data: ReadonlyArray<Record<string, unknown>>
+	readonly rowKind?: BreakdownRowKind | undefined
 	readonly className?: string | undefined
 	readonly unit?: string | undefined
 	readonly showStepPercent?: boolean | undefined

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -15,7 +15,7 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -44,8 +44,7 @@ import { ProductEventsService } from "@maple/backend/services/product-events/Pro
  * received, warehouse unreachable).
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_audit_e2e")
 const USER = Schema.decodeSync(UserId)("user_audit_e2e")
@@ -99,7 +98,7 @@ const unavailableWarehouse: WarehouseQueryServiceApi = {
 }
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouse)
 	const servicesLive = Layer.mergeAll(

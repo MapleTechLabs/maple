@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, AlertRules, AnomalyIncidents } from "@maple/db/tables"
 import {
@@ -13,7 +13,7 @@ import {
 } from "@maple/domain/http"
 import { Array as Arr, Effect, Layer, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AnomalyAlertSource } from "./AnomalyAlertSource"
 import {
 	DEFAULT_ANOMALY_RULE_FALLBACK_NAME,
@@ -34,8 +34,7 @@ const DEFAULT_RULE = asRuleId("00000000-0000-4000-8000-000000000301")
 const CHECKOUT_RULE = asRuleId("00000000-0000-4000-8000-000000000302")
 const NOW = Date.parse("2026-11-06T12:00:00.000Z")
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const makeLayer = (testDb: TestDb) => AnomalyAlertSource.layer.pipe(Layer.provide(testDb.layer))
 
@@ -138,7 +137,7 @@ describe("AnomalyAlertSource.observe", () => {
 	it.effect(
 		"reports 0, with the anomaly's own scope, for an open alert incident whose anomaly ended",
 		() => {
-			const testDb = createTestDb(createdDbs)
+			const testDb = freshDb()
 			return Effect.gen(function* () {
 				yield* insertRule(ORG, DEFAULT_RULE, DEFAULT_ANOMALY_RULE_NAME)
 				yield* insertAnomaly({
@@ -185,84 +184,90 @@ describe("AnomalyAlertSource.backfillDefaultRules", () => {
 			return Arr.map(rows, (row) => row.name)
 		})
 
-	it.effect("gives orgs with an open anomaly one default rule, once", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* insertAnomaly({
-				id: "00000000-0000-4000-8000-000000000312",
-				signalType: "latency_p95",
-				serviceName: "api",
-				severity: "warning",
-				lastObservedValue: 840,
-				baselineMedian: 210,
-			})
-			// Only resolved anomalies: nothing to page on, so no rule yet.
-			yield* insertAnomaly({
-				id: "00000000-0000-4000-8000-000000000314",
-				orgId: QUIET_ORG,
-				signalType: "throughput",
-				serviceName: "api",
-				severity: "warning",
-				status: "resolved",
-				lastObservedValue: 3,
-				baselineMedian: 1200,
-			})
-			const source = yield* AnomalyAlertSource
+	it.effect("gives orgs with an open anomaly one default rule, once", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					yield* insertAnomaly({
+						id: "00000000-0000-4000-8000-000000000312",
+						signalType: "latency_p95",
+						serviceName: "api",
+						severity: "warning",
+						lastObservedValue: 840,
+						baselineMedian: 210,
+					})
+					// Only resolved anomalies: nothing to page on, so no rule yet.
+					yield* insertAnomaly({
+						id: "00000000-0000-4000-8000-000000000314",
+						orgId: QUIET_ORG,
+						signalType: "throughput",
+						serviceName: "api",
+						severity: "warning",
+						status: "resolved",
+						lastObservedValue: 3,
+						baselineMedian: 1200,
+					})
+					const source = yield* AnomalyAlertSource
 
-			assert.strictEqual(yield* source.backfillDefaultRules, 1)
-			assert.strictEqual(yield* source.backfillDefaultRules, 0)
-			assert.deepStrictEqual(yield* anomalyRuleNames(ORG), [DEFAULT_ANOMALY_RULE_NAME])
-			assert.deepStrictEqual(yield* anomalyRuleNames(QUIET_ORG), [])
+					assert.strictEqual(yield* source.backfillDefaultRules, 1)
+					assert.strictEqual(yield* source.backfillDefaultRules, 0)
+					assert.deepStrictEqual(yield* anomalyRuleNames(ORG), [DEFAULT_ANOMALY_RULE_NAME])
+					assert.deepStrictEqual(yield* anomalyRuleNames(QUIET_ORG), [])
 
-			// The new rule owns the open anomaly.
-			const [ruleRow] = yield* (yield* Database).execute((db) =>
-				db.run(
-					PG.from(AlertRules)
-						.select("id")
-						.where(($) => [$.orgId.eq(ORG)]),
-				),
-			)
-			assert.isDefined(ruleRow)
-			const observations = yield* source.observe(ORG, ruleRow?.id ?? DEFAULT_RULE)
-			assert.deepStrictEqual(
-				Arr.map(observations, (observation) => observation.groupKey),
-				["00000000-0000-4000-8000-000000000312"],
-			)
-		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
-	})
+					// The new rule owns the open anomaly.
+					const [ruleRow] = yield* (yield* Database).execute((db) =>
+						db.run(
+							PG.from(AlertRules)
+								.select("id")
+								.where(($) => [$.orgId.eq(ORG)]),
+						),
+					)
+					assert.isDefined(ruleRow)
+					const observations = yield* source.observe(ORG, ruleRow?.id ?? DEFAULT_RULE)
+					assert.deepStrictEqual(
+						Arr.map(observations, (observation) => observation.groupKey),
+						["00000000-0000-4000-8000-000000000312"],
+					)
+				}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+			}
+			{
+				// skips orgs that have a default rule and works around a taken name
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					yield* insertAnomaly({
+						id: "00000000-0000-4000-8000-000000000312",
+						signalType: "latency_p95",
+						serviceName: "api",
+						severity: "warning",
+						lastObservedValue: 840,
+						baselineMedian: 210,
+					})
+					// A scoped anomaly rule holds the default name but is not the default.
+					yield* insertRule(ORG, CHECKOUT_RULE, DEFAULT_ANOMALY_RULE_NAME, {
+						serviceNames: ["checkout"],
+					})
+					yield* insertAnomaly({
+						id: "00000000-0000-4000-8000-000000000314",
+						orgId: QUIET_ORG,
+						signalType: "throughput",
+						serviceName: "api",
+						severity: "warning",
+						lastObservedValue: 3,
+						baselineMedian: 1200,
+					})
+					yield* insertRule(QUIET_ORG, DEFAULT_RULE, "Already here")
+					const source = yield* AnomalyAlertSource
 
-	it.effect("skips orgs that have a default rule and works around a taken name", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* insertAnomaly({
-				id: "00000000-0000-4000-8000-000000000312",
-				signalType: "latency_p95",
-				serviceName: "api",
-				severity: "warning",
-				lastObservedValue: 840,
-				baselineMedian: 210,
-			})
-			// A scoped anomaly rule holds the default name but is not the default.
-			yield* insertRule(ORG, CHECKOUT_RULE, DEFAULT_ANOMALY_RULE_NAME, { serviceNames: ["checkout"] })
-			yield* insertAnomaly({
-				id: "00000000-0000-4000-8000-000000000314",
-				orgId: QUIET_ORG,
-				signalType: "throughput",
-				serviceName: "api",
-				severity: "warning",
-				lastObservedValue: 3,
-				baselineMedian: 1200,
-			})
-			yield* insertRule(QUIET_ORG, DEFAULT_RULE, "Already here")
-			const source = yield* AnomalyAlertSource
-
-			assert.strictEqual(yield* source.backfillDefaultRules, 1)
-			assert.deepStrictEqual(Arr.sort(yield* anomalyRuleNames(ORG), Order.String), [
-				DEFAULT_ANOMALY_RULE_NAME,
-				DEFAULT_ANOMALY_RULE_FALLBACK_NAME,
-			])
-			assert.deepStrictEqual(yield* anomalyRuleNames(QUIET_ORG), ["Already here"])
-			assert.strictEqual(yield* source.backfillDefaultRules, 0)
-		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
-	})
+					assert.strictEqual(yield* source.backfillDefaultRules, 1)
+					assert.deepStrictEqual(Arr.sort(yield* anomalyRuleNames(ORG), Order.String), [
+						DEFAULT_ANOMALY_RULE_NAME,
+						DEFAULT_ANOMALY_RULE_FALLBACK_NAME,
+					])
+					assert.deepStrictEqual(yield* anomalyRuleNames(QUIET_ORG), ["Already here"])
+					assert.strictEqual(yield* source.backfillDefaultRules, 0)
+				}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+			}
+		}),
+	)
 })

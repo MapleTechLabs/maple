@@ -37,8 +37,8 @@ const toastOf = (s: StoryS) => {
 }
 
 describe("alert rule editor steps", () => {
-	it("a new rule starts on the destination the org's rules use", () =>
-		expect(
+	it("a new rule starts on the destination the org's rules use", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(TEMPLATED)
@@ -46,10 +46,10 @@ describe("alert rule editor steps", () => {
 					expect(s.model.form?.name).toBe("Slow P95 latency")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a tag commits on Enter, canonical and once; Backspace on an empty draft removes the last", () =>
-		expect(
+		// a tag commits on Enter, canonical and once; Backspace on an empty draft removes the last
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(TEMPLATED)
@@ -63,10 +63,10 @@ describe("alert rule editor steps", () => {
 					expect(s.model.form?.tags).toEqual([])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed Send test says the notification failed, not the preview", () =>
-		expect(
+		// a failed Send test says the notification failed, not the preview
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(TEMPLATED)
@@ -86,10 +86,10 @@ describe("alert rule editor steps", () => {
 					})
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("picking signals narrows an anomaly rule, and saving sends the scope with both pinned tiers", () =>
-		expect(
+		// picking signals narrows an anomaly rule, and saving sends the scope with both pinned tiers
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(ANOMALY)
@@ -115,10 +115,10 @@ describe("alert rule editor steps", () => {
 					saved(s)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a scoped anomaly rule with nobody to page cannot be saved", () =>
-		expect(
+		// a scoped anomaly rule with nobody to page cannot be saved
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(ANOMALY)
@@ -131,10 +131,10 @@ describe("alert rule editor steps", () => {
 					s.resolve(FocusById, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the default anomaly rule keeps its kind and scope, and saves unrouted", () =>
-		expect(
+		// the default anomaly rule keeps its kind and scope, and saves unrouted
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story({
@@ -153,10 +153,11 @@ describe("alert rule editor steps", () => {
 					saved(s)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("editing a scoped anomaly rule opens on its scope", () =>
-		expect(
+	it("editing a scoped anomaly rule opens on its scope", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story({
@@ -169,10 +170,10 @@ describe("alert rule editor steps", () => {
 					expect(s.model.form?.anomalySignals).toEqual(["error_rate", "latency_p95"])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a chain alone routes a tier; a tier with neither cannot be saved, and the picker shows why", () =>
-		expect(
+		// a chain alone routes a tier; a tier with neither cannot be saved, and the picker shows why
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const chains = populatedChains([])
@@ -190,5 +191,6 @@ describe("alert rule editor steps", () => {
 					saved(s)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

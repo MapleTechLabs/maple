@@ -173,28 +173,24 @@ describeWithChdb("search_traces filters on chDB", () => {
 		expect(await search({ spanName: SPAN_NAME })).toEqual(sorted([...okSpans, ...errSpans]))
 		expect(await search({ spanName: SPAN_NAME, hasError: true })).toEqual(sorted(errSpans))
 		expect(await search({ spanName: SPAN_NAME, hasError: false })).toEqual(sorted(okSpans))
-	})
 
-	test("span level with a trace id applies has_error the same way", async () => {
+		// span level with a trace id applies has_error the same way
 		expect(await search({ spanName: SPAN_NAME, traceId: ERROR_TRACE, hasError: false })).toEqual([])
 		expect(await search({ spanName: SPAN_NAME, traceId: OK_TRACE, hasError: false })).toEqual(
 			sorted(okSpans),
 		)
-	})
 
-	test("root level: has_error unset returns both traces, true only Error, false only Ok", async () => {
+		// root level: has_error unset returns both traces, true only Error, false only Ok
 		expect(await search({})).toEqual(sorted([okRoot, okDownstream, errRoot, errDownstream]))
 		expect(await search({ hasError: true })).toEqual(sorted([errRoot, errDownstream]))
 		expect(await search({ hasError: false })).toEqual(sorted([okRoot, okDownstream]))
-	})
 
-	test("a bare trace_id returns only that trace's entry spans", async () => {
+		// a bare trace_id returns only that trace's entry spans
 		expect(await search({ traceId: OK_TRACE })).toEqual(sorted([okRoot, okDownstream]))
 		expect(await search({ traceId: ERROR_TRACE })).toEqual(sorted([errRoot, errDownstream]))
 		expect(await search({ traceId: ERROR_TRACE, hasError: false })).toEqual([])
-	})
 
-	test("an unknown or another org's trace_id returns nothing", async () => {
+		// an unknown or another org's trace_id returns nothing
 		expect(await search({ traceId: "ffffffffffffffffffffffffffffffff" })).toEqual([])
 		expect(await search({ traceId: OTHER_ORG_TRACE })).toEqual([])
 	})

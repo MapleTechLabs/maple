@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	DateTime,
 	ConfigProvider,
@@ -17,15 +17,14 @@ import { OAuthAuthStates } from "@maple/db/tables"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Database, DatabaseError, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	makeOAuthConnectionHelpers,
 	OAuthTokenResponseSchema,
 	type OAuthTokenEndpointConfig,
 } from "./connection-helpers"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -127,7 +126,7 @@ const revokedAtOf = (testDb: TestDb) =>
 
 describe("refreshAccessToken classification", () => {
 	it.live("a 400 invalid_grant is a revocation and stamps the connection revoked", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fetch = fetchLayer(() => jsonResponse({ error: "invalid_grant" }, 400))
 		return Effect.gen(function* () {
 			const helpers = yield* makeHelpers()
@@ -139,7 +138,7 @@ describe("refreshAccessToken classification", () => {
 	})
 
 	it.live("a 400 invalid_client is an upstream failure and does NOT revoke the connection", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		// A rotated/misconfigured Maple client secret answers this for EVERY
 		// tenant at once; stamping revoked here would disconnect them all.
 		const fetch = fetchLayer(() => jsonResponse({ error: "invalid_client" }, 400))
@@ -153,7 +152,7 @@ describe("refreshAccessToken classification", () => {
 	})
 
 	it.live("a bodyless 401 is an upstream failure and does NOT revoke the connection", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fetch = fetchLayer(() => new Response("Unauthorized", { status: 401 }))
 		return Effect.gen(function* () {
 			const helpers = yield* makeHelpers()
@@ -167,7 +166,7 @@ describe("refreshAccessToken classification", () => {
 
 describe("getValidConnectionToken", () => {
 	it.live("concurrent reads of an expired token refresh once (single-flight, no false revoke)", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const counters = { refreshes: 0 }
 		// The refresh token rotates on use: a second refresh with it would 400.
 		const fetch = fetchLayer(() => {
@@ -200,7 +199,7 @@ describe("getValidConnectionToken", () => {
 
 describe("consumeStateRow", () => {
 	it.live("rejects a state that was never issued", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fetch = fetchLayer(() => jsonResponse({ error: "unexpected" }, 500))
 		return Effect.gen(function* () {
 			const helpers = yield* makeHelpers()
@@ -214,7 +213,7 @@ describe("consumeStateRow", () => {
 
 describe("persistRefreshedTokens", () => {
 	it.live("retries a transient persistence failure instead of losing the rotated tokens", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fetch = fetchLayer(() =>
 			jsonResponse({
 				access_token: "fresh-access-token",
@@ -263,7 +262,7 @@ const freshTokens = () =>
 
 describe("cross-isolate refresh race", () => {
 	it.live("a refresh that persists after a racing isolate stamped revoked clears the stamp", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		// Isolate B presents the already-rotated refresh token and is told it is dead.
 		const fetch = fetchLayer(() => jsonResponse({ error: "invalid_grant" }, 400))
 		return Effect.gen(function* () {
@@ -290,7 +289,7 @@ describe("cross-isolate refresh race", () => {
 	})
 
 	it.live("a racing isolate's revoke stamp does not land on a row refreshed after its re-read", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let refreshPosts = 0
 		const fetch = fetchLayer(() => {
 			refreshPosts += 1
@@ -333,7 +332,7 @@ describe("cross-isolate refresh race", () => {
 
 describe("refresh interruption", () => {
 	it.live("an interrupt during the refresh POST still persists the rotated tokens", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let refreshPosts = 0
 		let signalStarted: () => void = () => undefined
 		const started = new Promise<void>((resolve) => {
@@ -364,7 +363,7 @@ describe("refresh interruption", () => {
 
 describe("refresh timeout", () => {
 	it.effect("a stalled token endpoint times out as upstream and releases the refresh permit", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const counters = { posts: 0 }
 		let signalStarted: () => void = () => undefined
 		const started = new Promise<void>((resolve) => {
@@ -424,7 +423,7 @@ const seedState = (
 
 describe("consumeStateRow scoping", () => {
 	it.live("refuses a state issued for another provider's connect flow", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const helpers = yield* makeHelpers()
 			yield* seedState(helpers, "state-of-another-provider", "another-provider")
@@ -441,7 +440,7 @@ describe("consumeStateRow scoping", () => {
 	})
 
 	it.live("redeems only for the user and org that minted it, then never again", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const helpers = yield* makeHelpers()
 			yield* seedState(helpers, "state-of-owner", "test-provider")

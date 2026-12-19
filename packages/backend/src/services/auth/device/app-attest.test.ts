@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, Exit, Option, Array as Arr } from "effect"
 import { makeSyntheticAttestation } from "@maple/backend/testing/app-attest-fixture"
 import { type AppAttestInput, verifyAppAttestation } from "./app-attest"
@@ -41,49 +41,47 @@ const synthetic = async (overrides: Partial<Parameters<typeof makeSyntheticAttes
 	} satisfies AppAttestInput
 }
 
-describe("App Attest verification against Apple's chain", () => {
-	it("verifies a real production attestation", async () => {
+it("App Attest verification against Apple's chain", async () => {
+	{
+		// verifies a real production attestation
 		const result = await Effect.runPromise(verifyAppAttestation(realInput(fixtures.production)))
 		expect(result.environment).toBe("production")
 		expect(result.counter).toBe(0)
 		expect(result.receipt?.length).toBeGreaterThan(0)
-	})
-
-	it("accepts a development attestation only where allowed", async () => {
+	}
+	{
+		// accepts a development attestation only where allowed
 		const input = realInput(fixtures.development)
 		expect(await failureReason(input)).toBe("environment")
 		const result = await Effect.runPromise(verifyAppAttestation({ ...input, allowDevelopment: true }))
 		expect(result.environment).toBe("development")
-	})
+	}
 
-	it("rejects a different challenge", async () => {
-		expect(
-			await failureReason({
-				...realInput(fixtures.production),
-				clientDataHash: sha256("another challenge"),
-			}),
-		).toBe("nonce")
-	})
+	// rejects a different challenge
+	expect(
+		await failureReason({
+			...realInput(fixtures.production),
+			clientDataHash: sha256("another challenge"),
+		}),
+	).toBe("nonce")
 
-	it("rejects another app's attestation", async () => {
-		expect(
-			await failureReason({ ...realInput(fixtures.production), appId: "V8H6LQ9448.com.example.other" }),
-		).toBe("app_id")
-	})
+	// rejects another app's attestation
+	expect(
+		await failureReason({ ...realInput(fixtures.production), appId: "V8H6LQ9448.com.example.other" }),
+	).toBe("app_id")
 
-	it("rejects a key id the leaf does not certify", async () => {
-		expect(
-			await failureReason({ ...realInput(fixtures.production), keyId: sha256("some other key") }),
-		).toBe("key_id")
-	})
+	// rejects a key id the leaf does not certify
+	expect(await failureReason({ ...realInput(fixtures.production), keyId: sha256("some other key") })).toBe(
+		"key_id",
+	)
 
-	it("rejects the chain once the leaf has expired", async () => {
-		expect(await failureReason({ ...realInput(fixtures.production), nowMs: Date.UTC(2026, 0, 1) })).toBe(
-			"chain",
-		)
-	})
+	// rejects the chain once the leaf has expired
+	expect(await failureReason({ ...realInput(fixtures.production), nowMs: Date.UTC(2026, 0, 1) })).toBe(
+		"chain",
+	)
 
-	it("rejects Apple's chain under a different trust anchor", async () => {
+	{
+		// rejects Apple's chain under a different trust anchor
 		const other = await synthetic()
 		expect(
 			await failureReason({
@@ -91,38 +89,32 @@ describe("App Attest verification against Apple's chain", () => {
 				rootCertificate: other.rootCertificate,
 			}),
 		).toBe("chain")
-	})
+	}
 })
 
-describe("App Attest verification steps on generated chains", () => {
-	it("verifies a well-formed attestation under its own root", async () => {
-		const result = await Effect.runPromise(verifyAppAttestation(await synthetic()))
-		expect(result.environment).toBe("production")
-	})
+it("App Attest verification steps on generated chains", async () => {
+	// verifies a well-formed attestation under its own root
+	const result = await Effect.runPromise(verifyAppAttestation(await synthetic()))
+	expect(result.environment).toBe("production")
 
-	it("rejects a chain that does not reach the trusted root", async () => {
-		const input = await synthetic()
-		const stranger = await synthetic()
-		expect(await failureReason({ ...input, rootCertificate: stranger.rootCertificate })).toBe("chain")
-	})
+	// rejects a chain that does not reach the trusted root
+	const input = await synthetic()
+	const stranger = await synthetic()
+	expect(await failureReason({ ...input, rootCertificate: stranger.rootCertificate })).toBe("chain")
 
-	it("rejects a leaf committing to another nonce", async () => {
-		expect(await failureReason(await synthetic({ nonceOverride: sha256("not the nonce") }))).toBe("nonce")
-	})
+	// rejects a leaf committing to another nonce
+	expect(await failureReason(await synthetic({ nonceOverride: sha256("not the nonce") }))).toBe("nonce")
 
-	it("rejects a non-zero counter", async () => {
-		expect(await failureReason(await synthetic({ counter: 1 }))).toBe("counter")
-	})
+	// rejects a non-zero counter
+	expect(await failureReason(await synthetic({ counter: 1 }))).toBe("counter")
 
-	it("rejects a credential id other than the key id", async () => {
-		expect(
-			await failureReason(await synthetic({ credentialIdOverride: sha256("other credential") })),
-		).toBe("credential_id")
-	})
+	// rejects a credential id other than the key id
+	expect(await failureReason(await synthetic({ credentialIdOverride: sha256("other credential") }))).toBe(
+		"credential_id",
+	)
 
-	it("rejects bytes that are not an attestation object", async () => {
-		expect(
-			await failureReason({ ...(await synthetic()), attestationObject: new Uint8Array([1, 2, 3]) }),
-		).toBe("format")
-	})
+	// rejects bytes that are not an attestation object
+	expect(
+		await failureReason({ ...(await synthetic()), attestationObject: new Uint8Array([1, 2, 3]) }),
+	).toBe("format")
 })

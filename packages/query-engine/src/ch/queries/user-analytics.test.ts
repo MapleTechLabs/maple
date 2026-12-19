@@ -10,18 +10,16 @@ import {
 describe("userAnalyticsBuckets", () => {
 	const rowsPerBucket = (rows: number) => rows / USER_ANALYTICS_BUCKETS
 
-	it("reads every user of an org small enough to fold whole", () => {
-		expect(userAnalyticsBuckets(0)).toBe(USER_ANALYTICS_BUCKETS)
-		expect(userAnalyticsBuckets(rowsPerBucket(USER_ANALYTICS_MAX_ROWS))).toBe(USER_ANALYTICS_BUCKETS)
-	})
+	it("reads every user of an org small enough to fold whole and scales a count by the share it was read from", () => {
+		expect.soft(userAnalyticsBuckets(0)).toBe(USER_ANALYTICS_BUCKETS)
+		expect.soft(userAnalyticsBuckets(rowsPerBucket(USER_ANALYTICS_MAX_ROWS))).toBe(USER_ANALYTICS_BUCKETS)
 
-	it("scales a count by the share it was read from", () => {
-		expect(userAnalyticsScale(undefined)).toBe(1)
-		expect(userAnalyticsScale(USER_ANALYTICS_BUCKETS)).toBe(1)
-		expect(userAnalyticsScale(64)).toBe(16)
+		expect.soft(userAnalyticsScale(undefined)).toBe(1)
+		expect.soft(userAnalyticsScale(USER_ANALYTICS_BUCKETS)).toBe(1)
+		expect.soft(userAnalyticsScale(64)).toBe(16)
 		// A share the table cannot hold reads every user.
-		expect(userAnalyticsScale(0)).toBe(1)
-		expect(userAnalyticsScale(2.5)).toBe(1)
+		expect.soft(userAnalyticsScale(0)).toBe(1)
+		expect.soft(userAnalyticsScale(2.5)).toBe(1)
 	})
 })
 

@@ -51,10 +51,11 @@ describe("Foldkit phase spans", () => {
 	})
 })
 
-describe("Command args", () => {
-	it("keeps ids and flags and redacts every other value by default", () => {
-		const scrub = makeArgsScrubber()
-		expect(
+it("Command args", () => {
+	// keeps ids and flags and redacts every other value by default
+	const scrub = makeArgsScrubber()
+	expect
+		.soft(
 			scrub({
 				channelId: "ch_1",
 				attachmentIds: ["a_1"],
@@ -64,7 +65,8 @@ describe("Command args", () => {
 				token: "secret",
 				draft: { text: "nested" },
 			}),
-		).toEqual({
+		)
+		.toEqual({
 			channelId: "ch_1",
 			attachmentIds: ["a_1"],
 			restoreContent: true,
@@ -72,12 +74,10 @@ describe("Command args", () => {
 			content: REDACTED,
 			token: REDACTED,
 		})
-	})
 
-	it("exports allowed keys as-is", () => {
-		expect(makeArgsScrubber({ allow: ["provider"] })({ provider: "linear", token: "secret" })).toEqual({
-			provider: "linear",
-			token: REDACTED,
-		})
+	// exports allowed keys as-is
+	expect.soft(makeArgsScrubber({ allow: ["provider"] })({ provider: "linear", token: "secret" })).toEqual({
+		provider: "linear",
+		token: REDACTED,
 	})
 })

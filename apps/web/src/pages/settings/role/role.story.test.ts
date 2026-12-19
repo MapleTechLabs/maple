@@ -23,9 +23,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Save sends the drafts, and the saved role ends the unsaved changes", async () => {
+		// Save sends the drafts, and the saved role ends the unsaved changes
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -52,9 +51,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a failed save says why and keeps the drafts", async () => {
+		// a failed save says why and keeps the drafts
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -74,9 +72,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Discard puts the role back as saved", async () => {
+		// Discard puts the role back as saved
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -90,9 +87,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("compared with Member, only what differs is marked, and the difference is summed up", async () => {
+		// compared with Member, only what differs is marked, and the difference is summed up
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -103,9 +99,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("permissions a custom role may not hold are not offered", async () => {
+		// permissions a custom role may not hold are not offered
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -115,9 +110,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("ticking a permission ticks what it needs, which stays ticked while it is", async () => {
+		// ticking a permission ticks what it needs, which stays ticked while it is
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -153,9 +147,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a permission needed by several says how many more need it", async () => {
+		// a permission needed by several says how many more need it
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -164,9 +157,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a name past the limit cannot be saved", async () => {
+		// a name past the limit cannot be saved
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -179,9 +171,8 @@ describe("custom role editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("someone who cannot manage roles cannot tick a permission", async () => {
+		// someone who cannot manage roles cannot tick a permission
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -194,83 +185,77 @@ describe("custom role editor", () => {
 	})
 })
 
-describe("built-in role", () => {
-	it("opens read-only, with a way to duplicate it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const v = yield* given("engineer")
-					v.expect(text("Duplicate it to make a custom role you can edit")).toExist()
-					v.expect(button("Duplicate to customize")).toExist()
-					v.expect(text("Manage alerts", true)).toExist()
-					v.expect(checkbox(/Manage alerts/u)).toBeAbsent()
-					v.expect(button("Save role")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("built-in role", async () => {
+	// opens read-only, with a way to duplicate it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given("engineer")
+				v.expect(text("Duplicate it to make a custom role you can edit")).toExist()
+				v.expect(button("Duplicate to customize")).toExist()
+				v.expect(text("Manage alerts", true)).toExist()
+				v.expect(checkbox(/Manage alerts/u)).toBeAbsent()
+				v.expect(button("Save role")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("marks what it grants and what it doesn't, without controls", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const v = yield* given("analyst")
-					v.expect(text("Granted", true)).toExist()
-					v.expect(text("Not granted", true)).toExist()
-					v.expect(HtmlLocator.role("checkbox")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// marks what it grants and what it doesn't, without controls
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given("analyst")
+				v.expect(text("Granted", true)).toExist()
+				v.expect(text("Not granted", true)).toExist()
+				v.expect(HtmlLocator.role("checkbox")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Admin lists the permissions only Admin holds", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const v = yield* given("admin")
-					v.expect(text("Manage members", true)).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Admin lists the permissions only Admin holds
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given("admin")
+				v.expect(text("Manage members", true)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a built-in role offers no limit", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const v = yield* given("engineer")
-					v.expect(HtmlLocator.role("switch", { name: "Limit to namespaces" })).toBeAbsent()
-					v.expect(text("Read telemetry in chosen namespaces")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a built-in role offers no limit
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given("engineer")
+				v.expect(HtmlLocator.role("switch", { name: "Limit to namespaces" })).toBeAbsent()
+				v.expect(text("Read telemetry in chosen namespaces")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("members tab", () => {
-	it("a role nobody holds says how to assign it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const v = yield* given(STATUS_EDITOR.id, { model: { tab: "members" } })
-					v.expect(text("No one holds Status page editor yet")).toExist()
-					v.expect(HtmlLocator.role("link", { name: "Open Members page" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("members tab", async () => {
+	// a role nobody holds says how to assign it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const v = yield* given(STATUS_EDITOR.id, { model: { tab: "members" } })
+				v.expect(text("No one holds Status page editor yet")).toExist()
+				v.expect(HtmlLocator.role("link", { name: "Open Members page" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("picking the Members tab opens it; an unknown tab is ignored", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(STATUS_EDITOR.id)
-					s.send(Msg.PickedTab({ value: "members" }))
-					expect(s.model.tab).toBe("members")
-					s.send(Msg.PickedTab({ value: "nope" }))
-					expect(s.model.tab).toBe("members")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// picking the Members tab opens it; an unknown tab is ignored
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(STATUS_EDITOR.id)
+				s.send(Msg.PickedTab({ value: "members" }))
+				expect(s.model.tab).toBe("members")
+				s.send(Msg.PickedTab({ value: "nope" }))
+				expect(s.model.tab).toBe("members")
+			}),
+		),
+	).resolves.toBeUndefined()
 })

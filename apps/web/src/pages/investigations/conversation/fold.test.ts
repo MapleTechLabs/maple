@@ -5,7 +5,7 @@ import {
 	encodeChatEventPayload,
 	type ChatEventInput,
 } from "@maple/domain/chat-session"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { applyChatEvent, historyMessageToUIMessage } from "./fold"
 import type { UIMessage } from "./ui-message"
 import { Array as Arr, Option } from "effect"
@@ -17,8 +17,9 @@ const toolStates = (message: UIMessage | undefined) =>
 		),
 	)
 
-describe("a turn that ends with calls unsettled", () => {
-	it("stops a sub-agent's unsettled calls when the sub-agent's own turn ends", () => {
+it("a turn that ends with calls unsettled", () => {
+	{
+		// stops a sub-agent's unsettled calls when the sub-agent's own turn ends
 		const task = { id: "t1", agent: "pr-review-worker", parentMessageId: "a1" }
 		const sequence: ReadonlyArray<ChatEventInput> = [
 			{ type: "turn-start", messageId: "a1" },
@@ -40,9 +41,9 @@ describe("a turn that ends with calls unsettled", () => {
 		const nested =
 			card?._tag === "task" ? Arr.flatMap(card.messages, (child) => toolStates(child) ?? []) : []
 		assert.deepStrictEqual(nested, ["output-stopped"])
-	})
-
-	it("stops them after a reload", () => {
+	}
+	{
+		// stops them after a reload
 		const message = historyMessageToUIMessage(
 			new ChatMessage({
 				id: "a1",
@@ -54,5 +55,5 @@ describe("a turn that ends with calls unsettled", () => {
 			}),
 		)
 		assert.deepStrictEqual(toolStates(message), ["output-stopped"])
-	})
+	}
 })

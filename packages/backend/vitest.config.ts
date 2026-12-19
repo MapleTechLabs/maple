@@ -1,9 +1,14 @@
 import { configDefaults, defineConfig } from "vitest/config"
 
+const isolated = [
+	"src/services/org/shadow-directory.test.ts",
+	"src/services/roles/ClerkRolesGateway.test.ts",
+	"**/*.e2e.test.ts",
+]
+
 export default defineConfig({
 	test: {
 		environment: "node",
-		include: ["src/**/*.test.ts"],
 		exclude: [
 			...configDefaults.exclude,
 			// These entire files skip without a warehouse. Avoid loading their dependency graphs.
@@ -13,12 +18,16 @@ export default defineConfig({
 			"**/.context/**",
 			"**/worktrees/**",
 		],
-		// Forked processes, not worker threads. Threads measured ~3s faster on the
-		// full suite, but on Linux CI the one process hosting every thread grew past
-		// the runner's 16 GB over ~140 files of PGlite instances and was SIGKILLed
-		// (exit 137, main on 2026-09-21); a fork hands its memory back at exit.
-		// `isolate` stays on: turning it off measured slower overall.
+		// Keep the large service graph in each fork. Suites that install global fakes
+		// before import or use external services need a fresh process.
 		pool: "forks",
+		projects: [
+			{
+				extends: true,
+				test: { name: "backend", isolate: false, include: ["src/**/*.test.ts"], exclude: isolated },
+			},
+			{ extends: true, test: { name: "backend-isolated", include: isolated } },
+		],
 		// Builds the post-migration PGlite data directory that createTestDb boots
 		// from. See test/pglite-snapshot.ts — without it every test pays a full
 		// initdb inside WASM.

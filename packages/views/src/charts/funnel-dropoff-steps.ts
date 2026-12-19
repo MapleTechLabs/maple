@@ -1,4 +1,4 @@
-import { asFiniteNumber, cellText, toBreakdownRows } from "./series/breakdown-rows"
+import { type BreakdownRowKind, asFiniteNumber, cellText, toBreakdownRows } from "./series/breakdown-rows"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { Number as Num, Array as Arr, String as Str } from "effect"
@@ -111,10 +111,14 @@ export type DropoffSteps = Readonly<{
 }>
 
 /** Grouped or plain. */
-export const toSteps = (source: ReadonlyArray<Row>, valueField: string): DropoffSteps => {
+export const toSteps = (
+	source: ReadonlyArray<Row>,
+	valueField: string,
+	rowKind?: BreakdownRowKind,
+): DropoffSteps => {
 	const grouped = Arr.filter(source, (row) => typeof row.group === "string")
 	if (grouped.length > 0 && grouped.length === source.length) return groupedSteps(grouped, valueField)
-	const rows = toBreakdownRows(source, valueField)
+	const rows = toBreakdownRows(source, valueField, rowKind)
 	const first = rows[0]?.value ?? 0
 	return {
 		legend: [],

@@ -30,82 +30,80 @@ describe("logs facet filters", () => {
 	})
 })
 
-describe("logsTimeseriesQuery", () => {
-	it("uses text-index candidates for interior body-search words and retains exact semantics", () => {
-		const { sql } = compileUnsafe(
-			logsTimeseriesQuery({
-				search: "failed to connect to upstream",
-				bodySearchMode: "text",
-			}),
-			baseParams,
-		)
+it("logsTimeseriesQuery", () => {
+	// uses text-index candidates for interior body-search words and retains exact semantics
+	const { sql } = compileUnsafe(
+		logsTimeseriesQuery({
+			search: "failed to connect to upstream",
+			bodySearchMode: "text",
+		}),
+		baseParams,
+	)
 
-		expect(sql).toContain("hasAllTokens(lower(logs.Body), 'to connect to')")
-		expect(sql).toContain("Body ILIKE '%failed to connect to upstream%'")
-	})
+	expect.soft(sql).toContain("hasAllTokens(lower(logs.Body), 'to connect to')")
+	expect.soft(sql).toContain("Body ILIKE '%failed to connect to upstream%'")
 
-	it("indexes only interior words, since the first and last can be partial words in the body", () => {
-		const indexed = compileUnsafe(
-			logsCountQuery({ search: "failed to connect upstream", bodySearchMode: "tokenbf" }),
-			baseParams,
-		).sql
-		expect(indexed).toContain("hasToken(lower(logs.Body), 'to')")
-		expect(indexed).toContain("hasToken(lower(logs.Body), 'connect')")
-		expect(indexed).not.toContain("hasToken(lower(Body), 'failed')")
-		expect(indexed).not.toContain("hasToken(lower(Body), 'upstream')")
-		expect(indexed).toContain("Body ILIKE '%failed to connect upstream%'")
+	// indexes only interior words, since the first and last can be partial words in the body
+	const indexed = compileUnsafe(
+		logsCountQuery({ search: "failed to connect upstream", bodySearchMode: "tokenbf" }),
+		baseParams,
+	).sql
+	expect.soft(indexed).toContain("hasToken(lower(logs.Body), 'to')")
+	expect.soft(indexed).toContain("hasToken(lower(logs.Body), 'connect')")
+	expect.soft(indexed).not.toContain("hasToken(lower(Body), 'failed')")
+	expect.soft(indexed).not.toContain("hasToken(lower(Body), 'upstream')")
+	expect.soft(indexed).toContain("Body ILIKE '%failed to connect upstream%'")
 
-		// `Reconnection timeouts` contains `connection timeout`; a whole-token
-		// check on either word would drop it.
-		for (const [search, pattern] of [
-			["Connection Timeout", "%Connection Timeout%"],
-			["time", "%time%"],
-			["foo_bar", "%foo\\\\_bar%"],
-		] as const) {
-			const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
-			expect(sql).not.toContain("hasToken(")
-			expect(sql).toContain(`Body ILIKE '${pattern}'`)
-		}
-		for (const search of ["Connection Timeout", "foo_bar"]) {
-			const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "text" }), baseParams).sql
-			expect(sql).not.toContain("hasAllTokens(")
-		}
+	// `Reconnection timeouts` contains `connection timeout`; a whole-token
+	// check on either word would drop it.
+	for (const [search, pattern] of [
+		["Connection Timeout", "%Connection Timeout%"],
+		["time", "%time%"],
+		["foo_bar", "%foo\\\\_bar%"],
+	] as const) {
+		const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
+		expect.soft(sql).not.toContain("hasToken(")
+		expect.soft(sql).toContain(`Body ILIKE '${pattern}'`)
+	}
+	for (const search of ["Connection Timeout", "foo_bar"]) {
+		const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "text" }), baseParams).sql
+		expect.soft(sql).not.toContain("hasAllTokens(")
+	}
 
-		// Separators at the edges bound the neighbouring word.
-		const bounded = compileUnsafe(
-			logsCountQuery({ search: " timeout ", bodySearchMode: "tokenbf" }),
-			baseParams,
-		).sql
-		expect(bounded).toContain("hasToken(lower(logs.Body), 'timeout')")
+	// Separators at the edges bound the neighbouring word.
+	const bounded = compileUnsafe(
+		logsCountQuery({ search: " timeout ", bodySearchMode: "tokenbf" }),
+		baseParams,
+	).sql
+	expect.soft(bounded).toContain("hasToken(lower(logs.Body), 'timeout')")
 
-		const punctuation = compileUnsafe(
-			logsCountQuery({ search: "a foo.bar-baz qux", bodySearchMode: "tokenbf" }),
-			baseParams,
-		).sql
-		expect(punctuation).toContain("hasToken(lower(logs.Body), 'foo')")
-		expect(punctuation).toContain("hasToken(lower(logs.Body), 'bar')")
-		expect(punctuation).toContain("hasToken(lower(logs.Body), 'baz')")
-		expect(punctuation).not.toContain("hasToken(lower(Body), 'qux')")
+	const punctuation = compileUnsafe(
+		logsCountQuery({ search: "a foo.bar-baz qux", bodySearchMode: "tokenbf" }),
+		baseParams,
+	).sql
+	expect.soft(punctuation).toContain("hasToken(lower(logs.Body), 'foo')")
+	expect.soft(punctuation).toContain("hasToken(lower(logs.Body), 'bar')")
+	expect.soft(punctuation).toContain("hasToken(lower(logs.Body), 'baz')")
+	expect.soft(punctuation).not.toContain("hasToken(lower(Body), 'qux')")
 
-		// `_` and `%` are ILIKE wildcards, not literal boundaries: `a_foo_b`
-		// matches `axfooYb`, where `foo` is no token. Words touching them skip.
-		for (const search of ["a_foo_b", "a foo_bar baz", "x foo% y", "x %foo y"]) {
-			const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
-			expect(sql).not.toContain("hasToken(")
-		}
-		const wildcardNeighbour = compileUnsafe(
-			logsCountQuery({ search: "a_b foo c", bodySearchMode: "tokenbf" }),
-			baseParams,
-		).sql
-		expect(wildcardNeighbour).toContain("hasToken(lower(logs.Body), 'foo')")
+	// `_` and `%` are ILIKE wildcards, not literal boundaries: `a_foo_b`
+	// matches `axfooYb`, where `foo` is no token. Words touching them skip.
+	for (const search of ["a_foo_b", "a foo_bar baz", "x foo% y", "x %foo y"]) {
+		const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
+		expect.soft(sql).not.toContain("hasToken(")
+	}
+	const wildcardNeighbour = compileUnsafe(
+		logsCountQuery({ search: "a_b foo c", bodySearchMode: "tokenbf" }),
+		baseParams,
+	).sql
+	expect.soft(wildcardNeighbour).toContain("hasToken(lower(logs.Body), 'foo')")
 
-		// ClickHouse lower() folds ASCII only, so non-ASCII words never pre-filter,
-		// including the Kelvin sign that JS lowercases to an ASCII `k`.
-		for (const search of ["x Café y", "x \u212A y"]) {
-			const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
-			expect(sql).not.toContain("hasToken(")
-		}
-	})
+	// ClickHouse lower() folds ASCII only, so non-ASCII words never pre-filter,
+	// including the Kelvin sign that JS lowercases to an ASCII `k`.
+	for (const search of ["x Café y", "x \u212A y"]) {
+		const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
+		expect.soft(sql).not.toContain("hasToken(")
+	}
 })
 
 describe("logsTimeseriesQuery MV routing", () => {
@@ -127,65 +125,65 @@ describe("logsTimeseriesQuery MV routing", () => {
 	})
 })
 
-describe("logsTimeseriesQuery attribute group-by", () => {
-	it("groups by a LogAttributes key on raw logs, never the hourly rollup", () => {
+it("logsTimeseriesQuery attribute group-by", () => {
+	{
+		// groups by a LogAttributes key on raw logs, never the hourly rollup
 		const opts = { groupBy: ["attribute"], groupByAttributeKey: "http.route", bucketSeconds: 3600 }
 		const { sql } = compileUnsafe(logsTimeseriesQuery(opts), baseParams)
-		expect(sql).toContain("FROM logs")
-		expect(sql).not.toContain("logs_aggregates_hourly")
-		expect(sql).toContain("LogAttributes['http.route']")
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("GROUP BY bucket, groupName")
-	})
-
-	it("caps an attribute group-by to the top series", () => {
+		expect.soft(sql).toContain("FROM logs")
+		expect.soft(sql).not.toContain("logs_aggregates_hourly")
+		expect.soft(sql).toContain("LogAttributes['http.route']")
+		expect.soft(sql).toContain("OrgId = 'org_1'")
+		expect.soft(sql).toContain("GROUP BY bucket, groupName")
+	}
+	{
+		// caps an attribute group-by to the top series
 		const { sql } = compileUnsafe(
 			logsTimeseriesQuery({ groupBy: ["attribute"], groupByAttributeKey: "tenantId", seriesLimit: 5 }),
 			baseParams,
 		)
-		expect(sql).toContain("dense_rank()")
-		expect(sql).toContain("LogAttributes['tenantId']")
-	})
+		expect.soft(sql).toContain("dense_rank()")
+		expect.soft(sql).toContain("LogAttributes['tenantId']")
+	}
 })
 
-describe("logsBreakdownQuery", () => {
+it("logsBreakdownQuery", () => {
 	// The list query splices a cheap stage-1 scan into its WHERE. Compiling that
 	// scan while BUILDING the query put the failure outside any Effect, so a
 	// cursor the Timestamp column cannot encode threw synchronously out of
 	// `logsListQuery` — before `compile` was ever entered.
-	it("reports an unencodable cursor as a typed failure, not a throw", () => {
-		const build = () =>
-			logsListQuery({
-				limit: 10,
-				cursorIdentity: {
-					timestamp: "not-a-date",
-					serviceName: "s",
-					traceId: "t",
-					spanId: "p",
-					recordIdentity: "r",
-				},
-			})
+	// reports an unencodable cursor as a typed failure, not a throw
+	const build = () =>
+		logsListQuery({
+			limit: 10,
+			cursorIdentity: {
+				timestamp: "not-a-date",
+				serviceName: "s",
+				traceId: "t",
+				spanId: "p",
+				recordIdentity: "r",
+			},
+		})
 
-		expect(build).not.toThrow()
+	expect(build).not.toThrow()
 
-		const error = Effect.runSync(Effect.flip(compile(build(), baseParams)))
-		expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
-		expect(error.message).toContain("Timestamp")
-	})
+	const error = Effect.runSync(Effect.flip(compile(build(), baseParams)))
+	expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+	expect(error.message).toContain("Timestamp")
 
-	it("groups by a LogAttributes key on raw logs only", () => {
-		const q = logsBreakdownQuery({ groupBy: "attribute", groupByAttributeKey: "http.route" })
-		const { sql } = compileUnsafe(q, baseParams)
-		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the breakdown's group key
-		expect(sql).toContain("logs.LogAttributes['http.route'] AS name")
-		expect(sql).toContain("GROUP BY name")
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).not.toContain("logs_aggregates_hourly")
-	})
+	// groups by a LogAttributes key on raw logs only
+	const q = logsBreakdownQuery({ groupBy: "attribute", groupByAttributeKey: "http.route" })
+	const { sql } = compileUnsafe(q, baseParams)
+	// oxlint-disable-next-line test-slop/no-sql-text-pin -- the breakdown's group key
+	expect.soft(sql).toContain("logs.LogAttributes['http.route'] AS name")
+	expect.soft(sql).toContain("GROUP BY name")
+	expect.soft(sql).toContain("OrgId = 'org_1'")
+	expect.soft(sql).not.toContain("logs_aggregates_hourly")
 })
 
-describe("logsListQuery", () => {
-	it("applies filter-in and filter-out attribute predicates with escaped user input", () => {
+it("logsListQuery", () => {
+	{
+		// applies filter-in and filter-out attribute predicates with escaped user input
 		const { sql } = compileUnsafe(
 			logsListQuery({
 				attributeFilters: [
@@ -196,35 +194,35 @@ describe("logsListQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("LogAttributes['http.route'] = '/a'")
-		expect(sql).toContain("NOT (LogAttributes['o\\'k'] = 'x\\' OR 1=1')")
-		expect(sql).toContain("ResourceAttributes['k8s.pod.name'] = 'p1'")
-	})
-
-	it("applies the same filters to both the cutoff and outer stages", () => {
+		expect.soft(sql).toContain("LogAttributes['http.route'] = '/a'")
+		expect.soft(sql).toContain("NOT (LogAttributes['o\\'k'] = 'x\\' OR 1=1')")
+		expect.soft(sql).toContain("ResourceAttributes['k8s.pod.name'] = 'p1'")
+	}
+	{
+		// applies the same filters to both the cutoff and outer stages
 		const q = logsListQuery({ serviceName: "api", severity: "ERROR" })
 		const { sql } = compileUnsafe(q, baseParams)
 		// Each filter appears twice — once per stage.
-		expect(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(2)
-		expect(
-			Arr.fromIterable(Str.matchAll(/SeverityText IN \('ERROR', 'Error', 'error'\)/g)(sql)),
-		).toHaveLength(2)
-		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
-	})
-
-	it("reads oldest-first with a maxOrNull cutoff when order is asc", () => {
+		expect.soft(Arr.fromIterable(Str.matchAll(/ServiceName = 'api'/g)(sql))).toHaveLength(2)
+		expect
+			.soft(Arr.fromIterable(Str.matchAll(/SeverityText IN \('ERROR', 'Error', 'error'\)/g)(sql)))
+			.toHaveLength(2)
+		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
+	}
+	{
+		// reads oldest-first with a maxOrNull cutoff when order is asc
 		const { sql } = compileUnsafe(logsListQuery({ limit: 25, order: "asc" }), baseParams)
 		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT maxOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
-		expect(cutoffMatch[1]).toContain("ORDER BY ts ASC")
-		expect(cutoffMatch[1]).toContain("LIMIT 25")
-		expect(sql).toContain("Timestamp <= (SELECT maxOrNull(ts) FROM (")
-		expect(sql).toContain(
-			"ORDER BY timestamp ASC, serviceName ASC, traceId ASC, spanId ASC, recordIdentity ASC",
-		)
-		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
-	})
-
-	it("scopes to one instance through a resource attribute filter", () => {
+		expect.soft(cutoffMatch[1]).toContain("ORDER BY ts ASC")
+		expect.soft(cutoffMatch[1]).toContain("LIMIT 25")
+		expect.soft(sql).toContain("Timestamp <= (SELECT maxOrNull(ts) FROM (")
+		expect
+			.soft(sql)
+			.toContain("ORDER BY timestamp ASC, serviceName ASC, traceId ASC, spanId ASC, recordIdentity ASC")
+		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
+	}
+	{
+		// scopes to one instance through a resource attribute filter
 		const { sql } = compileUnsafe(
 			logsListQuery({
 				serviceName: "api",
@@ -232,9 +230,9 @@ describe("logsListQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(Arr.fromIterable(Str.matchAll(/'k8s\.pod\.name'/g)(sql)).length).toBeGreaterThanOrEqual(2)
-		expect(sql).toContain("'api-7f9'")
-	})
+		expect.soft(Arr.fromIterable(Str.matchAll(/'k8s\.pod\.name'/g)(sql)).length).toBeGreaterThanOrEqual(2)
+		expect.soft(sql).toContain("'api-7f9'")
+	}
 })
 
 describe("logs event name filter", () => {
@@ -291,49 +289,55 @@ describe("logsFacetsQuery", () => {
 	}
 
 	it("scopes every read to the org", () => {
-		const { sql } = compileUnionUnsafe(logsFacetsQuery({}), midHourParams)
-		const { rollup, rawEdges } = facetHalves(sql)
-		expect(rollup.length + rawEdges.length).toBe(8)
-		for (const read of rollup) expect(read).toContain("logs_aggregates_hourly.OrgId = 'org_1'")
-		for (const read of rawEdges) expect(read).toContain("logs.OrgId = 'org_1'")
-	})
-
-	it("applies a filter to both halves of the splice", () => {
-		const q = logsFacetsQuery({
-			serviceName: "api",
-			severity: "ERROR",
-			environments: ["production"],
-			namespaces: ["payments"],
-		})
-		const { sql } = compileUnionUnsafe(q, midHourParams)
-		const { rollup, rawEdges } = facetHalves(sql)
-		expect(rollup).toHaveLength(4)
-		expect(rawEdges).toHaveLength(4)
-		for (const read of rollup) {
-			expect(read).toContain("logs_aggregates_hourly.ServiceName = 'api'")
-			expect(read).toContain("logs_aggregates_hourly.SeverityText IN ('ERROR', 'Error', 'error')")
-			expect(read).toContain("logs_aggregates_hourly.DeploymentEnv IN ('production')")
-			expect(read).toContain("logs_aggregates_hourly.ServiceNamespace IN ('payments')")
+		{
+			const { sql } = compileUnionUnsafe(logsFacetsQuery({}), midHourParams)
+			const { rollup, rawEdges } = facetHalves(sql)
+			expect.soft(rollup.length + rawEdges.length).toBe(8)
+			for (const read of rollup) expect.soft(read).toContain("logs_aggregates_hourly.OrgId = 'org_1'")
+			for (const read of rawEdges) expect.soft(read).toContain("logs.OrgId = 'org_1'")
 		}
-		for (const read of rawEdges) {
-			expect(read).toContain("logs.ServiceName = 'api'")
-			expect(read).toContain("logs.SeverityText IN ('ERROR', 'Error', 'error')")
-			expect(read).toContain("logs.ResourceAttributes['deployment.environment']) IN ('production')")
-			expect(read).toContain("logs.ResourceAttributes['service.namespace'] IN ('payments')")
+		{
+			// applies a filter to both halves of the splice
+			const q = logsFacetsQuery({
+				serviceName: "api",
+				severity: "ERROR",
+				environments: ["production"],
+				namespaces: ["payments"],
+			})
+			const { sql } = compileUnionUnsafe(q, midHourParams)
+			const { rollup, rawEdges } = facetHalves(sql)
+			expect.soft(rollup).toHaveLength(4)
+			expect.soft(rawEdges).toHaveLength(4)
+			for (const read of rollup) {
+				expect.soft(read).toContain("logs_aggregates_hourly.ServiceName = 'api'")
+				expect
+					.soft(read)
+					.toContain("logs_aggregates_hourly.SeverityText IN ('ERROR', 'Error', 'error')")
+				expect.soft(read).toContain("logs_aggregates_hourly.DeploymentEnv IN ('production')")
+				expect.soft(read).toContain("logs_aggregates_hourly.ServiceNamespace IN ('payments')")
+			}
+			for (const read of rawEdges) {
+				expect.soft(read).toContain("logs.ServiceName = 'api'")
+				expect.soft(read).toContain("logs.SeverityText IN ('ERROR', 'Error', 'error')")
+				expect
+					.soft(read)
+					.toContain("logs.ResourceAttributes['deployment.environment']) IN ('production')")
+				expect.soft(read).toContain("logs.ResourceAttributes['service.namespace'] IN ('payments')")
+			}
 		}
-	})
-
-	it("facet scoping follows the raw-`logs` fallback path", () => {
-		const q = logsFacetsQuery(
-			{ environments: ["prod"], matchModes: { deploymentEnv: "contains" } },
-			"severity",
-		)
-		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).not.toContain("UNION ALL")
-		expect(sql).toContain("FROM logs")
-		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the facet label proves which branch compiled
-		expect(sql).toContain("'severity' AS facetType")
-		expect(sql).not.toContain("'namespace' AS facetType")
+		{
+			// facet scoping follows the raw-`logs` fallback path
+			const q = logsFacetsQuery(
+				{ environments: ["prod"], matchModes: { deploymentEnv: "contains" } },
+				"severity",
+			)
+			const { sql } = compileUnionUnsafe(q, baseParams)
+			expect.soft(sql).not.toContain("UNION ALL")
+			expect.soft(sql).toContain("FROM logs")
+			// oxlint-disable-next-line test-slop/no-sql-text-pin -- the facet label proves which branch compiled
+			expect.soft(sql).toContain("'severity' AS facetType")
+			expect.soft(sql).not.toContain("'namespace' AS facetType")
+		}
 	})
 })
 

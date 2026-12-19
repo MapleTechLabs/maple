@@ -57,57 +57,55 @@ const oneGroup = (metrics: Record<string, { Amount?: string; Unit?: string }>): 
 
 const usd = (Amount: string) => ({ Amount, Unit: "USD" })
 
-describe("costExplorerPeriod", () => {
-	it("ends the day after the window's last, across a month's end", () => {
-		assert.deepStrictEqual(
-			costExplorerPeriod(FIXTURE_WINDOW),
-			Option.some({ Start: "2026-02-27", End: "2026-03-02", days: 3 }),
-		)
-		assert.deepStrictEqual(
-			costExplorerPeriod({ startDay: "2026-12-31", endDay: "2026-12-31" }),
-			Option.some({ Start: "2026-12-31", End: "2027-01-01", days: 1 }),
-		)
-	})
+it("costExplorerPeriod", () => {
+	// ends the day after the window's last, across a month's end
+	assert.deepStrictEqual(
+		costExplorerPeriod(FIXTURE_WINDOW),
+		Option.some({ Start: "2026-02-27", End: "2026-03-02", days: 3 }),
+	)
+	assert.deepStrictEqual(
+		costExplorerPeriod({ startDay: "2026-12-31", endDay: "2026-12-31" }),
+		Option.some({ Start: "2026-12-31", End: "2027-01-01", days: 1 }),
+	)
 
-	it("refuses a day the calendar lacks and a reversed window", () => {
-		assert.isTrue(Option.isNone(costExplorerPeriod({ startDay: "2026-02-30", endDay: "2026-03-02" })))
-		assert.isTrue(Option.isNone(costExplorerPeriod({ startDay: "2026-03-02", endDay: "2026-03-01" })))
-		assert.isTrue(Option.isNone(costExplorerPeriod({ startDay: "2026-3-1", endDay: "2026-03-02" })))
-	})
+	// refuses a day the calendar lacks and a reversed window
+	assert.isTrue(Option.isNone(costExplorerPeriod({ startDay: "2026-02-30", endDay: "2026-03-02" })))
+	assert.isTrue(Option.isNone(costExplorerPeriod({ startDay: "2026-03-02", endDay: "2026-03-01" })))
+	assert.isTrue(Option.isNone(costExplorerPeriod({ startDay: "2026-3-1", endDay: "2026-03-02" })))
 })
 
-describe("detailedRegions", () => {
-	it("leaves out a region under a cent a day, whatever its share", () => {
+it("detailedRegions", () => {
+	{
+		// leaves out a region under a cent a day, whatever its share
 		// Ten days: a region needs USD 0.10. The small one holds a tenth of the cost and still falls short.
 		const groups = [group("eu-central-1", 0.45), group("us-west-2", 0.05)]
 		assert.deepStrictEqual(detailedRegions(groups, 10), ["eu-central-1"])
 		// Over one day the same USD 0.05 is enough.
 		assert.deepStrictEqual(detailedRegions(groups, 1), ["eu-central-1", "us-west-2"])
-	})
-
-	it("leaves out a region under a thousandth of the cost, whatever its amount", () => {
+	}
+	{
+		// leaves out a region under a thousandth of the cost, whatever its amount
 		const groups = [group("eu-central-1", 10000), group("us-west-2", 5), group("sa-east-1", 10.02)]
 		assert.deepStrictEqual(detailedRegions(groups, 10), ["eu-central-1", "sa-east-1"])
-	})
-
-	it("adds a region's groups up before judging it", () => {
+	}
+	{
+		// adds a region's groups up before judging it
 		const groups = Arr.makeBy(8, () => group("us-west-2", 0.02))
 		assert.deepStrictEqual(detailedRegions(groups, 10), ["us-west-2"])
-	})
-
-	it("counts credits and amortized cost by their size", () => {
+	}
+	{
+		// counts credits and amortized cost by their size
 		const groups = [group("eu-central-1", 40), group("us-west-2", -25), group("sa-east-1", 0, 12)]
 		assert.deepStrictEqual(detailedRegions(groups, 10), ["eu-central-1", "sa-east-1", "us-west-2"])
-	})
-
-	it("keeps `global` as a region and never filters on the empty one", () => {
+	}
+	{
+		// keeps `global` as a region and never filters on the empty one
 		const groups = [group("global", 30), group("", 30)]
 		assert.deepStrictEqual(detailedRegions(groups, 10), ["global"])
-	})
+	}
 
-	it("finds nothing in a window without cost", () => {
-		assert.deepStrictEqual(detailedRegions([group("eu-central-1", 0)], 10), [])
-	})
+	// finds nothing in a window without cost
+	assert.deepStrictEqual(detailedRegions([group("eu-central-1", 0)], 10), [])
 })
 
 describe("detailedRegions cap", () => {
@@ -130,21 +128,18 @@ describe("usageReconciles", () => {
 		assert.isTrue(usageReconciles([usage(10, 9), usage(20, 19)], byRegion, "eu-central-1"))
 		// Float noise from summing many small amounts is not a mismatch.
 		assert.isTrue(usageReconciles([usage(30.0000001, 28)], byRegion, "eu-central-1"))
-	})
 
-	it("refuses a pull that misses a charge, on either cost", () => {
+		// refuses a pull that misses a charge, on either cost
 		assert.isFalse(usageReconciles([usage(10, 9)], byRegion, "eu-central-1"))
 		assert.isFalse(usageReconciles([usage(30, 20)], byRegion, "eu-central-1"))
 		assert.isFalse(usageReconciles([], byRegion, "eu-central-1"))
-	})
 
-	it("refuses a missing charge under a dollar on a cell of a million", () => {
+		// refuses a missing charge under a dollar on a cell of a million
 		const large = [group("eu-central-1", 1_000_000)]
 		assert.isFalse(usageReconciles([usage(999_999.25)], large, "eu-central-1"))
 		assert.isTrue(usageReconciles([usage(999_999.999)], large, "eu-central-1"))
-	})
 
-	it("compares each service, so a charge and an equal credit do not hide a miss of both", () => {
+		// compares each service, so a charge and an equal credit do not hide a miss of both
 		const of = (service: string, costGroup: CostGroup): CostGroup => ({ ...costGroup, service })
 		const netZero = [
 			of("Invented Compute", group("eu-central-1", 100)),
@@ -165,9 +160,8 @@ describe("usageReconciles", () => {
 				"eu-central-1",
 			),
 		)
-	})
 
-	it("compares day by day, so a miss on one day is not hidden by the window", () => {
+		// compares day by day, so a miss on one day is not hidden by the window
 		const on = (day: string, costGroup: CostGroup): CostGroup => ({ ...costGroup, day })
 		const twoDays = [
 			on("2026-03-01", group("eu-central-1", 1000)),
@@ -215,9 +209,8 @@ describe("cost rows", () => {
 
 	it("details the regions with real spend only", () => {
 		assert.deepStrictEqual(regions, FIXTURE_DETAILED)
-	})
 
-	it("adds up to each day's total of the region query, billed and amortized", () => {
+		// adds up to each day's total of the region query, billed and amortized
 		Arr.forEach(FIXTURE_DAYS, (day) => {
 			const ofDay = Arr.filter(rows, (row) => row.day === day)
 			const expected = Arr.filter(byRegion, (entry) => entry.day === day)
@@ -233,9 +226,8 @@ describe("cost rows", () => {
 				1e-9,
 			)
 		})
-	})
 
-	it("gives a detailed region its usage types, quantities and units", () => {
+		// gives a detailed region its usage types, quantities and units
 		const compute = Arr.findFirst(
 			rows,
 			(row) => row.day === "2026-02-27" && row.usageType === "EUC1-BoxUsage:m7g.large",
@@ -261,9 +253,8 @@ describe("cost rows", () => {
 			tags: {},
 			estimated: false,
 		})
-	})
 
-	it("keeps a small region at service level, without usage type or quantity", () => {
+		// keeps a small region at service level, without usage type or quantity
 		const small = Arr.filter(rows, (row) => row.region === "ap-southeast-2")
 		assert.lengthOf(small, 3)
 		Arr.forEach(small, (row) => {
@@ -273,9 +264,8 @@ describe("cost rows", () => {
 			assert.strictEqual(row.consumedUnit, "")
 			assert.strictEqual(row.billedCost, 0.004)
 		})
-	})
 
-	it("marks tax as its own charge category, under the region it came with", () => {
+		// marks tax as its own charge category, under the region it came with
 		const tax = Arr.filter(rows, (row) => row.chargeCategory === "tax")
 		assert.deepStrictEqual(
 			Arr.map(tax, (row) => [row.cloudService, row.region, row.day, row.billedCost]),
@@ -284,14 +274,12 @@ describe("cost rows", () => {
 		assert.isTrue(
 			Arr.every(rows, (row) => row.cloudService === "Tax" || row.chargeCategory === "unknown"),
 		)
-	})
 
-	it("drops a usage type that cost nothing", () => {
+		// drops a usage type that cost nothing
 		assert.isFalse(Arr.some(rows, (row) => row.cloudService === "AWS Key Management Service"))
 		assert.isTrue(Arr.every(rows, (row) => row.billedCost !== 0 || row.effectiveCost !== 0))
-	})
 
-	it("carries each day's estimated flag", () => {
+		// carries each day's estimated flag
 		const open = parsed(
 			answerCostExplorer(FIXTURE_ITEMS, request("REGION"), { estimatedFrom: "2026-03-01" })
 				.ResultsByTime,
@@ -306,89 +294,81 @@ describe("cost rows", () => {
 	})
 })
 
-describe("parseGroups", () => {
-	it("reads a usage of mixed units as no quantity", () => {
-		const [row] = usageRows(
-			parsed([
+it("parseGroups", () => {
+	// reads a usage of mixed units as no quantity
+	const [row] = usageRows(
+		parsed([
+			oneGroup({
+				UnblendedCost: usd("0.31"),
+				AmortizedCost: usd("0.31"),
+				UsageQuantity: { Amount: "22", Unit: "N/A" },
+			}),
+		]),
+		ACCOUNT,
+		"eu-central-1",
+	)
+	assert.strictEqual(row?.consumedQuantity, 0)
+	assert.strictEqual(row?.consumedUnit, "")
+	assert.strictEqual(row?.billedCost, 0.31)
+	assert.isTrue(row?.estimated)
+
+	// keeps a row that only amortized cost gives a value
+	const rows = usageRows(
+		parsed([
+			oneGroup({
+				UnblendedCost: usd("0"),
+				AmortizedCost: usd("2.5"),
+				UsageQuantity: { Amount: "24", Unit: "Hrs" },
+			}),
+		]),
+		ACCOUNT,
+		"eu-central-1",
+	)
+	assert.deepStrictEqual(
+		Arr.map(rows, (row) => [row.billedCost, row.effectiveCost, row.consumedQuantity]),
+		[[0, 2.5, 24]],
+	)
+
+	// rejects an amount that is not a finite number
+	Arr.forEach(["NaN", "Infinity", "-Infinity", "twelve", "", " "], (bad) => {
+		assert.isTrue(
+			Result.isFailure(parseGroups([oneGroup({ UnblendedCost: usd(bad), AmortizedCost: usd("1") })])),
+			`UnblendedCost "${bad}"`,
+		)
+		assert.isTrue(
+			Result.isFailure(parseGroups([oneGroup({ UnblendedCost: usd("1"), AmortizedCost: usd(bad) })])),
+			`AmortizedCost "${bad}"`,
+		)
+	})
+	assert.isTrue(
+		Result.isFailure(
+			parseGroups([
 				oneGroup({
-					UnblendedCost: usd("0.31"),
-					AmortizedCost: usd("0.31"),
-					UsageQuantity: { Amount: "22", Unit: "N/A" },
+					UnblendedCost: usd("1"),
+					AmortizedCost: usd("1"),
+					UsageQuantity: { Amount: "NaN", Unit: "Hrs" },
 				}),
 			]),
-			ACCOUNT,
-			"eu-central-1",
-		)
-		assert.strictEqual(row?.consumedQuantity, 0)
-		assert.strictEqual(row?.consumedUnit, "")
-		assert.strictEqual(row?.billedCost, 0.31)
-		assert.isTrue(row?.estimated)
-	})
+		),
+	)
 
-	it("keeps a row that only amortized cost gives a value", () => {
-		const rows = usageRows(
-			parsed([
-				oneGroup({
-					UnblendedCost: usd("0"),
-					AmortizedCost: usd("2.5"),
-					UsageQuantity: { Amount: "24", Unit: "Hrs" },
-				}),
+	// rejects a group without a cost metric or without both keys
+	assert.isTrue(Result.isFailure(parseGroups([oneGroup({ UnblendedCost: usd("1") })])))
+	assert.isTrue(
+		Result.isFailure(
+			parseGroups([
+				{
+					TimePeriod: { Start: "2026-03-01", End: "2026-03-02" },
+					Groups: [
+						{
+							Keys: ["Invented Service"],
+							Metrics: { UnblendedCost: usd("1"), AmortizedCost: usd("1") },
+						},
+					],
+				},
 			]),
-			ACCOUNT,
-			"eu-central-1",
-		)
-		assert.deepStrictEqual(
-			Arr.map(rows, (row) => [row.billedCost, row.effectiveCost, row.consumedQuantity]),
-			[[0, 2.5, 24]],
-		)
-	})
-
-	it("rejects an amount that is not a finite number", () => {
-		Arr.forEach(["NaN", "Infinity", "-Infinity", "twelve", "", " "], (bad) => {
-			assert.isTrue(
-				Result.isFailure(
-					parseGroups([oneGroup({ UnblendedCost: usd(bad), AmortizedCost: usd("1") })]),
-				),
-				`UnblendedCost "${bad}"`,
-			)
-			assert.isTrue(
-				Result.isFailure(
-					parseGroups([oneGroup({ UnblendedCost: usd("1"), AmortizedCost: usd(bad) })]),
-				),
-				`AmortizedCost "${bad}"`,
-			)
-		})
-		assert.isTrue(
-			Result.isFailure(
-				parseGroups([
-					oneGroup({
-						UnblendedCost: usd("1"),
-						AmortizedCost: usd("1"),
-						UsageQuantity: { Amount: "NaN", Unit: "Hrs" },
-					}),
-				]),
-			),
-		)
-	})
-
-	it("rejects a group without a cost metric or without both keys", () => {
-		assert.isTrue(Result.isFailure(parseGroups([oneGroup({ UnblendedCost: usd("1") })])))
-		assert.isTrue(
-			Result.isFailure(
-				parseGroups([
-					{
-						TimePeriod: { Start: "2026-03-01", End: "2026-03-02" },
-						Groups: [
-							{
-								Keys: ["Invented Service"],
-								Metrics: { UnblendedCost: usd("1"), AmortizedCost: usd("1") },
-							},
-						],
-					},
-				]),
-			),
-		)
-	})
+		),
+	)
 })
 
 describe("serviceCategoryOf", () => {

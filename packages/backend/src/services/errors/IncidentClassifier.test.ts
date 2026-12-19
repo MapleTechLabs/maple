@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { IncidentTriageRequest, IncidentTriageVerdict } from "@maple/domain/http"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { ConfigProvider, Effect, Layer } from "effect"
@@ -72,38 +72,41 @@ const layerFor = (env: Record<string, unknown>, withToken = true) =>
 		Layer.provide(Env.layer.pipe(Layer.provide(config(withToken)))),
 	)
 
-describe("IncidentClassifier", () => {
-	it.effect("posts the request to maple-ai with the internal bearer and decodes the verdict", () => {
-		const worker = fakeAiWorker(
-			() =>
-				new Response(JSON.stringify(verdict), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				}),
-		)
-		return Effect.gen(function* () {
-			const classifier = yield* IncidentClassifier
-			const result = yield* classifier.classify(request)
+it.effect("IncidentClassifier", () =>
+	Effect.gen(function* () {
+		{
+			// posts the request to maple-ai with the internal bearer and decodes the verdict
+			const worker = fakeAiWorker(
+				() =>
+					new Response(JSON.stringify(verdict), {
+						status: 200,
+						headers: { "content-type": "application/json" },
+					}),
+			)
+			yield* Effect.gen(function* () {
+				const classifier = yield* IncidentClassifier
+				const result = yield* classifier.classify(request)
 
-			assert.instanceOf(result, IncidentTriageVerdict)
-			assert.strictEqual(result?.disposition, "noise")
-			assert.lengthOf(worker.calls, 1)
-			const call = worker.calls[0]
-			assert.match(call?.url ?? "", /\/internal\/triage\/classify$/)
-			assert.strictEqual(call?.authorization, `Bearer maple_svc_${INTERNAL_TOKEN}`)
-			assert.deepInclude(call?.body as Record<string, unknown>, {
-				serviceName: "maple-cli",
-				occurrenceCount: 1_661_421,
-			})
-		}).pipe(Effect.provide(layerFor(worker.env)))
-	})
-
-	it.effect("answers nothing when the token is missing, without calling out", () => {
-		const worker = fakeAiWorker(() => new Response("{}", { status: 200 }))
-		return Effect.gen(function* () {
-			const classifier = yield* IncidentClassifier
-			assert.isNull(yield* classifier.classify(request))
-			assert.lengthOf(worker.calls, 0)
-		}).pipe(Effect.provide(layerFor(worker.env, false)))
-	})
-})
+				assert.instanceOf(result, IncidentTriageVerdict)
+				assert.strictEqual(result?.disposition, "noise")
+				assert.lengthOf(worker.calls, 1)
+				const call = worker.calls[0]
+				assert.match(call?.url ?? "", /\/internal\/triage\/classify$/)
+				assert.strictEqual(call?.authorization, `Bearer maple_svc_${INTERNAL_TOKEN}`)
+				assert.deepInclude(call?.body as Record<string, unknown>, {
+					serviceName: "maple-cli",
+					occurrenceCount: 1_661_421,
+				})
+			}).pipe(Effect.provide(layerFor(worker.env)))
+		}
+		{
+			// answers nothing when the token is missing, without calling out
+			const worker = fakeAiWorker(() => new Response("{}", { status: 200 }))
+			yield* Effect.gen(function* () {
+				const classifier = yield* IncidentClassifier
+				assert.isNull(yield* classifier.classify(request))
+				assert.lengthOf(worker.calls, 0)
+			}).pipe(Effect.provide(layerFor(worker.env, false)))
+		}
+	}),
+)

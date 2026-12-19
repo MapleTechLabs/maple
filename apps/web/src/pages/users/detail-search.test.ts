@@ -36,35 +36,34 @@ describe("the user's reads", () => {
 	) => userReads("user/42 ada", search, resolved, "org_test", pin, groupId)
 
 	it("scopes every read to the org pin over the page's pick", () => {
-		expect(detailInputs("u1", { namespace: "checkout" }, window, null).namespaces).toEqual(["checkout"])
-		expect(detailInputs("u1", { namespace: "checkout" }, window, "storefront").namespaces).toEqual([
-			"storefront",
-		])
-		expect(detailInputs("u1", {}, window, null).namespaces).toEqual([])
-	})
+		expect
+			.soft(detailInputs("u1", { namespace: "checkout" }, window, null).namespaces)
+			.toEqual(["checkout"])
+		expect
+			.soft(detailInputs("u1", { namespace: "checkout" }, window, "storefront").namespaces)
+			.toEqual(["storefront"])
+		expect.soft(detailInputs("u1", {}, window, null).namespaces).toEqual([])
 
-	it("reads the user's requests only on the Traces tab, and logs only on Logs", () => {
-		expect(reads({}).traces).toBeUndefined()
-		expect(reads({}).logs).toBeUndefined()
-		expect(reads({ tab: "traces" }).traces).toEqual(reads({}).overview)
-		expect(reads({ tab: "traces" }).logs).toBeUndefined()
-		expect(reads({ tab: "logs" }).logs).toEqual(reads({}).overview)
-	})
+		// reads the user's requests only on the Traces tab, and logs only on Logs
+		expect.soft(reads({}).traces).toBeUndefined()
+		expect.soft(reads({}).logs).toBeUndefined()
+		expect.soft(reads({ tab: "traces" }).traces).toEqual(reads({}).overview)
+		expect.soft(reads({ tab: "traces" }).logs).toBeUndefined()
+		expect.soft(reads({ tab: "logs" }).logs).toEqual(reads({}).overview)
 
-	it("reads a new scope's overview and calendar when the namespace changes", () => {
+		// reads a new scope's overview and calendar when the namespace changes
 		const scoped = reads({ namespace: "checkout" })
-		expect(scoped.overview).not.toEqual(reads({}).overview)
-		expect(scoped.calendar).not.toEqual(reads({}).calendar)
-	})
+		expect.soft(scoped.overview).not.toEqual(reads({}).overview)
+		expect.soft(scoped.calendar).not.toEqual(reads({}).calendar)
 
-	it("reads the user's group once the overview names it, org-wide under the pin", () => {
-		expect(reads({ namespace: "checkout" }, "storefront", "grp_acme").groupStats).toEqual({
+		// reads the user's group once the overview names it, org-wide under the pin
+		expect.soft(reads({ namespace: "checkout" }, "storefront", "grp_acme").groupStats).toEqual({
 			orgId: "org_test",
 			groupId: "grp_acme",
 			...window,
 			namespaces: ["storefront"],
 		})
-		expect(reads({ namespace: "checkout" }, null, "grp_acme").groupStats?.namespaces).toEqual([])
+		expect.soft(reads({ namespace: "checkout" }, null, "grp_acme").groupStats?.namespaces).toEqual([])
 	})
 })
 

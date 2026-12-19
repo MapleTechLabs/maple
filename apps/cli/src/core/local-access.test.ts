@@ -94,48 +94,48 @@ const lookup = (binary: string, timeout: number = 5_000) =>
 	})
 
 // Plain bun tests: under `bun test`, `it.effect`/`it.live` hang on a body that spawns a real process.
-describe("cloudflaredAccessToken", () => {
-	test("returns the cached token for the origin, trimmed", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const result = yield* lookup(
-					stubBinary(`[ "$3" = "-app=https://maple.example.com" ] && echo "  jwt  "`),
-				)
-				deepStrictEqual(result, { token: Option.some("jwt"), outcome: "found" })
-			}),
-		))
+test("cloudflaredAccessToken", async () => {
+	// returns the cached token for the origin, trimmed
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const result = yield* lookup(
+				stubBinary(`[ "$3" = "-app=https://maple.example.com" ] && echo "  jwt  "`),
+			)
+			deepStrictEqual(result, { token: Option.some("jwt"), outcome: "found" })
+		}),
+	)
 
-	test("returns no token on a failed exit or empty output", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				deepStrictEqual(yield* lookup(stubBinary("echo jwt; exit 1")), {
-					token: Option.none(),
-					outcome: "no_token",
-				})
-				deepStrictEqual(yield* lookup(stubBinary("echo")), {
-					token: Option.none(),
-					outcome: "no_token",
-				})
-			}),
-		))
+	// returns no token on a failed exit or empty output
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			deepStrictEqual(yield* lookup(stubBinary("echo jwt; exit 1")), {
+				token: Option.none(),
+				outcome: "no_token",
+			})
+			deepStrictEqual(yield* lookup(stubBinary("echo")), {
+				token: Option.none(),
+				outcome: "no_token",
+			})
+		}),
+	)
 
-	test("gives up on a cloudflared that stalls", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				deepStrictEqual(yield* lookup(stubBinary("sleep 30"), 200), {
-					token: Option.none(),
-					outcome: "timeout",
-				})
-			}),
-		))
+	// gives up on a cloudflared that stalls
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			deepStrictEqual(yield* lookup(stubBinary("sleep 30"), 200), {
+				token: Option.none(),
+				outcome: "timeout",
+			})
+		}),
+	)
 
-	test("returns no token when cloudflared is not installed", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const result = yield* lookup(join(tmpdir(), "maple-no-such-cloudflared"))
-				deepStrictEqual(result, { token: Option.none(), outcome: "unavailable" })
-			}),
-		))
+	// returns no token when cloudflared is not installed
+	await Effect.runPromise(
+		Effect.gen(function* () {
+			const result = yield* lookup(join(tmpdir(), "maple-no-such-cloudflared"))
+			deepStrictEqual(result, { token: Option.none(), outcome: "unavailable" })
+		}),
+	)
 })
 
 describe("localAccessClient", () => {
@@ -253,47 +253,45 @@ describe("a refused local query", () => {
 
 	it.effect("names cloudflared when an Access proxy redirects to its sign-in page", () =>
 		Effect.gen(function* () {
-			const error = yield* refusal(
-				"https://maple.example.com",
-				() =>
-					new Response(null, {
-						status: 302,
-						headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login" },
-					}),
-			)
-			strictEqual(error._tag, "@maple/cli/LocalServerAccessDeniedError")
-			strictEqual(
-				"hint" in error &&
-					error.hint !== undefined &&
-					Str.includes("cloudflared access login https://maple.example.com")(error.hint),
-				true,
-			)
-		}),
-	)
-
-	it.effect("names the access token when the Maple server itself asks for it", () =>
-		Effect.gen(function* () {
-			const error = yield* refusal(
-				"https://maple.example.com",
-				() => new Response("sign in required", { status: 401 }),
-			)
-			strictEqual(error._tag, "@maple/cli/LocalServerAccessDeniedError")
-			strictEqual(
-				"hint" in error &&
-					error.hint !== undefined &&
-					Str.includes("MAPLE_LOCAL_ACCESS_TOKEN")(error.hint),
-				true,
-			)
-		}),
-	)
-
-	it.effect("does not blame a proxy for a 403 from a server on this machine", () =>
-		Effect.gen(function* () {
-			const error = yield* refusal(
-				"http://127.0.0.1:4318",
-				() => new Response("browser origin not allowed", { status: 403 }),
-			)
-			strictEqual(error._tag === "@maple/cli/LocalServerAccessDeniedError", false)
+			{
+				const error = yield* refusal(
+					"https://maple.example.com",
+					() =>
+						new Response(null, {
+							status: 302,
+							headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login" },
+						}),
+				)
+				strictEqual(error._tag, "@maple/cli/LocalServerAccessDeniedError")
+				strictEqual(
+					"hint" in error &&
+						error.hint !== undefined &&
+						Str.includes("cloudflared access login https://maple.example.com")(error.hint),
+					true,
+				)
+			}
+			{
+				// names the access token when the Maple server itself asks for it
+				const error = yield* refusal(
+					"https://maple.example.com",
+					() => new Response("sign in required", { status: 401 }),
+				)
+				strictEqual(error._tag, "@maple/cli/LocalServerAccessDeniedError")
+				strictEqual(
+					"hint" in error &&
+						error.hint !== undefined &&
+						Str.includes("MAPLE_LOCAL_ACCESS_TOKEN")(error.hint),
+					true,
+				)
+			}
+			{
+				// does not blame a proxy for a 403 from a server on this machine
+				const error = yield* refusal(
+					"http://127.0.0.1:4318",
+					() => new Response("browser origin not allowed", { status: 403 }),
+				)
+				strictEqual(error._tag === "@maple/cli/LocalServerAccessDeniedError", false)
+			}
 		}),
 	)
 })

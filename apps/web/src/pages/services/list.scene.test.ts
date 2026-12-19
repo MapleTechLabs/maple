@@ -161,64 +161,62 @@ describe("services list reads", () => {
 		).resolves.toBeUndefined())
 })
 
-describe("services list table", () => {
-	it("Reload keeps the drawn rows as they were, busy, until the new answer redraws them", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(RICH_ROWS)
-					s.keepPending("commitSummaries")
-					const shown = tableText(s)
-					s.click(HtmlLocator.role("button", { name: "Reload" }))
-					s.expectExact(RefreshServices, CompleteServicesReloadSpin)
-					s.resolve(RefreshServices, Component.noop)
-					// The window moves three hours on before the new answer is in.
-					s.loaded("window", { window: LATER, nowMs: SERVICES_NOW + THREE_HOURS })
-					// The kept rows stay, busy, read against the time they were answered at.
-					s.expect(Locator.attr("aria-busy", "true")).toExist()
-					assert.strictEqual(tableText(s), shown)
-					// The new answer lands: its deploy ages are read against the new window.
-					s.loaded("overview", Arr.copy(RICH_ROWS))
-					assert.notStrictEqual(tableText(s), shown)
-					s.loaded("sparklines", {}).loaded("facets", facetsResponse(PRODUCTION))
-					s.keepPending("commitSummaries")
-					s.resolve(CompleteServicesReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
-				}),
-			),
-		).resolves.toBeUndefined())
+it("services list table", async () => {
+	// Reload keeps the drawn rows as they were, busy, until the new answer redraws them
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RICH_ROWS)
+				s.keepPending("commitSummaries")
+				const shown = tableText(s)
+				s.click(HtmlLocator.role("button", { name: "Reload" }))
+				s.expectExact(RefreshServices, CompleteServicesReloadSpin)
+				s.resolve(RefreshServices, Component.noop)
+				// The window moves three hours on before the new answer is in.
+				s.loaded("window", { window: LATER, nowMs: SERVICES_NOW + THREE_HOURS })
+				// The kept rows stay, busy, read against the time they were answered at.
+				s.expect(Locator.attr("aria-busy", "true")).toExist()
+				assert.strictEqual(tableText(s), shown)
+				// The new answer lands: its deploy ages are read against the new window.
+				s.loaded("overview", Arr.copy(RICH_ROWS))
+				assert.notStrictEqual(tableText(s), shown)
+				s.loaded("sparklines", {}).loaded("facets", facetsResponse(PRODUCTION))
+				s.keepPending("commitSummaries")
+				s.resolve(CompleteServicesReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an empty org shows a skeleton until presence is known, never the 'No services found' copy", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn([])
-					s.expect(Locator.text("No services found")).toBeAbsent()
-					s.expect(HtmlLocator.label("Loading")).toExist()
-					s.loaded("presence", { traces: { status: "absent", lastSeenMs: null } })
-					s.expect(Locator.text("No services yet")).toExist()
-					// The desktop table and the mobile list each draw it.
-					s.expect(
-						Locator.and(
-							HtmlLocator.role("link", { name: "Set up tracing" }),
-							Locator.attr("href", "/settings/ingestion"),
-						),
-					).toHaveCount(2)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an empty org shows a skeleton until presence is known, never the 'No services found' copy
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn([])
+				s.expect(Locator.text("No services found")).toBeAbsent()
+				s.expect(HtmlLocator.label("Loading")).toExist()
+				s.loaded("presence", { traces: { status: "absent", lastSeenMs: null } })
+				s.expect(Locator.text("No services yet")).toExist()
+				// The desktop table and the mobile list each draw it.
+				s.expect(
+					Locator.and(
+						HtmlLocator.role("link", { name: "Set up tracing" }),
+						Locator.attr("href", "/settings/ingestion"),
+					),
+				).toHaveCount(2)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the pin notice clears the org's namespace pin", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = loaded(yield* entered({}, "shop"), [
-						serviceRow("checkout", "production", "shop"),
-					])
-					s.send(Msg.ClickedClearNamespacePin()).expectExact(PinNamespace)
-					s.resolve(PinNamespace, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the pin notice clears the org's namespace pin
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = loaded(yield* entered({}, "shop"), [serviceRow("checkout", "production", "shop")])
+				s.send(Msg.ClickedClearNamespacePin()).expectExact(PinNamespace)
+				s.resolve(PinNamespace, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("services list keys", () => {

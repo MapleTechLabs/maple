@@ -113,22 +113,24 @@ describe("the Overview picks its page by audience", () => {
 	const layer = Layer.mergeAll(overviewFixtureLayer(LOADED), analystFixtureLayer("clear"))
 	const props = analystFixtureProps()
 
-	it("an analyst gets their own page, not the engineers'", async () => {
-		const text = textOf(await componentHtml(page, props, layer))
-		expect(text).toContain("Open incidents")
-		expect(text).toContain("Top errors")
-		expect(text).not.toContain("Request volume")
-	})
+	it("an analyst gets their own page, not the engineers' and an operator keeps the engineers' page", async () => {
+		{
+			const text = textOf(await componentHtml(page, props, layer))
+			expect(text).toContain("Open incidents")
+			expect(text).toContain("Top errors")
+			expect(text).not.toContain("Request volume")
+		}
 
-	it("an operator keeps the engineers' page", async () => {
-		const text = textOf(
-			await componentHtml(
-				page,
-				{ ...props, context: { ...props.context, audience: "operator" } },
-				layer,
-			),
-		)
-		expect(text).toContain("Request volume")
-		expect(text).not.toContain("Open incidents")
+		{
+			const text = textOf(
+				await componentHtml(
+					page,
+					{ ...props, context: { ...props.context, audience: "operator" } },
+					layer,
+				),
+			)
+			expect(text).toContain("Request volume")
+			expect(text).not.toContain("Open incidents")
+		}
 	})
 })

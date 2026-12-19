@@ -226,30 +226,26 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('attr.db.statement = "SELECT 1"')).toEqual(names("db-new", "db-old"))
 		expect(await spans("db.query.text contains select")).toEqual(names("db-new", "db-old"))
 		expect(await spans("http.url exists")).toEqual(names("url-new", "url-old"))
-	})
 
-	test("a log filter matches either spelling too", async () => {
+		// a log filter matches either spelling too
 		expect(await logs('attr.url.full = "https://a.test/x"')).toEqual(names("url-new", "url-old"))
 		expect(await logs('attr.http.url = "https://a.test/x"')).toEqual(names("url-new", "url-old"))
 		expect(await logs('attr.db.statement = "SELECT 1"')).toEqual(names("db-new", "db-old"))
 		expect(await logs("attr.db.query.text exists")).toEqual(names("db-new", "db-old"))
-	})
 
-	test("a resource filter matches either spelling, on spans and logs", async () => {
+		// a resource filter matches either spelling, on spans and logs
 		const both = names("runtime-new", "runtime-old")
 		expect(await spans('resource.container.runtime = "containerd"')).toEqual(both)
 		expect(await spans('resource.container.runtime.name = "containerd"')).toEqual(both)
 		expect(await logs('resource.container.runtime = "containerd"')).toEqual(both)
 		expect(await logs('resource.container.runtime.name = "containerd"')).toEqual(both)
-	})
 
-	test("the typed spelling is compared when a row carries both with different values", async () => {
+		// the typed spelling is compared when a row carries both with different values
 		expect(await spans('db.system = "mssql"')).toEqual(["db-dual"])
 		expect(await spans('db.system.name = "microsoft.sql_server"')).toEqual(["db-dual"])
 		expect(await spans('db.system.name = "mssql"')).toEqual([])
-	})
 
-	test("a current key that several old keys renamed to matches any of them when it is absent", async () => {
+		// a current key that several old keys renamed to matches any of them when it is absent
 		// `net.peer.port` comes first in the table, but the server's own port is `net.host.port`.
 		expect(await spans("attr.server.port = 8080")).toEqual(["port-legacy"])
 		expect(await spans("attr.server.port = 54321")).toEqual(["port-legacy"])
@@ -263,9 +259,8 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('attr.server.address = "api.pay.test"')).toEqual(["authority-legacy"])
 		expect(await spans('attr.server.address = ""')).not.toContain("authority-legacy")
 		expect(await logs("attr.server.port = 8080")).toEqual(["port-legacy"])
-	})
 
-	test("span.kind reads the span's kind in any casing, not an attribute of that name", async () => {
+		// span.kind reads the span's kind in any casing, not an attribute of that name
 		expect(await spans("span.kind = Client")).toEqual(names("url-new", "url-old"))
 		expect(await spans("span.kind = client")).toEqual(names("url-new", "url-old"))
 		expect(await spans("Span.Kind = SPAN_KIND_CLIENT")).toEqual(names("url-new", "url-old"))
@@ -299,13 +294,11 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans("status.message exists")).toEqual(["url-old"])
 		expect(await spans("status.message !exists AND span.kind = client")).toEqual(["url-new"])
 		expect(await spans("span.kind = client AND status.code = error")).toEqual(["url-old"])
-	})
 
-	test("on logs the same keys stay attributes", async () => {
+		// on logs the same keys stay attributes
 		expect(await logs('attr.span.kind = "Client"')).toEqual(["kind-attribute"])
-	})
 
-	test("has matches an element of the stored JSON array", async () => {
+		// has matches an element of the stored JSON array
 		expect(await spans('attr.tags has "blue"')).toEqual(
 			names("tags-escaped", "tags-spaced", "tags-strings"),
 		)
@@ -315,9 +308,8 @@ describeWithChdb("trace and log filters on chDB", () => {
 		// An element, never a substring of one or of the text.
 		expect(await spans("attr.tags has blu")).toEqual([])
 		expect(await spans("attr.tags has 12")).toEqual([])
-	})
 
-	test("has matches values that need escaping in SQL or in JSON", async () => {
+		// has matches values that need escaping in SQL or in JSON
 		expect(await spans('attr.tags has "a/b"')).toEqual(names("tags-escaped", "tags-tricky"))
 		expect(await spans("attr.tags has 'say \"hi\"'")).toEqual(["tags-tricky"])
 		expect(await spans('attr.tags has "it\'s"')).toEqual(["tags-tricky"])
@@ -325,9 +317,8 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('attr.tags has "ünï"')).toEqual(["tags-tricky"])
 		expect(await spans('attr.tags has "two words"')).toEqual(["tags-tricky"])
 		expect(await spans('attr.tags has "\') OR 1=1 --"')).toEqual([])
-	})
 
-	test("an attribute that is not an array never matches and never errors", async () => {
+		// an attribute that is not an array never matches and never errors
 		const matched = await spans('attr.tags has "blue"')
 		expect(
 			Arr.intersection(matched, [
@@ -340,9 +331,8 @@ describeWithChdb("trace and log filters on chDB", () => {
 			]),
 		).toEqual([])
 		expect(await spans('attr.missing has "blue"')).toEqual([])
-	})
 
-	test("has on a span field reads as equality: a field holds one value", async () => {
+		// has on a span field reads as equality: a field holds one value
 		const clients = await spans('span.kind = "Client"')
 		expect(clients.length).toBeGreaterThan(0)
 		expect(await spans('span.kind has "Client"')).toEqual(clients)
@@ -352,9 +342,8 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('status.message has "upstream"')).toEqual(
 			await spans('status.message = "upstream"'),
 		)
-	})
 
-	test("!has keeps every row without the element, absent attribute included", async () => {
+		// !has keeps every row without the element, absent attribute included
 		const withBlue = names("tags-escaped", "tags-spaced", "tags-strings")
 		const expected = Arr.filter(
 			Arr.map(
@@ -387,79 +376,87 @@ describeWithChdb("trace and log filters on chDB", () => {
 	}
 
 	test("trace facets count a kind or status filter by the root span, like the list under them", async () => {
-		// Only a child span is a Producer, and the list shows no trace for it: neither do the counts.
-		expect(
-			await facets({ attributeFilters: [{ key: "span.kind", mode: "equals", value: "producer" }] }),
-		).toEqual(["errorCount error 0"])
-		// One root is in error; the errored child of `server-ok` does not add its trace.
-		const errored = await facets({
-			attributeFilters: [{ key: "status.code", mode: "equals", value: "error" }],
-		})
-		expect(errored.length).toBeGreaterThan(0)
-		expect(Arr.filter(errored, (line) => !Str.endsWith(" 1")(line))).toEqual([])
-		expect(Arr.filter(errored, (line) => Str.includes("server-ok")(line))).toEqual([])
-	})
-
-	test("trace facets leave out a set or an exclusion on a custom key instead of reversing it", async () => {
-		const unfiltered = await facets({})
-		// Read through the single equals slot, the set became `SpanKind = ''` and the exclusion an inclusion.
-		expect(
-			await facets({
-				attributeFilters: [{ key: "span.kind", mode: "in", values: ["Client", "Server"] }],
-			}),
-		).toEqual(unfiltered)
-		expect(
-			await facets({
-				attributeFilters: [{ key: "status.code", mode: "equals", value: "error", negated: true }],
-			}),
-		).toEqual(unfiltered)
-	})
-
-	test("trace facets ignore a has filter, which they cannot express, instead of reading it as equals", async () => {
-		const unfiltered = await facets({})
-		expect(unfiltered.length).toBeGreaterThan(0)
-		// Read as `tags = 'blue'` it would count the one trace whose attribute is that plain text.
-		expect(await facets({ attributeFilters: [{ key: "tags", mode: "has", value: "blue" }] })).toEqual(
-			unfiltered,
-		)
-	})
-
-	test("the trace list serves kind and status code from the root span, in any casing", async () => {
-		const clients = names("url-new", "url-old")
-		expect(
-			await traceList({ attributeFilters: [{ key: "span.kind", mode: "equals", value: "client" }] }),
-		).toEqual(clients)
-		expect(
-			await traceList({
-				attributeFilters: [{ key: "span.kind", mode: "in", values: ["SERVER", "consumer"] }],
-			}),
-		).toEqual(names("consumer-unset", "server-ok"))
-		expect(
-			await traceList({ attributeFilters: [{ key: "status.code", mode: "equals", value: "error" }] }),
-		).toEqual(["url-old"])
-		expect(
-			await traceList({
-				attributeFilters: [{ key: "status.code", mode: "equals", value: "ok", negated: true }],
-			}),
-		).toHaveLength(rootSeeds.length - 1)
-		// The child of `server-ok` is a Producer in error: neither makes its trace one.
-		expect(
-			await traceList({ attributeFilters: [{ key: "span.kind", mode: "equals", value: "producer" }] }),
-		).toEqual([])
-		expect(await spans("span.kind = producer")).toEqual(["server-ok-child"])
-		// Off the root-span MV: the status message, a renamed key and an array element.
-		expect(
-			await traceList({
-				attributeFilters: [{ key: "status.message", mode: "contains", value: "timeout" }],
-			}),
-		).toEqual(["url-old"])
-		expect(
-			await traceList({
-				attributeFilters: [{ key: "url.full", mode: "equals", value: "https://a.test/x" }],
-			}),
-		).toEqual(clients)
-		expect(await traceList({ attributeFilters: [{ key: "tags", mode: "has", value: "blue" }] })).toEqual(
-			names("tags-escaped", "tags-spaced", "tags-strings"),
-		)
+		{
+			// Only a child span is a Producer, and the list shows no trace for it: neither do the counts.
+			expect(
+				await facets({ attributeFilters: [{ key: "span.kind", mode: "equals", value: "producer" }] }),
+			).toEqual(["errorCount error 0"])
+			// One root is in error; the errored child of `server-ok` does not add its trace.
+			const errored = await facets({
+				attributeFilters: [{ key: "status.code", mode: "equals", value: "error" }],
+			})
+			expect(errored.length).toBeGreaterThan(0)
+			expect(Arr.filter(errored, (line) => !Str.endsWith(" 1")(line))).toEqual([])
+			expect(Arr.filter(errored, (line) => Str.includes("server-ok")(line))).toEqual([])
+		}
+		{
+			// trace facets leave out a set or an exclusion on a custom key instead of reversing it
+			const unfiltered = await facets({})
+			// Read through the single equals slot, the set became `SpanKind = ''` and the exclusion an inclusion.
+			expect(
+				await facets({
+					attributeFilters: [{ key: "span.kind", mode: "in", values: ["Client", "Server"] }],
+				}),
+			).toEqual(unfiltered)
+			expect(
+				await facets({
+					attributeFilters: [{ key: "status.code", mode: "equals", value: "error", negated: true }],
+				}),
+			).toEqual(unfiltered)
+		}
+		{
+			// trace facets ignore a has filter, which they cannot express, instead of reading it as equals
+			const unfiltered = await facets({})
+			expect(unfiltered.length).toBeGreaterThan(0)
+			// Read as `tags = 'blue'` it would count the one trace whose attribute is that plain text.
+			expect(await facets({ attributeFilters: [{ key: "tags", mode: "has", value: "blue" }] })).toEqual(
+				unfiltered,
+			)
+		}
+		{
+			// the trace list serves kind and status code from the root span, in any casing
+			const clients = names("url-new", "url-old")
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "span.kind", mode: "equals", value: "client" }],
+				}),
+			).toEqual(clients)
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "span.kind", mode: "in", values: ["SERVER", "consumer"] }],
+				}),
+			).toEqual(names("consumer-unset", "server-ok"))
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "status.code", mode: "equals", value: "error" }],
+				}),
+			).toEqual(["url-old"])
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "status.code", mode: "equals", value: "ok", negated: true }],
+				}),
+			).toHaveLength(rootSeeds.length - 1)
+			// The child of `server-ok` is a Producer in error: neither makes its trace one.
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "span.kind", mode: "equals", value: "producer" }],
+				}),
+			).toEqual([])
+			expect(await spans("span.kind = producer")).toEqual(["server-ok-child"])
+			// Off the root-span MV: the status message, a renamed key and an array element.
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "status.message", mode: "contains", value: "timeout" }],
+				}),
+			).toEqual(["url-old"])
+			expect(
+				await traceList({
+					attributeFilters: [{ key: "url.full", mode: "equals", value: "https://a.test/x" }],
+				}),
+			).toEqual(clients)
+			expect(
+				await traceList({ attributeFilters: [{ key: "tags", mode: "has", value: "blue" }] }),
+			).toEqual(names("tags-escaped", "tags-spaced", "tags-strings"))
+		}
 	})
 })

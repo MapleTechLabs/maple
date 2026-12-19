@@ -36,11 +36,8 @@ describe("execute validation", () => {
 				const range = yield* validateExecute(new QueryEngineExecuteRequest({ ...window, query }))
 				assert.strictEqual(range.rangeSeconds, (31 * 24 + 1) * 3600, query.kind)
 			}
-		}),
-	)
 
-	it.effect("requires a narrowing filter beyond one day of trace breakdowns", () =>
-		Effect.gen(function* () {
+			// requires a narrowing filter beyond one day of trace breakdowns
 			yield* validate(breakdown, "2026-01-02 00:00:00")
 			const error = yield* Effect.flip(validate(breakdown, "2026-01-02 00:00:01"))
 			assert.strictEqual(error.message, "Breakdown query too broad without filters")

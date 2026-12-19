@@ -35,37 +35,48 @@ describe("buildChatToolkit", () => {
 	const PULL_REQUEST = { repository: "MapleTechLabs/maple", number: 2175 }
 
 	it("reads the session's repository whatever repository the model names", async () => {
-		const { executor, calls } = recordingExecutor()
-		const { handlers } = buildChatToolkit(
-			executor,
-			tenantFor(human),
-			PR_REVIEW_RULESET,
-			"chat",
-			"record",
-			undefined,
-			undefined,
-			undefined,
-			PULL_REQUEST,
-		)
-		const read = { repository: "MapleTechLabs/other", ref: "main", path: "a.ts" }
+		{
+			const { executor, calls } = recordingExecutor()
+			const { handlers } = buildChatToolkit(
+				executor,
+				tenantFor(human),
+				PR_REVIEW_RULESET,
+				"chat",
+				"record",
+				undefined,
+				undefined,
+				undefined,
+				PULL_REQUEST,
+			)
+			const read = { repository: "MapleTechLabs/other", ref: "main", path: "a.ts" }
 
-		assert.isDefined(handlers.sandbox_read_file)
-		assert.isDefined(handlers.search_source_code)
-		await Effect.runPromise(handlers.sandbox_read_file(read, {}))
-		await Effect.runPromise(
-			handlers.search_source_code({ repository: "octo/private", query: "token" }, {}),
-		)
+			assert.isDefined(handlers.sandbox_read_file)
+			assert.isDefined(handlers.search_source_code)
+			await Effect.runPromise(handlers.sandbox_read_file(read, {}))
+			await Effect.runPromise(
+				handlers.search_source_code({ repository: "octo/private", query: "token" }, {}),
+			)
 
-		assert.deepEqual(calls, [
-			{ name: "sandbox_read_file", params: { ...read, repository: PULL_REQUEST.repository } },
-			{ name: "search_source_code", params: { repository: PULL_REQUEST.repository, query: "token" } },
-		])
-	})
+			assert.deepEqual(calls, [
+				{ name: "sandbox_read_file", params: { ...read, repository: PULL_REQUEST.repository } },
+				{
+					name: "search_source_code",
+					params: { repository: PULL_REQUEST.repository, query: "token" },
+				},
+			])
+		}
+		{
+			// does not let a review list the organization's other repositories
+			const { executor } = recordingExecutor()
+			const { handlers } = buildChatToolkit(
+				executor,
+				tenantFor(human),
+				PR_REVIEW_RULESET,
+				"chat",
+				"record",
+			)
 
-	it("does not let a review list the organization's other repositories", () => {
-		const { executor } = recordingExecutor()
-		const { handlers } = buildChatToolkit(executor, tenantFor(human), PR_REVIEW_RULESET, "chat", "record")
-
-		assert.isUndefined(handlers.list_source_repositories)
+			assert.isUndefined(handlers.list_source_repositories)
+		}
 	})
 })

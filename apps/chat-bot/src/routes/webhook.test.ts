@@ -13,7 +13,7 @@ import {
 	Record as Rec,
 } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { InboundHandler, type InboundHandlerApi } from "../inbound.ts"
 import {
 	rejectingWebhookConnector,
@@ -96,8 +96,9 @@ const call = async (
 
 const configured = { [TEST_TOKEN_KEY]: "a-token" }
 
-describe("the generic connector webhook route", () => {
-	it("dispatches to the connector named in the path and publishes what it returned", async () => {
+it("the generic connector webhook route", async () => {
+	{
+		// dispatches to the connector named in the path and publishes what it returned
 		const connector = testWebhookConnector(() =>
 			Effect.succeed({
 				response: HttpServerResponse.text("accepted", { status: 202 }),
@@ -111,9 +112,9 @@ describe("the generic connector webhook route", () => {
 		)
 		expect(response.status).toBe(202)
 		expect(received).toEqual([testMessage])
-	})
-
-	it("hands the connector its own configuration", async () => {
+	}
+	{
+		// hands the connector its own configuration
 		let seen: string | undefined
 		const connector = testWebhookConnector((config) =>
 			Effect.sync(() => {
@@ -123,32 +124,32 @@ describe("the generic connector webhook route", () => {
 		)
 		await call([connector], configured, post("/connectors/testhook/webhook"))
 		expect(seen).toBe("a-token")
-	})
-
-	it("answers 404 for an id no connector claims", async () => {
+	}
+	{
+		// answers 404 for an id no connector claims
 		const { response } = await call(
 			[testWebhookConnector()],
 			configured,
 			post("/connectors/nosuch/webhook"),
 		)
 		expect(response.status).toBe(404)
-	})
-
-	it("answers 404 for a connector whose events do not arrive over HTTP", async () => {
+	}
+	{
+		// answers 404 for a connector whose events do not arrive over HTTP
 		const { response } = await call(
 			[testSocketConnector()],
 			configured,
 			post("/connectors/testchat/webhook"),
 		)
 		expect(response.status).toBe(404)
-	})
-
-	it("answers 503 rather than accepting a payload it cannot verify", async () => {
+	}
+	{
+		// answers 503 rather than accepting a payload it cannot verify
 		const { response } = await call([testWebhookConnector()], {}, post("/connectors/testhook/webhook"))
 		expect(response.status).toBe(503)
-	})
-
-	it("publishes events in the order the connector reported them", async () => {
+	}
+	{
+		// publishes events in the order the connector reported them
 		const second = { ...testMessage, messageId: "message-2" }
 		const connector = testWebhookConnector(() =>
 			Effect.succeed({
@@ -161,9 +162,9 @@ describe("the generic connector webhook route", () => {
 			"message-1",
 			"message-2",
 		])
-	})
-
-	it("dispatches to the right connector when several are registered", async () => {
+	}
+	{
+		// dispatches to the right connector when several are registered
 		const other = { ...testWebhookConnector(), id: chatConnectorId("otherhook") }
 		const { response } = await call(
 			[
@@ -176,35 +177,34 @@ describe("the generic connector webhook route", () => {
 			post("/connectors/testhook/webhook"),
 		)
 		expect(response.status).toBe(202)
-	})
+	}
 })
 
 /**
  * The repo's rule, defended: only a 5xx closes a server span as an error. A
  * rejected caller is a request this service handled correctly.
  */
-describe("what the route's span says happened", () => {
-	it("leaves a rejected caller's span Ok, with the reason annotated", async () => {
-		for (const [connector, path, status, errorType] of [
-			[testWebhookConnector(), "/connectors/nosuch/webhook", 404, "ConnectorNotFound"],
-			[
-				rejectingWebhookConnector(),
-				"/connectors/testhook/webhook",
-				400,
-				"@maple/chat-platform/ConnectorIngressError",
-			],
-		] as const) {
-			const { response, span } = await call([connector], configured, post(path))
-			expect(response.status).toBe(status)
-			expect(span && Exit.isSuccess(span.exit)).toBe(true)
-			expect(Rec.fromEntries(span?.attributes ?? new Map())).toMatchObject({
-				"error.type": errorType,
-				"http.response.status_code": status,
-			})
-		}
-	})
-
-	it("fails the span on the 503, because an unconfigured connector is this service's problem", async () => {
+it("what the route's span says happened", async () => {
+	// leaves a rejected caller's span Ok, with the reason annotated
+	for (const [connector, path, status, errorType] of [
+		[testWebhookConnector(), "/connectors/nosuch/webhook", 404, "ConnectorNotFound"],
+		[
+			rejectingWebhookConnector(),
+			"/connectors/testhook/webhook",
+			400,
+			"@maple/chat-platform/ConnectorIngressError",
+		],
+	] as const) {
+		const { response, span } = await call([connector], configured, post(path))
+		expect(response.status).toBe(status)
+		expect(span && Exit.isSuccess(span.exit)).toBe(true)
+		expect(Rec.fromEntries(span?.attributes ?? new Map())).toMatchObject({
+			"error.type": errorType,
+			"http.response.status_code": status,
+		})
+	}
+	{
+		// fails the span on the 503, because an unconfigured connector is this service's problem
 		const { response, span } = await call(
 			[testWebhookConnector()],
 			{},
@@ -216,14 +216,14 @@ describe("what the route's span says happened", () => {
 			"error.type": "@maple/chat-bot/ConnectorUnavailable",
 			"http.response.status_code": 503,
 		})
-	})
-
-	it("names the connector that was asked for, even when there is no such connector", async () => {
+	}
+	{
+		// names the connector that was asked for, even when there is no such connector
 		const { span } = await call([testWebhookConnector()], configured, post("/connectors/nosuch/webhook"))
 		expect(span?.attributes.get("maple.chat.connector")).toBe("nosuch")
-	})
-
-	it("answers 400 when the connector rejects the payload, and publishes nothing", async () => {
+	}
+	{
+		// answers 400 when the connector rejects the payload, and publishes nothing
 		const { response, received } = await call(
 			[rejectingWebhookConnector()],
 			configured,
@@ -231,5 +231,5 @@ describe("what the route's span says happened", () => {
 		)
 		expect(response.status).toBe(400)
 		expect(received).toEqual([])
-	})
+	}
 })

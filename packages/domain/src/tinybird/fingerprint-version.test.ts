@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Array as Arr, Option } from "effect"
 import { computeFingerprintInputs, FINGERPRINT_VERSION } from "./fingerprint"
 
@@ -139,27 +139,29 @@ const digestOf = (
 		.digest("hex")
 const digest = digestOf([...CORPUS, ...SPAN_KEYED], (event) => computeFingerprintInputs(event).hashInputs)
 
-describe("FINGERPRINT_VERSION", () => {
-	it("is bumped whenever the hash inputs move", () => {
-		const latest = HISTORY[HISTORY.length - 1]
-		expect(
+it("FINGERPRINT_VERSION", () => {
+	// is bumped whenever the hash inputs move
+	const latest = HISTORY[HISTORY.length - 1]
+	expect
+		.soft(
 			{ version: FINGERPRINT_VERSION, digest },
 			"The fingerprint hash inputs changed. Bump FINGERPRINT_VERSION (a bump re-keys issues, it does not lose them), then append the new version and the digest shown below to HISTORY.",
-		).toEqual(latest)
-		const versions = Arr.map(HISTORY, (entry) => entry.version)
-		expect(versions).toEqual([...versions].sort((a, b) => a - b))
-		expect(new Set(versions).size).toBe(versions.length)
-	})
-
-	it("hashes what the previous version hashed, so a bump can re-key its issues", () => {
-		// A bump must also teach `previousHashInputs` (and the views' `_prevHash`) the
-		// rule it replaced; otherwise lineage names hashes no issue owns.
-		const previous = Option.getOrUndefined(
-			Arr.findFirst(HISTORY, (entry) => entry.version === FINGERPRINT_VERSION - 1),
 		)
-		expect(
+		.toEqual(latest)
+	const versions = Arr.map(HISTORY, (entry) => entry.version)
+	expect.soft(versions).toEqual([...versions].sort((a, b) => a - b))
+	expect.soft(new Set(versions).size).toBe(versions.length)
+
+	// hashes what the previous version hashed, so a bump can re-key its issues
+	// A bump must also teach `previousHashInputs` (and the views' `_prevHash`) the
+	// rule it replaced; otherwise lineage names hashes no issue owns.
+	const previous = Option.getOrUndefined(
+		Arr.findFirst(HISTORY, (entry) => entry.version === FINGERPRINT_VERSION - 1),
+	)
+	expect
+		.soft(
 			digestOf(CORPUS, (event) => computeFingerprintInputs(event).previousHashInputs),
 			"previousHashInputs no longer reproduces the previous version's hash inputs.",
-		).toBe(previous?.digest)
-	})
+		)
+		.toBe(previous?.digest)
 })

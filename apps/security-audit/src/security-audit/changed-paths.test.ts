@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import type { RepoSandboxServiceApi } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { OrgId } from "@maple/domain/http"
 import { EVERYTHING_CHANGED } from "@maple/security-audit"
@@ -61,9 +61,10 @@ const fakeGit = (changed: ReadonlyArray<string>, maxBytes: number) => {
 	return { sandbox, calls }
 }
 
-describe("changedPaths", () => {
-	it.effect("reads a change past the output bound in full by splitting it by directory", () =>
-		Effect.gen(function* () {
+it.effect("changedPaths", () =>
+	Effect.gen(function* () {
+		{
+			// reads a change past the output bound in full by splitting it by directory
 			const changed = [
 				"README.md",
 				...Array.from({ length: 10 }, (_, i) => `src/a/file${i}.ts`),
@@ -73,34 +74,28 @@ describe("changedPaths", () => {
 			const { sandbox } = fakeGit(changed, 200)
 			const paths = yield* changedPaths(sandbox, orgId, target, Str.repeat(40)("a"))
 			assert.deepStrictEqual([...paths].sort(), [...changed].sort())
-		}),
-	)
-
-	it.effect("answers with one diff when the change fits", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// answers with one diff when the change fits
 			const { sandbox, calls } = fakeGit(["src/a.ts"], 48 * 1024)
 			const paths = yield* changedPaths(sandbox, orgId, target, Str.repeat(40)("a"))
 			assert.deepStrictEqual([paths, calls.length], [["src/a.ts"], 1])
-		}),
-	)
-
-	it.effect("counts everything changed when one directory alone is past the bound", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// counts everything changed when one directory alone is past the bound
 			const changed = Array.from({ length: 50 }, (_, i) => `src/file${i}.ts`)
 			const { sandbox } = fakeGit(changed, 200)
 			assert.deepStrictEqual(yield* changedPaths(sandbox, orgId, target, Str.repeat(40)("a")), [
 				EVERYTHING_CHANGED,
 			])
-		}),
-	)
-
-	it.effect("counts everything changed past the path cap", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// counts everything changed past the path cap
 			const changed = Array.from({ length: MAX_CHANGED_PATHS + 1 }, (_, i) => `pkg${i % 40}/f${i}.ts`)
 			const { sandbox } = fakeGit(changed, 48 * 1024)
 			assert.deepStrictEqual(yield* changedPaths(sandbox, orgId, target, Str.repeat(40)("a")), [
 				EVERYTHING_CHANGED,
 			])
-		}),
-	)
-})
+		}
+	}),
+)

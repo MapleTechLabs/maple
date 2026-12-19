@@ -107,8 +107,8 @@ describe("dashboard variables", () => {
 describe("dashboard variables manager", () => {
 	const props = { id: "dashboard-variables-dialog", open: true, variables: [] }
 
-	it("a pick of Custom retypes the draft and keeps what was typed", () =>
-		run(
+	it("a pick of Custom retypes the draft and keeps what was typed", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(VariablesManager, props)
 				s.send(VariablesManagerMessage.ChangedField({ field: "name", value: "env" }))
@@ -122,10 +122,10 @@ describe("dashboard variables manager", () => {
 					options: [{ value: "prod" }, { value: "staging" }],
 				})
 			}),
-		))
+		)
 
-	it("moving a row carries its open form; deleting the open row closes it", () =>
-		run(
+		// moving a row carries its open form; deleting the open row closes it
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(VariablesManager, {
 					...props,
@@ -145,5 +145,6 @@ describe("dashboard variables manager", () => {
 				assert.strictEqual(s.model.editingIndex, null)
 				assert.strictEqual(s.model.drafts.length, 1)
 			}),
-		))
+		)
+	})
 })

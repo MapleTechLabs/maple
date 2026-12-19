@@ -29,6 +29,7 @@ export type { SessionMetaRowInput } from "./events/meta-row"
 export { formatCHDateTime, postSessionMetaRow } from "./events/meta-row"
 export type { MetadataSessionHandle, MetadataSessionOptions } from "./session/metadata-session"
 export { startMetadataSession } from "./session/metadata-session"
+export { onceTeardown } from "./session/teardown"
 export { clearPendingChunk } from "./session/pending-chunk"
 // The session record's mutators (counts, navigation, rotation listeners) stay
 // package-internal: `startSessionLifecycle` owns those invariants, and an SDK

@@ -101,8 +101,9 @@ describe("buildTranscript — lanes and parallel markers", () => {
 	})
 })
 
-describe("buildTranscript — message extraction", () => {
-	it("splits reasoning out of the reply and drops it when Thinking is off", () => {
+it("buildTranscript — message extraction", () => {
+	{
+		// splits reasoning out of the reply and drops it when Thinking is off
 		const spans = turnSpans({
 			startMs: 0,
 			durationMs: 5 * SECOND,
@@ -127,11 +128,11 @@ describe("buildTranscript — message extraction", () => {
 			],
 		})
 
-		expect(kinds(transcript(spans))).toEqual(["turn", "thinking", "assistant"])
-		expect(kinds(transcript(spans, { showThinking: false }))).toEqual(["turn", "assistant"])
-	})
-
-	it("labels a redacted thinking block without inventing text for it", () => {
+		expect.soft(kinds(transcript(spans))).toEqual(["turn", "thinking", "assistant"])
+		expect.soft(kinds(transcript(spans, { showThinking: false }))).toEqual(["turn", "assistant"])
+	}
+	{
+		// labels a redacted thinking block without inventing text for it
 		const spans = turnSpans({
 			startMs: 0,
 			durationMs: 5 * SECOND,
@@ -151,9 +152,9 @@ describe("buildTranscript — message extraction", () => {
 		})
 
 		const thinking = findRow(transcript(spans), "thinking")
-		expect(thinking.redacted).toBe(true)
-		expect(thinking.text).toBeUndefined()
-	})
+		expect.soft(thinking.redacted).toBe(true)
+		expect.soft(thinking.text).toBeUndefined()
+	}
 })
 
 describe("buildTranscript — tool calls", () => {

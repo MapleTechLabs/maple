@@ -6,7 +6,7 @@ import { ok } from "node:assert"
 // ever stops accepting a journal an installed store already holds — the
 // declaration is only safe because this pins the accepted form.
 import { Schema, Record as Rec, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	decodeMigrationJournal,
 	MigrationJournalSchema,
@@ -59,12 +59,12 @@ const golden = {
 	createdAt: "2026-08-19T10:15:00.000Z",
 }
 
-describe("migration journal envelope", () => {
-	it("accepts a journal written by a shipped build, unchanged", () => {
-		expect(decodeMigrationJournal(structuredClone(golden))).toEqual(golden)
-	})
+it("migration journal envelope", () => {
+	// accepts a journal written by a shipped build, unchanged
+	expect(decodeMigrationJournal(structuredClone(golden))).toEqual(golden)
 
-	it("normalizes data directories so an unnormalized journal still matches its store", () => {
+	{
+		// normalizes data directories so an unnormalized journal still matches its store
 		const decoded = decodeMigrationJournal({
 			...structuredClone(golden),
 			sourceDataDir: "/var/lib/maple/./data",
@@ -72,14 +72,14 @@ describe("migration journal envelope", () => {
 		})
 		expect(decoded.sourceDataDir).toBe("/var/lib/maple/data")
 		expect(decoded.targetDataDir).toBe("/var/lib/maple/.maple-migrations/m/target/data")
-	})
-
-	it("defaults a missing source digest, because the v0 legacy identity has none", () => {
+	}
+	{
+		// defaults a missing source digest, because the v0 legacy identity has none
 		const { sourceDigest: _dropped, ...withoutSourceDigest } = structuredClone(golden)
 		expect(decodeMigrationJournal(withoutSourceDigest).sourceDigest).toBe("")
-	})
-
-	it("keeps absent optional identity fields absent rather than present-undefined", () => {
+	}
+	{
+		// keeps absent optional identity fields absent rather than present-undefined
 		const journal = structuredClone(golden)
 		const { manifestDigest: _m, projectRevision: _p, ...leanFrom } = Arr.getUnsafe(journal.chain, 0).from
 		const decoded = decodeMigrationJournal({
@@ -89,14 +89,14 @@ describe("migration journal envelope", () => {
 		expect("manifestDigest" in Arr.getUnsafe(decoded.chain, 0).from).toBe(false)
 		const from: Readonly<Record<string, unknown>> = Arr.getUnsafe(decoded.chain, 0).from
 		expect(Rec.keys(from)).not.toContain("projectRevision")
-	})
+	}
 
-	it("rejects a journal written by a build this one does not know", () => {
-		expect(() => decodeMigrationJournal({ ...structuredClone(golden), somethingElse: 1 })).toThrow()
-		expect(() => decodeMigrationJournal({ ...structuredClone(golden), formatVersion: 3 })).toThrow()
-	})
+	// rejects a journal written by a build this one does not know
+	expect(() => decodeMigrationJournal({ ...structuredClone(golden), somethingElse: 1 })).toThrow()
+	expect(() => decodeMigrationJournal({ ...structuredClone(golden), formatVersion: 3 })).toThrow()
 
-	it("rejects the shapes the hand-rolled parser rejected", () => {
+	{
+		// rejects the shapes the hand-rolled parser rejected
 		const bad: ReadonlyArray<Record<string, unknown>> = [
 			{ migrationId: "" },
 			{ migrationId: "../escape" },
@@ -115,9 +115,9 @@ describe("migration journal envelope", () => {
 		for (const value of [null, [], "x", 1, undefined]) {
 			expect(() => decodeMigrationJournal(value)).toThrow()
 		}
-	})
-
-	it("rejects a malformed step without interpreting module state", () => {
+	}
+	{
+		// rejects a malformed step without interpreting module state
 		const step = golden.chain[0]
 		ok(step !== undefined)
 		for (const patch of [
@@ -138,10 +138,10 @@ describe("migration journal envelope", () => {
 				chain: [{ ...step, state: { anything: [1, 2, 3] } }],
 			}),
 		).not.toThrow()
-	})
-
-	it("round-trips through the schema without changing the persisted form", () => {
+	}
+	{
+		// round-trips through the schema without changing the persisted form
 		const journal = decodeMigrationJournal(structuredClone(golden))
 		expect(Schema.encodeSync(MigrationJournalSchema)(journal)).toEqual(golden)
-	})
+	}
 })

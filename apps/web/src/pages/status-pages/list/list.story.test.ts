@@ -4,7 +4,7 @@ import { makeSnapshot } from "@maple/status-page/fixtures"
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { NOW } from "../../../kit/alert-test-rows"
 import { summarizePage } from "../model/shared/derive"
 import { pageId, statusPage } from "../model/shared/test-pages"
@@ -36,63 +36,63 @@ const entered = (grants: ReadonlyArray<Policy.Permission> = ENGINEER, fields = {
 
 const pick = (value: string) => ListMessage.PickedRowAction({ pageId: pageId(1), value })
 
-describe("status page card menu", () => {
-	it("no public page opens until the org key is derived", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* Story.make(ListPageNoDeps, props)
-					s.expectExact(ReadListClock, ComputeListOrgKey)
-					s.resolve(ReadListClock, ListMessage.ReadClock({ nowMs: NOW }))
-					s.keepPending(ComputeListOrgKey)
-					s.loaded("grants", ENGINEER)
-					s.loaded("pages", [summary()])
-					s.expectExact(ComputeListOrgKey, ReadListClock).resolve(
-						ReadListClock,
-						ListMessage.ReadClock({ nowMs: NOW }),
-					)
-					s.keepPending(ComputeListOrgKey).send(pick("open-public")).expectExact(ComputeListOrgKey)
-					s.resolve(ComputeListOrgKey, ListMessage.ComputedOrgKey({ orgKey: LIST_ORG_KEY }))
-				}),
-			),
-		).resolves.toBeUndefined())
+it("status page card menu", async () => {
+	// no public page opens until the org key is derived
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* Story.make(ListPageNoDeps, props)
+				s.expectExact(ReadListClock, ComputeListOrgKey)
+				s.resolve(ReadListClock, ListMessage.ReadClock({ nowMs: NOW }))
+				s.keepPending(ComputeListOrgKey)
+				s.loaded("grants", ENGINEER)
+				s.loaded("pages", [summary()])
+				s.expectExact(ComputeListOrgKey, ReadListClock).resolve(
+					ReadListClock,
+					ListMessage.ReadClock({ nowMs: NOW }),
+				)
+				s.keepPending(ComputeListOrgKey).send(pick("open-public")).expectExact(ComputeListOrgKey)
+				s.resolve(ComputeListOrgKey, ListMessage.ComputedOrgKey({ orgKey: LIST_ORG_KEY }))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Delete asks first, then deletes and toasts; the delete's invalidation reads the list again", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(pick("delete")).expectNone()
-					assert.strictEqual(s.model.deletingPageId, pageId(1))
-					s.send(ListMessage.ClickedConfirmDelete()).expectExact(DeleteListedPage)
-					assert.deepStrictEqual(s.pending[0]?.command.args, { pageId: pageId(1) })
-					assert.strictEqual(s.model.isDeleting, true)
-					// While it runs, Escape does not close the dialog.
-					s.keepPending(DeleteListedPage).send(ListMessage.RequestedCloseDeleteDialog())
-					assert.strictEqual(s.model.deletingPageId, pageId(1))
-					s.resolve(DeleteListedPage, ListMessage.SucceededDeletePage())
-					assert.strictEqual(s.model.deletingPageId, null)
-					assert.strictEqual(s.model.isDeleting, false)
-					s.expectExact(ShowToast)
-					assert.deepStrictEqual(s.pending[0]?.command.args, {
-						type: "success",
-						title: "Status page deleted",
-						description: "",
-					})
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// Delete asks first, then deletes and toasts; the delete's invalidation reads the list again
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(pick("delete")).expectNone()
+				assert.strictEqual(s.model.deletingPageId, pageId(1))
+				s.send(ListMessage.ClickedConfirmDelete()).expectExact(DeleteListedPage)
+				assert.deepStrictEqual(s.pending[0]?.command.args, { pageId: pageId(1) })
+				assert.strictEqual(s.model.isDeleting, true)
+				// While it runs, Escape does not close the dialog.
+				s.keepPending(DeleteListedPage).send(ListMessage.RequestedCloseDeleteDialog())
+				assert.strictEqual(s.model.deletingPageId, pageId(1))
+				s.resolve(DeleteListedPage, ListMessage.SucceededDeletePage())
+				assert.strictEqual(s.model.deletingPageId, null)
+				assert.strictEqual(s.model.isDeleting, false)
+				s.expectExact(ShowToast)
+				assert.deepStrictEqual(s.pending[0]?.command.args, {
+					type: "success",
+					title: "Status page deleted",
+					description: "",
+				})
+				s.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("members cannot delete from the menu", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered(MEMBER)
-					s.send(pick("delete")).expectNone()
-					assert.strictEqual(s.model.deletingPageId, null)
-					s.send(ListMessage.ClickedConfirmDelete()).expectNone()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// members cannot delete from the menu
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered(MEMBER)
+				s.send(pick("delete")).expectNone()
+				assert.strictEqual(s.model.deletingPageId, null)
+				s.send(ListMessage.ClickedConfirmDelete()).expectNone()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

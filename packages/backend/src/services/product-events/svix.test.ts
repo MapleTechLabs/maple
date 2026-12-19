@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { readSvixHeaders, signSvix, verifySvixSignature } from "./svix"
 
@@ -21,40 +21,36 @@ const headers = (overrides: Partial<Record<"svix-id" | "svix-timestamp" | "svix-
 const verify = (options: Partial<Parameters<typeof verifySvixSignature>[0]> = {}) =>
 	verifySvixSignature({ secret: SECRET, headers: headers(), body: BODY, nowMs: NOW_MS, ...options })
 
-describe("svix", () => {
-	it.effect("signs the known vector", () =>
-		Effect.gen(function* () {
+it.effect("svix", () =>
+	Effect.gen(function* () {
+		{
+			// signs the known vector
 			const signature = yield* signSvix(SECRET, MSG_ID, TIMESTAMP, BODY)
 			assert.strictEqual(`v1,${signature}`, SIGNATURE)
-		}),
-	)
+		}
 
-	it.effect("accepts a valid delivery", () => verify())
+		// accepts a valid delivery
+		yield* verify()
 
-	it.effect("accepts when the matching signature is one of several (secret rotation)", () =>
-		verify({ headers: headers({ "svix-signature": `v1,AAAA= ${SIGNATURE} v2,ignored` }) }),
-	)
+		// accepts when the matching signature is one of several (secret rotation)
+		yield* verify({ headers: headers({ "svix-signature": `v1,AAAA= ${SIGNATURE} v2,ignored` }) })
 
-	it.effect("rejects a tampered body", () =>
-		Effect.gen(function* () {
+		{
+			// rejects a tampered body
 			const error = yield* Effect.flip(verify({ body: '{"test": 1}' }))
 			assert.strictEqual(error.reason, "signature_mismatch")
-		}),
-	)
-
-	it.effect("rejects a stale timestamp (> 5 min) even with a valid signature", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// rejects a stale timestamp (> 5 min) even with a valid signature
 			const error = yield* Effect.flip(verify({ nowMs: NOW_MS + 6 * 60 * 1000 }))
 			assert.strictEqual(error.reason, "stale_timestamp")
-		}),
-	)
-
-	it.effect("rejects missing headers and a wrong secret", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// rejects missing headers and a wrong secret
 			const missing = yield* Effect.flip(verify({ headers: headers({ "svix-signature": "" }) }))
 			assert.strictEqual(missing.reason, "missing_headers")
 			const wrongSecret = yield* Effect.flip(verify({ secret: "whsec_AAAAAAAAAAAAAAAAAAAAAA==" }))
 			assert.strictEqual(wrongSecret.reason, "signature_mismatch")
-		}),
-	)
-})
+		}
+	}),
+)

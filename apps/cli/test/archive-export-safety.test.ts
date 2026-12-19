@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { describe, it } from "@effect/vitest"
+import { it } from "@effect/vitest"
 import { throws } from "node:assert"
 import { exportSignalShards } from "@maple/local-server/archives/export"
 
@@ -8,37 +8,35 @@ import { exportSignalShards } from "@maple/local-server/archives/export"
 // archive smoke (Gate 5). These tests pin the safety invariants: path
 // rejection and SQL escaping.
 
-describe("export path safety (M-1)", () => {
-	it("rejects a shardsDir containing a single quote", () => {
-		throws(
-			// A null db is never reached: assertSafePath runs before any query.
-			() =>
-				Effect.runSync(
-					exportSignalShards(
-						null as never,
-						{ name: "traces", eventTimeColumn: "Timestamp" } as never,
-						"2026-06-01",
-						"/tmp/o'clock",
-						{ writerThreads: 1, rowGroupRows: 100, maxShardRows: 10, maxShardBytes: 1024 },
-					),
+it("export path safety (M-1)", () => {
+	// rejects a shardsDir containing a single quote
+	throws(
+		// A null db is never reached: assertSafePath runs before any query.
+		() =>
+			Effect.runSync(
+				exportSignalShards(
+					null as never,
+					{ name: "traces", eventTimeColumn: "Timestamp" } as never,
+					"2026-06-01",
+					"/tmp/o'clock",
+					{ writerThreads: 1, rowGroupRows: 100, maxShardRows: 10, maxShardBytes: 1024 },
 				),
-			/single quote/,
-		)
-	})
+			),
+		/single quote/,
+	)
 
-	it("rejects a shardsDir containing a backslash", () => {
-		throws(
-			() =>
-				Effect.runSync(
-					exportSignalShards(
-						null as never,
-						{ name: "traces", eventTimeColumn: "Timestamp" } as never,
-						"2026-06-01",
-						"/tmp/back\\slash",
-						{ writerThreads: 1, rowGroupRows: 100, maxShardRows: 10, maxShardBytes: 1024 },
-					),
+	// rejects a shardsDir containing a backslash
+	throws(
+		() =>
+			Effect.runSync(
+				exportSignalShards(
+					null as never,
+					{ name: "traces", eventTimeColumn: "Timestamp" } as never,
+					"2026-06-01",
+					"/tmp/back\\slash",
+					{ writerThreads: 1, rowGroupRows: 100, maxShardRows: 10, maxShardBytes: 1024 },
 				),
-			/backslash/,
-		)
-	})
+			),
+		/backslash/,
+	)
 })

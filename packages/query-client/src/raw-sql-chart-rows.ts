@@ -1,4 +1,5 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { claimSeriesName } from "./series-name"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 /**
  * Raw-SQL widget rows, reshaped for the renderer.
  *
@@ -56,17 +57,24 @@ export function toLineChartRows(
 		return rows as Array<Record<string, string | number>>
 	}
 
-	const seriesCols = Arr.filter(columns, (c) => c !== bucketCol)
+	// SQL aliases share the row with the bucket and partial marker. Allocate
+	// each series once so sparse readings keep their label across buckets.
+	const usedNames = new Set<string>()
+	const seriesCols = Arr.map(
+		Arr.filter(columns, (c) => c !== bucketCol),
+		(col) => ({ col, label: claimSeriesName(usedNames, col) }),
+	)
 
 	return Arr.map(rows, (row) => {
 		const out: Record<string, string | number> = {
 			bucket: String(row[bucketCol] instanceof Date ? row[bucketCol].toISOString() : row[bucketCol]),
 		} satisfies Record<string, string | number>
-		for (const col of seriesCols) {
+		for (const { col, label } of seriesCols) {
 			const value = row[col]
+			if (value == null || (typeof value === "string" && Str.trim(value) === "")) continue
 			const num = typeof value === "number" ? value : Number(value)
 			if (Number.isFinite(num)) {
-				out[col] = num
+				out[label] = num
 			}
 		}
 		return out

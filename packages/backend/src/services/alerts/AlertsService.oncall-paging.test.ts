@@ -625,6 +625,13 @@ describe("escalation pages the on-call", () => {
 					Arr.map(yield* incidentEvents(testDb, orgId), (event) => event.type),
 					["on_call_gap", "on_call_gap"],
 				)
+				const times = yield* Effect.promise(() =>
+					testDb.pglite.query<{ distinct_times: number }>(
+						"select count(distinct created_at)::int as distinct_times from alert_incident_events where org_id=$1",
+						[orgId],
+					),
+				)
+				assert.strictEqual(times.rows[0]?.distinct_times, 2)
 			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat, { directory })))
 		})
 	})

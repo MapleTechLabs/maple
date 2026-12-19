@@ -105,8 +105,8 @@ const OPENED_ERRORS = SavedViewsEvents.OpenedView({
 })
 
 describe("saved views control", () => {
-	it("an opened view whose params were edited reads Edited, with update, save as new and discard", () =>
-		expectSteps(
+	it("an opened view whose params were edited reads Edited, with update, save as new and discard", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const edited = { ...ERRORS, timePreset: "24h" }
 				const s = yield* mountedWith([MINE], ERRORS, true)
@@ -139,10 +139,10 @@ describe("saved views control", () => {
 					.expect(text("Edited"))
 					.toBeAbsent()
 			}),
-		))
+		)
 
-	it("an org admin can delete a shared view they do not own", () =>
-		expectSteps(
+		// an org admin can delete a shared view they do not own
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([{ ...THEIRS, canDelete: true }], CHECKOUT, true)
 				s.expect(role("menuitem", { name: "Delete…" }))
@@ -150,10 +150,10 @@ describe("saved views control", () => {
 					.expect(role("menuitem", { name: "Rename…" }))
 					.toBeAbsent()
 			}),
-		))
+		)
 
-	it("renaming opens on the current name and lands the new one in the button", () =>
-		expectSteps(
+		// renaming opens on the current name and lands the new one in the button
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS)
 				s.childEmit(Menu, picked(ITEM.rename))
@@ -179,10 +179,10 @@ describe("saved views control", () => {
 					.expect(role("button", { name: "Production errors" }))
 					.toExist()
 			}),
-		))
+		)
 
-	it("sharing toggles at once and is undone when the write is refused, with a toast", () =>
-		expectSteps(
+		// sharing toggles at once and is undone when the write is refused, with a toast
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE], ERRORS, true)
 				s.childEmit(Menu, shareToggled)
@@ -221,10 +221,11 @@ describe("saved views control", () => {
 						}),
 					)
 			}),
-		))
+		)
+	})
 
-	it("an update answered after its view was deleted does not bring the view back", () =>
-		expectSteps(
+	it("an update answered after its view was deleted does not bring the view back", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS)
 				s.childEmit(Menu, picked(viewItem(MINE.id)))
@@ -255,10 +256,10 @@ describe("saved views control", () => {
 					.expect(role("button", { name: "Views" }))
 					.toExist()
 			}),
-		))
+		)
 
-	it("an answer for an earlier save leaves a later dialog and its pending write alone", () =>
-		expectSteps(
+		// an answer for an earlier save leaves a later dialog and its pending write alone
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE], WARNINGS)
 				s.childEmit(Menu, picked(ITEM.save))
@@ -299,5 +300,6 @@ describe("saved views control", () => {
 					.expect(role("button", { name: "Save view" }))
 					.toBeDisabled()
 			}),
-		))
+		)
+	})
 })

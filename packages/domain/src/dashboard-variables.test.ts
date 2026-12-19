@@ -18,8 +18,10 @@ const baseDocument = {
 }
 
 describe("DashboardVariableSchema", () => {
-	it.each(["__x", "1x", "a-b", "", "a b", "$x"])("rejects invalid name %j", (name) => {
-		expect(() => decodeVariable({ name, type: "textbox" })).toThrow()
+	it("rejects invalid variable names", () => {
+		for (const name of ["__x", "1x", "a-b", "", "a b", "$x"] as const) {
+			expect.soft(() => decodeVariable({ name, type: "textbox" }), String(name)).toThrow()
+		}
 	})
 
 	it("rejects unknown facets and scopes", () => {
@@ -53,43 +55,45 @@ const widget = (id: string, membership: Record<string, string> = {}) => ({
 	...membership,
 })
 
-describe("DashboardDocument with sections", () => {
-	it("round-trips a document without sections (back-compat)", () => {
+it("DashboardDocument with sections", () => {
+	{
+		// round-trips a document without sections (back-compat)
 		const decoded = decodeDocument({ ...baseDocument, widgets: [widget("w1")] })
-		expect(decoded.sections).toBeUndefined()
+		expect.soft(decoded.sections).toBeUndefined()
 		const encoded = encodeDocument(decoded)
-		expect("sections" in encoded).toBe(false)
-		expect("sectionId" in Arr.getUnsafe(encoded.widgets, 0)).toBe(false)
-	})
+		expect.soft("sections" in encoded).toBe(false)
+		expect.soft("sectionId" in Arr.getUnsafe(encoded.widgets, 0)).toBe(false)
+	}
 
 	// This is the entire back-compat story for an older client reading a newer
 	// document: `Schema.Struct` ignores excess properties, so sections are
 	// dropped on decode and the board renders flat rather than failing to load.
 	// It currently rests on an implicit Effect default, so pin it.
-	it("ignores unknown keys rather than failing the read", () => {
+	{
+		// ignores unknown keys rather than failing the read
 		const decoded = decodeDocument({
 			...baseDocument,
 			widgets: [widget("w1")],
 			somethingFromTheFuture: { nested: true },
 		})
-		expect(decoded.name).toBe("Test")
-		expect("somethingFromTheFuture" in encodeDocument(decoded)).toBe(false)
-	})
+		expect.soft(decoded.name).toBe("Test")
+		expect.soft("somethingFromTheFuture" in encodeDocument(decoded)).toBe(false)
+	}
 
 	// The invariants are repaired by `sanitizeDashboardSections` on write, never
 	// by schema checks — an orphaned widget must not fail the whole read.
-	it("decodes a widget pointing at a section that does not exist", () => {
+	{
+		// decodes a widget pointing at a section that does not exist
 		const decoded = decodeDocument({
 			...baseDocument,
 			widgets: [widget("w1", { sectionId: "gone", tabId: "t1" })],
 			sections: [{ id: "s1", title: "Overview", tabs: [{ id: "t1", title: "T" }] }],
 		})
-		expect(decoded.widgets[0]?.sectionId).toBe("gone")
-	})
+		expect.soft(decoded.widgets[0]?.sectionId).toBe("gone")
+	}
 
-	it("rejects a section with no tabs", () => {
-		expect(() =>
-			decodeDocument({ ...baseDocument, sections: [{ id: "s1", title: "S", tabs: [] }] }),
-		).toThrow()
-	})
+	// rejects a section with no tabs
+	expect(() =>
+		decodeDocument({ ...baseDocument, sections: [{ id: "s1", title: "S", tabs: [] }] }),
+	).toThrow()
 })

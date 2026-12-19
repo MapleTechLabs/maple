@@ -122,73 +122,75 @@ describe("reviewCompletion", () => {
 		const CLEAN: PrReviewSubmission = { verdict: "clean", summary: "Moves capture onto a queue." }
 
 		it("refuses a review that drops it, then files it as the child reported it", async () => {
-			const { filed, call } = submitWith()
+			{
+				const { filed, call } = submitWith()
 
-			const first = await call(CLEAN)
-			assert.isTrue(Result.isFailure(first))
-			assert.include(Result.isFailure(first) ? first.failure.message : "", "src/capture.ts:213")
-			assert.notInclude(Result.isFailure(first) ? first.failure.message : "", "src/capture.ts:40")
-			assert.lengthOf(filed, 0)
+				const first = await call(CLEAN)
+				assert.isTrue(Result.isFailure(first))
+				assert.include(Result.isFailure(first) ? first.failure.message : "", "src/capture.ts:213")
+				assert.notInclude(Result.isFailure(first) ? first.failure.message : "", "src/capture.ts:40")
+				assert.lengthOf(filed, 0)
 
-			assert.isTrue(Result.isSuccess(await call(CLEAN)))
-			assert.deepStrictEqual(
-				Arr.map(Arr.getUnsafe(filed, 0).report.findings, (finding) => [
-					finding.path,
-					finding.line,
-					finding.severity,
-				]),
-				[["src/capture.ts", 213, "warn"]],
-			)
-			assert.equal(Arr.getUnsafe(filed, 0).report.verdict, "issues")
-		})
-
-		it("files a child's observability warning without an audit id as a correctness finding", async () => {
-			const filed: Array<SubmitPrReviewRequest> = []
-			const children = makeChildFindings()
-			children.observe(
-				"src/queue.ts:7 | warn | observability | Consumer has no span | Untraced | Wrap it | -",
-			)
-			const completion = reviewFor((request) => Effect.sync(() => filed.push(request)), {
-				childFindings: children,
-			})
-			const call = () => Effect.runPromise(Effect.result(completion.handlers[SUBMIT_REVIEW](CLEAN)))
-			assert.isTrue(Result.isFailure(await call()))
-			assert.isTrue(Result.isSuccess(await call()))
-			assert.deepStrictEqual(
-				Arr.map(Arr.getUnsafe(filed, 0).report.findings, (finding) => [
-					finding.path,
-					finding.category,
-				]),
-				[["src/queue.ts", "correctness"]],
-			)
-		})
-
-		it("counts a finding saved and repeated in the submission once", async () => {
-			const children = makeChildFindings()
-			children.observe(
-				Arr.join(
-					[
-						"src/capture.ts:213 | warn | correctness | Queue acks early | Why | Fix | -",
-						"src/capture.ts:216 | warn | security | Secret in a log | Why | Fix | -",
-					],
-					"\n",
-				),
-			)
-			const completion = reviewFor(() => Effect.void, { childFindings: children })
-			const finding = {
-				path: "src/capture.ts",
-				line: 214,
-				severity: "warn",
-				category: "correctness",
-				title: "Queue acks before the forced capture starts",
-				body: "Why",
+				assert.isTrue(Result.isSuccess(await call(CLEAN)))
+				assert.deepStrictEqual(
+					Arr.map(Arr.getUnsafe(filed, 0).report.findings, (finding) => [
+						finding.path,
+						finding.line,
+						finding.severity,
+					]),
+					[["src/capture.ts", 213, "warn"]],
+				)
+				assert.equal(Arr.getUnsafe(filed, 0).report.verdict, "issues")
 			}
-			await Effect.runPromise(completion.handlers[RECORD_FINDING](finding))
-			const result = await Effect.runPromise(
-				Effect.result(completion.handlers[SUBMIT_REVIEW]({ ...CLEAN, findings: [finding] })),
-			)
-			assert.isTrue(Result.isFailure(result))
-			assert.include(Result.isFailure(result) ? result.failure.message : "", "src/capture.ts:216")
+			{
+				// files a child's observability warning without an audit id as a correctness finding
+				const filed: Array<SubmitPrReviewRequest> = []
+				const children = makeChildFindings()
+				children.observe(
+					"src/queue.ts:7 | warn | observability | Consumer has no span | Untraced | Wrap it | -",
+				)
+				const completion = reviewFor((request) => Effect.sync(() => filed.push(request)), {
+					childFindings: children,
+				})
+				const call = () => Effect.runPromise(Effect.result(completion.handlers[SUBMIT_REVIEW](CLEAN)))
+				assert.isTrue(Result.isFailure(await call()))
+				assert.isTrue(Result.isSuccess(await call()))
+				assert.deepStrictEqual(
+					Arr.map(Arr.getUnsafe(filed, 0).report.findings, (finding) => [
+						finding.path,
+						finding.category,
+					]),
+					[["src/queue.ts", "correctness"]],
+				)
+			}
+			{
+				// counts a finding saved and repeated in the submission once
+				const children = makeChildFindings()
+				children.observe(
+					Arr.join(
+						[
+							"src/capture.ts:213 | warn | correctness | Queue acks early | Why | Fix | -",
+							"src/capture.ts:216 | warn | security | Secret in a log | Why | Fix | -",
+						],
+						"\n",
+					),
+				)
+				const completion = reviewFor(() => Effect.void, { childFindings: children })
+				const finding = {
+					path: "src/capture.ts",
+					line: 214,
+					severity: "warn",
+					category: "correctness",
+					title: "Queue acks before the forced capture starts",
+					body: "Why",
+				}
+				await Effect.runPromise(completion.handlers[RECORD_FINDING](finding))
+				const result = await Effect.runPromise(
+					Effect.result(completion.handlers[SUBMIT_REVIEW]({ ...CLEAN, findings: [finding] })),
+				)
+				assert.isTrue(Result.isFailure(result))
+				assert.include(Result.isFailure(result) ? result.failure.message : "", "src/capture.ts:216")
+			}
 		})
 	})
 })
@@ -229,67 +231,69 @@ describe("record_finding", () => {
 
 	// An inline comment the author reads in ten seconds: the body says what breaks, the fix is below it.
 	it("refuses an essay-length finding with what to cut, then saves the rewrite", async () => {
-		const { ledger, save } = setup()
-		const essay = {
-			...RETRY,
-			body: Arr.join(
-				Array.from({ length: 70 }, (_, i) => `word${i}`),
-				" ",
-			),
+		{
+			const { ledger, save } = setup()
+			const essay = {
+				...RETRY,
+				body: Arr.join(
+					Array.from({ length: 70 }, (_, i) => `word${i}`),
+					" ",
+				),
+			}
+			const refused = await save(essay)
+			assert.isTrue(Result.isFailure(refused))
+			const message = Result.isFailure(refused) ? refused.failure.message : ""
+			assert.include(message, "src/orders.ts:42")
+			assert.include(message, "its body is 70 words, over 60")
+			assert.lengthOf(ledger.findings(), 0)
+			assert.isTrue(Result.isSuccess(await save(RETRY)))
+			assert.lengthOf(ledger.findings(), 1)
 		}
-		const refused = await save(essay)
-		assert.isTrue(Result.isFailure(refused))
-		const message = Result.isFailure(refused) ? refused.failure.message : ""
-		assert.include(message, "src/orders.ts:42")
-		assert.include(message, "its body is 70 words, over 60")
-		assert.lengthOf(ledger.findings(), 0)
-		assert.isTrue(Result.isSuccess(await save(RETRY)))
-		assert.lengthOf(ledger.findings(), 1)
-	})
-
-	it("stops refusing length after a few tries, so a finding is never lost to it", async () => {
-		const { ledger, save } = setup()
-		const essay = (line: number) => ({
-			...RETRY,
-			line,
-			title: `finding ${line}`,
-			suggestion: Arr.join(
-				Array.from({ length: 40 }, () => "fix"),
-				" ",
-			),
-		})
-		const outcomes = []
-		for (const line of [1, 2, 3, 4, 5]) outcomes.push(Result.isSuccess(await save(essay(line))))
-		assert.deepStrictEqual(outcomes, [false, false, false, false, true])
-		assert.lengthOf(ledger.findings(), 1)
-	})
-
-	it("refuses a submission with an overlong finding once, then records it as given", async () => {
-		const { filed, submit } = setup()
-		const submission: PrReviewSubmission = {
-			verdict: "issues",
-			summary: "Adds a retry to the order client.",
-			findings: [
-				{
-					...RETRY,
-					body: Arr.join(
-						Array.from({ length: 61 }, () => "w"),
-						" ",
-					),
-				},
-			],
+		{
+			// stops refusing length after a few tries, so a finding is never lost to it
+			const { ledger, save } = setup()
+			const essay = (line: number) => ({
+				...RETRY,
+				line,
+				title: `finding ${line}`,
+				suggestion: Arr.join(
+					Array.from({ length: 40 }, () => "fix"),
+					" ",
+				),
+			})
+			const outcomes = []
+			for (const line of [1, 2, 3, 4, 5]) outcomes.push(Result.isSuccess(await save(essay(line))))
+			assert.deepStrictEqual(outcomes, [false, false, false, false, true])
+			assert.lengthOf(ledger.findings(), 1)
 		}
-		const first = await submit(submission)
-		assert.isTrue(Result.isFailure(first))
-		assert.include(Result.isFailure(first) ? first.failure.message : "", "over 60")
-		assert.isTrue(Result.isSuccess(await submit(submission)))
-		assert.lengthOf(Arr.getUnsafe(filed, 0).report.findings, 1)
-	})
-
-	it("refuses a finding it could not post", async () => {
-		const { ledger, save } = setup()
-		const result = await save({ ...RETRY, line: null })
-		assert.isTrue(Result.isFailure(result))
-		assert.lengthOf(ledger.findings(), 0)
+		{
+			// refuses a submission with an overlong finding once, then records it as given
+			const { filed, submit } = setup()
+			const submission: PrReviewSubmission = {
+				verdict: "issues",
+				summary: "Adds a retry to the order client.",
+				findings: [
+					{
+						...RETRY,
+						body: Arr.join(
+							Array.from({ length: 61 }, () => "w"),
+							" ",
+						),
+					},
+				],
+			}
+			const first = await submit(submission)
+			assert.isTrue(Result.isFailure(first))
+			assert.include(Result.isFailure(first) ? first.failure.message : "", "over 60")
+			assert.isTrue(Result.isSuccess(await submit(submission)))
+			assert.lengthOf(Arr.getUnsafe(filed, 0).report.findings, 1)
+		}
+		{
+			// refuses a finding it could not post
+			const { ledger, save } = setup()
+			const result = await save({ ...RETRY, line: null })
+			assert.isTrue(Result.isFailure(result))
+			assert.lengthOf(ledger.findings(), 0)
+		}
 	})
 })

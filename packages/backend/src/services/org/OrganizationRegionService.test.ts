@@ -133,56 +133,52 @@ describe("OrganizationRegionService", () => {
 
 	it.effect("forgetting drops the answer from both tiers", () =>
 		Effect.gen(function* () {
-			const backend = makeMemoryBackend()
-			const directory = yield* makeDirectory(Option.some(open))
-			const regions = yield* isolate(backend, directory)
-			yield* regions.ensureServedHere(orgId)
-			yield* Ref.set(directory.answer, Option.some(chosen("eu")))
-			yield* regions.forget(orgId)
-			assert.isTrue(isWrongRegion(yield* Effect.exit(regions.ensureServedHere(orgId))))
-			assert.isTrue(
-				isWrongRegion(
-					yield* Effect.exit((yield* isolate(backend, directory)).ensureServedHere(orgId)),
-				),
-			)
-		}),
-	)
-
-	it.effect("an organization Clerk no longer has is deleted, not unknown, and still served", () =>
-		Effect.gen(function* () {
-			const regions = yield* isolate(makeMemoryBackend(), { read: () => Effect.succeedNone })
-			assert.strictEqual(yield* regions.servedHere(orgId), "deleted")
-			yield* regions.ensureServedHere(orgId)
-		}),
-	)
-
-	it.effect("a Clerk failure serves the request and is not cached as a region", () =>
-		Effect.gen(function* () {
-			const backend = makeMemoryBackend()
-			const directory = yield* makeDirectory(Option.none())
-			const regions = yield* isolate(backend, directory)
-			yield* regions.ensureServedHere(orgId)
-			assert.strictEqual(yield* regions.servedHere(orgId), "unknown")
-			yield* Ref.set(directory.answer, Option.some(chosen("eu")))
-			assert.isTrue(isWrongRegion(yield* Effect.exit(regions.ensureServedHere(orgId))))
-			assert.isTrue(
-				isWrongRegion(
-					yield* Effect.exit((yield* isolate(backend, directory)).ensureServedHere(orgId)),
-				),
-			)
-		}),
-	)
-
-	it.effect("a refusal is not cached, so a region just chosen here is served at once", () =>
-		Effect.gen(function* () {
-			const backend = makeMemoryBackend()
-			const directory = yield* makeDirectory(Option.some(chosen("eu")))
-			const regions = yield* isolate(backend, directory)
-			assert.isTrue(isWrongRegion(yield* Effect.exit(regions.ensureServedHere(orgId))))
-			yield* Ref.set(directory.answer, Option.some(chosen("us")))
-			yield* regions.ensureServedHere(orgId)
-			yield* (yield* isolate(backend, directory)).ensureServedHere(orgId)
-			assert.strictEqual(yield* Ref.get(directory.reads), 2)
+			{
+				const backend = makeMemoryBackend()
+				const directory = yield* makeDirectory(Option.some(open))
+				const regions = yield* isolate(backend, directory)
+				yield* regions.ensureServedHere(orgId)
+				yield* Ref.set(directory.answer, Option.some(chosen("eu")))
+				yield* regions.forget(orgId)
+				assert.isTrue(isWrongRegion(yield* Effect.exit(regions.ensureServedHere(orgId))))
+				assert.isTrue(
+					isWrongRegion(
+						yield* Effect.exit((yield* isolate(backend, directory)).ensureServedHere(orgId)),
+					),
+				)
+			}
+			{
+				// an organization Clerk no longer has is deleted, not unknown, and still served
+				const regions = yield* isolate(makeMemoryBackend(), { read: () => Effect.succeedNone })
+				assert.strictEqual(yield* regions.servedHere(orgId), "deleted")
+				yield* regions.ensureServedHere(orgId)
+			}
+			{
+				// a Clerk failure serves the request and is not cached as a region
+				const backend = makeMemoryBackend()
+				const directory = yield* makeDirectory(Option.none())
+				const regions = yield* isolate(backend, directory)
+				yield* regions.ensureServedHere(orgId)
+				assert.strictEqual(yield* regions.servedHere(orgId), "unknown")
+				yield* Ref.set(directory.answer, Option.some(chosen("eu")))
+				assert.isTrue(isWrongRegion(yield* Effect.exit(regions.ensureServedHere(orgId))))
+				assert.isTrue(
+					isWrongRegion(
+						yield* Effect.exit((yield* isolate(backend, directory)).ensureServedHere(orgId)),
+					),
+				)
+			}
+			{
+				// a refusal is not cached, so a region just chosen here is served at once
+				const backend = makeMemoryBackend()
+				const directory = yield* makeDirectory(Option.some(chosen("eu")))
+				const regions = yield* isolate(backend, directory)
+				assert.isTrue(isWrongRegion(yield* Effect.exit(regions.ensureServedHere(orgId))))
+				yield* Ref.set(directory.answer, Option.some(chosen("us")))
+				yield* regions.ensureServedHere(orgId)
+				yield* (yield* isolate(backend, directory)).ensureServedHere(orgId)
+				assert.strictEqual(yield* Ref.get(directory.reads), 2)
+			}
 		}),
 	)
 

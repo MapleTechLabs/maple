@@ -32,17 +32,18 @@ const fetchWith = (respond: () => Response) =>
 		),
 	)
 
-describe("fetching a page's logo for its preview", () => {
-	it("stops reading at the cap, whatever length the response declares", async () => {
+it("fetching a page's logo for its preview", async () => {
+	{
+		// stops reading at the cap, whatever length the response declares
 		const { body, pulled } = chunked(LOGO_MAX_BYTES * 4)
 		const logo = await fetchWith(
 			() => new Response(body, { headers: { "content-type": "image/png", "content-length": "100" } }),
 		)
 		expect(logo._tag).toBe("none")
 		expect(pulled.count).toBeLessThan((LOGO_MAX_BYTES * 2) / CHUNK)
-	})
-
-	it("treats a network failure as unavailable", async () => {
+	}
+	{
+		// treats a network failure as unavailable
 		const logo = await Effect.runPromise(
 			fetchLogo("https://acme.example/logo.png").pipe(
 				Effect.provideService(
@@ -61,7 +62,7 @@ describe("fetching a page's logo for its preview", () => {
 			),
 		)
 		expect(logo._tag).toBe("unavailable")
-	})
+	}
 })
 
 /** Image headers with the given size, as each format writes it. */

@@ -1,6 +1,6 @@
 import { CancellationModelRead } from "@maple/domain/http"
 import { Array as Arr, Option, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { buildCancellationPageBlock, cancellationReportHtml } from "./chat-page"
 import { CANCELLATION_FIXTURES } from "./fixtures"
 import type { CancellationReport } from "./report"
@@ -69,22 +69,26 @@ const textOf = (html: string) =>
 		Str.replace(pattern, replacement)(text),
 	)
 
-describe("cancellation report page", () => {
-	it("escapes the org's name rather than letting it write markup", () => {
+it("cancellation report page", () => {
+	{
+		// escapes the org's name rather than letting it write markup
 		const html = cancellationReportHtml(report("pipeline-off"))
-		expect(html).not.toContain("<Labs>")
-		expect(textOf(html)).toContain("Acme <Labs> & Co cancelled the startup plan")
-	})
+		expect.soft(html).not.toContain("<Labs>")
+		expect.soft(textOf(html)).toContain("Acme <Labs> & Co cancelled the startup plan")
+	}
 
-	it("says the customer skipped Stripe's survey, and leaves Stripe out when it could not be read", () => {
-		expect(
+	// says the customer skipped Stripe's survey, and leaves Stripe out when it could not be read
+	expect
+		.soft(
 			textOf(
 				cancellationReportHtml(
 					report("pipeline-off", { stripeFeedback: { feedback: null, comment: null } }),
 				),
 			),
-		).toContain("Told Stripe Skipped the survey")
-		expect(
+		)
+		.toContain("Told Stripe Skipped the survey")
+	expect
+		.soft(
 			textOf(
 				cancellationReportHtml(
 					report("pipeline-off", {
@@ -92,11 +96,12 @@ describe("cancellation report page", () => {
 					}),
 				),
 			),
-		).toContain('Told Stripe too expensive · "Way too much"')
-		expect(textOf(cancellationReportHtml(report("pipeline-off")))).not.toContain("Told Stripe")
-	})
+		)
+		.toContain('Told Stripe too expensive · "Way too much"')
+	expect.soft(textOf(cancellationReportHtml(report("pipeline-off")))).not.toContain("Told Stripe")
 
-	it("leads with the model's reason when it overrides the rules, and keeps theirs beside it", () => {
+	{
+		// leads with the model's reason when it overrides the rules, and keeps theirs beside it
 		const text = textOf(
 			cancellationReportHtml(
 				report("pipeline-off", {
@@ -108,10 +113,10 @@ describe("cancellation report page", () => {
 				}),
 			),
 		)
-		expect(text).toContain('Overage charges Model\'s read · rules said "Stopped sending telemetry"')
-	})
-
-	it("shows the company with its confidence apart from what the guess rests on", () => {
+		expect.soft(text).toContain('Overage charges Model\'s read · rules said "Stopped sending telemetry"')
+	}
+	{
+		// shows the company with its confidence apart from what the guess rests on
 		const text = textOf(
 			cancellationReportHtml(
 				report("pipeline-off", {
@@ -127,20 +132,24 @@ describe("cancellation report page", () => {
 				}),
 			),
 		)
-		expect(text).toContain(
-			"Company High confidence Rika Labs An applied research lab. Org name and rikalabs.sh domain match",
-		)
-	})
-
-	it("gives each stat a tile against the month before, worrying ones first", () => {
+		expect
+			.soft(text)
+			.toContain(
+				"Company High confidence Rika Labs An applied research lab. Org name and rikalabs.sh domain match",
+			)
+	}
+	{
+		// gives each stat a tile against the month before, worrying ones first
 		const text = textOf(cancellationReportHtml(report("pipeline-off")))
-		expect(text).toContain(
-			"Telemetry 3.0 GB month before 42 GB last data 24 days ago Days in the app 2 month before 15",
-		)
-		expect(text).toContain("Setup 9 / 14 dashboards / alerts")
-	})
-
-	it("links only to http(s) addresses", () => {
+		expect
+			.soft(text)
+			.toContain(
+				"Telemetry 3.0 GB month before 42 GB last data 24 days ago Days in the app 2 month before 15",
+			)
+		expect.soft(text).toContain("Setup 9 / 14 dashboards / alerts")
+	}
+	{
+		// links only to http(s) addresses
 		const html = cancellationReportHtml(
 			report("pipeline-off", {
 				subject: {
@@ -149,17 +158,17 @@ describe("cancellation report page", () => {
 				},
 			}),
 		)
-		expect(html).not.toContain("javascript:")
-		expect(html).toContain('href="https://clerk.test/organizations/org_42"')
-		expect(cancellationReportHtml(report("pipeline-off"))).toContain(
-			'href="https://app.test/replays?group=Acme&amp;preset=30d"',
-		)
-	})
-
-	it("carries the markdown report as the fallback for a platform that shows no page", () => {
+		expect.soft(html).not.toContain("javascript:")
+		expect.soft(html).toContain('href="https://clerk.test/organizations/org_42"')
+		expect
+			.soft(cancellationReportHtml(report("pipeline-off")))
+			.toContain('href="https://app.test/replays?group=Acme&amp;preset=30d"')
+	}
+	{
+		// carries the markdown report as the fallback for a platform that shows no page
 		const block = buildCancellationPageBlock(report("pipeline-off"))
-		expect(block.kind === "page" && block.fallback).toContain(
-			"**Acme <Labs> & Co cancelled the startup plan**",
-		)
-	})
+		expect
+			.soft(block.kind === "page" && block.fallback)
+			.toContain("**Acme <Labs> & Co cancelled the startup plan**")
+	}
 })

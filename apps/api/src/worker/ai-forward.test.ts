@@ -60,9 +60,10 @@ const echoFetcher = (seen: Array<Request>) =>
 		},
 	}) as Fetcher
 
-describe("forwardToAi", () => {
-	it.effect("hands maple-ai this hop's span as traceparent, and keeps the rest of the request", () =>
-		Effect.gen(function* () {
+it.effect("forwardToAi", () =>
+	Effect.gen(function* () {
+		// hands maple-ai this hop's span as traceparent, and keeps the rest of the request
+		yield* Effect.gen(function* () {
 			const seen: Array<Request> = []
 			const request = HttpServerRequest.fromWeb(
 				new Request("https://api.maple.dev/mcp", {
@@ -83,20 +84,17 @@ describe("forwardToAi", () => {
 			assert.strictEqual(new URL(forwarded.url).host, "api.maple.dev")
 			assert.strictEqual(forwarded.headers.get("traceparent"), `00-${span.traceId}-${span.spanId}-01`)
 			assert.strictEqual(yield* Effect.promise(() => forwarded.text()), '{"method":"tools/list"}')
-		}).pipe(Effect.withSpan("test-root")),
-	)
+		}).pipe(Effect.withSpan("test-root"))
 
-	it.effect("forwards unchanged when nothing is tracing", () =>
-		Effect.gen(function* () {
-			const seen: Array<Request> = []
-			const request = HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp"))
+		// forwards unchanged when nothing is tracing
+		const seen: Array<Request> = []
+		const request = HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp"))
 
-			yield* forwardToAi(echoFetcher(seen), request)
+		yield* forwardToAi(echoFetcher(seen), request)
 
-			assert.isNull(seen[0]?.headers.get("traceparent") ?? null)
-		}),
-	)
-})
+		assert.isNull(seen[0]?.headers.get("traceparent") ?? null)
+	}),
+)
 
 describe("forwardToSecurityAudit", () => {
 	it.effect("forwards security audit writes with traceparent propagated", () =>

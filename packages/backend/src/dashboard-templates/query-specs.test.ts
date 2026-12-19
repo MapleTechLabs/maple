@@ -121,16 +121,17 @@ describe("dashboard template query specs", () => {
 		for (const template of DASHBOARD_TEMPLATES) {
 			for (const widget of template.build(allParams(template)).widgets) {
 				for (const [where, unit] of displayUnits(widget.display)) {
-					expect(KNOWN_UNITS, `${template.id}/${widget.id}: ${where} = "${unit}"`).toContain(unit)
+					expect
+						.soft(KNOWN_UNITS, `${template.id}/${widget.id}: ${where} = "${unit}"`)
+						.toContain(unit)
 				}
 			}
 		}
-	})
 
-	// `percent` is the canonical 0–1 ratio and multiplies by 100 at display, so a formula that
-	// already scales to 0–100 renders 100× high — the Cloudflare cache-hit and 5xx KPIs read
-	// "8500.0%" until this was caught.
-	it("never pairs a *-100 formula with the 0–1 percent unit", () => {
+		// `percent` is the canonical 0–1 ratio and multiplies by 100 at display, so a formula that
+		// already scales to 0–100 renders 100× high — the Cloudflare cache-hit and 5xx KPIs read
+		// "8500.0%" until this was caught.
+		// never pairs a *-100 formula with the 0–1 percent unit
 		for (const template of DASHBOARD_TEMPLATES) {
 			for (const widget of template.build(allParams(template)).widgets) {
 				if (widget.display.unit !== "percent") continue
@@ -141,50 +142,56 @@ describe("dashboard template query specs", () => {
 						Predicate.hasProperty(formula, "expression") && Predicate.isString(formula.expression)
 							? formula.expression
 							: ""
-					expect(
-						Str.replace(/\s+/g, "")(expression),
-						`${template.id}/${widget.id}: "${expression}" under unit "percent"`,
-					).not.toMatch(/\*100$/)
+					expect
+						.soft(
+							Str.replace(/\s+/g, "")(expression),
+							`${template.id}/${widget.id}: "${expression}" under unit "percent"`,
+						)
+						.not.toMatch(/\*100$/)
 				}
 			}
 		}
-	})
+		{
+			// uses PlanetScale's canonical discovery label keys
+			const template = Option.getOrUndefined(
+				Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "planetscale"),
+			)
+			expect(template).toBeDefined()
+			const encoded = JSON.stringify(template?.build({ [paramKey("database")]: "shop" }))
+			expect(encoded).toContain("attr.planetscale_database_name")
+			expect(encoded).toContain("attr.planetscale_branch_name")
+			expect(encoded).not.toContain('"attr.planetscale_database"')
+			expect(encoded).not.toContain('"attr.planetscale_branch"')
+		}
 
-	it("uses PlanetScale's canonical discovery label keys", () => {
-		const template = Option.getOrUndefined(
-			Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "planetscale"),
-		)
-		expect(template).toBeDefined()
-		const encoded = JSON.stringify(template?.build({ [paramKey("database")]: "shop" }))
-		expect(encoded).toContain("attr.planetscale_database_name")
-		expect(encoded).toContain("attr.planetscale_branch_name")
-		expect(encoded).not.toContain('"attr.planetscale_database"')
-		expect(encoded).not.toContain('"attr.planetscale_branch"')
-	})
-
-	// The hostmetrics receiver sends utilization with no state; split shippers add state=used.
-	it("reads host filesystem utilization with no state or the used state", () => {
-		const template = Option.getOrUndefined(
-			Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "host-metrics"),
-		)
-		const widget = Option.getOrUndefined(
-			Arr.findFirst(template?.build({}).widgets ?? [], (candidate) => candidate.id === "filesystem"),
-		)
-		const dataSource = widget?.dataSource
-		const raw = dataSource?.kind === "query" ? dataSource.queries[0] : undefined
-		const result = buildTimeseriesQuerySpec(decodeQueryDraft(raw))
-		expect(result.warnings).toEqual([])
-		expect(result.query).toMatchObject({
-			filters: {
-				attributeFilters: [
-					{
-						key: "state",
-						mode: "equals",
-						value: "used",
-						or: [{ key: "state", mode: "exists", negated: true }],
-					},
-				],
-			},
-		})
+		// The hostmetrics receiver sends utilization with no state; split shippers add state=used.
+		{
+			// reads host filesystem utilization with no state or the used state
+			const template = Option.getOrUndefined(
+				Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "host-metrics"),
+			)
+			const widget = Option.getOrUndefined(
+				Arr.findFirst(
+					template?.build({}).widgets ?? [],
+					(candidate) => candidate.id === "filesystem",
+				),
+			)
+			const dataSource = widget?.dataSource
+			const raw = dataSource?.kind === "query" ? dataSource.queries[0] : undefined
+			const result = buildTimeseriesQuerySpec(decodeQueryDraft(raw))
+			expect.soft(result.warnings).toEqual([])
+			expect.soft(result.query).toMatchObject({
+				filters: {
+					attributeFilters: [
+						{
+							key: "state",
+							mode: "equals",
+							value: "used",
+							or: [{ key: "state", mode: "exists", negated: true }],
+						},
+					],
+				},
+			})
+		}
 	})
 })

@@ -61,9 +61,10 @@ const plain = <H, P, X, O, E>(law: Oracle.Law<H, P, X, O, E>, options: Oracle.Te
 // The registration path itself, on a law that holds.
 Oracle.test(doubling)
 
-describe("Oracle runner", () => {
-	it.effect("a replay token reproduces the shrunk failure", () =>
-		Effect.gen(function* () {
+it.effect("Oracle runner", () =>
+	Effect.gen(function* () {
+		{
+			// a replay token reproduces the shrunk failure
 			const message = yield* failing(plain(throwing), "generated: seed 1")
 			const token = Option.getOrThrow(Option.fromNullishOr(/Replay: (\S+)/.exec(message)?.[1]))
 			const viaOption = yield* failing(
@@ -74,22 +75,18 @@ describe("Oracle runner", () => {
 			assert.include(viaOption, "Shrunk input: 11")
 			const viaEnv = yield* failing(plain(throwing), "generated: seed 1", { ORACLE_REPLAY: token })
 			assert.include(viaEnv, "Shrunk input: 11")
-		}),
-	)
-
-	it.effect("ORACLE_RUNS takes a count or a multiple, and rejects anything else", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// ORACLE_RUNS takes a count or a multiple, and rejects anything else
 			assert.deepStrictEqual(Oracle.runsWith(100, Option.some("10x")), Option.some(1000))
 			assert.deepStrictEqual(Oracle.runsWith(100, Option.some("7")), Option.some(7))
 			assert.deepStrictEqual(Oracle.runsWith(100, Option.some("0")), Option.none())
 			assert.deepStrictEqual(Oracle.runsWith(100, Option.some("ten")), Option.none())
 			const message = yield* failing(plain(doubling), "generated: seed 1", { ORACLE_RUNS: "ten" })
 			assert.include(message, "ORACLE_RUNS")
-		}),
-	)
-
-	it.effect("a calibration label names the check that must reject", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// a calibration label names the check that must reject
 			const message = yield* failing(
 				plain({
 					...doubling,
@@ -103,9 +100,9 @@ describe("Oracle runner", () => {
 				"calibration: negated",
 			)
 			assert.include(message, 'failed "sign", expected "double"')
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("Oracle reach", () => {
 	const big = (extra: Partial<Oracle.Reaching<number>> = {}) =>
@@ -253,38 +250,38 @@ describe("Oracle regression corpus", () => {
 
 	it.effect("a cyclic failing history keeps its report and replay token, with no corpus entry", () =>
 		Effect.gen(function* () {
-			const cyclicOf = (n: number): Cyclic => {
-				const h: Cyclic = { n }
-				h.self = h
-				return h
+			{
+				const cyclicOf = (n: number): Cyclic => {
+					const h: Cyclic = { n }
+					h.self = h
+					return h
+				}
+				const law = Oracle.law({
+					...doubling,
+					histories: {
+						...ints,
+						arbitrary: Gen.map(Gen.int(0, 100), cyclicOf),
+						constructed: [{ name: "zero", history: cyclicOf(0) }],
+					},
+					resolve: (h: { n: number }) => h.n,
+					run: (n: number) =>
+						Effect.sync(() => {
+							if (n > 10) throw new Error(`boom at ${n}`)
+							return n * 2
+						}),
+				})
+				const message = yield* failing(plain(law), "generated: seed 1")
+				assert.include(message, "boom at 11")
+				assert.include(message, "ORACLE_REPLAY=")
+				assert.include(message, "No corpus entry")
 			}
-			const law = Oracle.law({
-				...doubling,
-				histories: {
-					...ints,
-					arbitrary: Gen.map(Gen.int(0, 100), cyclicOf),
-					constructed: [{ name: "zero", history: cyclicOf(0) }],
-				},
-				resolve: (h: { n: number }) => h.n,
-				run: (n: number) =>
-					Effect.sync(() => {
-						if (n > 10) throw new Error(`boom at ${n}`)
-						return n * 2
-					}),
-			})
-			const message = yield* failing(plain(law), "generated: seed 1")
-			assert.include(message, "boom at 11")
-			assert.include(message, "ORACLE_REPLAY=")
-			assert.include(message, "No corpus entry")
-		}),
-	)
-
-	it.effect("a malformed corpus fails instead of being skipped", () =>
-		Effect.gen(function* () {
-			const path = join(scratch, "bad.oracle-regressions.json")
-			writeFileSync(path, "{ not json")
-			const message = yield* failing(plain(doubling, { regressions: path }), "regressions")
-			assert.include(message, "is not a corpus")
+			{
+				// a malformed corpus fails instead of being skipped
+				const path = join(scratch, "bad.oracle-regressions.json")
+				writeFileSync(path, "{ not json")
+				const message = yield* failing(plain(doubling, { regressions: path }), "regressions")
+				assert.include(message, "is not a corpus")
+			}
 		}),
 	)
 })

@@ -5,9 +5,9 @@
  * execute one `QuerySpec`.
  */
 
-import { Number as Num, Effect, Array as Arr, Option, Predicate } from "effect"
+import { BigInt as Big, Number as Num, Effect, Array as Arr, Option, Predicate, String as Str } from "effect"
 import type { QueryComparisonMode, QuerySet } from "@maple/query-model"
-import { parseWarehouseDateTime, formatWarehouseDateTime } from "../datetime"
+import { parseWarehouseDateTime, formatQueryBound, floorToBucketMs } from "../datetime"
 import type { FormulaDraft, QueryRunResult } from "../formula-results"
 import type { EmptyRangeFallbackStrategy } from "./bucketing"
 import { NO_QUERY_DATA_MESSAGE, QuerySetInputError, QuerySetNoDataError } from "./errors"
@@ -19,7 +19,7 @@ import {
 	countSuccessfulQuerySeries,
 	hasAnySeriesData,
 	mergeQueryRunResults,
-	shiftRunResults,
+	shiftResultPoints,
 	toDisplayNameById,
 } from "./series-merge"
 import { runQuerySetWindow, type QuerySetQueryDiagnostics } from "./window"
@@ -64,6 +64,74 @@ export interface RunTimeseriesQuerySetInput {
 	 * see `BucketResolutionOptions`. Dashboard widgets send it; nothing else does.
 	 */
 	readonly maxDataPoints?: number
+}
+
+interface PeriodGrid {
+	readonly stepMs: number
+	readonly current: number
+	readonly previous: number
+}
+
+// A formula is evaluated only at boundaries common to all of its inputs.
+// Find the first shared boundary, including when a leading value is missing.
+function intersectGrids(a: PeriodGrid, b: PeriodGrid): PeriodGrid {
+	if (a.stepMs === b.stepMs && a.current === b.current && a.previous === b.previous) return a
+	const stepMs = Number(Big.lcm(BigInt(a.stepMs), BigInt(b.stepMs)))
+	const first = (x: number, y: number) =>
+		Num.multiply(Math.ceil(Num.divideUnsafe(Num.ReducerMax.combine(x, y), stepMs)), stepMs)
+	return { stepMs, current: first(a.current, b.current), previous: first(a.previous, b.previous) }
+}
+
+/**
+ * Engine buckets start on the epoch grid, including a partial leading bucket.
+ * Move the first grid boundary of the previous window onto the first boundary
+ * of this one. Shifting by the raw duration can interleave the two grids.
+ * Resolve offsets before filtering hidden operands used by formulas.
+ */
+function alignPreviousPeriod(
+	currentResults: ReadonlyArray<QueryRunResult>,
+	results: ReadonlyArray<QueryRunResult>,
+	diagnostics: ReadonlyArray<QuerySetQueryDiagnostics>,
+	startMs: number,
+	endMs: number,
+) {
+	const duration = Num.subtract(endMs, startMs)
+	const previousStart = Num.subtract(startMs, duration)
+	const grids = new Map<string, PeriodGrid>()
+	for (const { queryId, spec } of diagnostics) {
+		if (spec?.kind !== "timeseries" || spec.bucketSeconds == null || spec.bucketSeconds <= 0) continue
+		grids.set(queryId, {
+			stepMs: Num.multiply(spec.bucketSeconds, 1000),
+			current: floorToBucketMs(startMs, spec.bucketSeconds),
+			previous: floorToBucketMs(previousStart, spec.bucketSeconds),
+		})
+	}
+	const byAlias = new Map<string, PeriodGrid>()
+	const current = new Map(Arr.map(currentResults, (result) => [result.queryId, result] as const))
+	return Arr.map(results, (result) => {
+		let grid = grids.get(result.queryId)
+		for (const name of result.operandNames ?? []) {
+			const operand = byAlias.get(name)
+			if (operand !== undefined) grid = grid === undefined ? operand : intersectGrids(grid, operand)
+		}
+		// A constant formula has no operand grid. Its value is identical on
+		// every boundary of the current union, even with multiple step sizes.
+		if (grid === undefined && result.operandNames !== undefined && result.status === "success") {
+			// Successful formulas replace earlier aliases in the evaluator. A
+			// constant must also clear the old alias's interval for later formulas.
+			byAlias.delete(Str.toUpperCase(result.queryName))
+			const counterpart = current.get(result.queryId)
+			if (counterpart?.status === "success") return counterpart
+		}
+		if (grid !== undefined) byAlias.set(Str.toUpperCase(result.queryName), grid)
+		const offset = grid === undefined ? duration : Num.subtract(grid.current, grid.previous)
+		// The previous period can include one extra partial bucket at the end.
+		const data = Arr.filter(
+			shiftResultPoints(result.data, offset),
+			(point) => parseWarehouseDateTime(point.bucket) <= endMs,
+		)
+		return { ...result, data }
+	})
 }
 
 const OPERATION = "runTimeseriesQuerySet"
@@ -190,8 +258,8 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 	let previousError: string | null = null
 
 	if (comparison.mode === "previous_period" && shiftMs > 0) {
-		previousStartTime = formatWarehouseDateTime(Num.subtract(startMs, shiftMs))
-		previousEndTime = formatWarehouseDateTime(Num.subtract(endMs, shiftMs))
+		previousStartTime = formatQueryBound(Num.subtract(startMs, shiftMs))
+		previousEndTime = formatQueryBound(startMs)
 		// `allowFallback: false`: widening the comparison window would compare the
 		// requested period against a differently-sized one.
 		const previousWindow = yield* runQuerySetWindow(executor, {
@@ -215,7 +283,10 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 					: Option.none(),
 			),
 		)
-		const shiftedPreviousResults = shiftRunResults(plottedPrevious, shiftMs)
+		const shiftedPreviousResults = Arr.filter(
+			alignPreviousPeriod(allResults, previousWindow.allResults, previousDiagnostics, startMs, endMs),
+			isPlotted,
+		)
 		mergedPrevious = mergeQueryRunResults(shiftedPreviousResults, displayNameById, {
 			seriesSuffix: " (prev)",
 			usedSeriesNames,

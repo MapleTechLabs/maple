@@ -10,7 +10,7 @@ import {
 	trace,
 	type Tracer,
 } from "@opentelemetry/api"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import goldenLogs from "./__golden__/otlp-logs.json"
 import goldenTraces from "./__golden__/otlp-traces.json"
 import { LoggerProvider, type ReadableLogRecord } from "./sdk/logs"
@@ -124,13 +124,14 @@ function recordSpans(maple: Tracer, fetch: Tracer): void {
 	pageload.end(at(500))
 }
 
-describe("OTLP/JSON on the wire", () => {
-	it("serializes spans exactly as the OpenTelemetry JS SDK did", () => {
+it("OTLP/JSON on the wire", async () => {
+	{
+		// serializes spans exactly as the OpenTelemetry JS SDK did
 		const body = wirePipeline.spans(RESOURCE, recordSpans)
-		expect(new TextDecoder().decode(body)).toBe(golden(goldenTraces))
-	})
-
-	it("serializes log records exactly as the OpenTelemetry JS SDK did", async () => {
+		expect.soft(new TextDecoder().decode(body)).toBe(golden(goldenTraces))
+	}
+	{
+		// serializes log records exactly as the OpenTelemetry JS SDK did
 		const body = await wirePipeline.logs(RESOURCE, (emit) => {
 			emit({
 				eventName: "browser.web_vital",
@@ -153,5 +154,5 @@ describe("OTLP/JSON on the wire", () => {
 			})
 		})
 		expect(new TextDecoder().decode(body)).toBe(golden(goldenLogs))
-	})
+	}
 })

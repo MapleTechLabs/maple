@@ -111,9 +111,8 @@ export default { apiVersion: 1, async register(add) {
 			strictEqual(registry.get("example.record.observed", 1), before)
 			strictEqual(registry.get("late.projector", 1), undefined)
 		})
-	})
 
-	it("rejects duplicate files and duplicate registrations across different modules", async () => {
+		// rejects duplicate files and duplicate registrations across different modules
 		await withRoot(async (root) => {
 			const first = join(root, "first.mjs"),
 				second = join(root, "second.mjs")
@@ -128,9 +127,8 @@ export default { apiVersion: 1, async register(add) {
 				ok(/more than once|duplicate projector/.test(result.failure.message))
 			}
 		})
-	})
 
-	it("rejects unsupported exports, missing functions, import failures and registration failures", async () => {
+		// rejects unsupported exports, missing functions, import failures and registration failures
 		await withRoot(async (root) => {
 			const cases = [
 				"export default { apiVersion: 2, register() {} }",
@@ -149,9 +147,8 @@ export default { apiVersion: 1, async register(add) {
 				ok(Str.includes(path)(result.failure.message))
 			}
 		})
-	})
 
-	it("canonicalizes local paths and refuses URLs, missing files and directories", async () => {
+		// canonicalizes local paths and refuses URLs, missing files and directories
 		await withRoot(async (root) => {
 			const link = join(root, "alias.mjs")
 			symlinkSync(fixture, link)

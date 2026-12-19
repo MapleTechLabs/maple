@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
@@ -79,8 +79,9 @@ const makeHarness = (role = "org:engineer") => {
 	return { list, asked, dispose }
 }
 
-describe("POST /internal/cloud-security/findings", () => {
-	it("passes the filters through to the reads", async () => {
+it("POST /internal/cloud-security/findings", async () => {
+	{
+		// passes the filters through to the reads
 		const harness = makeHarness()
 		const response = await harness.list({
 			severities: ["critical", "high"],
@@ -93,31 +94,28 @@ describe("POST /internal/cloud-security/findings", () => {
 			{ severities: ["critical", "high"], sources: ["guardduty"], region: "eu-west-1", search: "ssh" },
 		])
 		await harness.dispose()
-	})
-
-	it("refuses an unknown severity, a bad region or an oversized page before any read", async () => {
+	}
+	{
+		// refuses an unknown severity, a bad region or an oversized page before any read
 		const harness = makeHarness()
 		expect((await harness.list({ severities: ["urgent"] })).status).toBe(400)
 		expect((await harness.list({ region: "moon-1" })).status).toBe(400)
 		expect((await harness.list({ limit: 1000 })).status).toBe(400)
 		expect(harness.asked).toEqual([])
 		await harness.dispose()
-	})
+	}
 
-	it("refuses members and analysts, as the rest of the Security Center does", async () => {
-		await Effect.runPromise(
-			Effect.forEach(["org:member", "org:analyst"], (role) =>
-				Effect.promise(async () => {
-					const harness = makeHarness(role)
-					const response = await harness.list({})
-					expect(response.status).toBe(403)
-					expect(asFailure(response.body)._tag).toBe(
-						"@maple/http/errors/CloudSecurityForbiddenError",
-					)
-					expect(harness.asked).toEqual([])
-					await harness.dispose()
-				}),
-			),
-		)
-	})
+	// refuses members and analysts, as the rest of the Security Center does
+	await Effect.runPromise(
+		Effect.forEach(["org:member", "org:analyst"], (role) =>
+			Effect.promise(async () => {
+				const harness = makeHarness(role)
+				const response = await harness.list({})
+				expect(response.status).toBe(403)
+				expect(asFailure(response.body)._tag).toBe("@maple/http/errors/CloudSecurityForbiddenError")
+				expect(harness.asked).toEqual([])
+				await harness.dispose()
+			}),
+		),
+	)
 })

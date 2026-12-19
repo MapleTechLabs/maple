@@ -9,7 +9,7 @@ import type { QuerySpec } from "@maple/domain/query-engine"
 import {
 	computeBucketSecondsForRange,
 	computeBucketSecondsForWidthRange,
-	formatWarehouseDateTime,
+	formatQueryBound,
 	parseWarehouseDateTime,
 } from "../datetime"
 import { Number as Num, Array as Arr } from "effect"
@@ -183,8 +183,8 @@ export function buildExecutionWindows(
 		}
 
 		const windowStartMs = Num.subtract(endMs, Num.multiply(seconds, 1000))
-		const nextStart = formatWarehouseDateTime(windowStartMs)
-		const nextEnd = formatWarehouseDateTime(endMs)
+		const nextStart = formatQueryBound(windowStartMs)
+		const nextEnd = formatQueryBound(endMs)
 		const key = `${nextStart}|${nextEnd}`
 
 		if (seen.has(key)) {

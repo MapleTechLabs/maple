@@ -2,7 +2,7 @@
  * The alert silence tools through the registry: matcher and window validation as invalid input,
  * the request the service receives, the default status filter, and silences on the timeline.
  */
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
@@ -177,8 +177,9 @@ const ok = async (name: string, params: unknown, seen: Seen) => {
 const text = (result: McpToolResult) => result.content[0]?.text ?? ""
 const fresh = (): Seen => ({ listedStatuses: [] })
 
-describe("alert silence tools", () => {
-	it("create_alert_silence ends a duration after an explicit start", async () => {
+it("alert silence tools", async () => {
+	{
+		// create_alert_silence ends a duration after an explicit start
 		const seen = fresh()
 		await ok(
 			"create_alert_silence",
@@ -192,9 +193,9 @@ describe("alert silence tools", () => {
 		)
 		expect(seen.created?.startsAt).toBe("2030-01-01T00:00:00.000Z")
 		expect(seen.created?.endsAt).toBe("2030-01-01T00:30:00.000Z")
-	})
-
-	it("list_alert_silences shows active and scheduled silences by default, not ended ones", async () => {
+	}
+	{
+		// list_alert_silences shows active and scheduled silences by default, not ended ones
 		const seen = fresh()
 		const result = await ok("list_alert_silences", {}, seen)
 		const output = Schema.decodeUnknownSync(ListAlertSilencesOutput)(result.structuredContent)
@@ -204,5 +205,5 @@ describe("alert silence tools", () => {
 
 		const ended = await ok("list_alert_silences", { status: "ended" }, fresh())
 		expect(text(ended)).toContain("Old outage")
-	})
+	}
 })

@@ -1170,95 +1170,99 @@ describe("CostSyncService", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("writes each step under one pull version of its own", () => {
-		const h = harness({ pullTakesASecond: true })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			yield* poll
-			const versionsOf = (month: string) =>
-				Arr.dedupe(
-					Arr.map(
-						Arr.filter(h.writtenRows(), (row) => Str.startsWith(month)(row.Date)),
-						(row) => row.IngestedAt,
-					),
-				)
-			// The settle step spans two months and is still one version.
-			assert.deepStrictEqual(versionsOf("2026-10"), ["2026-11-11 12:00:00.000"])
-			assert.deepStrictEqual(versionsOf("2026-11"), ["2026-11-11 12:00:00.000"])
-			assert.deepStrictEqual(versionsOf("2026-09"), ["2026-11-11 12:00:01.000"])
-			assert.deepStrictEqual(versionsOf("2026-08"), ["2026-11-11 12:00:02.000"])
-		}).pipe(Effect.provide(h.layer))
-	})
+	it.effect("writes each step under one pull version of its own", () =>
+		Effect.gen(function* () {
+			{
+				const h = harness({ pullTakesASecond: true })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					yield* poll
+					const versionsOf = (month: string) =>
+						Arr.dedupe(
+							Arr.map(
+								Arr.filter(h.writtenRows(), (row) => Str.startsWith(month)(row.Date)),
+								(row) => row.IngestedAt,
+							),
+						)
+					// The settle step spans two months and is still one version.
+					assert.deepStrictEqual(versionsOf("2026-10"), ["2026-11-11 12:00:00.000"])
+					assert.deepStrictEqual(versionsOf("2026-11"), ["2026-11-11 12:00:00.000"])
+					assert.deepStrictEqual(versionsOf("2026-09"), ["2026-11-11 12:00:01.000"])
+					assert.deepStrictEqual(versionsOf("2026-08"), ["2026-11-11 12:00:02.000"])
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// writes a zero row for a day the provider returned nothing for
+				const h = harness({ emptyDays: ["2026-10-15"] })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					const summary = yield* poll
+					assert.strictEqual(summary.rowsWritten, 42 + 30 + 31)
+					const written = Arr.filter(h.writtenRows(), (row) => row.Date === "2026-10-15 00:00:00")
+					assert.deepStrictEqual(
+						Arr.map(written, (row) => [
+							row.CloudService,
+							row.ChargeCategory,
+							row.Currency,
+							row.BilledCost,
+							row.EffectiveCost,
+							row.Estimated,
+							row.IngestedAt,
+						]),
+						[["", "none", "", 0, 0, 0, "2026-11-11 12:00:00.000"]],
+					)
+					// Every other day has the provider's row and no marker.
+					assert.isFalse(
+						Arr.some(
+							h.writtenRows(),
+							(row) => row.Date !== "2026-10-15 00:00:00" && row.CloudService === "",
+						),
+					)
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// writes no row of a day the provider returned outside the window it was asked for
+				// Today's row comes back with the history pulls too: written, it would replace today with one row.
+				const h = harness({ strayDays: ["2026-11-11"], emptyDays: ["2026-11-11"] })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					const summary = yield* poll
+					assert.lengthOf(h.pulls, 3)
+					assert.strictEqual(summary.rowsWritten, 42 + 30 + 31)
+					assert.deepStrictEqual(
+						Arr.map(
+							Arr.filter(h.writtenRows(), (row) => row.Date === "2026-11-11 00:00:00"),
+							(row) => row.IngestedAt,
+						),
+						["2026-11-11 12:00:00.000"],
+					)
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// leaves a source another tick holds, and two concurrent ticks sync it once
+				const h = harness()
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					yield* poll
+					yield* seedSynced(h, NOW)
+					yield* h.sql("UPDATE cost_sources SET lease_until = to_timestamp($1 / 1000.0)", [
+						NOW + 10 * 60_000,
+					])
+					const before = h.pulls.length
+					const held = yield* poll
+					assert.deepStrictEqual([held.due, h.pulls.length], [0, before])
 
-	it.effect("writes a zero row for a day the provider returned nothing for", () => {
-		const h = harness({ emptyDays: ["2026-10-15"] })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			const summary = yield* poll
-			assert.strictEqual(summary.rowsWritten, 42 + 30 + 31)
-			const written = Arr.filter(h.writtenRows(), (row) => row.Date === "2026-10-15 00:00:00")
-			assert.deepStrictEqual(
-				Arr.map(written, (row) => [
-					row.CloudService,
-					row.ChargeCategory,
-					row.Currency,
-					row.BilledCost,
-					row.EffectiveCost,
-					row.Estimated,
-					row.IngestedAt,
-				]),
-				[["", "none", "", 0, 0, 0, "2026-11-11 12:00:00.000"]],
-			)
-			// Every other day has the provider's row and no marker.
-			assert.isFalse(
-				Arr.some(
-					h.writtenRows(),
-					(row) => row.Date !== "2026-10-15 00:00:00" && row.CloudService === "",
-				),
-			)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("writes no row of a day the provider returned outside the window it was asked for", () => {
-		// Today's row comes back with the history pulls too: written, it would replace today with one row.
-		const h = harness({ strayDays: ["2026-11-11"], emptyDays: ["2026-11-11"] })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			const summary = yield* poll
-			assert.lengthOf(h.pulls, 3)
-			assert.strictEqual(summary.rowsWritten, 42 + 30 + 31)
-			assert.deepStrictEqual(
-				Arr.map(
-					Arr.filter(h.writtenRows(), (row) => row.Date === "2026-11-11 00:00:00"),
-					(row) => row.IngestedAt,
-				),
-				["2026-11-11 12:00:00.000"],
-			)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("leaves a source another tick holds, and two concurrent ticks sync it once", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			yield* poll
-			yield* seedSynced(h, NOW)
-			yield* h.sql("UPDATE cost_sources SET lease_until = to_timestamp($1 / 1000.0)", [
-				NOW + 10 * 60_000,
-			])
-			const before = h.pulls.length
-			const held = yield* poll
-			assert.deepStrictEqual([held.due, h.pulls.length], [0, before])
-
-			yield* h.sql("UPDATE cost_sources SET lease_until = NULL")
-			const ticks = yield* Effect.all([poll, poll], { concurrency: "unbounded" })
-			assert.strictEqual(
-				Arr.reduce(ticks, 0, (sum, tick) => sum + tick.synced),
-				1,
-			)
-			assert.strictEqual(h.pulls.length, before + 3)
-		}).pipe(Effect.provide(h.layer))
-	})
+					yield* h.sql("UPDATE cost_sources SET lease_until = NULL")
+					const ticks = yield* Effect.all([poll, poll], { concurrency: "unbounded" })
+					assert.strictEqual(
+						Arr.reduce(ticks, 0, (sum, tick) => sum + tick.synced),
+						1,
+					)
+					assert.strictEqual(h.pulls.length, before + 3)
+				}).pipe(Effect.provide(h.layer))
+			}
+		}),
+	)
 })
 
 describe("CostSyncService failures", () => {
@@ -1372,125 +1376,144 @@ describe("CostSyncService failures", () => {
 		}).pipe(Effect.provide(h.layer))
 	})
 
-	it.effect("writes nothing of a step with more rows in one day than a request stores", () => {
-		// A day split over two requests would be published by halves if the second one failed.
-		const h = harness({ rowsOn: { "2026-11-10": 10_001 } })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			const summary = yield* poll
-			assert.deepStrictEqual(
-				[summary.failures, summary.synced, summary.rowsWritten, summary.requests],
-				[1, 0, 0, REQUESTS_PER_PULL],
-			)
-			// Not the days before the large one either: the step is whole or it is not written.
-			assert.lengthOf(h.writes, 0)
-			assert.deepStrictEqual(h.windows(), [["2026-10-01", "2026-11-11"]])
-			const state = yield* h.sourceState
-			assert.deepStrictEqual(
-				[state?.watermark, state?.backfill, state?.synced, state?.reason, state?.next, state?.lease],
-				[null, null, null, "too_large", String(NOW + 24 * HOUR_MS), null],
-			)
-			assert.include(state?.error, "2026-11-10")
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("writes days that only together exceed a request as several batches of whole days", () => {
-		const h = harness({ rowsOn: { "2026-11-10": 6_000, "2026-11-11": 6_000 } })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			const summary = yield* poll
-			assert.deepStrictEqual([summary.synced, summary.failures], [1, 0])
-			// The first step: 40 days of one row and two of 6,000. The last day does not fit the first request.
-			const [first = [], second = []] = h.writes
-			assert.deepStrictEqual([first.length, second.length], [40 + 6_000, 6_000])
-			assert.deepStrictEqual(Arr.dedupe(Arr.map(second, (row) => row.Date)), ["2026-11-11 00:00:00"])
-			assert.isFalse(Arr.some(first, (row) => row.Date === "2026-11-11 00:00:00"))
-			// One pull, so one version, over both requests.
-			assert.lengthOf(Arr.dedupe(Arr.map([...first, ...second], (row) => row.IngestedAt)), 1)
-			assert.strictEqual(summary.rowsWritten, 40 + 12_000 + 30 + 31)
-			assert.strictEqual((yield* h.sourceState)?.watermark, "2026-11-11")
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("does not claim a source that was put on hold after the tick loaded it as due", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			yield* h.connect({ id: CONNECTION_B, account: "222222222222" })
-			yield* h.connect({ id: CONNECTION_C, account: "333333333333" })
-			yield* poll
-			// All three due for their head; the third sorts last, so it waits for one of two slots.
-			yield* seedSynced(h, NOW - 25 * HOUR_MS)
-			yield* h.sql(
-				"UPDATE cost_sources SET last_synced_at = to_timestamp($1 / 1000.0) WHERE connection_ref = $2",
-				[NOW - 24 * HOUR_MS, CONNECTION_C],
-			)
-			const before = yield* h.sourceStateOf("org_a", CONNECTION_C)
-			assert.isDefined(before)
-			const pullsBefore = h.pulls.length
-			// While the first two are pulled, an overlapping tick fails the third and holds it.
-			yield* h.holdDuringPulls(CONNECTION_C)
-			const summary = yield* poll
-			assert.deepStrictEqual([summary.due, summary.synced, summary.skipped], [3, 2, 1])
-			assert.deepStrictEqual(
-				Arr.sort(
-					Arr.dedupe(Arr.map(h.pulls.slice(pullsBefore), (pull) => pull.connectionRef)),
-					Order.String,
-				),
-				[CONNECTION_A, CONNECTION_B],
-			)
-			// Not leased, not counted, and still on the other tick's hold.
-			assert.deepStrictEqual(yield* h.sourceStateOf("org_a", CONNECTION_C), {
-				...before,
-				next: String(NOW + 6 * HOUR_MS),
-			})
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("writes nothing once another tick took the row over", () => {
-		const h = harness({ stealLease: true })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			const summary = yield* poll
-			assert.deepStrictEqual([summary.skipped, summary.synced, summary.rowsWritten], [1, 0, 0])
-			assert.lengthOf(h.pulls, 1)
-			assert.lengthOf(h.writes, 0)
-			// The successor's lease and the row's state are as the pull left them.
-			assert.deepStrictEqual(yield* h.sourceState, {
-				watermark: null,
-				backfill: null,
-				synced: null,
-				settled: null,
-				lease: String(NOW + 14 * 60_000),
-				next: String(NOW + 15 * 60_000),
-				failures: 1,
-				error: null,
-				reason: null,
-				month: null,
-				requests: 0,
-			})
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("a claim that moved a frontier before failing starts the backoff over", () => {
-		const h = harness({ failWindowsFrom: ["2026-09-01"] })
-		return Effect.gen(function* () {
-			yield* connectA(h)
-			// A source that failed three times in a row: its next claim would wait two hours.
-			yield* h.sql(
-				`INSERT INTO cost_sources (id, org_id, provider, connection_ref, account_id, consecutive_failures, created_at, updated_at)
+	it.effect("writes nothing of a step with more rows in one day than a request stores", () =>
+		Effect.gen(function* () {
+			{
+				// A day split over two requests would be published by halves if the second one failed.
+				const h = harness({ rowsOn: { "2026-11-10": 10_001 } })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					const summary = yield* poll
+					assert.deepStrictEqual(
+						[summary.failures, summary.synced, summary.rowsWritten, summary.requests],
+						[1, 0, 0, REQUESTS_PER_PULL],
+					)
+					// Not the days before the large one either: the step is whole or it is not written.
+					assert.lengthOf(h.writes, 0)
+					assert.deepStrictEqual(h.windows(), [["2026-10-01", "2026-11-11"]])
+					const state = yield* h.sourceState
+					assert.deepStrictEqual(
+						[
+							state?.watermark,
+							state?.backfill,
+							state?.synced,
+							state?.reason,
+							state?.next,
+							state?.lease,
+						],
+						[null, null, null, "too_large", String(NOW + 24 * HOUR_MS), null],
+					)
+					assert.include(state?.error, "2026-11-10")
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// writes days that only together exceed a request as several batches of whole days
+				const h = harness({ rowsOn: { "2026-11-10": 6_000, "2026-11-11": 6_000 } })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					const summary = yield* poll
+					assert.deepStrictEqual([summary.synced, summary.failures], [1, 0])
+					// The first step: 40 days of one row and two of 6,000. The last day does not fit the first request.
+					const [first = [], second = []] = h.writes
+					assert.deepStrictEqual([first.length, second.length], [40 + 6_000, 6_000])
+					assert.deepStrictEqual(Arr.dedupe(Arr.map(second, (row) => row.Date)), [
+						"2026-11-11 00:00:00",
+					])
+					assert.isFalse(Arr.some(first, (row) => row.Date === "2026-11-11 00:00:00"))
+					// One pull, so one version, over both requests.
+					assert.lengthOf(Arr.dedupe(Arr.map([...first, ...second], (row) => row.IngestedAt)), 1)
+					assert.strictEqual(summary.rowsWritten, 40 + 12_000 + 30 + 31)
+					assert.strictEqual((yield* h.sourceState)?.watermark, "2026-11-11")
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// does not claim a source that was put on hold after the tick loaded it as due
+				const h = harness()
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					yield* h.connect({ id: CONNECTION_B, account: "222222222222" })
+					yield* h.connect({ id: CONNECTION_C, account: "333333333333" })
+					yield* poll
+					// All three due for their head; the third sorts last, so it waits for one of two slots.
+					yield* seedSynced(h, NOW - 25 * HOUR_MS)
+					yield* h.sql(
+						"UPDATE cost_sources SET last_synced_at = to_timestamp($1 / 1000.0) WHERE connection_ref = $2",
+						[NOW - 24 * HOUR_MS, CONNECTION_C],
+					)
+					const before = yield* h.sourceStateOf("org_a", CONNECTION_C)
+					assert.isDefined(before)
+					const pullsBefore = h.pulls.length
+					// While the first two are pulled, an overlapping tick fails the third and holds it.
+					yield* h.holdDuringPulls(CONNECTION_C)
+					const summary = yield* poll
+					assert.deepStrictEqual([summary.due, summary.synced, summary.skipped], [3, 2, 1])
+					assert.deepStrictEqual(
+						Arr.sort(
+							Arr.dedupe(Arr.map(h.pulls.slice(pullsBefore), (pull) => pull.connectionRef)),
+							Order.String,
+						),
+						[CONNECTION_A, CONNECTION_B],
+					)
+					// Not leased, not counted, and still on the other tick's hold.
+					assert.deepStrictEqual(yield* h.sourceStateOf("org_a", CONNECTION_C), {
+						...before,
+						next: String(NOW + 6 * HOUR_MS),
+					})
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// writes nothing once another tick took the row over
+				const h = harness({ stealLease: true })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					const summary = yield* poll
+					assert.deepStrictEqual([summary.skipped, summary.synced, summary.rowsWritten], [1, 0, 0])
+					assert.lengthOf(h.pulls, 1)
+					assert.lengthOf(h.writes, 0)
+					// The successor's lease and the row's state are as the pull left them.
+					assert.deepStrictEqual(yield* h.sourceState, {
+						watermark: null,
+						backfill: null,
+						synced: null,
+						settled: null,
+						lease: String(NOW + 14 * 60_000),
+						next: String(NOW + 15 * 60_000),
+						failures: 1,
+						error: null,
+						reason: null,
+						month: null,
+						requests: 0,
+					})
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// a claim that moved a frontier before failing starts the backoff over
+				const h = harness({ failWindowsFrom: ["2026-09-01"] })
+				yield* Effect.gen(function* () {
+					yield* connectA(h)
+					// A source that failed three times in a row: its next claim would wait two hours.
+					yield* h.sql(
+						`INSERT INTO cost_sources (id, org_id, provider, connection_ref, account_id, consecutive_failures, created_at, updated_at)
 				 VALUES ('0190f2b3-0000-7000-8000-00000000000a', 'org_a', 'aws', $1, '123456789012', 3, now(), now())`,
-				[CONNECTION_A],
-			)
-			const summary = yield* poll
-			assert.deepStrictEqual([summary.failures, summary.rowsWritten], [1, 42])
-			const state = yield* h.sourceState
-			assert.deepStrictEqual(
-				[state?.watermark, state?.failures, state?.next, state?.reason, state?.error],
-				["2026-11-11", 0, String(NOW + 15 * 60_000), "upstream", "The provider answered upstream"],
-			)
-		}).pipe(Effect.provide(h.layer))
-	})
+						[CONNECTION_A],
+					)
+					const summary = yield* poll
+					assert.deepStrictEqual([summary.failures, summary.rowsWritten], [1, 42])
+					const state = yield* h.sourceState
+					assert.deepStrictEqual(
+						[state?.watermark, state?.failures, state?.next, state?.reason, state?.error],
+						[
+							"2026-11-11",
+							0,
+							String(NOW + 15 * 60_000),
+							"upstream",
+							"The provider answered upstream",
+						],
+					)
+				}).pipe(Effect.provide(h.layer))
+			}
+		}),
+	)
 
 	it.effect("a claim that failed before moving anything keeps counting", () => {
 		const h = harness({ failReason: "upstream" })

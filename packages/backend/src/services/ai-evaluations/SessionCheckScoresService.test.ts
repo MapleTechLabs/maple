@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AiEvaluationRuns } from "@maple/db/tables"
 import { OrgId, WarehouseConfigError } from "@maple/domain/http"
@@ -10,7 +10,7 @@ import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
@@ -19,8 +19,7 @@ import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysS
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { ENROLL_LOOKBACK_MS, SESSION_IDLE_MS, SessionCheckScoresService } from "./SessionCheckScoresService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -234,7 +233,7 @@ const makeWorld = (
 		readonly crowded?: boolean
 	} = {},
 ) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const bodies: Array<typeof IngestBody.Type> = []
 	const reads: Array<string> = []
 	const statements: Array<{ readonly context: string; readonly sql: string }> = []

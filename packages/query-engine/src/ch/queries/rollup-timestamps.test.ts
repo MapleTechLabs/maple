@@ -1,4 +1,4 @@
-import { assert, describe, expect, it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Array as Arr, Record as Rec } from "effect"
 import { compile, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
@@ -89,90 +89,75 @@ const sampleRow = (fields: ReadonlyArray<string>): Record<string, unknown> => ({
 
 const iso = (value: DateTime.Utc) => DateTime.formatIso(value)
 
-describe("rollup timestamps decode to DateTime.Utc", () => {
-	it.effect("services", () =>
-		Effect.gen(function* () {
-			const overview = yield* decodeTimes(yield* compile(serviceOverviewQuery({}), params), [
-				"firstSeen",
-			])
-			assert.isDefined(overview)
-			expect(iso(overview.firstSeen)).toBe(ISO)
-			expect(iso(Arr.getUnsafe(overview.commits, 0)[3])).toBe(ISO)
-			for (const bucketSeconds of [30, 300, 3600]) {
-				const p = { ...params, bucketSeconds }
-				const apdex = yield* decodeTimes(
-					yield* compile(serviceApdexTimeseriesQuery({ serviceName: "api", bucketSeconds }), p),
-					["bucket"],
-				)
-				assert.isDefined(apdex)
-				expect(iso(apdex.bucket)).toBe(ISO)
-				const releases = yield* decodeTimes(
-					yield* compile(serviceReleasesTimelineQuery({ serviceName: "api", bucketSeconds }), p),
-					["bucket"],
-				)
-				assert.isDefined(releases)
-				expect(iso(releases.bucket)).toBe(ISO)
-			}
-		}),
-	)
-
-	it.effect("releases", () =>
-		Effect.gen(function* () {
-			const list = yield* decodeTimes(yield* compile(releasesListQuery(), params), ["firstSeen"])
-			assert.isDefined(list)
-			expect(iso(list.firstSeen)).toBe(ISO)
-			const deployments = yield* decodeTimes(
-				yield* compile(serviceDeploymentsQuery({ minutePrecision: true }), params),
-				["firstSeen", "lastSeen"],
-			)
-			assert.isDefined(deployments)
-			expect(iso(deployments.lastSeen)).toBe(ISO)
-		}),
-	)
-
-	it.effect("service operations and routes", () =>
-		Effect.gen(function* () {
-			const opts = { serviceName: "api", spanNames: ["GET /"], bucketSeconds: 3600 }
-			const spliced = yield* decodeTimes(
-				yield* compile(serviceOperationsTimeseriesQuery(opts), params),
+it.effect("rollup timestamps decode to DateTime.Utc", () =>
+	Effect.gen(function* () {
+		// services
+		const overview = yield* decodeTimes(yield* compile(serviceOverviewQuery({}), params), ["firstSeen"])
+		assert.isDefined(overview)
+		expect(iso(overview.firstSeen)).toBe(ISO)
+		expect(iso(Arr.getUnsafe(overview.commits, 0)[3])).toBe(ISO)
+		for (const bucketSeconds of [30, 300, 3600]) {
+			const p = { ...params, bucketSeconds }
+			const apdex = yield* decodeTimes(
+				yield* compile(serviceApdexTimeseriesQuery({ serviceName: "api", bucketSeconds }), p),
 				["bucket"],
 			)
-			assert.isDefined(spliced)
-			expect(iso(spliced.bucket)).toBe(ISO)
-			const raw = yield* decodeTimes(
-				yield* compile(serviceOperationsTimeseriesRawQuery(opts), params),
+			assert.isDefined(apdex)
+			expect(iso(apdex.bucket)).toBe(ISO)
+			const releases = yield* decodeTimes(
+				yield* compile(serviceReleasesTimelineQuery({ serviceName: "api", bucketSeconds }), p),
 				["bucket"],
 			)
-			assert.isDefined(raw)
-			expect(iso(raw.bucket)).toBe(ISO)
-			const routes = yield* decodeTimes(yield* compile(routeUsageQuery({}), params), [
-				"firstSeen",
-				"lastSeen",
-			])
-			assert.isDefined(routes)
-			expect(iso(routes.firstSeen)).toBe(ISO)
-		}),
-	)
+			assert.isDefined(releases)
+			expect(iso(releases.bucket)).toBe(ISO)
+		}
 
-	it.effect("service map database drill-downs", () =>
-		Effect.gen(function* () {
-			for (const bucketSeconds of [300, 3600]) {
-				const ts = yield* decodeTimes(
-					yield* serviceDbQueryTimeseriesSQL({ ...params, dbSystem: "postgresql", bucketSeconds }),
-					["bucket"],
-				)
-				assert.isDefined(ts)
-				expect(iso(ts.bucket)).toBe(ISO)
-			}
-			const top = yield* decodeTimes(
-				yield* serviceDbTopQueriesSQL({ ...params, dbSystem: "postgresql" }),
-				["lastSeen"],
+		// releases
+		const list = yield* decodeTimes(yield* compile(releasesListQuery(), params), ["firstSeen"])
+		assert.isDefined(list)
+		expect(iso(list.firstSeen)).toBe(ISO)
+		const deployments = yield* decodeTimes(
+			yield* compile(serviceDeploymentsQuery({ minutePrecision: true }), params),
+			["firstSeen", "lastSeen"],
+		)
+		assert.isDefined(deployments)
+		expect(iso(deployments.lastSeen)).toBe(ISO)
+
+		// service operations and routes
+		const opts = { serviceName: "api", spanNames: ["GET /"], bucketSeconds: 3600 }
+		const spliced = yield* decodeTimes(yield* compile(serviceOperationsTimeseriesQuery(opts), params), [
+			"bucket",
+		])
+		assert.isDefined(spliced)
+		expect(iso(spliced.bucket)).toBe(ISO)
+		const raw = yield* decodeTimes(yield* compile(serviceOperationsTimeseriesRawQuery(opts), params), [
+			"bucket",
+		])
+		assert.isDefined(raw)
+		expect(iso(raw.bucket)).toBe(ISO)
+		const routes = yield* decodeTimes(yield* compile(routeUsageQuery({}), params), [
+			"firstSeen",
+			"lastSeen",
+		])
+		assert.isDefined(routes)
+		expect(iso(routes.firstSeen)).toBe(ISO)
+
+		// service map database drill-downs
+		for (const bucketSeconds of [300, 3600]) {
+			const ts = yield* decodeTimes(
+				yield* serviceDbQueryTimeseriesSQL({ ...params, dbSystem: "postgresql", bucketSeconds }),
+				["bucket"],
 			)
-			assert.isDefined(top)
-			expect(iso(top.lastSeen)).toBe(ISO)
-			const volume = yield* decodeTimes(yield* compile(dbQueryVolumeQuery({}), params), ["lastSeen"])
-			assert.isDefined(volume)
-			expect(iso(volume.lastSeen)).toBe(ISO)
-		}),
-	)
-})
+			assert.isDefined(ts)
+			expect(iso(ts.bucket)).toBe(ISO)
+		}
+		const top = yield* decodeTimes(yield* serviceDbTopQueriesSQL({ ...params, dbSystem: "postgresql" }), [
+			"lastSeen",
+		])
+		assert.isDefined(top)
+		expect(iso(top.lastSeen)).toBe(ISO)
+		const volume = yield* decodeTimes(yield* compile(dbQueryVolumeQuery({}), params), ["lastSeen"])
+		assert.isDefined(volume)
+		expect(iso(volume.lastSeen)).toBe(ISO)
+	}),
+)

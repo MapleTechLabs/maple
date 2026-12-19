@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { WarehouseConfigError, WarehouseSchemaDriftError } from "@maple/domain/http"
 
 import {
@@ -15,52 +15,53 @@ const drift = (message: string) =>
 		clickhouseType: "UNKNOWN_IDENTIFIER",
 	})
 
-describe("migration 0048 degrade detectors", () => {
-	it("recognizes only a missing endpoint details table", () => {
+it("migration 0048 degrade detectors", () => {
+	{
+		// recognizes only a missing endpoint details table
 		const missing = (table: string) =>
 			new WarehouseConfigError({
 				message: `Could not find table: ${table}`,
 				pipeName: "serviceEndpointDetail",
 				clickhouseType: "UNKNOWN_TABLE",
 			})
-		expect(isMissingServiceEndpointDetails(missing("service_endpoint_details_hourly"))).toBe(true)
-		expect(isMissingServiceEndpointDetails(drift("service_endpoint_details_hourly"))).toBe(false)
-	})
-
-	it("falls back to raw DB edges only when the minute rollup itself is missing", () => {
+		expect.soft(isMissingServiceEndpointDetails(missing("service_endpoint_details_hourly"))).toBe(true)
+		expect.soft(isMissingServiceEndpointDetails(drift("service_endpoint_details_hourly"))).toBe(false)
+	}
+	{
+		// falls back to raw DB edges only when the minute rollup itself is missing
 		const missing = (table: string) =>
 			new WarehouseConfigError({
 				message: `Could not find table: ${table}`,
 				pipeName: "serviceDbEdges",
 				clickhouseType: "UNKNOWN_TABLE",
 			})
-		expect(isMissingServiceMapDbEdgesMinutely(missing("service_map_db_edges_minutely"))).toBe(true)
+		expect.soft(isMissingServiceMapDbEdgesMinutely(missing("service_map_db_edges_minutely"))).toBe(true)
 		// The raw retry reads the hourly rollup too, so its absence must surface, not retry.
-		expect(isMissingServiceMapDbEdgesMinutely(missing("service_map_db_edges_hourly"))).toBe(false)
-	})
-
-	it("reads raw AWS points only when the AWS rollup itself is missing", () => {
+		expect.soft(isMissingServiceMapDbEdgesMinutely(missing("service_map_db_edges_hourly"))).toBe(false)
+	}
+	{
+		// reads raw AWS points only when the AWS rollup itself is missing
 		const missing = (table: string) =>
 			new WarehouseConfigError({
 				message: `Could not find table: ${table}`,
 				pipeName: "awsInfraMetrics",
 				clickhouseType: "UNKNOWN_TABLE",
 			})
-		expect(isMissingAwsMetricsHourly(missing("aws_metrics_hourly"))).toBe(true)
+		expect.soft(isMissingAwsMetricsHourly(missing("aws_metrics_hourly"))).toBe(true)
 		// The raw retry reads metrics_sum too, so its absence must surface, not retry.
-		expect(isMissingAwsMetricsHourly(missing("metrics_sum"))).toBe(false)
-		expect(isMissingAwsMetricsHourly(drift("aws_metrics_hourly"))).toBe(false)
-	})
-
-	it("degrades the users pages only when the user activity rollup itself is missing", () => {
+		expect.soft(isMissingAwsMetricsHourly(missing("metrics_sum"))).toBe(false)
+		expect.soft(isMissingAwsMetricsHourly(drift("aws_metrics_hourly"))).toBe(false)
+	}
+	{
+		// degrades the users pages only when the user activity rollup itself is missing
 		const missing = (table: string) =>
 			new WarehouseConfigError({
 				message: `Could not find table: ${table}`,
 				pipeName: "usersList",
 				clickhouseType: "UNKNOWN_TABLE",
 			})
-		expect(isMissingUserActivityHourly(missing("user_activity_hourly"))).toBe(true)
-		expect(isMissingUserActivityHourly(missing("session_replays"))).toBe(false)
-		expect(isMissingUserActivityHourly(drift("user_activity_hourly"))).toBe(false)
-	})
+		expect.soft(isMissingUserActivityHourly(missing("user_activity_hourly"))).toBe(true)
+		expect.soft(isMissingUserActivityHourly(missing("session_replays"))).toBe(false)
+		expect.soft(isMissingUserActivityHourly(drift("user_activity_hourly"))).toBe(false)
+	}
 })

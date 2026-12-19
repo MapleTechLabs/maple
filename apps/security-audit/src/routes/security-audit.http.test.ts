@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the handler under test before its fields are asserted.
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import {
 	ApiSchemaErrors,
@@ -25,13 +25,7 @@ import {
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { WorkerPlatformLive } from "@maple/infra/worker-http"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend/testing/test-pglite"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { AiCredits, AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits"
 import { SecurityAuditRepositorySize } from "@maple/backend/services/security-audit/SecurityAuditRepositorySize"
@@ -72,10 +66,9 @@ const fixedClock = (nowMs: number): Clock.Clock => ({
 		),
 })
 
-const trackedDbs: TestDb[] = []
+const freshDb = useFreshTestDb()
 /** Saves whose findings carry no estimated severity. */
 const NO_ESTIMATES: ReadonlyMap<string, EstimatedSeverity> = new Map()
-afterEach(() => cleanupTestDbs(trackedDbs))
 
 const ORG_A = Schema.decodeSync(OrgId)("org_audit_a")
 const ORG_B = Schema.decodeSync(OrgId)("org_audit_b")
@@ -115,7 +108,7 @@ const makeHarness = (
 		readonly repositoryBytes?: Record<string, number>
 	} = {},
 ) => {
-	const db = createTestDb(trackedDbs)
+	const db = freshDb()
 	const started: Array<SecurityAuditWorkflowPayload> = []
 	const cancelled: Array<string> = []
 	const starter = Layer.succeed(SecurityAuditWorkflowStarter, {
@@ -272,8 +265,9 @@ const TARGET = { repository: "acme/api", branch: "main" }
 
 const tag = (name: string) => `@maple/http/security-audit/${name}`
 
-describe("/api/security-audit access", () => {
-	it("refuses every call with a 403 while the org is outside the rollout, and writes nothing", async () => {
+it("/api/security-audit access", async () => {
+	{
+		// refuses every call with a 403 while the org is outside the rollout, and writes nothing
 		const harness = makeHarness({ enabled: false })
 		try {
 			const create = await harness.call("POST", "/targets", { body: TARGET })
@@ -289,9 +283,9 @@ describe("/api/security-audit access", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("refuses members every read and write with a 403", async () => {
+	}
+	{
+		// refuses members every read and write with a 403
 		const harness = makeHarness()
 		try {
 			const member = `${ORG_A}|org:member`
@@ -319,9 +313,9 @@ describe("/api/security-audit access", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("lets engineers read and triage findings but keeps the audit budget to admins", async () => {
+	}
+	{
+		// lets engineers read and triage findings but keeps the audit budget to admins
 		const harness = makeHarness()
 		try {
 			const engineer = `${ORG_A}|org:engineer`
@@ -348,9 +342,9 @@ describe("/api/security-audit access", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("answers 404 for another org's target, run and finding ids", async () => {
+	}
+	{
+		// answers 404 for another org's target, run and finding ids
 		const harness = makeHarness()
 		try {
 			const target = await harness.call("POST", "/targets", { body: TARGET })
@@ -378,11 +372,12 @@ describe("/api/security-audit access", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })
 
-describe("/api/security-audit targets", () => {
-	it("rejects an unsafe repository, scope path, model or page size at the boundary", async () => {
+it("/api/security-audit targets", async () => {
+	{
+		// rejects an unsafe repository, scope path, model or page size at the boundary
 		const harness = makeHarness()
 		try {
 			const statuses = await Promise.all(
@@ -414,9 +409,9 @@ describe("/api/security-audit targets", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("refuses a target whose models would verify on the hunter's model, and keeps its own picks", async () => {
+	}
+	{
+		// refuses a target whose models would verify on the hunter's model, and keeps its own picks
 		const harness = makeHarness()
 		try {
 			// The org's default verifier is Claude Sonnet, so hunting on it too is refused.
@@ -441,9 +436,9 @@ describe("/api/security-audit targets", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("resolves the repository through the org's connection and refuses duplicates", async () => {
+	}
+	{
+		// resolves the repository through the org's connection and refuses duplicates
 		const harness = makeHarness()
 		try {
 			const created = await harness.call("POST", "/targets", {
@@ -470,7 +465,7 @@ describe("/api/security-audit targets", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })
 
 describe("/api/security-audit size before clone", () => {
@@ -626,9 +621,8 @@ describe("/api/security-audit runs", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
 
-	it("refuses a run the org's AI credits cannot pay for, saying when spent ones reset", async () => {
+		// refuses a run the org's AI credits cannot pay for, saying when spent ones reset
 		const noPlan = makeHarness({ noCredits: { resetsAt: null } })
 		const spent = makeHarness({ noCredits: { resetsAt: Date.UTC(2026, 10, 7, 9) } })
 		try {
@@ -657,114 +651,119 @@ describe("/api/security-audit runs", () => {
 	})
 
 	it("refuses a run once the org's spend this month reaches its limit, until an admin raises it", async () => {
-		const harness = makeHarness()
-		try {
-			const target = await harness.call("POST", "/targets", { body: TARGET })
-			const runs = `/targets/${target.body.id}/runs`
-			const limitOf = (monthlySpendLimitUsd: number) =>
-				harness.call("PUT", "/settings", {
-					body: {
-						monthlySpendLimitUsd,
-						discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-						validationModel: "anthropic/claude-sonnet-5.5",
-					},
-				})
-			await limitOf(10)
-			const reservation = (agentId: string, costUsd: number, at: number) =>
-				harness.sql(
-					`INSERT INTO security_audit_org_reservations (run_id, agent_id, org_id, cost_usd, created_at)
+		{
+			const harness = makeHarness()
+			try {
+				const target = await harness.call("POST", "/targets", { body: TARGET })
+				const runs = `/targets/${target.body.id}/runs`
+				const limitOf = (monthlySpendLimitUsd: number) =>
+					harness.call("PUT", "/settings", {
+						body: {
+							monthlySpendLimitUsd,
+							discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
+							validationModel: "anthropic/claude-sonnet-5.5",
+						},
+					})
+				await limitOf(10)
+				const reservation = (agentId: string, costUsd: number, at: number) =>
+					harness.sql(
+						`INSERT INTO security_audit_org_reservations (run_id, agent_id, org_id, cost_usd, created_at)
 					 VALUES ('earlier-run', $1, $2, $3, to_timestamp($4 / 1000.0))`,
-					[agentId, ORG_A, costUsd, at],
+						[agentId, ORG_A, costUsd, at],
+					)
+				// Spend from last month is not this month's; this month's $10 bills as $12 of AI credits.
+				await reservation("hunter-1", 40, Date.UTC(2026, 8, 30))
+				await reservation("hunter-2", 6.5, Date.UTC(2026, 9, 2))
+				await reservation("hunter-3", 3.5, Date.UTC(2026, 9, 10))
+				const refused = await harness.call("POST", runs, { body: {} })
+				await limitOf(25)
+				const raised = await harness.call("POST", runs, { body: {} })
+
+				expect([
+					refused.status,
+					refused.body._tag,
+					refused.body.limitUsd,
+					refused.body.spentUsd,
+					refused.body.resetsAt,
+				]).toEqual([
+					402,
+					tag("SecurityAuditSpendLimitReachedError"),
+					10,
+					aiCreditsUsd(10),
+					"2026-11-01T00:00:00.000Z",
+				])
+				expect([raised.status, Arr.map(harness.started, (p) => p.runId)]).toEqual([
+					200,
+					[raised.body.id],
+				])
+			} finally {
+				await harness.dispose()
+			}
+		}
+		{
+			// refuses a run on a disabled target
+			const harness = makeHarness()
+			try {
+				const target = await harness.call("POST", "/targets", { body: TARGET })
+				await harness.sql(`UPDATE security_audit_targets SET enabled = false WHERE id = $1`, [
+					target.body.id,
+				])
+				const start = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+
+				expect([start.status, start.body._tag, harness.started]).toEqual([
+					409,
+					tag("SecurityAuditTargetDisabledError"),
+					[],
+				])
+			} finally {
+				await harness.dispose()
+			}
+		}
+		{
+			// marks the run failed when its workflow does not start, freeing the target
+			const harness = makeHarness({ startFails: true })
+			try {
+				const target = await harness.call("POST", "/targets", { body: TARGET })
+				const start = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+				const retry = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+				const runs = await harness.call("GET", `/runs?targetId=${target.body.id}`)
+
+				expect([start.status, start.body._tag, retry.body._tag]).toEqual([
+					503,
+					tag("SecurityAuditStartError"),
+					tag("SecurityAuditStartError"),
+				])
+				expect(
+					runs.body.runs.map((r: { status: string; error: string }) => [r.status, r.error]),
+				).toEqual([
+					["failed", "The audit workflow did not start: instance limit reached"],
+					["failed", "The audit workflow did not start: instance limit reached"],
+				])
+			} finally {
+				await harness.dispose()
+			}
+		}
+		{
+			// serves a run whose stored reports predate the current shape, with unit counts
+			const harness = makeHarness()
+			try {
+				const target = await harness.call("POST", "/targets", { body: TARGET })
+				const run = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+				await harness.sql(
+					`UPDATE security_audit_runs SET reports = '{"report":1}'::jsonb WHERE id = $1`,
+					[run.body.id],
 				)
-			// Spend from last month is not this month's; this month's $10 bills as $12 of AI credits.
-			await reservation("hunter-1", 40, Date.UTC(2026, 8, 30))
-			await reservation("hunter-2", 6.5, Date.UTC(2026, 9, 2))
-			await reservation("hunter-3", 3.5, Date.UTC(2026, 9, 10))
-			const refused = await harness.call("POST", runs, { body: {} })
-			await limitOf(25)
-			const raised = await harness.call("POST", runs, { body: {} })
+				const detail = await harness.call("GET", `/runs/${run.body.id}`)
 
-			expect([
-				refused.status,
-				refused.body._tag,
-				refused.body.limitUsd,
-				refused.body.spentUsd,
-				refused.body.resetsAt,
-			]).toEqual([
-				402,
-				tag("SecurityAuditSpendLimitReachedError"),
-				10,
-				aiCreditsUsd(10),
-				"2026-11-01T00:00:00.000Z",
-			])
-			expect([raised.status, Arr.map(harness.started, (p) => p.runId)]).toEqual([200, [raised.body.id]])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("refuses a run on a disabled target", async () => {
-		const harness = makeHarness()
-		try {
-			const target = await harness.call("POST", "/targets", { body: TARGET })
-			await harness.sql(`UPDATE security_audit_targets SET enabled = false WHERE id = $1`, [
-				target.body.id,
-			])
-			const start = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
-
-			expect([start.status, start.body._tag, harness.started]).toEqual([
-				409,
-				tag("SecurityAuditTargetDisabledError"),
-				[],
-			])
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("marks the run failed when its workflow does not start, freeing the target", async () => {
-		const harness = makeHarness({ startFails: true })
-		try {
-			const target = await harness.call("POST", "/targets", { body: TARGET })
-			const start = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
-			const retry = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
-			const runs = await harness.call("GET", `/runs?targetId=${target.body.id}`)
-
-			expect([start.status, start.body._tag, retry.body._tag]).toEqual([
-				503,
-				tag("SecurityAuditStartError"),
-				tag("SecurityAuditStartError"),
-			])
-			expect(runs.body.runs.map((r: { status: string; error: string }) => [r.status, r.error])).toEqual(
-				[
-					["failed", "The audit workflow did not start: instance limit reached"],
-					["failed", "The audit workflow did not start: instance limit reached"],
-				],
-			)
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("serves a run whose stored reports predate the current shape, with unit counts", async () => {
-		const harness = makeHarness()
-		try {
-			const target = await harness.call("POST", "/targets", { body: TARGET })
-			const run = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
-			await harness.sql(
-				`UPDATE security_audit_runs SET reports = '{"report":1}'::jsonb WHERE id = $1`,
-				[run.body.id],
-			)
-			const detail = await harness.call("GET", `/runs/${run.body.id}`)
-
-			expect([
-				detail.status,
-				detail.body.reports,
-				detail.body.unitCounts,
-				detail.body.unitTotal,
-			]).toEqual([200, null, {}, 0])
-		} finally {
-			await harness.dispose()
+				expect([
+					detail.status,
+					detail.body.reports,
+					detail.body.unitCounts,
+					detail.body.unitTotal,
+				]).toEqual([200, null, {}, 0])
+			} finally {
+				await harness.dispose()
+			}
 		}
 	})
 })
@@ -902,8 +901,9 @@ describe("/api/security-audit run findings", () => {
 	})
 })
 
-describe("/api/security-audit run cancellation", () => {
-	it("terminates the workflow, marks the run cancelled, and records the event and audit entry", async () => {
+it("/api/security-audit run cancellation", async () => {
+	{
+		// terminates the workflow, marks the run cancelled, and records the event and audit entry
 		const harness = makeHarness()
 		try {
 			const target = await harness.call("POST", "/targets", { body: TARGET })
@@ -947,9 +947,9 @@ describe("/api/security-audit run cancellation", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("refuses a run that already finished, and a run of another org, without touching the workflow", async () => {
+	}
+	{
+		// refuses a run that already finished, and a run of another org, without touching the workflow
 		const harness = makeHarness()
 		try {
 			const target = await harness.call("POST", "/targets", { body: TARGET })
@@ -977,9 +977,9 @@ describe("/api/security-audit run cancellation", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("leaves the run running when its workflow cannot be terminated", async () => {
+	}
+	{
+		// leaves the run running when its workflow cannot be terminated
 		const harness = makeHarness({ cancelFails: true })
 		try {
 			const target = await harness.call("POST", "/targets", { body: TARGET })
@@ -995,7 +995,7 @@ describe("/api/security-audit run cancellation", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })
 
 describe("/api/security-audit run units", () => {

@@ -93,84 +93,83 @@ const stubFetch = (
 describe("OtlpIngest", () => {
 	it.effect("posts OTLP JSON to the gateway with the org's ingest key", () =>
 		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const otlp = yield* OtlpIngest
-			yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json({ partialSuccess: {} })),
-				),
-			)
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const otlp = yield* OtlpIngest
+				yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch(recorded, () => Response.json({ partialSuccess: {} })),
+					),
+				)
 
-			assert.strictEqual(recorded[0]?.url, "http://ingest.test/v1/metrics")
-			assert.strictEqual(recorded[0]?.method, "POST")
-			assert.strictEqual(recorded[0]?.headers.authorization, "Bearer maple_pk_test_key")
-			assert.strictEqual(recorded[0]?.headers["content-type"], "application/json")
-			assert.strictEqual(recorded[0]?.headers["content-encoding"], "gzip")
-			assert.deepStrictEqual(JSON.parse(recorded[0]?.body ?? "{}"), SAMPLE_REQUEST)
-		}).pipe(Effect.provide(TestLayer)),
-	)
+				assert.strictEqual(recorded[0]?.url, "http://ingest.test/v1/metrics")
+				assert.strictEqual(recorded[0]?.method, "POST")
+				assert.strictEqual(recorded[0]?.headers.authorization, "Bearer maple_pk_test_key")
+				assert.strictEqual(recorded[0]?.headers["content-type"], "application/json")
+				assert.strictEqual(recorded[0]?.headers["content-encoding"], "gzip")
+				assert.deepStrictEqual(JSON.parse(recorded[0]?.body ?? "{}"), SAMPLE_REQUEST)
+			}).pipe(Effect.provide(TestLayer))
 
-	it.effect("surfaces a billing-limit rejection (402) as a typed error", () =>
-		Effect.gen(function* () {
-			const otlp = yield* OtlpIngest
-			const error = yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch([], () => new Response("metrics limit reached", { status: 402 })),
-				),
-				Effect.flip,
-			)
-			assert.strictEqual(error.reason, "delivery_blocked")
-			assert.strictEqual(error.statusCode, 402)
-			assert.include(error.message, "billing limit")
-		}).pipe(Effect.provide(TestLayer)),
-	)
+			// surfaces a billing-limit rejection (402) as a typed error
+			yield* Effect.gen(function* () {
+				const otlp = yield* OtlpIngest
+				const error = yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch([], () => new Response("metrics limit reached", { status: 402 })),
+					),
+					Effect.flip,
+				)
+				assert.strictEqual(error.reason, "delivery_blocked")
+				assert.strictEqual(error.statusCode, 402)
+				assert.include(error.message, "billing limit")
+			}).pipe(Effect.provide(TestLayer))
 
-	// Any other rejection loses the export (bad key, oversized body), so it is a
-	// real failure: it errors the span and holds cadence.
-	it.effect("fails and errors its span on any other non-2xx response", () =>
-		Effect.gen(function* () {
-			const tracer = makeCapturingTracer()
-			const otlp = yield* OtlpIngest
-			const error = yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch([], () => new Response("nope", { status: 401 })),
-				),
-				Effect.provide(tracer.layer),
-				Effect.flip,
-			)
-			assert.strictEqual(error.reason, "scrape_failed")
-			assert.strictEqual(error.statusCode, 401)
-			const [span] = endedSpansNamed(tracer.ended, "OtlpIngest.send")
-			assert.isDefined(span)
-			assert.isTrue(Exit.isFailure(span.exit))
-			assert.strictEqual(span.attributes.get("http.response.status_code"), 401)
-		}).pipe(Effect.provide(TestLayer)),
-	)
+			// Any other rejection loses the export (bad key, oversized body), so it is a
+			// real failure: it errors the span and holds cadence.
+			// fails and errors its span on any other non-2xx response
+			yield* Effect.gen(function* () {
+				const tracer = makeCapturingTracer()
+				const otlp = yield* OtlpIngest
+				const error = yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch([], () => new Response("nope", { status: 401 })),
+					),
+					Effect.provide(tracer.layer),
+					Effect.flip,
+				)
+				assert.strictEqual(error.reason, "scrape_failed")
+				assert.strictEqual(error.statusCode, 401)
+				const [span] = endedSpansNamed(tracer.ended, "OtlpIngest.send")
+				assert.isDefined(span)
+				assert.isTrue(Exit.isFailure(span.exit))
+				assert.strictEqual(span.attributes.get("http.response.status_code"), 401)
+			}).pipe(Effect.provide(TestLayer))
 
-	// A billing block is the expected, caller-side outcome for an org over its
-	// limit: the typed error still reaches the caller, but the span stays Ok.
-	it.effect("annotates rather than errors its span on a billing rejection (402)", () =>
-		Effect.gen(function* () {
-			const tracer = makeCapturingTracer()
-			const otlp = yield* OtlpIngest
-			yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch([], () => new Response("metrics limit reached", { status: 402 })),
-				),
-				Effect.provide(tracer.layer),
-				Effect.flip,
-			)
+			// A billing block is the expected, caller-side outcome for an org over its
+			// limit: the typed error still reaches the caller, but the span stays Ok.
+			// annotates rather than errors its span on a billing rejection (402)
+			yield* Effect.gen(function* () {
+				const tracer = makeCapturingTracer()
+				const otlp = yield* OtlpIngest
+				yield* otlp.send("maple_pk_test_key", SAMPLE_REQUEST).pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch([], () => new Response("metrics limit reached", { status: 402 })),
+					),
+					Effect.provide(tracer.layer),
+					Effect.flip,
+				)
 
-			const spans = endedSpansNamed(tracer.ended, "OtlpIngest.send")
-			assert.lengthOf(spans, 1)
-			assert.isTrue(Exit.isSuccess(Arr.getUnsafe(spans, 0).exit))
-			assert.strictEqual(Arr.getUnsafe(spans, 0).attributes.get("error.type"), "delivery_blocked")
-			assert.strictEqual(Arr.getUnsafe(spans, 0).attributes.get("http.response.status_code"), 402)
-		}).pipe(Effect.provide(TestLayer)),
+				const spans = endedSpansNamed(tracer.ended, "OtlpIngest.send")
+				assert.lengthOf(spans, 1)
+				assert.isTrue(Exit.isSuccess(Arr.getUnsafe(spans, 0).exit))
+				assert.strictEqual(Arr.getUnsafe(spans, 0).attributes.get("error.type"), "delivery_blocked")
+				assert.strictEqual(Arr.getUnsafe(spans, 0).attributes.get("http.response.status_code"), 402)
+			}).pipe(Effect.provide(TestLayer))
+		}),
 	)
 
 	describe("chunked delivery", () => {

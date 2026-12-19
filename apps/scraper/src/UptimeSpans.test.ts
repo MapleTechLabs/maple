@@ -31,89 +31,86 @@ const check = (overrides: Partial<UptimeCheckSpan> = {}): UptimeCheckSpan => ({
 const attrs = (list: ReadonlyArray<OtlpKeyValue>) =>
 	Rec.fromEntries(Arr.map(list, (kv) => [kv.key, kv.value]))
 
-describe("toOtlpSpan", () => {
-	it("an ok HTTP check is a CLIENT span with the traceparent ids and semconv attributes", () => {
-		const span = toOtlpSpan(check())
-		assert.deepStrictEqual(
-			{
-				traceId: span.traceId,
-				spanId: span.spanId,
-				name: span.name,
-				kind: span.kind,
-				start: span.startTimeUnixNano,
-				end: span.endTimeUnixNano,
-				status: span.status,
-			},
-			{
-				traceId: TRACE.traceId,
-				spanId: TRACE.spanId,
-				name: "GET /checkout/health",
-				kind: 3,
-				start: "1761436800000000000",
-				end: "1761436800120000000",
-				status: { code: 1 },
-			},
-		)
-		assert.deepStrictEqual(attrs(span.attributes), {
-			"url.full": { stringValue: "https://api.example.com/checkout/health" },
-			"http.request.method": { stringValue: "GET" },
-			"server.address": { stringValue: "api.example.com" },
-			"server.port": { intValue: "443" },
-			"network.transport": { stringValue: "tcp" },
-			"maple.uptime.kind": { stringValue: "http" },
-			"maple.uptime.ok": { boolValue: true },
-			"http.response.status_code": { intValue: "200" },
-		})
+it("toOtlpSpan", () => {
+	// an ok HTTP check is a CLIENT span with the traceparent ids and semconv attributes
+	const span = toOtlpSpan(check())
+	assert.deepStrictEqual(
+		{
+			traceId: span.traceId,
+			spanId: span.spanId,
+			name: span.name,
+			kind: span.kind,
+			start: span.startTimeUnixNano,
+			end: span.endTimeUnixNano,
+			status: span.status,
+		},
+		{
+			traceId: TRACE.traceId,
+			spanId: TRACE.spanId,
+			name: "GET /checkout/health",
+			kind: 3,
+			start: "1761436800000000000",
+			end: "1761436800120000000",
+			status: { code: 1 },
+		},
+	)
+	assert.deepStrictEqual(attrs(span.attributes), {
+		"url.full": { stringValue: "https://api.example.com/checkout/health" },
+		"http.request.method": { stringValue: "GET" },
+		"server.address": { stringValue: "api.example.com" },
+		"server.port": { intValue: "443" },
+		"network.transport": { stringValue: "tcp" },
+		"maple.uptime.kind": { stringValue: "http" },
+		"maple.uptime.ok": { boolValue: true },
+		"http.response.status_code": { intValue: "200" },
 	})
 
-	it("exports a multi-step check's steps as child spans of the check span", () => {
-		const multistep = check({
-			outcome: {
-				...failed(90, "assertion", "Step 2 (Orders): Status 500, expected 2xx", 500),
-				steps: [
-					{
-						name: "Log in",
-						method: "POST",
-						url: "https://api.example.com/login?token=secret",
-						spanId: "1111111111111111",
-						startedAtMs: 1_761_436_800_000,
-						endedAtMs: 1_761_436_800_040,
-						outcome: succeeded(40, 200),
-					},
-					{
-						name: "Orders",
-						method: "GET",
-						url: "https://api.example.com/orders/{{order_id}}",
-						spanId: "2222222222222222",
-						startedAtMs: 1_761_436_800_040,
-						endedAtMs: 1_761_436_800_090,
-						outcome: failed(50, "assertion", "Status 500, expected 2xx", 500),
-					},
-				],
-			},
-		})
-		const [root, login, orders] = toOtlpSpans(multistep)
-		assert.deepStrictEqual(
-			[root?.parentSpanId, login?.parentSpanId, orders?.parentSpanId],
-			[undefined, TRACE.spanId, TRACE.spanId],
-		)
-		// The configured URL, not the one filled in from a response.
-		assert.deepStrictEqual([login?.name, orders?.name], ["POST /login", "GET /orders/{{order_id}}"])
-		assert.deepStrictEqual(attrs(login?.attributes ?? [])["url.full"], {
-			stringValue: "https://api.example.com/login",
-		})
-		assert.deepStrictEqual(orders?.status, { code: 2, message: "Status 500, expected 2xx" })
-		assert.deepStrictEqual(attrs(orders?.attributes ?? [])["maple.uptime.step.index"], { intValue: "2" })
+	// exports a multi-step check's steps as child spans of the check span
+	const multistep = check({
+		outcome: {
+			...failed(90, "assertion", "Step 2 (Orders): Status 500, expected 2xx", 500),
+			steps: [
+				{
+					name: "Log in",
+					method: "POST",
+					url: "https://api.example.com/login?token=secret",
+					spanId: "1111111111111111",
+					startedAtMs: 1_761_436_800_000,
+					endedAtMs: 1_761_436_800_040,
+					outcome: succeeded(40, 200),
+				},
+				{
+					name: "Orders",
+					method: "GET",
+					url: "https://api.example.com/orders/{{order_id}}",
+					spanId: "2222222222222222",
+					startedAtMs: 1_761_436_800_040,
+					endedAtMs: 1_761_436_800_090,
+					outcome: failed(50, "assertion", "Status 500, expected 2xx", 500),
+				},
+			],
+		},
 	})
+	const [root, login, orders] = toOtlpSpans(multistep)
+	assert.deepStrictEqual(
+		[root?.parentSpanId, login?.parentSpanId, orders?.parentSpanId],
+		[undefined, TRACE.spanId, TRACE.spanId],
+	)
+	// The configured URL, not the one filled in from a response.
+	assert.deepStrictEqual([login?.name, orders?.name], ["POST /login", "GET /orders/{{order_id}}"])
+	assert.deepStrictEqual(attrs(login?.attributes ?? [])["url.full"], {
+		stringValue: "https://api.example.com/login",
+	})
+	assert.deepStrictEqual(orders?.status, { code: 2, message: "Status 500, expected 2xx" })
+	assert.deepStrictEqual(attrs(orders?.attributes ?? [])["maple.uptime.step.index"], { intValue: "2" })
 
-	it("records url.full without the query or fragment, which may carry credentials", () => {
-		const monitor = mkUptimeTarget({
-			config: httpConfig({ url: "https://api.example.com:8443/health?token=s3cret&x=1#frag" }),
-		})
-		const attributes = attrs(toOtlpSpan(check({ monitor })).attributes)
-		assert.deepStrictEqual(attributes["url.full"], { stringValue: "https://api.example.com:8443/health" })
-		assert.deepStrictEqual(attributes["server.port"], { intValue: "8443" })
+	// records url.full without the query or fragment, which may carry credentials
+	const monitor = mkUptimeTarget({
+		config: httpConfig({ url: "https://api.example.com:8443/health?token=s3cret&x=1#frag" }),
 	})
+	const attributes = attrs(toOtlpSpan(check({ monitor })).attributes)
+	assert.deepStrictEqual(attributes["url.full"], { stringValue: "https://api.example.com:8443/health" })
+	assert.deepStrictEqual(attributes["server.port"], { intValue: "8443" })
 })
 
 describe("encodeTraceExport", () => {

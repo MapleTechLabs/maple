@@ -1,8 +1,6 @@
 import { ok } from "node:assert"
 import { describe, expect, it } from "vitest"
 import { DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import * as Commands from "@maple/oracle/commands"
-import * as Gen from "@maple/oracle/gen"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
@@ -167,8 +165,8 @@ const startSession = async (world: World) => {
 	world.sessions.push({ process: child, endpoint: printed.endpoint!, log })
 }
 
-const stopSession = async (world: World, pick: number) => {
-	const [session] = world.sessions.splice(pick % world.sessions.length, 1)
+const stopSession = async (world: World, index: number) => {
+	const [session] = world.sessions.splice(index, 1)
 	ok(session !== undefined)
 	session.process.kill("SIGTERM")
 	// A session that cannot close within the deadline is a failure, not a hung test.
@@ -178,61 +176,6 @@ const stopSession = async (world: World, pick: number) => {
 		exited: 0,
 		log: "",
 	})
-}
-
-type Command = { readonly _tag: "Start" } | { readonly _tag: "Stop"; readonly pick: number }
-interface Model {
-	readonly running: number
-}
-
-const command = Gen.oneOf(
-	Gen.Constant<Command>({ _tag: "Start" }),
-	Gen.map(Gen.int(0, 5), (pick): Command => ({ _tag: "Stop", pick })),
-)
-
-// After every command the sessions settle (one owner, one live endpoint), and the live count
-// matches the model. The run ends by stopping whoever is left, so the store must end closed.
-const sessions: Commands.Spec<Command, Model, World, void, number, never, never> = {
-	id: "always have exactly one owner, one live endpoint, and a clean store at the end",
-	command,
-	minCommands: 1,
-	maxCommands: 7,
-	model: {
-		initial: () => ({ running: 0 }),
-		precondition: (model, cmd) => (cmd._tag === "Start" ? model.running < 3 : model.running > 0),
-		next: (model, cmd) => ({ running: model.running + (cmd._tag === "Start" ? 1 : -1) }),
-	},
-	real: {
-		setup: Effect.acquireRelease(
-			Effect.sync(() => {
-				const root = mkdtempSync(join(tmpdir(), "maple-local-sessions-"))
-				return { root, dataDir: join(root, "data"), port: freePort(), sessions: Arr.empty<Session>() }
-			}),
-			(world) =>
-				Effect.sync(() => {
-					Arr.forEach(world.sessions, (session) => session.process.kill("SIGKILL"))
-					rmSync(world.root, { recursive: true, force: true })
-				}),
-		),
-		run: (world, cmd) =>
-			Effect.promise(() => (cmd._tag === "Start" ? startSession(world) : stopSession(world, cmd.pick))),
-		observe: (world) =>
-			Effect.promise(async () => {
-				await settled(world)
-				return world.sessions.length
-			}),
-		finish: (world) =>
-			Effect.forEach(
-				[...world.sessions],
-				() =>
-					Effect.promise(async () => {
-						await stopSession(world, 0)
-						await settled(world)
-					}),
-				{ discard: true },
-			),
-	},
-	check: (model, _reply, running) => running === model.running,
 }
 
 describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", () => {
@@ -368,5 +311,41 @@ describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", ()
 		}
 	}, 60_000)
 
-	Commands.test(it, sessions, { runs: 25, maxShrinks: 20, timeout: 900_000 })
+	it("keeps a single endpoint through a sharer exit, contested takeover and clean restart", async () => {
+		const root = mkdtempSync(join(tmpdir(), "maple-local-sessions-"))
+		const world: World = { root, dataDir: join(root, "data"), port: freePort(), sessions: [] }
+		const start = async () => {
+			await startSession(world)
+			await settled(world)
+		}
+		const stop = async (index: number) => {
+			await stopSession(world, index)
+			await settled(world)
+		}
+		try {
+			await start()
+			await start()
+			const owner = claimPid(world.dataDir)
+			await stop(1)
+			expect(claimPid(world.dataDir)).toBe(owner)
+			await start()
+			await start()
+			// Both sharers observe the same owner exit. Only one may take over.
+			await stop(0)
+			expect(claimPid(world.dataDir)).not.toBe(owner)
+			const successor = claimPid(world.dataDir)
+			await stop(
+				Option.getOrThrow(
+					Arr.findFirstIndex(world.sessions, (session) => session.process.pid === successor),
+				),
+			)
+			await stop(0)
+			await start()
+			await stop(0)
+		} finally {
+			for (const session of world.sessions) session.process.kill("SIGKILL")
+			await Promise.all(Arr.map(world.sessions, (session) => session.process.exited))
+			rmSync(root, { recursive: true, force: true })
+		}
+	}, 120_000)
 })

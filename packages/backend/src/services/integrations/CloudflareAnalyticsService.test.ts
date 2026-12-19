@@ -704,20 +704,18 @@ const flattenOtlp = (calls: ReadonlyArray<OtlpCall>): FlatMetric[] => {
 	return out
 }
 
-describe("hasAnalyticsScopes", () => {
-	it("requires every analytics scope", () => {
-		assert.isTrue(hasAnalyticsScopes(ANALYTICS_SCOPE))
-		assert.isFalse(hasAnalyticsScopes("account-settings.read workers-scripts.read"))
-		assert.isFalse(hasAnalyticsScopes(""))
-	})
+it("hasAnalyticsScopes", () => {
+	// requires every analytics scope
+	assert.isTrue(hasAnalyticsScopes(ANALYTICS_SCOPE))
+	assert.isFalse(hasAnalyticsScopes("account-settings.read workers-scripts.read"))
+	assert.isFalse(hasAnalyticsScopes(""))
 
-	it("is not satisfied by zone.read alone — zone analytics needs analytics.read", () => {
-		// Regression: zone.read lists zones but does NOT authorize httpRequestsAdaptiveGroups, so a
-		// token with account+zone read but no analytics.read polled workers fine while every zone
-		// query was rejected "not authorized". Such a token must read as not analytics-capable.
-		assert.isFalse(hasAnalyticsScopes("account-analytics.read zone.read"))
-		assert.isTrue(hasAnalyticsScopes("account-analytics.read analytics.read zone.read"))
-	})
+	// is not satisfied by zone.read alone — zone analytics needs analytics.read
+	// Regression: zone.read lists zones but does NOT authorize httpRequestsAdaptiveGroups, so a
+	// token with account+zone read but no analytics.read polled workers fine while every zone
+	// query was rejected "not authorized". Such a token must read as not analytics-capable.
+	assert.isFalse(hasAnalyticsScopes("account-analytics.read zone.read"))
+	assert.isTrue(hasAnalyticsScopes("account-analytics.read analytics.read zone.read"))
 })
 
 describe("CloudflareAnalyticsService", () => {
@@ -2085,58 +2083,58 @@ describe("CloudflareAnalyticsService", () => {
 
 	it.effect(
 		"getIntegrationStatus merges the OAuth connection with analytics state for a connected org",
-		() => {
-			const testDb = freshDb()
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* seedConnection()
-				yield* seedStateRow({
-					dataset: "http_requests",
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					lastSuccessAt: T0 - 5 * MIN,
-					watermarkAt: T0 - 15 * MIN,
-				})
-				yield* seedStateRow({
-					dataset: "workers_invocations",
-					lastError: "boom",
-					lastErrorAt: T0,
-				})
-				const service = yield* CloudflareAnalyticsService
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.isTrue(status.connected)
-				assert.strictEqual(status.accountId, ACCOUNT_ID)
-				assert.strictEqual(status.accountName, "Test Account")
-				assert.strictEqual(status.connectedByUserId, "user_1")
-				assert.strictEqual(status.scope, ANALYTICS_SCOPE)
-				// Full analytics scope → the card unlocks the analytics UI.
-				assert.isTrue(status.analyticsCapable)
-				assert.strictEqual(status.zones.length, 1)
-				assert.strictEqual(status.zones[0]?.id, ZONE_ID)
-				assert.strictEqual(status.zones[0]?.name, ZONE_NAME)
-				assert.strictEqual(status.zones[0]?.lastSyncedAt, T0 - 5 * MIN)
-				assert.strictEqual(status.workers?.lastError, "boom")
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		},
-	)
-
-	it.effect(
-		"getIntegrationStatus reports analyticsCapable=false and null workers for a scope-limited token",
-		() => {
-			const testDb = freshDb()
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				// Connected, but the token lacks analytics.read — connected yet not analytics-capable,
-				// and with no workers state row the workers block maps to null.
-				yield* seedConnection("account-settings.read workers-scripts.read")
-				const service = yield* CloudflareAnalyticsService
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.isTrue(status.connected)
-				assert.isFalse(status.analyticsCapable)
-				assert.deepStrictEqual(status.zones, [])
-				assert.strictEqual(status.workers, null)
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		},
+		() =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					const captured: CapturedIngest[] = []
+					yield* Effect.gen(function* () {
+						yield* seedConnection()
+						yield* seedStateRow({
+							dataset: "http_requests",
+							zoneId: ZONE_ID,
+							zoneName: ZONE_NAME,
+							lastSuccessAt: T0 - 5 * MIN,
+							watermarkAt: T0 - 15 * MIN,
+						})
+						yield* seedStateRow({
+							dataset: "workers_invocations",
+							lastError: "boom",
+							lastErrorAt: T0,
+						})
+						const service = yield* CloudflareAnalyticsService
+						const status = yield* service.getIntegrationStatus(ORG)
+						assert.isTrue(status.connected)
+						assert.strictEqual(status.accountId, ACCOUNT_ID)
+						assert.strictEqual(status.accountName, "Test Account")
+						assert.strictEqual(status.connectedByUserId, "user_1")
+						assert.strictEqual(status.scope, ANALYTICS_SCOPE)
+						// Full analytics scope → the card unlocks the analytics UI.
+						assert.isTrue(status.analyticsCapable)
+						assert.strictEqual(status.zones.length, 1)
+						assert.strictEqual(status.zones[0]?.id, ZONE_ID)
+						assert.strictEqual(status.zones[0]?.name, ZONE_NAME)
+						assert.strictEqual(status.zones[0]?.lastSyncedAt, T0 - 5 * MIN)
+						assert.strictEqual(status.workers?.lastError, "boom")
+					}).pipe(Effect.provide(makeLayer(testDb, captured)))
+				}
+				{
+					// getIntegrationStatus reports analyticsCapable=false and null workers for a scope-limited token
+					const testDb = freshDb()
+					const captured: CapturedIngest[] = []
+					yield* Effect.gen(function* () {
+						// Connected, but the token lacks analytics.read — connected yet not analytics-capable,
+						// and with no workers state row the workers block maps to null.
+						yield* seedConnection("account-settings.read workers-scripts.read")
+						const service = yield* CloudflareAnalyticsService
+						const status = yield* service.getIntegrationStatus(ORG)
+						assert.isTrue(status.connected)
+						assert.isFalse(status.analyticsCapable)
+						assert.deepStrictEqual(status.zones, [])
+						assert.strictEqual(status.workers, null)
+					}).pipe(Effect.provide(makeLayer(testDb, captured)))
+				}
+			}),
 	)
 
 	it.effect("getUsage folds warehouse rows into per-service usage", () => {

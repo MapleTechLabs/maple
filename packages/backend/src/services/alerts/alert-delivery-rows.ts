@@ -64,8 +64,13 @@ export const acknowledgeDeliveryEventRow = (
 	destinationId: AlertDestinationId,
 	nowMs: number,
 	id: string,
-): AlertDeliveryEventRow =>
-	queuedDeliveryEventRow({
+	// A person's re-ack has a unique event time, even while the clock is fixed.
+	// A later page needs its own acknowledgement identified by its landing time.
+	transitionAt?: number,
+): AlertDeliveryEventRow => {
+	// Late-page retries and user actions can share a millisecond, but must never deduplicate each other.
+	const key = makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", transitionAt ?? nowMs)
+	return queuedDeliveryEventRow({
 		id,
 		orgId: incident.orgId,
 		incidentId: incident.id,
@@ -87,9 +92,10 @@ export const acknowledgeDeliveryEventRow = (
 			},
 		},
 		scheduledAt: nowMs,
-		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", nowMs),
+		deliveryKey: transitionAt === undefined ? key : `${key}:transition`,
 		attemptNumber: 1,
 	})
+}
 
 /**
  * The all-clear owed to a destination whose page landed after `incident` resolved. `payload` is the

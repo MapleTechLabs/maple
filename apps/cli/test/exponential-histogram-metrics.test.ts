@@ -365,38 +365,33 @@ describeWithChdb("exponential histogram metrics", () => {
 		expect(valueOf("org_delta", "avg")).toEqual([7.95])
 		expect(valueOf("org_delta", "min")).toEqual([1.5])
 		expect(valueOf("org_delta", "max")).toEqual([24])
-	})
 
-	test("percentiles interpolate on the logarithm inside the bucket the rank falls in", () => {
+		// percentiles interpolate on the logarithm inside the bucket the rank falls in
 		// rank 5 of 10 is 2 of 4 into (4..8]: 2^(2 + 0.5). rank 7.5 is 0.5 of 2 into (8..16]: 2^(3 + 0.25).
 		expect(only("org_delta", "p50")).toBeCloseTo(2 ** 2.5, 9)
 		expect(only("org_delta", "p75")).toBeCloseTo(2 ** 3.25, 9)
 		// rank 9 is the last of (8..16], its upper edge.
 		expect(only("org_delta", "p90")).toBeCloseTo(16, 9)
-	})
 
-	test("an estimate never leaves the recorded min and max", () => {
+		// an estimate never leaves the recorded min and max
 		// rank 9.9 is 0.9 into (16..32], 2^4.9, and nothing above 24 was recorded.
 		expect(valueOf("org_delta", "p99")).toEqual([24])
 		expect(only("org_no_extrema", "p99")).toBeCloseTo(2 ** 4.9, 9)
-	})
 
-	test("a cumulative exponential histogram reports what the window observed, not its running total", () => {
+		// a cumulative exponential histogram reports what the window observed, not its running total
 		for (const aggregation of ["count", "sum", "avg", "p50", "p75", "p99"] as const) {
 			expect(valueOf("org_cumulative", aggregation)).toEqual(valueOf("org_delta", aggregation))
 			expect(valueOf("org_fresh", aggregation)).toEqual(valueOf("org_delta", aggregation))
 		}
-	})
 
-	test("a restart counts the new process from zero", () => {
+		// a restart counts the new process from zero
 		// 8 of the 10 observations were exported: the two 6s at 0:21 and 0:22 died with the process.
 		expect(valueOf("org_restart", "count")).toEqual([8])
 		expect(valueOf("org_restart", "sum")).toEqual([67.5])
 		// Buckets hold 1, 2, 2, 2, 1; rank 6 is 0.5 of 2 into (8..16].
 		expect(only("org_restart", "p75")).toBeCloseTo(2 ** 3.5, 9)
-	})
 
-	test("negative buckets are walked from the largest magnitude, through zero, to the positive ones", () => {
+		// negative buckets are walked from the largest magnitude, through zero, to the positive ones
 		expect(valueOf("org_signed", "count")).toEqual([10])
 		expect(valueOf("org_signed", "sum")).toEqual([-75])
 		// rank 5 is 2 of 5 into [-8..-4), from its far edge: -2^(3 - 0.4). rank 7.5 is 4.5 of 5 into it.
@@ -411,121 +406,117 @@ describeWithChdb("exponential histogram metrics", () => {
 	test("a histogram of zeros has percentiles of zero", () => {
 		expect(valueOf("org_zeros", "p50")).toEqual([0])
 		expect(valueOf("org_zeros", "p99")).toEqual([0])
-	})
 
-	test("a lower scale inside one accumulation is subtracted at the new scale", () => {
+		// a lower scale inside one accumulation is subtracted at the new scale
 		// 0:10 adds 2 and 1 to the halves of (2..4]; 0:20, now at scale 0, adds 1 there and 1 in (16..32].
 		expect(valueOf("org_rescale", "count")).toEqual([5])
 		expect(valueOf("org_rescale", "sum")).toEqual([32])
 		// (2..4] holds 4 and (16..32] holds 1: rank 2.5 is 0.625 into the first, rank 4.75 is 0.75 into the last.
 		expect(only("org_rescale", "p50")).toBeCloseTo(2 ** 1.625, 9)
 		expect(only("org_rescale", "p95")).toBeCloseTo(2 ** 4.75, 9)
-	})
 
-	test("a higher scale inside one accumulation is subtracted at the old scale", () => {
+		// a higher scale inside one accumulation is subtracted at the old scale
 		// (2..4] went from 4 to 6: rank 1 of 2 is 0.5 into it.
 		expect(valueOf("org_scale_up", "count")).toEqual([2])
 		expect(only("org_scale_up", "p50")).toBeCloseTo(2 ** 1.5, 9)
-	})
 
-	test("an empty previous sample does not decide the resolution", () => {
+		// an empty previous sample does not decide the resolution
 		// Buckets (2^1.25..2^1.5] and (2^1.75..4] hold 2 each: rank 3 is 0.5 into the second.
 		expect(only("org_empty_first", "p75")).toBeCloseTo(2 ** 1.875, 9)
-	})
 
-	test("a series that adds no observations does not coarsen the others", () => {
+		// a series that adds no observations does not coarsen the others
 		expect(valueOf("org_idle_coarse", "count")).toEqual([4])
 		expect(only("org_idle_coarse", "p75")).toBeCloseTo(2 ** 1.875, 9)
-	})
 
-	test("a bucket that shrinks without a restart adds nothing", () => {
+		// a bucket that shrinks without a restart adds nothing
 		// (2..4] lost one and (4..8] gained four: rank 2 of those four is 0.5 into (4..8].
 		expect(only("org_decrease", "p50")).toBeCloseTo(2 ** 2.5, 9)
-	})
 
-	test("samples too far apart to be one distribution add no buckets", () => {
+		// samples too far apart to be one distribution add no buckets
 		expect(valueOf("org_far_apart", "count")).toEqual([2])
 		expect(valueOf("org_far_apart", "p50")).toEqual([])
 	})
 
 	test("series at different scales merge at the lowest one", () => {
-		// The api's 2.5 and 3.5 fall in (2..4] with the worker's 3; its 12 is alone in (8..16].
-		expect(valueOf("org_mixed", "count")).toEqual([4])
-		expect(only("org_mixed", "p50")).toBeCloseTo(2 ** (1 + 2 / 3), 9)
-		// On its own the api keeps quarter-power buckets: rank 1 of 2 is the upper edge of (2^1.25..2^1.5].
-		const points = firstMinute("org_mixed", "p50", { groupByService: true })
-		expect(Arr.map(points, (p) => p.group)).toEqual(["api", "worker"])
-		expect(points[0]?.value).toBeCloseTo(2 ** 1.5, 9)
-		expect(points[1]?.value).toBeCloseTo(2 ** 2, 9)
-	})
+		{
+			// The api's 2.5 and 3.5 fall in (2..4] with the worker's 3; its 12 is alone in (8..16].
+			expect(valueOf("org_mixed", "count")).toEqual([4])
+			expect(only("org_mixed", "p50")).toBeCloseTo(2 ** (1 + 2 / 3), 9)
+			// On its own the api keeps quarter-power buckets: rank 1 of 2 is the upper edge of (2^1.25..2^1.5].
+			const points = firstMinute("org_mixed", "p50", { groupByService: true })
+			expect(Arr.map(points, (p) => p.group)).toEqual(["api", "worker"])
+			expect(points[0]?.value).toBeCloseTo(2 ** 1.5, 9)
+			expect(points[1]?.value).toBeCloseTo(2 ** 2, 9)
+		}
+		{
+			// groups keep their own distribution
+			const points = firstMinute("org_grouped", "p50", { groupByAttributeKey: "route" })
+			// Both of a route's observations share a bucket; the recorded extrema pin them down.
+			expect(Arr.map(points, (p) => [p.group, p.value])).toEqual([
+				["/a", 3],
+				["/b", 24],
+			])
+		}
 
-	test("groups keep their own distribution", () => {
-		const points = firstMinute("org_grouped", "p50", { groupByAttributeKey: "route" })
-		// Both of a route's observations share a bucket; the recorded extrema pin them down.
-		expect(Arr.map(points, (p) => [p.group, p.value])).toEqual([
-			["/a", 3],
-			["/b", 24],
-		])
-	})
-
-	test("a histogram without buckets has an average but no percentile", () => {
+		// a histogram without buckets has an average but no percentile
 		expect(valueOf("org_no_buckets", "avg")).toEqual([10])
 		expect(valueOf("org_no_buckets", "p50")).toEqual([])
-	})
 
-	test("an alert window reads the whole range as one bucket", () => {
-		const points = firstMinute("org_cumulative", "p50", {
-			fromMs: 7 * SECOND_MS,
-			toMs: 47 * SECOND_MS,
-			wholeRange: true,
-			lookbackSeconds: 30,
-		})
-		// Exports at 0:10 to 0:40 carry the eight observations up to 0:32 (the window end is exclusive):
-		// (1..2] 1, (2..4] 2, (4..8] 4, (8..16] 1. Rank 4 is 0.25 into (4..8].
-		expect(Arr.map(points, (p) => p.dataPoints)).toEqual([8])
-		expect(points[0]?.value).toBeCloseTo(2 ** 2.25, 9)
-	})
-
-	test("the catalog sparkline of a cumulative histogram plots the window, not the running total", () => {
-		const sparkline = (org: string) =>
-			querySparkline(db, {
-				org,
-				metric: METRIC,
-				metricType: "exponential_histogram",
-				fromMs: 0,
-				toMs: 5 * MINUTE_MS,
-				bucketSeconds: 60,
+		{
+			// an alert window reads the whole range as one bucket
+			const points = firstMinute("org_cumulative", "p50", {
+				fromMs: 7 * SECOND_MS,
+				toMs: 47 * SECOND_MS,
+				wholeRange: true,
+				lookbackSeconds: 30,
 			})
-		// All ten observations are in the first minute; later minutes observed nothing.
-		expect(sparkline("org_cumulative")).toEqual([[0, 7.95, 79.5, 10]])
-		expect(sparkline("org_cumulative")).toEqual(sparkline("org_delta"))
-	})
-
-	test("the per-service table of a cumulative histogram agrees with the chart", () => {
-		const range = { org: "org_services", metric: METRIC, fromMs: 0, toMs: 5 * MINUTE_MS }
-		const table = queryBreakdown(db, {
-			...range,
-			metricType: "exponential_histogram",
-			options: { lookbackSeconds: 60 },
-		})
-		expect(table).toEqual([
-			["api", 7.95, 79.5, 10],
-			["worker", 200, 600, 3],
-		])
-		for (const [aggregation, column] of [
-			["sum", 2],
-			["count", 3],
-		] as const) {
-			const chart = queryHistogram(db, {
+			// Exports at 0:10 to 0:40 carry the eight observations up to 0:32 (the window end is exclusive):
+			// (1..2] 1, (2..4] 2, (4..8] 4, (8..16] 1. Rank 4 is 0.25 into (4..8].
+			expect(Arr.map(points, (p) => p.dataPoints)).toEqual([8])
+			expect(points[0]?.value).toBeCloseTo(2 ** 2.25, 9)
+		}
+		{
+			// the catalog sparkline of a cumulative histogram plots the window, not the running total
+			const sparkline = (org: string) =>
+				querySparkline(db, {
+					org,
+					metric: METRIC,
+					metricType: "exponential_histogram",
+					fromMs: 0,
+					toMs: 5 * MINUTE_MS,
+					bucketSeconds: 60,
+				})
+			// All ten observations are in the first minute; later minutes observed nothing.
+			expect(sparkline("org_cumulative")).toEqual([[0, 7.95, 79.5, 10]])
+			expect(sparkline("org_cumulative")).toEqual(sparkline("org_delta"))
+		}
+		{
+			// the per-service table of a cumulative histogram agrees with the chart
+			const range = { org: "org_services", metric: METRIC, fromMs: 0, toMs: 5 * MINUTE_MS }
+			const table = queryBreakdown(db, {
 				...range,
 				metricType: "exponential_histogram",
-				aggregation,
-				bucketSeconds: 60,
-				groupByService: true,
+				options: { lookbackSeconds: 60 },
 			})
-			for (const row of table) {
-				const charted = Arr.filter(chart, (p) => p.group === row[0])
-				expect(Arr.reduce(charted, 0, (total, p) => total + p.value)).toBe(row[column])
+			expect(table).toEqual([
+				["api", 7.95, 79.5, 10],
+				["worker", 200, 600, 3],
+			])
+			for (const [aggregation, column] of [
+				["sum", 2],
+				["count", 3],
+			] as const) {
+				const chart = queryHistogram(db, {
+					...range,
+					metricType: "exponential_histogram",
+					aggregation,
+					bucketSeconds: 60,
+					groupByService: true,
+				})
+				for (const row of table) {
+					const charted = Arr.filter(chart, (p) => p.group === row[0])
+					expect(Arr.reduce(charted, 0, (total, p) => total + p.value)).toBe(row[column])
+				}
 			}
 		}
 	})
@@ -555,9 +546,8 @@ describeWithChdb("exponential histogram metrics", () => {
 				expect(randomQuery("org_random_cumulative", aggregation, bucketSeconds)).toEqual(delta)
 			}
 		}
-	})
 
-	test("a bucket counts exactly the observations exported in it, through scale changes and restarts", () => {
+		// a bucket counts exactly the observations exported in it, through scale changes and restarts
 		for (const world of [RANDOM_EXTREMA, RANDOM_RESCALED]) {
 			const org = world[0]?.org ?? ""
 			for (const bucketSeconds of [60, 300]) {
@@ -576,9 +566,8 @@ describeWithChdb("exponential histogram metrics", () => {
 				}
 			}
 		}
-	})
 
-	test("a percentile lands in the bucket the true percentile is in", () => {
+		// a percentile lands in the bucket the true percentile is in
 		// By tier, series at different scales merge; by instance, one series changes scale as it goes.
 		for (const [world, groupBy] of [
 			[RANDOM_EXTREMA, "tier"],

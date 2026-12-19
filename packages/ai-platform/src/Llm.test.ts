@@ -363,22 +363,20 @@ describe("resolveSecurityAuditDiscoveryFallback", () => {
 	})
 })
 
-describe("resolveReviewModel", () => {
-	it("runs on the organization's pick ahead of the deployment override", () => {
-		const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
-		expect(resolveReviewModel(env, undefined, Option.some("xiaomi/mimo-v2.6-pro")).name).toBe(
-			"xiaomi/mimo-v2.6-pro",
-		)
-		expect(resolveReviewModel(env).name).toBe("anthropic/claude-sonnet-5")
-	})
+it("resolveReviewModel", () => {
+	// runs on the organization's pick ahead of the deployment override
+	const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
+	expect
+		.soft(resolveReviewModel(env, undefined, Option.some("xiaomi/mimo-v2.6-pro")).name)
+		.toBe("xiaomi/mimo-v2.6-pro")
+	expect.soft(resolveReviewModel(env).name).toBe("anthropic/claude-sonnet-5")
 
-	it("knows the window of every model an organization can pick", () => {
-		for (const { id } of PR_REVIEW_MODELS) {
-			expect(
-				resolveReviewModel(openRouterEnv, undefined, Option.some(id)).limits.context,
-			).toBeGreaterThan(128_000)
-		}
-	})
+	// knows the window of every model an organization can pick
+	for (const { id } of PR_REVIEW_MODELS) {
+		expect
+			.soft(resolveReviewModel(openRouterEnv, undefined, Option.some(id)).limits.context)
+			.toBeGreaterThan(128_000)
+	}
 })
 
 /**

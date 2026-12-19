@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
@@ -103,8 +103,9 @@ const decode = <S extends Schema.Codec<unknown, unknown>>(schema: S, result: Mcp
 
 const DENIED = Policy.denialFor("slos:manage").message
 
-describe("create_slo", () => {
-	it("is refused for a member who is not an admin or engineer", async () => {
+it("create_slo", async () => {
+	{
+		// is refused for a member who is not an admin or engineer
 		const result = await runToolDirect(member, "create_slo", {
 			name: "Member SLO",
 			service: "checkout",
@@ -113,9 +114,9 @@ describe("create_slo", () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain(DENIED)
-	})
-
-	it("creates an availability SLO with its burn-rate alert on, and points at inspect_slo", async () => {
+	}
+	{
+		// creates an availability SLO with its burn-rate alert on, and points at inspect_slo
 		const result = await runToolDirect(admin, "create_slo", {
 			name: "Checkout availability",
 			service_name: "checkout",
@@ -138,9 +139,9 @@ describe("create_slo", () => {
 		})
 		expect(output.slo.alerting.alertRuleId).not.toBeNull()
 		expect(markdown(result)).toContain('inspect_slo slo="Checkout availability"')
-	})
-
-	it("creates a latency SLO on a threshold from the ladder", async () => {
+	}
+	{
+		// creates a latency SLO on a threshold from the ladder
 		const output = decode(
 			SloMutationOutput,
 			await runToolDirect(admin, "create_slo", {
@@ -153,9 +154,9 @@ describe("create_slo", () => {
 			}),
 		)
 		expect(output.slo).toMatchObject({ sliKind: "latency", latencyThresholdMs: 500, windowDays: 7 })
-	})
-
-	it("names the latency threshold it needs, and the window days it accepts", async () => {
+	}
+	{
+		// names the latency threshold it needs, and the window days it accepts
 		const missing = await runToolDirect(admin, "create_slo", {
 			name: "No threshold",
 			service: "search",
@@ -184,9 +185,9 @@ describe("create_slo", () => {
 		})
 		expect(badWindow.isError).toBe(true)
 		expect(markdown(badWindow)).toContain("window_days must be 7, 28 or 30")
-	})
-
-	it("refuses a target outside 50 to 99.999 and an unknown destination as bad input", async () => {
+	}
+	{
+		// refuses a target outside 50 to 99.999 and an unknown destination as bad input
 		const target = await runToolDirect(admin, "create_slo", {
 			name: "Too strict",
 			service: "checkout",
@@ -205,11 +206,12 @@ describe("create_slo", () => {
 		})
 		expect(destination.isError).toBe(true)
 		expect(markdown(destination)).toContain("Unknown alert destination")
-	})
+	}
 })
 
-describe("list_slos", () => {
-	it("still lists every SLO's config when the status read fails, and says what to do next", async () => {
+it("list_slos", async () => {
+	{
+		// still lists every SLO's config when the status read fails, and says what to do next
 		failStatusReads = true
 		const result = await runToolDirect(member, "list_slos", {}).finally(() => {
 			failStatusReads = false
@@ -220,9 +222,9 @@ describe("list_slos", () => {
 			expect(row).toMatchObject({ sli: null, budgetRemaining: null, burning: null })
 			expect(row.statusError).toContain("inspect_slo")
 		}
-	})
-
-	it("puts the burning SLO first with its SLI, budget left and worst burn", async () => {
+	}
+	{
+		// puts the burning SLO first with its SLI, budget left and worst burn
 		const result = await runToolDirect(member, "list_slos", {})
 		const output = decode(ListSlosOutput, result)
 		expect(Arr.map(output.slos, (row) => row.name)).toEqual(["Checkout availability", "Search latency"])
@@ -237,76 +239,75 @@ describe("list_slos", () => {
 		expect(checkout?.worstBurnRate).toBeCloseTo(20)
 		expect(search).toMatchObject({ burning: null, worstBurnRate: 0, budgetRemaining: 1 })
 		expect(markdown(result)).toContain('inspect_slo slo="Checkout availability"')
-	})
-
-	it("filters by service", async () => {
+	}
+	{
+		// filters by service
 		const output = decode(ListSlosOutput, await runToolDirect(member, "list_slos", { service: "search" }))
 		expect(Arr.map(output.slos, (row) => row.name)).toEqual(["Search latency"])
 		expect(output.serviceFilter).toBe("search")
-	})
+	}
 })
 
-describe("inspect_slo", () => {
-	it("shows each burn window, the breaching tiers and the rule's incidents as the next call", async () => {
-		const result = await runToolDirect(member, "inspect_slo", { slo: "Checkout availability" })
-		const output = decode(InspectSloOutput, result)
-		expect(Arr.map(output.status.burnWindows, (window) => window.window)).toEqual([
-			"5m",
-			"30m",
-			"1h",
-			"2h",
-			"6h",
-			"24h",
-		])
-		for (const window of output.status.burnWindows) {
-			expect(window.total).toBe(window.windowMinutes * 1000)
-			expect(window.burnRate).toBeCloseTo(20)
-		}
-		expect(output.status.tiers).toMatchObject([
-			{ severity: "critical", factor: 14.4, longWindow: "1h", shortWindow: "5m", breached: true },
-			{ severity: "warning", factor: 6, longWindow: "6h", shortWindow: "30m", breached: true },
-			{ severity: "warning", factor: 3, longWindow: "24h", shortWindow: "2h", breached: true },
-		])
-		expect(output.status).toMatchObject({ total: 1_000_000, good: 999_500 })
-		expect(markdown(result)).toContain("The critical tier is breaching")
-		expect(markdown(result)).toContain(
-			`get_incident_timeline rule_id="${output.slo.alerting.alertRuleId ?? "missing"}"`,
-		)
-	})
+it("inspect_slo", async () => {
+	// shows each burn window, the breaching tiers and the rule's incidents as the next call
+	const result = await runToolDirect(member, "inspect_slo", { slo: "Checkout availability" })
+	const output = decode(InspectSloOutput, result)
+	expect(Arr.map(output.status.burnWindows, (window) => window.window)).toEqual([
+		"5m",
+		"30m",
+		"1h",
+		"2h",
+		"6h",
+		"24h",
+	])
+	for (const window of output.status.burnWindows) {
+		expect(window.total).toBe(window.windowMinutes * 1000)
+		expect(window.burnRate).toBeCloseTo(20)
+	}
+	expect(output.status.tiers).toMatchObject([
+		{ severity: "critical", factor: 14.4, longWindow: "1h", shortWindow: "5m", breached: true },
+		{ severity: "warning", factor: 6, longWindow: "6h", shortWindow: "30m", breached: true },
+		{ severity: "warning", factor: 3, longWindow: "24h", shortWindow: "2h", breached: true },
+	])
+	expect(output.status).toMatchObject({ total: 1_000_000, good: 999_500 })
+	expect(markdown(result)).toContain("The critical tier is breaching")
+	expect(markdown(result)).toContain(
+		`get_incident_timeline rule_id="${output.slo.alerting.alertRuleId ?? "missing"}"`,
+	)
 
-	it("finds an SLO by its id and says how to list them when nothing matches", async () => {
-		const listed = decode(ListSlosOutput, await runToolDirect(member, "list_slos", { service: "search" }))
-		const byId = decode(
-			InspectSloOutput,
-			await runToolDirect(member, "inspect_slo", { slo: listed.slos[0]?.id ?? "missing" }),
-		)
-		expect(byId.slo.name).toBe("Search latency")
-		expect(Arr.every(byId.status.tiers, (tier) => !tier.breached)).toBe(true)
+	// finds an SLO by its id and says how to list them when nothing matches
+	const listed = decode(ListSlosOutput, await runToolDirect(member, "list_slos", { service: "search" }))
+	const byId = decode(
+		InspectSloOutput,
+		await runToolDirect(member, "inspect_slo", { slo: listed.slos[0]?.id ?? "missing" }),
+	)
+	expect(byId.slo.name).toBe("Search latency")
+	expect(Arr.every(byId.status.tiers, (tier) => !tier.breached)).toBe(true)
 
-		// The incident tools hint at inspect_slo by the incident's rule id.
-		const byRule = decode(
-			InspectSloOutput,
-			await runToolDirect(member, "inspect_slo", { slo: byId.slo.alerting.alertRuleId ?? "missing" }),
-		)
-		expect(byRule.slo.id).toBe(byId.slo.id)
+	// The incident tools hint at inspect_slo by the incident's rule id.
+	const byRule = decode(
+		InspectSloOutput,
+		await runToolDirect(member, "inspect_slo", { slo: byId.slo.alerting.alertRuleId ?? "missing" }),
+	)
+	expect(byRule.slo.id).toBe(byId.slo.id)
 
-		const missing = await runToolDirect(member, "inspect_slo", { slo: "Nope" })
-		expect(missing.isError).toBe(true)
-		expect(markdown(missing)).toContain("list_slos")
-	})
+	const missing = await runToolDirect(member, "inspect_slo", { slo: "Nope" })
+	expect(missing.isError).toBe(true)
+	expect(markdown(missing)).toContain("list_slos")
 })
 
-describe("update_slo", () => {
-	it("is refused for a member", async () => {
+it("update_slo", async () => {
+	{
+		// is refused for a member
 		const result = await runToolDirect(member, "update_slo", {
 			slo: "Checkout availability",
 			target_percent: 99,
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain(DENIED)
-	})
-
-	it("silences the burn alert and changes the target, keeping the other fields", async () => {
+	}
+	{
+		// silences the burn alert and changes the target, keeping the other fields
 		const result = await runToolDirect(admin, "update_slo", {
 			slo: "Checkout availability",
 			alerting_enabled: false,
@@ -320,9 +321,9 @@ describe("update_slo", () => {
 			alerting: { enabled: false },
 		})
 		expect(markdown(result)).toContain("Burn-rate alerts are off")
-	})
-
-	it("changes a latency threshold alone and refuses one on an availability SLI", async () => {
+	}
+	{
+		// changes a latency threshold alone and refuses one on an availability SLI
 		const latency = decode(
 			SloMutationOutput,
 			await runToolDirect(admin, "update_slo", { slo: "Search latency", threshold_ms: 1000 }),
@@ -335,9 +336,9 @@ describe("update_slo", () => {
 		})
 		expect(availability.isError).toBe(true)
 		expect(markdown(availability)).toContain("threshold_ms applies to a latency SLI")
-	})
-
-	it("sets a description, and clear_description removes it", async () => {
+	}
+	{
+		// sets a description, and clear_description removes it
 		const described = decode(
 			SloMutationOutput,
 			await runToolDirect(admin, "update_slo", {
@@ -351,37 +352,36 @@ describe("update_slo", () => {
 			await runToolDirect(admin, "update_slo", { slo: "Search latency", clear_description: true }),
 		)
 		expect(cleared.slo.description).toBeNull()
-	})
+	}
 })
 
-describe("delete_slo", () => {
-	it("refuses a member outright, without asking them to confirm first", async () => {
-		const result = await runToolDirect(member, "delete_slo", { slo: "Search latency", confirm: false })
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain(DENIED)
-		expect(markdown(result)).not.toContain("confirm=true")
-	})
+it("delete_slo", async () => {
+	// refuses a member outright, without asking them to confirm first
+	const result = await runToolDirect(member, "delete_slo", { slo: "Search latency", confirm: false })
+	expect(result.isError).toBe(true)
+	expect(markdown(result)).toContain(DENIED)
+	expect(markdown(result)).not.toContain("confirm=true")
 
-	it("asks for confirmation, then deletes so the SLO no longer lists", async () => {
-		const unconfirmed = await runToolDirect(admin, "delete_slo", {
-			slo: "Search latency",
-			confirm: false,
-		})
-		expect(unconfirmed.isError).toBe(true)
-		expect(markdown(unconfirmed)).toContain("confirm=true")
-
-		const deleted = decode(
-			DeleteSloOutput,
-			await runToolDirect(admin, "delete_slo", { slo: "Search latency", confirm: true }),
-		)
-		expect(deleted).toMatchObject({ deleted: true, name: "Search latency" })
-		const listed = decode(ListSlosOutput, await runToolDirect(member, "list_slos", {}))
-		expect(Arr.map(listed.slos, (row) => row.name)).toEqual(["Checkout availability"])
+	// asks for confirmation, then deletes so the SLO no longer lists
+	const unconfirmed = await runToolDirect(admin, "delete_slo", {
+		slo: "Search latency",
+		confirm: false,
 	})
+	expect(unconfirmed.isError).toBe(true)
+	expect(markdown(unconfirmed)).toContain("confirm=true")
+
+	const deleted = decode(
+		DeleteSloOutput,
+		await runToolDirect(admin, "delete_slo", { slo: "Search latency", confirm: true }),
+	)
+	expect(deleted).toMatchObject({ deleted: true, name: "Search latency" })
+	const listed = decode(ListSlosOutput, await runToolDirect(member, "list_slos", {}))
+	expect(Arr.map(listed.slos, (row) => row.name)).toEqual(["Checkout availability"])
 })
 
-describe("manage_slo", () => {
-	it("runs the action it is given and says which one ran", async () => {
+it("manage_slo", async () => {
+	{
+		// runs the action it is given and says which one ran
 		const result = await runToolDirect(admin, "manage_slo", {
 			action: "update",
 			slo: "Checkout availability",
@@ -392,9 +392,9 @@ describe("manage_slo", () => {
 			result: { action: "updated", slo: { description: "Checkout stays up." } },
 		})
 		expect(markdown(result)).toContain("SLO updated")
-	})
-
-	it("answers a retired name in the shape that name published", async () => {
+	}
+	{
+		// answers a retired name in the shape that name published
 		const result = await runToolDirect(admin, "update_slo", {
 			slo: "Checkout availability",
 			description: "Checkout stays up.",
@@ -403,9 +403,9 @@ describe("manage_slo", () => {
 			action: "updated",
 			slo: { description: "Checkout stays up." },
 		})
-	})
-
-	it("names its actions when the call gives none, or one it does not have", async () => {
+	}
+	{
+		// names its actions when the call gives none, or one it does not have
 		const missing = await runToolDirect(admin, "manage_slo", { slo: "Checkout availability" })
 		expect(missing.failureCategory).toBe("invalid_parameters")
 		expect(markdown(missing)).toContain("Missing required `action`: one of create, update, delete.")
@@ -414,12 +414,12 @@ describe("manage_slo", () => {
 			slo: "Checkout availability",
 		})
 		expect(markdown(unknown)).toContain('`action` "archive" is not one of create, update, delete.')
-	})
-
-	it("says which parameter the action is missing, not the family's whole list", async () => {
+	}
+	{
+		// says which parameter the action is missing, not the family's whole list
 		const result = await runToolDirect(admin, "manage_slo", { action: "create", name: "Search" })
 		expect(result.failureCategory).toBe("invalid_parameters")
 		expect(markdown(result)).toContain("Missing required `service`")
 		expect(markdown(result)).not.toContain("confirm")
-	})
+	}
 })

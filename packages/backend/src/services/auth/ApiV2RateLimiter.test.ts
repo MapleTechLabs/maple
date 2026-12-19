@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ApiKeyId } from "@maple/domain/http"
 import { Effect, Layer, Schema } from "effect"
 import { ApiV2RateLimit, RateLimitBindingError, type RateLimiter } from "@maple/backend/platform/bindings"
@@ -23,54 +23,52 @@ const allowing =
 			return { success: true }
 		})
 
-describe("ApiV2RateLimiter", () => {
-	it.effect("uses only the deployment and internal API-key ID as the counter key", () => {
-		const keys: string[] = []
-		return Effect.gen(function* () {
-			const limiter = yield* ApiV2RateLimiter
-			expect(yield* limiter.check(KEY_A)).toBe("allowed")
-			expect(yield* limiter.check(KEY_B)).toBe("allowed")
-			expect(keys).toEqual([
-				"stg:00000000-0000-4000-8000-000000000001",
-				"stg:00000000-0000-4000-8000-000000000002",
-			])
-		}).pipe(Effect.provide(limiterLayer({ limit: allowing(keys) })))
-	})
-
-	it.effect("isolates the same key across deployments", () => {
-		const observed: string[] = []
-		const run = (environment: string) =>
-			Effect.gen(function* () {
+it.effect("ApiV2RateLimiter", () =>
+	Effect.gen(function* () {
+		{
+			// uses only the deployment and internal API-key ID as the counter key
+			const keys: string[] = []
+			yield* Effect.gen(function* () {
 				const limiter = yield* ApiV2RateLimiter
-				return yield* limiter.check(KEY_A)
-			}).pipe(Effect.provide(limiterLayer({ limit: allowing(observed) }, environment)))
+				expect(yield* limiter.check(KEY_A)).toBe("allowed")
+				expect(yield* limiter.check(KEY_B)).toBe("allowed")
+				expect(keys).toEqual([
+					"stg:00000000-0000-4000-8000-000000000001",
+					"stg:00000000-0000-4000-8000-000000000002",
+				])
+			}).pipe(Effect.provide(limiterLayer({ limit: allowing(keys) })))
+		}
+		{
+			// isolates the same key across deployments
+			const observed: string[] = []
+			const run = (environment: string) =>
+				Effect.gen(function* () {
+					const limiter = yield* ApiV2RateLimiter
+					return yield* limiter.check(KEY_A)
+				}).pipe(Effect.provide(limiterLayer({ limit: allowing(observed) }, environment)))
 
-		return Effect.gen(function* () {
 			expect(yield* run("production")).toBe("allowed")
 			expect(yield* run("stg")).toBe("allowed")
 			expect(observed).toEqual([
 				"production:00000000-0000-4000-8000-000000000001",
 				"stg:00000000-0000-4000-8000-000000000001",
 			])
-		})
-	})
+		}
 
-	it.effect("returns limited when Cloudflare denies the key", () =>
-		Effect.gen(function* () {
+		// returns limited when Cloudflare denies the key
+		yield* Effect.gen(function* () {
 			const limiter = yield* ApiV2RateLimiter
 			expect(yield* limiter.check(KEY_A)).toBe("limited")
-		}).pipe(Effect.provide(limiterLayer({ limit: () => Effect.succeed({ success: false }) }))),
-	)
+		}).pipe(Effect.provide(limiterLayer({ limit: () => Effect.succeed({ success: false }) })))
 
-	it.effect("fails open when the binding is unavailable", () =>
-		Effect.gen(function* () {
+		// fails open when the binding is unavailable
+		yield* Effect.gen(function* () {
 			const limiter = yield* ApiV2RateLimiter
 			expect(yield* limiter.check(KEY_A)).toBe("failed_open")
-		}).pipe(Effect.provide(limiterLayer(undefined))),
-	)
+		}).pipe(Effect.provide(limiterLayer(undefined)))
 
-	it.effect("fails open when the Cloudflare binding throws", () =>
-		Effect.gen(function* () {
+		// fails open when the Cloudflare binding throws
+		yield* Effect.gen(function* () {
 			const limiter = yield* ApiV2RateLimiter
 			expect(yield* limiter.check(KEY_A)).toBe("failed_open")
 		}).pipe(
@@ -85,6 +83,6 @@ describe("ApiV2RateLimiter", () => {
 						),
 				}),
 			),
-		),
-	)
-})
+		)
+	}),
+)

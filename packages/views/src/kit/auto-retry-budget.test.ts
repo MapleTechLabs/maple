@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest"
+import { expect, test } from "vitest"
 import {
 	delayFor,
 	isExhausted,
@@ -24,27 +24,28 @@ const outage = (start: number): ReadonlyArray<number> => {
 	return step(resume(undefined, start, MID), [])
 }
 
-describe("auto-retry budget", () => {
-	test("a remount after each failed retry still backs off and stops", () => {
+test("auto-retry budget", () => {
+	{
+		// a remount after each failed retry still backs off and stops
 		const fired = outage(0)
 		const gaps = Arr.map(fired, (at, index) => at - (fired[index - 1] ?? 0))
-		expect(gaps).toEqual([5_000, 10_000, 20_000, 30_000, 30_000, 30_000])
-	})
-
-	test("a hidden tab waits another step without spending an attempt", () => {
+		expect.soft(gaps).toEqual([5_000, 10_000, 20_000, 30_000, 30_000, 30_000])
+	}
+	{
+		// a hidden tab waits another step without spending an attempt
 		const budget = resume(undefined, 0, MID)
 		const waited = postponed(budget, budget.nextAt, MID)
-		expect(waited.attempt).toBe(0)
-		expect(waited.nextAt).toBe(budget.nextAt + 5_000)
-	})
-
-	test("a failure after a quiet spell starts a fresh budget", () => {
+		expect.soft(waited.attempt).toBe(0)
+		expect.soft(waited.nextAt).toBe(budget.nextAt + 5_000)
+	}
+	{
+		// a failure after a quiet spell starts a fresh budget
 		const spent = probed(probed(resume(undefined, 0, MID), 5_000, MID), 15_000, MID)
-		expect(resume(spent, 15_000 + RESUME_WINDOW_MS - 1, MID).attempt).toBe(2)
-		expect(resume(spent, 15_000 + RESUME_WINDOW_MS, MID).attempt).toBe(0)
-	})
-
-	test("manual retries after the last probe do not keep a spent budget alive", () => {
+		expect.soft(resume(spent, 15_000 + RESUME_WINDOW_MS - 1, MID).attempt).toBe(2)
+		expect.soft(resume(spent, 15_000 + RESUME_WINDOW_MS, MID).attempt).toBe(0)
+	}
+	{
+		// manual retries after the last probe do not keep a spent budget alive
 		const spent = Arr.reduce(Arr.range(1, 6), resume(undefined, 0, MID), (budget: RetryBudget) =>
 			probed(budget, budget.nextAt, MID),
 		)
@@ -52,12 +53,11 @@ describe("auto-retry budget", () => {
 		const remounted = Arr.reduce([10_000, 30_000, 50_000], spent, (budget, offset) =>
 			resume(budget, lastProbe + offset, MID),
 		)
-		expect(isExhausted(remounted)).toBe(true)
-		expect(isExhausted(resume(remounted, lastProbe + RESUME_WINDOW_MS, MID))).toBe(false)
-	})
+		expect.soft(isExhausted(remounted)).toBe(true)
+		expect.soft(isExhausted(resume(remounted, lastProbe + RESUME_WINDOW_MS, MID))).toBe(false)
+	}
 
-	test("jitter stays within ten percent of the step", () => {
-		expect(delayFor(1, 0)).toBe(9_000)
-		expect(delayFor(1, 0.999)).toBeLessThan(11_000)
-	})
+	// jitter stays within ten percent of the step
+	expect.soft(delayFor(1, 0)).toBe(9_000)
+	expect.soft(delayFor(1, 0.999)).toBeLessThan(11_000)
 })

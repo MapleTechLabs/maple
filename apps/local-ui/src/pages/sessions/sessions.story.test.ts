@@ -4,7 +4,7 @@ import { Component } from "effect/ui"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import { RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
@@ -30,25 +30,25 @@ const entered = (search = "") =>
 const windowed = (s: Steps, range = "1h") =>
 	s.loaded("window", { window: boundsForRange(range, ANCHOR_MS), anchorMs: ANCHOR_MS, nowMs: TEST_NOW_MS })
 
-describe("local sessions", () => {
-	it("an empty list asks the root for the signal presence", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				windowed(s).keepPending("facets")
-				s.loaded("list", [[]]).expectExact(RequestPresence)
-				s.resolve(RequestPresence, Component.noop)
-				assert.lengthOf(s.pending, 0)
-			}),
-		))
+it("local sessions", async () => {
+	// an empty list asks the root for the signal presence
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			windowed(s).keepPending("facets")
+			s.loaded("list", [[]]).expectExact(RequestPresence)
+			s.resolve(RequestPresence, Component.noop)
+			assert.lengthOf(s.pending, 0)
+		}),
+	)
 
-	it("a list with rows asks for nothing", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				windowed(s).keepPending("facets")
-				s.loaded("list", [FIXTURE_SESSIONS]).expectNone()
-				assert.lengthOf(s.pending, 0)
-			}),
-		))
+	// a list with rows asks for nothing
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			windowed(s).keepPending("facets")
+			s.loaded("list", [FIXTURE_SESSIONS]).expectNone()
+			assert.lengthOf(s.pending, 0)
+		}),
+	)
 })

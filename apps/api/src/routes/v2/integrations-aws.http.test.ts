@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
@@ -30,8 +30,7 @@ import { HttpV2AwsIntegrationsLive } from "./integrations-aws.http"
  * check against AWS itself is covered by `AwsConnectionService.test.ts`.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_aws_e2e")
 const USER = Schema.decodeSync(UserId)("user_aws_e2e")
@@ -79,7 +78,7 @@ const makeHarness = (
 		awsAvailable: true,
 	},
 ) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const warehouse = makeWarehouse(options.warehouseRows ?? [])
 	const auditLog = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.awsAvailable)))

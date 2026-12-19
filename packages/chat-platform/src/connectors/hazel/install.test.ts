@@ -41,20 +41,21 @@ const sentBody = (request: HttpClientRequest.HttpClientRequest): SentBody => {
 describe("hazel install", () => {
 	it("sends the admin to Hazel's consent page for this bot", () => {
 		const url = new URL(hazelInstallUrl("bot-1", { state: "nonce", redirectUri }))
-		expect(`${url.origin}${url.pathname}`).toBe("https://app.hazel.sh/oauth/bot-install")
-		expect(Rec.fromEntries(url.searchParams)).toEqual({
+		expect.soft(`${url.origin}${url.pathname}`).toBe("https://app.hazel.sh/oauth/bot-install")
+		expect.soft(Rec.fromEntries(url.searchParams)).toEqual({
 			bot_id: "bot-1",
 			redirect_uri: redirectUri,
 			state: "nonce",
 		})
-	})
 
-	it("is configured without a region, and not without its token", () => {
-		expect(isConnectorConfigured(hazel, config)).toBe(true)
-		expect(isConnectorConfigured(hazel, new Map([...config, [REGION_CONFIG, Redacted.make("eu")]]))).toBe(
-			true,
-		)
-		expect(isConnectorConfigured(hazel, new Map([[BOT_ID_CONFIG, Redacted.make("bot-1")]]))).toBe(false)
+		// is configured without a region, and not without its token
+		expect.soft(isConnectorConfigured(hazel, config)).toBe(true)
+		expect
+			.soft(isConnectorConfigured(hazel, new Map([...config, [REGION_CONFIG, Redacted.make("eu")]])))
+			.toBe(true)
+		expect
+			.soft(isConnectorConfigured(hazel, new Map([[BOT_ID_CONFIG, Redacted.make("bot-1")]])))
+			.toBe(false)
 	})
 
 	it.effect("names this instance's region in its callback, on the link and the redemption", () => {

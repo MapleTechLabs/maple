@@ -3,34 +3,30 @@
 import { OrgId } from "@maple/domain"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Option } from "effect"
-import { afterEach, describe, expect, test, vi } from "vitest"
+import { afterAll, describe, expect, test, vi } from "vitest"
+import * as session from "../root/session"
+import * as model from "../root/model"
+import * as route from "../route"
+import * as plan from "../pages/onboarding/model/plan-gate"
+import * as preload from "../root/preload"
+import * as shell from "../root/shell/state"
 
-vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
+// This project runs in an isolated fork. Pick Clerk before the first import
+// so the session and route graphs only need to load once.
+vi.hoisted(() => {
+	vi.stubGlobal("window", new EventTarget())
+	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
+})
 
-afterEach(() => {
+afterAll(() => {
 	vi.unstubAllEnvs()
+	vi.unstubAllGlobals()
 })
 
 const ORG = OrgId.make("org_acme")
 
-/** `session.ts` and its model under Clerk sign-in, read after the auth mode is set. */
-const clerkModules = async () => {
-	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
-	vi.resetModules()
-	const [session, model, route, plan, preload, shell] = await Promise.all([
-		import("../root/session"),
-		import("../root/model"),
-		import("../route"),
-		import("../pages/onboarding/model/plan-gate"),
-		import("../root/preload"),
-		import("../root/shell/state"),
-	])
-	return { session, model, route, plan, preload, shell }
-}
-
 describe("a dashboard app's redirect under role checks", () => {
-	test("sends a viewer who can read the security pages there, and keeps one who cannot from looping", async () => {
-		const { session, model, route, plan, preload, shell } = await clerkModules()
+	test("sends a viewer who can read the security pages there, and keeps one who cannot from looping", () => {
 		const { AppRoute, hrefOf } = route
 		const findings = hrefOf(AppRoute.SecurityFindings({ search: {} }))
 		const viewer = (grants: ReadonlyArray<"security:manage" | "telemetry:read">) => ({

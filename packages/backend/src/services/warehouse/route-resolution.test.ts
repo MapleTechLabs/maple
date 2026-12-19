@@ -21,26 +21,25 @@ const env: RouteCredentials["env"] = {
 	MAPLE_AUTH_MODE: "clerk",
 }
 
-describe("managed warehouse config", () => {
-	it.effect("only the gateway falls back to the Tinybird token", () =>
-		Effect.gen(function* () {
-			const gateway = yield* resolveManagedConfig(env)
-			const vanilla = yield* resolveManagedConfig({ ...env, CLICKHOUSE_PROVIDER: "clickhouse" })
-			const connection = {
-				url: "https://gateway.example",
-				username: "reader",
-				database: "default",
-			}
-			assert.deepStrictEqual(gateway.config, {
-				...connection,
-				kind: "tinybird-gateway",
-				password: "shared",
-			})
-			assert.deepStrictEqual(vanilla.config, { ...connection, kind: "clickhouse", password: "" })
-		}),
-	)
-	it.effect("rejects malformed or credential-bearing URLs", () =>
-		Effect.forEach(
+it.effect("managed warehouse config", () =>
+	Effect.gen(function* () {
+		// only the gateway falls back to the Tinybird token
+		const gateway = yield* resolveManagedConfig(env)
+		const vanilla = yield* resolveManagedConfig({ ...env, CLICKHOUSE_PROVIDER: "clickhouse" })
+		const connection = {
+			url: "https://gateway.example",
+			username: "reader",
+			database: "default",
+		}
+		assert.deepStrictEqual(gateway.config, {
+			...connection,
+			kind: "tinybird-gateway",
+			password: "shared",
+		})
+		assert.deepStrictEqual(vanilla.config, { ...connection, kind: "clickhouse", password: "" })
+
+		// rejects malformed or credential-bearing URLs
+		yield* Effect.forEach(
 			["not-a-url", "https://reader:password@gateway.example"],
 			(url) =>
 				Effect.gen(function* () {
@@ -52,9 +51,9 @@ describe("managed warehouse config", () => {
 					assert.notInclude(error.message, url)
 				}),
 			{ discard: true },
-		),
-	)
-})
+		)
+	}),
+)
 
 describe("route selection", () => {
 	const tenant = makeTenant()

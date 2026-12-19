@@ -17,27 +17,28 @@ const baseParams = {
 	endTime: "2024-01-02 00:00:00",
 }
 
-describe("attributeKeysQuery", () => {
-	it("restricts to the requested keys when given", () => {
+it("attributeKeysQuery", () => {
+	{
+		// restricts to the requested keys when given
 		const q = attributeKeysQuery({ scope: "span", keys: ["messaging.destination.name", "user.id"] })
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toMatch(/AttributeKey IN \('messaging\.destination\.name', 'user\.id'\)/)
-		expect(sql).toContain("OrgId = 'org_1'")
-	})
-
-	it("interpolates the scope literal for resource", () => {
+		expect.soft(sql).toMatch(/AttributeKey IN \('messaging\.destination\.name', 'user\.id'\)/)
+		expect.soft(sql).toContain("OrgId = 'org_1'")
+	}
+	{
+		// interpolates the scope literal for resource
 		const q = attributeKeysQuery({ scope: "resource" })
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("AttributeScope = 'resource'")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
-
-	it("interpolates the scope literal for metric", () => {
+		expect.soft(sql).toContain("AttributeScope = 'resource'")
+		expect.soft(sql).not.toMatch(/__PARAM_\w+__/)
+	}
+	{
+		// interpolates the scope literal for metric
 		const q = attributeKeysQuery({ scope: "metric" })
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("AttributeScope = 'metric'")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
+		expect.soft(sql).toContain("AttributeScope = 'metric'")
+		expect.soft(sql).not.toMatch(/__PARAM_\w+__/)
+	}
 })
 
 describe("a signal's resource attributes", () => {
@@ -105,22 +106,23 @@ describe("metricInstrumentationScopesQuery", () => {
 	})
 })
 
-describe("serviceScopedAttributeKeysQuery", () => {
-	it("reads only the named service's spans, capped, from raw traces", () => {
+it("serviceScopedAttributeKeysQuery", () => {
+	{
+		// reads only the named service's spans, capped, from raw traces
 		const q = serviceScopedAttributeKeysQuery({ scope: "span" })
 		const { sql } = compileUnsafe(q, { ...baseParams, serviceName: "maple-ios" })
-		expect(sql).toContain("FROM traces")
-		expect(sql).toContain("ServiceName = 'maple-ios'")
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("LIMIT 20000")
-		expect(sql).toContain("mapKeys(")
-		expect(sql).not.toContain("attribute_keys_hourly")
-	})
-
-	it("reads ResourceAttributes for the resource scope", () => {
+		expect.soft(sql).toContain("FROM traces")
+		expect.soft(sql).toContain("ServiceName = 'maple-ios'")
+		expect.soft(sql).toContain("OrgId = 'org_1'")
+		expect.soft(sql).toContain("LIMIT 20000")
+		expect.soft(sql).toContain("mapKeys(")
+		expect.soft(sql).not.toContain("attribute_keys_hourly")
+	}
+	{
+		// reads ResourceAttributes for the resource scope
 		const q = serviceScopedAttributeKeysQuery({ scope: "resource" })
 		const { sql } = compileUnsafe(q, { ...baseParams, serviceName: "api" })
-		expect(sql).toContain("ResourceAttributes")
-		expect(sql).not.toContain("SpanAttributes")
-	})
+		expect.soft(sql).toContain("ResourceAttributes")
+		expect.soft(sql).not.toContain("SpanAttributes")
+	}
 })

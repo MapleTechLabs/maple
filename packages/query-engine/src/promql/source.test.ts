@@ -28,48 +28,46 @@ const selector = (matchers: ReadonlyArray<LabelMatcher>): SelectorRequest => ({
 /** A target that exposes its own `target_info`, stored like any gauge. */
 const stored: CatalogMetric = { metricName: "target_info", metricType: "gauge", isMonotonic: false, unit: "" }
 
-describe("target_info", () => {
-	it("carries a twin that reads no rollup, for a warehouse without metric_resources", () => {
-		const plans = buildSelectorQueries(selector([name("=", "target_info")]), [stored], options)
-		const sqlOf = (compiled: (typeof plans)[number]["compiled"]) => Effect.runSync(compiled).sql
-		const [gauge, synthesized] = plans
-		// The stored metric is read from its table alone, so it needs no twin.
-		expect(gauge?.withoutRollup).toBeUndefined()
-		expect(sqlOf(gauge!.compiled)).not.toContain("metric_resources")
-		expect(sqlOf(synthesized!.compiled)).toContain("FROM metric_resources")
-		expect(sqlOf(synthesized!.compiled)).toContain("metric_resources.OrgId = 'org_source'")
-		const twin = sqlOf(synthesized!.withoutRollup!)
-		expect(twin).not.toContain("metric_resources")
-		// Both read every metric table: the rollup only takes over where its coverage starts.
-		for (const read of [sqlOf(synthesized!.compiled), twin]) {
-			for (const table of [
-				"metrics_sum",
-				"metrics_gauge",
-				"metrics_histogram",
-				"metrics_exponential_histogram",
-			]) {
-				expect(read).toContain(`FROM ${table}\n`)
-			}
+it("target_info", () => {
+	// carries a twin that reads no rollup, for a warehouse without metric_resources
+	const plans = buildSelectorQueries(selector([name("=", "target_info")]), [stored], options)
+	const sqlOf = (compiled: (typeof plans)[number]["compiled"]) => Effect.runSync(compiled).sql
+	const [gauge, synthesized] = plans
+	// The stored metric is read from its table alone, so it needs no twin.
+	expect.soft(gauge?.withoutRollup).toBeUndefined()
+	expect.soft(sqlOf(gauge!.compiled)).not.toContain("metric_resources")
+	expect.soft(sqlOf(synthesized!.compiled)).toContain("FROM metric_resources")
+	expect.soft(sqlOf(synthesized!.compiled)).toContain("metric_resources.OrgId = 'org_source'")
+	const twin = sqlOf(synthesized!.withoutRollup!)
+	expect.soft(twin).not.toContain("metric_resources")
+	// Both read every metric table: the rollup only takes over where its coverage starts.
+	for (const read of [sqlOf(synthesized!.compiled), twin]) {
+		for (const table of [
+			"metrics_sum",
+			"metrics_gauge",
+			"metrics_histogram",
+			"metrics_exponential_histogram",
+		]) {
+			expect.soft(read).toContain(`FROM ${table}\n`)
 		}
-	})
+	}
 
-	it("is never pushed down, which would read the stored metric alone", () => {
-		const request: PushdownRequest = {
-			metricName: "target_info",
-			matchers: [name("=", "target_info")],
-			offsetMs: 0,
-			func: "last",
-			rangeMs: 300_000,
-			startMs: 0,
-			stepMs: 60_000,
-			steps: 5,
-			widthMs: 60_000,
-			aggregation: { op: "count", by: ["job"] },
-		}
-		expect(buildPushdownQuery(request, [stored], options)).toBeUndefined()
-		const other = { ...request, metricName: "up", matchers: [name("=", "up")] }
-		expect(buildPushdownQuery(other, [{ ...stored, metricName: "up" }], options)).toBeDefined()
-	})
+	// is never pushed down, which would read the stored metric alone
+	const request: PushdownRequest = {
+		metricName: "target_info",
+		matchers: [name("=", "target_info")],
+		offsetMs: 0,
+		func: "last",
+		rangeMs: 300_000,
+		startMs: 0,
+		stepMs: 60_000,
+		steps: 5,
+		widthMs: 60_000,
+		aggregation: { op: "count", by: ["job"] },
+	}
+	expect(buildPushdownQuery(request, [stored], options)).toBeUndefined()
+	const other = { ...request, metricName: "up", matchers: [name("=", "up")] }
+	expect(buildPushdownQuery(other, [{ ...stored, metricName: "up" }], options)).toBeDefined()
 })
 
 describe("an le matcher", () => {
@@ -107,16 +105,15 @@ describe("an le matcher", () => {
 
 	it("stays the bound of a bucket, never an attribute read", () => {
 		const [sql = ""] = selectorSql("rpc_duration_seconds_bucket", [histogram])
-		expect(sql).not.toMatch(ATTRIBUTE_LE)
+		expect.soft(sql).not.toMatch(ATTRIBUTE_LE)
 		// `keep` names no bound, so no bucket can match.
-		expect(sql).toContain("WHERE (0)")
-	})
+		expect.soft(sql).toContain("WHERE (0)")
 
-	it("narrows a gauge's exemplars in SQL and never a histogram's", () => {
-		expect(exemplarSql("tank_level", [gauge])).toEqual([expect.stringMatching(ATTRIBUTE_LE)])
+		// narrows a gauge's exemplars in SQL and never a histogram's
+		expect.soft(exemplarSql("tank_level", [gauge])).toEqual([expect.stringMatching(ATTRIBUTE_LE)])
 		const [bounded = ""] = exemplarSql("rpc_duration_seconds_bucket", [histogram])
-		expect(bounded).toContain("FROM metrics_histogram")
-		expect(bounded).not.toMatch(ATTRIBUTE_LE)
+		expect.soft(bounded).toContain("FROM metrics_histogram")
+		expect.soft(bounded).not.toMatch(ATTRIBUTE_LE)
 	})
 })
 

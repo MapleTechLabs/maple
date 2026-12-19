@@ -91,46 +91,44 @@ const navigatedUrl = (s: Story.Steps<typeof UserDetailPageNoDeps>): string => {
 	return url
 }
 
-describe("the user page's tabs and namespaces", () => {
-	it("puts a clicked tab in the URL, keeping the window and namespace", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* userPage({ timePreset: "24h", namespace: "storefront" })
-					s.send(UserDetailMessage.ClickedTab({ tab: "sessions" })).expectExact(Navigate)
-					assert.strictEqual(
-						navigatedUrl(s),
-						"/users/user/42%20ada?tab=sessions&namespace=storefront&timePreset=24h",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("the user page's tabs and namespaces", async () => {
+	// puts a clicked tab in the URL, keeping the window and namespace
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* userPage({ timePreset: "24h", namespace: "storefront" })
+				s.send(UserDetailMessage.ClickedTab({ tab: "sessions" })).expectExact(Navigate)
+				assert.strictEqual(
+					navigatedUrl(s),
+					"/users/user/42%20ada?tab=sessions&namespace=storefront&timePreset=24h",
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("puts a picked namespace in the URL, and drops it to show every namespace", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* userPage({ tab: "events" })
-					s.send(UserDetailMessage.ClickedNamespace({ namespace: "checkout" })).expectExact(
-						Navigate,
-					)
-					assert.strictEqual(navigatedUrl(s), "/users/user/42%20ada?tab=events&namespace=checkout")
-					const scoped = yield* userPage({ namespace: "checkout" })
-					scoped.send(UserDetailMessage.ClickedNamespace({ namespace: null })).expectExact(Navigate)
-					assert.strictEqual(navigatedUrl(scoped), "/users/user/42%20ada")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// puts a picked namespace in the URL, and drops it to show every namespace
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* userPage({ tab: "events" })
+				s.send(UserDetailMessage.ClickedNamespace({ namespace: "checkout" })).expectExact(Navigate)
+				assert.strictEqual(navigatedUrl(s), "/users/user/42%20ada?tab=events&namespace=checkout")
+				const scoped = yield* userPage({ namespace: "checkout" })
+				scoped.send(UserDetailMessage.ClickedNamespace({ namespace: null })).expectExact(Navigate)
+				assert.strictEqual(navigatedUrl(scoped), "/users/user/42%20ada")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("ignores a namespace pick while the org pin is on, and clears the pin on request", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* userPage({}, "storefront")
-					s.send(UserDetailMessage.ClickedNamespace({ namespace: "checkout" })).expectExact()
-					s.send(UserDetailMessage.ClickedClearNamespacePin()).expectExact(PinNamespace)
-					s.resolve(PinNamespace, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// ignores a namespace pick while the org pin is on, and clears the pin on request
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* userPage({}, "storefront")
+				s.send(UserDetailMessage.ClickedNamespace({ namespace: "checkout" })).expectExact()
+				s.send(UserDetailMessage.ClickedClearNamespacePin()).expectExact(PinNamespace)
+				s.resolve(PinNamespace, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

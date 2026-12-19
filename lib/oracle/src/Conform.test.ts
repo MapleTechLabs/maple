@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, Ref } from "effect"
 import { Conform, type Oracle } from "./index"
 
@@ -25,30 +25,27 @@ interface Cyclic {
 	self?: unknown
 }
 
-describe("Conform.check", () => {
-	it.effect("passes when the system follows the model on every path", () =>
-		Effect.gen(function* () {
+it.effect("Conform.check", () =>
+	Effect.gen(function* () {
+		{
+			// passes when the system follows the model on every path
 			const report = yield* Conform.check(counter, driver(), {
 				abstraction,
 				depth: 4,
 				walks: { count: 3, length: 8, seed: 1 },
 			})
 			expect(report.paths).toBeGreaterThan(3)
-		}),
-	)
-
-	it.effect("fails with the trace and the first differing field when the system diverges", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails with the trace and the first differing field when the system diverges
 			// Broken: a release from two drops to zero.
 			const broken = driver((n, action) => (action === "take" ? n + 1 : n === 2 ? 0 : n - 1))
 			const error = yield* Effect.flip(Conform.check(counter, broken, { abstraction, depth: 3 }))
 			expect(error.actions).toEqual(["take", "take", "release"])
 			expect(error.message).toContain("at .held the system has 0, the model 1")
-		}),
-	)
-
-	it.effect("keeps the trace when the driver's error cannot be formatted", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps the trace when the driver's error cannot be formatted
 			const cyclic: Cyclic = {}
 			cyclic.self = cyclic
 			const error = yield* Effect.flip(
@@ -65,6 +62,6 @@ describe("Conform.check", () => {
 			expect(error.actions).toEqual(["take"])
 			expect(error.path).toEqual(["take"])
 			expect(error.message).toContain("The driver failed after [take] of [take]")
-		}),
-	)
-})
+		}
+	}),
+)

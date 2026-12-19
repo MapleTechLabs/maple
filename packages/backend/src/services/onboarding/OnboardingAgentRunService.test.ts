@@ -1,14 +1,13 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 
 import { OrgId, UserId } from "@maple/domain/http"
 import { ONBOARDING_AGENT_RUN_TTL_MS } from "@maple/domain/onboarding-agent-run"
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { OnboardingAgentRunService } from "./OnboardingAgentRunService"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const provideRuns = (db: TestDb) =>
 	Effect.provide(OnboardingAgentRunService.layer.pipe(Layer.provide(db.layer)))
@@ -20,61 +19,68 @@ let hashes = 0
 const nextHash = () => `handoff-hash-${(hashes += 1)}`
 
 describe("OnboardingAgentRunService", () => {
-	it.effect("records stages and keeps the agent's services and verification trace", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const runs = yield* OnboardingAgentRunService
-			const started = yield* runs.start(owner, nextHash())
-			expect(started.status).toBe("waiting_for_agent")
-			expect(Arr.map(started.stages, (stage) => stage.status)).toEqual(Arr.replicate("pending", 6))
+	it.effect("records stages and keeps the agent's services and verification trace", () =>
+		Effect.gen(function* () {
+			{
+				const db = freshDb()
+				yield* Effect.gen(function* () {
+					const runs = yield* OnboardingAgentRunService
+					const started = yield* runs.start(owner, nextHash())
+					expect(started.status).toBe("waiting_for_agent")
+					expect(Arr.map(started.stages, (stage) => stage.status)).toEqual(
+						Arr.replicate("pending", 6),
+					)
 
-			yield* runs.report(owner, { stage: "connect_agent", status: "completed" })
-			yield* runs.report(owner, {
-				stage: "instrument_app",
-				status: "active",
-				note: "  Instrumenting\ntwo\u202e services\u200b ",
-				serviceNames: ["api", "web"],
-			})
-			const verified = yield* runs.report(owner, {
-				stage: "receive_verification",
-				status: "completed",
-				serviceNames: ["api"],
-				traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-			})
+					yield* runs.report(owner, { stage: "connect_agent", status: "completed" })
+					yield* runs.report(owner, {
+						stage: "instrument_app",
+						status: "active",
+						note: "  Instrumenting\ntwo\u202e services\u200b ",
+						serviceNames: ["api", "web"],
+					})
+					const verified = yield* runs.report(owner, {
+						stage: "receive_verification",
+						status: "completed",
+						serviceNames: ["api"],
+						traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+					})
 
-			expect(verified.status).toBe("in_progress")
-			expect(verified.serviceNames).toEqual(["api", "web"])
-			expect(verified.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736")
-			const stageOf = (id: string) => Arr.findFirst(verified.stages, (stage) => stage.stage === id)
-			expect(Option.map(stageOf("connect_agent"), (stage) => stage.status)).toEqual(
-				Option.some("completed"),
-			)
-			expect(Option.map(stageOf("instrument_app"), (stage) => stage.note)).toEqual(
-				Option.some("Instrumenting two services"),
-			)
-			expect(Option.map(stageOf("analyze_project"), (stage) => stage.status)).toEqual(
-				Option.some("pending"),
-			)
-		}).pipe(provideRuns(db))
-	})
-
-	it.effect("concurrent reports all land and none reopens a closed run", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const runs = yield* OnboardingAgentRunService
-			yield* runs.start(owner, nextHash())
-			yield* Effect.forEach(
-				["connect_agent", "analyze_project", "instrument_app"] as const,
-				(stage) => runs.report(owner, { stage, status: "completed" }),
-				{ concurrency: "unbounded" },
-			)
-			const run = yield* runs.current(owner)
-			expect(Arr.filter(run.stages, (stage) => stage.status === "completed").length).toBe(3)
-		}).pipe(provideRuns(db))
-	})
+					expect(verified.status).toBe("in_progress")
+					expect(verified.serviceNames).toEqual(["api", "web"])
+					expect(verified.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736")
+					const stageOf = (id: string) =>
+						Arr.findFirst(verified.stages, (stage) => stage.stage === id)
+					expect(Option.map(stageOf("connect_agent"), (stage) => stage.status)).toEqual(
+						Option.some("completed"),
+					)
+					expect(Option.map(stageOf("instrument_app"), (stage) => stage.note)).toEqual(
+						Option.some("Instrumenting two services"),
+					)
+					expect(Option.map(stageOf("analyze_project"), (stage) => stage.status)).toEqual(
+						Option.some("pending"),
+					)
+				}).pipe(provideRuns(db))
+			}
+			{
+				// concurrent reports all land and none reopens a closed run
+				const db = freshDb()
+				yield* Effect.gen(function* () {
+					const runs = yield* OnboardingAgentRunService
+					yield* runs.start(owner, nextHash())
+					yield* Effect.forEach(
+						["connect_agent", "analyze_project", "instrument_app"] as const,
+						(stage) => runs.report(owner, { stage, status: "completed" }),
+						{ concurrency: "unbounded" },
+					)
+					const run = yield* runs.current(owner)
+					expect(Arr.filter(run.stages, (stage) => stage.status === "completed").length).toBe(3)
+				}).pipe(provideRuns(db))
+			}
+		}),
+	)
 
 	it.effect("a run a day old reads as expired and takes no more reports", () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		return Effect.gen(function* () {
 			const runs = yield* OnboardingAgentRunService
 			yield* runs.start(owner, nextHash())
@@ -89,7 +95,7 @@ describe("OnboardingAgentRunService", () => {
 	})
 
 	it.effect("another org or person never sees or reports to the run", () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		return Effect.gen(function* () {
 			const runs = yield* OnboardingAgentRunService
 			yield* runs.start(owner, nextHash())

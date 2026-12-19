@@ -46,27 +46,25 @@ describe("P.optionalNumber", () => {
 
 	it("rejects non-finite numbers and non-numeric types", () => {
 		for (const value of [Number.POSITIVE_INFINITY, Number.NaN, null, true, {}]) {
-			expect(accepts(value)).toBe("REJECTED")
+			expect.soft(accepts(value)).toBe("REJECTED")
 		}
-	})
 
-	// These strings are read by a model mid-tool-call and are its only chance to
-	// self-correct, so a rejection has to name the fix. The blank case originally
-	// rendered as the useless `Expected <filter>`.
-	it("explains how to correct a rejected value", () => {
+		// These strings are read by a model mid-tool-call and are its only chance to
+		// self-correct, so a rejection has to name the fix. The blank case originally
+		// rendered as the useless `Expected <filter>`.
+		// explains how to correct a rejected value
 		const message = (p: unknown) => {
 			const exit = decode(p)
 			return Exit.isFailure(exit) ? String(exit.cause) : "ACCEPTED"
 		}
-		expect(message("")).toContain("omit the parameter")
-		expect(message("   ")).toContain("omit the parameter")
-		expect(message("soon")).toContain("Expected a finite number")
-		expect(message("")).not.toContain("<filter>")
-	})
+		expect.soft(message("")).toContain("omit the parameter")
+		expect.soft(message("   ")).toContain("omit the parameter")
+		expect.soft(message("soon")).toContain("Expected a finite number")
+		expect.soft(message("")).not.toContain("<filter>")
 
-	// Absence still means absence — the leniency is about encoding, not presence.
-	it("leaves an omitted parameter omitted", () => {
-		expect(Effect.runSync(Schema.decodeEffect(schema)({}))).toEqual({})
+		// Absence still means absence — the leniency is about encoding, not presence.
+		// leaves an omitted parameter omitted
+		expect.soft(Effect.runSync(Schema.decodeEffect(schema)({}))).toEqual({})
 	})
 })
 
@@ -108,26 +106,23 @@ describe("tool families", () => {
 	const published = Schema.decodeUnknownSync(Published)(family === undefined ? {} : inputSchemaOf(family))
 
 	it("publish one tool whose only required parameter is the action", () => {
-		expect(published.required).toEqual(["action"])
-		expect(published.properties.action?.enum).toEqual(["create", "update", "delete"])
-	})
+		expect.soft(published.required).toEqual(["action"])
+		expect.soft(published.properties.action?.enum).toEqual(["create", "update", "delete"])
 
-	it("publish each parameter once, saying which actions take it", () => {
-		expect(published.properties.confirm?.description).toMatch(/^\(delete\) /)
-		expect(published.properties.window_days?.description).toMatch(/^\(create, update\) /)
+		// publish each parameter once, saying which actions take it
+		expect.soft(published.properties.confirm?.description).toMatch(/^\(delete\) /)
+		expect.soft(published.properties.window_days?.description).toMatch(/^\(create, update\) /)
 		// The same name with a different meaning per action keeps each action's words.
-		expect(published.properties.name?.description).toBe(
-			"create: A label for the SLO, unique among the org's SLOs; update: A new name",
-		)
-	})
+		expect
+			.soft(published.properties.name?.description)
+			.toBe("create: A label for the SLO, unique among the org's SLOs; update: A new name")
 
-	it("say in the description what each action cannot go without", () => {
-		expect(family?.description).toContain("- action=create: ")
-		expect(family?.description).toContain("Requires name, service, sli, target_percent.")
-		expect(family?.description).toContain("Requires slo, confirm.")
-	})
+		// say in the description what each action cannot go without
+		expect.soft(family?.description).toContain("- action=create: ")
+		expect.soft(family?.description).toContain("Requires name, service, sli, target_percent.")
+		expect.soft(family?.description).toContain("Requires slo, confirm.")
 
-	it("give every retired name a tool, and an action of it where it names one", () => {
+		// give every retired name a tool, and an action of it where it names one
 		const aliases: Readonly<Record<string, ToolNameAlias>> = TOOL_NAME_ALIASES
 		const broken = Arr.filter(Rec.toEntries(aliases), ([, alias]) => {
 			const tool = mapleToolCatalog.find((candidate) => candidate.name === alias.tool)
@@ -137,6 +132,6 @@ describe("tool families", () => {
 				(action !== undefined && !Arr.some(tool.actions ?? [], (entry) => entry.action === action))
 			)
 		})
-		expect(Arr.map(broken, ([name]) => name)).toEqual([])
+		expect.soft(Arr.map(broken, ([name]) => name)).toEqual([])
 	})
 })

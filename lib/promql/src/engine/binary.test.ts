@@ -51,36 +51,36 @@ describe("vectorVectorBinary", () => {
 	const lhs = [s({ __name__: "a", job: "x", i: "1" }, 10), s({ __name__: "a", job: "y", i: "1" }, 20)]
 	const rhs = [s({ __name__: "b", job: "x", i: "1" }, 2), s({ __name__: "b", job: "z", i: "1" }, 3)]
 
-	it("fails on duplicate series on the one side with Prometheus' message", () => {
+	it("fails on duplicate series on the one side with Prometheus' message and set operators match by signature", () => {
 		const dupRhs = [s({ job: "x", i: "1" }, 1), s({ job: "x", i: "2" }, 2)]
-		expect(errorOf(vectorVectorBinary("+", lhs, dupRhs, on(["job"]), false, T))).toBe(
-			'found duplicate series for the match group {job="x"} on the right hand-side of the operation: ' +
-				'[{i="1", job="x"}, {i="2", job="x"}];many-to-many matching not allowed: matching labels must be unique on one side',
-		)
-	})
+		expect
+			.soft(errorOf(vectorVectorBinary("+", lhs, dupRhs, on(["job"]), false, T)))
+			.toBe(
+				'found duplicate series for the match group {job="x"} on the right hand-side of the operation: ' +
+					'[{i="1", job="x"}, {i="2", job="x"}];many-to-many matching not allowed: matching labels must be unique on one side',
+			)
 
-	it("set operators match by signature", () => {
 		const names = (v: InstantVector) => v.map((x) => `${x.labels.__name__}/${x.labels.job}`)
-		expect(names(ok(vectorVectorBinary("and", lhs, rhs, undefined, false, T)))).toEqual(["a/x"])
-		expect(names(ok(vectorVectorBinary("unless", lhs, rhs, undefined, false, T)))).toEqual(["a/y"])
-		expect(names(ok(vectorVectorBinary("or", lhs, rhs, undefined, false, T)))).toEqual([
-			"a/x",
-			"a/y",
-			"b/z",
-		])
-		expect(
-			names(
-				ok(
-					vectorVectorBinary(
-						"and",
-						lhs,
-						rhs,
-						{ card: "many-to-many", on: true, labels: ["i"], include: [] },
-						false,
-						T,
+		expect.soft(names(ok(vectorVectorBinary("and", lhs, rhs, undefined, false, T)))).toEqual(["a/x"])
+		expect.soft(names(ok(vectorVectorBinary("unless", lhs, rhs, undefined, false, T)))).toEqual(["a/y"])
+		expect
+			.soft(names(ok(vectorVectorBinary("or", lhs, rhs, undefined, false, T))))
+			.toEqual(["a/x", "a/y", "b/z"])
+		expect
+			.soft(
+				names(
+					ok(
+						vectorVectorBinary(
+							"and",
+							lhs,
+							rhs,
+							{ card: "many-to-many", on: true, labels: ["i"], include: [] },
+							false,
+							T,
+						),
 					),
 				),
-			),
-		).toEqual(["a/x", "a/y"])
+			)
+			.toEqual(["a/x", "a/y"])
 	})
 })

@@ -114,30 +114,35 @@ export const createTestDb = (track?: TestDb[], startParams: ReadonlyArray<string
 }
 
 /**
- * One restored database for a file whose histories each need an empty one. `fresh` empties every
- * table but the migration ledger (~130ms) instead of restoring the snapshot again (0.5-1s, most of
- * a short history). Only for histories that run one at a time; close `db` in `afterAll`.
+ * Reuse a migrated database between sequential row-only histories. Most tables
+ * are untouched. A heap with no pages cannot contain rows, so avoid rebuilding
+ * all its indexes on every reset. Include owners of sequences even if a test
+ * advanced the sequence without inserting a row.
  */
 export const makeReusableTestDb = () => {
 	const db = createTestDb()
-	const tables = db.pglite.waitReady.then(() =>
-		db.pglite.query<{ readonly name: string }>(
-			`select quote_ident(schemaname) || '.' || quote_ident(tablename) as name from pg_tables
-			 where schemaname not in ('pg_catalog', 'information_schema') and tablename <> '_effect_orm_migrations'`,
-		),
-	)
-	const fresh = Effect.promise(() =>
-		tables
-			.then((result) =>
-				db.pglite.exec(
-					`truncate ${Arr.join(
-						Arr.map(result.rows, (row) => row.name),
-						", ",
-					)} restart identity cascade`,
-				),
+	const fresh = Effect.promise(async () => {
+		const { rows } = await db.pglite.query<{ readonly name: string }>(`
+			SELECT c.oid::regclass::text AS name
+			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+				AND c.relkind = 'r' AND c.relname <> '_effect_orm_migrations'
+				AND (pg_relation_size(c.oid) > 0 OR EXISTS (
+					SELECT 1 FROM pg_depend d JOIN pg_class seq ON seq.oid = d.objid
+					WHERE d.refobjid = c.oid AND d.classid = 'pg_class'::regclass
+						AND d.refclassid = 'pg_class'::regclass AND seq.relkind = 'S'
+						AND d.deptype IN ('a', 'i')
+				))
+		`)
+		if (rows.length > 0) {
+			const tables = Arr.join(
+				Arr.map(rows, (row) => row.name),
+				", ",
 			)
-			.then(() => db),
-	)
+			await db.pglite.exec(`truncate ${tables} restart identity cascade`)
+		}
+		return db
+	})
 	return { db, fresh } as const
 }
 

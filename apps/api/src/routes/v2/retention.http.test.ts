@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -6,12 +6,10 @@ import { OrgId, UserId } from "@maple/domain/http"
 import { encodePublicId, MapleApiV2, PublicIdPrefixes } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import {
-	cleanupTestDbs,
-	createTestDb,
+	useFreshTestDb,
 	insertTestSource,
 	testEdgeCache,
 	TestReadHorizonMemoLive,
-	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -24,8 +22,7 @@ import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
 import { HttpV2RetentionLive } from "./retention.http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 /** The deployment's own ClickHouse, when it has one. */
 const SELF_MANAGED_CLICKHOUSE = {
@@ -71,7 +68,7 @@ const warehouseOf = (ownWarehouse: boolean) =>
 	})
 
 const makeHarness = (ownWarehouse = false, selfManaged = false) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -149,8 +146,9 @@ const makeHarness = (ownWarehouse = false, selfManaged = false) => {
 	}
 }
 
-describe("v2 retention", () => {
-	it("starts at the defaults, with every period offered", async () => {
+it("v2 retention", async () => {
+	{
+		// starts at the defaults, with every period offered
 		const harness = makeHarness()
 		const token = await harness.key()
 		const { status, body } = await harness.request("GET", "/v2/retention", token)
@@ -160,9 +158,9 @@ describe("v2 retention", () => {
 		expect(body.organization.days).toEqual(body.defaults)
 		expect(body.sources).toEqual([])
 		await harness.dispose()
-	})
-
-	it("PATCH sets a period, keeps what it omits, and null goes back to the default", async () => {
+	}
+	{
+		// PATCH sets a period, keeps what it omits, and null goes back to the default
 		const harness = makeHarness()
 		const token = await harness.key()
 		await harness.request("PATCH", "/v2/retention", token, { logs: 90, traces: 7 })
@@ -172,9 +170,9 @@ describe("v2 retention", () => {
 		expect(kept.body.organization.days).toMatchObject({ logs: 90, traces: 30 })
 		expect(harness.auditActions()).toEqual(["retention.updated", "retention.updated"])
 		await harness.dispose()
-	})
-
-	it("a source keeps longer than its organization, and reads reach it", async () => {
+	}
+	{
+		// a source keeps longer than its organization, and reads reach it
 		const harness = makeHarness()
 		const token = await harness.key()
 		const sourceId = encodePublicId(PublicIdPrefixes.source, await harness.source())
@@ -189,9 +187,9 @@ describe("v2 retention", () => {
 			expect.objectContaining({ source_id: sourceId, days: expect.objectContaining({ logs: 180 }) }),
 		])
 		await harness.dispose()
-	})
-
-	it("refuses a period that is not offered, and saves nothing", async () => {
+	}
+	{
+		// refuses a period that is not offered, and saves nothing
 		const harness = makeHarness()
 		const token = await harness.key()
 		const refused = await harness.request("PATCH", "/v2/retention", token, { logs: 45 })
@@ -202,18 +200,18 @@ describe("v2 retention", () => {
 		expect(after.body.organization.set.logs).toBeNull()
 		expect(harness.auditActions()).toEqual([])
 		await harness.dispose()
-	})
-
-	it("a member can read retention but not change it", async () => {
+	}
+	{
+		// a member can read retention but not change it
 		const harness = makeHarness()
 		const member = await harness.key({ source: "maple_cli", roles: ["org:member"], deviceName: "laptop" })
 		expect((await harness.request("GET", "/v2/retention", member)).status).toBe(200)
 		const refused = await harness.request("PATCH", "/v2/retention", member, { logs: 90 })
 		expect(refused.status).toBe(403)
 		await harness.dispose()
-	})
-
-	it("a role limited to namespaces reads retention, and one without a telemetry read does not", async () => {
+	}
+	{
+		// a role limited to namespaces reads retention, and one without a telemetry read does not
 		const harness = makeHarness()
 		const keyWith = (permissions: Policy.Grants) =>
 			harness.key({
@@ -227,9 +225,9 @@ describe("v2 retention", () => {
 		const billingOnly = await keyWith(["billing:manage"])
 		expect((await harness.request("GET", "/v2/retention", billingOnly)).status).toBe(403)
 		await harness.dispose()
-	})
-
-	it("a PATCH that changes nothing is not audited, and a period back at the default reads to the default", async () => {
+	}
+	{
+		// a PATCH that changes nothing is not audited, and a period back at the default reads to the default
 		const harness = makeHarness()
 		const token = await harness.key()
 		await harness.request("PATCH", "/v2/retention", token, { logs: 90 })
@@ -240,9 +238,9 @@ describe("v2 retention", () => {
 		// Back at the default, reads of logs reach 30 days, not the 90 kept before.
 		expect(back.body.read_horizon_days).toEqual(back.body.defaults)
 		await harness.dispose()
-	})
-
-	it("a source of another organization is not found, and is left as it was", async () => {
+	}
+	{
+		// a source of another organization is not found, and is left as it was
 		const harness = makeHarness()
 		const token = await harness.key()
 		const theirs = encodePublicId(
@@ -255,9 +253,9 @@ describe("v2 retention", () => {
 		expect(status).toBe(404)
 		expect(harness.auditActions()).toEqual([])
 		await harness.dispose()
-	})
-
-	it("an org on its own ClickHouse reads its storage and cannot set Maple's periods", async () => {
+	}
+	{
+		// an org on its own ClickHouse reads its storage and cannot set Maple's periods
 		const harness = makeHarness(true)
 		const token = await harness.key()
 		const read = await harness.request("GET", "/v2/retention", token)
@@ -266,14 +264,14 @@ describe("v2 retention", () => {
 		expect([refused.status, refused.body.error.code]).toEqual([409, "retention_own_warehouse"])
 		expect(harness.auditActions()).toEqual([])
 		await harness.dispose()
-	})
-
-	it("a deployment on its own ClickHouse cannot set Maple's periods either", async () => {
+	}
+	{
+		// a deployment on its own ClickHouse cannot set Maple's periods either
 		const harness = makeHarness(false, true)
 		const token = await harness.key()
 		const read = await harness.request("GET", "/v2/retention", token)
 		expect(read.body.storage).toBe("own_warehouse")
 		expect((await harness.request("PATCH", "/v2/retention", token, { logs: 90 })).status).toBe(409)
 		await harness.dispose()
-	})
+	}
 })

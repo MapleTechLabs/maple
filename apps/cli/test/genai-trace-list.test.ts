@@ -290,9 +290,8 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 			totalTokens: 70,
 			cost: 0,
 		})
-	})
 
-	test("the read is bounded by its window: a trace outside it is not looked up", () => {
+		// the read is bounded by its window: a trace outside it is not looked up
 		const before = {
 			...params,
 			startTime: Str.slice(0, 19)(ts(Num.subtract(AT_MS, 86_400_000))),
@@ -304,9 +303,8 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 				Measure,
 			),
 		).toEqual([])
-	})
 
-	test("the index carries provider and operation, an old `gen_ai.system` value under its new name", () => {
+		// the index carries provider and operation, an old `gen_ai.system` value under its new name
 		const Indexed = Schema.Struct({
 			TraceId: Schema.String,
 			Provider: Schema.String,
@@ -349,9 +347,8 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 		expect(facetsOf({ providerOperation: false }, "provider")).toEqual([])
 		expect(facetsOf({ providerOperation: false }, "operation")).toEqual([])
 		expect(facetsOf({ providerOperation: false }, "model")).toEqual(facetsOf({}, "model"))
-	})
 
-	test("a provider or operation filter keeps the sessions that carry it", () => {
+		// a provider or operation filter keeps the sessions that carry it
 		const Session = Schema.Struct({ sessionId: Schema.String })
 		const sessions = (opts: Integrations.AiSessionPageOpts) =>
 			Arr.sort(
@@ -386,78 +383,83 @@ describeWithChdb("GenAI trace list, provider and operation, and content events",
 	const windows = Integrations.contentEventWindows(lacking)
 
 	test("a call's span events give its prompt, reply and system instructions", () => {
-		const bounds = Option.getOrThrow(windows).spans
-		const rows = run(
-			Compile.compileUnsafe(Integrations.aiSpanContentEventsQuery(ids), {
-				orgId: params.orgId,
-				...bounds,
-			}),
-			Integrations.aiSpanContentEventsRowSchema,
-		)
-		// Only the span holding a `gen_ai.*` event answers, and only with those events.
-		expect(Arr.map(rows, (row) => [row.spanId, row.eventsName])).toEqual([
-			["4000000000000001", [Integrations.AI_INFERENCE_DETAILS_EVENT]],
-		])
-		const first = Arr.getUnsafe(rows, 0)
-		const span = Integrations.mapAiSpan(
-			Integrations.withContentEvents(Arr.getUnsafe(lacking, 0), Integrations.spanContentEvents(first)),
-		)
-		expect(span.genAi.inputMessages).toEqual([
-			{ role: "user", parts: [{ type: "text", content: "Where is my order?" }] },
-		])
-		expect(span.genAi.outputMessages).toEqual([
-			{
-				role: "assistant",
-				parts: [{ type: "text", content: "It ships today." }],
-				finish_reason: "stop",
-			},
-		])
-		expect(span.genAi.systemInstructions).toEqual([{ type: "text", content: "Be brief." }])
-	})
-
-	test("a span that shares its trace id with one listed span and its span id with another is not read", () => {
-		// Listed: the event trace's second span, and the first span's id under another trace. The
-		// event trace's first span holds events and matches both id lists, but is neither pair.
-		const crossed = {
-			spans: [
-				{ traceId: EVENT_TRACE, spanId: "4000000000000002" },
-				{ traceId: PLAIN_TRACE, spanId: "4000000000000001" },
-			],
+		{
+			const bounds = Option.getOrThrow(windows).spans
+			const rows = run(
+				Compile.compileUnsafe(Integrations.aiSpanContentEventsQuery(ids), {
+					orgId: params.orgId,
+					...bounds,
+				}),
+				Integrations.aiSpanContentEventsRowSchema,
+			)
+			// Only the span holding a `gen_ai.*` event answers, and only with those events.
+			expect(Arr.map(rows, (row) => [row.spanId, row.eventsName])).toEqual([
+				["4000000000000001", [Integrations.AI_INFERENCE_DETAILS_EVENT]],
+			])
+			const first = Arr.getUnsafe(rows, 0)
+			const span = Integrations.mapAiSpan(
+				Integrations.withContentEvents(
+					Arr.getUnsafe(lacking, 0),
+					Integrations.spanContentEvents(first),
+				),
+			)
+			expect(span.genAi.inputMessages).toEqual([
+				{ role: "user", parts: [{ type: "text", content: "Where is my order?" }] },
+			])
+			expect(span.genAi.outputMessages).toEqual([
+				{
+					role: "assistant",
+					parts: [{ type: "text", content: "It ships today." }],
+					finish_reason: "stop",
+				},
+			])
+			expect(span.genAi.systemInstructions).toEqual([{ type: "text", content: "Be brief." }])
 		}
-		const rows = run(
-			Compile.compileUnsafe(Integrations.aiSpanContentEventsQuery(crossed), {
-				orgId: params.orgId,
-				...Option.getOrThrow(windows).spans,
-			}),
-			Integrations.aiSpanContentEventsRowSchema,
-		)
-		expect(rows).toEqual([])
-	})
-
-	test("correlated log records give the rest, bounded by the spans' ids and window", () => {
-		const bounds = Option.getOrThrow(windows).logs
-		const rows = run(
-			Compile.compileUnsafe(Integrations.aiLogContentEventsQuery(ids), {
-				orgId: params.orgId,
-				...bounds,
-			}),
-			Integrations.aiLogContentEventsRowSchema,
-		)
-		// Not the plain log line, the other span's message, or the one a day later.
-		expect(Arr.map(rows, (row) => [row.spanId, row.name])).toEqual([
-			["4000000000000002", "gen_ai.user.message"],
-			["4000000000000002", "gen_ai.choice"],
-		])
-		const span = Integrations.mapAiSpan(
-			Integrations.withContentEvents(
-				Arr.getUnsafe(lacking, 1),
-				Arr.map(rows, Integrations.logContentEvent),
-			),
-		)
-		expect(span.genAi.inputMessages).toEqual([{ role: "user", content: "Cancel it instead." }])
-		expect(span.genAi.outputMessages).toEqual([
-			{ role: "assistant", content: "Cancelled.", finish_reason: "stop" },
-		])
-		expect(span.genAi.responseFinishReasons).toEqual(["stop"])
+		{
+			// a span that shares its trace id with one listed span and its span id with another is not read
+			// Listed: the event trace's second span, and the first span's id under another trace. The
+			// event trace's first span holds events and matches both id lists, but is neither pair.
+			const crossed = {
+				spans: [
+					{ traceId: EVENT_TRACE, spanId: "4000000000000002" },
+					{ traceId: PLAIN_TRACE, spanId: "4000000000000001" },
+				],
+			}
+			const rows = run(
+				Compile.compileUnsafe(Integrations.aiSpanContentEventsQuery(crossed), {
+					orgId: params.orgId,
+					...Option.getOrThrow(windows).spans,
+				}),
+				Integrations.aiSpanContentEventsRowSchema,
+			)
+			expect(rows).toEqual([])
+		}
+		{
+			// correlated log records give the rest, bounded by the spans' ids and window
+			const bounds = Option.getOrThrow(windows).logs
+			const rows = run(
+				Compile.compileUnsafe(Integrations.aiLogContentEventsQuery(ids), {
+					orgId: params.orgId,
+					...bounds,
+				}),
+				Integrations.aiLogContentEventsRowSchema,
+			)
+			// Not the plain log line, the other span's message, or the one a day later.
+			expect(Arr.map(rows, (row) => [row.spanId, row.name])).toEqual([
+				["4000000000000002", "gen_ai.user.message"],
+				["4000000000000002", "gen_ai.choice"],
+			])
+			const span = Integrations.mapAiSpan(
+				Integrations.withContentEvents(
+					Arr.getUnsafe(lacking, 1),
+					Arr.map(rows, Integrations.logContentEvent),
+				),
+			)
+			expect(span.genAi.inputMessages).toEqual([{ role: "user", content: "Cancel it instead." }])
+			expect(span.genAi.outputMessages).toEqual([
+				{ role: "assistant", content: "Cancelled.", finish_reason: "stop" },
+			])
+			expect(span.genAi.responseFinishReasons).toEqual(["stop"])
+		}
 	})
 })

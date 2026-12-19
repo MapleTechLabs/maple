@@ -64,47 +64,49 @@ const entered = (): RootModel =>
 		entries,
 	).model
 
-describe("native root: session and pages", () => {
-	test("a signed-in session on a page's route opens that page's instance under the org", () => {
+test("native root: session and pages", () => {
+	{
+		// a signed-in session on a page's route opens that page's instance under the org
 		const step = update(
 			{ ...base, route: AppRoute.Home({ search: {} }), session: Session.Resolving() },
 			RootMessage.SucceededCheckSession({ orgId: ORG }),
 			entries,
 		)
-		expect(step.model.session._tag).toBe("SignedIn")
+		expect.soft(step.model.session._tag).toBe("SignedIn")
 		const opened = update(
 			step.model,
 			RootMessage.ChangedUrl({ href: "http://app.test/recommendations/drop-debug-logs" }),
 			entries,
 		)
-		expect(opened.model.page?.islandKey).toBe(ISLAND)
-		expect(opened.model.page?.breadcrumbs).toEqual(recommendationPageSpec.breadcrumbs)
-	})
-
-	test("a signed-out visit to a protected route is sent to sign-in", () => {
+		expect.soft(opened.model.page?.islandKey).toBe(ISLAND)
+		expect.soft(opened.model.page?.breadcrumbs).toEqual(recommendationPageSpec.breadcrumbs)
+	}
+	{
+		// a signed-out visit to a protected route is sent to sign-in
 		const step = update(
 			{ ...base, route: AppRoute.Home({ search: {} }), session: Session.Resolving() },
 			RootMessage.FailedCheckSession(),
 			entries,
 		)
-		expect(step.model.session._tag).toBe("SignedOut")
-		expect(namesOf(step.commands)).toContain("ReplaceUrl")
-	})
-
-	test("entering /sign-in remounts the form; staying on it does not", () => {
+		expect.soft(step.model.session._tag).toBe("SignedOut")
+		expect.soft(namesOf(step.commands)).toContain("ReplaceUrl")
+	}
+	{
+		// entering /sign-in remounts the form; staying on it does not
 		const signIn = update(entered(), RootMessage.ChangedUrl({ href: "http://app.test/sign-in" }), entries)
-		expect(signIn.model.signInVisit).toBe(1)
+		expect.soft(signIn.model.signInVisit).toBe(1)
 		const again = update(
 			signIn.model,
 			RootMessage.ChangedUrl({ href: "http://app.test/sign-in?redirect_url=%2F" }),
 			entries,
 		)
-		expect(again.model.signInVisit).toBe(1)
-	})
+		expect.soft(again.model.signInVisit).toBe(1)
+	}
 })
 
-describe("native root: page reports", () => {
-	test("a page toast with an action keeps the action for that instance; its button sends it back", () => {
+test("native root: page reports", () => {
+	{
+		// a page toast with an action keeps the action for that instance; its button sends it back
 		const model = entered()
 		const toasted = update(
 			model,
@@ -122,37 +124,44 @@ describe("native root: page reports", () => {
 			}),
 			entries,
 		)
-		expect(toasted.model.toasts.toasts.length).toBe(1)
+		expect.soft(toasted.model.toasts.toasts.length).toBe(1)
 		const toastId = Rec.keys(toasted.model.toastActions)[0] ?? ""
-		expect(toasted.model.toastActions[toastId]).toEqual({ islandKey: ISLAND, actionId: "undo" })
+		expect.soft(toasted.model.toastActions[toastId]).toEqual({ islandKey: ISLAND, actionId: "undo" })
 		const clicked = update(
 			toasted.model,
 			RootMessage.GotToastMessage({ message: Toast.Message.ClickedToastAction({ toastId }) }),
 			entries,
 		)
-		expect(namesOf(clicked.commands)).toContain("DeliverToastAction")
+		expect.soft(namesOf(clicked.commands)).toContain("DeliverToastAction")
 		const ended = update(
 			toasted.model,
 			RootMessage.GotToastMessage({ message: Toast.Message.EndedToastTransition({ toastId }) }),
 			entries,
 		)
-		expect(ended.model.toastActions).toEqual({})
-	})
-
-	test("a page with unsaved state holds a link and Back; its confirmed Leave goes past the guard", () => {
+		expect.soft(ended.model.toastActions).toEqual({})
+	}
+	{
+		// a page with unsaved state holds a link and Back; its confirmed Leave goes past the guard
 		const blocking = update(
 			entered(),
 			RootMessage.PageReported({ islandKey: ISLAND, report: { _tag: "Blocking", isBlocking: true } }),
 			entries,
 		).model
-		expect(
-			namesOf(update(blocking, RootMessage.ClickedInternalLink({ href: "/logs" }), entries).commands),
-		).toContain("HoldNavigation")
-		expect(
-			namesOf(
-				update(blocking, RootMessage.PoppedUrl({ href: "http://app.test/logs" }), entries).commands,
-			),
-		).toContain("RestoreUrl")
+		expect
+			.soft(
+				namesOf(
+					update(blocking, RootMessage.ClickedInternalLink({ href: "/logs" }), entries).commands,
+				),
+			)
+			.toContain("HoldNavigation")
+		expect
+			.soft(
+				namesOf(
+					update(blocking, RootMessage.PoppedUrl({ href: "http://app.test/logs" }), entries)
+						.commands,
+				),
+			)
+			.toContain("RestoreUrl")
 		const left = update(
 			blocking,
 			RootMessage.PageReported({
@@ -161,11 +170,11 @@ describe("native root: page reports", () => {
 			}),
 			entries,
 		)
-		expect(left.model.page?.isBlocking).toBe(false)
-		expect(namesOf(left.commands)).toContain("NavigateInternal")
-	})
-
-	test("a navigation request carries its toast and pushes the URL", () => {
+		expect.soft(left.model.page?.isBlocking).toBe(false)
+		expect.soft(namesOf(left.commands)).toContain("NavigateInternal")
+	}
+	{
+		// a navigation request carries its toast and pushes the URL
 		const step = update(
 			entered(),
 			RootMessage.PageReported({
@@ -182,11 +191,11 @@ describe("native root: page reports", () => {
 			}),
 			entries,
 		)
-		expect(step.model.toasts.toasts.length).toBe(1)
-		expect(namesOf(step.commands)).toContain("ReplaceUrl")
-	})
-
-	test("a namespace pin request pins it in the shell for the org", () => {
+		expect.soft(step.model.toasts.toasts.length).toBe(1)
+		expect.soft(namesOf(step.commands)).toContain("ReplaceUrl")
+	}
+	{
+		// a namespace pin request pins it in the shell for the org
 		const step = update(
 			entered(),
 			RootMessage.PageReported({
@@ -198,8 +207,8 @@ describe("native root: page reports", () => {
 			}),
 			entries,
 		)
-		expect(step.model.shell.pinnedNamespaces[ORG]).toBe("checkout")
-	})
+		expect.soft(step.model.shell.pinnedNamespaces[ORG]).toBe("checkout")
+	}
 })
 
 describe("native root: link intent preloads", () => {
@@ -208,21 +217,31 @@ describe("native root: link intent preloads", () => {
 		update(model, RootMessage.IntendedLink({ href, isImmediate: false }), entries)
 
 	test("a hovered link waits out the delay once; leaving it cancels the preload", () => {
-		const first = intended(base)
-		expect(namesOf(first.commands)).toContain("WaitPreloadDelay")
-		expect(intended(first.model).commands).toEqual([])
-		const left = update(first.model, RootMessage.EndedLinkIntent({ href }), entries)
-		const version = first.model.preload.intents[href] ?? -1
-		const late = update(left.model, RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }), entries)
-		expect(late.commands).toEqual([])
-	})
-
-	test("the delay ran out on a link still intended: its page's preload runs", () => {
-		const first = intended(base)
-		const version = first.model.preload.intents[href] ?? -1
-		const ran = update(first.model, RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }), entries)
-		expect(namesOf(ran.commands)).toContain("Preload")
-		expect(ran.model.preload.intents[href]).toBeUndefined()
+		{
+			const first = intended(base)
+			expect.soft(namesOf(first.commands)).toContain("WaitPreloadDelay")
+			expect.soft(intended(first.model).commands).toEqual([])
+			const left = update(first.model, RootMessage.EndedLinkIntent({ href }), entries)
+			const version = first.model.preload.intents[href] ?? -1
+			const late = update(
+				left.model,
+				RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }),
+				entries,
+			)
+			expect.soft(late.commands).toEqual([])
+		}
+		{
+			// the delay ran out on a link still intended: its page's preload runs
+			const first = intended(base)
+			const version = first.model.preload.intents[href] ?? -1
+			const ran = update(
+				first.model,
+				RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }),
+				entries,
+			)
+			expect.soft(namesOf(ran.commands)).toContain("Preload")
+			expect.soft(ran.model.preload.intents[href]).toBeUndefined()
+		}
 	})
 })
 

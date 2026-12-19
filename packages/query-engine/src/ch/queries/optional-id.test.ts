@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { DateTime, Effect, Option, Array as Arr } from "effect"
 import { compile } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
@@ -20,9 +20,10 @@ const idsOf = (
 	rows: ReadonlyArray<{ readonly traceId: Option.Option<string>; readonly spanId: Option.Option<string> }>,
 ) => Arr.map(rows, (row) => [Option.getOrNull(row.traceId), Option.getOrNull(row.spanId)])
 
-describe("error readers over an occurrence with no span", () => {
-	it.effect("errorIssueSampleTracesQuery", () =>
-		Effect.gen(function* () {
+it.effect("error readers over an occurrence with no span", () =>
+	Effect.gen(function* () {
+		{
+			// errorIssueSampleTracesQuery
 			const row = (traceId: string, spanId: string) => ({
 				traceId,
 				spanId,
@@ -41,11 +42,9 @@ describe("error readers over an occurrence with no span", () => {
 				[TRACE, null],
 				[null, null],
 			])
-		}),
-	)
-
-	it.effect("errorDetailSpanlessOccurrencesQuery reads only rows with no span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// errorDetailSpanlessOccurrencesQuery reads only rows with no span
 			const compiled = yield* compile(
 				errorDetailSpanlessOccurrencesQuery({ fingerprintHash: "42" }),
 				params,
@@ -61,6 +60,6 @@ describe("error readers over an occurrence with no span", () => {
 			})
 			const rows = yield* compiled.decodeRows([row(TRACE), row("")])
 			expect(Arr.map(rows, (r) => Option.getOrNull(r.traceId))).toEqual([TRACE, null])
-		}),
-	)
-})
+		}
+	}),
+)

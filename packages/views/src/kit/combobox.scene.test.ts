@@ -60,56 +60,56 @@ const services = (selected: ReadonlyArray<string>, initialOpen = false): Combobo
 	initialOpen,
 })
 
-describe("combobox scene (chips)", () => {
-	it("typing opens and filters the list; arrows set the active descendant; Enter toggles it", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(services(["checkout-svc"]))
-				s.type(input("Services"), "svc")
-					.emitted(ComboboxEvents.ChangedInput({ value: "svc" }))
-					.expectMount(chipsMount("services"))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(options)
-					.toHaveCount(4)
-					.keydown(input("Services"), "ArrowDown")
-					.expect(input("Services"))
-					.toHaveAttribute("aria-activedescendant", itemId("services", 0))
-					.expect(option("checkout-svc"))
-					.toHaveAttribute("data-highlighted", "")
-					.keydown(input("Services"), "ArrowDown")
-					.keydown(input("Services"), "Enter")
-					.emitted(
-						ComboboxEvents.ChangedSelection({
-							selected: ["checkout-svc", "payment-svc"],
-							cause: "Entered",
-						}),
-					)
-					// The caller keeps the new selection and hands it back; the list stays open.
-					.props(services(["checkout-svc", "payment-svc"]))
-					.expect(option("payment-svc"))
-					.toHaveAttribute("aria-selected", "true")
-				expect(s.get(input("Services")).props?.value).toBe("")
-			}),
-		))
+it("combobox scene (chips)", async () => {
+	// typing opens and filters the list; arrows set the active descendant; Enter toggles it
+	await run(
+		Effect.gen(function* () {
+			const s = yield* chips(services(["checkout-svc"]))
+			s.type(input("Services"), "svc")
+				.emitted(ComboboxEvents.ChangedInput({ value: "svc" }))
+				.expectMount(chipsMount("services"))
+				.resolve(HtmlCommand.WaitForPaint, undefined)
+				.expect(options)
+				.toHaveCount(4)
+				.keydown(input("Services"), "ArrowDown")
+				.expect(input("Services"))
+				.toHaveAttribute("aria-activedescendant", itemId("services", 0))
+				.expect(option("checkout-svc"))
+				.toHaveAttribute("data-highlighted", "")
+				.keydown(input("Services"), "ArrowDown")
+				.keydown(input("Services"), "Enter")
+				.emitted(
+					ComboboxEvents.ChangedSelection({
+						selected: ["checkout-svc", "payment-svc"],
+						cause: "Entered",
+					}),
+				)
+				// The caller keeps the new selection and hands it back; the list stays open.
+				.props(services(["checkout-svc", "payment-svc"]))
+				.expect(option("payment-svc"))
+				.toHaveAttribute("aria-selected", "true")
+			expect(s.get(input("Services")).props?.value).toBe("")
+		}),
+	)
 
-	it("no match shows the empty status; Escape closes", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(services([]))
-				s.type(input("Services"), "zzz")
-					.emitted(ComboboxEvents.ChangedInput({ value: "zzz" }))
-					.expectMount(chipsMount("services"))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(HtmlLocator.role("status"))
-					.toHaveText("No services found.")
-					.keydown(input("Services"), "Escape")
-					.expectDefaultPrevented()
-					.expect(Locator.attr("data-slot", "combobox-positioner"))
-					.toHaveAttribute("data-ending-style", "")
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-				expect(s.query(listbox)).toBeUndefined()
-			}),
-		))
+	// no match shows the empty status; Escape closes
+	await run(
+		Effect.gen(function* () {
+			const s = yield* chips(services([]))
+			s.type(input("Services"), "zzz")
+				.emitted(ComboboxEvents.ChangedInput({ value: "zzz" }))
+				.expectMount(chipsMount("services"))
+				.resolve(HtmlCommand.WaitForPaint, undefined)
+				.expect(HtmlLocator.role("status"))
+				.toHaveText("No services found.")
+				.keydown(input("Services"), "Escape")
+				.expectDefaultPrevented()
+				.expect(Locator.attr("data-slot", "combobox-positioner"))
+				.toHaveAttribute("data-ending-style", "")
+				.resolve(HtmlCommand.WaitForAnimations, { found: true })
+			expect(s.query(listbox)).toBeUndefined()
+		}),
+	)
 })
 
 const searchMount = MountCombobox({

@@ -22,39 +22,37 @@ const jsonExamples = (markdown: string): ReadonlyArray<unknown> => {
 	return Arr.map(blocks, ([, body = ""]) => JSON.parse(body))
 }
 
-describe("generated JSON examples decode", () => {
+it("generated JSON examples decode", () => {
 	// The test that would have caught the original drift on day one: the docs
 	// taught the v2 `{ endpoint, params }` data source for months after the
 	// decoders moved to the v3 `kind` union, so an agent following them exactly
 	// produced a payload that could not decode.
-	it("every data-source example is accepted by the live schema", () => {
-		const examples = jsonExamples(renderDashboardSchemaSection("data_sources"))
-		expect(examples.length).toBeGreaterThan(0)
-		for (const example of examples) {
-			// The whole-widget example decodes through the widget schema instead;
-			// everything else in this section is a bare data source.
-			const decode = Predicate.hasProperty(example, "dataSource") ? decodeWidget : decodeDataSource
-			expect(() => decode(example)).not.toThrow()
-		}
-	})
+	// every data-source example is accepted by the live schema
+	const examples = jsonExamples(renderDashboardSchemaSection("data_sources"))
+	expect(examples.length).toBeGreaterThan(0)
+	for (const example of examples) {
+		// The whole-widget example decodes through the widget schema instead;
+		// everything else in this section is a bare data source.
+		const decode = Predicate.hasProperty(example, "dataSource") ? decodeWidget : decodeDataSource
+		expect(() => decode(example)).not.toThrow()
+	}
 
-	it("shows the product-event funnel definition on `display.funnel` with a derived route", () => {
-		const doc = renderDashboardSchemaSection("data_sources")
-		expect(doc).toContain("product_events_funnel")
-		const funnel = Option.getOrThrow(
-			Arr.findFirst(
-				jsonExamples(doc),
-				(example) =>
-					Predicate.hasProperty(example, "dataSource") &&
-					(example as { visualization?: string }).visualization === "funnel",
-			),
-		) as {
-			dataSource: { endpoint?: string; params?: { steps?: unknown[] } }
-			display: { funnel?: { steps?: unknown[] } }
-		}
-		expect(funnel.dataSource.endpoint).toBe("product_events_funnel")
-		expect(funnel.dataSource.params?.steps).toEqual(funnel.display.funnel?.steps)
-	})
+	// shows the product-event funnel definition on `display.funnel` with a derived route
+	const doc = renderDashboardSchemaSection("data_sources")
+	expect.soft(doc).toContain("product_events_funnel")
+	const funnel = Option.getOrThrow(
+		Arr.findFirst(
+			jsonExamples(doc),
+			(example) =>
+				Predicate.hasProperty(example, "dataSource") &&
+				(example as { visualization?: string }).visualization === "funnel",
+		),
+	) as {
+		dataSource: { endpoint?: string; params?: { steps?: unknown[] } }
+		display: { funnel?: { steps?: unknown[] } }
+	}
+	expect.soft(funnel.dataSource.endpoint).toBe("product_events_funnel")
+	expect.soft(funnel.dataSource.params?.steps).toEqual(funnel.display.funnel?.steps)
 })
 
 describe("display guidance", () => {

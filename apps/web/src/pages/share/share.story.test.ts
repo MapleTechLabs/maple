@@ -1,7 +1,7 @@
 // The share page's batched tile fetch, as the Foldkit `share/share.scene.test.ts` drove its update.
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Record as Rec, type Scope, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import {
 	ShareMessage,
@@ -99,48 +99,48 @@ const answerAll = (s: S) =>
 		}),
 	)
 
-describe("share page", () => {
-	it("a reload drops batches queued for the old window, and the old answer sends nothing early", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* flushed(share(widgets(6)))
-				const oldBatch = s.model.sentBatchId
-				s.keepPending(FetchBatch).send(ShareMessage.ClickedReload())
-				reloadAt(s, NOW + 5 * 60_000)
-				const queuedKeys = Arr.flatMap(s.model.queuedBatches, (batch) =>
-					Arr.map(batch.requests, (request) => request.key),
-				)
-				expect(Arr.every(queuedKeys, (key) => Str.includes("12:05:00")(key))).toBe(true)
-				expect(fetches(s)).toHaveLength(2)
-				// The old window's answer settles nothing live and sends nothing.
-				s.resolve(FetchBatch, answer(oldBatch))
-				expect(fetches(s)).toHaveLength(1)
-				expect(s.model.queuedBatches).toHaveLength(1)
-				s.resolve(FetchBatch, answer(s.model.sentBatchId))
-				expect(fetches(s)).toHaveLength(1)
-				s.resolve(FetchBatch, answer(s.model.sentBatchId)).expectNone()
-			}),
-		))
+it("share page", async () => {
+	// a reload drops batches queued for the old window, and the old answer sends nothing early
+	await story(
+		Effect.gen(function* () {
+			const s = yield* flushed(share(widgets(6)))
+			const oldBatch = s.model.sentBatchId
+			s.keepPending(FetchBatch).send(ShareMessage.ClickedReload())
+			reloadAt(s, NOW + 5 * 60_000)
+			const queuedKeys = Arr.flatMap(s.model.queuedBatches, (batch) =>
+				Arr.map(batch.requests, (request) => request.key),
+			)
+			expect(Arr.every(queuedKeys, (key) => Str.includes("12:05:00")(key))).toBe(true)
+			expect(fetches(s)).toHaveLength(2)
+			// The old window's answer settles nothing live and sends nothing.
+			s.resolve(FetchBatch, answer(oldBatch))
+			expect(fetches(s)).toHaveLength(1)
+			expect(s.model.queuedBatches).toHaveLength(1)
+			s.resolve(FetchBatch, answer(s.model.sentBatchId))
+			expect(fetches(s)).toHaveLength(1)
+			s.resolve(FetchBatch, answer(s.model.sentBatchId)).expectNone()
+		}),
+	)
 
-	it("a tick retries a failed tile once, not again while the retry is in flight", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* flushed(share(widgets(1)))
-				s.resolve(
-					FetchBatch,
-					ShareMessage.CompletedFetchBatch({
-						batchId: s.model.sentBatchId,
-						keys: { w0: s.model.requested.w0 ?? "" },
-						states: {},
-					}),
-				)
-				expect(s.model.states.w0?._tag).toBe("Error")
-				tickAt(s, NOW + 30_000)
-				expect(fetches(s)).toHaveLength(1)
-				s.keepPending(FetchBatch)
-				tickAt(s, NOW + 40_000)
-				expect(fetches(s)).toHaveLength(1)
-				answerAll(s)
-			}),
-		))
+	// a tick retries a failed tile once, not again while the retry is in flight
+	await story(
+		Effect.gen(function* () {
+			const s = yield* flushed(share(widgets(1)))
+			s.resolve(
+				FetchBatch,
+				ShareMessage.CompletedFetchBatch({
+					batchId: s.model.sentBatchId,
+					keys: { w0: s.model.requested.w0 ?? "" },
+					states: {},
+				}),
+			)
+			expect(s.model.states.w0?._tag).toBe("Error")
+			tickAt(s, NOW + 30_000)
+			expect(fetches(s)).toHaveLength(1)
+			s.keepPending(FetchBatch)
+			tickAt(s, NOW + 40_000)
+			expect(fetches(s)).toHaveLength(1)
+			answerAll(s)
+		}),
+	)
 })

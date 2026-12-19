@@ -35,8 +35,9 @@ const chart = (imageUrl: string | null): ChatBlock => ({
 	imageUrl,
 })
 
-describe("renderDiscordMessage", () => {
-	it("writes prose, a linked entity and a status line into one body", () => {
+it("renderDiscordMessage", () => {
+	{
+		// writes prose, a linked entity and a status line into one body
 		const payload = renderDiscordMessage([
 			{ kind: "prose", markdown: "Checkout is slow." },
 			{
@@ -49,37 +50,39 @@ describe("renderDiscordMessage", () => {
 			{ kind: "activity", tools: [{ label: "Looking for errors", status: "running", detail: null }] },
 		])
 
-		expect(payload.content).toBe(
-			Arr.join(
-				[
-					"Checkout is slow.",
-					"> **Service** [checkout](<https://app.maple.dev/services/checkout>)\n> p95 1.20s",
-					"Looking for errors…",
-				],
-				"\n\n",
-			),
-		)
+		expect
+			.soft(payload.content)
+			.toBe(
+				Arr.join(
+					[
+						"Checkout is slow.",
+						"> **Service** [checkout](<https://app.maple.dev/services/checkout>)\n> p95 1.20s",
+						"Looking for errors…",
+					],
+					"\n\n",
+				),
+			)
 		// Nothing the model writes may notify a server.
-		expect(payload.allowed_mentions).toEqual({ parse: [] })
-	})
-
-	it("shows a chart as an embed when there is an image, and as a line when there is not", () => {
+		expect.soft(payload.allowed_mentions).toEqual({ parse: [] })
+	}
+	{
+		// shows a chart as an embed when there is an image, and as a line when there is not
 		const withImage = renderDiscordMessage([chart("https://img.maple.dev/a1/0.png")])
-		expect(withImage.embeds).toEqual([
+		expect.soft(withImage.embeds).toEqual([
 			{
 				title: "Errors by service",
 				description: "1 item, highest checkout (4)",
 				image: { url: "https://img.maple.dev/a1/0.png" },
 			},
 		])
-		expect(withImage.content).toBe("")
+		expect.soft(withImage.content).toBe("")
 
 		const withoutImage = renderDiscordMessage([chart(null)])
-		expect(withoutImage.embeds).toEqual([])
-		expect(withoutImage.content).toBe("**Errors by service** — 1 item, highest checkout (4)")
-	})
-
-	it("carries the action token through both buttons' custom ids", () => {
+		expect.soft(withoutImage.embeds).toEqual([])
+		expect.soft(withoutImage.content).toBe("**Errors by service** — 1 item, highest checkout (4)")
+	}
+	{
+		// carries the action token through both buttons' custom ids
 		const payload = renderDiscordMessage([
 			{
 				kind: "approval",
@@ -90,7 +93,7 @@ describe("renderDiscordMessage", () => {
 			},
 		])
 
-		expect(payload.components).toEqual([
+		expect.soft(payload.components).toEqual([
 			{
 				type: 1,
 				components: [
@@ -104,21 +107,21 @@ describe("renderDiscordMessage", () => {
 				],
 			},
 		])
-	})
-
-	it("suppresses a URL between escaped backticks, which Discord shows as plain text", () => {
+	}
+	{
+		// suppresses a URL between escaped backticks, which Discord shows as plain text
 		const payload = renderDiscordMessage([
 			{ kind: "prose", markdown: "see \\`https://x.example/a\\` and `https://code.example`" },
 		])
-		expect(payload.content).toBe("see \\`<https://x.example/a>\\` and `https://code.example`")
-	})
-
-	it("keeps a masked link whose text is itself a URL", () => {
+		expect.soft(payload.content).toBe("see \\`<https://x.example/a>\\` and `https://code.example`")
+	}
+	{
+		// keeps a masked link whose text is itself a URL
 		const payload = renderDiscordMessage([
 			{ kind: "prose", markdown: "[https://a.example/x](https://b.example/y)" },
 		])
-		expect(payload.content).toBe("[<https://a.example/x>](<https://b.example/y>)")
-	})
+		expect.soft(payload.content).toBe("[<https://a.example/x>](<https://b.example/y>)")
+	}
 })
 
 describe("an alert's acknowledge control on Discord", () => {

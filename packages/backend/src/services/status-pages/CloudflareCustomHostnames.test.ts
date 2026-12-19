@@ -79,46 +79,53 @@ const hostnameResult = {
 
 describe("CloudflareCustomHostnames", () => {
 	it.effect("creates a DV hostname validated over HTTP and reads Cloudflare's answer", () =>
-		withClient(
-			() => json({ success: true, errors: [], result: hostnameResult }),
-			(client, requests) =>
-				Effect.gen(function* () {
-					const state = yield* client.createHostname("status.acme.com")
-					assert.deepStrictEqual(state, {
-						id: "cfh-1",
-						hostname: "status.acme.com",
-						status: "pending",
-						sslStatus: "pending_validation",
-						ownership: { name: "_cf-custom-hostname.status.acme.com", value: "owner" },
-						validationRecords: [
-							{ txtName: "_acme-challenge.status.acme.com", txtValue: "token" },
-						],
-						errors: ["custom hostname does not CNAME to this zone.", "caa blocks issuance"],
-					})
-					assert.strictEqual(requests[0]?.method, "POST")
-					assert.strictEqual(requests[0]?.url, `${API}/zones/${ZONE}/custom_hostnames`)
-					assert.strictEqual(requests[0]?.authorization, "Bearer cf-token")
-					assert.deepInclude(requests[0]?.body, {
-						hostname: "status.acme.com",
-						ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
-					})
-				}),
-		),
-	)
+		Effect.gen(function* () {
+			yield* withClient(
+				() => json({ success: true, errors: [], result: hostnameResult }),
+				(client, requests) =>
+					Effect.gen(function* () {
+						const state = yield* client.createHostname("status.acme.com")
+						assert.deepStrictEqual(state, {
+							id: "cfh-1",
+							hostname: "status.acme.com",
+							status: "pending",
+							sslStatus: "pending_validation",
+							ownership: { name: "_cf-custom-hostname.status.acme.com", value: "owner" },
+							validationRecords: [
+								{ txtName: "_acme-challenge.status.acme.com", txtValue: "token" },
+							],
+							errors: ["custom hostname does not CNAME to this zone.", "caa blocks issuance"],
+						})
+						assert.strictEqual(requests[0]?.method, "POST")
+						assert.strictEqual(requests[0]?.url, `${API}/zones/${ZONE}/custom_hostnames`)
+						assert.strictEqual(requests[0]?.authorization, "Bearer cf-token")
+						assert.deepInclude(requests[0]?.body, {
+							hostname: "status.acme.com",
+							ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
+						})
+					}),
+			)
 
-	it.effect("answers a duplicate hostname with a conflict", () =>
-		withClient(
-			() =>
-				json(
-					{ success: false, errors: [{ code: 1406, message: "Duplicate custom hostname found." }] },
-					409,
-				),
-			(client) =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(client.createHostname("status.acme.com"))
-					assert.strictEqual(error._tag, "@maple/backend/status-pages/CustomHostnameConflictError")
-				}),
-		),
+			// answers a duplicate hostname with a conflict
+			yield* withClient(
+				() =>
+					json(
+						{
+							success: false,
+							errors: [{ code: 1406, message: "Duplicate custom hostname found." }],
+						},
+						409,
+					),
+				(client) =>
+					Effect.gen(function* () {
+						const error = yield* Effect.flip(client.createHostname("status.acme.com"))
+						assert.strictEqual(
+							error._tag,
+							"@maple/backend/status-pages/CustomHostnameConflictError",
+						)
+					}),
+			)
+		}),
 	)
 
 	const listing = (script: string) => (request: SentRequest) =>
@@ -131,51 +138,58 @@ describe("CloudflareCustomHostnames", () => {
 				})
 
 	it.effect("does not find a hostname another stage's Worker serves", () =>
-		withClient(listing("maple-status"), (client) =>
-			Effect.gen(function* () {
-				assert.isTrue(Option.isNone(yield* client.findHostname("status.acme.com")))
-			}),
-		),
-	)
-
-	it.effect("reads a hostname gone at Cloudflare as none, and deleting it again as done", () =>
-		withClient(
-			() => json({ success: false, errors: [{ code: 1436, message: "not found" }], result: null }, 404),
-			(client) =>
+		Effect.gen(function* () {
+			yield* withClient(listing("maple-status"), (client) =>
 				Effect.gen(function* () {
-					assert.isTrue(Option.isNone(yield* client.getHostname("cfh-1")))
-					yield* client.deleteHostname("cfh-1")
+					assert.isTrue(Option.isNone(yield* client.findHostname("status.acme.com")))
 				}),
-		),
-	)
+			)
 
-	it.effect("takes over a route the pattern already has", () =>
-		withClient(
-			(request) =>
-				request.method === "POST"
-					? json(
-							{ success: false, errors: [{ code: 10020, message: "route already exists" }] },
-							409,
+			// reads a hostname gone at Cloudflare as none, and deleting it again as done
+			yield* withClient(
+				() =>
+					json(
+						{ success: false, errors: [{ code: 1436, message: "not found" }], result: null },
+						404,
+					),
+				(client) =>
+					Effect.gen(function* () {
+						assert.isTrue(Option.isNone(yield* client.getHostname("cfh-1")))
+						yield* client.deleteHostname("cfh-1")
+					}),
+			)
+
+			// takes over a route the pattern already has
+			yield* withClient(
+				(request) =>
+					request.method === "POST"
+						? json(
+								{
+									success: false,
+									errors: [{ code: 10020, message: "route already exists" }],
+								},
+								409,
+							)
+						: request.method === "GET"
+							? json({
+									success: true,
+									errors: [],
+									result: [{ id: "route-old", pattern: "status.acme.com/*" }],
+								})
+							: json({
+									success: true,
+									errors: [],
+									result: { id: "route-old", pattern: "status.acme.com/*" },
+								}),
+				(client, requests) =>
+					Effect.gen(function* () {
+						assert.strictEqual(yield* client.createRoute("status.acme.com"), "route-old")
+						assert.deepStrictEqual(
+							Arr.map(requests, (request) => request.method),
+							["POST", "GET", "PUT"],
 						)
-					: request.method === "GET"
-						? json({
-								success: true,
-								errors: [],
-								result: [{ id: "route-old", pattern: "status.acme.com/*" }],
-							})
-						: json({
-								success: true,
-								errors: [],
-								result: { id: "route-old", pattern: "status.acme.com/*" },
-							}),
-			(client, requests) =>
-				Effect.gen(function* () {
-					assert.strictEqual(yield* client.createRoute("status.acme.com"), "route-old")
-					assert.deepStrictEqual(
-						Arr.map(requests, (request) => request.method),
-						["POST", "GET", "PUT"],
-					)
-				}),
-		),
+					}),
+			)
+		}),
 	)
 })

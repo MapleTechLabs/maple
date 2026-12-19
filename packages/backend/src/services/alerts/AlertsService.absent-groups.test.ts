@@ -1,3 +1,4 @@
+import type { IncidentPushEvent } from "@maple/backend/services/push/MobilePushService"
 import {
 	AlertFlowGraph,
 	AlertFlowUpsertRequest,
@@ -557,4 +558,206 @@ describe("a grouped rule that alerts on no data", () => {
 			assert.deepStrictEqual(yield* episodes, ["payments"])
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
+})
+
+it.effect("only retires incidents and state that predate the rule edit", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments")] }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_edit_fresh_tick")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "open", 42]])
+
+		// PGlite has one connection. A deferred trigger puts the next tick's writes
+		// at the commit boundary, after the edit SQL and before any follow-up read.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create function next_tick() returns trigger language plpgsql as $$
+			begin
+				insert into alert_rule_states (org_id, rule_id, group_key, consecutive_breaches, updated_at)
+				values (new.org_id, new.id, 'first-breach', 1, now());
+				insert into alert_incidents
+					(id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+					 comparator, threshold, first_triggered_at, last_triggered_at, last_observed_value,
+					 dedupe_key, created_at, updated_at)
+				values ('00000000-0000-4000-8000-000000000022', new.org_id, new.id, 'new-incident',
+					new.name, 'new-group', 'error_rate', 'critical', 'open', 'gt', 5,
+					now(), now(), 17, 'new-group', now(), now());
+				return new;
+			end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create constraint trigger after_rule_edit after update on alert_rules
+			deferrable initially deferred for each row execute function next_tick()`,
+			),
+		)
+		yield* rule.edit({ environments: ["production"] })
+		assert.sameDeepMembers(yield* incidentsOf(alerts, orgId), [
+			["payments", "resolved", 42],
+			["new-group", "open", 17],
+		])
+		assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["first-breach"])
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})
+
+it.effect("rolls back a grouped edit if the all-clear outbox cannot accept every retirement", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments"), failing("checkout")] }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_edit_outbox")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		const before = yield* incidentsOf(alerts, orgId)
+		assert.sameDeepMembers(before, [
+			["payments", "open", 42],
+			["checkout", "open", 42],
+		])
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			alter table alert_delivery_events add constraint block_all_clears check (event_type <> 'resolve')`,
+			),
+		)
+		const edit = rule.edit({ environments: ["production"] })
+		assert.isTrue(Exit.isFailure(yield* Effect.exit(edit)))
+		assert.sameDeepMembers(yield* incidentsOf(alerts, orgId), before)
+		assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+		yield* Effect.promise(() =>
+			executeSql(testDb, "alter table alert_delivery_events drop constraint block_all_clears"),
+		)
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		yield* edit
+		yield* edit
+		const invalidTimes = yield* Effect.promise(() =>
+			queryFirstRow<{ count: number }>(
+				testDb,
+				"select count(*)::int as count from alert_incidents where resolved_at is null or resolved_at < first_triggered_at",
+				[],
+			),
+		)
+		assert.strictEqual(invalidTimes?.count, 0)
+		const queued = yield* Effect.promise(() =>
+			queryFirstRow<{ count: number; due: number }>(
+				testDb,
+				`select count(*)::int as count, count(*) filter (where scheduled_at <= to_timestamp($1))::int as due
+from alert_delivery_events where event_type = 'resolve'`,
+				[DEFAULT_CLOCK_EPOCH_MS / 1000],
+			),
+		)
+		assert.deepStrictEqual(queued, { count: 2, due: 2 })
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})
+
+it.effect("bounds the resolution time of each group independently on a clock rollback", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments")] }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_independent_clocks")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		state.tracesAggregateRows = [failing("payments"), failing("checkout")]
+		yield* ticks(alerts, 2)
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS + 120000)
+		yield* rule.edit({ environments: ["production"] })
+		const rows = yield* Effect.promise(() =>
+			testDb.pglite.query<{ group_key: string; elapsed: number }>(
+				"select group_key, extract(epoch from resolved_at - first_triggered_at)::int as elapsed from alert_incidents where rule_id = $1 order by group_key",
+				[rule.id],
+			),
+		)
+		assert.deepStrictEqual(rows.rows, [
+			{ group_key: "checkout", elapsed: 0 },
+			{ group_key: "payments", elapsed: 60 },
+		])
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})
+
+it.effect("announces committed retirements even if the updated rule cannot be decoded", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments")] }
+	const pushes: Array<IncidentPushEvent> = []
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_announce_before_read")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		// Cause only the returned document to fail decoding, after the update commits.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+create function invalid_readback() returns trigger language plpgsql as $$
+begin
+ new.destination_ids_json := '{"bad":"shape"}'::jsonb;
+ return new;
+end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`create trigger invalid_after_write before update on alert_rules for each row execute function invalid_readback()`,
+			),
+		)
+		const error = yield* Effect.flip(rule.edit({ environments: ["production"] }))
+		assert.strictEqual(error._tag, "@maple/http/errors/AlertRuleStoredConfigInvalidError")
+		assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "resolved", 42]])
+		assert.deepStrictEqual(
+			Arr.map(pushes, (p) => p.eventType),
+			["trigger", "resolve"],
+		)
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch, pushes })))
+})
+
+it.effect("returns the rule version belonging to the edit even if another write wins the readback", () => {
+	const testDb = createTestDb(trackedDbs)
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_edit_snapshot")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		// Deterministically replace the name between RETURNING and the next read.
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create function replace_name() returns trigger language plpgsql as $$
+			begin
+				update alert_rules set name = 'Later edit' where id = new.id;
+				return new;
+			end $$`,
+			),
+		)
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			create constraint trigger replace_after_edit after update on alert_rules
+			deferrable initially deferred for each row when (new.name = 'First edit')
+			execute function replace_name()`,
+			),
+		)
+		const edited = yield* rule.edit({ name: "First edit" })
+		assert.strictEqual((yield* alerts.listRules(orgId)).rules[0]?.name, "Later edit")
+		assert.strictEqual(edited.name, "First edit")
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}), { fetch: okFetch })))
 })

@@ -67,75 +67,78 @@ describe("navGroups", () => {
 		Arr.flatMap(navGroups(flags), (group) => Arr.map(group.items, (item) => item.title))
 
 	test("the Security row shows only to a reader who may open the Security hub", () => {
-		expect(titles(OFF)).not.toContain("Security")
-		expect(titles({ ...OFF, security: true })).toContain("Security")
-	})
+		expect.soft(titles(OFF)).not.toContain("Security")
+		expect.soft(titles({ ...OFF, security: true })).toContain("Security")
 
-	test("Alerts lists Flows after Rules only for an org in the alertFlows rollout", () => {
-		const alertsSubs = (flags: NavFlags) =>
-			Arr.map(
+		{
+			// Alerts lists Flows after Rules only for an org in the alertFlows rollout
+			const alertsSubs = (flags: NavFlags) =>
+				Arr.map(
+					Option.getOrUndefined(
+						Arr.findFirst(
+							Arr.flatMap(navGroups(flags), (group) => group.items),
+							(item) => item.title === "Alerts",
+						),
+					)?.subItems ?? [],
+					(sub) => sub.title,
+				)
+			expect.soft(alertsSubs(OFF)).not.toContain("Flows")
+			expect
+				.soft(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3))
+				.toEqual(["Inbox", "Rules", "Flows"])
+		}
+		{
+			// Alerts lists Smart Alerts after Rules, and after Flows, only for an org in its pilot
+			const alertsSubs = (flags: NavFlags) =>
 				Option.getOrUndefined(
 					Arr.findFirst(
 						Arr.flatMap(navGroups(flags), (group) => group.items),
 						(item) => item.title === "Alerts",
 					),
-				)?.subItems ?? [],
-				(sub) => sub.title,
-			)
-		expect(alertsSubs(OFF)).not.toContain("Flows")
-		expect(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3)).toEqual(["Inbox", "Rules", "Flows"])
-	})
-
-	test("Alerts lists Smart Alerts after Rules, and after Flows, only for an org in its pilot", () => {
-		const alertsSubs = (flags: NavFlags) =>
-			Option.getOrUndefined(
-				Arr.findFirst(
-					Arr.flatMap(navGroups(flags), (group) => group.items),
-					(item) => item.title === "Alerts",
-				),
-			)?.subItems ?? []
-		const titles = (flags: NavFlags) => Arr.map(alertsSubs(flags), (sub) => sub.title)
-		expect(titles(OFF)).not.toContain("Smart Alerts")
-		expect(titles({ ...OFF, alertFlows: true })).not.toContain("Smart Alerts")
-		expect(Arr.take(titles({ ...OFF, smartAlertsShadow: true }), 3)).toEqual([
-			"Inbox",
-			"Rules",
-			"Smart Alerts",
-		])
-		const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
-		expect(Arr.take(titles(both), 4)).toEqual(["Inbox", "Rules", "Flows", "Smart Alerts"])
-		expect(Arr.findFirst(alertsSubs(both), (sub) => sub.title === "Smart Alerts")).toMatchObject(
-			Option.some({ href: "/alerts/smart", badge: "Beta" }),
-		)
-		// An analyst's Incidents section has no setup pages, the pilot's included.
-		expect(
-			Arr.flatMap(navGroups(both, "analyst"), (group) =>
-				Arr.flatMap(group.items, (item) => Arr.map(item.subItems ?? [], (sub) => sub.href)),
-			),
-		).not.toContain("/alerts/smart")
-	})
-
-	test("Product analytics sits under Explore for every org", () => {
-		const exploreSubs = (flags: NavFlags) =>
-			Arr.map(
-				Option.getOrUndefined(
-					Arr.findFirst(
-						Arr.flatMap(navGroups(flags), (group) => group.items),
-						(item) => item.title === "Explore",
+				)?.subItems ?? []
+			const titles = (flags: NavFlags) => Arr.map(alertsSubs(flags), (sub) => sub.title)
+			expect.soft(titles(OFF)).not.toContain("Smart Alerts")
+			expect.soft(titles({ ...OFF, alertFlows: true })).not.toContain("Smart Alerts")
+			expect
+				.soft(Arr.take(titles({ ...OFF, smartAlertsShadow: true }), 3))
+				.toEqual(["Inbox", "Rules", "Smart Alerts"])
+			const both = { ...OFF, alertFlows: true, smartAlertsShadow: true }
+			expect.soft(Arr.take(titles(both), 4)).toEqual(["Inbox", "Rules", "Flows", "Smart Alerts"])
+			expect
+				.soft(Arr.findFirst(alertsSubs(both), (sub) => sub.title === "Smart Alerts"))
+				.toMatchObject(Option.some({ href: "/alerts/smart", badge: "Beta" }))
+			// An analyst's Incidents section has no setup pages, the pilot's included.
+			expect
+				.soft(
+					Arr.flatMap(navGroups(both, "analyst"), (group) =>
+						Arr.flatMap(group.items, (item) => Arr.map(item.subItems ?? [], (sub) => sub.href)),
 					),
-				)?.subItems ?? [],
-				(sub) => sub.title,
+				)
+				.not.toContain("/alerts/smart")
+		}
+		{
+			// Product analytics sits under Explore for every org
+			const exploreSubs = (flags: NavFlags) =>
+				Arr.map(
+					Option.getOrUndefined(
+						Arr.findFirst(
+							Arr.flatMap(navGroups(flags), (group) => group.items),
+							(item) => item.title === "Explore",
+						),
+					)?.subItems ?? [],
+					(sub) => sub.title,
+				)
+			expect.soft(exploreSubs(OFF)).toContain("Product analytics")
+			expect.soft(titles(OFF)).not.toContain("Product analytics")
+		}
+		{
+			// the Cloud cost row shows for every org, marked Beta under Monitor
+			const monitor = Arr.findFirst(navGroups(OFF), (group) => group.id === "monitor")
+			const cost = Option.flatMap(monitor, (group) =>
+				Arr.findFirst(group.items, (item) => item.title === "Cloud cost"),
 			)
-		expect(exploreSubs(OFF)).toContain("Product analytics")
-		expect(titles(OFF)).not.toContain("Product analytics")
-	})
-
-	test("the Cloud cost row shows for every org, marked Beta under Monitor", () => {
-		const monitor = Arr.findFirst(navGroups(OFF), (group) => group.id === "monitor")
-		const cost = Option.flatMap(monitor, (group) =>
-			Arr.findFirst(group.items, (item) => item.title === "Cloud cost"),
-		)
-		expect(Option.getOrUndefined(cost)).toMatchObject({ href: "/cost", badge: "Beta" })
+			expect.soft(Option.getOrUndefined(cost)).toMatchObject({ href: "/cost", badge: "Beta" })
+		}
 	})
 })
 

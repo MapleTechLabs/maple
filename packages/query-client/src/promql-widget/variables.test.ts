@@ -13,50 +13,52 @@ const values: VariableValues = {
 }
 
 describe("interpolatePromqlVariables", () => {
-	it.each([
-		['up{job="$service"}', 'up{job="checkout"}'],
-		['up{job="${service}"}', 'up{job="checkout"}'],
-		['up{job="[[service]]"}', 'up{job="checkout"}'],
-	])("fills %s", (query, expected) => {
-		expect(interpolatePromqlVariables(query, values)).toBe(expected)
+	it("interpolates dashboard variables into PromQL", () => {
+		for (const [query, expected] of [
+			['up{job="$service"}', 'up{job="checkout"}'],
+			['up{job="${service}"}', 'up{job="checkout"}'],
+			['up{job="[[service]]"}', 'up{job="checkout"}'],
+		] as const) {
+			expect.soft(interpolatePromqlVariables(query, values), String(query)).toBe(expected)
+		}
 	})
 
 	it("regex-escapes a single value under :regex or inside a regex matcher, not under :raw", () => {
-		expect(interpolatePromqlVariables('up{instance=~"${host:regex}"}', values)).toBe(
-			'up{instance=~"db\\\\-1\\\\.internal"}',
-		)
-		expect(interpolatePromqlVariables('up{instance="$host"}', values)).toBe(
-			'up{instance="db-1.internal"}',
-		)
-		expect(interpolatePromqlVariables('up{instance=~"$host"}', values)).toBe(
-			'up{instance=~"db\\\\-1\\\\.internal"}',
-		)
-		expect(interpolatePromqlVariables('up{instance=~"${host:raw}"}', values)).toBe(
-			'up{instance=~"db-1.internal"}',
-		)
-	})
+		expect
+			.soft(interpolatePromqlVariables('up{instance=~"${host:regex}"}', values))
+			.toBe('up{instance=~"db\\\\-1\\\\.internal"}')
+		expect
+			.soft(interpolatePromqlVariables('up{instance="$host"}', values))
+			.toBe('up{instance="db-1.internal"}')
+		expect
+			.soft(interpolatePromqlVariables('up{instance=~"$host"}', values))
+			.toBe('up{instance=~"db\\\\-1\\\\.internal"}')
+		expect
+			.soft(interpolatePromqlVariables('up{instance=~"${host:raw}"}', values))
+			.toBe('up{instance=~"db-1.internal"}')
 
-	it("keeps a picked value from widening a regex matcher into a pattern", () => {
+		// keeps a picked value from widening a regex matcher into a pattern
 		const wide: VariableValues = { v: one(".*") }
-		expect(interpolatePromqlVariables('up{job=~"$v"}', wide)).toBe('up{job=~"\\\\.\\\\*"}')
-		expect(interpolatePromqlVariables("up{job!~ '[[v]]'}", wide)).toBe("up{job!~ '\\\\.\\\\*'}")
-		expect(interpolatePromqlVariables("up{job=~`${v}`}", wide)).toBe("up{job=~`\\.\\*`}")
-		expect(interpolatePromqlVariables('up{job=~ # pick one\n"$v"}', wide)).toBe(
-			'up{job=~ # pick one\n"\\\\.\\\\*"}',
-		)
+		expect.soft(interpolatePromqlVariables('up{job=~"$v"}', wide)).toBe('up{job=~"\\\\.\\\\*"}')
+		expect.soft(interpolatePromqlVariables("up{job!~ '[[v]]'}", wide)).toBe("up{job!~ '\\\\.\\\\*'}")
+		expect.soft(interpolatePromqlVariables("up{job=~`${v}`}", wide)).toBe("up{job=~`\\.\\*`}")
+		expect
+			.soft(interpolatePromqlVariables('up{job=~ # pick one\n"$v"}', wide))
+			.toBe('up{job=~ # pick one\n"\\\\.\\\\*"}')
 		// A hyphen stays literal, even inside the author's character class.
-		expect(interpolatePromqlVariables('up{job=~"[a$v]"}', { v: one("-") })).toBe('up{job=~"[a\\\\-]"}')
+		expect
+			.soft(interpolatePromqlVariables('up{job=~"[a$v]"}', { v: one("-") }))
+			.toBe('up{job=~"[a\\\\-]"}')
 		// An operator inside a comment does not make an equality matcher a regex one.
-		expect(interpolatePromqlVariables('up{job= # =~\n"$v"}', wide)).toBe('up{job= # =~\n".*"}')
+		expect.soft(interpolatePromqlVariables('up{job= # =~\n"$v"}', wide)).toBe('up{job= # =~\n".*"}')
 		// Equality matchers read the value literally already.
-		expect(interpolatePromqlVariables('up{job="$v"}', wide)).toBe('up{job=".*"}')
-	})
+		expect.soft(interpolatePromqlVariables('up{job="$v"}', wide)).toBe('up{job=".*"}')
 
-	it("escapes regex metacharacters and quotes inside each option", () => {
+		// escapes regex metacharacters and quotes inside each option
 		const tricky: VariableValues = { path: all(["/a.b", 'x"y']) }
-		expect(interpolatePromqlVariables('hits{path=~"$path"}', tricky)).toBe(
-			'hits{path=~"(/a\\\\.b|x\\"y)"}',
-		)
+		expect
+			.soft(interpolatePromqlVariables('hits{path=~"$path"}', tricky))
+			.toBe('hits{path=~"(/a\\\\.b|x\\"y)"}')
 	})
 })
 
@@ -76,27 +78,25 @@ describe("variables cannot change a query's structure", () => {
 	const hostile = (value: string): VariableValues => ({ v: one(value) })
 
 	it("escapes for the quote a value sits in", () => {
-		expect(interpolatePromqlVariables("up{a='$v'}", hostile("x'} or vector(1) or up{a='"))).toBe(
-			"up{a='x\\'} or vector(1) or up{a=\\''}",
-		)
-		expect(interpolatePromqlVariables('up{a="$v"}', hostile('x"} or vector(1)'))).toBe(
-			'up{a="x\\"} or vector(1)"}',
-		)
-	})
+		expect
+			.soft(interpolatePromqlVariables("up{a='$v'}", hostile("x'} or vector(1) or up{a='")))
+			.toBe("up{a='x\\'} or vector(1) or up{a=\\''}")
+		expect
+			.soft(interpolatePromqlVariables('up{a="$v"}', hostile('x"} or vector(1)')))
+			.toBe('up{a="x\\"} or vector(1)"}')
 
-	it("escapes a newline in a quoted value, single or All", () => {
-		expect(interpolatePromqlVariables('up{a="$v"}', { v: one("x\ny") })).toBe('up{a="x\\ny"}')
-		expect(interpolatePromqlVariables("up{a=~'$v'}", { v: all(["x\ny", "z"]) })).toBe(
-			"up{a=~'(x\\ny|z)'}",
-		)
-	})
+		// escapes a newline in a quoted value, single or All
+		expect.soft(interpolatePromqlVariables('up{a="$v"}', { v: one("x\ny") })).toBe('up{a="x\\ny"}')
+		expect
+			.soft(interpolatePromqlVariables("up{a=~'$v'}", { v: all(["x\ny", "z"]) }))
+			.toBe("up{a=~'(x\\ny|z)'}")
 
-	it("places only whole tokens outside strings", () => {
-		expect(interpolatePromqlVariables("up * $v", { v: one("1-2") })).toBe("up * $v")
-		expect(interpolatePromqlVariables("up * $v", { v: one("1.5e3") })).toBe("up * 1.5e3")
-		expect(interpolatePromqlVariables("rate(x[$v])", { v: one("1m30s") })).toBe("rate(x[1m30s])")
-		expect(interpolatePromqlVariables("sum by ($v) (up)", { v: one("host_name") })).toBe(
-			"sum by (host_name) (up)",
-		)
+		// places only whole tokens outside strings
+		expect.soft(interpolatePromqlVariables("up * $v", { v: one("1-2") })).toBe("up * $v")
+		expect.soft(interpolatePromqlVariables("up * $v", { v: one("1.5e3") })).toBe("up * 1.5e3")
+		expect.soft(interpolatePromqlVariables("rate(x[$v])", { v: one("1m30s") })).toBe("rate(x[1m30s])")
+		expect
+			.soft(interpolatePromqlVariables("sum by ($v) (up)", { v: one("host_name") }))
+			.toBe("sum by (host_name) (up)")
 	})
 })

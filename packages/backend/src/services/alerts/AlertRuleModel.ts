@@ -74,21 +74,22 @@ export type StoredAlertRuleRow = Omit<AlertRuleRow, StoredJsonColumn> & {
 	readonly [K in StoredJsonColumn]: unknown
 }
 
-/** Every `alert_rules` column as a `StoredAlertRuleRow`; add a `where` to it. */
-export const selectStoredAlertRules = () =>
-	PG.from(AlertRules).select(($) => ({
-		...$,
-		serviceNamesJson: PG.undecoded($.serviceNamesJson),
-		excludeServiceNamesJson: PG.undecoded($.excludeServiceNamesJson),
-		environmentsJson: PG.undecoded($.environmentsJson),
-		tagsJson: PG.undecoded($.tagsJson),
-		destinationIdsJson: PG.undecoded($.destinationIdsJson),
-		thresholdsJson: PG.undecoded($.thresholdsJson),
-		// Undecoded so one detection with filters this build cannot read fails alone.
-		auditFiltersJson: PG.undecoded($.auditFiltersJson),
-		// Undecoded for the same reason: one budget this build cannot read fails alone.
-		costBudgetJson: PG.undecoded($.costBudgetJson),
-	}))
+/** Reads and writes leave JSON decoding to the model, including UPDATE RETURNING. */
+export const storedAlertRuleColumns = ($: PG.ColumnAccessor<typeof AlertRules.columns>) => ({
+	...$,
+	serviceNamesJson: PG.undecoded($.serviceNamesJson),
+	excludeServiceNamesJson: PG.undecoded($.excludeServiceNamesJson),
+	environmentsJson: PG.undecoded($.environmentsJson),
+	tagsJson: PG.undecoded($.tagsJson),
+	destinationIdsJson: PG.undecoded($.destinationIdsJson),
+	thresholdsJson: PG.undecoded($.thresholdsJson),
+	// Undecoded so one detection with filters this build cannot read fails alone.
+	auditFiltersJson: PG.undecoded($.auditFiltersJson),
+	// Undecoded for the same reason: one budget this build cannot read fails alone.
+	costBudgetJson: PG.undecoded($.costBudgetJson),
+})
+
+export const selectStoredAlertRules = () => PG.from(AlertRules).select(storedAlertRuleColumns)
 const DestinationIdArraySchema = Schema.Array(AlertDestinationDocument.fields.id)
 const AlertGroupByFromJson = Schema.fromJsonString(AlertGroupBySchema)
 

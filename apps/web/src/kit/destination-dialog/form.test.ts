@@ -28,20 +28,18 @@ describe("incident.io destination form", () => {
 	})
 
 	it("keeps the stored token while the source stays the same", () => {
-		expect(isFormReady(editing(STORED), true)).toBe(true)
-	})
+		expect.soft(isFormReady(editing(STORED), true)).toBe(true)
 
-	it("asks for the token of a different source before saving", () => {
-		expect(isFormReady(editing("01HZZZZZZZZZZZZZZZZZZZZZZZ"), true)).toBe(false)
-		expect(isFormReady(editing("01HZZZZZZZZZZZZZZZZZZZZZZZ", "new-token"), true)).toBe(true)
-	})
+		// asks for the token of a different source before saving
+		expect.soft(isFormReady(editing("01HZZZZZZZZZZZZZZZZZZZZZZZ"), true)).toBe(false)
+		expect.soft(isFormReady(editing("01HZZZZZZZZZZZZZZZZZZZZZZZ", "new-token"), true)).toBe(true)
 
-	it("a new destination needs a valid id and a token", () => {
+		// a new destination needs a valid id and a token
 		const fresh = { ...editing(STORED, "tok"), incidentIoStoredAlertSourceId: "" }
-		expect(isFormReady(fresh, false)).toBe(true)
-		expect(isFormReady({ ...fresh, incidentIoToken: "" }, false)).toBe(false)
-		expect(isFormReady({ ...fresh, incidentIoAlertSourceId: "https://api.incident.io/x" }, false)).toBe(
-			false,
-		)
+		expect.soft(isFormReady(fresh, false)).toBe(true)
+		expect.soft(isFormReady({ ...fresh, incidentIoToken: "" }, false)).toBe(false)
+		expect
+			.soft(isFormReady({ ...fresh, incidentIoAlertSourceId: "https://api.incident.io/x" }, false))
+			.toBe(false)
 	})
 })

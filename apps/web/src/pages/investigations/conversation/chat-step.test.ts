@@ -42,34 +42,13 @@ const posted = (model: ChatModel, cursor: number, messageId: string) =>
 		}),
 	).model
 
-describe("chat conversation", () => {
-	test("keeps the active stream between a superseded verification and its replacement", () => {
-		const running = step(ready(), history(1, 5, true)).model
-		const waiting = step(
-			running,
-			events(1, [
-				{ type: "turn-end", seq: 6, messageId: "old", reason: "error", nextMessageId: "resumed" },
-			]),
-		).model
-		expect(waiting.stream).toEqual(running.stream)
-		expect(waiting.status).toBe("streaming")
-		const done = step(
-			waiting,
-			events(1, [
-				{ type: "turn-start", seq: 7, messageId: "resumed" },
-				{ type: "text-delta", seq: 8, messageId: "resumed", text: "Evidence" },
-				{ type: "turn-end", seq: 9, messageId: "resumed", reason: "stop" },
-			]),
-		).model
-		expect(done.messages.at(-1)?.parts[0]).toMatchObject({ text: "Evidence", state: "done" })
-		expect(done.status).toBe("ready")
-		expect(done.stream).toBeNull()
-	})
-	test("the accepted send opens the tail; its events stream the reply and the turn's end settles it", () => {
+test("chat conversation", () => {
+	{
+		// the accepted send opens the tail; its events stream the reply and the turn's end settles it
 		const sending = step(ready(), Message.ClickedSuggestion({ text: "Health?" })).model
 		const accepted = posted(sending, 0, "msg_user")
-		expect(accepted.messages[0]?.id).toBe("msg_user")
-		expect(accepted.stream).toEqual({ generation: sending.generation, cursor: 0 })
+		expect.soft(accepted.messages[0]?.id).toBe("msg_user")
+		expect.soft(accepted.stream).toEqual({ generation: sending.generation, cursor: 0 })
 		const streamed = step(
 			accepted,
 			events(sending.generation, [
@@ -93,27 +72,28 @@ describe("chat conversation", () => {
 				{ type: "text-delta", seq: 5, messageId: "msg_reply", text: "good." },
 			]),
 		).model
-		expect(streamed.status).toBe("streaming")
-		expect(Arr.map(streamed.messages[1]?.parts ?? [], (part) => part._tag)).toEqual([
-			"dynamic-tool",
-			"text",
-		])
+		expect.soft(streamed.status).toBe("streaming")
+		expect
+			.soft(Arr.map(streamed.messages[1]?.parts ?? [], (part) => part._tag))
+			.toEqual(["dynamic-tool", "text"])
 		const ended = step(
 			streamed,
 			events(sending.generation, [
 				{ type: "turn-end", seq: 6, messageId: "msg_reply", reason: "stop" },
 			]),
 		).model
-		expect(ended.status).toBe("ready")
-		expect(ended.stream).toBeNull()
-		expect(ended.messages[1]?.parts[1]).toMatchObject({ _tag: "text", text: "All good.", state: "done" })
-	})
-
-	test("a send stopped and followed by another leaves the composer locked when its answer lands", () => {
+		expect.soft(ended.status).toBe("ready")
+		expect.soft(ended.stream).toBeNull()
+		expect
+			.soft(ended.messages[1]?.parts[1])
+			.toMatchObject({ _tag: "text", text: "All good.", state: "done" })
+	}
+	{
+		// a send stopped and followed by another leaves the composer locked when its answer lands
 		const sendingA = step(ready(), Message.ClickedSuggestion({ text: "A" })).model
 		const stopped = step(sendingA, Message.ClickedStop()).model
 		const sendingB = step(stopped, Message.ClickedSuggestion({ text: "B" })).model
-		expect(sendingB.status).toBe("submitted")
+		expect.soft(sendingB.status).toBe("submitted")
 		const localId = `local-${sendingA.generation}`
 		const refusedA = step(
 			sendingB,
@@ -124,9 +104,9 @@ describe("chat conversation", () => {
 				error: TURN_IN_FLIGHT_MESSAGE,
 			}),
 		).model
-		expect(refusedA.status).toBe("submitted")
+		expect.soft(refusedA.status).toBe("submitted")
 		// No retry is offered under B, whose send would block it.
-		expect(refusedA.failedSend).toBeNull()
+		expect.soft(refusedA.failedSend).toBeNull()
 		// A's own tail is not adopted, so its `turn-end` cannot settle B.
 		const acceptedA = step(
 			sendingB,
@@ -137,23 +117,46 @@ describe("chat conversation", () => {
 				messageId: "a",
 			}),
 		).model
-		expect(acceptedA.stream).toBeNull()
-		expect(acceptedA.status).toBe("submitted")
-		expect(acceptedA.messages[0]?.id).toBe("a")
-	})
-
-	test("a lost stream surfaces as the turn's error", () => {
+		expect.soft(acceptedA.stream).toBeNull()
+		expect.soft(acceptedA.status).toBe("submitted")
+		expect.soft(acceptedA.messages[0]?.id).toBe("a")
+	}
+	{
+		// a lost stream surfaces as the turn's error
 		const sending = step(ready(), Message.ClickedSuggestion({ text: "Hi" })).model
 		const accepted = posted(sending, 0, "u")
 		const lost = step(
 			accepted,
 			Message.FailedChatStream({ generation: sending.generation, message: "Lost connection to chat." }),
 		).model
-		expect(lost.status).toBe("error")
-		expect(lost.error).toBe("Lost connection to chat.")
-	})
-
-	test("probe approval joins the session follow-up without posting a second message", () => {
+		expect.soft(lost.status).toBe("error")
+		expect.soft(lost.error).toBe("Lost connection to chat.")
+	}
+	{
+		// keeps the active stream between a superseded verification and its replacement
+		const running = step(ready(), history(1, 5, true)).model
+		const waiting = step(
+			running,
+			events(1, [
+				{ type: "turn-end", seq: 6, messageId: "old", reason: "error", nextMessageId: "resumed" },
+			]),
+		).model
+		expect(waiting.stream).toEqual(running.stream)
+		expect(waiting.status).toBe("streaming")
+		const done = step(
+			waiting,
+			events(1, [
+				{ type: "turn-start", seq: 7, messageId: "resumed" },
+				{ type: "text-delta", seq: 8, messageId: "resumed", text: "Evidence" },
+				{ type: "turn-end", seq: 9, messageId: "resumed", reason: "stop" },
+			]),
+		).model
+		expect(done.messages.at(-1)?.parts[0]).toMatchObject({ text: "Evidence", state: "done" })
+		expect(done.status).toBe("ready")
+		expect(done.stream).toBeNull()
+	}
+	{
+		// probe approval joins the session follow-up without posting a second message
 		const streaming = step(ready(), history(ready().generation, 12, true)).model
 		const applied = step(
 			streaming,
@@ -182,18 +185,20 @@ describe("chat conversation", () => {
 			}),
 		)
 		expect(denied.commands).toEqual([])
-	})
-
-	test("approving a proposal applies it once and reports the outcome", () => {
+	}
+	{
+		// approving a proposal applies it once and reports the outcome
 		const deciding = step(
 			ready(),
 			Message.ClickedApprove({ toolCallId: "c4", tool: "update_alert_rule" }),
 		)
-		expect(names(deciding.commands)).toEqual(["chat/DecideApproval"])
-		expect(
-			step(deciding.model, Message.ClickedApprove({ toolCallId: "c4", tool: "update_alert_rule" }))
-				.commands,
-		).toEqual([])
+		expect.soft(names(deciding.commands)).toEqual(["chat/DecideApproval"])
+		expect
+			.soft(
+				step(deciding.model, Message.ClickedApprove({ toolCallId: "c4", tool: "update_alert_rule" }))
+					.commands,
+			)
+			.toEqual([])
 		const applied = step(
 			deciding.model,
 			Message.SucceededDecideApproval({
@@ -204,9 +209,9 @@ describe("chat conversation", () => {
 				content: "ok",
 			}),
 		)
-		expect(applied.model.resolvedApprovals).toEqual({ c4: "applied" })
-		expect(applied.toast).toEqual({ type: "success", title: "Change applied" })
-	})
+		expect.soft(applied.model.resolvedApprovals).toEqual({ c4: "applied" })
+		expect.soft(applied.toast).toEqual({ type: "success", title: "Change applied" })
+	}
 })
 
 describe("chat fence colours", () => {

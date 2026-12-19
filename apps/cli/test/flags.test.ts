@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import * as BunServices from "@effect/platform-bun/BunServices"
 import * as Command from "effect/cli/Command"
 import { Deferred, Effect, Option } from "effect"
@@ -25,28 +25,25 @@ const parse = (args: ReadonlyArray<string>) =>
 		}).pipe(Effect.provide(BunServices.layer)),
 	)
 
-describe("optional text flags", () => {
-	test("a flag that is not passed is none", async () => {
-		expect(await parse([])).toEqual({
-			service: Option.none(),
-			environment: Option.none(),
-			search: Option.none(),
-		})
+test("optional text flags", async () => {
+	// a flag that is not passed is none
+	expect(await parse([])).toEqual({
+		service: Option.none(),
+		environment: Option.none(),
+		search: Option.none(),
 	})
 
-	test("an empty value counts as not given", async () => {
-		expect(await parse(["-s", "", "--env", "", "-q", ""])).toEqual({
-			service: Option.none(),
-			environment: Option.none(),
-			search: Option.none(),
-		})
+	// an empty value counts as not given
+	expect(await parse(["-s", "", "--env", "", "-q", ""])).toEqual({
+		service: Option.none(),
+		environment: Option.none(),
+		search: Option.none(),
 	})
 
-	test("a value is kept as written, spaces included", async () => {
-		expect(await parse(["-s", "api", "-e", " prod ", "--search", "timed out"])).toEqual({
-			service: Option.some("api"),
-			environment: Option.some(" prod "),
-			search: Option.some("timed out"),
-		})
+	// a value is kept as written, spaces included
+	expect(await parse(["-s", "api", "-e", " prod ", "--search", "timed out"])).toEqual({
+		service: Option.some("api"),
+		environment: Option.some(" prod "),
+		search: Option.some("timed out"),
 	})
 })

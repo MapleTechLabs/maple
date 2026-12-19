@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
-import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AnomalyIncidents } from "@maple/db/tables"
 import {
@@ -18,13 +18,7 @@ import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import type { IncidentPushEvent } from "@maple/backend/services/push/MobilePushService"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import {
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -40,8 +34,7 @@ import {
 import { EscalationChainsService } from "./EscalationChainsService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const asAnomalyId = Schema.decodeUnknownSync(AnomalyIncidentId)
 const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
@@ -54,7 +47,7 @@ const requestBodyText = (body: RequestInit["body"]): string =>
 	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
 
 const harness = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const bodies: Array<string> = []
 	const turns: Array<string> = []
 	const fetchImpl: typeof fetch = async (_input, init) => {

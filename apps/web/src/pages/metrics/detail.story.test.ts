@@ -76,52 +76,49 @@ const pick = (key: string | null) =>
 		message: Chart.Message.SelectedChartPoint({ maybeKey: Option.fromNullishOr(key) }),
 	})
 
-describe("metric page steps", () => {
-	it("the where clause commits after the debounce, and the step only when it changed", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* page({})
-					s.send(MetricDetailMessage.RequestedWhere({ expression: 'http.route = "/a"' }))
-					s.resolve(
-						DebounceMetricWhere,
-						MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }),
-					)
-					assert.deepStrictEqual(navigated(s), {
-						url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22`,
-						isReplace: true,
-					})
-					s.send(MetricDetailMessage.CommittedStepInput())
-					assert.lengthOf(s.pending, 0)
-					s.send(MetricDetailMessage.ChangedStepInput({ value: "300" })).send(
-						MetricDetailMessage.CommittedStepInput(),
-					)
-					assert.deepStrictEqual(navigated(s), {
-						url: `/metrics/${DETAIL_NAME}?step=%22300%22`,
-						isReplace: true,
-					})
-				}),
-			),
-		).resolves.toBeUndefined())
+it("metric page steps", async () => {
+	// the where clause commits after the debounce, and the step only when it changed
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* page({})
+				s.send(MetricDetailMessage.RequestedWhere({ expression: 'http.route = "/a"' }))
+				s.resolve(DebounceMetricWhere, MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }))
+				assert.deepStrictEqual(navigated(s), {
+					url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22`,
+					isReplace: true,
+				})
+				s.send(MetricDetailMessage.CommittedStepInput())
+				assert.lengthOf(s.pending, 0)
+				s.send(MetricDetailMessage.ChangedStepInput({ value: "300" })).send(
+					MetricDetailMessage.CommittedStepInput(),
+				)
+				assert.deepStrictEqual(navigated(s), {
+					url: `/metrics/${DETAIL_NAME}?step=%22300%22`,
+					isReplace: true,
+				})
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a histogram's display toggle writes the URL, and an exemplar dot opens its trace at its span", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* page({})
-					s.send(MetricDetailMessage.ChangedChartDisplay({ display: "distribution" }))
-					assert.deepStrictEqual(navigated(s), {
-						url: `/metrics/${DETAIL_NAME}?display=distribution`,
-						isReplace: true,
-					})
-					s.send(MetricDetailMessage.ClickedExemplar({ traceId: "trace-slow", spanId: "s1" }))
-					assert.deepStrictEqual(navigated(s), {
-						url: "/traces/trace-slow?spanId=s1",
-						isReplace: false,
-					})
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a histogram's display toggle writes the URL, and an exemplar dot opens its trace at its span
+	await expect(
+		story(
+			Effect.gen(function* () {
+				const s = yield* page({})
+				s.send(MetricDetailMessage.ChangedChartDisplay({ display: "distribution" }))
+				assert.deepStrictEqual(navigated(s), {
+					url: `/metrics/${DETAIL_NAME}?display=distribution`,
+					isReplace: true,
+				})
+				s.send(MetricDetailMessage.ClickedExemplar({ traceId: "trace-slow", spanId: "s1" }))
+				assert.deepStrictEqual(navigated(s), {
+					url: "/traces/trace-slow?spanId=s1",
+					isReplace: false,
+				})
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("metric page heatmap picks", () => {
@@ -158,8 +155,8 @@ describe("metric page heatmap picks", () => {
 describe("metric page add to dashboard", () => {
 	const opened = (s: Steps) => s.send(MetricDetailMessage.ClickedAddToDashboard())
 
-	it("a write this tab did not sync back opens the dashboard with the behind toast; a synced one without", () =>
-		expect(
+	it("a write this tab did not sync back opens the dashboard with the behind toast; a synced one without", async () => {
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const landed = (sync: "Synced" | "Behind") =>
@@ -187,10 +184,10 @@ describe("metric page add to dashboard", () => {
 					})
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a blank name creates nothing; a named one opens on the explorer's window", () =>
-		expect(
+		// a blank name creates nothing; a named one opens on the explorer's window
+		await expect(
 			story(
 				Effect.gen(function* () {
 					const s = yield* page({ timePreset: "7d" })
@@ -218,5 +215,6 @@ describe("metric page add to dashboard", () => {
 					assert.lengthOf(s.pending, 0)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

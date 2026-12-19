@@ -1,5 +1,5 @@
 /** AWS resources, Google Cloud workloads and Supabase projects through list_infra and inspect_infra. */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
 
 import { InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
@@ -47,8 +47,9 @@ const call = (name: string, params: Record<string, unknown>): Promise<McpToolRes
 const decode = <S extends Schema.Codec<unknown, unknown>>(schema: S, result: McpToolResult) =>
 	Schema.decodeSync(schema)(result.structuredContent)
 
-describe("list_infra cloud kinds", () => {
-	it("reads status=hot as what the AWS page flags, counted against the whole fleet", async () => {
+it("list_infra cloud kinds", async () => {
+	{
+		// reads status=hot as what the AWS page flags, counted against the whole fleet
 		const section = decode(
 			ListInfraOutput,
 			await call("list_infra", { kind: "aws_resources", status: "hot" }),
@@ -58,18 +59,18 @@ describe("list_infra cloud kinds", () => {
 			CLOUD_WORLD.hotDatabase,
 		])
 		expect(section?.summary?.total).toBe(5)
-	})
-
-	it("refuses a filter a cloud kind's rows do not carry, instead of an empty list", async () => {
+	}
+	{
+		// refuses a filter a cloud kind's rows do not carry, instead of an empty list
 		const supabase = await call("list_infra", { kind: "supabase_projects", region: "us-east-1" })
 		const aws = await call("list_infra", { kind: "aws_resources", namespace: "default" })
 		expect([supabase.isError, aws.isError]).toEqual([true, true])
 		expect(markdown(supabase)).toContain('kind="supabase_projects" takes search, status')
 		expect(markdown(aws)).toContain("cannot be filtered by namespace")
 		expect(markdown(aws)).toContain("takes cluster, resource_type, region, project, search, status")
-	})
-
-	it("lists Supabase projects by project ref, a logs-only one included", async () => {
+	}
+	{
+		// lists Supabase projects by project ref, a logs-only one included
 		const result = await call("list_infra", { kind: "supabase_projects" })
 		const rows = decode(ListInfraOutput, result).sections[0]?.rows ?? []
 		expect(Arr.map(rows, (row) => row.name)).toEqual([
@@ -81,9 +82,9 @@ describe("list_infra cloud kinds", () => {
 		expect(rows[1]?.cpu).toBeUndefined()
 		expect(rows[1]?.requests).toBe(900)
 		expect(markdown(result)).toContain("AT LIMIT: storage 93.00% full")
-	})
-
-	it("reads a Supabase project's newest signal, an unsampled share as unknown, and a capped fleet", async () => {
+	}
+	{
+		// reads a Supabase project's newest signal, an unsampled share as unknown, and a capped fleet
 		rules.length = 0
 		rules.push(...supabaseCappedRules())
 		const [listed, inspected] = await Promise.all([
@@ -105,9 +106,9 @@ describe("list_infra cloud kinds", () => {
 		expect(section?.fleetCapped).toEqual(["projects"])
 		expect(markdown(listed)).toContain("The read stopped at its row limit for projects")
 		expect(decode(InspectInfraOutput, inspected).fleetCapped).toBe(true)
-	})
-
-	it("answers an org without the integration with an empty list and one hint", async () => {
+	}
+	{
+		// answers an org without the integration with an empty list and one hint
 		rules.length = 0
 		const results = await Promise.all(
 			Arr.map(["aws_resources", "gcp_workloads", "supabase_projects"] as const, (kind) =>
@@ -130,11 +131,12 @@ describe("list_infra cloud kinds", () => {
 			Arr.map(texts, (text) => Arr.filter(Str.split("\n")(text), Str.startsWith("- ")).length),
 		).toEqual([2, 2, 2])
 		expect(Arr.some(texts, Str.includes("Note:"))).toBe(false)
-	})
+	}
 })
 
-describe("inspect_infra cloud kinds", () => {
-	it("shows an RDS database over the window and names the others that share its name", async () => {
+it("inspect_infra cloud kinds", async () => {
+	{
+		// shows an RDS database over the window and names the others that share its name
 		const result = await call("inspect_infra", { kind: "aws_resource", name: CLOUD_WORLD.hotDatabase })
 		const output = decode(InspectInfraOutput, result)
 		expect(output.found).toBe(true)
@@ -149,9 +151,9 @@ describe("inspect_infra cloud kinds", () => {
 		expect(text).toContain("Account: 111122223333")
 		// A falling CPU on a managed database is not a restart.
 		expect(text).not.toContain("restart")
-	})
-
-	it("shows a Cloud Run service's requests by response class and its p95", async () => {
+	}
+	{
+		// shows a Cloud Run service's requests by response class and its p95
 		const output = decode(
 			InspectInfraOutput,
 			await call("inspect_infra", { kind: "gcp_workload", name: CLOUD_WORLD.cloudRunService }),
@@ -162,9 +164,9 @@ describe("inspect_infra cloud kinds", () => {
 			["gcp.cloud_run.request.duration", "p95", "seconds"],
 		])
 		expect(output.series[1]?.change).toBeGreaterThan(0)
-	})
-
-	it("shows a Supabase project's volume filling and points at its logs", async () => {
+	}
+	{
+		// shows a Supabase project's volume filling and points at its logs
 		const result = await call("inspect_infra", {
 			kind: "supabase_project",
 			name: CLOUD_WORLD.supabaseProject,
@@ -183,9 +185,9 @@ describe("inspect_infra cloud kinds", () => {
 		)
 		// Polled logs come with no spans of the project's own.
 		expect(text).not.toContain("search_traces")
-	})
-
-	it("says a fleet read that stopped at its limit may hold the missing name", async () => {
+	}
+	{
+		// says a fleet read that stopped at its limit may hold the missing name
 		rules.length = 0
 		rules.push(...awsCappedSqsRules())
 		const [inspected, listed, searched] = await Promise.all([
@@ -202,5 +204,5 @@ describe("inspect_infra cloud kinds", () => {
 		expect(markdown(listed)).toContain("The read stopped at its row limit for sqs")
 		// A search with no match says the same instead of a bare "nothing matched".
 		expect(markdown(searched)).toContain("a name missing here may still exist")
-	})
+	}
 })

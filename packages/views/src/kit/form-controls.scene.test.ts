@@ -243,8 +243,8 @@ describe("switch", () => {
 	const toggle = role("switch", { name: /Live tail/ })
 	const thumb = Locator.attr("data-slot", "switch-thumb")
 
-	it("Space toggles it from the keyboard, other keys do not", () =>
-		expect(
+	it("Space toggles it from the keyboard, other keys do not", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(make(false), {})
@@ -258,10 +258,10 @@ describe("switch", () => {
 						.toHaveAttribute("aria-checked", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a disabled switch is marked on root and thumb and ignores Space", () =>
-		expect(
+		// a disabled switch is marked on root and thumb and ignores Space
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(make(true), {})
@@ -272,7 +272,8 @@ describe("switch", () => {
 					expect(() => s.keydown(toggle, " ")).toThrow(/nothing handles "keydown"/)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("radio group", () => {
@@ -318,8 +319,8 @@ describe("radio group", () => {
 	})
 	const radio = (value: string) => role("radio", { name: new RegExp(value) })
 
-	it("arrow keys check the next enabled radio, skipping disabled ones, and move focus", () =>
-		expect(
+	it("arrow keys check the next enabled radio, skipping disabled ones, and move focus", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(Probe, {})
@@ -334,10 +335,10 @@ describe("radio group", () => {
 						.toHaveAttribute("aria-checked", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a disabled radio cannot be checked", () =>
-		expect(
+		// a disabled radio cannot be checked
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(Probe, {})
@@ -346,7 +347,8 @@ describe("radio group", () => {
 					s.expect(radio("max")).toHaveAttribute("aria-checked", "false")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("toggle group", () => {

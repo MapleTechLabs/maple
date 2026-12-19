@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 
 import { Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	FollowWhereCaret,
 	PlaceWhereCaret,
@@ -42,93 +42,91 @@ const option = (label: string) => HtmlLocator.role("option", { name: `${label}va
 const focusedAt = (text: string) =>
 	WhereFieldMessage.FocusedEditor({ cursor: text.length, anchor: ANCHOR, text })
 
-describe("where field scene", () => {
-	it("focus opens the services; ArrowDown and Enter apply the second, caret placed after it", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
-				s.expectMount(TrackWhereCaret({}))
-					.mounted(TrackWhereCaret, focusedAt(PROPS.value))
-					.expect(listbox)
-					.toExist()
-					.expect(option("checkout"))
-					.toHaveAttribute("aria-selected", "true")
-					.expect(textarea)
-					.toHaveAttribute("aria-expanded", "true")
-					.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
-					.keydown(textarea, "ArrowDown")
-					.expectDefaultPrevented()
-					.expect(option("payments"))
-					.toHaveAttribute("aria-selected", "true")
-					.keydown(textarea, "Enter")
-					.emitted(
-						WhereFieldEvents.RequestedExpression({ expression: 'service.name = "payments" ' }),
-					)
-					.resolve(
-						PlaceWhereCaret.make({
-							id: "where",
-							value: 'service.name = "payments" ',
-							cursor: 26,
-						}),
-						undefined,
-					)
-			}),
-		))
+it("where field scene", async () => {
+	// focus opens the services; ArrowDown and Enter apply the second, caret placed after it
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
+			s.expectMount(TrackWhereCaret({}))
+				.mounted(TrackWhereCaret, focusedAt(PROPS.value))
+				.expect(listbox)
+				.toExist()
+				.expect(option("checkout"))
+				.toHaveAttribute("aria-selected", "true")
+				.expect(textarea)
+				.toHaveAttribute("aria-expanded", "true")
+				.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
+				.keydown(textarea, "ArrowDown")
+				.expectDefaultPrevented()
+				.expect(option("payments"))
+				.toHaveAttribute("aria-selected", "true")
+				.keydown(textarea, "Enter")
+				.emitted(WhereFieldEvents.RequestedExpression({ expression: 'service.name = "payments" ' }))
+				.resolve(
+					PlaceWhereCaret.make({
+						id: "where",
+						value: 'service.name = "payments" ',
+						cursor: 26,
+					}),
+					undefined,
+				)
+		}),
+	)
 
-	it("Escape dismisses the list and its keyup does not reopen it; Enter then asks the owner to apply", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
-				s.expectMount(TrackWhereCaret({}))
-					.mounted(TrackWhereCaret, focusedAt(PROPS.value))
-					.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
-					.keydown(textarea, "Escape")
-					.expect(listbox)
-					.toBeAbsent()
-					.mounted(
-						TrackWhereCaret,
-						WhereFieldMessage.MovedCaret({
-							cursor: PROPS.value.length,
-							anchor: ANCHOR,
-							text: PROPS.value,
-							keyUp: "Escape",
-						}),
-					)
-					.expect(listbox)
-					.toBeAbsent()
-					.keydown(textarea, "Enter")
-					.expectDefaultPrevented()
-					.expectNone()
-					.emitted(WhereFieldEvents.PressedEnterWithoutList())
-			}),
-		))
+	// Escape dismisses the list and its keyup does not reopen it; Enter then asks the owner to apply
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
+			s.expectMount(TrackWhereCaret({}))
+				.mounted(TrackWhereCaret, focusedAt(PROPS.value))
+				.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
+				.keydown(textarea, "Escape")
+				.expect(listbox)
+				.toBeAbsent()
+				.mounted(
+					TrackWhereCaret,
+					WhereFieldMessage.MovedCaret({
+						cursor: PROPS.value.length,
+						anchor: ANCHOR,
+						text: PROPS.value,
+						keyUp: "Escape",
+					}),
+				)
+				.expect(listbox)
+				.toBeAbsent()
+				.keydown(textarea, "Enter")
+				.expectDefaultPrevented()
+				.expectNone()
+				.emitted(WhereFieldEvents.PressedEnterWithoutList())
+		}),
+	)
 
-	it("a caret in an attribute's value reads its values through the field's lookup, only with one", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const value = "attr.http.route = "
-				const window = { startTime: "2026-10-01 11:00:00", endTime: "2026-10-01 12:00:00" }
-				const s = yield* HtmlScene.make(WhereFieldNoDeps, {
-					...PROPS,
-					value,
-					lookups: { attr: { _tag: "Span", ...window }, resource: null },
-				})
-				s.expectMount(TrackWhereCaret({}))
-					.mounted(TrackWhereCaret, focusedAt(value))
-					.loaded("attrValues", ["/cart", "/checkout"])
-					.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
-					.expect(option("/cart"))
-					.toExist()
-					.check((current) =>
-						expect(current.queryInfo()).toContainEqual(
-							expect.objectContaining({
-								name: "attrValues",
-								args: { request: { _tag: "Span", ...window, attributeKey: "http.route" } },
-							}),
-						),
-					)
-				// The resource lookup is absent, so its query never runs.
-				expect(() => s.loaded("resourceValues", ["x"])).toThrow()
-			}),
-		))
+	// a caret in an attribute's value reads its values through the field's lookup, only with one
+	await expectSteps(
+		Effect.gen(function* () {
+			const value = "attr.http.route = "
+			const window = { startTime: "2026-10-01 11:00:00", endTime: "2026-10-01 12:00:00" }
+			const s = yield* HtmlScene.make(WhereFieldNoDeps, {
+				...PROPS,
+				value,
+				lookups: { attr: { _tag: "Span", ...window }, resource: null },
+			})
+			s.expectMount(TrackWhereCaret({}))
+				.mounted(TrackWhereCaret, focusedAt(value))
+				.loaded("attrValues", ["/cart", "/checkout"])
+				.expectMount(FollowWhereCaret({ textareaId: "where", isPortaled: false, anchor: ANCHOR }))
+				.expect(option("/cart"))
+				.toExist()
+				.check((current) =>
+					expect(current.queryInfo()).toContainEqual(
+						expect.objectContaining({
+							name: "attrValues",
+							args: { request: { _tag: "Span", ...window, attributeKey: "http.route" } },
+						}),
+					),
+				)
+			// The resource lookup is absent, so its query never runs.
+			expect(() => s.loaded("resourceValues", ["x"])).toThrow()
+		}),
+	)
 })

@@ -41,26 +41,28 @@ describe("charts", () => {
 	})
 
 	it("falls back to the summary when there is no image, so the numbers are not lost", () => {
-		const payload = renderSlackMessage([chart(null)])
-		expect(payload.blocks).toHaveLength(1)
-		expect(payload.blocks?.[0]?.type).toBe("section")
-	})
-
-	it("escapes a titleless chart's summary, which is model-authored like any other", () => {
-		const payload = renderSlackMessage([
-			{
-				kind: "chart",
-				spec: { type: "line" } as never,
-				unit: "ms",
-				title: null,
-				summary: "p99 for <!channel> & <@U0123>",
-				imageUrl: null,
-			},
-		])
-		const block = payload.blocks?.[0]
-		expect(block?.type === "section" && block.text.text).toBe(
-			"p99 for &lt;!channel&gt; &amp; &lt;@U0123&gt;",
-		)
+		{
+			const payload = renderSlackMessage([chart(null)])
+			expect.soft(payload.blocks).toHaveLength(1)
+			expect.soft(payload.blocks?.[0]?.type).toBe("section")
+		}
+		{
+			// escapes a titleless chart's summary, which is model-authored like any other
+			const payload = renderSlackMessage([
+				{
+					kind: "chart",
+					spec: { type: "line" } as never,
+					unit: "ms",
+					title: null,
+					summary: "p99 for <!channel> & <@U0123>",
+					imageUrl: null,
+				},
+			])
+			const block = payload.blocks?.[0]
+			expect
+				.soft(block?.type === "section" && block.text.text)
+				.toBe("p99 for &lt;!channel&gt; &amp; &lt;@U0123&gt;")
+		}
 	})
 })
 
@@ -74,59 +76,64 @@ describe("approvals", () => {
 	})
 
 	it("carries each button's decision and the action token as its value", () => {
-		const payload = renderSlackMessage([approval("sess-1|call-1")])
-		const actions = payload.blocks?.[1]
-		expect(actions?.type === "actions" && actions.elements).toEqual([
-			{
-				type: "button",
-				text: { type: "plain_text", text: "Run create_dashboard" },
-				action_id: APPROVE_ACTION,
-				value: "approve:sess-1|call-1",
-				style: "primary",
-			},
-			{
-				type: "button",
-				text: { type: "plain_text", text: "Skip" },
-				action_id: DENY_ACTION,
-				value: "deny:sess-1|call-1",
-				style: "danger",
-			},
-		])
-	})
-
-	it("keeps a settled proposal's line and loses its buttons", () => {
-		// Slack leaves a button clickable forever, so a decided proposal must stop offering one —
-		// the click would only ever be answered "settled".
-		const payload = renderSlackMessage([
-			{
-				kind: "approval",
-				toolName: "create_dashboard",
-				summary: "Creates a dashboard called Checkout",
-				token: token("call-1"),
-				outcome: {
-					approved: true,
-					decision: "Approved by Ada.",
-					text: 'I created the dashboard "Checkout".',
-					url: "https://app.maple.dev/dashboards/d_1",
+		{
+			const payload = renderSlackMessage([approval("sess-1|call-1")])
+			const actions = payload.blocks?.[1]
+			expect.soft(actions?.type === "actions" && actions.elements).toEqual([
+				{
+					type: "button",
+					text: { type: "plain_text", text: "Run create_dashboard" },
+					action_id: APPROVE_ACTION,
+					value: "approve:sess-1|call-1",
+					style: "primary",
 				},
-			},
-		])
-		expect(payload.blocks && Arr.some(payload.blocks, (block) => block.type === "actions")).toBe(false)
-		expect(payload.blocks?.[0]).toMatchObject({
-			type: "section",
-			text: {
-				text: 'I created the dashboard "Checkout". <https://app.maple.dev/dashboards/d_1|Open in Maple>',
-			},
-		})
-		expect(payload.blocks?.[1]).toMatchObject({
-			type: "context",
-			elements: [{ text: "Approved by Ada." }],
-		})
+				{
+					type: "button",
+					text: { type: "plain_text", text: "Skip" },
+					action_id: DENY_ACTION,
+					value: "deny:sess-1|call-1",
+					style: "danger",
+				},
+			])
+		}
+		{
+			// keeps a settled proposal's line and loses its buttons
+			// Slack leaves a button clickable forever, so a decided proposal must stop offering one —
+			// the click would only ever be answered "settled".
+			const payload = renderSlackMessage([
+				{
+					kind: "approval",
+					toolName: "create_dashboard",
+					summary: "Creates a dashboard called Checkout",
+					token: token("call-1"),
+					outcome: {
+						approved: true,
+						decision: "Approved by Ada.",
+						text: 'I created the dashboard "Checkout".',
+						url: "https://app.maple.dev/dashboards/d_1",
+					},
+				},
+			])
+			expect
+				.soft(payload.blocks && Arr.some(payload.blocks, (block) => block.type === "actions"))
+				.toBe(false)
+			expect.soft(payload.blocks?.[0]).toMatchObject({
+				type: "section",
+				text: {
+					text: 'I created the dashboard "Checkout". <https://app.maple.dev/dashboards/d_1|Open in Maple>',
+				},
+			})
+			expect.soft(payload.blocks?.[1]).toMatchObject({
+				type: "context",
+				elements: [{ text: "Approved by Ada." }],
+			})
+		}
 	})
 })
 
-describe("the rest of the vocabulary", () => {
-	it("links an entity and escapes its label", () => {
+it("the rest of the vocabulary", () => {
+	{
+		// links an entity and escapes its label
 		const payload = renderSlackMessage([
 			{
 				kind: "entity",
@@ -137,12 +144,12 @@ describe("the rest of the vocabulary", () => {
 			},
 		])
 		const block = payload.blocks?.[0]
-		expect(block?.type === "section" && block.text.text).toBe(
-			"*Trace* <https://app.maple.dev/traces/abc|GET /checkout &amp; pay>\n2.1s",
-		)
-	})
-
-	it("puts tool activity in a context block, not a card per call", () => {
+		expect
+			.soft(block?.type === "section" && block.text.text)
+			.toBe("*Trace* <https://app.maple.dev/traces/abc|GET /checkout &amp; pay>\n2.1s")
+	}
+	{
+		// puts tool activity in a context block, not a card per call
 		const payload = renderSlackMessage([
 			{
 				kind: "activity",
@@ -152,54 +159,61 @@ describe("the rest of the vocabulary", () => {
 				],
 			},
 		])
-		expect(payload.blocks).toHaveLength(1)
-		expect(payload.blocks?.[0]).toMatchObject({
+		expect.soft(payload.blocks).toHaveLength(1)
+		expect.soft(payload.blocks?.[0]).toMatchObject({
 			type: "context",
 			elements: [{ text: "Searching traces… · Running a query…" }],
 		})
-	})
+	}
 
-	it("renders an error notice loudly and everything else quietly", () => {
-		expect(renderSlackMessage([{ kind: "notice", tone: "error", text: "it broke" }]).blocks?.[0]).toEqual(
-			{
-				type: "section",
-				text: { type: "mrkdwn", text: "*it broke*" },
-			},
-		)
-		expect(
-			renderSlackMessage([{ kind: "notice", tone: "info", text: "thinking" }]).blocks?.[0]?.type,
-		).toBe("context")
-	})
+	// renders an error notice loudly and everything else quietly
+	expect
+		.soft(renderSlackMessage([{ kind: "notice", tone: "error", text: "it broke" }]).blocks?.[0])
+		.toEqual({
+			type: "section",
+			text: { type: "mrkdwn", text: "*it broke*" },
+		})
+	expect
+		.soft(renderSlackMessage([{ kind: "notice", tone: "info", text: "thinking" }]).blocks?.[0]?.type)
+		.toBe("context")
 
-	it("renders an alert as the coloured card, with no top-level text to duplicate it", () => {
+	{
+		// renders an alert as the coloured card, with no top-level text to duplicate it
 		const payload = renderSlackMessage([alert()])
-		expect(payload.text).toBeUndefined()
-		expect(payload.blocks).toBeUndefined()
-		expect(payload.attachments).toHaveLength(1)
+		expect.soft(payload.text).toBeUndefined()
+		expect.soft(payload.blocks).toBeUndefined()
+		expect.soft(payload.attachments).toHaveLength(1)
 		const attachment = payload.attachments?.[0]
-		expect(attachment?.color).toBe("#e01e5a")
-		expect(attachment?.fallback).toContain("High error rate: Triggered")
+		expect.soft(attachment?.color).toBe("#e01e5a")
+		expect.soft(attachment?.fallback).toContain("High error rate: Triggered")
 		const blocks = attachment?.blocks ?? []
 		const section = Option.getOrUndefined(Arr.findFirst(blocks, (block) => block.type === "section"))
 		// Markdown is converted, and each field reads as its label over its value.
-		expect(section?.type === "section" && section.text.text).toBe(
-			"*Error Rate* is *49.7%* — above the 5% threshold, measured over the last 5m.",
-		)
-		expect(
-			section?.type === "section" && section.fields && Arr.map(section.fields, (field) => field.text),
-		).toEqual(["*Severity*\n\u{1F534} Critical", "*Group*\n`electric-sync`"])
+		expect
+			.soft(section?.type === "section" && section.text.text)
+			.toBe("*Error Rate* is *49.7%* — above the 5% threshold, measured over the last 5m.")
+		expect
+			.soft(
+				section?.type === "section" &&
+					section.fields &&
+					Arr.map(section.fields, (field) => field.text),
+			)
+			.toEqual(["*Severity*\n\u{1F534} Critical", "*Group*\n`electric-sync`"])
 		// Only the primary link is styled; every link button carries its url.
 		const actions = Option.getOrUndefined(Arr.findFirst(blocks, (block) => block.type === "actions"))
-		expect(
-			actions?.type === "actions" && Arr.map(actions.elements, (button) => [button.url, button.style]),
-		).toEqual([
-			["https://app.maple.dev/alerts/1", "primary"],
-			["https://app.maple.dev/alerts/rule_1", undefined],
-		])
+		expect
+			.soft(
+				actions?.type === "actions" &&
+					Arr.map(actions.elements, (button) => [button.url, button.style]),
+			)
+			.toEqual([
+				["https://app.maple.dev/alerts/1", "primary"],
+				["https://app.maple.dev/alerts/rule_1", undefined],
+			])
 		// The sent time is a Slack date token in seconds, with an ISO fallback.
 		const context = Option.getOrUndefined(Arr.findFirst(blocks, (block) => block.type === "context"))
-		expect(context?.type === "context" && context.elements[0]?.text).toContain(
-			"<!date^1700000000^{date_short_pretty} at {time}|2023-11-14T22:13:20.000Z>",
-		)
-	})
+		expect
+			.soft(context?.type === "context" && context.elements[0]?.text)
+			.toContain("<!date^1700000000^{date_short_pretty} at {time}|2023-11-14T22:13:20.000Z>")
+	}
 })

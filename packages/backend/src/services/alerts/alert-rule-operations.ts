@@ -30,7 +30,7 @@ import {
 	isManagedSignalType,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations, type AlertDestinationRow, AlertIncidents } from "@maple/db/tables"
+import { AlertDestinations, type AlertDestinationRow } from "@maple/db/tables"
 import * as Policy from "@maple/domain/policy"
 import {
 	Number as Num,
@@ -73,7 +73,6 @@ import type { AlertIncidentResolution, AlertRulePersistenceApi } from "./alert-i
 import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
 import {
 	applyEvaluationLogic,
-	computeStaleGroupKeys,
 	decodeAlertRuleIdSync,
 	decodeIsoDateTimeStringSync,
 	EMPTY_OBSERVATION,
@@ -135,17 +134,11 @@ export const makeAlertRuleOperations = (options: {
 		incidentResolution,
 	} = options
 	const { sendImmediateNotification } = destinationDelivery
-	const {
-		normalizeRule,
-		normalizeRuleRow,
-		requireRulePermissions,
-		requireDestinationIds,
-		requireRuleRow,
-		upsertRuleRow,
-	} = rulePersistence
+	const { normalizeRule, requireRulePermissions, requireDestinationIds, requireRuleRow, upsertRuleRow } =
+		rulePersistence
 	const { resolveNotificationLinkUrl } = notifications
 	const { evaluateRule } = evaluator
-	const { resolveStaleIncidents } = incidentResolution
+	const { announceRetiredIncidents } = incidentResolution
 	const now = runtime.now
 	const makeUuid = () => runtime.makeUuid()
 	const dbExecute = makeDbExecute(database, "AlertsService", makePersistenceError)
@@ -167,33 +160,14 @@ export const makeAlertRuleOperations = (options: {
 		if (isManagedSignalType(oldRow.signalType)) {
 			return yield* makeValidationError(managedRuleMessage(oldRow.signalType))
 		}
-		const oldNormalized = yield* normalizeRuleRow(oldRow)
-		const newNormalized = yield* normalizeRule(orgId, request)
-		// The write decides a fresh start under the rule lock and forgets the rule's groups with it.
-		const { document: result, startsFresh } = yield* upsertRuleRow(orgId, userId, ruleId, request)
-
-		if (startsFresh) {
-			// Switched off, or the evaluation mode changed: resolve all and let the scheduler
-			// re-evaluate fresh, which also ends a quiet a resolve by hand left behind.
-			yield* resolveStaleIncidents(orgId, ruleId, newNormalized, {
-				resolveAll: true,
-			})
-			yield* dbExecute((db) =>
-				db.run(
-					PG.update(AlertIncidents)
-						.set({ quietSince: null })
-						.where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId), $.quietSince.isNotNull()]),
-				),
-			)
-		} else {
-			const staleGroupKeys = computeStaleGroupKeys(oldNormalized, newNormalized)
-			if (HashSet.size(staleGroupKeys) > 0) {
-				yield* resolveStaleIncidents(orgId, ruleId, newNormalized, {
-					staleGroupKeys,
-				})
-			}
-		}
-
+		const { document: result } = yield* upsertRuleRow(
+			orgId,
+			userId,
+			ruleId,
+			request,
+			(normalized, retired, timestamp) =>
+				announceRetiredIncidents(orgId, normalized, retired, timestamp, null),
+		)
 		return result
 	})
 

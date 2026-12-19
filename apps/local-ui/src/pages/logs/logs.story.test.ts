@@ -8,7 +8,7 @@ import { SpanId, TraceId } from "@maple/domain"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange } from "../../lib/time"
 import { traceHash } from "../../lib/log-sheet"
 import { Navigate } from "../../requests"
@@ -47,39 +47,38 @@ const argsOf = (s: Steps, name: string) =>
 const takeArgs = (s: Steps, command: { readonly key: string }) =>
 	Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === command.key))?.command.args
 
-describe("local logs", () => {
-	it("entry reads the hash's range around the clock; the reads start under that window", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered("range=1h")
-				assert.deepStrictEqual(argsOf(s, "window"), { range: "1h", refreshVersion: 0 })
-				assert.strictEqual(argsOf(s, "facets"), undefined)
-				windowed(s, "1h")
-				assert.deepInclude(argsOf(s, "list"), {
-					scope: LOCAL_ORG_ID,
-					...boundsForRange("1h", FIXTURE_ANCHOR_MS),
-				})
-			}),
-		))
+it("local logs", async () => {
+	// entry reads the hash's range around the clock; the reads start under that window
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered("range=1h")
+			assert.deepStrictEqual(argsOf(s, "window"), { range: "1h", refreshVersion: 0 })
+			assert.strictEqual(argsOf(s, "facets"), undefined)
+			windowed(s, "1h")
+			assert.deepInclude(argsOf(s, "list"), {
+				scope: LOCAL_ORG_ID,
+				...boundsForRange("1h", FIXTURE_ANCHOR_MS),
+			})
+		}),
+	)
 
-	it("Patterns writes its mode into the hash, and List takes it out", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(LocalLogsMessage.ChangedQuery({ query: { mode: "patterns" } })).expectExact(Navigate)
-				assert.deepInclude(takeArgs(s, Navigate), { hash: "#/logs?mode=patterns" })
-				s.resolve(Navigate, Component.noop)
-				const p = yield* entered("mode=patterns")
-				p.send(LocalLogsMessage.ChangedQuery({ query: {} })).expectExact(Navigate)
-				assert.deepInclude(takeArgs(p, Navigate), { hash: "#/logs" })
-				p.resolve(Navigate, Component.noop)
-			}),
-		))
+	// Patterns writes its mode into the hash, and List takes it out
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			s.send(LocalLogsMessage.ChangedQuery({ query: { mode: "patterns" } })).expectExact(Navigate)
+			assert.deepInclude(takeArgs(s, Navigate), { hash: "#/logs?mode=patterns" })
+			s.resolve(Navigate, Component.noop)
+			const p = yield* entered("mode=patterns")
+			p.send(LocalLogsMessage.ChangedQuery({ query: {} })).expectExact(Navigate)
+			assert.deepInclude(takeArgs(p, Navigate), { hash: "#/logs" })
+			p.resolve(Navigate, Component.noop)
+		}),
+	)
 
-	it("a trace link opens Local's trace page with the log's span selected", () => {
-		assert.strictEqual(
-			traceHash(TraceId.make("4bf92f3577b34da6a3ce929d0e0e4736"), SpanId.make("00f067aa0ba902b7")),
-			"#/traces/4bf92f3577b34da6a3ce929d0e0e4736?spanId=00f067aa0ba902b7",
-		)
-	})
+	// a trace link opens Local's trace page with the log's span selected
+	assert.strictEqual(
+		traceHash(TraceId.make("4bf92f3577b34da6a3ce929d0e0e4736"), SpanId.make("00f067aa0ba902b7")),
+		"#/traces/4bf92f3577b34da6a3ce929d0e0e4736?spanId=00f067aa0ba902b7",
+	)
 })

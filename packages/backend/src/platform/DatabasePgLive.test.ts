@@ -45,39 +45,39 @@ const failureMessage = (exit: Exit.Exit<unknown, unknown>): string =>
 describe("DatabasePgLive", () => {
 	it.effect("fails per execute when the stage has no MAPLE_DB binding", () =>
 		Effect.gen(function* () {
-			const database = yield* databaseFor(Option.none())
+			{
+				const database = yield* databaseFor(Option.none())
 
-			const exit = yield* Effect.exit(database.execute(() => Effect.succeed("unreachable")))
+				const exit = yield* Effect.exit(database.execute(() => Effect.succeed("unreachable")))
 
-			// Deliberately a per-call failure, not a layer-build failure: dying at
-			// construction would 504 every route including /health, whereas this
-			// leaves DB-free routes serving on stages with no database (PR previews).
-			assert.isTrue(Exit.isFailure(exit))
-			assert.include(failureMessage(exit), "No application database on this stage")
-		}),
-	)
+				// Deliberately a per-call failure, not a layer-build failure: dying at
+				// construction would 504 every route including /health, whereas this
+				// leaves DB-free routes serving on stages with no database (PR previews).
+				assert.isTrue(Exit.isFailure(exit))
+				assert.include(failureMessage(exit), "No application database on this stage")
+			}
+			{
+				// uses a per-call client when no connection scope is installed
+				const { spans, tracer } = makeRecordingTracer()
+				const database = yield* databaseFor(closedPortBinding)
 
-	it.effect("uses a per-call client when no connection scope is installed", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const database = yield* databaseFor(closedPortBinding)
+				// The callback must issue a statement: the pool is lazy, so a callback
+				// that never queries would never reach the closed port and would succeed.
+				const exit = yield* Effect.exit(
+					database.execute((db) => db.execute(Orm.sql`select 1`)).pipe(Effect.withTracer(tracer)),
+				)
 
-			// The callback must issue a statement: the pool is lazy, so a callback
-			// that never queries would never reach the closed port and would succeed.
-			const exit = yield* Effect.exit(
-				database.execute((db) => db.execute(Orm.sql`select 1`)).pipe(Effect.withTracer(tracer)),
-			)
-
-			assert.isTrue(Exit.isFailure(exit))
-			const span = dbSpan(spans)
-			assert.isDefined(span)
-			// A real dial against a closed port is what proves the fallback ran rather
-			// than an installed scope — Workflow entrypoints and tests depend on this
-			// branch still working.
-			assert.strictEqual(span.attributes.get("db.connect.failed"), true)
-			// The fallback is a scope one call long, so it always reports a fresh
-			// connection. Reuse here would mean a socket outlived its invocation.
-			assert.strictEqual(span.attributes.get("db.connect.reused"), false)
+				assert.isTrue(Exit.isFailure(exit))
+				const span = dbSpan(spans)
+				assert.isDefined(span)
+				// A real dial against a closed port is what proves the fallback ran rather
+				// than an installed scope — Workflow entrypoints and tests depend on this
+				// branch still working.
+				assert.strictEqual(span.attributes.get("db.connect.failed"), true)
+				// The fallback is a scope one call long, so it always reports a fresh
+				// connection. Reuse here would mean a socket outlived its invocation.
+				assert.strictEqual(span.attributes.get("db.connect.reused"), false)
+			}
 		}),
 	)
 

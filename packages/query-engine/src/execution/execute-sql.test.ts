@@ -52,48 +52,43 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 	)
 })
 
-describe("makeWarehouseExecutor raw response limits", () => {
-	it.effect(
-		"keeps an unbudgeted read that hits the client row ceiling an Error span and maps it to WarehouseQueryError",
-		() =>
-			Effect.gen(function* () {
-				const { spans, tracer } = makeRecordingTracer()
-				let attempts = 0
-				const executor = makeWarehouseExecutor({
-					...makeDeps([]),
-					createClient: () =>
-						Effect.succeed({
-							sql: () =>
-								Effect.suspend(() => {
-									attempts++
-									return Effect.fail(
-										new WarehouseResponseLimitError({
-											kind: "bytes",
-											message: "row too large",
-										}),
-									)
-								}),
-							insert: () => Effect.void,
-						}),
-				})
-				const error = yield* Effect.flip(
-					executor
-						.compiledQuery(tenant, compiled, { context: "test" })
-						.pipe(Effect.withTracer(tracer)),
-				)
-				assert.instanceOf(error, WarehouseQueryError)
-				assert.strictEqual(attempts, 1)
-				const span = Arr.getUnsafe(
-					Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
-					0,
-				)
-				assert.isTrue(span.status._tag === "Ended" && Exit.isFailure(span.status.exit))
-				assert.isUndefined(span.attributes.get("maple.warehouse.response_limit"))
-			}),
-	)
-
-	it.effect("runs an oversized bounded read exactly once instead of retrying it", () =>
-		Effect.gen(function* () {
+it.effect("makeWarehouseExecutor raw response limits", () =>
+	Effect.gen(function* () {
+		{
+			// keeps an unbudgeted read that hits the client row ceiling an Error span and maps it to WarehouseQueryError
+			const { spans, tracer } = makeRecordingTracer()
+			let attempts = 0
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.suspend(() => {
+								attempts++
+								return Effect.fail(
+									new WarehouseResponseLimitError({
+										kind: "bytes",
+										message: "row too large",
+									}),
+								)
+							}),
+						insert: () => Effect.void,
+					}),
+			})
+			const error = yield* Effect.flip(
+				executor.compiledQuery(tenant, compiled, { context: "test" }).pipe(Effect.withTracer(tracer)),
+			)
+			assert.instanceOf(error, WarehouseQueryError)
+			assert.strictEqual(attempts, 1)
+			const span = Arr.getUnsafe(
+				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+				0,
+			)
+			assert.isTrue(span.status._tag === "Ended" && Exit.isFailure(span.status.exit))
+			assert.isUndefined(span.attributes.get("maple.warehouse.response_limit"))
+		}
+		{
+			// runs an oversized bounded read exactly once instead of retrying it
 			// The regression this whole change exists for: an over-budget response
 			// used to surface as an aborted subrequest, which the transient
 			// classifier read as a flaky upstream and retried — re-running a read
@@ -124,9 +119,9 @@ describe("makeWarehouseExecutor raw response limits", () => {
 				}),
 			)
 			assert.strictEqual(attempts, 1)
-		}),
-	)
-})
+		}
+	}),
+)
 
 // A host that caches per-org routing config and tolerates staleness can serve a
 // retired credential after a rotation. `invalidateRoute` is how the host says
@@ -169,96 +164,94 @@ describe("makeWarehouseExecutor credential-rotation self-heal", () => {
 
 	it.effect("resolves a fresh route and rebuilds the client once after credential rotation", () =>
 		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			let rotated = false
-			let invalidations = 0
-			let routes = 0
-			let clients = 0
-			const executor = makeWarehouseExecutor({
-				resolveRoute: () =>
-					Effect.sync(() => {
-						routes++
-						return {
-							source: "org-byo" as const,
-							config: { ...clickhouseConfig, password: rotated ? "new" : "old" },
-							clientCacheKey: "read:org_test",
-						}
-					}),
-				createClient: (config) =>
-					Effect.sync(() => {
-						clients++
-						const current = config.kind === "clickhouse" && config.password === "new"
-						return {
-							sql: () =>
-								current
-									? Effect.succeed({ data: [{ c: 1 }] })
-									: Effect.fail(
-											warehouseDriverFailure(
-												new Error(
-													"Code: 516. DB::Exception: default: Authentication failed",
+			{
+				const { spans, tracer } = makeRecordingTracer()
+				let rotated = false
+				let invalidations = 0
+				let routes = 0
+				let clients = 0
+				const executor = makeWarehouseExecutor({
+					resolveRoute: () =>
+						Effect.sync(() => {
+							routes++
+							return {
+								source: "org-byo" as const,
+								config: { ...clickhouseConfig, password: rotated ? "new" : "old" },
+								clientCacheKey: "read:org_test",
+							}
+						}),
+					createClient: (config) =>
+						Effect.sync(() => {
+							clients++
+							const current = config.kind === "clickhouse" && config.password === "new"
+							return {
+								sql: () =>
+									current
+										? Effect.succeed({ data: [{ c: 1 }] })
+										: Effect.fail(
+												warehouseDriverFailure(
+													new Error(
+														"Code: 516. DB::Exception: default: Authentication failed",
+													),
 												),
 											),
-										),
-							insert: () => Effect.void,
-						}
-					}),
-				invalidateRoute: () =>
-					Effect.sync(() => {
-						invalidations++
-						rotated = true
-						return true
-					}),
-			})
-			const rows = yield* executor
-				.compiledQuery(tenant, untaggedCompiled, { context: "test" })
-				.pipe(Effect.withTracer(tracer))
-			assert.deepStrictEqual(rows, [{ c: 1 }])
-			assert.strictEqual(invalidations, 1)
-			assert.strictEqual(routes, 2)
-			assert.strictEqual(clients, 2)
-			const attempts = Arr.filter(spans, (span) => span.name === "WarehouseQueryService.executeSql")
-			assert.lengthOf(attempts, 2)
-			assert.isTrue(
-				Arr.some(spans, (span) => span.attributes.get("warehouse.config.auth_retry") === true),
-			)
-		}),
-	)
+								insert: () => Effect.void,
+							}
+						}),
+					invalidateRoute: () =>
+						Effect.sync(() => {
+							invalidations++
+							rotated = true
+							return true
+						}),
+				})
+				const rows = yield* executor
+					.compiledQuery(tenant, untaggedCompiled, { context: "test" })
+					.pipe(Effect.withTracer(tracer))
+				assert.deepStrictEqual(rows, [{ c: 1 }])
+				assert.strictEqual(invalidations, 1)
+				assert.strictEqual(routes, 2)
+				assert.strictEqual(clients, 2)
+				const attempts = Arr.filter(spans, (span) => span.name === "WarehouseQueryService.executeSql")
+				assert.lengthOf(attempts, 2)
+				assert.isTrue(
+					Arr.some(spans, (span) => span.attributes.get("warehouse.config.auth_retry") === true),
+				)
+			}
+			{
+				// does not retry when the host reports no per-org override was dropped
+				// The shared managed credential is wrong: re-resolving returns the same
+				// bad credential, so a retry would only double the failure.
+				const attempts = { count: 0 }
+				const invalidations = { count: 0 }
+				const executor = makeWarehouseExecutor(
+					makeAuthFailingDeps({ failures: 99, invalidateReturns: false, attempts, invalidations }),
+				)
 
-	it.effect("does not retry when the host reports no per-org override was dropped", () =>
-		Effect.gen(function* () {
-			// The shared managed credential is wrong: re-resolving returns the same
-			// bad credential, so a retry would only double the failure.
-			const attempts = { count: 0 }
-			const invalidations = { count: 0 }
-			const executor = makeWarehouseExecutor(
-				makeAuthFailingDeps({ failures: 99, invalidateReturns: false, attempts, invalidations }),
-			)
+				const exit = yield* executor
+					.compiledQuery(tenant, untaggedCompiled, { context: "test" })
+					.pipe(Effect.exit)
 
-			const exit = yield* executor
-				.compiledQuery(tenant, untaggedCompiled, { context: "test" })
-				.pipe(Effect.exit)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(invalidations.count, 1)
+				assert.strictEqual(attempts.count, 1)
+			}
+			{
+				// gives up after a single retry rather than looping on a genuinely bad credential
+				const attempts = { count: 0 }
+				const invalidations = { count: 0 }
+				const executor = makeWarehouseExecutor(
+					makeAuthFailingDeps({ failures: 99, invalidateReturns: true, attempts, invalidations }),
+				)
 
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(invalidations.count, 1)
-			assert.strictEqual(attempts.count, 1)
-		}),
-	)
+				const exit = yield* executor
+					.compiledQuery(tenant, untaggedCompiled, { context: "test" })
+					.pipe(Effect.exit)
 
-	it.effect("gives up after a single retry rather than looping on a genuinely bad credential", () =>
-		Effect.gen(function* () {
-			const attempts = { count: 0 }
-			const invalidations = { count: 0 }
-			const executor = makeWarehouseExecutor(
-				makeAuthFailingDeps({ failures: 99, invalidateReturns: true, attempts, invalidations }),
-			)
-
-			const exit = yield* executor
-				.compiledQuery(tenant, untaggedCompiled, { context: "test" })
-				.pipe(Effect.exit)
-
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(invalidations.count, 1)
-			assert.strictEqual(attempts.count, 2)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(invalidations.count, 1)
+				assert.strictEqual(attempts.count, 2)
+			}
 		}),
 	)
 })

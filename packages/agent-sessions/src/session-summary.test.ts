@@ -22,25 +22,27 @@ const segment = (
 		),
 	)
 
-describe("buildSessionSummary — time", () => {
-	it("splits a streaming call into time to first token and the rest", () => {
+it("buildSessionSummary — time", () => {
+	{
+		// splits a streaming call into time to first token and the rest
 		const summary = summarize([
 			llmSpan({ spanId: "llm", startMs: 0, durationMs: 10 * SECOND, ttftSeconds: 4 }),
 		])
 
-		expect(segment(summary.agentTime.segments, "ttft")).toBe(4 * SECOND)
-		expect(segment(summary.agentTime.segments, "inference")).toBe(6 * SECOND)
-	})
-
-	it("omits the time-to-first-token segment when no vendor reported one", () => {
+		expect.soft(segment(summary.agentTime.segments, "ttft")).toBe(4 * SECOND)
+		expect.soft(segment(summary.agentTime.segments, "inference")).toBe(6 * SECOND)
+	}
+	{
+		// omits the time-to-first-token segment when no vendor reported one
 		const summary = summarize([llmSpan({ spanId: "llm", startMs: 0, durationMs: 10 * SECOND })])
 
-		expect(segment(summary.agentTime.segments, "ttft")).toBeUndefined()
-	})
+		expect.soft(segment(summary.agentTime.segments, "ttft")).toBeUndefined()
+	}
 })
 
-describe("buildSessionSummary — tokens and models", () => {
-	it("sums the five disjoint buckets and the cost the gateway stamped", () => {
+it("buildSessionSummary — tokens and models", () => {
+	{
+		// sums the five disjoint buckets and the cost the gateway stamped
 		const summary = summarize([
 			agentSpan({ spanId: "agent", startMs: 0, durationMs: 5 * SECOND }),
 			llmSpan({
@@ -58,7 +60,7 @@ describe("buildSessionSummary — tokens and models", () => {
 			}),
 		])
 
-		expect(summary.tokens).toEqual({
+		expect.soft(summary.tokens).toEqual({
 			input: 18,
 			cacheRead: 200,
 			cacheWrite: 0,
@@ -66,10 +68,10 @@ describe("buildSessionSummary — tokens and models", () => {
 			reasoning: 8,
 			total: 246,
 		})
-		expect(summary.cost).toBe(0.002)
-	})
-
-	it("counts the gateway cost eve stamps on the step above its model call", () => {
+		expect.soft(summary.cost).toBe(0.002)
+	}
+	{
+		// counts the gateway cost eve stamps on the step above its model call
 		// eve on Vercel AI Gateway: the cost is on `agent.step`, the tokens on
 		// its `chat` call.
 		const summary = summarize([
@@ -99,12 +101,12 @@ describe("buildSessionSummary — tokens and models", () => {
 			}),
 		])
 
-		expect(summary.cost).toBe(0.0004263)
-		expect(summary.tokens.total).toBe(2750)
-		expect(summary.work.llmCalls).toBe(1)
-	})
-
-	it("keeps what an outer model call reported above the children that reported", () => {
+		expect.soft(summary.cost).toBe(0.0004263)
+		expect.soft(summary.tokens.total).toBe(2750)
+		expect.soft(summary.work.llmCalls).toBe(1)
+	}
+	{
+		// keeps what an outer model call reported above the children that reported
 		const openrouter = { vendorId: "openrouter" } as const
 		const summary = summarize([
 			// OpenRouter Broadcast's `LLM Generation` over the model spans beneath
@@ -146,11 +148,11 @@ describe("buildSessionSummary — tokens and models", () => {
 			}),
 		])
 
-		expect(summary.tokens.input).toBe(300)
-		expect(summary.tokens.output).toBe(30)
-	})
-
-	it("gives no model row to usage that names no model, and still counts its tokens", () => {
+		expect.soft(summary.tokens.input).toBe(300)
+		expect.soft(summary.tokens.output).toBe(30)
+	}
+	{
+		// gives no model row to usage that names no model, and still counts its tokens
 		const summary = summarize([
 			agentSpan({ spanId: "agent", startMs: 0, durationMs: 5 * SECOND }),
 			llmSpan({
@@ -162,13 +164,14 @@ describe("buildSessionSummary — tokens and models", () => {
 			}),
 		])
 
-		expect(summary.models).toEqual([])
-		expect(summary.tokens.input).toBe(1000)
-	})
+		expect.soft(summary.models).toEqual([])
+		expect.soft(summary.tokens.input).toBe(1000)
+	}
 })
 
-describe("buildSessionSummary — one call, several observations", () => {
-	it("counts a call observed by the app and by a gateway once, at the larger claim", () => {
+it("buildSessionSummary — one call, several observations", () => {
+	{
+		// counts a call observed by the app and by a gateway once, at the larger claim
 		// OpenRouter Broadcast forwards its own trace of the call into the same
 		// session: same response id, the gateway pricing what the app could not.
 		const summary = summarize([
@@ -211,17 +214,24 @@ describe("buildSessionSummary — one call, several observations", () => {
 			}),
 		])
 
-		expect(summary.tokens.total).toBe(110)
-		expect(summary.cost).toBe(0.01)
-		expect(summary.work.llmCalls).toBe(1)
+		expect.soft(summary.tokens.total).toBe(110)
+		expect.soft(summary.cost).toBe(0.01)
+		expect.soft(summary.work.llmCalls).toBe(1)
 		// The app's span represents the call and carries the gateway's price, so
 		// the per-model row adds up to the session's cost.
-		expect(
-			Arr.map(summary.models, (model) => [model.model, model.llmCalls, model.tokens.total, model.cost]),
-		).toEqual([["z-ai/glm-5.3-flash:nitro", 1, 110, 0.01]])
-	})
-
-	it("counts a failed call that reported no usage, and not an outer call its children account for", () => {
+		expect
+			.soft(
+				Arr.map(summary.models, (model) => [
+					model.model,
+					model.llmCalls,
+					model.tokens.total,
+					model.cost,
+				]),
+			)
+			.toEqual([["z-ai/glm-5.3-flash:nitro", 1, 110, 0.01]])
+	}
+	{
+		// counts a failed call that reported no usage, and not an outer call its children account for
 		const openrouter = { vendorId: "openrouter" } as const
 		const summary = summarize([
 			// OpenRouter Broadcast's `LLM Generation` restating the two model
@@ -262,9 +272,9 @@ describe("buildSessionSummary — one call, several observations", () => {
 			}),
 		])
 
-		expect(summary.work.llmCalls).toBe(3)
-		expect(summary.tokens.total).toBe(22)
-	})
+		expect.soft(summary.work.llmCalls).toBe(3)
+		expect.soft(summary.tokens.total).toBe(22)
+	}
 })
 
 /** Two turns, each with its own model call reporting its own usage. */
@@ -315,21 +325,22 @@ const aggregateOnly = [
 	}),
 ]
 
-describe("buildSessionSummary — token reporting", () => {
-	it("is none when nothing reported usage", () => {
+it("buildSessionSummary — token reporting", () => {
+	{
+		// is none when nothing reported usage
 		const summary = summarize([
 			agentSpan({ spanId: "agent", startMs: 0, durationMs: SECOND }),
 			llmSpan({ spanId: "llm", parentSpanId: "agent", startMs: 0, durationMs: SECOND }),
 		])
 
-		expect(summary.tokenReporting).toBe("none")
-	})
+		expect.soft(summary.tokenReporting).toBe("none")
+	}
 
-	it("is per-call when each model call reported its own", () => {
-		expect(summarize(perCall).tokenReporting).toBe("per-call")
-	})
+	// is per-call when each model call reported its own
+	expect.soft(summarize(perCall).tokenReporting).toBe("per-call")
 
-	it("is roll-up when a model call restates what the calls beneath it reported", () => {
+	{
+		// is roll-up when a model call restates what the calls beneath it reported
 		const summary = summarize([
 			llmSpan({
 				spanId: "agent",
@@ -353,45 +364,46 @@ describe("buildSessionSummary — token reporting", () => {
 			}),
 		])
 
-		expect(summary.tokenReporting).toBe("roll-up")
-	})
-
-	it("is session-level when the only reporter covers more than one turn", () => {
+		expect.soft(summary.tokenReporting).toBe("roll-up")
+	}
+	{
+		// is session-level when the only reporter covers more than one turn
 		const summary = summarize(aggregateOnly)
 
-		expect(summary.tokenReporting).toBe("session-level")
+		expect.soft(summary.tokenReporting).toBe("session-level")
 		// The session total is still right — it is the turns that cannot have it.
-		expect(summary.tokens.total).toBe(5500)
-	})
+		expect.soft(summary.tokens.total).toBe(5500)
+	}
 })
 
-describe("countTurnTokens", () => {
-	it("adds up to the session total when every call reported its own usage", () => {
+it("countTurnTokens", () => {
+	{
+		// adds up to the session total when every call reported its own usage
 		const turns = buildSessionTurns(perCall)
 
-		expect(Arr.map(turns, (turn) => countTurnTokens(turn, turns).total)).toEqual([110, 220])
-		expect(summarize(perCall).tokens.total).toBe(330)
-	})
-
-	it("counts a duplicated span row once, as the session total does", () => {
+		expect.soft(Arr.map(turns, (turn) => countTurnTokens(turn, turns).total)).toEqual([110, 220])
+		expect.soft(summarize(perCall).tokens.total).toBe(330)
+	}
+	{
+		// counts a duplicated span row once, as the session total does
 		// A page-overlapping read repeats a row (`session-transcript.ts` dedupes by
 		// id for the same reason); both totals are keyed by span id.
 		const duplicated = [...perCall, { ...Arr.getUnsafe(perCall, 1) }]
 		const turns = buildSessionTurns(duplicated)
 		const total = Arr.reduce(turns, 0, (sum, turn) => sum + countTurnTokens(turn, turns).total)
 
-		expect(total).toBe(summarize(duplicated).tokens.total)
-		expect(total).toBe(330)
-	})
-
-	it("credits no turn with a reporter that spans several of them", () => {
+		expect.soft(total).toBe(summarize(duplicated).tokens.total)
+		expect.soft(total).toBe(330)
+	}
+	{
+		// credits no turn with a reporter that spans several of them
 		// Regression: time-partitioned assignment put the whole session's 5,500
 		// tokens on turn 1 and left turn 2 reading zero.
 		const turns = buildSessionTurns(aggregateOnly)
 
-		expect(turns).toHaveLength(2)
-		expect(Arr.map(turns, (turn) => countTurnTokens(turn, turns).total)).toEqual([0, 0])
-	})
+		expect.soft(turns).toHaveLength(2)
+		expect.soft(Arr.map(turns, (turn) => countTurnTokens(turn, turns).total)).toEqual([0, 0])
+	}
 })
 
 describe("buildSessionSummary — cost", () => {
@@ -410,10 +422,11 @@ describe("buildSessionSummary — cost", () => {
 	})
 })
 
-describe("buildSessionSummary — work and failures", () => {
+it("buildSessionSummary — work and failures", () => {
 	// The error-tag chain is not the message: an integrations error tag on an
 	// upstream 500 is the tool failing, not an integration that is missing.
-	it("classifies a tool failure on its words, not on its error tags", () => {
+	{
+		// classifies a tool failure on its words, not on its error tags
 		const summary = summarize([
 			toolSpan({
 				spanId: "t-500",
@@ -443,14 +456,16 @@ describe("buildSessionSummary — work and failures", () => {
 			}),
 		])
 
-		expect(Arr.map(summary.failureGroups, (group) => group.label).sort()).toEqual([
-			"error · sandbox_grep",
-			"tool_arguments · query_data",
-			"tool_unavailable · read_source_file",
-		])
-	})
-
-	it("counts a refusal seen by the app and by a gateway mirror once", () => {
+		expect
+			.soft(Arr.map(summary.failureGroups, (group) => group.label).sort())
+			.toEqual([
+				"error · sandbox_grep",
+				"tool_arguments · query_data",
+				"tool_unavailable · read_source_file",
+			])
+	}
+	{
+		// counts a refusal seen by the app and by a gateway mirror once
 		const summary = summarize([
 			llmSpan({
 				spanId: "app",
@@ -469,6 +484,6 @@ describe("buildSessionSummary — work and failures", () => {
 			}),
 		])
 
-		expect(summary.failures).toEqual({ errors: 0, rateLimited: 0, contextExceeded: 0, refusals: 1 })
-	})
+		expect.soft(summary.failures).toEqual({ errors: 0, rateLimited: 0, contextExceeded: 0, refusals: 1 })
+	}
 })

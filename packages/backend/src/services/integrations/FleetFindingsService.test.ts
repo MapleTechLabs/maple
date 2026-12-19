@@ -1,16 +1,15 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
 import { FleetConnectionService } from "./FleetConnectionService"
 import { FleetFindingsService } from "./FleetFindingsService"
 import { type FakeFleet, fakeFleetDeps, makeFakeFleet } from "./fleet/fake-fleet"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_fleet")
 
@@ -90,7 +89,7 @@ const fleetWithFindings = () =>
 
 describe("FleetFindingsService", () => {
 	it.effect("keeps the findings when the same server gets a new token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = fleetWithFindings()
 		return run(
 			testDb,
@@ -106,7 +105,7 @@ describe("FleetFindingsService", () => {
 	})
 
 	it.effect("stops both readers when Fleet rejects the token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = fleetWithFindings()
 		return run(
 			testDb,
@@ -183,7 +182,7 @@ describe("FleetFindingsService", () => {
 		["5.0.0", "Fleet 5, which removed the per-scope paths"],
 		["5.0.0-rc.2611231818", "a Fleet 5 release candidate"],
 	] as const)("lists global, fleet and unassigned policies with their fleet on %s (%s)", ([version]) => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = fleetWithFleets(version)
 		return run(
 			testDb,
@@ -213,7 +212,7 @@ describe("FleetFindingsService", () => {
 	it.effect.each([["4.56.0"], ["unknown"]] as const)(
 		"skips the devices in no fleet on a server from before they had policies (%s)",
 		([version]) => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			// Before 4.57 fleet 0 is not a fleet: asking for its policies answers 404.
 			const world = fleetWithFleets(version)
 			world.era = "legacy"
@@ -235,7 +234,7 @@ describe("FleetFindingsService", () => {
 	it.effect.each([["4.62.0"], ["4.95.0"], ["5.0.0"]] as const)(
 		"reads only global policies on Fleet Free, which has no fleets (%s)",
 		([version]) => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const world = makeFakeFleet({
 				version,
 				policies: [{ id: 1, name: "Firewall on", failing_host_count: 3, passing_host_count: 1 }],
@@ -258,7 +257,7 @@ describe("FleetFindingsService", () => {
 		["a1b2c3d", "fleets"],
 		["unknown", "fleet5"],
 	] as const)("finds the paths of a server whose version %s names no release (%s)", ([version, era]) => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = fleetWithFleets(version)
 		world.era = era
 		return run(
@@ -272,110 +271,114 @@ describe("FleetFindingsService", () => {
 		)
 	})
 
-	it.effect("stores a policy once when a fleet's read repeats a global one", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = fleetWithFleets("5.0.0")
-		world.fleetPolicies = {
-			...world.fleetPolicies,
-			3: [
-				{
-					id: 1,
-					name: "No compromised packages",
-					critical: true,
-					failing_host_count: 4,
-					passing_host_count: 0,
-				},
-				{ id: 7, name: "SSH root login off", failing_host_count: 1, passing_host_count: 0 },
-			],
-		}
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connect
-				assert.strictEqual((yield* syncDue).failedConnections, 0)
-				assert.sameDeepMembers(yield* listedPolicies, EVERY_SCOPE)
-			}),
-		)
-	})
-
-	it.effect("reads every global policy across pages", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeFleet({
-			policies: Arr.makeBy(1_050, (index) => ({
-				id: index + 1,
-				name: `policy-${index + 1}`,
-				failing_host_count: 1,
-				passing_host_count: 0,
-			})),
-		})
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connect
-				// The fake answers 100 to a request without per_page, so only paging reads them all.
-				assert.strictEqual((yield* syncDue).policies, 1_050)
-			}),
-		)
-	})
-
-	it.effect("counts each device once per CVE, from Fleet's own CVE list, and its total", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = fleetWithFindings()
-		// One device carries both openssl versions: Fleet counts it once, the versions sum to 7.
-		world.cves = [
-			{ cve: "CVE-2026-0001", hosts_count: 6, cvss_score: 7.5 },
-			{ cve: "CVE-2026-0002", hosts_count: 9, cvss_score: 9.8 },
-			...Arr.makeBy(1_200, (index) => ({ cve: `CVE-2025-${index}`, hosts_count: 1 })),
-		]
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connect
-				yield* syncDue
-				const page = yield* devices()
-				const openssl = Arr.findFirst(
-					page.vulnerabilities,
-					(finding) => finding.cve === "CVE-2026-0001",
+	it.effect("stores a policy once when a fleet's read repeats a global one", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const world = fleetWithFleets("5.0.0")
+				world.fleetPolicies = {
+					...world.fleetPolicies,
+					3: [
+						{
+							id: 1,
+							name: "No compromised packages",
+							critical: true,
+							failing_host_count: 4,
+							passing_host_count: 0,
+						},
+						{ id: 7, name: "SSH root login off", failing_host_count: 1, passing_host_count: 0 },
+					],
+				}
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connect
+						assert.strictEqual((yield* syncDue).failedConnections, 0)
+						assert.sameDeepMembers(yield* listedPolicies, EVERY_SCOPE)
+					}),
 				)
-				assert.deepStrictEqual(
-					Option.map(openssl, (finding) => [finding.deviceCount, finding.software.length]),
-					Option.some([6, 2]),
+			}
+			{
+				// reads every global policy across pages
+				const testDb = freshDb()
+				const world = makeFakeFleet({
+					policies: Arr.makeBy(1_050, (index) => ({
+						id: index + 1,
+						name: `policy-${index + 1}`,
+						failing_host_count: 1,
+						passing_host_count: 0,
+					})),
+				})
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connect
+						// The fake answers 100 to a request without per_page, so only paging reads them all.
+						assert.strictEqual((yield* syncDue).policies, 1_050)
+					}),
 				)
-				// Ten pages of 100 are stored; the rest past the 500 listed comes from Fleet's total.
-				assert.strictEqual(page.moreVulnerabilities, 1_202 - 500)
-			}),
-		)
-	})
-
-	it.effect("reads vulnerable software in pages, up to ten", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeFleet({
-			software: Arr.makeBy(1_050, (index) => ({
-				id: index,
-				name: `pkg-${index}`,
-				version: "1.0",
-				hosts_count: 1,
-				vulnerabilities: [{ cve: `CVE-2026-${index}` }],
-			})),
-		})
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connect
-				assert.strictEqual((yield* syncDue).vulnerabilities, 1_000)
-				const page = yield* devices()
-				assert.lengthOf(page.vulnerabilities, 500)
-				assert.strictEqual(page.moreVulnerabilities, 500)
-			}),
-		)
-	})
+			}
+			{
+				// counts each device once per CVE, from Fleet's own CVE list, and its total
+				const testDb = freshDb()
+				const world = fleetWithFindings()
+				// One device carries both openssl versions: Fleet counts it once, the versions sum to 7.
+				world.cves = [
+					{ cve: "CVE-2026-0001", hosts_count: 6, cvss_score: 7.5 },
+					{ cve: "CVE-2026-0002", hosts_count: 9, cvss_score: 9.8 },
+					...Arr.makeBy(1_200, (index) => ({ cve: `CVE-2025-${index}`, hosts_count: 1 })),
+				]
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connect
+						yield* syncDue
+						const page = yield* devices()
+						const openssl = Arr.findFirst(
+							page.vulnerabilities,
+							(finding) => finding.cve === "CVE-2026-0001",
+						)
+						assert.deepStrictEqual(
+							Option.map(openssl, (finding) => [finding.deviceCount, finding.software.length]),
+							Option.some([6, 2]),
+						)
+						// Ten pages of 100 are stored; the rest past the 500 listed comes from Fleet's total.
+						assert.strictEqual(page.moreVulnerabilities, 1_202 - 500)
+					}),
+				)
+			}
+			{
+				// reads vulnerable software in pages, up to ten
+				const testDb = freshDb()
+				const world = makeFakeFleet({
+					software: Arr.makeBy(1_050, (index) => ({
+						id: index,
+						name: `pkg-${index}`,
+						version: "1.0",
+						hosts_count: 1,
+						vulnerabilities: [{ cve: `CVE-2026-${index}` }],
+					})),
+				})
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connect
+						assert.strictEqual((yield* syncDue).vulnerabilities, 1_000)
+						const page = yield* devices()
+						assert.lengthOf(page.vulnerabilities, 500)
+						assert.strictEqual(page.moreVulnerabilities, 500)
+					}),
+				)
+			}
+		}),
+	)
 
 	it.effect("starts over when the org connects another server", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = fleetWithFindings()
 		return run(
 			testDb,

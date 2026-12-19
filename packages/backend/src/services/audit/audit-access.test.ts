@@ -177,7 +177,12 @@ describe("withAuditedRead", () => {
 				impersonation: { actorId: "user_support", sessionId: "sess_subject" },
 			})(ok)
 			yield* TestClock.adjust("1 second")
-			yield* withAuditedRead(audit, request("GET", "/v2/traces/t2"), options, subject)(ok).pipe(
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/traces/t2"),
+				options,
+				subject,
+			)(ok).pipe(
 				Effect.provideService(
 					CurrentTenant.Context,
 					new CurrentTenant.TenantSchema({
@@ -205,80 +210,78 @@ describe("withAuditedRead", () => {
 
 	it.effect("records session replay reads on the v2 group and nothing for unannotated endpoints", () =>
 		Effect.gen(function* () {
-			const audit = makeMemoryAuditLog()
-			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
-			yield* withAuditedRead(
-				audit,
-				request("GET", "/v2/session_replays/s1"),
-				endpointOf(MapleApiV2, "sessionReplays", "retrieve"),
-				subject,
-			)(ok)
-			yield* withAuditedRead(
-				audit,
-				request("GET", "/v2/api_keys"),
-				endpointOf(MapleApiV2, "apiKeys", "list"),
-				subject,
-			)(ok)
+			{
+				const audit = makeMemoryAuditLog()
+				const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+				yield* withAuditedRead(
+					audit,
+					request("GET", "/v2/session_replays/s1"),
+					endpointOf(MapleApiV2, "sessionReplays", "retrieve"),
+					subject,
+				)(ok)
+				yield* withAuditedRead(
+					audit,
+					request("GET", "/v2/api_keys"),
+					endpointOf(MapleApiV2, "apiKeys", "list"),
+					subject,
+				)(ok)
 
-			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(Arr.map(entries, (entry) => entry.action)).toEqual(["session_replay.read"])
-		}),
-	)
+				const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(Arr.map(entries, (entry) => entry.action)).toEqual(["session_replay.read"])
+			}
+			{
+				// records reads of AI sessions, MCP servers, services, the service map and anomaly series
+				const audit = makeMemoryAuditLog()
+				const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+				const reads = [
+					[
+						"POST",
+						"/internal/ai-sessions/details",
+						endpointOf(MapleInternalApi, "aiSessionsInternal", "details"),
+					],
+					[
+						"POST",
+						"/internal/mcp-servers/session",
+						endpointOf(MapleInternalApi, "mcpInternal", "session"),
+					],
+					["GET", "/v2/services", endpointOf(MapleApiV2, "services", "list")],
+					["GET", "/v2/service_map", endpointOf(MapleApiV2, "serviceMap", "retrieve")],
+					[
+						"GET",
+						"/v2/anomalies/incidents/a1/timeseries",
+						endpointOf(MapleApiV2, "anomalies", "getIncidentTimeseries"),
+					],
+					// Incident records and settings are not telemetry.
+					["GET", "/v2/anomalies/incidents", endpointOf(MapleApiV2, "anomalies", "listIncidents")],
+				] as const
+				yield* Effect.forEach(reads, ([method, url, options]) =>
+					withAuditedRead(audit, request(method, url), options, subject)(ok),
+				)
 
-	it.effect("records reads of AI sessions, MCP servers, services, the service map and anomaly series", () =>
-		Effect.gen(function* () {
-			const audit = makeMemoryAuditLog()
-			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
-			const reads = [
-				[
-					"POST",
-					"/internal/ai-sessions/details",
-					endpointOf(MapleInternalApi, "aiSessionsInternal", "details"),
-				],
-				[
-					"POST",
-					"/internal/mcp-servers/session",
-					endpointOf(MapleInternalApi, "mcpInternal", "session"),
-				],
-				["GET", "/v2/services", endpointOf(MapleApiV2, "services", "list")],
-				["GET", "/v2/service_map", endpointOf(MapleApiV2, "serviceMap", "retrieve")],
-				[
-					"GET",
-					"/v2/anomalies/incidents/a1/timeseries",
-					endpointOf(MapleApiV2, "anomalies", "getIncidentTimeseries"),
-				],
-				// Incident records and settings are not telemetry.
-				["GET", "/v2/anomalies/incidents", endpointOf(MapleApiV2, "anomalies", "listIncidents")],
-			] as const
-			yield* Effect.forEach(reads, ([method, url, options]) =>
-				withAuditedRead(audit, request(method, url), options, subject)(ok),
-			)
-
-			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(Arr.map(entries, (entry) => entry.metadata?.endpoint).sort()).toEqual([
-				"aiSessionsInternal.details",
-				"anomalies.getIncidentTimeseries",
-				"mcpInternal.session",
-				"serviceMap.retrieve",
-				"services.list",
-			])
-		}),
-	)
-
-	it.effect("still records an attempted read when the handler fails", () =>
-		Effect.gen(function* () {
-			const audit = makeMemoryAuditLog()
-			const failing = Effect.fail(new HandlerFailure({ message: "boom" }))
-			const outcome = yield* withAuditedRead(
-				audit,
-				request("GET", "/v2/traces/t1"),
-				endpointOf(MapleApiV2, "traces", "retrieve"),
-				subject,
-			)(failing).pipe(Effect.result)
-			expect(Result.isFailure(outcome)).toBe(true)
-			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(entries).toHaveLength(1)
-			expect(at(entries, 0).metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
+				const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(Arr.map(entries, (entry) => entry.metadata?.endpoint).sort()).toEqual([
+					"aiSessionsInternal.details",
+					"anomalies.getIncidentTimeseries",
+					"mcpInternal.session",
+					"serviceMap.retrieve",
+					"services.list",
+				])
+			}
+			{
+				// still records an attempted read when the handler fails
+				const audit = makeMemoryAuditLog()
+				const failing = Effect.fail(new HandlerFailure({ message: "boom" }))
+				const outcome = yield* withAuditedRead(
+					audit,
+					request("GET", "/v2/traces/t1"),
+					endpointOf(MapleApiV2, "traces", "retrieve"),
+					subject,
+				)(failing).pipe(Effect.result)
+				expect(Result.isFailure(outcome)).toBe(true)
+				const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(entries).toHaveLength(1)
+				expect(at(entries, 0).metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
+			}
 		}),
 	)
 
@@ -287,9 +290,12 @@ describe("withAuditedRead", () => {
 			const audit = makeMemoryAuditLog()
 			const options = endpointOf(MapleApiV2, "traces", "retrieve")
 			const failWith = (url: string, error: unknown) =>
-				withAuditedRead(audit, request("GET", url), options, subject)(Effect.fail(error)).pipe(
-					Effect.result,
-				)
+				withAuditedRead(
+					audit,
+					request("GET", url),
+					options,
+					subject,
+				)(Effect.fail(error)).pipe(Effect.result)
 
 			yield* failWith("/v2/traces/t1", V2ParameterInvalid.make("bad param"))
 			yield* TestClock.adjust("1 second")
@@ -337,68 +343,70 @@ describe("withAuditedRead", () => {
 	)
 })
 
-describe("auditAttribution", () => {
-	it("attributes an agent tenant to the agent acting for the user", () => {
-		const actorId = Schema.decodeSync(Schema.String)("actor_1")
-		const attribution = auditAttribution(
-			{
-				orgId: ORG,
-				userId: USER,
-				actorId: actorId as never,
-				mcpClientName: "claude-code",
-				// An app turn keeps the pinned agent: only the two agent origins redirect.
-				turnOrigin: { kind: "app" },
-			},
-			{ type: "api_key", source: "mcp" },
-		)
-		expect(attribution).toEqual({
-			actor: { type: "agent", actorId, userId: USER, label: "claude-code" },
-			source: "mcp",
-		})
+it("auditAttribution", () => {
+	// attributes an agent tenant to the agent acting for the user
+	const actorId = Schema.decodeSync(Schema.String)("actor_1")
+	const attribution = auditAttribution(
+		{
+			orgId: ORG,
+			userId: USER,
+			actorId: actorId as never,
+			mcpClientName: "claude-code",
+			// An app turn keeps the pinned agent: only the two agent origins redirect.
+			turnOrigin: { kind: "app" },
+		},
+		{ type: "api_key", source: "mcp" },
+	)
+	expect.soft(attribution).toEqual({
+		actor: { type: "agent", actorId, userId: USER, label: "claude-code" },
+		source: "mcp",
 	})
 
-	it("freezes the API key's name onto the entry", () => {
-		const apiKeyId = Schema.decodeSync(Schema.String)("key_1")
-		expect(
+	// freezes the API key's name onto the entry
+	const apiKeyId = Schema.decodeSync(Schema.String)("key_1")
+	expect
+		.soft(
 			auditAttribution(
 				{ orgId: ORG, userId: USER },
 				{ type: "api_key", apiKeyId: apiKeyId as never, label: "Deploy bot", source: "api" },
 			),
-		).toEqual({
+		)
+		.toEqual({
 			actor: { type: "api_key", userId: USER, apiKeyId, label: "Deploy bot" },
 			source: "api",
 		})
-	})
 
-	it("leaves a dashboard session unlabelled — its name is resolved when the log is read", () => {
-		expect(auditAttribution({ orgId: ORG, userId: USER }, { type: "user", source: "dashboard" })).toEqual(
-			{
-				actor: { type: "user", userId: USER },
-				source: "dashboard",
-			},
-		)
-	})
+	// leaves a dashboard session unlabelled — its name is resolved when the log is read
+	expect
+		.soft(auditAttribution({ orgId: ORG, userId: USER }, { type: "user", source: "dashboard" }))
+		.toEqual({
+			actor: { type: "user", userId: USER },
+			source: "dashboard",
+		})
 
-	it("keeps a system token as system regardless of the tenant", () => {
-		expect(auditAttribution({ orgId: ORG, userId: USER }, { type: "system", source: "system" })).toEqual({
+	// keeps a system token as system regardless of the tenant
+	expect
+		.soft(auditAttribution({ orgId: ORG, userId: USER }, { type: "system", source: "system" }))
+		.toEqual({
 			actor: { type: "system" },
 			source: "system",
 		})
-	})
 
-	it("files an unattended investigation pass as Maple itself, not as its service user", () => {
-		// The tenant's user id is the internal-service sentinel: no user row stands
-		// behind it, and the pass came from no dashboard.
-		expect(
+	// files an unattended investigation pass as Maple itself, not as its service user
+	// The tenant's user id is the internal-service sentinel: no user row stands
+	// behind it, and the pass came from no dashboard.
+	expect
+		.soft(
 			auditAttribution(
 				{ orgId: ORG, userId: SERVICE_USER, turnOrigin: { kind: "autonomous" } },
 				undefined,
 			),
-		).toEqual({ actor: { type: "system" }, source: "system" })
-	})
+		)
+		.toEqual({ actor: { type: "system" }, source: "system" })
 
-	it("files a connector turn as the connector's agent, with no user behind it", () => {
-		expect(
+	// files a connector turn as the connector's agent, with no user behind it
+	expect
+		.soft(
 			auditAttribution(
 				{
 					orgId: ORG,
@@ -408,40 +416,39 @@ describe("auditAttribution", () => {
 				},
 				undefined,
 			),
-		).toEqual({
+		)
+		.toEqual({
 			actor: { type: "agent", actorId: CONNECTOR_ACTOR, label: "chat-connector-testchat" },
 			source: "chat_platform",
 		})
-	})
 
-	it("names the connector even when its actor row could not be resolved", () => {
-		// What an outage writes: no `actorId` to filter on, but the label and the
-		// entry's metadata still say which connector answered.
-		expect(
+	// names the connector even when its actor row could not be resolved
+	// What an outage writes: no `actorId` to filter on, but the label and the
+	// entry's metadata still say which connector answered.
+	expect
+		.soft(
 			auditAttribution(
 				{ orgId: ORG, userId: CONNECTOR_PLACEHOLDER_USER, turnOrigin: CONNECTOR_ORIGIN },
 				undefined,
 			),
-		).toEqual({
+		)
+		.toEqual({
 			actor: { type: "agent", label: "chat-connector-testchat" },
 			source: "chat_platform",
 		})
-	})
 
-	it("names the PERSON when a connector approval ran as the user they linked to", () => {
-		// The connector's agent answers for a turn nobody can be named for. An approval on a
-		// connector that CAN name them runs as their Maple user, so the entry has to say so — the
-		// change was made by a person exercising their own roles, not by Maple acting for an org.
-		expect(
-			auditAttribution({ orgId: ORG, userId: USER, turnOrigin: CONNECTOR_ORIGIN }, undefined),
-		).toEqual({ actor: { type: "user", userId: USER }, source: "dashboard" })
-	})
+	// names the PERSON when a connector approval ran as the user they linked to
+	// The connector's agent answers for a turn nobody can be named for. An approval on a
+	// connector that CAN name them runs as their Maple user, so the entry has to say so — the
+	// change was made by a person exercising their own roles, not by Maple acting for an org.
+	expect
+		.soft(auditAttribution({ orgId: ORG, userId: USER, turnOrigin: CONNECTOR_ORIGIN }, undefined))
+		.toEqual({ actor: { type: "user", userId: USER }, source: "dashboard" })
 
-	it("leaves an app turn exactly as an unattributed dashboard session", () => {
-		expect(
-			auditAttribution({ orgId: ORG, userId: USER, turnOrigin: { kind: "app" } }, undefined),
-		).toEqual({ actor: { type: "user", userId: USER }, source: "dashboard" })
-	})
+	// leaves an app turn exactly as an unattributed dashboard session
+	expect
+		.soft(auditAttribution({ orgId: ORG, userId: USER, turnOrigin: { kind: "app" } }, undefined))
+		.toEqual({ actor: { type: "user", userId: USER }, source: "dashboard" })
 })
 
 describe("recordMcpToolAudit", () => {
@@ -454,185 +461,185 @@ describe("recordMcpToolAudit", () => {
 
 	it.effect("records a connector turn's tool call against the external identity that asked", () =>
 		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* recordMcpToolAudit({
-				...toolCall,
-				tenant: {
-					orgId: ORG,
-					userId: CONNECTOR_PLACEHOLDER_USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "self_hosted",
-					actorId: CONNECTOR_ACTOR,
-					// The display name is the platform's, so its length is not Maple's to trust.
-					turnOrigin: { ...CONNECTOR_ORIGIN, displayName: Str.padEnd(500, "!")("Ada") },
-				},
-			})
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* recordMcpToolAudit({
+					...toolCall,
+					tenant: {
+						orgId: ORG,
+						userId: CONNECTOR_PLACEHOLDER_USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "self_hosted",
+						actorId: CONNECTOR_ACTOR,
+						// The display name is the platform's, so its length is not Maple's to trust.
+						turnOrigin: { ...CONNECTOR_ORIGIN, displayName: Str.padEnd(500, "!")("Ada") },
+					},
+				})
 
-			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(entry?.actorType).toBe("agent")
-			expect(entry?.actorId).toBe(CONNECTOR_ACTOR)
-			// The placeholder the tenant carries is not a user, so no user is named.
-			expect(entry?.userId).toBeNull()
-			expect(entry?.source).toBe("chat_platform")
-			expect(entry?.metadata).toMatchObject({
-				tool: "search_traces",
-				surface: "bot",
-				connector: "testchat",
-				workspace_id: "w1",
-				external_user_id: "u-1",
-			})
-			expect(entry?.metadata?.["display_name"]).toBe(
-				`${Str.slice(0, 200)(Str.padEnd(500, "!")("Ada"))}…`,
-			)
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
-	)
+				const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(entry?.actorType).toBe("agent")
+				expect(entry?.actorId).toBe(CONNECTOR_ACTOR)
+				// The placeholder the tenant carries is not a user, so no user is named.
+				expect(entry?.userId).toBeNull()
+				expect(entry?.source).toBe("chat_platform")
+				expect(entry?.metadata).toMatchObject({
+					tool: "search_traces",
+					surface: "bot",
+					connector: "testchat",
+					workspace_id: "w1",
+					external_user_id: "u-1",
+				})
+				expect(entry?.metadata?.["display_name"]).toBe(
+					`${Str.slice(0, 200)(Str.padEnd(500, "!")("Ada"))}…`,
+				)
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
 
-	it.effect("names a family's action, so a create reads apart from an update", () =>
-		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* recordMcpToolAudit({
-				...toolCall,
-				name: "manage_slo",
-				action: "create",
-				tenant: {
-					orgId: ORG,
-					userId: CONNECTOR_PLACEHOLDER_USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "self_hosted",
-				},
-			})
-			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(entry?.metadata).toMatchObject({ tool: "manage_slo", tool_action: "create" })
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
-	)
+			// names a family's action, so a create reads apart from an update
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* recordMcpToolAudit({
+					...toolCall,
+					name: "manage_slo",
+					action: "create",
+					tenant: {
+						orgId: ORG,
+						userId: CONNECTOR_PLACEHOLDER_USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "self_hosted",
+					},
+				})
+				const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(entry?.metadata).toMatchObject({ tool: "manage_slo", tool_action: "create" })
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
 
-	it.effect("stores a tool call's URL parameters without their userinfo and query", () =>
-		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* recordMcpToolAudit({
-				...toolCall,
-				name: "create_scrape_target",
-				input: {
+			// stores a tool call's URL parameters without their userinfo and query
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* recordMcpToolAudit({
+					...toolCall,
+					name: "create_scrape_target",
+					input: {
+						name: "payments",
+						url: "https://scraper:p4ss@metrics.example.com/metrics?token=s3cr3t-token",
+						steps: [{ url: "https://api.example.com/login?api_key=k3y-123" }],
+						service: "api",
+					},
+					tenant: {
+						orgId: ORG,
+						userId: USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "self_hosted",
+					},
+				})
+
+				const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(JSON.parse(String(entry?.metadata?.["params"]))).toEqual({
 					name: "payments",
-					url: "https://scraper:p4ss@metrics.example.com/metrics?token=s3cr3t-token",
-					steps: [{ url: "https://api.example.com/login?api_key=k3y-123" }],
+					url: "https://metrics.example.com/metrics",
+					steps: [{ url: "https://api.example.com/login" }],
 					service: "api",
-				},
-				tenant: {
-					orgId: ORG,
-					userId: USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "self_hosted",
-				},
-			})
+				})
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
 
-			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(JSON.parse(String(entry?.metadata?.["params"]))).toEqual({
-				name: "payments",
-				url: "https://metrics.example.com/metrics",
-				steps: [{ url: "https://api.example.com/login" }],
-				service: "api",
-			})
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
-	)
+			// keeps free text that starts with a URL whole, and cuts only a parameter that is a URL
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				const body =
+					"https://docs.example.com/runbook?step=2\n\nRestart the worker, then check the queue."
+				yield* recordMcpToolAudit({
+					...toolCall,
+					name: "create_note",
+					input: { body, link: "https://docs.example.com/runbook?step=2" },
+					tenant: {
+						orgId: ORG,
+						userId: USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "self_hosted",
+					},
+				})
 
-	it.effect("keeps free text that starts with a URL whole, and cuts only a parameter that is a URL", () =>
-		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			const body =
-				"https://docs.example.com/runbook?step=2\n\nRestart the worker, then check the queue."
-			yield* recordMcpToolAudit({
-				...toolCall,
-				name: "create_note",
-				input: { body, link: "https://docs.example.com/runbook?step=2" },
-				tenant: {
-					orgId: ORG,
-					userId: USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "self_hosted",
-				},
-			})
-
-			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(JSON.parse(String(entry?.metadata?.["params"]))).toEqual({
-				body,
-				link: "https://docs.example.com/runbook",
-			})
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
+				const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(JSON.parse(String(entry?.metadata?.["params"]))).toEqual({
+					body,
+					link: "https://docs.example.com/runbook",
+				})
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
+		}),
 	)
 
 	it.effect("still records a call whose parameters are nested deeper than any stack walks", () =>
 		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			const nest = (depth: number, leaf: unknown) =>
-				Arr.reduce(
-					Arr.makeBy(depth, () => null),
-					leaf,
-					(inner) => ({ next: [inner] }),
-				)
-			yield* recordMcpToolAudit({
-				...toolCall,
-				input: {
-					service: "api",
-					shallow: nest(5, "https://metrics.example.com/metrics?token=s3cr3t-token"),
-					deep: nest(100_000, "https://metrics.example.com/metrics?token=d33p-token"),
-				},
-				tenant: {
-					orgId: ORG,
-					userId: USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "self_hosted",
-				},
-			})
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				const nest = (depth: number, leaf: unknown) =>
+					Arr.reduce(
+						Arr.makeBy(depth, () => null),
+						leaf,
+						(inner) => ({ next: [inner] }),
+					)
+				yield* recordMcpToolAudit({
+					...toolCall,
+					input: {
+						service: "api",
+						shallow: nest(5, "https://metrics.example.com/metrics?token=s3cr3t-token"),
+						deep: nest(100_000, "https://metrics.example.com/metrics?token=d33p-token"),
+					},
+					tenant: {
+						orgId: ORG,
+						userId: USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "self_hosted",
+					},
+				})
 
-			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(entries).toHaveLength(1)
-			const params = String(entries[0]?.metadata?.["params"])
-			expect(params).toContain('"service":"api"')
-			expect(params).toContain("https://metrics.example.com/metrics")
-			expect(params).toContain("<nested too deep>")
-			expect(params).not.toContain("token")
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
-	)
+				const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(entries).toHaveLength(1)
+				const params = String(entries[0]?.metadata?.["params"])
+				expect(params).toContain('"service":"api"')
+				expect(params).toContain("https://metrics.example.com/metrics")
+				expect(params).toContain("<nested too deep>")
+				expect(params).not.toContain("token")
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
 
-	it.effect("records an autonomous pass's tool call as system, with no origin metadata", () =>
-		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* recordMcpToolAudit({
-				...toolCall,
-				name: "sandbox_grep",
-				title: "Search Repository Checkout",
-				surface: "chat",
-				tenant: {
-					orgId: ORG,
-					userId: SERVICE_USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "self_hosted",
-					turnOrigin: { kind: "autonomous" },
-					chatMode: "pr-review",
-				},
-			})
+			// records an autonomous pass's tool call as system, with no origin metadata
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* recordMcpToolAudit({
+					...toolCall,
+					name: "sandbox_grep",
+					title: "Search Repository Checkout",
+					surface: "chat",
+					tenant: {
+						orgId: ORG,
+						userId: SERVICE_USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "self_hosted",
+						turnOrigin: { kind: "autonomous" },
+						chatMode: "pr-review",
+					},
+				})
 
-			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(entry?.actorType).toBe("system")
-			// The pass is named, not a bare "System".
-			expect(entry?.actorLabel).toBe("Maple code review")
-			expect(entry?.userId).toBeNull()
-			expect(entry?.source).toBe("system")
-			expect(entry?.metadata).not.toHaveProperty("connector")
-			// Names the agent and the tool in words a customer can read.
-			expect(entry?.metadata).toMatchObject({
-				tool: "sandbox_grep",
-				tool_title: "Search Repository Checkout",
-				agent: "pr-review",
-			})
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
+				const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(entry?.actorType).toBe("system")
+				// The pass is named, not a bare "System".
+				expect(entry?.actorLabel).toBe("Maple code review")
+				expect(entry?.userId).toBeNull()
+				expect(entry?.source).toBe("system")
+				expect(entry?.metadata).not.toHaveProperty("connector")
+				// Names the agent and the tool in words a customer can read.
+				expect(entry?.metadata).toMatchObject({
+					tool: "sandbox_grep",
+					tool_title: "Search Repository Checkout",
+					agent: "pr-review",
+				})
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
+		}),
 	)
 })
 

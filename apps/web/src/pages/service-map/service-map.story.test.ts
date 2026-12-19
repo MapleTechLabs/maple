@@ -4,7 +4,7 @@ import { Command } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { DbSummaryInput, MapInput } from "../../queries/service-map"
@@ -97,38 +97,36 @@ const argsOf = <A>(s: Steps, name: string, schema: Schema.Decoder<A>): A | undef
 const BundleArgs = Schema.Struct({ orgId: Schema.String, input: MapInput })
 const DbArgs = Schema.Struct({ orgId: Schema.String, input: DbSummaryInput })
 
-describe("service map reads", () => {
-	it("a no-production org widens the bundle to every environment; a confirmed production keeps it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const widened = yield* entered()
-					widened.loaded("facets", ["staging"]).keepPending("bundle")
-					assert.isUndefined(argsOf(widened, "bundle", BundleArgs)?.input.deploymentEnv)
-					const kept = yield* entered()
-					kept.loaded("facets", ["production"])
-					assert.strictEqual(argsOf(kept, "bundle", BundleArgs)?.input.deploymentEnv, "production")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("service map reads", async () => {
+	// a no-production org widens the bundle to every environment; a confirmed production keeps it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const widened = yield* entered()
+				widened.loaded("facets", ["staging"]).keepPending("bundle")
+				assert.isUndefined(argsOf(widened, "bundle", BundleArgs)?.input.deploymentEnv)
+				const kept = yield* entered()
+				kept.loaded("facets", ["production"])
+				assert.strictEqual(argsOf(kept, "bundle", BundleArgs)?.input.deploymentEnv, "production")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the map is built once the bundle and the stored prefs are in; a database node asks its summary", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = laidOut(withMap(yield* entered()))
-					assert.isTrue(Option.isSome(s.model.map))
-					assert.isUndefined(argsOf(s, "dbSummary", DbArgs))
-					s.send(
-						Msg.GotMapMessage({ message: ServiceMap.Message.ClickedNode({ nodeId: DB_NODE }) }),
-					)
-					const input = argsOf(s, "dbSummary", DbArgs)?.input
-					assert.deepStrictEqual(
-						[input?.dbSystem, input?.dbNamespace, input?.deploymentEnv],
-						["postgresql", "fleet", "production"],
-					)
-					s.keepPending("dbSummary")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the map is built once the bundle and the stored prefs are in; a database node asks its summary
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = laidOut(withMap(yield* entered()))
+				assert.isTrue(Option.isSome(s.model.map))
+				assert.isUndefined(argsOf(s, "dbSummary", DbArgs))
+				s.send(Msg.GotMapMessage({ message: ServiceMap.Message.ClickedNode({ nodeId: DB_NODE }) }))
+				const input = argsOf(s, "dbSummary", DbArgs)?.input
+				assert.deepStrictEqual(
+					[input?.dbSystem, input?.dbNamespace, input?.deploymentEnv],
+					["postgresql", "fleet", "production"],
+				)
+				s.keepPending("dbSummary")
+			}),
+		),
+	).resolves.toBeUndefined()
 })

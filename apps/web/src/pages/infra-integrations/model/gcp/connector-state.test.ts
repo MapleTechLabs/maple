@@ -80,33 +80,50 @@ describe("gcpScopeRoles", () => {
 	const both = { logs_enabled: true, metrics_enabled: true, security_enabled: false }
 
 	it("asks for nothing beyond Owner on a project", () => {
-		expect(gcpScopeRoles("project", both)).toEqual([])
-	})
+		expect.soft(gcpScopeRoles("project", both)).toEqual([])
 
-	it("asks for the sink role with logs and the IAM role with metrics", () => {
-		expect(gcpScopeRoles("organization", both)).toEqual([
-			"Logs Configuration Writer",
-			"Organization Administrator",
-		])
-		expect(
-			gcpScopeRoles("folder", { logs_enabled: false, metrics_enabled: true, security_enabled: false }),
-		).toEqual(["Folder IAM Admin"])
-		expect(
-			gcpScopeRoles("folder", { logs_enabled: true, metrics_enabled: false, security_enabled: false }),
-		).toEqual(["Logs Configuration Writer"])
-	})
+		// asks for the sink role with logs and the IAM role with metrics
+		expect
+			.soft(gcpScopeRoles("organization", both))
+			.toEqual(["Logs Configuration Writer", "Organization Administrator"])
+		expect
+			.soft(
+				gcpScopeRoles("folder", {
+					logs_enabled: false,
+					metrics_enabled: true,
+					security_enabled: false,
+				}),
+			)
+			.toEqual(["Folder IAM Admin"])
+		expect
+			.soft(
+				gcpScopeRoles("folder", {
+					logs_enabled: true,
+					metrics_enabled: false,
+					security_enabled: false,
+				}),
+			)
+			.toEqual(["Logs Configuration Writer"])
 
-	it("asks for the IAM role and the notification role with security findings, once each", () => {
-		expect(
-			gcpScopeRoles("organization", {
-				logs_enabled: false,
-				metrics_enabled: true,
-				security_enabled: true,
-			}),
-		).toEqual(["Organization Administrator", "Security Center Notification Configurations Editor"])
-		expect(
-			gcpScopeRoles("folder", { logs_enabled: false, metrics_enabled: false, security_enabled: true }),
-		).toEqual(["Folder IAM Admin", "Security Center Notification Configurations Editor"])
+		// asks for the IAM role and the notification role with security findings, once each
+		expect
+			.soft(
+				gcpScopeRoles("organization", {
+					logs_enabled: false,
+					metrics_enabled: true,
+					security_enabled: true,
+				}),
+			)
+			.toEqual(["Organization Administrator", "Security Center Notification Configurations Editor"])
+		expect
+			.soft(
+				gcpScopeRoles("folder", {
+					logs_enabled: false,
+					metrics_enabled: false,
+					security_enabled: true,
+				}),
+			)
+			.toEqual(["Folder IAM Admin", "Security Center Notification Configurations Editor"])
 	})
 })
 
@@ -126,45 +143,41 @@ describe("gcpCollectLock", () => {
 	const securityOnly = { logs_enabled: false, metrics_enabled: false, security_enabled: true }
 
 	it("locks metrics off when the deployment cannot read them", () => {
-		expect(gcpCollectLock(logsOnly, "metrics", false)).toBe("metrics-unavailable")
-	})
+		expect.soft(gcpCollectLock(logsOnly, "metrics", false)).toBe("metrics-unavailable")
 
-	it("locks security findings off where metrics are unavailable, as they read the same way", () => {
-		expect(gcpCollectLock(logsOnly, "security", false)).toBe("metrics-unavailable")
-		expect(gcpCollectLock(logsOnly, "security", true)).toBeNull()
-	})
+		// locks security findings off where metrics are unavailable, as they read the same way
+		expect.soft(gcpCollectLock(logsOnly, "security", false)).toBe("metrics-unavailable")
+		expect.soft(gcpCollectLock(logsOnly, "security", true)).toBeNull()
 
-	it("counts security findings among what keeps a connection collecting", () => {
-		expect(gcpCollectLock(securityOnly, "security", true)).toBe("last-on")
-		expect(gcpCollectLock({ ...logsOnly, security_enabled: true }, "logs", true)).toBeNull()
+		// counts security findings among what keeps a connection collecting
+		expect.soft(gcpCollectLock(securityOnly, "security", true)).toBe("last-on")
+		expect.soft(gcpCollectLock({ ...logsOnly, security_enabled: true }, "logs", true)).toBeNull()
 	})
 })
 
-describe("gcpDraftEffect", () => {
-	it("starts a capability only once the script has run", () => {
-		expect(gcpDraftEffect(connector({ ...fresh, ...NEVER }), "logs", true)).toBe("starts-after-script")
-		expect(
+it("gcpDraftEffect", () => {
+	// starts a capability only once the script has run
+	expect.soft(gcpDraftEffect(connector({ ...fresh, ...NEVER }), "logs", true)).toBe("starts-after-script")
+	expect
+		.soft(
 			gcpDraftEffect(
 				connector({ metrics_enabled: false, applied_metrics_enabled: false }),
 				"metrics",
 				true,
 			),
-		).toBe("starts-after-script")
-	})
+		)
+		.toBe("starts-after-script")
 
-	it("leaves the removal to the script for a capability already off in Maple", () => {
-		expect(gcpDraftEffect(connector({ logs_enabled: false }), "logs", false)).toBe("removed-by-script")
-	})
+	// leaves the removal to the script for a capability already off in Maple
+	expect.soft(gcpDraftEffect(connector({ logs_enabled: false }), "logs", false)).toBe("removed-by-script")
 
-	it("resumes at once when a capability is turned back on before the script removed it", () => {
-		expect(gcpDraftEffect(connector({ logs_enabled: false }), "logs", true)).toBe("resumes-now")
-	})
+	// resumes at once when a capability is turned back on before the script removed it
+	expect.soft(gcpDraftEffect(connector({ logs_enabled: false }), "logs", true)).toBe("resumes-now")
 
-	it("starts security findings after the script, and stops reading them at once", () => {
-		expect(gcpDraftEffect(connector(), "security", true)).toBe("starts-after-script")
-		expect(gcpDraftEffect(connector({ security_enabled: true }), "security", true)).toBeNull()
-		expect(gcpDraftEffect(connector({ security_enabled: true }), "security", false)).toBe("stops-now")
-	})
+	// starts security findings after the script, and stops reading them at once
+	expect.soft(gcpDraftEffect(connector(), "security", true)).toBe("starts-after-script")
+	expect.soft(gcpDraftEffect(connector({ security_enabled: true }), "security", true)).toBeNull()
+	expect.soft(gcpDraftEffect(connector({ security_enabled: true }), "security", false)).toBe("stops-now")
 })
 
 describe("gcpRunAsked", () => {
@@ -199,32 +212,37 @@ describe("gcpCreateRequest", () => {
 	const request = (over: Partial<GcpConnectorDraft>) => Option.getOrNull(gcpCreateRequest(draft(over)))
 
 	it("sends a folder or organization with its host project", () => {
-		expect(
-			request({
-				scopeType: "organization",
-				scopeId: "123456789012",
-				hostProjectId: "acme-observability",
-			}),
-		).toEqual({
-			scope_type: "organization",
-			scope_id: "123456789012",
-			project_id: "acme-observability",
-			...optIns,
-		})
-		expect(request({ scopeType: "folder", scopeId: "42", hostProjectId: "acme-observability" })).toEqual({
-			scope_type: "folder",
-			scope_id: "42",
-			project_id: "acme-observability",
-			...optIns,
-		})
-	})
+		expect
+			.soft(
+				request({
+					scopeType: "organization",
+					scopeId: "123456789012",
+					hostProjectId: "acme-observability",
+				}),
+			)
+			.toEqual({
+				scope_type: "organization",
+				scope_id: "123456789012",
+				project_id: "acme-observability",
+				...optIns,
+			})
+		expect
+			.soft(request({ scopeType: "folder", scopeId: "42", hostProjectId: "acme-observability" }))
+			.toEqual({
+				scope_type: "folder",
+				scope_id: "42",
+				project_id: "acme-observability",
+				...optIns,
+			})
 
-	it("needs a numeric ID and a host project for a folder or organization", () => {
-		expect(request({ scopeType: "folder", scopeId: "my-folder", hostProjectId: "acme-prod" })).toBeNull()
-		expect(request({ scopeType: "organization", scopeId: "123456789012" })).toBeNull()
-		expect(
-			request({ scopeType: "organization", scopeId: "123456789012", hostProjectId: "Acme" }),
-		).toBeNull()
+		// needs a numeric ID and a host project for a folder or organization
+		expect
+			.soft(request({ scopeType: "folder", scopeId: "my-folder", hostProjectId: "acme-prod" }))
+			.toBeNull()
+		expect.soft(request({ scopeType: "organization", scopeId: "123456789012" })).toBeNull()
+		expect
+			.soft(request({ scopeType: "organization", scopeId: "123456789012", hostProjectId: "Acme" }))
+			.toBeNull()
 	})
 })
 

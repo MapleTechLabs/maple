@@ -100,23 +100,23 @@ const noEmailDeps: EffectTransportDeps = {
 		Effect.fail(new AlertDeliveryError({ message: "unexpected sendEmail", destinationType: "email" })),
 }
 
-describe("buildAlertRuleUrl", () => {
-	it("opens the rule page", () => {
-		assert.equal(
-			buildAlertRuleUrl("https://web.localhost", baseContext),
-			"https://web.localhost/alerts/rule_1",
-		)
-	})
+it("buildAlertRuleUrl", () => {
+	// opens the rule page
+	assert.equal(
+		buildAlertRuleUrl("https://web.localhost", baseContext),
+		"https://web.localhost/alerts/rule_1",
+	)
 
-	it("encodes a rule id that is not URL-safe", () => {
+	{
+		// encodes a rule id that is not URL-safe
 		const url = buildAlertRuleUrl("https://web.localhost", { ruleId: "a/b?c", eventType: "trigger" })
 		assert.equal(url, "https://web.localhost/alerts/a%2Fb%3Fc")
-	})
-
-	it("opens the alerts list for a test notification, whose rule does not exist", () => {
+	}
+	{
+		// opens the alerts list for a test notification, whose rule does not exist
 		const url = buildAlertRuleUrl("https://web.localhost", { ...baseContext, eventType: "test" })
 		assert.equal(url, "https://web.localhost/alerts")
-	})
+	}
 })
 
 describe("buildTemplateContext", () => {
@@ -137,18 +137,15 @@ describe("buildTemplateContext", () => {
 		assert.strictEqual(ctx["links.app"], LINK)
 		assert.strictEqual(ctx["links.chat"], CHAT)
 		assert.strictEqual(ctx.sentAt, "2026-06-02T00:00:00.000Z")
-	})
 
-	it("leaves thresholdUpper empty for non-range comparators", () => {
+		// leaves thresholdUpper empty for non-range comparators
 		assert.strictEqual(ctx.thresholdUpper, "")
-	})
 
-	it("renders the ungrouped sentinel as `all`, never as `__total__`", () => {
+		// renders the ungrouped sentinel as `all`, never as `__total__`
 		const ungrouped = buildTemplateContext({ ...baseContext, groupKey: UNGROUPED_GROUP_KEY }, LINK, CHAT)
 		assert.strictEqual(ungrouped.group, "all")
-	})
 
-	it("renders the default templates without any missing variables", () => {
+		// renders the default templates without any missing variables
 		const title = renderTemplate(DEFAULT_TITLE_TEMPLATE, ctx)
 		const body = renderTemplate(DEFAULT_BODY_TEMPLATE, ctx)
 		assert.deepStrictEqual(title.missing, [])
@@ -162,14 +159,12 @@ describe("buildTemplateContext", () => {
 	describe("range comparators", () => {
 		const range = buildTemplateContext(rangeContext, LINK, CHAT)
 
-		it("formats both bounds and the range observed summary", () => {
+		it("formats both bounds and the range observed summary and renders the default body's upper-bound clause", () => {
 			assert.strictEqual(range["comparator.label"], "between")
 			assert.strictEqual(range.threshold, "1%")
 			assert.strictEqual(range.thresholdUpper, "5%")
 			assert.strictEqual(range["observed.summary"], "8% between 1% and 5%")
-		})
 
-		it("renders the default body's upper-bound clause", () => {
 			const body = renderTemplate(DEFAULT_BODY_TEMPLATE, range)
 			assert.deepStrictEqual(body.missing, [])
 			assert.include(body.text, "Error Rate is *8%* (between 1% and 5%) over the last 5m.")
@@ -186,58 +181,60 @@ describe("buildSummaryLine", () => {
 	 * "*builder_query* is *1041923*".
 	 */
 	it("says a breach without a value is a window with no data", () => {
-		const line = bold({ ...baseContext, value: null })
-		assert.include(line, "has no data over the last")
-		assert.notInclude(line, "n/a")
-	})
-
-	it("names what a builder_query rule measures instead of its query kind", () => {
-		const line = bold({
-			...baseContext,
-			ruleName: "Slow DB queries",
-			signalType: "builder_query",
-			signalDisplay: { label: "p95(duration)", unit: "ms" },
-			threshold: 500000,
-			value: 1041923,
-		})
-		assert.include(line, "*p95(duration)* is *1,041,923ms*")
-		assert.include(line, "above the 500,000ms threshold")
-		assert.notInclude(line, "builder_query")
-	})
-
-	it("resolves a metrics rule's name from its stored draft, end to end", () => {
-		const line = bold({
-			...baseContext,
-			ruleName: "DB duration",
-			signalType: "builder_query",
-			signalDisplay: resolveSignalDisplay({
-				signalType: "builder_query",
-				queryBuilderDraft: {
-					id: "q1",
-					name: "Query A",
-					dataSource: "metrics",
-					aggregation: "sum",
-					metricName: "db.query.duration",
-				},
-			}),
-			threshold: 500000,
-			value: 1041923,
-		})
-		assert.include(line, "*sum(db.query.duration)* is *1,041,923*")
-		assert.include(line, "above the 500,000 threshold")
-	})
-
-	it("says a silent group's incident closed for no data, not that it is back within its threshold", () => {
-		const resolved = {
-			...baseContext,
-			eventType: "resolve" as const,
-			value: null,
-			detail: SILENT_GROUP_RESOLVE_DETAIL,
+		{
+			const line = bold({ ...baseContext, value: null })
+			assert.include(line, "has no data over the last")
+			assert.notInclude(line, "n/a")
 		}
-		assert.strictEqual(
-			buildSummaryLine(resolved, (value) => value),
-			SILENT_GROUP_RESOLVE_DETAIL,
-		)
+		{
+			// names what a builder_query rule measures instead of its query kind
+			const line = bold({
+				...baseContext,
+				ruleName: "Slow DB queries",
+				signalType: "builder_query",
+				signalDisplay: { label: "p95(duration)", unit: "ms" },
+				threshold: 500000,
+				value: 1041923,
+			})
+			assert.include(line, "*p95(duration)* is *1,041,923ms*")
+			assert.include(line, "above the 500,000ms threshold")
+			assert.notInclude(line, "builder_query")
+		}
+		{
+			// resolves a metrics rule's name from its stored draft, end to end
+			const line = bold({
+				...baseContext,
+				ruleName: "DB duration",
+				signalType: "builder_query",
+				signalDisplay: resolveSignalDisplay({
+					signalType: "builder_query",
+					queryBuilderDraft: {
+						id: "q1",
+						name: "Query A",
+						dataSource: "metrics",
+						aggregation: "sum",
+						metricName: "db.query.duration",
+					},
+				}),
+				threshold: 500000,
+				value: 1041923,
+			})
+			assert.include(line, "*sum(db.query.duration)* is *1,041,923*")
+			assert.include(line, "above the 500,000 threshold")
+		}
+		{
+			// says a silent group's incident closed for no data, not that it is back within its threshold
+			const resolved = {
+				...baseContext,
+				eventType: "resolve" as const,
+				value: null,
+				detail: SILENT_GROUP_RESOLVE_DETAIL,
+			}
+			assert.strictEqual(
+				buildSummaryLine(resolved, (value) => value),
+				SILENT_GROUP_RESOLVE_DETAIL,
+			)
+		}
 	})
 })
 
@@ -304,9 +301,8 @@ describe("anomaly notifications", () => {
 			"error rate 4.2% vs baseline 0.3% in checkout (production)",
 		])
 		Arr.forEach(texts, (text) => assert.notInclude(text, ">= 2"))
-	})
 
-	it("shows the anomaly's service and environment as its group, never its incident id", () => {
+		// shows the anomaly's service and environment as its group, never its incident id
 		const keyedById = { ...anomalyContext, groupKey: "00000000-0000-4000-8000-00000000a001" }
 		const labelled = buildTemplateContext(
 			{ ...keyedById, groupLabel: "checkout (production)" },
@@ -316,9 +312,8 @@ describe("anomaly notifications", () => {
 		assert.strictEqual(labelled.group, "checkout (production)")
 		// A notification queued without a label shows no group rather than the id.
 		assert.strictEqual(buildTemplateContext(keyedById, LINK, CHAT).group, "all")
-	})
 
-	it("renders the severity code as a word in a custom template", () => {
+		// renders the severity code as a word in a custom template
 		const context = buildTemplateContext(anomalyContext, LINK, CHAT)
 		assert.strictEqual(context.observed, "Critical")
 		assert.strictEqual(context.threshold, "Critical")
@@ -326,9 +321,8 @@ describe("anomaly notifications", () => {
 			buildTemplateContext({ ...anomalyContext, value: 1 }, LINK, CHAT).observed,
 			"Warning",
 		)
-	})
 
-	it("says the anomaly ended on resolve", () => {
+		// says the anomaly ended on resolve
 		const resolved = {
 			...anomalyContext,
 			eventType: "resolve" as const,
@@ -365,17 +359,15 @@ describe("audit detection notifications", () => {
 				"4 matching audit events in the last 10 minutes",
 			],
 		)
-	})
 
-	it("names the signal Audit log and reads the count as a whole number", () => {
+		// names the signal Audit log and reads the count as a whole number
 		const context = buildTemplateContext(auditContext, LINK, CHAT)
 		assert.strictEqual(context["signal.label"], "Audit log")
 		assert.strictEqual(context.observed, "4")
 		assert.strictEqual(context.threshold, "3")
-	})
 
-	// A test send observed nothing, so it describes the condition instead of a count.
-	it("a test notification describes the condition", () => {
+		// A test send observed nothing, so it describes the condition instead of a count.
+		// a test notification describes the condition
 		const line = buildSummaryLine({ ...auditContext, eventType: "test" }, (value) => value)
 		assert.include(line, "Live alerts fire when Audit log is")
 		assert.notInclude(line, "matching audit events")
@@ -442,62 +434,57 @@ describe("dispatchDelivery", () => {
 
 	it.effect("includes the provider's response body in the delivery error", () =>
 		Effect.gen(function* () {
-			const body =
-				'{"status":"invalid event","message":"Event object is invalid","errors":["routing_key is invalid"]}'
-			const fetchFn: typeof fetch = async () => new Response(body, { status: 400 })
+			{
+				const body =
+					'{"status":"invalid event","message":"Event object is invalid","errors":["routing_key is invalid"]}'
+				const fetchFn: typeof fetch = async () => new Response(body, { status: 400 })
 
-			const error = yield* Effect.flip(
-				dispatchDelivery(pagerdutyContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps),
-			)
+				const error = yield* Effect.flip(
+					dispatchDelivery(pagerdutyContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps),
+				)
 
-			// A 400 is the provider refusing this payload — retrying re-sends the
-			// same rejected request, so it classifies as terminal.
-			assert.instanceOf(error, AlertDeliveryRejectedError)
-			assert.isFalse(error.error.retryable)
-			assert.strictEqual(error.destinationType, "pagerduty")
-			assert.strictEqual(error.providerStatus, 400)
-			assert.include(error.message, "PagerDuty delivery failed with 400")
-			// The PagerDuty rejection reason is now surfaced instead of swallowed.
-			assert.include(error.message, "routing_key is invalid")
-		}),
-	)
-
-	it.effect("classifies SSRF/URL validation rejections as terminal AlertDeliveryRejectedError", () =>
-		Effect.gen(function* () {
-			const webhookContext: DispatchContext = {
-				...pagerdutyContext,
-				destination: {
-					...pagerdutyContext.destination,
-					type: "webhook",
-					name: "Private webhook",
-				},
-				secretConfig: {
-					type: "webhook",
-					url: "http://127.0.0.1/internal",
-					signingSecret: null,
-				},
+				// A 400 is the provider refusing this payload — retrying re-sends the
+				// same rejected request, so it classifies as terminal.
+				assert.instanceOf(error, AlertDeliveryRejectedError)
+				assert.isFalse(error.error.retryable)
+				assert.strictEqual(error.destinationType, "pagerduty")
+				assert.strictEqual(error.providerStatus, 400)
+				assert.include(error.message, "PagerDuty delivery failed with 400")
+				// The PagerDuty rejection reason is now surfaced instead of swallowed.
+				assert.include(error.message, "routing_key is invalid")
 			}
-			let called = false
-			const fetchFn: typeof fetch = async () => {
-				called = true
-				return new Response("ok", { status: 200 })
+			{
+				// classifies SSRF/URL validation rejections as terminal AlertDeliveryRejectedError
+				const webhookContext: DispatchContext = {
+					...pagerdutyContext,
+					destination: {
+						...pagerdutyContext.destination,
+						type: "webhook",
+						name: "Private webhook",
+					},
+					secretConfig: {
+						type: "webhook",
+						url: "http://127.0.0.1/internal",
+						signingSecret: null,
+					},
+				}
+				let called = false
+				const fetchFn: typeof fetch = async () => {
+					called = true
+					return new Response("ok", { status: 200 })
+				}
+
+				const error = yield* Effect.flip(
+					dispatchDelivery(webhookContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps),
+				)
+
+				assert.isFalse(called)
+				assert.instanceOf(error, AlertDeliveryRejectedError)
+				assert.isFalse(error.error.retryable)
+				assert.strictEqual(error.destinationType, "webhook")
 			}
-
-			const error = yield* Effect.flip(
-				dispatchDelivery(webhookContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps),
-			)
-
-			assert.isFalse(called)
-			assert.instanceOf(error, AlertDeliveryRejectedError)
-			assert.isFalse(error.error.retryable)
-			assert.strictEqual(error.destinationType, "webhook")
-		}),
-	)
-
-	it.effect(
-		"follows cross-origin 307/308 redirects on guarded webhooks while stripping x-maple-signature and preserving POST body",
-		() =>
-			Effect.gen(function* () {
+			{
+				// follows cross-origin 307/308 redirects on guarded webhooks while stripping x-maple-signature and preserving POST body
 				const webhookContext: DispatchContext = {
 					...pagerdutyContext,
 					destination: {
@@ -557,7 +544,8 @@ describe("dispatchDelivery", () => {
 				assert.strictEqual(hops[1]?.headers.get("content-type"), "application/json")
 				// Never forward the HMAC signature across origins.
 				assert.isNull(hops[1]?.headers.get("x-maple-signature"))
-			}),
+			}
+		}),
 	)
 
 	it.effect(
@@ -626,29 +614,26 @@ describe("dispatchDelivery", () => {
 				assert.instanceOf(ssrfError, AlertDeliveryRejectedError)
 				assert.isFalse(ssrfError.error.retryable)
 				assert.strictEqual(ssrfCalls, 1)
+
+				// calls an unguarded transport's fetch as a bare function
+				// Regression: the unguarded transports once called `runtime.fetchFn(...)`,
+				// a method call that hands workerd's global `fetch` a `this` of the
+				// runtime object: "Illegal invocation", every such delivery dead.
+				// A `function` (not an arrow) is what makes `this` observable here.
+				let called = false
+				let receiver: typeof globalThis | undefined
+				const fetchFn: typeof fetch = function (this: typeof globalThis | undefined) {
+					called = true
+					// oxlint-disable-next-line typescript/no-this-alias -- the receiver is what this test observes
+					receiver = this
+					return Promise.resolve(new Response("{}", { status: 202 }))
+				}
+
+				yield* dispatchDelivery(pagerdutyContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps)
+
+				assert.isTrue(called)
+				assert.isUndefined(receiver)
 			}),
-	)
-
-	it.effect("calls an unguarded transport's fetch as a bare function", () =>
-		Effect.gen(function* () {
-			// Regression: the unguarded transports once called `runtime.fetchFn(...)`,
-			// a method call that hands workerd's global `fetch` a `this` of the
-			// runtime object: "Illegal invocation", every such delivery dead.
-			// A `function` (not an arrow) is what makes `this` observable here.
-			let called = false
-			let receiver: typeof globalThis | undefined
-			const fetchFn: typeof fetch = function (this: typeof globalThis | undefined) {
-				called = true
-				// oxlint-disable-next-line typescript/no-this-alias -- the receiver is what this test observes
-				receiver = this
-				return Promise.resolve(new Response("{}", { status: 202 }))
-			}
-
-			yield* dispatchDelivery(pagerdutyContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps)
-
-			assert.isTrue(called)
-			assert.isUndefined(receiver)
-		}),
 	)
 
 	it.effect("a hung fetch times out via the Clock and fails typed", () =>
@@ -787,107 +772,119 @@ describe("dispatchDelivery", () => {
 
 	it.effect("email: sends one email per recipient with the built-in format", () =>
 		Effect.gen(function* () {
-			const sent: Array<{ to: string; subject: string; html: string }> = []
-			const deps: EffectTransportDeps = {
-				postChatAlert: failingChatPost,
-				linear: unusedLinear,
-				sendEmail: (to, subject, html) =>
-					Effect.sync(() => {
-						sent.push({ to, subject, html })
-					}),
-			}
-
-			const result = yield* dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps)
-
-			assert.deepStrictEqual(
-				Arr.map(sent, (s) => s.to),
-				["ops@acme.test", "oncall@acme.test"],
-			)
-			assert.include(Option.getOrThrow(Arr.head(sent)).subject, "Test alert")
-			assert.include(Option.getOrThrow(Arr.head(sent)).subject, "Test")
-			assert.include(Option.getOrThrow(Arr.head(sent)).html, "Test alert")
-			assert.include(Option.getOrThrow(Arr.head(sent)).html, LINK)
-			assert.notInclude(Option.getOrThrow(Arr.head(sent)).html, CHAT)
-			assert.strictEqual(result.providerMessage, "Emailed 2 members")
-			assert.strictEqual(result.responseCode, null)
-		}),
-	)
-
-	it.effect("email: surfaces a send failure as an email delivery error", () =>
-		Effect.gen(function* () {
-			const deps: EffectTransportDeps = {
-				postChatAlert: failingChatPost,
-				linear: unusedLinear,
-				sendEmail: () =>
-					Effect.fail(
-						new AlertDeliveryError({
-							message: "Email not configured: EMAIL binding is missing",
-							destinationType: "email",
+			{
+				const sent: Array<{ to: string; subject: string; html: string }> = []
+				const deps: EffectTransportDeps = {
+					postChatAlert: failingChatPost,
+					linear: unusedLinear,
+					sendEmail: (to, subject, html) =>
+						Effect.sync(() => {
+							sent.push({ to, subject, html })
 						}),
-					),
+				}
+
+				const result = yield* dispatchDelivery(
+					emailContext,
+					"{}",
+					failingFetch,
+					5_000,
+					LINK,
+					CHAT,
+					deps,
+				)
+
+				assert.deepStrictEqual(
+					Arr.map(sent, (s) => s.to),
+					["ops@acme.test", "oncall@acme.test"],
+				)
+				assert.include(Option.getOrThrow(Arr.head(sent)).subject, "Test alert")
+				assert.include(Option.getOrThrow(Arr.head(sent)).subject, "Test")
+				assert.include(Option.getOrThrow(Arr.head(sent)).html, "Test alert")
+				assert.include(Option.getOrThrow(Arr.head(sent)).html, LINK)
+				assert.notInclude(Option.getOrThrow(Arr.head(sent)).html, CHAT)
+				assert.strictEqual(result.providerMessage, "Emailed 2 members")
+				assert.strictEqual(result.responseCode, null)
 			}
-
-			const error = yield* Effect.flip(
-				dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps),
-			)
-
-			assert.instanceOf(error, AlertDeliveryError)
-			assert.strictEqual(error.destinationType, "email")
-			assert.include(error.message, "EMAIL binding is missing")
-		}),
-	)
-
-	it.effect("email: succeeds with annotation when only some members fail", () =>
-		Effect.gen(function* () {
-			const sent: string[] = []
-			const deps: EffectTransportDeps = {
-				postChatAlert: failingChatPost,
-				linear: unusedLinear,
-				sendEmail: (to) =>
-					to === "oncall@acme.test"
-						? Effect.fail(
-								new AlertDeliveryError({
-									message: "mailbox unavailable",
-									destinationType: "email",
-								}),
-							)
-						: Effect.sync(() => {
-								sent.push(to)
+			{
+				// email: surfaces a send failure as an email delivery error
+				const deps: EffectTransportDeps = {
+					postChatAlert: failingChatPost,
+					linear: unusedLinear,
+					sendEmail: () =>
+						Effect.fail(
+							new AlertDeliveryError({
+								message: "Email not configured: EMAIL binding is missing",
+								destinationType: "email",
 							}),
+						),
+				}
+
+				const error = yield* Effect.flip(
+					dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps),
+				)
+
+				assert.instanceOf(error, AlertDeliveryError)
+				assert.strictEqual(error.destinationType, "email")
+				assert.include(error.message, "EMAIL binding is missing")
 			}
+			{
+				// email: succeeds with annotation when only some members fail
+				const sent: string[] = []
+				const deps: EffectTransportDeps = {
+					postChatAlert: failingChatPost,
+					linear: unusedLinear,
+					sendEmail: (to) =>
+						to === "oncall@acme.test"
+							? Effect.fail(
+									new AlertDeliveryError({
+										message: "mailbox unavailable",
+										destinationType: "email",
+									}),
+								)
+							: Effect.sync(() => {
+									sent.push(to)
+								}),
+				}
 
-			const result = yield* dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps)
+				const result = yield* dispatchDelivery(
+					emailContext,
+					"{}",
+					failingFetch,
+					5_000,
+					LINK,
+					CHAT,
+					deps,
+				)
 
-			assert.deepStrictEqual(sent, ["ops@acme.test"])
-			assert.include(result.providerMessage, "Emailed 1 of 2 members")
-			assert.include(result.providerMessage, "oncall@acme.test")
-			assert.include(result.providerMessage, "mailbox unavailable")
-		}),
-	)
-
-	it.effect("email: fails with the first member error when every member fails", () =>
-		Effect.gen(function* () {
-			const deps: EffectTransportDeps = {
-				postChatAlert: failingChatPost,
-				linear: unusedLinear,
-				sendEmail: () =>
-					Effect.fail(
-						new AlertDeliveryError({
-							message: "Cloudflare Email send timed out after 15s",
-							destinationType: "email",
-						}),
-					),
+				assert.deepStrictEqual(sent, ["ops@acme.test"])
+				assert.include(result.providerMessage, "Emailed 1 of 2 members")
+				assert.include(result.providerMessage, "oncall@acme.test")
+				assert.include(result.providerMessage, "mailbox unavailable")
 			}
+			{
+				// email: fails with the first member error when every member fails
+				const deps: EffectTransportDeps = {
+					postChatAlert: failingChatPost,
+					linear: unusedLinear,
+					sendEmail: () =>
+						Effect.fail(
+							new AlertDeliveryError({
+								message: "Cloudflare Email send timed out after 15s",
+								destinationType: "email",
+							}),
+						),
+				}
 
-			const error = yield* Effect.flip(
-				dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps),
-			)
+				const error = yield* Effect.flip(
+					dispatchDelivery(emailContext, "{}", failingFetch, 5_000, LINK, CHAT, deps),
+				)
 
-			assert.instanceOf(error, AlertDeliveryError)
-			assert.include(error.message, "failed for all 2 members")
-			// The verbatim member error must survive aggregation so retryability
-			// classification (timeout detection) keeps working upstream.
-			assert.include(error.message, "timed out")
+				assert.instanceOf(error, AlertDeliveryError)
+				assert.include(error.message, "failed for all 2 members")
+				// The verbatim member error must survive aggregation so retryability
+				// classification (timeout detection) keeps working upstream.
+				assert.include(error.message, "timed out")
+			}
 		}),
 	)
 })

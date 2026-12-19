@@ -1,13 +1,12 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { DEFAULT_SECURITY_DUE_DAYS } from "@maple/domain/http"
 import { AlertDestinationId, OrgId, UserId } from "@maple/primitives"
 import { Effect, Layer, Schema } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ErrorActorsService } from "../errors/ErrorActorsService"
 import { SecurityFindingTrackingStore, trackingKey } from "./SecurityFindingTrackingStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")
@@ -18,14 +17,15 @@ const run = <A, E>(body: Effect.Effect<A, E, SecurityFindingTrackingStore | Erro
 	body.pipe(
 		Effect.provide(
 			Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
-				Layer.provide(createTestDb(trackedDbs).layer),
+				Layer.provide(freshDb().layer),
 			),
 		),
 	)
 
-describe("SecurityFindingTrackingStore", () => {
-	it.effect("creates a row on first write and keeps fields a later write leaves out", () =>
-		run(
+it.effect("SecurityFindingTrackingStore", () =>
+	Effect.gen(function* () {
+		// creates a row on first write and keeps fields a later write leaves out
+		yield* run(
 			Effect.gen(function* () {
 				const store = yield* SecurityFindingTrackingStore
 				const actors = yield* ErrorActorsService
@@ -40,11 +40,10 @@ describe("SecurityFindingTrackingStore", () => {
 				assert.isNull(cleared.row.ownerActorId)
 				assert.isNull(cleared.row.dueAt)
 			}),
-		),
-	)
+		)
 
-	it.effect("keeps each org's findings apart", () =>
-		run(
+		// keeps each org's findings apart
+		yield* run(
 			Effect.gen(function* () {
 				const store = yield* SecurityFindingTrackingStore
 				yield* store.patch(orgA, ref, { dueAt: 1 }, user)
@@ -55,11 +54,10 @@ describe("SecurityFindingTrackingStore", () => {
 				assert.strictEqual(a.get(trackingKey(ref))?.row.dueAt, 1)
 				assert.strictEqual(b.get(trackingKey(ref))?.row.dueAt, 2)
 			}),
-		),
-	)
+		)
 
-	it.effect("reads the default policy until one is saved, and keeps the Linear team apart", () =>
-		run(
+		// reads the default policy until one is saved, and keeps the Linear team apart
+		yield* run(
 			Effect.gen(function* () {
 				const store = yield* SecurityFindingTrackingStore
 				assert.isUndefined(yield* store.policy(orgA))
@@ -72,17 +70,16 @@ describe("SecurityFindingTrackingStore", () => {
 				assert.strictEqual(row?.criticalDays, 2)
 				assert.deepStrictEqual(yield* store.policiesWithOverdueDestinations, [])
 			}),
-		),
-	)
+		)
 
-	it.effect("only names destinations the org owns", () =>
-		run(
+		// only names destinations the org owns
+		yield* run(
 			Effect.gen(function* () {
 				const store = yield* SecurityFindingTrackingStore
 				const other = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000001")
 				assert.deepStrictEqual(yield* store.ownDestinations(orgA, [other]), [])
 				assert.deepStrictEqual(yield* store.ownDestinations(orgA, []), [])
 			}),
-		),
-	)
-})
+		)
+	}),
+)

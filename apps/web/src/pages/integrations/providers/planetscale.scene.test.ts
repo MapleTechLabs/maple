@@ -65,109 +65,102 @@ const story = (c: PlanetscaleCase) =>
 		return s
 	})
 
-describe("PlanetScale card", () => {
-	it("an organization still to be picked sends the source page back to the connect flow", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: PS_PENDING_ORG } })
-					s.expect(text("no organization is picked yet")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Reconnect" })).toHaveAttribute(
-						"href",
-						"/sources/new?integration=planetscale",
-					)
-					const t = yield* given({ status: { failed: FAILURE } })
-					t.click(button("Try again")).emitted(
-						ProviderCardEvents.ClickedRetryStatus({ name: "planetscale" }),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("PlanetScale card", async () => {
+	// an organization still to be picked sends the source page back to the connect flow
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: PS_PENDING_ORG } })
+				s.expect(text("no organization is picked yet")).toExist()
+				s.expect(HtmlLocator.role("link", { name: "Reconnect" })).toHaveAttribute(
+					"href",
+					"/sources/new?integration=planetscale",
+				)
+				const t = yield* given({ status: { failed: FAILURE } })
+				t.click(button("Try again")).emitted(
+					ProviderCardEvents.ClickedRetryStatus({ name: "planetscale" }),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the webhook row offers Reconnect when the grant predates webhooks, and hides while events are off", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...LIVE, status: { ok: PS_WEBHOOKS_REAUTH } })
-					s.expect(text("Needs attention")).toExist()
-					s.click(button("Reconnect")).emitted(ProviderCardEvents.ClickedConnect())
-					const t = yield* given(LIVE)
-					t.expect(heading("Webhooks")).toExist()
-					t.expect(button("Reconnect")).toBeAbsent()
-					t.click(button("Disconnect")).emitted(ProviderCardEvents.ClickedDisconnect())
-					const u = yield* given({ ...LIVE, status: { ok: PS_EVENTS_OFF } })
-					u.expect(heading("Webhooks")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// the webhook row offers Reconnect when the grant predates webhooks, and hides while events are off
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ ...LIVE, status: { ok: PS_WEBHOOKS_REAUTH } })
+				s.expect(text("Needs attention")).toExist()
+				s.click(button("Reconnect")).emitted(ProviderCardEvents.ClickedConnect())
+				const t = yield* given(LIVE)
+				t.expect(heading("Webhooks")).toExist()
+				t.expect(button("Reconnect")).toBeAbsent()
+				t.click(button("Disconnect")).emitted(ProviderCardEvents.ClickedDisconnect())
+				const u = yield* given({ ...LIVE, status: { ok: PS_EVENTS_OFF } })
+				u.expect(heading("Webhooks")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("metrics wait for the first poll, then stream, and surface a poll error", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: PS_STARTING } })
-					s.expect(text("Starting")).toExist()
-					s.expect(text("First poll, branch metrics")).toExist()
-					const t = yield* given(LIVE)
-					t.expect(text("Connected")).toExist()
-					t.expect(text("metrics API every 5 minutes")).toExist()
-					t.expect(HtmlLocator.role("link", { name: "View databases" })).toHaveAttribute(
-						"href",
-						"/infra/planetscale",
-					)
-					const u = yield* given({ ...LIVE, status: { ok: PS_DEGRADED } })
-					u.expect(text("Needs attention")).toExist()
-					u.expect(text("The last poll failed: PlanetScale answered 503")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// metrics wait for the first poll, then stream, and surface a poll error
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: PS_STARTING } })
+				s.expect(text("Starting")).toExist()
+				s.expect(text("First poll, branch metrics")).toExist()
+				const t = yield* given(LIVE)
+				t.expect(text("Connected")).toExist()
+				t.expect(text("metrics API every 5 minutes")).toExist()
+				t.expect(HtmlLocator.role("link", { name: "View databases" })).toHaveAttribute(
+					"href",
+					"/infra/planetscale",
+				)
+				const u = yield* given({ ...LIVE, status: { ok: PS_DEGRADED } })
+				u.expect(text("Needs attention")).toExist()
+				u.expect(text("The last poll failed: PlanetScale answered 503")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("PlanetScale card switches and watch", () => {
-	it("turning events off saves that switch alone and locks the other until the re-read lands", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(LIVE)
-					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "true")
-					s.click(toggle("Events")).expectExact(SavePlanetscaleFeatures)
-					expect(argsOf(s)).toEqual([{ flag: "eventsEnabled", enabled: false }])
-					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
-					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", "true")
-					// The answer waits for the status re-read; the switch keeps its new value meanwhile.
-					s.resolve(SavePlanetscaleFeatures, Component.noop)
-					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
-					s.loaded("status", PS_EVENTS_OFF)
-					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
-					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", false)
-					s.expect(heading("Webhooks")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("PlanetScale card switches and watch", async () => {
+	// turning events off saves that switch alone and locks the other until the re-read lands
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(LIVE)
+				s.expect(toggle("Events")).toHaveAttribute("aria-checked", "true")
+				s.click(toggle("Events")).expectExact(SavePlanetscaleFeatures)
+				expect(argsOf(s)).toEqual([{ flag: "eventsEnabled", enabled: false }])
+				s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
+				s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", "true")
+				// The answer waits for the status re-read; the switch keeps its new value meanwhile.
+				s.resolve(SavePlanetscaleFeatures, Component.noop)
+				s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
+				s.loaded("status", PS_EVENTS_OFF)
+				s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
+				s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", false)
+				s.expect(heading("Webhooks")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a fresh connect gives the watch a new window; the count it mounted with does not", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ status: { ok: PS_STARTING } })
-					s.send(Msg.TickedWatch({ nowMs: INTEGRATIONS_NOW, isFirst: true }))
-					s.send(Msg.Connected({ version: 0 }))
-					expect(s.model.watchStartedAt).toBe(INTEGRATIONS_NOW)
-					s.props((props) => ({ ...props, connectedVersion: 1 }))
-					expect(keysOf(s.subscriptions, "planetscale-connected")).toEqual([
-						"planetscale-connected:1",
-					])
-					s.send(Msg.Connected({ version: 1 }))
-					expect(s.model.watchStartedAt).toBeNull()
-					expect(s.model.seenConnects).toBe(1)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a fresh connect gives the watch a new window; the count it mounted with does not
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story({ status: { ok: PS_STARTING } })
+				s.send(Msg.TickedWatch({ nowMs: INTEGRATIONS_NOW, isFirst: true }))
+				s.send(Msg.Connected({ version: 0 }))
+				expect(s.model.watchStartedAt).toBe(INTEGRATIONS_NOW)
+				s.props((props) => ({ ...props, connectedVersion: 1 }))
+				expect(keysOf(s.subscriptions, "planetscale-connected")).toEqual(["planetscale-connected:1"])
+				s.send(Msg.Connected({ version: 1 }))
+				expect(s.model.watchStartedAt).toBeNull()
+				expect(s.model.seenConnects).toBe(1)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("PlanetScale card grants", () => {

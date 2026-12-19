@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
 	Array as Arr,
@@ -33,13 +33,12 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { Deployments } from "@maple/db/tables"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { DEPLOYMENT_MAX_SNAPSHOT_BYTES, snapshotFromAlchemyState } from "@maple/domain/deployments"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2DeploymentsLive } from "./deployments.http"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
@@ -65,11 +64,7 @@ const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEAT
 		ApiKeysService.layer,
 		AuthService.layer,
 		DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.fixed(flags))),
-	).pipe(
-		Layer.provideMerge(
-			Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), createTestDb(createdDbs).layer),
-		),
-	)
+	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), freshDb().layer)))
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.deployments)).pipe(
 		Layer.provide(HttpV2DeploymentsLive),
 		Layer.provide(V2TransportErrorBoundaryLive),

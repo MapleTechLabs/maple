@@ -8,12 +8,15 @@ const relative = (value: string): ShareLinkRange["range"] => ({ type: "relative"
 const paramsOf = (url: string) => Rec.fromEntries(new URL(url).searchParams)
 
 describe("share links", () => {
-	test.each(["today", "1w", "7d", "1mo", "3mo"])(
-		"a wall-clock range %s pins the creator's zone",
-		(value) => {
+	test("a wall-clock range pins the creator's zone", () => {
+		for (const value of ["today", "1w", "7d", "1mo", "3mo"] as const) {
 			const link = { range: relative(value), timeZone: LA }
-			expect(paramsOf(shareUrl(ORIGIN, "tok", link))).toEqual({ range: value, tz: LA })
-			expect(paramsOf(embedUrl(ORIGIN, "tok", link))).toEqual({ embed: "true", range: value, tz: LA })
-		},
-	)
+			expect
+				.soft(paramsOf(shareUrl(ORIGIN, "tok", link)), String(value))
+				.toEqual({ range: value, tz: LA })
+			expect
+				.soft(paramsOf(embedUrl(ORIGIN, "tok", link)), String(value))
+				.toEqual({ embed: "true", range: value, tz: LA })
+		}
+	})
 })

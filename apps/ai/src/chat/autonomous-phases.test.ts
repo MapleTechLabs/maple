@@ -1,6 +1,6 @@
 import { ModelProtocolError } from "@yielded/agent/agent-error"
 import { Effect, Array as Arr, String as Str } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { AGENTS, type RowMode } from "./agents"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 
@@ -49,8 +49,9 @@ const phasesOf = (
 	).then(() => ({ outcome, turns }))
 }
 
-describe("runAutonomousPhases", () => {
-	it("resumes a review a malformed tool call cut short, which then files", async () => {
+it("runAutonomousPhases", async () => {
+	{
+		// resumes a review a malformed tool call cut short, which then files
 		const { outcome, turns } = await phasesOf(
 			"pr-review",
 			(_, index) => index === 1,
@@ -62,9 +63,9 @@ describe("runAutonomousPhases", () => {
 			Str.startsWith(AGENTS["pr-review"].completion.resumePrompt ?? "-")(turns[1]?.text ?? ""),
 		)
 		assert.isTrue(outcome.submitted())
-	})
-
-	it("resumes a review whose prose continuation a provider error cut short", async () => {
+	}
+	{
+		// resumes a review whose prose continuation a provider error cut short
 		const { outcome, turns } = await phasesOf(
 			"pr-review",
 			(turn) => turn.closeOut === true,
@@ -79,5 +80,5 @@ describe("runAutonomousPhases", () => {
 			),
 		)
 		assert.equal(outcome.failure(), "provider_unavailable")
-	})
+	}
 })

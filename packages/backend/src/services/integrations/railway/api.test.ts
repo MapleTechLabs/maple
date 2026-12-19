@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
@@ -56,9 +56,10 @@ const run = <A, E>(
 const operations = (fake: VendorFake.VendorFake) =>
 	Arr.map(fake.calls, (call) => decodeBody(call.body).operationName)
 
-describe("Railway API access", () => {
-	it.effect("discovers non-ephemeral environments across every page of projects", () =>
-		Effect.gen(function* () {
+it.effect("Railway API access", () =>
+	Effect.gen(function* () {
+		{
+			// discovers non-ephemeral environments across every page of projects
 			const fake = railway({
 				TokenWorkspaces: () => VendorFake.json(WORKSPACES),
 				WorkspaceProjects: (variables) =>
@@ -97,11 +98,9 @@ describe("Railway API access", () => {
 				"WorkspaceProjects",
 				"WorkspaceProjects",
 			])
-		}),
-	)
-
-	it.effect("fails discovery when a page says there is more but gives no cursor", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails discovery when a page says there is more but gives no cursor
 			const fake = railway({
 				TokenWorkspaces: () => VendorFake.json(WORKSPACES),
 				WorkspaceProjects: () =>
@@ -116,11 +115,9 @@ describe("Railway API access", () => {
 			})
 			yield* Effect.flip(run(fake, (client) => discover(client, "token")))
 			assert.deepStrictEqual(operations(fake), ["TokenWorkspaces", "WorkspaceProjects"])
-		}),
-	)
-
-	it.effect("does not retry a rejected token", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does not retry a rejected token
 			const fake = railway({
 				TokenWorkspaces: () =>
 					VendorFake.json({ data: null, errors: [{ message: "Not Authorized" }] }),
@@ -128,11 +125,9 @@ describe("Railway API access", () => {
 			const error = yield* Effect.flip(run(fake, (client) => discover(client, "token")))
 			assert.strictEqual(error.kind, "unauthorized")
 			assert.lengthOf(fake.calls, 1)
-		}),
-	)
-
-	it.effect("reads a rejected token from a 400 that carries GraphQL errors", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reads a rejected token from a 400 that carries GraphQL errors
 			const fake = railway({
 				TokenWorkspaces: () =>
 					VendorFake.json(
@@ -142,6 +137,6 @@ describe("Railway API access", () => {
 			})
 			const error = yield* Effect.flip(run(fake, (client) => discover(client, "token")))
 			assert.strictEqual(error.kind, "unauthorized")
-		}),
-	)
-})
+		}
+	}),
+)

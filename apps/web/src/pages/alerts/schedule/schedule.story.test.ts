@@ -95,9 +95,8 @@ describe("on-call schedule page, calendar feed", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a create that finds someone else's link replaces nothing, reads the schedule and says so", async () => {
+		// a create that finds someone else's link replaces nothing, reads the schedule and says so
 		await expect(
 			story(
 				Effect.gen(function* () {

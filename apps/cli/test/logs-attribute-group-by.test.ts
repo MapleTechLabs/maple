@@ -173,15 +173,13 @@ describeWithChdb("logs group by attribute on chDB", () => {
 
 	test("a timeseries counts logs per log attribute value, in this org only", async () => {
 		expect(await timeseries(["attr.tenantId"])).toEqual([{ acme: 3, globex: 1, all: 2 }])
-	})
 
-	test("a timeseries counts logs per resource attribute value", async () => {
+		// a timeseries counts logs per resource attribute value
 		expect(await timeseries(["resource.k8s.pod.name"])).toEqual([
 			{ "api-0": 3, "api-1": 1, "worker-0": 1, all: 1 },
 		])
-	})
 
-	test("a built-in dimension and both kinds of key join into one series name", async () => {
+		// a built-in dimension and both kinds of key join into one series name
 		expect(await timeseries(["severity", "attr.tenantId", "resource.k8s.pod.name"])).toEqual([
 			{
 				"ERROR · acme · api-0": 1,
@@ -192,19 +190,16 @@ describeWithChdb("logs group by attribute on chDB", () => {
 				INFO: 1,
 			},
 		])
-	})
 
-	test("the where clause filters before the group", async () => {
+		// the where clause filters before the group
 		expect(await timeseries(["attr.tenantId"], { whereClause: 'severity = "ERROR"' })).toEqual([
 			{ acme: 2, globex: 1 },
 		])
-	})
 
-	test("the series cap keeps the largest attribute groups", async () => {
+		// the series cap keeps the largest attribute groups
 		expect(await timeseries(["attr.tenantId"], { seriesLimit: "1" })).toEqual([{ acme: 3 }])
-	})
 
-	test("a breakdown counts logs per log attribute and per resource attribute", async () => {
+		// a breakdown counts logs per log attribute and per resource attribute
 		expect(await breakdown(["attr.tenantId"])).toEqual({ acme: 3, globex: 1, "": 2 })
 		expect(await breakdown(["resource.k8s.pod.name"])).toEqual({
 			"api-0": 3,

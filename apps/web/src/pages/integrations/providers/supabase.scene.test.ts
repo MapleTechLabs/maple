@@ -51,62 +51,59 @@ const story = (c: SupabaseCase) =>
 const keysOf = (subscriptions: ReadonlyArray<string>, name: string) =>
 	Arr.filter(subscriptions, Str.startsWith(`${name}:`))
 
-describe("Supabase card", () => {
-	it("a feature writes every project it can change, and shows Saving meanwhile", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(CONNECTED)
-					s.click(toggle("Logs, polled"))
-					expect(argsOf(s)).toEqual([
-						{ ref: STOREFRONT_REF, kind: "logs", enabled: false },
-						{ ref: "defghijklmnopqrstuvw", kind: "logs", enabled: false },
-					])
-					s.expect(text("Saving")).toExist()
-					s.expect(toggle("Logs, polled")).toHaveAttribute("aria-disabled", "true")
-					s.resolve(SetSupabaseSwitch, Component.noop)
-					s.resolve(SetSupabaseSwitch, Component.noop)
-					s.loaded("status", SUPABASE_CONNECTED)
-					s.loaded("metrics", SUPABASE_ROWS)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Supabase card", async () => {
+	// a feature writes every project it can change, and shows Saving meanwhile
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(CONNECTED)
+				s.click(toggle("Logs, polled"))
+				expect(argsOf(s)).toEqual([
+					{ ref: STOREFRONT_REF, kind: "logs", enabled: false },
+					{ ref: "defghijklmnopqrstuvw", kind: "logs", enabled: false },
+				])
+				s.expect(text("Saving")).toExist()
+				s.expect(toggle("Logs, polled")).toHaveAttribute("aria-disabled", "true")
+				s.resolve(SetSupabaseSwitch, Component.noop)
+				s.resolve(SetSupabaseSwitch, Component.noop)
+				s.loaded("status", SUPABASE_CONNECTED)
+				s.loaded("metrics", SUPABASE_ROWS)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a fresh connect syncs once; the count it mounted with does not", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(CONNECTED)
-					expect(keysOf(s.subscriptions, "supabase-connected")).toEqual(["supabase-connected:0"])
-					s.props((props) => ({ ...props, connectedVersion: 1 }))
-					expect(keysOf(s.subscriptions, "supabase-connected")).toEqual(["supabase-connected:1"])
-					s.send(Msg.Connected({ version: 1 })).expectExact(SyncSupabase)
-					s.keepPending(SyncSupabase)
-					s.send(Msg.Connected({ version: 1 }))
-					expect(s.pending).toHaveLength(1)
-					s.resolve(SyncSupabase, Component.noop).expectExact(reread)
-					s.resolve(RetryStatuses, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a fresh connect syncs once; the count it mounted with does not
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(CONNECTED)
+				expect(keysOf(s.subscriptions, "supabase-connected")).toEqual(["supabase-connected:0"])
+				s.props((props) => ({ ...props, connectedVersion: 1 }))
+				expect(keysOf(s.subscriptions, "supabase-connected")).toEqual(["supabase-connected:1"])
+				s.send(Msg.Connected({ version: 1 })).expectExact(SyncSupabase)
+				s.keepPending(SyncSupabase)
+				s.send(Msg.Connected({ version: 1 }))
+				expect(s.pending).toHaveLength(1)
+				s.resolve(SyncSupabase, Component.noop).expectExact(reread)
+				s.resolve(RetryStatuses, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a revoked grant offers Reconnect in place of Sync now; Disconnect asks the page", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						status: { ok: SUPABASE_REVOKED },
-						metrics: { ok: SUPABASE_ROWS },
-					})
-					s.expect(button("Sync now")).toBeAbsent()
-					s.click(button("Reconnect")).emitted(ProviderCardEvents.ClickedConnect())
-					s.click(button("Disconnect")).emitted(ProviderCardEvents.ClickedDisconnect())
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a revoked grant offers Reconnect in place of Sync now; Disconnect asks the page
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({
+					status: { ok: SUPABASE_REVOKED },
+					metrics: { ok: SUPABASE_ROWS },
+				})
+				s.expect(button("Sync now")).toBeAbsent()
+				s.click(button("Reconnect")).emitted(ProviderCardEvents.ClickedConnect())
+				s.click(button("Disconnect")).emitted(ProviderCardEvents.ClickedDisconnect())
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("Supabase card grants", () => {

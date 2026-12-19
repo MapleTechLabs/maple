@@ -10,7 +10,7 @@ import { componentHtml } from "@maple/views/testing/render"
 import { Effect, Layer, type Scope, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { ResolveShareLink } from "../../queries/share"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -90,8 +90,9 @@ const draw = (
 
 const has = (html: string, value: string) => Str.includes(value)(html)
 
-describe("share page view", () => {
-	it("a signed-in viewer whose role can't read telemetry is told so, with the server's denial", async () => {
+it("share page view", async () => {
+	{
+		// a signed-in viewer whose role can't read telemetry is told so, with the server's denial
 		const denial = Policy.denialFor("telemetry:read").message
 		const http = HttpClient.make((request) =>
 			Effect.succeed(
@@ -123,42 +124,42 @@ describe("share page view", () => {
 		).toBe(true)
 		expect(has(html, Str.replaceAll("'", "&#39;")(denial)) || has(html, denial)).toBe(true)
 		expect(has(html, "This link isn")).toBe(false)
-	})
-
-	it("a tile pinned to its own window shows the window in its header", async () => {
+	}
+	{
+		// a tile pinned to its own window shows the window in its header
 		const html = await draw(share([widget("root", { timeRange: { type: "relative", value: "7d" } })]))
 		expect(has(html, "Last 7 days")).toBe(true)
-	})
+	}
 
-	it("only a theme override or an embed changes the page's appearance, and the mount carries it", () =>
-		run(
-			Effect.gen(function* () {
-				expect(appearanceOf({})).toBeNull()
-				expect(appearanceOf({ theme: "sepia" })).toBeNull()
-				expect(appearanceOf({ theme: "light" })).toEqual({ theme: "light", isEmbed: false })
-				const s = yield* HtmlScene.make(
-					seededSharePage(RESOLVED),
-					propsOf({ embed: true, theme: "dark" }),
-				)
-				s.loaded("share", { _tag: "Ready", share: share([]) })
-					.keepPending("themeColors")
-					.keepPending("chartRuntime")
-					.expectMount(ApplyShareAppearance({ theme: "dark", isEmbed: true }))
-			}),
-		))
+	// only a theme override or an embed changes the page's appearance, and the mount carries it
+	await run(
+		Effect.gen(function* () {
+			expect(appearanceOf({})).toBeNull()
+			expect(appearanceOf({ theme: "sepia" })).toBeNull()
+			expect(appearanceOf({ theme: "light" })).toEqual({ theme: "light", isEmbed: false })
+			const s = yield* HtmlScene.make(
+				seededSharePage(RESOLVED),
+				propsOf({ embed: true, theme: "dark" }),
+			)
+			s.loaded("share", { _tag: "Ready", share: share([]) })
+				.keepPending("themeColors")
+				.keepPending("chartRuntime")
+				.expectMount(ApplyShareAppearance({ theme: "dark", isEmbed: true }))
+		}),
+	)
 
-	it("an org-only link asks for sign-in and the button leaves for /sign-in", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(seededSharePage(RESOLVED), propsOf())
-				s.loaded("share", { _tag: "Failed", error: { _tag: "SignInRequired" } })
-					.keepPending("themeColors")
-					.keepPending("chartRuntime")
-				s.expect(text("Sign in to view this dashboard")).toExist()
-				s.click(role("button", { name: "Sign in" }))
-					.expectExact(GoToSignIn)
-					.resolve(GoToSignIn, undefined)
-				expect(s.pending).toHaveLength(0)
-			}),
-		))
+	// an org-only link asks for sign-in and the button leaves for /sign-in
+	await run(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(seededSharePage(RESOLVED), propsOf())
+			s.loaded("share", { _tag: "Failed", error: { _tag: "SignInRequired" } })
+				.keepPending("themeColors")
+				.keepPending("chartRuntime")
+			s.expect(text("Sign in to view this dashboard")).toExist()
+			s.click(role("button", { name: "Sign in" }))
+				.expectExact(GoToSignIn)
+				.resolve(GoToSignIn, undefined)
+			expect(s.pending).toHaveLength(0)
+		}),
+	)
 })

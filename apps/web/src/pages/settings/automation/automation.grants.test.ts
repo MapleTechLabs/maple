@@ -22,9 +22,8 @@ const GRANTS = [
 ] as const
 
 describe("/settings Automation grants", () => {
-	it.each(GRANTS)(
-		"%s edits the escalation policy only with `error_policy:manage`",
-		async (_name, grants) => {
+	it("edits the escalation policy only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -49,32 +48,36 @@ describe("/settings Automation grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
-	it.each(GRANTS)("%s edits the grouping rules only with `error_policy:manage`", async (_name, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(GroupingRules, {
-						orgId: "org_parity",
-						grants,
-						isKnownMember: true,
-					})
-					s.loaded("rules", fx.groupingRules())
-					const add = HtmlLocator.role("button", { name: "Add rule" })
-					if (Policy.can(grants, "error_policy:manage")) {
-						s.expect(add).toExist()
-						s.expect(Locator.text(DENIAL)).toBeAbsent()
-					} else {
-						s.expect(add).toBeDisabled()
-						s.expect(HtmlLocator.role("button", { name: "Save rules" })).toBeDisabled()
-						s.expect(Locator.text(DENIAL)).toExist()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("edits the grouping rules only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(GroupingRules, {
+							orgId: "org_parity",
+							grants,
+							isKnownMember: true,
+						})
+						s.loaded("rules", fx.groupingRules())
+						const add = HtmlLocator.role("button", { name: "Add rule" })
+						if (Policy.can(grants, "error_policy:manage")) {
+							s.expect(add).toExist()
+							s.expect(Locator.text(DENIAL)).toBeAbsent()
+						} else {
+							s.expect(add).toBeDisabled()
+							s.expect(HtmlLocator.role("button", { name: "Save rules" })).toBeDisabled()
+							s.expect(Locator.text(DENIAL)).toExist()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 
 	it("the admin-only note is for known members: a viewer whose role is unknown sees locked rules without it", async () => {
@@ -94,9 +97,8 @@ describe("/settings Automation grants", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it.each(GRANTS)(
-		"%s edits error tracking notifications only with `error_policy:manage`",
-		async (_name, grants) => {
+	it("edits error tracking notifications only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -120,7 +122,8 @@ describe("/settings Automation grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 })

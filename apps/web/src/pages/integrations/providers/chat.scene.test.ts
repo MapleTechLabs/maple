@@ -42,99 +42,90 @@ const argsOf = (s: Readonly<{ pending: ReadonlyArray<{ readonly command: { reado
 const toast = (type: "success" | "error", title: string, description = "") =>
 	ProviderCardEvents.RequestedToast({ type, title, description })
 
-describe("chat card", () => {
-	it("a failed install says so and frees the button", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: chatList() } })
-					s.click(button(/Add to Hazel/)).expectExact(InstallChat)
-					expect(argsOf(s)).toEqual([{ connector: "hazel" }])
-					s.fail(InstallChat, FAILURE).emitted(
-						toast("error", "Couldn't start the Hazel install", FAILURE.message),
-					)
-					s.expect(button(/Add to Hazel/)).toHaveAttribute("disabled", false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("chat card", async () => {
+	// a failed install says so and frees the button
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: chatList() } })
+				s.click(button(/Add to Hazel/)).expectExact(InstallChat)
+				expect(argsOf(s)).toEqual([{ connector: "hazel" }])
+				s.fail(InstallChat, FAILURE).emitted(
+					toast("error", "Couldn't start the Hazel install", FAILURE.message),
+				)
+				s.expect(button(/Add to Hazel/)).toHaveAttribute("disabled", false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Escape while the removal runs keeps the dialog open", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const c: ChatCase = { status: { ok: CHAT_CONNECTED }, dialog: "pending" }
-					const s = yield* Story.make(seededChatCard(c), chatProps(c))
-					s.loaded("status", CHAT_CONNECTED)
-					s.send(ChatCardMessage.ClosedDisconnect())
-					expect(s.current.emitted).toEqual([])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Escape while the removal runs keeps the dialog open
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const c: ChatCase = { status: { ok: CHAT_CONNECTED }, dialog: "pending" }
+				const s = yield* Story.make(seededChatCard(c), chatProps(c))
+				s.loaded("status", CHAT_CONNECTED)
+				s.send(ChatCardMessage.ClosedDisconnect())
+				expect(s.current.emitted).toEqual([])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("links the viewer's own account, and unlinks a linked one", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: CHAT_CONNECTED } })
-					s.click(button("Link your account")).expectExact(LinkChatIdentity)
-					expect(argsOf(s)).toEqual([{ connector: "hazel" }])
-					// The browser leaves for the platform: the button stays busy.
-					s.resolve(LinkChatIdentity, Component.noop)
-					s.expect(button("Link your account")).toHaveAttribute("aria-busy", "true")
-				}),
-			),
-		).resolves.toBeUndefined()
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: chatList({ workspaces: 1, identity: true }) } })
-					s.expect(text("Linked as Ada Lovelace")).toExist()
-					s.click(button("Unlink")).expectExact(UnlinkChatIdentity)
-					expect(argsOf(s)).toEqual([{ connector: "hazel" }])
-					s.resolve(UnlinkChatIdentity, Component.noop).emitted(
-						toast("success", "Account unlinked"),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// links the viewer's own account, and unlinks a linked one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: CHAT_CONNECTED } })
+				s.click(button("Link your account")).expectExact(LinkChatIdentity)
+				expect(argsOf(s)).toEqual([{ connector: "hazel" }])
+				// The browser leaves for the platform: the button stays busy.
+				s.resolve(LinkChatIdentity, Component.noop)
+				s.expect(button("Link your account")).toHaveAttribute("aria-busy", "true")
+			}),
+		),
+	).resolves.toBeUndefined()
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: chatList({ workspaces: 1, identity: true }) } })
+				s.expect(text("Linked as Ada Lovelace")).toExist()
+				s.click(button("Unlink")).expectExact(UnlinkChatIdentity)
+				expect(argsOf(s)).toEqual([{ connector: "hazel" }])
+				s.resolve(UnlinkChatIdentity, Component.noop).emitted(toast("success", "Account unlinked"))
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("chat card grants", () => {
-	it("a member sees every switch locked, with the permission it needs", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: CHAT_CONNECTED }, grants: MEMBER })
-					s.expect(toggle("Answer questions")).toHaveAttribute("aria-disabled", "true")
-					s.expect(toggle("Alert notifications")).toHaveAttribute("aria-disabled", "true")
-					s.expect(
-						HtmlLocator.role("group", { name: Policy.denialFor("integrations:manage").message }),
-					).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("chat card grants", async () => {
+	// a member sees every switch locked, with the permission it needs
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: CHAT_CONNECTED }, grants: MEMBER })
+				s.expect(toggle("Answer questions")).toHaveAttribute("aria-disabled", "true")
+				s.expect(toggle("Alert notifications")).toHaveAttribute("aria-disabled", "true")
+				s.expect(
+					HtmlLocator.role("group", { name: Policy.denialFor("integrations:manage").message }),
+				).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an admin's switches are live", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: CHAT_CONNECTED } })
-					s.expect(toggle("Answer questions")).toHaveAttribute("aria-disabled", false)
-					s.click(toggle("Answer questions")).expectExact(SaveChatFeatures)
-					expect(argsOf(s)).toEqual([
-						{ id: CHAT_WORKSPACE, flag: "assistantEnabled", enabled: false },
-					])
-					// The save answers once the connector list it invalidates re-reads.
-					s.resolve(SaveChatFeatures, Component.noop)
-					s.loaded("status", CHAT_CONNECTED)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an admin's switches are live
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: CHAT_CONNECTED } })
+				s.expect(toggle("Answer questions")).toHaveAttribute("aria-disabled", false)
+				s.click(toggle("Answer questions")).expectExact(SaveChatFeatures)
+				expect(argsOf(s)).toEqual([{ id: CHAT_WORKSPACE, flag: "assistantEnabled", enabled: false }])
+				// The save answers once the connector list it invalidates re-reads.
+				s.resolve(SaveChatFeatures, Component.noop)
+				s.loaded("status", CHAT_CONNECTED)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("chat return on the page", () => {

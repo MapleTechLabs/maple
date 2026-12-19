@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	type ChatBlock,
 	chatConnectorId,
@@ -27,13 +27,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
 import { StripeClient } from "@maple/backend/services/billing/stripe-http"
@@ -67,8 +61,7 @@ import { CancellationTelemetryEvidenceReader } from "./evidence-telemetry"
 import { CancellationReviewService, type CancellationToReview } from "./CancellationReviewService"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_leaving")
 const OWN_ORG = Schema.decodeSync(OrgId)("org_maple")
@@ -649,74 +642,84 @@ const storedReview = (testDb: TestDb) =>
 describe("CancellationReviewService", () => {
 	it.effect("counts only complete days of tenure and rounds a partial day of access up", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			const input = { ...job, startedAt: CANCELED_AT - DAY_MS + 1, expiresAt: CANCELED_AT + DAY_MS + 1 }
-			assert.strictEqual(yield* review(freshWorld(), testDb, input, CANCELED_AT), "posted")
-			const stored = yield* storedReview(testDb)
-			assert.deepNestedInclude(stored?.snapshot_json, { "plan.tenureDays": 0, "plan.daysUntilEnd": 2 })
-		}),
-	)
-
-	it.effect("gathers the snapshot, posts the report and records the review", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			const testDb = createTestDb(trackedDbs)
-			yield* seed(testDb)
-
-			// Processed three days after the org cancelled: the windows are anchored
-			// on the cancellation, the access left on today.
-			const lateJob = { ...job, receivedAt: CANCELED_AT + 3 * DAY_MS }
-			assert.strictEqual(yield* review(world, testDb, lateJob, CANCELED_AT + 3 * DAY_MS), "posted")
-
-			assert.strictEqual(world.posts.length, 1)
-			const post = world.posts[0]
-			assert.strictEqual(post?.channel, "C_CANCELLATIONS")
-			assert.strictEqual(post?.text, "Acme Inc. cancelled the startup plan (Stopped sending telemetry)")
-			const blocks = String(post?.blocks)
-			assert.include(blocks, "42 GB · last data 24 days ago")
-			assert.include(blocks, "last visit 20 days ago")
-			assert.include(blocks, "founder@acme.test")
-			assert.include(blocks, "Access until Oct 19 (9d left)")
-			assert.notInclude(blocks, "Could not read")
-			assert.include(blocks, '"url":"https://dashboard.stripe.com/customers/cus_acme"')
-			assert.include(blocks, `"url":"https://app.useautumn.com/customers/${ORG}"`)
-			assert.include(
-				blocks,
-				`"url":"https://dashboard.clerk.com/last-active?path=organizations/${ORG}"`,
-			)
-			assert.include(blocks, "None connected")
-			// The other org is named once, through the member in it; the org itself is not "other".
-			assert.include(blocks, "*Acme New*  `org_acme_new`")
-			assert.include(
-				blocks,
-				"Created Oct 6  ·  1 member  ·  `pro`  ·  via a@acme.test  ·  <https://dashboard.clerk.com/last-active?path=organizations/org_acme_new|Clerk>  ·  <https://dashboard.stripe.com/customers/cus_acme_new|Stripe>  ·  <https://app.useautumn.com/customers/org_acme_new|Autumn>",
-			)
-			assert.notInclude(blocks, `*Acme Inc.*  \`${ORG}\``)
-
-			// The org's visits and sessions are read from Maple's own org, filtered to the customer.
-			assert.strictEqual(world.queries.length, 2)
-			for (const query of world.queries) {
-				assert.strictEqual(query.orgId, OWN_ORG)
-				assert.include(query.sql, ORG)
+			{
+				const testDb = freshDb()
+				const input = {
+					...job,
+					startedAt: CANCELED_AT - DAY_MS + 1,
+					expiresAt: CANCELED_AT + DAY_MS + 1,
+				}
+				assert.strictEqual(yield* review(freshWorld(), testDb, input, CANCELED_AT), "posted")
+				const stored = yield* storedReview(testDb)
+				assert.deepNestedInclude(stored?.snapshot_json, {
+					"plan.tenureDays": 0,
+					"plan.daysUntilEnd": 2,
+				})
 			}
-			// The model had nothing to say, so the report says nothing for it.
-			assert.notInclude(blocks, ":robot_face:")
-			assert.notInclude(blocks, "Told Stripe")
+			{
+				// gathers the snapshot, posts the report and records the review
+				const world = freshWorld()
+				const testDb = freshDb()
+				yield* seed(testDb)
 
-			const stored = yield* storedReview(testDb)
-			assert.strictEqual(stored?.rule_reason, "stopped_sending")
-			assert.isNotNull(stored?.posted_at)
-			assert.deepNestedInclude(stored?.snapshot_json, {
-				"plan.tenureDays": 240,
-				"plan.daysUntilEnd": 9,
-				"org.members": 2,
-				// From the telemetry itself: nothing writes the onboarding column this once read.
-				"org.everReceivedData": true,
-				"ingest.daysSinceLastData": 24,
-				"visits.daysSinceLastVisit": 20,
-				"adoption.dashboards": 1,
-				"billing.lastInvoiceTotal": 39,
-			})
+				// Processed three days after the org cancelled: the windows are anchored
+				// on the cancellation, the access left on today.
+				const lateJob = { ...job, receivedAt: CANCELED_AT + 3 * DAY_MS }
+				assert.strictEqual(yield* review(world, testDb, lateJob, CANCELED_AT + 3 * DAY_MS), "posted")
+
+				assert.strictEqual(world.posts.length, 1)
+				const post = world.posts[0]
+				assert.strictEqual(post?.channel, "C_CANCELLATIONS")
+				assert.strictEqual(
+					post?.text,
+					"Acme Inc. cancelled the startup plan (Stopped sending telemetry)",
+				)
+				const blocks = String(post?.blocks)
+				assert.include(blocks, "42 GB · last data 24 days ago")
+				assert.include(blocks, "last visit 20 days ago")
+				assert.include(blocks, "founder@acme.test")
+				assert.include(blocks, "Access until Oct 19 (9d left)")
+				assert.notInclude(blocks, "Could not read")
+				assert.include(blocks, '"url":"https://dashboard.stripe.com/customers/cus_acme"')
+				assert.include(blocks, `"url":"https://app.useautumn.com/customers/${ORG}"`)
+				assert.include(
+					blocks,
+					`"url":"https://dashboard.clerk.com/last-active?path=organizations/${ORG}"`,
+				)
+				assert.include(blocks, "None connected")
+				// The other org is named once, through the member in it; the org itself is not "other".
+				assert.include(blocks, "*Acme New*  `org_acme_new`")
+				assert.include(
+					blocks,
+					"Created Oct 6  ·  1 member  ·  `pro`  ·  via a@acme.test  ·  <https://dashboard.clerk.com/last-active?path=organizations/org_acme_new|Clerk>  ·  <https://dashboard.stripe.com/customers/cus_acme_new|Stripe>  ·  <https://app.useautumn.com/customers/org_acme_new|Autumn>",
+				)
+				assert.notInclude(blocks, `*Acme Inc.*  \`${ORG}\``)
+
+				// The org's visits and sessions are read from Maple's own org, filtered to the customer.
+				assert.strictEqual(world.queries.length, 2)
+				for (const query of world.queries) {
+					assert.strictEqual(query.orgId, OWN_ORG)
+					assert.include(query.sql, ORG)
+				}
+				// The model had nothing to say, so the report says nothing for it.
+				assert.notInclude(blocks, ":robot_face:")
+				assert.notInclude(blocks, "Told Stripe")
+
+				const stored = yield* storedReview(testDb)
+				assert.strictEqual(stored?.rule_reason, "stopped_sending")
+				assert.isNotNull(stored?.posted_at)
+				assert.deepNestedInclude(stored?.snapshot_json, {
+					"plan.tenureDays": 240,
+					"plan.daysUntilEnd": 9,
+					"org.members": 2,
+					// From the telemetry itself: nothing writes the onboarding column this once read.
+					"org.everReceivedData": true,
+					"ingest.daysSinceLastData": 24,
+					"visits.daysSinceLastVisit": 20,
+					"adoption.dashboards": 1,
+					"billing.lastInvoiceTotal": 39,
+				})
+			}
 		}),
 	)
 
@@ -773,7 +776,7 @@ describe("CancellationReviewService", () => {
 				conclusion: "Left because SSO is not on their plan.",
 				model: "test-model",
 			})
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			assert.strictEqual(yield* review(world, testDb), "posted")
 
 			const request = world.modelRequests[0]
@@ -856,334 +859,314 @@ describe("CancellationReviewService", () => {
 
 	it.effect("ignores a Stripe survey from an earlier cancellation", () =>
 		Effect.gen(function* () {
-			const world = freshWorld()
-			world.stripeSubscriptions = [
-				{
-					created: 1,
-					canceledAt: (CANCELED_AT - 90 * DAY_MS) / 1000,
-					cancellationDetails: { feedback: "switched_service", comment: "Datadog", reason: null },
-				},
-			]
-			const testDb = createTestDb(trackedDbs)
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.deepStrictEqual(world.modelRequests[0]?.stripeFeedback, { feedback: null, comment: null })
-			assert.notInclude(String(world.posts[0]?.blocks), "Datadog")
-		}),
-	)
+			{
+				const world = freshWorld()
+				world.stripeSubscriptions = [
+					{
+						created: 1,
+						canceledAt: (CANCELED_AT - 90 * DAY_MS) / 1000,
+						cancellationDetails: {
+							feedback: "switched_service",
+							comment: "Datadog",
+							reason: null,
+						},
+					},
+				]
+				const testDb = freshDb()
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.deepStrictEqual(world.modelRequests[0]?.stripeFeedback, {
+					feedback: null,
+					comment: null,
+				})
+				assert.notInclude(String(world.posts[0]?.blocks), "Datadog")
+			}
+			{
+				// reports a subscription once: the redelivery and the later expiry are no-ops
+				const world = freshWorld()
+				const testDb = freshDb()
 
-	it.effect("reports a subscription once: the redelivery and the later expiry are no-ops", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			const testDb = createTestDb(trackedDbs)
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.strictEqual(yield* review(world, testDb), "duplicate")
+				world.subscriptions = [{ planId: "startup", status: "expired" }]
+				assert.strictEqual(yield* review(world, testDb, { ...job, phase: "ended" }), "duplicate")
+				assert.strictEqual(world.posts.length, 1)
+			}
+			{
+				// reviews a subscription again when it is cancelled a second time
+				const world = freshWorld()
+				const testDb = freshDb()
+				const again = { ...job, canceledAt: CANCELED_AT + 90 * DAY_MS }
 
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.strictEqual(yield* review(world, testDb), "duplicate")
-			world.subscriptions = [{ planId: "startup", status: "expired" }]
-			assert.strictEqual(yield* review(world, testDb, { ...job, phase: "ended" }), "duplicate")
-			assert.strictEqual(world.posts.length, 1)
-		}),
-	)
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				// Kept the plan after all, then cancelled it again three months on.
+				assert.strictEqual(yield* review(world, testDb, again), "posted")
+				assert.strictEqual(yield* review(world, testDb, again), "duplicate")
+				// A stale redelivery of the first cancellation does not reopen it.
+				assert.strictEqual(yield* review(world, testDb), "duplicate")
+				assert.strictEqual(world.posts.length, 2)
+			}
+			{
+				// keys a subscription Autumn sent no start for on its cancellation time
+				const world = freshWorld()
+				const testDb = freshDb()
+				const first = { ...job, startedAt: null }
+				const second = { ...first, canceledAt: CANCELED_AT + 90 * DAY_MS }
 
-	it.effect("reviews a subscription again when it is cancelled a second time", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			const testDb = createTestDb(trackedDbs)
-			const again = { ...job, canceledAt: CANCELED_AT + 90 * DAY_MS }
-
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			// Kept the plan after all, then cancelled it again three months on.
-			assert.strictEqual(yield* review(world, testDb, again), "posted")
-			assert.strictEqual(yield* review(world, testDb, again), "duplicate")
-			// A stale redelivery of the first cancellation does not reopen it.
-			assert.strictEqual(yield* review(world, testDb), "duplicate")
-			assert.strictEqual(world.posts.length, 2)
-		}),
-	)
-
-	it.effect("keys a subscription Autumn sent no start for on its cancellation time", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			const testDb = createTestDb(trackedDbs)
-			const first = { ...job, startedAt: null }
-			const second = { ...first, canceledAt: CANCELED_AT + 90 * DAY_MS }
-
-			assert.strictEqual(yield* review(world, testDb, first), "posted")
-			assert.strictEqual(yield* review(world, testDb, first), "duplicate")
-			assert.strictEqual(yield* review(world, testDb, second), "posted")
-		}),
-	)
-
-	it.effect("does not review a plan that ended while the org holds an active one", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.subscriptions = [
-				{ planId: "startup", status: "expired" },
-				{ planId: "scale", status: "active" },
-			]
-			const outcome = yield* review(world, createTestDb(trackedDbs), { ...job, phase: "ended" })
-			assert.strictEqual(outcome, "still_subscribed")
-			assert.strictEqual(world.posts.length, 0)
-		}),
-	)
-
-	it.effect("reviews an ended plan when only an add-on is still active", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.subscriptions = [
-				{ planId: "startup", status: "expired" },
-				{ planId: "bringyourowncloud", status: "active", addOn: true },
-			]
-			const outcome = yield* review(world, createTestDb(trackedDbs), { ...job, phase: "ended" })
-			assert.strictEqual(outcome, "posted")
-		}),
-	)
-
-	it.effect("does not review an add-on going away", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.subscriptions = [{ planId: "startup", status: "active", addOn: true }]
-			assert.strictEqual(yield* review(world, createTestDb(trackedDbs)), "not_a_plan")
-			assert.strictEqual(world.posts.length, 0)
+				assert.strictEqual(yield* review(world, testDb, first), "posted")
+				assert.strictEqual(yield* review(world, testDb, first), "duplicate")
+				assert.strictEqual(yield* review(world, testDb, second), "posted")
+			}
+			{
+				// does not review a plan that ended while the org holds an active one
+				const world = freshWorld()
+				world.subscriptions = [
+					{ planId: "startup", status: "expired" },
+					{ planId: "scale", status: "active" },
+				]
+				const outcome = yield* review(world, freshDb(), { ...job, phase: "ended" })
+				assert.strictEqual(outcome, "still_subscribed")
+				assert.strictEqual(world.posts.length, 0)
+			}
+			{
+				// reviews an ended plan when only an add-on is still active
+				const world = freshWorld()
+				world.subscriptions = [
+					{ planId: "startup", status: "expired" },
+					{ planId: "bringyourowncloud", status: "active", addOn: true },
+				]
+				const outcome = yield* review(world, freshDb(), { ...job, phase: "ended" })
+				assert.strictEqual(outcome, "posted")
+			}
+			{
+				// does not review an add-on going away
+				const world = freshWorld()
+				world.subscriptions = [{ planId: "startup", status: "active", addOn: true }]
+				assert.strictEqual(yield* review(world, freshDb()), "not_a_plan")
+				assert.strictEqual(world.posts.length, 0)
+			}
 		}),
 	)
 
 	it.effect("posts without the sections it could not read", () =>
 		Effect.gen(function* () {
-			const world = freshWorld()
-			world.warehouseDown = true
-			const testDb = createTestDb(trackedDbs)
+			{
+				const world = freshWorld()
+				world.warehouseDown = true
+				const testDb = freshDb()
 
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.include(String(world.posts[0]?.blocks), "Could not read: app visits")
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.include(String(world.posts[0]?.blocks), "Could not read: app visits")
 
-			const blind = freshWorld()
-			blind.evidenceDown = true
-			assert.strictEqual(yield* review(blind, createTestDb(trackedDbs)), "posted")
-			assert.include(
-				String(blind.posts[0]?.blocks),
-				"company, billing history, app state, telemetry detail",
-			)
-			assert.isNull(blind.modelRequests[0]?.company)
-		}),
-	)
+				const blind = freshWorld()
+				blind.evidenceDown = true
+				assert.strictEqual(yield* review(blind, freshDb()), "posted")
+				assert.include(
+					String(blind.posts[0]?.blocks),
+					"company, billing history, app state, telemetry detail",
+				)
+				assert.isNull(blind.modelRequests[0]?.company)
+			}
+			{
+				// says nobody opened the app only when the org it read has page views at all
+				const world = freshWorld()
+				world.visitRows = []
+				assert.strictEqual(yield* review(world, freshDb()), "posted")
+				assert.include(String(world.posts[0]?.blocks), "no visit in 60 days")
 
-	it.effect("says nobody opened the app only when the org it read has page views at all", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.visitRows = []
-			assert.strictEqual(yield* review(world, createTestDb(trackedDbs)), "posted")
-			assert.include(String(world.posts[0]?.blocks), "no visit in 60 days")
+				// No page views from anyone: the key points at an org the app does not report to.
+				const elsewhere = freshWorld()
+				elsewhere.visitRows = []
+				elsewhere.anyPageViews = false
+				assert.strictEqual(yield* review(elsewhere, freshDb()), "posted")
+				assert.include(String(elsewhere.posts[0]?.blocks), "Could not read: app visits")
+				assert.notInclude(String(elsewhere.posts[0]?.blocks), "no visit in 60 days")
+			}
+			{
+				// fails a report Slack could not be reached for, and posts it on the next attempt
+				const world = freshWorld()
+				world.slack = "unreachable"
+				const testDb = freshDb()
 
-			// No page views from anyone: the key points at an org the app does not report to.
-			const elsewhere = freshWorld()
-			elsewhere.visitRows = []
-			elsewhere.anyPageViews = false
-			assert.strictEqual(yield* review(elsewhere, createTestDb(trackedDbs)), "posted")
-			assert.include(String(elsewhere.posts[0]?.blocks), "Could not read: app visits")
-			assert.notInclude(String(elsewhere.posts[0]?.blocks), "no visit in 60 days")
-		}),
-	)
+				assert.strictEqual(yield* failedStep(world, testDb), "post")
+				assert.isNull((yield* storedReview(testDb))?.posted_at)
 
-	it.effect("fails a report Slack could not be reached for, and posts it on the next attempt", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.slack = "unreachable"
-			const testDb = createTestDb(trackedDbs)
-
-			assert.strictEqual(yield* failedStep(world, testDb), "post")
-			assert.isNull((yield* storedReview(testDb))?.posted_at)
-
-			// The failed attempt handed its claim back: the retry need not wait out the lease.
-			world.slack = "ok"
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.strictEqual(world.posts.length, 1)
-		}),
-	)
-
-	it.effect("waits while another delivery holds the claim, and takes it over once the lease is over", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			const testDb = createTestDb(trackedDbs)
-			// Another delivery claimed the review a moment ago and is still gathering it.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO cancellation_reviews (id, org_id, plan_id, subscription_started_at, canceled_at, created_at, updated_at)
+				// The failed attempt handed its claim back: the retry need not wait out the lease.
+				world.slack = "ok"
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.strictEqual(world.posts.length, 1)
+			}
+			{
+				// waits while another delivery holds the claim, and takes it over once the lease is over
+				const world = freshWorld()
+				const testDb = freshDb()
+				// Another delivery claimed the review a moment ago and is still gathering it.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO cancellation_reviews (id, org_id, plan_id, subscription_started_at, canceled_at, created_at, updated_at)
 					 VALUES ('other', $1, $2, $3, $4, $5, $5)`,
-					[ORG, job.planId, job.startedAt, job.canceledAt, CANCELED_AT],
-				),
-			)
+						[ORG, job.planId, job.startedAt, job.canceledAt, CANCELED_AT],
+					),
+				)
 
-			assert.strictEqual(yield* failedStep(world, testDb), "claim")
-			assert.strictEqual(world.posts.length, 0)
-			assert.strictEqual(yield* review(world, testDb, job, CANCELED_AT + 6 * 60_000), "posted")
-		}),
-	)
+				assert.strictEqual(yield* failedStep(world, testDb), "claim")
+				assert.strictEqual(world.posts.length, 0)
+				assert.strictEqual(yield* review(world, testDb, job, CANCELED_AT + 6 * 60_000), "posted")
+			}
+			{
+				// does not ask for a redelivery when Slack answers no, and tries again at expiry
+				const world = freshWorld()
+				world.slack = "refused"
+				const testDb = freshDb()
 
-	it.effect("does not ask for a redelivery when Slack answers no, and tries again at expiry", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.slack = "refused"
-			const testDb = createTestDb(trackedDbs)
+				// Bot not in the channel: a retry changes nothing, so the webhook is not held up.
+				assert.strictEqual(yield* review(world, testDb), "refused")
+				assert.isNull((yield* storedReview(testDb))?.posted_at)
 
-			// Bot not in the channel: a retry changes nothing, so the webhook is not held up.
-			assert.strictEqual(yield* review(world, testDb), "refused")
-			assert.isNull((yield* storedReview(testDb))?.posted_at)
+				world.slack = "ok"
+				world.subscriptions = [{ planId: "startup", status: "expired" }]
+				const expiry = { ...job, phase: "ended" as const }
+				assert.strictEqual(yield* review(world, testDb, expiry, CANCELED_AT + 12 * DAY_MS), "posted")
+			}
+			{
+				// retries, with nothing claimed or posted, when Autumn does not answer
+				const world = freshWorld()
+				world.autumnStatus = 500
+				const testDb = freshDb()
 
-			world.slack = "ok"
-			world.subscriptions = [{ planId: "startup", status: "expired" }]
-			const expiry = { ...job, phase: "ended" as const }
-			assert.strictEqual(yield* review(world, testDb, expiry, CANCELED_AT + 12 * DAY_MS), "posted")
-		}),
-	)
-
-	it.effect("retries, with nothing claimed or posted, when Autumn does not answer", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.autumnStatus = 500
-			const testDb = createTestDb(trackedDbs)
-
-			assert.strictEqual(yield* failedStep(world, testDb), "billing")
-			assert.isUndefined(yield* storedReview(testDb))
-			assert.strictEqual(world.posts.length, 0)
+				assert.strictEqual(yield* failedStep(world, testDb), "billing")
+				assert.isUndefined(yield* storedReview(testDb))
+				assert.strictEqual(world.posts.length, 0)
+			}
 		}),
 	)
 
 	it.effect("waits rather than guesses when the org's region is unknown", () =>
 		Effect.gen(function* () {
-			const world = freshWorld()
-			world.home = "unknown"
-			assert.strictEqual(yield* failedStep(world, createTestDb(trackedDbs)), "region")
-			assert.strictEqual(world.posts.length, 0)
-		}),
-	)
+			{
+				const world = freshWorld()
+				world.home = "unknown"
+				assert.strictEqual(yield* failedStep(world, freshDb()), "region")
+				assert.strictEqual(world.posts.length, 0)
+			}
+			{
+				// leaves an org on another region's instance to that instance
+				const world = freshWorld()
+				world.home = "elsewhere"
+				assert.strictEqual(yield* review(world, freshDb()), "other_region")
+				assert.strictEqual(world.posts.length, 0)
+			}
+			{
+				// settles a deleted org's cancellation instead of waiting for a region
+				const world = freshWorld()
+				world.home = "deleted"
+				assert.strictEqual(yield* review(world, freshDb()), "org_deleted")
+				assert.strictEqual(world.posts.length, 0)
+			}
+			{
+				// does nothing on a deployment with no channel configured
+				const world = freshWorld()
+				world.channel = null
+				const testDb = freshDb()
+				assert.strictEqual(yield* review(world, testDb), "not_configured")
+				assert.isUndefined(yield* storedReview(testDb))
+			}
+			{
+				// posts the same report to Maple's Hazel workspace beside Slack
+				const world = freshWorld()
+				world.hazelChannel = "hazel-cancellations"
+				const testDb = freshDb()
+				yield* seed(testDb)
+				yield* linkHazel(testDb)
 
-	it.effect("leaves an org on another region's instance to that instance", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.home = "elsewhere"
-			assert.strictEqual(yield* review(world, createTestDb(trackedDbs)), "other_region")
-			assert.strictEqual(world.posts.length, 0)
-		}),
-	)
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.strictEqual(
+					world.posts[0]?.text,
+					"Acme Inc. cancelled the startup plan (Stopped sending telemetry)",
+				)
+				assert.deepStrictEqual(
+					Arr.map(world.hazelPosts, (post) => post.target),
+					[{ workspaceId: "hazel-maple", channelId: "hazel-cancellations" }],
+				)
+				const text = hazelText(world)
+				assert.include(text, "**Acme Inc. cancelled the startup plan**")
+				assert.include(text, "**Likely reason:** Stopped sending telemetry")
+				assert.include(text, "42 GB · last data 24 days ago")
+				assert.include(text, "founder@acme.test")
+				assert.include(text, "[Stripe](https://dashboard.stripe.com/customers/cus_acme)")
+				assert.include(text, "**Acme New**  `org_acme_new`")
+				assert.isNotNull((yield* storedReview(testDb))?.posted_at)
+			}
+			{
+				// posts the report to Hazel as one HTML page
+				const world = freshWorld()
+				world.channel = null
+				world.hazelChannel = "hazel-cancellations"
+				const testDb = freshDb()
+				yield* linkHazel(testDb)
 
-	it.effect("settles a deleted org's cancellation instead of waiting for a region", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.home = "deleted"
-			assert.strictEqual(yield* review(world, createTestDb(trackedDbs)), "org_deleted")
-			assert.strictEqual(world.posts.length, 0)
-		}),
-	)
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				const blocks = Arr.flatMap(world.hazelPosts, (post) => post.blocks)
+				assert.deepStrictEqual(
+					Arr.map(blocks, (block) => block.kind),
+					["page"],
+				)
+				const [page] = blocks
+				assert.strictEqual(
+					page?.kind === "page" && page.title,
+					"Acme Inc. cancelled the startup plan",
+				)
+				assert.include(page?.kind === "page" ? page.html : "", "Stopped sending telemetry")
+			}
 
-	it.effect("does nothing on a deployment with no channel configured", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.channel = null
-			const testDb = createTestDb(trackedDbs)
-			assert.strictEqual(yield* review(world, testDb), "not_configured")
-			assert.isUndefined(yield* storedReview(testDb))
-		}),
-	)
+			// posts the markdown report to Hazel when Hazel refuses the page or has no HTML renders
+			yield* Effect.forEach(
+				["page_rejected", "page_missing"] as const,
+				(refusal) =>
+					Effect.gen(function* () {
+						const world = freshWorld()
+						world.channel = null
+						world.hazelChannel = "hazel-cancellations"
+						world.hazel = refusal
+						const testDb = freshDb()
+						yield* linkHazel(testDb)
 
-	it.effect("posts the same report to Maple's Hazel workspace beside Slack", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.hazelChannel = "hazel-cancellations"
-			const testDb = createTestDb(trackedDbs)
-			yield* seed(testDb)
-			yield* linkHazel(testDb)
-
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.strictEqual(
-				world.posts[0]?.text,
-				"Acme Inc. cancelled the startup plan (Stopped sending telemetry)",
+						assert.strictEqual(yield* review(world, testDb), "posted")
+						assert.isFalse(
+							Arr.some(world.hazelPosts, (post) =>
+								Arr.some(post.blocks, (block) => block.kind === "page"),
+							),
+						)
+						assert.include(hazelText(world), "**Likely reason:** Stopped sending telemetry")
+						assert.isNotNull((yield* storedReview(testDb))?.posted_at)
+					}),
+				{ discard: true },
 			)
-			assert.deepStrictEqual(
-				Arr.map(world.hazelPosts, (post) => post.target),
-				[{ workspaceId: "hazel-maple", channelId: "hazel-cancellations" }],
-			)
-			const text = hazelText(world)
-			assert.include(text, "**Acme Inc. cancelled the startup plan**")
-			assert.include(text, "**Likely reason:** Stopped sending telemetry")
-			assert.include(text, "42 GB · last data 24 days ago")
-			assert.include(text, "founder@acme.test")
-			assert.include(text, "[Stripe](https://dashboard.stripe.com/customers/cus_acme)")
-			assert.include(text, "**Acme New**  `org_acme_new`")
-			assert.isNotNull((yield* storedReview(testDb))?.posted_at)
 		}),
-	)
-
-	it.effect("posts the report to Hazel as one HTML page", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.channel = null
-			world.hazelChannel = "hazel-cancellations"
-			const testDb = createTestDb(trackedDbs)
-			yield* linkHazel(testDb)
-
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			const blocks = Arr.flatMap(world.hazelPosts, (post) => post.blocks)
-			assert.deepStrictEqual(
-				Arr.map(blocks, (block) => block.kind),
-				["page"],
-			)
-			const [page] = blocks
-			assert.strictEqual(page?.kind === "page" && page.title, "Acme Inc. cancelled the startup plan")
-			assert.include(page?.kind === "page" ? page.html : "", "Stopped sending telemetry")
-		}),
-	)
-
-	it.effect("posts the markdown report to Hazel when Hazel refuses the page or has no HTML renders", () =>
-		Effect.forEach(
-			["page_rejected", "page_missing"] as const,
-			(refusal) =>
-				Effect.gen(function* () {
-					const world = freshWorld()
-					world.channel = null
-					world.hazelChannel = "hazel-cancellations"
-					world.hazel = refusal
-					const testDb = createTestDb(trackedDbs)
-					yield* linkHazel(testDb)
-
-					assert.strictEqual(yield* review(world, testDb), "posted")
-					assert.isFalse(
-						Arr.some(world.hazelPosts, (post) =>
-							Arr.some(post.blocks, (block) => block.kind === "page"),
-						),
-					)
-					assert.include(hazelText(world), "**Likely reason:** Stopped sending telemetry")
-					assert.isNotNull((yield* storedReview(testDb))?.posted_at)
-				}),
-			{ discard: true },
-		),
 	)
 
 	it.effect("reports to Hazel alone on a deployment with no Slack channel", () =>
 		Effect.gen(function* () {
-			const world = freshWorld()
-			world.channel = null
-			world.hazelChannel = "hazel-cancellations"
-			const testDb = createTestDb(trackedDbs)
-			yield* linkHazel(testDb)
+			{
+				const world = freshWorld()
+				world.channel = null
+				world.hazelChannel = "hazel-cancellations"
+				const testDb = freshDb()
+				yield* linkHazel(testDb)
 
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.strictEqual(world.posts.length, 0)
-			assert.strictEqual(world.hazelPosts.length, 1)
-			assert.isNotNull((yield* storedReview(testDb))?.posted_at)
-			assert.strictEqual(yield* review(world, testDb), "duplicate")
-			assert.strictEqual(world.hazelPosts.length, 1)
-		}),
-	)
-
-	it.effect(
-		"records the review when Hazel fails after Slack took it, so a retry never posts Slack twice",
-		() =>
-			Effect.gen(function* () {
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.strictEqual(world.posts.length, 0)
+				assert.strictEqual(world.hazelPosts.length, 1)
+				assert.isNotNull((yield* storedReview(testDb))?.posted_at)
+				assert.strictEqual(yield* review(world, testDb), "duplicate")
+				assert.strictEqual(world.hazelPosts.length, 1)
+			}
+			{
+				// records the review when Hazel fails after Slack took it, so a retry never posts Slack twice
 				const world = freshWorld()
 				world.hazelChannel = "hazel-cancellations"
 				world.hazel = "unreachable"
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				yield* linkHazel(testDb)
 
 				assert.strictEqual(yield* review(world, testDb), "posted")
@@ -1192,17 +1175,13 @@ describe("CancellationReviewService", () => {
 				assert.strictEqual(yield* review(world, testDb), "duplicate")
 				assert.strictEqual(world.posts.length, 1)
 				assert.strictEqual(world.hazelPosts.length, 0)
-			}),
-	)
-
-	it.effect(
-		"posts to Hazel only once Slack has taken the report, so a Slack retry never posts Hazel twice",
-		() =>
-			Effect.gen(function* () {
+			}
+			{
+				// posts to Hazel only once Slack has taken the report, so a Slack retry never posts Hazel twice
 				const world = freshWorld()
 				world.hazelChannel = "hazel-cancellations"
 				world.slack = "unreachable"
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				yield* linkHazel(testDb)
 
 				assert.strictEqual(yield* failedStep(world, testDb), "post")
@@ -1211,42 +1190,39 @@ describe("CancellationReviewService", () => {
 				assert.strictEqual(yield* review(world, testDb), "posted")
 				assert.strictEqual(world.posts.length, 1)
 				assert.strictEqual(world.hazelPosts.length, 1)
-			}),
-	)
+			}
+			{
+				// counts the review as posted when Slack refuses it and Hazel takes it
+				const world = freshWorld()
+				world.hazelChannel = "hazel-cancellations"
+				world.slack = "refused"
+				const testDb = freshDb()
+				yield* linkHazel(testDb)
 
-	it.effect("counts the review as posted when Slack refuses it and Hazel takes it", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.hazelChannel = "hazel-cancellations"
-			world.slack = "refused"
-			const testDb = createTestDb(trackedDbs)
-			yield* linkHazel(testDb)
+				assert.strictEqual(yield* review(world, testDb), "posted")
+				assert.strictEqual(world.hazelPosts.length, 1)
+				assert.isNotNull((yield* storedReview(testDb))?.posted_at)
+			}
+			{
+				// retries a Hazel-only report Hazel did not answer for, and settles one it refused
+				const world = freshWorld()
+				world.channel = null
+				world.hazelChannel = "hazel-cancellations"
+				world.hazel = "unreachable"
+				const testDb = freshDb()
+				yield* linkHazel(testDb)
 
-			assert.strictEqual(yield* review(world, testDb), "posted")
-			assert.strictEqual(world.hazelPosts.length, 1)
-			assert.isNotNull((yield* storedReview(testDb))?.posted_at)
-		}),
-	)
-
-	it.effect("retries a Hazel-only report Hazel did not answer for, and settles one it refused", () =>
-		Effect.gen(function* () {
-			const world = freshWorld()
-			world.channel = null
-			world.hazelChannel = "hazel-cancellations"
-			world.hazel = "unreachable"
-			const testDb = createTestDb(trackedDbs)
-			yield* linkHazel(testDb)
-
-			assert.strictEqual(yield* failedStep(world, testDb), "post")
-			assert.isNull((yield* storedReview(testDb))?.posted_at)
-			world.hazel = "refused"
-			assert.strictEqual(yield* review(world, testDb), "refused")
-			assert.isNull((yield* storedReview(testDb))?.posted_at)
-			world.hazel = "ok"
-			world.subscriptions = [{ planId: "startup", status: "expired" }]
-			const expiry = { ...job, phase: "ended" as const }
-			assert.strictEqual(yield* review(world, testDb, expiry, CANCELED_AT + 12 * DAY_MS), "posted")
-			assert.strictEqual(world.hazelPosts.length, 1)
+				assert.strictEqual(yield* failedStep(world, testDb), "post")
+				assert.isNull((yield* storedReview(testDb))?.posted_at)
+				world.hazel = "refused"
+				assert.strictEqual(yield* review(world, testDb), "refused")
+				assert.isNull((yield* storedReview(testDb))?.posted_at)
+				world.hazel = "ok"
+				world.subscriptions = [{ planId: "startup", status: "expired" }]
+				const expiry = { ...job, phase: "ended" as const }
+				assert.strictEqual(yield* review(world, testDb, expiry, CANCELED_AT + 12 * DAY_MS), "posted")
+				assert.strictEqual(world.hazelPosts.length, 1)
+			}
 		}),
 	)
 
@@ -1255,7 +1231,7 @@ describe("CancellationReviewService", () => {
 			const world = freshWorld()
 			world.channel = null
 			world.hazelChannel = "hazel-cancellations"
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			// Somebody else's Hazel workspace is not Maple's.
 			yield* linkHazel(testDb, "org_someone_else")
 

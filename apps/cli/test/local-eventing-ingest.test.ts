@@ -16,97 +16,99 @@ import { run, serveCheckpointWith, serveWith, stubEventing } from "./eventing-te
 
 describe("Local eventing ingest seam", () => {
 	it("requires maintenance authorization and exposes staged records only when requested", async () => {
-		const eventing = {
-			health: Effect.succeed({ activeProjections: 1 }),
-			listActive: Effect.succeed([]),
-			listReady: () =>
-				Effect.succeed({ events: [{ sequence: 1, event: { id: "ready" } }], nextCursor: null }),
-			listStaged: (_limit: number, after: number) =>
-				Effect.succeed({
-					events: [{ sequence: after + 1, event: { id: "staged" } }],
-					nextCursor: null,
-				}),
-		}
-		const unauthorized = await serveWith(
-			eventing as never,
-			__testables.handleEventingRead(
-				"maintenance-secret",
-				new Request("http://127.0.0.1/local/eventing/outbox?state=staged"),
-				new URL("http://127.0.0.1/local/eventing/outbox?state=staged"),
-			),
-		)
-		strictEqual(unauthorized.status, 403)
-
-		const request = new Request("http://127.0.0.1/local/eventing/outbox?state=staged&after=41", {
-			headers: { "x-maple-maintenance-token": "maintenance-secret" },
-		})
-		const authorized = await serveWith(
-			eventing as never,
-			__testables.handleEventingRead("maintenance-secret", request, new URL(request.url)),
-		)
-		strictEqual(authorized.status, 200)
-		deepStrictEqual(await authorized.json(), {
-			events: [{ sequence: 42, event: { id: "staged" } }],
-			nextCursor: null,
-		})
-	})
-
-	it("authenticates and reads activation bodies before closing admission", async () => {
-		const gate = new __testables.RequestQuiescenceGate()
-		const neverClosed = new ReadableStream<Uint8Array>()
-		const unauthorized = await serveWith(
-			{} as never,
-			__testables.handleProjectionActivation(gate, "maintenance-secret", {
-				headers: new Headers(),
-				body: neverClosed,
-			} as Request),
-		)
-		strictEqual(unauthorized.status, 403)
-		const afterUnauthorized = gate.enter()
-		ok(afterUnauthorized, "invalid authorization must not close admission")
-		afterUnauthorized()
-
-		const checkpointUnauthorized = await serveCheckpointWith(
-			{} as never,
-			__testables.handleCheckpointBackup({} as never, "/unused", gate, "maintenance-secret", {
-				headers: new Headers(),
-				body: neverClosed,
-			} as Request),
-		)
-		strictEqual(checkpointUnauthorized.status, 403)
-		const afterCheckpointUnauthorized = gate.enter()
-		ok(afterCheckpointUnauthorized, "checkpoint authorization must precede exclusivity")
-		afterCheckpointUnauthorized()
-
-		let controller!: ReadableStreamDefaultController<Uint8Array>
-		const slowBody = new ReadableStream<Uint8Array>({
-			start(value) {
-				controller = value
-			},
-		})
-		let committed = false
-		const pending = serveWith(
-			{
-				prepareActivation: (body: unknown) => Effect.succeed({ body }),
-				commitActivation: () =>
-					Effect.sync(() => {
-						committed = true
-					}),
+		{
+			const eventing = {
+				health: Effect.succeed({ activeProjections: 1 }),
 				listActive: Effect.succeed([]),
-			} as never,
-			__testables.handleProjectionActivation(gate, "maintenance-secret", {
-				headers: new Headers({ "x-maple-maintenance-token": "maintenance-secret" }),
-				body: slowBody,
-			} as Request),
-		)
-		await Promise.resolve()
-		const whileReading = gate.enter()
-		ok(whileReading, "an incomplete request body must not close admission")
-		whileReading()
-		controller.enqueue(new TextEncoder().encode("{}"))
-		controller.close()
-		strictEqual((await pending).status, 200)
-		strictEqual(committed, true)
+				listReady: () =>
+					Effect.succeed({ events: [{ sequence: 1, event: { id: "ready" } }], nextCursor: null }),
+				listStaged: (_limit: number, after: number) =>
+					Effect.succeed({
+						events: [{ sequence: after + 1, event: { id: "staged" } }],
+						nextCursor: null,
+					}),
+			}
+			const unauthorized = await serveWith(
+				eventing as never,
+				__testables.handleEventingRead(
+					"maintenance-secret",
+					new Request("http://127.0.0.1/local/eventing/outbox?state=staged"),
+					new URL("http://127.0.0.1/local/eventing/outbox?state=staged"),
+				),
+			)
+			strictEqual(unauthorized.status, 403)
+
+			const request = new Request("http://127.0.0.1/local/eventing/outbox?state=staged&after=41", {
+				headers: { "x-maple-maintenance-token": "maintenance-secret" },
+			})
+			const authorized = await serveWith(
+				eventing as never,
+				__testables.handleEventingRead("maintenance-secret", request, new URL(request.url)),
+			)
+			strictEqual(authorized.status, 200)
+			deepStrictEqual(await authorized.json(), {
+				events: [{ sequence: 42, event: { id: "staged" } }],
+				nextCursor: null,
+			})
+		}
+		{
+			// authenticates and reads activation bodies before closing admission
+			const gate = new __testables.RequestQuiescenceGate()
+			const neverClosed = new ReadableStream<Uint8Array>()
+			const unauthorized = await serveWith(
+				{} as never,
+				__testables.handleProjectionActivation(gate, "maintenance-secret", {
+					headers: new Headers(),
+					body: neverClosed,
+				} as Request),
+			)
+			strictEqual(unauthorized.status, 403)
+			const afterUnauthorized = gate.enter()
+			ok(afterUnauthorized, "invalid authorization must not close admission")
+			afterUnauthorized()
+
+			const checkpointUnauthorized = await serveCheckpointWith(
+				{} as never,
+				__testables.handleCheckpointBackup({} as never, "/unused", gate, "maintenance-secret", {
+					headers: new Headers(),
+					body: neverClosed,
+				} as Request),
+			)
+			strictEqual(checkpointUnauthorized.status, 403)
+			const afterCheckpointUnauthorized = gate.enter()
+			ok(afterCheckpointUnauthorized, "checkpoint authorization must precede exclusivity")
+			afterCheckpointUnauthorized()
+
+			let controller!: ReadableStreamDefaultController<Uint8Array>
+			const slowBody = new ReadableStream<Uint8Array>({
+				start(value) {
+					controller = value
+				},
+			})
+			let committed = false
+			const pending = serveWith(
+				{
+					prepareActivation: (body: unknown) => Effect.succeed({ body }),
+					commitActivation: () =>
+						Effect.sync(() => {
+							committed = true
+						}),
+					listActive: Effect.succeed([]),
+				} as never,
+				__testables.handleProjectionActivation(gate, "maintenance-secret", {
+					headers: new Headers({ "x-maple-maintenance-token": "maintenance-secret" }),
+					body: slowBody,
+				} as Request),
+			)
+			await Promise.resolve()
+			const whileReading = gate.enter()
+			ok(whileReading, "an incomplete request body must not close admission")
+			whileReading()
+			controller.enqueue(new TextEncoder().encode("{}"))
+			controller.close()
+			strictEqual((await pending).status, 200)
+			strictEqual(committed, true)
+		}
 	})
 
 	it("bounds activation bodies and reports concurrent maintenance intentionally", async () => {
@@ -302,9 +304,8 @@ describe("Local eventing ingest seam", () => {
 			),
 		)
 		strictEqual(response.status, 400)
-	})
 
-	it("isolates projection failures, stores telemetry, and makes sibling events ready", async () => {
+		// isolates projection failures, stores telemetry, and makes sibling events ready
 		const order: string[] = []
 		const event = { id: "event-1" }
 		const db = {
@@ -383,88 +384,36 @@ describe("Local eventing ingest seam", () => {
 	})
 
 	it("leaves a staged event non-ready when the warehouse write fails", async () => {
-		let markedReady = false
-		const request = new Request("http://127.0.0.1/v1/logs", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] }],
-			}),
-		})
-		const result = await serveWith(
-			{
-				evaluateOtlp: () =>
-					Effect.succeed({
-						events: [{ id: "event-1" }],
-						recoveredEventIds: [],
-						failures: [],
-						typeMismatchFields: [],
-					}),
-				persistFailures: () => Effect.void,
-				stage: () =>
-					Effect.succeed({ inserted: 1, deduplicated: 0, dropped: 0, eventIds: ["event-1"] }),
-				markReady: () =>
-					Effect.sync(() => {
-						markedReady = true
-					}),
-			} as never,
-			__testables.ingest(
-				new InsertBatcher({
-					exec: () => {
-						throw new Error("write failed")
-					},
+		{
+			let markedReady = false
+			const request = new Request("http://127.0.0.1/v1/logs", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] }],
 				}),
+			})
+			const result = await serveWith(
 				{
-					isRetired: () => false,
-					filterBatch: (_datasource: string, ndjson: string) => ({
-						ndjson,
-						accepted: 1,
-						rejected: 0,
-					}),
+					evaluateOtlp: () =>
+						Effect.succeed({
+							events: [{ id: "event-1" }],
+							recoveredEventIds: [],
+							failures: [],
+							typeMismatchFields: [],
+						}),
+					persistFailures: () => Effect.void,
+					stage: () =>
+						Effect.succeed({ inserted: 1, deduplicated: 0, dropped: 0, eventIds: ["event-1"] }),
+					markReady: () =>
+						Effect.sync(() => {
+							markedReady = true
+						}),
 				} as never,
-				"logs",
-				request,
-			),
-		)
-		strictEqual(result.response.status, 500)
-		strictEqual(markedReady, false)
-	})
-
-	it("names the failed insert on the span without the chDB message", async () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		const request = new Request("http://127.0.0.1/v1/logs", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] }],
-			}),
-		})
-		const result = await serveWith(
-			stubEventing({
-				evaluateOtlp: () =>
-					Effect.succeed({
-						events: [],
-						recoveredEventIds: [],
-						failures: [],
-						typeMismatchFields: [],
-						eventSourceFingerprints: new Map(),
-					}),
-				persistFailures: () => Effect.void,
-			}),
-			__testables
-				.ingest(
+				__testables.ingest(
 					new InsertBatcher({
 						exec: () => {
-							throw new ChdbQueryError({
-								message: "Code: 241. DB::Exception: Memory limit exceeded near 'secret-row'",
-							})
+							throw new Error("write failed")
 						},
 					}),
 					{
@@ -477,18 +426,73 @@ describe("Local eventing ingest seam", () => {
 					} as never,
 					"logs",
 					request,
-				)
-				.pipe(Effect.withSpan("POST /v1/logs", { kind: "server" }), Effect.withTracer(tracer)),
-		)
-		strictEqual(result.response.status, 500)
-		const span = Arr.findFirst(spans, (candidate) => candidate.name === "POST /v1/logs")
-		ok(Option.isSome(span))
-		deepStrictEqual(Rec.fromEntries(span.value.attributes), {
-			"maple.ingest.failure_stage": "insert",
-			"maple.ingest.failure_datasource": "logs",
-			"maple.ingest.failure_tag": "@maple/cli/ChdbQueryError",
-			"db.response.status_code": "241",
-		})
+				),
+			)
+			strictEqual(result.response.status, 500)
+			strictEqual(markedReady, false)
+		}
+		{
+			// names the failed insert on the span without the chDB message
+			const spans: Array<Tracer.NativeSpan> = []
+			const tracer = Tracer.make({
+				span(options) {
+					const span = new Tracer.NativeSpan(options)
+					spans.push(span)
+					return span
+				},
+			})
+			const request = new Request("http://127.0.0.1/v1/logs", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] }],
+				}),
+			})
+			const result = await serveWith(
+				stubEventing({
+					evaluateOtlp: () =>
+						Effect.succeed({
+							events: [],
+							recoveredEventIds: [],
+							failures: [],
+							typeMismatchFields: [],
+							eventSourceFingerprints: new Map(),
+						}),
+					persistFailures: () => Effect.void,
+				}),
+				__testables
+					.ingest(
+						new InsertBatcher({
+							exec: () => {
+								throw new ChdbQueryError({
+									message:
+										"Code: 241. DB::Exception: Memory limit exceeded near 'secret-row'",
+								})
+							},
+						}),
+						{
+							isRetired: () => false,
+							filterBatch: (_datasource: string, ndjson: string) => ({
+								ndjson,
+								accepted: 1,
+								rejected: 0,
+							}),
+						} as never,
+						"logs",
+						request,
+					)
+					.pipe(Effect.withSpan("POST /v1/logs", { kind: "server" }), Effect.withTracer(tracer)),
+			)
+			strictEqual(result.response.status, 500)
+			const span = Arr.findFirst(spans, (candidate) => candidate.name === "POST /v1/logs")
+			ok(Option.isSome(span))
+			deepStrictEqual(Rec.fromEntries(span.value.attributes), {
+				"maple.ingest.failure_stage": "insert",
+				"maple.ingest.failure_datasource": "logs",
+				"maple.ingest.failure_tag": "@maple/cli/ChdbQueryError",
+				"db.response.status_code": "241",
+			})
+		}
 	})
 
 	it("promotes recovered staged IDs only after the retry reaches the warehouse commit point", async () => {
@@ -660,40 +664,85 @@ describe("Local eventing ingest seam", () => {
 	})
 
 	it("refuses an in-batch source collision with 400 so exporters do not resend it", async () => {
-		const ingestWith = (failure: Effect.Effect<never, unknown>) =>
-			serveWith(
-				{
-					evaluateOtlp: () => failure,
-				} as never,
-				__testables.ingest(
-					new InsertBatcher({ exec: () => undefined }),
-					{ isRetired: () => false } as never,
-					"logs",
-					new Request("http://127.0.0.1/v1/logs", {
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ resourceLogs: [] }),
+		{
+			const ingestWith = (failure: Effect.Effect<never, unknown>) =>
+				serveWith(
+					{
+						evaluateOtlp: () => failure,
+					} as never,
+					__testables.ingest(
+						new InsertBatcher({ exec: () => undefined }),
+						{ isRetired: () => false } as never,
+						"logs",
+						new Request("http://127.0.0.1/v1/logs", {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify({ resourceLogs: [] }),
+						}),
+					),
+				)
+			const collision = await ingestWith(
+				Effect.fail(
+					new SourceOccurrenceCollision({
+						message: "source occurrence collision",
+						occurrenceId: "a",
 					}),
 				),
 			)
-		const collision = await ingestWith(
-			Effect.fail(
-				new SourceOccurrenceCollision({ message: "source occurrence collision", occurrenceId: "a" }),
-			),
-		)
-		strictEqual(collision.response.status, 400)
-		strictEqual(collision.accepted, 0)
-		const transient = await ingestWith(
-			Effect.fail(new EventingControlStoreError({ message: "control store unavailable" })),
-		)
-		strictEqual(transient.response.status, 503)
-		const unexpected = await ingestWith(Effect.die(new Error("projection crashed")))
-		strictEqual(unexpected.response.status, 503)
-	})
-
-	it("refuses outbox collisions and invalid events with 400 so exporters do not resend them", async () => {
-		const stageWith = (failure: Effect.Effect<never, unknown>) =>
-			serveWith(
+			strictEqual(collision.response.status, 400)
+			strictEqual(collision.accepted, 0)
+			const transient = await ingestWith(
+				Effect.fail(new EventingControlStoreError({ message: "control store unavailable" })),
+			)
+			strictEqual(transient.response.status, 503)
+			const unexpected = await ingestWith(Effect.die(new Error("projection crashed")))
+			strictEqual(unexpected.response.status, 503)
+		}
+		{
+			// refuses outbox collisions and invalid events with 400 so exporters do not resend them
+			const stageWith = (failure: Effect.Effect<never, unknown>) =>
+				serveWith(
+					{
+						evaluateOtlp: () =>
+							Effect.succeed({
+								events: [{ id: "event-1" }],
+								recoveredEventIds: [],
+								failures: [],
+								typeMismatchFields: [],
+							}),
+						persistFailures: () => Effect.void,
+						stage: () => failure,
+					} as never,
+					__testables.ingest(
+						new InsertBatcher({ exec: () => undefined }),
+						{ isRetired: () => false } as never,
+						"logs",
+						new Request("http://127.0.0.1/v1/logs", {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify({ resourceLogs: [] }),
+						}),
+					),
+				)
+			const collision = await stageWith(
+				Effect.fail(
+					new OutboxEventRejected({
+						message: "event ID collision with different payload",
+						eventId: "event-1",
+					}),
+				),
+			)
+			strictEqual(collision.response.status, 400)
+			const locked = await stageWith(
+				Effect.fail(new EventingControlStoreError({ message: "database is locked" })),
+			)
+			strictEqual(locked.response.status, 503)
+			strictEqual((await stageWith(Effect.die(new Error("stage crashed")))).response.status, 503)
+		}
+		{
+			// acknowledges committed rows when outbox readiness fails and retries readiness
+			const retried: Array<readonly string[]> = []
+			const result = await serveWith(
 				{
 					evaluateOtlp: () =>
 						Effect.succeed({
@@ -703,89 +752,50 @@ describe("Local eventing ingest seam", () => {
 							typeMismatchFields: [],
 						}),
 					persistFailures: () => Effect.void,
-					stage: () => failure,
+					stage: () =>
+						Effect.succeed({ inserted: 1, deduplicated: 0, dropped: 0, eventIds: ["event-1"] }),
+					markReady: () =>
+						Effect.fail(new EventingControlStoreError({ message: "database is locked" })),
 				} as never,
 				__testables.ingest(
 					new InsertBatcher({ exec: () => undefined }),
-					{ isRetired: () => false } as never,
+					{
+						isRetired: () => false,
+						filterBatch: (_datasource: string, ndjson: string) => ({
+							ndjson,
+							accepted: 1,
+							rejected: 0,
+						}),
+					} as never,
 					"logs",
 					new Request("http://127.0.0.1/v1/logs", {
 						method: "POST",
 						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ resourceLogs: [] }),
+						body: JSON.stringify({
+							resourceLogs: [
+								{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] },
+							],
+						}),
 					}),
+					{ retry: (eventIds) => retried.push(eventIds) },
 				),
 			)
-		const collision = await stageWith(
-			Effect.fail(
-				new OutboxEventRejected({
-					message: "event ID collision with different payload",
-					eventId: "event-1",
-				}),
-			),
-		)
-		strictEqual(collision.response.status, 400)
-		const locked = await stageWith(
-			Effect.fail(new EventingControlStoreError({ message: "database is locked" })),
-		)
-		strictEqual(locked.response.status, 503)
-		strictEqual((await stageWith(Effect.die(new Error("stage crashed")))).response.status, 503)
+			// A 503 here made exporters resend rows that were already inserted.
+			strictEqual(result.response.status, 200)
+			strictEqual(result.accepted, 1)
+			deepStrictEqual(retried, [["event-1"]])
+		}
 	})
 
-	it("acknowledges committed rows when outbox readiness fails and retries readiness", async () => {
-		const retried: Array<readonly string[]> = []
-		const result = await serveWith(
-			{
-				evaluateOtlp: () =>
-					Effect.succeed({
-						events: [{ id: "event-1" }],
-						recoveredEventIds: [],
-						failures: [],
-						typeMismatchFields: [],
-					}),
-				persistFailures: () => Effect.void,
-				stage: () =>
-					Effect.succeed({ inserted: 1, deduplicated: 0, dropped: 0, eventIds: ["event-1"] }),
-				markReady: () =>
-					Effect.fail(new EventingControlStoreError({ message: "database is locked" })),
-			} as never,
-			__testables.ingest(
-				new InsertBatcher({ exec: () => undefined }),
-				{
-					isRetired: () => false,
-					filterBatch: (_datasource: string, ndjson: string) => ({
-						ndjson,
-						accepted: 1,
-						rejected: 0,
-					}),
-				} as never,
-				"logs",
-				new Request("http://127.0.0.1/v1/logs", {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({
-						resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] }],
-					}),
-				}),
-				{ retry: (eventIds) => retried.push(eventIds) },
-			),
-		)
-		// A 503 here made exporters resend rows that were already inserted.
-		strictEqual(result.response.status, 200)
-		strictEqual(result.accepted, 1)
-		deepStrictEqual(retried, [["event-1"]])
-	})
-
-	it("refuses a gzip bomb instead of inflating it", () => {
+	it("refuses a gzip bomb instead of inflating it", async () => {
 		const bomb = gzipSync(new Uint8Array(4096))
 		const refused = __testables.decodeOtlp("logs", bomb, "application/x-protobuf", "gzip", 1024)
 		ok(Result.isFailure(refused))
 		strictEqual(refused.failure._tag, "@maple/cli/OtlpBodyTooLarge")
 		const accepted = __testables.decodeOtlp("logs", gzipSync("{}"), "application/json", "gzip", 1024)
 		ok(Result.isSuccess(accepted))
-	})
 
-	it("reports a concurrent activation as a retryable 409", async () => {
+		// reports a concurrent activation as a retryable 409
 		const request = new Request("http://127.0.0.1/local/eventing/projections", {
 			method: "POST",
 			headers: { "x-maple-maintenance-token": "maintenance-secret" },
@@ -804,9 +814,8 @@ describe("Local eventing ingest seam", () => {
 			),
 		)
 		strictEqual(response.status, 409)
-	})
 
-	it("validates outbox query parameters at the boundary and keeps store failures a 500", async () => {
+		// validates outbox query parameters at the boundary and keeps store failures a 500
 		const read = async (query: string, eventing: Pick<LocalEventingRuntimeApi, "listReady">) => {
 			const request = new Request(`http://127.0.0.1/local/eventing/outbox${query}`, {
 				headers: { "x-maple-maintenance-token": "maintenance-secret" },

@@ -98,7 +98,7 @@ describe("daily and custom rotations", () => {
 })
 
 describe("render and onCallAt agree", () => {
-	it("matches at instants sampled every 37 minutes over 60 days", () => {
+	it("matches on both sides of each handoff and in the gaps over 60 days", () => {
 		const config = decodeConfig({
 			timeZone: "Europe/Berlin",
 			layers: [
@@ -146,16 +146,22 @@ describe("render and onCallAt agree", () => {
 		const fromMs = at("2026-03-01T00:00:00Z")
 		const toMs = fromMs + 60 * 24 * HOUR
 		const render = renderOnCall(config, overrides, fromMs, toMs)
-		const samples = Arr.makeBy(
-			Math.floor((toMs - fromMs) / (37 * 60_000)),
-			(i) => fromMs + i * 37 * 60_000,
-		)
-
-		const mismatches = Arr.filter(samples, (t) => {
+		// Check the half-open boundaries directly, including overnight restrictions,
+		// overlapping overrides and the spring clock change.
+		const samples = new Set([fromMs, toMs - 1])
+		for (const { startMs, endMs } of render.effective) {
+			if (startMs > fromMs) samples.add(startMs - 1)
+			samples.add(startMs)
+			samples.add(endMs - 1)
+			if (endMs < toMs) samples.add(endMs)
+		}
+		const owners = new Set<string | null>()
+		const mismatches = Arr.filter([...samples], (t) => {
 			const expected = Arr.findFirst(render.effective, (s) => s.startMs <= t && t < s.endMs).pipe(
 				Option.getOrNull,
 			)
 			const actual = onCallAt(config, overrides, t)
+			owners.add(who(actual))
 			if (expected === null || actual === null) return expected !== actual
 			const sameOwner = expected.userId === actual.userId && sourceKey(expected) === sourceKey(actual)
 			// Bounds agree whenever neither window clips the shift.
@@ -168,10 +174,8 @@ describe("render and onCallAt agree", () => {
 		})
 		expect(mismatches).toEqual([])
 		// The sample exercises gaps, every layer and the overrides.
-		const owners = new Set(Arr.map(samples, (t) => who(onCallAt(config, overrides, t))))
 		expect(owners).toEqual(new Set([null, "ana", "ben", "chen", "dana", "eli", "fay", "gus", "hal"]))
-		// Thousands of full renders: seconds of CPU, more under a loaded machine.
-	}, 30_000)
+	})
 })
 
 describe("schema", () => {

@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest"
 import { BillingAddress } from "@maple/domain/http"
 import { fieldOrNull, formatAddressLines, verificationBadge } from "./billing-profile"
 
-describe("formatAddressLines", () => {
-	it("renders street, 'postal city, state' and the country name", () => {
-		expect(
+it("formatAddressLines", () => {
+	// renders street, 'postal city, state' and the country name
+	expect
+		.soft(
 			formatAddressLines(
 				new BillingAddress({
 					line1: "Hauptstr. 1",
@@ -15,16 +16,17 @@ describe("formatAddressLines", () => {
 					country: "DE",
 				}),
 			),
-		).toEqual(["Hauptstr. 1", "Aufgang B", "10115 Berlin, BE", "Germany"])
-	})
+		)
+		.toEqual(["Hauptstr. 1", "Aufgang B", "10115 Berlin, BE", "Germany"])
 
-	it("skips empty and whitespace-only parts", () => {
-		expect(
+	// skips empty and whitespace-only parts
+	expect
+		.soft(
 			formatAddressLines(new BillingAddress({ line1: " ", city: "Paris", country: "fr", state: null })),
-		).toEqual(["Paris", "France"])
-		expect(formatAddressLines(new BillingAddress({}))).toEqual([])
-		expect(formatAddressLines(null)).toEqual([])
-	})
+		)
+		.toEqual(["Paris", "France"])
+	expect.soft(formatAddressLines(new BillingAddress({}))).toEqual([])
+	expect.soft(formatAddressLines(null)).toEqual([])
 })
 
 describe("verificationBadge", () => {

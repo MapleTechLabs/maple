@@ -41,9 +41,10 @@ const observed = (overrides: Partial<UptimeHttpObservation> = {}): UptimeHttpObs
 	...overrides,
 })
 
-describe("firstFailedAssertion", () => {
-	it("passes a healthy response", () => {
-		expect(
+it("firstFailedAssertion", () => {
+	// passes a healthy response
+	expect
+		.soft(
 			firstFailedAssertion(
 				[
 					{ _tag: "status", op: "is", value: "2xx" },
@@ -54,29 +55,28 @@ describe("firstFailedAssertion", () => {
 				],
 				observed(),
 			),
-		).toBeNull()
-	})
+		)
+		.toBeNull()
 
-	it("quotes only the start of a long value the target sent, and keeps the sentence bounded", () => {
-		const secret = `${repeat("a", 100)}-tail-the-target-sent`
-		const header = firstFailedAssertion(
-			[{ _tag: "header", name: "X-Token", op: "equals", value: "expected" }],
-			observed({ headers: { "x-token": secret } }),
-		)
-		expect(header).toBe(`Header X-Token is "${repeat("a", 100)}...", expected equals "expected"`)
-		const json = firstFailedAssertion(
-			[{ _tag: "json_path", path: "token", op: "equals", value: "expected" }],
-			observed({ body: JSON.stringify({ token: secret }) }),
-		)
-		expect(json).toBe(`JSON path token is ${repeat("a", 100)}..., expected expected`)
-		// A long configured value cannot stretch the sentence past what a report keeps.
-		const long = firstFailedAssertion(
-			[{ _tag: "body", op: "contains", value: repeat("x", UPTIME_MAX_ERROR_LENGTH * 2) }],
-			observed(),
-		)
-		expect(long).toHaveLength(UPTIME_MAX_ERROR_LENGTH)
-		expect(Str.endsWith("...")(long ?? "")).toBe(true)
-	})
+	// quotes only the start of a long value the target sent, and keeps the sentence bounded
+	const secret = `${repeat("a", 100)}-tail-the-target-sent`
+	const header = firstFailedAssertion(
+		[{ _tag: "header", name: "X-Token", op: "equals", value: "expected" }],
+		observed({ headers: { "x-token": secret } }),
+	)
+	expect.soft(header).toBe(`Header X-Token is "${repeat("a", 100)}...", expected equals "expected"`)
+	const json = firstFailedAssertion(
+		[{ _tag: "json_path", path: "token", op: "equals", value: "expected" }],
+		observed({ body: JSON.stringify({ token: secret }) }),
+	)
+	expect.soft(json).toBe(`JSON path token is ${repeat("a", 100)}..., expected expected`)
+	// A long configured value cannot stretch the sentence past what a report keeps.
+	const long = firstFailedAssertion(
+		[{ _tag: "body", op: "contains", value: repeat("x", UPTIME_MAX_ERROR_LENGTH * 2) }],
+		observed(),
+	)
+	expect.soft(long).toHaveLength(UPTIME_MAX_ERROR_LENGTH)
+	expect.soft(Str.endsWith("...")(long ?? "")).toBe(true)
 })
 
 describe("UptimeAssertion", () => {
@@ -168,27 +168,26 @@ describe("describeCertificateExpiry", () => {
 	})
 
 	it("says how long is left, or how long ago it ran out", () => {
-		expect([
-			describeCertificateExpiry(certificate(9), now),
-			describeCertificateExpiry(certificate(1), now),
-			describeCertificateExpiry(certificate(0.5), now),
-			describeCertificateExpiry(certificate(-2), now),
-			describeCertificateExpiry(certificate(9, ""), now),
-		]).toEqual([
-			"Certificate for api.example.com expires in 9 days (2026-11-24)",
-			"Certificate for api.example.com expires in 1 day (2026-11-16)",
-			"Certificate for api.example.com expires today (2026-11-16)",
-			"Certificate for api.example.com expired 2 days ago (2026-11-13)",
-			"Certificate expires in 9 days (2026-11-24)",
-		])
-	})
+		expect
+			.soft([
+				describeCertificateExpiry(certificate(9), now),
+				describeCertificateExpiry(certificate(1), now),
+				describeCertificateExpiry(certificate(0.5), now),
+				describeCertificateExpiry(certificate(-2), now),
+				describeCertificateExpiry(certificate(9, ""), now),
+			])
+			.toEqual([
+				"Certificate for api.example.com expires in 9 days (2026-11-24)",
+				"Certificate for api.example.com expires in 1 day (2026-11-16)",
+				"Certificate for api.example.com expires today (2026-11-16)",
+				"Certificate for api.example.com expired 2 days ago (2026-11-13)",
+				"Certificate expires in 9 days (2026-11-24)",
+			])
 
-	it("is expiring inside the warning window and after expiry, not before", () => {
-		expect(Arr.map([15, 13.9, -1], (days) => isCertificateExpiring(certificate(days), now))).toEqual([
-			false,
-			true,
-			true,
-		])
+		// is expiring inside the warning window and after expiry, not before
+		expect
+			.soft(Arr.map([15, 13.9, -1], (days) => isCertificateExpiring(certificate(days), now)))
+			.toEqual([false, true, true])
 	})
 })
 
@@ -205,17 +204,16 @@ describe("multi-step checks", () => {
 	})
 
 	it("fills each {{name}} and names the first one without a value", () => {
-		expect(interpolate("https://a.dev/{{ id }}?r={{region}}", { id: "42", region: "eu" })).toEqual(
-			Result.succeed("https://a.dev/42?r=eu"),
-		)
-		expect(interpolate("Bearer {{token}}", {})).toEqual(Result.fail("token"))
+		expect
+			.soft(interpolate("https://a.dev/{{ id }}?r={{region}}", { id: "42", region: "eu" }))
+			.toEqual(Result.succeed("https://a.dev/42?r=eu"))
+		expect.soft(interpolate("Bearer {{token}}", {})).toEqual(Result.fail("token"))
 		// A `$` in a value is sent as is, never read as a replacement pattern.
-		expect(interpolate("{{a}}/{{a}}", { a: "p$&q$1" })).toEqual(Result.succeed("p$&q$1/p$&q$1"))
+		expect.soft(interpolate("{{a}}/{{a}}", { a: "p$&q$1" })).toEqual(Result.succeed("p$&q$1/p$&q$1"))
 		// A value that looks like a reference is sent as is, not filled in again.
-		expect(interpolate("{{a}}/{{b}}", { a: "{{b}}", b: "42" })).toEqual(Result.succeed("{{b}}/42"))
-	})
+		expect.soft(interpolate("{{a}}/{{b}}", { a: "{{b}}", b: "42" })).toEqual(Result.succeed("{{b}}/42"))
 
-	it("refuses a variable no earlier step sets, a body on GET, a variable or step name used twice", () => {
+		// refuses a variable no earlier step sets, a body on GET, a variable or step name used twice
 		const problems = Arr.map(
 			[
 				[step("A", "https://a.dev/{{x}}")],
@@ -252,35 +250,43 @@ describe("multi-step checks", () => {
 			],
 			(steps) => multiStepConfigProblem(decode({ _tag: "multistep", timeoutMs: 30_000, steps })),
 		)
-		expect(problems).toEqual([
-			"Step 1 (A) uses {{x}}, which no earlier step extracts",
-			"Step 1 (A): a request body needs POST, PUT, PATCH or DELETE",
-			"Step 2 (B) extracts x, which an earlier step already set",
-			null,
-			"Step 2 (A): another step already has this name",
-			"Step 1 (A) extracts x twice",
-			"Step 2 (B): the User-Agent header can't use a variable",
-		])
-	})
+		expect
+			.soft(problems)
+			.toEqual([
+				"Step 1 (A) uses {{x}}, which no earlier step extracts",
+				"Step 1 (A): a request body needs POST, PUT, PATCH or DELETE",
+				"Step 2 (B) extracts x, which an earlier step already set",
+				null,
+				"Step 2 (A): another step already has this name",
+				"Step 1 (A) extracts x twice",
+				"Step 2 (B): the User-Agent header can't use a variable",
+			])
 
-	it("reads extractions from JSON and headers, and says which one is missing", () => {
+		// reads extractions from JSON and headers, and says which one is missing
 		const response = observed({
 			headers: { "x-region": "eu" },
 			body: '{"session":{"token":"t-1","ttl":60}}',
 		})
-		expect(
-			extractVariables(
-				[
-					{ name: "token", from: { _tag: "json_path", path: "session.token" } },
-					{ name: "ttl", from: { _tag: "json_path", path: "session.ttl" } },
-					{ name: "region", from: { _tag: "header", name: "X-Region" } },
-				],
-				response,
-			),
-		).toEqual(Result.succeed({ token: "t-1", ttl: "60", region: "eu" }))
-		expect(
-			extractVariables([{ name: "user", from: { _tag: "json_path", path: "session.user" } }], response),
-		).toEqual(Result.fail("JSON path session.user not found, so user could not be set"))
+		expect
+			.soft(
+				extractVariables(
+					[
+						{ name: "token", from: { _tag: "json_path", path: "session.token" } },
+						{ name: "ttl", from: { _tag: "json_path", path: "session.ttl" } },
+						{ name: "region", from: { _tag: "header", name: "X-Region" } },
+					],
+					response,
+				),
+			)
+			.toEqual(Result.succeed({ token: "t-1", ttl: "60", region: "eu" }))
+		expect
+			.soft(
+				extractVariables(
+					[{ name: "user", from: { _tag: "json_path", path: "session.user" } }],
+					response,
+				),
+			)
+			.toEqual(Result.fail("JSON path session.user not found, so user could not be set"))
 	})
 })
 
@@ -334,58 +340,56 @@ describe("request size limits", () => {
 
 	it("rejects invalid HTTP check and step configurations", () => {
 		for (const [label, overrides] of oversized) {
-			expect(Exit.isFailure(decode(http(overrides))), String(label)).toBe(true)
-			expect(Exit.isFailure(decode(multistep(overrides))), String(label)).toBe(true)
+			expect.soft(Exit.isFailure(decode(http(overrides))), String(label)).toBe(true)
+			expect.soft(Exit.isFailure(decode(multistep(overrides))), String(label)).toBe(true)
 		}
-	})
 
-	it("refuses a step name past the limit and too many extractions", () => {
-		expect(
-			Exit.isFailure(decode(multistep({ name: repeat("n", UPTIME_MAX_STEP_NAME_LENGTH + 1) }))),
-		).toBe(true)
+		// refuses a step name past the limit and too many extractions
+		expect
+			.soft(Exit.isFailure(decode(multistep({ name: repeat("n", UPTIME_MAX_STEP_NAME_LENGTH + 1) }))))
+			.toBe(true)
 		const extract = Array.from({ length: UPTIME_MAX_EXTRACTIONS + 1 }, (_, index) => ({
 			name: `v${index}`,
 			from: { _tag: "header", name: "X" },
 		}))
-		expect(Exit.isFailure(decode(multistep({ extract })))).toBe(true)
-	})
+		expect.soft(Exit.isFailure(decode(multistep({ extract })))).toBe(true)
 
-	it("reads existing checks with legacy settings", () => {
+		// reads existing checks with legacy settings
 		for (const [label, overrides] of oversized) {
-			expect(Exit.isSuccess(decodeStored(http(overrides))), String(label)).toBe(true)
-			expect(Exit.isSuccess(decodeStored(multistep(overrides))), String(label)).toBe(true)
+			expect.soft(Exit.isSuccess(decodeStored(http(overrides))), String(label)).toBe(true)
+			expect.soft(Exit.isSuccess(decodeStored(multistep(overrides))), String(label)).toBe(true)
 		}
 	})
 })
 
-describe("filling a template within a length", () => {
-	it("refuses a result past the length, counting each use of a variable", () => {
-		expect(interpolateWithin("{{a}}", { a: repeat("x", 11) }, 10)).toEqual(
-			Result.fail({ _tag: "too_long" }),
-		)
-		expect(interpolateWithin("{{a}}{{a}}", { a: repeat("x", 6) }, 10)).toEqual(
-			Result.fail({ _tag: "too_long" }),
-		)
-		expect(interpolateWithin("{{a}}{{a}}", { a: repeat("x", 5) }, 10)).toEqual(
-			Result.succeed(repeat("x", 10)),
-		)
-	})
+it("filling a template within a length", () => {
+	// refuses a result past the length, counting each use of a variable
+	expect
+		.soft(interpolateWithin("{{a}}", { a: repeat("x", 11) }, 10))
+		.toEqual(Result.fail({ _tag: "too_long" }))
+	expect
+		.soft(interpolateWithin("{{a}}{{a}}", { a: repeat("x", 6) }, 10))
+		.toEqual(Result.fail({ _tag: "too_long" }))
+	expect
+		.soft(interpolateWithin("{{a}}{{a}}", { a: repeat("x", 5) }, 10))
+		.toEqual(Result.succeed(repeat("x", 10)))
 
-	it("refuses an extracted value longer than a variable holds, without quoting it", () => {
-		const long = repeat("t", UPTIME_MAX_VARIABLE_LENGTH + 1)
-		const extracted = extractVariables(
-			[{ name: "token", from: { _tag: "header", name: "X-Token" } }],
-			observed({ headers: { "x-token": long } }),
-		)
-		expect(Result.isFailure(extracted)).toBe(true)
-		expect(Result.isFailure(extracted) ? extracted.failure : "").toMatch(/^token is longer than/u)
-		expect(
+	// refuses an extracted value longer than a variable holds, without quoting it
+	const long = repeat("t", UPTIME_MAX_VARIABLE_LENGTH + 1)
+	const extracted = extractVariables(
+		[{ name: "token", from: { _tag: "header", name: "X-Token" } }],
+		observed({ headers: { "x-token": long } }),
+	)
+	expect.soft(Result.isFailure(extracted)).toBe(true)
+	expect.soft(Result.isFailure(extracted) ? extracted.failure : "").toMatch(/^token is longer than/u)
+	expect
+		.soft(
 			extractVariables(
 				[{ name: "token", from: { _tag: "header", name: "X-Token" } }],
 				observed({ headers: { "x-token": repeat("t", UPTIME_MAX_VARIABLE_LENGTH) } }),
 			),
-		).toEqual(Result.succeed({ token: repeat("t", UPTIME_MAX_VARIABLE_LENGTH) }))
-	})
+		)
+		.toEqual(Result.succeed({ token: repeat("t", UPTIME_MAX_VARIABLE_LENGTH) }))
 })
 
 describe("who chooses a step URL's host", () => {

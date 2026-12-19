@@ -31,26 +31,24 @@ describe("step drafts", () => {
 	})
 })
 
-describe("population filter clause", () => {
-	it("rejects unknown keys, naming the vocabulary, and a bad visitor_type", () => {
-		expect(parseProductEventsFilterClause('plan = "pro"')).toMatchObject({
-			ok: false,
-			error: expect.stringContaining("utm.source"),
-		})
-		expect(parseProductEventsFilterClause("visitor_type = vip")).toMatchObject({ ok: false })
+it("population filter clause", () => {
+	// rejects unknown keys, naming the vocabulary, and a bad visitor_type
+	expect.soft(parseProductEventsFilterClause('plan = "pro"')).toMatchObject({
+		ok: false,
+		error: expect.stringContaining("utm.source"),
 	})
+	expect.soft(parseProductEventsFilterClause("visitor_type = vip")).toMatchObject({ ok: false })
 
-	it("prints stored filters in canonical key order and round-trips", () => {
-		const text = formatProductEventsFilterClause({
-			utmSource: "twitter",
-			country: "DE",
-			visitorType: "returning",
-		})
-		expect(text).toBe('country = "DE" AND utm.source = "twitter" AND visitor_type = "returning"')
-		expect(parseProductEventsFilterClause(text)).toEqual({
-			ok: true,
-			value: { country: "DE", utmSource: "twitter", visitorType: "returning" },
-		})
-		expect(formatProductEventsFilterClause(undefined)).toBe("")
+	// prints stored filters in canonical key order and round-trips
+	const text = formatProductEventsFilterClause({
+		utmSource: "twitter",
+		country: "DE",
+		visitorType: "returning",
 	})
+	expect.soft(text).toBe('country = "DE" AND utm.source = "twitter" AND visitor_type = "returning"')
+	expect.soft(parseProductEventsFilterClause(text)).toEqual({
+		ok: true,
+		value: { country: "DE", utmSource: "twitter", visitorType: "returning" },
+	})
+	expect.soft(formatProductEventsFilterClause(undefined)).toBe("")
 })

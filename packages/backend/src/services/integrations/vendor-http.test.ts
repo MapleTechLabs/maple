@@ -57,222 +57,233 @@ const sequence = (replies: ReadonlyArray<() => Response>) => {
 }
 
 describe("VendorHttp", () => {
-	it.effect("fails a malformed base URL in the typed channel instead of throwing", () => {
-		const fake = VendorFake.make({ routes: [] })
-		return withClient(
-			fake,
-			(client) =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(client.json(Page, { path: "/v1/items" }))
-					assert.strictEqual(error.kind, "upstream")
-					assert.strictEqual(fake.calls.length, 0)
-				}),
-			{ baseUrl: "api.acme.test" },
-		)
-	})
-
-	it.effect("waits out a short retry-after on a 429 and sends the request again", () => {
-		const fake = VendorFake.make({
-			routes: [
-				{
-					path: "/v1/items",
-					respond: sequence([
-						() => VendorFake.json({ message: "slow down" }, 429, { "retry-after": "3" }),
-						() => VendorFake.json({ items: [{ id: "a" }] }),
-					]),
-				},
-			],
-		})
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const page = yield* VendorFake.elapsing(client.json(Page, { path: "/v1/items" }))
-				assert.deepStrictEqual(page.items, [{ id: "a" }])
-				assert.strictEqual(fake.calls.length, 2)
-				assert.strictEqual(fake.calls[0]?.authorization, "Bearer secret_token")
-			}),
-		)
-	})
-
-	it.effect("classifies refusals, with a client's own override", () => {
-		const statuses = [401, 403, 404, 410, 400]
-		const fake = VendorFake.make({
-			routes: [
-				{
-					respond: (request) => VendorFake.json({}, Number(request.search.get("status"))),
-				},
-			],
-		})
-		return withClient(fake, (client) =>
-			Effect.forEach(statuses, (status) =>
-				Effect.flip(client.text({ path: "/v1/x", query: { status: String(status) } })).pipe(
-					Effect.map((error) => error.kind),
-				),
-			).pipe(
-				Effect.map((kinds) =>
-					assert.deepStrictEqual(kinds, [
-						"unauthorized",
-						"forbidden",
-						"not_found",
-						"not_found",
-						"upstream",
-					]),
-				),
-			),
-		)
-	})
-
-	it.effect("pages until the vendor has no next cursor, and stops at the cap", () => {
-		const pages = new Map([
-			["", { items: [{ id: "1" }], next: "p2" }],
-			["p2", { items: [{ id: "2" }], next: "p3" }],
-			["p3", { items: [{ id: "3" }] }],
-		])
-		const fake = VendorFake.make({
-			routes: [
-				{
-					path: "/v1/items",
-					respond: (request) => VendorFake.json(pages.get(request.search.get("cursor") ?? "")),
-				},
-			],
-		})
-		const paging = (maxPages: number) => ({
-			schema: Page,
-			maxPages,
-			request: (cursor: Option.Option<string>) => ({
-				path: "/v1/items",
-				query: { limit: "1", cursor: Option.getOrUndefined(cursor) },
-			}),
-			next: (page: typeof Page.Type) => Option.fromUndefinedOr(page.next),
-		})
-		return withClient(fake, (client) =>
-			Effect.gen(function* () {
-				const all = yield* client.paginate(paging(10))
-				assert.deepStrictEqual(
-					Arr.flatMap(all.pages, (page) => Arr.map(page.items, (item) => item.id)),
-					["1", "2", "3"],
+	it.effect("fails a malformed base URL in the typed channel instead of throwing", () =>
+		Effect.gen(function* () {
+			{
+				const fake = VendorFake.make({ routes: [] })
+				yield* withClient(
+					fake,
+					(client) =>
+						Effect.gen(function* () {
+							const error = yield* Effect.flip(client.json(Page, { path: "/v1/items" }))
+							assert.strictEqual(error.kind, "upstream")
+							assert.strictEqual(fake.calls.length, 0)
+						}),
+					{ baseUrl: "api.acme.test" },
 				)
-				assert.isTrue(all.complete)
-				assert.deepStrictEqual(
-					Arr.map(fake.calls, (call) => call.url.search),
-					["?limit=1", "?limit=1&cursor=p2", "?limit=1&cursor=p3"],
+			}
+			{
+				// waits out a short retry-after on a 429 and sends the request again
+				const fake = VendorFake.make({
+					routes: [
+						{
+							path: "/v1/items",
+							respond: sequence([
+								() => VendorFake.json({ message: "slow down" }, 429, { "retry-after": "3" }),
+								() => VendorFake.json({ items: [{ id: "a" }] }),
+							]),
+						},
+					],
+				})
+				yield* withClient(fake, (client) =>
+					Effect.gen(function* () {
+						const page = yield* VendorFake.elapsing(client.json(Page, { path: "/v1/items" }))
+						assert.deepStrictEqual(page.items, [{ id: "a" }])
+						assert.strictEqual(fake.calls.length, 2)
+						assert.strictEqual(fake.calls[0]?.authorization, "Bearer secret_token")
+					}),
 				)
-				const capped = yield* client.paginate(paging(2))
-				assert.deepStrictEqual([capped.pages.length, capped.complete], [2, false])
-			}),
-		)
-	})
-
-	it.effect("fails the attempt span only on an undecodable answer, not on a refusal or outage", () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		const fake = VendorFake.make({
-			routes: [
-				{ path: "/v1/forbidden", respond: () => VendorFake.json({}, 403) },
-				{ path: "/v1/plan", respond: () => VendorFake.json({}, 402) },
-				{ path: "/v1/down", respond: () => VendorFake.json({}, 503) },
-				{ path: "/v1/garbled", respond: () => VendorFake.json({ nope: true }) },
-			],
-		})
-		const paths = ["/v1/forbidden", "/v1/plan", "/v1/down", "/v1/garbled"]
-		return withClient(
-			fake,
-			(client) =>
-				Effect.forEach(paths, (path) => Effect.flip(client.json(Page, { path })), {
-					discard: true,
-				}).pipe(Effect.withTracer(tracer)),
-			{ retry: false },
-		).pipe(
-			Effect.map(() => {
-				const outcome = Arr.map(spans, (span) => [
-					span.attributes.get("url.path"),
-					span.attributes.get("error.type"),
-					span.status._tag === "Ended" ? span.status.exit._tag : "Open",
+			}
+			{
+				// classifies refusals, with a client's own override
+				const statuses = [401, 403, 404, 410, 400]
+				const fake = VendorFake.make({
+					routes: [
+						{
+							respond: (request) => VendorFake.json({}, Number(request.search.get("status"))),
+						},
+					],
+				})
+				yield* withClient(fake, (client) =>
+					Effect.forEach(statuses, (status) =>
+						Effect.flip(client.text({ path: "/v1/x", query: { status: String(status) } })).pipe(
+							Effect.map((error) => error.kind),
+						),
+					).pipe(
+						Effect.map((kinds) =>
+							assert.deepStrictEqual(kinds, [
+								"unauthorized",
+								"forbidden",
+								"not_found",
+								"not_found",
+								"upstream",
+							]),
+						),
+					),
+				)
+			}
+			{
+				// pages until the vendor has no next cursor, and stops at the cap
+				const pages = new Map([
+					["", { items: [{ id: "1" }], next: "p2" }],
+					["p2", { items: [{ id: "2" }], next: "p3" }],
+					["p3", { items: [{ id: "3" }] }],
 				])
-				assert.deepStrictEqual(outcome, [
-					["/v1/forbidden", "forbidden", "Success"],
-					["/v1/plan", "upstream", "Success"],
-					["/v1/down", "upstream", "Success"],
-					["/v1/garbled", "invalid_response", "Failure"],
-				])
-			}),
-		)
-	})
+				const fake = VendorFake.make({
+					routes: [
+						{
+							path: "/v1/items",
+							respond: (request) =>
+								VendorFake.json(pages.get(request.search.get("cursor") ?? "")),
+						},
+					],
+				})
+				const paging = (maxPages: number) => ({
+					schema: Page,
+					maxPages,
+					request: (cursor: Option.Option<string>) => ({
+						path: "/v1/items",
+						query: { limit: "1", cursor: Option.getOrUndefined(cursor) },
+					}),
+					next: (page: typeof Page.Type) => Option.fromUndefinedOr(page.next),
+				})
+				yield* withClient(fake, (client) =>
+					Effect.gen(function* () {
+						const all = yield* client.paginate(paging(10))
+						assert.deepStrictEqual(
+							Arr.flatMap(all.pages, (page) => Arr.map(page.items, (item) => item.id)),
+							["1", "2", "3"],
+						)
+						assert.isTrue(all.complete)
+						assert.deepStrictEqual(
+							Arr.map(fake.calls, (call) => call.url.search),
+							["?limit=1", "?limit=1&cursor=p2", "?limit=1&cursor=p3"],
+						)
+						const capped = yield* client.paginate(paging(2))
+						assert.deepStrictEqual([capped.pages.length, capped.complete], [2, false])
+					}),
+				)
+			}
+		}),
+	)
 
-	it.effect("vendorCallSpan keeps an expected failure off the span and still fails the call", () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		const call = (error: AcmeError) =>
-			Effect.fail(error).pipe(
-				VendorHttp.vendorCallSpan("Acme.call", (failure: AcmeError) =>
-					failure.kind === "forbidden" ? failure.kind : undefined,
-				),
-			)
-		return Effect.gen(function* () {
-			const refused = yield* Effect.flip(call(new AcmeError({ message: "no", kind: "forbidden" })))
-			const broken = yield* Effect.flip(
-				call(new AcmeError({ message: "bad", kind: "invalid_response" })),
-			)
-			assert.deepStrictEqual([refused.kind, broken.kind], ["forbidden", "invalid_response"])
-			assert.deepStrictEqual(
-				Arr.map(spans, (span) => [
-					span.attributes.get("error.type"),
-					span.status._tag === "Ended" ? span.status.exit._tag : "Open",
-				]),
-				[
-					["forbidden", "Success"],
-					[undefined, "Failure"],
-				],
-			)
-		}).pipe(Effect.withTracer(tracer))
-	})
-
-	it.effect("vendorSdkRequestSpan keeps the SDK's own spans out and a refusal off its Client span", () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		// Stands in for an SDK operation, which opens its own span and fails it on a refusal.
-		const call = (error: AcmeError) =>
-			Effect.fail(error).pipe(
-				Effect.withSpan("Sdk.GetThing"),
-				VendorHttp.vendorSdkRequestSpan("Acme.request", "acme", (failure: AcmeError) =>
-					failure.kind === "forbidden" ? failure.kind : undefined,
-				),
-			)
-		return Effect.gen(function* () {
-			yield* Effect.flip(call(new AcmeError({ message: "vendor words", kind: "forbidden" })))
-			yield* Effect.flip(call(new AcmeError({ message: "bad", kind: "invalid_response" })))
-			assert.deepStrictEqual(
-				Arr.map(spans, (span) => [
-					span.name,
-					span.kind,
-					span.attributes.get("peer.service"),
-					span.attributes.get("error.type"),
-					span.status._tag === "Ended" ? span.status.exit._tag : "Open",
-				]),
-				[
-					["Acme.request", "client", "acme", "forbidden", "Success"],
-					["Acme.request", "client", "acme", undefined, "Failure"],
-				],
-			)
-		}).pipe(Effect.withTracer(tracer))
-	})
+	it.effect("fails the attempt span only on an undecodable answer, not on a refusal or outage", () =>
+		Effect.gen(function* () {
+			{
+				const spans: Array<Tracer.NativeSpan> = []
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				const fake = VendorFake.make({
+					routes: [
+						{ path: "/v1/forbidden", respond: () => VendorFake.json({}, 403) },
+						{ path: "/v1/plan", respond: () => VendorFake.json({}, 402) },
+						{ path: "/v1/down", respond: () => VendorFake.json({}, 503) },
+						{ path: "/v1/garbled", respond: () => VendorFake.json({ nope: true }) },
+					],
+				})
+				const paths = ["/v1/forbidden", "/v1/plan", "/v1/down", "/v1/garbled"]
+				yield* withClient(
+					fake,
+					(client) =>
+						Effect.forEach(paths, (path) => Effect.flip(client.json(Page, { path })), {
+							discard: true,
+						}).pipe(Effect.withTracer(tracer)),
+					{ retry: false },
+				).pipe(
+					Effect.map(() => {
+						const outcome = Arr.map(spans, (span) => [
+							span.attributes.get("url.path"),
+							span.attributes.get("error.type"),
+							span.status._tag === "Ended" ? span.status.exit._tag : "Open",
+						])
+						assert.deepStrictEqual(outcome, [
+							["/v1/forbidden", "forbidden", "Success"],
+							["/v1/plan", "upstream", "Success"],
+							["/v1/down", "upstream", "Success"],
+							["/v1/garbled", "invalid_response", "Failure"],
+						])
+					}),
+				)
+			}
+			{
+				// vendorCallSpan keeps an expected failure off the span and still fails the call
+				const spans: Array<Tracer.NativeSpan> = []
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				const call = (error: AcmeError) =>
+					Effect.fail(error).pipe(
+						VendorHttp.vendorCallSpan("Acme.call", (failure: AcmeError) =>
+							failure.kind === "forbidden" ? failure.kind : undefined,
+						),
+					)
+				yield* Effect.gen(function* () {
+					const refused = yield* Effect.flip(
+						call(new AcmeError({ message: "no", kind: "forbidden" })),
+					)
+					const broken = yield* Effect.flip(
+						call(new AcmeError({ message: "bad", kind: "invalid_response" })),
+					)
+					assert.deepStrictEqual([refused.kind, broken.kind], ["forbidden", "invalid_response"])
+					assert.deepStrictEqual(
+						Arr.map(spans, (span) => [
+							span.attributes.get("error.type"),
+							span.status._tag === "Ended" ? span.status.exit._tag : "Open",
+						]),
+						[
+							["forbidden", "Success"],
+							[undefined, "Failure"],
+						],
+					)
+				}).pipe(Effect.withTracer(tracer))
+			}
+			{
+				// vendorSdkRequestSpan keeps the SDK's own spans out and a refusal off its Client span
+				const spans: Array<Tracer.NativeSpan> = []
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				// Stands in for an SDK operation, which opens its own span and fails it on a refusal.
+				const call = (error: AcmeError) =>
+					Effect.fail(error).pipe(
+						Effect.withSpan("Sdk.GetThing"),
+						VendorHttp.vendorSdkRequestSpan("Acme.request", "acme", (failure: AcmeError) =>
+							failure.kind === "forbidden" ? failure.kind : undefined,
+						),
+					)
+				yield* Effect.gen(function* () {
+					yield* Effect.flip(call(new AcmeError({ message: "vendor words", kind: "forbidden" })))
+					yield* Effect.flip(call(new AcmeError({ message: "bad", kind: "invalid_response" })))
+					assert.deepStrictEqual(
+						Arr.map(spans, (span) => [
+							span.name,
+							span.kind,
+							span.attributes.get("peer.service"),
+							span.attributes.get("error.type"),
+							span.status._tag === "Ended" ? span.status.exit._tag : "Open",
+						]),
+						[
+							["Acme.request", "client", "acme", "forbidden", "Success"],
+							["Acme.request", "client", "acme", undefined, "Failure"],
+						],
+					)
+				}).pipe(Effect.withTracer(tracer))
+			}
+		}),
+	)
 
 	it.effect("records one Client span per attempt with the path, never the query or token", () => {
 		const spans: Array<Tracer.NativeSpan> = []

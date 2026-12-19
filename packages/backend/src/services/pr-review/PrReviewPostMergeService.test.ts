@@ -2,7 +2,7 @@
  * The post-merge tick over a real PGlite: a due row is looked at once however many ticks overlap,
  * and a read that fails is retried rather than reported as a clean deploy.
  */
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	GitCommitSha,
 	PrReviewHotFile,
@@ -17,7 +17,7 @@ import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import { PostMergeWorkflow, postMergeWorkflowLayer } from "./post-merge-workflow"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	asOrgId,
 	asUserId,
@@ -34,8 +34,7 @@ import {
 	type PrReviewTelemetryServiceApi,
 } from "./telemetry/PrReviewTelemetryService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = asOrgId("org_post_merge")
 const reviewId = Schema.decodeSync(PrReviewId)("6f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7")
@@ -225,7 +224,7 @@ describe("post-merge workflow wakes", () => {
 	const wake = { orgId, reviewId, commentAttempt: 0, dueAt: MERGED_AT, mode: "active" } as const
 
 	it.effect("seeds global and scoped deadlines and ignores stale or early alarms", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const posted: Array<string> = []
 		return Effect.gen(function* () {
 			yield* seedDueReview
@@ -252,7 +251,7 @@ describe("post-merge workflow wakes", () => {
 	})
 
 	it.effect("retired shadow timers leave due rows to cron", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const posted: Array<string> = []
 		return Effect.gen(function* () {
 			yield* seedDueReview
@@ -268,7 +267,7 @@ describe("post-merge workflow wakes", () => {
 	})
 
 	it.effect("the active workflow retries a missing deploy and reports after rollups without cron", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const posted: Array<string> = []
 		const fake = telemetryFake({ failOperations: false })
 		const telemetry: PrReviewTelemetryServiceApi = {
@@ -301,7 +300,7 @@ describe("post-merge workflow wakes", () => {
 	})
 
 	it.effect("a workflow can wait, report and replay without duplicating a cron comment", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const posted: Array<string> = []
 		return Effect.gen(function* () {
 			yield* seedDueReview

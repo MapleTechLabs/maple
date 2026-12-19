@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Array as Arr, Record as Rec } from "effect"
 import { diffLogPatterns } from "./compare-log-patterns"
 
@@ -19,24 +19,25 @@ const steady = (n: number) =>
 const repeat = (n: number, body: (i: number) => string, severity = "INFO") =>
 	Arr.map(Arr.range(1, n), (i) => log(body(i), severity))
 
-describe("diffLogPatterns", () => {
-	it("reports the span of time each sample covers", () => {
+it("diffLogPatterns", () => {
+	{
+		// reports the span of time each sample covers
 		const at = (ts: string) => ({ ...log("user 1 logged in"), timestamp: ts })
 		const diff = diffLogPatterns(
 			{ rows: [at("2026-09-24 05:58:00"), at("2026-09-24 05:59:30")], total: 2 },
 			{ rows: [at("2026-09-24 06:00:10"), at("2026-09-24 06:03:00")], total: 2 },
 		)
-		expect(diff.coverageBefore).toEqual({
+		expect.soft(diff.coverageBefore).toEqual({
 			startTime: "2026-09-24 05:58:00",
 			endTime: "2026-09-24 05:59:30",
 		})
-		expect(diff.coverageAfter).toEqual({
+		expect.soft(diff.coverageAfter).toEqual({
 			startTime: "2026-09-24 06:00:10",
 			endTime: "2026-09-24 06:03:00",
 		})
-	})
-
-	it("flags templates that disappeared or whose share moved, with the ratio", () => {
+	}
+	{
+		// flags templates that disappeared or whose share moved, with the ratio
 		const before = [
 			...steady(1000),
 			...repeat(100, (i) => `warmed cache shard ${i}`),
@@ -49,11 +50,11 @@ describe("diffLogPatterns", () => {
 		)
 
 		const byChange = Rec.fromEntries(Arr.map(diff.patterns, (p) => [p.change, p]))
-		expect(byChange.gone?.template).toContain("warmed cache shard")
-		expect(byChange.gone?.ratio).toBeUndefined()
-		expect(byChange.up?.template).toContain("retrying upstream call")
-		expect(byChange.up?.ratio).toBeGreaterThan(4)
+		expect.soft(byChange.gone?.template).toContain("warmed cache shard")
+		expect.soft(byChange.gone?.ratio).toBeUndefined()
+		expect.soft(byChange.up?.template).toContain("retrying upstream call")
+		expect.soft(byChange.up?.ratio).toBeGreaterThan(4)
 		// Emerging changes rank above faded ones.
-		expect(Arr.map(diff.patterns, (p) => p.change)).toEqual(["up", "gone"])
-	})
+		expect.soft(Arr.map(diff.patterns, (p) => p.change)).toEqual(["up", "gone"])
+	}
 })

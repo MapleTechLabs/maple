@@ -68,40 +68,36 @@ describe("AWS card: disconnect", () => {
 	})
 })
 
-describe("AWS card: what it shows", () => {
-	it("a stack never deployed leads with Finish setup; a verified one offers Reconnect", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: ok(awsStatus([PENDING])) })
-					s.expect(button("Finish setup")).toExist()
-					s.expect(button("Reconnect")).toBeAbsent()
-					s.expect(text("Finish setup")).toExist()
-					const t = yield* given({
-						status: ok(awsStatus([RECEIVING])),
-						ingest: { [RECEIVING.id]: ok(INGEST) },
-					})
-					t.expect(button("Reconnect")).toExist()
-					t.expect(text("Receiving metrics")).toExist()
-					t.expect(text("18.4K data points from 2 namespaces in the last hour ·")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("AWS card: what it shows", async () => {
+	// a stack never deployed leads with Finish setup; a verified one offers Reconnect
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: ok(awsStatus([PENDING])) })
+				s.expect(button("Finish setup")).toExist()
+				s.expect(button("Reconnect")).toBeAbsent()
+				s.expect(text("Finish setup")).toExist()
+				const t = yield* given({
+					status: ok(awsStatus([RECEIVING])),
+					ingest: { [RECEIVING.id]: ok(INGEST) },
+				})
+				t.expect(button("Reconnect")).toExist()
+				t.expect(text("Receiving metrics")).toExist()
+				t.expect(text("18.4K data points from 2 namespaces in the last hour ·")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Finish setup opens the script for the picked method", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: ok(awsStatus([PENDING])) })
-					s.click(button("Finish setup"))
-					s.keepPending("setup")
-					s.expect(HtmlLocator.role("button", { name: "Finish setup", expanded: true })).toExist()
-					s.expect(
-						text("Maple checks the connection every 10 seconds while this is open."),
-					).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Finish setup opens the script for the picked method
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: ok(awsStatus([PENDING])) })
+				s.click(button("Finish setup"))
+				s.keepPending("setup")
+				s.expect(HtmlLocator.role("button", { name: "Finish setup", expanded: true })).toExist()
+				s.expect(text("Maple checks the connection every 10 seconds while this is open.")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

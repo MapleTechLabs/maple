@@ -1,14 +1,13 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { MorphCostConnectionService } from "../../MorphCostConnectionService"
 import { type FakeMorph, fakeMorphDeps, makeFakeMorph } from "./fake-morph"
 import { MorphCostProvider, usageRanges } from "./MorphCostProvider"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_cost")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -44,62 +43,70 @@ const pull = (connectionRef: string, window: { startDay: string; endDay: string 
 	MorphCostProvider.use((provider) => provider.pull({ orgId, connectionRef }, window))
 
 describe("MorphCostProvider", () => {
-	it.effect("reads the window's days and books each model Morph billed as a row", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeMorph({
-			days: {
-				"2026-11-18": [{ model: "DeepSeek V4.1 Flash", spend: 1.842311 }],
-				"2026-11-20": [
-					{ model: "morph-v3-fast", spend: 0.5 },
-					{ model: "morph-v3-large", spend: 0, includedInPlan: true },
-				],
-				"2026-11-21": [{ model: "morph-v3-fast", spend: 0.25 }],
-			},
-		})
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				const ref = yield* saveKey(testDb, world)
-				const pulled = yield* pull(ref, { startDay: "2026-11-19", endDay: "2026-11-24" })
-				// Nothing after today is asked for.
-				assert.deepStrictEqual(world.urls, ["/api/v1/account/usage?start=2026-11-19&end=2026-11-21"])
-				assert.deepStrictEqual(
-					Arr.map(pulled.rows, (row) => [
-						row.day,
-						row.cloudService,
-						row.usageType,
-						row.billedCost,
-						row.consumedQuantity,
-						row.consumedUnit,
-						row.estimated,
-					]),
-					[
-						["2026-11-20", "morph", "morph-v3-fast", 0.5, 1050, "tokens", false],
-						["2026-11-21", "morph", "morph-v3-fast", 0.25, 1050, "tokens", true],
-					],
+	it.effect("reads the window's days and books each model Morph billed as a row", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const world = makeFakeMorph({
+					days: {
+						"2026-11-18": [{ model: "DeepSeek V4.1 Flash", spend: 1.842311 }],
+						"2026-11-20": [
+							{ model: "morph-v3-fast", spend: 0.5 },
+							{ model: "morph-v3-large", spend: 0, includedInPlan: true },
+						],
+						"2026-11-21": [{ model: "morph-v3-fast", spend: 0.25 }],
+					},
+				})
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						const ref = yield* saveKey(testDb, world)
+						const pulled = yield* pull(ref, { startDay: "2026-11-19", endDay: "2026-11-24" })
+						// Nothing after today is asked for.
+						assert.deepStrictEqual(world.urls, [
+							"/api/v1/account/usage?start=2026-11-19&end=2026-11-21",
+						])
+						assert.deepStrictEqual(
+							Arr.map(pulled.rows, (row) => [
+								row.day,
+								row.cloudService,
+								row.usageType,
+								row.billedCost,
+								row.consumedQuantity,
+								row.consumedUnit,
+								row.estimated,
+							]),
+							[
+								["2026-11-20", "morph", "morph-v3-fast", 0.5, 1050, "tokens", false],
+								["2026-11-21", "morph", "morph-v3-fast", 0.25, 1050, "tokens", true],
+							],
+						)
+						assert.strictEqual(pulled.requests, 0)
+					}),
 				)
-				assert.strictEqual(pulled.requests, 0)
-			}),
-		)
-	})
-
-	it.effect("books a day Morph restated lower as an adjustment", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeMorph({ days: { "2026-11-10": [{ model: "morph-v3-fast", spend: -2 }] } })
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				const ref = yield* saveKey(testDb, world)
-				const pulled = yield* pull(ref, { startDay: "2026-11-01", endDay: "2026-11-21" })
-				assert.deepStrictEqual(
-					Arr.map(pulled.rows, (row) => [row.chargeCategory, row.billedCost]),
-					[["adjustment", -2]],
+			}
+			{
+				// books a day Morph restated lower as an adjustment
+				const testDb = freshDb()
+				const world = makeFakeMorph({
+					days: { "2026-11-10": [{ model: "morph-v3-fast", spend: -2 }] },
+				})
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						const ref = yield* saveKey(testDb, world)
+						const pulled = yield* pull(ref, { startDay: "2026-11-01", endDay: "2026-11-21" })
+						assert.deepStrictEqual(
+							Arr.map(pulled.rows, (row) => [row.chargeCategory, row.billedCost]),
+							[["adjustment", -2]],
+						)
+					}),
 				)
-			}),
-		)
-	})
+			}
+		}),
+	)
 
 	it("splits a window into ranges Morph serves in one request", () => {
 		assert.deepStrictEqual(usageRanges("2026-11-05", "2026-11-01"), [])
@@ -113,7 +120,7 @@ describe("MorphCostProvider", () => {
 	})
 
 	it.effect("fails as auth on a revoked key, and never reads another org's connection", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeFakeMorph()
 		return run(
 			testDb,

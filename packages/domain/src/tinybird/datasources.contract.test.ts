@@ -177,8 +177,8 @@ describe("Tinybird datasource ↔ Rust ingest encoder JSON contract", () => {
 		{ name: "metrics_exponential_histogram", datasource: metricsExponentialHistogram },
 	]
 
-	for (const { name, datasource } of datasources) {
-		it(`${name} jsonPath roots match the Rust encoder contract`, () => {
+	it("jsonPath roots match the Rust encoder contract", () => {
+		for (const { name, datasource } of datasources) {
 			const expected = EXPECTED_TOPLEVEL_KEYS[name]
 			const actual = emittedTopLevelKeys(datasource)
 			const { missing, extra } = diff(expected, actual)
@@ -186,6 +186,6 @@ describe("Tinybird datasource ↔ Rust ingest encoder JSON contract", () => {
 				{ missing, extra },
 				`Drift between datasources.ts (${name}) and the Rust contract.\n${driftHint}`,
 			).toEqual({ missing: [], extra: [] })
-		})
-	}
+		}
+	})
 })

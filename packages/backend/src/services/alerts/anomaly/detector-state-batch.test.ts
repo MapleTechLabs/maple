@@ -16,30 +16,37 @@ describe("effectiveOtherStates", () => {
 	})
 
 	it("drops a sibling whose buffered write already released the incident", () => {
-		// The regression: under the old per-row writes, b's `openIncidentId = null`
-		// was already persisted by the time a resolved. With the flush deferred, the
-		// database still lists b, so without this overlay a would see a live sibling
-		// that has in fact recovered.
-		const others = effectiveOtherStates({
-			persisted: [persistedRow("b")],
-			pending: [{ detectorKey: "b", openIncidentId: null }],
-			currentDetectorKey: "a",
-			incidentId: "inc_1",
-		})
-		expect(others).toEqual([])
-	})
-
-	it("counts a sibling that only attached during this tick", () => {
-		// Not in the database yet, so the raw query would miss it and the incident
-		// would resolve out from under a series that just joined it.
-		const others = effectiveOtherStates({
-			persisted: [],
-			pending: [
-				{ detectorKey: "b", openIncidentId: "inc_1", fingerprintHash: "fp_b", lastSampleCount: 7 },
-			],
-			currentDetectorKey: "a",
-			incidentId: "inc_1",
-		})
-		expect(others).toEqual([{ detectorKey: "b", fingerprintHash: "fp_b", lastSampleCount: 7 }])
+		{
+			// The regression: under the old per-row writes, b's `openIncidentId = null`
+			// was already persisted by the time a resolved. With the flush deferred, the
+			// database still lists b, so without this overlay a would see a live sibling
+			// that has in fact recovered.
+			const others = effectiveOtherStates({
+				persisted: [persistedRow("b")],
+				pending: [{ detectorKey: "b", openIncidentId: null }],
+				currentDetectorKey: "a",
+				incidentId: "inc_1",
+			})
+			expect.soft(others).toEqual([])
+		}
+		{
+			// counts a sibling that only attached during this tick
+			// Not in the database yet, so the raw query would miss it and the incident
+			// would resolve out from under a series that just joined it.
+			const others = effectiveOtherStates({
+				persisted: [],
+				pending: [
+					{
+						detectorKey: "b",
+						openIncidentId: "inc_1",
+						fingerprintHash: "fp_b",
+						lastSampleCount: 7,
+					},
+				],
+				currentDetectorKey: "a",
+				incidentId: "inc_1",
+			})
+			expect.soft(others).toEqual([{ detectorKey: "b", fingerprintHash: "fp_b", lastSampleCount: 7 }])
+		}
 	})
 })

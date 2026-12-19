@@ -57,119 +57,122 @@ const firstWidget = (document: Record<string, unknown>): Record<string, unknown>
 	return widget
 }
 
-describe("the migration chain", () => {
+it("the migration chain", () => {
 	// A one-time backfill upgraded v2 to v3. The chain stops at v2 and must
 	// stay contiguous from v1 so no document skips a migration.
-	it("is contiguous from 1", () => {
-		let expected = 1
-		for (const migration of DASHBOARD_MIGRATIONS) {
-			expect(migration.from).toBe(expected)
-			expect(migration.to).toBe(expected + 1)
-			expected = migration.to
-		}
-		expect(expected).toBeLessThanOrEqual(CURRENT_DASHBOARD_SCHEMA_VERSION)
-	})
+	// is contiguous from 1
+	let expected = 1
+	for (const migration of DASHBOARD_MIGRATIONS) {
+		expect.soft(migration.from).toBe(expected)
+		expect.soft(migration.to).toBe(expected + 1)
+		expected = migration.to
+	}
+	expect.soft(expected).toBeLessThanOrEqual(CURRENT_DASHBOARD_SCHEMA_VERSION)
 
 	// Run idempotence over the *loose* document too: a step that coerces is only
 	// idempotent if its output is already a member of the set it coerces into,
 	// and a clean fixture cannot tell the difference.
-	it("is idempotent at every step", () => {
-		for (const migration of DASHBOARD_MIGRATIONS) {
-			for (const fixture of [legacyDocument, looseDocument]) {
-				const once = migration.migrate(fixture)
-				expect(migration.migrate(once)).toEqual(once)
-			}
-		}
-	})
-
-	it("migrateToLatest is idempotent", () => {
+	// is idempotent at every step
+	for (const migration of DASHBOARD_MIGRATIONS) {
 		for (const fixture of [legacyDocument, looseDocument]) {
-			const once = migrateToLatest(fixture)
-			expect(migrateToLatest(once)).toEqual(once)
+			const once = migration.migrate(fixture)
+			expect.soft(migration.migrate(once)).toEqual(once)
 		}
-	})
+	}
 
-	it("turns a non-object payload into an empty current document instead of throwing", () => {
-		for (const payload of [null, undefined, 42, "nope", []]) {
-			expect(migrateToLatest(payload)).toEqual({ schemaVersion: CURRENT_DASHBOARD_SCHEMA_VERSION })
-		}
-	})
+	// migrateToLatest is idempotent
+	for (const fixture of [legacyDocument, looseDocument]) {
+		const once = migrateToLatest(fixture)
+		expect.soft(migrateToLatest(once)).toEqual(once)
+	}
+
+	// turns a non-object payload into an empty current document instead of throwing
+	for (const payload of [null, undefined, 42, "nope", []]) {
+		expect.soft(migrateToLatest(payload)).toEqual({ schemaVersion: CURRENT_DASHBOARD_SCHEMA_VERSION })
+	}
 })
 
 describe("the v1 -> v2 step", () => {
 	it("coerces each closed field to the value the old build already behaved as", () => {
-		const widget = firstWidget(migrateToLatest(looseDocument))
+		{
+			const widget = firstWidget(migrateToLatest(looseDocument))
 
-		expect(widget.visualization).toBe("chart")
+			expect.soft(widget.visualization).toBe("chart")
 
-		const dataSource = widget.dataSource
-		expect(dataSource).toMatchObject({
-			transform: {
-				reduceToValue: { field: "value", aggregate: "first" },
-				// `applyTransform` tests `=== "desc"`, so "descending" already sorted
-				// ascending — coercing to "asc" is what preserves the rendering.
-				sortBy: { field: "value", direction: "asc" },
-			},
-		})
-	})
-
-	it("leaves values that are already in the closed set alone", () => {
-		const widget = firstWidget(
-			migrateToLatest({
-				...legacyDocument,
-				widgets: [
-					{
-						...legacyDocument.widgets[0],
-						visualization: "heatmap",
-						dataSource: {
-							endpoint: "custom_query_builder_breakdown",
-							transform: {
-								reduceToValue: { field: "value", aggregate: "max" },
-								sortBy: { field: "value", direction: "desc" },
+			const dataSource = widget.dataSource
+			expect.soft(dataSource).toMatchObject({
+				transform: {
+					reduceToValue: { field: "value", aggregate: "first" },
+					// `applyTransform` tests `=== "desc"`, so "descending" already sorted
+					// ascending — coercing to "asc" is what preserves the rendering.
+					sortBy: { field: "value", direction: "asc" },
+				},
+			})
+		}
+		{
+			// leaves values that are already in the closed set alone
+			const widget = firstWidget(
+				migrateToLatest({
+					...legacyDocument,
+					widgets: [
+						{
+							...legacyDocument.widgets[0],
+							visualization: "heatmap",
+							dataSource: {
+								endpoint: "custom_query_builder_breakdown",
+								transform: {
+									reduceToValue: { field: "value", aggregate: "max" },
+									sortBy: { field: "value", direction: "desc" },
+								},
 							},
 						},
-					},
-				],
-			}),
-		)
+					],
+				}),
+			)
 
-		expect(widget.visualization).toBe("heatmap")
-		expect(widget.dataSource).toMatchObject({
-			transform: {
-				reduceToValue: { aggregate: "max" },
-				sortBy: { direction: "desc" },
-			},
-		})
-	})
+			expect.soft(widget.visualization).toBe("heatmap")
+			expect.soft(widget.dataSource).toMatchObject({
+				transform: {
+					reduceToValue: { aggregate: "max" },
+					sortBy: { direction: "desc" },
+				},
+			})
+		}
+		{
+			// carries params byte-for-byte rather than rewriting them
+			const widget = firstWidget(migrateToLatest(looseDocument))
+			const dataSource = widget.dataSource
+			if (typeof dataSource !== "object" || dataSource === null)
+				throw new Error("expected a dataSource")
 
-	it("carries params byte-for-byte rather than rewriting them", () => {
-		const widget = firstWidget(migrateToLatest(looseDocument))
-		const dataSource = widget.dataSource
-		if (typeof dataSource !== "object" || dataSource === null) throw new Error("expected a dataSource")
-
-		const [looseWidget] = looseDocument.widgets
-		assert.isDefined(looseWidget)
-		expect(dataSource).toHaveProperty("params", looseWidget.dataSource.params)
+			const [looseWidget] = looseDocument.widgets
+			assert.isDefined(looseWidget)
+			expect(dataSource).toHaveProperty("params", looseWidget.dataSource.params)
+		}
 	})
 
 	// The case that makes this migration more than a rename: `line`/`bar`/`area`
 	// are panel types v1 allowed to be stored in `visualization`, and folding
 	// them to "chart" without recording which one would turn every stored bar and
 	// area widget into a line chart.
-	it.each([
-		["line", "query-builder-line"],
-		["bar", "query-builder-bar"],
-		["area", "query-builder-area"],
-	])("folds the %s panel type into chart and preserves it as a chartId", (panel, chartId) => {
-		const widget = firstWidget(
-			migrateToLatest({
-				...legacyDocument,
-				widgets: [{ ...legacyDocument.widgets[0], visualization: panel, display: { title: "T" } }],
-			}),
-		)
+	it("folds panel types into chart and preserves their chart ids", () => {
+		for (const [panel, chartId] of [
+			["line", "query-builder-line"],
+			["bar", "query-builder-bar"],
+			["area", "query-builder-area"],
+		] as const) {
+			const widget = firstWidget(
+				migrateToLatest({
+					...legacyDocument,
+					widgets: [
+						{ ...legacyDocument.widgets[0], visualization: panel, display: { title: "T" } },
+					],
+				}),
+			)
 
-		expect(widget.visualization).toBe("chart")
-		expect(widget.display).toEqual({ title: "T", chartId })
+			expect.soft(widget.visualization, String(panel)).toBe("chart")
+			expect.soft(widget.display, String(panel)).toEqual({ title: "T", chartId })
+		}
 	})
 
 	it("never overwrites a chartId the widget already has", () => {
@@ -186,32 +189,28 @@ describe("the v1 -> v2 step", () => {
 			}),
 		)
 
-		expect(widget.display).toEqual({ chartId: "gradient-area" })
-	})
+		expect.soft(widget.display).toEqual({ chartId: "gradient-area" })
 
-	it("leaves a document whose widgets are not an array for decode to reject", () => {
+		// leaves a document whose widgets are not an array for decode to reject
 		const broken = { ...legacyDocument, widgets: "not an array" }
-		expect(migrateToLatest(broken).widgets).toBe("not an array")
-		expect(parse(broken)._tag).toBe("Rejected")
+		expect.soft(migrateToLatest(broken).widgets).toBe("not an array")
+		expect.soft(parse(broken)._tag).toBe("Rejected")
 	})
 })
 
-describe("detectSchemaVersion", () => {
-	it("reads an absent schemaVersion as version 1", () => {
-		expect(detectSchemaVersion(legacyDocument)).toBe(1)
-		expect(detectSchemaVersion({})).toBe(1)
-	})
+it("detectSchemaVersion", () => {
+	// reads an absent schemaVersion as version 1
+	expect.soft(detectSchemaVersion(legacyDocument)).toBe(1)
+	expect.soft(detectSchemaVersion({})).toBe(1)
 
-	it("reads a declared version", () => {
-		expect(detectSchemaVersion({ ...legacyDocument, schemaVersion: 2 })).toBe(2)
-	})
+	// reads a declared version
+	expect.soft(detectSchemaVersion({ ...legacyDocument, schemaVersion: 2 })).toBe(2)
 
-	it("falls back to 1 for a non-object, or a version this build does not know", () => {
-		expect(detectSchemaVersion(null)).toBe(1)
-		expect(detectSchemaVersion([])).toBe(1)
-		expect(detectSchemaVersion({ schemaVersion: "2" })).toBe(1)
-		expect(detectSchemaVersion({ schemaVersion: 99 })).toBe(1)
-	})
+	// falls back to 1 for a non-object, or a version this build does not know
+	expect.soft(detectSchemaVersion(null)).toBe(1)
+	expect.soft(detectSchemaVersion([])).toBe(1)
+	expect.soft(detectSchemaVersion({ schemaVersion: "2" })).toBe(1)
+	expect.soft(detectSchemaVersion({ schemaVersion: 99 })).toBe(1)
 })
 
 describe("migrateToLatest with a document from a newer build", () => {
@@ -223,14 +222,13 @@ describe("migrateToLatest with a document from a newer build", () => {
 	const fromTheFuture = { ...legacyDocument, schemaVersion: 99, widgets: [] }
 
 	it("returns it untouched rather than restamping it downward", () => {
-		expect(migrateToLatest(fromTheFuture)).toEqual(fromTheFuture)
-	})
+		expect.soft(migrateToLatest(fromTheFuture)).toEqual(fromTheFuture)
 
-	// `migrateToLatest` stamps the version it actually REACHED, which is where the
-	// chain ends (2), not the current version (3).
-	it("stamps the version the chain actually reached", () => {
+		// `migrateToLatest` stamps the version it actually REACHED, which is where the
+		// chain ends (2), not the current version (3).
+		// stamps the version the chain actually reached
 		const chainEnd = DASHBOARD_MIGRATIONS[DASHBOARD_MIGRATIONS.length - 1]?.to ?? 1
-		expect(migrateToLatest(legacyDocument).schemaVersion).toBe(chainEnd)
+		expect.soft(migrateToLatest(legacyDocument).schemaVersion).toBe(chainEnd)
 	})
 })
 
@@ -294,9 +292,9 @@ describe("the v1 -> v2 step recurses into display.sparkline.dataSource", () => {
 		],
 	}
 
-	it("closes the sparkline's open transform values", () => {
+	it("closes the sparkline's open transform values and is idempotent on the sparkline too", () => {
 		const display = firstWidget(migrateToLatest(sparklineDocument)).display
-		expect(display).toMatchObject({
+		expect.soft(display).toMatchObject({
 			sparkline: {
 				dataSource: {
 					transform: {
@@ -306,12 +304,10 @@ describe("the v1 -> v2 step recurses into display.sparkline.dataSource", () => {
 				},
 			},
 		})
-	})
 
-	it("is idempotent on the sparkline too", () => {
 		for (const migration of DASHBOARD_MIGRATIONS) {
 			const once = migration.migrate(sparklineDocument)
-			expect(migration.migrate(once)).toEqual(once)
+			expect.soft(migration.migrate(once)).toEqual(once)
 		}
 	})
 })

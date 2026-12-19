@@ -118,448 +118,440 @@ const spawnFailure = (message: string, cause: unknown): SandboxError =>
 describe("the sandbox tools", () => {
 	it.effect("renders grep matches and passes the search options through", () =>
 		Effect.gen(function* () {
-			const seen: unknown[] = []
-			const result = yield* call(
-				"sandbox_grep",
-				{
-					repository: "octo/shop",
-					pattern: "card declined",
-					glob: "*.ts",
-					case_sensitive: false,
-					context_lines: 9,
-				},
-				{
-					grep: (_org, target, options) => {
-						seen.push(target, options)
-						return Effect.succeed(ok("src/checkout.ts:2:throw new Error('card declined')"))
+			{
+				const seen: unknown[] = []
+				const result = yield* call(
+					"sandbox_grep",
+					{
+						repository: "octo/shop",
+						pattern: "card declined",
+						glob: "*.ts",
+						case_sensitive: false,
+						context_lines: 9,
 					},
-				},
-			)
-			assert.include(result.text, "src/checkout.ts:2:")
-			assert.include(result.text, "## Sandbox grep: `card declined`")
-			assert.deepStrictEqual(seen[0], { repository: "octo/shop", ref: undefined })
-			assert.deepStrictEqual(seen[1], {
-				pattern: "card declined",
-				path: undefined,
-				glob: "*.ts",
-				caseSensitive: false,
-				// Clamped to the documented maximum rather than passed through.
-				contextLines: 5,
-			})
-			const output = Schema.decodeUnknownSync(SandboxGrepOutput)(result.structured)
-			assert.deepStrictEqual(output.lines, ["src/checkout.ts:2:throw new Error('card declined')"])
-		}),
-	)
-
-	it.effect("says so when nothing matched, and surfaces git's own errors", () =>
-		Effect.gen(function* () {
-			const none = yield* call(
-				"sandbox_grep",
-				{ repository: "octo/shop", pattern: "nothing" },
-				{ grep: () => Effect.succeed(ok("", 1)) },
-			)
-			assert.include(none.text, "No matches.")
-			const broken = yield* failure(
-				"sandbox_grep",
-				{ repository: "octo/shop", pattern: "x" },
-				{ grep: () => Effect.succeed(ok("", 129, "unknown option")) },
-			)
-			assert.include(invalidInput(broken, undefined), "unknown option")
-		}),
-	)
-
-	it.effect("explains a pattern git grep cannot compile against the pattern parameter", () =>
-		Effect.gen(function* () {
-			const error = yield* failure(
-				"sandbox_grep",
-				{ repository: "octo/shop", pattern: "items[" },
-				{
-					grep: (_org, _target, options) =>
-						Effect.succeed(
-							ok(
-								"",
-								128,
-								`fatal: command line, '${options.pattern}': Unmatched [, [^, [:, [., or [=`,
-							),
-						),
-				},
-			)
-			const message = invalidInput(error, "pattern")
-			// Not a parenthesis problem, so the pattern went to git as sent and git's error stands.
-			assert.include(message, "'items[': Unmatched [")
-			assert.include(message, "POSIX extended regex")
-			assert.include(message, "escape")
-		}),
-	)
-
-	it.effect("searches unpaired parentheses as literal text, and says what it searched", () =>
-		Effect.gen(function* () {
-			const sent: string[] = []
-			const grep: RepoSandboxServiceApi["grep"] = (_org, _target, options) => {
-				sent.push(options.pattern)
-				return Effect.succeed(ok("src/api.ts:4:const res = await fetch(url)"))
+					{
+						grep: (_org, target, options) => {
+							seen.push(target, options)
+							return Effect.succeed(ok("src/checkout.ts:2:throw new Error('card declined')"))
+						},
+					},
+				)
+				assert.include(result.text, "src/checkout.ts:2:")
+				assert.include(result.text, "## Sandbox grep: `card declined`")
+				assert.deepStrictEqual(seen[0], { repository: "octo/shop", ref: undefined })
+				assert.deepStrictEqual(seen[1], {
+					pattern: "card declined",
+					path: undefined,
+					glob: "*.ts",
+					caseSensitive: false,
+					// Clamped to the documented maximum rather than passed through.
+					contextLines: 5,
+				})
+				const output = Schema.decodeUnknownSync(SandboxGrepOutput)(result.structured)
+				assert.deepStrictEqual(output.lines, ["src/checkout.ts:2:throw new Error('card declined')"])
 			}
-			const result = yield* call(
-				"sandbox_grep",
-				{ repository: "octo/shop", pattern: "withSpan|fetch(" },
-				{ grep },
-			)
-			assert.include(result.text, "src/api.ts:4:")
-			assert.include(result.text, "## Sandbox grep: `withSpan|fetch(`")
-			assert.include(result.text, "Note: The pattern's parentheses do not balance")
-			assert.include(result.text, "`withSpan|fetch\\(`")
-			const output = Schema.decodeUnknownSync(SandboxGrepOutput)(result.structured)
-			assert.strictEqual(output.pattern, "withSpan|fetch(")
-			assert.strictEqual(output.searchedPattern, "withSpan|fetch\\(")
-			// Only the parentheses with no partner: a real group and an escaped one are kept.
-			yield* call("sandbox_grep", { repository: "octo/shop", pattern: "(get|set)Item(" }, { grep })
-			yield* call("sandbox_grep", { repository: "octo/shop", pattern: "it(|test(|run\\(" }, { grep })
-			yield* call("sandbox_grep", { repository: "octo/shop", pattern: "done)" }, { grep })
-			yield* call("sandbox_grep", { repository: "octo/shop", pattern: "[^)]call(" }, { grep })
-			assert.deepStrictEqual(sent, [
-				"withSpan|fetch\\(",
-				"(get|set)Item\\(",
-				"it\\(|test\\(|run\\(",
-				"done\\)",
-				"[^)]call\\(",
-			])
+			{
+				// says so when nothing matched, and surfaces git's own errors
+				const none = yield* call(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "nothing" },
+					{ grep: () => Effect.succeed(ok("", 1)) },
+				)
+				assert.include(none.text, "No matches.")
+				const broken = yield* failure(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "x" },
+					{ grep: () => Effect.succeed(ok("", 129, "unknown option")) },
+				)
+				assert.include(invalidInput(broken, undefined), "unknown option")
+			}
+			{
+				// explains a pattern git grep cannot compile against the pattern parameter
+				const error = yield* failure(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "items[" },
+					{
+						grep: (_org, _target, options) =>
+							Effect.succeed(
+								ok(
+									"",
+									128,
+									`fatal: command line, '${options.pattern}': Unmatched [, [^, [:, [., or [=`,
+								),
+							),
+					},
+				)
+				const message = invalidInput(error, "pattern")
+				// Not a parenthesis problem, so the pattern went to git as sent and git's error stands.
+				assert.include(message, "'items[': Unmatched [")
+				assert.include(message, "POSIX extended regex")
+				assert.include(message, "escape")
+			}
+			{
+				// searches unpaired parentheses as literal text, and says what it searched
+				const sent: string[] = []
+				const grep: RepoSandboxServiceApi["grep"] = (_org, _target, options) => {
+					sent.push(options.pattern)
+					return Effect.succeed(ok("src/api.ts:4:const res = await fetch(url)"))
+				}
+				const result = yield* call(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "withSpan|fetch(" },
+					{ grep },
+				)
+				assert.include(result.text, "src/api.ts:4:")
+				assert.include(result.text, "## Sandbox grep: `withSpan|fetch(`")
+				assert.include(result.text, "Note: The pattern's parentheses do not balance")
+				assert.include(result.text, "`withSpan|fetch\\(`")
+				const output = Schema.decodeUnknownSync(SandboxGrepOutput)(result.structured)
+				assert.strictEqual(output.pattern, "withSpan|fetch(")
+				assert.strictEqual(output.searchedPattern, "withSpan|fetch\\(")
+				// Only the parentheses with no partner: a real group and an escaped one are kept.
+				yield* call("sandbox_grep", { repository: "octo/shop", pattern: "(get|set)Item(" }, { grep })
+				yield* call(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "it(|test(|run\\(" },
+					{ grep },
+				)
+				yield* call("sandbox_grep", { repository: "octo/shop", pattern: "done)" }, { grep })
+				yield* call("sandbox_grep", { repository: "octo/shop", pattern: "[^)]call(" }, { grep })
+				assert.deepStrictEqual(sent, [
+					"withSpan|fetch\\(",
+					"(get|set)Item\\(",
+					"it\\(|test\\(|run\\(",
+					"done\\)",
+					"[^)]call\\(",
+				])
+			}
 		}),
 	)
 
 	it.effect("passes a pattern whose groups balance to git exactly as sent", () =>
 		Effect.gen(function* () {
-			const sent: string[] = []
-			const grep: RepoSandboxServiceApi["grep"] = (_org, _target, options) => {
-				sent.push(options.pattern)
-				return Effect.succeed(ok("src/a.ts:1:x"))
+			{
+				const sent: string[] = []
+				const grep: RepoSandboxServiceApi["grep"] = (_org, _target, options) => {
+					sent.push(options.pattern)
+					return Effect.succeed(ok("src/a.ts:1:x"))
+				}
+				const patterns = [
+					"(foo|bar)baz",
+					"handle\\(event\\)",
+					"((a|b)c)+",
+					"[()]x",
+					"[]()]x",
+					"[[:alpha:](]+",
+					"a\\\\(b)",
+					"()",
+				]
+				const results = yield* Effect.forEach(patterns, (pattern) =>
+					call("sandbox_grep", { repository: "octo/shop", pattern }, { grep }),
+				)
+				assert.deepStrictEqual(sent, patterns)
+				assert.notInclude(
+					Arr.join(
+						Arr.map(results, (result) => result.text),
+						"\n",
+					),
+					"Note:",
+				)
+				const output = Schema.decodeUnknownSync(SandboxGrepOutput)(results[0]?.structured)
+				assert.notProperty(output, "searchedPattern")
 			}
-			const patterns = [
-				"(foo|bar)baz",
-				"handle\\(event\\)",
-				"((a|b)c)+",
-				"[()]x",
-				"[]()]x",
-				"[[:alpha:](]+",
-				"a\\\\(b)",
-				"()",
-			]
-			const results = yield* Effect.forEach(patterns, (pattern) =>
-				call("sandbox_grep", { repository: "octo/shop", pattern }, { grep }),
-			)
-			assert.deepStrictEqual(sent, patterns)
-			assert.notInclude(
-				Arr.join(
-					Arr.map(results, (result) => result.text),
-					"\n",
-				),
-				"Note:",
-			)
-			const output = Schema.decodeUnknownSync(SandboxGrepOutput)(results[0]?.structured)
-			assert.notProperty(output, "searchedPattern")
-		}),
-	)
-
-	it.effect("caps grep output and says how much there was", () =>
-		Effect.gen(function* () {
-			const lines = Array.from({ length: 250 }, (_, index) => `src/a.ts:${index + 1}:x`)
-			const result = yield* call(
-				"sandbox_grep",
-				{ repository: "octo/shop", pattern: "x" },
-				{ grep: () => Effect.succeed(ok(Arr.join(lines, "\n"))) },
-			)
-			assert.include(result.text, "Showing 200 of 250 lines.")
-			assert.notInclude(result.text, "src/a.ts:201:x")
-		}),
-	)
-
-	it.effect("numbers the read range and reports the file's length", () =>
-		Effect.gen(function* () {
-			const result = yield* call(
-				"sandbox_read_file",
-				{ repository: "octo/shop", path: "src/checkout.ts", start_line: 2, end_line: 3 },
-				{ readFile: () => Effect.succeed(ok("2: two\n3: three\n__MAPLE_TOTAL_LINES__ 10\n")) },
-			)
-			assert.include(result.text, "Lines: 2-3/10 · truncated")
-			assert.include(result.text, "2: two\n3: three")
-			assert.notInclude(result.text, "__MAPLE_TOTAL_LINES__")
-			// The rest of the file is one typed call away.
-			assert.include(
-				result.text,
-				'sandbox_read_file repository="octo/shop" path="src/checkout.ts" start_line=4',
-			)
-			const output = Schema.decodeUnknownSync(SandboxReadFileOutput)(result.structured)
-			assert.strictEqual(output.totalLines, 10)
-		}),
-	)
-
-	it.effect("reports an inverted line range and an unreadable file against the parameter to fix", () =>
-		Effect.gen(function* () {
-			const never = () => Effect.die("the tool should have refused before calling the service")
-			const inverted = yield* failure(
-				"sandbox_read_file",
-				{ repository: "octo/shop", path: "src/a.ts", start_line: 20, end_line: 10 },
-				{ readFile: never },
-			)
-			assert.include(
-				invalidInput(inverted, "end_line"),
-				"end_line must be greater than or equal to start_line",
-			)
-			const missing = yield* failure(
-				"sandbox_read_file",
-				{ repository: "octo/shop", path: "src/gone.ts" },
-				{ readFile: () => Effect.succeed(ok("", 2, "awk: cannot open src/gone.ts")) },
-			)
-			assert.include(invalidInput(missing, "path"), "No readable file 'src/gone.ts' at that ref")
-		}),
-	)
-
-	it.effect("names the tracked files that share a missed file's name", () =>
-		Effect.gen(function* () {
-			const missing = yield* failure(
-				"sandbox_read_file",
-				{ repository: "octo/shop", path: "packages/db/AGENTS.md", ref: "abc123" },
-				{
-					readFile: () =>
-						Effect.succeed(
-							ok(
-								"__MAPLE_SAME_NAME__ AGENTS.md\n__MAPLE_SAME_NAME__ apps/web/AGENTS.md\n__MAPLE_SAME_NAME_TOTAL__ 11\n",
-								1,
-								"'packages/db/AGENTS.md' is not a tracked file at this commit",
+			{
+				// caps grep output and says how much there was
+				const lines = Array.from({ length: 250 }, (_, index) => `src/a.ts:${index + 1}:x`)
+				const result = yield* call(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "x" },
+					{ grep: () => Effect.succeed(ok(Arr.join(lines, "\n"))) },
+				)
+				assert.include(result.text, "Showing 200 of 250 lines.")
+				assert.notInclude(result.text, "src/a.ts:201:x")
+			}
+			{
+				// numbers the read range and reports the file's length
+				const result = yield* call(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "src/checkout.ts", start_line: 2, end_line: 3 },
+					{ readFile: () => Effect.succeed(ok("2: two\n3: three\n__MAPLE_TOTAL_LINES__ 10\n")) },
+				)
+				assert.include(result.text, "Lines: 2-3/10 · truncated")
+				assert.include(result.text, "2: two\n3: three")
+				assert.notInclude(result.text, "__MAPLE_TOTAL_LINES__")
+				// The rest of the file is one typed call away.
+				assert.include(
+					result.text,
+					'sandbox_read_file repository="octo/shop" path="src/checkout.ts" start_line=4',
+				)
+				const output = Schema.decodeUnknownSync(SandboxReadFileOutput)(result.structured)
+				assert.strictEqual(output.totalLines, 10)
+			}
+			{
+				// reports an inverted line range and an unreadable file against the parameter to fix
+				const never = () => Effect.die("the tool should have refused before calling the service")
+				const inverted = yield* failure(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "src/a.ts", start_line: 20, end_line: 10 },
+					{ readFile: never },
+				)
+				assert.include(
+					invalidInput(inverted, "end_line"),
+					"end_line must be greater than or equal to start_line",
+				)
+				const missing = yield* failure(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "src/gone.ts" },
+					{ readFile: () => Effect.succeed(ok("", 2, "awk: cannot open src/gone.ts")) },
+				)
+				assert.include(invalidInput(missing, "path"), "No readable file 'src/gone.ts' at that ref")
+			}
+			{
+				// names the tracked files that share a missed file's name
+				const missing = yield* failure(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "packages/db/AGENTS.md", ref: "abc123" },
+					{
+						readFile: () =>
+							Effect.succeed(
+								ok(
+									"__MAPLE_SAME_NAME__ AGENTS.md\n__MAPLE_SAME_NAME__ apps/web/AGENTS.md\n__MAPLE_SAME_NAME_TOTAL__ 11\n",
+									1,
+									"'packages/db/AGENTS.md' is not a tracked file at this commit",
+								),
 							),
-						),
-				},
-			)
-			const message = invalidInput(missing, "path")
-			assert.include(message, "No file 'packages/db/AGENTS.md' at ref 'abc123'.")
-			assert.include(
-				message,
-				"Tracked files named 'AGENTS.md': AGENTS.md, apps/web/AGENTS.md and 9 more",
-			)
-			assert.notInclude(message, "directory does not exist")
+					},
+				)
+				const message = invalidInput(missing, "path")
+				assert.include(message, "No file 'packages/db/AGENTS.md' at ref 'abc123'.")
+				assert.include(
+					message,
+					"Tracked files named 'AGENTS.md': AGENTS.md, apps/web/AGENTS.md and 9 more",
+				)
+				assert.notInclude(message, "directory does not exist")
+			}
 		}),
 	)
 
 	it.effect("says when no file has the name, where the path stops, and which commit it read", () =>
 		Effect.gen(function* () {
-			const read = (params: SandboxToolParams, stdout: string) =>
-				failure("sandbox_read_file", params, { readFile: () => Effect.succeed(ok(stdout, 1, "")) })
-			const path = "apps/api/src/billing/provider-http.ts"
-			const none = yield* read(
-				{ repository: "octo/shop", path },
-				"__MAPLE_NEAREST_DIR__ apps/api/src\n__MAPLE_SAME_NAME_TOTAL__ 0\n",
-			)
-			const message = invalidInput(none, "path")
-			assert.include(message, `No file '${path}' at the repository's tracked branch.`)
-			assert.include(message, "No tracked file is named 'provider-http.ts' anywhere")
-			assert.include(message, "the deepest one that does is 'apps/api/src'")
-			// The usual cause: a file the pull request adds, read without the head as `ref`.
-			assert.include(message, "No `ref` was passed")
-			const rootless = yield* read(
-				{ repository: "octo/shop", path: "docs/CLAUDE.md", ref: "abc123" },
-				"__MAPLE_NEAREST_DIR__ .\n__MAPLE_SAME_NAME_TOTAL__ 0\n",
-			)
-			assert.include(invalidInput(rootless, "path"), "the deepest one that does is the repository root")
-			const directory = yield* read(
-				{ repository: "octo/shop", path: "src" },
-				"__MAPLE_IS_DIRECTORY__\n",
-			)
-			assert.include(invalidInput(directory, "path"), "'src' is a directory, not a file")
-		}),
-	)
-
-	it.effect("refuses paths that leave the repository before touching the sandbox", () =>
-		Effect.gen(function* () {
-			const read = yield* failure(
-				"sandbox_read_file",
-				{ repository: "octo/shop", path: "../secrets" },
-				{},
-			)
-			invalidInput(read, "path")
-			const exec = yield* failure(
-				"sandbox_exec",
-				{ repository: "octo/shop", command: "/bin/sh", args: [] },
-				{},
-			)
-			invalidInput(exec, "command")
-		}),
-	)
-
-	it.effect("renders exec output and turns a contract failure into a tool error the model can act on", () =>
-		Effect.gen(function* () {
-			const result = yield* call(
-				"sandbox_exec",
-				{ repository: "octo/shop", command: "wc", args: ["-l", "README.md"] },
-				{ exec: () => Effect.succeed(ok("3 README.md\n")) },
-			)
-			assert.include(result.text, "3 README.md")
-			const output = Schema.decodeUnknownSync(SandboxExecOutput)(result.structured)
-			assert.deepStrictEqual(output.args, ["-l", "README.md"])
-			const error = yield* failure(
-				"sandbox_exec",
-				{ repository: "octo/shop", command: "cat", args: ["big"] },
-				{
-					exec: () =>
-						Effect.fail(
-							new SandboxOutputLimitError({
-								implementation,
-								stream: "stdout",
-								limit: 49152,
-								observed: 100000,
-							}),
-						),
-				},
-			)
-			assert.include(invalidInput(error, undefined), "exceeded 48 KiB")
-		}),
-	)
-
-	it.effect("reads a clone still running as not ready, with a retry hint", () =>
-		Effect.gen(function* () {
-			const error = yield* failure(
-				"sandbox_grep",
-				{ repository: "octo/shop", pattern: "x" },
-				{
-					grep: () =>
-						Effect.fail(
-							spawnFailure(
-								"The checkout of octo/shop at abc is still being cloned after 90s. The clone continues in the background: gather other evidence first and come back to this repository later rather than calling again immediately.",
-								new SandboxRunCheckoutPending({ message: "still preparing" }),
+			{
+				const read = (params: SandboxToolParams, stdout: string) =>
+					failure("sandbox_read_file", params, {
+						readFile: () => Effect.succeed(ok(stdout, 1, "")),
+					})
+				const path = "apps/api/src/billing/provider-http.ts"
+				const none = yield* read(
+					{ repository: "octo/shop", path },
+					"__MAPLE_NEAREST_DIR__ apps/api/src\n__MAPLE_SAME_NAME_TOTAL__ 0\n",
+				)
+				const message = invalidInput(none, "path")
+				assert.include(message, `No file '${path}' at the repository's tracked branch.`)
+				assert.include(message, "No tracked file is named 'provider-http.ts' anywhere")
+				assert.include(message, "the deepest one that does is 'apps/api/src'")
+				// The usual cause: a file the pull request adds, read without the head as `ref`.
+				assert.include(message, "No `ref` was passed")
+				const rootless = yield* read(
+					{ repository: "octo/shop", path: "docs/CLAUDE.md", ref: "abc123" },
+					"__MAPLE_NEAREST_DIR__ .\n__MAPLE_SAME_NAME_TOTAL__ 0\n",
+				)
+				assert.include(
+					invalidInput(rootless, "path"),
+					"the deepest one that does is the repository root",
+				)
+				const directory = yield* read(
+					{ repository: "octo/shop", path: "src" },
+					"__MAPLE_IS_DIRECTORY__\n",
+				)
+				assert.include(invalidInput(directory, "path"), "'src' is a directory, not a file")
+			}
+			{
+				// refuses paths that leave the repository before touching the sandbox
+				const read = yield* failure(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "../secrets" },
+					{},
+				)
+				invalidInput(read, "path")
+				const exec = yield* failure(
+					"sandbox_exec",
+					{ repository: "octo/shop", command: "/bin/sh", args: [] },
+					{},
+				)
+				invalidInput(exec, "command")
+			}
+			{
+				// renders exec output and turns a contract failure into a tool error the model can act on
+				const result = yield* call(
+					"sandbox_exec",
+					{ repository: "octo/shop", command: "wc", args: ["-l", "README.md"] },
+					{ exec: () => Effect.succeed(ok("3 README.md\n")) },
+				)
+				assert.include(result.text, "3 README.md")
+				const output = Schema.decodeUnknownSync(SandboxExecOutput)(result.structured)
+				assert.deepStrictEqual(output.args, ["-l", "README.md"])
+				const error = yield* failure(
+					"sandbox_exec",
+					{ repository: "octo/shop", command: "cat", args: ["big"] },
+					{
+						exec: () =>
+							Effect.fail(
+								new SandboxOutputLimitError({
+									implementation,
+									stream: "stdout",
+									limit: 49152,
+									observed: 100000,
+								}),
 							),
-						),
-				},
-			)
-			assert.strictEqual(error._tag, "@maple/mcp/errors/McpNotReadyError")
-			if (error._tag === "@maple/mcp/errors/McpNotReadyError") {
-				assert.isAbove(error.retryAfterSeconds, 0)
-				assert.include(error.message, "gather other evidence first")
+					},
+				)
+				assert.include(invalidInput(error, undefined), "exceeded 48 KiB")
+			}
+			{
+				// reads a clone still running as not ready, with a retry hint
+				const error = yield* failure(
+					"sandbox_grep",
+					{ repository: "octo/shop", pattern: "x" },
+					{
+						grep: () =>
+							Effect.fail(
+								spawnFailure(
+									"The checkout of octo/shop at abc is still being cloned after 90s. The clone continues in the background: gather other evidence first and come back to this repository later rather than calling again immediately.",
+									new SandboxRunCheckoutPending({ message: "still preparing" }),
+								),
+							),
+					},
+				)
+				assert.strictEqual(error._tag, "@maple/mcp/errors/McpNotReadyError")
+				if (error._tag === "@maple/mcp/errors/McpNotReadyError") {
+					assert.isAbove(error.retryAfterSeconds, 0)
+					assert.include(error.message, "gather other evidence first")
+				}
 			}
 		}),
 	)
 
 	it.effect("maps the checkout's VCS failures by tag", () =>
 		Effect.gen(function* () {
-			const failWith = (cause: unknown) => ({
-				listFiles: () => Effect.fail(spawnFailure("resolve failed", cause)),
-			})
-			const repo = yield* failure(
-				"sandbox_list_files",
-				{ repository: "octo/nope" },
-				failWith(
-					new VcsSourceRepositoryNotFoundError({
-						repository: "octo/nope",
-						message:
-							"Repository 'octo/nope' is not connected to this Maple organization. Call list_source_repositories to see the available repositories.",
-					}),
-				),
-			)
-			assert.include(invalidInput(repo, "repository"), "list_source_repositories")
-			const ref = yield* failure(
-				"sandbox_list_files",
-				{ repository: "octo/shop", ref: "1.2.3" },
-				failWith(
-					new VcsSourceRefNotFoundError({
-						repository: "octo/shop",
-						ref: "1.2.3",
-						message:
-							"No ref '1.2.3' exists in 'octo/shop'. A service version string is not a git ref.",
-					}),
-				),
-			)
-			assert.include(invalidInput(ref, "ref"), "No ref '1.2.3'")
-			const app = yield* failure(
-				"sandbox_list_files",
-				{ repository: "octo/shop" },
-				failWith(
-					new IntegrationsUpstreamError({
-						message:
-							"GitHub App is not configured (set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY)",
-					}),
-				),
-			)
-			assert.strictEqual(app._tag, "@maple/mcp/errors/McpUnavailableError")
-			if (app._tag === "@maple/mcp/errors/McpUnavailableError") {
-				assert.strictEqual(app.capability, "github_app")
-				assert.notInclude(app.message, "GITHUB_APP_ID")
-			}
-		}),
-	)
-
-	it.effect("validates the trimmed value, because that is the one the service receives", () =>
-		Effect.gen(function* () {
-			const never = () => Effect.die("the tool should have refused before calling the service")
-			// Untrimmed, `" ../etc"` splits into `[" ..", "etc"]`, so a check that runs
-			// before the trim sees no traversal segment while git sees one.
-			for (const [tool, params] of [
-				["sandbox_grep", { repository: "octo/shop", pattern: "x", path: " ../etc" }],
-				["sandbox_grep", { repository: "octo/shop", pattern: "x", path: " /etc" }],
-				["sandbox_list_files", { repository: "octo/shop", path: " ../etc" }],
-				["sandbox_read_file", { repository: "octo/shop", path: " ../etc" }],
-				["sandbox_exec", { repository: "octo/shop", command: "wc", cwd: " ../etc" }],
-			] satisfies Array<[string, SandboxToolParams]>) {
-				const error = yield* failure(tool, params, {
-					grep: never,
-					listFiles: never,
-					readFile: never,
-					exec: never,
+			{
+				const failWith = (cause: unknown) => ({
+					listFiles: () => Effect.fail(spawnFailure("resolve failed", cause)),
 				})
-				assert.include(
-					invalidInput(error, tool === "sandbox_exec" ? "cwd" : "path"),
-					"repository-relative",
+				const repo = yield* failure(
+					"sandbox_list_files",
+					{ repository: "octo/nope" },
+					failWith(
+						new VcsSourceRepositoryNotFoundError({
+							repository: "octo/nope",
+							message:
+								"Repository 'octo/nope' is not connected to this Maple organization. Call list_source_repositories to see the available repositories.",
+						}),
+					),
 				)
+				assert.include(invalidInput(repo, "repository"), "list_source_repositories")
+				const ref = yield* failure(
+					"sandbox_list_files",
+					{ repository: "octo/shop", ref: "1.2.3" },
+					failWith(
+						new VcsSourceRefNotFoundError({
+							repository: "octo/shop",
+							ref: "1.2.3",
+							message:
+								"No ref '1.2.3' exists in 'octo/shop'. A service version string is not a git ref.",
+						}),
+					),
+				)
+				assert.include(invalidInput(ref, "ref"), "No ref '1.2.3'")
+				const app = yield* failure(
+					"sandbox_list_files",
+					{ repository: "octo/shop" },
+					failWith(
+						new IntegrationsUpstreamError({
+							message:
+								"GitHub App is not configured (set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY)",
+						}),
+					),
+				)
+				assert.strictEqual(app._tag, "@maple/mcp/errors/McpUnavailableError")
+				if (app._tag === "@maple/mcp/errors/McpUnavailableError") {
+					assert.strictEqual(app.capability, "github_app")
+					assert.notInclude(app.message, "GITHUB_APP_ID")
+				}
 			}
-		}),
-	)
-
-	it.effect("refuses a ref outside git's grammar on every tool, grep included", () =>
-		Effect.gen(function* () {
-			const never = () => Effect.die("the tool should have refused before calling the service")
-			// A `..` in a ref is normalised away in the provider URL and would walk an
-			// installation-wide credential onto a repository the org never connected.
-			for (const [tool, params] of [
-				["sandbox_grep", { repository: "octo/shop", pattern: "x", ref: "main/../../other/x" }],
-				["sandbox_list_files", { repository: "octo/shop", ref: "main/../../other/x" }],
-				["sandbox_read_file", { repository: "octo/shop", path: "a.ts", ref: "main/../../other/x" }],
-				["sandbox_exec", { repository: "octo/shop", command: "wc", ref: "main/../../other/x" }],
-			] satisfies Array<[string, SandboxToolParams]>) {
-				const error = yield* failure(tool, params, {
-					grep: never,
-					listFiles: never,
-					readFile: never,
-					exec: never,
-				})
-				assert.include(invalidInput(error, "ref"), "branch, tag, or commit SHA")
+			{
+				// validates the trimmed value, because that is the one the service receives
+				const never = () => Effect.die("the tool should have refused before calling the service")
+				// Untrimmed, `" ../etc"` splits into `[" ..", "etc"]`, so a check that runs
+				// before the trim sees no traversal segment while git sees one.
+				for (const [tool, params] of [
+					["sandbox_grep", { repository: "octo/shop", pattern: "x", path: " ../etc" }],
+					["sandbox_grep", { repository: "octo/shop", pattern: "x", path: " /etc" }],
+					["sandbox_list_files", { repository: "octo/shop", path: " ../etc" }],
+					["sandbox_read_file", { repository: "octo/shop", path: " ../etc" }],
+					["sandbox_exec", { repository: "octo/shop", command: "wc", cwd: " ../etc" }],
+				] satisfies Array<[string, SandboxToolParams]>) {
+					const error = yield* failure(tool, params, {
+						grep: never,
+						listFiles: never,
+						readFile: never,
+						exec: never,
+					})
+					assert.include(
+						invalidInput(error, tool === "sandbox_exec" ? "cwd" : "path"),
+						"repository-relative",
+					)
+				}
 			}
-		}),
-	)
-
-	it.effect("lists files sorted, with the structured output", () =>
-		Effect.gen(function* () {
-			const result = yield* call(
-				"sandbox_list_files",
-				{ repository: "octo/shop", path: "src" },
-				{ listFiles: () => Effect.succeed(ok("src/b.ts\nsrc/a.ts\n")) },
-			)
-			assert.include(result.text, "- src/a.ts\n- src/b.ts")
-			const output = Schema.decodeUnknownSync(SandboxListFilesOutput)(result.structured)
-			assert.deepStrictEqual(output.files, ["src/a.ts", "src/b.ts"])
-		}),
-	)
-
-	it.effect("keeps blank lines in a file read, so the numbering matches the reported range", () =>
-		Effect.gen(function* () {
-			const result = yield* call(
-				"sandbox_read_file",
-				{ repository: "octo/shop", path: "src/a.ts", start_line: 1, end_line: 4 },
-				{
-					readFile: () =>
-						Effect.succeed(
-							ok("1: const a = 1\n2: \n3: \n4: const b = 2\n__MAPLE_TOTAL_LINES__ 4\n"),
-						),
-				},
-			)
-			assert.include(result.text, "2: ")
-			assert.include(result.text, "3: ")
-			assert.include(result.text, "4: const b = 2")
+			{
+				// refuses a ref outside git's grammar on every tool, grep included
+				const never = () => Effect.die("the tool should have refused before calling the service")
+				// A `..` in a ref is normalised away in the provider URL and would walk an
+				// installation-wide credential onto a repository the org never connected.
+				for (const [tool, params] of [
+					["sandbox_grep", { repository: "octo/shop", pattern: "x", ref: "main/../../other/x" }],
+					["sandbox_list_files", { repository: "octo/shop", ref: "main/../../other/x" }],
+					[
+						"sandbox_read_file",
+						{ repository: "octo/shop", path: "a.ts", ref: "main/../../other/x" },
+					],
+					["sandbox_exec", { repository: "octo/shop", command: "wc", ref: "main/../../other/x" }],
+				] satisfies Array<[string, SandboxToolParams]>) {
+					const error = yield* failure(tool, params, {
+						grep: never,
+						listFiles: never,
+						readFile: never,
+						exec: never,
+					})
+					assert.include(invalidInput(error, "ref"), "branch, tag, or commit SHA")
+				}
+			}
+			{
+				// lists files sorted, with the structured output
+				const result = yield* call(
+					"sandbox_list_files",
+					{ repository: "octo/shop", path: "src" },
+					{ listFiles: () => Effect.succeed(ok("src/b.ts\nsrc/a.ts\n")) },
+				)
+				assert.include(result.text, "- src/a.ts\n- src/b.ts")
+				const output = Schema.decodeUnknownSync(SandboxListFilesOutput)(result.structured)
+				assert.deepStrictEqual(output.files, ["src/a.ts", "src/b.ts"])
+			}
+			{
+				// keeps blank lines in a file read, so the numbering matches the reported range
+				const result = yield* call(
+					"sandbox_read_file",
+					{ repository: "octo/shop", path: "src/a.ts", start_line: 1, end_line: 4 },
+					{
+						readFile: () =>
+							Effect.succeed(
+								ok("1: const a = 1\n2: \n3: \n4: const b = 2\n__MAPLE_TOTAL_LINES__ 4\n"),
+							),
+					},
+				)
+				assert.include(result.text, "2: ")
+				assert.include(result.text, "3: ")
+				assert.include(result.text, "4: const b = 2")
+			}
 		}),
 	)
 

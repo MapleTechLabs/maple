@@ -141,8 +141,8 @@ describe("connect panel scene", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a member copies the public key, and sees no private key field", () =>
-		expect(
+	it("a member copies the public key, and sees no private key field", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* opened
@@ -155,10 +155,10 @@ describe("connect panel scene", () => {
 						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a member who cannot read the keys gets the settings note", () =>
-		expect(
+		// a member who cannot read the keys gets the settings note
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* opened
@@ -174,47 +174,48 @@ describe("connect panel scene", () => {
 						.toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
-describe("connect panel poll", () => {
-	it("polls only once the first window resolved, and a poll re-reads the clock", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* opened
-					expect(s.current.subscriptions()).not.toContain(POLL)
-					s.resolve(FetchConnectKeys, ready("maple_sk_x")).resolve(
-						ResolveConnectWindow,
-						ConnectMessage.ResolvedWindow({ window: WINDOW }),
-					)
-					expect(s.current.subscriptions()).toContain(POLL)
-					s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services: [] }))
-						.subscription(POLL, ConnectMessage.TickedPoll())
-						.expectHas(ResolveConnectWindow.make())
-						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: LATER }))
-						.expectHas(FetchConnectOverview.make({ window: LATER, pinnedNamespace: "prod" }))
-						.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services: [] }))
-				}),
-			),
-		).resolves.toBeUndefined())
+it("connect panel poll", async () => {
+	// polls only once the first window resolved, and a poll re-reads the clock
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* opened
+				expect(s.current.subscriptions()).not.toContain(POLL)
+				s.resolve(FetchConnectKeys, ready("maple_sk_x")).resolve(
+					ResolveConnectWindow,
+					ConnectMessage.ResolvedWindow({ window: WINDOW }),
+				)
+				expect(s.current.subscriptions()).toContain(POLL)
+				s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services: [] }))
+					.subscription(POLL, ConnectMessage.TickedPoll())
+					.expectHas(ResolveConnectWindow.make())
+					.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: LATER }))
+					.expectHas(FetchConnectOverview.make({ window: LATER, pinnedNamespace: "prod" }))
+					.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services: [] }))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a poll during a slow overview read waits for it, and the slow answer lands", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* opened
-					const services = [{ serviceName: "checkout", spanCount: 3 }]
-					s.resolve(FetchConnectKeys, ready("maple_sk_x"))
-						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
-						.keepPending(FetchConnectOverview)
-						.subscription(POLL, ConnectMessage.TickedPoll())
-					// The poll sent nothing: the slow read is the only work out.
-					s.expectExact(FetchConnectOverview.make({ window: WINDOW, pinnedNamespace: "prod" }))
-					s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services }))
-						.expect(Locator.text("Connected · 1 service"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a poll during a slow overview read waits for it, and the slow answer lands
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* opened
+				const services = [{ serviceName: "checkout", spanCount: 3 }]
+				s.resolve(FetchConnectKeys, ready("maple_sk_x"))
+					.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+					.keepPending(FetchConnectOverview)
+					.subscription(POLL, ConnectMessage.TickedPoll())
+				// The poll sent nothing: the slow read is the only work out.
+				s.expectExact(FetchConnectOverview.make({ window: WINDOW, pinnedNamespace: "prod" }))
+				s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services }))
+					.expect(Locator.text("Connected · 1 service"))
+					.toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

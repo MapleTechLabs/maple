@@ -35,18 +35,16 @@ describe("maintenance lock recovery", () => {
 			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).resolves.toBe("ran")
 			expect(existsSync(lockPath)).toBe(false)
 		})
-	})
 
-	it("still refuses a fresh lock without an owner record", async () => {
+		// still refuses a fresh lock without an owner record
 		await withDataDir(async (dataDir) => {
 			mkdirSync(lockPathOf(dataDir), { mode: 0o700 })
 			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).rejects.toThrow(
 				/ownership is uncertain/,
 			)
 		})
-	})
 
-	it("refuses an old lock whose owner record cannot be read (EACCES)", async () => {
+		// refuses an old lock whose owner record cannot be read (EACCES)
 		await withDataDir(async (dataDir) => {
 			const lockPath = lockPathOf(dataDir)
 			mkdirSync(lockPath, { mode: 0o700 })
@@ -59,9 +57,8 @@ describe("maintenance lock recovery", () => {
 			)
 			expect(existsSync(join(lockPath, "owner.json"))).toBe(true)
 		})
-	})
 
-	it("refuses an old lock whose owner record is malformed", async () => {
+		// refuses an old lock whose owner record is malformed
 		await withDataDir(async (dataDir) => {
 			const lockPath = lockPathOf(dataDir)
 			mkdirSync(lockPath, { mode: 0o700 })
@@ -92,9 +89,8 @@ describe("maintenance lock recovery", () => {
 			ageLock(lockPath, 10 * 60_000)
 			await expect(withMaintenanceLock(dataDir, randomUUID(), async () => "ran")).resolves.toBe("ran")
 		})
-	})
 
-	it("refuses a lock held under this PID by another instance with a fresh heartbeat", async () => {
+		// refuses a lock held under this PID by another instance with a fresh heartbeat
 		await withDataDir(async (dataDir) => {
 			const lockPath = lockPathOf(dataDir)
 			mkdirSync(lockPath, { mode: 0o700 })
@@ -103,9 +99,8 @@ describe("maintenance lock recovery", () => {
 				/another Maple maintenance operation is active/,
 			)
 		})
-	})
 
-	it("refuses an old lock under this PID from a build without heartbeats", async () => {
+		// refuses an old lock under this PID from a build without heartbeats
 		await withDataDir(async (dataDir) => {
 			const lockPath = lockPathOf(dataDir)
 			mkdirSync(lockPath, { mode: 0o700 })

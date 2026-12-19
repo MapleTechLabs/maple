@@ -227,23 +227,15 @@ describe("AlertsService orphaned group resolution", () => {
 			assert.isAtMost(result.statements, 16)
 			// Only svc-00's state row is left; the orphans' rows went with their incidents.
 			assert.strictEqual(result.stateRows, 1)
+			// Check routing on the same pair of ticks as the write and statement count.
+			const resolves = Arr.filter(result.events, (e) => e.eventType === "resolve")
+			assert.sameMembers(
+				Arr.map(resolves, (e) => e.incidentId),
+				Arr.map(resolved, (i) => i.id),
+			)
+			assert.isTrue(Arr.every(resolves, (e) => e.destinationId === result.destinationId))
+			assert.strictEqual(Arr.filter(result.events, (e) => e.eventType === "trigger").length, GROUPS)
 		}),
-	)
-
-	it.effect(
-		"queues one all-clear per orphan, to the rule's destination, as the per-incident path did",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* runOrphanTicks(() => Effect.void)
-				const resolves = Arr.filter(result.events, (e) => e.eventType === "resolve")
-				const resolved = Arr.filter(result.incidents, (i) => i.status === "resolved")
-				assert.sameMembers(
-					Arr.map(resolves, (e) => e.incidentId),
-					Arr.map(resolved, (i) => i.id),
-				)
-				assert.isTrue(Arr.every(resolves, (e) => e.destinationId === result.destinationId))
-				assert.strictEqual(Arr.filter(result.events, (e) => e.eventType === "trigger").length, GROUPS)
-			}),
 	)
 
 	it.effect("sends an all-clear to a destination paged while the all-clears were being built", () =>

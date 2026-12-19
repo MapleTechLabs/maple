@@ -86,71 +86,61 @@ const replay = (
 	return { plans: final.plans, severities: Arr.map(final.plans, (p) => p.severity) }
 }
 
-describe("severity tiers", () => {
-	it("opens at warning, escalates to critical, de-escalates, then resolves", () => {
-		const { plans, severities } = replay([warnAt(10), critAt(20)], [15, 15, 25, 25, 15, 15, 5, 5], {
-			n: 2,
-			r: 2,
-		})
-		expect(Arr.map(plans, (p) => p.transition)).toEqual([
-			"none",
-			"opened",
-			// One critical breach is not N = 2 of them yet: still a warning incident.
-			"continued",
-			"escalated",
-			// Back under critical, but critical has not had R = 2 clear checks.
-			"continued",
-			"deescalated",
-			"none",
-			"resolved",
-		])
-		expect(severities).toEqual([
-			null,
-			"warning",
-			"warning",
-			"critical",
-			"critical",
-			"warning",
-			"warning",
-			null,
-		])
-		// Escalation pages like a trigger; de-escalation reads as a reminder.
-		expect(plans[3]).toMatchObject({ eventType: "trigger", advanceNotificationAnchor: true })
-		expect(plans[5]).toMatchObject({ eventType: "renotify", advanceNotificationAnchor: true })
+it("severity tiers", () => {
+	// opens at warning, escalates to critical, de-escalates, then resolves
+	const { plans, severities } = replay([warnAt(10), critAt(20)], [15, 15, 25, 25, 15, 15, 5, 5], {
+		n: 2,
+		r: 2,
 	})
+	expect.soft(Arr.map(plans, (p) => p.transition)).toEqual([
+		"none",
+		"opened",
+		// One critical breach is not N = 2 of them yet: still a warning incident.
+		"continued",
+		"escalated",
+		// Back under critical, but critical has not had R = 2 clear checks.
+		"continued",
+		"deescalated",
+		"none",
+		"resolved",
+	])
+	expect
+		.soft(severities)
+		.toEqual([null, "warning", "warning", "critical", "critical", "warning", "warning", null])
+	// Escalation pages like a trigger; de-escalation reads as a reminder.
+	expect.soft(plans[3]).toMatchObject({ eventType: "trigger", advanceNotificationAnchor: true })
+	expect.soft(plans[5]).toMatchObject({ eventType: "renotify", advanceNotificationAnchor: true })
 
-	it("holds a value exactly at the recovery value, whatever the comparator", () => {
-		// "Recovers below 8": 8 itself has not recovered yet, under gt and gte alike.
-		expect(classifyTier(8, "gt", warnAt(10, 8))).toBe("hold")
-		expect(classifyTier(8, "gte", warnAt(10, 8))).toBe("hold")
-		expect(classifyTier(7.99, "gt", warnAt(10, 8))).toBe("clear")
-		expect(classifyTier(2, "lt", warnAt(0, 2))).toBe("hold")
-		expect(classifyTier(2, "lte", warnAt(0, 2))).toBe("hold")
-		expect(classifyTier(2.01, "lt", warnAt(0, 2))).toBe("clear")
-	})
+	// holds a value exactly at the recovery value, whatever the comparator
+	// "Recovers below 8": 8 itself has not recovered yet, under gt and gte alike.
+	expect.soft(classifyTier(8, "gt", warnAt(10, 8))).toBe("hold")
+	expect.soft(classifyTier(8, "gte", warnAt(10, 8))).toBe("hold")
+	expect.soft(classifyTier(7.99, "gt", warnAt(10, 8))).toBe("clear")
+	expect.soft(classifyTier(2, "lt", warnAt(0, 2))).toBe("hold")
+	expect.soft(classifyTier(2, "lte", warnAt(0, 2))).toBe("hold")
+	expect.soft(classifyTier(2.01, "lt", warnAt(0, 2))).toBe("clear")
 
-	it("escalates, not resolves, when its rule's only tier changes severity", () => {
-		// A warning incident whose rule is now critical-only; the state row predates the edit.
-		const kept = plan({
-			policy: {
-				consecutiveBreachesRequired: 2,
-				breachWindow: 2,
-				consecutiveHealthyRequired: 2,
-				renotifyIntervalMinutes: 60,
-				severities: ["critical"],
-			},
-			evaluation: evaluate([critAt(10)], 15),
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [8, 8] },
-			openIncident: {
-				severity: "warning",
-				firstTriggeredAtMs: 0,
-				lastNotifiedAtMs: 60_000,
-				lastDeliveredEventType: "trigger",
-			},
-			nowMs: 120_000,
-		})
-		expect(kept).toMatchObject({ transition: "escalated", severity: "critical", eventType: "trigger" })
+	// escalates, not resolves, when its rule's only tier changes severity
+	// A warning incident whose rule is now critical-only; the state row predates the edit.
+	const kept = plan({
+		policy: {
+			consecutiveBreachesRequired: 2,
+			breachWindow: 2,
+			consecutiveHealthyRequired: 2,
+			renotifyIntervalMinutes: 60,
+			severities: ["critical"],
+		},
+		evaluation: evaluate([critAt(10)], 15),
+		state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [8, 8] },
+		openIncident: {
+			severity: "warning",
+			firstTriggeredAtMs: 0,
+			lastNotifiedAtMs: 60_000,
+			lastDeliveredEventType: "trigger",
+		},
+		nowMs: 120_000,
 	})
+	expect.soft(kept).toMatchObject({ transition: "escalated", severity: "critical", eventType: "trigger" })
 })
 
 describe("single-tier rules behave exactly as the consecutive-count machine did", () => {

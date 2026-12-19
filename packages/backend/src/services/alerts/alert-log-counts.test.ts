@@ -28,98 +28,98 @@ const jobs = rule("ServiceName = 'jobs' AND SeverityNumber >= 17 AND Body NOT IN
 describe("claimed log count batches", () => {
 	it.effect("keeps literal predicates, checks both bounds and reads once across concurrent callers", () =>
 		Effect.gen(function* () {
-			let calls = 0
-			const reads = yield* batchLogCounts(
-				[api, jobs, rule("ServiceName = 'web' AND Body LIKE 'failed%'")],
-				endMs,
-				{
-					evaluate: (tenant, request) =>
-						Effect.gen(function* () {
-							calls++
-							assert.strictEqual(tenant.orgId, api.orgId)
-							if (request.source.kind !== "raw_sql")
-								return yield* Effect.die("expected raw SQL")
-							const prepared = yield* prepareRawSql({
-								sql: request.source.sql,
-								orgId: tenant.orgId,
-								startTime: request.startTime,
-								endTime: request.endTime,
-								granularitySeconds: 300,
-								workload: "alert",
-								wholeRange: true,
-							}).pipe(Effect.orDie)
-							assert.include(prepared.sql, "OrgId = 'org_counts'")
-							assert.include(
-								prepared.sql,
-								"Timestamp >= toDateTime('2026-01-01 00:00:00') AND Timestamp < toDateTime('2026-01-01 00:05:00')",
-							)
-							assert.include(
-								prepared.sql,
-								"countIf(ServiceName = 'api' AND LogAttributes['kind'] IN ('x', 'y') AND ResourceAttributes['env'] != 'dev')",
-							)
-							assert.include(prepared.sql, "ServiceName IN ('api', 'jobs', 'web')")
-							yield* Effect.yieldNow
-							return [
-								{ groupKey: "1", value: 0, sampleCount: 1, hasData: true },
-								{ groupKey: "0", value: 9, sampleCount: 1, hasData: true },
-							]
-						}),
-				},
-			)
-			assert.strictEqual(calls, 0)
-			const results = yield* Effect.all([...reads.values()], { concurrency: "unbounded" })
-			assert.strictEqual(calls, 1)
-			assert.deepStrictEqual(results, [
-				[{ groupKey: "all", value: 9, sampleCount: 1, hasData: true }],
-				[{ groupKey: "all", value: 0, sampleCount: 1, hasData: true }],
-				undefined, // A missing slot must retry individually, never count as zero.
-			])
-		}),
-	)
-
-	it.effect("retries ambiguous grouped results and keeps the engine's no-data sentinel", () =>
-		Effect.gen(function* () {
-			const rows = Arr.map(["api", "jobs"], (name) => ({
-				...api,
-				rawQuerySql: `SELECT concat(LogAttributes['key'], ':', LogAttributes['kind']) AS group, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = '${name}' GROUP BY group`,
-			}))
-			for (const groupKey of ["all", "0", "7unknown"]) {
-				const reads = yield* batchLogCounts(rows, endMs, {
-					evaluate: () => Effect.succeed([{ groupKey, value: 1, sampleCount: 1, hasData: true }]),
-				})
-				assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [undefined, undefined])
+			{
+				let calls = 0
+				const reads = yield* batchLogCounts(
+					[api, jobs, rule("ServiceName = 'web' AND Body LIKE 'failed%'")],
+					endMs,
+					{
+						evaluate: (tenant, request) =>
+							Effect.gen(function* () {
+								calls++
+								assert.strictEqual(tenant.orgId, api.orgId)
+								if (request.source.kind !== "raw_sql")
+									return yield* Effect.die("expected raw SQL")
+								const prepared = yield* prepareRawSql({
+									sql: request.source.sql,
+									orgId: tenant.orgId,
+									startTime: request.startTime,
+									endTime: request.endTime,
+									granularitySeconds: 300,
+									workload: "alert",
+									wholeRange: true,
+								}).pipe(Effect.orDie)
+								assert.include(prepared.sql, "OrgId = 'org_counts'")
+								assert.include(
+									prepared.sql,
+									"Timestamp >= toDateTime('2026-01-01 00:00:00') AND Timestamp < toDateTime('2026-01-01 00:05:00')",
+								)
+								assert.include(
+									prepared.sql,
+									"countIf(ServiceName = 'api' AND LogAttributes['kind'] IN ('x', 'y') AND ResourceAttributes['env'] != 'dev')",
+								)
+								assert.include(prepared.sql, "ServiceName IN ('api', 'jobs', 'web')")
+								yield* Effect.yieldNow
+								return [
+									{ groupKey: "1", value: 0, sampleCount: 1, hasData: true },
+									{ groupKey: "0", value: 9, sampleCount: 1, hasData: true },
+								]
+							}),
+					},
+				)
+				assert.strictEqual(calls, 0)
+				const results = yield* Effect.all([...reads.values()], { concurrency: "unbounded" })
+				assert.strictEqual(calls, 1)
+				assert.deepStrictEqual(results, [
+					[{ groupKey: "all", value: 9, sampleCount: 1, hasData: true }],
+					[{ groupKey: "all", value: 0, sampleCount: 1, hasData: true }],
+					undefined, // A missing slot must retry individually, never count as zero.
+				])
 			}
-			const empty = [{ groupKey: "all", value: null, sampleCount: 0, hasData: false }]
-			const reads = yield* batchLogCounts(rows, endMs, { evaluate: () => Effect.succeed(empty) })
-			assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [empty, empty])
-		}),
-	)
-	it.effect("never combines organizations, windows, budgets or arbitrary SQL", () =>
-		Effect.gen(function* () {
-			const rows = [
-				api,
-				{ ...api, orgId: OrgId.make("another_org") },
-				{ ...api, windowMinutes: 10 },
-				{ ...api, evaluationIntervalMinutes: 5 },
-				{ ...api, slowedIntervalMinutes: 10 },
-				...Arr.map(
-					[
-						"ServiceName = 'api' OR 1 = 1",
-						"ServiceName = 'api' AND rand() > 0",
-						"ServiceName = 'api' AND LogAttributes['x'] IN (SELECT Body FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp))",
-						"ServiceName = 'api' GROUP BY ServiceName",
-						"ServiceName = 'api' -- AND Body = 'a'",
-						"ServiceName = 'api' AND Body = 'a''b'",
-						"ServiceName = 'api'; SELECT 1",
-						"ServiceName = 'api' AND Body = 'x' AND Timestamp < now()",
-					],
-					rule,
-				),
-			]
-			const reads = yield* batchLogCounts(rows, endMs, {
-				evaluate: () => Effect.die("unexpected read"),
-			})
-			assert.strictEqual(reads.size, 0)
+			{
+				// retries ambiguous grouped results and keeps the engine's no-data sentinel
+				const rows = Arr.map(["api", "jobs"], (name) => ({
+					...api,
+					rawQuerySql: `SELECT concat(LogAttributes['key'], ':', LogAttributes['kind']) AS group, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = '${name}' GROUP BY group`,
+				}))
+				for (const groupKey of ["all", "0", "7unknown"]) {
+					const reads = yield* batchLogCounts(rows, endMs, {
+						evaluate: () =>
+							Effect.succeed([{ groupKey, value: 1, sampleCount: 1, hasData: true }]),
+					})
+					assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [undefined, undefined])
+				}
+				const empty = [{ groupKey: "all", value: null, sampleCount: 0, hasData: false }]
+				const reads = yield* batchLogCounts(rows, endMs, { evaluate: () => Effect.succeed(empty) })
+				assert.deepStrictEqual(yield* Effect.all([...reads.values()]), [empty, empty])
+			}
+			{
+				// never combines organizations, windows, budgets or arbitrary SQL
+				const rows = [
+					api,
+					{ ...api, orgId: OrgId.make("another_org") },
+					{ ...api, windowMinutes: 10 },
+					{ ...api, evaluationIntervalMinutes: 5 },
+					{ ...api, slowedIntervalMinutes: 10 },
+					...Arr.map(
+						[
+							"ServiceName = 'api' OR 1 = 1",
+							"ServiceName = 'api' AND rand() > 0",
+							"ServiceName = 'api' AND LogAttributes['x'] IN (SELECT Body FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp))",
+							"ServiceName = 'api' GROUP BY ServiceName",
+							"ServiceName = 'api' -- AND Body = 'a'",
+							"ServiceName = 'api' AND Body = 'a''b'",
+							"ServiceName = 'api'; SELECT 1",
+							"ServiceName = 'api' AND Body = 'x' AND Timestamp < now()",
+						],
+						rule,
+					),
+				]
+				const reads = yield* batchLogCounts(rows, endMs, {
+					evaluate: () => Effect.die("unexpected read"),
+				})
+				assert.strictEqual(reads.size, 0)
+			}
 		}),
 	)
 

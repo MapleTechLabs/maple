@@ -204,116 +204,118 @@ describeWithChdb("v76 -> v77 span and log fidelity columns", () => {
 	})
 
 	test("rows stored before the columns are kept, and read unknown", async () => {
-		const stored = await openStore(
-			targetDataDir,
-			(db) => ({
-				spans: rowsOf(
-					db.query(
-						`SELECT SpanId AS spanId, isNull(Flags) AND isNull(DroppedAttributesCount) AND isNull(DroppedEventsCount) AND isNull(DroppedLinksCount) AS unknown FROM traces WHERE OrgId = '${ORG}' AND SpanId = '${OLD_SPAN}'`,
+		{
+			const stored = await openStore(
+				targetDataDir,
+				(db) => ({
+					spans: rowsOf(
+						db.query(
+							`SELECT SpanId AS spanId, isNull(Flags) AND isNull(DroppedAttributesCount) AND isNull(DroppedEventsCount) AND isNull(DroppedLinksCount) AS unknown FROM traces WHERE OrgId = '${ORG}' AND SpanId = '${OLD_SPAN}'`,
+						),
 					),
-				),
-				logs: rowsOf(
-					db.query(
-						`SELECT Body AS body, EventName AS eventName, isNull(ObservedTimestamp) AND isNull(DroppedAttributesCount) AS unknown FROM logs WHERE OrgId = '${ORG}' AND startsWith(ServiceName, 'old-') ORDER BY body`,
+					logs: rowsOf(
+						db.query(
+							`SELECT Body AS body, EventName AS eventName, isNull(ObservedTimestamp) AND isNull(DroppedAttributesCount) AS unknown FROM logs WHERE OrgId = '${ORG}' AND startsWith(ServiceName, 'old-') ORDER BY body`,
+						),
 					),
-				),
-			}),
-			v77,
-		)
-		expect(stored.spans).toEqual([{ spanId: OLD_SPAN, unknown: 1 }])
-		// The event name was never written to a column: it is computed from the attribute the row holds.
-		expect(stored.logs).toEqual([
-			{ body: "old event", eventName: "checkout.failed", unknown: 1 },
-			{ body: "old plain", eventName: "", unknown: 1 },
-		])
-	})
-
-	test("the span detail read returns the flags and dropped counts the encoder stored", async () => {
-		const read = await openStore(
-			targetDataDir,
-			(db) => ({
-				truncated: spanFidelity(db, TRUNCATED_SPAN, true),
-				whole: spanFidelity(db, WHOLE_SPAN, true),
-				old: spanFidelity(db, OLD_SPAN, true),
-				notAsked: spanFidelity(db, TRUNCATED_SPAN, false),
-			}),
-			v77,
-		)
-		expect(read.truncated).toEqual([0x301, 3, 2, 1])
-		// A span that dropped nothing says 0; only a row from before the columns is unknown.
-		expect(read.whole).toEqual([0, 0, 0, 0])
-		expect(read.old).toEqual([null, null, null, null])
-		expect(read.notAsked).toEqual([null, null, null, null])
-	})
-
-	test("the log detail read returns the observed time, event name and dropped count", async () => {
-		const read = await openStore(
-			targetDataDir,
-			(db) => ({
-				event: logDetail(db, EVENT_MS, "new-event", true),
-				noTime: logDetail(db, RECEIVED_MS, "no-time", true),
-				old: logDetail(db, AT_MS, "old-event", true),
-				notAsked: logDetail(db, EVENT_MS, "new-event", false),
-			}),
-			v77,
-		)
-		expect(read.event).toEqual({
-			body: "new event",
-			exactTimestamp: nanoText(EVENT_MS),
-			observedTimestamp: nanoText(OBSERVED_MS),
-			eventName: "cart.add",
-			droppedAttributesCount: 4,
-		})
-		// No time of its own and none observed: stored at the receive time, not in 1970.
-		expect(read.noTime).toEqual({
-			body: "no time",
-			exactTimestamp: nanoText(RECEIVED_MS),
-			observedTimestamp: nanoText(RECEIVED_MS),
-			eventName: "",
-			droppedAttributesCount: 0,
-		})
-		expect(read.old).toEqual({
-			body: "old event",
-			exactTimestamp: nanoText(AT_MS),
-			observedTimestamp: null,
-			eventName: "checkout.failed",
-			droppedAttributesCount: null,
-		})
-		// The read a warehouse without the columns answers: the same name, from the attribute.
-		expect(read.notAsked).toEqual({
-			...read.event,
-			observedTimestamp: null,
-			droppedAttributesCount: null,
-		})
-	})
-
-	test("the event name filter finds the same records from the column and from the attribute", async () => {
-		const eventNames = ["checkout.failed", "cart.add"]
-		const found = await openStore(
-			targetDataDir,
-			(db) => {
-				const bodies = (eventNameSource: "column" | "attribute") =>
-					Arr.map(
-						run(db, CH.compile(CH.logsListQuery({ eventNames, eventNameSource }), window)),
-						(row) => row.body,
-					).sort()
-				const total = (eventNameSource: "column" | "attribute") =>
-					run(db, CH.compile(CH.logsCountQuery({ eventNames, eventNameSource }), window))
-				return {
-					column: bodies("column"),
-					attribute: bodies("attribute"),
-					columnTotal: total("column"),
-					attributeTotal: total("attribute"),
-					all: run(db, CH.compile(CH.logsCountQuery({}), window)),
-				}
-			},
-			v77,
-		)
-		expect(found.column).toEqual(["new event", "old event"])
-		expect(found.attribute).toEqual(found.column)
-		expect(found.columnTotal).toEqual([{ total: 2 }])
-		expect(found.attributeTotal).toEqual([{ total: 2 }])
-		expect(found.all).toEqual([{ total: 4 }])
+				}),
+				v77,
+			)
+			expect(stored.spans).toEqual([{ spanId: OLD_SPAN, unknown: 1 }])
+			// The event name was never written to a column: it is computed from the attribute the row holds.
+			expect(stored.logs).toEqual([
+				{ body: "old event", eventName: "checkout.failed", unknown: 1 },
+				{ body: "old plain", eventName: "", unknown: 1 },
+			])
+		}
+		{
+			// the span detail read returns the flags and dropped counts the encoder stored
+			const read = await openStore(
+				targetDataDir,
+				(db) => ({
+					truncated: spanFidelity(db, TRUNCATED_SPAN, true),
+					whole: spanFidelity(db, WHOLE_SPAN, true),
+					old: spanFidelity(db, OLD_SPAN, true),
+					notAsked: spanFidelity(db, TRUNCATED_SPAN, false),
+				}),
+				v77,
+			)
+			expect(read.truncated).toEqual([0x301, 3, 2, 1])
+			// A span that dropped nothing says 0; only a row from before the columns is unknown.
+			expect(read.whole).toEqual([0, 0, 0, 0])
+			expect(read.old).toEqual([null, null, null, null])
+			expect(read.notAsked).toEqual([null, null, null, null])
+		}
+		{
+			// the log detail read returns the observed time, event name and dropped count
+			const read = await openStore(
+				targetDataDir,
+				(db) => ({
+					event: logDetail(db, EVENT_MS, "new-event", true),
+					noTime: logDetail(db, RECEIVED_MS, "no-time", true),
+					old: logDetail(db, AT_MS, "old-event", true),
+					notAsked: logDetail(db, EVENT_MS, "new-event", false),
+				}),
+				v77,
+			)
+			expect(read.event).toEqual({
+				body: "new event",
+				exactTimestamp: nanoText(EVENT_MS),
+				observedTimestamp: nanoText(OBSERVED_MS),
+				eventName: "cart.add",
+				droppedAttributesCount: 4,
+			})
+			// No time of its own and none observed: stored at the receive time, not in 1970.
+			expect(read.noTime).toEqual({
+				body: "no time",
+				exactTimestamp: nanoText(RECEIVED_MS),
+				observedTimestamp: nanoText(RECEIVED_MS),
+				eventName: "",
+				droppedAttributesCount: 0,
+			})
+			expect(read.old).toEqual({
+				body: "old event",
+				exactTimestamp: nanoText(AT_MS),
+				observedTimestamp: null,
+				eventName: "checkout.failed",
+				droppedAttributesCount: null,
+			})
+			// The read a warehouse without the columns answers: the same name, from the attribute.
+			expect(read.notAsked).toEqual({
+				...read.event,
+				observedTimestamp: null,
+				droppedAttributesCount: null,
+			})
+		}
+		{
+			// the event name filter finds the same records from the column and from the attribute
+			const eventNames = ["checkout.failed", "cart.add"]
+			const found = await openStore(
+				targetDataDir,
+				(db) => {
+					const bodies = (eventNameSource: "column" | "attribute") =>
+						Arr.map(
+							run(db, CH.compile(CH.logsListQuery({ eventNames, eventNameSource }), window)),
+							(row) => row.body,
+						).sort()
+					const total = (eventNameSource: "column" | "attribute") =>
+						run(db, CH.compile(CH.logsCountQuery({ eventNames, eventNameSource }), window))
+					return {
+						column: bodies("column"),
+						attribute: bodies("attribute"),
+						columnTotal: total("column"),
+						attributeTotal: total("attribute"),
+						all: run(db, CH.compile(CH.logsCountQuery({}), window)),
+					}
+				},
+				v77,
+			)
+			expect(found.column).toEqual(["new event", "old event"])
+			expect(found.attribute).toEqual(found.column)
+			expect(found.columnTotal).toEqual([{ total: 2 }])
+			expect(found.attributeTotal).toEqual([{ total: 2 }])
+			expect(found.all).toEqual([{ total: 4 }])
+		}
 	})
 
 	test("a writer that sends none of the new keys still inserts, and its rows read unknown", async () => {
@@ -406,15 +408,13 @@ describeWithChdb("a store below v77", () => {
 			eventName: "checkout.failed",
 			droppedAttributesCount: null,
 		})
-	})
 
-	test("filters on the event name through the attribute", () => {
+		// filters on the event name through the attribute
 		const rows = run(db, CH.compile(CH.logsListQuery({ eventNames: ["checkout.failed"] }), window))
 		expect(Arr.map(rows, (row) => row.body)).toEqual(["old event"])
-	})
 
-	// The fallback keys on the engine naming the column: this is that wording, from a real engine.
-	test("names the missing column when a read asks for one", () => {
+		// The fallback keys on the engine naming the column: this is that wording, from a real engine.
+		// names the missing column when a read asks for one
 		const span = driftOf(() => spanFidelity(db, OLD_SPAN, true))
 		expect(span.message).toContain("traces.Flags")
 		expect(isMissingSpanFidelityColumns(span)).toBe(true)

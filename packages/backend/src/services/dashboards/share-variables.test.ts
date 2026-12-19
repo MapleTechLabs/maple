@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { interpolatePromqlVariables } from "@maple/query-engine"
 import { resolveShareVariables } from "./share-variables"
@@ -12,8 +12,9 @@ const custom = {
 }
 const textbox = { name: "search", type: "textbox" as const }
 
-describe("resolveShareVariables", () => {
-	it("honours $__all only when the board offers an All option, as the signed-in board does", async () => {
+it("resolveShareVariables", async () => {
+	{
+		// honours $__all only when the board offers an All option, as the signed-in board does
 		// Not offered: the selection is ignored and the ladder continues to the
 		// first option — the filter is never dropped, which is the widening this
 		// module exists to prevent. Same outcome as the browser's provider.
@@ -38,9 +39,9 @@ describe("resolveShareVariables", () => {
 				options: ["frontend", "api"],
 			})
 		}
-	})
-
-	it("refuses a listed query-variable value that would reshape a clause it lands in", async () => {
+	}
+	{
+		// refuses a listed query-variable value that would reshape a clause it lands in
 		// Query options are live telemetry, so a quote-bearing span name is a listed
 		// option like any other. Membership alone must not let it through.
 		const definition = { name: "span", type: "query" as const }
@@ -56,25 +57,25 @@ describe("resolveShareVariables", () => {
 			resolveShareVariables([definition], { span: "GET /users" }, options, [template]),
 		)
 		expect(plain._tag).toBe("Success")
-	})
-
-	it("drops a variable the board does not declare", async () => {
+	}
+	{
+		// drops a variable the board does not declare
 		// A stale or hand-edited URL should render the dashboard, not 400.
 		const result = await run(resolveShareVariables([custom], { removed: "whatever" }))
 		expect(result._tag).toBe("Success")
 		if (result._tag === "Success") expect(result.success.removed).toBeUndefined()
-	})
-
-	it("validates a query variable against its resolved option list", async () => {
+	}
+	{
+		// validates a query variable against its resolved option list
 		const definition = { name: "env", type: "query" as const }
 		const ok = await run(resolveShareVariables([definition], { env: "prod" }, { env: ["prod", "stg"] }))
 		expect(ok._tag).toBe("Success")
 
 		const bad = await run(resolveShareVariables([definition], { env: "secret" }, { env: ["prod"] }))
 		expect(bad._tag).toBe("Failure")
-	})
-
-	it("runs the board's ladder: default → All → first option → empty", async () => {
+	}
+	{
+		// runs the board's ladder: default → All → first option → empty
 		const env = { name: "env", type: "query" as const }
 		const options = { env: ["prod", "stg"] }
 
@@ -101,9 +102,9 @@ describe("resolveShareVariables", () => {
 
 		const text = await run(resolveShareVariables([textbox], {}))
 		if (text._tag === "Success") expect(text.success.search?.value).toBe("")
-	})
-
-	it("holds a PromQL widget's regex matcher to the value the viewer was allowed", async () => {
+	}
+	{
+		// holds a PromQL widget's regex matcher to the value the viewer was allowed
 		const query = 'up{service=~"$service", q=~"$search"}'
 		const outside = await run(resolveShareVariables([custom], { service: ".*" }))
 		expect(outside._tag).toBe("Failure")
@@ -116,5 +117,5 @@ describe("resolveShareVariables", () => {
 				'up{service=~"api", q=~"a\\\\.b"}',
 			)
 		}
-	})
+	}
 })

@@ -1,4 +1,5 @@
 import {
+	type BreakdownRowKind,
 	asFiniteNumber,
 	type BreakdownRow,
 	cellText,
@@ -118,11 +119,11 @@ const groupedFunnel = (source: ReadonlyArray<Row>, valueField: string): FunnelSt
 	}
 }
 
-export const funnelStages = (source: ReadonlyArray<Row>): FunnelStages => {
+export const funnelStages = (source: ReadonlyArray<Row>, rowKind?: BreakdownRowKind): FunnelStages => {
 	const valueField = pickValueField(source)
 	const grouped = Arr.filter(source, isGroupedRow)
 	if (grouped.length > 0 && grouped.length === source.length) return groupedFunnel(grouped, valueField)
-	const rows = dropTrailingZeroRows(toBreakdownRows(source, valueField))
+	const rows = dropTrailingZeroRows(toBreakdownRows(source, valueField, rowKind))
 	const max = Arr.reduce(rows, 0, (acc, r) => Num.ReducerMax.combine(acc, r.value))
 	const first = rows[0]?.value ?? 0
 	if (max <= 0) return { stages: [], legend: [] }

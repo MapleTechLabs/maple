@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit, Schema, String as Str } from "effect"
 import { VcsInstallation } from "@maple/domain/http"
 import { fakeGithubHttp, registryOverHttp } from "@maple/backend/services/integrations/vcs/__tests__/harness"
@@ -80,25 +80,27 @@ const refused = (sinceMs = SINCE) =>
 		return yield* provider.fetchRefusedPushes(INSTALLATION, REPO, { sinceMs, nowMs: NOW })
 	})
 
-describe("GithubProvider refused pushes", () => {
-	it.effect("walks a full page to the next, and widens GitHub's window to cover an old cursor", () => {
-		const requests: Array<string> = []
-		const full = Arr.makeBy(100, (i) => suite(1000 - i, "2026-11-24T08:00:00Z"))
-		return Effect.gen(function* () {
-			const { events, newestMs } = yield* refused(Date.parse("2026-11-23T12:00:00Z"))
-			assert.strictEqual(events.length, 101)
-			assert.strictEqual(newestMs, Date.parse("2026-11-24T08:00:00Z"))
-			const pages = Arr.filter(requests, Str.includes("rule-suites?"))
-			assert.deepStrictEqual(
-				Arr.map(pages, (url) => new URL(url).searchParams.get("page")),
-				["1", "2"],
-			)
-			assert.strictEqual(new URL(pages[0] ?? "").searchParams.get("time_period"), "day")
-		}).pipe(Effect.provide(github({ requests, pages: [full, [suite(1, "2026-11-23T20:00:00Z")]] })))
-	})
+it.effect("GithubProvider refused pushes", () =>
+	Effect.gen(function* () {
+		{
+			// walks a full page to the next, and widens GitHub's window to cover an old cursor
+			const requests: Array<string> = []
+			const full = Arr.makeBy(100, (i) => suite(1000 - i, "2026-11-24T08:00:00Z"))
+			yield* Effect.gen(function* () {
+				const { events, newestMs } = yield* refused(Date.parse("2026-11-23T12:00:00Z"))
+				assert.strictEqual(events.length, 101)
+				assert.strictEqual(newestMs, Date.parse("2026-11-24T08:00:00Z"))
+				const pages = Arr.filter(requests, Str.includes("rule-suites?"))
+				assert.deepStrictEqual(
+					Arr.map(pages, (url) => new URL(url).searchParams.get("page")),
+					["1", "2"],
+				)
+				assert.strictEqual(new URL(pages[0] ?? "").searchParams.get("time_period"), "day")
+			}).pipe(Effect.provide(github({ requests, pages: [full, [suite(1, "2026-11-23T20:00:00Z")]] })))
+		}
 
-	it.effect("answers a repository without rule insights as unavailable", () =>
-		Effect.gen(function* () {
+		// answers a repository without rule insights as unavailable
+		yield* Effect.gen(function* () {
 			const exit = yield* Effect.exit(refused())
 			assert.isTrue(Exit.isFailure(exit))
 			if (Exit.isFailure(exit)) {
@@ -108,6 +110,6 @@ describe("GithubProvider refused pushes", () => {
 					"@maple/http/errors/VcsRepoUnavailableError",
 				)
 			}
-		}).pipe(Effect.provide(github({ pages: [], listStatus: 404 }))),
-	)
-})
+		}).pipe(Effect.provide(github({ pages: [], listStatus: 404 })))
+	}),
+)

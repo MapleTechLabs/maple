@@ -180,9 +180,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 
 	test("no conditions match every stored record of the org, per service", () => {
 		expect(logMatches([])).toEqual({ checkout: { total: 5, matched: 5 }, api: { total: 2, matched: 2 } })
-	})
 
-	test("severity below info counts the text-only debug line and skips unknown levels", () => {
+		// severity below info counts the text-only debug line and skips unknown levels
 		expect(matched(logMatches([{ field: "severity", op: "lt", value: "info" }]))).toEqual({
 			checkout: 2,
 			api: 0,
@@ -191,9 +190,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 			checkout: 1,
 			api: 1,
 		})
-	})
 
-	test("a missing attribute fails eq and passes neq, not_in and not_exists", () => {
+		// a missing attribute fails eq and passes neq, not_in and not_exists
 		const attr = (op: IngestRuleCondition["op"], extra: Partial<IngestRuleCondition> = {}) =>
 			matched(logMatches([{ field: "attribute", key: "user.id", op, ...extra }]))
 		expect(attr("eq", { value: "u1" })).toEqual({ checkout: 1, api: 0 })
@@ -202,9 +200,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 		// An empty value is still present.
 		expect(attr("exists")).toEqual({ checkout: 1, api: 1 })
 		expect(attr("not_exists")).toEqual({ checkout: 4, api: 1 })
-	})
 
-	test("body, resource attribute and service conditions combine with and", () => {
+		// body, resource attribute and service conditions combine with and
 		expect(
 			matched(
 				logMatches([
@@ -227,9 +224,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 			checkout: 0,
 			api: 0,
 		})
-	})
 
-	test("regexes JS spells differently run on ClickHouse, and attribute ops read map values", () => {
+		// regexes JS spells differently run on ClickHouse, and attribute ops read map values
 		// `\u0041` and `\p{Letter}` are refused by RE2 as written; the preview translates them.
 		expect(
 			matched(logMatches([{ field: "body", op: "regex", value: "^\\u0047ET \\p{Letter}" }])),
@@ -268,9 +264,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 			api: 0,
 			worker: 1,
 		})
-	})
 
-	test("\\d is a Unicode digit and . stops at a newline, as in the gateway", () => {
+		// \d is a Unicode digit and . stops at a newline, as in the gateway
 		expect(
 			matched(logMatches([{ field: "body", op: "regex", value: "^Order \\d+$" }], TEXT_ORG)).orders,
 		).toBe(1)

@@ -197,9 +197,10 @@ describe("runChatTurn tool failures", () => {
 	)
 })
 
-describe("runChatTurn diagnosis rejections", () => {
+it("runChatTurn diagnosis rejections", async () => {
 	// A malformed submission used to fail the model stream and lose the whole investigation.
-	it("hands a rejected submit_diagnosis back to the model, which submits again", async () => {
+	{
+		// hands a rejected submit_diagnosis back to the model, which submits again
 		const filed: Array<unknown> = []
 		const { model, prompts } = scriptedModel([
 			callTool("submit_diagnosis", { summary: "s", evidence: 42 }),
@@ -245,9 +246,9 @@ describe("runChatTurn diagnosis rejections", () => {
 		assert.lengthOf(filed, 1)
 		assert.deepInclude(filed[0], { suggestedActions: ["Roll back"] })
 		assert.lengthOf(prompts, 2, "the landed submission ends the run")
-	})
-
-	it("ends the turn on a landed submit_diagnosis, without another model call or an error span", async () => {
+	}
+	{
+		// ends the turn on a landed submit_diagnosis, without another model call or an error span
 		const { model, prompts } = scriptedModel([
 			callTool("submit_diagnosis", { summary: "s", evidence: "p99 tripled" }),
 			answer("I have filed the diagnosis."),
@@ -289,7 +290,7 @@ describe("runChatTurn diagnosis rejections", () => {
 			[],
 		)
 		assert.deepEqual(events.at(-1), { type: "turn-end", messageId: "msg-1", reason: "stop" })
-	})
+	}
 })
 
 describe("runChatTurn reply rejections", () => {

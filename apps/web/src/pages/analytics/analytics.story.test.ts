@@ -217,8 +217,8 @@ describe("web analytics retries and refreshes", () => {
 })
 
 describe("web analytics drawn", () => {
-	it("Google's search visits point to the Search tab, where Search Console connects", () =>
-		expect(
+	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({})
@@ -232,10 +232,10 @@ describe("web analytics drawn", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a card sorts by sessions when its page views had not arrived as it mounted", () =>
-		expect(
+		// a card sorts by sessions when its page views had not arrived as it mounted
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({})
@@ -273,10 +273,10 @@ describe("web analytics drawn", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org without Search Console gets the connect on-ramp, not demo data", () =>
-		expect(
+		// an org without Search Console gets the connect on-ramp, not demo data
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({ tab: "search" })
@@ -287,10 +287,10 @@ describe("web analytics drawn", () => {
 					s.expect(text("What people searched")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a revoked grant asks to reconnect; a failed first import shows Google's error", () =>
-		expect(
+		// a revoked grant asks to reconnect; a failed first import shows Google's error
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const revoked = yield* page({ tab: "search" })
@@ -315,10 +315,10 @@ describe("web analytics drawn", () => {
 					failed.expect(text("User does not have sufficient permission")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the Search tab's rail holds only the event filter", () =>
-		expect(
+		// the Search tab's rail holds only the event filter
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = populated(yield* page({ tab: "search" }))
@@ -329,10 +329,11 @@ describe("web analytics drawn", () => {
 					s.expect(text("Humans")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a sort that fails inside the expanded table says so there, and leaving the tab closes it", () =>
-		expect(
+	it("a sort that fails inside the expanded table says so there, and leaving the tab closes it", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = populated(yield* page({ tab: "search" }))
@@ -354,10 +355,10 @@ describe("web analytics drawn", () => {
 					s.expect(HtmlLocator.role("dialog")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the AI tab draws its crawlers", () =>
-		expect(
+		// the AI tab draws its crawlers
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({ tab: "ai" })
@@ -365,5 +366,6 @@ describe("web analytics drawn", () => {
 					s.expect(text("GPTBot")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

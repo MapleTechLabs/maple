@@ -33,9 +33,8 @@ describe("changelog", () => {
 			["0.0.26", "0.0.25", "0.0.24"],
 		)
 		assert.equal(releases[1]?.notes, "### Minor Changes\n\n- Second")
-	})
 
-	it("lists the releases after --since up to the installed version", () => {
+		// lists the releases after --since up to the installed version
 		assert.deepEqual(
 			Arr.map(releasesBetween(releases, "0.0.24", "0.0.25"), (r) => r.version),
 			["0.0.25"],
@@ -44,9 +43,8 @@ describe("changelog", () => {
 			Arr.map(releasesBetween(releases, "v0.0.23", "v0.0.26"), (r) => r.version),
 			["0.0.26", "0.0.25", "0.0.24"],
 		)
-	})
 
-	it("gives a dev build everything after --since", () => {
+		// gives a dev build everything after --since
 		assert.deepEqual(
 			Arr.map(releasesBetween(releases, "0.0.25", "dev"), (r) => r.version),
 			["0.0.26"],

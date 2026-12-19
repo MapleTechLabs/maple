@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Result, Schema } from "effect"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
@@ -28,9 +28,10 @@ const call = (name: string, params: unknown, permissions: ReadonlyArray<Policy.P
 
 const AI_ACT_ONLY: ReadonlyArray<Policy.Permission> = ["telemetry:read", "ai:act"]
 
-describe("error issue changes over MCP need error_issues:triage", () => {
-	it.effect("refuses propose_fix to a role that may act through Maple AI but not triage", () =>
-		Effect.gen(function* () {
+it.effect("error issue changes over MCP need error_issues:triage", () =>
+	Effect.gen(function* () {
+		{
+			// refuses propose_fix to a role that may act through Maple AI but not triage
 			const result = yield* call(
 				"propose_fix",
 				{ issue_id: ISSUE, patch_summary: "Guard the null cart" },
@@ -43,11 +44,9 @@ describe("error issue changes over MCP need error_issues:triage", () => {
 					message: Policy.denialFor("error_issues:triage").message,
 				})
 			}
-		}),
-	)
-
-	it.effect("refuses link_pull_request to a role that may act through Maple AI but not triage", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses link_pull_request to a role that may act through Maple AI but not triage
 			const result = yield* call(
 				"link_pull_request",
 				{ issue_id: ISSUE, pull_request_url: "https://github.com/acme/shop/pull/7" },
@@ -60,11 +59,9 @@ describe("error issue changes over MCP need error_issues:triage", () => {
 					message: Policy.denialFor("error_issues:triage").message,
 				})
 			}
-		}),
-	)
-
-	it.effect("lets a triager through to the tool's own checks", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// lets a triager through to the tool's own checks
 			const result = yield* call("propose_fix", { issue_id: ISSUE, patch_summary: "   " }, [
 				"telemetry:read",
 				"error_issues:triage",
@@ -73,6 +70,6 @@ describe("error issue changes over MCP need error_issues:triage", () => {
 			if (Result.isFailure(result)) {
 				assert.strictEqual(result.failure._tag, "@maple/mcp/errors/McpInvalidInputError")
 			}
-		}),
-	)
-})
+		}
+	}),
+)

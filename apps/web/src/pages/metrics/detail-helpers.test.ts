@@ -53,43 +53,43 @@ describe("add to dashboard helpers", () => {
 	})
 })
 
-describe("heatmap and exemplar helpers", () => {
-	test("two layouts sharing an upper edge, or edges that format alike, stay separate rows", () => {
-		const { cells, labels } = distributionCells(
-			[
-				cell(MINUTE_A, 0.01, 0.02, 3),
-				cell(MINUTE_A, 0.015, 0.02, 1),
-				cell(MINUTE_A, 1.001, 1.002, 2),
-				cell(MINUTE_A, 1.002, 1.003, 5),
-			],
-			valueFormat("duration_s"),
-		)
-		expect(cells.length).toBe(4)
-		expect(labels["0.01|0.02"]).toBe("10.0ms – 20.0ms")
-		expect(labels["0.015|0.02"]).toBe("15.0ms – 20.0ms")
-	})
+test("heatmap and exemplar helpers", () => {
+	// two layouts sharing an upper edge, or edges that format alike, stay separate rows
+	const { cells, labels } = distributionCells(
+		[
+			cell(MINUTE_A, 0.01, 0.02, 3),
+			cell(MINUTE_A, 0.015, 0.02, 1),
+			cell(MINUTE_A, 1.001, 1.002, 2),
+			cell(MINUTE_A, 1.002, 1.003, 5),
+		],
+		valueFormat("duration_s"),
+	)
+	expect.soft(cells.length).toBe(4)
+	expect.soft(labels["0.01|0.02"]).toBe("10.0ms – 20.0ms")
+	expect.soft(labels["0.015|0.02"]).toBe("15.0ms – 20.0ms")
 
-	test("each dot carries the line's value at its bucket, whichever way the bucket is written", () => {
-		const line = lineValuesByMs([
-			{ bucket: "2026-10-01 11:00:00", A: 0.12 },
-			{ bucket: MINUTE_B, A: 0.25 },
-		])
-		const dots = exemplarDots(EXEMPLARS, valueFormat("duration_s"), "UTC", line)
-		expect(Arr.map(dots, (dot) => [dot.value, dot.baseline])).toEqual([
-			[2.5, 0.12],
-			[0.04, 0.12],
-			[0.3, 0.25],
-		])
-		// A bucket the line has no point for has no baseline, so its dot shows at rest.
-		expect(
+	// each dot carries the line's value at its bucket, whichever way the bucket is written
+	const line = lineValuesByMs([
+		{ bucket: "2026-10-01 11:00:00", A: 0.12 },
+		{ bucket: MINUTE_B, A: 0.25 },
+	])
+	const dots = exemplarDots(EXEMPLARS, valueFormat("duration_s"), "UTC", line)
+	expect.soft(Arr.map(dots, (dot) => [dot.value, dot.baseline])).toEqual([
+		[2.5, 0.12],
+		[0.04, 0.12],
+		[0.3, 0.25],
+	])
+	// A bucket the line has no point for has no baseline, so its dot shows at rest.
+	expect
+		.soft(
 			exemplarDots(
 				[exemplar("2026-10-01T11:05:00.000Z", 1, "t")],
 				valueFormat("duration_s"),
 				"UTC",
 				line,
 			)[0]?.baseline,
-		).toBeUndefined()
-	})
+		)
+		.toBeUndefined()
 })
 
 const summaryOf = (metricType: "sum" | "gauge" | "histogram", isMonotonic: boolean): CatalogSummary => ({
@@ -164,19 +164,19 @@ describe("resource group-by", () => {
 	})
 })
 
-describe("previous period compare", () => {
-	test("a value that ends like a previous series is this window's, compared or not", () => {
-		const named = [{ bucket: MINUTE_A, "canary (prev)": 4, "canary (prev) (2)": 3 }]
-		expect(currentSeriesRows(named, [])).toEqual(named)
-		expect(currentSeriesRows(named, ["canary (prev) (2)"])).toEqual([
-			{ bucket: MINUTE_A, "canary (prev)": 4 },
-		])
-		expect(uncomparedSeries(named)).toEqual({ rows: named, previousSeries: [], comparisonError: null })
-	})
+test("previous period compare", () => {
+	// a value that ends like a previous series is this window's, compared or not
+	const named = [{ bucket: MINUTE_A, "canary (prev)": 4, "canary (prev) (2)": 3 }]
+	expect.soft(currentSeriesRows(named, [])).toEqual(named)
+	expect
+		.soft(currentSeriesRows(named, ["canary (prev) (2)"]))
+		.toEqual([{ bucket: MINUTE_A, "canary (prev)": 4 }])
+	expect.soft(uncomparedSeries(named)).toEqual({ rows: named, previousSeries: [], comparisonError: null })
 
-	test("a previous series whose current one fell outside the series cap is dropped", () => {
-		const capped = [{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3, "web-9 (prev)": 8 }]
-		expect(
+	// a previous series whose current one fell outside the series cap is dropped
+	const capped = [{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3, "web-9 (prev)": 8 }]
+	expect
+		.soft(
 			pairedSeries(capped, {
 				previousSeries: [
 					{ name: "web-1 (prev)", current: "web-1" },
@@ -184,10 +184,10 @@ describe("previous period compare", () => {
 				],
 				previousError: null,
 			}),
-		).toEqual({
+		)
+		.toEqual({
 			rows: [{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3 }],
 			previousSeries: ["web-1 (prev)"],
 			comparisonError: null,
 		})
-	})
 })

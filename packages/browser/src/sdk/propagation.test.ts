@@ -19,41 +19,39 @@ const inject = (context = ROOT_CONTEXT): Record<string, string> => {
 	return headers
 }
 
-describe("W3C propagation", () => {
-	it("writes traceparent, tracestate and baggage, and reads back the same context", () => {
-		const traceState = new TraceState("vendor=abc").set("ot", "th:8")
-		const baggage = propagation.createBaggage({ "user tier": { value: "pro plan" } })
-		const context = propagation.setBaggage(
-			trace.setSpanContext(ROOT_CONTEXT, { ...SPAN, traceFlags: TraceFlags.SAMPLED, traceState }),
-			baggage,
-		)
+it("W3C propagation", () => {
+	// writes traceparent, tracestate and baggage, and reads back the same context
+	const traceState = new TraceState("vendor=abc").set("ot", "th:8")
+	const baggage = propagation.createBaggage({ "user tier": { value: "pro plan" } })
+	const context = propagation.setBaggage(
+		trace.setSpanContext(ROOT_CONTEXT, { ...SPAN, traceFlags: TraceFlags.SAMPLED, traceState }),
+		baggage,
+	)
 
-		const headers = inject(context)
-		expect(headers).toEqual({
-			traceparent: `00-${SPAN.traceId}-${SPAN.spanId}-01`,
-			tracestate: "ot=th:8,vendor=abc",
-			baggage: "user%20tier=pro%20plan",
-		})
-
-		const extracted = propagator.extract(ROOT_CONTEXT, headers, defaultTextMapGetter)
-		const spanContext = trace.getSpanContext(extracted)
-		expect(spanContext).toMatchObject({ ...SPAN, traceFlags: TraceFlags.SAMPLED, isRemote: true })
-		expect(spanContext?.traceState?.serialize()).toBe("ot=th:8,vendor=abc")
-		expect(propagation.getBaggage(extracted)?.getEntry("user tier")?.value).toBe("pro plan")
+	const headers = inject(context)
+	expect.soft(headers).toEqual({
+		traceparent: `00-${SPAN.traceId}-${SPAN.spanId}-01`,
+		tracestate: "ot=th:8,vendor=abc",
+		baggage: "user%20tier=pro%20plan",
 	})
 
-	it("ignores traceparent values the spec rejects", () => {
-		const rejected = [
-			`ff-${SPAN.traceId}-${SPAN.spanId}-01`,
-			`00-${"0".repeat(32)}-${SPAN.spanId}-01`,
-			`00-${SPAN.traceId}-${"0".repeat(16)}-01`,
-			`00-${SPAN.traceId}-${SPAN.spanId}-01-extra`,
-		]
-		for (const traceparent of rejected) {
-			const extracted = propagator.extract(ROOT_CONTEXT, { traceparent }, defaultTextMapGetter)
-			expect(trace.getSpanContext(extracted)).toBeUndefined()
-		}
-	})
+	const extracted = propagator.extract(ROOT_CONTEXT, headers, defaultTextMapGetter)
+	const spanContext = trace.getSpanContext(extracted)
+	expect.soft(spanContext).toMatchObject({ ...SPAN, traceFlags: TraceFlags.SAMPLED, isRemote: true })
+	expect.soft(spanContext?.traceState?.serialize()).toBe("ot=th:8,vendor=abc")
+	expect.soft(propagation.getBaggage(extracted)?.getEntry("user tier")?.value).toBe("pro plan")
+
+	// ignores traceparent values the spec rejects
+	const rejected = [
+		`ff-${SPAN.traceId}-${SPAN.spanId}-01`,
+		`00-${"0".repeat(32)}-${SPAN.spanId}-01`,
+		`00-${SPAN.traceId}-${"0".repeat(16)}-01`,
+		`00-${SPAN.traceId}-${SPAN.spanId}-01-extra`,
+	]
+	for (const traceparent of rejected) {
+		const extracted = propagator.extract(ROOT_CONTEXT, { traceparent }, defaultTextMapGetter)
+		expect.soft(trace.getSpanContext(extracted)).toBeUndefined()
+	}
 })
 
 describe("TraceState", () => {

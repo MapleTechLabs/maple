@@ -5,7 +5,7 @@ import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import { RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
@@ -42,31 +42,31 @@ const opened = (search = "") =>
 		return s
 	})
 
-describe("local metrics", () => {
-	it("a search re-keys the catalog; the service filter never does", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("summary")
-				s.loaded("list", FIXTURE_METRICS_LIST).keepPending("sparklines")
-				s.props(metricsProps("q=memory"))
-				assert.deepInclude(argsOf(s, "list"), { search: "memory" })
-				s.props(metricsProps("q=memory&service=checkout"))
-				assert.deepInclude(argsOf(s, "list"), { search: "memory", type: null })
-				s.keepPending("list").keepPending("summary")
-			}),
-		))
+it("local metrics", async () => {
+	// a search re-keys the catalog; the service filter never does
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.keepPending("summary")
+			s.loaded("list", FIXTURE_METRICS_LIST).keepPending("sparklines")
+			s.props(metricsProps("q=memory"))
+			assert.deepInclude(argsOf(s, "list"), { search: "memory" })
+			s.props(metricsProps("q=memory&service=checkout"))
+			assert.deepInclude(argsOf(s, "list"), { search: "memory", type: null })
+			s.keepPending("list").keepPending("summary")
+		}),
+	)
 
-	it("an empty catalog asks the root for the metrics presence", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("summary")
-				s.loaded("list", EMPTY_LIST)
-				s.subscription(`metrics-empty|${ANCHOR_MS}|||`, LocalMetricsMessage.SettledEmpty())
-				s.expectExact(RequestPresence)
-				assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
-				s.resolve(RequestPresence, Component.noop)
-			}),
-		))
+	// an empty catalog asks the root for the metrics presence
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.keepPending("summary")
+			s.loaded("list", EMPTY_LIST)
+			s.subscription(`metrics-empty|${ANCHOR_MS}|||`, LocalMetricsMessage.SettledEmpty())
+			s.expectExact(RequestPresence)
+			assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
+			s.resolve(RequestPresence, Component.noop)
+		}),
+	)
 })

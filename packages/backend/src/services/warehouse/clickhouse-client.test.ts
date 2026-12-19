@@ -61,75 +61,74 @@ describe("customer ClickHouse read-only raw SQL", () => {
 
 	it.effect("falls back cleanly on compiled reads when the ClickHouse profile is already readonly=2", () =>
 		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			const client = makeClickHouseTestClient(chConfig, server("2", seen))
-			const first = yield* client.sql(parseStatement("SELECT 1 AS n"))
-			const second = yield* client.sql(parseStatement("SELECT 1 AS n"))
-			assert.deepStrictEqual([first.data, second.data], [[{ n: 1 }], [{ n: 1 }]])
-			assert.lengthOf(seen, 4)
-			const reruns = [seen[2], seen[3]]
-			assert.isTrue(Arr.every(reruns, (request) => request?.params.has("readonly") === false))
-			assert.isTrue(
-				Arr.every(
-					reruns,
-					(request) => request?.params.get("cancel_http_readonly_queries_on_client_close") === "1",
-				),
-			)
-		}),
-	)
-
-	it.effect("reports the refusal when the profile cannot be read, without rerunning", () =>
-		Effect.gen(function* () {
-			const bodies: Array<string> = []
-			const requestFetch: typeof fetch = async (_input, init) => {
-				const body = requestBodyText(init?.body)
-				bodies.push(body)
-				return Str.includes("getSetting('readonly')")(body)
-					? new Response("Code: 241. DB::Exception: Memory limit exceeded", { status: 500 })
-					: refusal("readonly")
-			}
-			const error = yield* Effect.flip(
-				makeClickHouseTestClient(chConfig, requestFetch).sql(parseStatement("SELECT 1 AS n"), {
-					readOnly: { settings: limits },
-				}),
-			)
-			assert.instanceOf(error, WarehouseDriverError)
-			assert.strictEqual(error.code, "164")
-			assert.lengthOf(
-				Arr.filter(bodies, (body) => Str.includes("SELECT 1 AS n")(body)),
-				1,
-			)
-		}),
-	)
-
-	it.effect("redacts password, header secrets, and base64 credentials from ClickHouse driver errors", () =>
-		Effect.gen(function* () {
-			const secretConfig = {
-				...chConfig,
-				username: "maple_reader",
-				password: "ch-super-secret-password",
-				headers: {
-					"CF-Access-Client-Id": "cf-id-secret-value",
-					"CF-Access-Client-Secret": "cf-secret-token-value",
-				},
-			}
-			const basicB64 = Buffer.from("maple_reader:ch-super-secret-password").toString("base64")
-			const leakyFetch: typeof fetch = async () =>
-				new Response(
-					`Auth failed for password=ch-super-secret-password auth=${basicB64} id=cf-id-secret-value sec=cf-secret-token-value`,
-					{ status: 401 },
+			{
+				const seen: Array<{ params: URLSearchParams; body: string }> = []
+				const client = makeClickHouseTestClient(chConfig, server("2", seen))
+				const first = yield* client.sql(parseStatement("SELECT 1 AS n"))
+				const second = yield* client.sql(parseStatement("SELECT 1 AS n"))
+				assert.deepStrictEqual([first.data, second.data], [[{ n: 1 }], [{ n: 1 }]])
+				assert.lengthOf(seen, 4)
+				const reruns = [seen[2], seen[3]]
+				assert.isTrue(Arr.every(reruns, (request) => request?.params.has("readonly") === false))
+				assert.isTrue(
+					Arr.every(
+						reruns,
+						(request) =>
+							request?.params.get("cancel_http_readonly_queries_on_client_close") === "1",
+					),
 				)
-			const error = yield* Effect.flip(
-				makeClickHouseTestClient(secretConfig, leakyFetch).sql(parseStatement("SELECT 1 AS n")),
-			)
-			assert.instanceOf(error, WarehouseDriverError)
-			assert.notInclude(error.message, "ch-super-secret-password")
-			assert.notInclude(error.message, basicB64)
-			assert.notInclude(error.message, "cf-id-secret-value")
-			assert.notInclude(error.message, "cf-secret-token-value")
-			assert.notInclude(String(error.cause), "ch-super-secret-password")
-			assert.notInclude(String(error.cause), basicB64)
-			assert.notInclude(String(error.cause), "cf-secret-token-value")
+			}
+			{
+				// reports the refusal when the profile cannot be read, without rerunning
+				const bodies: Array<string> = []
+				const requestFetch: typeof fetch = async (_input, init) => {
+					const body = requestBodyText(init?.body)
+					bodies.push(body)
+					return Str.includes("getSetting('readonly')")(body)
+						? new Response("Code: 241. DB::Exception: Memory limit exceeded", { status: 500 })
+						: refusal("readonly")
+				}
+				const error = yield* Effect.flip(
+					makeClickHouseTestClient(chConfig, requestFetch).sql(parseStatement("SELECT 1 AS n"), {
+						readOnly: { settings: limits },
+					}),
+				)
+				assert.instanceOf(error, WarehouseDriverError)
+				assert.strictEqual(error.code, "164")
+				assert.lengthOf(
+					Arr.filter(bodies, (body) => Str.includes("SELECT 1 AS n")(body)),
+					1,
+				)
+			}
+			{
+				// redacts password, header secrets, and base64 credentials from ClickHouse driver errors
+				const secretConfig = {
+					...chConfig,
+					username: "maple_reader",
+					password: "ch-super-secret-password",
+					headers: {
+						"CF-Access-Client-Id": "cf-id-secret-value",
+						"CF-Access-Client-Secret": "cf-secret-token-value",
+					},
+				}
+				const basicB64 = Buffer.from("maple_reader:ch-super-secret-password").toString("base64")
+				const leakyFetch: typeof fetch = async () =>
+					new Response(
+						`Auth failed for password=ch-super-secret-password auth=${basicB64} id=cf-id-secret-value sec=cf-secret-token-value`,
+						{ status: 401 },
+					)
+				const error = yield* Effect.flip(
+					makeClickHouseTestClient(secretConfig, leakyFetch).sql(parseStatement("SELECT 1 AS n")),
+				)
+				assert.instanceOf(error, WarehouseDriverError)
+				assert.notInclude(error.message, "ch-super-secret-password")
+				assert.notInclude(error.message, basicB64)
+				assert.notInclude(error.message, "cf-id-secret-value")
+				assert.notInclude(error.message, "cf-secret-token-value")
+				assert.notInclude(String(error.cause), "ch-super-secret-password")
+				assert.notInclude(String(error.cause), basicB64)
+				assert.notInclude(String(error.cause), "cf-secret-token-value")
+			}
 		}),
 	)
 })

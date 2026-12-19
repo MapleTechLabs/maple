@@ -67,83 +67,83 @@ describe("logsToOtlp", () => {
 				"storage_logs",
 			],
 		)
-	})
 
-	it("derives severity from each source's own hint", () => {
-		const severities = Arr.map(sample.result, (row) => [
-			row.source,
-			severityOfRow(row.id)?.[0],
-			Str.slice(0, 30)(row.event_message),
-		])
-		const expectSeverity = (source: string, startsWith: string, severity: string) => {
-			const match = Arr.findFirst(
-				severities,
-				(item) => item[0] === source && Str.startsWith(startsWith)(String(item[2])),
-			)
-			assert.strictEqual(
-				Option.getOrUndefined(Option.map(match, (item) => item[1])),
-				severity,
-				`${source} "${startsWith}"`,
-			)
+		{
+			// derives severity from each source's own hint
+			const severities = Arr.map(sample.result, (row) => [
+				row.source,
+				severityOfRow(row.id)?.[0],
+				Str.slice(0, 30)(row.event_message),
+			])
+			const expectSeverity = (source: string, startsWith: string, severity: string) => {
+				const match = Arr.findFirst(
+					severities,
+					(item) => item[0] === source && Str.startsWith(startsWith)(String(item[2])),
+				)
+				assert.strictEqual(
+					Option.getOrUndefined(Option.map(match, (item) => item[1])),
+					severity,
+					`${source} "${startsWith}"`,
+				)
+			}
+			// postgres: parsed.error_severity (LOG -> INFO, ERROR -> ERROR)
+			expectSeverity("postgres_logs", "checkpoint complete", "INFO")
+			expectSeverity("postgres_logs", 'relation "pg_stat_statements"', "ERROR")
+			// realtime/storage/auth: `level`
+			expectSeverity("realtime_logs", "Database supervisor not found", "WARN")
+			expectSeverity("realtime_logs", "PUT /api/tenants", "INFO")
+			expectSeverity("storage_logs", "abcdefghijklmnopqrst | PUT", "INFO")
+			expectSeverity("auth_logs", '{"level":"info"', "INFO")
+			// edge: the response status (4xx -> WARN, 2xx -> INFO)
+			expectSeverity("edge_logs", "GET | 401", "WARN")
+			expectSeverity("edge_logs", "POST | 200", "INFO")
+			// No hint at all reads as INFO.
+			expectSeverity("pgbouncer_logs", "C-0xc8e0dccfeb58", "INFO")
+			expectSeverity("postgrest_logs", "Schema cache loaded in", "INFO")
+			assert.deepStrictEqual(severityOfRow("45a6d4e9-f44d-4052-8926-b9a8f0fbc199"), ["INFO", 9])
 		}
-		// postgres: parsed.error_severity (LOG -> INFO, ERROR -> ERROR)
-		expectSeverity("postgres_logs", "checkpoint complete", "INFO")
-		expectSeverity("postgres_logs", 'relation "pg_stat_statements"', "ERROR")
-		// realtime/storage/auth: `level`
-		expectSeverity("realtime_logs", "Database supervisor not found", "WARN")
-		expectSeverity("realtime_logs", "PUT /api/tenants", "INFO")
-		expectSeverity("storage_logs", "abcdefghijklmnopqrst | PUT", "INFO")
-		expectSeverity("auth_logs", '{"level":"info"', "INFO")
-		// edge: the response status (4xx -> WARN, 2xx -> INFO)
-		expectSeverity("edge_logs", "GET | 401", "WARN")
-		expectSeverity("edge_logs", "POST | 200", "INFO")
-		// No hint at all reads as INFO.
-		expectSeverity("pgbouncer_logs", "C-0xc8e0dccfeb58", "INFO")
-		expectSeverity("postgrest_logs", "Schema cache loaded in", "INFO")
-		assert.deepStrictEqual(severityOfRow("45a6d4e9-f44d-4052-8926-b9a8f0fbc199"), ["INFO", 9])
-	})
+		{
+			// maps a 5xx edge response to ERROR
+			const payload = otlp([
+				{
+					id: "x",
+					timestamp: "2026-10-21T17:00:00.000000",
+					source: "edge_logs",
+					event_message: "GET | 502 | /rest/v1/",
+					log_attributes: { "response.status_code": "502" },
+				},
+			])
+			const record = nth(logRecordsOf(payload), 0)
+			assert.strictEqual(record.severityText, "ERROR")
+			assert.strictEqual(record.severityNumber, 17)
+		}
+		{
+			// keeps the time to the microsecond, the message as body and every attribute as a string
+			const record = byId.get("45a6d4e9-f44d-4052-8926-b9a8f0fbc199")!
+			assert.strictEqual(record.timeUnixNano, `${Date.UTC(2026, 9, 21, 17, 48, 12) / 1000}059679000`)
+			assert.strictEqual(
+				record.body.stringValue,
+				"C-0xc8e0dccfeb58: postgres/pgbouncer@[::1]:50667 closing because: client close request (age=0s)",
+			)
+			assert.deepStrictEqual(attributeMap(record.attributes), {
+				_RUNTIME_SCOPE: "system",
+				__SEQNUM: "9707",
+				__SEQNUM_ID: "e0851259339f4ed69e648e8b96b69f0a",
+				host: "db-abcdefghijklmnopqrst",
+				project: "abcdefghijklmnopqrst",
+				"supabase.log.source": "pgbouncer_logs",
+				"log.record.uid": "45a6d4e9-f44d-4052-8926-b9a8f0fbc199",
+			})
+		}
+		{
+			// keeps an auth log's JSON message as the body
+			const row = Option.getOrThrow(Arr.findFirst(sample.result, (item) => item.source === "auth_logs"))
+			const record = byId.get(row.id)!
+			assert.strictEqual(record.body.stringValue, row.event_message)
+			assert.strictEqual(attributeMap(record.attributes).msg, row.log_attributes.msg)
+		}
 
-	it("maps a 5xx edge response to ERROR", () => {
-		const payload = otlp([
-			{
-				id: "x",
-				timestamp: "2026-10-21T17:00:00.000000",
-				source: "edge_logs",
-				event_message: "GET | 502 | /rest/v1/",
-				log_attributes: { "response.status_code": "502" },
-			},
-		])
-		const record = nth(logRecordsOf(payload), 0)
-		assert.strictEqual(record.severityText, "ERROR")
-		assert.strictEqual(record.severityNumber, 17)
-	})
-
-	it("keeps the time to the microsecond, the message as body and every attribute as a string", () => {
-		const record = byId.get("45a6d4e9-f44d-4052-8926-b9a8f0fbc199")!
-		assert.strictEqual(record.timeUnixNano, `${Date.UTC(2026, 9, 21, 17, 48, 12) / 1000}059679000`)
-		assert.strictEqual(
-			record.body.stringValue,
-			"C-0xc8e0dccfeb58: postgres/pgbouncer@[::1]:50667 closing because: client close request (age=0s)",
-		)
-		assert.deepStrictEqual(attributeMap(record.attributes), {
-			_RUNTIME_SCOPE: "system",
-			__SEQNUM: "9707",
-			__SEQNUM_ID: "e0851259339f4ed69e648e8b96b69f0a",
-			host: "db-abcdefghijklmnopqrst",
-			project: "abcdefghijklmnopqrst",
-			"supabase.log.source": "pgbouncer_logs",
-			"log.record.uid": "45a6d4e9-f44d-4052-8926-b9a8f0fbc199",
-		})
-	})
-
-	it("keeps an auth log's JSON message as the body", () => {
-		const row = Option.getOrThrow(Arr.findFirst(sample.result, (item) => item.source === "auth_logs"))
-		const record = byId.get(row.id)!
-		assert.strictEqual(record.body.stringValue, row.event_message)
-		assert.strictEqual(attributeMap(record.attributes).msg, row.log_attributes.msg)
-	})
-
-	it("stamps the project and the connection's source on the resource", () => {
+		// stamps the project and the connection's source on the resource
 		assert.deepStrictEqual(attributeMap(nth(payload.resourceLogs, 0).resource.attributes), {
 			"service.name": "supabase",
 			"supabase.project.ref": "abcdefghijklmnopqrst",
@@ -152,16 +152,17 @@ describe("logsToOtlp", () => {
 			"supabase.organization.slug": "acme",
 			maple_source_id: "src_test",
 		})
-	})
 
-	it("drops rows without an id or a parseable time", () => {
-		const records = logRecordsOf(
-			otlp([
-				{ timestamp: "2026-10-21T17:00:00", source: "edge_logs", event_message: "no id" },
-				{ id: "y", timestamp: "not a time", source: "edge_logs", event_message: "bad time" },
-			]),
-		)
-		assert.strictEqual(records.length, 0)
+		{
+			// drops rows without an id or a parseable time
+			const records = logRecordsOf(
+				otlp([
+					{ timestamp: "2026-10-21T17:00:00", source: "edge_logs", event_message: "no id" },
+					{ id: "y", timestamp: "not a time", source: "edge_logs", event_message: "bad time" },
+				]),
+			)
+			assert.strictEqual(records.length, 0)
+		}
 	})
 })
 

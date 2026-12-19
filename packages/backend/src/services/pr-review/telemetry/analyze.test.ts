@@ -41,17 +41,15 @@ const dashboard: ReferenceSource = {
 	texts: ["attr.payments.charged.total", "Payments.charge"],
 }
 
-describe("referencesFor", () => {
-	it("matches whole tokens, behind attr. prefixes, and not inside longer names", () => {
-		assert.lengthOf(referencesFor("payment.provider", [alert]), 1)
-		assert.lengthOf(referencesFor("payments.charged", [dashboard]), 0)
-		assert.lengthOf(referencesFor("payments.charged.total", [dashboard]), 1)
-		assert.lengthOf(referencesFor("payment", [alert]), 0)
-	})
+it("referencesFor", () => {
+	// matches whole tokens, behind attr. prefixes, and not inside longer names
+	assert.lengthOf(referencesFor("payment.provider", [alert]), 1)
+	assert.lengthOf(referencesFor("payments.charged", [dashboard]), 0)
+	assert.lengthOf(referencesFor("payments.charged.total", [dashboard]), 1)
+	assert.lengthOf(referencesFor("payment", [alert]), 0)
 
-	it("reads every string of a stored document", () => {
-		assert.deepStrictEqual(textsOf({ a: ["x", { b: "y" }], c: 1, d: null }), ["x", "y"])
-	})
+	// reads every string of a stored document
+	assert.deepStrictEqual(textsOf({ a: ["x", { b: "y" }], c: 1, d: null }), ["x", "y"])
 })
 
 describe("frameMatchesPath", () => {
@@ -62,8 +60,9 @@ describe("frameMatchesPath", () => {
 	})
 })
 
-describe("analyzeTelemetry", () => {
-	it("does not count a name quoted in a comment or a log message as added back", () => {
+it("analyzeTelemetry", () => {
+	{
+		// does not count a name quoted in a comment or a log message as added back
 		const telemetry = analyzeTelemetry({
 			files: [
 				file(
@@ -79,9 +78,9 @@ describe("analyzeTelemetry", () => {
 			Arr.map(telemetry.contractBreaks, (item) => item.name),
 			["payment.provider"],
 		)
-	})
-
-	it("does not cost a log line the pull request moves from another file", () => {
+	}
+	{
+		// does not cost a log line the pull request moves from another file
 		const telemetry = analyzeTelemetry({
 			files: [
 				file(
@@ -102,9 +101,9 @@ describe("analyzeTelemetry", () => {
 			Arr.map(telemetry.costNotes, (note) => [note.path, note.line]),
 			[["src/routes/checkout.ts", 4]],
 		)
-	})
-
-	it("flags a span name built from a value", () => {
+	}
+	{
+		// flags a span name built from a value
 		const telemetry = analyzeTelemetry({
 			files: [file("src/a.ts", "@@ -1,0 +1,1 @@\n+Effect.withSpan(`charge ${userId}`)")],
 			catalog,
@@ -115,9 +114,9 @@ describe("analyzeTelemetry", () => {
 			Arr.map(telemetry.costNotes, (note) => note.kind),
 			["span_name"],
 		)
-	})
-
-	it("matches a frame's whole directory segment and prefers it over a name-only match", () => {
+	}
+	{
+		// matches a frame's whole directory segment and prefers it over a name-only match
 		const linked = (files: ReadonlyArray<string>, topFrame: string) =>
 			Arr.map(
 				analyzeTelemetry({
@@ -149,5 +148,5 @@ describe("analyzeTelemetry", () => {
 			),
 			Array(5).fill("src/orders/checkout.ts"),
 		)
-	})
+	}
 })

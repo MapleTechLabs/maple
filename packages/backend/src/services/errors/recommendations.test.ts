@@ -10,38 +10,39 @@ import { Array as Arr } from "effect"
 
 const key = (attributeKey: string, usageCount = 1) => ({ attributeKey, usageCount })
 
-describe("detectAttributeRecommendations", () => {
-	it("flags double-emission (not a rename) when both deprecated and canonical are present", () => {
+it("detectAttributeRecommendations", () => {
+	{
+		// flags double-emission (not a rename) when both deprecated and canonical are present
 		const recs = detectAttributeRecommendations(
 			[key("http.status_code"), key("http.response.status_code")],
 			[],
 		)
-		expect(recs).toHaveLength(1)
-		expect(recs[0]).toMatchObject({
+		expect.soft(recs).toHaveLength(1)
+		expect.soft(recs[0]).toMatchObject({
 			id: "dual:http.status_code",
 			kind: "double-emission",
 			applyable: false,
 		})
-	})
-
-	it("caps generic naming advisories at 10, keeping the highest-usage keys", () => {
+	}
+	{
+		// caps generic naming advisories at 10, keeping the highest-usage keys
 		const keys = Array.from({ length: 15 }, (_, i) => key(`customKey${i}`, i))
 		const recs = detectAttributeRecommendations(keys, [])
 		const naming = Arr.filter(recs, (r) => r.kind === "naming")
-		expect(naming).toHaveLength(10)
-		expect(Arr.map(naming, (r) => r.key)).toContain("customKey14")
-		expect(Arr.map(naming, (r) => r.key)).not.toContain("customKey0")
-	})
-
-	it("offers no applyable rename when a rare canonical key outside the top list is present", () => {
+		expect.soft(naming).toHaveLength(10)
+		expect.soft(Arr.map(naming, (r) => r.key)).toContain("customKey14")
+		expect.soft(Arr.map(naming, (r) => r.key)).not.toContain("customKey0")
+	}
+	{
+		// offers no applyable rename when a rare canonical key outside the top list is present
 		// 250 busy keys push the canonical key out of a 200-key top list.
 		const busy = Array.from({ length: 250 }, (_, i) => key(`app.key_${i}`, 1_000))
 		const topKeys = [...busy.slice(0, 199), key("messaging.destination", 500)]
 		const probe = canonicalKeysToProbe(topKeys, [])
-		expect(probe).toEqual(["messaging.destination.name"])
+		expect.soft(probe).toEqual(["messaging.destination.name"])
 		// The service queries exactly the probed keys and appends what it finds.
 		const recs = detectAttributeRecommendations([...topKeys, key("messaging.destination.name", 2)], [])
-		expect(recs).toEqual([
+		expect.soft(recs).toEqual([
 			expect.objectContaining({
 				id: "dual:messaging.destination",
 				kind: "double-emission",
@@ -49,7 +50,7 @@ describe("detectAttributeRecommendations", () => {
 				applyable: false,
 			}),
 		])
-	})
+	}
 })
 
 const rec = (over: Partial<AttributeRecommendation> & { id: string }): AttributeRecommendation => ({

@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { AwsAccountId, AwsConnectionId, OrgId } from "@maple/primitives"
 import { Context, Effect, Layer, Schema } from "effect"
@@ -101,9 +101,10 @@ const makeReceiver = (limit: RateLimitOutcome = "allowed") => {
 	return { asked, send }
 }
 
-describe("AwsEventsRouter", () => {
-	it.effect("answers each delivery with the status EventBridge acts on", () =>
-		Effect.gen(function* () {
+it.effect("AwsEventsRouter", () =>
+	Effect.gen(function* () {
+		{
+			// answers each delivery with the status EventBridge acts on
 			const { send } = makeReceiver()
 			assert.strictEqual((yield* send(ROUTE, "event", KEY)).status, 200)
 			// Acknowledged, so EventBridge does not retry an event Maple does not keep.
@@ -114,40 +115,32 @@ describe("AwsEventsRouter", () => {
 			assert.strictEqual((yield* send(ROUTE, "{", KEY)).status, 400)
 			// A storage failure is retried.
 			assert.strictEqual((yield* send(ROUTE, "down", KEY)).status, 503)
-		}),
-	)
-
-	it.effect("refuses a delivery without a key before looking anything up or reading its body", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a delivery without a key before looking anything up or reading its body
 			const { asked, send } = makeReceiver()
 			assert.strictEqual((yield* send(ROUTE, "event")).status, 403)
 			assert.deepStrictEqual(asked, { authenticated: 0, limited: 0, accepted: 0, bodyReads: 0 })
-		}),
-	)
-
-	it.effect("spends none of a connection's budget, and reads no body, on a wrong key", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// spends none of a connection's budget, and reads no body, on a wrong key
 			const { asked, send } = makeReceiver()
 			assert.strictEqual((yield* send(ROUTE, "event", { "x-maple-events-key": "other" })).status, 403)
 			assert.deepStrictEqual(asked, { authenticated: 1, limited: 0, accepted: 0, bodyReads: 0 })
 			// An accepted key is counted once, and only then is the body read.
 			assert.strictEqual((yield* send(ROUTE, "event", KEY)).status, 200)
 			assert.deepStrictEqual(asked, { authenticated: 2, limited: 1, accepted: 1, bodyReads: 1 })
-		}),
-	)
-
-	it.effect("answers 429, which EventBridge retries, once a connection is over its budget", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// answers 429, which EventBridge retries, once a connection is over its budget
 			const { asked, send } = makeReceiver("limited")
 			assert.strictEqual((yield* send(ROUTE, "event", KEY)).status, 429)
 			assert.deepStrictEqual(asked, { authenticated: 1, limited: 1, accepted: 0, bodyReads: 0 })
-		}),
-	)
-
-	it.effect("keeps receiving when the limiter is unavailable", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps receiving when the limiter is unavailable
 			const { send } = makeReceiver("failed_open")
 			assert.strictEqual((yield* send(ROUTE, "event", KEY)).status, 200)
-		}),
-	)
-})
+		}
+	}),
+)

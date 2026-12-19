@@ -30,35 +30,36 @@ describe("Resource attributes per signal", () => {
 
 	it.effect("lists a log's and a metric's resource keys from the signal's own scope", () =>
 		Effect.gen(function* () {
-			const logs = yield* sqlFor({ kind: "attributeKeys", source: "logs", scope: "resource" })
-			assert.include(logs, "> 0, 'log_resource', 'resource'))")
-			const metrics = yield* sqlFor({ kind: "attributeKeys", source: "metrics", scope: "resource" })
-			assert.include(metrics, "> 0, 'metric_resource', 'resource'))")
-			// Traces read their scope as before, with no probe.
-			const traces = yield* sqlFor({ kind: "attributeKeys", source: "traces", scope: "resource" })
-			assert.include(traces, "AttributeScope = 'resource'")
-			assert.notInclude(traces, "SELECT count()")
-		}),
-	)
-
-	it.effect("reads a resource attribute's values from the same scope as its keys", () =>
-		Effect.gen(function* () {
-			const logs = yield* sqlFor({
-				kind: "attributeValues",
-				source: "logs",
-				scope: "resource",
-				attributeKey: "host.name",
-			})
-			assert.include(logs, "FROM attribute_values_hourly")
-			assert.include(logs, "> 0, 'log_resource', 'resource'))")
-			assert.include(logs, "AttributeKey = 'host.name'")
+			{
+				const logs = yield* sqlFor({ kind: "attributeKeys", source: "logs", scope: "resource" })
+				assert.include(logs, "> 0, 'log_resource', 'resource'))")
+				const metrics = yield* sqlFor({ kind: "attributeKeys", source: "metrics", scope: "resource" })
+				assert.include(metrics, "> 0, 'metric_resource', 'resource'))")
+				// Traces read their scope as before, with no probe.
+				const traces = yield* sqlFor({ kind: "attributeKeys", source: "traces", scope: "resource" })
+				assert.include(traces, "AttributeScope = 'resource'")
+				assert.notInclude(traces, "SELECT count()")
+			}
+			{
+				// reads a resource attribute's values from the same scope as its keys
+				const logs = yield* sqlFor({
+					kind: "attributeValues",
+					source: "logs",
+					scope: "resource",
+					attributeKey: "host.name",
+				})
+				assert.include(logs, "FROM attribute_values_hourly")
+				assert.include(logs, "> 0, 'log_resource', 'resource'))")
+				assert.include(logs, "AttributeKey = 'host.name'")
+			}
 		}),
 	)
 })
 
-describe("Metric attributes and timeseries", () => {
-	it.effect("routes metric-scoped attributeKeys to the raw metric table", () =>
-		Effect.gen(function* () {
+it.effect("Metric attributes and timeseries", () =>
+	Effect.gen(function* () {
+		{
+			// routes metric-scoped attributeKeys to the raw metric table
 			let receivedSql: string | undefined
 
 			const execute = makeQueryEngineExecute(
@@ -92,11 +93,9 @@ describe("Metric attributes and timeseries", () => {
 				source: "metrics",
 				data: [{ key: "region", count: 12 }],
 			})
-		}),
-	)
-
-	it.effect("keeps unscoped metrics attributeKeys on the hourly rollup", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps unscoped metrics attributeKeys on the hourly rollup
 			let receivedSql: string | undefined
 
 			const execute = makeQueryEngineExecute(
@@ -119,11 +118,9 @@ describe("Metric attributes and timeseries", () => {
 
 			assert.include(receivedSql ?? "", "attribute_keys_hourly")
 			assert.include(receivedSql ?? "", "AttributeScope = 'metric'")
-		}),
-	)
-
-	it.effect("routes metric-scoped attributeValues to the raw metric table", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// routes metric-scoped attributeValues to the raw metric table
 			let receivedSql: string | undefined
 
 			const execute = makeQueryEngineExecute(
@@ -159,6 +156,6 @@ describe("Metric attributes and timeseries", () => {
 				source: "metrics",
 				data: [{ value: "eu-west-1", count: 7 }],
 			})
-		}),
-	)
-})
+		}
+	}),
+)

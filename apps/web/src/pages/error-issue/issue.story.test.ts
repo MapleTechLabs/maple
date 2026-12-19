@@ -110,69 +110,69 @@ describe("error issue page", () => {
 		))
 })
 
-describe("error issue writes", () => {
-	it("Claim writes once while in flight, then toasts and re-reads what it invalidated", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(IssueMessage.ClickedClaim()).keepPending(RunIssueWrite)
-				s.send(IssueMessage.ClickedClaim()).expectExact(RunIssueWrite)
-				expect(commandArgs(s, RunIssueWrite.key)).toEqual({
-					issueId: ISSUE_ID,
-					write: { _tag: "Claim" },
-				})
-				expect(s.model.busy).toEqual(["claim"])
-				s.resolve(
-					RunIssueWrite,
-					IssueMessage.SucceededIssueWrite({ write: { _tag: "Claim" }, severity: null }),
-				)
-				expect(toasted(s)).toMatchObject({ type: "success", title: "Claimed" })
-				s.resolve(RefreshErrorIssue, Component.noop)
-				expect(s.model.busy).toEqual([])
-			}),
-		))
+it("error issue writes", async () => {
+	// Claim writes once while in flight, then toasts and re-reads what it invalidated
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			s.send(IssueMessage.ClickedClaim()).keepPending(RunIssueWrite)
+			s.send(IssueMessage.ClickedClaim()).expectExact(RunIssueWrite)
+			expect(commandArgs(s, RunIssueWrite.key)).toEqual({
+				issueId: ISSUE_ID,
+				write: { _tag: "Claim" },
+			})
+			expect(s.model.busy).toEqual(["claim"])
+			s.resolve(
+				RunIssueWrite,
+				IssueMessage.SucceededIssueWrite({ write: { _tag: "Claim" }, severity: null }),
+			)
+			expect(toasted(s)).toMatchObject({ type: "success", title: "Claimed" })
+			s.resolve(RefreshErrorIssue, Component.noop)
+			expect(s.model.busy).toEqual([])
+		}),
+	)
 
-	it("moving to In review with nothing attached opens the attach dialog", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered({}, IN_PROGRESS)
-				const write = { _tag: "Transition", fromState: "in_progress", toState: "in_review" } as const
-				s.send(IssueMessage.PickedState({ value: "in_review" }))
-				s.resolve(RunIssueWrite, IssueMessage.SucceededIssueWrite({ write, severity: null }))
-				expect(toasted(s)).toMatchObject({ title: "Moved to In review" })
-				s.resolve(RefreshErrorIssue, Component.noop)
-				expect(s.model.isAttachOpen).toBe(true)
-			}),
-		))
+	// moving to In review with nothing attached opens the attach dialog
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({}, IN_PROGRESS)
+			const write = { _tag: "Transition", fromState: "in_progress", toState: "in_review" } as const
+			s.send(IssueMessage.PickedState({ value: "in_review" }))
+			s.resolve(RunIssueWrite, IssueMessage.SucceededIssueWrite({ write, severity: null }))
+			expect(toasted(s)).toMatchObject({ title: "Moved to In review" })
+			s.resolve(RefreshErrorIssue, Component.noop)
+			expect(s.model.isAttachOpen).toBe(true)
+		}),
+	)
 
-	it("a routed severity raise waits on the confirmation, then writes", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.loaded("destinations", [{ id: "d1", name: "#oncall" }])
-				s.send(IssueMessage.PickedSeverity({ value: "critical" })).expectExact(EvaluateEscalation)
-				s.resolve(
-					EvaluateEscalation,
-					IssueMessage.EvaluatedEscalation({
-						severity: "critical",
-						pick: 1,
-						outcome: "route",
-						destinationIds: ["d1", "d9"],
-					}),
-				)
-				expect(s.model.pendingSeverity).toEqual({
+	// a routed severity raise waits on the confirmation, then writes
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			s.loaded("destinations", [{ id: "d1", name: "#oncall" }])
+			s.send(IssueMessage.PickedSeverity({ value: "critical" })).expectExact(EvaluateEscalation)
+			s.resolve(
+				EvaluateEscalation,
+				IssueMessage.EvaluatedEscalation({
 					severity: "critical",
-					destinationNames: ["#oncall", "d9"],
-				})
-				expect(s.pending).toEqual([])
-				s.send(IssueMessage.ClickedConfirmSeverity())
-				expect(s.model.pendingSeverity).toBeNull()
-				expect(commandArgs(s, RunIssueWrite.key)).toMatchObject({
-					write: { _tag: "SetSeverity", severity: "critical" },
-				})
-				s.resolve(RunIssueWrite, IssueMessage.Ignored())
-			}),
-		))
+					pick: 1,
+					outcome: "route",
+					destinationIds: ["d1", "d9"],
+				}),
+			)
+			expect(s.model.pendingSeverity).toEqual({
+				severity: "critical",
+				destinationNames: ["#oncall", "d9"],
+			})
+			expect(s.pending).toEqual([])
+			s.send(IssueMessage.ClickedConfirmSeverity())
+			expect(s.model.pendingSeverity).toBeNull()
+			expect(commandArgs(s, RunIssueWrite.key)).toMatchObject({
+				write: { _tag: "SetSeverity", severity: "critical" },
+			})
+			s.resolve(RunIssueWrite, IssueMessage.Ignored())
+		}),
+	)
 })
 
 describe("issue grouping", () => {
@@ -204,42 +204,42 @@ describe("issue grouping", () => {
 		))
 })
 
-describe("attach and comment", () => {
-	it("the first repository is picked until another is chosen, which asks its pull requests and clears the search", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered({}, IN_PROGRESS)
-				s.send(IssueMessage.MountedRightRail()).loaded("githubStatus", GITHUB_CONNECTED)
-				const first = GITHUB_CONNECTED.repositories[0]?.fullName
-				expect(argsOf(s, "vcsPullRequests")).toEqual({ orgId: ORG, repository: first })
-				s.loaded("vcsPullRequests", VCS_PULL_REQUESTS)
-				s.send(IssueMessage.ClickedAttach()).send(IssueMessage.ChangedAttachDraft({ value: "fix" }))
-				s.send(IssueMessage.PickedRepository({ value: "acme/other" }))
-				expect(s.model.attachDraft).toBe("")
-				expect(argsOf(s, "vcsPullRequests")).toEqual({ orgId: ORG, repository: "acme/other" })
-				s.keepPending("vcsPullRequests")
-				s.send(IssueMessage.ClosedAttachDialog())
-				expect(s.model.attachRepository).toBeNull()
-			}),
-		))
+it("attach and comment", async () => {
+	// the first repository is picked until another is chosen, which asks its pull requests and clears the search
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({}, IN_PROGRESS)
+			s.send(IssueMessage.MountedRightRail()).loaded("githubStatus", GITHUB_CONNECTED)
+			const first = GITHUB_CONNECTED.repositories[0]?.fullName
+			expect(argsOf(s, "vcsPullRequests")).toEqual({ orgId: ORG, repository: first })
+			s.loaded("vcsPullRequests", VCS_PULL_REQUESTS)
+			s.send(IssueMessage.ClickedAttach()).send(IssueMessage.ChangedAttachDraft({ value: "fix" }))
+			s.send(IssueMessage.PickedRepository({ value: "acme/other" }))
+			expect(s.model.attachDraft).toBe("")
+			expect(argsOf(s, "vcsPullRequests")).toEqual({ orgId: ORG, repository: "acme/other" })
+			s.keepPending("vcsPullRequests")
+			s.send(IssueMessage.ClosedAttachDialog())
+			expect(s.model.attachRepository).toBeNull()
+		}),
+	)
 
-	it("a typed #number attaches that pull request of the picked repository", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered({}, IN_PROGRESS)
-				s.send(IssueMessage.MountedRightRail()).loaded("githubStatus", GITHUB_CONNECTED)
-				s.loaded("vcsPullRequests", VCS_PULL_REQUESTS)
-				const repository = GITHUB_CONNECTED.repositories[0]?.fullName ?? ""
-				s.send(IssueMessage.ClickedAttach()).send(IssueMessage.ChangedAttachDraft({ value: "#412" }))
-				s.send(IssueMessage.SubmittedAttach()).expectExact(LinkPullRequest)
-				expect(commandArgs(s, LinkPullRequest.key)).toEqual({
-					issueId: ISSUE_ID,
-					url: `https://github.com/${repository}/pull/412`,
-				})
-				s.resolve(LinkPullRequest, IssueMessage.SucceededLinkPullRequest())
-				expect(toasted(s)).toMatchObject({ title: "Pull request attached" })
-				s.resolve(RefreshErrorIssue, Component.noop)
-				expect(s.model.isAttachOpen).toBe(false)
-			}),
-		))
+	// a typed #number attaches that pull request of the picked repository
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({}, IN_PROGRESS)
+			s.send(IssueMessage.MountedRightRail()).loaded("githubStatus", GITHUB_CONNECTED)
+			s.loaded("vcsPullRequests", VCS_PULL_REQUESTS)
+			const repository = GITHUB_CONNECTED.repositories[0]?.fullName ?? ""
+			s.send(IssueMessage.ClickedAttach()).send(IssueMessage.ChangedAttachDraft({ value: "#412" }))
+			s.send(IssueMessage.SubmittedAttach()).expectExact(LinkPullRequest)
+			expect(commandArgs(s, LinkPullRequest.key)).toEqual({
+				issueId: ISSUE_ID,
+				url: `https://github.com/${repository}/pull/412`,
+			})
+			s.resolve(LinkPullRequest, IssueMessage.SucceededLinkPullRequest())
+			expect(toasted(s)).toMatchObject({ title: "Pull request attached" })
+			s.resolve(RefreshErrorIssue, Component.noop)
+			expect(s.model.isAttachOpen).toBe(false)
+		}),
+	)
 })

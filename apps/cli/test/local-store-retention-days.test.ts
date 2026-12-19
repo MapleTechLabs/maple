@@ -71,53 +71,55 @@ describeWithChdb("v66 -> v67 RetentionDays on the raw tables", () => {
 	})
 
 	test("every existing row reads the period its table keeps today", async () => {
-		const stored = await openStore(
-			targetDataDir,
-			(db) => ({
-				traces: retentionDays(db, "traces", "SpanName"),
-				sessionEvents: retentionDays(db, "session_events", "SessionId"),
-				metrics: retentionDays(db, "metrics_sum", "MetricName"),
-				profiles: retentionDays(db, "profiles", "ServiceName"),
-			}),
-			{ schemaSql: localSchemaSnapshot(67).sql, bootstrapSchema: false },
-		)
-		expect(stored.traces).toEqual([{ name: "", days: "30" }])
-		expect(stored.sessionEvents).toEqual([{ name: "before", days: "30" }])
-		expect(stored.metrics).toEqual([{ name: "before_metric", days: "90" }])
-		expect(stored.profiles).toEqual([{ name: "before_profile", days: "14" }])
-	})
-
-	test("a stamped row keeps its own period, and the views still fill product_events", async () => {
-		const stored = await openStore(
-			targetDataDir,
-			(db) => {
-				db.exec(pageView(nowMs, "after"))
-				db.exec(annotatedSpan(nowMs, "after_span"))
-				db.exec(
-					`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, RetentionDays) VALUES ('local', '${iso(nowMs)}', 'stamped-trace', 'stamped-span', 'stamped', 'Server', 'api', 7)`,
-				)
-				return {
+		{
+			const stored = await openStore(
+				targetDataDir,
+				(db) => ({
 					traces: retentionDays(db, "traces", "SpanName"),
-					productEvents: decodeNames(
-						db.query(
-							"SELECT concat(Source, ':', SessionId, TraceId) AS name FROM product_events WHERE OrgId = 'local' ORDER BY name",
+					sessionEvents: retentionDays(db, "session_events", "SessionId"),
+					metrics: retentionDays(db, "metrics_sum", "MetricName"),
+					profiles: retentionDays(db, "profiles", "ServiceName"),
+				}),
+				{ schemaSql: localSchemaSnapshot(67).sql, bootstrapSchema: false },
+			)
+			expect(stored.traces).toEqual([{ name: "", days: "30" }])
+			expect(stored.sessionEvents).toEqual([{ name: "before", days: "30" }])
+			expect(stored.metrics).toEqual([{ name: "before_metric", days: "90" }])
+			expect(stored.profiles).toEqual([{ name: "before_profile", days: "14" }])
+		}
+		{
+			// a stamped row keeps its own period, and the views still fill product_events
+			const stored = await openStore(
+				targetDataDir,
+				(db) => {
+					db.exec(pageView(nowMs, "after"))
+					db.exec(annotatedSpan(nowMs, "after_span"))
+					db.exec(
+						`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, RetentionDays) VALUES ('local', '${iso(nowMs)}', 'stamped-trace', 'stamped-span', 'stamped', 'Server', 'api', 7)`,
+					)
+					return {
+						traces: retentionDays(db, "traces", "SpanName"),
+						productEvents: decodeNames(
+							db.query(
+								"SELECT concat(Source, ':', SessionId, TraceId) AS name FROM product_events WHERE OrgId = 'local' ORDER BY name",
+							),
 						),
-					),
-				}
-			},
-			{ schemaSql: localSchemaSnapshot(67).sql, bootstrapSchema: false },
-		)
-		expect(stored.traces).toEqual([
-			{ name: "", days: "30" },
-			{ name: "", days: "30" },
-			{ name: "stamped", days: "7" },
-		])
-		expect(stored.productEvents).toEqual([
-			{ name: "browser:after" },
-			{ name: "browser:before" },
-			{ name: "server:" },
-			{ name: "trace:after_span-trace" },
-			{ name: "trace:before_span-trace" },
-		])
+					}
+				},
+				{ schemaSql: localSchemaSnapshot(67).sql, bootstrapSchema: false },
+			)
+			expect(stored.traces).toEqual([
+				{ name: "", days: "30" },
+				{ name: "", days: "30" },
+				{ name: "stamped", days: "7" },
+			])
+			expect(stored.productEvents).toEqual([
+				{ name: "browser:after" },
+				{ name: "browser:before" },
+				{ name: "server:" },
+				{ name: "trace:after_span-trace" },
+				{ name: "trace:before_span-trace" },
+			])
+		}
 	})
 })

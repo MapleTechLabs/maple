@@ -48,58 +48,61 @@ describe("draftCoverage", () => {
 	const range = { startMs: at("2026-11-09T00:00:00Z"), endMs: at("2026-11-23T00:00:00Z") }
 
 	it("shows the window of an override whose assignee left as a gap, as paging reads it", () => {
-		// Weekdays only, with Eve covering a Saturday. Eve has since left the org.
-		const form = formOf([
-			layer({
-				participants: people(["ana"]),
-				rotation: "weekly",
-				startsAt: "2026-11-02T09:00",
-				restrictions: [
-					{
-						key: "r0",
-						weekdays: ["mon", "tue", "wed", "thu", "fri"],
-						startTime: "08:00",
-						endTime: "20:00",
-					},
-				],
-			}),
-		])
-		const overrides = decodeOverrides([
-			{
-				id: "0b7f6a3e-1c2d-4e5f-8a9b-1c2d3e4f5a61",
-				userId: "eve",
-				startsAt: at("2026-11-14T08:00:00Z"),
-				endsAt: at("2026-11-14T16:00:00Z"),
-				createdAt: 1,
-			},
-		])
-		const saturdayNoon = at("2026-11-14T12:00:00Z")
-		const covers = (isPresent?: (userId: UserId) => boolean) =>
-			Arr.some(
-				draftCoverage(form, overrides, range.startMs, range.endMs, range.startMs, isPresent).final,
-				(shift) => shift.startMs <= saturdayNoon && saturdayNoon < shift.endMs,
-			)
-		expect(covers()).toBe(true)
-		expect(covers((userId) => userId !== "eve")).toBe(false)
-	})
-
-	it("hands off at local 09:00 across the October DST change", () => {
-		const form = formOf([
-			layer({
-				participants: people(["ana", "ben"]),
-				rotation: "daily",
-				handoffTime: "09:00",
-				startsAt: "2026-10-23T09:00",
-			}),
-		])
-		const dst = { startMs: at("2026-10-22T22:00:00Z"), endMs: at("2026-10-28T23:00:00Z") }
-		const coverage = draftCoverage(form, [], dst.startMs, dst.endMs, dst.startMs)
-		const sunday = Arr.findFirst(coverage.final, (s) => s.startMs === at("2026-10-25T07:00:00Z"))
-		// Sat 09:00 CEST (07:00Z) to Sun 09:00 CET (08:00Z) is 25 hours.
-		const saturday = Arr.findFirst(coverage.final, (s) => s.startMs === at("2026-10-24T07:00:00Z"))
-		expect(Option.map(saturday, (s) => s.endMs - s.startMs)).toEqual(Option.some(25 * HOUR))
-		expect(Option.isNone(sunday)).toBe(true)
-		expectMatchesServer(form, [], dst, HOUR / 4)
+		{
+			// Weekdays only, with Eve covering a Saturday. Eve has since left the org.
+			const form = formOf([
+				layer({
+					participants: people(["ana"]),
+					rotation: "weekly",
+					startsAt: "2026-11-02T09:00",
+					restrictions: [
+						{
+							key: "r0",
+							weekdays: ["mon", "tue", "wed", "thu", "fri"],
+							startTime: "08:00",
+							endTime: "20:00",
+						},
+					],
+				}),
+			])
+			const overrides = decodeOverrides([
+				{
+					id: "0b7f6a3e-1c2d-4e5f-8a9b-1c2d3e4f5a61",
+					userId: "eve",
+					startsAt: at("2026-11-14T08:00:00Z"),
+					endsAt: at("2026-11-14T16:00:00Z"),
+					createdAt: 1,
+				},
+			])
+			const saturdayNoon = at("2026-11-14T12:00:00Z")
+			const covers = (isPresent?: (userId: UserId) => boolean) =>
+				Arr.some(
+					draftCoverage(form, overrides, range.startMs, range.endMs, range.startMs, isPresent)
+						.final,
+					(shift) => shift.startMs <= saturdayNoon && saturdayNoon < shift.endMs,
+				)
+			expect.soft(covers()).toBe(true)
+			expect.soft(covers((userId) => userId !== "eve")).toBe(false)
+		}
+		{
+			// hands off at local 09:00 across the October DST change
+			const form = formOf([
+				layer({
+					participants: people(["ana", "ben"]),
+					rotation: "daily",
+					handoffTime: "09:00",
+					startsAt: "2026-10-23T09:00",
+				}),
+			])
+			const dst = { startMs: at("2026-10-22T22:00:00Z"), endMs: at("2026-10-28T23:00:00Z") }
+			const coverage = draftCoverage(form, [], dst.startMs, dst.endMs, dst.startMs)
+			const sunday = Arr.findFirst(coverage.final, (s) => s.startMs === at("2026-10-25T07:00:00Z"))
+			// Sat 09:00 CEST (07:00Z) to Sun 09:00 CET (08:00Z) is 25 hours.
+			const saturday = Arr.findFirst(coverage.final, (s) => s.startMs === at("2026-10-24T07:00:00Z"))
+			expect.soft(Option.map(saturday, (s) => s.endMs - s.startMs)).toEqual(Option.some(25 * HOUR))
+			expect.soft(Option.isNone(sunday)).toBe(true)
+			expectMatchesServer(form, [], dst, HOUR / 4)
+		}
 	})
 })
 

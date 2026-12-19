@@ -6,7 +6,7 @@
  * answered inside its own request whatever happened.
  */
 import { createHmac } from "node:crypto"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, String as Str } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { MAX_TIMESTAMP_SKEW_SECONDS, SIGNING_SECRET_CONFIG } from "./api"
@@ -66,20 +66,19 @@ const mention = JSON.stringify({
 	authorizations: [{ team_id: "T061EG9R6", user_id: "U0LAN0Z89", is_bot: true }],
 })
 
-describe("slack webhook ingress", () => {
-	it.effect("answers the URL-verification handshake with the challenge itself", () =>
-		Effect.gen(function* () {
+it.effect("slack webhook ingress", () =>
+	Effect.gen(function* () {
+		{
+			// answers the URL-verification handshake with the challenge itself
 			const body = JSON.stringify({ type: "url_verification", challenge: "abc123", token: "t" })
 			const result = yield* call(body)
 			expect(result.events).toEqual([])
 			expect(result.response.status).toBe(200)
 			const text = result.response.body
 			expect(text._tag === "Uint8Array" && new TextDecoder().decode(text.body)).toBe("abc123")
-		}),
-	)
-
-	it.effect("accepts a signed mention and hands it back as a normalized event", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// accepts a signed mention and hands it back as a normalized event
 			const result = yield* call(mention)
 			expect(result.response.status).toBe(200)
 			expect(result.events).toEqual([
@@ -95,27 +94,21 @@ describe("slack webhook ingress", () => {
 					mentionsBot: true,
 				},
 			])
-		}),
-	)
-
-	it.effect("refuses a body that does not match its signature, and reads nothing out of it", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a body that does not match its signature, and reads nothing out of it
 			const error = yield* call(mention, { signature: `v0=${Str.repeat(64)("0")}` }).pipe(Effect.flip)
 			expect(error._tag).toBe("@maple/chat-platform/ConnectorIngressError")
 			expect(error.message).toBe(REJECTED)
-		}),
-	)
-
-	it.effect("refuses a correctly signed body that is too old to be live", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a correctly signed body that is too old to be live
 			const stale = String(MAX_TIMESTAMP_SKEW_SECONDS + 60)
 			const error = yield* call(mention, { timestamp: stale }).pipe(Effect.flip)
 			expect(error.message).toBe(REJECTED)
-		}),
-	)
-
-	it.effect("tells a refused caller nothing about which check refused it", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// tells a refused caller nothing about which check refused it
 			// The host returns this message as the 400 body. Naming the failing check tells an
 			// attacker which one to fix; the reason goes on the span instead.
 			const reasons = ["signature", "timestamp", "mismatch", "malformed", "stale", "missing"]
@@ -129,30 +122,24 @@ describe("slack webhook ingress", () => {
 				expect(error.message).toBe(REJECTED)
 				for (const reason of reasons) expect(Str.toLowerCase(error.message)).not.toContain(reason)
 			}
-		}),
-	)
-
-	it.effect("does not echo the challenge of an UNSIGNED handshake", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does not echo the challenge of an UNSIGNED handshake
 			// The one branch that puts request content in the response. If verification ran after
 			// parsing, this would answer 200 with the challenge and Slack would accept any URL.
 			const body = JSON.stringify({ type: "url_verification", challenge: "abc123", token: "t" })
 			const error = yield* call(body, { signature: `v0=${Str.repeat(64)("0")}` }).pipe(Effect.flip)
 			expect(error._tag).toBe("@maple/chat-platform/ConnectorIngressError")
 			expect(error.message).not.toContain("abc123")
-		}),
-	)
-
-	it.effect("acknowledges a redelivery and relays nothing, so one question is answered once", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// acknowledges a redelivery and relays nothing, so one question is answered once
 			const result = yield* call(mention, { headers: { "x-slack-retry-num": "1" } })
 			expect(result.response.status).toBe(200)
 			expect(result.events).toEqual([])
-		}),
-	)
-
-	it.effect("reads a button press out of the form-encoded interactivity body", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reads a button press out of the form-encoded interactivity body
 			const payload = JSON.stringify({
 				type: "block_actions",
 				team: { id: "T061EG9R6" },
@@ -175,21 +162,17 @@ describe("slack webhook ingress", () => {
 					actor: { id: "U061F7AUR", displayName: "ada" },
 				},
 			])
-		}),
-	)
-
-	it.effect("acknowledges an interaction that is not one of Maple's without relaying it", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// acknowledges an interaction that is not one of Maple's without relaying it
 			const payload = JSON.stringify({ type: "view_submission", user: { id: "U1" } })
 			const body = new URLSearchParams({ payload }).toString()
 			const result = yield* call(body, { contentType: "application/x-www-form-urlencoded" })
 			expect(result.response.status).toBe(200)
 			expect(result.events).toEqual([])
-		}),
-	)
-
-	it.effect("acknowledges a signed event it has no mapping for", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// acknowledges a signed event it has no mapping for
 			const body = JSON.stringify({
 				team_id: "T061EG9R6",
 				type: "event_callback",
@@ -198,11 +181,9 @@ describe("slack webhook ingress", () => {
 			const result = yield* call(body)
 			expect(result.response.status).toBe(200)
 			expect(result.events).toEqual([])
-		}),
-	)
-
-	it.effect("refuses a request when the deployment holds no signing secret", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a request when the deployment holds no signing secret
 			const request = HttpServerRequest.fromWeb(
 				new Request("https://chat.maple.test/connectors/slack/webhook", {
 					method: "POST",
@@ -211,6 +192,6 @@ describe("slack webhook ingress", () => {
 			)
 			const error = yield* slackIngress.handle(request, new Map()).pipe(Effect.flip)
 			expect(error.message).toContain("no signing secret")
-		}),
-	)
-})
+		}
+	}),
+)

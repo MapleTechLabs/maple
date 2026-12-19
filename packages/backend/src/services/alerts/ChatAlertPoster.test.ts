@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	chatConnectorId,
 	chatConnectorOutboundConfigKeys,
@@ -12,7 +12,7 @@ import {
 import { ChatWorkspaceId, OrgId } from "@maple/domain/http"
 import { ConfigProvider, Duration, Effect, Layer, Option, Schema } from "effect"
 
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { parseSecretKeyring } from "@maple/backend/platform/SecretBox"
@@ -191,8 +191,7 @@ const linkWorkspace = (testDb: TestDb, id: ChatWorkspaceId, externalWorkspaceId:
 
 const blocks: ReadonlyArray<ChatBlock> = [{ kind: "prose", markdown: "**Checkout error rate**: Triggered" }]
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const post = (orgId = ORG, workspaceId = WORKSPACE) =>
 	Effect.gen(function* () {
@@ -203,7 +202,7 @@ const post = (orgId = ORG, workspaceId = WORKSPACE) =>
 describe("ChatAlertPoster", () => {
 	it.effect("reports a credential that will not open as a retryable reinstall prompt", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
 			// Moved onto another workspace id: the envelope's AAD no longer matches its row.
 			yield* Effect.promise(() =>
@@ -221,7 +220,7 @@ describe("ChatAlertPoster", () => {
 
 	it.effect("finds only a channel the org's workspace lists, and names it from the listing", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
 			yield* Effect.gen(function* () {
 				const poster = yield* ChatAlertPoster
@@ -243,7 +242,7 @@ describe("ChatAlertPoster", () => {
 
 	it.effect("posts through the workspace's connector, with its own credential", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const posted: Array<Posted> = []
 			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
 			yield* Effect.gen(function* () {
@@ -268,7 +267,7 @@ describe("ChatAlertPoster", () => {
 
 	it.effect("never reaches a workspace another org linked", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const posted: Array<Posted> = []
 			yield* linkWorkspace(testDb, WORKSPACE, "workspace-1")
 			yield* Effect.gen(function* () {
@@ -285,7 +284,7 @@ describe("ChatAlertPoster", () => {
 
 	it.effect("reports a grant the platform refused as an auth failure", () =>
 		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			yield* linkWorkspace(testDb, REVOKED, "workspace-revoked")
 			yield* Effect.gen(function* () {
 				const poster = yield* ChatAlertPoster

@@ -4,7 +4,7 @@ import { Query } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
 import { KeyValueStore } from "effect/persistence"
 
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { PRESENT } from "../pages/overview/fixture-data"
 import { ListSlos } from "./alerts-core"
 import { ListSloRows } from "./alerts-hub"
@@ -97,39 +97,39 @@ const run = <A, E>(body: (store: KeyValueStore.KeyValueStore) => Effect.Effect<A
 		),
 	)
 
-describe("saved query answers", () => {
-	it("writes only the opted-in reads: no telemetry, no members, no grants", () =>
-		run((store) =>
-			Effect.gen(function* () {
-				yield* session(store, () => true, readAll)
-				expect(yield* savedNames(store)).toEqual([
-					"maple/ListSloRows",
-					"maple/ListSlos",
-					"maple/ListSources",
-					"maple/ReadOverviewPresence",
-					"maple/ReadSignalPresence",
-				])
-			}),
-		))
+it("saved query answers", async () => {
+	// writes only the opted-in reads: no telemetry, no members, no grants
+	await run((store) =>
+		Effect.gen(function* () {
+			yield* session(store, () => true, readAll)
+			expect(yield* savedNames(store)).toEqual([
+				"maple/ListSloRows",
+				"maple/ListSlos",
+				"maple/ListSources",
+				"maple/ReadOverviewPresence",
+				"maple/ReadSignalPresence",
+			])
+		}),
+	)
 
-	it("a sign-out landing between another tab's check and its write still leaves nothing saved", () =>
-		run((store) =>
-			Effect.gen(function* () {
-				// The marker's first read is the boot's (its version); the second is the write's check. That
-				// check sees the old marker, then the sign-out runs before the write lands.
-				let markerReads = 0
-				const racing = KeyValueStore.KeyValueStore.of({
-					...store,
-					get: (key) =>
-						Effect.tap(store.get(key), () => {
-							if (key !== "maple.query.signedOutAt") return Effect.void
-							markerReads += 1
-							return markerReads === 2 ? clearPersistedQueriesIn(store) : Effect.void
-						}),
-				})
-				yield* session(racing, () => true, ReadOverviewPresence.get(ORG), 0)
-				expect(markerReads).toBeGreaterThanOrEqual(3)
-				expect(yield* savedNames(store)).toEqual([])
-			}),
-		))
+	// a sign-out landing between another tab's check and its write still leaves nothing saved
+	await run((store) =>
+		Effect.gen(function* () {
+			// The marker's first read is the boot's (its version); the second is the write's check. That
+			// check sees the old marker, then the sign-out runs before the write lands.
+			let markerReads = 0
+			const racing = KeyValueStore.KeyValueStore.of({
+				...store,
+				get: (key) =>
+					Effect.tap(store.get(key), () => {
+						if (key !== "maple.query.signedOutAt") return Effect.void
+						markerReads += 1
+						return markerReads === 2 ? clearPersistedQueriesIn(store) : Effect.void
+					}),
+			})
+			yield* session(racing, () => true, ReadOverviewPresence.get(ORG), 0)
+			expect(markerReads).toBeGreaterThanOrEqual(3)
+			expect(yield* savedNames(store)).toEqual([])
+		}),
+	)
 })

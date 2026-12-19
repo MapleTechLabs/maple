@@ -9,6 +9,7 @@ import {
 	type IdentifyInput,
 	mayPersistIdentifier,
 	normalizeIdentity,
+	onceTeardown,
 	onConsentChange,
 	publishSessionSink,
 	rotateSession,
@@ -84,7 +85,7 @@ let teardown: Promise<void> | undefined
 const TEARDOWN_WAIT_MS = 3_000
 
 /** Run one teardown step; a failure must not leave the rest of the SDK half torn down. */
-async function attempt(step: () => Promise<void> | undefined): Promise<void> {
+async function attempt(step: () => Promise<void> | void): Promise<void> {
 	try {
 		await step()
 	} catch {}
@@ -278,18 +279,20 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 		const previous = runtime
 		runtime = undefined
 		if (!previous) return
-		const replayShutdown = previous.replay?.shutdown({ flush })
-		const metadataShutdown = previous.metadata?.shutdown({ flush })
 		const currentSessionId = previous.replay?.sessionId ?? previous.metadata?.sessionId
-		await stopEventSink({
-			sink: previous.sink,
-			sessionId: currentSessionId,
-			clearSessionId: currentSessionId ?? previous.initialSessionId,
-			flush,
-		})
-		// Awaiting the import too keeps `shutdown()` a real quiescence point: it
-		// resolves with no replay work still scheduled behind it.
-		await Promise.allSettled([replayShutdown, metadataShutdown, previous.replayPending])
+		// Observe all failures immediately. A sink failure must not skip the
+		// replay flush or leave a pending import behind shutdown.
+		await Promise.allSettled([
+			previous.replay?.shutdown({ flush }),
+			previous.metadata?.shutdown({ flush }),
+			stopEventSink({
+				sink: previous.sink,
+				sessionId: currentSessionId,
+				clearSessionId: currentSessionId ?? previous.initialSessionId,
+				flush,
+			}),
+			previous.replayPending,
+		])
 	}
 
 	// A buffered replay keeps itself the moment an error is recorded.
@@ -317,8 +320,14 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 				runtime?.replay?.sessionId ?? runtime?.metadata?.sessionId ?? runtime?.initialSessionId ?? ""
 			)
 		},
-		shutdown: () => {
-			if (stopped) return Promise.resolve()
+		shutdown: onceTeardown(async (pending) => {
+			// A reentrant init waits for this handle to finish, but never inherits
+			// its failure. An older handle cannot release a newer one's wait.
+			const release = (): void => {
+				if (teardown === done) teardown = undefined
+			}
+			const done = pending.then(release, release)
+			teardown = done
 			stopped = true
 			// Everything page-wide is released synchronously, so an `init()` right
 			// after this (React StrictMode, a remount) starts a live SDK.
@@ -330,36 +339,29 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 			stopConsentListener()
 			stopReplayTrigger()
 			closeExceptionCapture()
-			stopErrorCapture?.()
+			void attempt(() => stopErrorCapture?.())
 			stopErrorCapture = undefined
 			configureErrorFilters(undefined)
 			removeSanitizer()
 			setActiveTraceIdProvider(() => undefined)
 			// Before the provider shuts down, so an open navigation exports with it
-			resetNavigation()
+			void attempt(resetNavigation)
 			// Both release their page-wide state before their first await.
 			// Handled from the start: either may reject while the other is still awaited.
 			const runtimeStopped = attempt(() => stopRuntime(true))
 			const tracingStopped = attempt(() => shutdownTracing?.())
 			shutdownTracing = undefined
-			const flushed = (async () => {
-				await attempt(() => runtimeStopped)
-				await attempt(() => deferredPending)
-				// Tracing first: its last flush may fail into the offline queue, which the deferred stop closes.
-				await attempt(() => tracingStopped)
-				await attempt(() => stopDeferred?.())
-				stopDeferred = undefined
-				// Span batches held for a deferred chunk that never landed belong to this
-				// session, unless a newer handle already holds its own there.
-				if (active === undefined) attachSpanStash(undefined)
-			})()
-			const all = Promise.all([behind, flushed]).then(() => {})
-			teardown = all
-			void all.finally(() => {
-				if (teardown === all) teardown = undefined
-			})
-			return all
-		},
+			await runtimeStopped
+			await deferredPending
+			// Tracing first: its last flush may fail into the offline queue, which the deferred stop closes.
+			await tracingStopped
+			await attempt(() => stopDeferred?.())
+			stopDeferred = undefined
+			// Span batches held for a deferred chunk that never landed belong to this
+			// session, unless a newer handle already holds its own there.
+			if (active === undefined) attachSpanStash(undefined)
+			await behind
+		}),
 	}
 	active = handle
 	try {

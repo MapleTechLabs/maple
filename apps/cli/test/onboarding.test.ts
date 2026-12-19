@@ -137,8 +137,9 @@ const runLogin = (routes: Readonly<Record<string, Route>>, apiUrl: string = API)
 	return exit.then((result) => ({ exit: result, sent, saved, printed }))
 }
 
-describe("handoff login", () => {
-	it("signs in with one token request, saves the credential and reports connect_agent", async () => {
+it("handoff login", async () => {
+	{
+		// signs in with one token request, saves the credential and reports connect_agent
 		const { exit, sent, saved, printed } = await runLogin({
 			"POST /api/auth/cli/device/token": {
 				status: 200,
@@ -162,16 +163,16 @@ describe("handoff login", () => {
 			status: "completed",
 			note: "maple CLI",
 		})
-	})
-
-	it("never sends the code over plain HTTP to a remote API", async () => {
+	}
+	{
+		// never sends the code over plain HTTP to a remote API
 		const { exit, sent, saved } = await runLogin({}, "http://api.maple.test")
 		assert.ok(Exit.isFailure(exit))
 		assert.equal(sent.length, 0)
 		assert.deepEqual(saved, [])
-	})
-
-	it("refuses an expired or spent code without saving anything", async () => {
+	}
+	{
+		// refuses an expired or spent code without saving anything
 		const { exit, saved, printed } = await runLogin({
 			"POST /api/auth/cli/device/token": { status: 200, body: { status: "expired" } },
 		})
@@ -183,9 +184,9 @@ describe("handoff login", () => {
 		assert.ok(error?._tag === "Fail" && isExpectedFailure(error.error))
 		assert.ok(!Arr.some(printed, Str.includes(HANDOFF)))
 		assert.deepEqual(saved, [])
-	})
-
-	it("still signs in when reporting progress fails", async () => {
+	}
+	{
+		// still signs in when reporting progress fails
 		const { exit, saved } = await runLogin({
 			"POST /api/auth/cli/device/token": {
 				status: 200,
@@ -196,7 +197,7 @@ describe("handoff login", () => {
 		})
 		assert.ok(Exit.isSuccess(exit))
 		assert.equal(saved.length, 1)
-	})
+	}
 })
 
 const report = (route: Route) =>
@@ -209,8 +210,9 @@ const report = (route: Route) =>
 		),
 	)
 
-describe("onboarding report", () => {
-	it("treats a closed run and a missing run as answers, not failures", async () => {
+it("onboarding report", async () => {
+	{
+		// treats a closed run and a missing run as answers, not failures
 		const closed = await report({
 			status: 409,
 			body: { error: { type: "conflict", code: "onboarding_agent_run_closed" } },
@@ -224,18 +226,18 @@ describe("onboarding report", () => {
 		})
 		assert.equal(missing._tag, "no_run")
 		assert.equal(describeReport(missing).toStderr, false)
-	})
-
-	it("turns an unreachable API into a warning", async () => {
+	}
+	{
+		// turns an unreachable API into a warning
 		const outcome = await report("refuse")
 		assert.equal(outcome._tag, "failed")
 		assert.equal(describeReport(outcome).toStderr, true)
-	})
-
-	it("returns the run after a report", async () => {
+	}
+	{
+		// returns the run after a report
 		const outcome = await report({ status: 200, body: RUN })
 		assert.equal(outcome._tag === "reported" ? outcome.run.status : undefined, "in_progress")
-	})
+	}
 })
 
 const readRun = async (routes: Readonly<Record<string, Route>>) => {
@@ -246,77 +248,74 @@ const readRun = async (routes: Readonly<Record<string, Route>>) => {
 	return { run, paths: Arr.map(sent, (r) => r.path) }
 }
 
-describe("fetchRun", () => {
-	it("reads /latest, where no run yet is a 200 with run: null", async () => {
-		const none = await readRun({
-			"GET /v2/onboarding/agent_run/latest": {
-				status: 200,
-				body: { object: "onboarding_agent_run_lookup", run: null },
-			},
-		})
-		assert.ok(Option.isNone(none.run))
-		assert.deepEqual(none.paths, ["/v2/onboarding/agent_run/latest"])
-		const some = await readRun({
-			"GET /v2/onboarding/agent_run/latest": {
-				status: 200,
-				body: { object: "onboarding_agent_run_lookup", run: RUN },
-			},
-		})
-		assert.equal(Option.getOrThrow(some.run).status, "in_progress")
+it("fetchRun", async () => {
+	// reads /latest, where no run yet is a 200 with run: null
+	const none = await readRun({
+		"GET /v2/onboarding/agent_run/latest": {
+			status: 200,
+			body: { object: "onboarding_agent_run_lookup", run: null },
+		},
 	})
+	assert.ok(Option.isNone(none.run))
+	assert.deepEqual(none.paths, ["/v2/onboarding/agent_run/latest"])
+	const some = await readRun({
+		"GET /v2/onboarding/agent_run/latest": {
+			status: 200,
+			body: { object: "onboarding_agent_run_lookup", run: RUN },
+		},
+	})
+	assert.equal(Option.getOrThrow(some.run).status, "in_progress")
 
-	it("falls back to the plain read on an API without /latest", async () => {
-		const old = await readRun({ "GET /v2/onboarding/agent_run": { status: 200, body: RUN } })
-		assert.equal(Option.getOrThrow(old.run).status, "in_progress")
-		assert.deepEqual(old.paths, ["/v2/onboarding/agent_run/latest", "/v2/onboarding/agent_run"])
-		const oldNone = await readRun({})
-		assert.ok(Option.isNone(oldNone.run))
-	})
+	// falls back to the plain read on an API without /latest
+	const old = await readRun({ "GET /v2/onboarding/agent_run": { status: 200, body: RUN } })
+	assert.equal(Option.getOrThrow(old.run).status, "in_progress")
+	assert.deepEqual(old.paths, ["/v2/onboarding/agent_run/latest", "/v2/onboarding/agent_run"])
+	const oldNone = await readRun({})
+	assert.ok(Option.isNone(oldNone.run))
 })
 
-describe("onboarding keys", () => {
-	it("prints the public key and region endpoint, never a private key", async () => {
-		const sent: Array<Sent> = []
-		const keys = await Effect.runPromise(
-			onboardingKeys({ apiUrl: "https://api.eu.maple.dev", token: "t" }).pipe(
-				Effect.provideService(
-					HttpClient.HttpClient,
-					fakeApi(
-						{
-							"GET /v2/ingest_keys/public": {
-								status: 200,
-								body: {
-									object: "public_ingest_key",
-									public_key: "maple_pk_abc",
-									public_rotated_at: "2026-07-01T12:00:00.000Z",
-									private_key: "maple_sk_leaked",
-								},
+it("onboarding keys", async () => {
+	// prints the public key and region endpoint, never a private key
+	const sent: Array<Sent> = []
+	const keys = await Effect.runPromise(
+		onboardingKeys({ apiUrl: "https://api.eu.maple.dev", token: "t" }).pipe(
+			Effect.provideService(
+				HttpClient.HttpClient,
+				fakeApi(
+					{
+						"GET /v2/ingest_keys/public": {
+							status: 200,
+							body: {
+								object: "public_ingest_key",
+								public_key: "maple_pk_abc",
+								public_rotated_at: "2026-07-01T12:00:00.000Z",
+								private_key: "maple_sk_leaked",
 							},
 						},
-						sent,
-					),
+					},
+					sent,
 				),
 			),
-		)
-		assert.deepEqual(keys, { ingest_endpoint: "https://ingest.eu.maple.dev", public_key: "maple_pk_abc" })
-		assert.ok(!Str.includes("maple_sk_")(encodeJson(keys)))
-		assert.deepEqual(
-			Arr.map(sent, (r) => r.path),
-			["/v2/ingest_keys/public"],
-		)
-	})
+		),
+	)
+	assert.deepEqual(keys, { ingest_endpoint: "https://ingest.eu.maple.dev", public_key: "maple_pk_abc" })
+	assert.ok(!Str.includes("maple_sk_")(encodeJson(keys)))
+	assert.deepEqual(
+		Arr.map(sent, (r) => r.path),
+		["/v2/ingest_keys/public"],
+	)
 
-	it("derives the ingest endpoint and dashboard from the API host", () => {
-		assert.equal(ingestEndpointFor("https://api.maple.dev"), "https://ingest.maple.dev")
-		assert.equal(ingestEndpointFor("https://api.eu.maple.dev"), "https://ingest.eu.maple.dev")
-		assert.equal(ingestEndpointFor("https://api-pr-12.maple.dev"), "https://ingest-pr-12.maple.dev")
-		assert.equal(appUrlFor("https://api.eu.maple.dev"), "https://app.eu.maple.dev")
-		assert.equal(appUrlFor("https://api-pr-12.maple.dev"), "https://app-pr-12.maple.dev")
-	})
+	// derives the ingest endpoint and dashboard from the API host
+	assert.equal(ingestEndpointFor("https://api.maple.dev"), "https://ingest.maple.dev")
+	assert.equal(ingestEndpointFor("https://api.eu.maple.dev"), "https://ingest.eu.maple.dev")
+	assert.equal(ingestEndpointFor("https://api-pr-12.maple.dev"), "https://ingest-pr-12.maple.dev")
+	assert.equal(appUrlFor("https://api.eu.maple.dev"), "https://app.eu.maple.dev")
+	assert.equal(appUrlFor("https://api-pr-12.maple.dev"), "https://app-pr-12.maple.dev")
 })
 
-describe("onboarding verify", () => {
-	it("polls until a trace arrives", async () => {
+it("onboarding verify", async () => {
+	{
+		// polls until a trace arrives
 		const found = await Effect.runPromise(
 			Effect.gen(function* () {
 				const polls = yield* Ref.make(0)
@@ -334,9 +333,9 @@ describe("onboarding verify", () => {
 			}),
 		)
 		assert.deepEqual(found, { trace: Option.some("4bf92f3577b34da6a3ce929d0e0e4736"), polls: 3 })
-	})
-
-	it("gives up at the timeout", async () => {
+	}
+	{
+		// gives up at the timeout
 		const found = await Effect.runPromise(
 			waitForTrace({
 				find: Effect.succeed(Option.none<string>()),
@@ -345,7 +344,7 @@ describe("onboarding verify", () => {
 			}),
 		)
 		assert.ok(Option.isNone(found))
-	})
+	}
 })
 
 describe("verify retries", () => {
@@ -400,44 +399,38 @@ describe("verify retries", () => {
 	})
 })
 
-describe("verify windows and outcomes", () => {
-	it("never counts a trace sent before the run started", () => {
-		const windowStart = "2026-11-22T16:00:00.000Z"
-		assert.equal(
-			verificationStart(windowStart, Option.some("2026-11-22T16:12:50.000Z")),
-			"2026-11-22T16:12:50.000Z",
-		)
-		assert.equal(verificationStart(windowStart, Option.some("2026-11-22T15:00:00.000Z")), windowStart)
-		assert.equal(verificationStart(windowStart, Option.none()), windowStart)
+it("verify windows and outcomes", () => {
+	// never counts a trace sent before the run started
+	const windowStart = "2026-11-22T16:00:00.000Z"
+	assert.equal(
+		verificationStart(windowStart, Option.some("2026-11-22T16:12:50.000Z")),
+		"2026-11-22T16:12:50.000Z",
+	)
+	assert.equal(verificationStart(windowStart, Option.some("2026-11-22T15:00:00.000Z")), windowStart)
+	assert.equal(verificationStart(windowStart, Option.none()), windowStart)
+
+	// waits for the next tick when the run started within the window's last second
+	const window = { start_time: "2026-11-22T09:45:00.000Z", end_time: "2026-11-22T10:00:00.000Z" }
+	assert.equal(Option.isNone(verificationWindow(window, Option.some("2026-11-22T10:00:00.500Z"))), true)
+	assert.deepEqual(Option.getOrNull(verificationWindow(window, Option.some("2026-11-22T09:59:59.500Z"))), {
+		start_time: "2026-11-22T09:59:59.500Z",
+		end_time: "2026-11-22T10:00:00.000Z",
 	})
 
-	it("waits for the next tick when the run started within the window's last second", () => {
-		const window = { start_time: "2026-11-22T09:45:00.000Z", end_time: "2026-11-22T10:00:00.000Z" }
-		assert.equal(Option.isNone(verificationWindow(window, Option.some("2026-11-22T10:00:00.500Z"))), true)
-		assert.deepEqual(
-			Option.getOrNull(verificationWindow(window, Option.some("2026-11-22T09:59:59.500Z"))),
-			{
-				start_time: "2026-11-22T09:59:59.500Z",
-				end_time: "2026-11-22T10:00:00.000Z",
-			},
-		)
-	})
-
-	it("knows a verified run, so a later miss leaves it verified", () => {
-		const withVerification = (status: string) =>
-			Schema.decodeUnknownSync(V2OnboardingAgentRun)({
-				...RUN,
-				stages: [
-					{
-						object: "onboarding_agent_stage",
-						id: "receive_verification",
-						status,
-						note: null,
-						updated_at: null,
-					},
-				],
-			})
-		assert.equal(isVerified(withVerification("completed")), true)
-		assert.equal(isVerified(withVerification("waiting")), false)
-	})
+	// knows a verified run, so a later miss leaves it verified
+	const withVerification = (status: string) =>
+		Schema.decodeUnknownSync(V2OnboardingAgentRun)({
+			...RUN,
+			stages: [
+				{
+					object: "onboarding_agent_stage",
+					id: "receive_verification",
+					status,
+					note: null,
+					updated_at: null,
+				},
+			],
+		})
+	assert.equal(isVerified(withVerification("completed")), true)
+	assert.equal(isVerified(withVerification("waiting")), false)
 })

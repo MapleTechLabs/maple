@@ -52,26 +52,26 @@ describe("evaluateIssueGate", () => {
 			assert.strictEqual(result.kind, "skip", state)
 			if (result.kind === "skip") assert.strictEqual(result.reason, "issue_handled")
 		}
-	})
-
-	it("skips a flare-up of an issue diagnosed recently", () => {
-		// The regression this gate exists for: 83 incidents in five days on one
-		// issue, fifteen of them diagnosed, all identically.
-		const result = open({ latest: diagnosed(3 * 60 * 60 * 1000) })
-		assert.deepStrictEqual(result, {
-			kind: "skip",
-			reason: "recently_diagnosed",
-			priorInvestigationId: PRIOR,
-		})
-		// An inconclusive report is still an answer.
-		assert.strictEqual(open({ latest: diagnosed(1000, "inconclusive") }).kind, "skip")
-	})
-
-	it("treats a regression as a new question", () => {
-		// The issue was resolved and came back: the diagnosis on file is what was
-		// fixed, and the interesting part is what is different now.
-		const result = open({ workflowState: "regressed", reason: "regression", latest: diagnosed(1000) })
-		assert.deepStrictEqual(result, { kind: "investigate" })
+		{
+			// skips a flare-up of an issue diagnosed recently
+			// The regression this gate exists for: 83 incidents in five days on one
+			// issue, fifteen of them diagnosed, all identically.
+			const result = open({ latest: diagnosed(3 * 60 * 60 * 1000) })
+			assert.deepStrictEqual(result, {
+				kind: "skip",
+				reason: "recently_diagnosed",
+				priorInvestigationId: PRIOR,
+			})
+			// An inconclusive report is still an answer.
+			assert.strictEqual(open({ latest: diagnosed(1000, "inconclusive") }).kind, "skip")
+		}
+		{
+			// treats a regression as a new question
+			// The issue was resolved and came back: the diagnosis on file is what was
+			// fixed, and the interesting part is what is different now.
+			const result = open({ workflowState: "regressed", reason: "regression", latest: diagnosed(1000) })
+			assert.deepStrictEqual(result, { kind: "investigate" })
+		}
 	})
 })
 

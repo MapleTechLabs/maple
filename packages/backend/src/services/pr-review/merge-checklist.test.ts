@@ -144,32 +144,34 @@ describe("detectMergeSteps", () => {
 	})
 
 	it("still lists a test-only CI secret, which the repository must hold", () => {
-		const detected = detectMergeSteps([
-			file(".github/workflows/e2e.yml", "@@ -1 +1 @@\n+  token: ${{ secrets.E2E_TOKEN }}"),
-		])
-		assert.deepEqual(
-			Arr.map(detected.names, (candidate) => [candidate.kind, candidate.name, candidate.ci]),
-			[["secret", "E2E_TOKEN", true]],
-		)
-	})
-
-	it("reads CI secrets and variables from workflows, and keys from env templates", () => {
-		const detected = detectMergeSteps([
-			file(
-				".github/workflows/deploy.yml",
-				"@@ -1 +1,2 @@\n+  token: ${{ secrets.DEPLOY_TOKEN }}\n+  region: ${{ vars.DEPLOY_REGION }}",
-			),
-			file(".env.example", "@@ -1 +1,2 @@\n+RESEND_API_KEY=\n+APP_NAME=maple"),
-		])
-		assert.deepEqual(
-			Arr.map(detected.names, (candidate) => [candidate.kind, candidate.name, candidate.ci]),
-			[
-				["secret", "DEPLOY_TOKEN", true],
-				["env", "DEPLOY_REGION", true],
-				["secret", "RESEND_API_KEY", false],
-				["env", "APP_NAME", false],
-			],
-		)
+		{
+			const detected = detectMergeSteps([
+				file(".github/workflows/e2e.yml", "@@ -1 +1 @@\n+  token: ${{ secrets.E2E_TOKEN }}"),
+			])
+			assert.deepEqual(
+				Arr.map(detected.names, (candidate) => [candidate.kind, candidate.name, candidate.ci]),
+				[["secret", "E2E_TOKEN", true]],
+			)
+		}
+		{
+			// reads CI secrets and variables from workflows, and keys from env templates
+			const detected = detectMergeSteps([
+				file(
+					".github/workflows/deploy.yml",
+					"@@ -1 +1,2 @@\n+  token: ${{ secrets.DEPLOY_TOKEN }}\n+  region: ${{ vars.DEPLOY_REGION }}",
+				),
+				file(".env.example", "@@ -1 +1,2 @@\n+RESEND_API_KEY=\n+APP_NAME=maple"),
+			])
+			assert.deepEqual(
+				Arr.map(detected.names, (candidate) => [candidate.kind, candidate.name, candidate.ci]),
+				[
+					["secret", "DEPLOY_TOKEN", true],
+					["env", "DEPLOY_REGION", true],
+					["secret", "RESEND_API_KEY", false],
+					["env", "APP_NAME", false],
+				],
+			)
+		}
 	})
 })
 
@@ -192,8 +194,9 @@ const envFile = file(
 )
 const wrangler = file("apps/api/wrangler.jsonc", "@@ -1 +1 @@\n+x")
 
-describe("buildChecklist", () => {
-	it("drops names the default branch reads and keeps new and unverified ones, secrets first", () => {
+it("buildChecklist", () => {
+	{
+		// drops names the default branch reads and keeps new and unverified ones, secrets first
 		const { steps, trace } = checklistOf([wrangler, envFile], { STRIPE_KEY: "new", STRIPE_URL: "exists" })
 		assert.deepEqual(
 			Arr.map(steps, (step) => [step.kind, step.subject]),
@@ -208,9 +211,9 @@ describe("buildChecklist", () => {
 			{ name: "STRIPE_URL", verdict: "exists" },
 			{ name: "STRIPE_REGION", verdict: "unverified" },
 		])
-	})
-
-	it("replaces a diff step with a reviewer step that names its subject exactly", () => {
+	}
+	{
+		// replaces a diff step with a reviewer step that names its subject exactly
 		const reviewer = [
 			new PrReviewMergeStep({
 				kind: "manual",
@@ -233,7 +236,7 @@ describe("buildChecklist", () => {
 			],
 		)
 		assert.equal(steps[0]?.title, "Add `STRIPE_KEY` to the prd and dev secret stores")
-	})
+	}
 })
 
 describe("the Before merge section", () => {
@@ -275,8 +278,9 @@ const stored = (key: string, status: StoredMergeStep["status"], extra: Partial<S
 
 const manual = (title: string) => new PrReviewMergeStep({ kind: "manual", title, source: "reviewer" })
 
-describe("reconcileMergeSteps", () => {
-	it("keys every step, marks ticked ones done, and obsoletes open steps the head dropped", () => {
+it("reconcileMergeSteps", () => {
+	{
+		// keys every step, marks ticked ones done, and obsoletes open steps the head dropped
 		const { steps } = checklistOf([envFile], { STRIPE_URL: "exists", STRIPE_REGION: "exists" })
 		const result = reconcileMergeSteps(steps, [
 			stored("secret:STRIPE_KEY", "done", { kind: "secret", doneBy: "christo" }),
@@ -289,9 +293,9 @@ describe("reconcileMergeSteps", () => {
 		)
 		// A done step is never taken back, even when the head stops producing it.
 		assert.deepEqual(result.obsolete, ["env:OLD_FLAG"])
-	})
-
-	it("keeps a reworded manual step's tick, and never folds two different steps into one", () => {
+	}
+	{
+		// keeps a reworded manual step's tick, and never folds two different steps into one
 		const backfill = "Run the `issues_v3` backfill once the deploy is live"
 		const result = reconcileMergeSteps(
 			[
@@ -306,7 +310,7 @@ describe("reconcileMergeSteps", () => {
 		)
 		assert.equal(result.steps[0]?.key, mergeStepKey(manual(backfill)))
 		assert.deepEqual(result.obsolete, [])
-	})
+	}
 })
 
 describe("mergeStepKey", () => {
@@ -350,38 +354,45 @@ describe("ticks on the comment", () => {
 		})
 
 	it("tags each task with its key and renders a done step ticked", () => {
-		const { steps } = reconcileMergeSteps(
-			checklistOf([envFile], { STRIPE_URL: "exists", STRIPE_REGION: "exists" }).steps,
-			[stored("secret:STRIPE_KEY", "done", { kind: "secret", doneBy: "christo" })],
-		)
-		const body = report(steps)
-		assert.match(body, /- \[x\] \*\*Secret\*\* .* · ticked by @christo <!-- ms:secret:STRIPE_KEY -->/)
-		assert.deepEqual([...parseMergeStepTicks(body)], [["secret:STRIPE_KEY", true]])
-	})
-
-	it("reads a person's tick as the boxes that changed, and nothing from a re-render", () => {
-		const before = report([
-			manual("Create the flag"),
-			new PrReviewMergeStep({ ...manual("Set X"), key: "env:X" }),
-		])
-		const after = Str.replace(
-			"- [ ] **Manual** · Create the flag",
-			"- [x] **Manual** · Create the flag",
-		)(before)
-		assert.deepEqual(mergeStepTickChanges(before, after), [{ key: "manual:create-the-flag", done: true }])
-		assert.deepEqual(mergeStepTickChanges(after, before), [
-			{ key: "manual:create-the-flag", done: false },
-		])
-		assert.deepEqual(mergeStepTickChanges(before, before), [])
-		assert.deepEqual(mergeStepTickChanges(before, `${before}\n- [x] spoof <!-- ms:secret:NEW -->`), [])
-	})
-
-	it("reminds at merge with every open step", () => {
-		const body = renderMergeReminder([
-			{ kind: "secret", title: "Add secret `FOO` to every environment" },
-			{ kind: "manual", title: "Run the backfill" },
-		])
-		assert.include(body, "Merged with 2 steps")
-		assert.include(body, "- **Secret** · Add secret `FOO` to every environment")
+		{
+			const { steps } = reconcileMergeSteps(
+				checklistOf([envFile], { STRIPE_URL: "exists", STRIPE_REGION: "exists" }).steps,
+				[stored("secret:STRIPE_KEY", "done", { kind: "secret", doneBy: "christo" })],
+			)
+			const body = report(steps)
+			assert.match(body, /- \[x\] \*\*Secret\*\* .* · ticked by @christo <!-- ms:secret:STRIPE_KEY -->/)
+			assert.deepEqual([...parseMergeStepTicks(body)], [["secret:STRIPE_KEY", true]])
+		}
+		{
+			// reads a person's tick as the boxes that changed, and nothing from a re-render
+			const before = report([
+				manual("Create the flag"),
+				new PrReviewMergeStep({ ...manual("Set X"), key: "env:X" }),
+			])
+			const after = Str.replace(
+				"- [ ] **Manual** · Create the flag",
+				"- [x] **Manual** · Create the flag",
+			)(before)
+			assert.deepEqual(mergeStepTickChanges(before, after), [
+				{ key: "manual:create-the-flag", done: true },
+			])
+			assert.deepEqual(mergeStepTickChanges(after, before), [
+				{ key: "manual:create-the-flag", done: false },
+			])
+			assert.deepEqual(mergeStepTickChanges(before, before), [])
+			assert.deepEqual(
+				mergeStepTickChanges(before, `${before}\n- [x] spoof <!-- ms:secret:NEW -->`),
+				[],
+			)
+		}
+		{
+			// reminds at merge with every open step
+			const body = renderMergeReminder([
+				{ kind: "secret", title: "Add secret `FOO` to every environment" },
+				{ kind: "manual", title: "Run the backfill" },
+			])
+			assert.include(body, "Merged with 2 steps")
+			assert.include(body, "- **Secret** · Add secret `FOO` to every environment")
+		}
 	})
 })

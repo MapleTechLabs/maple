@@ -13,45 +13,47 @@ describe("resolveTraceSampleRate", () => {
 		EnvConfig.resolveTraceSampleRate((key) => env[key], warn)
 
 	it("is unset without OTEL_TRACES_SAMPLER", () => {
-		expect(rate({})).toBeUndefined()
+		expect.soft(rate({})).toBeUndefined()
 		// The argument alone selects nothing.
-		expect(rate({ OTEL_TRACES_SAMPLER_ARG: "0.1" })).toBeUndefined()
-	})
+		expect.soft(rate({ OTEL_TRACES_SAMPLER_ARG: "0.1" })).toBeUndefined()
 
-	it("samples everything, with a warning, on a missing or invalid ratio", () => {
+		// samples everything, with a warning, on a missing or invalid ratio
 		const warnings: Array<string> = []
 		const warn = (message: string) => void warnings.push(message)
-		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio" }, warn)).toBe(1)
-		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "ten" }, warn)).toBe(1)
-		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "1.5" }, warn)).toBe(1)
-		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "-1" }, warn)).toBe(1)
+		expect.soft(rate({ OTEL_TRACES_SAMPLER: "traceidratio" }, warn)).toBe(1)
+		expect
+			.soft(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "ten" }, warn))
+			.toBe(1)
+		expect
+			.soft(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "1.5" }, warn))
+			.toBe(1)
+		expect
+			.soft(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "-1" }, warn))
+			.toBe(1)
 		// A missing argument is the spec default, not a mistake.
-		expect(warnings).toHaveLength(3)
+		expect.soft(warnings).toHaveLength(3)
 	})
 })
 
-describe("parseOtlpHeaders", () => {
-	it("parses key=value pairs, lower-casing names and URL-decoding values", () => {
-		expect(EnvConfig.parseOtlpHeaders("X-Scope-OrgID=team%20a, Authorization=Bearer%20abc")).toEqual({
-			"x-scope-orgid": "team a",
-			authorization: "Bearer abc",
-		})
+it("parseOtlpHeaders", () => {
+	// parses key=value pairs, lower-casing names and URL-decoding values
+	expect.soft(EnvConfig.parseOtlpHeaders("X-Scope-OrgID=team%20a, Authorization=Bearer%20abc")).toEqual({
+		"x-scope-orgid": "team a",
+		authorization: "Bearer abc",
 	})
 
-	it("keeps an equals sign inside a value and skips malformed pairs", () => {
-		expect(EnvConfig.parseOtlpHeaders("a=b=c,broken,=x")).toEqual({ a: "b=c" })
-	})
+	// keeps an equals sign inside a value and skips malformed pairs
+	expect.soft(EnvConfig.parseOtlpHeaders("a=b=c,broken,=x")).toEqual({ a: "b=c" })
 
-	it("skips a header fetch would refuse, warning without quoting it", () => {
-		const warnings: Array<string> = []
-		const warn = (message: string) => void warnings.push(message)
-		// A newline in a value, a space in a name, an empty value.
-		const input = "x-api-key=s3cret%0Aline,bad name=v,authorization=,ok=1"
-		expect(EnvConfig.parseOtlpHeaders(input, warn)).toEqual({ ok: "1" })
-		expect(warnings).toHaveLength(1)
-		expect(warnings[0]).toContain("skipped 3")
-		expect(warnings[0]).not.toContain("s3cret")
-	})
+	// skips a header fetch would refuse, warning without quoting it
+	const warnings: Array<string> = []
+	const warn = (message: string) => void warnings.push(message)
+	// A newline in a value, a space in a name, an empty value.
+	const input = "x-api-key=s3cret%0Aline,bad name=v,authorization=,ok=1"
+	expect.soft(EnvConfig.parseOtlpHeaders(input, warn)).toEqual({ ok: "1" })
+	expect.soft(warnings).toHaveLength(1)
+	expect.soft(warnings[0]).toContain("skipped 3")
+	expect.soft(warnings[0]).not.toContain("s3cret")
 })
 
 describe("resolveOtlpHeaders", () => {

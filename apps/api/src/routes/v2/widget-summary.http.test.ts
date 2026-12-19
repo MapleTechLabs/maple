@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	ErrorIssueDocument,
 	ErrorIssueId,
@@ -13,7 +13,7 @@ import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String 
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
@@ -40,8 +40,7 @@ import { TelemetryReadService } from "@maple/backend/services/warehouse/Telemetr
 import { HttpV2WidgetSummaryLive } from "./widget-summary.http"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -161,7 +160,7 @@ const makeHarness = (options: {
 	readonly queryEngine?: QueryEngineServiceApi
 	readonly warehouse?: WarehouseQueryServiceApi
 }) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,

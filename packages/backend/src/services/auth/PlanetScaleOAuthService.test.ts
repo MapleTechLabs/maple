@@ -1,21 +1,13 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { PlanetScaleOAuthService } from "./PlanetScaleOAuthService"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const jsonResponse = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -163,146 +155,159 @@ const initiatorA = { orgId: asOrgId("org_a"), userId: asUserId("user_a") }
 const CALLBACK_URL = "https://api.example.com/api/integrations/planetscale/callback"
 
 describe("PlanetScaleOAuthService", () => {
-	it.effect("startConnect fails when the OAuth app is not configured", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const error = yield* service
-				.startConnect(asOrgId("org_a"), asUserId("user_a"), { callbackUrl: CALLBACK_URL })
-				.pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsConfigurationError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("startConnect requires the client secret (confidential client)", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const error = yield* service
-				.startConnect(asOrgId("org_a"), asUserId("user_a"), { callbackUrl: CALLBACK_URL })
-				.pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsConfigurationError")
-			if (error._tag === "@maple/http/errors/IntegrationsConfigurationError") {
-				assert.include(error.message, "PLANETSCALE_OAUTH_CLIENT_SECRET")
+	it.effect("startConnect fails when the OAuth app is not configured", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const error = yield* service
+						.startConnect(asOrgId("org_a"), asUserId("user_a"), { callbackUrl: CALLBACK_URL })
+						.pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsConfigurationError")
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-		}).pipe(Effect.provide(makeLayer(testDb, { PLANETSCALE_OAUTH_CLIENT_ID: "ps-client-id" })))
-	})
+			{
+				// startConnect requires the client secret (confidential client)
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const error = yield* service
+						.startConnect(asOrgId("org_a"), asUserId("user_a"), { callbackUrl: CALLBACK_URL })
+						.pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsConfigurationError")
+					if (error._tag === "@maple/http/errors/IntegrationsConfigurationError") {
+						assert.include(error.message, "PLANETSCALE_OAUTH_CLIENT_SECRET")
+					}
+				}).pipe(Effect.provide(makeLayer(testDb, { PLANETSCALE_OAUTH_CLIENT_ID: "ps-client-id" })))
+			}
+			{
+				// startConnect builds an authorize URL with the requested scope (no PKCE) and persists a state row
+				const testDb = freshDb()
+				// PlanetScale REQUIRES the scope param: the app's configured scopes are the
+				// allowed maximum, not an implicit default; omitting it fails with `invalid_scope`.
+				const scopes =
+					"user:read_organizations organization:read_databases organization:read_branches"
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { redirectUrl, state } = yield* service.startConnect(
+						asOrgId("org_a"),
+						asUserId("user_a"),
+						{ callbackUrl: CALLBACK_URL, returnTo: "/integrations" },
+					)
 
-	it.effect(
-		"startConnect builds an authorize URL with the requested scope (no PKCE) and persists a state row",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			// PlanetScale REQUIRES the scope param: the app's configured scopes are the
-			// allowed maximum, not an implicit default; omitting it fails with `invalid_scope`.
-			const scopes = "user:read_organizations organization:read_databases organization:read_branches"
-			return Effect.gen(function* () {
-				const service = yield* PlanetScaleOAuthService
-				const { redirectUrl, state } = yield* service.startConnect(
-					asOrgId("org_a"),
-					asUserId("user_a"),
-					{ callbackUrl: CALLBACK_URL, returnTo: "/integrations" },
+					const url = new URL(redirectUrl)
+					// The canonical authorize host from PlanetScale's OAuth discovery doc;
+					// the auth.planetscale.com alias mints tokens the v1 API rejects.
+					assert.strictEqual(
+						url.origin + url.pathname,
+						"https://app.planetscale.com/oauth/authorize",
+					)
+					assert.strictEqual(url.searchParams.get("client_id"), "ps-client-id")
+					assert.strictEqual(url.searchParams.get("redirect_uri"), CALLBACK_URL)
+					assert.strictEqual(url.searchParams.get("response_type"), "code")
+					assert.strictEqual(url.searchParams.get("state"), state)
+					// Resource-prefixed, space-delimited scopes; PKCE is not part of PlanetScale's flow.
+					assert.strictEqual(url.searchParams.get("scope"), scopes)
+					assert.isNull(url.searchParams.get("code_challenge"))
+
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{ org_id: string; provider: string; return_to: string | null }>(
+							testDb,
+							"SELECT org_id, provider, return_to FROM oauth_auth_states WHERE state = $1",
+							[state],
+						),
+					)
+					assert.strictEqual(row?.org_id, "org_a")
+					assert.strictEqual(row?.provider, "planetscale")
+					assert.strictEqual(row?.return_to, "/integrations")
+				}).pipe(
+					Effect.provide(makeLayer(testDb, { ...withOAuthApp, PLANETSCALE_OAUTH_SCOPES: scopes })),
 				)
+			}
+			{
+				// completeConnect exchanges the code, stores the grant, and returns the orgs
+				const testDb = freshDb()
+				const organizations = [
+					{ id: "psorg_1", name: "acme" },
+					{ id: "psorg_2", name: "beta" },
+				]
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					const result = yield* service.completeConnect("auth-code", state, initiatorA)
+					assert.strictEqual(result.orgId, "org_a")
+					assert.deepStrictEqual(
+						Arr.map(result.organizations, (org) => org.name),
+						["acme", "beta"],
+					)
 
-				const url = new URL(redirectUrl)
-				// The canonical authorize host from PlanetScale's OAuth discovery doc;
-				// the auth.planetscale.com alias mints tokens the v1 API rejects.
-				assert.strictEqual(url.origin + url.pathname, "https://app.planetscale.com/oauth/authorize")
-				assert.strictEqual(url.searchParams.get("client_id"), "ps-client-id")
-				assert.strictEqual(url.searchParams.get("redirect_uri"), CALLBACK_URL)
-				assert.strictEqual(url.searchParams.get("response_type"), "code")
-				assert.strictEqual(url.searchParams.get("state"), state)
-				// Resource-prefixed, space-delimited scopes; PKCE is not part of PlanetScale's flow.
-				assert.strictEqual(url.searchParams.get("scope"), scopes)
-				assert.isNull(url.searchParams.get("code_challenge"))
+					assert.isTrue(yield* service.hasConnection(asOrgId("org_a")))
+					assert.strictEqual(yield* service.connectedByUserId(asOrgId("org_a")), "user_a")
 
-				const row = yield* Effect.promise(() =>
-					queryFirstRow<{ org_id: string; provider: string; return_to: string | null }>(
-						testDb,
-						"SELECT org_id, provider, return_to FROM oauth_auth_states WHERE state = $1",
-						[state],
-					),
-				)
-				assert.strictEqual(row?.org_id, "org_a")
-				assert.strictEqual(row?.provider, "planetscale")
-				assert.strictEqual(row?.return_to, "/integrations")
-			}).pipe(Effect.provide(makeLayer(testDb, { ...withOAuthApp, PLANETSCALE_OAUTH_SCOPES: scopes })))
-		},
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{
+							external_user_id: string
+							external_user_email: string | null
+							access_token_ciphertext: string
+							refresh_token_ciphertext: string | null
+						}>(
+							testDb,
+							"SELECT external_user_id, external_user_email, access_token_ciphertext, refresh_token_ciphertext FROM oauth_connections WHERE org_id = $1 AND provider = 'planetscale'",
+							["org_a"],
+						),
+					)
+					assert.strictEqual(row?.external_user_id, "psuser_1")
+					assert.strictEqual(row?.external_user_email, "dev@acme.test")
+					// Tokens are encrypted at rest, never stored verbatim.
+					assert.isTrue(!!row && row.access_token_ciphertext !== "ps-access-token")
+					assert.isTrue(!!row && !!row.refresh_token_ciphertext)
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ organizations })]))
+			}
+		}),
 	)
 
-	it.effect("completeConnect exchanges the code, stores the grant, and returns the orgs", () => {
-		const testDb = createTestDb(trackedDbs)
-		const organizations = [
-			{ id: "psorg_1", name: "acme" },
-			{ id: "psorg_2", name: "beta" },
-		]
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			const result = yield* service.completeConnect("auth-code", state, initiatorA)
-			assert.strictEqual(result.orgId, "org_a")
-			assert.deepStrictEqual(
-				Arr.map(result.organizations, (org) => org.name),
-				["acme", "beta"],
-			)
-
-			assert.isTrue(yield* service.hasConnection(asOrgId("org_a")))
-			assert.strictEqual(yield* service.connectedByUserId(asOrgId("org_a")), "user_a")
-
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<{
-					external_user_id: string
-					external_user_email: string | null
-					access_token_ciphertext: string
-					refresh_token_ciphertext: string | null
-				}>(
-					testDb,
-					"SELECT external_user_id, external_user_email, access_token_ciphertext, refresh_token_ciphertext FROM oauth_connections WHERE org_id = $1 AND provider = 'planetscale'",
-					["org_a"],
-				),
-			)
-			assert.strictEqual(row?.external_user_id, "psuser_1")
-			assert.strictEqual(row?.external_user_email, "dev@acme.test")
-			// Tokens are encrypted at rest, never stored verbatim.
-			assert.isTrue(!!row && row.access_token_ciphertext !== "ps-access-token")
-			assert.isTrue(!!row && !!row.refresh_token_ciphertext)
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ organizations })]))
-	})
-
-	it.effect("completeConnect falls back to the first org id when /v1/user is out of scope", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			yield* service.completeConnect("auth-code", state, initiatorA)
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<{ external_user_id: string }>(
-					testDb,
-					"SELECT external_user_id FROM oauth_connections WHERE org_id = $1 AND provider = 'planetscale'",
-					["org_a"],
-				),
-			)
-			assert.strictEqual(row?.external_user_id, "psorg_1")
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ userForbidden: true })]))
-	})
-
-	it.effect("completeConnect rejects an unknown or expired state", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const error = yield* service
-				.completeConnect("auth-code", "state-that-was-never-issued", initiatorA)
-				.pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
-			assert.isFalse(yield* service.hasConnection(asOrgId("org_a")))
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
-	})
+	it.effect("completeConnect falls back to the first org id when /v1/user is out of scope", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					yield* service.completeConnect("auth-code", state, initiatorA)
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{ external_user_id: string }>(
+							testDb,
+							"SELECT external_user_id FROM oauth_connections WHERE org_id = $1 AND provider = 'planetscale'",
+							["org_a"],
+						),
+					)
+					assert.strictEqual(row?.external_user_id, "psorg_1")
+				}).pipe(
+					Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ userForbidden: true })]),
+				)
+			}
+			{
+				// completeConnect rejects an unknown or expired state
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const error = yield* service
+						.completeConnect("auth-code", "state-that-was-never-issued", initiatorA)
+						.pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
+					assert.isFalse(yield* service.hasConnection(asOrgId("org_a")))
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
+			}
+		}),
+	)
 
 	it.effect("completeConnect rejects a state after its TTL", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -318,7 +323,7 @@ describe("PlanetScaleOAuthService", () => {
 	})
 
 	it.effect("completeConnect refuses a grant with no refresh token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -336,7 +341,7 @@ describe("PlanetScaleOAuthService", () => {
 	})
 
 	it.effect("completeConnect retries the org listing once when the API rejects the fresh token", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -360,7 +365,7 @@ describe("PlanetScaleOAuthService", () => {
 	})
 
 	it.effect("completeConnect stays revoked when the auth server also reports the token dead", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -385,7 +390,7 @@ describe("PlanetScaleOAuthService", () => {
 	it.effect(
 		"completeConnect reports upstream (not revoked) when the auth server says the token is valid",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			return Effect.gen(function* () {
 				const service = yield* PlanetScaleOAuthService
 				const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -414,7 +419,7 @@ describe("PlanetScaleOAuthService", () => {
 	)
 
 	it.effect("completeConnect honors an explicit active token-info response", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -436,7 +441,7 @@ describe("PlanetScaleOAuthService", () => {
 	})
 
 	it.effect("completeConnect treats active:false token-info as revoked", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -458,7 +463,7 @@ describe("PlanetScaleOAuthService", () => {
 	})
 
 	it.effect("does not treat an arbitrary 2xx token-info object as valid", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -479,44 +484,52 @@ describe("PlanetScaleOAuthService", () => {
 		)
 	})
 
-	it.effect("completeConnect refuses a grant that reaches no organizations", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			const error = yield* service.completeConnect("auth-code", state, initiatorA).pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
-			if (error._tag === "@maple/http/errors/IntegrationsValidationError") {
-				assert.include(error.message, "no organizations")
+	it.effect("completeConnect refuses a grant that reaches no organizations", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					const error = yield* service
+						.completeConnect("auth-code", state, initiatorA)
+						.pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
+					if (error._tag === "@maple/http/errors/IntegrationsValidationError") {
+						assert.include(error.message, "no organizations")
+					}
+					assert.isFalse(yield* service.hasConnection(asOrgId("org_a")))
+				}).pipe(
+					Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ organizations: [] })]),
+				)
 			}
-			assert.isFalse(yield* service.hasConnection(asOrgId("org_a")))
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ organizations: [] })]))
-	})
-
-	it.effect("listOrganizations uses the stored grant", () => {
-		const testDb = createTestDb(trackedDbs)
-		const organizations = [
-			{ id: "psorg_1", name: "acme" },
-			{ id: "psorg_2", name: "beta" },
-		]
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			yield* service.completeConnect("auth-code", state, initiatorA)
-			const listed = yield* service.listOrganizations(asOrgId("org_a"))
-			assert.deepStrictEqual(
-				Arr.map(listed, (org) => org.name),
-				["acme", "beta"],
-			)
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ organizations })]))
-	})
+			{
+				// listOrganizations uses the stored grant
+				const testDb = freshDb()
+				const organizations = [
+					{ id: "psorg_1", name: "acme" },
+					{ id: "psorg_2", name: "beta" },
+				]
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					yield* service.completeConnect("auth-code", state, initiatorA)
+					const listed = yield* service.listOrganizations(asOrgId("org_a"))
+					assert.deepStrictEqual(
+						Arr.map(listed, (org) => org.name),
+						["acme", "beta"],
+					)
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch({ organizations })]))
+			}
+		}),
+	)
 
 	it.effect("listOrganizations surfaces a dead grant as revoked (org-picker reconnect CTA)", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* PlanetScaleOAuthService
 			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
@@ -541,69 +554,73 @@ describe("PlanetScaleOAuthService", () => {
 		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
 	})
 
-	it.effect("listOrganizations fails not-connected without a stored grant", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const error = yield* service.listOrganizations(asOrgId("org_a")).pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotConnectedError")
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
-	})
+	it.effect("listOrganizations fails not-connected without a stored grant", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const error = yield* service.listOrganizations(asOrgId("org_a")).pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotConnectedError")
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
+			}
+			{
+				// getValidAccessToken serves a repeat call from the memo without re-reading Postgres
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					yield* service.completeConnect("auth-code", state, initiatorA)
 
-	it.effect("getValidAccessToken serves a repeat call from the memo without re-reading Postgres", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			yield* service.completeConnect("auth-code", state, initiatorA)
+					const first = yield* service.getValidAccessToken(asOrgId("org_a"))
 
-			const first = yield* service.getValidAccessToken(asOrgId("org_a"))
+					// Delete the row out from under the service. A memo hit is the only way
+					// the second call can still produce a token; without the memo this is a
+					// fresh SELECT that finds nothing and fails not-connected.
+					yield* Effect.promise(() => executeSql(testDb, "DELETE FROM oauth_connections"))
 
-			// Delete the row out from under the service. A memo hit is the only way
-			// the second call can still produce a token; without the memo this is a
-			// fresh SELECT that finds nothing and fails not-connected.
-			yield* Effect.promise(() => executeSql(testDb, "DELETE FROM oauth_connections"))
+					const second = yield* service.getValidAccessToken(asOrgId("org_a"))
+					assert.strictEqual(second.accessToken, first.accessToken)
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
+			}
+			{
+				// disconnect invalidates the memo so a removed grant stops issuing tokens
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					yield* service.completeConnect("auth-code", state, initiatorA)
 
-			const second = yield* service.getValidAccessToken(asOrgId("org_a"))
-			assert.strictEqual(second.accessToken, first.accessToken)
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
-	})
+					// Populate the memo first: that is the state the invalidation has to clear.
+					yield* service.getValidAccessToken(asOrgId("org_a"))
+					yield* service.disconnect(asOrgId("org_a"))
 
-	it.effect("disconnect invalidates the memo so a removed grant stops issuing tokens", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			yield* service.completeConnect("auth-code", state, initiatorA)
+					const error = yield* service.getValidAccessToken(asOrgId("org_a")).pipe(Effect.flip)
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotConnectedError")
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
+			}
+			{
+				// disconnect removes the grant; disconnecting a fresh org reports nothing removed
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* PlanetScaleOAuthService
+					const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
+						callbackUrl: CALLBACK_URL,
+					})
+					yield* service.completeConnect("auth-code", state, initiatorA)
 
-			// Populate the memo first: that is the state the invalidation has to clear.
-			yield* service.getValidAccessToken(asOrgId("org_a"))
-			yield* service.disconnect(asOrgId("org_a"))
+					const result = yield* service.disconnect(asOrgId("org_a"))
+					assert.strictEqual(result.disconnected, true)
+					assert.isFalse(yield* service.hasConnection(asOrgId("org_a")))
 
-			const error = yield* service.getValidAccessToken(asOrgId("org_a")).pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotConnectedError")
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
-	})
-
-	it.effect("disconnect removes the grant; disconnecting a fresh org reports nothing removed", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleOAuthService
-			const { state } = yield* service.startConnect(asOrgId("org_a"), asUserId("user_a"), {
-				callbackUrl: CALLBACK_URL,
-			})
-			yield* service.completeConnect("auth-code", state, initiatorA)
-
-			const result = yield* service.disconnect(asOrgId("org_a"))
-			assert.strictEqual(result.disconnected, true)
-			assert.isFalse(yield* service.hasConnection(asOrgId("org_a")))
-
-			const again = yield* service.disconnect(asOrgId("org_a"))
-			assert.strictEqual(again.disconnected, false)
-		}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
-	})
+					const again = yield* service.disconnect(asOrgId("org_a"))
+					assert.strictEqual(again.disconnected, false)
+				}).pipe(Effect.provide([makeLayer(testDb, withOAuthApp), withMockFetch()]))
+			}
+		}),
+	)
 })

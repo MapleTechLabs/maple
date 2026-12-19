@@ -251,75 +251,77 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 	})
 
 	it("refuses an endpoint named after an Object prototype key as unsupported", async () => {
-		const { runtime, windows } = makeHarness(timeseries)
+		{
+			const { runtime, windows } = makeHarness(timeseries)
 
-		const { results } = await runtime.runPromise(
-			DashboardWidgetDataService.use((service) =>
-				service.resolveBatch(ORG, document([routeWidget("w-proto", "constructor")]), {
-					requests: [{ widgetId: "w-proto", source: "primary" }],
-					window: BATCH_WINDOW,
-					variableValues: {},
-					canRead: () => true,
-					canRunRawSql: true,
-				}),
-			),
-		)
+			const { results } = await runtime.runPromise(
+				DashboardWidgetDataService.use((service) =>
+					service.resolveBatch(ORG, document([routeWidget("w-proto", "constructor")]), {
+						requests: [{ widgetId: "w-proto", source: "primary" }],
+						window: BATCH_WINDOW,
+						variableValues: {},
+						canRead: () => true,
+						canRunRawSql: true,
+					}),
+				),
+			)
 
-		expect(results).toEqual([{ widgetId: "w-proto", ...UNSUPPORTED }])
-		expect(windows).toHaveLength(0)
-		await runtime.dispose()
-	})
+			expect(results).toEqual([{ widgetId: "w-proto", ...UNSUPPORTED }])
+			expect(windows).toHaveLength(0)
+			await runtime.dispose()
+		}
+		{
+			// keeps a board's pinned filter when a live variable option carries a quote
+			// The first listed span name is the variable's value: a truncated SQL statement with one quote.
+			const { runtime, queries } = makeHarness((request) => {
+				const query = request.query as { kind?: string; facet?: string }
+				return query.kind === "facets"
+					? Effect.succeed({
+							kind: "facets",
+							data: [{ facetType: query.facet, name: 'SELECT "users', count: 3 }],
+						})
+					: timeseries()
+			})
+			const pinned = widget("w-pinned", {
+				kind: "query",
+				resultShape: "timeseries",
+				queries: [
+					{
+						id: "q1",
+						name: "A",
+						aggregation: "count",
+						dataSource: "traces",
+						whereClause: 'span.name = "$span" AND service.name = "frontend"',
+					},
+				],
+			})
+			const board = document(
+				[pinned],
+				[{ name: "span", type: "query", source: { kind: "facet", facet: "span_name" } }],
+			)
 
-	it("keeps a board's pinned filter when a live variable option carries a quote", async () => {
-		// The first listed span name is the variable's value: a truncated SQL statement with one quote.
-		const { runtime, queries } = makeHarness((request) => {
-			const query = request.query as { kind?: string; facet?: string }
-			return query.kind === "facets"
-				? Effect.succeed({
-						kind: "facets",
-						data: [{ facetType: query.facet, name: 'SELECT "users', count: 3 }],
-					})
-				: timeseries()
-		})
-		const pinned = widget("w-pinned", {
-			kind: "query",
-			resultShape: "timeseries",
-			queries: [
-				{
-					id: "q1",
-					name: "A",
-					aggregation: "count",
-					dataSource: "traces",
-					whereClause: 'span.name = "$span" AND service.name = "frontend"',
-				},
-			],
-		})
-		const board = document(
-			[pinned],
-			[{ name: "span", type: "query", source: { kind: "facet", facet: "span_name" } }],
-		)
+			const { results } = await runtime.runPromise(
+				DashboardWidgetDataService.use((service) =>
+					service.resolveBatch(ORG, board, {
+						requests: [{ widgetId: "w-pinned", source: "primary" }],
+						window: BATCH_WINDOW,
+						variableValues: {},
+						canRead: () => true,
+						canRunRawSql: true,
+					}),
+				),
+			)
 
-		const { results } = await runtime.runPromise(
-			DashboardWidgetDataService.use((service) =>
-				service.resolveBatch(ORG, board, {
-					requests: [{ widgetId: "w-pinned", source: "primary" }],
-					window: BATCH_WINDOW,
-					variableValues: {},
-					canRead: () => true,
-					canRunRawSql: true,
-				}),
-			),
-		)
-
-		expect(results[0]).toMatchObject({ widgetId: "w-pinned", ok: true })
-		const executed = JSON.stringify(
-			Arr.filter(queries, (query) => (query as { kind?: string }).kind !== "facets"),
-		)
-		// The pinned clause survives, and the span clause stays an unresolved reference that matches nothing.
-		expect(executed).toContain("frontend")
-		expect(executed).toContain("$span")
-		expect(executed).not.toContain("users")
-		await runtime.dispose()
+			expect(results[0]).toMatchObject({ widgetId: "w-pinned", ok: true })
+			const executed = JSON.stringify(
+				Arr.filter(queries, (query) => (query as { kind?: string }).kind !== "facets"),
+			)
+			// The pinned clause survives, and the span clause stays an unresolved reference that matches nothing.
+			expect(executed).toContain("frontend")
+			expect(executed).toContain("$span")
+			expect(executed).not.toContain("users")
+			await runtime.dispose()
+		}
 	})
 })
 

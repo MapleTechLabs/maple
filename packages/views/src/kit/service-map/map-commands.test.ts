@@ -1,5 +1,5 @@
 import { Array as Arr, Option } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	BENCH_CLOUDFLARE_SERVICES,
 	DEFAULT_BENCH_PARAMS,
@@ -23,20 +23,21 @@ const source = buildSourceGraph({
 	cloudflareServices: [...BENCH_CLOUDFLARE_SERVICES],
 })
 
-describe("service map Commands on Effect UI", () => {
-	it("a new map lays out in the worker and arms the grace period, for its signature", () => {
+it("service map Commands on Effect UI", () => {
+	{
+		// a new map lays out in the worker and arms the grace period, for its signature
 		const entry = ServiceMap.init(source, { minTrafficPct: 0, focus: Option.none() })
 		const commands = mapCommands(entry.effects)
 		const named = (name: string) => Arr.findFirst(commands, (command) => command.name === name)
-		expect(Option.map(named("RunElkLayout"), (command) => command.args)).toMatchObject(
-			Option.some({ signature: entry.model.graph.signature }),
-		)
-		expect(Option.map(named("WaitLayoutGrace"), (command) => command.args)).toEqual(
-			Option.some({ signature: entry.model.graph.signature }),
-		)
-	})
-
-	it("a camera move asks for one debounced write with its version", () => {
+		expect
+			.soft(Option.map(named("RunElkLayout"), (command) => command.args))
+			.toMatchObject(Option.some({ signature: entry.model.graph.signature }))
+		expect
+			.soft(Option.map(named("WaitLayoutGrace"), (command) => command.args))
+			.toEqual(Option.some({ signature: entry.model.graph.signature }))
+	}
+	{
+		// a camera move asks for one debounced write with its version
 		const entry = ServiceMap.init(source, { minTrafficPct: 0, focus: Option.none() })
 		const moved = ServiceMap.update(
 			entry.model,
@@ -44,8 +45,8 @@ describe("service map Commands on Effect UI", () => {
 				message: Canvas.Message.EndedViewportMove(),
 			}),
 		)
-		expect(Arr.map(mapCommands(moved.effects), (command) => [command.name, command.args])).toEqual([
-			["WaitServiceMapCameraWrite", { version: moved.model.cameraWrite }],
-		])
-	})
+		expect
+			.soft(Arr.map(mapCommands(moved.effects), (command) => [command.name, command.args]))
+			.toEqual([["WaitServiceMapCameraWrite", { version: moved.model.cameraWrite }]])
+	}
 })

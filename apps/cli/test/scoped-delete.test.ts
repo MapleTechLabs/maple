@@ -34,80 +34,86 @@ describe("scoped delete plan", () => {
 	const withExtra = (ddl: string) => buildLocalSchemaManifest(`${schemaSql}\n\n${ddl}\n`)
 
 	test("refuses a new derived table nobody classified", () => {
-		const manifest = withExtra(
-			"CREATE TABLE IF NOT EXISTS traces_by_route (OrgId String, Hour DateTime, ServiceName String, Count UInt64)\nENGINE = SummingMergeTree\nORDER BY (OrgId, Hour);\n\nCREATE MATERIALIZED VIEW IF NOT EXISTS traces_by_route_mv TO traces_by_route AS\nSELECT OrgId, toStartOfHour(toDateTime(Timestamp)) AS Hour, ServiceName, count() AS Count FROM traces GROUP BY OrgId, Hour, ServiceName;",
-		)
-		expect(validateDeletePlan(manifest)).toContain("traces_by_route: no delete plan for this table")
-	})
-
-	test("refuses a filter on a merged column that is not a key", () => {
-		const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
-			...TABLE_DELETE_PLAN,
-			error_fingerprints_minutely: {
-				strategy: "scoped",
-				time: "Minute",
-				service: ["ServiceName"],
-				namespace: null,
-				env: null,
-				recompute: "views",
-			},
-		})
-		expect(Arr.some(problems, (p) => Str.includes("ServiceName is not in the sorting key")(p))).toBe(true)
-	})
-
-	test("refuses a table that can neither filter nor recompute a namespace", () => {
-		const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
-			...TABLE_DELETE_PLAN,
-			service_map_spans: {
-				strategy: "scoped",
-				time: "Timestamp",
-				service: ["ServiceName"],
-				namespace: null,
-				env: { column: "DeploymentEnv" },
-				recompute: null,
-			},
-		})
-		expect(problems).toContain("service_map_spans: cannot delete --namespace and has no recompute")
-	})
-
-	test("refuses recomputing a view source whose dependant is filtered", () => {
-		const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
-			...TABLE_DELETE_PLAN,
-			service_operations_hourly: {
-				strategy: "scoped",
-				time: "Hour",
-				service: ["ServiceName"],
-				namespace: { resourceAttributes: "ResourceAttributes" },
-				env: { column: "DeploymentEnv" },
-				recompute: "views",
-			},
-		})
-		expect(Arr.some(problems, (p) => Str.includes("leaks into service_operations_hourly")(p))).toBe(true)
-	})
-
-	test("refuses excluding a table that telemetry views write", () => {
-		const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
-			...TABLE_DELETE_PLAN,
-			trace_list_mv: { strategy: "excluded", reason: "test" },
-		})
-		expect(problems).toContain("trace_list_mv_mv: writes excluded trace_list_mv from traces")
-	})
-
-	test("refuses a table fed from excluded session data that a rebuild would wipe", () => {
-		const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
-			...TABLE_DELETE_PLAN,
-			product_events: {
-				strategy: "scoped",
-				time: "Timestamp",
-				service: ["ServiceName"],
-				namespace: null,
-				env: null,
-				recompute: "views",
-			},
-		})
-		expect(problems).toContain(
-			"product_events_mv: writes product_events from excluded session_events with no keep predicate",
-		)
+		{
+			const manifest = withExtra(
+				"CREATE TABLE IF NOT EXISTS traces_by_route (OrgId String, Hour DateTime, ServiceName String, Count UInt64)\nENGINE = SummingMergeTree\nORDER BY (OrgId, Hour);\n\nCREATE MATERIALIZED VIEW IF NOT EXISTS traces_by_route_mv TO traces_by_route AS\nSELECT OrgId, toStartOfHour(toDateTime(Timestamp)) AS Hour, ServiceName, count() AS Count FROM traces GROUP BY OrgId, Hour, ServiceName;",
+			)
+			expect(validateDeletePlan(manifest)).toContain("traces_by_route: no delete plan for this table")
+		}
+		{
+			// refuses a filter on a merged column that is not a key
+			const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
+				...TABLE_DELETE_PLAN,
+				error_fingerprints_minutely: {
+					strategy: "scoped",
+					time: "Minute",
+					service: ["ServiceName"],
+					namespace: null,
+					env: null,
+					recompute: "views",
+				},
+			})
+			expect(Arr.some(problems, (p) => Str.includes("ServiceName is not in the sorting key")(p))).toBe(
+				true,
+			)
+		}
+		{
+			// refuses a table that can neither filter nor recompute a namespace
+			const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
+				...TABLE_DELETE_PLAN,
+				service_map_spans: {
+					strategy: "scoped",
+					time: "Timestamp",
+					service: ["ServiceName"],
+					namespace: null,
+					env: { column: "DeploymentEnv" },
+					recompute: null,
+				},
+			})
+			expect(problems).toContain("service_map_spans: cannot delete --namespace and has no recompute")
+		}
+		{
+			// refuses recomputing a view source whose dependant is filtered
+			const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
+				...TABLE_DELETE_PLAN,
+				service_operations_hourly: {
+					strategy: "scoped",
+					time: "Hour",
+					service: ["ServiceName"],
+					namespace: { resourceAttributes: "ResourceAttributes" },
+					env: { column: "DeploymentEnv" },
+					recompute: "views",
+				},
+			})
+			expect(Arr.some(problems, (p) => Str.includes("leaks into service_operations_hourly")(p))).toBe(
+				true,
+			)
+		}
+		{
+			// refuses excluding a table that telemetry views write
+			const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
+				...TABLE_DELETE_PLAN,
+				trace_list_mv: { strategy: "excluded", reason: "test" },
+			})
+			expect(problems).toContain("trace_list_mv_mv: writes excluded trace_list_mv from traces")
+		}
+		{
+			// refuses a table fed from excluded session data that a rebuild would wipe
+			const problems = validateDeletePlan(LOCAL_SCHEMA_MANIFEST, {
+				...TABLE_DELETE_PLAN,
+				product_events: {
+					strategy: "scoped",
+					time: "Timestamp",
+					service: ["ServiceName"],
+					namespace: null,
+					env: null,
+					recompute: "views",
+				},
+			})
+			expect(problems).toContain(
+				"product_events_mv: writes product_events from excluded session_events with no keep predicate",
+			)
+		}
 	})
 })
 
@@ -195,7 +201,7 @@ describeWithChdb("scoped delete against chDB", () => {
 	const deleteNow = (request: Parameters<typeof runScopedDelete>[3], dryRun = false) =>
 		Effect.runPromise(runScopedDelete(db, LOCAL_SCHEMA_MANIFEST, dataDir, request, { dryRun }))
 
-	test("seed reached the derived tables", () => {
+	test("seed reached the derived tables", async () => {
 		for (const table of [
 			"trace_list_mv",
 			"service_overview_hourly",
@@ -205,88 +211,92 @@ describeWithChdb("scoped delete against chDB", () => {
 		])
 			expect(serviceRows(table, "drop")).toBeGreaterThan(0)
 		expect(attributeKey("attr.drop")).toBe(3)
-	})
 
-	test("dry run counts without deleting", async () => {
-		const report = await deleteNow({ service: "drop", env: "pr-1" }, true)
-		expect(report.dryRun).toBe(true)
-		expect(
-			Option.getOrUndefined(
-				Option.map(
-					Arr.findFirst(report.tables, (t) => t.table === "traces"),
-					(t) => t.rows,
+		{
+			// dry run counts without deleting
+			const report = await deleteNow({ service: "drop", env: "pr-1" }, true)
+			expect(report.dryRun).toBe(true)
+			expect(
+				Option.getOrUndefined(
+					Option.map(
+						Arr.findFirst(report.tables, (t) => t.table === "traces"),
+						(t) => t.rows,
+					),
 				),
-			),
-		).toBe(1)
-		expect(serviceRows("traces", "drop")).toBe(3)
-		expect(existsSync(pendingDeletePath(dataDir))).toBe(false)
-	})
-
-	test("--env removes one environment and recomputes tables without one", async () => {
-		const usageBefore = count(
-			"SELECT toString(sum(TraceCount)) AS n FROM service_usage WHERE ServiceName = 'drop'",
-		)
-		expect(usageBefore).toBe(3)
-		const report = await deleteNow({ service: "drop", env: "pr-1" })
-		expect(
-			Option.getOrUndefined(
-				Option.map(
-					Arr.findFirst(report.tables, (t) => t.table === "service_usage"),
-					(t) => t.strategy,
-				),
-			),
-		).toBe("rebuild")
-		expect(count("SELECT toString(count()) AS n FROM traces WHERE ServiceName = 'drop'")).toBe(2)
-		expect(count("SELECT toString(count()) AS n FROM trace_list_mv WHERE DeploymentEnv = 'pr-1'")).toBe(0)
-		expect(
-			count("SELECT toString(sum(TraceCount)) AS n FROM service_usage WHERE ServiceName = 'drop'"),
-		).toBe(2)
-		expect(
-			count("SELECT toString(sum(LogCount)) AS n FROM service_usage WHERE ServiceName = 'drop'"),
-		).toBe(1)
-		expect(attributeKey("attr.drop")).toBe(2)
-		expect(existsSync(pendingDeletePath(dataDir))).toBe(false)
-	})
-
-	test("--service removes every derived row and keeps other services intact", async () => {
-		const keepBefore = Rec.fromEntries(
-			Arr.map(
-				Arr.filter(
-					Rec.toEntries(TABLE_DELETE_PLAN),
-					([, plan]) => plan.strategy === "scoped" && plan.service !== null,
-				),
-				([table]): [string, number] => [table, serviceRows(table, "keep")],
-			),
-		)
-		const sharedBefore = attributeKey("shared.key")
-		await deleteNow({ service: "drop" })
-		for (const [table, plan] of Rec.toEntries(TABLE_DELETE_PLAN)) {
-			if (plan.strategy !== "scoped" || plan.service === null) continue
-			expect({ table, rows: serviceRows(table, "drop") }).toEqual({ table, rows: 0 })
-			// Edges from keep to drop go too: they were derived from drop's spans.
-			if (table !== "service_map_edges_hourly")
-				expect({ table, rows: serviceRows(table, "keep") }).toEqual({
-					table,
-					rows: keepBefore[table] ?? 0,
-				})
+			).toBe(1)
+			expect(serviceRows("traces", "drop")).toBe(3)
+			expect(existsSync(pendingDeletePath(dataDir))).toBe(false)
 		}
-		expect(serviceRows("service_map_edges_hourly", "keep")).toBe(1)
-		expect(serviceRows("error_fingerprints_minutely", "drop")).toBe(0)
-		expect(attributeKey("attr.drop")).toBe(0)
-		expect(attributeKey("log.drop")).toBe(0)
-		expect(attributeKey("attr.keep")).toBe(2)
-		expect(attributeKey("shared.key")).toBe(sharedBefore - 2)
-	})
+		{
+			// --env removes one environment and recomputes tables without one
+			const usageBefore = count(
+				"SELECT toString(sum(TraceCount)) AS n FROM service_usage WHERE ServiceName = 'drop'",
+			)
+			expect(usageBefore).toBe(3)
+			const report = await deleteNow({ service: "drop", env: "pr-1" })
+			expect(
+				Option.getOrUndefined(
+					Option.map(
+						Arr.findFirst(report.tables, (t) => t.table === "service_usage"),
+						(t) => t.strategy,
+					),
+				),
+			).toBe("rebuild")
+			expect(count("SELECT toString(count()) AS n FROM traces WHERE ServiceName = 'drop'")).toBe(2)
+			expect(
+				count("SELECT toString(count()) AS n FROM trace_list_mv WHERE DeploymentEnv = 'pr-1'"),
+			).toBe(0)
+			expect(
+				count("SELECT toString(sum(TraceCount)) AS n FROM service_usage WHERE ServiceName = 'drop'"),
+			).toBe(2)
+			expect(
+				count("SELECT toString(sum(LogCount)) AS n FROM service_usage WHERE ServiceName = 'drop'"),
+			).toBe(1)
+			expect(attributeKey("attr.drop")).toBe(2)
+			expect(existsSync(pendingDeletePath(dataDir))).toBe(false)
+		}
+		{
+			// --service removes every derived row and keeps other services intact
+			const keepBefore = Rec.fromEntries(
+				Arr.map(
+					Arr.filter(
+						Rec.toEntries(TABLE_DELETE_PLAN),
+						([, plan]) => plan.strategy === "scoped" && plan.service !== null,
+					),
+					([table]): [string, number] => [table, serviceRows(table, "keep")],
+				),
+			)
+			const sharedBefore = attributeKey("shared.key")
+			await deleteNow({ service: "drop" })
+			for (const [table, plan] of Rec.toEntries(TABLE_DELETE_PLAN)) {
+				if (plan.strategy !== "scoped" || plan.service === null) continue
+				expect({ table, rows: serviceRows(table, "drop") }).toEqual({ table, rows: 0 })
+				// Edges from keep to drop go too: they were derived from drop's spans.
+				if (table !== "service_map_edges_hourly")
+					expect({ table, rows: serviceRows(table, "keep") }).toEqual({
+						table,
+						rows: keepBefore[table] ?? 0,
+					})
+			}
+			expect(serviceRows("service_map_edges_hourly", "keep")).toBe(1)
+			expect(serviceRows("error_fingerprints_minutely", "drop")).toBe(0)
+			expect(attributeKey("attr.drop")).toBe(0)
+			expect(attributeKey("log.drop")).toBe(0)
+			expect(attributeKey("attr.keep")).toBe(2)
+			expect(attributeKey("shared.key")).toBe(sharedBefore - 2)
+		}
+		{
+			// --before only removes hours before the floored cutoff
+			const report = await deleteNow({ service: "keep", beforeMs: hourAgo + 30 * 60_000 })
+			expect(report.request.beforeMs).toBe(hourAgo - 60_000)
+			expect(count("SELECT toString(count()) AS n FROM traces WHERE ServiceName = 'keep'")).toBe(1)
+			expect(count("SELECT toString(count()) AS n FROM trace_list_mv WHERE ServiceName = 'keep'")).toBe(
+				1,
+			)
+			expect(attributeKey("attr.keep")).toBe(1)
+		}
 
-	test("--before only removes hours before the floored cutoff", async () => {
-		const report = await deleteNow({ service: "keep", beforeMs: hourAgo + 30 * 60_000 })
-		expect(report.request.beforeMs).toBe(hourAgo - 60_000)
-		expect(count("SELECT toString(count()) AS n FROM traces WHERE ServiceName = 'keep'")).toBe(1)
-		expect(count("SELECT toString(count()) AS n FROM trace_list_mv WHERE ServiceName = 'keep'")).toBe(1)
-		expect(attributeKey("attr.keep")).toBe(1)
-	})
-
-	test("a journaled delete resumes on the next run", async () => {
+		// a journaled delete resumes on the next run
 		db.exec(
 			`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, ParentSpanId, SpanName, SpanKind, ServiceName, Duration, StatusCode, ResourceAttributes, SpanAttributes, EventsTimestamp, EventsName, EventsAttributes) VALUES ${span(hourAgo, "z1", "zombie", "prod")}`,
 		)

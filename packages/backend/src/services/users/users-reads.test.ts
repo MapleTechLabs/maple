@@ -19,23 +19,20 @@ const rows = [
 	{ service: "web", namespace: "checkout" },
 ]
 
-describe("resolveUsersScope", () => {
-	it("scopes to every service that emitted under a picked namespace", () => {
-		const scope = resolveUsersScope(["checkout", "platform"], rows, ["mcp"])
-		expect(scope.services).toEqual(["api", "web"])
-		expect(scope.mcpServices).toEqual(["mcp"])
-	})
+it("resolveUsersScope", () => {
+	// scopes to every service that emitted under a picked namespace
+	const scope = resolveUsersScope(["checkout", "platform"], rows, ["mcp"])
+	expect.soft(scope.services).toEqual(["api", "web"])
+	expect.soft(scope.mcpServices).toEqual(["mcp"])
 
-	it("labels a service with its busiest namespace", () => {
-		expect(resolveUsersScope([], rows, []).serviceNamespaces).toEqual([
-			["web", "storefront"],
-			["api", "platform"],
-		])
-	})
+	// labels a service with its busiest namespace
+	expect.soft(resolveUsersScope([], rows, []).serviceNamespaces).toEqual([
+		["web", "storefront"],
+		["api", "platform"],
+	])
 
-	it("resolves no services for a namespace nothing emitted under", () => {
-		expect(resolveUsersScope(["nowhere"], rows, []).services).toEqual([])
-	})
+	// resolves no services for a namespace nothing emitted under
+	expect.soft(resolveUsersScope(["nowhere"], rows, []).services).toEqual([])
 })
 
 describe("signalsOf", () => {
@@ -53,12 +50,10 @@ describe("signalsOf", () => {
 describe("mcpServersInScope", () => {
 	const scope = resolveUsersScope([], rows, ["api", "mcp"])
 
-	it("reads every MCP server when unscoped", () => {
-		expect(mcpServersInScope(scope)).toEqual(["api", "mcp"])
-	})
+	it("reads every MCP server when unscoped and keeps the MCP servers that emitted under the picked namespace", () => {
+		expect.soft(mcpServersInScope(scope)).toEqual(["api", "mcp"])
 
-	it("keeps the MCP servers that emitted under the picked namespace", () => {
-		expect(mcpServersInScope(resolveUsersScope(["platform"], rows, ["api", "mcp"]))).toEqual(["api"])
+		expect.soft(mcpServersInScope(resolveUsersScope(["platform"], rows, ["api", "mcp"]))).toEqual(["api"])
 	})
 })
 
@@ -101,26 +96,28 @@ describe("mergeActivity", () => {
 			events: [event],
 			mcpSessions: [mcpSession],
 		})
-		expect(eventItem?.sessionId).toBeNull()
-		expect(mcpItem).toMatchObject({
+		expect.soft(eventItem?.sessionId).toBeNull()
+		expect.soft(mcpItem).toMatchObject({
 			sessionId: mcpSession.sessionId,
 			service: "maple-ai",
 			title: "1 tool call from Claude Code",
 			tone: "neutral",
 		})
-		expect(sessionItem).toMatchObject({ sessionId: "s1", title: "Session on /pricing", tone: "crit" })
-	})
+		expect
+			.soft(sessionItem)
+			.toMatchObject({ sessionId: "s1", title: "Session on /pricing", tone: "crit" })
 
-	it("names an MCP session with no tool calls as a connection", () => {
+		// names an MCP session with no tool calls as a connection
 		const [item] = mergeActivity({
 			sessions: [],
 			events: [],
 			mcpSessions: [{ ...mcpSession, calls: 0, tools: 0, errors: 0 }],
 		})
-		expect(item).toMatchObject({ title: "Claude Code connected", detail: "maple-ai · no tool calls" })
-	})
+		expect
+			.soft(item)
+			.toMatchObject({ title: "Claude Code connected", detail: "maple-ai · no tool calls" })
 
-	it("adds failed and slow requests and warnings, each opening its trace", () => {
+		// adds failed and slow requests and warnings, each opening its trace
 		const trace = (atMs: number, status: string, durationMs: number) => ({
 			traceId: `t${atMs}`,
 			spanId: "s",
@@ -138,12 +135,12 @@ describe("mergeActivity", () => {
 			traces: [trace(5_000, "Error", 120), trace(4_000, "Ok", 2_400)],
 			logs: [{ atMs: 6_000, severity: "WARN", service: "api", body: "card declined", traceId: "" }],
 		})
-		expect(Arr.map(items, (item) => [item.kind, item.tone, item.traceId])).toEqual([
+		expect.soft(Arr.map(items, (item) => [item.kind, item.tone, item.traceId])).toEqual([
 			["log", "warn", null],
 			["request", "crit", "t5000"],
 			["request", "warn", "t4000"],
 		])
-		expect(items[1]?.detail).toBe("Failed · 120 ms · api")
+		expect.soft(items[1]?.detail).toBe("Failed · 120 ms · api")
 	})
 })
 

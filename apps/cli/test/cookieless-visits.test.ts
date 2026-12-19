@@ -424,10 +424,13 @@ describeWithChdb("cookieless visits", () => {
 	const RAW = { useProductEvents: false }
 	const ROLLUP = { useProductEvents: true }
 
-	test("before a merge, with each session's start and end rows, over raw events", () => checks(RAW))
-	test("before a merge, with each session's start and end rows, over the rollup", () => checks(ROLLUP))
+	test("agrees on raw events and the rollup before and after a merge", () => {
+		checks(RAW)
 
-	test("after a merge", () => {
+		// before a merge, with each session's start and end rows, over the rollup
+		checks(ROLLUP)
+
+		// after a merge
 		db.exec("SYSTEM START MERGES session_replays")
 		db.exec("OPTIMIZE TABLE session_replays FINAL")
 		checks(RAW)

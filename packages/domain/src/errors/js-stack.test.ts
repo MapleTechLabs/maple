@@ -18,35 +18,36 @@ const V8 = `TypeError: Cannot read properties of undefined (reading 'id')
     at fiber (#12)
     at myEffectSpan`
 
-describe("parseJsStack", () => {
-	it("parses V8 frames top first and keeps the header out of the frames", () => {
+it("parseJsStack", () => {
+	{
+		// parses V8 frames top first and keeps the header out of the frames
 		const parsed = parseJsStack(V8)
-		expect(parsed.message).toBe("TypeError: Cannot read properties of undefined (reading 'id')")
-		expect(
-			Arr.map(parsed.frames, (frame) => [frame.function, frame.url, frame.line, frame.column]),
-		).toEqual([
-			["handleClick", "https://app.example.com/assets/index-Bx81.js", 1, 2345],
-			[null, "https://app.example.com/assets/vendor.js?v=3", 12, 40],
-			["loadUser", "https://app.example.com/assets/index-Bx81.js", 2, 10],
-			["Store", "webpack-internal:///./src/store.ts", 7, 3],
-			["eval", "https://app.example.com/assets/index-Bx81.js", 3, 15],
-			["Array.map", null, null, null],
-		])
-		expect(parsed.frames[0]?.raw).toBe(
-			"at handleClick (https://app.example.com/assets/index-Bx81.js:1:2345)",
-		)
-	})
-
-	it("keeps a header with an `@` in its message as the message, not a frame", () => {
+		expect.soft(parsed.message).toBe("TypeError: Cannot read properties of undefined (reading 'id')")
+		expect
+			.soft(Arr.map(parsed.frames, (frame) => [frame.function, frame.url, frame.line, frame.column]))
+			.toEqual([
+				["handleClick", "https://app.example.com/assets/index-Bx81.js", 1, 2345],
+				[null, "https://app.example.com/assets/vendor.js?v=3", 12, 40],
+				["loadUser", "https://app.example.com/assets/index-Bx81.js", 2, 10],
+				["Store", "webpack-internal:///./src/store.ts", 7, 3],
+				["eval", "https://app.example.com/assets/index-Bx81.js", 3, 15],
+				["Array.map", null, null, null],
+			])
+		expect
+			.soft(parsed.frames[0]?.raw)
+			.toBe("at handleClick (https://app.example.com/assets/index-Bx81.js:1:2345)")
+	}
+	{
+		// keeps a header with an `@` in its message as the message, not a frame
 		const parsed = parseJsStack(
 			"Error: invalid token for user@api:401\n    at a (https://a.test/app.js:1:5)\nrender@https://a.test/app.js:2:3",
 		)
-		expect(parsed.message).toBe("Error: invalid token for user@api:401")
-		expect(Arr.map(parsed.frames, (frame) => [frame.function, frame.url])).toEqual([
+		expect.soft(parsed.message).toBe("Error: invalid token for user@api:401")
+		expect.soft(Arr.map(parsed.frames, (frame) => [frame.function, frame.url])).toEqual([
 			["a", "https://a.test/app.js"],
 			["render", "https://a.test/app.js"],
 		])
-	})
+	}
 })
 
 describe("decodeDebugIds", () => {

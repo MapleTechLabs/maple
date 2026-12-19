@@ -83,71 +83,82 @@ describeWithChdb("no-recorded-value points on sum and gauge reads", () => {
 	const buckets = [clock(5), clock(10), clock(15)]
 
 	test("a counter's rate has no spike and no zero around a stale point", () => {
-		const rows = decodeTimeseries(
-			run(
-				CH.compileUnsafe(CH.metricsTimeseriesRateQuery({ metricType: "sum" }), {
-					...range,
-					metricName: COUNTER,
-				}),
-			),
-		)
-		expect(Arr.map(rows, (r) => r.bucket)).toEqual(buckets)
-		// The sample after the gap carries the gap's increase, so every bucket still reads 1/s
-		// except the last, which ends on a stale point and misses that one minute.
-		expect(Arr.map(rows, (r) => r.value)).toEqual([1, 1, 0.8])
+		{
+			const rows = decodeTimeseries(
+				run(
+					CH.compileUnsafe(CH.metricsTimeseriesRateQuery({ metricType: "sum" }), {
+						...range,
+						metricName: COUNTER,
+					}),
+				),
+			)
+			expect(Arr.map(rows, (r) => r.bucket)).toEqual(buckets)
+			// The sample after the gap carries the gap's increase, so every bucket still reads 1/s
+			// except the last, which ends on a stale point and misses that one minute.
+			expect(Arr.map(rows, (r) => r.value)).toEqual([1, 1, 0.8])
+		}
+		{
+			// a counter's increase does not count its lifetime after a stale point
+			const rows = decodeTimeseries(
+				run(
+					CH.compileUnsafe(
+						CH.metricsTimeseriesRateQuery({ metricType: "sum", metric: "increase" }),
+						{
+							...range,
+							metricName: COUNTER,
+						},
+					),
+				),
+			)
+			expect(Arr.map(rows, (r) => r.value)).toEqual([300, 300, 240])
+		}
 	})
 
-	test("a counter's increase does not count its lifetime after a stale point", () => {
-		const rows = decodeTimeseries(
-			run(
-				CH.compileUnsafe(CH.metricsTimeseriesRateQuery({ metricType: "sum", metric: "increase" }), {
-					...range,
-					metricName: COUNTER,
-				}),
-			),
-		)
-		expect(Arr.map(rows, (r) => r.value)).toEqual([300, 300, 240])
-	})
-
-	test.each(["min", "avg", "latest"] as const)("a gauge's %s never reads the stale zero", (metric) => {
-		const rows = decodeTimeseries(
-			run(
-				CH.compileUnsafe(CH.metricsTimeseriesQuery({ metricType: "gauge", metric }), {
-					...range,
-					metricName: GAUGE,
-				}),
-			),
-		)
-		expect(Arr.map(rows, (r) => r.bucket)).toEqual(buckets)
-		expect(Arr.map(rows, (r) => r.value)).toEqual([GAUGE_VALUE, GAUGE_VALUE, GAUGE_VALUE])
+	test("never reads the stale zero for a gauge aggregation", () => {
+		for (const metric of ["min", "avg", "latest"] as const) {
+			const rows = decodeTimeseries(
+				run(
+					CH.compileUnsafe(CH.metricsTimeseriesQuery({ metricType: "gauge", metric }), {
+						...range,
+						metricName: GAUGE,
+					}),
+				),
+			)
+			expect(Arr.map(rows, (r) => r.bucket)).toEqual(buckets)
+			expect(Arr.map(rows, (r) => r.value)).toEqual([GAUGE_VALUE, GAUGE_VALUE, GAUGE_VALUE])
+		}
 	})
 
 	test("a gauge breakdown leaves stale points out of every aggregate", () => {
-		const rows = decodeBreakdown(
-			run(
-				CH.compileUnsafe(CH.metricsBreakdownQuery({ metricType: "gauge" }), {
-					...range,
-					metricName: GAUGE,
-				}),
-			),
-		)
-		// 15 samples in [minute 5, minute 20), two of them stale.
-		expect(rows).toEqual([{ minValue: GAUGE_VALUE, avgValue: GAUGE_VALUE, sumValue: 13 * 50, count: 13 }])
-	})
-
-	test("gauge sparklines average only recorded values", () => {
-		const rows = decodeSparklines(
-			run(
-				CH.compileUnsafe(
-					CH.metricsSparklinesQuery({ metricType: "gauge", metricNames: [GAUGE] }),
-					range,
+		{
+			const rows = decodeBreakdown(
+				run(
+					CH.compileUnsafe(CH.metricsBreakdownQuery({ metricType: "gauge" }), {
+						...range,
+						metricName: GAUGE,
+					}),
 				),
-			),
-		)
-		expect(rows).toEqual([
-			{ avgValue: GAUGE_VALUE, dataPointCount: 5 },
-			{ avgValue: GAUGE_VALUE, dataPointCount: 4 },
-			{ avgValue: GAUGE_VALUE, dataPointCount: 4 },
-		])
+			)
+			// 15 samples in [minute 5, minute 20), two of them stale.
+			expect(rows).toEqual([
+				{ minValue: GAUGE_VALUE, avgValue: GAUGE_VALUE, sumValue: 13 * 50, count: 13 },
+			])
+		}
+		{
+			// gauge sparklines average only recorded values
+			const rows = decodeSparklines(
+				run(
+					CH.compileUnsafe(
+						CH.metricsSparklinesQuery({ metricType: "gauge", metricNames: [GAUGE] }),
+						range,
+					),
+				),
+			)
+			expect(rows).toEqual([
+				{ avgValue: GAUGE_VALUE, dataPointCount: 5 },
+				{ avgValue: GAUGE_VALUE, dataPointCount: 4 },
+				{ avgValue: GAUGE_VALUE, dataPointCount: 4 },
+			])
+		}
 	})
 })

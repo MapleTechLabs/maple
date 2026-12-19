@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import {
 	SANDBOX_EXEC_PATH,
 	SandboxExecRequest,
@@ -64,30 +64,27 @@ const unreachable: SandboxHandleEnv["run"] = () => {
 
 const answered = (response: Response) => response.json<Record<string, unknown>>()
 
-describe("handle", () => {
-	it.effect("reports a missing container binding instead of a bare 500", () =>
-		Effect.gen(function* () {
+it.effect("handle", () =>
+	Effect.gen(function* () {
+		{
+			// reports a missing container binding instead of a bare 500
 			const response = yield* handle(post(), env(unreachable))
 			assert.strictEqual(response.status, 200)
 			const payload = yield* Effect.promise(() => answered(response))
 			assert.strictEqual(payload._tag, "SandboxRunUnavailable")
 			assert.include(String(payload.message), "getByName")
-		}),
-	)
-
-	it.effect("keeps the clone token out of a Durable Object failure", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps the clone token out of a Durable Object failure
 			const leaky: SandboxHandleEnv["run"] = () =>
 				Promise.reject(new Error(`clone failed with ${TOKEN}`))
 			const response = yield* handle(post(), env(leaky))
 			const payload = yield* Effect.promise(() => answered(response))
 			assert.notInclude(String(payload.message), TOKEN)
 			assert.include(String(payload.message), "<redacted>")
-		}),
-	)
-
-	it.effect("hands the Durable Object the encoded request and returns its answer", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// hands the Durable Object the encoded request and returns its answer
 			const seen: Array<{ key: string; request: unknown }> = []
 			const answer = Schema.encodeSync(SandboxExecResponse)(
 				new SandboxRunExited({
@@ -113,23 +110,19 @@ describe("handle", () => {
 			assert.strictEqual(payload.stdout, "apps")
 			assert.strictEqual(seen[0]?.key, "repo-0123456789abcdef")
 			assert.deepStrictEqual(seen[0]?.request, body())
-		}),
-	)
-
-	it.effect("refuses a caller without the service token", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a caller without the service token
 			const response = yield* handle(post(body(), "Bearer wrong"), env(unreachable))
 			assert.strictEqual(response.status, 401)
-		}),
-	)
-
-	it.effect("refuses a body it cannot decode", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a body it cannot decode
 			const response = yield* handle(post({ nope: true }), env(unreachable))
 			assert.strictEqual(response.status, 400)
-		}),
-	)
-})
+		}
+	}),
+)
 
 const executorPost = (path: string, payload: unknown, authorization = `Bearer ${SERVICE_TOKEN}`) =>
 	new Request(`https://sandbox.internal${path}`, {
@@ -148,9 +141,10 @@ const prepareBody = {
 	},
 }
 
-describe("handle, executor routes", () => {
-	it.effect("hands a prepare to the run's executor by its key", () =>
-		Effect.gen(function* () {
+it.effect("handle, executor routes", () =>
+	Effect.gen(function* () {
+		{
+			// hands a prepare to the run's executor by its key
 			const keys: Array<string> = []
 			const response = yield* handle(
 				executorPost(EXECUTOR_PREPARE_PATH, prepareBody),
@@ -165,11 +159,9 @@ describe("handle, executor routes", () => {
 			const payload = yield* Effect.promise(() => answered(response))
 			assert.strictEqual(payload._tag, "ExecutorPreparing")
 			assert.deepStrictEqual(keys, ["run-1"])
-		}),
-	)
-
-	it.effect("hands a release to the run's executor, naming the agent", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// hands a release to the run's executor, naming the agent
 			const asked: Array<string> = []
 			const response = yield* handle(
 				executorPost(EXECUTOR_RELEASE_PATH, { executorKey: "run-1", agentId: "hunter-2-ab12cd34" }),
@@ -189,11 +181,9 @@ describe("handle, executor routes", () => {
 				env(unreachable),
 			)
 			assert.strictEqual(invalid.status, 400)
-		}),
-	)
-
-	it.effect("never echoes the clone token when the executor cannot be reached", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// never echoes the clone token when the executor cannot be reached
 			const response = yield* handle(
 				executorPost(EXECUTOR_PREPARE_PATH, prepareBody),
 				env(unreachable, {
@@ -204,11 +194,9 @@ describe("handle, executor routes", () => {
 			const payload = yield* Effect.promise(() => answered(response))
 			assert.strictEqual(payload._tag, "ExecutorUnavailable")
 			assert.notInclude(String(payload.message), TOKEN)
-		}),
-	)
-
-	it.effect("refuses an executor call without the service token, or with an invalid agent id", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses an executor call without the service token, or with an invalid agent id
 			const unauthorized = yield* handle(
 				executorPost(EXECUTOR_DESTROY_PATH, { executorKey: "run-1" }, "Bearer x"),
 				env(unreachable),
@@ -226,6 +214,6 @@ describe("handle, executor routes", () => {
 				env(unreachable),
 			)
 			assert.strictEqual(invalid.status, 400)
-		}),
-	)
-})
+		}
+	}),
+)

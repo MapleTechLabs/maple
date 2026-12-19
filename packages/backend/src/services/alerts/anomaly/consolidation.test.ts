@@ -44,26 +44,24 @@ describe("parseFingerprints", () => {
 	})
 })
 
-describe("upsertFingerprintEntry", () => {
-	it("appends new fingerprints up to the cap", () => {
-		const full = Array.from({ length: MAX_FINGERPRINT_ENTRIES }, (_, i) =>
-			entry({ fingerprintHash: `fp${i}` }),
-		)
-		const next = upsertFingerprintEntry(full, entry({ fingerprintHash: "overflow" }))
-		expect(next).toHaveLength(MAX_FINGERPRINT_ENTRIES)
-		expect(Arr.some(next, (e) => e.fingerprintHash === "overflow")).toBe(false)
-		// Updates to entries already inside the cap still apply.
-		const updated = upsertFingerprintEntry(full, entry({ fingerprintHash: "fp0", lastValue: 7 }))
-		expect(
-			Option.getOrUndefined(Arr.findFirst(updated, (e) => e.fingerprintHash === "fp0"))!.lastValue,
-		).toBe(7)
-	})
+it("upsertFingerprintEntry", () => {
+	// appends new fingerprints up to the cap
+	const full = Array.from({ length: MAX_FINGERPRINT_ENTRIES }, (_, i) =>
+		entry({ fingerprintHash: `fp${i}` }),
+	)
+	const next = upsertFingerprintEntry(full, entry({ fingerprintHash: "overflow" }))
+	expect.soft(next).toHaveLength(MAX_FINGERPRINT_ENTRIES)
+	expect.soft(Arr.some(next, (e) => e.fingerprintHash === "overflow")).toBe(false)
+	// Updates to entries already inside the cap still apply.
+	const updated = upsertFingerprintEntry(full, entry({ fingerprintHash: "fp0", lastValue: 7 }))
+	expect
+		.soft(Option.getOrUndefined(Arr.findFirst(updated, (e) => e.fingerprintHash === "fp0"))!.lastValue)
+		.toBe(7)
 
-	it("round-trips through serialize/parse", () => {
-		const entries = [entry(), entry({ fingerprintHash: "fp2", severity: "critical" })]
-		const parsed = parseFingerprints(incidentRow({ fingerprintsJson: serializeFingerprints(entries) }))
-		expect(parsed).toEqual(entries)
-	})
+	// round-trips through serialize/parse
+	const entries = [entry(), entry({ fingerprintHash: "fp2", severity: "critical" })]
+	const parsed = parseFingerprints(incidentRow({ fingerprintsJson: serializeFingerprints(entries) }))
+	expect.soft(parsed).toEqual(entries)
 })
 
 describe("markFingerprintResolved", () => {

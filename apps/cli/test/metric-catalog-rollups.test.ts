@@ -253,7 +253,7 @@ describeWithChdb("the metric catalog and key rollups", () => {
 	const run = <A, E>(org: string, effect: Effect.Effect<A, E, WarehouseExecutor>) =>
 		Effect.runPromise(effect.pipe(Effect.provideService(WarehouseExecutor, executorFor(org))))
 
-	test("the catalog holds each metric's temporalities, both for one that switched", () => {
+	test("the catalog holds each metric's temporalities, both for one that switched", async () => {
 		const rows = decodeCatalog(
 			jsonEachRow(
 				CH.compileUnsafe(CH.listMetricsWithTemporalityQuery({ search: "" }), params(ORG)).sql,
@@ -270,9 +270,8 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		// A gauge has none, and a point that declared none is not guessed at.
 		expect(masks["queue.depth"]).toEqual([0, 1])
 		expect(masks["jobs.undeclared"]).toEqual([0, 1])
-	})
 
-	test("the plain catalog read is unchanged by the column", () => {
+		// the plain catalog read is unchanged by the column
 		const names = (sql: string) =>
 			sortedStrings(
 				Arr.map(
@@ -283,9 +282,8 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		expect(names(CH.compileUnsafe(CH.listMetricsQuery({ search: "jobs." }), params(ORG)).sql)).toEqual(
 			names(CH.compileUnsafe(CH.listMetricsWithTemporalityQuery({ search: "jobs." }), params(ORG)).sql),
 		)
-	})
 
-	test("a metric's raw points name its temporalities where the catalog cannot", async () => {
+		// a metric's raw points name its temporalities where the catalog cannot
 		const raw = (metric: string) =>
 			decodeMask(
 				jsonEachRow(
@@ -325,9 +323,8 @@ describeWithChdb("the metric catalog and key rollups", () => {
 			temporalities: ["delta", "cumulative"],
 			source: "raw",
 		})
-	})
 
-	test("the raw read takes the hours the catalog cannot name, and no point outside them", async () => {
+		// the raw read takes the hours the catalog cannot name, and no point outside them
 		const metric = "jobs.bounded"
 		// The raw points disagree with the catalog on purpose, so each tier's answer shows where it
 		// was read: cumulative an hour ago, delta in the current hour.
@@ -349,72 +346,81 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		).toEqual({ temporalities: ["cumulative"], source: "raw" })
 	})
 
-	test("label keys and values come from every metric type, per org", () => {
-		const keys = (org: string) =>
-			Arr.map(
-				decodeKeys(
-					jsonEachRow(
-						CH.compileUnsafe(CH.attributeKeysQuery({ scope: "metric", limit: 100 }), params(org))
-							.sql,
-					),
-				),
-				(r) => r.attributeKey,
-			)
-		expect(sortedStrings(keys(ORG))).toEqual([
-			"exp.only",
-			"gauge.only",
-			"histogram.only",
-			"shared",
-			"sum.only",
-		])
-		expect(keys(OTHER_ORG)).toEqual(["other.org.only"])
-
-		const values = (attributeKey: string) =>
-			sortedStrings(
+	test("label keys and values come from every metric type, per org", async () => {
+		{
+			const keys = (org: string) =>
 				Arr.map(
-					decodeValues(
+					decodeKeys(
 						jsonEachRow(
-							CH.compileUnsafe(CH.metricAttributeValuesQuery({ attributeKey }), params(ORG))
-								.sql,
+							CH.compileUnsafe(
+								CH.attributeKeysQuery({ scope: "metric", limit: 100 }),
+								params(org),
+							).sql,
 						),
 					),
-					(r) => r.attributeValue,
-				),
-			)
-		expect(values("gauge.only")).toEqual(["g"])
-		expect(values("histogram.only")).toEqual(["h"])
-		expect(values("exp.only")).toEqual(["e"])
-		expect(values("shared")).toEqual(["from-exp", "from-histogram"])
-	})
+					(r) => r.attributeKey,
+				)
+			expect(sortedStrings(keys(ORG))).toEqual([
+				"exp.only",
+				"gauge.only",
+				"histogram.only",
+				"shared",
+				"sum.only",
+			])
+			expect(keys(OTHER_ORG)).toEqual(["other.org.only"])
 
-	test("resource keys and values are read per signal", async () => {
-		const keys = (source: "traces" | "logs" | "metrics", org = ORG) =>
-			run(org, exploreAttributeKeys({ source, scope: "resource", timeRange: window })).then((rows) =>
-				sortedStrings(Arr.map(rows, (r) => r.key)),
-			)
-		expect(await keys("traces")).toEqual(["host.name", "service.name", "trace.only"])
-		expect(await keys("logs")).toEqual(["host.name", "log.only", "service.name"])
-		// Folded from metric_resources, so every metric table's resources are in.
-		expect(await keys("metrics")).toEqual([
-			"host.name",
-			"k8s.cluster.name",
-			"metric.only",
-			"service.instance.id",
-			"service.name",
-		])
+			const values = (attributeKey: string) =>
+				sortedStrings(
+					Arr.map(
+						decodeValues(
+							jsonEachRow(
+								CH.compileUnsafe(CH.metricAttributeValuesQuery({ attributeKey }), params(ORG))
+									.sql,
+							),
+						),
+						(r) => r.attributeValue,
+					),
+				)
+			expect(values("gauge.only")).toEqual(["g"])
+			expect(values("histogram.only")).toEqual(["h"])
+			expect(values("exp.only")).toEqual(["e"])
+			expect(values("shared")).toEqual(["from-exp", "from-histogram"])
+		}
+		{
+			// resource keys and values are read per signal
+			const keys = (source: "traces" | "logs" | "metrics", org = ORG) =>
+				run(org, exploreAttributeKeys({ source, scope: "resource", timeRange: window })).then(
+					(rows) => sortedStrings(Arr.map(rows, (r) => r.key)),
+				)
+			expect(await keys("traces")).toEqual(["host.name", "service.name", "trace.only"])
+			expect(await keys("logs")).toEqual(["host.name", "log.only", "service.name"])
+			// Folded from metric_resources, so every metric table's resources are in.
+			expect(await keys("metrics")).toEqual([
+				"host.name",
+				"k8s.cluster.name",
+				"metric.only",
+				"service.instance.id",
+				"service.name",
+			])
 
-		const values = (source: "traces" | "logs" | "metrics", org = ORG) =>
-			run(
-				org,
-				exploreAttributeValues({ source, scope: "resource", key: "host.name", timeRange: window }),
-			).then((rows) => sortedStrings(Arr.map(rows, (r) => r.value)))
-		expect(await values("traces")).toEqual(["span-host"])
-		expect(await values("logs")).toEqual(["log-host"])
-		expect(await values("metrics")).toEqual(["metric-host", "metric-host-2"])
+			const values = (source: "traces" | "logs" | "metrics", org = ORG) =>
+				run(
+					org,
+					exploreAttributeValues({
+						source,
+						scope: "resource",
+						key: "host.name",
+						timeRange: window,
+					}),
+				).then((rows) => sortedStrings(Arr.map(rows, (r) => r.value)))
+			expect(await values("traces")).toEqual(["span-host"])
+			expect(await values("logs")).toEqual(["log-host"])
+			expect(await values("metrics")).toEqual(["metric-host", "metric-host-2"])
 
-		// A log attribute is not a resource attribute, and the reverse.
-		const logKeys = await run(ORG, exploreAttributeKeys({ source: "logs", timeRange: window }))
-		expect(Arr.map(logKeys, (r) => r.key)).toEqual(["log.attr"])
+			// A log attribute is not a resource attribute, and the reverse.
+			const logKeys = await run(ORG, exploreAttributeKeys({ source: "logs", timeRange: window }))
+			expect(Arr.map(logKeys, (r) => r.key)).toEqual(["log.attr"])
+		}
 	})
 
 	test("the per-signal resource scopes list per-instance keys and keep their values out", async () => {
@@ -483,9 +489,8 @@ describeWithChdb("the metric catalog and key rollups", () => {
 		expect(await values("metrics", "k8s.pod.uid")).toEqual([])
 		expect(await values("metrics", "k8s.namespace.name")).toEqual(["shop"])
 		expect(await values("logs", "host.name")).toEqual(["node-1"])
-	})
 
-	test("a signal with no resource rows of its own in the window reads the trace-fed scope", async () => {
+		// a signal with no resource rows of its own in the window reads the trace-fed scope
 		// Hours from before the per-signal scopes, or a cluster without the migration.
 		const keys = (source: "logs" | "metrics") =>
 			run(TRACES_ONLY_ORG, exploreAttributeKeys({ source, scope: "resource", timeRange: window })).then(
@@ -502,9 +507,8 @@ describeWithChdb("the metric catalog and key rollups", () => {
 			),
 		)
 		expect(Arr.map(direct, (r) => r.attributeValue)).toEqual(["t"])
-	})
 
-	test("a PromQL label read finds a per-instance key's values in metric_resources, inside its window", () => {
+		// a PromQL label read finds a per-instance key's values in metric_resources, inside its window
 		const valuesOf = (key: string, startMs: number, endMs: number) =>
 			Arr.map(
 				decodeAny(

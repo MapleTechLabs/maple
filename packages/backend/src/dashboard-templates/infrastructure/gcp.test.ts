@@ -1,5 +1,5 @@
 import { paramKey } from "../helpers"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { GCP_METRIC_GROUPS } from "@maple/domain/gcp-metrics"
 import { mapGcpTimeSeries } from "@maple/backend/services/integrations/gcp/mapping"
 import type { MetricGaugeRow } from "@maple/backend/services/warehouse/metric-rows"
@@ -36,8 +36,9 @@ for (const group of GCP_METRIC_GROUPS) {
 	}
 }
 
-describe("Google Cloud dashboard template", () => {
-	it("charts only metrics, attributes and quantiles the poller stores", () => {
+it("Google Cloud dashboard template", () => {
+	{
+		// charts only metrics, attributes and quantiles the poller stores
 		const { widgets } = gcpTemplate.build({ [paramKey("project_id")]: "acme-prod" })
 		let checked = 0
 		for (const widget of widgets) {
@@ -82,23 +83,22 @@ describe("Google Cloud dashboard template", () => {
 			}
 		}
 		expect(checked).toBe(widgets.length)
-	})
-
-	it("lists every filter's values from stored gauges that carry the filtered attribute", () => {
+	}
+	{
+		// lists every filter's values from stored gauges that carry the filtered attribute
 		const { variables = [], widgets } = gcpTemplate.build({})
 		for (const variable of variables) {
 			const source = variable.type === "query" ? variable.source : undefined
-			expect(source?.kind, variable.name).toBe("metric")
+			expect.soft(source?.kind, variable.name).toBe("metric")
 			if (source?.kind !== "metric") continue
 			const { metricNames, metricType, scope, attributeKey } = source
-			expect(scope, variable.name).toBe("resource")
+			expect.soft(scope, variable.name).toBe("resource")
 			for (const name of metricNames) {
 				const stored = STORED.get(name)
-				expect(stored?.metricType, `${variable.name}: ${name}`).toBe(metricType)
-				expect(
-					Rec.keys(stored?.rows[0]?.resource_attributes ?? {}),
-					`${variable.name}: ${name}`,
-				).toContain(attributeKey)
+				expect.soft(stored?.metricType, `${variable.name}: ${name}`).toBe(metricType)
+				expect
+					.soft(Rec.keys(stored?.rows[0]?.resource_attributes ?? {}), `${variable.name}: ${name}`)
+					.toContain(attributeKey)
 			}
 		}
 
@@ -109,19 +109,18 @@ describe("Google Cloud dashboard template", () => {
 			if (widget.dataSource.kind !== "query") continue
 			for (const query of widget.dataSource.queries) {
 				for (const [, name] of Str.matchAll(/\$([A-Za-z]\w*)/g)(query.whereClause ?? "")) {
-					expect(declared, `${widget.id}: $${name}`).toContain(name)
+					expect.soft(declared, `${widget.id}: $${name}`).toContain(name)
 					const variable = Option.getOrUndefined(
 						Arr.findFirst(variables, (candidate) => candidate.name === name),
 					)
 					if (variable?.type !== "query" || variable.source.kind !== "metric") continue
 					if (query.dataSource !== "metrics") continue
 					const stored = STORED.get(query.metricName ?? "")
-					expect(
-						Rec.keys(stored?.rows[0]?.resource_attributes ?? {}),
-						`${widget.id}: $${name}`,
-					).toContain(variable.source.attributeKey)
+					expect
+						.soft(Rec.keys(stored?.rows[0]?.resource_attributes ?? {}), `${widget.id}: $${name}`)
+						.toContain(variable.source.attributeKey)
 				}
 			}
 		}
-	})
+	}
 })

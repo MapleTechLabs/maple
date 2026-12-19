@@ -64,60 +64,59 @@ describe("makeDbExecute", () => {
 
 	it.effect("does not replay a connection failure", () =>
 		Effect.gen(function* () {
-			const { database, attempts } = failingDatabase(connectionError)
-			const dbExecute = makeDbExecute(database, "TestService", toTestError)
+			{
+				const { database, attempts } = failingDatabase(connectionError)
+				const dbExecute = makeDbExecute(database, "TestService", toTestError)
 
-			yield* Effect.exit(dbExecute(() => Effect.succeed("unused")))
+				yield* Effect.exit(dbExecute(() => Effect.succeed("unused")))
 
-			assert.strictEqual(attempts.count, 1)
-		}),
-	)
+				assert.strictEqual(attempts.count, 1)
+			}
+			{
+				// maps the DatabaseError into the service's persistence error
+				const { database } = failingDatabase(connectionError)
+				const dbExecute = makeDbExecute(database, "TestService", toTestError)
 
-	it.effect("maps the DatabaseError into the service's persistence error", () =>
-		Effect.gen(function* () {
-			const { database } = failingDatabase(connectionError)
-			const dbExecute = makeDbExecute(database, "TestService", toTestError)
+				const error = yield* Effect.flip(dbExecute(() => Effect.succeed("unused")))
 
-			const error = yield* Effect.flip(dbExecute(() => Effect.succeed("unused")))
+				assert.strictEqual(error._tag, "@maple/test/TestPersistenceError")
+			}
+			{
+				// passes the callback's own failure through unmapped and unreplayed
+				const dbExecute = makeDbExecute(passthroughDatabase, "TestService", toTestError)
+				let attempts = 0
 
-			assert.strictEqual(error._tag, "@maple/test/TestPersistenceError")
-		}),
-	)
+				const error = yield* Effect.flip(
+					dbExecute(() =>
+						Effect.suspend(() => {
+							attempts += 1
+							return Effect.fail(new TestDomainError({ message: "rolled back on purpose" }))
+						}),
+					),
+				)
 
-	it.effect("passes the callback's own failure through unmapped and unreplayed", () =>
-		Effect.gen(function* () {
-			const dbExecute = makeDbExecute(passthroughDatabase, "TestService", toTestError)
-			let attempts = 0
-
-			const error = yield* Effect.flip(
-				dbExecute(() =>
-					Effect.suspend(() => {
-						attempts += 1
-						return Effect.fail(new TestDomainError({ message: "rolled back on purpose" }))
-					}),
-				),
-			)
-
-			// A domain error raised inside a transaction is the caller's, not the
-			// database's: no retry, no persistence-error disguise.
-			assert.strictEqual(error._tag, "@maple/test/TestDomainError")
-			assert.strictEqual(attempts, 1)
+				// A domain error raised inside a transaction is the caller's, not the
+				// database's: no retry, no persistence-error disguise.
+				assert.strictEqual(error._tag, "@maple/test/TestDomainError")
+				assert.strictEqual(attempts, 1)
+			}
 		}),
 	)
 })
 
-describe("makePersistenceErrorMapper", () => {
-	it("carries the thrown message and the flattened nested cause", () => {
+it("makePersistenceErrorMapper", () => {
+	{
+		// carries the thrown message and the flattened nested cause
 		const error = toTestError(new Error("boom", { cause: new Error("inner") }))
 
 		assert.strictEqual(error.message, "boom")
 		assert.include(error.cause ?? "", "inner")
-	})
-
-	it("falls back for a non-Error rejection", () => {
+	}
+	{
+		// falls back for a non-Error rejection
 		const error = toTestError("just a string")
 
 		assert.strictEqual(error.message, "Test persistence failure")
 		assert.strictEqual(error.cause, "just a string")
-	})
+	}
 })

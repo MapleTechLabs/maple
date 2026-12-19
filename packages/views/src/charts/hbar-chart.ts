@@ -1,4 +1,4 @@
-import { pickValueField, toBreakdownRows } from "./series/breakdown-rows"
+import { type BreakdownRowKind, pickValueField, toBreakdownRows } from "./series/breakdown-rows"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { Number as Num, Array as Arr } from "effect"
@@ -8,6 +8,7 @@ import { Number as Num, Array as Arr } from "effect"
 
 export interface HbarChartInputs {
 	readonly data: ReadonlyArray<Record<string, unknown>>
+	readonly rowKind?: BreakdownRowKind | undefined
 	readonly className?: string | undefined
 	readonly unit?: string | undefined
 }
@@ -25,10 +26,11 @@ const BAR_MAX_THICKNESS = 14
 const BAR_MIN_PCT = 0.02
 const MORE_ROW_H = 16
 
-export const hbarBars = (source: ReadonlyArray<Record<string, unknown>>) => {
-	const rows = Arr.filter(toBreakdownRows(source, pickValueField(source)), (row) => row.value > 0).sort(
-		(a, b) => Num.subtract(b.value, a.value),
-	)
+export const hbarBars = (source: ReadonlyArray<Record<string, unknown>>, rowKind?: BreakdownRowKind) => {
+	const rows = Arr.filter(
+		toBreakdownRows(source, pickValueField(source), rowKind),
+		(row) => row.value > 0,
+	).sort((a, b) => Num.subtract(b.value, a.value))
 	const max = rows[0]?.value ?? 0
 	const total = Arr.reduce(rows, 0, (acc, row) => Num.sum(acc, row.value))
 	if (max <= 0) return []
