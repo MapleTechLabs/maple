@@ -814,7 +814,7 @@
     },
     "packages/browser": {
       "name": "@maple-dev/browser",
-      "version": "0.17.3",
+      "version": "0.17.4",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "rrweb": "^2.4.0",
