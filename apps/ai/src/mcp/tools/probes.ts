@@ -9,7 +9,7 @@ import {
 	type ProbeConfiguration,
 } from "@maple/domain/http/probes"
 import { decisionBlocker } from "./probe-decision"
-import { compareCaptures, matchingCaptures } from "./probe-comparison"
+import { compareCaptures } from "./probe-comparison"
 import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
@@ -177,33 +177,19 @@ export function registerProbeTools(server: McpToolRegistrar) {
 						endTime: warehouseDateTime(Num.sum(end, 1000)),
 					}
 					const settings = { profile: "aggregation", context: "probeDelivery" } as const
-					const rootsFor = (ids: ReadonlyArray<string>) =>
-						executor.compiledQuery(CH.compile(CH.probeRootsQuery(options, ids), params), settings)
 					if (!input.comparison) {
 						const events = yield* executor.compiledQuery(
 							CH.compile(CH.probeDeliveryQuery(options), params),
 							settings,
 						)
-						if (!state.root_operation || events.length === 0)
-							return { event: events[0], pair: undefined }
-						const roots = yield* rootsFor(Arr.dedupe(Arr.map(events, (row) => row.trace_id)))
-						return {
-							event: matchingCaptures(events, roots, state.root_operation)[0],
-							pair: undefined,
-						}
+						return { event: events[0], pair: undefined }
 					}
 					const samples = yield* executor.compiledQuery(
-						CH.compile(CH.probeSamplesQuery(options), params),
+						CH.compile(CH.probeSamplesQuery(options, input.comparison), params),
 						settings,
 					)
-					const ids = Arr.dedupe(Arr.map(samples, (row) => row.trace_id))
-					if (ids.length === 0) return { event: undefined, pair: undefined }
-					const roots = yield* rootsFor(ids)
-					const eligible = state.root_operation
-						? matchingCaptures(samples, roots, state.root_operation)
-						: samples
-					const pair = compareCaptures(input.comparison, eligible, roots)
-					return { event: pair?.affected ?? eligible[0], pair }
+					const pair = compareCaptures(input.comparison, samples)
+					return { event: pair?.affected ?? samples[0], pair }
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("verify_probe")))
 			const status = event

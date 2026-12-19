@@ -3,26 +3,32 @@ import { Schema } from "effect"
 import { ProbeComparison } from "@maple/domain/http/probes"
 import { compareCaptures } from "./probe-comparison"
 
-const captures = [
-	{ trace_id: "a", span_id: "a1", argument_group: "1" },
-	{ trace_id: "b", span_id: "b1", argument_group: "1" },
-	{ trace_id: "c", span_id: "c1", argument_group: "2" },
-]
 const reference = {
+	span_id: "a1",
+	argument_group: "1",
 	trace_id: "a",
 	root_span_id: "a0",
 	operation: "POST /checkout",
 	root_status: "Unset",
 	root_duration_ms: 10,
 }
-const failed = { ...reference, trace_id: "b", root_span_id: "b0", root_status: "Error" }
-const slow = { ...reference, trace_id: "c", root_span_id: "c0", root_status: "Ok", root_duration_ms: 40 }
+const failed = { ...reference, span_id: "b1", trace_id: "b", root_span_id: "b0", root_status: "Error" }
+const slow = {
+	...reference,
+	span_id: "c1",
+	argument_group: "2",
+	trace_id: "c",
+	root_span_id: "c0",
+	root_status: "Ok",
+	root_duration_ms: 40,
+}
 const error = { kind: "error" } as const
 const latency = { kind: "latency", threshold_ms: 40 } as const
 
 describe("matching requests with a probe", () => {
-	it("selects the first outcome match even when a later argument is different", () => {
-		const pair = compareCaptures(error, captures, [reference, failed, { ...slow, root_status: "Error" }])
+	it("returns only the evidence IDs, timing, status and equality in either row order", () => {
+		const pair = compareCaptures(error, [failed, reference])
+		expect(pair).toEqual(compareCaptures(error, [reference, failed]))
 		expect(pair).toEqual({
 			argument_equal: true,
 			reference: {
@@ -42,23 +48,23 @@ describe("matching requests with a probe", () => {
 		})
 	})
 	it("includes the latency boundary and excludes failures from latency comparisons", () => {
-		expect(compareCaptures(latency, captures, [failed, slow])).toBeUndefined()
-		expect(compareCaptures(latency, captures, [reference, failed, slow])).toMatchObject({
+		expect(compareCaptures(latency, [failed, slow])).toBeUndefined()
+		expect(compareCaptures(latency, [reference, slow])).toMatchObject({
 			argument_equal: false,
 			reference: { trace_id: "a" },
 			affected: { trace_id: "c" },
 		})
 	})
-	it("needs two unambiguous roots for the same operation", () => {
+	it("needs distinct traces and both outcomes for the same operation", () => {
 		for (const roots of [
 			[reference],
 			[reference, slow],
 			[reference, { ...failed, operation: "POST /refund" }],
 			[reference, { ...failed, trace_id: "a" }],
-			[reference, failed, { ...failed, root_span_id: "other" }],
+			[reference, { ...failed, root_span_id: "" }],
 			[{ ...reference, root_status: "Unknown" }, failed],
 		])
-			expect(compareCaptures(error, captures, roots)).toBeUndefined()
+			expect(compareCaptures(error, roots)).toBeUndefined()
 	})
 	it("requires an explicit bounded integer latency threshold", () => {
 		for (const threshold_ms of [undefined, -1, 0, 0.1, 900001, "45"])

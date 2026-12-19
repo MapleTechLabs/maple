@@ -20,6 +20,7 @@ import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { ApiV2RateLimiter, type RateLimiterApi } from "@maple/backend/services/auth/ApiV2RateLimiter"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
@@ -110,7 +111,10 @@ const planetScaleStubs = Layer.mergeAll(
 	}),
 )
 
-const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: ScrapeTargetId) => void }) => {
+const makeHarness = (options?: {
+	readonly rateLimiter?: RateLimiterApi
+	readonly onProbe?: (orgId: OrgId, targetId: ScrapeTargetId) => void
+}) => {
 	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
@@ -185,7 +189,11 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 		Layer.provide(Phase1ResourceStubsLayer),
 		Layer.provideMerge(ApiAuthorizationV2Live),
 		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
-		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
+		Layer.provideMerge(
+			options?.rateLimiter
+				? Layer.succeed(ApiV2RateLimiter, options.rateLimiter)
+				: ApiV2RateLimiterAllowAllLayer,
+		),
 		Layer.provideMerge(servicesLive),
 	)
 
@@ -1095,6 +1103,36 @@ describe("v2 unexpected-error envelope", () => {
 })
 
 describe("v2 probe configuration over HTTP", () => {
+	it("applies the v2 key limit before storing a process report", async () => {
+		const keys: string[] = []
+		const harness = makeHarness({
+			rateLimiter: {
+				check: (key) => {
+					keys.push(key)
+					return Effect.succeed("limited")
+				},
+			},
+		})
+		try {
+			const key = await harness.bootstrapKey(["probe_reports~checkout~prod:write"])
+			const response = await harness.request("POST", "/v2/probe_reports", {
+				token: key.secret,
+				body: {
+					service: "checkout",
+					environment: "prod",
+					revision: 0,
+					instance: "2580ee4e-d011-4c62-9eb3-3c568c0de9f0",
+					targets: [{ target: "charge", parameters: ["provider"], bound: true }],
+				},
+			})
+			expect(response.status).toBe(429)
+			expect(keys).toEqual([expect.stringMatching(/^v2:.+/)])
+			expect((await harness.targets()).instances).toBe(0)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("accepts bounded reports only from authorized SDKs and isolates processes by organization", async () => {
 		const harness = makeHarness()
 		const path = "/v2/probe_reports"

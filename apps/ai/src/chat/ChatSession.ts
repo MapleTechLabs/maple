@@ -397,7 +397,9 @@ export class ChatSession {
 	 * says its fiber still exists — an evicted object comes back with the claim and without the turn.
 	 * Its controller is how an abort interrupts the fiber instead of waiting for its next event.
 	 */
-	private liveTurn: { readonly messageId: string; readonly controller: AbortController } | undefined
+	private liveTurn:
+		| { readonly messageId: string; readonly controller: AbortController; assessingProbe?: boolean }
+		| undefined
 
 	/**
 	 * Proposals this activation is part-way through settling.
@@ -974,6 +976,12 @@ export class ChatSession {
 		return slot._tag === "Held" && slot.messageId === messageId
 	}
 
+	// Only the live runner knows when cleanup has finished. Recovery starts
+	// with verification again, so this permission change must not be durable.
+	beginProbeAssessment(messageId: string): void {
+		if (this.liveTurn?.messageId === messageId) this.liveTurn.assessingProbe = true
+	}
+
 	/**
 	 * End `messageId`'s turn with `ending`, but only if it still owns the slot. Returns whether this
 	 * call wrote the turn's `turn-end`; a later call for the same turn writes nothing.
@@ -1004,8 +1012,10 @@ export class ChatSession {
 			const turn = decodeTurnInput(row.running_input)
 			if (Option.isNone(turn)) return "stale"
 			if (turn.value.probe) {
-				if (target?.mayStopProbe !== true) return "forbidden"
-				if (!target.messageId) return "stale"
+				const assessing =
+					this.liveTurn?.messageId === row.running_message_id && this.liveTurn?.assessingProbe
+				if (!assessing && target?.mayStopProbe !== true) return "forbidden"
+				if (!target?.messageId) return "stale"
 			}
 		}
 		this.transition({ _tag: "Abort", reason: cause })

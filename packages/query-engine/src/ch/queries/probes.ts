@@ -1,4 +1,14 @@
-import { from, param, string } from "@maple-dev/effect-orm/clickhouse"
+import type { ProbeComparison } from "@maple/domain/http/probes"
+import {
+	type ColumnAccessor,
+	from,
+	fromQuery,
+	inSubquery,
+	param,
+	string,
+	uint8,
+	uint64,
+} from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { compile } from "@maple-dev/effect-orm/sql"
 import { traces } from "@maple/domain/tinybird/datasources"
@@ -32,71 +42,130 @@ function matchingEvents(opts: Delivery) {
 		arrayEnumerate(EventsName)`
 }
 
+function deploymentWindow($: ColumnAccessor<typeof traces.columns>, opts: Delivery) {
+	return [
+		$.OrgId.eq(orgIdParam),
+		$.Timestamp.gte(param.dateTime("startTime")),
+		$.Timestamp.lte(param.dateTime("endTime")),
+		$.ServiceName.eq(opts.service),
+		deploymentEnvExpr($.ResourceAttributes).eq(opts.environment),
+	]
+}
+
+// Read roots only for captured traces, and count all operations before accepting
+// a root. One ambiguous trace must not discard evidence from other requests.
+function captureRoots(opts: Delivery) {
+	const ids = from(traces)
+		.select(($) => ({ id: $.TraceId }))
+		.where(($) => [
+			...deploymentWindow($, opts),
+			CH.when(opts.span_name, (name: string) => $.SpanName.eq(name)),
+			CH.rawCond(`arrayExists(${matchingEvents(opts)})`),
+		])
+	return from(traces)
+		.select(($) => ({
+			id: $.TraceId,
+			root_span_id: CH.any_($.SpanId),
+			operation: CH.any_($.SpanName),
+			root_status: CH.any_($.StatusCode),
+			root_duration_ms: CH.any_($.Duration).div(1000000),
+		}))
+		.where(($) => [...deploymentWindow($, opts), $.ParentSpanId.eq(""), inSubquery($.TraceId, ids)])
+		.groupBy("id")
+		.having(() => [CH.count().eq(1)])
+}
+
 export function probeDeliveryQuery(opts: Delivery) {
-	const matches = CH.rawCond(`arrayExists(${matchingEvents(opts)})`)
 	return from(traces)
 		.select(($) => ({ trace_id: $.TraceId, span_id: $.SpanId }))
 		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.ServiceName.eq(opts.service),
+			...deploymentWindow($, opts),
 			CH.when(opts.span_name, (name: string) => $.SpanName.eq(name)),
-			deploymentEnvExpr($.ResourceAttributes).eq(opts.environment),
-			matches,
+			CH.rawCond(`arrayExists(${matchingEvents(opts)})`),
+			CH.when(opts.root_operation, (operation: string) =>
+				inSubquery(
+					$.TraceId,
+					fromQuery(captureRoots(opts), "roots")
+						.select((root) => ({ id: root.id }))
+						.where((root) => [root.operation.eq(operation)]),
+				),
+			),
 		])
-		.limit(opts.root_operation ? 100 : 1)
+		.limit(1)
 		.format("JSON")
 }
 
-// Compare exact stored strings inside ClickHouse. The rank has meaning only within
-// this result set, and neither the rank nor the value is returned by verify_probe.
-// Skip spans with multiple matching calls rather than attributing an arbitrary one.
-export function probeSamplesQuery(opts: Delivery) {
+// Mirror probeOutcome. An unclassified event still proves delivery but cannot
+// provide either side of a comparison.
+function outcomeSql(comparison: ProbeComparison) {
+	const valid = "root_status IN ('Ok', 'Unset')"
+	if (comparison.kind === "error") return `multiIf(root_status = 'Error', 2, ${valid}, 1, 0)`
+	const threshold = compile(CH.toFragment(CH.lit(comparison.threshold_ms)))
+	return `multiIf(NOT (${valid}), 0, root_duration_ms >= ${threshold}, 2, 1)`
+}
+
+export function probeSamplesQuery(opts: Delivery, comparison: ProbeComparison) {
 	const matches = matchingEvents(opts)
 	const argument = `EventsAttributes[arrayFirstIndex(${matches})][${literal(`maple.probe.arg.${opts.parameter}`)}]`
-	return from(traces)
+	const captures = from(traces)
 		.select(($) => ({
 			trace_id: $.TraceId,
 			span_id: $.SpanId,
-			argument_group: CH.rawExpr(`toString(dense_rank() OVER (ORDER BY ${argument}))`, string),
+			captured: CH.rawExpr(argument, string),
 		}))
 		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.ServiceName.eq(opts.service),
+			...deploymentWindow($, opts),
 			CH.when(opts.span_name, (name: string) => $.SpanName.eq(name)),
-			deploymentEnvExpr($.ResourceAttributes).eq(opts.environment),
 			CH.rawCond(`arrayCount(${matches}) = 1`),
 		])
-		.orderBy(["trace_id", "asc"], ["span_id", "asc"])
-		.limit(100)
-		.format("JSON")
-}
-
-// A successful child span can be part of a failed request. Only consider the
-// request root from the same tenant, environment, service and time window.
-export function probeRootsQuery(opts: Delivery, ids: ReadonlyArray<string>) {
-	return from(traces)
+	// A manual activation can prove delivery even if its root has not arrived.
+	const candidates = fromQuery(captures, "events")
+		.leftJoinQuery(captureRoots(opts), "roots", (event, root) => event.trace_id.eq(root.id))
 		.select(($) => ({
-			trace_id: $.TraceId,
-			root_span_id: $.SpanId,
-			operation: $.SpanName,
-			root_status: $.StatusCode,
-			root_duration_ms: $.Duration.div(1000000),
+			trace_id: $.trace_id,
+			span_id: $.span_id,
+			captured: $.captured,
+			root_span_id: CH.coalesce($.roots.root_span_id, CH.lit("")),
+			operation: CH.coalesce($.roots.operation, CH.lit("")),
+			root_status: CH.coalesce($.roots.root_status, CH.lit("")),
+			root_duration_ms: CH.coalesce($.roots.root_duration_ms, CH.lit(0)),
+			outcome: CH.rawExpr(outcomeSql(comparison), uint8),
 		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.ServiceName.eq(opts.service),
-			deploymentEnvExpr($.ResourceAttributes).eq(opts.environment),
-			$.ParentSpanId.eq(""),
-			// Keep every operation so a second root cannot hide behind an operation filter.
-			CH.inList($.TraceId, ids),
-		])
-		.limit(101)
+		.where(($) => [CH.when(opts.root_operation, (name: string) => $.roots.operation.eq(name))])
+
+	// Prefer a complete operation, then take its first span per outcome. Never
+	// use the argument to select a pair. Bound the result only after ranking.
+	const chosen = fromQuery(candidates, "candidates")
+		.select(($) => ({
+			trace_id: $.trace_id,
+			span_id: $.span_id,
+			captured: $.captured,
+			root_span_id: $.root_span_id,
+			operation: $.operation,
+			root_status: $.root_status,
+			root_duration_ms: $.root_duration_ms,
+			outcome: $.outcome,
+			sides: CH.rawExpr(
+				"uniqExactIf(outcome, outcome > 0 AND operation != '') OVER (PARTITION BY operation)",
+				uint64,
+			),
+			position: CH.rawExpr(
+				"row_number() OVER (PARTITION BY operation, outcome ORDER BY trace_id, span_id)",
+				uint64,
+			),
+		}))
+		.orderBy(["sides", "desc"], ["operation", "asc"], ["position", "asc"], ["outcome", "desc"])
+		.limit(2)
+	return fromQuery(chosen, "chosen")
+		.select(($) => ({
+			trace_id: $.trace_id,
+			span_id: $.span_id,
+			argument_group: CH.rawExpr("toString(dense_rank() OVER (ORDER BY captured))", string),
+			root_span_id: $.root_span_id,
+			operation: $.operation,
+			root_status: $.root_status,
+			root_duration_ms: $.root_duration_ms,
+		}))
 		.format("JSON")
 }
 

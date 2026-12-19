@@ -25,7 +25,7 @@ const trace = "1234567890abcdef1234567890abcdef"
 const span = "1234567890abcdef"
 let dir = ""
 let db: Chdb
-const read = (selection = event, tenant = orgId) =>
+const read = (selection: typeof event & { root_operation?: string } = event, tenant = orgId) =>
 	Str.trim(
 		db.query(
 			normalizeSqlForClickHouseClient(
@@ -107,24 +107,49 @@ describeWithChdb("probe delivery evidence", () => {
 		expect(count(false)).toBe(3)
 		expect(count(true)).toBe(5)
 	}, 30_000)
-	test("retains competing roots so verification can reject ambiguous requests", () => {
-		const id = "abcdef0123456789abcdef0123456789"
-		for (const operation of ["POST /checkout", "GET /other"]) {
-			db.exec(`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, ParentSpanId)
-				VALUES ('org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),'${id}','${operation === "POST /checkout" ? "1234567890abcdef" : "abcdef0123456789"}','${operation}','')`)
-		}
-		const query = CH.probeRootsQuery({ ...event, root_operation: "POST /checkout" }, [id])
-		const output = db.query(
-			normalizeSqlForClickHouseClient(
-				CH.compileUnsafe(query, {
-					orgId,
-					startTime: "2027-01-15 07:55:00",
-					endTime: "2027-01-15 08:02:00",
-				}).sql,
-			),
+	test("selects both outcomes across a fleet and rejects competing roots per trace", () => {
+		const params = { orgId, startTime: "2027-01-15 07:55:00", endTime: "2027-01-15 08:02:00" }
+		const selection = { ...event, revision: 9, root_operation: "POST /checkout" }
+		const tagged = Str.replace("'1'", "'9'")(attrs)
+		// 0 has two roots. 1..101 are references, 102 is the only affected request,
+		// and 103 is the only capture for another operation.
+		db.exec(`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, ParentSpanId, EventsName, EventsAttributes, EventsTimestamp)
+			SELECT 'org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),
+				leftPad(toString(number), 32, '0'),'2222222222222222','payments.charge','1111111111111111',
+				['maple.probe'],[${tagged}],['2027-01-15 08:00:00.123'] FROM numbers(104)`)
+		db.exec(`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, ParentSpanId, StatusCode, Duration)
+			SELECT 'org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),
+				leftPad(toString(number % 104), 32, '0'),'1111111111111111',if(number >= 103,'POST /refund','POST /checkout'),'',
+				if(number IN (0, 102),'Error','Ok'),if(number = 101,40000000,10000000) FROM numbers(105)`)
+		const samples = (
+			comparison: { kind: "error" } | { kind: "latency"; threshold_ms: number },
+			scope: typeof event & { readonly root_operation?: string } = selection,
+		) =>
+			Str.trim(
+				db.query(
+					normalizeSqlForClickHouseClient(
+						CH.compileUnsafe(CH.probeSamplesQuery(scope, comparison), params).sql,
+					),
+				),
+			)
+		const id = Str.padStart(32, "0")
+		const error = samples({ kind: "error" })
+		expect(Str.split("\n")(error)).toHaveLength(2)
+		expect(error).toContain(id("1"))
+		expect(error).toContain(id("102"))
+		expect(error).not.toContain("private-value")
+		// Manual MCP probes are not pinned to a particular root operation.
+		const manual = samples({ kind: "error" }, { ...event, revision: 9 })
+		expect(manual).toContain(id("1"))
+		expect(manual).toContain(id("102"))
+		const latency = samples({ kind: "latency", threshold_ms: 40 })
+		expect(latency).toContain(id("101"))
+		expect(latency).not.toContain(id("102"))
+		expect(samples({ kind: "error" }, { ...selection, root_operation: "POST /refund" })).toContain(
+			id("103"),
 		)
-		expect(output).toContain('"root_span_id":"1234567890abcdef"')
-		expect(output).toContain('"root_span_id":"abcdef0123456789"')
+		expect(read({ ...selection, root_operation: "POST /refund" })).toContain(id("103"))
+		expect(read({ ...selection, root_operation: "GET /absent" })).toBe("")
 	}, 30_000)
 	test("compares only unambiguous in-window events without returning the argument", () => {
 		const at = "'2027-01-15 08:00:00.123'"
@@ -133,7 +158,10 @@ describeWithChdb("probe delivery evidence", () => {
 			Str.trim(
 				db.query(
 					normalizeSqlForClickHouseClient(
-						CH.compileUnsafe(CH.probeSamplesQuery(selection), { ...params, orgId: tenant }).sql,
+						CH.compileUnsafe(CH.probeSamplesQuery(selection, { kind: "error" }), {
+							...params,
+							orgId: tenant,
+						}).sql,
 					),
 				),
 			)
@@ -144,9 +172,11 @@ describeWithChdb("probe delivery evidence", () => {
 		insert("'maple.probe'", tagged, "'2027-01-15 08:01:00'")
 		expect(samples(selection)).toBe("")
 		insert("'other','maple.probe'", `map(),${tagged}`, `${at},${at}`)
-		expect(samples(selection)).toBe(
-			JSON.stringify({ trace_id: trace, span_id: span, argument_group: "1" }),
-		)
+		expect(JSON.parse(samples(selection))).toMatchObject({
+			trace_id: trace,
+			span_id: span,
+			argument_group: "1",
+		})
 		expect(samples(selection, Schema.decodeSync(OrgId)("org_other"))).toBe("")
 		expect(samples({ ...selection, environment: "local" })).toBe("")
 		expect(samples({ ...selection, parameter: "other" })).toBe("")

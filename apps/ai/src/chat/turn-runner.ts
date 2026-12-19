@@ -976,6 +976,7 @@ export const runChatSessionTurn = (
 						yield* annotateTurn()
 						return
 					}
+					input.session.beginProbeAssessment(input.messageId)
 					observability.compactions = (yield* run({
 						history: spoken,
 						text: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({

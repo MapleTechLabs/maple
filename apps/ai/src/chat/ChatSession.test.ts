@@ -243,7 +243,7 @@ describe("ChatSession eviction recovery", () => {
 		return { session, state, runs }
 	}
 
-	it.each(["success", "failed write", "failed turn-start"] as const)(
+	it.each(["success", "assessment", "failed write", "failed turn-start"] as const)(
 		"hands off an approved revision or stops it on %s",
 		async (scenario) => {
 			const state = makeFakeDurableObjectState()
@@ -292,7 +292,7 @@ describe("ChatSession eviction recovery", () => {
 				approver: APP,
 				tenant: TENANT,
 			} as const
-			if (scenario !== "success") {
+			if (scenario === "failed write" || scenario === "failed turn-start") {
 				const append = first.append.bind(first)
 				const failure = scenario === "failed write" ? "tool-result" : "turn-start"
 				vi.spyOn(first, "append").mockImplementation((event) => {
@@ -349,7 +349,18 @@ describe("ChatSession eviction recovery", () => {
 				"stale",
 			)
 			assert.isTrue(revived.session.holdsTurn(resumed))
-			revived.session.abort("user", { messageId: resumed, mayStopProbe: true })
+			if (scenario === "assessment") {
+				revived.session.beginProbeAssessment(messages.at(-1)!.id)
+				assert.equal(
+					revived.session.abort("user", { messageId: resumed, mayStopProbe: false }),
+					"forbidden",
+				)
+				revived.session.beginProbeAssessment(resumed)
+				assert.equal(revived.session.abort("user", { messageId: null, mayStopProbe: false }), "stale")
+				revived.session.abort("user", { messageId: resumed, mayStopProbe: false })
+			} else {
+				revived.session.abort("user", { messageId: resumed, mayStopProbe: true })
+			}
 			assert.isFalse(revived.session.running())
 			assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
 		},

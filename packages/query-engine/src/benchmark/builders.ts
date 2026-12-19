@@ -1579,13 +1579,14 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 		module: "probes",
 		name: "probeSamplesQuery",
 		label: "argument-groups",
-		compile: () => CH.compileUnsafe(CH.probeSamplesQuery(PROBE), window),
+		compile: () => CH.compileUnsafe(CH.probeSamplesQuery(PROBE, { kind: "error" }), window),
 	},
 	{
 		module: "probes",
-		name: "probeRootsQuery",
-		label: "same-operation",
-		compile: () => CH.compileUnsafe(CH.probeRootsQuery(PROBE, [TRACE_ID, REFERENCE_TRACE_ID]), window),
+		name: "probeSamplesQuery",
+		label: "latency",
+		compile: () =>
+			CH.compileUnsafe(CH.probeSamplesQuery(PROBE, { kind: "latency", threshold_ms: 100 }), window),
 	},
 	{
 		module: "traces",
