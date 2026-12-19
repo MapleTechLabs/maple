@@ -166,6 +166,46 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			),
 		)
 
+	it.effect("a reclaimed instance stops before touching the cluster and leaves the new run alone", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			// A newer applySchema reclaimed the row for run-new; run-old wakes up afterwards.
+			yield* seedQueuedRun(testDb, "org_wf_stale", "run-new", "running")
+			yield* seedSettings(testDb, "org_wf_stale")
+
+			const exit = yield* runFor(
+				testDb,
+				{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
+				"org_wf_stale",
+				"run-old",
+			)
+			assert.deepStrictEqual(exit, Exit.succeed({ status: "superseded", appliedVersions: [] }))
+
+			const row = yield* readRun(testDb, "org_wf_stale")
+			assert.strictEqual(row?.workflow_instance_id, "run-new")
+			assert.strictEqual(row?.status, "running")
+			assert.strictEqual(row?.phase, "queued")
+			assert.strictEqual((yield* readSyncStatus(testDb, "org_wf_stale"))?.sync_status, "connected")
+		}),
+	)
+
+	it.effect("a reclaimed instance that fails cannot mark the new run failed", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_stale_fail", "run-new")
+			yield* seedSettings(testDb, "org_wf_stale_fail")
+
+			// No encryption key: run-old fails before its first step and takes the failure path.
+			const exit = yield* runFor(testDb, {}, "org_wf_stale_fail", "run-old")
+			assert.include(failureMessage(exit), "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+
+			const row = yield* readRun(testDb, "org_wf_stale_fail")
+			assert.strictEqual(row?.status, "queued")
+			assert.strictEqual(row?.error_message, null)
+			assert.strictEqual((yield* readSyncStatus(testDb, "org_wf_stale_fail"))?.sync_status, "connected")
+		}),
+	)
+
 	/** A step that spent its retries and a typed failure outside the steps both stay in the error channel. */
 	const failureMessage = (exit: Exit.Exit<unknown, unknown>): string => {
 		assert.isTrue(Exit.isFailure(exit))
@@ -200,6 +240,32 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				"org_wf_key_gone",
 			)
 			assert.include(failureMessage(unreadable), "password could not be decrypted")
+		}),
+	)
+
+	it.effect("refuses loopback and metadata ClickHouse URLs before connecting", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			let requests = 0
+			const fetchImpl: typeof fetch = async () => {
+				requests += 1
+				return new Response(null, { status: 400 })
+			}
+			for (const [orgId, url] of [
+				["org_wf_metadata", "http://169.254.169.254/latest/meta-data/"],
+				["org_wf_loopback", "http://127.0.0.1:8123"],
+			] as const) {
+				yield* seedQueuedRun(testDb, orgId)
+				yield* seedSettings(testDb, orgId, url)
+				const exit = yield* runFor(
+					testDb,
+					{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
+					orgId,
+				).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+				assert.strictEqual(requests, 0)
+				assert.include(failureMessage(exit), "not allowed")
+				assert.strictEqual((yield* readRun(testDb, orgId))?.status, "failed")
+			}
 		}),
 	)
 
@@ -476,6 +542,41 @@ describe("execClickHouse response bounds", () => {
 		database: "maple",
 	}
 
+	it.effect("rejects a 307 redirect without reading the response body", () =>
+		Effect.gen(function* () {
+			let bodyPulled = false
+			const redirectResponse = new Response(
+				new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							bodyPulled = true
+							controller.enqueue(new TextEncoder().encode("redirect body"))
+							controller.close()
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+				{ status: 307, headers: { Location: "https://evil.example/steal" } },
+			)
+			const fetchImpl: typeof fetch = async (_input, init) => {
+				assert.strictEqual(init?.redirect, "manual")
+				return redirectResponse
+			}
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.strictEqual(error.status, 307)
+			assert.include(error.message, "redirect")
+			assert.isFalse(bodyPulled)
+			assert.isFalse(redirectResponse.bodyUsed)
+		}),
+	)
+
 	it.effect("rejects an oversized 2xx response body without buffering past the limit", () =>
 		Effect.gen(function* () {
 			let pulls = 0
@@ -500,6 +601,36 @@ describe("execClickHouse response bounds", () => {
 			assert.instanceOf(error, ClickHouseExecError)
 			assert.include(error.message, "exceeded")
 			assert.isBelow(pulls, 200)
+		}),
+	)
+
+	it.effect("treats a bodyless 204 DDL response as an empty string", () =>
+		Effect.gen(function* () {
+			const fetchImpl: typeof fetch = async () => new Response(null, { status: 204 })
+
+			const text = yield* execClickHouse(
+				cfg,
+				"CREATE TABLE IF NOT EXISTS t (a UInt8) ENGINE = Memory",
+			).pipe(
+				Effect.provide(FetchHttpClient.layer),
+				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+			)
+			assert.strictEqual(text, "")
+		}),
+	)
+
+	it.effect("preserves the HTTP status on a bodyless non-2xx error response", () =>
+		Effect.gen(function* () {
+			const fetchImpl: typeof fetch = async () => new Response(null, { status: 502 })
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.strictEqual(error.status, 502)
 		}),
 	)
 })

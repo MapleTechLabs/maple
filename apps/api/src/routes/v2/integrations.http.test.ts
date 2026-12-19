@@ -569,6 +569,27 @@ describe("v2 planetscale integration over HTTP", () => {
 		await upstream.dispose()
 	})
 
+	it("refuses connect requests from foreign and sibling hosts", async () => {
+		const harness = makeHarness({})
+		try {
+			const session = await harness.bootstrapSession()
+			for (const forwardedHost of ["evil.example.com", "evil.maple.test"]) {
+				const { status } = await harness.request(
+					"POST",
+					"/v2/integrations/planetscale/connect",
+					session,
+					{
+						forwardedHost,
+						body: {},
+					},
+				)
+				expect(status, forwardedHost).toBe(503)
+			}
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("mints an authorize URL pointing at the v1 callback path, which did not move", async () => {
 		let callbackUrl: string | null = null
 		const harness = makeHarness({

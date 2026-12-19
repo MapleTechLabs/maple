@@ -2,7 +2,7 @@ import { WorkerPlatformLive } from "@maple/infra/worker-http"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { assert, describe, it } from "@effect/vitest"
 import * as MapleCloudflareSDK from "@maple-dev/effect-sdk/cloudflare"
-
+import { v2WorkerUnavailableDefinition } from "@maple/domain/http/v2-worker-unavailable"
 import { workerTelemetryConfig } from "@maple/infra/worker-telemetry"
 
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -29,7 +29,7 @@ import {
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
-
+import { runAfterResponse } from "@maple/backend/platform/after-response"
 import { SHARE_BODY_MAX_BYTES, buildIsolateHandler, makeFetch, oversizedShareBody } from "./worker/http"
 import { apiTelemetryOptions } from "./telemetry-options"
 
@@ -172,6 +172,11 @@ class GraphBuildFailure extends Schema.TaggedError<GraphBuildFailure>()("GraphBu
 	message: Schema.String,
 }) {}
 
+/** A route graph that answers everything with 404, as the real one does for an unknown path. */
+const notFoundApp: Effect.Effect<HttpEffect> = Effect.succeed(
+	Effect.succeed(HttpServerResponse.text("Not Found", { status: 404 })),
+)
+
 /** A graph that renders its own 500, the shape the unattributed prod 500s arrive in. */
 const renderedServerErrorApp: Effect.Effect<HttpEffect> = Effect.succeed(
 	Effect.succeed(HttpServerResponse.text("", { status: 500 })),
@@ -297,6 +302,31 @@ const event = (
 	}).pipe(Effect.scoped)
 
 describe("the api Worker through alchemy's bridge", () => {
+	it.effect("hands a route's after-response work to the event instead of running it first", () =>
+		Effect.gen(function* () {
+			const handedOver: Array<Effect.Effect<void>> = []
+			let ran = false
+			const app: Effect.Effect<HttpEffect> = Effect.succeed(
+				runAfterResponse(
+					Effect.sync(() => {
+						ran = true
+					}),
+				).pipe(Effect.as(HttpServerResponse.text("ok"))),
+			)
+			const result = yield* event(
+				"GET",
+				"/deferred",
+				app,
+				undefined,
+				Effect.succeed((work) => Effect.sync(() => handedOver.push(work))),
+			)
+			assert.strictEqual(result.response.status, 200)
+			assert.isFalse(ran)
+			yield* Effect.forEach(handedOver, (work) => work, { discard: true })
+			assert.isTrue(ran)
+		}),
+	)
+
 	it.effect("records isolate age for successful requests and graph-build failures", () =>
 		Effect.gen(function* () {
 			const success = yield* event(
@@ -391,6 +421,22 @@ describe("the api Worker through alchemy's bridge", () => {
 		}),
 	)
 
+	it.effect("a route graph that fails to build answers the v2 envelope and a plain 504 elsewhere", () =>
+		Effect.gen(function* () {
+			const broken = Effect.fail(new GraphBuildFailure({ message: "binding unavailable" }))
+			const v2 = yield* event("GET", "/v2/traces", broken)
+			assert.strictEqual(v2.response.status, v2WorkerUnavailableDefinition.status)
+			assert.strictEqual(
+				v2.response.headers.get("retry-after"),
+				String(v2WorkerUnavailableDefinition.retryAfterSeconds),
+			)
+			assert.strictEqual(JSON.parse(v2.body).error.code, v2WorkerUnavailableDefinition.code)
+			const other = yield* event("GET", "/internal/errors/escalation-policy", broken)
+			assert.strictEqual(other.response.status, 504)
+			assert.strictEqual(other.body, "The API worker is temporarily unavailable.")
+		}),
+	)
+
 	it.effect("a graph built on the first request serves the second request with ITS headers", () =>
 		Effect.gen(function* () {
 			// A lazily built graph, exactly as `buildApp` builds it: the first
@@ -452,6 +498,15 @@ describe("the api Worker through alchemy's bridge", () => {
 			)
 			const { server } = yield* event("GET", "/recording", app)
 			assert.strictEqual(exceptionTypeOf(server[0]), "WarehouseQueryError")
+		}),
+	)
+
+	it.effect("refuses oversized share bodies even with repeated slashes or uppercase path segments", () =>
+		Effect.gen(function* () {
+			const { response } = yield* event("POST", "//V2//Share/token-1", notFoundApp, {
+				"content-length": String(SHARE_BODY_MAX_BYTES + 1),
+			})
+			assert.strictEqual(response.status, 413)
 		}),
 	)
 

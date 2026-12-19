@@ -123,6 +123,7 @@ describe("ErrorsService.runTick", () => {
 	})
 
 	const MINUTE = 60_000
+	const DAY = 24 * 60 * MINUTE
 
 	const seedCursor = (
 		processedThroughMs: number,
@@ -185,6 +186,41 @@ describe("ErrorsService.runTick", () => {
 			assert.isFalse(scanned.has(ORG))
 			assert.strictEqual((yield* cursor)?.processedThrough, PARKED_MS)
 		}).pipe(Effect.provide(makeGatingLayer({ scanned })))
+	})
+
+	it.effect("a parked cursor is not rewritten until it trails by a full window", () =>
+		Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedIngestKey(ORG)
+			yield* seedCursor(TICK_MS - 10 * MINUTE)
+
+			yield* errors.runTick
+
+			assert.strictEqual((yield* cursor)?.processedThrough, TICK_MS - 10 * MINUTE)
+		}).pipe(Effect.provide(makeGatingLayer({}))),
+	)
+
+	it.effect("an unobserved idle cursor with no errors behind it is parked unscanned", () => {
+		const scanned = new Set<string>()
+		const firstErrorSql: Array<string> = []
+		return Effect.gen(function* () {
+			const errors = yield* ErrorsService
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedIngestKey(ORG)
+			yield* seedCursor(TICK_MS - 30 * DAY)
+
+			yield* errors.runTick
+
+			assert.isFalse(scanned.has(ORG))
+			assert.strictEqual((yield* cursor)?.processedThrough, PARKED_MS)
+			// A cursor older than the horizon is only checked from the horizon on.
+			assert.lengthOf(firstErrorSql, 1)
+			assert.include(
+				firstErrorSql[0],
+				`Minute >= '${formatWarehouseDateTime(TICK_MS - MINUTE - 6 * 60 * MINUTE)}'`,
+			)
+		}).pipe(Effect.provide(makeGatingLayer({ scanned, firstErrorSql })))
 	})
 
 	it.effect("an unobserved idle cursor resumes at the org's first error and is scanned", () => {

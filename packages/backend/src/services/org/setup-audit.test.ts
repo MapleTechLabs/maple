@@ -733,49 +733,53 @@ describe("PII-01 — secrets in attribute names", () => {
 		expect(check(report, "PII-01").affected[0]?.note).toBe('span; sent by cli on "http.client POST"')
 	})
 
-	it.each([
-		"user.password",
-		"http.request.header.authorization",
-		"api_key",
-		"auth.accessToken",
-		"payment.credit_card",
-		"http.request.header.x-maple-maintenance-token",
-		"cookie",
-		"session.cookie",
-		"http.request.header.cookie",
-		"oauth.client_secret",
-		"credit.card.number",
-		"creditcard_number",
-		"db.password.hash",
-		"user.ssn_last4",
-	])("flags %s", (key) => {
-		const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
-		expect(check(report, "PII-01").status).toBe("fail")
+	it("flags attribute keys that can expose sensitive values", () => {
+		for (const key of [
+			"user.password",
+			"http.request.header.authorization",
+			"api_key",
+			"auth.accessToken",
+			"payment.credit_card",
+			"http.request.header.x-maple-maintenance-token",
+			"cookie",
+			"session.cookie",
+			"http.request.header.cookie",
+			"oauth.client_secret",
+			"credit.card.number",
+			"creditcard_number",
+			"db.password.hash",
+			"user.ssn_last4",
+		]) {
+			const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
+			expect.soft(check(report, "PII-01").status, key).toBe("fail")
+		}
 	})
 
-	it.each([
-		"gen_ai.usage.output_tokens",
-		"gen_ai.usage.input_tokens",
-		"db.query.text",
-		"http.route",
-		"user.id",
-		// Keys that describe a credential rather than hold one.
-		"maple.api_key.id",
-		"cookie_consent",
-		"has_cookie",
-		"maple.api_key.kind",
-		"maple.api_key.last_used_memo_hit",
-		"maple.app.auth.has_token",
-		"maple.device.credential_id",
-		"maple.tinybird.token.scope",
-		"vcs.provider.token_cache",
-		"maple.app.widget.fetch.credential_rejected",
-		"user.password_changed",
-		"auth.password.policy",
-		"maple.app.auth.has_password",
-	])("does not flag %s", (key) => {
-		const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
-		expect(check(report, "PII-01").status).toBe("pass")
+	it("allows usage counters, metadata and other non-sensitive attribute keys", () => {
+		for (const key of [
+			"gen_ai.usage.output_tokens",
+			"gen_ai.usage.input_tokens",
+			"db.query.text",
+			"http.route",
+			"user.id",
+			// Keys that describe a credential rather than hold one.
+			"maple.api_key.id",
+			"cookie_consent",
+			"has_cookie",
+			"maple.api_key.kind",
+			"maple.api_key.last_used_memo_hit",
+			"maple.app.auth.has_token",
+			"maple.device.credential_id",
+			"maple.tinybird.token.scope",
+			"vcs.provider.token_cache",
+			"maple.app.widget.fetch.credential_rejected",
+			"user.password_changed",
+			"auth.password.policy",
+			"maple.app.auth.has_password",
+		]) {
+			const report = telemetry({ attributeKeys: [...healthyWarehouse.attributeKeys, spanKey(key)] })
+			expect.soft(check(report, "PII-01").status, key).toBe("pass")
+		}
 	})
 })
 
@@ -1147,27 +1151,31 @@ describe("quoteSafely", () => {
 		)
 	})
 
-	it.each([
-		["refresh_token=abc123def", "refresh_token=[redacted]"],
-		["auth_token=zz9 ok", "auth_token=[redacted] ok"],
-		["client_secret: hunter2x", "client_secret: [redacted]"],
-		["GET /cb?access_token=ab12cd&x=1", "GET /cb?access_token=[redacted]&x=1"],
-		["Authorization: Basic dXNlcjpw", "Authorization: [redacted]"],
-		["proxy-authorization=Bearer abc", "proxy-authorization=[redacted]"],
-		['{"password":"hunter2"}', '{"password":"[redacted]"}'],
-		["x-api-key: k1 sent", "x-api-key: [redacted] sent"],
-		["db_credentials=u:p", "db_credentials=[redacted]"],
-	])("masks %s", (raw, expected) => {
-		expect(quoteSafely(raw)).toBe(expected)
+	it("redacts credentials in log messages", () => {
+		for (const [raw, expected] of [
+			["refresh_token=abc123def", "refresh_token=[redacted]"],
+			["auth_token=zz9 ok", "auth_token=[redacted] ok"],
+			["client_secret: hunter2x", "client_secret: [redacted]"],
+			["GET /cb?access_token=ab12cd&x=1", "GET /cb?access_token=[redacted]&x=1"],
+			["Authorization: Basic dXNlcjpw", "Authorization: [redacted]"],
+			["proxy-authorization=Bearer abc", "proxy-authorization=[redacted]"],
+			['{"password":"hunter2"}', '{"password":"[redacted]"}'],
+			["x-api-key: k1 sent", "x-api-key: [redacted] sent"],
+			["db_credentials=u:p", "db_credentials=[redacted]"],
+		] as const) {
+			expect.soft(quoteSafely(raw), raw).toBe(expected)
+		}
 	})
 
-	it.each([
-		// Plural `tokens` is a usage count, not a credential.
-		"usage output_tokens=40 input_tokens=12",
-		"tokens used: 40",
-		"secret santa draw finished",
-		"basic auth disabled for /health",
-	])("keeps %s", (raw) => {
-		expect(quoteSafely(raw)).toBe(raw)
+	it("preserves text that resembles a credential without containing one", () => {
+		for (const raw of [
+			// Plural `tokens` is a usage count, not a credential.
+			"usage output_tokens=40 input_tokens=12",
+			"tokens used: 40",
+			"secret santa draw finished",
+			"basic auth disabled for /health",
+		]) {
+			expect.soft(quoteSafely(raw), raw).toBe(raw)
+		}
 	})
 })

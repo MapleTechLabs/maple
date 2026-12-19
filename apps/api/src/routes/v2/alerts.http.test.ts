@@ -2090,6 +2090,66 @@ describe("v2 alerts over HTTP", () => {
 		await harness.dispose()
 	})
 
+	it("serves an older iOS build the acknowledgement source it can decode", async () => {
+		const harness = makeHarness()
+		const session = await harness.bootstrapSession()
+		await createWebhookAndRule(harness, session)
+		await insertOpenIncidents(harness, "default", ["00000000-0000-4000-8000-000000000f01"])
+		const list = await harness.request("GET", "/v2/alerts/incidents?status=open", session)
+		const openId: string = list.body.data[0]?.id ?? ""
+		await harness.request("POST", `/v2/alerts/incidents/${openId}/acknowledge`, session, undefined, {
+			"x-maple-client": "ios",
+		})
+		const olderBuild = { "user-agent": "Maple/7 CFNetwork/3860.100.1 Darwin/25.0.0" }
+
+		await executeSql(
+			harness.testDb,
+			`insert into alert_escalation_runs (
+				id, org_id, incident_id, chain_id, chain_name, severity, steps_json, repeat_count,
+				step_index, pass_index, next_step_at, status, payload_json, steps_sent, created_at, updated_at
+			) values ('00000000-0000-4000-8000-000000000f02', 'default', '00000000-0000-4000-8000-000000000f01',
+				'00000000-0000-4000-8000-0000000000e2', 'Checkout on-call', 'critical', '[]'::jsonb, 0,
+				0, 0, now(), 'acknowledged', '{}'::jsonb, 1, now(), now())`,
+		)
+
+		const toOlderBuild = await harness.request(
+			"GET",
+			`/v2/alerts/incidents/${openId}`,
+			session,
+			undefined,
+			olderBuild,
+		)
+		expect(toOlderBuild.body.acknowledged_via).toBe("api")
+		// Its decoder refuses a key it does not know, so the escalation block is the one it shipped with.
+		expect(toOlderBuild.body.escalation).toMatchObject({ status: "acknowledged" })
+		expect(toOlderBuild.body.escalation).not.toHaveProperty("next_step_people")
+		const listed = await harness.request(
+			"GET",
+			"/v2/alerts/incidents?status=open",
+			session,
+			undefined,
+			olderBuild,
+		)
+		expect(listed.body.data[0].acknowledged_via).toBe("api")
+
+		const toThisBuild = await harness.request(
+			"GET",
+			`/v2/alerts/incidents/${openId}`,
+			session,
+			undefined,
+			{
+				...olderBuild,
+				"x-maple-client": "ios",
+			},
+		)
+		expect(toThisBuild.body.acknowledged_via).toBe("mobile")
+		expect(toThisBuild.body.escalation.next_step_people).toEqual([])
+		const toBrowser = await harness.request("GET", `/v2/alerts/incidents/${openId}`, session)
+		expect(toBrowser.body.acknowledged_via).toBe("mobile")
+
+		await harness.dispose()
+	})
+
 	it("lists what is paging the caller for a widget, and acknowledges within the widget's own scope", async () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey(["alerts:write"])
@@ -2320,6 +2380,42 @@ describe("v2 alerts over HTTP", () => {
 		)
 		expect(resolvedAudit).toHaveLength(1)
 		expect(resolvedAudit[0]?.resourceId).toBe(openId)
+
+		await harness.dispose()
+	})
+
+	it("records an acknowledgement from the mobile app as mobile, and a plain session as web", async () => {
+		const harness = makeHarness()
+		const session = await harness.bootstrapSession()
+		await createWebhookAndRule(harness, session)
+		await insertOpenIncidents(harness, "default", ["00000000-0000-4000-8000-000000000c01"])
+		const list = await harness.request("GET", "/v2/alerts/incidents?status=open", session)
+		const openId: string = list.body.data[0]?.id ?? ""
+
+		const fromPhone = await harness.request(
+			"POST",
+			`/v2/alerts/incidents/${openId}/acknowledge`,
+			session,
+			undefined,
+			{ "x-maple-client": "ios" },
+		)
+		expect(fromPhone.status).toBe(200)
+		expect(fromPhone.body.acknowledged_via).toBe("mobile")
+
+		await harness.request("POST", `/v2/alerts/incidents/${openId}/unacknowledge`, session)
+		const fromBrowser = await harness.request(
+			"POST",
+			`/v2/alerts/incidents/${openId}/acknowledge`,
+			session,
+		)
+		expect(fromBrowser.body.acknowledged_via).toBe("web")
+
+		const events = await harness.request("GET", `/v2/alerts/incidents/${openId}/events`, session)
+		expect(Arr.map(decodeIncidentEvents(events.body).data, (event) => event.source)).toEqual([
+			"mobile",
+			"web",
+			"web",
+		])
 
 		await harness.dispose()
 	})
