@@ -54,7 +54,7 @@ it("reports only names and binding state, suppresses repeats and still applies s
 			id: "checkout.pay",
 			module: new URL("./private.ts", import.meta.url),
 			name: "charge",
-			parameters: ["this", "email", "provider", "accessToken"],
+			parameters: ["this", "email", "ssnNumber", "provider", "accessToken", "ssnLast4"],
 		},
 		{
 			id: "checkout.login",

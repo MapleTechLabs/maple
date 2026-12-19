@@ -25,7 +25,7 @@ const MAX_EVENTS = 100
 const credential =
 	/password|passwd|passphrase|passcode|pwd|token|secret|credential|apikey|accesskey|privatekey|authorization|cookie|sessionid|bearer|jwt/
 const personal =
-	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|ssn$|creditcard|cardnumber|cvv|iban/
+	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|ssn|creditcard|cardnumber|cvv|iban/
 export function sensitiveParameter(name: string) {
 	const key = name.replace(/[_$]/g, "").toLowerCase()
 	return credential.test(key) || personal.test(key)

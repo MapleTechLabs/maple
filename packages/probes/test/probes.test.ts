@@ -192,6 +192,9 @@ it.each([
 	"password",
 	"creditCardNumber",
 	"phoneNumber",
+	"ssnNumber",
+	"ssnLast4",
+	"customer_SSN_last_4",
 ])("never arms an explicitly allowlisted %s parameter", async (name) => {
 	const { runtime, snapshot, enter, finish } = harness(undefined, name)
 	expect(runtime.apply(snapshot)).toBe("unavailable")
