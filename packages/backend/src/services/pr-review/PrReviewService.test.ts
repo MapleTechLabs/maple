@@ -2004,6 +2004,76 @@ describe("PrReviewService.submitReview", () => {
 		},
 	)
 
+	it.effect("falls back to posting a new inline comment when the old thread is truncated", () => {
+		const testDb = createTestDb(trackedDbs)
+		const published: Array<PullRequestReviewPublication> = []
+		const unresolvedThreads: Array<string> = []
+		const liveThreads = { current: [] as ReadonlyArray<PullRequestReviewThread> }
+		const finding = (path: string, line: number, title: string) => ({
+			path,
+			line,
+			category: "correctness" as const,
+			severity: "warn" as const,
+			title,
+			body: "regressed",
+		})
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const database = yield* Database
+
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			yield* reviews.submitReview(
+				orgId,
+				first.reviewId!,
+				new SubmitPrReviewRequest({ report: report([finding("a.ts", 10, "off by one")]) }),
+			)
+			const second = yield* reviews.onPullRequestEvent(
+				orgId,
+				job({ action: "synchronize", headSha: HEAD_2 }),
+			)
+			yield* reviews.submitReview(
+				orgId,
+				second.reviewId!,
+				new SubmitPrReviewRequest({ resolved: ["F1"], report: report([]) }),
+			)
+			liveThreads.current = [
+				{
+					id: "T1",
+					isResolved: true,
+					commentsTruncated: true,
+					comments: [
+						{
+							commentId: "c-0",
+							author: "maple[bot]",
+							body: "F1",
+							thumbsUp: 0,
+							thumbsDown: 0,
+						},
+					],
+				},
+			]
+			const third = yield* reviews.onPullRequestEvent(
+				orgId,
+				job({ action: "synchronize", headSha: HEAD_4 }),
+			)
+			yield* reviews.submitReview(
+				orgId,
+				third.reviewId!,
+				new SubmitPrReviewRequest({ report: report([finding("a.ts", 10, "off by one")]) }),
+			)
+
+			assert.lengthOf(unresolvedThreads, 0)
+			const publication = at(published, 2)
+			assert.lengthOf(publication.comments, 1)
+			assert.include(at(publication.comments, 0).body, "F1 · Warning")
+			const rows = yield* database.execute((db) =>
+				db.run(PG.from(PrReviewFindings).select("handle", "status", "resolvedSha", "commentId")),
+			)
+			assert.deepEqual(rows, [{ handle: "F1", status: "open", resolvedSha: null, commentId: "c-1" }])
+		}).pipe(Effect.provide(layerFor(testDb, { published, liveThreads, unresolvedThreads })))
+	})
+
 	it.effect("keeps findings resolved by a person or dismissed suppressed instead of reopening them", () => {
 		const testDb = createTestDb(trackedDbs)
 		const published: Array<PullRequestReviewPublication> = []

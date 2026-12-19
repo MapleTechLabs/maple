@@ -286,7 +286,13 @@ export const makeReviewProvider = (
 					toReopen,
 					({ previous, finding }) => {
 						const thread = threadForFinding(previous, threads)
-						if (thread === undefined || previous.commentId === null) return Effect.void
+						if (
+							thread === undefined ||
+							previous.commentId === null ||
+							thread.commentsTruncated === true ||
+							thread.comments.length >= 20
+						)
+							return Effect.void
 						return provider.success
 							.unresolveReviewThread(installation, ref, {
 								number: review.number,

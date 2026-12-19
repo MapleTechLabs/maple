@@ -103,9 +103,7 @@ const FindingCard = (h: H, finding: PrReviewFinding, tracked: CodeReviewFinding 
 							FINDING_STATUS_LABELS[tracked.status],
 						),
 			),
-			Typography(h, { size: "sm", weight: "medium", as: "p" }).children(
-				tracked?.title ?? finding.title,
-			),
+			Typography(h, { size: "sm", weight: "medium", as: "p" }).children(finding.title),
 			Typography(h, {
 				size: "xs",
 				tone: "muted",
@@ -115,12 +113,8 @@ const FindingCard = (h: H, finding: PrReviewFinding, tracked: CodeReviewFinding 
 			}).children(
 				finding.path,
 				":",
-				String(tracked?.line ?? finding.line),
-				(tracked === undefined || tracked.line === finding.line) &&
-					(finding.endLine ?? 0) > 0 &&
-					finding.endLine !== finding.line
-					? `-${finding.endLine}`
-					: null,
+				String(finding.line),
+				(finding.endLine ?? 0) > 0 && finding.endLine !== finding.line ? `-${finding.endLine}` : null,
 			),
 			MessageText(h, finding.body, typographyClass({ size: "sm", tone: "muted" })),
 		),

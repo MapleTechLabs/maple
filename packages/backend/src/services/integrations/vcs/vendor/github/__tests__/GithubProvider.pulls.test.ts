@@ -1384,4 +1384,32 @@ describe("GithubProvider unresolving review threads", () => {
 			assert.lengthOf(requests, 2)
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("fails when the reopen reply succeeds but GraphQL rejects unresolving the thread", () => {
+		const requests: Array<string> = []
+		const layer = providerLayer(
+			[
+				tokenResponse(),
+				jsonResponse({
+					id: 901,
+					html_url: "https://github.com/octo/shop/pull/612#discussion_r901",
+				}),
+				jsonResponse({ errors: [{ message: "Could not unresolve thread" }] }),
+			],
+			requests,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const exit = yield* Effect.exit(
+				provider.unresolveReviewThread(INSTALLATION, REPO, {
+					number: 612,
+					threadId: "PRRT_1",
+					commentId: "420",
+					reply: "This problem comes back in `3333333` at `src/a.ts:12`.",
+				}),
+			)
+			assert.isTrue(Exit.isFailure(exit))
+			assert.lengthOf(requests, 3)
+		}).pipe(Effect.provide(layer))
+	})
 })

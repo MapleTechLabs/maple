@@ -190,6 +190,14 @@ describe("settledFindings", () => {
 			comments: [...reopened.comments, reply("Fixed in 9999999")],
 		})
 		assert.strictEqual(settle([resolvedAgain], new Set(["src/other.ts"])), "resolved")
+
+		// A truncated thread may hide a reopen reply or retraction past the 20-comment window.
+		const truncated = thread({
+			isResolved: false,
+			commentsTruncated: true,
+			comments: [BOT_COMMENT, reply("Fixed in 1111111")],
+		})
+		assert.strictEqual(settle([truncated], new Set(["src/other.ts"])), "open")
 	})
 
 	it("judges each clause on its own", () => {

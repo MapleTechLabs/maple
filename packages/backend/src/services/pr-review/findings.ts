@@ -165,6 +165,8 @@ const repliesSinceReopen = (thread: PullRequestReviewThread) => {
 const latestVerdict = (
 	thread: PullRequestReviewThread,
 ): { readonly verdict: ReplyVerdict; readonly author: string } | undefined => {
+	// A truncated thread may hide a later reopen reply or retraction past the fetched window.
+	if (thread.commentsTruncated === true) return undefined
 	const poster = thread.comments[0]?.author
 	return Arr.flatMap(repliesSinceReopen(thread), (reply) => {
 		const verdict = reply.author === poster || reply.isBot === true ? undefined : verdictOf(reply.body)
