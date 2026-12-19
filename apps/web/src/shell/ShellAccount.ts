@@ -84,14 +84,15 @@ export const SelfHostedOrgSwitcher = <M>(h: Html.H<M>, pinned: string | null, tr
 		),
 	)
 
-/** `SearchRow`: the ⌘K entry, the palette's only discoverable way in. */
+/** `SearchRow`: the ⌘K entry, the palette's only discoverable way in. An inset ring, not a border, keeps its
+ * icon, label and ⌘K on the same edges as the nav rows below. */
 export const SearchRow = <M>(h: Html.H<M>, tip: RailTip, onSearch: M) =>
 	SidebarMenu(h).children(
 		SidebarMenuItem(h).children(
 			tip(
 				SidebarMenuButton(h, {
 					className:
-						"border border-sidebar-border bg-background text-muted-foreground hover:bg-background active:bg-background hover:text-foreground active:text-foreground",
+						"inset-ring inset-ring-sidebar-border bg-background text-muted-foreground hover:bg-background active:bg-background hover:text-foreground active:text-foreground",
 					hasTooltip: true,
 				}),
 				"Search",
