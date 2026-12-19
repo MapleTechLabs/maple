@@ -8,10 +8,10 @@ Maple supplies a private tarball. Install it in the service directory with your 
 
 ```sh
 # Bun
-bun add ./maple-dev-probes-0.1.0-pilot.3.tgz
+bun add ./maple-dev-probes-0.1.0-pilot.4.tgz
 
 # Node.js
-npm install ./maple-dev-probes-0.1.0-pilot.3.tgz
+npm install ./maple-dev-probes-0.1.0-pilot.4.tgz
 ```
 
 Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. Keep target modules out of bundles that change function or parameter names.
@@ -86,6 +86,8 @@ export function closeProbes() {
 
 Call `closeProbes()` from the service shutdown handler. The poller requests `GET /v2/probes/config?service=checkout&environment=staging` every five seconds by default. It requires HTTPS except on loopback. A repeated revision returns `stale` and leaves the capture budget intact. Network failures cannot extend the local expiry deadline.
 
+With a global OpenTelemetry tracer provider, each poll and report creates a separate client span under `maple-probes`. The span records the API hostname, HTTP method, fixed endpoint path and response status when available. It excludes query strings, credentials, payloads and exception text. The SDK suppresses automatic tracing of the underlying fetch. Set `traceRequests: false` on the source to disable these background spans without changing capture on application spans.
+
 Discovery is off by default. When enabled, the poller sends a report to `POST /v2/probe_reports` when a revision or binding changes and approximately once a minute while polling succeeds. Each report includes a random instance ID, service, environment, observed revision, target IDs, optional span names, approved parameter names and binding flags. File paths and argument values stay out of reports. Use at most 128 targets with 32 parameters each and keep names within 128 characters. Report failures leave local probe operation intact.
 
 A deployment key authenticates a report for its service and environment. The SDK supplies the instance ID and binding status. Anyone with the same key can report another instance or change its reported state. Treat counts as guidance. Confirm delivery in stored spans and keep reporting credentials limited to trusted processes.
@@ -98,7 +100,7 @@ When existing telemetry leaves a question unanswered, an investigation can inclu
 
 Maple checks for a recent bound target, consistent span mappings, an idle scope and trace evidence from the past 24 hours. An ambiguous root or repeated target span, conflicting mappings or a truncated inventory prevent a suggestion. The affected request and the target must both record an error for an error investigation. A latency comparison needs two non-error requests on opposite sides of a threshold. The change in target duration must account for at least half the request slowdown. These are pilot heuristics. The check cannot establish causation or judge whether every question is worth asking.
 
-The card identifies the missing observation and proposed next actions. Open the linked traces and decide whether the result could change the response to the incident. A proposal alone captures nothing. A person with `ai:act` and `probes:manage` can approve it in the investigation thread. Maple repeats the evidence and binding checks at approval time. The approver needs telemetry read access.
+The card identifies the missing observation and proposed next actions. Open the linked traces and decide whether the result could change the response to the incident. A proposal alone captures nothing. Approval in the investigation thread requires `ai:act`, `ai:ask`, `investigations:run`, `probes:manage`, `probes:read` and unrestricted `telemetry:read`. Probe collection cannot be limited to individual namespaces. Maple repeats the evidence and binding checks at approval time and rechecks access when the follow-up starts or resumes.
 
 Approval authorizes up to five events per process over 60 seconds. The thread checks for a matching stored event about every five seconds, allowing ten extra seconds for late exports. It requests a stop for that revision once the requested event or pair arrives, on cancellation during polling, on verification failure or if the model credit check refuses the turn. If publication returns an error, Maple looks up the approval ID before closing the proposal. If that lookup fails or the worker exits before recording the result, retry the same approval. An existing revision is reused even after expiry. After a chat restart, the session can resume verification without publishing another capture. The local expiry remains in force if the service loses contact.
 

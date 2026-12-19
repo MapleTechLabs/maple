@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
+import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
+import { suppressTracing } from "@opentelemetry/core"
 import type { installProbes } from "./index.ts"
 
 export interface ProbeSource {
@@ -9,6 +11,8 @@ export interface ProbeSource {
 	readonly apiKey: string
 	/** Also send the local allowlist and binding state. Requires probe_reports~SERVICE~ENVIRONMENT:write. */
 	readonly reportTargets?: boolean
+	/** Emit standalone OpenTelemetry client spans for SDK requests. Defaults to true. */
+	readonly traceRequests?: boolean
 	readonly service: string
 	readonly environment: string
 }
@@ -47,6 +51,69 @@ function applyResponse(probes: ReturnType<typeof installProbes>, source: ProbeSo
 	return probes.apply({ ...snapshot, expiresAt: snapshot.expires_at_ms, maxEvents: snapshot.max_events })
 }
 
+// A background request must not inherit application trace context or baggage.
+// Suppress auto-instrumentation of fetch so it cannot add a second, full-URL span.
+const transportContext = suppressTracing(ROOT_CONTEXT)
+
+// A broken application tracer or span processor must not block a stop or
+// turn a successful request into a retry.
+function record<T>(write: () => T): T | undefined {
+	try {
+		return write()
+	} catch {
+		return undefined
+	}
+}
+
+async function request(url: URL, source: ProbeSource, signal: AbortSignal, report?: string) {
+	const method = report === undefined ? "GET" : "POST"
+	const span =
+		source.traceRequests === false
+			? undefined
+			: record(() =>
+					trace.getTracer("maple-probes").startSpan(
+						`${method} ${url.pathname}`,
+						{
+							kind: SpanKind.CLIENT,
+							attributes: { "server.address": url.hostname, "http.request.method": method },
+						},
+						ROOT_CONTEXT,
+					),
+				)
+	let status: number | undefined
+	let completed = false
+	try {
+		const response = await context.with(transportContext, () =>
+			fetch(url, {
+				method,
+				headers: {
+					authorization: `Bearer ${source.apiKey}`,
+					...(report === undefined ? undefined : { "content-type": "application/json" }),
+				},
+				...(report === undefined ? { cache: "no-store" } : { body: report }),
+				redirect: "error",
+				signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+			}),
+		)
+		status = response.status
+		let body: unknown
+		if (response.ok && report === undefined) body = await response.json()
+		else await response.body?.cancel()
+		completed = true
+		return { status, ok: response.ok, body }
+	} finally {
+		// Record only bounded HTTP metadata, never headers, query strings, bodies or error text.
+		if (span) {
+			record(() => {
+				if (status !== undefined) span.setAttribute("http.response.status_code", status)
+			})
+			if ((!completed && !signal.aborted) || (status !== undefined && status >= 400))
+				record(() => span.setStatus({ code: SpanStatusCode.ERROR }))
+			record(() => span.end())
+		}
+	}
+}
+
 type ReportFailure = "report-forbidden" | "report-rejected" | "report-offline"
 
 // Only names and loader state leave the process here. The application owns the OTLP exporter.
@@ -68,14 +135,7 @@ function reporter(url: URL, source: ProbeSource, signal: AbortSignal) {
 		previous = body
 		retryAt = performance.now() + 15_000
 		try {
-			const response = await fetch(endpoint, {
-				method: "POST",
-				headers: { authorization: `Bearer ${source.apiKey}`, "content-type": "application/json" },
-				body,
-				redirect: "error",
-				signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
-			})
-			await response.body?.cancel()
+			const response = await request(endpoint, source, signal, body)
 			if (response.status === 401 || response.status === 403) return "report-forbidden"
 			if (!response.ok) return "report-rejected"
 			retryAt = performance.now() + 60_000
@@ -96,23 +156,16 @@ export async function* poll(
 	const report = source.reportTargets ? reporter(url, source, signal) : undefined
 	while (!signal.aborted) {
 		try {
-			const response = await fetch(url, {
-				headers: { authorization: `Bearer ${source.apiKey}` },
-				cache: "no-store",
-				redirect: "error",
-				signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
-			})
+			const response = await request(url, source, signal)
 			if (response.ok) {
-				const body: unknown = await response.json()
 				if (signal.aborted) return
-				const status = applyResponse(probes, source, body)
+				const status = applyResponse(probes, source, response.body)
 				const failure = report && status !== "invalid" ? await report(probes) : undefined
 				if (signal.aborted) return
 				yield status
 				// Discovery is best effort. Keep the local result visible even if reporting failed.
 				if (failure && !signal.aborted) yield failure
 			} else {
-				await response.body?.cancel()
 				yield response.status === 401 || response.status === 403 ? "forbidden" : "offline"
 			}
 		} catch {

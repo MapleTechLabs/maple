@@ -43,12 +43,13 @@ export function installProbes(targets: readonly Target[]) {
 		// Use the same filtered order for generated arguments, lookup and discovery.
 		const parameters = target.parameters.filter((name) => name !== "this" && !sensitiveParameter(name))
 		if (parameters.length === 0) continue
-		const site = { name: target.name, parameters, slot: hooks.length }
-		hooks.push(undefined)
+		const site = { name: target.name, parameters, slot: hooks.length + bindings.size }
 		sites.push(site)
 		modules.set(url, sites)
 		bindings.set(target.id, { ...site, ...(target.spanName ? { spanName: target.spanName } : undefined) })
 	}
+	// Reserve slots only after the whole allowlist passes validation.
+	for (const _ of bindings) hooks.push(undefined)
 	const bound = new Set<number>()
 	const rewrite = (filename: string, text: string, sites: readonly Site[]) => {
 		const result = instrument(filename, text, sites)

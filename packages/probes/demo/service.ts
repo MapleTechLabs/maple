@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { context } from "@opentelemetry/api"
+import { context, trace, SpanKind } from "@opentelemetry/api"
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace"
 import { poll } from "../src/index.ts"
@@ -9,6 +9,7 @@ import { probes } from "./register.ts"
 const exporter = new InMemorySpanExporter()
 const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
+trace.setGlobalTracerProvider(provider)
 const tracer = provider.getTracer("checkout")
 assert.deepEqual(probes.boundTargets(), ["checkout.charge"])
 async function request(phase: string) {
@@ -48,9 +49,25 @@ try {
 		await request(status)
 		if (status === "stopped") break
 	}
-	assert.equal(exporter.getFinishedSpans().length, 3)
+	await provider.forceFlush()
+	const requests = exporter.getFinishedSpans().filter((span) => span.kind === SpanKind.CLIENT)
+	assert.deepEqual(
+		requests.map((span) => span.name),
+		Array(3).fill(["GET /v2/probes/config", "POST /v2/probe_reports"]).flat(),
+	)
+	for (const span of requests) {
+		assert.equal(span.instrumentationScope.name, "maple-probes")
+		assert.equal(span.parentSpanContext, undefined)
+		assert.deepEqual(span.attributes, {
+			"server.address": "127.0.0.1",
+			"http.request.method": span.name.startsWith("GET") ? "GET" : "POST",
+			"http.response.status_code": 200,
+		})
+	}
+	assert.equal(exporter.getFinishedSpans().length, 9)
 } finally {
 	probes.close()
 	await provider.shutdown()
+	trace.disable()
 	context.disable()
 }

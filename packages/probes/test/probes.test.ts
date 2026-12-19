@@ -5,6 +5,7 @@ import { context, trace } from "@opentelemetry/api"
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace"
 import { afterEach, expect, it, vi } from "vitest"
+import { installProbes, type Target } from "../src/index.ts"
 import { controller, hooks } from "../src/runtime.ts"
 import { instrument } from "../src/transform.ts"
 
@@ -42,6 +43,32 @@ it.each(runtimes)(
 )
 
 const site = { name: "charge", parameters: ["provider"], slot: 0 }
+const target: Target = { ...site, id: "checkout.charge", module: new URL("./checkout.ts", import.meta.url) }
+const invalidTargets: Array<[string, Target[]]> = [
+	["non-file module", [{ ...target, module: new URL("https://example.test/checkout.ts") }]],
+	["invalid ID", [{ ...target, id: "-charge" }]],
+	["oversize ID", [{ ...target, id: "x".repeat(129) }]],
+	["blank span", [{ ...target, spanName: "  " }]],
+	["oversize span", [{ ...target, spanName: "x".repeat(201) }]],
+	["multiline span", [{ ...target, spanName: "checkout\ncharge" }]],
+	["missing parameters", [{ ...target, parameters: [] }]],
+	["too many parameters", [{ ...target, parameters: Array.from({ length: 33 }, (_, i) => "arg" + i) }]],
+	["duplicate parameters", [{ ...target, parameters: ["provider", "provider"] }]],
+	["invalid parameter", [{ ...target, parameters: ["provider-id"] }]],
+	["oversize parameter", [{ ...target, parameters: ["p".repeat(129)] }]],
+	["duplicate ID", [target, { ...target, name: "other" }]],
+	["duplicate function", [target, { ...target, id: "checkout.other" }]],
+]
+it.each(invalidTargets)("rejects %s before reserving any hooks", (_, targets) => {
+	const before = hooks.length
+	expect(() => installProbes(targets)).toThrow("Invalid or duplicate probe target")
+	expect(hooks).toHaveLength(before)
+})
+
+it("limits the number of local targets", () => {
+	expect(() => installProbes(Array(129).fill(target))).toThrow("at most 128")
+})
+
 it("keeps injected names out of source literals", () => {
 	const source = 'function charge(provider) { return "typeof __mapleHooks" }'
 	expect(instrument("payment.js", source, [site])?.source).toContain("const __maple_End=__maple_Hooks[0]")
@@ -148,6 +175,36 @@ it("stops pending calls and rejects delayed updates", async () => {
 	expect(enter("visa")).toBeUndefined()
 	pending?.()
 	expect(await finish()).toEqual([])
+	runtime.close()
+})
+
+it("disarms an active hook and discards an in-flight event on close", async () => {
+	const { runtime, snapshot, enter, finish } = harness()
+	expect(runtime.apply({ ...snapshot, maxEvents: 2 })).toBe("active")
+	const pending = enter("visa")
+	expect(pending).toBeDefined()
+	expect(hooks[0]).toBeDefined()
+	runtime.close()
+	expect(hooks[0]).toBeUndefined()
+	pending?.()
+	expect(enter("mastercard")).toBeUndefined()
+	expect(await finish()).toEqual([])
+})
+
+it("skips a non-recording span without consuming the event budget", async () => {
+	const { runtime, snapshot, enter, finish } = harness()
+	expect(runtime.apply(snapshot)).toBe("active")
+	const sampledOut = trace.wrapSpanContext({
+		traceId: "1".repeat(32),
+		spanId: "2".repeat(16),
+		traceFlags: 0,
+	})
+	const addEvent = vi.spyOn(sampledOut, "addEvent")
+	const pending = context.with(trace.setSpan(context.active(), sampledOut), () => hooks[0]?.("skipped"))
+	expect(pending).toBeUndefined()
+	expect(addEvent).not.toHaveBeenCalled()
+	enter("visa")?.()
+	expect(await finish()).toHaveLength(1)
 	runtime.close()
 })
 

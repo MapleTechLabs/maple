@@ -1,12 +1,13 @@
 import { Array as Arr, Option, String as Str } from "effect"
+import { probeReportScopeSource } from "../probe-label"
 import type { Permission } from "./permissions"
 
 // "~" is outside the service and environment alphabets. Keep both names exact,
 // including case, and retain the standard write suffix for API key consumers.
 export const probeReportScope = (service: string, environment: string) =>
 	`probe_reports~${service}~${environment}:write`
-export const isProbeReportScope = (scope: string) =>
-	/^probe_reports~[a-zA-Z0-9_][\w./:@-]{0,127}~[a-zA-Z0-9_][\w./:@-]{0,127}:write$/u.test(scope)
+const reportScope = new RegExp(`^${probeReportScopeSource}$`, "u")
+export const isProbeReportScope = (scope: string) => reportScope.test(scope)
 
 /**
  * The v2 resource families an API key can be scoped to, and the permission each access needs from

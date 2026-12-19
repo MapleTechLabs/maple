@@ -1,10 +1,11 @@
 import { Array as Arr, Schema } from "effect"
+import { probeLabelLimit, probeLabelPattern } from "../probe-label"
 import { HttpTaggedError } from "./error-policy"
 
 const label = Schema.String.check(
 	Schema.isMinLength(1),
-	Schema.isMaxLength(128),
-	Schema.isPattern(/^[a-zA-Z0-9_][a-zA-Z0-9_./:@-]*$/u),
+	Schema.isMaxLength(probeLabelLimit),
+	Schema.isPattern(probeLabelPattern),
 )
 const positive = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 1, maximum }))
 export const ProbeScope = Schema.Struct({

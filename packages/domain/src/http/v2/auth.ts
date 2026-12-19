@@ -14,6 +14,7 @@ import {
 	isUnmarked,
 	ScopedTelemetry,
 } from "../endpoint-access"
+import { probeReportScopeSource } from "../../probe-label"
 import { type Permission, SCOPED_READ, isProbeReportScope } from "../../policy"
 import {
 	V2InsufficientPermissions,
@@ -88,7 +89,10 @@ export class V2SchemaErrors extends HttpApiMiddleware.Service<V2SchemaErrors>()(
 
 export const V2Scope = Schema.String.check(
 	Schema.isPattern(
-		/^((?!probe_reports:)[a-z][a-z0-9_]*:(read|write)|probe_reports~[a-zA-Z0-9_][\w./:@-]{0,127}~[a-zA-Z0-9_][\w./:@-]{0,127}:write|\*)$/u,
+		new RegExp(
+			String.raw`^((?!probe_reports:)[a-z][a-z0-9_]*:(read|write)|${probeReportScopeSource}|\*)$`,
+			"u",
+		),
 		{
 			description: 'scope like "dashboards:read", "probe_reports~checkout~prod:write", or "*"',
 		},
