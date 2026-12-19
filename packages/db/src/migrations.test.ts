@@ -149,6 +149,43 @@ describe("migrations", () => {
 		// Replays every earlier migration first: under 1s locally, past 5s on a busy CI runner.
 	}, 30_000)
 
+	it("gives rules whose tiers are a JSON null their legacy single tier", async () => {
+		const pg = new PGlite()
+		try {
+			const name = "backfill_json_null_alert_tiers"
+			await pg.exec(readMigrationSqlBefore(name))
+			await pg.exec(`
+				INSERT INTO alert_rules (
+					id, org_id, name, severity, signal_type, comparator, threshold, threshold_upper, window_minutes,
+					consecutive_breaches_required, consecutive_healthy_required,
+					destination_ids_json, thresholds_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by
+				)
+				SELECT id, 'org', id, 'critical', 'error_rate', 'gt', 0.05, NULL, 5, 2, 2,
+				    destinations::jsonb, tiers::jsonb, 'identity', 'skip', now(), now(), 'user', 'user'
+				FROM (VALUES
+					('json-null', '["b","a"]', 'null'),
+					('no-destinations', 'null', 'null'),
+					('tiered', '["a"]', '[{"severity":"warning","value":12}]')
+				) AS rules(id, destinations, tiers);
+			`)
+			const migration = readMigrationSql(name)
+			await pg.exec(migration)
+			await pg.exec(migration)
+			const tiers = await pg.query("SELECT id, thresholds_json FROM alert_rules ORDER BY id")
+			const tier = (destinationIds: ReadonlyArray<string>) => [
+				{ severity: "critical", value: 0.05, upper: null, recoveryValue: null, destinationIds },
+			]
+			expect(tiers.rows).toEqual([
+				{ id: "json-null", thresholds_json: tier(["b", "a"]) },
+				{ id: "no-destinations", thresholds_json: tier([]) },
+				{ id: "tiered", thresholds_json: [{ severity: "warning", value: 12 }] },
+			])
+		} finally {
+			await pg.close()
+		}
+		// Replays every earlier migration first: under 1s locally, past 5s on a busy CI runner.
+	}, 30_000)
+
 	it("requires token runs to finish before defaulting new alert flows to the workflow engine", async () => {
 		const pg = new PGlite()
 		try {
