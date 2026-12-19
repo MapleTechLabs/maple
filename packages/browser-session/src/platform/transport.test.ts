@@ -90,6 +90,32 @@ describe("transport", () => {
 		},
 	)
 
+	describe("replay upload limits", () => {
+		const chunk = { sessionId: "s1", chunkSeq: 0, isCheckpoint: true, eventCount: 1, durationMs: 0 }
+		const post = (seq = 0) =>
+			postSessionBlob(CONFIG, { ...chunk, chunkSeq: seq }, new Uint8Array([0x1f, 0x8b]), true)
+		const headers = { "x-maple-replay-exhausted": "1" }
+
+		it("halts only for the session budget marker on a 413", async () => {
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 413, headers }))
+			expect(await post()).toBe("exhausted")
+			fetchMock.mockResolvedValueOnce(new Response(null, { status: 503, headers }))
+			expect(await post(1)).toBe("retry")
+		})
+
+		it.each([null, "Request body too large", "decompressed replay chunk too large"])(
+			"drops only the rejected request for a 413 without the marker (%s)",
+			async (message) => {
+				const body =
+					message && JSON.stringify({ error: { code: "ingest_payload_too_large", message } })
+				fetchMock.mockResolvedValueOnce(new Response(body, { status: 413 }))
+				expect(await post()).toBe("rejected")
+				expect(await post(1)).toBe("accepted")
+				expect(fetchMock).toHaveBeenCalledTimes(2)
+			},
+		)
+	})
+
 	it("on the way out, sends the rows that fit the keepalive room with keepalive and the rest without", async () => {
 		// Another unload write already holds most of the budget.
 		const release = reserveKeepalive(true, 40 * 1024)

@@ -75,7 +75,7 @@ export const CHART_WIDGETS = {
 /** Converted rows by source rows, so a chart re-rendered over the same answer gets the same array. */
 const primitiveCache = new WeakMap<Rows, ReadonlyArray<Primitive>>()
 
-const primitiveRows = (rows: Rows): ReadonlyArray<Primitive> => {
+export const primitiveRows = (rows: Rows): ReadonlyArray<Primitive> => {
 	const cached = primitiveCache.get(rows)
 	if (cached !== undefined) return cached
 	const converted = toPrimitiveRows(rows)
@@ -89,17 +89,12 @@ const toPrimitiveRows = (rows: Rows): ReadonlyArray<Primitive> =>
 			Arr.flatMap(
 				Rec.toEntries(row),
 				([key, value]): ReadonlyArray<readonly [string, string | number | boolean]> =>
-					typeof value === "string" || typeof value === "boolean"
+					// Keep the bucket but omit missing readings so chart gaps survive.
+					typeof value === "string" ||
+					typeof value === "boolean" ||
+					(typeof value === "number" && Number.isFinite(value))
 						? [[key, value] as const]
-						: // A null or NaN reading is plotted as 0, the key kept in place.
-							typeof value === "number" || value === null
-							? [
-									[
-										key,
-										typeof value === "number" && Number.isFinite(value) ? value : 0,
-									] as const,
-								]
-							: [],
+						: [],
 			),
 		),
 	)
@@ -477,7 +472,7 @@ const headerReadoutOf = (
 	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
 	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
 	const row = scaled[Num.decrement(closedCount)]
-	if (row === undefined) return undefined
+	if (row === undefined || !Arr.some(keys, (key) => row[key] != null)) return undefined
 	const total = Arr.reduce(keys, 0, (sum, key) => Num.sum(sum, asFiniteNumber(row[key])))
 	return formatValueByUnit(total, widget.display.unit)
 }
@@ -510,7 +505,7 @@ export const chartWidgetTile = <M>(
 					: serviceLegend(chartId, data, theme, ctx.timeZone, ctx.nowMs)
 				: category === "bar"
 					? hoistedBarSeries(primitiveRows(data), theme)
-					: hoistedSeries(data, theme)
+					: hoistedSeries(primitiveRows(data), theme)
 	const legendItems =
 		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true
 			? Arr.reverse(rawLegendItems)

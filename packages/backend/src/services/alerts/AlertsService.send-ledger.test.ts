@@ -534,6 +534,86 @@ describe("AlertsService send ledger", () => {
 		}).pipe(Effect.provide(makeLayer(held.testDb, warehouse(), {}, stubEmailService(sent))))
 	})
 
+	// The ticket landed at NOW - 45s after a claim at NOW - 60s. The
+	// displayed close time can disagree with what the sender actually saw.
+	for (const { scenario, resolveIfLate, closedAt, expected, skipped } of [
+		{
+			scenario: "a skipped Linear notification",
+			resolveIfLate: true,
+			closedAt: NOW,
+			skipped: true,
+			expected: 0,
+		},
+		{
+			scenario: "a ticket filed resolved before a clamped close time",
+			resolveIfLate: false,
+			closedAt: NOW,
+			expected: 0,
+		},
+		{
+			scenario: "a ticket filed open before a clock rollback",
+			resolveIfLate: true,
+			closedAt: NOW - 90_000,
+			expected: 1,
+		},
+		{
+			scenario: "an unrecorded send after the close",
+			resolveIfLate: null,
+			closedAt: NOW - 90_000,
+			expected: 0,
+		},
+		{
+			scenario: "an unrecorded send during the close",
+			resolveIfLate: null,
+			closedAt: NOW - 50_000,
+			expected: 1,
+		},
+	]) {
+		it.effect(`repairs Linear deliveries according to the send decision for ${scenario}`, () => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(NOW)
+				const { alerts, orgId, destinationId } = yield* seedPage(testDb)
+				yield* Effect.promise(async () => {
+					await executeSql(
+						testDb,
+						"update alert_destinations set type = 'linear', config_json = '{}'::jsonb where id = $1",
+						[destinationId],
+					)
+					await executeSql(
+						testDb,
+						`update alert_incidents set status = 'resolved', first_triggered_at = to_timestamp($2::float8 / 1000),
+						 resolved_at = to_timestamp($3::float8 / 1000) where id = $1`,
+						[INCIDENT_ID, resolveIfLate === false ? closedAt : NOW - 120_000, closedAt],
+					)
+					await executeSql(
+						testDb,
+						`update alert_delivery_events set status = 'success', attempted_at = to_timestamp($2::float8 / 1000),
+						 updated_at = to_timestamp($3::float8 / 1000), provider_message = $4 where id = $1`,
+						[
+							DELIVERY_ID,
+							NOW - 60_000,
+							NOW - 45_000,
+							skipped ? "Skipped: Opening issues is off in the Linear settings" : null,
+						],
+					)
+				})
+				if (resolveIfLate !== null)
+					yield* recordInLedger(testDb, orgId, destinationId, DELIVERY_KEY, resolveIfLate)
+				yield* alerts.runSchedulerTick()
+				yield* TestClock.setTime(NOW + 60_000)
+				yield* alerts.runSchedulerTick()
+				const resolves = yield* Effect.promise(() =>
+					testDb.pglite.query<{ n: number }>(
+						"select count(distinct delivery_key)::int as n from alert_delivery_events where incident_id = $1 and event_type = 'resolve'",
+						[INCIDENT_ID],
+					),
+				)
+				assert.deepStrictEqual(resolves.rows, [{ n: expected }])
+			}).pipe(Effect.provide(makeLayer(testDb, warehouse())))
+		})
+	}
+
 	it.effect("a recovered late ticket, filed resolved, queues no all-clear", () => {
 		const testDb = createTestDb(trackedDbs)
 		const sent: Array<{ to: string; subject: string; html: string }> = []

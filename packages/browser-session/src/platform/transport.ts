@@ -203,7 +203,12 @@ export async function postToIngest(
 		/** See {@link reserveKeepalive}. */
 		readonly otlp?: boolean | undefined
 	} = {},
-): Promise<{ readonly ok: boolean; readonly status: number; readonly retryAfter: string | null }> {
+): Promise<{
+	readonly ok: boolean
+	readonly status: number
+	readonly retryAfter: string | null
+	readonly exhausted: boolean
+}> {
 	// `length` never exceeds the byte size, so a body already past the budget is
 	// not encoded only to be refused.
 	const release =
@@ -221,7 +226,12 @@ export async function postToIngest(
 		// Nothing reads ingest's body; ending it here is what ends the request.
 		await response.body?.cancel().catch(() => {})
 		// Ingest exposes `Retry-After` to pages (CORS), so a rate limit can set the back-off.
-		return { ok: response.ok, status: response.status, retryAfter: response.headers.get("retry-after") }
+		return {
+			ok: response.ok,
+			status: response.status,
+			retryAfter: response.headers.get("retry-after"),
+			exhausted: response.headers.get("x-maple-replay-exhausted") === "1",
+		}
 	} finally {
 		release?.()
 	}
@@ -315,10 +325,13 @@ export function gzipStored(bytes: Uint8Array): Uint8Array {
  */
 export type PostOutcome = "accepted" | "retry" | "refused" | "rejected" | "failed"
 
-function outcomeOf(status: number): Exclude<PostOutcome, "failed"> {
+function outcomeOf(config: IngestConfig, url: string, status: number): Exclude<PostOutcome, "failed"> {
 	if (status >= 200 && status < 300) return "accepted"
 	if (status === 429 || status >= 500) return "retry"
-	if (status === 401 || status === 402 || status === 403 || status === 404) return "refused"
+	if (status >= 401 && status <= 404) {
+		refuse(config, url, status)
+		return "refused"
+	}
 	return "rejected"
 }
 
@@ -366,9 +379,7 @@ async function postNdjson(
 			body,
 			keepalive,
 		)
-		const outcome = outcomeOf(response.status)
-		if (outcome === "refused") refuse(config, url, response.status)
-		return outcome
+		return outcomeOf(config, url, response.status)
 	} catch (error) {
 		warnDropped(what, error)
 		return "failed"
@@ -478,15 +489,11 @@ export interface ChunkMeta {
 }
 
 /**
- * How ingest answered a chunk upload. `"exhausted"` is the 413 ingest returns
- * once a session has hit its recorded-size ceiling; every later chunk of that
- * session gets the same answer, so the recorder must stop uploading rather than
- * pay for a rejected POST every flush for the rest of the page's life. The
- * others are as for {@link PostOutcome}.
+ * Only an explicit session budget refusal is `"exhausted"`. An oversized
+ * request is `"rejected"` and later chunks may still fit. Other responses
+ * follow {@link PostOutcome}.
  */
 export type BlobPostOutcome = "accepted" | "retry" | "refused" | "rejected" | "exhausted" | "failed"
-
-const SESSION_EXHAUSTED_STATUS = 413
 
 /** POST a gzipped rrweb event chunk. */
 export async function postSessionBlob(
@@ -512,10 +519,8 @@ export async function postSessionBlob(
 			gzipped,
 			keepalive,
 		)
-		if (response.status === SESSION_EXHAUSTED_STATUS) return "exhausted"
-		const outcome = outcomeOf(response.status)
-		if (outcome === "refused") refuse(config, url, response.status)
-		return outcome
+		if (response.status === 413 && response.exhausted) return "exhausted"
+		return outcomeOf(config, url, response.status)
 	} catch (error) {
 		// Best-effort.
 		warnDropped("blob PUT", error)

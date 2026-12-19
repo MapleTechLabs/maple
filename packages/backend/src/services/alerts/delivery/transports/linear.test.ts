@@ -97,6 +97,7 @@ const fakeLinear = (
 		taken?: ReadonlyArray<string>
 		/** Ids another delivery creates first: the create answers "already exists" and the issue is there. */
 		raced?: ReadonlyArray<string>
+		firstComment?: "failed" | "response lost" | "unsuccessful"
 		/** Switches turned off in the org's Linear settings. */
 		off?: Partial<Record<keyof LinearFeatureSwitches, false>>
 	} = {},
@@ -104,6 +105,8 @@ const fakeLinear = (
 	const issues = new Map(Arr.map(seed.issues ?? [], (issue) => [issue.id, issue]))
 	const threads = new Map(Arr.map(seed.threads ?? [], (thread) => [thread.threadKey, thread]))
 	const calls: Call[] = []
+	const comments = new Set<string>()
+	let firstComment = seed.firstComment
 	const answer = (name: string, variables: Record<string, unknown>): object | null => {
 		switch (name) {
 			case "MapleIssue": {
@@ -145,15 +148,30 @@ const fakeLinear = (
 				issues.set(issue.id, issue)
 				return { issueCreate: { success: true, issue } }
 			}
+			case "MapleComment":
+				return { commentCreate: { success: true } }
 			default:
 				return {}
 		}
 	}
 	const port: LinearDeliveryPort = {
-		request: (_orgId, operation, schema) =>
+		request: (_orgId, operation, schema, options) =>
 			Effect.gen(function* () {
 				calls.push({ name: operation.name, variables: operation.variables })
-				const data = answer(operation.name, operation.variables)
+				const failure = operation.name === "MapleComment" ? firstComment : undefined
+				if (operation.name === "MapleComment") {
+					firstComment = undefined
+					const input = operation.variables.input
+					const id = isRecord(input) ? String(input.id) : ""
+					if (comments.has(id) && options?.duplicateIsSuccess) return null
+					if (failure === undefined || failure === "response lost") comments.add(id)
+					if (failure === "failed" || failure === "response lost")
+						return yield* new AlertDeliveryError({ message: failure, destinationType: "linear" })
+				}
+				const data =
+					failure === "unsuccessful"
+						? { commentCreate: { success: false } }
+						: answer(operation.name, operation.variables)
 				if (data === null) return null
 				return yield* Schema.decodeEffect(schema)(data).pipe(
 					Effect.mapError(
@@ -180,7 +198,7 @@ const fakeLinear = (
 			sendEmail: () => Effect.die("unexpected email"),
 			postChatAlert: () => Effect.die("unexpected chat post"),
 		})
-	return { send, calls, threads, issues }
+	return { send, calls, threads, issues, comments }
 }
 
 const names = (calls: ReadonlyArray<Call>) => Arr.map(calls, (call) => call.name)
@@ -214,6 +232,67 @@ const issue = (overrides: Partial<IssueFixture> = {}): IssueFixture => ({
 	state: { type: "started" },
 	team: { id: "team_1" },
 	...overrides,
+})
+
+describe("Linear resolution retries", () => {
+	for (const firstComment of ["failed", "response lost", "unsuccessful"] as const) {
+		it.effect(`retries a late trigger on the same issue after a comment failure (${firstComment})`, () =>
+			Effect.gen(function* () {
+				const linear = fakeLinear({ firstComment })
+				const late = inputFor({ incidentStatus: "resolved" })
+				yield* Effect.flip(linear.send(late))
+				const retry = yield* linear.send(late)
+				assert.strictEqual(retry.providerMessage, "Opened Linear issue ENG-1")
+				assert.strictEqual(linear.threads.get("rule_1:checkout")?.linearIdentifier, "ENG-1")
+				yield* linear.send(late)
+				assert.lengthOf(
+					Arr.filter(linear.calls, (op) => op.name === "MapleIssueCreate"),
+					1,
+				)
+				const attempts = Arr.filter(linear.calls, (op) => op.name === "MapleComment")
+				assert.lengthOf(attempts, 2)
+				assert.deepStrictEqual(attempts[0]?.variables, attempts[1]?.variables)
+				assert.strictEqual(linear.comments.size, 1)
+			}),
+		)
+	}
+
+	it.effect("only links and marks a fallback issue once for a late trigger", () =>
+		Effect.gen(function* () {
+			const held = linearEntityId("issue", DESTINATION_ID, "team_1", "inc_1", "")
+			const linear = fakeLinear({ taken: [held] })
+			yield* linear.send(inputFor({ incidentStatus: "resolved" }))
+			assert.lengthOf(
+				Arr.filter(linear.calls, (op) => op.name === "MapleIssueLink"),
+				1,
+			)
+			assert.lengthOf(
+				Arr.filter(linear.calls, (op) => op.name === "MapleComment"),
+				1,
+			)
+		}),
+	)
+
+	it.effect("keeps an orphan eligible for a late trigger if a resolve failed to comment", () =>
+		Effect.gen(function* () {
+			const id = linearEntityId("issue", DESTINATION_ID, "team_1", "inc_1", "")
+			const linear = fakeLinear({ issues: [issue({ id })], firstComment: "failed" })
+			yield* Effect.flip(
+				linear.send(
+					inputFor({
+						eventType: "resolve",
+						incidentStatus: "resolved",
+						deliveryKey: "resolve_1",
+					}),
+				),
+			)
+			assert.strictEqual(linear.threads.size, 0)
+			yield* linear.send(inputFor({ incidentStatus: "resolved" }))
+			assert.notInclude(names(linear.calls), "MapleIssueCreate")
+			assert.strictEqual(linear.threads.get("rule_1:checkout")?.linearIssueId, id)
+			assert.strictEqual(linear.comments.size, 1)
+		}),
+	)
 })
 
 describe("linear transport", () => {
