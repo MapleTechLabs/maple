@@ -1,4 +1,4 @@
-import { afterEach, assert, beforeAll, describe, it } from "@effect/vitest"
+import { assert, beforeAll, describe, it } from "@effect/vitest"
 import {
 	Array as Arr,
 	ConfigProvider,
@@ -17,13 +17,7 @@ import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { GcpConnectorId, GcpProjectId, OrgId } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	insertTestSource,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, insertTestSource, type TestDb } from "@maple/backend/testing/test-pglite"
 import { GcpConnectorService, type GcpConnectorServiceApi } from "../integrations/GcpConnectorService"
 import { GooglePushTokens, PushTokenRejected } from "../integrations/gcp/security-push"
 import { CloudSecurityStore } from "./CloudSecurityStore"
@@ -39,8 +33,7 @@ const READER = "maple-0d3c6f1e6b8f4e6b9a1e2f4c@acme-prod.iam.gserviceaccount.com
 const GOOD_TOKEN = "good-token"
 const OTHER_ACCOUNT_TOKEN = "other-account-token"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 let encodedKey = ""
 beforeAll(async () => {
@@ -213,40 +206,38 @@ const rows = (testDb: TestDb) =>
 			.then((result) => result.rows),
 	)
 
-describe("readSccFinding", () => {
-	it("maps an SCC finding to the stored shape", () => {
-		const read = Option.getOrUndefined(readSccFinding(sccResult("a", { mute: "MUTED" }), PROJECT, NOW))
-		assert.deepInclude(read?.finding, {
-			findingId: "projects/123456789012/sources/42/locations/global/findings/a",
-			type: "MISCONFIGURATION/PUBLIC_BUCKET_ACL",
-			title: "Public bucket ACL",
-			severity: "high",
-			status: "archived",
-			resourceType: "google.cloud.storage.Bucket",
-			resourceId: "//storage.googleapis.com/acme-public-assets",
-			resourceName: "acme-public-assets",
-		})
-		assert.strictEqual(read?.accountId, "acme-prod")
-		assert.strictEqual(read?.region, "global")
+it("readSccFinding", () => {
+	// maps an SCC finding to the stored shape
+	const read = Option.getOrUndefined(readSccFinding(sccResult("a", { mute: "MUTED" }), PROJECT, NOW))
+	assert.deepInclude(read?.finding, {
+		findingId: "projects/123456789012/sources/42/locations/global/findings/a",
+		type: "MISCONFIGURATION/PUBLIC_BUCKET_ACL",
+		title: "Public bucket ACL",
+		severity: "high",
+		status: "archived",
+		resourceType: "google.cloud.storage.Bucket",
+		resourceId: "//storage.googleapis.com/acme-public-assets",
+		resourceName: "acme-public-assets",
 	})
+	assert.strictEqual(read?.accountId, "acme-prod")
+	assert.strictEqual(read?.region, "global")
 
-	it("closes an inactive finding, and keeps anything without a name out", () => {
-		assert.strictEqual(
-			Option.getOrUndefined(readSccFinding(sccResult("b", { state: "INACTIVE" }), PROJECT, NOW))
-				?.finding.status,
-			"resolved",
-		)
-		assert.isTrue(Option.isNone(readSccFinding({ finding: { category: "X" } }, PROJECT, NOW)))
-	})
+	// closes an inactive finding, and keeps anything without a name out
+	assert.strictEqual(
+		Option.getOrUndefined(readSccFinding(sccResult("b", { state: "INACTIVE" }), PROJECT, NOW))?.finding
+			.status,
+		"resolved",
+	)
+	assert.isTrue(Option.isNone(readSccFinding({ finding: { category: "X" } }, PROJECT, NOW)))
 
-	it("titles categories in sentence case and keeps acronyms", () => {
-		assert.deepStrictEqual(
-			Arr.map(["OPEN_FIREWALL", "MFA_NOT_ENFORCED", "SQL_NO_ROOT_PASSWORD"], sccTitle),
-			["Open firewall", "MFA not enforced", "SQL no root password"],
-		)
-		// Event Threat Detection's categories are titles already.
-		assert.strictEqual(sccTitle("Persistence: IAM Anomalous Grant"), "Persistence: IAM Anomalous Grant")
-	})
+	// titles categories in sentence case and keeps acronyms
+	assert.deepStrictEqual(Arr.map(["OPEN_FIREWALL", "MFA_NOT_ENFORCED", "SQL_NO_ROOT_PASSWORD"], sccTitle), [
+		"Open firewall",
+		"MFA not enforced",
+		"SQL no root password",
+	])
+	// Event Threat Detection's categories are titles already.
+	assert.strictEqual(sccTitle("Persistence: IAM Anomalous Grant"), "Persistence: IAM Anomalous Grant")
 })
 
 describe("sccFeedDue", () => {
@@ -270,7 +261,7 @@ describe("GcpSecurityFindingsService", () => {
 	it.effect(
 		"lists the scope's active findings as the reader, then closes what a later listing misses",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Calls = { impersonated: [], listed: [] }
 			let page = [sccResult("a"), sccResult("b", { severity: "CRITICAL", category: "OPEN_FIREWALL" })]
 			const fetch = stubFetch(calls, () => json({ listFindingsResults: page }))
@@ -314,7 +305,7 @@ describe("GcpSecurityFindingsService", () => {
 	)
 
 	it.effect("retries a pushed feed on the next tick when cleanup fails", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Calls = { impersonated: [], listed: [] }
 		const fetch = stubFetch(calls, () => json({}))
 		return Effect.gen(function* () {
@@ -343,7 +334,7 @@ describe("GcpSecurityFindingsService", () => {
 	})
 
 	it.effect("records a refused read as denied and stores nothing", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Calls = { impersonated: [], listed: [] }
 		const fetch = stubFetch(calls, () =>
 			json({ error: { code: 403, status: "PERMISSION_DENIED", message: "no" } }, 403),
@@ -368,7 +359,7 @@ describe("GcpSecurityFindingsService", () => {
 		[200, true],
 		[403, true],
 	] as const)("drops a late SCC %i after disabling security (re-enabled %s)", ([status, reenable]) => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Calls = { impersonated: [], listed: [] }
 		const pending = Deferred.makeUnsafe<(response: Response) => void>()
 		const fetch = stubFetch(calls, () =>
@@ -408,7 +399,7 @@ describe("GcpSecurityFindingsService", () => {
 	})
 
 	it.effect("leaves connectors with security off alone", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Calls = { impersonated: [], listed: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
@@ -436,7 +427,7 @@ describe("GcpSecurityEventsService", () => {
 	it.effect(
 		"stores a pushed finding once the poller has read the location, and marks the feed pushed",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Calls = { impersonated: [], listed: [] }
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(NOW)
@@ -473,7 +464,7 @@ describe("GcpSecurityEventsService", () => {
 	it.effect.each([[false], [true]] as const)(
 		"drops an in-flight push after disabling security (re-enabled %s)",
 		([reenable]) => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const calls: Calls = { impersonated: [], listed: [] }
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(NOW)
@@ -505,7 +496,7 @@ describe("GcpSecurityEventsService", () => {
 	)
 
 	it.effect("refuses a bad token, an unknown connector and a body that is not JSON", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Calls = { impersonated: [], listed: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
@@ -541,7 +532,7 @@ describe("GcpSecurityEventsService", () => {
 	})
 
 	it.effect("acknowledges but drops a push for a connector whose security is off", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Calls = { impersonated: [], listed: [] }
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)

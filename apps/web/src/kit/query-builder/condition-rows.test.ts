@@ -25,66 +25,64 @@ const row = (key: string, operator: ConditionRow["operator"], values: ReadonlyAr
 	values,
 })
 
-describe("parseConditionRows", () => {
-	test("parses supported expressions as condition rows", () => {
-		for (const [whereClause, expected] of [
-			["", []],
-			['service.name = "checkout"', [{ key: "service.name", operator: "=", values: ["checkout"] }]],
+test("parseConditionRows", () => {
+	// parses supported expressions as condition rows
+	for (const [whereClause, expected] of [
+		["", []],
+		['service.name = "checkout"', [{ key: "service.name", operator: "=", values: ["checkout"] }]],
+		[
+			'(attr.http.route = "/cart" OR attr.http.route = "/pay")',
+			[{ key: "attr.http.route", operator: "=", values: ["/cart", "/pay"] }],
+		],
+		// A group of one is a plain clause, on any field.
+		['(service.name = "checkout")', [{ key: "service.name", operator: "=", values: ["checkout"] }]],
+		// AND-ed excludes are one row on any field: every source applies them.
+		[
+			'service.name != "a" AND service.name != "b"',
+			[{ key: "service.name", operator: "!=", values: ["a", "b"] }],
+		],
+		["attr.http.route exists", [{ key: "attr.http.route", operator: "exists", values: [] }]],
+		["resource.host.name !exists", [{ key: "resource.host.name", operator: "!exists", values: [] }]],
+		[
+			"attr.http.response.status_code >= 500",
+			[{ key: "attr.http.response.status_code", operator: ">=", values: ["500"] }],
+		],
+		// Aliases read as their canonical key.
+		[
+			"service = checkout AND env = prod",
 			[
-				'(attr.http.route = "/cart" OR attr.http.route = "/pay")',
-				[{ key: "attr.http.route", operator: "=", values: ["/cart", "/pay"] }],
+				{ key: "service.name", operator: "=", values: ["checkout"] },
+				{ key: "deployment.environment", operator: "=", values: ["prod"] },
 			],
-			// A group of one is a plain clause, on any field.
-			['(service.name = "checkout")', [{ key: "service.name", operator: "=", values: ["checkout"] }]],
-			// AND-ed excludes are one row on any field: every source applies them.
-			[
-				'service.name != "a" AND service.name != "b"',
-				[{ key: "service.name", operator: "!=", values: ["a", "b"] }],
-			],
-			["attr.http.route exists", [{ key: "attr.http.route", operator: "exists", values: [] }]],
-			["resource.host.name !exists", [{ key: "resource.host.name", operator: "!exists", values: [] }]],
-			[
-				"attr.http.response.status_code >= 500",
-				[{ key: "attr.http.response.status_code", operator: ">=", values: ["500"] }],
-			],
-			// Aliases read as their canonical key.
-			[
-				"service = checkout AND env = prod",
-				[
-					{ key: "service.name", operator: "=", values: ["checkout"] },
-					{ key: "deployment.environment", operator: "=", values: ["prod"] },
-				],
-			],
-			// Negations of one key fold into one row.
-			[
-				'severity != "DEBUG" AND severity != "TRACE"',
-				[{ key: "severity", operator: "!=", values: ["DEBUG", "TRACE"] }],
-			],
-			// Attribute keys keep their case.
-			["attr.userId = 'u_1'", [{ key: "attr.userId", operator: "=", values: ["u_1"] }]],
-			['body contains "timed out"', [{ key: "body", operator: "contains", values: ["timed out"] }]],
-		] as const) {
-			expect(rowsOf(whereClause), whereClause).toEqual(Option.some(expected))
-		}
-	})
+		],
+		// Negations of one key fold into one row.
+		[
+			'severity != "DEBUG" AND severity != "TRACE"',
+			[{ key: "severity", operator: "!=", values: ["DEBUG", "TRACE"] }],
+		],
+		// Attribute keys keep their case.
+		["attr.userId = 'u_1'", [{ key: "attr.userId", operator: "=", values: ["u_1"] }]],
+		['body contains "timed out"', [{ key: "body", operator: "contains", values: ["timed out"] }]],
+	] as const) {
+		expect.soft(rowsOf(whereClause), whereClause).toEqual(Option.some(expected))
+	}
 
-	test("leaves unsupported expressions in text mode", () => {
-		for (const whereClause of [
-			// Not the grammar at all.
-			"service.name ~ checkout",
-			'service.name = "unclosed',
-			// OR groups a row cannot show: mixed keys, mixed or negated operators, a named field, nesting.
-			'(service.name = "a" OR span.name = "b")',
-			'(service.name = "a" OR service.name = "b")',
-			'(service.name = "a" OR service.name contains "b")',
-			'(service.name != "a" OR service.name != "b")',
-			'(service.name = "a" OR (span.name = "b"))',
-			// A group without orGroups support in a row: AND inside parentheses.
-			'(service.name = "a" AND span.name = "b")',
-		]) {
-			expect(Option.isNone(parseConditionRows(whereClause, "traces")), whereClause).toBe(true)
-		}
-	})
+	// leaves unsupported expressions in text mode
+	for (const whereClause of [
+		// Not the grammar at all.
+		"service.name ~ checkout",
+		'service.name = "unclosed',
+		// OR groups a row cannot show: mixed keys, mixed or negated operators, a named field, nesting.
+		'(service.name = "a" OR span.name = "b")',
+		'(service.name = "a" OR service.name = "b")',
+		'(service.name = "a" OR service.name contains "b")',
+		'(service.name != "a" OR service.name != "b")',
+		'(service.name = "a" OR (span.name = "b"))',
+		// A group without orGroups support in a row: AND inside parentheses.
+		'(service.name = "a" AND span.name = "b")',
+	]) {
+		expect.soft(Option.isNone(parseConditionRows(whereClause, "traces")), whereClause).toBe(true)
+	}
 })
 
 describe("printConditionRows", () => {
@@ -201,30 +199,28 @@ describe("unshowableReasonOf", () => {
 describe("OR groups by source", () => {
 	const twoValues = (key: string) => `(${key} = "a" OR ${key} = "b")`
 
-	test("combines supported OR filters into one row", () => {
+	test("combines supported OR filters into one row and leaves unsupported OR filters in text mode", () => {
 		for (const [dataSource, key] of [
 			["traces", "db.system"],
 			["logs", "resource.host.name"],
 			["metrics", "attr.state"],
 		] as const) {
-			expect(rowsOf(twoValues(key), dataSource), dataSource).toEqual(
-				Option.some([{ key, operator: "=", values: ["a", "b"] }]),
-			)
-			expect(unshowableReasonOf(twoValues(key), dataSource), dataSource).toEqual(Option.none())
+			expect
+				.soft(rowsOf(twoValues(key), dataSource), dataSource)
+				.toEqual(Option.some([{ key, operator: "=", values: ["a", "b"] }]))
+			expect.soft(unshowableReasonOf(twoValues(key), dataSource), dataSource).toEqual(Option.none())
 		}
-	})
 
-	test("leaves unsupported OR filters in text mode", () => {
 		for (const [dataSource, key] of [
 			["traces", "service.name"],
 			["logs", "db.system"],
 			["metrics", "service.name"],
 			["product_events", "attr.plan"],
 		] as const) {
-			expect(rowsOf(twoValues(key), dataSource), dataSource).toEqual(Option.none())
-			expect(unshowableReasonOf(twoValues(key), dataSource), dataSource).toEqual(
-				Option.some("orNotApplied"),
-			)
+			expect.soft(rowsOf(twoValues(key), dataSource), dataSource).toEqual(Option.none())
+			expect
+				.soft(unshowableReasonOf(twoValues(key), dataSource), dataSource)
+				.toEqual(Option.some("orNotApplied"))
 		}
 	})
 })

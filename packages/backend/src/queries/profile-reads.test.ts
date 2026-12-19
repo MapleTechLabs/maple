@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import {
 	ProfileSampleTypesRequest,
 	ProfileStacksRequest,
@@ -106,9 +106,10 @@ const limitOf = (sql: string): number =>
 		onSome: (match) => Number(match[1]),
 	})
 
-describe("makeProfileReads.sampleTypes", () => {
-	it.effect("reads the service's sample types inside the caller's org", () =>
-		Effect.gen(function* () {
+it.effect("makeProfileReads.sampleTypes", () =>
+	Effect.gen(function* () {
+		{
+			// reads the service's sample types inside the caller's org
 			const { warehouse, statements } = makeWarehouse(() =>
 				Effect.succeed([
 					{
@@ -128,11 +129,9 @@ describe("makeProfileReads.sampleTypes", () => {
 			expect(statements).toHaveLength(1)
 			expect(statements[0]).toContain("OrgId = 'org_profile_reads'")
 			expect(statements[0]).toContain("ServiceName = 'checkout-api'")
-		}),
-	)
-
-	it.effect("refuses a read that names neither a service nor a trace's spans", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a read that names neither a service nor a trace's spans
 			const { warehouse, statements } = makeWarehouse(() => Effect.succeed([]))
 			const reads = makeProfileReads({ warehouse, queryEngine })
 			const orgWide = yield* Effect.flip(
@@ -153,13 +152,14 @@ describe("makeProfileReads.sampleTypes", () => {
 			)
 			expect(traceOnly._tag).toBe("@maple/http/errors/QueryEngineValidationError")
 			expect(statements).toEqual([])
-		}),
-	)
-})
+		}
+	}),
+)
 
-describe("makeProfileReads.stacks", () => {
-	it.effect("bounds the read in rows and bytes, and says when the cap cut stacks off", () =>
-		Effect.gen(function* () {
+it.effect("makeProfileReads.stacks", () =>
+	Effect.gen(function* () {
+		{
+			// bounds the read in rows and bytes, and says when the cap cut stacks off
 			const { warehouse, bounded } = makeWarehouse(() =>
 				Effect.succeed([stackRow(0, 7000), stackRow(1, 7000)]),
 			)
@@ -178,11 +178,9 @@ describe("makeProfileReads.stacks", () => {
 			])
 			expect(limitOf(bounded[0]?.sql ?? "")).toBe(CH.PROFILE_STACKS_CAP)
 			expect(bounded[0]?.sql).toContain("OrgId = 'org_profile_reads'")
-		}),
-	)
-
-	it.effect("scopes a span read to the trace and the named spans", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// scopes a span read to the trace and the named spans
 			const { warehouse, bounded } = makeWarehouse(() => Effect.succeed([stackRow(0, 1)]))
 			const read = yield* makeProfileReads({ warehouse, queryEngine }).stacks(tenant, spanStacks)
 			expect(read.truncated).toBe(false)
@@ -191,17 +189,15 @@ describe("makeProfileReads.stacks", () => {
 			expect(sql).toContain("TraceId = '7f3a4b5c6d7e8f901234567890abcdef'")
 			expect(sql).toContain("'aaaaaaaaaaaaaaaa'")
 			expect(sql).toContain("'bbbbbbbbbbbbbbbb'")
-		}),
-	)
-
-	it.effect("refuses stacks that are over the ceiling even at the smaller cap", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses stacks that are over the ceiling even at the smaller cap
 			const { warehouse, bounded } = makeWarehouse(() => Effect.fail(overBytes))
 			const error = yield* Effect.flip(
 				makeProfileReads({ warehouse, queryEngine }).stacks(tenant, serviceStacks),
 			)
 			expect(error._tag).toBe("@maple/http/errors/QueryEngineValidationError")
 			expect(bounded).toHaveLength(2)
-		}),
-	)
-})
+		}
+	}),
+)

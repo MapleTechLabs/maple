@@ -17,8 +17,9 @@ import {
 } from "./pr-review-rules"
 import { Array as Arr, String as Str } from "effect"
 
-describe("normalizePrReviewSubmission", () => {
-	it("keeps key changes and checks as trimmed bullets, however the list arrived", () => {
+it("normalizePrReviewSubmission", () => {
+	{
+		// keeps key changes and checks as trimmed bullets, however the list arrived
 		const { report } = normalizePrReviewSubmission({
 			verdict: "clean",
 			summary: "Adds a retry.",
@@ -30,9 +31,9 @@ describe("normalizePrReviewSubmission", () => {
 		const bare = normalizePrReviewSubmission({ verdict: "clean", summary: "x", keyChanges: [] }).report
 		assert.isUndefined(bare.keyChanges)
 		assert.isUndefined(bare.checked)
-	})
-
-	it("reads a list the model sent as its JSON text", () => {
+	}
+	{
+		// reads a list the model sent as its JSON text
 		// glm-5.3-flash sent `findings` as a string in prod; a strict decode ended the review early.
 		const { report } = normalizePrReviewSubmission({
 			findings: JSON.stringify([{ path: "src/a.ts", line: 3, title: "kept" }]),
@@ -48,9 +49,9 @@ describe("normalizePrReviewSubmission", () => {
 			"F2",
 		])
 		assert.equal(normalizePrReviewSubmission({ findings: "not json" }).report.findings.length, 0)
-	})
-
-	it("takes the earlier findings the reviewer dismissed, each with its reason", () => {
+	}
+	{
+		// takes the earlier findings the reviewer dismissed, each with its reason
 		const { dismissed } = normalizePrReviewSubmission({
 			dismissed: [
 				{ handle: "f1", reason: "It is a boolean, the reply was right." },
@@ -64,9 +65,9 @@ describe("normalizePrReviewSubmission", () => {
 			normalizePrReviewSubmission({ dismissed: '[{"handle":"F3","reason":"an enum"}]' }).dismissed,
 			[{ handle: "F3", reason: "an enum" }],
 		)
-	})
-
-	it("keeps where a credential finding says its value comes from", () => {
+	}
+	{
+		// keeps where a credential finding says its value comes from
 		const { report } = normalizePrReviewSubmission({
 			findings: [
 				{
@@ -82,9 +83,9 @@ describe("normalizePrReviewSubmission", () => {
 			],
 		})
 		assert.equal(report.findings[0]?.source, "src/auth.ts:42 `const token = req.headers.authorization`")
-	})
-
-	it("keeps a long source whole, so a citation past 200 characters survives", () => {
+	}
+	{
+		// keeps a long source whole, so a citation past 200 characters survives
 		const source = `${Str.repeat(30)("Context. ")}src/auth.ts:42 \`const token = req.headers.authorization\``
 		const { report } = normalizePrReviewSubmission({
 			findings: [
@@ -101,7 +102,7 @@ describe("normalizePrReviewSubmission", () => {
 			],
 		})
 		assert.equal(report.findings[0]?.source, source)
-	})
+	}
 })
 
 describe("scorePrReview", () => {
@@ -198,9 +199,8 @@ describe("confidencePrReview", () => {
 		// Many ordinary defects still never read red without a danger.
 		const many = Array.from({ length: 6 }, () => finding("warn"))
 		assert.equal(score(many, { tests: "missing", risk: "high" }), 5)
-	})
 
-	it("caps on a critical, a security warning or an early end, and says why", () => {
+		// caps on a critical, a security warning or an early end, and says why
 		const one = confidencePrReview(reportWith([finding("critical")], { tests: "covered", risk: "low" }))
 		assert.equal(one?.confidence, 4)
 		assert.equal(one?.reason, "Held at 4 because a critical finding is open.")
@@ -217,23 +217,21 @@ describe("confidencePrReview", () => {
 	})
 })
 
-describe("normalizePrReviewFinding", () => {
-	it("posts one finding as submit_review would, and refuses one it cannot anchor", () => {
-		assert.equal(normalizePrReviewFinding({ path: "src/a.ts", line: "12", title: "Bug" })?.line, 12)
-		assert.isUndefined(normalizePrReviewFinding({ path: "src/a.ts", line: 0 }))
-		assert.isUndefined(normalizePrReviewFinding({ path: "src/a.ts", line: 3, category: "observability" }))
-	})
+it("normalizePrReviewFinding", () => {
+	// posts one finding as submit_review would, and refuses one it cannot anchor
+	assert.equal(normalizePrReviewFinding({ path: "src/a.ts", line: "12", title: "Bug" })?.line, 12)
+	assert.isUndefined(normalizePrReviewFinding({ path: "src/a.ts", line: 0 }))
+	assert.isUndefined(normalizePrReviewFinding({ path: "src/a.ts", line: 3, category: "observability" }))
 
-	it("keeps a privacy check id on a security finding, and no other id outside observability", () => {
-		const checkIdOf = (category: string, checkId: string) =>
-			normalizePrReviewFinding({ path: "src/a.ts", line: 3, category, checkId })?.checkId
-		assert.equal(checkIdOf("security", "pii-01"), "PII-01")
-		assert.isUndefined(checkIdOf("security", "SPAN-01"))
-		assert.isUndefined(checkIdOf("correctness", "PII-01"))
-		assert.equal(checkIdOf("observability", "SPAN-01"), "SPAN-01")
-		const uncategorized = normalizePrReviewFinding({ path: "src/a.ts", line: 3, checkId: "PII-01" })
-		assert.equal(uncategorized?.category, "security")
-	})
+	// keeps a privacy check id on a security finding, and no other id outside observability
+	const checkIdOf = (category: string, checkId: string) =>
+		normalizePrReviewFinding({ path: "src/a.ts", line: 3, category, checkId })?.checkId
+	assert.equal(checkIdOf("security", "pii-01"), "PII-01")
+	assert.isUndefined(checkIdOf("security", "SPAN-01"))
+	assert.isUndefined(checkIdOf("correctness", "PII-01"))
+	assert.equal(checkIdOf("observability", "SPAN-01"), "SPAN-01")
+	const uncategorized = normalizePrReviewFinding({ path: "src/a.ts", line: 3, checkId: "PII-01" })
+	assert.equal(uncategorized?.category, "security")
 })
 
 describe("prReviewFailureReason", () => {

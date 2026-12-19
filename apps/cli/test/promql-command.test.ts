@@ -30,8 +30,9 @@ const failureMessage = <A>(exit: Exit.Exit<A, { readonly message: string; readon
 		? Arr.map(exit.cause.reasons, (r) => (r._tag === "Fail" ? r.error : undefined))[0]
 		: undefined
 
-describe("parseQuery", () => {
-	test("points at the syntax error with a caret", () => {
+test("parseQuery", () => {
+	{
+		// points at the syntax error with a caret
 		const error = failureMessage(run(parseQuery('rate(http_requests_total{job="api"[5m])', false)))
 		expect(lines(error?.message ?? "")).toEqual([
 			'invalid PromQL at position 34: syntax error near "["',
@@ -39,21 +40,22 @@ describe("parseQuery", () => {
 			`  ${Str.repeat(34)(" ")}^`,
 		])
 		expect(error?.hint).toContain("maple promql metrics")
-	})
+	}
 
-	test("puts the caret on the line that holds the position", () => {
-		expect(caretLines("sum(\n  rate(x[5m]", 12)).toEqual(["    rate(x[5m]", "         ^"])
-	})
+	// puts the caret on the line that holds the position
+	expect(caretLines("sum(\n  rate(x[5m]", 12)).toEqual(["    rate(x[5m]", "         ^"])
 
-	test("refuses a range vector over a range, and takes it with --instant", () => {
+	{
+		// refuses a range vector over a range, and takes it with --instant
 		const error = failureMessage(run(parseQuery("http_requests_total[5m]", false)))
 		expect(error?.message).toBe("a range vector cannot be evaluated over a range")
 		expect(Exit.isSuccess(run(parseQuery("http_requests_total[5m]", true)))).toBe(true)
-	})
+	}
 })
 
-describe("evaluationWindow", () => {
-	test("picks a round step for about 60 to 120 points", () => {
+test("evaluationWindow", () => {
+	{
+		// picks a round step for about 60 to 120 points
 		const exit = run(evaluationWindow({ range: RANGE, instant: false, step: Option.none() }))
 		expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
 			startMs: START_MS,
@@ -61,16 +63,16 @@ describe("evaluationWindow", () => {
 			stepMs: 30_000,
 			stepSeconds: 30,
 		})
-	})
-
-	test("takes a Prometheus duration or seconds", () => {
+	}
+	{
+		// takes a Prometheus duration or seconds
 		const duration = run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("1m30s") }))
 		const seconds = run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("15") }))
 		expect(Exit.isSuccess(duration) && duration.value.stepMs).toBe(90_000)
 		expect(Exit.isSuccess(seconds) && seconds.value.stepMs).toBe(15_000)
-	})
-
-	test("refuses a range longer than seven days, which an instant query may still look back over", () => {
+	}
+	{
+		// refuses a range longer than seven days, which an instant query may still look back over
 		const range = { startTime: "2026-11-06 00:00:00", endTime: "2026-11-20 00:00:00" }
 		const error = failureMessage(run(evaluationWindow({ range, instant: false, step: Option.none() })))
 		expect(error?.message).toBe("a PromQL range covers at most 7d")
@@ -81,26 +83,26 @@ describe("evaluationWindow", () => {
 		expect(
 			Exit.isSuccess(run(evaluationWindow({ range: week, instant: false, step: Option.none() }))),
 		).toBe(true)
-	})
+	}
 
-	test("reads numeric steps as decimal seconds, as the hosted tool does", () => {
-		expect(parseStepMs("060")).toBe(60_000)
-		expect(parseStepMs("1.5")).toBe(1_500)
-		expect(parseStepMs("0.0005")).toBeUndefined()
-		expect(parseStepMs("1h30m")).toBe(5_400_000)
-		expect(parseStepMs("0s")).toBeUndefined()
-	})
+	// reads numeric steps as decimal seconds, as the hosted tool does
+	expect(parseStepMs("060")).toBe(60_000)
+	expect(parseStepMs("1.5")).toBe(1_500)
+	expect(parseStepMs("0.0005")).toBeUndefined()
+	expect(parseStepMs("1h30m")).toBe(5_400_000)
+	expect(parseStepMs("0s")).toBeUndefined()
 
-	test("evaluates once at the end with --instant", () => {
+	{
+		// evaluates once at the end with --instant
 		const exit = run(evaluationWindow({ range: RANGE, instant: true, step: Option.some("nonsense") }))
 		expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
 			startMs: END_MS,
 			endMs: END_MS,
 			stepMs: 0,
 		})
-	})
-
-	test("refuses a step that is not a duration, or too fine for the window", () => {
+	}
+	{
+		// refuses a step that is not a duration, or too fine for the window
 		expect(
 			failureMessage(run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("1x") })))
 				?.message,
@@ -110,7 +112,7 @@ describe("evaluationWindow", () => {
 		)
 		expect(fine?.message).toContain("steps over this window")
 		expect(fine?.hint).toBe("use at least --step 1s, or a shorter window")
-	})
+	}
 })
 
 const WINDOW = { range: RANGE, startMs: START_MS, endMs: END_MS, stepMs: 60_000, stepSeconds: 60 }
@@ -124,8 +126,9 @@ const matrix = (count: number, points: number): QueryResult => ({
 	})),
 })
 
-describe("toPromqlOutput", () => {
-	test("keeps the 20 highest-peaking series and the last 200 points of each", () => {
+test("toPromqlOutput", () => {
+	{
+		// keeps the 20 highest-peaking series and the last 200 points of each
 		const output = toPromqlOutput("up", WINDOW, matrix(25, 250))
 		expect(output.totalSeries).toBe(25)
 		expect(Arr.map(output.series, (s) => s.labels.job)).toEqual(
@@ -138,9 +141,9 @@ describe("toPromqlOutput", () => {
 			"showing 20 of 25 series (highest peaks); aggregate with sum by (...) to see all",
 			"trend shows the last 200 points of each series",
 		])
-	})
-
-	test("spells non-finite samples as Prometheus does and leaves stats out when all are NaN", () => {
+	}
+	{
+		// spells non-finite samples as Prometheus does and leaves stats out when all are NaN
 		const output = toPromqlOutput("x", INSTANT, {
 			resultType: "vector",
 			result: [
@@ -151,9 +154,9 @@ describe("toPromqlOutput", () => {
 		expect(output.instant).toBe(true)
 		expect(Arr.map(output.series, (s) => s.points[0]?.v)).toEqual(["+Inf", "NaN"])
 		expect(output.series[1]?.stats).toBeUndefined()
-	})
-
-	test("reads a scalar as one unlabelled series and a string as its value", () => {
+	}
+	{
+		// reads a scalar as one unlabelled series and a string as its value
 		const scalar = toPromqlOutput("1+1", INSTANT, { resultType: "scalar", result: { t: END_MS, v: 2 } })
 		expect(scalar.series).toEqual([
 			{ labels: {}, points: [{ t: END_MS, v: 2 }], totalPoints: 1, stats: { min: 2, avg: 2, max: 2 } },
@@ -161,13 +164,14 @@ describe("toPromqlOutput", () => {
 		const text = toPromqlOutput('"hi"', INSTANT, { resultType: "string", result: { t: END_MS, v: "hi" } })
 		expect(text.series).toEqual([])
 		expect(text.stringValue).toBe("hi")
-	})
+	}
 })
 
 const table = (output: PromqlOutput) => renderSections(promqlView("empty").table?.(output) ?? [])
 
-describe("table", () => {
-	test("a matrix lists each series with its stats and a sparkline, shared labels hoisted", () => {
+test("table", () => {
+	{
+		// a matrix lists each series with its stats and a sparkline, shared labels hoisted
 		const rendered = table(toPromqlOutput("up", WINDOW, matrix(2, 3)))
 		expect(lines(rendered)).toEqual([
 			"query   up",
@@ -180,9 +184,9 @@ describe("table", () => {
 			'{job="svc-0"}   0.2    0  0.1  0.2       3  ▁▅█',
 			'{job="svc-1"}   1.2    1  1.1  1.2       3  ▁▅█',
 		])
-	})
-
-	test("a vector shows one value per series at the evaluation time", () => {
+	}
+	{
+		// a vector shows one value per series at the evaluation time
 		const rendered = table(
 			toPromqlOutput("up", INSTANT, {
 				resultType: "vector",
@@ -197,16 +201,16 @@ describe("table", () => {
 			"SERIES  VALUE",
 			"up          1",
 		])
-	})
-
-	test("a scalar reads as one value", () => {
+	}
+	{
+		// a scalar reads as one value
 		const rendered = table(
 			toPromqlOutput("1+1", INSTANT, { resultType: "scalar", result: { t: END_MS, v: 2 } }),
 		)
 		expect(Arr.takeRight(lines(rendered), 2)).toEqual(["SERIES  VALUE", "scalar      2"])
-	})
-
-	test("labels print in Prometheus' spelling; one series hoists nothing", () => {
+	}
+	{
+		// labels print in Prometheus' spelling; one series hoists nothing
 		expect(formatLabels({ b: "2", __name__: "m", a: "1" })).toBe('m{a="1", b="2"}')
 		expect(formatLabels({})).toBe("{}")
 		expect(formatLabels({ a: 'x", b="y' })).toBe('{a="x\\", b=\\"y"}')
@@ -217,14 +221,13 @@ describe("table", () => {
 			result: [{ labels: { constructor: "c" }, t: END_MS, value: 1 }],
 		})
 		expect(table(own)).toContain('{constructor="c"}')
-	})
+	}
 
-	test("sparkline averages into the width and leaves gaps for NaN", () => {
-		expect(sparkline([1, 2, 3, 4, 5, 6, 7, 8])).toBe("▁▂▃▄▅▆▇█")
-		expect(sparkline([0, 0, 10, 10], 2)).toBe("▁█")
-		expect(sparkline([1, "NaN", 3])).toBe("▁ █")
-		expect(sparkline([5, 5])).toBe("▄▄")
-	})
+	// sparkline averages into the width and leaves gaps for NaN
+	expect(sparkline([1, 2, 3, 4, 5, 6, 7, 8])).toBe("▁▂▃▄▅▆▇█")
+	expect(sparkline([0, 0, 10, 10], 2)).toBe("▁█")
+	expect(sparkline([1, "NaN", 3])).toBe("▁ █")
+	expect(sparkline([5, 5])).toBe("▄▄")
 })
 
 // The real binary against a stub workspace, in remote mode.

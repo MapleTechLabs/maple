@@ -11,49 +11,42 @@ import { Record as Rec } from "effect"
 
 const ALL_STATES = WorkflowState.literals
 
-describe("WORKFLOW_TRANSITIONS", () => {
-	it("covers every workflow state as a source", () => {
-		expect(Rec.keys(WORKFLOW_TRANSITIONS).sort()).toEqual([...ALL_STATES].sort())
-	})
+it("WORKFLOW_TRANSITIONS", () => {
+	// covers every workflow state as a source
+	expect.soft(Rec.keys(WORKFLOW_TRANSITIONS).sort()).toEqual([...ALL_STATES].sort())
 
-	it("only ever targets real workflow states", () => {
-		for (const [from, targets] of Rec.toEntries(WORKFLOW_TRANSITIONS)) {
-			for (const to of targets) {
-				expect(ALL_STATES, `${from}→${to}`).toContain(to)
-			}
+	// only ever targets real workflow states
+	for (const [from, targets] of Rec.toEntries(WORKFLOW_TRANSITIONS)) {
+		for (const to of targets) {
+			expect.soft(ALL_STATES, `${from}→${to}`).toContain(to)
 		}
-	})
+	}
 
-	it("never lets a state transition to itself", () => {
-		for (const [from, targets] of Rec.toEntries(WORKFLOW_TRANSITIONS)) {
-			expect(targets, from).not.toContain(from)
-		}
-	})
+	// never lets a state transition to itself
+	for (const [from, targets] of Rec.toEntries(WORKFLOW_TRANSITIONS)) {
+		expect.soft(targets, from).not.toContain(from)
+	}
 
-	it("lets every actionable state reach done", () => {
-		// The issue hub creates alert- and integration-kind issues in `triage` and
-		// never advances them through review; requiring `in_review` first left them
-		// permanently un-retirable.
-		for (const from of ["triage", "todo", "in_progress", "in_review"] as const) {
-			expect(allowedTransitionsForAll([from]), from).toContain("done")
-		}
-	})
+	// lets every actionable state reach done
+	// The issue hub creates alert- and integration-kind issues in `triage` and
+	// never advances them through review; requiring `in_review` first left them
+	// permanently un-retirable.
+	for (const from of ["triage", "todo", "in_progress", "in_review"] as const) {
+		expect.soft(allowedTransitionsForAll([from]), from).toContain("done")
+	}
 
-	it("keeps done reopenable so the regression path still works", () => {
-		// The errors tick transitions done→triage when a resolved issue recurs.
-		expect(allowedTransitionsForAll(["done"])).toContain("triage")
-	})
+	// keeps done reopenable so the regression path still works
+	// The errors tick transitions done→triage when a resolved issue recurs.
+	expect.soft(allowedTransitionsForAll(["done"])).toContain("triage")
 
-	it("keeps wontfix wakeable so snooze expiry still works", () => {
-		expect(allowedTransitionsForAll(["wontfix"])).toContain("triage")
-	})
+	// keeps wontfix wakeable so snooze expiry still works
+	expect.soft(allowedTransitionsForAll(["wontfix"])).toContain("triage")
 
-	it("treats done and cancelled as closed — the states that end the work and drop the lease", () => {
-		// `done` is closed but NOT a dead end: it reopens to `regressed`,
-		// `verifying` and `triage`. `cancelled` is the only real dead end.
-		expect([...CLOSED_WORKFLOW_STATES].sort()).toEqual(["cancelled", "done"])
-		expect(WORKFLOW_TRANSITIONS.done.length).toBeGreaterThan(0)
-	})
+	// treats done and cancelled as closed — the states that end the work and drop the lease
+	// `done` is closed but NOT a dead end: it reopens to `regressed`,
+	// `verifying` and `triage`. `cancelled` is the only real dead end.
+	expect.soft([...CLOSED_WORKFLOW_STATES].sort()).toEqual(["cancelled", "done"])
+	expect.soft(WORKFLOW_TRANSITIONS.done.length).toBeGreaterThan(0)
 })
 
 describe("fixProposalRoute", () => {
@@ -77,23 +70,18 @@ describe("describeWorkflowTransitions", () => {
 	})
 })
 
-describe("allowedTransitionsForAll", () => {
-	it("returns the intersection for a mixed selection", () => {
-		// triage: todo, in_progress, done, cancelled, wontfix
-		// in_review: triage, in_progress, done, cancelled, wontfix
-		expect(allowedTransitionsForAll(["triage", "in_review"])).toEqual([
-			"in_progress",
-			"done",
-			"cancelled",
-			"wontfix",
-		])
-	})
+it("allowedTransitionsForAll", () => {
+	// returns the intersection for a mixed selection
+	// triage: todo, in_progress, done, cancelled, wontfix
+	// in_review: triage, in_progress, done, cancelled, wontfix
+	expect
+		.soft(allowedTransitionsForAll(["triage", "in_review"]))
+		.toEqual(["in_progress", "done", "cancelled", "wontfix"])
 
-	it("returns nothing when a mixed selection has an empty intersection", () => {
-		// One dead-end issue kills the whole selection's options: every other
-		// row still allows `cancelled`, so `cancelled`'s empty row is the only
-		// thing that can empty an intersection.
-		expect(allowedTransitionsForAll(["triage", "todo", "cancelled"])).toEqual([])
-		expect(allowedTransitionsForAll(["cancelled", "wontfix"])).toEqual([])
-	})
+	// returns nothing when a mixed selection has an empty intersection
+	// One dead-end issue kills the whole selection's options: every other
+	// row still allows `cancelled`, so `cancelled`'s empty row is the only
+	// thing that can empty an intersection.
+	expect.soft(allowedTransitionsForAll(["triage", "todo", "cancelled"])).toEqual([])
+	expect.soft(allowedTransitionsForAll(["cancelled", "wontfix"])).toEqual([])
 })

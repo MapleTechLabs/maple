@@ -53,57 +53,49 @@ const open = (
 describe("chat workspace credentials", () => {
 	it.effect("round-trips a connector's own secret", () =>
 		Effect.gen(function* () {
-			const sealed = yield* seal()
-			assert.notInclude(sealed.ciphertext, "token")
-			assert.strictEqual(yield* open(sealed), SECRET)
-		}),
-	)
-
-	it.effect("mints a fresh nonce every time, so two rows never share one", () =>
-		Effect.gen(function* () {
-			const first = yield* seal()
-			const second = yield* seal()
-			assert.notStrictEqual(first.iv, second.iv)
-			assert.notStrictEqual(first.ciphertext, second.ciphertext)
-		}),
-	)
-
-	it.effect("refuses to open a ciphertext moved onto another org, connector or workspace", () =>
-		Effect.gen(function* () {
-			const sealed = yield* seal()
-			for (const ref of [
-				{ ...REF, orgId: "org_2" },
-				{ ...REF, connector: "otherchat" },
-				{ ...REF, externalWorkspaceId: "workspace-2" },
-			]) {
-				assert.isTrue(yield* Effect.isFailure(open(sealed, ref)))
+			{
+				const sealed = yield* seal()
+				assert.notInclude(sealed.ciphertext, "token")
+				assert.strictEqual(yield* open(sealed), SECRET)
 			}
-		}),
-	)
-
-	it.effect("refuses to open it with a different deployment's key", () =>
-		Effect.gen(function* () {
-			const sealed = yield* seal()
-			assert.isTrue(yield* Effect.isFailure(open(sealed, REF, OTHER_KEY)))
-		}),
-	)
-
-	it.effect("still opens it after a rotation, while the old key is kept for opening", () =>
-		Effect.gen(function* () {
-			const sealed = yield* seal(REF, OTHER_KEY)
-			assert.strictEqual(yield* open(sealed, REF, KEY, [OTHER_KEY]), SECRET)
-		}),
-	)
-
-	it.effect("refuses a stored value that is not in the v2 envelope", () =>
-		Effect.gen(function* () {
-			const stored = {
-				ciphertext: Buffer.from("old").toString("base64"),
-				iv: Buffer.alloc(12, 1).toString("base64"),
-				tag: Buffer.alloc(16, 2).toString("base64"),
+			{
+				// mints a fresh nonce every time, so two rows never share one
+				const first = yield* seal()
+				const second = yield* seal()
+				assert.notStrictEqual(first.iv, second.iv)
+				assert.notStrictEqual(first.ciphertext, second.ciphertext)
 			}
-			const error = yield* open(stored).pipe(Effect.flip)
-			assert.strictEqual(error.message, "Stored value is not in the v2 or v3 envelope")
+			{
+				// refuses to open a ciphertext moved onto another org, connector or workspace
+				const sealed = yield* seal()
+				for (const ref of [
+					{ ...REF, orgId: "org_2" },
+					{ ...REF, connector: "otherchat" },
+					{ ...REF, externalWorkspaceId: "workspace-2" },
+				]) {
+					assert.isTrue(yield* Effect.isFailure(open(sealed, ref)))
+				}
+			}
+			{
+				// refuses to open it with a different deployment's key
+				const sealed = yield* seal()
+				assert.isTrue(yield* Effect.isFailure(open(sealed, REF, OTHER_KEY)))
+			}
+			{
+				// still opens it after a rotation, while the old key is kept for opening
+				const sealed = yield* seal(REF, OTHER_KEY)
+				assert.strictEqual(yield* open(sealed, REF, KEY, [OTHER_KEY]), SECRET)
+			}
+			{
+				// refuses a stored value that is not in the v2 envelope
+				const stored = {
+					ciphertext: Buffer.from("old").toString("base64"),
+					iv: Buffer.alloc(12, 1).toString("base64"),
+					tag: Buffer.alloc(16, 2).toString("base64"),
+				}
+				const error = yield* open(stored).pipe(Effect.flip)
+				assert.strictEqual(error.message, "Stored value is not in the v2 or v3 envelope")
+			}
 		}),
 	)
 

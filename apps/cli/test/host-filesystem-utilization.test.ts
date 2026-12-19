@@ -59,30 +59,34 @@ describeWithChdb("host filesystem utilization", () => {
 	const params = { orgId: LOCAL_ORG_ID, ...window }
 
 	test("host disk % reads stateless points and keeps only the used share of split ones", async () => {
-		const rows = decodeHosts(await run(CH.compile(CH.listHostsQuery({}), params)))
-		const disk = Rec.fromEntries(Arr.map(rows, (row) => [row.hostName, Number(row.diskPct)]))
-		expect(disk["receiver-host"]).toBeCloseTo(0.42)
-		expect(disk["split-host"]).toBeCloseTo(0.6)
-	})
-
-	test("per-mount filesystems read stateless points", async () => {
-		const rows = decodeMounts(
-			await run(CH.compile(CH.hostFilesystemsQuery({ hostName: "receiver-host" }), params)),
-		)
-		// The squashfs mount reads 100% and is dropped, as in the headline disk %.
-		expect(Arr.map(rows, (row) => [row.mountpoint, Number(row.usedMax)])).toEqual([["/", 0.42]])
-		const split = decodeMounts(
-			await run(CH.compile(CH.hostFilesystemsQuery({ hostName: "split-host" }), params)),
-		)
-		expect(Number(split[0]?.usedAvg)).toBeCloseTo(0.6)
-	})
-
-	test("the filesystem chart series reads stateless points", async () => {
-		const series = (hostName: string) =>
-			CH.compile(CH.hostFilesystemTimeseriesQuery({ hostName }), { ...params, bucketSeconds: 3600 })
-		const receiver = decodeSeries(await run(series("receiver-host")))
-		expect(Arr.map(receiver, (row) => [row.attributeValue, Number(row.avgValue)])).toEqual([["/", 0.42]])
-		const split = decodeSeries(await run(series("split-host")))
-		expect(Arr.map(split, (row) => Number(row.avgValue))).toEqual([0.6])
+		{
+			const rows = decodeHosts(await run(CH.compile(CH.listHostsQuery({}), params)))
+			const disk = Rec.fromEntries(Arr.map(rows, (row) => [row.hostName, Number(row.diskPct)]))
+			expect(disk["receiver-host"]).toBeCloseTo(0.42)
+			expect(disk["split-host"]).toBeCloseTo(0.6)
+		}
+		{
+			// per-mount filesystems read stateless points
+			const rows = decodeMounts(
+				await run(CH.compile(CH.hostFilesystemsQuery({ hostName: "receiver-host" }), params)),
+			)
+			// The squashfs mount reads 100% and is dropped, as in the headline disk %.
+			expect(Arr.map(rows, (row) => [row.mountpoint, Number(row.usedMax)])).toEqual([["/", 0.42]])
+			const split = decodeMounts(
+				await run(CH.compile(CH.hostFilesystemsQuery({ hostName: "split-host" }), params)),
+			)
+			expect(Number(split[0]?.usedAvg)).toBeCloseTo(0.6)
+		}
+		{
+			// the filesystem chart series reads stateless points
+			const series = (hostName: string) =>
+				CH.compile(CH.hostFilesystemTimeseriesQuery({ hostName }), { ...params, bucketSeconds: 3600 })
+			const receiver = decodeSeries(await run(series("receiver-host")))
+			expect(Arr.map(receiver, (row) => [row.attributeValue, Number(row.avgValue)])).toEqual([
+				["/", 0.42],
+			])
+			const split = decodeSeries(await run(series("split-host")))
+			expect(Arr.map(split, (row) => Number(row.avgValue))).toEqual([0.6])
+		}
 	})
 })

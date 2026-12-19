@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	AlertDeliveryAuthError,
 	AlertDeliveryError,
@@ -15,65 +15,66 @@ import { isAnticipatedAlertingFailure } from "./expected-failures"
 const costFailure = (reason: CostProviderError["reason"]) =>
 	new CostProviderError({ message: "m", provider: "openai", reason, requests: 0 })
 
-describe("isAnticipatedAlertingFailure", () => {
-	it("treats a cost provider's rate limit as expected and its other failures as errors", () => {
-		expect(isAnticipatedAlertingFailure(costFailure("rate_limited"))).toBe(true)
-		expect(isAnticipatedAlertingFailure(costFailure("upstream"))).toBe(false)
-		expect(isAnticipatedAlertingFailure(costFailure("auth"))).toBe(false)
-	})
+it("isAnticipatedAlertingFailure", () => {
+	// treats a cost provider's rate limit as expected and its other failures as errors
+	expect.soft(isAnticipatedAlertingFailure(costFailure("rate_limited"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(costFailure("upstream"))).toBe(false)
+	expect.soft(isAnticipatedAlertingFailure(costFailure("auth"))).toBe(false)
 
-	it("keeps a destination's revoked credentials, deleted target and 5xx off error tracking", () => {
-		const fields = { message: "m", destinationType: "webhook" } as const
-		expect(
-			isAnticipatedAlertingFailure(new AlertDeliveryAuthError({ ...fields, providerStatus: 401 })),
-		).toBe(true)
-		expect(
+	// keeps a destination's revoked credentials, deleted target and 5xx off error tracking
+	const fields = { message: "m", destinationType: "webhook" } as const
+	expect
+		.soft(isAnticipatedAlertingFailure(new AlertDeliveryAuthError({ ...fields, providerStatus: 401 })))
+		.toBe(true)
+	expect
+		.soft(
 			isAnticipatedAlertingFailure(
 				new AlertDeliveryTargetMissingError({ ...fields, providerStatus: 404 }),
 			),
-		).toBe(true)
-		expect(isAnticipatedAlertingFailure(new AlertDeliveryError({ ...fields, providerStatus: 503 }))).toBe(
-			true,
 		)
-		// A timeout or a send that never got an answer may be ours.
-		expect(isAnticipatedAlertingFailure(new AlertDeliveryError(fields))).toBe(false)
-		expect(isAnticipatedAlertingFailure(new AlertDeliveryError({ ...fields, providerStatus: 429 }))).toBe(
-			false,
-		)
-	})
+		.toBe(true)
+	expect
+		.soft(isAnticipatedAlertingFailure(new AlertDeliveryError({ ...fields, providerStatus: 503 })))
+		.toBe(true)
+	// A timeout or a send that never got an answer may be ours.
+	expect.soft(isAnticipatedAlertingFailure(new AlertDeliveryError(fields))).toBe(false)
+	expect
+		.soft(isAnticipatedAlertingFailure(new AlertDeliveryError({ ...fields, providerStatus: 429 })))
+		.toBe(false)
 
-	it("treats an integration vendor's outage as expected, but not an answer we could not decode", () => {
-		const vendor = (kind: VendorHttpError["kind"]) =>
-			new IntegrationsUpstreamError({
-				message: "m",
-				cause: new VendorHttpError({ message: "m", kind, peerService: "cloudflare" }),
-			})
-		expect(isAnticipatedAlertingFailure(vendor("upstream"))).toBe(true)
-		expect(isAnticipatedAlertingFailure(vendor("timeout"))).toBe(true)
-		expect(isAnticipatedAlertingFailure(vendor("rate_limited"))).toBe(true)
-		expect(isAnticipatedAlertingFailure(vendor("invalid_response"))).toBe(false)
-		// Maple's own ingest timing out is not the vendor's.
-		expect(isAnticipatedAlertingFailure(new IntegrationsUpstreamError({ message: "m" }))).toBe(false)
+	// treats an integration vendor's outage as expected, but not an answer we could not decode
+	const vendor = (kind: VendorHttpError["kind"]) =>
+		new IntegrationsUpstreamError({
+			message: "m",
+			cause: new VendorHttpError({ message: "m", kind, peerService: "cloudflare" }),
+		})
+	expect.soft(isAnticipatedAlertingFailure(vendor("upstream"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(vendor("timeout"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(vendor("rate_limited"))).toBe(true)
+	expect.soft(isAnticipatedAlertingFailure(vendor("invalid_response"))).toBe(false)
+	// Maple's own ingest timing out is not the vendor's.
+	expect.soft(isAnticipatedAlertingFailure(new IntegrationsUpstreamError({ message: "m" }))).toBe(false)
 
-		expect(
-			isAnticipatedAlertingFailure(new SearchConsoleApiError({ message: "m", kind: "timeout" })),
-		).toBe(true)
-		expect(
+	expect
+		.soft(isAnticipatedAlertingFailure(new SearchConsoleApiError({ message: "m", kind: "timeout" })))
+		.toBe(true)
+	expect
+		.soft(
 			isAnticipatedAlertingFailure(
 				new SearchConsoleApiError({ message: "m", kind: "invalid_response" }),
 			),
-		).toBe(false)
-		expect(isAnticipatedAlertingFailure(new SupabaseApiError({ message: "m", kind: "upstream" }))).toBe(
-			true,
 		)
-		expect(
-			isAnticipatedAlertingFailure(new SupabaseApiError({ message: "m", kind: "invalid_response" })),
-		).toBe(false)
-		expect(isAnticipatedAlertingFailure(new RailwayApiError({ message: "m", kind: "upstream" }))).toBe(
-			true,
-		)
-		expect(
-			isAnticipatedAlertingFailure(new RailwayApiError({ message: "m", kind: "invalid_response" })),
-		).toBe(false)
-	})
+		.toBe(false)
+	expect
+		.soft(isAnticipatedAlertingFailure(new SupabaseApiError({ message: "m", kind: "upstream" })))
+		.toBe(true)
+	expect
+		.soft(isAnticipatedAlertingFailure(new SupabaseApiError({ message: "m", kind: "invalid_response" })))
+		.toBe(false)
+	expect
+		.soft(isAnticipatedAlertingFailure(new RailwayApiError({ message: "m", kind: "upstream" })))
+		.toBe(true)
+	expect
+		.soft(isAnticipatedAlertingFailure(new RailwayApiError({ message: "m", kind: "invalid_response" })))
+		.toBe(false)
 })

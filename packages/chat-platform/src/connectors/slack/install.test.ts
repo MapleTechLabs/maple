@@ -75,36 +75,36 @@ describe("slack authorize URL", () => {
 describe("slack install callback", () => {
 	it.effect("exchanges the code for the workspace and its own bot token", () =>
 		Effect.gen(function* () {
-			const bodies: Array<string> = []
-			const installed = yield* completeWith(
-				new URLSearchParams({ code: "abc", state: "nonce" }),
-				tokenFetch(() => jsonResponse(INSTALLED), bodies),
-			)
-			assert.strictEqual(installed.externalWorkspaceId, "T9TK3CUKW")
-			assert.strictEqual(installed.name, "Maple")
+			{
+				const bodies: Array<string> = []
+				const installed = yield* completeWith(
+					new URLSearchParams({ code: "abc", state: "nonce" }),
+					tokenFetch(() => jsonResponse(INSTALLED), bodies),
+				)
+				assert.strictEqual(installed.externalWorkspaceId, "T9TK3CUKW")
+				assert.strictEqual(installed.name, "Maple")
 
-			const sent = new URLSearchParams(bodies[0] ?? "")
-			assert.strictEqual(sent.get("code"), "abc")
-			assert.strictEqual(sent.get("client_id"), "client-1")
-			assert.strictEqual(sent.get("client_secret"), "secret-1")
-			assert.strictEqual(sent.get("redirect_uri"), REDIRECT_URI)
-		}),
-	)
-
-	it.effect("hands the host a credential only this connector can read back", () =>
-		Effect.gen(function* () {
-			const installed = yield* completeWith(
-				new URLSearchParams({ code: "abc" }),
-				tokenFetch(() => jsonResponse(INSTALLED)),
-			)
-			const credentials = decodeSlackCredentials(installed.credentials)
-			assert.deepStrictEqual(
-				Option.match(credentials, { onNone: () => null, onSome: (value) => value }),
-				{ bot_token: INSTALLED.access_token },
-			)
-			// The stored format itself, not just the round trip: a change here is a change every
-			// already-installed workspace has to survive, and a round-trip test cannot see one.
-			assert.strictEqual(installed.credentials, `{"bot_token":"${INSTALLED.access_token}"}`)
+				const sent = new URLSearchParams(bodies[0] ?? "")
+				assert.strictEqual(sent.get("code"), "abc")
+				assert.strictEqual(sent.get("client_id"), "client-1")
+				assert.strictEqual(sent.get("client_secret"), "secret-1")
+				assert.strictEqual(sent.get("redirect_uri"), REDIRECT_URI)
+			}
+			{
+				// hands the host a credential only this connector can read back
+				const installed = yield* completeWith(
+					new URLSearchParams({ code: "abc" }),
+					tokenFetch(() => jsonResponse(INSTALLED)),
+				)
+				const credentials = decodeSlackCredentials(installed.credentials)
+				assert.deepStrictEqual(
+					Option.match(credentials, { onNone: () => null, onSome: (value) => value }),
+					{ bot_token: INSTALLED.access_token },
+				)
+				// The stored format itself, not just the round trip: a change here is a change every
+				// already-installed workspace has to survive, and a round-trip test cannot see one.
+				assert.strictEqual(installed.credentials, `{"bot_token":"${INSTALLED.access_token}"}`)
+			}
 		}),
 	)
 
@@ -138,11 +138,8 @@ describe("slack install callback", () => {
 				tokenFetch(() => jsonResponse(withoutToken)),
 			).pipe(Effect.flip)
 			assert.include(failure.message, "named no workspace and bot token")
-		}),
-	)
 
-	it.effect("takes a token in a shape it does not recognize rather than throwing on it", () =>
-		Effect.gen(function* () {
+			// takes a token in a shape it does not recognize rather than throwing on it
 			// An app with token rotation enabled answers `xoxe.xoxb-…`. The token's format is
 			// Slack's to change, and a pattern here would turn that into a failed install.
 			const rotating = { ...INSTALLED, access_token: "xoxe.xoxb-rotating" }
@@ -151,11 +148,8 @@ describe("slack install callback", () => {
 				tokenFetch(() => jsonResponse(rotating)),
 			)
 			assert.strictEqual(installed.credentials, '{"bot_token":"xoxe.xoxb-rotating"}')
-		}),
-	)
 
-	it.effect("reports a non-2xx and a non-JSON token response as install failures", () =>
-		Effect.gen(function* () {
+			// reports a non-2xx and a non-JSON token response as install failures
 			const status = yield* completeWith(
 				new URLSearchParams({ code: "abc" }),
 				tokenFetch(() => jsonResponse({ ok: false }, 503)),
@@ -238,11 +232,8 @@ describe("slack revoke", () => {
 			).pipe(Effect.flip)
 			assert.strictEqual(failure._tag, "@maple/chat-platform/ChatRevokeFailed")
 			assert.include(failure.message, "invalid_auth")
-		}),
-	)
 
-	it.effect("reports a refusal, an outage and a missing token without the token in the message", () =>
-		Effect.gen(function* () {
+			// reports a refusal, an outage and a missing token without the token in the message
 			const refused = yield* revokeWith(
 				stored,
 				revokeFetch(() => jsonResponse({ ok: false, error: "ratelimited" })),

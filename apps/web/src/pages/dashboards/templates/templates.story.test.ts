@@ -3,7 +3,7 @@ import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { ENGINEER, METRICS, TEMPLATES, TEMPLATES_NOW } from "../templates-states"
 import { READER } from "../list-states"
@@ -43,70 +43,70 @@ const armed = (s: Scene) => {
 	return s
 }
 
-describe("dashboard templates", () => {
-	it("picking another template drops the previous parameters and starts a new delay", () =>
-		run(
-			Effect.gen(function* () {
-				const s = armed(yield* entered("gcp"))
-				s.send(Msg.ChangedParameter({ key: "project", value: "acme" }))
-				s.resolve(
-					WaitParameterDebounce,
-					Msg.ElapsedParameterDebounce({ generation: s.model.previewGeneration }),
-				)
-				assert.isNotNull(s.model.previewArgs)
-				s.keepPending("preview").send(Msg.ReadSelection({ templateId: "service-health" }))
-				assert.deepStrictEqual(s.model.parameters, {})
-				assert.isNull(s.model.previewArgs)
-				s.expectExact(WaitPreviewDelay).resolve(
-					WaitPreviewDelay,
-					Msg.ElapsedPreviewDelay({ generation: 0 }),
-				)
-			}),
-		))
+it("dashboard templates", async () => {
+	// picking another template drops the previous parameters and starts a new delay
+	await run(
+		Effect.gen(function* () {
+			const s = armed(yield* entered("gcp"))
+			s.send(Msg.ChangedParameter({ key: "project", value: "acme" }))
+			s.resolve(
+				WaitParameterDebounce,
+				Msg.ElapsedParameterDebounce({ generation: s.model.previewGeneration }),
+			)
+			assert.isNotNull(s.model.previewArgs)
+			s.keepPending("preview").send(Msg.ReadSelection({ templateId: "service-health" }))
+			assert.deepStrictEqual(s.model.parameters, {})
+			assert.isNull(s.model.previewArgs)
+			s.expectExact(WaitPreviewDelay).resolve(
+				WaitPreviewDelay,
+				Msg.ElapsedPreviewDelay({ generation: 0 }),
+			)
+		}),
+	)
 
-	it("no preview is asked while a required parameter is empty; only the settled, trimmed value asks", () =>
-		run(
-			Effect.gen(function* () {
-				const s = armed(yield* entered("gcp"))
-				assert.isNull(s.model.previewArgs)
-				s.send(Msg.ChangedParameter({ key: "project", value: "acm" }))
-				const stale = s.model.previewGeneration
-				s.keepPending(WaitParameterDebounce).send(
-					Msg.ChangedParameter({ key: "project", value: "acme " }),
-				)
-				s.expectExact(WaitParameterDebounce, WaitParameterDebounce)
-				// The first keystroke's debounce is stale: it asks nothing.
-				s.resolve(WaitParameterDebounce, Msg.ElapsedParameterDebounce({ generation: stale }))
-				assert.isNull(s.model.previewArgs)
-				s.resolve(
-					WaitParameterDebounce,
-					Msg.ElapsedParameterDebounce({ generation: s.model.previewGeneration }),
-				)
-				expect(s.model.previewArgs).toEqual({ templateId: "gcp", parameters: { project: "acme" } })
-				// Clearing a required value drops the shown preview at once, before the debounce.
-				s.keepPending("preview").send(Msg.ChangedParameter({ key: "project", value: " " }))
-				assert.isNull(s.model.previewArgs)
-				s.resolve(WaitParameterDebounce, Msg.ElapsedParameterDebounce({ generation: 0 }))
-			}),
-		))
+	// no preview is asked while a required parameter is empty; only the settled, trimmed value asks
+	await run(
+		Effect.gen(function* () {
+			const s = armed(yield* entered("gcp"))
+			assert.isNull(s.model.previewArgs)
+			s.send(Msg.ChangedParameter({ key: "project", value: "acm" }))
+			const stale = s.model.previewGeneration
+			s.keepPending(WaitParameterDebounce).send(
+				Msg.ChangedParameter({ key: "project", value: "acme " }),
+			)
+			s.expectExact(WaitParameterDebounce, WaitParameterDebounce)
+			// The first keystroke's debounce is stale: it asks nothing.
+			s.resolve(WaitParameterDebounce, Msg.ElapsedParameterDebounce({ generation: stale }))
+			assert.isNull(s.model.previewArgs)
+			s.resolve(
+				WaitParameterDebounce,
+				Msg.ElapsedParameterDebounce({ generation: s.model.previewGeneration }),
+			)
+			expect(s.model.previewArgs).toEqual({ templateId: "gcp", parameters: { project: "acme" } })
+			// Clearing a required value drops the shown preview at once, before the debounce.
+			s.keepPending("preview").send(Msg.ChangedParameter({ key: "project", value: " " }))
+			assert.isNull(s.model.previewArgs)
+			s.resolve(WaitParameterDebounce, Msg.ElapsedParameterDebounce({ generation: 0 }))
+		}),
+	)
 
-	it("a failed create toasts and frees the button; a reader's create starts nothing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				s.send(Msg.ClickedCreate({ templateId: "blank" })).expectExact(CreateFromTemplate)
-				const down = toLoadFailure(new Error("down"))
-				s.resolve(CreateFromTemplate, Msg.FailedCreate({ failure: down }))
-				assert.isFalse(s.model.isCreating)
-				s.expectExact(ShowToast)
-				expect(s.pending[0]?.command.args).toEqual({
-					type: "error",
-					title: down.title,
-					description: down.message,
-				})
-				s.resolve(ShowToast, Component.noop)
-				const reader = yield* entered(undefined, READER)
-				reader.send(Msg.ClickedCreate({ templateId: "blank" })).expectNone()
-			}),
-		))
+	// a failed create toasts and frees the button; a reader's create starts nothing
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			s.send(Msg.ClickedCreate({ templateId: "blank" })).expectExact(CreateFromTemplate)
+			const down = toLoadFailure(new Error("down"))
+			s.resolve(CreateFromTemplate, Msg.FailedCreate({ failure: down }))
+			assert.isFalse(s.model.isCreating)
+			s.expectExact(ShowToast)
+			expect(s.pending[0]?.command.args).toEqual({
+				type: "error",
+				title: down.title,
+				description: down.message,
+			})
+			s.resolve(ShowToast, Component.noop)
+			const reader = yield* entered(undefined, READER)
+			reader.send(Msg.ClickedCreate({ templateId: "blank" })).expectNone()
+		}),
+	)
 })

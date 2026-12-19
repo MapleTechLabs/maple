@@ -11,31 +11,28 @@ import {
 import { internalAgentLabel } from "./system-agents"
 import { Record as Rec, String as Str } from "effect"
 
-describe("audit action labels", () => {
-	it("labels every action in the catalog with a readable sentence, not the raw action", () => {
-		const actions = auditActions()
-		expect(actions.length).toBeGreaterThan(0)
-		for (const action of actions) {
-			const label = auditActionLabel(action)
-			expect(label, action).not.toBeNull()
-			expect(label, action).not.toContain("_")
-			expect(label, action).not.toContain(".")
-			const first = label?.[0]
-			expect(first, action).toBe(first === undefined ? undefined : Str.toUpperCase(first))
-		}
-	})
+it("audit action labels", () => {
+	// labels every action in the catalog with a readable sentence, not the raw action
+	const actions = auditActions()
+	expect.soft(actions.length).toBeGreaterThan(0)
+	for (const action of actions) {
+		const label = auditActionLabel(action)
+		expect.soft(label, action).not.toBeNull()
+		expect.soft(label, action).not.toContain("_")
+		expect.soft(label, action).not.toContain(".")
+		const first = label?.[0]
+		expect.soft(first, action).toBe(first === undefined ? undefined : Str.toUpperCase(first))
+	}
 
-	it("labels every resource type in the catalog", () => {
-		for (const type of Rec.keys(AuditResources)) {
-			expect(auditResourceLabel(type), type).not.toBeNull()
-		}
-	})
+	// labels every resource type in the catalog
+	for (const type of Rec.keys(AuditResources)) {
+		expect.soft(auditResourceLabel(type), type).not.toBeNull()
+	}
 
-	it("returns null for an action or resource this build does not declare", () => {
-		expect(auditActionLabel("dashboard.exploded")).toBeNull()
-		expect(auditActionLabel("toString")).toBeNull()
-		expect(auditResourceLabel("spaceship")).toBeNull()
-	})
+	// returns null for an action or resource this build does not declare
+	expect.soft(auditActionLabel("dashboard.exploded")).toBeNull()
+	expect.soft(auditActionLabel("toString")).toBeNull()
+	expect.soft(auditResourceLabel("spaceship")).toBeNull()
 })
 
 describe("access actions", () => {
@@ -54,30 +51,27 @@ describe("access actions", () => {
 	})
 })
 
-describe("names for Maple's own agents and codes", () => {
-	it("says which Maple agent called a tool, and keeps MCP for a customer's own client", () => {
-		expect(auditToolCallerLabel("chat", "pr-review")).toBe("Maple code review")
-		expect(auditToolCallerLabel("chat", "investigate")).toBe("Maple investigation")
-		expect(auditToolCallerLabel("chat", null)).toBe("Maple agent")
-		expect(auditToolCallerLabel("chat", "toString")).toBe("Maple agent")
-		expect(auditToolCallerLabel("bot", null)).toBe("Maple bot")
-		expect(auditToolCallerLabel("bot_anonymous", null)).toBe("Maple bot")
-		expect(auditToolCallerLabel("mcp", null)).toBe("MCP tool")
-	})
+it("names for Maple's own agents and codes", () => {
+	// says which Maple agent called a tool, and keeps MCP for a customer's own client
+	expect.soft(auditToolCallerLabel("chat", "pr-review")).toBe("Maple code review")
+	expect.soft(auditToolCallerLabel("chat", "investigate")).toBe("Maple investigation")
+	expect.soft(auditToolCallerLabel("chat", null)).toBe("Maple agent")
+	expect.soft(auditToolCallerLabel("chat", "toString")).toBe("Maple agent")
+	expect.soft(auditToolCallerLabel("bot", null)).toBe("Maple bot")
+	expect.soft(auditToolCallerLabel("bot_anonymous", null)).toBe("Maple bot")
+	expect.soft(auditToolCallerLabel("mcp", null)).toBe("MCP tool")
 
-	it("puts internal metadata codes in words and leaves everything else as recorded", () => {
-		expect(auditMetadataValueLabel("surface", "chat")).toBe("Maple agent")
-		expect(auditMetadataValueLabel("surface", "bot_anonymous")).toBe("Maple bot")
-		expect(auditMetadataValueLabel("agent", "pr-review")).toBe("Maple code review")
-		expect(auditMetadataValueLabel("context", "mcp.run_sql")).toBe("run_sql tool")
-		expect(auditMetadataValueLabel("context", "somethingNew")).toBeNull()
-		expect(auditMetadataValueLabel("tool", "chat")).toBeNull()
-	})
+	// puts internal metadata codes in words and leaves everything else as recorded
+	expect.soft(auditMetadataValueLabel("surface", "chat")).toBe("Maple agent")
+	expect.soft(auditMetadataValueLabel("surface", "bot_anonymous")).toBe("Maple bot")
+	expect.soft(auditMetadataValueLabel("agent", "pr-review")).toBe("Maple code review")
+	expect.soft(auditMetadataValueLabel("context", "mcp.run_sql")).toBe("run_sql tool")
+	expect.soft(auditMetadataValueLabel("context", "somethingNew")).toBeNull()
+	expect.soft(auditMetadataValueLabel("tool", "chat")).toBeNull()
 
-	it("names a chat connector's agent after its platform", () => {
-		expect(internalAgentLabel("chat-connector-slack")).toBe("Maple bot in Slack")
-		expect(internalAgentLabel("maple-triage-agent")).toBe("Maple Triage")
-		expect(internalAgentLabel("chat-connector-")).toBeNull()
-		expect(internalAgentLabel("my-agent")).toBeNull()
-	})
+	// names a chat connector's agent after its platform
+	expect.soft(internalAgentLabel("chat-connector-slack")).toBe("Maple bot in Slack")
+	expect.soft(internalAgentLabel("maple-triage-agent")).toBe("Maple Triage")
+	expect.soft(internalAgentLabel("chat-connector-")).toBeNull()
+	expect.soft(internalAgentLabel("my-agent")).toBeNull()
 })

@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, it } from "@effect/vitest"
 import {
 	AlertDestinationId,
 	AlertRuleId,
@@ -77,55 +77,58 @@ const request = new AlertRuleUpsertRequest({
 	destinationIds: [DESTINATION],
 })
 
-describe("AlertRulesService", () => {
-	it.effect("creates, lists, and deletes rules without the evaluator graph", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedDestination(testDb))
-			const rules = yield* AlertRulesService
+it.effect("AlertRulesService", () =>
+	Effect.gen(function* () {
+		{
+			// creates, lists, and deletes rules without the evaluator graph
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
+				yield* Effect.promise(() => seedDestination(testDb))
+				const rules = yield* AlertRulesService
 
-			const forbidden = yield* Effect.flip(rules.createRule(ORG, USER, MEMBER_ROLES, request))
-			assert.strictEqual(forbidden._tag, "@maple/http/errors/AlertForbiddenError")
+				const forbidden = yield* Effect.flip(rules.createRule(ORG, USER, MEMBER_ROLES, request))
+				assert.strictEqual(forbidden._tag, "@maple/http/errors/AlertForbiddenError")
 
-			const created = yield* rules.createRule(ORG, USER, ADMIN_ROLES, request)
-			assert.strictEqual(created.id, RULE)
-			assert.strictEqual(created.createdAt, "2026-08-11T12:00:00.000Z")
-			assert.deepStrictEqual(created.serviceNames, ["checkout"])
+				const created = yield* rules.createRule(ORG, USER, ADMIN_ROLES, request)
+				assert.strictEqual(created.id, RULE)
+				assert.strictEqual(created.createdAt, "2026-08-11T12:00:00.000Z")
+				assert.deepStrictEqual(created.serviceNames, ["checkout"])
 
-			const listed = yield* rules.listRules(ORG)
-			assert.deepStrictEqual(
-				Arr.map(listed.rules, (rule) => rule.id),
-				[RULE],
-			)
-			assert.deepStrictEqual((yield* rules.listRules(OTHER_ORG)).rules, [])
+				const listed = yield* rules.listRules(ORG)
+				assert.deepStrictEqual(
+					Arr.map(listed.rules, (rule) => rule.id),
+					[RULE],
+				)
+				assert.deepStrictEqual((yield* rules.listRules(OTHER_ORG)).rules, [])
 
-			const wrongOrg = yield* Effect.flip(rules.deleteRule(OTHER_ORG, ADMIN_ROLES, RULE))
-			assert.strictEqual(wrongOrg._tag, "@maple/http/errors/AlertRuleNotFoundError")
+				const wrongOrg = yield* Effect.flip(rules.deleteRule(OTHER_ORG, ADMIN_ROLES, RULE))
+				assert.strictEqual(wrongOrg._tag, "@maple/http/errors/AlertRuleNotFoundError")
 
-			const deleted = yield* rules.deleteRule(ORG, ADMIN_ROLES, RULE)
-			assert.strictEqual(deleted.id, RULE)
-			assert.deepStrictEqual((yield* rules.listRules(ORG)).rules, [])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("rejects destination ids that do not belong to the organization", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedDestination(testDb))
-			const rules = yield* AlertRulesService
-			const unknown = asDestinationId("00000000-0000-4000-8000-000000000099")
-			const error = yield* Effect.flip(
-				rules.createRule(
-					ORG,
-					USER,
-					ADMIN_ROLES,
-					new AlertRuleUpsertRequest({ ...request, destinationIds: [unknown] }),
-				),
-			)
-			assert.deepInclude(error, {
-				_tag: "@maple/http/errors/AlertRuleDestinationNotFoundError",
-				destinationId: unknown,
-			})
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-})
+				const deleted = yield* rules.deleteRule(ORG, ADMIN_ROLES, RULE)
+				assert.strictEqual(deleted.id, RULE)
+				assert.deepStrictEqual((yield* rules.listRules(ORG)).rules, [])
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		}
+		{
+			// rejects destination ids that do not belong to the organization
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
+				yield* Effect.promise(() => seedDestination(testDb))
+				const rules = yield* AlertRulesService
+				const unknown = asDestinationId("00000000-0000-4000-8000-000000000099")
+				const error = yield* Effect.flip(
+					rules.createRule(
+						ORG,
+						USER,
+						ADMIN_ROLES,
+						new AlertRuleUpsertRequest({ ...request, destinationIds: [unknown] }),
+					),
+				)
+				assert.deepInclude(error, {
+					_tag: "@maple/http/errors/AlertRuleDestinationNotFoundError",
+					destinationId: unknown,
+				})
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		}
+	}),
+)

@@ -1,6 +1,6 @@
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import { AwsAccountId, AwsConnectionId, AwsRegion } from "@maple/primitives"
 import { compiledQueryOf } from "@maple/query-engine/execution"
@@ -27,7 +27,7 @@ import { SecurityFindingTicketService } from "@maple/backend/services/security/S
 import { LinearIssueService } from "@maple/backend/services/integrations/linear/LinearIssues"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
@@ -49,8 +49,7 @@ class SecurityFindingsOnlyApi extends HttpApi.make("MapleInternalApi")
 	.middleware(ApiSchemaErrors)
 	.middleware(ApiUnexpectedErrors) {}
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG_ID = Schema.decodeSync(OrgId)("org_findings_route")
 const USER_ID = Schema.decodeSync(UserId)("user_findings_route")
@@ -101,7 +100,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 	const asked: Array<SecurityFindingsListRequest> = []
 	// One database for the findings and ticket services: the same layer object is built once.
 	const trackingLayer = Layer.mergeAll(SecurityFindingTrackingStore.layer, ErrorActorsService.layer).pipe(
-		Layer.provide(createTestDb(trackedDbs).layer),
+		Layer.provide(freshDb().layer),
 	)
 	const findingsService = Layer.effect(SecurityFindingsService, SecurityFindingsService.make).pipe(
 		Layer.provide(

@@ -3,7 +3,7 @@
  * same fold through a complete, replayed log. What the fold itself does with an event (deltas,
  * tool calls, nested sub-agents, retraction) is asserted there, against real SQLite.
  */
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import {
 	ChatMessage,
 	decodeChatEventPayload,
@@ -18,8 +18,9 @@ import { Array as Arr, Schema } from "effect"
 const event = (seq: number, input: ChatEventInput): ChatEvent =>
 	decodeChatEventPayload(encodeChatEventPayload(input), seq)
 
-describe("makeChatTranscript", () => {
-	it("settles what a stopped turn left running, but keeps a proposal open", () => {
+it("makeChatTranscript", () => {
+	{
+		// settles what a stopped turn left running, but keeps a proposal open
 		const transcript = makeChatTranscript()
 		const ref = { id: "t1", agent: "pr-review-worker", parentMessageId: "a1" }
 		const calls: ReadonlyArray<ChatEventInput> = [
@@ -53,9 +54,9 @@ describe("makeChatTranscript", () => {
 		assert.isTrue(delegated?.stopped)
 		assert.equal(delegated?.task?.status, "aborted")
 		assert.isTrue(delegated?.task?.messages[0]?.toolCalls[0]?.stopped)
-	})
-
-	it("preserves sub-agent startSeq and tool call fields identically across snapshot seeding", () => {
+	}
+	{
+		// preserves sub-agent startSeq and tool call fields identically across snapshot seeding
 		const ref = { id: "t1", agent: "pr-review-worker", parentMessageId: "a1" }
 		const prefix: ReadonlyArray<ChatEventInput> = [
 			{ type: "user-message", id: "u1", text: "review this PR" },
@@ -108,5 +109,5 @@ describe("makeChatTranscript", () => {
 		assert.strictEqual(liveSub?.startSeq, 5)
 		assert.strictEqual(seededSub?.startSeq, 5)
 		assert.deepStrictEqual(encodeJson(seeded.messages), encodeJson(live.messages))
-	})
+	}
 })

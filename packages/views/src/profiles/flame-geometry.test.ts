@@ -36,14 +36,16 @@ describe("layoutFlame", () => {
 })
 
 describe("flameNodeAt", () => {
-	it.each([
-		[0.3, 3, "parse"],
-		[0.7, 3, "render"],
-		[0.7, 2, "handle"],
-		[0.95, 2, "gc"],
-		[0.5, 0, "all"],
-	])("finds the frame at x=%d on row %d: %s", (x, depth, name) => {
-		expect(flameNodeAt(layout, x, depth)?.node.name).toBe(name)
+	it("finds frames by row and horizontal position", () => {
+		for (const [x, depth, name] of [
+			[0.3, 3, "parse"],
+			[0.7, 3, "render"],
+			[0.7, 2, "handle"],
+			[0.95, 2, "gc"],
+			[0.5, 0, "all"],
+		] as const) {
+			expect.soft(flameNodeAt(layout, x, depth)?.node.name, String(x)).toBe(name)
+		}
 	})
 
 	it("finds nothing below a frame that called nothing there", () => {
@@ -53,13 +55,15 @@ describe("flameNodeAt", () => {
 })
 
 describe("rulerStep", () => {
-	it.each([
-		[1000, 5, 200],
-		[32_000, 8, 5000],
-		[7, 5, 2],
-		[0.9, 4, 0.5],
-	])("over %d units at about %d ticks steps by %d", (span, target, step) => {
-		expect(rulerStep(span, target)).toBeCloseTo(step)
+	it("chooses the tick interval from the span and target count", () => {
+		for (const [span, target, step] of [
+			[1000, 5, 200],
+			[32_000, 8, 5000],
+			[7, 5, 2],
+			[0.9, 4, 0.5],
+		] as const) {
+			expect.soft(rulerStep(span, target), String(span)).toBeCloseTo(step)
+		}
 	})
 })
 

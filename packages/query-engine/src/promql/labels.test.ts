@@ -45,16 +45,15 @@ describe("the service_name matcher alias", () => {
 	it("matches the service, without the namespace job carries, and never becomes a label", () => {
 		const series = row()
 		const labels = seriesLabels(series)
-		expect(labels.service_name).toBeUndefined()
-		expect(seriesMatchesAll(series, labels, eq("checkout"))).toBe(true)
-		expect(seriesMatchesAll(series, labels, eq("shop/checkout"))).toBe(false)
-	})
+		expect.soft(labels.service_name).toBeUndefined()
+		expect.soft(seriesMatchesAll(series, labels, eq("checkout"))).toBe(true)
+		expect.soft(seriesMatchesAll(series, labels, eq("shop/checkout"))).toBe(false)
 
-	it("falls back to the ServiceName column, and a real service_name attribute wins", () => {
+		// falls back to the ServiceName column, and a real service_name attribute wins
 		const bare = row({ resourceAttributes: {} })
-		expect(seriesMatchesAll(bare, seriesLabels(bare), eq("checkout"))).toBe(true)
+		expect.soft(seriesMatchesAll(bare, seriesLabels(bare), eq("checkout"))).toBe(true)
 		const own = row({ attributes: { service_name: "billing" } })
-		expect(seriesMatchesAll(own, seriesLabels(own), eq("billing"))).toBe(true)
-		expect(seriesMatchesAll(own, seriesLabels(own), eq("checkout"))).toBe(false)
+		expect.soft(seriesMatchesAll(own, seriesLabels(own), eq("billing"))).toBe(true)
+		expect.soft(seriesMatchesAll(own, seriesLabels(own), eq("checkout"))).toBe(false)
 	})
 })

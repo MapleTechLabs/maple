@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "@effect/vitest"
+import { afterAll, expect, it } from "@effect/vitest"
 import { AlertMemberDirectoryUnavailableError, AlertPersistenceError } from "@maple/domain/http"
 import { Effect, Layer, Option } from "effect"
 import { HttpRouter } from "effect/http"
@@ -42,24 +42,25 @@ afterAll(() => dispose())
 const get = (path: string, method = "GET") =>
 	handler(new Request(`https://api.maple.test${path}`, { method }))
 
-describe("OnCallCalendarRouter", () => {
-	it("serves the calendar behind a known link as text/calendar, kept out of shared caches and indexes", async () => {
+it("OnCallCalendarRouter", async () => {
+	{
+		// serves the calendar behind a known link as text/calendar, kept out of shared caches and indexes
 		const response = await get(new URL(onCallCalendarFeedUrl("https://api.maple.test", TOKEN)).pathname)
 		expect(response.status).toBe(200)
 		expect(response.headers.get("content-type")).toBe("text/calendar; charset=utf-8")
 		expect(response.headers.get("cache-control")).toBe("private, max-age=300")
 		expect(response.headers.get("x-robots-tag")).toBe("noindex")
 		expect(await response.text()).toBe(CALENDAR)
-	})
-
-	it("answers 503, not a feed without names, when the member directory is down", async () => {
+	}
+	{
+		// answers 503, not a feed without names, when the member directory is down
 		const response = await get("/calendar/oncall/mcal_nodir.ics")
 		expect(response.status).toBe(503)
 		expect(response.headers.get("retry-after")).toBe("300")
 		expect(response.headers.get("content-type")).not.toContain("text/calendar")
-	})
-
-	it("refuses a link polled too fast before reading anything, keyed by a hash of the link", async () => {
+	}
+	{
+		// refuses a link polled too fast before reading anything, keyed by a hash of the link
 		limited.now = true
 		const before = asked.length
 		const response = await get(`/calendar/oncall/${TOKEN}.ics`)
@@ -70,5 +71,5 @@ describe("OnCallCalendarRouter", () => {
 		const key = checked[checked.length - 1]?.tokenHashPrefix ?? ""
 		expect(key).toMatch(/^[0-9a-f]{24}$/)
 		expect(key).not.toContain(TOKEN)
-	})
+	}
 })

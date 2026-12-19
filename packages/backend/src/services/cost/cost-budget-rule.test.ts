@@ -45,66 +45,62 @@ const storedRow = (
 	...overrides,
 })
 
-describe("costBudgetRuleFields", () => {
-	it("is a managed cost_budget rule with a tier per alert at its percent", () => {
-		expect(costBudgetRuleFields(definition())).toMatchObject({
-			signalType: "cost_budget",
-			comparator: "gte",
-			severity: "critical",
-			threshold: 100,
-			destinationIdsJson: [SLACK, PAGER],
-			thresholdsJson: [
-				{ severity: "warning", value: 100, destinationIds: [SLACK] },
-				{ severity: "critical", value: 100, destinationIds: [PAGER] },
-			],
-			costBudgetJson: {
-				amount: 1000,
-				currency: "USD",
-				period: "month",
-				metric: "billed",
-				filters: { provider: ["aws"] },
-				forecastSeverities: ["warning"],
-			},
-		})
+it("costBudgetRuleFields", () => {
+	// is a managed cost_budget rule with a tier per alert at its percent
+	expect.soft(costBudgetRuleFields(definition())).toMatchObject({
+		signalType: "cost_budget",
+		comparator: "gte",
+		severity: "critical",
+		threshold: 100,
+		destinationIdsJson: [SLACK, PAGER],
+		thresholdsJson: [
+			{ severity: "warning", value: 100, destinationIds: [SLACK] },
+			{ severity: "critical", value: 100, destinationIds: [PAGER] },
+		],
+		costBudgetJson: {
+			amount: 1000,
+			currency: "USD",
+			period: "month",
+			metric: "billed",
+			filters: { provider: ["aws"] },
+			forecastSeverities: ["warning"],
+		},
 	})
 
-	it("orders the tiers lowest severity first, however the alerts were given", () => {
-		const fields = costBudgetRuleFields(
-			definition({
-				alerts: [
-					{ severity: "critical", percent: 120, basis: "actual", destinationIds: [] },
-					{ severity: "warning", percent: 80, basis: "actual", destinationIds: [] },
-				],
-			}),
-		)
-		expect(Arr.map(fields.thresholdsJson, (tier) => [tier.severity, tier.value])).toEqual([
-			["warning", 80],
-			["critical", 120],
-		])
-		expect(fields.threshold).toBe(80)
-	})
+	// orders the tiers lowest severity first, however the alerts were given
+	const fields = costBudgetRuleFields(
+		definition({
+			alerts: [
+				{ severity: "critical", percent: 120, basis: "actual", destinationIds: [] },
+				{ severity: "warning", percent: 80, basis: "actual", destinationIds: [] },
+			],
+		}),
+	)
+	expect.soft(Arr.map(fields.thresholdsJson, (tier) => [tier.severity, tier.value])).toEqual([
+		["warning", 80],
+		["critical", 120],
+	])
+	expect.soft(fields.threshold).toBe(80)
 })
 
-describe("costBudgetFromRow", () => {
-	it("reads back the budget its fields were written from", () => {
-		const budget = costBudgetFromRow(storedRow(costBudgetRuleFields(definition())))
-		expect(Option.getOrThrow(budget)).toEqual({
-			id: RULE_ID,
-			...definition(),
-			createdAt: 1_700_000_000_000,
-			updatedAt: 1_700_000_060_000,
-		})
+it("costBudgetFromRow", () => {
+	// reads back the budget its fields were written from
+	const budget = costBudgetFromRow(storedRow(costBudgetRuleFields(definition())))
+	expect.soft(Option.getOrThrow(budget)).toEqual({
+		id: RULE_ID,
+		...definition(),
+		createdAt: 1_700_000_000_000,
+		updatedAt: 1_700_000_060_000,
 	})
 
 	// A guess shown in the form would be saved over what is stored.
-	it("reads nothing when the stored budget or its tiers do not decode", () => {
-		const fields = costBudgetRuleFields(definition())
-		expect(costBudgetFromRow(storedRow(fields, { costBudgetJson: null }))).toEqual(Option.none())
-		expect(costBudgetFromRow(storedRow(fields, { costBudgetJson: { amount: -1 } }))).toEqual(
-			Option.none(),
-		)
-		expect(costBudgetFromRow(storedRow(fields, { thresholdsJson: [] }))).toEqual(Option.none())
-	})
+	// reads nothing when the stored budget or its tiers do not decode
+	const fields = costBudgetRuleFields(definition())
+	expect.soft(costBudgetFromRow(storedRow(fields, { costBudgetJson: null }))).toEqual(Option.none())
+	expect
+		.soft(costBudgetFromRow(storedRow(fields, { costBudgetJson: { amount: -1 } })))
+		.toEqual(Option.none())
+	expect.soft(costBudgetFromRow(storedRow(fields, { thresholdsJson: [] }))).toEqual(Option.none())
 })
 
 describe("evaluateCostBudget", () => {
@@ -117,7 +113,7 @@ describe("evaluateCostBudget", () => {
 		)
 
 	it("is healthy while spend and forecast are under the budget", () => {
-		expect(check(400)).toMatchObject({
+		expect.soft(check(400)).toMatchObject({
 			status: "healthy",
 			value: 40,
 			levels: [
@@ -126,10 +122,9 @@ describe("evaluateCostBudget", () => {
 			],
 			reason: "Spent $400.00 of the $1,000.00 monthly budget (40%); forecast $800.00 by 2026-11-30",
 		})
-	})
 
-	it("breaches the forecast tier alone, valued at the forecast's percent", () => {
-		expect(check(600)).toMatchObject({
+		// breaches the forecast tier alone, valued at the forecast's percent
+		expect.soft(check(600)).toMatchObject({
 			status: "breached",
 			value: 120,
 			levels: [
@@ -138,10 +133,9 @@ describe("evaluateCostBudget", () => {
 			],
 			reason: "Forecast to spend $1,200.00 of the $1,000.00 monthly budget (120%) by 2026-11-30; $600.00 spent so far",
 		})
-	})
 
-	it("breaches both tiers once the money is spent, valued at the percent spent", () => {
-		expect(check(1100)).toMatchObject({
+		// breaches both tiers once the money is spent, valued at the percent spent
+		expect.soft(check(1100)).toMatchObject({
 			status: "breached",
 			value: 110,
 			levels: [
@@ -150,20 +144,18 @@ describe("evaluateCostBudget", () => {
 			],
 			reason: "Spent $1,100.00 of the $1,000.00 monthly budget (110%); forecast $2,200.00 by 2026-11-30",
 		})
-	})
 
-	it("holds the forecast tier, neither breached nor clear, just under its percent", () => {
+		// holds the forecast tier, neither breached nor clear, just under its percent
 		// 485 in fifteen days projects to 970: inside the band a forecast tier keeps its state in.
-		expect(check(485)).toMatchObject({
+		expect.soft(check(485)).toMatchObject({
 			status: "healthy",
 			levels: [
 				{ severity: "warning", status: "hold" },
 				{ severity: "critical", status: "clear" },
 			],
 		})
-	})
 
-	it("holds a forecast tier clear before a forecast exists", () => {
+		// holds a forecast tier clear before a forecast exists
 		const early = evaluateCostBudget(
 			fields.costBudgetJson,
 			fields.thresholdsJson,
@@ -171,7 +163,7 @@ describe("evaluateCostBudget", () => {
 				{ day: "2026-11-01", cost: 900 },
 			]),
 		)
-		expect(early).toMatchObject({
+		expect.soft(early).toMatchObject({
 			status: "healthy",
 			value: 90,
 			reason: "Spent $900.00 of the $1,000.00 monthly budget (90%)",

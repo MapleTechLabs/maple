@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, Fiber, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -66,38 +66,35 @@ const decodeLine = Schema.decodeUnknownSync(Schema.fromJsonString(ArchiveLine))
 const parseLines = (ndjson: string) => Arr.map(Str.split("\n")(Str.trim(ndjson)), (line) => decodeLine(line))
 const batchless = (key: string) => Str.replace(/batch-\d+/, "<id>")(key)
 
-describe("processArchiveBatch", () => {
-	it.effect(
-		"writes one NDJSON object per org under audit/<org>/<yyyy>/<mm>/<dd>, then forwards and acks",
-		() =>
-			Effect.gen(function* () {
-				const a1 = message("m1", { orgId: "org_a", id: "e1", action: "dashboard.created" })
-				const a2 = message("m2", { orgId: "org_a", id: "e2", action: "dashboard.deleted" })
-				const b1 = message("m3", { orgId: "org_b", id: "e3", action: "api_key.created" })
-				const fake = fakePorts()
-				yield* run([a1.value, a2.value, b1.value], fake.ports)
+it.effect("processArchiveBatch", () =>
+	Effect.gen(function* () {
+		{
+			// writes one NDJSON object per org under audit/<org>/<yyyy>/<mm>/<dd>, then forwards and acks
+			const a1 = message("m1", { orgId: "org_a", id: "e1", action: "dashboard.created" })
+			const a2 = message("m2", { orgId: "org_a", id: "e2", action: "dashboard.deleted" })
+			const b1 = message("m3", { orgId: "org_b", id: "e3", action: "api_key.created" })
+			const fake = fakePorts()
+			yield* run([a1.value, a2.value, b1.value], fake.ports)
 
-				const byKey = Rec.fromEntries(
-					Arr.map([...fake.objects], ([key, body]) => [batchless(key), parseLines(body)] as const),
-				)
-				expect(byKey).toEqual({
-					"audit/org_a/2026/11/19/<id>.ndjson": [
-						{ messageId: "m1", body: a1.value.body },
-						{ messageId: "m2", body: a2.value.body },
-					],
-					"audit/org_b/2026/11/19/<id>.ndjson": [{ messageId: "m3", body: b1.value.body }],
-				})
-				expect(fake.forwarded).toHaveLength(3)
-				expect([a1.state, a2.state, b1.state]).toEqual([
-					{ acked: true, retried: false },
-					{ acked: true, retried: false },
-					{ acked: true, retried: false },
-				])
-			}),
-	)
-
-	it.effect("keeps a body with no usable org under the unattributed prefix", () =>
-		Effect.gen(function* () {
+			const byKey = Rec.fromEntries(
+				Arr.map([...fake.objects], ([key, body]) => [batchless(key), parseLines(body)] as const),
+			)
+			expect(byKey).toEqual({
+				"audit/org_a/2026/11/19/<id>.ndjson": [
+					{ messageId: "m1", body: a1.value.body },
+					{ messageId: "m2", body: a2.value.body },
+				],
+				"audit/org_b/2026/11/19/<id>.ndjson": [{ messageId: "m3", body: b1.value.body }],
+			})
+			expect(fake.forwarded).toHaveLength(3)
+			expect([a1.state, a2.state, b1.state]).toEqual([
+				{ acked: true, retried: false },
+				{ acked: true, retried: false },
+				{ acked: true, retried: false },
+			])
+		}
+		{
+			// keeps a body with no usable org under the unattributed prefix
 			const odd = message("m1", { orgId: "../../escape", id: "e1" })
 			const fake = fakePorts()
 			yield* run([odd.value], fake.ports)
@@ -105,11 +102,9 @@ describe("processArchiveBatch", () => {
 				UNATTRIBUTED_ORG,
 			])
 			expect(odd.state.acked).toBe(true)
-		}),
-	)
-
-	it.effect("does not forward or ack when the archive write fails, and retries instead", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// does not forward or ack when the archive write fails, and retries instead
 			const entry = message("m1", { orgId: "org_a", id: "e1" })
 			const fake = fakePorts({ put: true })
 			yield* run([entry.value], fake.ports)
@@ -117,11 +112,9 @@ describe("processArchiveBatch", () => {
 				forwarded: [],
 				state: { acked: false, retried: true },
 			})
-		}),
-	)
-
-	it.effect("retries when forwarding fails; the redelivery writes a new object beside the first", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// retries when forwarding fails; the redelivery writes a new object beside the first
 			const first = message("m1", { orgId: "org_a", id: "e1" })
 			const fake = fakePorts({ forward: true })
 			yield* run([first.value], fake.ports)
@@ -133,6 +126,6 @@ describe("processArchiveBatch", () => {
 				objects: 2,
 				acked: true,
 			})
-		}),
-	)
-})
+		}
+	}),
+)

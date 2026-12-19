@@ -78,23 +78,24 @@ describe("connect step holds until data arrives", () => {
 				}),
 			)
 
-	it("traces from onboarding's test trace alone do not open Continue", () =>
-		expect(
+	it("traces from onboarding's test trace alone do not open Continue", async () => {
+		await expect(
 			scene(
 				entered(PROPS, atConnect, (s) =>
 					tracing(s, 0).expect(CONTINUE).toBeDisabled().expect(LATER).toExist(),
 				),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("traces from a service of the org's own open Continue", () =>
-		expect(
+		// traces from a service of the org's own open Continue
+		await expect(
 			scene(
 				entered(PROPS, atConnect, (s) =>
 					tracing(s, 1).expect(CONTINUE).toBeDisabled(false).expect(LATER).toBeAbsent(),
 				),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("with only the test trace arriving the services are read again every sixth poll, not every poll", () => {
 		const poll = (s: Steps) =>

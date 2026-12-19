@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import * as DateTime from "effect/DateTime"
-import { describe, it } from "@effect/vitest"
+import { it } from "@effect/vitest"
 import { ok, rejects, strictEqual } from "node:assert"
 import {
 	existsSync,
@@ -89,200 +89,186 @@ const writeState = (dataDir: string, current: string, previous: string | null = 
 	)
 }
 
-describe("checkpoint pin API", () => {
-	it("acquires a persistent pin that prevents retirement and resolves by exact identity", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			const pinPath = await acquireCheckpointPin(dataDir, checkpointId, "archive")
-			ok(existsSync(pinPath), "pin file written")
-			const parsed = JSON.parse(readFileSync(pinPath, "utf8")) as {
-				checkpointId: string
-				purpose: string
-				pinId: string
-			}
-			strictEqual(parsed.checkpointId, checkpointId)
-			strictEqual(parsed.purpose, "archive")
-			ok(parsed.pinId.length > 0)
-			strictEqual(readdirSync(join(checkpointPinsRoot(dataDir), checkpointId)).length, 1)
-		})
+it("checkpoint pin API", async () => {
+	// acquires a persistent pin that prevents retirement and resolves by exact identity
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		const pinPath = await acquireCheckpointPin(dataDir, checkpointId, "archive")
+		ok(existsSync(pinPath), "pin file written")
+		const parsed = JSON.parse(readFileSync(pinPath, "utf8")) as {
+			checkpointId: string
+			purpose: string
+			pinId: string
+		}
+		strictEqual(parsed.checkpointId, checkpointId)
+		strictEqual(parsed.purpose, "archive")
+		ok(parsed.pinId.length > 0)
+		strictEqual(readdirSync(join(checkpointPinsRoot(dataDir), checkpointId)).length, 1)
 	})
 
-	it("a pinned unreferenced snapshot is retained by retirement", async () => {
-		await withDataDir(async (dataDir) => {
-			const current = newCheckpointId()
-			const old = newCheckpointId()
-			writeSnapshot(dataDir, current)
-			writeSnapshot(dataDir, old)
-			writeState(dataDir, current, old)
-			const state = await readCheckpointState(dataDir)
-			await acquireCheckpointPin(dataDir, old)
-			// old is neither current nor previous-resolvable-after-promotion; with a
-			// pin it must survive retirement.
-			const retired = await retireCheckpointIfEligible(dataDir, old, state)
-			strictEqual(retired, null, "pinned snapshot not retired")
-			ok(existsSync(checkpointSnapshotDir(dataDir, old)), "pinned snapshot retained")
-		})
+	// a pinned unreferenced snapshot is retained by retirement
+	await withDataDir(async (dataDir) => {
+		const current = newCheckpointId()
+		const old = newCheckpointId()
+		writeSnapshot(dataDir, current)
+		writeSnapshot(dataDir, old)
+		writeState(dataDir, current, old)
+		const state = await readCheckpointState(dataDir)
+		await acquireCheckpointPin(dataDir, old)
+		// old is neither current nor previous-resolvable-after-promotion; with a
+		// pin it must survive retirement.
+		const retired = await retireCheckpointIfEligible(dataDir, old, state)
+		strictEqual(retired, null, "pinned snapshot not retired")
+		ok(existsSync(checkpointSnapshotDir(dataDir, old)), "pinned snapshot retained")
 	})
 
-	it("releases an owned pin and removes only that pin file", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			const pinPath = await acquireCheckpointPin(dataDir, checkpointId)
-			await releaseCheckpointPin(dataDir, checkpointId, pinPath)
-			ok(!existsSync(pinPath), "pin file removed")
-		})
+	// releases an owned pin and removes only that pin file
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		const pinPath = await acquireCheckpointPin(dataDir, checkpointId)
+		await releaseCheckpointPin(dataDir, checkpointId, pinPath)
+		ok(!existsSync(pinPath), "pin file removed")
 	})
 
-	it("preserves an owned pin when its purpose does not match the journal expectation", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			const pinPath = await acquireCheckpointPin(dataDir, checkpointId, "archive:generation-a")
-			await rejects(
-				releaseCheckpointPin(dataDir, checkpointId, pinPath, "archive:generation-b"),
-				/identity mismatch/,
-			)
-			ok(existsSync(pinPath), "purpose-mismatched pin preserved")
-		})
+	// preserves an owned pin when its purpose does not match the journal expectation
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		const pinPath = await acquireCheckpointPin(dataDir, checkpointId, "archive:generation-a")
+		await rejects(
+			releaseCheckpointPin(dataDir, checkpointId, pinPath, "archive:generation-b"),
+			/identity mismatch/,
+		)
+		ok(existsSync(pinPath), "purpose-mismatched pin preserved")
 	})
 
-	it("fails closed and preserves a pin whose recorded identity does not match", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			const other = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeSnapshot(dataDir, other)
-			writeState(dataDir, checkpointId, other)
-			// A pin file physically under `checkpointId`'s pin dir, but whose recorded
-			// checkpointId is `other`. Releasing it as `checkpointId` must refuse.
-			const pinDir = join(checkpointPinsRoot(dataDir), checkpointId)
-			mkdirSync(pinDir, { recursive: true })
-			const bogusPinPath = join(pinDir, `${newCheckpointId()}.json`)
-			writeFileSync(
-				bogusPinPath,
-				`${JSON.stringify({
-					formatVersion: 1,
-					pinId: newCheckpointId(),
-					checkpointId: other,
-					purpose: "archive",
-					createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
-				})}\n`,
-			)
-			await rejects(releaseCheckpointPin(dataDir, checkpointId, bogusPinPath), /identity mismatch/)
-			ok(existsSync(bogusPinPath), "mismatched pin preserved")
-		})
+	// fails closed and preserves a pin whose recorded identity does not match
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		const other = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeSnapshot(dataDir, other)
+		writeState(dataDir, checkpointId, other)
+		// A pin file physically under `checkpointId`'s pin dir, but whose recorded
+		// checkpointId is `other`. Releasing it as `checkpointId` must refuse.
+		const pinDir = join(checkpointPinsRoot(dataDir), checkpointId)
+		mkdirSync(pinDir, { recursive: true })
+		const bogusPinPath = join(pinDir, `${newCheckpointId()}.json`)
+		writeFileSync(
+			bogusPinPath,
+			`${JSON.stringify({
+				formatVersion: 1,
+				pinId: newCheckpointId(),
+				checkpointId: other,
+				purpose: "archive",
+				createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
+			})}\n`,
+		)
+		await rejects(releaseCheckpointPin(dataDir, checkpointId, bogusPinPath), /identity mismatch/)
+		ok(existsSync(bogusPinPath), "mismatched pin preserved")
 	})
 
-	it("fails closed when releasing an already-absent pin", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			const pinPath = await acquireCheckpointPin(dataDir, checkpointId)
-			await releaseCheckpointPin(dataDir, checkpointId, pinPath)
-			await rejects(releaseCheckpointPin(dataDir, checkpointId, pinPath), /not found/)
-		})
+	// fails closed when releasing an already-absent pin
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		const pinPath = await acquireCheckpointPin(dataDir, checkpointId)
+		await releaseCheckpointPin(dataDir, checkpointId, pinPath)
+		await rejects(releaseCheckpointPin(dataDir, checkpointId, pinPath), /not found/)
 	})
 
-	it("refuses to pin a checkpoint that is not selected", async () => {
-		await withDataDir(async (dataDir) => {
-			const missing = newCheckpointId()
-			writeSnapshot(dataDir, missing)
-			// No state.json selecting `missing` -> resolveCheckpoint fails closed.
-			await rejects(acquireCheckpointPin(dataDir, missing), /state not found|refusing to infer/)
-		})
+	// refuses to pin a checkpoint that is not selected
+	await withDataDir(async (dataDir) => {
+		const missing = newCheckpointId()
+		writeSnapshot(dataDir, missing)
+		// No state.json selecting `missing` -> resolveCheckpoint fails closed.
+		await rejects(acquireCheckpointPin(dataDir, missing), /state not found|refusing to infer/)
 	})
 
-	it("rejects an invalid pin purpose", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			await rejects(acquireCheckpointPin(dataDir, checkpointId, "bad;purpose"), /purpose/)
-		})
+	// rejects an invalid pin purpose
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		await rejects(acquireCheckpointPin(dataDir, checkpointId, "bad;purpose"), /purpose/)
 	})
 
-	it("refuses a pin path that escapes the checkpoint pin directory", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			await acquireCheckpointPin(dataDir, checkpointId)
-			await rejects(releaseCheckpointPin(dataDir, checkpointId, "/tmp/escape.json"), /pin directory/)
-		})
+	// refuses a pin path that escapes the checkpoint pin directory
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		await acquireCheckpointPin(dataDir, checkpointId)
+		await rejects(releaseCheckpointPin(dataDir, checkpointId, "/tmp/escape.json"), /pin directory/)
 	})
 
-	it("rejects a symlinked pin reservation without touching the target", async () => {
-		await withDataDir(async (dataDir) => {
-			const checkpointId = newCheckpointId()
-			writeSnapshot(dataDir, checkpointId)
-			writeState(dataDir, checkpointId)
-			const outside = join(dirname(dataDir), "outside-pin-target")
-			mkdirSync(outside, { recursive: true })
-			writeFileSync(join(outside, "sensitive"), "preserve")
-			// Point the pin reservation dir at an outside target.
-			mkdirSync(checkpointPinsRoot(dataDir), { recursive: true })
-			symlinkSync(outside, join(checkpointPinsRoot(dataDir), checkpointId))
-			await rejects(acquireCheckpointPin(dataDir, checkpointId), /symlink/)
-			// The outside target is untouched.
-			strictEqual(readFileSync(join(outside, "sensitive"), "utf8"), "preserve")
-		})
+	// rejects a symlinked pin reservation without touching the target
+	await withDataDir(async (dataDir) => {
+		const checkpointId = newCheckpointId()
+		writeSnapshot(dataDir, checkpointId)
+		writeState(dataDir, checkpointId)
+		const outside = join(dirname(dataDir), "outside-pin-target")
+		mkdirSync(outside, { recursive: true })
+		writeFileSync(join(outside, "sensitive"), "preserve")
+		// Point the pin reservation dir at an outside target.
+		mkdirSync(checkpointPinsRoot(dataDir), { recursive: true })
+		symlinkSync(outside, join(checkpointPinsRoot(dataDir), checkpointId))
+		await rejects(acquireCheckpointPin(dataDir, checkpointId), /symlink/)
+		// The outside target is untouched.
+		strictEqual(readFileSync(join(outside, "sensitive"), "utf8"), "preserve")
 	})
 })
 
-describe("maintenance lock", () => {
-	it("runs the task and releases the lock on success", async () => {
-		await withDataDir(async (dataDir) => {
-			const result = await withMaintenanceLock(dataDir, newCheckpointId(), async () => "done")
-			strictEqual(result, "done")
-			ok(!existsSync(`${dataDir}.maple-maintenance-lock`), "maintenance lock released")
-		})
+it("maintenance lock", async () => {
+	// runs the task and releases the lock on success
+	await withDataDir(async (dataDir) => {
+		const result = await withMaintenanceLock(dataDir, newCheckpointId(), async () => "done")
+		strictEqual(result, "done")
+		ok(!existsSync(`${dataDir}.maple-maintenance-lock`), "maintenance lock released")
 	})
 
-	it("releases the lock even when the task throws", async () => {
-		await withDataDir(async (dataDir) => {
+	// releases the lock even when the task throws
+	await withDataDir(async (dataDir) => {
+		await rejects(
+			withMaintenanceLock(dataDir, newCheckpointId(), async () => {
+				throw new Error("boom")
+			}),
+			/boom/,
+		)
+		ok(!existsSync(`${dataDir}.maple-maintenance-lock`), "maintenance lock released after failure")
+	})
+
+	// reports a failed release over the task's own failure, as finally did
+	await withDataDir(async (dataDir) => {
+		await rejects(
+			withMaintenanceLock(dataDir, newCheckpointId(), async () => {
+				// The release reads the owner record back; without it the lock cannot be removed.
+				rmSync(join(`${dataDir}.maple-maintenance-lock`, "owner.json"))
+				throw new Error("boom")
+			}),
+			/owner\.json/,
+		)
+	})
+
+	// rejects a concurrent owner while the lock is held
+	await withDataDir(async (dataDir) => {
+		// Acquire the lock directly and hold it across the second attempt.
+		const firstOperation = newCheckpointId()
+		await withMaintenanceLock(dataDir, firstOperation, async () => {
+			// While this call holds the lock, a second acquirer must be refused.
+			// The first owner's PID is this process (alive), so the refusal is
+			// "another Maple maintenance operation is active".
 			await rejects(
-				withMaintenanceLock(dataDir, newCheckpointId(), async () => {
-					throw new Error("boom")
-				}),
-				/boom/,
-			)
-			ok(!existsSync(`${dataDir}.maple-maintenance-lock`), "maintenance lock released after failure")
-		})
-	})
-
-	it("reports a failed release over the task's own failure, as finally did", async () => {
-		await withDataDir(async (dataDir) => {
-			await rejects(
-				withMaintenanceLock(dataDir, newCheckpointId(), async () => {
-					// The release reads the owner record back; without it the lock cannot be removed.
-					rmSync(join(`${dataDir}.maple-maintenance-lock`, "owner.json"))
-					throw new Error("boom")
-				}),
-				/owner\.json/,
+				withMaintenanceLock(dataDir, newCheckpointId(), async () => "nope"),
+				/active/,
 			)
 		})
-	})
-
-	it("rejects a concurrent owner while the lock is held", async () => {
-		await withDataDir(async (dataDir) => {
-			// Acquire the lock directly and hold it across the second attempt.
-			const firstOperation = newCheckpointId()
-			await withMaintenanceLock(dataDir, firstOperation, async () => {
-				// While this call holds the lock, a second acquirer must be refused.
-				// The first owner's PID is this process (alive), so the refusal is
-				// "another Maple maintenance operation is active".
-				await rejects(
-					withMaintenanceLock(dataDir, newCheckpointId(), async () => "nope"),
-					/active/,
-				)
-			})
-			ok(!existsSync(`${dataDir}.maple-maintenance-lock`), "lock released after nested refusal")
-		})
+		ok(!existsSync(`${dataDir}.maple-maintenance-lock`), "lock released after nested refusal")
 	})
 })

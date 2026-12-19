@@ -6,9 +6,8 @@ import { validateTasks } from "./validate-tasks"
 
 it("keeps tool and configuration evals aligned with the chat catalog without model credentials", () => {
 	expect(() => validateTasks([...TOOL_TASKS, ...CONFIG_TASKS])).not.toThrow()
-})
 
-it("rejects duplicate IDs, stale tool names, unknown parameters and invalid enum targets", () => {
+	// rejects duplicate IDs, stale tool names, unknown parameters and invalid enum targets
 	const task = (check: Check): ToolTask => ({
 		id: "rank",
 		tier: "regression",

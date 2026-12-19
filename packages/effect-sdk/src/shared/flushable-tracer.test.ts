@@ -41,91 +41,84 @@ describe("makeSpanBuffer anticipated-error classification", () => {
 
 	it.effect("keeps an anticipated failure as an Ok span with no exception event", () =>
 		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
-			yield* runSpan(buffer, Effect.fail(new UnauthorizedError()))
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.strictEqual(span.status.code, 1 /* Ok */)
-			assert.strictEqual(
-				Arr.some(span.events, (event) => event.name === "exception"),
-				false,
-			)
-		}),
-	)
+			{
+				const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
+				yield* runSpan(buffer, Effect.fail(new UnauthorizedError()))
+				const [span] = buffer.drain()
+				assert.isDefined(span)
+				assert.strictEqual(span.status.code, 1 /* Ok */)
+				assert.strictEqual(
+					Arr.some(span.events, (event) => event.name === "exception"),
+					false,
+				)
+			}
+			{
+				// classifies Schema.Error failures by Error.name
+				const buffer = makeSpanBuffer({
+					anticipatedErrorIdentifiers: new Set(["@maple/http/v2/InvalidRequestError"]),
+				})
+				yield* runSpan(
+					buffer,
+					Effect.fail(new V2InvalidRequestError({ error: { type: "invalid_request_error" } })),
+				)
+				const [span] = buffer.drain()
+				assert.isDefined(span)
+				assert.strictEqual(span.status.code, 1 /* Ok */)
+				assert.strictEqual(
+					Arr.some(span.events, (event) => event.name === "exception"),
+					false,
+				)
+			}
+			{
+				// still marks an unclassified failure as an Error span with an exception event
+				const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
+				yield* runSpan(buffer, Effect.fail(new ReportableError()))
+				const [span] = buffer.drain()
+				assert.isDefined(span)
+				assert.strictEqual(span.status.code, 2 /* Error */)
+				assert.strictEqual(
+					Arr.some(span.events, (event) => event.name === "exception"),
+					true,
+				)
+			}
+			{
+				// marks Error when an anticipated error is mixed with a defect
+				const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
+				yield* runSpan(
+					buffer,
+					Effect.fail(new UnauthorizedError()).pipe(Effect.ensuring(Effect.die("boom"))),
+				)
+				const [span] = buffer.drain()
+				assert.isDefined(span)
+				assert.strictEqual(span.status.code, 2 /* Error */)
+			}
+			{
+				// marks Error for an anticipated tag when no tags are configured
+				const buffer = makeSpanBuffer()
+				yield* runSpan(buffer, Effect.fail(new UnauthorizedError()))
+				const [span] = buffer.drain()
+				assert.isDefined(span)
+				assert.strictEqual(span.status.code, 2 /* Error */)
+			}
 
-	it.effect("classifies Schema.Error failures by Error.name", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({
-				anticipatedErrorIdentifiers: new Set(["@maple/http/v2/InvalidRequestError"]),
-			})
-			yield* runSpan(
-				buffer,
-				Effect.fail(new V2InvalidRequestError({ error: { type: "invalid_request_error" } })),
-			)
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.strictEqual(span.status.code, 1 /* Ok */)
-			assert.strictEqual(
-				Arr.some(span.events, (event) => event.name === "exception"),
-				false,
-			)
-		}),
-	)
-
-	it.effect("still marks an unclassified failure as an Error span with an exception event", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
-			yield* runSpan(buffer, Effect.fail(new ReportableError()))
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.strictEqual(span.status.code, 2 /* Error */)
-			assert.strictEqual(
-				Arr.some(span.events, (event) => event.name === "exception"),
-				true,
-			)
-		}),
-	)
-
-	it.effect("marks Error when an anticipated error is mixed with a defect", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
-			yield* runSpan(
-				buffer,
-				Effect.fail(new UnauthorizedError()).pipe(Effect.ensuring(Effect.die("boom"))),
-			)
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.strictEqual(span.status.code, 2 /* Error */)
-		}),
-	)
-
-	it.effect("marks Error for an anticipated tag when no tags are configured", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer()
-			yield* runSpan(buffer, Effect.fail(new UnauthorizedError()))
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.strictEqual(span.status.code, 2 /* Error */)
-		}),
-	)
-
-	// An interrupt co-occurring with an anticipated failure is NOT an error:
-	// interrupts are normal fiber control flow, so the span stays Ok (unlike a
-	// defect, which forces Error). Pins the Die-vs-Interrupt asymmetry.
-	it.effect("keeps Ok when an anticipated error is mixed with an interrupt", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
-			yield* runSpan(
-				buffer,
-				Effect.fail(new UnauthorizedError()).pipe(Effect.ensuring(Effect.interrupt)),
-			)
-			const [span] = buffer.drain()
-			assert.isDefined(span)
-			assert.strictEqual(span.status.code, 1 /* Ok */)
-			assert.strictEqual(
-				Arr.some(span.events, (event) => event.name === "exception"),
-				false,
-			)
+			// An interrupt co-occurring with an anticipated failure is NOT an error:
+			// interrupts are normal fiber control flow, so the span stays Ok (unlike a
+			// defect, which forces Error). Pins the Die-vs-Interrupt asymmetry.
+			{
+				// keeps Ok when an anticipated error is mixed with an interrupt
+				const buffer = makeSpanBuffer({ anticipatedErrorTags: tags })
+				yield* runSpan(
+					buffer,
+					Effect.fail(new UnauthorizedError()).pipe(Effect.ensuring(Effect.interrupt)),
+				)
+				const [span] = buffer.drain()
+				assert.isDefined(span)
+				assert.strictEqual(span.status.code, 1 /* Ok */)
+				assert.strictEqual(
+					Arr.some(span.events, (event) => event.name === "exception"),
+					false,
+				)
+			}
 		}),
 	)
 })
@@ -280,31 +273,29 @@ describe("makeSpanBuffer consent window", () => {
 
 	it.effect("drops a span that started before consent was granted", () =>
 		Effect.gen(function* () {
-			const buffer = makeSpanBuffer()
-			buffer.setDisabled(true)
-			yield* spanAcross(buffer, () => buffer.setDisabled(false))
-			assert.strictEqual(buffer.size(), 0)
-		}),
-	)
-
-	it.effect("drops a span that lived through a revoke and a new grant", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer()
-			yield* spanAcross(buffer, () => {
+			{
+				const buffer = makeSpanBuffer()
+				buffer.setDisabled(true)
+				yield* spanAcross(buffer, () => buffer.setDisabled(false))
+				assert.strictEqual(buffer.size(), 0)
+			}
+			{
+				// drops a span that lived through a revoke and a new grant
+				const buffer = makeSpanBuffer()
+				yield* spanAcross(buffer, () => {
+					buffer.setDisabled(true)
+					buffer.setDisabled(false)
+				})
+				assert.strictEqual(buffer.size(), 0)
+			}
+			{
+				// keeps spans that start after the grant
+				const buffer = makeSpanBuffer()
 				buffer.setDisabled(true)
 				buffer.setDisabled(false)
-			})
-			assert.strictEqual(buffer.size(), 0)
-		}),
-	)
-
-	it.effect("keeps spans that start after the grant", () =>
-		Effect.gen(function* () {
-			const buffer = makeSpanBuffer()
-			buffer.setDisabled(true)
-			buffer.setDisabled(false)
-			yield* spanAcross(buffer, () => {})
-			assert.strictEqual(buffer.size(), 1)
+				yield* spanAcross(buffer, () => {})
+				assert.strictEqual(buffer.size(), 1)
+			}
 		}),
 	)
 })

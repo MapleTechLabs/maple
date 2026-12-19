@@ -72,136 +72,144 @@ const inspect = async (id: string) => {
 
 describe("list_security_findings", () => {
 	it("ranks every area's worst findings together in one call", async () => {
-		const { output } = await list(admin, {})
-		expect(Arr.map(output.areas, (area) => [area.area, area.state])).toEqual([
-			["code", "findings"],
-			["dependencies", "findings"],
-			["exposure", "findings"],
-			["runtimes", "findings"],
-		])
-		const critical = Arr.map(
-			Arr.filter(output.findings, (row) => row.severity === "critical"),
-			(row) => row.id,
-		)
-		expect(critical).toEqual(
-			expect.arrayContaining([
-				SECURITY_WORLD.criticalFingerprint,
-				"a1000000000000000000000000000001",
-				"legacy-admin:/.env",
-				"nodejs@22.4.0",
-			]),
-		)
-		expect(Arr.map(output.findings, (row) => SEVERITY_ORDER.indexOf(row.severity))).toEqual(
-			Arr.map(output.findings, (row) => SEVERITY_ORDER.indexOf(row.severity)).toSorted((a, b) => a - b),
-		)
-	})
-
-	it("does not call a repository that was never scanned clear", async () => {
-		const { output, text } = await list(admin, {
-			area: "dependencies",
-			repository: "acme/api",
-			status: "all",
-		})
-		expect(output.areas[0]).toMatchObject({ area: "dependencies", state: "not_scanned", matched: 0 })
-		expect(text).toContain("acme/api has never had a dependency scan")
-		const shop = await list(admin, { area: "dependencies", repository: "acme/shop" })
-		expect(shop.output.areas[0]?.state).toBe("findings")
-	})
-
-	it("says a repository outside the audit is not set up rather than clear", async () => {
-		const { output } = await list(admin, { area: "code", repository: "acme/unknown" })
-		expect(output.areas[0]).toMatchObject({ area: "code", state: "not_connected" })
-	})
-
-	it("lists each repository's latest audit run and dependency scan in the overview", async () => {
-		const { output } = await list(admin, {})
-		expect(output.repositories).toEqual([
-			expect.objectContaining({
-				repository: "acme/shop",
-				audit: expect.objectContaining({ lastRunId: "run-shop-1", lastRunStatus: "complete" }),
-				dependencyScan: expect.objectContaining({ status: "completed" }),
-			}),
-			expect.objectContaining({
+		{
+			const { output } = await list(admin, {})
+			expect(Arr.map(output.areas, (area) => [area.area, area.state])).toEqual([
+				["code", "findings"],
+				["dependencies", "findings"],
+				["exposure", "findings"],
+				["runtimes", "findings"],
+			])
+			const critical = Arr.map(
+				Arr.filter(output.findings, (row) => row.severity === "critical"),
+				(row) => row.id,
+			)
+			expect(critical).toEqual(
+				expect.arrayContaining([
+					SECURITY_WORLD.criticalFingerprint,
+					"a1000000000000000000000000000001",
+					"legacy-admin:/.env",
+					"nodejs@22.4.0",
+				]),
+			)
+			expect(Arr.map(output.findings, (row) => SEVERITY_ORDER.indexOf(row.severity))).toEqual(
+				Arr.map(output.findings, (row) => SEVERITY_ORDER.indexOf(row.severity)).toSorted(
+					(a, b) => a - b,
+				),
+			)
+		}
+		{
+			// does not call a repository that was never scanned clear
+			const { output, text } = await list(admin, {
+				area: "dependencies",
 				repository: "acme/api",
-				audit: expect.objectContaining({
-					lastRunId: "run-api-1",
-					lastRunStopReason: "org_spend_limit_reached",
+				status: "all",
+			})
+			expect(output.areas[0]).toMatchObject({ area: "dependencies", state: "not_scanned", matched: 0 })
+			expect(text).toContain("acme/api has never had a dependency scan")
+			const shop = await list(admin, { area: "dependencies", repository: "acme/shop" })
+			expect(shop.output.areas[0]?.state).toBe("findings")
+		}
+		{
+			// says a repository outside the audit is not set up rather than clear
+			const { output } = await list(admin, { area: "code", repository: "acme/unknown" })
+			expect(output.areas[0]).toMatchObject({ area: "code", state: "not_connected" })
+		}
+		{
+			// lists each repository's latest audit run and dependency scan in the overview
+			const { output } = await list(admin, {})
+			expect(output.repositories).toEqual([
+				expect.objectContaining({
+					repository: "acme/shop",
+					audit: expect.objectContaining({ lastRunId: "run-shop-1", lastRunStatus: "complete" }),
+					dependencyScan: expect.objectContaining({ status: "completed" }),
 				}),
-				dependencyScan: expect.objectContaining({ status: null }),
-			}),
-		])
-	})
-
-	it("refuses members every Security Center read, as the dashboard does", async () => {
-		const overview = await runToolDirect(member, "list_security_findings", {})
-		const finding = await runToolDirect(member, "inspect_security_finding", { id: "CVE-2024-0001" })
-		expect([overview.isError, finding.isError]).toEqual([true, true])
-		expect(markdown(overview)).toContain(Policy.denialFor("security:manage").message)
-	})
-
-	it("does not report a catch-all service's answered probes as exposures", async () => {
-		const { output } = await list(admin, { area: "exposure" })
-		expect(Arr.map(output.findings, (row) => row.id)).toEqual([
-			"legacy-admin:/.env",
-			"billing:/actuator/env",
-		])
-		expect(Arr.join(output.notes, "\n")).toContain(SECURITY_WORLD.catchAllService)
-		expect(output.exposure?.sources[0]).toMatchObject({ address: "185.220.101.4", scanner: "nuclei" })
-	})
-
-	it("does not place a dev dependency in production", async () => {
-		const { output } = await list(admin, { area: "dependencies" })
-		const vitest = output.findings.find((row) => Str.startsWith("vitest")(row.title))
-		const next = output.findings.find((row) => Str.startsWith("next")(row.title))
-		expect(vitest?.services).toEqual([])
-		expect(next?.services).toEqual([{ service: "checkout", environment: "production" }])
+				expect.objectContaining({
+					repository: "acme/api",
+					audit: expect.objectContaining({
+						lastRunId: "run-api-1",
+						lastRunStopReason: "org_spend_limit_reached",
+					}),
+					dependencyScan: expect.objectContaining({ status: null }),
+				}),
+			])
+		}
+		{
+			// refuses members every Security Center read, as the dashboard does
+			const overview = await runToolDirect(member, "list_security_findings", {})
+			const finding = await runToolDirect(member, "inspect_security_finding", { id: "CVE-2024-0001" })
+			expect([overview.isError, finding.isError]).toEqual([true, true])
+			expect(markdown(overview)).toContain(Policy.denialFor("security:manage").message)
+		}
+		{
+			// does not report a catch-all service's answered probes as exposures
+			const { output } = await list(admin, { area: "exposure" })
+			expect(Arr.map(output.findings, (row) => row.id)).toEqual([
+				"legacy-admin:/.env",
+				"billing:/actuator/env",
+			])
+			expect(Arr.join(output.notes, "\n")).toContain(SECURITY_WORLD.catchAllService)
+			expect(output.exposure?.sources[0]).toMatchObject({ address: "185.220.101.4", scanner: "nuclei" })
+		}
+		{
+			// does not place a dev dependency in production
+			const { output } = await list(admin, { area: "dependencies" })
+			const vitest = output.findings.find((row) => Str.startsWith("vitest")(row.title))
+			const next = output.findings.find((row) => Str.startsWith("next")(row.title))
+			expect(vitest?.services).toEqual([])
+			expect(next?.services).toEqual([{ service: "checkout", environment: "production" }])
+		}
 	})
 
 	it("narrows code findings to a service through the repository it runs", async () => {
-		const { output } = await list(admin, { service: "checkout" })
-		const areas = new Set(Arr.map(output.findings, (row) => row.area))
-		expect(areas).toEqual(new Set(["code", "dependencies", "runtimes"]))
-		expect(Arr.some(output.findings, (row) => row.id === SECURITY_WORLD.criticalFingerprint)).toBe(true)
-	})
-
-	it("shows triaged findings and why only when asked for them", async () => {
-		const open = await list(admin, { area: "code" })
-		expect(Arr.some(open.output.findings, (row) => row.status === "dismissed")).toBe(false)
-		const all = await list(admin, { area: "code", status: "all" })
-		const dismissed = all.output.findings.find((row) => row.status === "dismissed")
-		expect(dismissed?.detail).toContain("single-use at the payment provider")
-	})
-
-	it("skips the per-service areas under a repository filter", async () => {
-		const { output } = await list(admin, { repository: "acme/api" })
-		expect(Arr.map(output.areas, (area) => area.area)).toEqual(["code", "dependencies"])
-		expect(output.areas.find((area) => area.area === "dependencies")?.summary).toContain(
-			"never scanned: acme/api",
-		)
-	})
-
-	it("matches a repository by its whole name, not a prefix", async () => {
-		const { output } = await list(admin, { repository: "acme/sho" })
-		expect(output.findings).toEqual([])
-	})
-
-	it("pages past the first findings and keeps the filters in the next call", async () => {
-		const first = await list(admin, { status: "all", limit: 3 })
-		const second = await list(admin, { status: "all", limit: 3, offset: 3 })
-		expect(second.output.findings[0]?.id).not.toBe(first.output.findings[0]?.id)
-		expect(first.text).toContain("offset=3")
-		expect(first.text).toContain('status="all"')
-	})
-
-	it("says when an offset is past the last match", async () => {
-		const { output, text } = await list(admin, { offset: 500 })
-		expect(output.findings).toEqual([])
-		expect(text).toContain("is past the last of the")
-	})
-
-	it("drills into an area over the window the overview read", async () => {
-		const { output, text } = await list(admin, {})
-		expect(text).toContain(`area="exposure" start_time="${output.window.startTime}"`)
+		{
+			const { output } = await list(admin, { service: "checkout" })
+			const areas = new Set(Arr.map(output.findings, (row) => row.area))
+			expect(areas).toEqual(new Set(["code", "dependencies", "runtimes"]))
+			expect(Arr.some(output.findings, (row) => row.id === SECURITY_WORLD.criticalFingerprint)).toBe(
+				true,
+			)
+		}
+		{
+			// shows triaged findings and why only when asked for them
+			const open = await list(admin, { area: "code" })
+			expect(Arr.some(open.output.findings, (row) => row.status === "dismissed")).toBe(false)
+			const all = await list(admin, { area: "code", status: "all" })
+			const dismissed = all.output.findings.find((row) => row.status === "dismissed")
+			expect(dismissed?.detail).toContain("single-use at the payment provider")
+		}
+		{
+			// skips the per-service areas under a repository filter
+			const { output } = await list(admin, { repository: "acme/api" })
+			expect(Arr.map(output.areas, (area) => area.area)).toEqual(["code", "dependencies"])
+			expect(output.areas.find((area) => area.area === "dependencies")?.summary).toContain(
+				"never scanned: acme/api",
+			)
+		}
+		{
+			// matches a repository by its whole name, not a prefix
+			const { output } = await list(admin, { repository: "acme/sho" })
+			expect(output.findings).toEqual([])
+		}
+		{
+			// pages past the first findings and keeps the filters in the next call
+			const first = await list(admin, { status: "all", limit: 3 })
+			const second = await list(admin, { status: "all", limit: 3, offset: 3 })
+			expect(second.output.findings[0]?.id).not.toBe(first.output.findings[0]?.id)
+			expect(first.text).toContain("offset=3")
+			expect(first.text).toContain('status="all"')
+		}
+		{
+			// says when an offset is past the last match
+			const { output, text } = await list(admin, { offset: 500 })
+			expect(output.findings).toEqual([])
+			expect(text).toContain("is past the last of the")
+		}
+		{
+			// drills into an area over the window the overview read
+			const { output, text } = await list(admin, {})
+			expect(text).toContain(`area="exposure" start_time="${output.window.startTime}"`)
+		}
 	})
 
 	it("says when a target's latest audit stopped early", async () => {
@@ -214,70 +222,72 @@ describe("list_security_findings", () => {
 
 describe("inspect_security_finding", () => {
 	it("answers whether a package CVE affects production, and what was not checked", async () => {
-		const { output, text } = await inspect(SECURITY_WORLD.criticalCve)
-		expect(output.matches).toMatchObject([
-			{
-				area: "dependencies",
-				packageName: "next",
-				fixedIn: "14.2.25",
-				services: [{ service: "checkout" }],
-			},
-		])
-		expect(output.coverage[0]).toBe(
-			"Verdict: affected: checkout (production); unknown for acme/api (never scanned).",
-		)
-		// A package advisory says nothing about runtimes.
-		expect(text).not.toContain("Runtimes:")
-	})
-
-	it("finds every runtime version a CVE affects and names the services checked clean", async () => {
-		const { output } = await inspect(SECURITY_WORLD.nodeCve)
-		const versions = Arr.flatMap(output.matches, (m) =>
-			m.area === "runtimes" ? [[m.version, m.fixedIn]] : [],
-		)
-		expect(versions).toEqual(
-			expect.arrayContaining([
-				["18.19.0", "18.20.6"],
-				["22.4.0", "22.12.0"],
-			]),
-		)
-		const runtimes = output.coverage.find((line) => Str.startsWith("Runtimes:")(line))
-		expect(runtimes).toContain("legacy-admin")
-		expect(runtimes).toContain("not checkable: cart")
-	})
-
-	it("does not call a fixed package that no service runs an exposure", async () => {
-		const { output } = await inspect(SECURITY_WORLD.fixedCve)
-		expect(output.coverage[0]).toBe(
-			"Verdict: not affected now; lodash in acme/shop is fixed; unknown for acme/api (never scanned).",
-		)
-	})
-
-	it("reads a runtime version the list names for its posture alone", async () => {
-		const { output } = await inspect("python@3.8.18")
-		expect(output.matches).toMatchObject([
-			{
-				area: "runtimes",
-				advisoryId: null,
-				posture: "end_of_life",
-				services: [{ service: "legacy-admin" }],
-			},
-		])
-	})
-
-	it("reads a supported runtime version as fine, with no upgrade", async () => {
-		const { output, text } = await inspect("python@3.12.7")
-		expect(output.matches).toMatchObject([
-			{ area: "runtimes", posture: "supported", severity: "informational", fixedIn: null },
-		])
-		expect(text).not.toContain("Upgrade to")
-	})
-
-	it("reads a dependency finding by id", async () => {
-		const { output } = await inspect("a1000000000000000000000000000002")
-		expect(output.matches).toMatchObject([
-			{ area: "dependencies", packageName: "axios", services: [{ service: "checkout" }] },
-		])
+		{
+			const { output, text } = await inspect(SECURITY_WORLD.criticalCve)
+			expect(output.matches).toMatchObject([
+				{
+					area: "dependencies",
+					packageName: "next",
+					fixedIn: "14.2.25",
+					services: [{ service: "checkout" }],
+				},
+			])
+			expect(output.coverage[0]).toBe(
+				"Verdict: affected: checkout (production); unknown for acme/api (never scanned).",
+			)
+			// A package advisory says nothing about runtimes.
+			expect(text).not.toContain("Runtimes:")
+		}
+		{
+			// finds every runtime version a CVE affects and names the services checked clean
+			const { output } = await inspect(SECURITY_WORLD.nodeCve)
+			const versions = Arr.flatMap(output.matches, (m) =>
+				m.area === "runtimes" ? [[m.version, m.fixedIn]] : [],
+			)
+			expect(versions).toEqual(
+				expect.arrayContaining([
+					["18.19.0", "18.20.6"],
+					["22.4.0", "22.12.0"],
+				]),
+			)
+			const runtimes = output.coverage.find((line) => Str.startsWith("Runtimes:")(line))
+			expect(runtimes).toContain("legacy-admin")
+			expect(runtimes).toContain("not checkable: cart")
+		}
+		{
+			// does not call a fixed package that no service runs an exposure
+			const { output } = await inspect(SECURITY_WORLD.fixedCve)
+			expect(output.coverage[0]).toBe(
+				"Verdict: not affected now; lodash in acme/shop is fixed; unknown for acme/api (never scanned).",
+			)
+		}
+		{
+			// reads a runtime version the list names for its posture alone
+			const { output } = await inspect("python@3.8.18")
+			expect(output.matches).toMatchObject([
+				{
+					area: "runtimes",
+					advisoryId: null,
+					posture: "end_of_life",
+					services: [{ service: "legacy-admin" }],
+				},
+			])
+		}
+		{
+			// reads a supported runtime version as fine, with no upgrade
+			const { output, text } = await inspect("python@3.12.7")
+			expect(output.matches).toMatchObject([
+				{ area: "runtimes", posture: "supported", severity: "informational", fixedIn: null },
+			])
+			expect(text).not.toContain("Upgrade to")
+		}
+		{
+			// reads a dependency finding by id
+			const { output } = await inspect("a1000000000000000000000000000002")
+			expect(output.matches).toMatchObject([
+				{ area: "dependencies", packageName: "axios", services: [{ service: "checkout" }] },
+			])
+		}
 	})
 
 	it("says production is unknown when its telemetry cannot be read", async () => {
@@ -356,40 +366,42 @@ describe("inspect_security_finding", () => {
 	})
 
 	it("reads a code finding's trace, exploit and fix", async () => {
-		const { output } = await inspect(SECURITY_WORLD.criticalFingerprint)
-		const [finding] = output.matches
-		expect(finding).toMatchObject({
-			area: "code",
-			verdict: "confirmed",
-			severity: "critical",
-			repository: "acme/shop",
-		})
-		expect(finding?.area === "code" ? finding.remediation?.strategy : undefined).toContain("orgId")
-		expect(finding?.area === "code" ? finding.services : undefined).toEqual([
-			{ service: "checkout", environment: "production" },
-		])
-	})
-
-	it("reads an answered probe with every probe its service got", async () => {
-		const { output } = await inspect("legacy-admin:/.env")
-		const [probe] = output.matches
-		expect(probe).toMatchObject({
-			area: "exposure",
-			httpStatus: 200,
-			catchAll: false,
-			severity: "critical",
-		})
-		expect(probe?.area === "exposure" ? Arr.map(probe.probes, (p) => p.signature) : []).toEqual([
-			"/.env",
-			"/.git/",
-			"/phpmyadmin",
-		])
-	})
-
-	it("says nothing matched rather than guessing", async () => {
-		const { output, text } = await inspect("CVE-1999-0001")
-		expect(output.matches).toEqual([])
-		expect(text).toContain("No security finding matches")
+		{
+			const { output } = await inspect(SECURITY_WORLD.criticalFingerprint)
+			const [finding] = output.matches
+			expect(finding).toMatchObject({
+				area: "code",
+				verdict: "confirmed",
+				severity: "critical",
+				repository: "acme/shop",
+			})
+			expect(finding?.area === "code" ? finding.remediation?.strategy : undefined).toContain("orgId")
+			expect(finding?.area === "code" ? finding.services : undefined).toEqual([
+				{ service: "checkout", environment: "production" },
+			])
+		}
+		{
+			// reads an answered probe with every probe its service got
+			const { output } = await inspect("legacy-admin:/.env")
+			const [probe] = output.matches
+			expect(probe).toMatchObject({
+				area: "exposure",
+				httpStatus: 200,
+				catchAll: false,
+				severity: "critical",
+			})
+			expect(probe?.area === "exposure" ? Arr.map(probe.probes, (p) => p.signature) : []).toEqual([
+				"/.env",
+				"/.git/",
+				"/phpmyadmin",
+			])
+		}
+		{
+			// says nothing matched rather than guessing
+			const { output, text } = await inspect("CVE-1999-0001")
+			expect(output.matches).toEqual([])
+			expect(text).toContain("No security finding matches")
+		}
 	})
 })
 
@@ -400,9 +412,8 @@ describe("security audit run access", () => {
 		expect(queries).not.toHaveProperty("startRun")
 		expect(queries).not.toHaveProperty("saveSettings")
 		expect(queries).not.toHaveProperty("setFindingStatus")
-	})
 
-	it("keeps both tools scoped to the caller's organization", async () => {
+		// keeps both tools scoped to the caller's organization
 		const other = {
 			...admin,
 			tenant: { ...admin.tenant, orgId: Schema.decodeSync(OrgId)("org_other") },
@@ -444,34 +455,40 @@ describe("list_security_audit_runs", () => {
 	}
 
 	it("lists runs newest first with why one stopped and the month's spend against the limit", async () => {
-		const { output, text } = await runs(admin, {})
-		expect(Arr.map(output.runs, (run) => run.runId)).toEqual(["run-shop-1", "run-api-1", "run-shop-0"])
-		expect(output.runs[1]).toMatchObject({
-			repository: "acme/api",
-			status: "incomplete",
-			stopReason: "org_spend_limit_reached",
-			durationMinutes: 120,
-		})
-		expect(output.runs[0]?.findings).toMatchObject({ critical: 2, rejected: 1 })
-		expect(output.spend.monthlyLimitUsd).toBe(25)
-		expect(output.spend.spentUsd).toBeGreaterThanOrEqual(25)
-		expect(text).toContain("reached its monthly audit spend limit")
-	})
-
-	it("narrows to one repository", async () => {
-		const { output } = await runs(admin, { repository: "ACME/shop" })
-		expect(Arr.map(output.runs, (run) => run.runId)).toEqual(["run-shop-1", "run-shop-0"])
-	})
-
-	it("refuses members", async () => {
-		const result = await runToolDirect(member, "list_security_audit_runs", {})
-		expect(result.isError).toBe(true)
-	})
-
-	it("names a repository that is not set up", async () => {
-		const { output } = await runs(admin, { repository: "acme/unknown" })
-		expect(output.runs).toEqual([])
-		expect(Arr.join(output.notes, "\n")).toContain("acme/unknown is not set up")
+		{
+			const { output, text } = await runs(admin, {})
+			expect(Arr.map(output.runs, (run) => run.runId)).toEqual([
+				"run-shop-1",
+				"run-api-1",
+				"run-shop-0",
+			])
+			expect(output.runs[1]).toMatchObject({
+				repository: "acme/api",
+				status: "incomplete",
+				stopReason: "org_spend_limit_reached",
+				durationMinutes: 120,
+			})
+			expect(output.runs[0]?.findings).toMatchObject({ critical: 2, rejected: 1 })
+			expect(output.spend.monthlyLimitUsd).toBe(25)
+			expect(output.spend.spentUsd).toBeGreaterThanOrEqual(25)
+			expect(text).toContain("reached its monthly audit spend limit")
+		}
+		{
+			// narrows to one repository
+			const { output } = await runs(admin, { repository: "ACME/shop" })
+			expect(Arr.map(output.runs, (run) => run.runId)).toEqual(["run-shop-1", "run-shop-0"])
+		}
+		{
+			// refuses members
+			const result = await runToolDirect(member, "list_security_audit_runs", {})
+			expect(result.isError).toBe(true)
+		}
+		{
+			// names a repository that is not set up
+			const { output } = await runs(admin, { repository: "acme/unknown" })
+			expect(output.runs).toEqual([])
+			expect(Arr.join(output.notes, "\n")).toContain("acme/unknown is not set up")
+		}
 	})
 })
 
@@ -484,36 +501,37 @@ describe("inspect_security_audit_run", () => {
 		Schema.decodeUnknownSync(InspectSecurityAuditRunOutput)(result.structuredContent)
 
 	it("shows what a stopped run left unsettled, first, with its log", async () => {
-		const output = decode(await inspectRun(admin, { repository: "acme/api" }))
-		expect(output.run.runId).toBe("run-api-1")
-		expect(Arr.map(output.coverage.units, (unit) => unit.status)).toEqual([
-			"blocked",
-			"deferred",
-			"planned",
-			"covered",
-			"covered",
-		])
-		expect(output.coverage.units[0]?.unresolved).toContain("generated at build time")
-		expect(Arr.join(output.notes, "\n")).toContain("3 of 5 coverage units not settled")
-		expect(Arr.map(output.events, (event) => event.kind)).toEqual([
-			"Phase",
-			"Phase",
-			"Agent",
-			"Agent",
-			"Note",
-		])
-	})
+		{
+			const output = decode(await inspectRun(admin, { repository: "acme/api" }))
+			expect(output.run.runId).toBe("run-api-1")
+			expect(Arr.map(output.coverage.units, (unit) => unit.status)).toEqual([
+				"blocked",
+				"deferred",
+				"planned",
+				"covered",
+				"covered",
+			])
+			expect(output.coverage.units[0]?.unresolved).toContain("generated at build time")
+			expect(Arr.join(output.notes, "\n")).toContain("3 of 5 coverage units not settled")
+			expect(Arr.map(output.events, (event) => event.kind)).toEqual([
+				"Phase",
+				"Phase",
+				"Agent",
+				"Agent",
+				"Note",
+			])
+		}
+		{
+			// lists rejected claims with the verifier's reason
+			const output = decode(await inspectRun(admin, { run_id: "run-shop-1" }))
+			expect(output.findings[0]?.severity).toBe("critical")
+			expect(output.findings.find((f) => f.fingerprint === "checkout/webhook-ssrf")).toMatchObject({
+				verdict: "rejected",
+				rejectedBecause: "callbackUrl is read from server config, never from the request.",
+			})
+		}
 
-	it("lists rejected claims with the verifier's reason", async () => {
-		const output = decode(await inspectRun(admin, { run_id: "run-shop-1" }))
-		expect(output.findings[0]?.severity).toBe("critical")
-		expect(output.findings.find((f) => f.fingerprint === "checkout/webhook-ssrf")).toMatchObject({
-			verdict: "rejected",
-			rejectedBecause: "callbackUrl is read from server config, never from the request.",
-		})
-	})
-
-	it("refuses members, an unknown run and a call with no run", async () => {
+		// refuses members, an unknown run and a call with no run
 		expect((await inspectRun(member, { run_id: "run-shop-1" })).isError).toBe(true)
 		expect(markdown(await inspectRun(admin, { run_id: "run-nope" }))).toContain("No audit run run-nope")
 		expect((await inspectRun(admin, {})).isError).toBe(true)
@@ -546,9 +564,8 @@ describe("SecurityFindingsService.list", () => {
 			["cloud", "not_connected"],
 			["devices", "not_connected"],
 		])
-	})
 
-	it("gives each finding a key unique in its source that a second read returns again", async () => {
+		// gives each finding a key unique in its source that a second read returns again
 		const first = await listAll({ limit: 200 })
 		const second = await listAll({ limit: 200 })
 		const keys = Arr.map(first.findings, (row) => `${row.source} ${row.findingKey}`)
@@ -561,9 +578,8 @@ describe("SecurityFindingsService.list", () => {
 			expect.any(Number),
 		)
 		expect(first.findings.find((row) => row.source === "exposure")?.firstSeenAt).toBeNull()
-	})
 
-	it("filters by source, severity, status and search, and pages the ranked list", async () => {
+		// filters by source, severity, status and search, and pages the ranked list
 		const all = await listAll({ limit: 200 })
 		const dependencies = await listAll({ sources: ["dependencies"], severity: "high", limit: 200 })
 		expect(Arr.map(dependencies.sources, (source) => source.source)).toEqual(["dependencies"])

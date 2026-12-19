@@ -1,18 +1,17 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { createHash } from "node:crypto"
 import { McpConnectionId, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { McpConnectionsService } from "./McpConnectionsService"
 import { McpOAuthService } from "./McpOAuthService"
 import { at } from "../../testing/indexed"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const config = () =>
 	ConfigProvider.layer(
@@ -107,78 +106,77 @@ describe("McpConnectionsService", () => {
 				connectedAt: 0,
 				lastRefreshedAt: 2 * 60 * 60 * 1000,
 			})
-		}).pipe(Effect.provide(makeLayer(createTestDb(createdDbs)))),
+		}).pipe(Effect.provide(makeLayer(freshDb()))),
 	)
 
 	it.effect("shows a member only their own connections, and an admin everyone's in the org", () =>
 		Effect.gen(function* () {
-			const connections = yield* McpConnectionsService
-			yield* connect("Claude Code", alice, orgId)
-			yield* connect("Cursor", bob, orgId)
-			yield* connect("Windsurf", bob, otherOrgId)
+			yield* Effect.gen(function* () {
+				const connections = yield* McpConnectionsService
+				yield* connect("Claude Code", alice, orgId)
+				yield* connect("Cursor", bob, orgId)
+				yield* connect("Windsurf", bob, otherOrgId)
 
-			const asBob = yield* connections.list(orgId, { userId: bob, seesAll: false })
-			expect(Arr.map(asBob, (c) => c.clientName)).toEqual(["Cursor"])
-			const asAdmin = yield* connections.list(orgId, admin)
-			expect(Arr.map(asAdmin, (c) => c.clientName).sort()).toEqual(["Claude Code", "Cursor"])
-		}).pipe(Effect.provide(makeLayer(createTestDb(createdDbs)))),
-	)
+				const asBob = yield* connections.list(orgId, { userId: bob, seesAll: false })
+				expect(Arr.map(asBob, (c) => c.clientName)).toEqual(["Cursor"])
+				const asAdmin = yield* connections.list(orgId, admin)
+				expect(Arr.map(asAdmin, (c) => c.clientName).sort()).toEqual(["Claude Code", "Cursor"])
+			}).pipe(Effect.provide(makeLayer(freshDb())))
 
-	it.effect("keeps the hourly OAuth access keys out of the API key list", () =>
-		Effect.gen(function* () {
-			const apiKeys = yield* ApiKeysService
-			yield* connect("Claude Code", alice, orgId)
-			yield* apiKeys.create(orgId, alice, {
-				name: "Laptop",
-				kind: "mcp",
-				metadataJson: { source: "maple_mcp", roles: ["org:member"] },
-			})
-			yield* apiKeys.create(orgId, alice, { name: "CI" })
+			// keeps the hourly OAuth access keys out of the API key list
+			yield* Effect.gen(function* () {
+				const apiKeys = yield* ApiKeysService
+				yield* connect("Claude Code", alice, orgId)
+				yield* apiKeys.create(orgId, alice, {
+					name: "Laptop",
+					kind: "mcp",
+					metadataJson: { source: "maple_mcp", roles: ["org:member"] },
+				})
+				yield* apiKeys.create(orgId, alice, { name: "CI" })
 
-			const { keys } = yield* apiKeys.list(orgId)
-			expect(Arr.map(keys, (key) => key.name).sort()).toEqual(["CI", "Laptop"])
-		}).pipe(Effect.provide(makeLayer(createTestDb(createdDbs)))),
-	)
+				const { keys } = yield* apiKeys.list(orgId)
+				expect(Arr.map(keys, (key) => key.name).sort()).toEqual(["CI", "Laptop"])
+			}).pipe(Effect.provide(makeLayer(freshDb())))
 
-	it.effect("revoking signs the client out and drops the connection", () =>
-		Effect.gen(function* () {
-			const connections = yield* McpConnectionsService
-			const oauth = yield* McpOAuthService
-			const apiKeys = yield* ApiKeysService
-			const claude = yield* connect("Claude Code", alice, orgId)
-			const connection = at(yield* connections.list(orgId, admin), 0)
+			// revoking signs the client out and drops the connection
+			yield* Effect.gen(function* () {
+				const connections = yield* McpConnectionsService
+				const oauth = yield* McpOAuthService
+				const apiKeys = yield* ApiKeysService
+				const claude = yield* connect("Claude Code", alice, orgId)
+				const connection = at(yield* connections.list(orgId, admin), 0)
 
-			const revoked = yield* connections.revoke(orgId, connection.id, {
-				userId: alice,
-				seesAll: false,
-			})
-			expect(revoked.clientName).toBe("Claude Code")
-			expect(yield* connections.list(orgId, admin)).toEqual([])
-			expect(Option.isNone(yield* apiKeys.resolveByKey(claude.tokens.access_token))).toBe(true)
-			const refreshed = yield* Effect.exit(
-				oauth.refresh(
-					{ refreshToken: claude.tokens.refresh_token, clientId: claude.clientId, resource },
-					"127.0.0.1",
-				),
-			)
-			expect(Exit.isFailure(refreshed)).toBe(true)
-		}).pipe(Effect.provide(makeLayer(createTestDb(createdDbs)))),
-	)
+				const revoked = yield* connections.revoke(orgId, connection.id, {
+					userId: alice,
+					seesAll: false,
+				})
+				expect(revoked.clientName).toBe("Claude Code")
+				expect(yield* connections.list(orgId, admin)).toEqual([])
+				expect(Option.isNone(yield* apiKeys.resolveByKey(claude.tokens.access_token))).toBe(true)
+				const refreshed = yield* Effect.exit(
+					oauth.refresh(
+						{ refreshToken: claude.tokens.refresh_token, clientId: claude.clientId, resource },
+						"127.0.0.1",
+					),
+				)
+				expect(Exit.isFailure(refreshed)).toBe(true)
+			}).pipe(Effect.provide(makeLayer(freshDb())))
 
-	it.effect("refuses a member revoking someone else's connection, or an unknown one", () =>
-		Effect.gen(function* () {
-			const connections = yield* McpConnectionsService
-			yield* connect("Claude Code", alice, orgId)
-			const connection = at(yield* connections.list(orgId, admin), 0)
+			// refuses a member revoking someone else's connection, or an unknown one
+			yield* Effect.gen(function* () {
+				const connections = yield* McpConnectionsService
+				yield* connect("Claude Code", alice, orgId)
+				const connection = at(yield* connections.list(orgId, admin), 0)
 
-			const asBob = yield* Effect.flip(
-				connections.revoke(orgId, connection.id, { userId: bob, seesAll: false }),
-			)
-			expect(asBob._tag).toBe("@maple/http/errors/McpConnectionNotFoundError")
-			const unknown = Schema.decodeSync(McpConnectionId)("7c9e6679-7425-40de-944b-e07fc1f90ae7")
-			const missing = yield* Effect.flip(connections.revoke(orgId, unknown, admin))
-			expect(missing._tag).toBe("@maple/http/errors/McpConnectionNotFoundError")
-			expect(yield* connections.list(orgId, admin)).toHaveLength(1)
-		}).pipe(Effect.provide(makeLayer(createTestDb(createdDbs)))),
+				const asBob = yield* Effect.flip(
+					connections.revoke(orgId, connection.id, { userId: bob, seesAll: false }),
+				)
+				expect(asBob._tag).toBe("@maple/http/errors/McpConnectionNotFoundError")
+				const unknown = Schema.decodeSync(McpConnectionId)("7c9e6679-7425-40de-944b-e07fc1f90ae7")
+				const missing = yield* Effect.flip(connections.revoke(orgId, unknown, admin))
+				expect(missing._tag).toBe("@maple/http/errors/McpConnectionNotFoundError")
+				expect(yield* connections.list(orgId, admin)).toHaveLength(1)
+			}).pipe(Effect.provide(makeLayer(freshDb())))
+		}),
 	)
 })

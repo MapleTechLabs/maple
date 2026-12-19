@@ -21,21 +21,20 @@ describe("chartRequestFromPath", () => {
 
 	it("routes each prefix to the operation and cache policy that belong to it", () => {
 		const alert = chartRequestFromPath(`/alerts/chart/${ID}.png`)
-		expect(alert?.chartId).toBe(ID)
-		expect(alert?.kind.apiPath).toBe("/v2/share/alert-chart")
-		expect(alert?.kind.cacheControl).toContain("immutable")
+		expect.soft(alert?.chartId).toBe(ID)
+		expect.soft(alert?.kind.apiPath).toBe("/v2/share/alert-chart")
+		expect.soft(alert?.kind.cacheControl).toContain("immutable")
 
 		const chat = chartRequestFromPath(`/chat/chart/${ID}.png`)
-		expect(chat?.chartId).toBe(ID)
-		expect(chat?.kind.apiPath).toBe("/v2/share/chat-chart")
+		expect.soft(chat?.chartId).toBe(ID)
+		expect.soft(chat?.kind.apiPath).toBe("/v2/share/chat-chart")
 		// A reply's chart can be asked for mid-stream, so it is never immutable.
-		expect(chat?.kind.cacheControl).not.toContain("immutable")
-	})
+		expect.soft(chat?.kind.cacheControl).not.toContain("immutable")
 
-	it("rejects a malformed escape rather than throwing past the handler", () => {
+		// rejects a malformed escape rather than throwing past the handler
 		// A lone `%` is a `URIError`. This runs ahead of the SPA shell, so letting
 		// it out would be a 500 on an unauthenticated route.
-		expect(chartRequestFromPath("/alerts/chart/%.png")).toBeUndefined()
+		expect.soft(chartRequestFromPath("/alerts/chart/%.png")).toBeUndefined()
 	})
 })
 
@@ -50,12 +49,11 @@ describe("chartCard", () => {
 
 	it("draws the threshold on the value scale, so it costs the card no row", () => {
 		const { threshold: _threshold, breachSide: _breachSide, ...solo } = alert
-		expect(chartCard("checkout-api error rate", alert).height).toBe(
-			chartCard("checkout-api error rate", solo).height,
-		)
-	})
+		expect
+			.soft(chartCard("checkout-api error rate", alert).height)
+			.toBe(chartCard("checkout-api error rate", solo).height)
 
-	it("grows for a legend, and again when that legend wraps", () => {
+		// grows for a legend, and again when that legend wraps
 		const two = chartCard("p95 latency", {
 			kind: "line",
 			unit: "duration_ms",
@@ -73,8 +71,8 @@ describe("chartCard", () => {
 			],
 		})
 
-		expect(two.height).toBeGreaterThan(368)
-		expect(long.height).toBeGreaterThan(two.height)
+		expect.soft(two.height).toBeGreaterThan(368)
+		expect.soft(long.height).toBeGreaterThan(two.height)
 	})
 })
 

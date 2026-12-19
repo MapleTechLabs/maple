@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import type { StoredCostBudget } from "@maple/domain/cost-budget"
 import type { TenantContext } from "@maple/domain/http"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
@@ -10,13 +10,12 @@ import {
 	type QueryEngineServiceApi,
 } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CostBudgetSource } from "./CostBudgetSource"
 import { connectCostSource, syncCostSource, type Spend } from "./cost-budget-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = asOrgId("org_cost_budget_source")
 const tenant: TenantContext = {
@@ -46,7 +45,7 @@ const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
  * answer by its key, as the cache does inside its time to live.
  */
 const harness = (spend: Spend) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const statements: string[] = []
 	const answers = new Map<string, unknown>()
 	const queryEngine: QueryEngineServiceApi = {
@@ -100,67 +99,75 @@ const spentAt = (nowMs: number) =>
 		return standing?.[1].spent
 	})
 
-describe("CostBudgetSource", () => {
-	// An hourly check asks for the same window all day, and that answer is cached. Spend only
-	// changes when a sync writes, and the sync's stamp on the source is part of the key.
-	it.effect("reads a cached answer until a sync writes, then reads the warehouse again", () => {
-		const spend: Spend = { days: [{ day: "2026-11-15", cost: 400 }] }
-		const { layer, testDb } = harness(spend)
-		return Effect.gen(function* () {
-			yield* connectCostSource(testDb, orgId)
-			yield* syncCostSource(testDb, NOW - HOUR)
-			assert.strictEqual(yield* spentAt(NOW), 400)
+it.effect("CostBudgetSource", () =>
+	Effect.gen(function* () {
+		// An hourly check asks for the same window all day, and that answer is cached. Spend only
+		// changes when a sync writes, and the sync's stamp on the source is part of the key.
+		{
+			// reads a cached answer until a sync writes, then reads the warehouse again
+			const spend: Spend = { days: [{ day: "2026-11-15", cost: 400 }] }
+			const { layer, testDb } = harness(spend)
+			yield* Effect.gen(function* () {
+				yield* connectCostSource(testDb, orgId)
+				yield* syncCostSource(testDb, NOW - HOUR)
+				assert.strictEqual(yield* spentAt(NOW), 400)
 
-			// The warehouse now holds more, but nothing says a sync wrote it: the answer is the kept one.
-			spend.days = [{ day: "2026-11-15", cost: 1100 }]
-			assert.strictEqual(yield* spentAt(NOW + HOUR), 400)
+				// The warehouse now holds more, but nothing says a sync wrote it: the answer is the kept one.
+				spend.days = [{ day: "2026-11-15", cost: 1100 }]
+				assert.strictEqual(yield* spentAt(NOW + HOUR), 400)
 
-			yield* syncCostSource(testDb, NOW + HOUR)
-			assert.strictEqual(yield* spentAt(NOW + 2 * HOUR), 1100)
-		}).pipe(Effect.provide(layer))
-	})
+				yield* syncCostSource(testDb, NOW + HOUR)
+				assert.strictEqual(yield* spentAt(NOW + 2 * HOUR), 1100)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// reads again when the day turns, without a sync
+			const spend: Spend = { days: [{ day: "2026-11-15", cost: 400 }] }
+			const { layer, testDb } = harness(spend)
+			yield* Effect.gen(function* () {
+				yield* connectCostSource(testDb, orgId)
+				assert.strictEqual(yield* spentAt(NOW), 400)
 
-	it.effect("reads again when the day turns, without a sync", () => {
-		const spend: Spend = { days: [{ day: "2026-11-15", cost: 400 }] }
-		const { layer, testDb } = harness(spend)
-		return Effect.gen(function* () {
-			yield* connectCostSource(testDb, orgId)
-			assert.strictEqual(yield* spentAt(NOW), 400)
-
-			spend.days = [{ day: "2026-11-15", cost: 450 }]
-			assert.strictEqual(yield* spentAt(NOW + 24 * HOUR), 450)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("stands at zero without asking the warehouse when the org has no cost source", () => {
-		const { layer } = harness({ days: [{ day: "2026-11-15", cost: 400 }] })
-		return Effect.gen(function* () {
-			assert.strictEqual(yield* spentAt(NOW), 0)
-		}).pipe(Effect.provide(layer))
-	})
-	it.effect("resolves services through the org's links for a budget on a service, and only for it", () => {
-		const { layer, testDb, statements } = harness({ days: [{ day: "2026-11-15", cost: 400 }] })
-		return Effect.gen(function* () {
-			yield* connectCostSource(testDb, orgId)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO cost_service_links (id, org_id, match, value, service_name, created_at, updated_at, updated_by)
+				spend.days = [{ day: "2026-11-15", cost: 450 }]
+				assert.strictEqual(yield* spentAt(NOW + 24 * HOUR), 450)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// stands at zero without asking the warehouse when the org has no cost source
+			const { layer } = harness({ days: [{ day: "2026-11-15", cost: 400 }] })
+			yield* Effect.gen(function* () {
+				assert.strictEqual(yield* spentAt(NOW), 0)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// resolves services through the org's links for a budget on a service, and only for it
+			const { layer, testDb, statements } = harness({ days: [{ day: "2026-11-15", cost: 400 }] })
+			yield* Effect.gen(function* () {
+				yield* connectCostSource(testDb, orgId)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO cost_service_links (id, org_id, match, value, service_name, created_at, updated_at, updated_by)
 					 VALUES ('0190f2b3-0000-7000-8000-200000000001', $1, 'resource', 'web', 'storefront', now(), now(), 'user_x')`,
-					[orgId],
-				),
-			)
-			const source = yield* CostBudgetSource
-			yield* source.progress(tenant, [{ ...budget, filters: { service: ["storefront"] } }, budget], NOW)
-			// The budgets read side by side, so the statements come in either order.
-			const reads = Arr.filter(statements, (sql) => Str.includes("cost_daily")(sql))
-			const linked = Arr.filter(reads, (sql) => Str.includes("transform(")(sql))
-			assert.strictEqual(reads.length, 2)
-			assert.strictEqual(linked.length, 1)
-			assert.include(
-				linked[0],
-				"arrayElement(['storefront'], transform(cost_daily.ResourceId, ['web'], [1], 0))",
-			)
-		}).pipe(Effect.provide(layer))
-	})
-})
+						[orgId],
+					),
+				)
+				const source = yield* CostBudgetSource
+				yield* source.progress(
+					tenant,
+					[{ ...budget, filters: { service: ["storefront"] } }, budget],
+					NOW,
+				)
+				// The budgets read side by side, so the statements come in either order.
+				const reads = Arr.filter(statements, (sql) => Str.includes("cost_daily")(sql))
+				const linked = Arr.filter(reads, (sql) => Str.includes("transform(")(sql))
+				assert.strictEqual(reads.length, 2)
+				assert.strictEqual(linked.length, 1)
+				assert.include(
+					linked[0],
+					"arrayElement(['storefront'], transform(cost_daily.ResourceId, ['web'], [1], 0))",
+				)
+			}).pipe(Effect.provide(layer))
+		}
+	}),
+)

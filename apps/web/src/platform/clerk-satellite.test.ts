@@ -15,45 +15,41 @@ const ENV = {
 
 const satellite = Option.getOrThrow(satelliteOf(ENV))
 
-describe("satellite build env", () => {
-	test("a satellite needs its domain and the primary's absolute sign-in and sign-up pages", () => {
-		expect(satellite).toEqual({
-			domain: "other.test",
-			signInUrl: "https://app.maple.test/sign-in",
-			signUpUrl: "https://app.maple.test/sign-up",
-		})
-		expect(satelliteOf({})).toEqual(Option.none())
-		expect(satelliteOf({ ...ENV, VITE_CLERK_SIGN_IN_URL: "/sign-in" })).toEqual(Option.none())
-		expect(satelliteOf({ ...ENV, VITE_CLERK_SATELLITE_DOMAIN: "https://other.test" })).toEqual(
-			Option.none(),
-		)
+test("satellite build env", () => {
+	// a satellite needs its domain and the primary's absolute sign-in and sign-up pages
+	expect.soft(satellite).toEqual({
+		domain: "other.test",
+		signInUrl: "https://app.maple.test/sign-in",
+		signUpUrl: "https://app.maple.test/sign-up",
 	})
+	expect.soft(satelliteOf({})).toEqual(Option.none())
+	expect.soft(satelliteOf({ ...ENV, VITE_CLERK_SIGN_IN_URL: "/sign-in" })).toEqual(Option.none())
+	expect
+		.soft(satelliteOf({ ...ENV, VITE_CLERK_SATELLITE_DOMAIN: "https://other.test" }))
+		.toEqual(Option.none())
 
-	test("Maple's own build is no satellite, and its relative pages stay valid", () => {
-		expect(
-			satelliteOf({ VITE_CLERK_SIGN_IN_URL: "/sign-in", VITE_CLERK_SIGN_UP_URL: "/sign-up" }),
-		).toEqual(Option.none())
-	})
+	// Maple's own build is no satellite, and its relative pages stay valid
+	expect
+		.soft(satelliteOf({ VITE_CLERK_SIGN_IN_URL: "/sign-in", VITE_CLERK_SIGN_UP_URL: "/sign-up" }))
+		.toEqual(Option.none())
 })
 
-describe("loading clerk-js as a satellite", () => {
-	test("the script tag names the satellite domain, which clerk-js reads when it constructs", () => {
-		expect(clerkScriptAttributes("pk_live_x", Option.some(satellite))).toEqual({
-			"data-clerk-js-script": "true",
-			"data-clerk-publishable-key": "pk_live_x",
-			"data-clerk-domain": "other.test",
-		})
-		expect(clerkScriptAttributes("pk_live_x", Option.none())).not.toHaveProperty("data-clerk-domain")
+test("loading clerk-js as a satellite", () => {
+	// the script tag names the satellite domain, which clerk-js reads when it constructs
+	expect.soft(clerkScriptAttributes("pk_live_x", Option.some(satellite))).toEqual({
+		"data-clerk-js-script": "true",
+		"data-clerk-publishable-key": "pk_live_x",
+		"data-clerk-domain": "other.test",
 	})
+	expect.soft(clerkScriptAttributes("pk_live_x", Option.none())).not.toHaveProperty("data-clerk-domain")
 
-	test("loads as a satellite, signs in on the primary, and signs out to the primary's sign-in", () => {
-		expect(satelliteLoadOptions(satellite, "https://app.other.test")).toEqual({
-			isSatellite: true,
-			signInUrl: "https://app.maple.test/sign-in",
-			signUpUrl: "https://app.maple.test/sign-up",
-			afterSignOutUrl:
-				"https://app.maple.test/sign-in?redirect_url=https%3A%2F%2Fapp.other.test%2F%3F__clerk_synced%3Dfalse",
-		})
+	// loads as a satellite, signs in on the primary, and signs out to the primary's sign-in
+	expect.soft(satelliteLoadOptions(satellite, "https://app.other.test")).toEqual({
+		isSatellite: true,
+		signInUrl: "https://app.maple.test/sign-in",
+		signUpUrl: "https://app.maple.test/sign-up",
+		afterSignOutUrl:
+			"https://app.maple.test/sign-in?redirect_url=https%3A%2F%2Fapp.other.test%2F%3F__clerk_synced%3Dfalse",
 	})
 })
 

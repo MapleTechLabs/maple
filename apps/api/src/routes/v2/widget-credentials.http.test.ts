@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
@@ -38,8 +38,7 @@ import { HttpV2AgentFeedbackLive } from "./agent-feedback.http"
  * exists as a distinct kind rather than a `standard` key with narrow scopes.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_widget_cred")
 const USER = Schema.decodeSync(UserId)("user_widget_cred")
@@ -64,7 +63,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
@@ -319,11 +318,7 @@ describe("v2 widget credentials", () => {
 			const session = await harness.bootstrapSession()
 			const minted = await harness.mint(session)
 
-			const revoked = await harness.request(
-				"DELETE",
-				`/v2/widget_credentials/${INSTALLATION}`,
-				session,
-			)
+			const revoked = await harness.request("DELETE", `/v2/widget_credentials/${INSTALLATION}`, session)
 			expect(revoked.status).toBe(200)
 			expect(revoked.body.deleted).toBe(true)
 			// The Home Screen outlives the session; the credential must not.

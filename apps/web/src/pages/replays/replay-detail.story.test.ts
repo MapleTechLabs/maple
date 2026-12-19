@@ -171,56 +171,60 @@ const seeded = (): Model => {
 }
 
 describe("replay detail", () => {
-	test("a loaded session subscribes to 0–0, then the planned opening range, and its traces", () => {
-		const start = entered().model
-		const detailed = pageUpdate(
-			start,
-			Message.CompletedFetchDetail({ key: start.detail.key ?? "", result: Result.succeed(session) }),
-		)
-		expect(names(detailed.commands)).toEqual(
-			expect.arrayContaining([FetchReplayRange.key, FetchReplayTraceSummaries.key]),
-		)
-		const planned = pageUpdate(
-			detailed.model,
-			Message.CompletedFetchManifest({
-				key: start.manifest.key ?? "",
-				result: Result.succeed(manifest),
-			}),
-		)
-		expect(names(planned.commands)).toEqual([FetchReplayRange.key])
-		expect(planned.model.loader.queue).toEqual([{ fromChunkSeq: 0, toChunkSeq: 1 }])
-	})
+	test("a loaded session subscribes to 0–0, then the planned opening range, and its traces", async () => {
+		{
+			const start = entered().model
+			const detailed = pageUpdate(
+				start,
+				Message.CompletedFetchDetail({
+					key: start.detail.key ?? "",
+					result: Result.succeed(session),
+				}),
+			)
+			expect
+				.soft(names(detailed.commands))
+				.toEqual(expect.arrayContaining([FetchReplayRange.key, FetchReplayTraceSummaries.key]))
+			const planned = pageUpdate(
+				detailed.model,
+				Message.CompletedFetchManifest({
+					key: start.manifest.key ?? "",
+					result: Result.succeed(manifest),
+				}),
+			)
+			expect.soft(names(planned.commands)).toEqual([FetchReplayRange.key])
+			expect.soft(planned.model.loader.queue).toEqual([{ fromChunkSeq: 0, toChunkSeq: 1 }])
+		}
+		{
+			// trace summaries read the session's own span with slack, not the day-wide `t` window
+			const start = init({ sessionId: SESSION, search: { t: "2026-10-01 11:18:00" } }, context).model
+			const traced = { ...session, traceIds: ["0af7651916cd43dd8448eb211c80319c"] }
+			const detailed = pageUpdate(
+				start,
+				Message.CompletedFetchDetail({ key: start.detail.key ?? "", result: Result.succeed(traced) }),
+			)
+			const summaries = Arr.findFirst(
+				detailed.commands ?? [],
+				(command) => command.name === FetchReplayTraceSummaries.key,
+			)
+			expect.soft(Option.getOrUndefined(summaries)?.args).toMatchObject({
+				windowStart: "2026-10-01 11:03:00",
+				windowEnd: "2026-10-01 11:37:00",
+			})
+		}
+		{
+			// play, pause and a finished replay instruct the engine with fresh nonces
+			const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
+			const playing = pageUpdate(ready, Message.ClickedPlay()).model
+			expect.soft(playing.player.playback._tag).toBe("Playing")
+			expect.soft(playing.player.control).toBe("1|resume|")
+			const paused = pageUpdate(playing, Message.ClickedPlay()).model
+			expect.soft(paused.player.control).toBe("2|pause|")
+			const finished = pageUpdate(paused, Message.FinishedEngine({ seedVersion: 1 })).model
+			expect.soft(pageUpdate(finished, Message.ClickedPlay()).model.player.control).toBe("3|replay|")
+		}
 
-	test("trace summaries read the session's own span with slack, not the day-wide `t` window", () => {
-		const start = init({ sessionId: SESSION, search: { t: "2026-10-01 11:18:00" } }, context).model
-		const traced = { ...session, traceIds: ["0af7651916cd43dd8448eb211c80319c"] }
-		const detailed = pageUpdate(
-			start,
-			Message.CompletedFetchDetail({ key: start.detail.key ?? "", result: Result.succeed(traced) }),
-		)
-		const summaries = Arr.findFirst(
-			detailed.commands ?? [],
-			(command) => command.name === FetchReplayTraceSummaries.key,
-		)
-		expect(Option.getOrUndefined(summaries)?.args).toMatchObject({
-			windowStart: "2026-10-01 11:03:00",
-			windowEnd: "2026-10-01 11:37:00",
-		})
-	})
-
-	test("play, pause and a finished replay instruct the engine with fresh nonces", () => {
-		const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
-		const playing = pageUpdate(ready, Message.ClickedPlay()).model
-		expect(playing.player.playback._tag).toBe("Playing")
-		expect(playing.player.control).toBe("1|resume|")
-		const paused = pageUpdate(playing, Message.ClickedPlay()).model
-		expect(paused.player.control).toBe("2|pause|")
-		const finished = pageUpdate(paused, Message.FinishedEngine({ seedVersion: 1 })).model
-		expect(pageUpdate(finished, Message.ClickedPlay()).model.player.control).toBe("3|replay|")
-	})
-
-	test("the rail filters events by kind and switches to the session tab", () =>
-		expect(
+		// the rail filters events by kind and switches to the session tab
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const all = yield* drawn(seeded())
@@ -239,24 +243,29 @@ describe("replay detail", () => {
 					tab.expect(text("on the page")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	test("a trace whose spans failed asks again when it is reopened; loaded spans are kept", () => {
-		const traceId = "0af7651916cd43dd8448eb211c80319c"
-		const toggle = Message.ToggledTraceSpans({ traceId, startTime: "2026-10-01 12:00:00" })
-		const opened = pageUpdate(loaded(), toggle)
-		expect(names(opened.commands)).toEqual([FetchReplayTraceSpans.key])
-		const failed = pageUpdate(
-			opened.model,
-			Message.CompletedFetchSpans({ traceId, result: Result.fail(toLoadFailure(new Error("down"))) }),
-		).model
-		const reopened = pageUpdate(pageUpdate(failed, toggle).model, toggle)
-		expect(names(reopened.commands)).toEqual([FetchReplayTraceSpans.key])
-		const succeeded = pageUpdate(
-			reopened.model,
-			Message.CompletedFetchSpans({ traceId, result: Result.succeed([]) }),
-		).model
-		expect(names(pageUpdate(pageUpdate(succeeded, toggle).model, toggle).commands)).toEqual([])
+		{
+			// a trace whose spans failed asks again when it is reopened; loaded spans are kept
+			const traceId = "0af7651916cd43dd8448eb211c80319c"
+			const toggle = Message.ToggledTraceSpans({ traceId, startTime: "2026-10-01 12:00:00" })
+			const opened = pageUpdate(loaded(), toggle)
+			expect.soft(names(opened.commands)).toEqual([FetchReplayTraceSpans.key])
+			const failed = pageUpdate(
+				opened.model,
+				Message.CompletedFetchSpans({
+					traceId,
+					result: Result.fail(toLoadFailure(new Error("down"))),
+				}),
+			).model
+			const reopened = pageUpdate(pageUpdate(failed, toggle).model, toggle)
+			expect.soft(names(reopened.commands)).toEqual([FetchReplayTraceSpans.key])
+			const succeeded = pageUpdate(
+				reopened.model,
+				Message.CompletedFetchSpans({ traceId, result: Result.succeed([]) }),
+			).model
+			expect.soft(names(pageUpdate(pageUpdate(succeeded, toggle).model, toggle).commands)).toEqual([])
+		}
 	})
 
 	test("a playing drag owns the clock, then resumes from the committed or cancelled position", () => {
@@ -264,7 +273,7 @@ describe("replay detail", () => {
 		const playing = pageUpdate(ready, Message.ClickedPlay()).model
 		const tick = Message.TickedEngine({ seedVersion: 1, currentMs: 400 })
 		const drag = pageUpdate(pageUpdate(playing, tick).model, Message.StartedScrub({ ratio: 0.5 })).model
-		expect(drag.player.control).toBe("2|pause|")
+		expect.soft(drag.player.control).toBe("2|pause|")
 		for (const message of [
 			Message.TickedEngine({ seedVersion: 1, currentMs: 450 }),
 			Message.StarvedEngine({ seedVersion: 1, currentMs: 450 }),
@@ -273,29 +282,34 @@ describe("replay detail", () => {
 			Message.ClickedPlay(),
 			Message.RequestedSeekBy({ deltaMs: 1000 }),
 		])
-			expect(pageUpdate(drag, message).model).toBe(drag)
+			expect.soft(pageUpdate(drag, message).model).toBe(drag)
 		const cancelled = pageUpdate(drag, Message.CancelledScrub()).model
-		expect(cancelled.player.control).toBe("3|resume|")
-		expect(playheadOf(cancelled).currentMs).toBe(400)
+		expect.soft(cancelled.player.control).toBe("3|resume|")
+		expect.soft(playheadOf(cancelled).currentMs).toBe(400)
 		const released = pageUpdate(drag, Message.CommittedScrub({ ratio: 0.6 })).model
-		expect(released.player.control).toBe("3|play|1200")
-		expect(released.player.playback._tag).toBe("Playing")
-	})
+		expect.soft(released.player.control).toBe("3|play|1200")
+		expect.soft(released.player.playback._tag).toBe("Playing")
 
-	test("replay shortcuts use the recording clock, and vertical arrows require slider focus", () => {
-		expect(replayShortcut(" ", false, false)).toEqual(Message.ClickedPlay())
-		expect(replayShortcut("k", false, false)).toEqual(Message.ClickedPlay())
-		expect(replayShortcut("j", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: -10000 }))
-		expect(replayShortcut("l", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: 10000 }))
-		expect(replayShortcut("ArrowLeft", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: -5000 }))
-		expect(replayShortcut("ArrowRight", true, false)).toEqual(Message.RequestedSeekBy({ deltaMs: 1000 }))
-		expect(replayShortcut("ArrowDown", false, false)).toBeUndefined()
-		expect(replayShortcut("ArrowUp", false, true)).toEqual(Message.RequestedSeekBy({ deltaMs: 5000 }))
-		expect(replayShortcut("Home", false, true)).toEqual(Message.RequestedSeekRatio({ ratio: 0 }))
-		expect(replayShortcut("End", false, true)).toEqual(Message.RequestedSeekRatio({ ratio: 1 }))
-		expect(replayShortcut("7", false, false)).toEqual(Message.RequestedSeekRatio({ ratio: 0.7 }))
-		expect(replayShortcut("f", false, false)).toEqual(Message.ClickedFullscreen())
-		expect(replayShortcut("F", true, false)).toBeUndefined()
+		// replay shortcuts use the recording clock, and vertical arrows require slider focus
+		expect.soft(replayShortcut(" ", false, false)).toEqual(Message.ClickedPlay())
+		expect.soft(replayShortcut("k", false, false)).toEqual(Message.ClickedPlay())
+		expect.soft(replayShortcut("j", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: -10000 }))
+		expect.soft(replayShortcut("l", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: 10000 }))
+		expect
+			.soft(replayShortcut("ArrowLeft", false, false))
+			.toEqual(Message.RequestedSeekBy({ deltaMs: -5000 }))
+		expect
+			.soft(replayShortcut("ArrowRight", true, false))
+			.toEqual(Message.RequestedSeekBy({ deltaMs: 1000 }))
+		expect.soft(replayShortcut("ArrowDown", false, false)).toBeUndefined()
+		expect
+			.soft(replayShortcut("ArrowUp", false, true))
+			.toEqual(Message.RequestedSeekBy({ deltaMs: 5000 }))
+		expect.soft(replayShortcut("Home", false, true)).toEqual(Message.RequestedSeekRatio({ ratio: 0 }))
+		expect.soft(replayShortcut("End", false, true)).toEqual(Message.RequestedSeekRatio({ ratio: 1 }))
+		expect.soft(replayShortcut("7", false, false)).toEqual(Message.RequestedSeekRatio({ ratio: 0.7 }))
+		expect.soft(replayShortcut("f", false, false)).toEqual(Message.ClickedFullscreen())
+		expect.soft(replayShortcut("F", true, false)).toBeUndefined()
 	})
 
 	const spread = (
@@ -351,93 +365,95 @@ describe("replay detail", () => {
 		)
 
 	test("past the memory cap the rest downloads for its markers, and the window slides at its end", () => {
-		const manifest = spread([
-			{ seconds: 0, bytes: 30_000_000, isCheckpoint: true },
-			{ seconds: 60, bytes: 30_000_000, isCheckpoint: true },
-			{ seconds: 120, bytes: 1_000, isCheckpoint: false },
-		])
-		const seeded = answerWith(openWith(manifest), chunkRows(0, 0)).model
-		const metaOnly = answerWith(seeded, chunkRows(1, 60)).model
-		const done = answerWith(metaOnly, chunkRows(2, 120)).model
-		expect(Arr.map(done.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([0])
-		expect(Arr.map(done.meta.actionMarkers, (marker) => marker.ms)).toEqual([5, 60_005, 120_005])
+		{
+			const manifest = spread([
+				{ seconds: 0, bytes: 30_000_000, isCheckpoint: true },
+				{ seconds: 60, bytes: 30_000_000, isCheckpoint: true },
+				{ seconds: 120, bytes: 1_000, isCheckpoint: false },
+			])
+			const seeded = answerWith(openWith(manifest), chunkRows(0, 0)).model
+			const metaOnly = answerWith(seeded, chunkRows(1, 60)).model
+			const done = answerWith(metaOnly, chunkRows(2, 120)).model
+			expect.soft(Arr.map(done.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([0])
+			expect.soft(Arr.map(done.meta.actionMarkers, (marker) => marker.ms)).toEqual([5, 60_005, 120_005])
 
-		const playing = pageUpdate(
-			pageUpdate(done, Message.ReadiedEngine({ seedVersion: done.loader.seedVersion, totalMs: 1 }))
-				.model,
-			Message.ClickedPlay(),
-		).model
-		// Ticks well inside the window do not slide it; the engine running dry there does.
-		const early = pageUpdate(
-			playing,
-			Message.TickedEngine({ seedVersion: playing.loader.seedVersion, currentMs: 5_000 }),
-		).model
-		expect(Arr.map(early.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([0])
-		const dry = pageUpdate(
-			playing,
-			Message.StarvedEngine({ seedVersion: playing.loader.seedVersion, currentMs: 5_000 }),
-		).model
-		expect(dry.loader.queue).toEqual([{ fromChunkSeq: 1, toChunkSeq: 1 }])
-		const slid = pageUpdate(
-			playing,
-			Message.TickedEngine({ seedVersion: playing.loader.seedVersion, currentMs: 9_500 }),
-		).model
-		// Chunk 1 was fetched for its markers only and not kept, so the new window fetches it again.
-		expect(slid.loader.queue).toEqual([{ fromChunkSeq: 1, toChunkSeq: 1 }])
-		// The window being left is not cached past the cap either.
-		expect(Rec.keys(slid.loader.rangeCache)).toEqual([])
-		const rebuilt = answerWith(answerWith(slid, chunkRows(1, 60)).model, chunkRows(2, 120)).model
-		expect(Arr.map(rebuilt.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([1, 2])
-		const resumed = pageUpdate(
-			rebuilt,
-			Message.ReadiedEngine({ seedVersion: rebuilt.loader.seedVersion, totalMs: 1 }),
-		).model
-		expect(resumed.player.playback._tag).toBe("Playing")
-		expect(resumed.player.control).toContain("|play|9500")
-	})
+			const playing = pageUpdate(
+				pageUpdate(done, Message.ReadiedEngine({ seedVersion: done.loader.seedVersion, totalMs: 1 }))
+					.model,
+				Message.ClickedPlay(),
+			).model
+			// Ticks well inside the window do not slide it; the engine running dry there does.
+			const early = pageUpdate(
+				playing,
+				Message.TickedEngine({ seedVersion: playing.loader.seedVersion, currentMs: 5_000 }),
+			).model
+			expect.soft(Arr.map(early.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([0])
+			const dry = pageUpdate(
+				playing,
+				Message.StarvedEngine({ seedVersion: playing.loader.seedVersion, currentMs: 5_000 }),
+			).model
+			expect.soft(dry.loader.queue).toEqual([{ fromChunkSeq: 1, toChunkSeq: 1 }])
+			const slid = pageUpdate(
+				playing,
+				Message.TickedEngine({ seedVersion: playing.loader.seedVersion, currentMs: 9_500 }),
+			).model
+			// Chunk 1 was fetched for its markers only and not kept, so the new window fetches it again.
+			expect.soft(slid.loader.queue).toEqual([{ fromChunkSeq: 1, toChunkSeq: 1 }])
+			// The window being left is not cached past the cap either.
+			expect.soft(Rec.keys(slid.loader.rangeCache)).toEqual([])
+			const rebuilt = answerWith(answerWith(slid, chunkRows(1, 60)).model, chunkRows(2, 120)).model
+			expect.soft(Arr.map(rebuilt.loader.loaded, (entry) => entry.range.fromChunkSeq)).toEqual([1, 2])
+			const resumed = pageUpdate(
+				rebuilt,
+				Message.ReadiedEngine({ seedVersion: rebuilt.loader.seedVersion, totalMs: 1 }),
+			).model
+			expect.soft(resumed.player.playback._tag).toBe("Playing")
+			expect.soft(resumed.player.control).toContain("|play|9500")
+		}
+		{
+			// a failed background range is skipped, and only errors once the playhead reaches it
+			const manifest = spread([
+				{ seconds: 0, bytes: 4_000_000, isCheckpoint: true },
+				{ seconds: 60, bytes: 4_000_000, isCheckpoint: false },
+				{ seconds: 120, bytes: 4_000_000, isCheckpoint: false },
+			])
+			const seeded = answerWith(openWith(manifest), chunkRows(0, 0)).model
+			const failed = pageUpdate(
+				seeded,
+				Message.CompletedFetchRange({
+					key: seeded.loader.range.key ?? "",
+					result: Result.fail(toLoadFailure(new Error("down"))),
+				}),
+			)
+			expect.soft(failed.model.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
+			expect.soft(names(failed.commands)).toEqual([FetchReplayRange.key])
+			const rest = answerWith(failed.model, chunkRows(2, 120)).model
+			expect.soft(playerStatus(rest, session).status).toBe("ready")
 
-	test("a failed background range is skipped, and only errors once the playhead reaches it", () => {
-		const manifest = spread([
-			{ seconds: 0, bytes: 4_000_000, isCheckpoint: true },
-			{ seconds: 60, bytes: 4_000_000, isCheckpoint: false },
-			{ seconds: 120, bytes: 4_000_000, isCheckpoint: false },
-		])
-		const seeded = answerWith(openWith(manifest), chunkRows(0, 0)).model
-		const failed = pageUpdate(
-			seeded,
-			Message.CompletedFetchRange({
-				key: seeded.loader.range.key ?? "",
-				result: Result.fail(toLoadFailure(new Error("down"))),
-			}),
-		)
-		expect(failed.model.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
-		expect(names(failed.commands)).toEqual([FetchReplayRange.key])
-		const rest = answerWith(failed.model, chunkRows(2, 120)).model
-		expect(playerStatus(rest, session).status).toBe("ready")
-
-		const ready = pageUpdate(
-			rest,
-			Message.ReadiedEngine({ seedVersion: rest.loader.seedVersion, totalMs: 1 }),
-		).model
-		const inside = pageUpdate(
-			ready,
-			Message.TickedEngine({ seedVersion: ready.loader.seedVersion, currentMs: 5_000 }),
-		).model
-		expect(playerStatus(inside, session).status).toBe("ready")
-		// The engine running dry before the manifest's estimate of the window end counts as reaching it.
-		const dry = pageUpdate(
-			inside,
-			Message.StarvedEngine({ seedVersion: ready.loader.seedVersion, currentMs: 5_000 }),
-		).model
-		expect(playerStatus(dry, session).status).toBe("error")
-		const atEdge = pageUpdate(
-			ready,
-			Message.TickedEngine({ seedVersion: ready.loader.seedVersion, currentMs: 9_500 }),
-		).model
-		expect(playerStatus(atEdge, session).status).toBe("error")
-		const retried = pageUpdate(atEdge, Message.ClickedRetryPlayer())
-		expect(names(retried.commands)).toContain(FetchReplayRange.key)
-		expect(playerStatus(retried.model, session).status).not.toBe("error")
+			const ready = pageUpdate(
+				rest,
+				Message.ReadiedEngine({ seedVersion: rest.loader.seedVersion, totalMs: 1 }),
+			).model
+			const inside = pageUpdate(
+				ready,
+				Message.TickedEngine({ seedVersion: ready.loader.seedVersion, currentMs: 5_000 }),
+			).model
+			expect.soft(playerStatus(inside, session).status).toBe("ready")
+			// The engine running dry before the manifest's estimate of the window end counts as reaching it.
+			const dry = pageUpdate(
+				inside,
+				Message.StarvedEngine({ seedVersion: ready.loader.seedVersion, currentMs: 5_000 }),
+			).model
+			expect.soft(playerStatus(dry, session).status).toBe("error")
+			const atEdge = pageUpdate(
+				ready,
+				Message.TickedEngine({ seedVersion: ready.loader.seedVersion, currentMs: 9_500 }),
+			).model
+			expect.soft(playerStatus(atEdge, session).status).toBe("error")
+			const retried = pageUpdate(atEdge, Message.ClickedRetryPlayer())
+			expect.soft(names(retried.commands)).toContain(FetchReplayRange.key)
+			expect.soft(playerStatus(retried.model, session).status).not.toBe("error")
+		}
 	})
 })
 

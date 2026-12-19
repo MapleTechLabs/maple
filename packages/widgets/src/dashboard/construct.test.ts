@@ -33,24 +33,28 @@ describe("makeProductEventsFunnelDataSource", () => {
 	]
 
 	it("is a route the accessors read back, with the definition as its params", () => {
-		const source = makeProductEventsFunnelDataSource({ steps, keyBy: "person", windowSeconds: 3600 })
-		expect(dataSourceEndpoint(source)).toBe(PRODUCT_EVENTS_FUNNEL_ENDPOINT)
-		expect(dataSourceRouteParams(source)).toEqual({ steps, keyBy: "person", windowSeconds: 3600 })
-		expect(dataSourceQuerySet(source)).toBeNull()
-		expect(dataSourceRawSql(source)).toBeNull()
-	})
-
-	it("spreads the population filters flat and forwards the breakdown", () => {
-		const source = makeProductEventsFunnelDataSource({
-			steps,
-			breakdownBy: "referrerHost",
-			filters: { country: "DE", utmSource: "twitter", host: undefined, pagePath: "" },
-		})
-		expect(dataSourceRouteParams(source)).toEqual({
-			steps,
-			breakdownBy: "referrerHost",
-			country: "DE",
-			utmSource: "twitter",
-		})
+		{
+			const source = makeProductEventsFunnelDataSource({ steps, keyBy: "person", windowSeconds: 3600 })
+			expect.soft(dataSourceEndpoint(source)).toBe(PRODUCT_EVENTS_FUNNEL_ENDPOINT)
+			expect
+				.soft(dataSourceRouteParams(source))
+				.toEqual({ steps, keyBy: "person", windowSeconds: 3600 })
+			expect.soft(dataSourceQuerySet(source)).toBeNull()
+			expect.soft(dataSourceRawSql(source)).toBeNull()
+		}
+		{
+			// spreads the population filters flat and forwards the breakdown
+			const source = makeProductEventsFunnelDataSource({
+				steps,
+				breakdownBy: "referrerHost",
+				filters: { country: "DE", utmSource: "twitter", host: undefined, pagePath: "" },
+			})
+			expect.soft(dataSourceRouteParams(source)).toEqual({
+				steps,
+				breakdownBy: "referrerHost",
+				country: "DE",
+				utmSource: "twitter",
+			})
+		}
 	})
 })

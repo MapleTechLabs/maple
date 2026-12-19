@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { type GatewayProps, NPM_UPSTREAM, gatewayFetch } from "./executor-gateway"
 import { GATEWAY_MARKER } from "./executor-probe"
@@ -31,9 +31,10 @@ const call = (path: string, init: RequestInit = {}, gatewayProps: GatewayProps =
 	}
 }
 
-describe("gatewayFetch", () => {
-	it.effect("forwards a git fetch to the repository with the credential the container never sees", () =>
-		Effect.gen(function* () {
+it.effect("gatewayFetch", () =>
+	Effect.gen(function* () {
+		{
+			// forwards a git fetch to the repository with the credential the container never sees
 			const { fake, response } = call("/git/info/refs?service=git-upload-pack", {
 				headers: { "git-protocol": "version=2", cookie: "a=b" },
 			})
@@ -49,11 +50,9 @@ describe("gatewayFetch", () => {
 			)
 			assert.strictEqual(forwarded?.headers.get("git-protocol"), "version=2")
 			assert.isNull(forwarded?.headers.get("cookie"))
-		}),
-	)
-
-	it.effect("allows the upload-pack POST and nothing that pushes", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// allows the upload-pack POST and nothing that pushes
 			const pack = call("/git/git-upload-pack", { method: "POST", body: "0000" })
 			assert.strictEqual((yield* pack.response).status, 200)
 			assert.strictEqual(pack.fake.seen[0]?.url, "https://github.com/octo/shop.git/git-upload-pack")
@@ -66,19 +65,15 @@ describe("gatewayFetch", () => {
 				assert.strictEqual((yield* refused.response).status, 403, path)
 				assert.lengthOf(refused.fake.seen, 0)
 			}
-		}),
-	)
-
-	it.effect("refuses git when no repository is being prepared", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses git when no repository is being prepared
 			const { fake, response } = call("/git/info/refs?service=git-upload-pack", {}, {})
 			assert.strictEqual((yield* response).status, 403)
 			assert.lengthOf(fake.seen, 0)
-		}),
-	)
-
-	it.effect("reads npm and points tarball URLs in metadata back at the gateway", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reads npm and points tarball URLs in metadata back at the gateway
 			const fake = upstream(
 				() =>
 					new Response(
@@ -104,45 +99,38 @@ describe("gatewayFetch", () => {
 				yield* Effect.promise(() => response.text()),
 				"http://registry.maple.internal/npm/left-pad/-/left-pad-1.3.0.tgz",
 			)
-		}),
-	)
+		}
 
-	it.effect("refuses writes to npm, odd package paths and any other host path", () =>
-		Effect.gen(function* () {
-			for (const [path, method] of [
-				["/npm/left-pad", "PUT"],
-				["/npm/-/user/org.couchdb.user:x", "POST"],
-				["/npm/", "GET"],
-				["/npm/a//b", "GET"],
-				["/admin", "GET"],
-			] as const) {
-				const refused = call(path, { method, body: method === "GET" ? null : "{}" })
-				const response = yield* refused.response
-				assert.strictEqual(response.status, 403, `${method} ${path}`)
-				assert.include(yield* Effect.promise(() => response.text()), GATEWAY_MARKER)
-				assert.lengthOf(refused.fake.seen, 0)
-			}
-		}),
-	)
-
-	it.effect("answers 502 when the upstream does not", () =>
-		Effect.gen(function* () {
+		// refuses writes to npm, odd package paths and any other host path
+		for (const [path, method] of [
+			["/npm/left-pad", "PUT"],
+			["/npm/-/user/org.couchdb.user:x", "POST"],
+			["/npm/", "GET"],
+			["/npm/a//b", "GET"],
+			["/admin", "GET"],
+		] as const) {
+			const refused = call(path, { method, body: method === "GET" ? null : "{}" })
+			const response = yield* refused.response
+			assert.strictEqual(response.status, 403, `${method} ${path}`)
+			assert.include(yield* Effect.promise(() => response.text()), GATEWAY_MARKER)
+			assert.lengthOf(refused.fake.seen, 0)
+		}
+		{
+			// answers 502 when the upstream does not
 			const response = yield* gatewayFetch(
 				new Request("http://registry.maple.internal/npm/left-pad"),
 				props,
 				() => Promise.reject(new TypeError("network down")),
 			)
 			assert.strictEqual(response.status, 502)
-		}),
-	)
-
-	it.effect("still answers the probe's marker", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// still answers the probe's marker
 			const response = yield* call("/probe", {}, {}).response
 			assert.strictEqual(
 				yield* Effect.promise(() => response.text()),
 				`${GATEWAY_MARKER} GET registry.maple.internal/probe`,
 			)
-		}),
-	)
-})
+		}
+	}),
+)

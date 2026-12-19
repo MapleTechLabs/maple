@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
 import { OrgId, UserId } from "@maple/primitives"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -26,9 +26,10 @@ const tenantWith = (extra?: Partial<TenantContext>): TenantContext => ({
 	...extra,
 })
 
-describe("resolveActor", () => {
-	it.effect("never adopts another user's agent by naming the client after it", () =>
-		Effect.gen(function* () {
+it.effect("resolveActor", () =>
+	Effect.gen(function* () {
+		// never adopts another user's agent by naming the client after it
+		yield* Effect.gen(function* () {
 			const actors = yield* ErrorActorsService
 			const teammate = asUserId("user_resolve_actor_teammate")
 			const theirs = yield* actors.registerAgent(ORG, teammate, { name: "their-bot" })
@@ -41,15 +42,14 @@ describe("resolveActor", () => {
 
 			const own = yield* resolveActor(tenantWith({ userId: teammate, mcpClientName: "their-bot" }))
 			assert.strictEqual(own.actorId, theirs.id)
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	// The connector namespace is an identity: a client that could register inside it
-	// would author entries indistinguishable from a chat platform's own agent.
-	it.effect("refuses a client naming itself inside the connector namespace", () =>
-		Effect.gen(function* () {
+		// The connector namespace is an identity: a client that could register inside it
+		// would author entries indistinguishable from a chat platform's own agent.
+		// refuses a client naming itself inside the connector namespace
+		yield* Effect.gen(function* () {
 			const resolved = yield* resolveActor(tenantWith({ mcpClientName: "chat-connector-testchat" }))
 			assert.isFalse(resolved.isAgent)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-})
+		}).pipe(Effect.provide(makeLayer()))
+	}),
+)

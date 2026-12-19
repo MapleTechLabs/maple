@@ -49,10 +49,9 @@ describe("code review team", () => {
 		expect(queries).toEqual([
 			{ startTime: NOW - 30 * DAY, endTime: NOW, repositoryId: PAYMENTS, timeZone: "UTC" },
 		])
-	})
 
-	it("the scorecard shows everyone next to the team median, with highlights", () =>
-		expect(
+		// the scorecard shows everyone next to the team median, with highlights
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* given({ ranked: false }, TEAM)
@@ -62,7 +61,8 @@ describe("code review team", () => {
 					s.expect(text("Most findings fixed")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("the activity calendar has a cell per day, named by what happened on it", () => {
 		const day = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * DAY)))

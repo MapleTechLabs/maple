@@ -1,4 +1,4 @@
-import { assert, beforeAll, describe, it } from "@effect/vitest"
+import { assert, beforeAll, it } from "@effect/vitest"
 import { Effect, Result, String as Str } from "effect"
 import { base64url } from "@maple/backend/platform/jwt"
 import { type GoogleKeys, googleKeysOf, verifyGooglePushToken } from "./security-push"
@@ -64,51 +64,44 @@ const reasonOf = (token: string) =>
 		(result) => (Result.isSuccess(result) ? "accepted" : result.failure.reason),
 	)
 
-describe("verifyGooglePushToken", () => {
-	it.effect("accepts the connector's subscription signing for its endpoint", () =>
-		Effect.gen(function* () {
-			assert.strictEqual(yield* reasonOf(yield* Effect.promise(() => sign(claims()))), "accepted")
-		}),
-	)
+it.effect("verifyGooglePushToken", () =>
+	Effect.gen(function* () {
+		// accepts the connector's subscription signing for its endpoint
+		assert.strictEqual(yield* reasonOf(yield* Effect.promise(() => sign(claims()))), "accepted")
 
-	it.effect("refuses a token for another endpoint, another account, or past its lifetime", () =>
-		Effect.gen(function* () {
-			const reasons = yield* Effect.forEach(
-				[
-					claims({ aud: `${ENDPOINT}x` }),
-					claims({ email: "attacker@evil.iam.gserviceaccount.com" }),
-					claims({ email_verified: false }),
-					claims({ iss: "https://evil.example" }),
-					claims({ exp: NOW - 120, iat: NOW - 3720 }),
-				],
-				(body) =>
-					Effect.flatMap(
-						Effect.promise(() => sign(body)),
-						reasonOf,
-					),
-			)
-			assert.deepStrictEqual(reasons, [
-				"wrong_audience",
-				"wrong_account",
-				"wrong_account",
-				"wrong_issuer",
-				"expired",
-			])
-		}),
-	)
+		// refuses a token for another endpoint, another account, or past its lifetime
+		const reasons = yield* Effect.forEach(
+			[
+				claims({ aud: `${ENDPOINT}x` }),
+				claims({ email: "attacker@evil.iam.gserviceaccount.com" }),
+				claims({ email_verified: false }),
+				claims({ iss: "https://evil.example" }),
+				claims({ exp: NOW - 120, iat: NOW - 3720 }),
+			],
+			(body) =>
+				Effect.flatMap(
+					Effect.promise(() => sign(body)),
+					reasonOf,
+				),
+		)
+		assert.deepStrictEqual(reasons, [
+			"wrong_audience",
+			"wrong_account",
+			"wrong_account",
+			"wrong_issuer",
+			"expired",
+		])
 
-	it.effect("refuses a forged signature, an unknown key id, a tampered payload and garbage", () =>
-		Effect.gen(function* () {
-			const forged = yield* Effect.promise(() => sign(claims(), { key: otherKey }))
-			const unknownKid = yield* Effect.promise(() => sign(claims(), { kid: "rotated-in" }))
-			const good = yield* Effect.promise(() => sign(claims()))
-			const [header, , signature] = Str.split(".")(good)
-			const swapped = base64url(JSON.stringify(claims({ email: "x@y.iam.gserviceaccount.com" })))
-			const tampered = `${header}.${swapped}.${signature}`
-			assert.deepStrictEqual(
-				yield* Effect.forEach([forged, unknownKid, tampered, "not.a.jwt", "abc"], reasonOf),
-				["bad_signature", "unknown_key", "bad_signature", "malformed", "malformed"],
-			)
-		}),
-	)
-})
+		// refuses a forged signature, an unknown key id, a tampered payload and garbage
+		const forged = yield* Effect.promise(() => sign(claims(), { key: otherKey }))
+		const unknownKid = yield* Effect.promise(() => sign(claims(), { kid: "rotated-in" }))
+		const good = yield* Effect.promise(() => sign(claims()))
+		const [header, , signature] = Str.split(".")(good)
+		const swapped = base64url(JSON.stringify(claims({ email: "x@y.iam.gserviceaccount.com" })))
+		const tampered = `${header}.${swapped}.${signature}`
+		assert.deepStrictEqual(
+			yield* Effect.forEach([forged, unknownKid, tampered, "not.a.jwt", "abc"], reasonOf),
+			["bad_signature", "unknown_key", "bad_signature", "malformed", "malformed"],
+		)
+	}),
+)

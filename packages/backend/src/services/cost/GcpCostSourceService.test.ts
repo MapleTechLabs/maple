@@ -1,18 +1,11 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
 import { GcpConnectorId, UserId } from "@maple/primitives"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	insertTestSource,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, insertTestSource, type TestDb } from "@maple/backend/testing/test-pglite"
 import { GcpCostSourceService } from "./GcpCostSourceService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_gcp")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -54,10 +47,12 @@ const run = <A, E>(testDb: TestDb, effect: Effect.Effect<A, E, GcpCostSourceServ
 
 const service = GcpCostSourceService
 
-describe("GcpCostSourceService", () => {
-	it.effect("adds an export as a source once, and lists it with the connector's reader account", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
+it.effect("GcpCostSourceService", () =>
+	Effect.gen(function* () {
+		{
+			// adds an export as a source once, and lists it with the connector's reader account
+			const testDb = freshDb()
+
 			yield* insertConnector(testDb)
 			const first = yield* run(
 				testDb,
@@ -89,12 +84,11 @@ describe("GcpCostSourceService", () => {
 				Arr.map(status.exports, (e) => e.id),
 				[first.export.id],
 			)
-		})
-	})
+		}
+		{
+			// refuses a second export of one billing account, which would count its spend twice
+			const testDb = freshDb()
 
-	it.effect("refuses a second export of one billing account, which would count its spend twice", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
 			yield* insertConnector(testDb)
 			yield* run(
 				testDb,
@@ -110,12 +104,11 @@ describe("GcpCostSourceService", () => {
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsValidationError")
 			assert.include(error.message, `from ${TABLE}`)
 			assert.lengthOf(yield* costSources(testDb), 1)
-		})
-	})
+		}
+		{
+			// refuses a table that is not a billing export, and a connector without a reader
+			const testDb = freshDb()
 
-	it.effect("refuses a table that is not a billing export, and a connector without a reader", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
 			yield* insertConnector(testDb, false)
 			const notExport = yield* Effect.flip(
 				run(
@@ -132,12 +125,11 @@ describe("GcpCostSourceService", () => {
 			)
 			assert.include(noReader.message, "Metrics and resources")
 			assert.deepStrictEqual(yield* costSources(testDb), [])
-		})
-	})
+		}
+		{
+			// never adds through another org's connector
+			const testDb = freshDb()
 
-	it.effect("never adds through another org's connector", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
 			yield* insertConnector(testDb)
 			const error = yield* Effect.flip(
 				run(
@@ -147,12 +139,11 @@ describe("GcpCostSourceService", () => {
 			)
 			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsNotConnectedError")
 			assert.deepStrictEqual(yield* costSources(testDb), [])
-		})
-	})
+		}
+		{
+			// removes the export with its source, only in the caller's org
+			const testDb = freshDb()
 
-	it.effect("removes the export with its source, only in the caller's org", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
 			yield* insertConnector(testDb)
 			const added = yield* run(
 				testDb,
@@ -177,6 +168,6 @@ describe("GcpCostSourceService", () => {
 				)).exports,
 				[],
 			)
-		})
-	})
-})
+		}
+	}),
+)

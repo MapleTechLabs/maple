@@ -138,9 +138,8 @@ describe("occurrences", () => {
 			// Time, then the muted empty mark in both the Duration and the Trace cell.
 			expect(Str.endsWith(`ago ${EMPTY_VALUE} ${EMPTY_VALUE}`)(textOf(row))).toBe(true)
 		}
-	})
 
-	it("a v2 sample with null ids reads as no trace and no span", () => {
+		// a v2 sample with null ids reads as no trace and no span
 		const wire = {
 			service_name: "checkout-api",
 			timestamp: "2026-11-01T12:00:00.000Z",
@@ -159,62 +158,61 @@ describe("occurrences", () => {
 				],
 			}),
 		)
-		expect(
-			Arr.map(detail.sampleTraces, (trace) => [
-				Option.getOrNull(trace.traceId),
-				Option.getOrNull(trace.spanId),
-			]),
-		).toEqual([
-			["4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"],
-			[null, null],
-		])
+		expect
+			.soft(
+				Arr.map(detail.sampleTraces, (trace) => [
+					Option.getOrNull(trace.traceId),
+					Option.getOrNull(trace.spanId),
+				]),
+			)
+			.toEqual([
+				["4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"],
+				[null, null],
+			])
 	})
 })
 
-describe("attach and grouping helpers", () => {
-	it("a typed reference is a #number of the repository, a bare number, or a full pull request URL", () => {
-		expect(typedPullRequestUrl("#412", "acme/shop")).toBe("https://github.com/acme/shop/pull/412")
-		expect(typedPullRequestUrl("412", "acme/shop")).toBe("https://github.com/acme/shop/pull/412")
-		expect(typedPullRequestUrl("#412", null)).toBeNull()
-		expect(typedPullRequestUrl("https://github.com/acme/api/pull/9", null)).toBe(
-			"https://github.com/acme/api/pull/9",
-		)
-		expect(typedPullRequestUrl("  ", "acme/shop")).toBeNull()
-	})
+it("attach and grouping helpers", () => {
+	// a typed reference is a #number of the repository, a bare number, or a full pull request URL
+	expect.soft(typedPullRequestUrl("#412", "acme/shop")).toBe("https://github.com/acme/shop/pull/412")
+	expect.soft(typedPullRequestUrl("412", "acme/shop")).toBe("https://github.com/acme/shop/pull/412")
+	expect.soft(typedPullRequestUrl("#412", null)).toBeNull()
+	expect
+		.soft(typedPullRequestUrl("https://github.com/acme/api/pull/9", null))
+		.toBe("https://github.com/acme/api/pull/9")
+	expect.soft(typedPullRequestUrl("  ", "acme/shop")).toBeNull()
 
-	it("the picker's repository is the pick, else the suggestion the org has, else the first", () => {
-		const names = Arr.map(GITHUB_CONNECTED.repositories, (repo) => repo.fullName)
-		expect(githubOf(GITHUB_CONNECTED, null, null).repository).toBe(names[0])
-		expect(githubOf(GITHUB_CONNECTED, names[1] ?? null, null).repository).toBe(names[1] ?? names[0])
-		expect(githubOf(GITHUB_CONNECTED, "acme/not-installed", null).repository).toBe(names[0])
-		expect(githubOf(GITHUB_CONNECTED, null, "acme/picked").repository).toBe("acme/picked")
-		expect(githubOf(null, null, null)).toEqual({ isConnected: false, repository: null, repositories: [] })
-	})
+	// the picker's repository is the pick, else the suggestion the org has, else the first
+	const names = Arr.map(GITHUB_CONNECTED.repositories, (repo) => repo.fullName)
+	expect.soft(githubOf(GITHUB_CONNECTED, null, null).repository).toBe(names[0])
+	expect.soft(githubOf(GITHUB_CONNECTED, names[1] ?? null, null).repository).toBe(names[1] ?? names[0])
+	expect.soft(githubOf(GITHUB_CONNECTED, "acme/not-installed", null).repository).toBe(names[0])
+	expect.soft(githubOf(GITHUB_CONNECTED, null, "acme/picked").repository).toBe("acme/picked")
+	expect
+		.soft(githubOf(null, null, null))
+		.toEqual({ isConnected: false, repository: null, repositories: [] })
 
-	it("grouping rules read in plain words, naming the function a type-function key read", () => {
-		const fingerprint = (
-			fields: Partial<ConstructorParameters<typeof ErrorIssueFingerprintGrouping>[0]>,
-		) =>
-			new ErrorIssueFingerprintGrouping({
-				fingerprintHash: "111",
-				source: "primary",
-				rule: "type-message",
-				orgRule: null,
-				pinned: false,
-				exceptionType: "ConnectionTimeout",
-				messageSignature: "timed out acquiring a connection",
-				frames: [],
-				skippedFrames: [],
-				customKey: null,
-				sampledAt: null,
-				...fields,
-			})
-		expect(
-			ruleLabel(fingerprint({ rule: "type-function", frames: ["    at acquire (db/pool.ts:42:7)"] })),
-		).toBe("Same type, first function acquire")
-		expect(ruleLabel(fingerprint({ rule: "org-rule", orgRule: "Pool timeouts" }))).toBe(
-			"Org rule: Pool timeouts",
-		)
-		expect(ruleLabel(fingerprint({ rule: null }))).toBe("Not keyed yet")
-	})
+	// grouping rules read in plain words, naming the function a type-function key read
+	const fingerprint = (fields: Partial<ConstructorParameters<typeof ErrorIssueFingerprintGrouping>[0]>) =>
+		new ErrorIssueFingerprintGrouping({
+			fingerprintHash: "111",
+			source: "primary",
+			rule: "type-message",
+			orgRule: null,
+			pinned: false,
+			exceptionType: "ConnectionTimeout",
+			messageSignature: "timed out acquiring a connection",
+			frames: [],
+			skippedFrames: [],
+			customKey: null,
+			sampledAt: null,
+			...fields,
+		})
+	expect
+		.soft(ruleLabel(fingerprint({ rule: "type-function", frames: ["    at acquire (db/pool.ts:42:7)"] })))
+		.toBe("Same type, first function acquire")
+	expect
+		.soft(ruleLabel(fingerprint({ rule: "org-rule", orgRule: "Pool timeouts" })))
+		.toBe("Org rule: Pool timeouts")
+	expect.soft(ruleLabel(fingerprint({ rule: null }))).toBe("Not keyed yet")
 })

@@ -278,8 +278,9 @@ afterAll(async () => {
 
 const call = (name: string, params: unknown) => runToolDirect(rt, name, params)
 
-describe("list_error_incidents", () => {
-	it("reads several issues in one call and names the ones without incidents", async () => {
+it("list_error_incidents", async () => {
+	{
+		// reads several issues in one call and names the ones without incidents
 		const result = await call("list_error_incidents", {
 			issue_ids: [ERROR_ISSUE, ALERT_ISSUE, UNKNOWN_ISSUE],
 		})
@@ -293,33 +294,34 @@ describe("list_error_incidents", () => {
 		expect(output.openCount).toBe(2)
 		expect(output.issuesWithoutIncidents).toEqual([UNKNOWN_ISSUE])
 		expect(markdown(result)).toContain(`No incidents: ${UNKNOWN_ISSUE}`)
-	})
-
-	it("limits the org-wide open list too", async () => {
+	}
+	{
+		// limits the org-wide open list too
 		const output = Schema.decodeUnknownSync(ListErrorIncidentsOutput)(
 			(await call("list_error_incidents", { limit: 1 })).structuredContent,
 		)
 		expect(output.incidents).toHaveLength(1)
 		expect(output.hasMore).toBe(true)
-	})
+	}
 })
 
-describe("error_detail", () => {
-	it("points inspect_span at the failing span with the trace's start", async () => {
+it("error_detail", async () => {
+	{
+		// points inspect_span at the failing span with the trace's start
 		const text = markdown(await call("error_detail", { fingerprint: FINGERPRINT }))
 		expect(text).toContain(
 			`inspect_span trace_id="${traceRow.traceId}" span_id="${traceRow.errorSpanId}" timestamp="2026-09-21 09:59:00"`,
 		)
-	})
-
-	it("explains that an alert issue has no sample traces", async () => {
+	}
+	{
+		// explains that an alert issue has no sample traces
 		const text = markdown(await call("error_detail", { issue_id: ALERT_ISSUE }))
 		expect(text).toMatch(/^Invalid input \(`issue_id`\): /)
 		expect(text).toContain("alert issue")
 		expect(text).toContain("list_alert_incidents")
-	})
-
-	it("lists occurrences with no span from their error rows when no trace holds them", async () => {
+	}
+	{
+		// lists occurrences with no span from their error rows when no trace holds them
 		const result = await call("error_detail", { fingerprint: SPANLESS_FINGERPRINT })
 		expect(result.isError).toBeUndefined()
 		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
@@ -351,9 +353,9 @@ describe("error_detail", () => {
 		expect(text).not.toContain("inspect_trace")
 		expect(text).not.toContain("Duration")
 		expect(text).not.toContain("no longer in trace storage, or fell outside this window. Pass")
-	})
-
-	it("keeps the sampled trace as it was and adds the occurrences with no span after it", async () => {
+	}
+	{
+		// keeps the sampled trace as it was and adds the occurrences with no span after it
 		const plain = markdown(await call("error_detail", { fingerprint: FINGERPRINT }))
 		const result = await call("error_detail", { fingerprint: MIXED_FINGERPRINT })
 		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
@@ -374,7 +376,7 @@ describe("error_detail", () => {
 		expect(text).toContain("Occurrences with no span: 2")
 		expect(text).toContain(`inspect_span trace_id="${traceRow.traceId}"`)
 		expect(plain).not.toContain("Occurrences with no span")
-	})
+	}
 })
 
 describe("find_errors", () => {
@@ -390,8 +392,9 @@ describe("find_errors", () => {
 	})
 })
 
-describe("list_error_issues", () => {
-	it("is compact by default, reports the true total and relabels Unknown Error", async () => {
+it("list_error_issues", async () => {
+	{
+		// is compact by default, reports the true total and relabels Unknown Error
 		const result = await call("list_error_issues", { limit: 2 })
 		expect(result.isError).toBeUndefined()
 		const output = Schema.decodeUnknownSync(ListErrorIssuesOutput)(result.structuredContent)
@@ -409,10 +412,10 @@ describe("list_error_issues", () => {
 		expect(page2.total).toBe(1)
 		expect(page2.nextCursor).toBeUndefined()
 		expect(page2.issues[0]?.errorLabel).toBe("GET 404 /api/org")
-	})
-
-	it("returns the wide rows on compact=false", async () => {
+	}
+	{
+		// returns the wide rows on compact=false
 		const result = await call("list_error_issues", { compact: false })
 		expect(markdown(result)).toContain("Holder")
-	})
+	}
 })

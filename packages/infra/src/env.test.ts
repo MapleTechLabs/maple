@@ -51,22 +51,22 @@ describe("primitives", () => {
 		const secret = record.CLERK_JWT_KEY
 		assert.isDefined(secret)
 		expect(Redacted.value(secret)).toBe("jwt-secret")
-	})
 
-	it("plainWithDefault also falls back for a blank value, unlike Config.withDefault", () => {
-		expect(run(plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"), {})).toEqual({
+		// plainWithDefault also falls back for a blank value, unlike Config.withDefault
+		expect.soft(run(plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"), {})).toEqual({
 			MAPLE_AUTH_MODE: "self_hosted",
 		})
-		expect(run(plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"), { MAPLE_AUTH_MODE: "  " })).toEqual({
-			MAPLE_AUTH_MODE: "self_hosted",
-		})
-		expect(run(plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"), { MAPLE_AUTH_MODE: "clerk" })).toEqual(
-			{ MAPLE_AUTH_MODE: "clerk" },
-		)
-	})
+		expect
+			.soft(run(plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"), { MAPLE_AUTH_MODE: "  " }))
+			.toEqual({
+				MAPLE_AUTH_MODE: "self_hosted",
+			})
+		expect
+			.soft(run(plainWithDefault("MAPLE_AUTH_MODE", "self_hosted"), { MAPLE_AUTH_MODE: "clerk" }))
+			.toEqual({ MAPLE_AUTH_MODE: "clerk" })
 
-	it("derived ignores the provider — that is the whole point of it", () => {
-		expect(run(derived("MAPLE_ENVIRONMENT", "pr-42"), { MAPLE_ENVIRONMENT: "production" })).toEqual({
+		// derived ignores the provider — that is the whole point of it
+		expect.soft(run(derived("MAPLE_ENVIRONMENT", "pr-42"), { MAPLE_ENVIRONMENT: "production" })).toEqual({
 			MAPLE_ENVIRONMENT: "pr-42",
 		})
 	})
@@ -76,15 +76,17 @@ describe("selfObservabilityEnv", () => {
 	const base = { MAPLE_OTEL_INGEST_KEY: "maple_ak_test" }
 
 	it("binds the ingest key redacted, under the MAPLE_INGEST_KEY name", () => {
-		const env = run(selfObservabilityEnv({ kind: "prd" }), base)
-		expect(Redacted.value(env.MAPLE_INGEST_KEY as Redacted.Redacted)).toBe("maple_ak_test")
-		expect("MAPLE_OTEL_INGEST_KEY" in env).toBe(false)
-	})
-
-	it("still binds the ingest key on a dev stage when one is set", () => {
-		const env = run(selfObservabilityEnv({ kind: "dev", name: "x" }), base)
-		expect(Redacted.value(env.MAPLE_INGEST_KEY as Redacted.Redacted)).toBe("maple_ak_test")
-		expect("MAPLE_OTEL_INGEST_KEY" in env).toBe(false)
+		{
+			const env = run(selfObservabilityEnv({ kind: "prd" }), base)
+			expect.soft(Redacted.value(env.MAPLE_INGEST_KEY as Redacted.Redacted)).toBe("maple_ak_test")
+			expect.soft("MAPLE_OTEL_INGEST_KEY" in env).toBe(false)
+		}
+		{
+			// still binds the ingest key on a dev stage when one is set
+			const env = run(selfObservabilityEnv({ kind: "dev", name: "x" }), base)
+			expect.soft(Redacted.value(env.MAPLE_INGEST_KEY as Redacted.Redacted)).toBe("maple_ak_test")
+			expect.soft("MAPLE_OTEL_INGEST_KEY" in env).toBe(false)
+		}
 	})
 })
 

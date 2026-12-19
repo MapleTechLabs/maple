@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Array as Arr, Context, Option } from "effect"
 import { accessCatalogOf, type CatalogApi, endpointsBehind, TENANT_GATES } from "./access-catalog"
 import { EndpointAccess, handlerChecks, requires, ScopedTelemetry } from "./endpoint-access"
@@ -70,75 +70,63 @@ const entry = (group: string, name: string) =>
 const names = (entries: ReadonlyArray<{ readonly group: string; readonly endpoint: string }>) =>
 	Arr.map(entries, (one) => `${one.group}.${one.endpoint}`)
 
-describe("the access catalog", () => {
-	it("leaves out an endpoint no tenant gate guards", () => {
-		expect(names(catalog)).not.toContain("boards.webhook")
-		expect(catalog).toHaveLength(10)
+it("the access catalog", () => {
+	// leaves out an endpoint no tenant gate guards
+	expect.soft(names(catalog)).not.toContain("boards.webhook")
+	expect.soft(catalog).toHaveLength(10)
+
+	// lists a permission once when the endpoint and its group both ask for it
+	expect.soft(entry("boards", "create").requires).toEqual(["telemetry:read", "dashboards:edit"])
+
+	// carries a handler's own permission beside the gate's rule on one endpoint
+	expect.soft(entry("boards", "create").handler).toEqual(["query:sql"])
+
+	// gives a group's handler mark to its writes, and Read telemetry to its reads
+	expect.soft(entry("rules", "create")).toMatchObject({
+		requires: [],
+		handler: ["alerts:manage", "query:sql"],
+	})
+	expect.soft(entry("rules", "list")).toMatchObject({ requires: ["telemetry:read"], handler: [] })
+
+	// lets an endpoint's handler mark replace its group's, on a write and on a read
+	expect.soft(entry("rules", "mute").handler).toEqual(["alerts:manage"])
+	expect.soft(entry("rules", "secret")).toMatchObject({
+		requires: ["telemetry:read"],
+		handler: ["integrations:manage"],
 	})
 
-	it("lists a permission once when the endpoint and its group both ask for it", () => {
-		expect(entry("boards", "create").requires).toEqual(["telemetry:read", "dashboards:edit"])
-	})
+	// gives a group's handler mark to no endpoint that carries a rule of its own
+	expect.soft(entry("rules", "link")).toMatchObject({ requires: [], handler: [] })
 
-	it("carries a handler's own permission beside the gate's rule on one endpoint", () => {
-		expect(entry("boards", "create").handler).toEqual(["query:sql"])
-	})
+	// asks nothing at the gate of a read open to every member, and still names its handler check
+	expect.soft(entry("rules", "spend")).toMatchObject({ requires: [], handler: ["billing:manage"] })
 
-	it("gives a group's handler mark to its writes, and Read telemetry to its reads", () => {
-		expect(entry("rules", "create")).toMatchObject({
-			requires: [],
-			handler: ["alerts:manage", "query:sql"],
-		})
-		expect(entry("rules", "list")).toMatchObject({ requires: ["telemetry:read"], handler: [] })
-	})
+	// reads an unmarked v2 POST the scope registry calls a read as needing Read telemetry
+	expect.soft(entry("unmarked", "search")).toMatchObject({ requires: ["telemetry:read"], unmarked: false })
 
-	it("lets an endpoint's handler mark replace its group's, on a write and on a read", () => {
-		expect(entry("rules", "mute").handler).toEqual(["alerts:manage"])
-		expect(entry("rules", "secret")).toMatchObject({
-			requires: ["telemetry:read"],
-			handler: ["integrations:manage"],
-		})
-	})
-
-	it("gives a group's handler mark to no endpoint that carries a rule of its own", () => {
-		expect(entry("rules", "link")).toMatchObject({ requires: [], handler: [] })
-	})
-
-	it("asks nothing at the gate of a read open to every member, and still names its handler check", () => {
-		expect(entry("rules", "spend")).toMatchObject({ requires: [], handler: ["billing:manage"] })
-	})
-
-	it("reads an unmarked v2 POST the scope registry calls a read as needing Read telemetry", () => {
-		expect(entry("unmarked", "search")).toMatchObject({ requires: ["telemetry:read"], unmarked: false })
-	})
-
-	it("calls any other write without a rule unmarked", () => {
-		expect(entry("unmarked", "create")).toMatchObject({ requires: [], unmarked: true })
-	})
+	// calls any other write without a rule unmarked
+	expect.soft(entry("unmarked", "create")).toMatchObject({ requires: [], unmarked: true })
 })
 
-describe("endpointsBehind", () => {
-	it("lists what a permission opens, with whether the gate or the handler asks for it", () => {
-		const sql = endpointsBehind(catalog, "query:sql")
-		expect(Arr.map(sql, (one) => [`${one.group}.${one.endpoint}`, one.use])).toEqual([
-			["boards.create", "handler"],
-			["rules.create", "handler"],
-		])
-		const read = endpointsBehind(catalog, "telemetry:read")
-		expect(Arr.map(read, (one) => [`${one.group}.${one.endpoint}`, one.use])).toEqual([
-			["boards.create", "requires"],
-			["boards.query", "requires"],
-			["rules.list", "requires"],
-			["rules.secret", "requires"],
-			["unmarked.search", "requires"],
-		])
-	})
+it("endpointsBehind", () => {
+	// lists what a permission opens, with whether the gate or the handler asks for it
+	const sql = endpointsBehind(catalog, "query:sql")
+	expect.soft(Arr.map(sql, (one) => [`${one.group}.${one.endpoint}`, one.use])).toEqual([
+		["boards.create", "handler"],
+		["rules.create", "handler"],
+	])
+	const read = endpointsBehind(catalog, "telemetry:read")
+	expect.soft(Arr.map(read, (one) => [`${one.group}.${one.endpoint}`, one.use])).toEqual([
+		["boards.create", "requires"],
+		["boards.query", "requires"],
+		["rules.list", "requires"],
+		["rules.secret", "requires"],
+		["unmarked.search", "requires"],
+	])
 
-	it("lists the scoped read for the endpoints marked for it, where it stands in for Read telemetry", () => {
-		expect(names(endpointsBehind(catalog, "telemetry:read_scoped"))).toEqual(["boards.query"])
-	})
+	// lists the scoped read for the endpoints marked for it, where it stands in for Read telemetry
+	expect.soft(names(endpointsBehind(catalog, "telemetry:read_scoped"))).toEqual(["boards.query"])
 
-	it("opens nothing for a permission no endpoint asks for", () => {
-		expect(endpointsBehind(catalog, "sso:manage")).toEqual([])
-	})
+	// opens nothing for a permission no endpoint asks for
+	expect.soft(endpointsBehind(catalog, "sso:manage")).toEqual([])
 })

@@ -7,7 +7,7 @@ import { Locator } from "effect/ui/testing"
 import type { PresenceState } from "@maple/views/data/signal-presence"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Effect, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import { Navigate, RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
@@ -29,32 +29,32 @@ const opened = (search = "", tracesPresence?: PresenceState) =>
 		return s
 	})
 
-describe("local services", () => {
-	it("rows render and a facet click filters the hash", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.loaded("catalog", FIXTURE_CATALOG).loaded("unfiltered", FIXTURE_CATALOG)
-				s.expect(Locator.text("checkout")).toExist()
-				s.click(HtmlLocator.role("checkbox", { name: "staging" })).expectExact(Navigate)
-				assert.deepStrictEqual(s.pending[0]?.command.args, {
-					hash: "#/services?env=staging",
-					isReplace: true,
-				})
-				s.resolve(Navigate, Component.noop)
-			}),
-		))
+it("local services", async () => {
+	// rows render and a facet click filters the hash
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened()
+			s.loaded("catalog", FIXTURE_CATALOG).loaded("unfiltered", FIXTURE_CATALOG)
+			s.expect(Locator.text("checkout")).toExist()
+			s.click(HtmlLocator.role("checkbox", { name: "staging" })).expectExact(Navigate)
+			assert.deepStrictEqual(s.pending[0]?.command.args, {
+				hash: "#/services?env=staging",
+				isReplace: true,
+			})
+			s.resolve(Navigate, Component.noop)
+		}),
+	)
 
-	it("an empty catalog asks for signal presence and renders the on-ramp", () =>
-		scene(
-			Effect.gen(function* () {
-				const s = yield* opened("", { status: "absent", lastSeenMs: null })
-				s.loaded("catalog", []).loaded("unfiltered", [])
-				s.subscription(`services-empty|${ANCHOR_MS}|||`, LocalServicesMessage.SettledEmpty())
-				s.expectExact(RequestPresence)
-				assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
-				s.resolve(RequestPresence, Component.noop)
-				s.expect(Locator.text("No services yet")).toExist()
-			}),
-		))
+	// an empty catalog asks for signal presence and renders the on-ramp
+	await scene(
+		Effect.gen(function* () {
+			const s = yield* opened("", { status: "absent", lastSeenMs: null })
+			s.loaded("catalog", []).loaded("unfiltered", [])
+			s.subscription(`services-empty|${ANCHOR_MS}|||`, LocalServicesMessage.SettledEmpty())
+			s.expectExact(RequestPresence)
+			assert.strictEqual(s.pending[0]?.command.name, RequestPresence.key)
+			s.resolve(RequestPresence, Component.noop)
+			s.expect(Locator.text("No services yet")).toExist()
+		}),
+	)
 })

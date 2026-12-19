@@ -142,46 +142,46 @@ const Rail = Html.component({
 
 const status = role("status")
 
-describe("filter section", () => {
-	it("the search finds an option by the label it shows and by its value", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Rail, { optionCount: 8 })
-				s.type(placeholder("Search group…"), "acme")
-					.expect(text("Acme Inc."))
-					.toExist()
-					.expect(text("grp_2"))
-					.toBeAbsent()
-					.type(placeholder("Search group…"), "grp_2")
-					.expect(text("grp_2"))
-					.toExist()
-					.expect(text("Acme Inc."))
-					.toBeAbsent()
-			}),
-		))
+it("filter section", async () => {
+	// the search finds an option by the label it shows and by its value
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(Rail, { optionCount: 8 })
+			s.type(placeholder("Search group…"), "acme")
+				.expect(text("Acme Inc."))
+				.toExist()
+				.expect(text("grp_2"))
+				.toBeAbsent()
+				.type(placeholder("Search group…"), "grp_2")
+				.expect(text("grp_2"))
+				.toExist()
+				.expect(text("Acme Inc."))
+				.toBeAbsent()
+		}),
+	)
 
-	it("a checkbox includes its value, Exclude excludes it, and closing the section remembers it", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(Rail, { optionCount: 3 })
-				s.click(role("checkbox", { name: "grp_2" }))
-					.expect(status)
-					.toHaveText(/selected grp_2;/)
-					.click(role("button", { name: "Exclude grp_3" }))
-					.expect(role("checkbox", { name: "grp_3" }))
-					.toHaveAttribute("aria-checked", "mixed")
-					.click(role("button", { name: "Group" }))
-				assert.deepStrictEqual(
-					Arr.map(s.pending, (run) => run.command.name),
-					[SaveRememberedFilterSection.name],
-				)
-				s.resolve(SaveRememberedFilterSection, Component.noop)
-				s.expect(role("checkbox", { name: "grp_2" }))
-					.toBeAbsent()
-					.expect(role("button", { name: /^Group/ }))
-					.toHaveAttribute("aria-expanded", "false")
-			}),
-		))
+	// a checkbox includes its value, Exclude excludes it, and closing the section remembers it
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(Rail, { optionCount: 3 })
+			s.click(role("checkbox", { name: "grp_2" }))
+				.expect(status)
+				.toHaveText(/selected grp_2;/)
+				.click(role("button", { name: "Exclude grp_3" }))
+				.expect(role("checkbox", { name: "grp_3" }))
+				.toHaveAttribute("aria-checked", "mixed")
+				.click(role("button", { name: "Group" }))
+			assert.deepStrictEqual(
+				Arr.map(s.pending, (run) => run.command.name),
+				[SaveRememberedFilterSection.name],
+			)
+			s.resolve(SaveRememberedFilterSection, Component.noop)
+			s.expect(role("checkbox", { name: "grp_2" }))
+				.toBeAbsent()
+				.expect(role("button", { name: /^Group/ }))
+				.toHaveAttribute("aria-expanded", "false")
+		}),
+	)
 })
 
 describe("range filter", () => {

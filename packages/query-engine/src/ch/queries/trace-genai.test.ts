@@ -14,24 +14,22 @@ describe("traceGenAiMeasuresQuery", () => {
 	const { sql } = compileUnsafe(traceGenAiMeasuresQuery({ traceIds: ["trace-a", "trace-b"] }), params)
 
 	it("reads the GenAI span index only, for the page's ids inside the window", () => {
-		expect(sql).toContain("FROM ai_trace_index")
-		expect(sql).not.toMatch(/FROM (traces|trace_index|trace_list_mv)\b/)
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("Timestamp >= ")
-		expect(sql).toContain("Timestamp <= ")
-		expect(sql).toContain("TraceId IN ('trace-a', 'trace-b')")
-		expect(sql).toContain("LIMIT 2")
-	})
+		expect.soft(sql).toContain("FROM ai_trace_index")
+		expect.soft(sql).not.toMatch(/FROM (traces|trace_index|trace_list_mv)\b/)
+		expect.soft(sql).toContain("OrgId = 'org_1'")
+		expect.soft(sql).toContain("Timestamp >= ")
+		expect.soft(sql).toContain("Timestamp <= ")
+		expect.soft(sql).toContain("TraceId IN ('trace-a', 'trace-b')")
+		expect.soft(sql).toContain("LIMIT 2")
 
-	it("names no column newer than the index's usage buckets, so a store below 0086 answers it", () => {
-		expect(sql).not.toMatch(/\bProvider\b/)
-		expect(sql).not.toMatch(/\bOperation\b/)
-	})
+		// names no column newer than the index's usage buckets, so a store below 0086 answers it
+		expect.soft(sql).not.toMatch(/\bProvider\b/)
+		expect.soft(sql).not.toMatch(/\bOperation\b/)
 
-	it("nets usage the way the session list does: one level up, summed two", () => {
-		expect(Str.split("FROM (")(sql).length).toBe(3)
-		expect(sql).toContain("genai_traces")
-		expect(sql).toContain("netted_traces")
+		// nets usage the way the session list does: one level up, summed two
+		expect.soft(Str.split("FROM (")(sql).length).toBe(3)
+		expect.soft(sql).toContain("genai_traces")
+		expect.soft(sql).toContain("netted_traces")
 	})
 })
 

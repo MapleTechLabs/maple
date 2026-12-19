@@ -63,131 +63,125 @@ const VERCEL_DELETED = vercelStatus({
 	},
 })
 
-describe("Vercel card: connected", () => {
-	it("an errored drain shows Vercel's error in its row", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ok({ ok: VERCEL_ISSUES }))
-					s.expect(row(/Logs/, "errored: 401 Unauthorized from the ingest endpoint")).toExist()
-					s.expect(row(/Traces/, "disabled on Vercel")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Vercel card: connected", async () => {
+	// an errored drain shows Vercel's error in its row
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(ok({ ok: VERCEL_ISSUES }))
+				s.expect(row(/Logs/, "errored: 401 Unauthorized from the ingest endpoint")).toExist()
+				s.expect(row(/Traces/, "disabled on Vercel")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Configure and Edit scope open the settings dialog", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ok({ ok: VERCEL_CONNECTED }))
-					s.click(button("Edit scope"))
-					s.expect(text("Configure Acme")).toExist()
-					const t = yield* given(ok({ ok: VERCEL_CONNECTED }))
-					t.click(button("Configure"))
-					t.expect(text("Configure Acme")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Configure and Edit scope open the settings dialog
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(ok({ ok: VERCEL_CONNECTED }))
+				s.click(button("Edit scope"))
+				s.expect(text("Configure Acme")).toExist()
+				const t = yield* given(ok({ ok: VERCEL_CONNECTED }))
+				t.click(button("Configure"))
+				t.expect(text("Configure Acme")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("projects outside a picked scope read as not forwarded and do not link", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ok({ ok: VERCEL_SOME }))
-					s.expect(text("Selected · 2 of 4")).toExist()
-					s.expect(link("web")).toExist()
-					s.expect(link("docs")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// projects outside a picked scope read as not forwarded and do not link
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(ok({ ok: VERCEL_SOME }))
+				s.expect(text("Selected · 2 of 4")).toExist()
+				s.expect(link("web")).toExist()
+				s.expect(link("docs")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a broken drain offers a re-apply, which sends an empty settings save once", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ok({ ok: VERCEL_DELETED }))
-					s.expect(text("The logs drain was deleted on Vercel")).toExist()
-					s.click(button("Re-apply drains")).expectExact(SaveVercelSettings)
-					expect(argsOf(s)).toStrictEqual([{ request: new VercelSettingsRequest({}) }])
-					s.fail(SaveVercelSettings, "Vercel answered 500")
-					s.resolve(ShowToast, Component.noop)
-					const t = yield* story(ok({ ok: VERCEL_DELETED }))
-					t.send(Msg.ClickedReapply()).expectExact(SaveVercelSettings)
-					t.keepPending(SaveVercelSettings)
-					t.send(Msg.ClickedReapply())
-					expect(t.pending).toHaveLength(1)
-					t.resolve(SaveVercelSettings, Component.noop)
-					expect(argsOf(t)).toEqual([
-						{ type: "success", title: "Drains re-applied on Vercel", description: "" },
-						{ names: ["vercel"] },
-					])
-					t.resolve(ShowToast, Component.noop)
-					t.resolve(RetryStatuses, Component.noop)
-					t.send(Msg.ClickedReapply())
-					t.fail(SaveVercelSettings, "Vercel answered 500")
-					expect(argsOf(t)).toEqual([
-						{
-							type: "error",
-							title: "Couldn't re-apply the drains",
-							description: "Vercel answered 500",
-						},
-					])
-					t.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a broken drain offers a re-apply, which sends an empty settings save once
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(ok({ ok: VERCEL_DELETED }))
+				s.expect(text("The logs drain was deleted on Vercel")).toExist()
+				s.click(button("Re-apply drains")).expectExact(SaveVercelSettings)
+				expect(argsOf(s)).toStrictEqual([{ request: new VercelSettingsRequest({}) }])
+				s.fail(SaveVercelSettings, "Vercel answered 500")
+				s.resolve(ShowToast, Component.noop)
+				const t = yield* story(ok({ ok: VERCEL_DELETED }))
+				t.send(Msg.ClickedReapply()).expectExact(SaveVercelSettings)
+				t.keepPending(SaveVercelSettings)
+				t.send(Msg.ClickedReapply())
+				expect(t.pending).toHaveLength(1)
+				t.resolve(SaveVercelSettings, Component.noop)
+				expect(argsOf(t)).toEqual([
+					{ type: "success", title: "Drains re-applied on Vercel", description: "" },
+					{ names: ["vercel"] },
+				])
+				t.resolve(ShowToast, Component.noop)
+				t.resolve(RetryStatuses, Component.noop)
+				t.send(Msg.ClickedReapply())
+				t.fail(SaveVercelSettings, "Vercel answered 500")
+				expect(argsOf(t)).toEqual([
+					{
+						type: "error",
+						title: "Couldn't re-apply the drains",
+						description: "Vercel answered 500",
+					},
+				])
+				t.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a rejected token asks for a new one", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ok({ ok: VERCEL_REJECTED }))
-					s.expect(text("Vercel rejected the saved token")).toExist()
-					s.click(button("Paste a new token"))
-					s.expect(text("New token for Acme")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a rejected token asks for a new one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(ok({ ok: VERCEL_REJECTED }))
+				s.expect(text("Vercel rejected the saved token")).toExist()
+				s.click(button("Paste a new token"))
+				s.expect(text("New token for Acme")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("re-reads the status every 15 s only while a fresh connection settles", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const settling = yield* story(ok({ ok: VERCEL_FIRST_SYNC }))
-					expect(Arr.filter(settling.subscriptions, Str.startsWith("vercel-settle:"))).toEqual([
-						"vercel-settle:true",
-					])
-					settling
-						.send(Msg.TickedSettle({ nowMs: INTEGRATIONS_NOW + 15_000 }))
-						.expectExact(RetryStatuses)
-					expect(settling.model.clockMs).toBe(INTEGRATIONS_NOW + 15_000)
-					settling.resolve(RetryStatuses, Component.noop)
-					// Ten minutes after connecting, the window ends.
-					settling.send(Msg.TickedSettle({ nowMs: INTEGRATIONS_NOW + 600_000 }))
-					settling.resolve(RetryStatuses, Component.noop)
-					expect(Arr.filter(settling.subscriptions, Str.startsWith("vercel-settle:"))).toEqual([
-						"vercel-settle:false",
-					])
-					const synced = yield* story(ok({ ok: VERCEL_CONNECTED }))
-					expect(Arr.filter(synced.subscriptions, Str.startsWith("vercel-settle:"))).toEqual([
-						"vercel-settle:false",
-					])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// re-reads the status every 15 s only while a fresh connection settles
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const settling = yield* story(ok({ ok: VERCEL_FIRST_SYNC }))
+				expect(Arr.filter(settling.subscriptions, Str.startsWith("vercel-settle:"))).toEqual([
+					"vercel-settle:true",
+				])
+				settling
+					.send(Msg.TickedSettle({ nowMs: INTEGRATIONS_NOW + 15_000 }))
+					.expectExact(RetryStatuses)
+				expect(settling.model.clockMs).toBe(INTEGRATIONS_NOW + 15_000)
+				settling.resolve(RetryStatuses, Component.noop)
+				// Ten minutes after connecting, the window ends.
+				settling.send(Msg.TickedSettle({ nowMs: INTEGRATIONS_NOW + 600_000 }))
+				settling.resolve(RetryStatuses, Component.noop)
+				expect(Arr.filter(settling.subscriptions, Str.startsWith("vercel-settle:"))).toEqual([
+					"vercel-settle:false",
+				])
+				const synced = yield* story(ok({ ok: VERCEL_CONNECTED }))
+				expect(Arr.filter(synced.subscriptions, Str.startsWith("vercel-settle:"))).toEqual([
+					"vercel-settle:false",
+				])
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("Vercel header: Sync now", () => {
 	const sync = (grants?: ReadonlyArray<Policy.Permission>) =>
 		Story.make(VercelSyncDef.make(vercelSyncImpl), { grants: grants ?? ["integrations:manage"] })
 
-	it("syncs once, then re-reads the status; a failure toasts", async () => {
+	it("syncs once, then re-reads the status; a failure toasts and draws the dashboard link beside it", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -208,9 +202,7 @@ describe("Vercel header: Sync now", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("draws the dashboard link beside it", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {

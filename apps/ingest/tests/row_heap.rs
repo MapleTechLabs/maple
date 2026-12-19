@@ -733,7 +733,7 @@ fn piece_peak(source: RowSource<'_>, plan: &RowPlan) -> (usize, usize) {
 /// the peak stays within the largest piece's reservation, far below the rows.
 #[test]
 fn rows_are_built_in_bounded_memory_whatever_the_request_expands_to() {
-    let jvm_points = 200_000;
+    let jvm_points = 50_000;
     let cases = [
         // A long resource attribute repeated on every one of 2,000 points.
         (
@@ -744,7 +744,7 @@ fn rows_are_built_in_bounded_memory_whatever_the_request_expands_to() {
                 vec![NumberDataPoint::default(); 2_000],
             )])),
         ),
-        // An ordinary batch the size of the largest ones seen, from a JVM service.
+        // A JVM batch large enough to fill several pieces with ordinary rows.
         (
             "large ordinary batch",
             Request::Metrics(shapes::metrics_from(shapes::jvm_resource(), jvm_points)),

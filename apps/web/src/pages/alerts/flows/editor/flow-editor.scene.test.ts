@@ -46,9 +46,8 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("N on the canvas opens the picker after the selected step, and Escape closes it", async () => {
+		// N on the canvas opens the picker after the selected step, and Escape closes it
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -63,9 +62,8 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a connection the graph refuses says why", async () => {
+		// a connection the graph refuses says why
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -90,9 +88,8 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("editing a node in the inspector changes the graph and asks the API to validate it again", async () => {
+		// editing a node in the inspector changes the graph and asks the API to validate it again
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -109,9 +106,8 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("validation issues show on the step they point at, and Save stays off until they are fixed", async () => {
+		// validation issues show on the step they point at, and Save stays off until they are fixed
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -162,9 +158,8 @@ describe("alert flow canvas editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the backtest overlay replays the graph and shows runs per step against the rules alone", async () => {
+		// the backtest overlay replays the graph and shows runs per step against the rules alone
 		await expect(
 			run(
 				Effect.gen(function* () {

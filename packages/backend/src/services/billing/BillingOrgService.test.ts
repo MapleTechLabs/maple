@@ -1,10 +1,10 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { seedOrgRow } from "@maple/backend/testing/test-two-orgs"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
@@ -18,8 +18,7 @@ import { BillingOrgService } from "./BillingOrgService"
 const requestBodyText = (body: RequestInit["body"]): string =>
 	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeUnknownSync(OrgId)
 const PAYER = orgId("org_payer")
@@ -166,7 +165,7 @@ const run = <A, E>(
 	effect: Effect.Effect<A, E, BillingOrgService | BillingCustomerResolver>,
 	seed: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
 ) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	return seed(testDb).pipe(Effect.andThen(effect), Effect.provide(layerFor(testDb, world)))
 }
 
@@ -187,258 +186,289 @@ const rejection = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>
 
 describe("BillingOrgService", () => {
 	it.effect("bills a linked org to its billing org, and keeps billing writes with the payer", () =>
-		run(
-			makeWorld(),
-			Effect.gen(function* () {
-				const resolver = yield* BillingCustomerResolver
-				const service = yield* BillingOrgService
-				assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(MEMBER))
-
-				const linked = yield* linkMember()
-				assert.strictEqual(linked.role, "member")
-				assert.strictEqual(linked.billingOrg.orgId, PAYER)
-				assert.strictEqual(linked.billingOrg.name, "Name of org_payer")
-
-				assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(PAYER))
-				assert.strictEqual(yield* resolver.customerFor(PAYER), ownBillingCustomer(PAYER))
-				const write = yield* Effect.exit(resolver.requireOwnBilling(MEMBER))
-				assert.strictEqual(rejection(write), "@maple/http/errors/BillingManagedByBillingOrgError")
-				assert.strictEqual(yield* resolver.requireOwnBilling(PAYER), ownBillingCustomer(PAYER))
-
-				const payer = yield* service.account(PAYER)
-				assert.strictEqual(payer.role, "billing_org")
-				assert.deepStrictEqual(
-					Arr.map(payer.members, (member) => member.orgId),
-					[MEMBER],
-				)
-				assert.isNumber(payer.members[0]?.linkedAt)
-			}),
-		),
-	)
-
-	it.effect("reads an unlinked org as standalone", () =>
-		run(
-			makeWorld(),
-			Effect.gen(function* () {
-				const account = yield* (yield* BillingOrgService).account(OTHER)
-				assert.strictEqual(account.role, "standalone")
-				assert.strictEqual(account.billingOrg.orgId, OTHER)
-				assert.deepStrictEqual(account.members, [])
-			}),
-		),
-	)
-
-	it.effect("cancels the linked org's own plans in one request, once", () => {
-		const world = makeWorld({
-			subscriptions: new Map([
-				[
-					MEMBER,
-					[
-						{ planId: "startup", status: "active" },
-						{ planId: "openrouter_byok", status: "active", addOn: true },
-						{ planId: "old", status: "active", canceledAt: 1 },
-						// A downgrade the org scheduled before linking would start on its own card.
-						{ planId: "hobby", status: "scheduled" },
-						{ planId: "older", status: "expired" },
-						{ planId: "free", status: "active", autoEnable: true },
-					],
-				],
-			]),
-		})
-		return run(
-			world,
-			Effect.gen(function* () {
-				yield* linkMember()
-				// The same link again is a no-op, not a second round of cancellations.
-				yield* linkMember()
-				assert.deepStrictEqual(world.cancelled, [
-					{ customerId: MEMBER, planId: "startup", action: "cancel_end_of_cycle" },
-					{ customerId: MEMBER, planId: "openrouter_byok", action: "cancel_end_of_cycle" },
-					{ customerId: MEMBER, planId: "hobby", action: "cancel_immediately" },
-				])
-				assert.strictEqual(world.cancelCalls, 1)
-			}),
-		)
-	})
-
-	it.effect("leaves no link behind when the cancel fails, and a retry finishes it", () => {
-		const world = makeWorld({
-			cancelFails: true,
-			subscriptions: new Map([[MEMBER, [{ planId: "startup", status: "active" }]]]),
-		})
-		return run(
-			world,
-			Effect.gen(function* () {
-				const resolver = yield* BillingCustomerResolver
-				const failed = yield* Effect.exit(linkMember())
-				assert.isTrue(Exit.isFailure(failed))
-				assert.isTrue(Option.isNone(yield* resolver.readLink(MEMBER)))
-				// No link, so the member's monitors never left it.
-				assert.deepStrictEqual(world.tracked, [])
-
-				world.cancelFails = false
-				assert.strictEqual((yield* linkMember()).role, "member")
-				assert.deepStrictEqual(world.cancelled, [
-					{ customerId: MEMBER, planId: "startup", action: "cancel_end_of_cycle" },
-				])
-			}),
-			(testDb) => seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER).pipe(Effect.orDie),
-		)
-	})
-
-	it.effect("two links at once make one cancel, one link and one monitor move", () => {
-		const world = makeWorld({
-			subscriptions: new Map([[MEMBER, [{ planId: "startup", status: "active" }]]]),
-		})
-		return run(
-			world,
-			Effect.gen(function* () {
-				const results = yield* Effect.all([linkMember(), linkMember()], { concurrency: 2 })
-				assert.deepStrictEqual(
-					Arr.map(results, (account) => account.role),
-					["member", "member"],
-				)
-				assert.strictEqual(world.cancelCalls, 1)
-				const service = yield* BillingOrgService
-				assert.deepStrictEqual(
-					Arr.map(yield* service.members(PAYER), (row) => row.orgId),
-					[MEMBER],
-				)
-				assert.deepStrictEqual(
-					Arr.filter(world.tracked, (track) => track.feature === "uptime_monitors"),
-					[
-						{ customer: MEMBER, feature: "uptime_monitors", value: -1 },
-						{ customer: PAYER, feature: "uptime_monitors", value: 1 },
-					],
-				)
-			}),
-			(testDb) => seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER).pipe(Effect.orDie),
-		)
-	})
-
-	it.effect("moves the member's monitors to the payer on link and back on unlink, once each", () => {
-		const world = makeWorld()
-		return run(
-			world,
-			Effect.gen(function* () {
-				const service = yield* BillingOrgService
-				yield* linkMember()
-				yield* linkMember()
-				yield* service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
-				const monitorMoves = Arr.filter(world.tracked, (track) => track.feature === "uptime_monitors")
-				assert.deepStrictEqual(monitorMoves, [
-					{ customer: MEMBER, feature: "uptime_monitors", value: -2 },
-					{ customer: PAYER, feature: "uptime_monitors", value: 2 },
-					// The repeated link finds the row and moves nothing.
-					{ customer: PAYER, feature: "uptime_monitors", value: -2 },
-					{ customer: MEMBER, feature: "uptime_monitors", value: 2 },
-				])
-			}),
-			(testDb) =>
-				Effect.all(
-					[
-						seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER),
-						seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER),
-					],
-					{ discard: true },
-				).pipe(Effect.orDie),
-		)
-	})
-
-	it.effect("refuses links the rules forbid", () =>
 		Effect.gen(function* () {
-			const attempt = (
-				world: World,
-				input: { orgId: OrgId; billingOrgId: OrgId; permissions?: typeof ADMIN },
-			) =>
-				run(
+			yield* run(
+				makeWorld(),
+				Effect.gen(function* () {
+					const resolver = yield* BillingCustomerResolver
+					const service = yield* BillingOrgService
+					assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(MEMBER))
+
+					const linked = yield* linkMember()
+					assert.strictEqual(linked.role, "member")
+					assert.strictEqual(linked.billingOrg.orgId, PAYER)
+					assert.strictEqual(linked.billingOrg.name, "Name of org_payer")
+
+					assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(PAYER))
+					assert.strictEqual(yield* resolver.customerFor(PAYER), ownBillingCustomer(PAYER))
+					const write = yield* Effect.exit(resolver.requireOwnBilling(MEMBER))
+					assert.strictEqual(rejection(write), "@maple/http/errors/BillingManagedByBillingOrgError")
+					assert.strictEqual(yield* resolver.requireOwnBilling(PAYER), ownBillingCustomer(PAYER))
+
+					const payer = yield* service.account(PAYER)
+					assert.strictEqual(payer.role, "billing_org")
+					assert.deepStrictEqual(
+						Arr.map(payer.members, (member) => member.orgId),
+						[MEMBER],
+					)
+					assert.isNumber(payer.members[0]?.linkedAt)
+				}),
+			)
+
+			// reads an unlinked org as standalone
+			yield* run(
+				makeWorld(),
+				Effect.gen(function* () {
+					const account = yield* (yield* BillingOrgService).account(OTHER)
+					assert.strictEqual(account.role, "standalone")
+					assert.strictEqual(account.billingOrg.orgId, OTHER)
+					assert.deepStrictEqual(account.members, [])
+				}),
+			)
+
+			{
+				// cancels the linked org's own plans in one request, once
+				const world = makeWorld({
+					subscriptions: new Map([
+						[
+							MEMBER,
+							[
+								{ planId: "startup", status: "active" },
+								{ planId: "openrouter_byok", status: "active", addOn: true },
+								{ planId: "old", status: "active", canceledAt: 1 },
+								// A downgrade the org scheduled before linking would start on its own card.
+								{ planId: "hobby", status: "scheduled" },
+								{ planId: "older", status: "expired" },
+								{ planId: "free", status: "active", autoEnable: true },
+							],
+						],
+					]),
+				})
+				yield* run(
 					world,
 					Effect.gen(function* () {
-						const service = yield* BillingOrgService
-						return yield* service.link({ userId: USER, permissions: ADMIN, ...input })
+						yield* linkMember()
+						// The same link again is a no-op, not a second round of cancellations.
+						yield* linkMember()
+						assert.deepStrictEqual(world.cancelled, [
+							{ customerId: MEMBER, planId: "startup", action: "cancel_end_of_cycle" },
+							{ customerId: MEMBER, planId: "openrouter_byok", action: "cancel_end_of_cycle" },
+							{ customerId: MEMBER, planId: "hobby", action: "cancel_immediately" },
+						])
+						assert.strictEqual(world.cancelCalls, 1)
 					}),
-				).pipe(Effect.exit, Effect.map(rejection))
+				)
+			}
+			{
+				// leaves no link behind when the cancel fails, and a retry finishes it
+				const world = makeWorld({
+					cancelFails: true,
+					subscriptions: new Map([[MEMBER, [{ planId: "startup", status: "active" }]]]),
+				})
+				yield* run(
+					world,
+					Effect.gen(function* () {
+						const resolver = yield* BillingCustomerResolver
+						const failed = yield* Effect.exit(linkMember())
+						assert.isTrue(Exit.isFailure(failed))
+						assert.isTrue(Option.isNone(yield* resolver.readLink(MEMBER)))
+						// No link, so the member's monitors never left it.
+						assert.deepStrictEqual(world.tracked, [])
 
-			assert.strictEqual(
-				yield* attempt(makeWorld(), { orgId: MEMBER, billingOrgId: MEMBER }),
-				"same_org",
-			)
-			assert.strictEqual(
-				yield* attempt(makeWorld({ roles: new Map([[PAYER, "org:member"]]) }), {
-					orgId: MEMBER,
-					billingOrgId: PAYER,
-				}),
-				"not_admin_of_billing_org",
-			)
-			assert.strictEqual(
-				yield* attempt(makeWorld({ roles: new Map() }), { orgId: MEMBER, billingOrgId: PAYER }),
-				"not_admin_of_billing_org",
-			)
-			assert.strictEqual(
-				yield* attempt(makeWorld({ enabled: new Set() }), { orgId: MEMBER, billingOrgId: PAYER }),
-				"not_enabled",
-			)
-			assert.strictEqual(
-				yield* attempt(makeWorld({ elsewhere: new Set([PAYER]) }), {
-					orgId: MEMBER,
-					billingOrgId: PAYER,
-				}),
-				"region_mismatch",
-			)
-			assert.strictEqual(
-				yield* attempt(makeWorld(), { orgId: MEMBER, billingOrgId: PAYER, permissions: MEMBER_ROLE }),
-				"@maple/http/errors/BillingForbiddenError",
-			)
+						world.cancelFails = false
+						assert.strictEqual((yield* linkMember()).role, "member")
+						assert.deepStrictEqual(world.cancelled, [
+							{ customerId: MEMBER, planId: "startup", action: "cancel_end_of_cycle" },
+						])
+					}),
+					(testDb) => seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER).pipe(Effect.orDie),
+				)
+			}
 		}),
 	)
 
-	it.effect("keeps billing one level deep", () =>
-		run(
-			makeWorld(),
-			Effect.gen(function* () {
-				const service = yield* BillingOrgService
-				yield* linkMember()
-				// A member cannot pay for others, a payer cannot be billed elsewhere, and a member
-				// cannot move to a second payer without leaving the first.
-				const throughMember = yield* Effect.exit(
-					service.link({ orgId: OTHER, userId: USER, permissions: ADMIN, billingOrgId: MEMBER }),
+	it.effect("two links at once make one cancel, one link and one monitor move", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld({
+					subscriptions: new Map([[MEMBER, [{ planId: "startup", status: "active" }]]]),
+				})
+				yield* run(
+					world,
+					Effect.gen(function* () {
+						const results = yield* Effect.all([linkMember(), linkMember()], { concurrency: 2 })
+						assert.deepStrictEqual(
+							Arr.map(results, (account) => account.role),
+							["member", "member"],
+						)
+						assert.strictEqual(world.cancelCalls, 1)
+						const service = yield* BillingOrgService
+						assert.deepStrictEqual(
+							Arr.map(yield* service.members(PAYER), (row) => row.orgId),
+							[MEMBER],
+						)
+						assert.deepStrictEqual(
+							Arr.filter(world.tracked, (track) => track.feature === "uptime_monitors"),
+							[
+								{ customer: MEMBER, feature: "uptime_monitors", value: -1 },
+								{ customer: PAYER, feature: "uptime_monitors", value: 1 },
+							],
+						)
+					}),
+					(testDb) => seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER).pipe(Effect.orDie),
 				)
-				assert.strictEqual(rejection(throughMember), "billing_org_is_member")
-				const payerElsewhere = yield* Effect.exit(
-					service.link({ orgId: PAYER, userId: USER, permissions: ADMIN, billingOrgId: OTHER }),
+			}
+			{
+				// moves the member's monitors to the payer on link and back on unlink, once each
+				const world = makeWorld()
+				yield* run(
+					world,
+					Effect.gen(function* () {
+						const service = yield* BillingOrgService
+						yield* linkMember()
+						yield* linkMember()
+						yield* service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
+						const monitorMoves = Arr.filter(
+							world.tracked,
+							(track) => track.feature === "uptime_monitors",
+						)
+						assert.deepStrictEqual(monitorMoves, [
+							{ customer: MEMBER, feature: "uptime_monitors", value: -2 },
+							{ customer: PAYER, feature: "uptime_monitors", value: 2 },
+							// The repeated link finds the row and moves nothing.
+							{ customer: PAYER, feature: "uptime_monitors", value: -2 },
+							{ customer: MEMBER, feature: "uptime_monitors", value: 2 },
+						])
+					}),
+					(testDb) =>
+						Effect.all(
+							[
+								seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER),
+								seedOrgRow(testDb, "uptime_monitors", "org_id", MEMBER),
+							],
+							{ discard: true },
+						).pipe(Effect.orDie),
 				)
-				assert.strictEqual(rejection(payerElsewhere), "org_is_billing_org")
-				assert.strictEqual(rejection(yield* Effect.exit(linkMember(OTHER))), "already_linked")
-			}),
-		),
+			}
+			{
+				// refuses links the rules forbid
+				const attempt = (
+					world: World,
+					input: { orgId: OrgId; billingOrgId: OrgId; permissions?: typeof ADMIN },
+				) =>
+					run(
+						world,
+						Effect.gen(function* () {
+							const service = yield* BillingOrgService
+							return yield* service.link({ userId: USER, permissions: ADMIN, ...input })
+						}),
+					).pipe(Effect.exit, Effect.map(rejection))
+
+				assert.strictEqual(
+					yield* attempt(makeWorld(), { orgId: MEMBER, billingOrgId: MEMBER }),
+					"same_org",
+				)
+				assert.strictEqual(
+					yield* attempt(makeWorld({ roles: new Map([[PAYER, "org:member"]]) }), {
+						orgId: MEMBER,
+						billingOrgId: PAYER,
+					}),
+					"not_admin_of_billing_org",
+				)
+				assert.strictEqual(
+					yield* attempt(makeWorld({ roles: new Map() }), { orgId: MEMBER, billingOrgId: PAYER }),
+					"not_admin_of_billing_org",
+				)
+				assert.strictEqual(
+					yield* attempt(makeWorld({ enabled: new Set() }), { orgId: MEMBER, billingOrgId: PAYER }),
+					"not_enabled",
+				)
+				assert.strictEqual(
+					yield* attempt(makeWorld({ elsewhere: new Set([PAYER]) }), {
+						orgId: MEMBER,
+						billingOrgId: PAYER,
+					}),
+					"region_mismatch",
+				)
+				assert.strictEqual(
+					yield* attempt(makeWorld(), {
+						orgId: MEMBER,
+						billingOrgId: PAYER,
+						permissions: MEMBER_ROLE,
+					}),
+					"@maple/http/errors/BillingForbiddenError",
+				)
+			}
+		}),
 	)
 
-	it.effect("lets the member leave or the payer let it go, and nobody else", () =>
-		run(
-			makeWorld(),
+	it.effect(
+		"keeps billing one level deep and lets the member leave or the payer let it go, and nobody else",
+		() =>
 			Effect.gen(function* () {
-				const resolver = yield* BillingCustomerResolver
-				const service = yield* BillingOrgService
-				yield* linkMember()
-
-				const stranger = yield* Effect.exit(
-					service.unlink({ orgId: OTHER, permissions: ADMIN, memberOrgId: MEMBER }),
+				yield* run(
+					makeWorld(),
+					Effect.gen(function* () {
+						const service = yield* BillingOrgService
+						yield* linkMember()
+						// A member cannot pay for others, a payer cannot be billed elsewhere, and a member
+						// cannot move to a second payer without leaving the first.
+						const throughMember = yield* Effect.exit(
+							service.link({
+								orgId: OTHER,
+								userId: USER,
+								permissions: ADMIN,
+								billingOrgId: MEMBER,
+							}),
+						)
+						assert.strictEqual(rejection(throughMember), "billing_org_is_member")
+						const payerElsewhere = yield* Effect.exit(
+							service.link({
+								orgId: PAYER,
+								userId: USER,
+								permissions: ADMIN,
+								billingOrgId: OTHER,
+							}),
+						)
+						assert.strictEqual(rejection(payerElsewhere), "org_is_billing_org")
+						assert.strictEqual(rejection(yield* Effect.exit(linkMember(OTHER))), "already_linked")
+					}),
 				)
-				assert.strictEqual(rejection(stranger), "not_a_member")
-				const nonAdmin = yield* Effect.exit(
-					service.unlink({ orgId: PAYER, permissions: MEMBER_ROLE, memberOrgId: MEMBER }),
+
+				yield* run(
+					makeWorld(),
+					Effect.gen(function* () {
+						const resolver = yield* BillingCustomerResolver
+						const service = yield* BillingOrgService
+						yield* linkMember()
+
+						const stranger = yield* Effect.exit(
+							service.unlink({ orgId: OTHER, permissions: ADMIN, memberOrgId: MEMBER }),
+						)
+						assert.strictEqual(rejection(stranger), "not_a_member")
+						const nonAdmin = yield* Effect.exit(
+							service.unlink({ orgId: PAYER, permissions: MEMBER_ROLE, memberOrgId: MEMBER }),
+						)
+						assert.strictEqual(rejection(nonAdmin), "@maple/http/errors/BillingForbiddenError")
+
+						const payer = yield* service.unlink({
+							orgId: PAYER,
+							permissions: ADMIN,
+							memberOrgId: MEMBER,
+						})
+						assert.strictEqual(payer.role, "standalone")
+						assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(MEMBER))
+
+						yield* linkMember()
+						const left = yield* service.unlink({
+							orgId: MEMBER,
+							permissions: ADMIN,
+							memberOrgId: MEMBER,
+						})
+						assert.strictEqual(left.role, "standalone")
+						assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(MEMBER))
+					}),
 				)
-				assert.strictEqual(rejection(nonAdmin), "@maple/http/errors/BillingForbiddenError")
-
-				const payer = yield* service.unlink({ orgId: PAYER, permissions: ADMIN, memberOrgId: MEMBER })
-				assert.strictEqual(payer.role, "standalone")
-				assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(MEMBER))
-
-				yield* linkMember()
-				const left = yield* service.unlink({ orgId: MEMBER, permissions: ADMIN, memberOrgId: MEMBER })
-				assert.strictEqual(left.role, "standalone")
-				assert.strictEqual(yield* resolver.customerFor(MEMBER), ownBillingCustomer(MEMBER))
 			}),
-		),
 	)
 })

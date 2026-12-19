@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -36,8 +36,9 @@ const outcome = (effect: ReturnType<InsertBatcher["insert"]>) =>
 			: { accepted: result.failure.accepted, failure: { datasource: result.failure.datasource } },
 	)
 
-describe("InsertBatcher", () => {
-	test("exports queued together share one insert, and each counts only its own rows", async () => {
+test("InsertBatcher", async () => {
+	{
+		// exports queued together share one insert, and each counts only its own rows
 		const { statements, insert } = recording()
 		const outcomes = await Promise.all([
 			insert([{ datasource: "logs", ndjson: rows("a1") }]),
@@ -47,9 +48,9 @@ describe("InsertBatcher", () => {
 		expect(outcomes).toEqual([{ accepted: 1 }, { accepted: 2 }, { accepted: 3 }])
 		expect(statements).toHaveLength(1)
 		for (const body of ["a1", "b2", "c3"]) expect(statements[0]).toContain(body)
-	})
-
-	test("a failed insert fails the exports in it, and their later rows are not inserted", async () => {
+	}
+	{
+		// a failed insert fails the exports in it, and their later rows are not inserted
 		const { statements, insert } = recording((sql) => Str.startsWith("INSERT INTO logs")(sql))
 		const [a, b] = await Promise.all([
 			insert([
@@ -64,9 +65,9 @@ describe("InsertBatcher", () => {
 		expect(traces).toHaveLength(1)
 		expect(traces[0]).toContain("b-span")
 		expect(traces[0]).not.toContain("a-span")
-	})
-
-	test("an export meets its datasources in its own order, whatever the exports queued before it carry", async () => {
+	}
+	{
+		// an export meets its datasources in its own order, whatever the exports queued before it carry
 		const { statements, insert } = recording((sql) => Str.startsWith("INSERT INTO metrics_gauge")(sql))
 		const [a, b] = await Promise.all([
 			insert([
@@ -81,9 +82,9 @@ describe("InsertBatcher", () => {
 		expect(a).toEqual({ accepted: 2 })
 		expect(b).toMatchObject({ accepted: 0, failure: { datasource: "metrics_gauge" } })
 		expect(Arr.some(statements, (sql) => Str.includes("b-sum")(sql))).toBe(false)
-	})
-
-	test("a row the engine refuses fails only its own export, not the others sharing its insert", async () => {
+	}
+	{
+		// a row the engine refuses fails only its own export, not the others sharing its insert
 		const { statements, insert } = recording((sql) => Str.includes("bad")(sql))
 		const [a, b, c] = await Promise.all([
 			insert([{ datasource: "logs", ndjson: rows("a1") }]),
@@ -99,9 +100,9 @@ describe("InsertBatcher", () => {
 			{ accepted: 2 },
 		])
 		expect(Arr.some(statements, (sql) => Str.includes("b-span")(sql))).toBe(false)
-	})
-
-	test("an insert failing for every export is retried alone only until two retries fail", async () => {
+	}
+	{
+		// an insert failing for every export is retried alone only until two retries fail
 		const { statements, insert } = recording(() => true)
 		const outcomes = await Promise.all(
 			Arr.map(["a", "b", "c", "d"], (body) => insert([{ datasource: "logs", ndjson: rows(body) }])),
@@ -109,9 +110,9 @@ describe("InsertBatcher", () => {
 		for (const outcome of outcomes)
 			expect(outcome).toEqual({ accepted: 0, failure: { datasource: "logs" } })
 		expect(statements).toHaveLength(3)
-	})
-
-	test("an export naming a datasource with no insert mapping fails at once and holds up no other", async () => {
+	}
+	{
+		// an export naming a datasource with no insert mapping fails at once and holds up no other
 		const { statements, insert } = recording()
 		const [unknown, known] = await Promise.all([
 			insert([
@@ -123,9 +124,9 @@ describe("InsertBatcher", () => {
 		expect(unknown).toEqual({ accepted: 0, failure: { datasource: "nope" } })
 		expect(known).toEqual({ accepted: 1 })
 		expect(Arr.some(statements, (sql) => Str.includes("u1")(sql))).toBe(false)
-	})
-
-	test("a statement's worth counted in UTF-8 bytes is inserted without waiting for the window", async () => {
+	}
+	{
+		// a statement's worth counted in UTF-8 bytes is inserted without waiting for the window
 		const { statements, insert } = recording()
 		// Three UTF-8 bytes per code unit: a third of the budget in string length.
 		const pending = insert([
@@ -133,16 +134,16 @@ describe("InsertBatcher", () => {
 		])
 		expect(statements).toHaveLength(1)
 		expect(await pending).toEqual({ accepted: 1 })
-	})
-
-	test("a statement's worth of rows is inserted without waiting for the window", async () => {
+	}
+	{
+		// a statement's worth of rows is inserted without waiting for the window
 		const { statements, insert } = recording()
 		const pending = insert([
 			{ datasource: "logs", ndjson: rows(Str.repeat(MAX_ESCAPED_PAYLOAD_BYTES)("x")) },
 		])
 		expect(statements).toHaveLength(1)
 		expect(await pending).toEqual({ accepted: 1 })
-	})
+	}
 })
 
 describeWithChdb("InsertBatcher against the engine", () => {

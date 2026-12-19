@@ -4,43 +4,45 @@ import { Oracle } from "./index"
 
 describe("Oracle.explore", () => {
 	it("rejects cyclic data within a state", () => {
-		const cycle: Schema.Json[] = []
-		cycle.push(cycle)
-		expect(() => Oracle.explore({ initial: cycle, next: () => [] }, { Safe: () => true })).toThrow(
-			/cyclic/i,
-		)
-	})
-
-	it("never passes an empty set of checks or a truncated search", () => {
-		const model: Oracle.Model<number> = { initial: 0, maxStates: 2, next: (n) => [["step", n + 1]] }
-		expect(() => Oracle.explore(model, {})).toThrow("at least one invariant")
-		expect(() => Oracle.explore(model, { Safe: () => true })).toThrow("exceeded 2 states")
-	})
-
-	it("rejects state that could silently change or collapse during exploration", () => {
-		const check = { Safe: () => true }
-		expect(() => Oracle.explore({ initial: NaN, next: () => [] }, check)).toThrow(TypeError)
-		expect(() =>
-			Oracle.explore(
-				{
-					initial: {
-						get n() {
-							return 1
-						},
-					},
-					next: () => [],
-				},
-				check,
-			),
-		).toThrow(TypeError)
-		const model: Oracle.Model<{ xs: number[] }> = {
-			initial: { xs: [] },
-			next: (s) => {
-				s.xs.push(1)
-				return []
-			},
+		{
+			const cycle: Schema.Json[] = []
+			cycle.push(cycle)
+			expect(() => Oracle.explore({ initial: cycle, next: () => [] }, { Safe: () => true })).toThrow(
+				/cyclic/i,
+			)
 		}
-		expect(() => Oracle.explore(model, check)).toThrow(TypeError)
+		{
+			// never passes an empty set of checks or a truncated search
+			const model: Oracle.Model<number> = { initial: 0, maxStates: 2, next: (n) => [["step", n + 1]] }
+			expect(() => Oracle.explore(model, {})).toThrow("at least one invariant")
+			expect(() => Oracle.explore(model, { Safe: () => true })).toThrow("exceeded 2 states")
+		}
+		{
+			// rejects state that could silently change or collapse during exploration
+			const check = { Safe: () => true }
+			expect(() => Oracle.explore({ initial: NaN, next: () => [] }, check)).toThrow(TypeError)
+			expect(() =>
+				Oracle.explore(
+					{
+						initial: {
+							get n() {
+								return 1
+							},
+						},
+						next: () => [],
+					},
+					check,
+				),
+			).toThrow(TypeError)
+			const model: Oracle.Model<{ xs: number[] }> = {
+				initial: { xs: [] },
+				next: (s) => {
+					s.xs.push(1)
+					return []
+				},
+			}
+			expect(() => Oracle.explore(model, check)).toThrow(TypeError)
+		}
 	})
 
 	describe("terminal", () => {

@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Tracer, Array as Arr } from "effect"
 import { updateCurrentSpanName } from "./span-name"
 
@@ -14,9 +14,10 @@ const makeRecordingTracer = () => {
 	return { spans, tracer }
 }
 
-describe("updateCurrentSpanName", () => {
-	it.effect("renames the span the tracer recorded", () =>
-		Effect.gen(function* () {
+it.effect("updateCurrentSpanName", () =>
+	Effect.gen(function* () {
+		{
+			// renames the span the tracer recorded
 			const { spans, tracer } = makeRecordingTracer()
 
 			yield* updateCurrentSpanName("SELECT alert_rules").pipe(
@@ -31,11 +32,9 @@ describe("updateCurrentSpanName", () => {
 				Arr.map(spans, (span) => span.name),
 				["SELECT alert_rules"],
 			)
-		}),
-	)
-
-	it.effect("renames only the innermost span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// renames only the innermost span
 			const { spans, tracer } = makeRecordingTracer()
 
 			yield* updateCurrentSpanName("SELECT actors").pipe(
@@ -48,14 +47,12 @@ describe("updateCurrentSpanName", () => {
 				"ErrorsService.listIssues",
 				"SELECT actors",
 			])
-		}),
-	)
-
-	it.effect("no-ops without a current span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// no-ops without a current span
 			const { spans, tracer } = makeRecordingTracer()
 			yield* updateCurrentSpanName("SELECT actors").pipe(Effect.withTracer(tracer))
 			assert.deepStrictEqual(spans, [])
-		}),
-	)
-})
+		}
+	}),
+)

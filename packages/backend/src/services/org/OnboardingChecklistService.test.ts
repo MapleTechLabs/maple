@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { RoleName } from "@maple/domain/http"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
@@ -8,13 +8,7 @@ import { ONBOARDING_REWARD_WINDOW_MS } from "@maple/domain/onboarding-checklist"
 import { CLAIM_LEASE_MS } from "@maple/backend/services/org/OnboardingChecklistService"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { Env } from "@maple/backend/platform/Env"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertSetupReads } from "@maple/backend/services/alerts/AlertSetupReads"
 import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
@@ -30,8 +24,7 @@ import { ProductEventsService } from "@maple/backend/services/product-events/Pro
 
 const asRole = Schema.decodeSync(RoleName)
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_checklist")
 const USER = Schema.decodeSync(UserId)("user_checklist")
@@ -277,94 +270,102 @@ const useMcpKey = Effect.gen(function* () {
 })
 
 describe("OnboardingChecklistService.read", () => {
-	it.effect("counts only this org's visible rules and validated destinations before a claim", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		const sql = (statement: string) => Effect.promise(() => executeSql(testDb, statement, [ORG]))
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const incomplete = Effect.gen(function* () {
-				const report = yield* service.read(tenant)
-				assert.strictEqual(
-					Option.getOrUndefined(
-						Arr.findFirst(report.steps, (step) => step.id === "create_alert_rule"),
-					)?.completed,
-					false,
-				)
-				const error = yield* Effect.flip(service.claim(tenant))
-				assert.strictEqual(error._tag, "@maple/http/errors/OnboardingRewardNotClaimableError")
-				assert.strictEqual(world.redeems.length, 0)
-				assert.strictEqual(yield* reservedAtInDb(testDb), null)
-			})
-			yield* sql(`INSERT INTO alert_rules
+	it.effect("counts only this org's visible rules and validated destinations before a claim", () =>
+		Effect.gen(function* () {
+			{
+				const world = freshWorld()
+				const testDb = freshDb()
+				const sql = (statement: string) => Effect.promise(() => executeSql(testDb, statement, [ORG]))
+				yield* Effect.gen(function* () {
+					yield* useMcpKey
+					yield* connectGithub(testDb)
+					const service = yield* OnboardingChecklistService
+					const incomplete = Effect.gen(function* () {
+						const report = yield* service.read(tenant)
+						assert.strictEqual(
+							Option.getOrUndefined(
+								Arr.findFirst(report.steps, (step) => step.id === "create_alert_rule"),
+							)?.completed,
+							false,
+						)
+						const error = yield* Effect.flip(service.claim(tenant))
+						assert.strictEqual(error._tag, "@maple/http/errors/OnboardingRewardNotClaimableError")
+						assert.strictEqual(world.redeems.length, 0)
+						assert.strictEqual(yield* reservedAtInDb(testDb), null)
+					})
+					yield* sql(`INSERT INTO alert_rules
 				(id, org_id, name, enabled, severity, signal_type, comparator, threshold, window_minutes,
 				destination_ids_json, thresholds_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by)
 				VALUES (gen_random_uuid(), $1, 'rule', true, 'warning', 'error_rate', 'gt', 5, 5,
 				'[]', '[{"severity":"warning","value":5,"upper":null,"recoveryValue":null,"destinationIds":[]}]',
 				'avg', 'skip', now(), now(), 'user_test', 'user_test')`)
-			yield* incomplete
-			yield* sql(`INSERT INTO alert_destinations
+					yield* incomplete
+					yield* sql(`INSERT INTO alert_destinations
 				(id, org_id, name, type, enabled, config_json, secret_ciphertext, secret_iv, secret_tag,
 				created_at, updated_at, created_by, updated_by)
 				VALUES (gen_random_uuid(), $1 || '_other', 'disabled', 'webhook', false,
 				'{"summary":"Webhook","channelLabel":null}', '', '', '', now(), now(), 'user_test', 'user_test')`)
-			yield* incomplete
-			yield* sql("UPDATE alert_destinations SET org_id = $1 WHERE org_id = $1 || '_other'")
-			assert.strictEqual((yield* service.read(tenant)).status, "claimable")
-			yield* sql("UPDATE alert_rules SET signal_type = 'uptime' WHERE org_id = $1")
-			yield* incomplete
-			yield* sql("UPDATE alert_rules SET signal_type = 'error_rate' WHERE org_id = $1")
-			yield* sql("UPDATE alert_destinations SET config_json = '{}' WHERE org_id = $1")
-			yield* incomplete
-		}).pipe(Effect.provide(makeLayer(world, testDb, true)))
-	})
-
-	it.effect("reports every step done for a fully set-up org inside the window", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const report = yield* service.read(tenant)
-			assert.strictEqual(report.status, "claimable")
-			assert.strictEqual(report.completedCount, 5)
-			assert.strictEqual(report.deadlineAtMs, ONBOARDING_REWARD_WINDOW_MS)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("reads the org's creation time from the provider once and persists it", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* OnboardingChecklistService
-			yield* service.read(tenant)
-			yield* service.read(tenant)
-			assert.strictEqual(world.orgLookups, 1)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("adds the optional Slack step only where channels exist, done once the org has one", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* OnboardingChecklistService
-			assert.isFalse(
-				Arr.some((yield* service.read(tenant)).steps, (s) => s.id === "join_slack_channel"),
-			)
-			world.supportChannel = "not_created"
-			const offered = (yield* service.read(tenant)).steps.at(-1)
-			assert.deepStrictEqual(offered, { id: "join_slack_channel", completed: false, optional: true })
-			world.supportChannel = "active"
-			assert.isTrue((yield* service.read(tenant)).steps.at(-1)?.completed)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
+					yield* incomplete
+					yield* sql("UPDATE alert_destinations SET org_id = $1 WHERE org_id = $1 || '_other'")
+					assert.strictEqual((yield* service.read(tenant)).status, "claimable")
+					yield* sql("UPDATE alert_rules SET signal_type = 'uptime' WHERE org_id = $1")
+					yield* incomplete
+					yield* sql("UPDATE alert_rules SET signal_type = 'error_rate' WHERE org_id = $1")
+					yield* sql("UPDATE alert_destinations SET config_json = '{}' WHERE org_id = $1")
+					yield* incomplete
+				}).pipe(Effect.provide(makeLayer(world, testDb, true)))
+			}
+			{
+				// reports every step done for a fully set-up org inside the window
+				const world = freshWorld()
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					yield* useMcpKey
+					yield* connectGithub(testDb)
+					const service = yield* OnboardingChecklistService
+					const report = yield* service.read(tenant)
+					assert.strictEqual(report.status, "claimable")
+					assert.strictEqual(report.completedCount, 5)
+					assert.strictEqual(report.deadlineAtMs, ONBOARDING_REWARD_WINDOW_MS)
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+			{
+				// reads the org's creation time from the provider once and persists it
+				const world = freshWorld()
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* OnboardingChecklistService
+					yield* service.read(tenant)
+					yield* service.read(tenant)
+					assert.strictEqual(world.orgLookups, 1)
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+			{
+				// adds the optional Slack step only where channels exist, done once the org has one
+				const world = freshWorld()
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* OnboardingChecklistService
+					assert.isFalse(
+						Arr.some((yield* service.read(tenant)).steps, (s) => s.id === "join_slack_channel"),
+					)
+					world.supportChannel = "not_created"
+					const offered = (yield* service.read(tenant)).steps.at(-1)
+					assert.deepStrictEqual(offered, {
+						id: "join_slack_channel",
+						completed: false,
+						optional: true,
+					})
+					world.supportChannel = "active"
+					assert.isTrue((yield* service.read(tenant)).steps.at(-1)?.completed)
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+		}),
+	)
 
 	it.effect("expires an org outside the window without asking any collaborator", () => {
 		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* OnboardingChecklistService
 			yield* TestClock.adjust(`${ONBOARDING_REWARD_WINDOW_MS + 60 * 60 * 1000} millis`)
@@ -375,67 +376,77 @@ describe("OnboardingChecklistService.read", () => {
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
-	it.effect("marks the optional code review step done once a repository is reviewed", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		const reviewStep = <Step extends { readonly id: string }>(report: {
-			readonly steps: ReadonlyArray<Step>
-		}) => Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "review_pull_requests"))
-		return Effect.gen(function* () {
-			yield* connectGithub(testDb)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO vcs_repositories (id, org_id, provider, installation_id, external_repo_id, owner, name, full_name, html_url, created_at, updated_at)
+	it.effect("marks the optional code review step done once a repository is reviewed", () =>
+		Effect.gen(function* () {
+			{
+				const world = freshWorld()
+				const testDb = freshDb()
+				const reviewStep = <Step extends { readonly id: string }>(report: {
+					readonly steps: ReadonlyArray<Step>
+				}) =>
+					Option.getOrUndefined(
+						Arr.findFirst(report.steps, (step) => step.id === "review_pull_requests"),
+					)
+				yield* Effect.gen(function* () {
+					yield* connectGithub(testDb)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`INSERT INTO vcs_repositories (id, org_id, provider, installation_id, external_repo_id, owner, name, full_name, html_url, created_at, updated_at)
 					 VALUES ('0b2c1c3e-1d2a-4f3b-9c8d-0000000000c3', $1, 'github', '0b2c1c3e-1d2a-4f3b-9c8d-0000000000a1', '9', 'acme', 'api', 'acme/api', 'https://github.com/acme/api', now(), now())`,
-					[ORG],
-				),
-			)
-			const service = yield* OnboardingChecklistService
-			assert.strictEqual(reviewStep(yield* service.read(tenant))?.completed, false)
-			yield* Effect.promise(() =>
-				executeSql(testDb, `UPDATE vcs_repositories SET pr_review_enabled = true WHERE org_id = $1`, [
-					ORG,
-				]),
-			)
-			const report = yield* service.read(tenant)
-			assert.deepStrictEqual(reviewStep(report), {
-				id: "review_pull_requests",
-				completed: true,
-				optional: true,
-			})
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
+							[ORG],
+						),
+					)
+					const service = yield* OnboardingChecklistService
+					assert.strictEqual(reviewStep(yield* service.read(tenant))?.completed, false)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`UPDATE vcs_repositories SET pr_review_enabled = true WHERE org_id = $1`,
+							[ORG],
+						),
+					)
+					const report = yield* service.read(tenant)
+					assert.deepStrictEqual(reviewStep(report), {
+						id: "review_pull_requests",
+						completed: true,
+						optional: true,
+					})
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+			{
+				// treats an org the provider cannot date as expired
+				const world = freshWorld()
+				world.orgLookupFails = true
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* OnboardingChecklistService
+					const report = yield* service.read(tenant)
+					assert.strictEqual(report.status, "expired")
+					assert.strictEqual(report.deadlineAtMs, null)
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+			{
+				// counts the MCP step only once a key has actually been used
+				const world = freshWorld()
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* OnboardingChecklistService
+					const keys = yield* ApiKeysService
+					const mcpStep = (report: { steps: ReadonlyArray<{ id: string; completed: boolean }> }) =>
+						Option.getOrUndefined(
+							Arr.findFirst(report.steps, (step) => step.id === "connect_mcp_agent"),
+						)?.completed
 
-	it.effect("treats an org the provider cannot date as expired", () => {
-		const world = freshWorld()
-		world.orgLookupFails = true
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* OnboardingChecklistService
-			const report = yield* service.read(tenant)
-			assert.strictEqual(report.status, "expired")
-			assert.strictEqual(report.deadlineAtMs, null)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("counts the MCP step only once a key has actually been used", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const service = yield* OnboardingChecklistService
-			const keys = yield* ApiKeysService
-			const mcpStep = (report: { steps: ReadonlyArray<{ id: string; completed: boolean }> }) =>
-				Option.getOrUndefined(Arr.findFirst(report.steps, (step) => step.id === "connect_mcp_agent"))
-					?.completed
-
-			assert.strictEqual(mcpStep(yield* service.read(tenant)), false)
-			const created = yield* keys.create(ORG, USER, { name: "cursor", kind: "mcp" })
-			assert.strictEqual(mcpStep(yield* service.read(tenant)), false)
-			yield* keys.touchLastUsed(created.id)
-			assert.strictEqual(mcpStep(yield* service.read(tenant)), true)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
+					assert.strictEqual(mcpStep(yield* service.read(tenant)), false)
+					const created = yield* keys.create(ORG, USER, { name: "cursor", kind: "mcp" })
+					assert.strictEqual(mcpStep(yield* service.read(tenant)), false)
+					yield* keys.touchLastUsed(created.id)
+					assert.strictEqual(mcpStep(yield* service.read(tenant)), true)
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+		}),
+	)
 })
 
 describe("first-data stamping on an org without onboarding state", () => {
@@ -453,7 +464,7 @@ describe("first-data stamping on an org without onboarding state", () => {
 
 	it.effect("dates the new row by the org's real creation time, so the window stays closed", () => {
 		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* TestClock.adjust(`${PAST_WINDOW_MS} millis`)
 			assert.isTrue(yield* stampFirstData)
@@ -468,7 +479,7 @@ describe("first-data stamping on an org without onboarding state", () => {
 	it.effect("creates no row when the provider cannot date the org", () => {
 		const world = freshWorld()
 		world.orgLookupFails = true
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			assert.isFalse(yield* stampFirstData)
 			assert.isTrue(Option.isNone(yield* (yield* OnboardingService).findState(ORG)))
@@ -480,7 +491,7 @@ describe("OnboardingChecklistService.claim", () => {
 	it.effect("rolls the reservation back when Autumn refuses outright, so the org can retry", () => {
 		const world = freshWorld()
 		world.redeemStatus = 400
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* useMcpKey
 			yield* connectGithub(testDb)
@@ -500,7 +511,7 @@ describe("OnboardingChecklistService.claim", () => {
 	it.effect("holds the lease, not the claim, when Autumn fails ambiguously", () => {
 		const world = freshWorld()
 		world.redeemStatus = 500
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* useMcpKey
 			yield* connectGithub(testDb)
@@ -529,50 +540,59 @@ describe("OnboardingChecklistService.claim", () => {
 		}).pipe(Effect.provide(makeLayer(world, testDb)))
 	})
 
-	it.effect("refuses an org whose plan lapsed: no card on file, so the card step is undone", () => {
-		const world = freshWorld()
-		world.subscriptions = [{ planId: "startup", status: "expired" }]
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const error = yield* Effect.flip(service.claim(tenant))
-			assert.strictEqual(
-				error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError" ? error.reason : null,
-				"incomplete",
-			)
-			assert.strictEqual(world.redeems.length, 0)
-			assert.strictEqual(yield* reservedAtInDb(testDb), null)
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
-
-	it.effect("lets exactly one of two concurrent claims reach Autumn; the other is told to retry", () => {
-		const world = freshWorld()
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* useMcpKey
-			yield* connectGithub(testDb)
-			const service = yield* OnboardingChecklistService
-			const outcomes = yield* Effect.all(
-				[Effect.result(service.claim(tenant)), Effect.result(service.claim(tenant))],
-				{ concurrency: 2 },
-			)
-			const won = Arr.filter(outcomes, (outcome) => outcome._tag === "Success")
-			const lost = Arr.filter(outcomes, (outcome) => outcome._tag === "Failure")
-			assert.strictEqual(won.length, 1)
-			assert.strictEqual(lost.length, 1)
-			const loser = lost[0]
-			assert(loser !== undefined && loser._tag === "Failure")
-			assert.strictEqual(loser.failure._tag, "@maple/http/errors/OnboardingRewardNotClaimableError")
-			assert.strictEqual(
-				loser.failure._tag === "@maple/http/errors/OnboardingRewardNotClaimableError"
-					? loser.failure.reason
-					: null,
-				"in_progress",
-			)
-			assert.strictEqual(world.redeems.length, 1)
-			assert.strictEqual((yield* service.read(tenant)).status, "claimed")
-		}).pipe(Effect.provide(makeLayer(world, testDb)))
-	})
+	it.effect("refuses an org whose plan lapsed: no card on file, so the card step is undone", () =>
+		Effect.gen(function* () {
+			{
+				const world = freshWorld()
+				world.subscriptions = [{ planId: "startup", status: "expired" }]
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					yield* useMcpKey
+					yield* connectGithub(testDb)
+					const service = yield* OnboardingChecklistService
+					const error = yield* Effect.flip(service.claim(tenant))
+					assert.strictEqual(
+						error._tag === "@maple/http/errors/OnboardingRewardNotClaimableError"
+							? error.reason
+							: null,
+						"incomplete",
+					)
+					assert.strictEqual(world.redeems.length, 0)
+					assert.strictEqual(yield* reservedAtInDb(testDb), null)
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+			{
+				// lets exactly one of two concurrent claims reach Autumn; the other is told to retry
+				const world = freshWorld()
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					yield* useMcpKey
+					yield* connectGithub(testDb)
+					const service = yield* OnboardingChecklistService
+					const outcomes = yield* Effect.all(
+						[Effect.result(service.claim(tenant)), Effect.result(service.claim(tenant))],
+						{ concurrency: 2 },
+					)
+					const won = Arr.filter(outcomes, (outcome) => outcome._tag === "Success")
+					const lost = Arr.filter(outcomes, (outcome) => outcome._tag === "Failure")
+					assert.strictEqual(won.length, 1)
+					assert.strictEqual(lost.length, 1)
+					const loser = lost[0]
+					assert(loser !== undefined && loser._tag === "Failure")
+					assert.strictEqual(
+						loser.failure._tag,
+						"@maple/http/errors/OnboardingRewardNotClaimableError",
+					)
+					assert.strictEqual(
+						loser.failure._tag === "@maple/http/errors/OnboardingRewardNotClaimableError"
+							? loser.failure.reason
+							: null,
+						"in_progress",
+					)
+					assert.strictEqual(world.redeems.length, 1)
+					assert.strictEqual((yield* service.read(tenant)).status, "claimed")
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+		}),
+	)
 })

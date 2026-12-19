@@ -25,23 +25,21 @@ describe("aggregate operators", () => {
 	const v = (...xs: number[]) => xs.map((x, i) => s({ i: String(i) }, x))
 
 	it("sum, avg, group, min and max", () => {
-		expect(values("sum", v(1, 2, 3.5))).toEqual([6.5])
-		expect(values("avg", v(1, 2, 3, 4))).toEqual([2.5])
-		expect(values("group", v(7, 9))).toEqual([1])
-		expect(values("min", v(Number.NaN, 4, 2))).toEqual([2]) // NaN only wins when every value is NaN
-		expect(values("max", v(Number.NaN, Number.NaN))).toEqual([Number.NaN])
-	})
+		expect.soft(values("sum", v(1, 2, 3.5))).toEqual([6.5])
+		expect.soft(values("avg", v(1, 2, 3, 4))).toEqual([2.5])
+		expect.soft(values("group", v(7, 9))).toEqual([1])
+		expect.soft(values("min", v(Number.NaN, 4, 2))).toEqual([2]) // NaN only wins when every value is NaN
+		expect.soft(values("max", v(Number.NaN, Number.NaN))).toEqual([Number.NaN])
 
-	it("avg switches to an incremental mean instead of overflowing", () => {
-		expect(values("avg", v(Number.MAX_VALUE, Number.MAX_VALUE))).toEqual([Number.MAX_VALUE])
-		expect(values("avg", v(Infinity, 1))).toEqual([Infinity])
-		expect(values("avg", v(Infinity, -Infinity))).toEqual([Number.NaN])
-	})
+		// avg switches to an incremental mean instead of overflowing
+		expect.soft(values("avg", v(Number.MAX_VALUE, Number.MAX_VALUE))).toEqual([Number.MAX_VALUE])
+		expect.soft(values("avg", v(Infinity, 1))).toEqual([Infinity])
+		expect.soft(values("avg", v(Infinity, -Infinity))).toEqual([Number.NaN])
 
-	it("stdvar and stddev are population statistics", () => {
-		expect(values("stdvar", v(2, 4, 4, 4, 5, 5, 7, 9))).toEqual([4])
-		expect(values("stddev", v(2, 4, 4, 4, 5, 5, 7, 9))).toEqual([2])
-		expect(values("stddev", v(1, Infinity))).toEqual([Number.NaN])
+		// stdvar and stddev are population statistics
+		expect.soft(values("stdvar", v(2, 4, 4, 4, 5, 5, 7, 9))).toEqual([4])
+		expect.soft(values("stddev", v(2, 4, 4, 4, 5, 5, 7, 9))).toEqual([2])
+		expect.soft(values("stddev", v(1, Infinity))).toEqual([Number.NaN])
 	})
 })
 
@@ -50,32 +48,29 @@ describe("topk and bottomk", () => {
 	const ids = (r: ReturnType<typeof run>) => Result.getOrThrow(r).map((x) => x.labels.i)
 
 	it("keep full labels, order best first and rank NaN last", () => {
-		expect(ids(run("topk", v, [], false, 2))).toEqual(["d", "a"])
-		expect(ids(run("bottomk", v, [], false, 2))).toEqual(["c", "a"])
-		expect(ids(run("topk", v, [], false, 10))).toEqual(["d", "a", "c", "b"])
-	})
+		expect.soft(ids(run("topk", v, [], false, 2))).toEqual(["d", "a"])
+		expect.soft(ids(run("bottomk", v, [], false, 2))).toEqual(["c", "a"])
+		expect.soft(ids(run("topk", v, [], false, 10))).toEqual(["d", "a", "c", "b"])
 
-	it("truncate k, return nothing for k < 1 and fail on NaN", () => {
-		expect(ids(run("topk", v, [], false, 1.9))).toEqual(["d"])
-		expect(ids(run("topk", v, [], false, 0))).toEqual([])
+		// truncate k, return nothing for k < 1 and fail on NaN
+		expect.soft(ids(run("topk", v, [], false, 1.9))).toEqual(["d"])
+		expect.soft(ids(run("topk", v, [], false, 0))).toEqual([])
 		const nan = run("topk", v, [], false, Number.NaN)
-		expect(Result.isFailure(nan) && nan.failure.message).toBe("Parameter value is NaN")
+		expect.soft(Result.isFailure(nan) && nan.failure.message).toBe("Parameter value is NaN")
 	})
 })
 
-describe("count_values", () => {
-	it("counts per formatted value and keeps grouping labels", () => {
-		const v = [s({ job: "a" }, 1), s({ job: "a" }, 1), s({ job: "b" }, 0.5)]
-		expect(Result.getOrThrow(run("count_values", v, ["job"], false, "val"))).toEqual([
-			{ labels: { job: "a", val: "1" }, value: 2, t: T },
-			{ labels: { job: "b", val: "0.5" }, value: 1, t: T },
-		])
-	})
+it("count_values", () => {
+	// counts per formatted value and keeps grouping labels
+	const v = [s({ job: "a" }, 1), s({ job: "a" }, 1), s({ job: "b" }, 0.5)]
+	expect.soft(Result.getOrThrow(run("count_values", v, ["job"], false, "val"))).toEqual([
+		{ labels: { job: "a", val: "1" }, value: 2, t: T },
+		{ labels: { job: "b", val: "0.5" }, value: 1, t: T },
+	])
 
-	it("fails on an invalid label name", () => {
-		const r = run("count_values", [s({}, 1)], [], false, "")
-		expect(Result.isFailure(r) && r.failure.message).toBe('invalid label name ""')
-	})
+	// fails on an invalid label name
+	const r = run("count_values", [s({}, 1)], [], false, "")
+	expect.soft(Result.isFailure(r) && r.failure.message).toBe('invalid label name ""')
 })
 
 describe("limitk and limit_ratio", () => {
@@ -85,30 +80,28 @@ describe("limitk and limit_ratio", () => {
 		)
 
 	it("limitk keeps the first k series of each group with their labels", () => {
-		expect(ids("limitk", 1)).toEqual(["1a"])
-		expect(ids("limitk", 1, ["job"])).toEqual(["1a", "1b"])
-		expect(ids("limitk", 0)).toEqual([])
-		expect(Result.getOrThrow(run("limitk", input, [], false, 5))).toEqual(
-			input.map((x) => ({ ...x, t: T })),
-		)
-	})
+		expect.soft(ids("limitk", 1)).toEqual(["1a"])
+		expect.soft(ids("limitk", 1, ["job"])).toEqual(["1a", "1b"])
+		expect.soft(ids("limitk", 0)).toEqual([])
+		expect
+			.soft(Result.getOrThrow(run("limitk", input, [], false, 5)))
+			.toEqual(input.map((x) => ({ ...x, t: T })))
 
-	it("limit_ratio splits the series by label hash: r and r - 1 are complements", () => {
+		// limit_ratio splits the series by label hash: r and r - 1 are complements
 		const many = Array.from({ length: 200 }, (_, i) => s({ __name__: "m", i: String(i) }, i))
 		const kept = (r: number) =>
 			Result.getOrThrow(run("limit_ratio", many, [], false, r)).map((x) => x.value)
 		const half = kept(0.5)
 		const rest = kept(-0.5)
-		expect(half.length).toBeGreaterThan(70)
-		expect(half.length).toBeLessThan(130)
-		expect([...half, ...rest].sort((a, b) => a - b)).toEqual(many.map((x) => x.value))
-		expect(kept(1)).toHaveLength(200)
-		expect(kept(7)).toHaveLength(200)
-		expect(kept(0)).toEqual([])
-	})
+		expect.soft(half.length).toBeGreaterThan(70)
+		expect.soft(half.length).toBeLessThan(130)
+		expect.soft([...half, ...rest].sort((a, b) => a - b)).toEqual(many.map((x) => x.value))
+		expect.soft(kept(1)).toHaveLength(200)
+		expect.soft(kept(7)).toHaveLength(200)
+		expect.soft(kept(0)).toEqual([])
 
-	it("limit_ratio fails on a NaN ratio", () => {
+		// limit_ratio fails on a NaN ratio
 		const r = run("limit_ratio", input, [], false, Number.NaN)
-		expect(Result.isFailure(r) && r.failure.message).toBe("Ratio value is NaN")
+		expect.soft(Result.isFailure(r) && r.failure.message).toBe("Ratio value is NaN")
 	})
 })

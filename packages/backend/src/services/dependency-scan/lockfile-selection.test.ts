@@ -13,8 +13,9 @@ import { Array as Arr } from "effect"
 
 const file = (path: string, sha = `sha-${path}`) => ({ path, sha, size: 100 })
 
-describe("selectLockfiles", () => {
-	it("keeps lockfiles shallowest first and skips vendored, fixture and go.sum-beside-go.mod paths", () => {
+it("selectLockfiles", () => {
+	{
+		// keeps lockfiles shallowest first and skips vendored, fixture and go.sum-beside-go.mod paths
 		const { selected, skipped } = selectLockfiles([
 			file("services/api/go.sum"),
 			file("services/api/go.mod"),
@@ -26,35 +27,35 @@ describe("selectLockfiles", () => {
 			file("test/fixtures/yarn.lock"),
 			file("vendor/github.com/x/go.mod"),
 		])
-		expect(Arr.map(selected, (lockfile) => [lockfile.file.path, lockfile.kind])).toEqual([
+		expect.soft(Arr.map(selected, (lockfile) => [lockfile.file.path, lockfile.kind])).toEqual([
 			["package-lock.json", "package-lock"],
 			["tools/go.sum", "go-sum"],
 			["crates/core/Cargo.lock", "cargo-lock"],
 			["services/api/go.mod", "go-mod"],
 		])
-		expect(skipped).toEqual([])
-	})
-
-	it("caps the lockfiles a scan reads and counts the rest", () => {
+		expect.soft(skipped).toEqual([])
+	}
+	{
+		// caps the lockfiles a scan reads and counts the rest
 		const many = Array.from({ length: MAX_LOCKFILES + 3 }, (_, i) => file(`pkg${i}/bun.lock`))
 		const { selected, skipped, omitted } = selectLockfiles(many)
-		expect(selected).toHaveLength(MAX_LOCKFILES)
-		expect(skipped).toHaveLength(3)
-		expect(omitted).toBe(0)
+		expect.soft(selected).toHaveLength(MAX_LOCKFILES)
+		expect.soft(skipped).toHaveLength(3)
+		expect.soft(omitted).toBe(0)
 		// Every lockfile is either read or recorded as skipped, never dropped.
-		expect(new Set(Arr.map([...selected, ...skipped], (lockfile) => lockfile.file.path)).size).toBe(
-			many.length,
-		)
-	})
-
-	it("records skipped lockfiles up to a cap and only counts the rest", () => {
+		expect
+			.soft(new Set(Arr.map([...selected, ...skipped], (lockfile) => lockfile.file.path)).size)
+			.toBe(many.length)
+	}
+	{
+		// records skipped lockfiles up to a cap and only counts the rest
 		const total = MAX_LOCKFILES + MAX_SKIPPED_LOCKFILES + 7
 		const many = Array.from({ length: total }, (_, i) => file(`pkg${i}/bun.lock`))
 		const { selected, skipped, omitted } = selectLockfiles(many)
-		expect(selected).toHaveLength(MAX_LOCKFILES)
-		expect(skipped).toHaveLength(MAX_SKIPPED_LOCKFILES)
-		expect(omitted).toBe(7)
-	})
+		expect.soft(selected).toHaveLength(MAX_LOCKFILES)
+		expect.soft(skipped).toHaveLength(MAX_SKIPPED_LOCKFILES)
+		expect.soft(omitted).toBe(7)
+	}
 })
 
 describe("manifestsFor", () => {
@@ -71,12 +72,11 @@ describe("manifestsFor", () => {
 	})
 
 	it("hands a yarn lockfile the package.json files under its directory, relative to it", () => {
-		expect(
-			Arr.map(manifestsFor(lockfile("web/yarn.lock", "yarn-v1"), tree), (m) => m.relativePath),
-		).toEqual(["package.json", "packages/ui/package.json"])
-	})
+		expect
+			.soft(Arr.map(manifestsFor(lockfile("web/yarn.lock", "yarn-v1"), tree), (m) => m.relativePath))
+			.toEqual(["package.json", "packages/ui/package.json"])
 
-	it("skips oversized manifests and stops at the total byte budget", () => {
+		// skips oversized manifests and stops at the total byte budget
 		const sized = (path: string, size: number) => ({ ...file(path), size })
 		const nearCap = MAX_MANIFEST_BYTES - 1
 		const many = Arr.makeBy(8, (i) => sized(`web/packages/p${i}/package.json`, nearCap))
@@ -86,16 +86,15 @@ describe("manifestsFor", () => {
 			...many,
 		])
 		const paths = Arr.map(picked, (m) => m.relativePath)
-		expect(paths[0]).toBe("package.json")
-		expect(paths).not.toContain("packages/huge/package.json")
-		expect(Arr.reduce(picked, 0, (total, m) => total + m.file.size)).toBeLessThanOrEqual(
-			MAX_MANIFEST_TOTAL_BYTES,
-		)
-		expect(paths.length).toBe(1 + Math.floor((MAX_MANIFEST_TOTAL_BYTES - 100) / nearCap))
-	})
+		expect.soft(paths[0]).toBe("package.json")
+		expect.soft(paths).not.toContain("packages/huge/package.json")
+		expect
+			.soft(Arr.reduce(picked, 0, (total, m) => total + m.file.size))
+			.toBeLessThanOrEqual(MAX_MANIFEST_TOTAL_BYTES)
+		expect.soft(paths.length).toBe(1 + Math.floor((MAX_MANIFEST_TOTAL_BYTES - 100) / nearCap))
 
-	it("reads no manifests for formats that record direct and dev dependencies themselves", () => {
-		expect(manifestsFor(lockfile("web/package-lock.json", "package-lock"), tree)).toEqual([])
+		// reads no manifests for formats that record direct and dev dependencies themselves
+		expect.soft(manifestsFor(lockfile("web/package-lock.json", "package-lock"), tree)).toEqual([])
 	})
 })
 

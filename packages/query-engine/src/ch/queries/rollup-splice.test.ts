@@ -40,21 +40,19 @@ const whereSql = (
 }
 
 describe("rollup splice boundaries", () => {
-	describe("half-open interior", () => {
+	it("half-open interior", () => {
 		// A `<=` on the upper bound would include the trailing partial bucket that
 		// the raw edge also covers — the silent double-count.
-		it("bounds the interior with >= lower and strictly < upper", () => {
-			const [lower, upper] = utcInteriorConditions(CH.rawExpr("Hour", T.dateTime))
-			expect(sqlOf(lower)).toContain(">=")
-			expect(sqlOf(upper)).toContain("<")
-			expect(sqlOf(upper)).not.toContain("<=")
-		})
+		// bounds the interior with >= lower and strictly < upper
+		const [lower, upper] = utcInteriorConditions(CH.rawExpr("Hour", T.dateTime))
+		expect.soft(sqlOf(lower)).toContain(">=")
+		expect.soft(sqlOf(upper)).toContain("<")
+		expect.soft(sqlOf(upper)).not.toContain("<=")
 
-		it("uses the same bounds in interiorBounds as in utcInteriorConditions", () => {
-			const bounds = interiorBounds()
-			expect(bounds.gte).toBe(hourGrain.firstFullBucket)
-			expect(bounds.lt).toBe(hourGrain.endFloor)
-		})
+		// uses the same bounds in interiorBounds as in utcInteriorConditions
+		const bounds = interiorBounds()
+		expect.soft(bounds.gte).toBe(hourGrain.firstFullBucket)
+		expect.soft(bounds.lt).toBe(hourGrain.endFloor)
 	})
 
 	describe("aligned start", () => {

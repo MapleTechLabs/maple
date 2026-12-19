@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "@effect/vitest"
+import { afterAll, expect, it } from "@effect/vitest"
 import { ConfigProvider, Layer, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
@@ -45,17 +45,18 @@ const get = (handler: typeof withKey.handler, path: string) =>
 		}),
 	)
 
-describe("AwsOidcRouter", () => {
-	it("publishes the issuer AWS discovers, under the configured origin", async () => {
+it("AwsOidcRouter", async () => {
+	{
+		// publishes the issuer AWS discovers, under the configured origin
 		const response = await get(withKey.handler, "/oidc/aws/.well-known/openid-configuration")
 		expect(response.status).toBe(200)
 		const doc = Schema.decodeUnknownSync(Discovery)(await response.json())
 		expect(doc.issuer).toBe("https://api.maple.test/oidc/aws")
 		expect(doc.jwks_uri).toBe("https://api.maple.test/oidc/aws/jwks.json")
 		expect(doc.id_token_signing_alg_values_supported).toEqual(["RS256"])
-	})
-
-	it("serves the public key the tokens verify with, and nothing private", async () => {
+	}
+	{
+		// serves the public key the tokens verify with, and nothing private
 		const response = await get(withKey.handler, "/oidc/aws/jwks.json")
 		expect(response.status).toBe(200)
 		const { keys } = Schema.decodeUnknownSync(Jwks)(await response.json())
@@ -73,10 +74,9 @@ describe("AwsOidcRouter", () => {
 		)
 		const spki = Buffer.from(await crypto.subtle.exportKey("spki", published)).toString("base64")
 		expect(Str.replace(/-----[A-Z ]+-----|\s/gu, "")(MAPLE_TEST_OIDC_KEY.publicKey)).toBe(spki)
-	})
+	}
 
-	it("is absent without a signing key", async () => {
-		expect((await get(withoutKey.handler, "/oidc/aws/jwks.json")).status).toBe(404)
-		expect((await get(withoutKey.handler, "/oidc/aws/.well-known/openid-configuration")).status).toBe(404)
-	})
+	// is absent without a signing key
+	expect((await get(withoutKey.handler, "/oidc/aws/jwks.json")).status).toBe(404)
+	expect((await get(withoutKey.handler, "/oidc/aws/.well-known/openid-configuration")).status).toBe(404)
 })

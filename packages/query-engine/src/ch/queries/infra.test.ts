@@ -35,28 +35,29 @@ const baseParams = {
 	bucketSeconds: 60,
 }
 
-describe("listHostsQuery", () => {
-	it("scopes to the org with every param bound", () => {
+it("listHostsQuery", () => {
+	{
+		// scopes to the org with every param bound
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		expect(sql).toContain("FROM metrics_gauge")
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
-
-	it("scopes every branch to the org and the host search", () => {
+		expect.soft(sql).toContain("FROM metrics_gauge")
+		expect.soft(sql).toContain("OrgId = 'org_1'")
+		expect.soft(sql).not.toMatch(/__PARAM_\w+__/)
+	}
+	{
+		// scopes every branch to the org and the host search
 		const { sql } = compileUnsafe(listHostsQuery({ search: "web" }), baseParams)
 		const branches = Arr.fromIterable(
 			Str.matchAll(/\bFROM (metrics_sum|metrics_gauge|infra_metrics_hourly)\b/g)(sql),
 		)
-		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(branches.length)
+		expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(branches.length)
 		// The hosts page reads the search in its raw and rollup branches, and again wherever disk reads it.
-		expect(sql).toContain(
-			"positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'web') > 0",
-		)
-		expect(sql).toContain(
-			"positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'web') > 0",
-		)
-	})
+		expect
+			.soft(sql)
+			.toContain("positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'web') > 0")
+		expect
+			.soft(sql)
+			.toContain("positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'web') > 0")
+	}
 })
 
 describe("hostFilesystemTotalsQuery", () => {
@@ -99,14 +100,22 @@ describe("host filesystem queries", () => {
 		).sql,
 	}
 
-	for (const [name, sql] of Rec.toEntries(compiledSql)) {
-		it(`${name} scopes both metric branches to the org and the host`, () => {
-			expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
-			expect(
-				Arr.fromIterable(Str.matchAll(/ResourceAttributes\['host\.name'\] = 'h'/g)(sql)),
-			).toHaveLength(2)
-		})
-	}
+	it("scopes both metric branches to the org and the host", () => {
+		for (const [name, sql] of Rec.toEntries(compiledSql)) {
+			expect
+				.soft(
+					Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql)),
+					`${name} scopes both metric branches to the org and the host`,
+				)
+				.toHaveLength(2)
+			expect
+				.soft(
+					Arr.fromIterable(Str.matchAll(/ResourceAttributes\['host\.name'\] = 'h'/g)(sql)),
+					`${name} scopes both metric branches to the org and the host`,
+				)
+				.toHaveLength(2)
+		}
+	})
 })
 
 describe("hostGaugeTimeseriesQuery", () => {
@@ -138,43 +147,44 @@ describe("hostNetworkTimeseriesQuery", () => {
 	const { sql } = compileUnsafe(hostNetworkTimeseriesQuery({ hostName: "h" }), baseParams)
 
 	it("reads at least ten minutes before the range so the first bucket has a previous sample", () => {
-		expect(sql).toContain(
-			"metrics_sum.TimeUnix >= '2024-01-01 00:00:00' - INTERVAL greatest(60, 600) SECOND",
-		)
-		expect(sql).toContain("deltas.TimeUnix >= '2024-01-01 00:00:00'")
-	})
+		expect
+			.soft(sql)
+			.toContain("metrics_sum.TimeUnix >= '2024-01-01 00:00:00' - INTERVAL greatest(60, 600) SECOND")
+		expect.soft(sql).toContain("deltas.TimeUnix >= '2024-01-01 00:00:00'")
 
-	it("leaves out loopback, under any spelling of the interface", () => {
-		expect(sql).toContain(
-			"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']))) NOT IN ('lo', 'lo0')",
-		)
-	})
+		// leaves out loopback, under any spelling of the interface
+		expect
+			.soft(sql)
+			.toContain(
+				"coalesce(nullIf(metrics_sum.Attributes['network.interface.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device.name'], ''), coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']))) NOT IN ('lo', 'lo0')",
+			)
 
-	it("never sums the raw cumulative value", () => {
-		expect(sql).not.toContain("sum(metrics_sum.Value)")
-		expect(sql).toContain("MetricName = 'system.network.io'")
+		// never sums the raw cumulative value
+		expect.soft(sql).not.toContain("sum(metrics_sum.Value)")
+		expect.soft(sql).toContain("MetricName = 'system.network.io'")
 	})
 })
 
-describe("listPodsQuery", () => {
+it("listPodsQuery", () => {
 	// Scopes filter on aggregates, which a WHERE over raw rows cannot express.
-	it("filters the saturated scope outside the grouping", () => {
+	{
+		// filters the saturated scope outside the grouping
 		const { sql } = compileUnsafe(listPodsQuery({ scope: "saturated" }), baseParams)
-		expect(sql).toContain("GROUP BY podName) AS pods")
-		expect(sql).toContain("AND pods.saturation >= 0.9")
-	})
-
-	it("scopes the lifecycle relative to the window end, not wall-clock now", () => {
+		expect.soft(sql).toContain("GROUP BY podName) AS pods")
+		expect.soft(sql).toContain("AND pods.saturation >= 0.9")
+	}
+	{
+		// scopes the lifecycle relative to the window end, not wall-clock now
 		const { sql } = compileUnsafe(listPodsQuery({ lifecycle: "ended" }), baseParams)
-		expect(sql).toContain("WHERE pods.lastSeen < '2024-01-02 00:00:00' - INTERVAL 300 SECOND")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
-
-	it("emits no scope predicate when none is asked for", () => {
+		expect.soft(sql).toContain("WHERE pods.lastSeen < '2024-01-02 00:00:00' - INTERVAL 300 SECOND")
+		expect.soft(sql).not.toMatch(/__PARAM_\w+__/)
+	}
+	{
+		// emits no scope predicate when none is asked for
 		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
-		expect(sql).not.toContain("saturation >= 0.9")
-		expect(sql).not.toContain("cpuUsagePeak > 0")
-	})
+		expect.soft(sql).not.toContain("saturation >= 0.9")
+		expect.soft(sql).not.toContain("cpuUsagePeak > 0")
+	}
 })
 
 describe("listPodsSummaryQuery", () => {
@@ -269,48 +279,50 @@ describe("nodeDetailSummaryQuery", () => {
 	})
 })
 
-describe("nodeGaugeTimeseriesQuery", () => {
-	it("divides usage by allocatable per bucket and requires both usage samples and positive capacity", () => {
-		const { sql } = compileUnsafe(
-			nodeGaugeTimeseriesQuery({
-				nodeName: "node-7",
-				clusterName: "prod-a",
-				metricName: "k8s.node.memory.working_set",
-				capacityMetricName: "k8s.node.allocatable_memory",
-			}),
-			baseParams,
-		)
-		expect(sql).toContain("ResourceAttributes['k8s.cluster.name'] = 'prod-a'")
-		expect(sql).toContain(
+it("nodeGaugeTimeseriesQuery", () => {
+	// divides usage by allocatable per bucket and requires both usage samples and positive capacity
+	const { sql } = compileUnsafe(
+		nodeGaugeTimeseriesQuery({
+			nodeName: "node-7",
+			clusterName: "prod-a",
+			metricName: "k8s.node.memory.working_set",
+			capacityMetricName: "k8s.node.allocatable_memory",
+		}),
+		baseParams,
+	)
+	expect.soft(sql).toContain("ResourceAttributes['k8s.cluster.name'] = 'prod-a'")
+	expect
+		.soft(sql)
+		.toContain(
 			"MetricName IN ('k8s.node.memory.working_set', 'k8s.node.allocatable_memory', 'k8s.node.memory.allocatable', 'k8s.node.allocatable.memory')",
 		)
-		expect(sql).toMatch(
+	expect
+		.soft(sql)
+		.toMatch(
 			/working_set'\), 0\), 0\) \/ ifNotFinite\(maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\), 0\), 0\) AS avgValue/,
 		)
-		expect(sql).toMatch(/HAVING countIf\([^)]*'k8s\.node\.memory\.working_set'\) > 0/)
-		expect(sql).toMatch(/maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\) > 0/)
-	})
+	expect.soft(sql).toMatch(/HAVING countIf\([^)]*'k8s\.node\.memory\.working_set'\) > 0/)
+	expect.soft(sql).toMatch(/maxIf\([^)]*'k8s\.node\.allocatable_memory'\), 0\) > 0/)
 
-	it("supports explicit empty clusterName and omits the filter when undefined", () => {
-		const untagged = compileUnsafe(
-			nodeGaugeTimeseriesQuery({
-				nodeName: "node-7",
-				clusterName: "",
-				metricName: "k8s.node.cpu.usage",
-			}),
-			baseParams,
-		).sql
-		expect(untagged).toContain("ResourceAttributes['k8s.cluster.name'] = ''")
+	// supports explicit empty clusterName and omits the filter when undefined
+	const untagged = compileUnsafe(
+		nodeGaugeTimeseriesQuery({
+			nodeName: "node-7",
+			clusterName: "",
+			metricName: "k8s.node.cpu.usage",
+		}),
+		baseParams,
+	).sql
+	expect.soft(untagged).toContain("ResourceAttributes['k8s.cluster.name'] = ''")
 
-		const unscoped = compileUnsafe(
-			nodeGaugeTimeseriesQuery({
-				nodeName: "node-7",
-				metricName: "k8s.node.cpu.usage",
-			}),
-			baseParams,
-		).sql
-		expect(unscoped).not.toContain("ResourceAttributes['k8s.cluster.name']")
-	})
+	const unscoped = compileUnsafe(
+		nodeGaugeTimeseriesQuery({
+			nodeName: "node-7",
+			metricName: "k8s.node.cpu.usage",
+		}),
+		baseParams,
+	).sql
+	expect.soft(unscoped).not.toContain("ResourceAttributes['k8s.cluster.name']")
 })
 
 describe("workloadFacetsQuery", () => {
@@ -343,13 +355,15 @@ describe("conditional aggregates are NaN-guarded", () => {
 		],
 	]
 
-	for (const [name, sql] of queries) {
-		it(`${name} wraps every avgIf/maxIf in ifNotFinite`, () => {
+	it("wraps every avgIf/maxIf in ifNotFinite", () => {
+		for (const [name, sql] of queries) {
 			const unguarded = Arr.fromIterable(Str.matchAll(/(?:^|[^(])\b(avgIf|maxIf)\(/g)(sql))
 			expect(unguarded, `unguarded conditional aggregate in ${name}`).toEqual([])
-			expect(sql).toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
-		})
-	}
+			expect
+				.soft(sql, `${name} wraps every avgIf/maxIf in ifNotFinite`)
+				.toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
+		}
+	})
 })
 
 // The probe runs on every page load, gating which Infrastructure rows the

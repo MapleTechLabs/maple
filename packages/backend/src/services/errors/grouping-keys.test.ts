@@ -3,11 +3,11 @@ import { compileGroupingRules, GroupingConfig, OrgGroupingRule } from "@maple/do
 import { explainGrouping, groupingKey } from "@maple/domain/tinybird/grouping"
 import { OrgId } from "@maple/domain/http"
 import { Array as Arr, DateTime, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorFingerprintCandidates, ErrorGroupingKeys } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import type { StackSymbolicatorApi } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { symbolicateStack } from "@maple/backend/services/sourcemaps/symbolicate"
 import {
@@ -20,8 +20,7 @@ import {
 	withSourceMappedStacks,
 } from "./grouping-keys"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_grouping_keys_test")
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -302,53 +301,55 @@ describe("an org's first source map upload", () => {
 		)
 
 	it("re-keys a raw key once maps exist, so the next release joins it", async () => {
-		const result = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				yield* tick(database, [v1], Option.some(false))
-				const before = yield* storedKeys(database)
-				// The org uploads its first maps; v1 recurs and the next release throws.
-				const siblings = yield* tick(database, [v1, v2], Option.some(true))
-				return { before, after: yield* storedKeys(database), siblings }
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(result.before).toEqual([
-			{ fingerprintHash: "f1", groupingKey: keysOf([v1])[0]?.key, configDigest: "" },
-		])
-		const mappedKey = keysOf([v1], { stacks: symbolicator().api })[0]?.key
-		expect(result.after).toEqual([
-			{ fingerprintHash: "f1", groupingKey: mappedKey, configDigest: "+source-maps" },
-			{ fingerprintHash: "f2", groupingKey: mappedKey, configDigest: "+source-maps" },
-		])
-		expect(result.siblings.get("f2")).toEqual(["f1"])
-	})
-
-	it("keeps an org without maps on today's digest", async () => {
-		const keys = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				yield* tick(database, [v1], Option.some(false))
-				yield* tick(database, [v1], Option.some(false))
-				return yield* storedKeys(database)
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(Arr.map(keys, (row) => row.configDigest)).toEqual([""])
-	})
-
-	it("re-keys nothing when the has-maps lookup fails", async () => {
-		const result = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				// f1 keyed before the org had maps, f2 after: neither moves on a failed lookup.
-				yield* tick(database, [v1], Option.some(false))
-				yield* tick(database, [v2], Option.some(true))
-				const before = yield* storedKeys(database)
-				yield* tick(database, [v1, v2], Option.none())
-				return { before, after: yield* storedKeys(database) }
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(Arr.map(result.before, (row) => row.configDigest)).toEqual(["", "+source-maps"])
-		expect(result.after).toEqual(result.before)
+		{
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					yield* tick(database, [v1], Option.some(false))
+					const before = yield* storedKeys(database)
+					// The org uploads its first maps; v1 recurs and the next release throws.
+					const siblings = yield* tick(database, [v1, v2], Option.some(true))
+					return { before, after: yield* storedKeys(database), siblings }
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(result.before).toEqual([
+				{ fingerprintHash: "f1", groupingKey: keysOf([v1])[0]?.key, configDigest: "" },
+			])
+			const mappedKey = keysOf([v1], { stacks: symbolicator().api })[0]?.key
+			expect(result.after).toEqual([
+				{ fingerprintHash: "f1", groupingKey: mappedKey, configDigest: "+source-maps" },
+				{ fingerprintHash: "f2", groupingKey: mappedKey, configDigest: "+source-maps" },
+			])
+			expect(result.siblings.get("f2")).toEqual(["f1"])
+		}
+		{
+			// keeps an org without maps on today's digest
+			const keys = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					yield* tick(database, [v1], Option.some(false))
+					yield* tick(database, [v1], Option.some(false))
+					return yield* storedKeys(database)
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(Arr.map(keys, (row) => row.configDigest)).toEqual([""])
+		}
+		{
+			// re-keys nothing when the has-maps lookup fails
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					// f1 keyed before the org had maps, f2 after: neither moves on a failed lookup.
+					yield* tick(database, [v1], Option.some(false))
+					yield* tick(database, [v2], Option.some(true))
+					const before = yield* storedKeys(database)
+					yield* tick(database, [v1, v2], Option.none())
+					return { before, after: yield* storedKeys(database) }
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(Arr.map(result.before, (row) => row.configDigest)).toEqual(["", "+source-maps"])
+			expect(result.after).toEqual(result.before)
+		}
 	})
 
 	const seedSeen = (
@@ -374,124 +375,130 @@ describe("an org's first source map upload", () => {
 		)
 
 	it("lets a ready hash past 200 held for a first map in a mapless org within two ticks", async () => {
-		const held = Arr.makeBy(200, (i) =>
-			sampleRow(`w${Str.padStart(3, "0")(String(i))}`, "TypeError", MESSAGE, [V1.app("a")]),
-		)
-		const ready = sampleRow("zz-ready", "TypeError", MESSAGE, [V1.app("a")])
-		const ids = Rec.fromEntries(
-			Arr.map(held, (row) => [row.fingerprintHash, { [V1.url]: DEBUG_ID }] as const),
-		)
-		const keyed = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				yield* seedSeen(
-					database,
-					Arr.map([...held, ready], (row) => [row.fingerprintHash, NOW - 5 * 60_000] as const),
-				)
-				yield* tick(database, [...held, ready], Option.some(false), ids)
-				yield* tick(database, [...held, ready], Option.some(false), ids, NOW + 60_000)
-				return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(keyed).toEqual(["zz-ready"])
-	})
-
-	it("keeps re-keying stale keys during a storm of new hashes", async () => {
-		const storm = Arr.makeBy(250, (i) => `s${Str.padStart(3, "0")(String(i))}`)
-		const stale = Arr.makeBy(10, (i) => sampleRow(`stale-${i}`, "TypeError", MESSAGE, [V1.app("a")]))
-		const digests = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				yield* database.execute((db) =>
-					db.run(
-						PG.insertInto(ErrorGroupingKeys).values(
-							Arr.map(stale, (row) => ({
-								orgId: ORG,
-								fingerprintHash: row.fingerprintHash,
-								groupingKey: "old-key",
-								keyVersion: 1,
-								configDigest: "rules-before",
-								rule: "frames" as const,
-								pinned: false,
-								createdAt: 0,
-								updatedAt: 0,
-							})),
-						),
-					),
-				)
-				yield* resolveGroupingSiblings(
-					(run) => database.execute(run),
-					{
-						samples: (hashes) =>
-							Effect.succeed(Arr.filter(stale, (s) => Arr.contains(hashes, s.fingerprintHash))),
-						spans: (rows) => Effect.succeed(Arr.map(rows, (row) => spanRow(row.fingerprintHash))),
-						mapsInPlay: Effect.succeedSome(false),
-					},
-					{
-						orgId: ORG,
-						hashes: [...storm, ...Arr.map(stale, (row) => row.fingerprintHash)],
-						nowMs: NOW,
-						grouping: DEFAULT_ORG_GROUPING,
-						lineage: new Map(),
-					},
-				)
-				return Arr.map(yield* storedKeys(database), (row) => row.configDigest)
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(digests).toEqual(Arr.makeBy(10, () => ""))
-	})
-
-	it("keeps expired hashes that never find a span from taking every slot", async () => {
-		const noSpan = Arr.makeBy(200, (i) => `y${Str.padStart(3, "0")(String(i))}`)
-		const fresh = sampleRow("new-one", "TypeError", MESSAGE, [V1.app("a")])
-		const keyed = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				yield* seedSeen(
-					database,
-					Arr.map(noSpan, (hash) => [hash, NOW - 2 * MAP_PENDING_GRACE_MS] as const),
-				)
-				// Only `new-one` has a sample and span; the 200 old hashes come back with nothing.
-				yield* resolveGroupingSiblings(
-					(run) => database.execute(run),
-					{
-						samples: (hashes) =>
-							Effect.succeed(
-								Arr.filter([fresh], (s) => Arr.contains(hashes, s.fingerprintHash)),
+		{
+			const held = Arr.makeBy(200, (i) =>
+				sampleRow(`w${Str.padStart(3, "0")(String(i))}`, "TypeError", MESSAGE, [V1.app("a")]),
+			)
+			const ready = sampleRow("zz-ready", "TypeError", MESSAGE, [V1.app("a")])
+			const ids = Rec.fromEntries(
+				Arr.map(held, (row) => [row.fingerprintHash, { [V1.url]: DEBUG_ID }] as const),
+			)
+			const keyed = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					yield* seedSeen(
+						database,
+						Arr.map([...held, ready], (row) => [row.fingerprintHash, NOW - 5 * 60_000] as const),
+					)
+					yield* tick(database, [...held, ready], Option.some(false), ids)
+					yield* tick(database, [...held, ready], Option.some(false), ids, NOW + 60_000)
+					return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(keyed).toEqual(["zz-ready"])
+		}
+		{
+			// keeps re-keying stale keys during a storm of new hashes
+			const storm = Arr.makeBy(250, (i) => `s${Str.padStart(3, "0")(String(i))}`)
+			const stale = Arr.makeBy(10, (i) => sampleRow(`stale-${i}`, "TypeError", MESSAGE, [V1.app("a")]))
+			const digests = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(ErrorGroupingKeys).values(
+								Arr.map(stale, (row) => ({
+									orgId: ORG,
+									fingerprintHash: row.fingerprintHash,
+									groupingKey: "old-key",
+									keyVersion: 1,
+									configDigest: "rules-before",
+									rule: "frames" as const,
+									pinned: false,
+									createdAt: 0,
+									updatedAt: 0,
+								})),
 							),
-						spans: (rows) => Effect.succeed(Arr.map(rows, (row) => spanRow(row.fingerprintHash))),
-						mapsInPlay: Effect.succeedSome(false),
-					},
-					{
-						orgId: ORG,
-						hashes: [...noSpan, "new-one"],
-						nowMs: NOW,
-						grouping: DEFAULT_ORG_GROUPING,
-						lineage: new Map(),
-					},
-				)
-				return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(keyed).toEqual(["new-one"])
-	})
-
-	it("keys a hash held past its grace window even behind 200 first sightings", async () => {
-		const fresh = Arr.makeBy(200, (i) =>
-			sampleRow(`x${Str.padStart(3, "0")(String(i))}`, "TypeError", MESSAGE, [V1.app("a")]),
-		)
-		const expired = sampleRow("old", "TypeError", MESSAGE, [
-			"a (https://app.example.com/assets/index-unknown.js:1:1)",
-		])
-		const keyed = await Effect.runPromise(
-			Effect.gen(function* () {
-				const database = yield* Database
-				yield* seedSeen(database, [["old", NOW - MAP_PENDING_GRACE_MS]])
-				yield* tick(database, [...fresh, expired], Option.some(true))
-				return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
-		)
-		expect(keyed).toContain("old")
+						),
+					)
+					yield* resolveGroupingSiblings(
+						(run) => database.execute(run),
+						{
+							samples: (hashes) =>
+								Effect.succeed(
+									Arr.filter(stale, (s) => Arr.contains(hashes, s.fingerprintHash)),
+								),
+							spans: (rows) =>
+								Effect.succeed(Arr.map(rows, (row) => spanRow(row.fingerprintHash))),
+							mapsInPlay: Effect.succeedSome(false),
+						},
+						{
+							orgId: ORG,
+							hashes: [...storm, ...Arr.map(stale, (row) => row.fingerprintHash)],
+							nowMs: NOW,
+							grouping: DEFAULT_ORG_GROUPING,
+							lineage: new Map(),
+						},
+					)
+					return Arr.map(yield* storedKeys(database), (row) => row.configDigest)
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(digests).toEqual(Arr.makeBy(10, () => ""))
+		}
+		{
+			// keeps expired hashes that never find a span from taking every slot
+			const noSpan = Arr.makeBy(200, (i) => `y${Str.padStart(3, "0")(String(i))}`)
+			const fresh = sampleRow("new-one", "TypeError", MESSAGE, [V1.app("a")])
+			const keyed = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					yield* seedSeen(
+						database,
+						Arr.map(noSpan, (hash) => [hash, NOW - 2 * MAP_PENDING_GRACE_MS] as const),
+					)
+					// Only `new-one` has a sample and span; the 200 old hashes come back with nothing.
+					yield* resolveGroupingSiblings(
+						(run) => database.execute(run),
+						{
+							samples: (hashes) =>
+								Effect.succeed(
+									Arr.filter([fresh], (s) => Arr.contains(hashes, s.fingerprintHash)),
+								),
+							spans: (rows) =>
+								Effect.succeed(Arr.map(rows, (row) => spanRow(row.fingerprintHash))),
+							mapsInPlay: Effect.succeedSome(false),
+						},
+						{
+							orgId: ORG,
+							hashes: [...noSpan, "new-one"],
+							nowMs: NOW,
+							grouping: DEFAULT_ORG_GROUPING,
+							lineage: new Map(),
+						},
+					)
+					return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(keyed).toEqual(["new-one"])
+		}
+		{
+			// keys a hash held past its grace window even behind 200 first sightings
+			const fresh = Arr.makeBy(200, (i) =>
+				sampleRow(`x${Str.padStart(3, "0")(String(i))}`, "TypeError", MESSAGE, [V1.app("a")]),
+			)
+			const expired = sampleRow("old", "TypeError", MESSAGE, [
+				"a (https://app.example.com/assets/index-unknown.js:1:1)",
+			])
+			const keyed = await Effect.runPromise(
+				Effect.gen(function* () {
+					const database = yield* Database
+					yield* seedSeen(database, [["old", NOW - MAP_PENDING_GRACE_MS]])
+					yield* tick(database, [...fresh, expired], Option.some(true))
+					return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
+				}).pipe(Effect.provide(freshDb().layer)),
+			)
+			expect(keyed).toContain("old")
+		}
 	})
 
 	it("keeps a raw key stored past the grace window when its map comes later (known limit)", async () => {
@@ -536,13 +543,12 @@ describe("an org's first source map upload", () => {
 				phase.mapped = true
 				yield* once()
 				return { before, after: yield* storedKeys(database) }
-			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
+			}).pipe(Effect.provide(freshDb().layer)),
 		)
 		expect(keys.before).toHaveLength(1)
 		expect(keys.after).toEqual(keys.before)
-	})
 
-	it("holds a young sample that registered debug ids before the org has any map", async () => {
+		// holds a young sample that registered debug ids before the org has any map
 		const ids = { f1: { [V1.url]: DEBUG_ID } }
 		const keyed = (firstSeenAgo: number) =>
 			Effect.runPromise(
@@ -565,7 +571,7 @@ describe("an org's first source map upload", () => {
 					)
 					yield* tick(database, [v1, v2], Option.some(false), ids)
 					return Arr.map(yield* storedKeys(database), (row) => row.fingerprintHash)
-				}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
+				}).pipe(Effect.provide(freshDb().layer)),
 			)
 		// f2 carries no debug ids: nothing says a map is coming, so it keys at once.
 		expect(await keyed(5 * 60_000)).toEqual(["f2"])

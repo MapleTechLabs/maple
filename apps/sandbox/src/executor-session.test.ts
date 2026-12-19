@@ -132,21 +132,21 @@ describe("prepare", () => {
 
 	it.effect("forgets a failed prepare as it reports it, so the next call prepares again", () =>
 		Effect.gen(function* () {
-			const fake = fakeHost([[isStatus, exited("failed 11\n")]])
-			// The reset has no answer here: it failing must not hide the failure being reported.
-			assert.strictEqual((yield* prepare(fake.host, prepareRequest))._tag, "ExecutorPrepareFailed")
-			assert.isTrue(Arr.some(fake.execs, (script) => Str.startsWith("rm -rf")(script)))
-		}),
-	)
-
-	it.effect("clears a prepare that stopped without finishing so the next call starts again", () =>
-		Effect.gen(function* () {
-			const fake = fakeHost([
-				[isStatus, exited("lost\n")],
-				[(script) => Str.startsWith("rm -rf")(script), exited("")],
-			])
-			assert.strictEqual((yield* prepare(fake.host, prepareRequest))._tag, "ExecutorPreparing")
-			assert.isTrue(Arr.some(fake.execs, (script) => Str.startsWith("rm -rf")(script)))
+			{
+				const fake = fakeHost([[isStatus, exited("failed 11\n")]])
+				// The reset has no answer here: it failing must not hide the failure being reported.
+				assert.strictEqual((yield* prepare(fake.host, prepareRequest))._tag, "ExecutorPrepareFailed")
+				assert.isTrue(Arr.some(fake.execs, (script) => Str.startsWith("rm -rf")(script)))
+			}
+			{
+				// clears a prepare that stopped without finishing so the next call starts again
+				const fake = fakeHost([
+					[isStatus, exited("lost\n")],
+					[(script) => Str.startsWith("rm -rf")(script), exited("")],
+				])
+				assert.strictEqual((yield* prepare(fake.host, prepareRequest))._tag, "ExecutorPreparing")
+				assert.isTrue(Arr.some(fake.execs, (script) => Str.startsWith("rm -rf")(script)))
+			}
 		}),
 	)
 
@@ -227,20 +227,25 @@ describe("run", () => {
 		}),
 	)
 
-	it.effect("skips promotion when nothing was declared", () =>
-		Effect.gen(function* () {
-			const fake = fakeHost([[isRun, exited(`ok\n${RUN_TRAILER} started 0 3 0\n`)]])
-			assert.strictEqual((yield* run(fake.host, runRequest(), "call-1"))._tag, "ExecutorRunExited")
-			assert.isFalse(Arr.some(fake.execs, isPromote))
-		}),
-	)
+	it.effect(
+		"skips promotion when nothing was declared and reports a command killed at its deadline as timed out",
+		() =>
+			Effect.gen(function* () {
+				{
+					const fake = fakeHost([[isRun, exited(`ok\n${RUN_TRAILER} started 0 3 0\n`)]])
+					assert.strictEqual(
+						(yield* run(fake.host, runRequest(), "call-1"))._tag,
+						"ExecutorRunExited",
+					)
+					assert.isFalse(Arr.some(fake.execs, isPromote))
+				}
 
-	it.effect("reports a command killed at its deadline as timed out", () =>
-		Effect.gen(function* () {
-			const fake = fakeHost([[isRun, exited(`${RUN_TRAILER} started 124 0 0\n`, "", 30_400)]])
-			const answer = yield* run(fake.host, runRequest(), "call-1")
-			assert.isTrue(answer._tag === "ExecutorRunExited" && answer.timedOut)
-		}),
+				{
+					const fake = fakeHost([[isRun, exited(`${RUN_TRAILER} started 124 0 0\n`, "", 30_400)]])
+					const answer = yield* run(fake.host, runRequest(), "call-1")
+					assert.isTrue(answer._tag === "ExecutorRunExited" && answer.timedOut)
+				}
+			}),
 	)
 
 	it.effect("discards every declared file when promotion cannot run", () =>
@@ -271,11 +276,8 @@ describe("run", () => {
 			assert.lengthOf(stopped.execs, 0)
 			const unprepared = fakeHost([[isRun, exited(`\n${RUN_TRAILER} not-prepared 0 0 0\n`)]])
 			assert.strictEqual((yield* run(unprepared.host, runRequest(), "c"))._tag, "ExecutorNotPrepared")
-		}),
-	)
 
-	it.effect("refuses a command from an agent that was released", () =>
-		Effect.gen(function* () {
+			// refuses a command from an agent that was released
 			const fake = fakeHost([[isRun, exited(`\n${RUN_TRAILER} released 0 0 0\n`)]])
 			const answer = yield* run(
 				fake.host,
@@ -304,20 +306,22 @@ describe("release", () => {
 	const releaseRequest = new ExecutorReleaseRequest({ executorKey: "run-1", agentId: "hunter-3" })
 	const isRelease = (script: string) => Str.includes("/audit/released/hunter-3")(script)
 
-	it.effect("runs the agent's release in its container", () =>
-		Effect.gen(function* () {
-			const fake = fakeHost([[isRelease, exited("")]])
-			assert.strictEqual((yield* release(fake.host, releaseRequest))._tag, "ExecutorReleased")
-			assert.lengthOf(fake.execs, 1)
-		}),
-	)
+	it.effect(
+		"runs the agent's release in its container and has nothing to do when the container is gone",
+		() =>
+			Effect.gen(function* () {
+				{
+					const fake = fakeHost([[isRelease, exited("")]])
+					assert.strictEqual((yield* release(fake.host, releaseRequest))._tag, "ExecutorReleased")
+					assert.lengthOf(fake.execs, 1)
+				}
 
-	it.effect("has nothing to do when the container is gone", () =>
-		Effect.gen(function* () {
-			const fake = fakeHost([], { running: false })
-			assert.strictEqual((yield* release(fake.host, releaseRequest))._tag, "ExecutorReleased")
-			assert.lengthOf(fake.execs, 0)
-		}),
+				{
+					const fake = fakeHost([], { running: false })
+					assert.strictEqual((yield* release(fake.host, releaseRequest))._tag, "ExecutorReleased")
+					assert.lengthOf(fake.execs, 0)
+				}
+			}),
 	)
 
 	it.effect("answers unavailable, with what was left, when a step failed", () =>

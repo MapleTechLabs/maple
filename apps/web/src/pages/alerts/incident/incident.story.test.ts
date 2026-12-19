@@ -67,8 +67,8 @@ const expectToast = (
 }
 
 describe("alert incident", () => {
-	it("Acknowledge sends one request, shows who is on it and counts the event", () =>
-		story(
+	it("Acknowledge sends one request, shows who is on it and counts the event", async () => {
+		await story(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedAcknowledge({ acknowledged: true })).expectExact(SetAcknowledged)
@@ -93,10 +93,10 @@ describe("alert incident", () => {
 				// The acknowledgement moves the escalation and the history: both are read again.
 				s.loaded("escalation", null).loaded("activity", [])
 			}),
-		))
+		)
 
-	it("Resolve asks first; while it runs Escape is ignored; then it toasts and closes", () =>
-		story(
+		// Resolve asks first; while it runs Escape is ignored; then it toasts and closes
+		await story(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedResolve())
@@ -124,10 +124,10 @@ describe("alert incident", () => {
 					description: "Everyone it notified gets the all-clear.",
 				})
 			}),
-		))
+		)
 
-	it("a refused investigation toasts", () =>
-		story(
+		// a refused investigation toasts
+		await story(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedInvestigate()).resolve(
@@ -141,10 +141,10 @@ describe("alert incident", () => {
 					description: down.message,
 				})
 			}),
-		))
+		)
 
-	it("Silence on a service-grouped rule's incident silences only that group, and says when it did", () =>
-		story(
+		// Silence on a service-grouped rule's incident silences only that group, and says when it did
+		await story(
 			Effect.gen(function* () {
 				const s = yield* loaded({
 					row: { group_key: "checkout" },
@@ -176,10 +176,11 @@ describe("alert incident", () => {
 				s.loaded("checks", { ...incidentChecks(), points: [] })
 				s.loaded("preview", new AlertRulePreviewResponse({ ...incidentPreview(), series: [] }))
 			}),
-		))
+		)
+	})
 
-	it("the clock reads a running chain again once its step is due", () =>
-		story(
+	it("the clock reads a running chain again once its step is due", async () => {
+		await story(
 			Effect.gen(function* () {
 				const s = yield* loaded({
 					escalation: runOf("active", {
@@ -195,10 +196,10 @@ describe("alert incident", () => {
 				s.send(Msg.TickedClock({ nowMs: NOW + 20 * MINUTE }))
 				assert.strictEqual(s.model.escalationRefresh, 1)
 			}),
-		))
+		)
 
-	it("a change to the incident's synced row reads the clock again", () =>
-		story(
+		// a change to the incident's synced row reads the clock again
+		await story(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				// The first answer the page hears sets the version; a later one that moves the row reads the clock.
@@ -223,5 +224,6 @@ describe("alert incident", () => {
 				s.loaded("checks", { ...incidentChecks(), points: [] })
 				s.loaded("preview", new AlertRulePreviewResponse({ ...incidentPreview(), series: [] }))
 			}),
-		))
+		)
+	})
 })

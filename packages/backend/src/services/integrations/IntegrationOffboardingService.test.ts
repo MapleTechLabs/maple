@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Layer, Array as Arr } from "effect"
 
 import { IntegrationsPersistenceError, type OrgId } from "@maple/domain/http"
@@ -29,29 +29,32 @@ const withOutcome = (
 		(result) => result.provider,
 	)
 
-describe("IntegrationOffboardingService.teardown", () => {
-	it.effect("runs every integration's vendor teardown for the org", () => {
-		const calls: Array<{ readonly provider: OffboardedProvider; readonly orgId: OrgId }> = []
-		return Effect.gen(function* () {
-			const offboarding = yield* IntegrationOffboardingService
-			const results = yield* offboarding.teardown(ORG_A)
-			assert.sameMembers(
-				Arr.map(calls, (call) => call.provider),
-				[...OFFBOARDED_PROVIDERS],
+it.effect("IntegrationOffboardingService.teardown", () =>
+	Effect.gen(function* () {
+		{
+			// runs every integration's vendor teardown for the org
+			const calls: Array<{ readonly provider: OffboardedProvider; readonly orgId: OrgId }> = []
+			yield* Effect.gen(function* () {
+				const offboarding = yield* IntegrationOffboardingService
+				const results = yield* offboarding.teardown(ORG_A)
+				assert.sameMembers(
+					Arr.map(calls, (call) => call.provider),
+					[...OFFBOARDED_PROVIDERS],
+				)
+				assert.isTrue(Arr.every(calls, (call) => call.orgId === ORG_A))
+				assert.sameMembers(withOutcome(results, "ok"), [...OFFBOARDED_PROVIDERS])
+			}).pipe(
+				Effect.provide(
+					offboardingOver({
+						teardown: (provider, orgId) =>
+							Effect.sync(() => void calls.push({ provider, orgId })),
+					}),
+				),
 			)
-			assert.isTrue(Arr.every(calls, (call) => call.orgId === ORG_A))
-			assert.sameMembers(withOutcome(results, "ok"), [...OFFBOARDED_PROVIDERS])
-		}).pipe(
-			Effect.provide(
-				offboardingOver({
-					teardown: (provider, orgId) => Effect.sync(() => void calls.push({ provider, orgId })),
-				}),
-			),
-		)
-	})
+		}
 
-	it.effect("reports a vendor that fails or dies and still runs the others", () =>
-		Effect.gen(function* () {
+		// reports a vendor that fails or dies and still runs the others
+		yield* Effect.gen(function* () {
 			const offboarding = yield* IntegrationOffboardingService
 			const results = yield* offboarding.teardown(ORG_A)
 			assert.sameMembers(withOutcome(results, "failed"), ["linear", "vercel"])
@@ -67,6 +70,6 @@ describe("IntegrationOffboardingService.teardown", () => {
 								: Effect.void,
 				}),
 			),
-		),
-	)
-})
+		)
+	}),
+)

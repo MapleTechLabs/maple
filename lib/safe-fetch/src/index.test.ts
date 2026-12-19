@@ -14,34 +14,36 @@ const rejects = (raw: string) => Result.isFailure(parseExternalUrl(raw))
 
 describe("parseExternalUrl", () => {
 	it("checks a hostname with a long internal dot run in linear time", () => {
-		const started = performance.now()
-		const url = Result.getOrThrow(parseExternalUrl(`https://a${Str.repeat(100_000)(".")}b.example.com/`))
-		assert.isBelow(performance.now() - started, 1000)
-		assert.strictEqual(url.protocol, "https:")
-	})
+		{
+			const started = performance.now()
+			const url = Result.getOrThrow(
+				parseExternalUrl(`https://a${Str.repeat(100_000)(".")}b.example.com/`),
+			)
+			assert.isBelow(performance.now() - started, 1000)
+			assert.strictEqual(url.protocol, "https:")
+		}
+		{
+			// accepts public https URLs
+			const url = Result.getOrThrow(parseExternalUrl("https://api.example.com/probe"))
+			expect.soft(url.hostname).toBe("api.example.com")
+		}
+		{
+			// accepts public http URLs
+			const url = Result.getOrThrow(parseExternalUrl("http://prom.public.dev:9090/metrics"))
+			expect.soft(url.hostname).toBe("prom.public.dev")
+		}
 
-	it("accepts public https URLs", () => {
-		const url = Result.getOrThrow(parseExternalUrl("https://api.example.com/probe"))
-		expect(url.hostname).toBe("api.example.com")
-	})
-
-	it("accepts public http URLs", () => {
-		const url = Result.getOrThrow(parseExternalUrl("http://prom.public.dev:9090/metrics"))
-		expect(url.hostname).toBe("prom.public.dev")
-	})
-
-	it("rejects non-HTTP schemes", () => {
+		// rejects non-HTTP schemes
 		for (const raw of [
 			"javascript:alert(1)",
 			"file:///etc/passwd",
 			"ftp://example.com",
 			"data:text/html,<script>",
 		]) {
-			expect(rejects(raw), raw).toBe(true)
+			expect.soft(rejects(raw), raw).toBe(true)
 		}
-	})
 
-	it("rejects private and loopback hosts", () => {
+		// rejects private and loopback hosts
 		for (const raw of [
 			"http://localhost",
 			"http://localhost.localdomain",
@@ -117,15 +119,14 @@ describe("parseExternalUrl", () => {
 			"http://DB.Internal./",
 			"http://internal/",
 		]) {
-			expect(rejects(raw), raw).toBe(true)
+			expect.soft(rejects(raw), raw).toBe(true)
 		}
-	})
 
-	// The parser's host here is `internal`, not `real.example.com` — the credentials
-	// hide the real destination from anyone eyeballing the stored URL.
-	it("rejects embedded credentials", () => {
+		// The parser's host here is `internal`, not `real.example.com` — the credentials
+		// hide the real destination from anyone eyeballing the stored URL.
+		// rejects embedded credentials
 		for (const raw of ["https://real.example.com@localhost/", "https://user:pw@api.example.com/"]) {
-			expect(rejects(raw), raw).toBe(true)
+			expect.soft(rejects(raw), raw).toBe(true)
 		}
 	})
 
@@ -155,17 +156,15 @@ describe("parseExternalUrl", () => {
 			"https://127.acme.io/hook",
 			"https://192.168.example.com/hook",
 		]) {
-			expect(rejects(raw), raw).toBe(false)
+			expect.soft(rejects(raw), raw).toBe(false)
 		}
-	})
 
-	it("rejects empty string", () => {
-		expect(rejects("")).toBe(true)
-		expect(rejects("   ")).toBe(true)
-	})
+		// rejects empty string
+		expect.soft(rejects("")).toBe(true)
+		expect.soft(rejects("   ")).toBe(true)
 
-	it("rejects malformed input", () => {
-		expect(rejects("not a url")).toBe(true)
+		// rejects malformed input
+		expect.soft(rejects("not a url")).toBe(true)
 	})
 })
 
@@ -198,173 +197,169 @@ const bodyOf = (body: RequestInit["body"]): string =>
 describe("guard", () => {
 	it.effect("issues the request when the URL is public, with redirect: manual", () =>
 		Effect.gen(function* () {
-			const calls: Array<{ url: string; redirect: RequestRedirect | undefined }> = []
-			const fakeFetch: typeof fetch = async (input, init) => {
-				calls.push({ url: urlOf(input), redirect: init?.redirect })
-				return new Response("ok", { status: 200 })
+			{
+				const calls: Array<{ url: string; redirect: RequestRedirect | undefined }> = []
+				const fakeFetch: typeof fetch = async (input, init) => {
+					calls.push({ url: urlOf(input), redirect: init?.redirect })
+					return new Response("ok", { status: 200 })
+				}
+				const response = yield* run(fakeFetch, (client) => client.get("https://api.example.com/x"))
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(calls, [{ url: "https://api.example.com/x", redirect: "manual" }])
 			}
-			const response = yield* run(fakeFetch, (client) => client.get("https://api.example.com/x"))
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(calls, [{ url: "https://api.example.com/x", redirect: "manual" }])
-		}),
-	)
-
-	it.effect("rejects an internal URL before fetching", () =>
-		Effect.gen(function* () {
-			let calls = 0
-			const fakeFetch: typeof fetch = async () => {
-				calls++
-				return new Response("ok")
+			{
+				// rejects an internal URL before fetching
+				let calls = 0
+				const fakeFetch: typeof fetch = async () => {
+					calls++
+					return new Response("ok")
+				}
+				const error = yield* Effect.flip(
+					run(fakeFetch, (client) => client.get("http://169.254.169.254/")),
+				)
+				assert.instanceOf(error, UrlValidationError)
+				assert.strictEqual(calls, 0)
 			}
-			const error = yield* Effect.flip(
-				run(fakeFetch, (client) => client.get("http://169.254.169.254/")),
-			)
-			assert.instanceOf(error, UrlValidationError)
-			assert.strictEqual(calls, 0)
-		}),
-	)
-
-	it.effect("validates query params added outside the URL string", () =>
-		Effect.gen(function* () {
-			const seen: Array<string> = []
-			const fakeFetch: typeof fetch = async (input) => {
-				seen.push(urlOf(input))
-				return new Response("ok")
+			{
+				// validates query params added outside the URL string
+				const seen: Array<string> = []
+				const fakeFetch: typeof fetch = async (input) => {
+					seen.push(urlOf(input))
+					return new Response("ok")
+				}
+				yield* run(fakeFetch, (client) =>
+					client.get("https://api.example.com/metrics", { urlParams: { sig: "s" } }),
+				)
+				assert.deepStrictEqual(seen, ["https://api.example.com/metrics?sig=s"])
 			}
-			yield* run(fakeFetch, (client) =>
-				client.get("https://api.example.com/metrics", { urlParams: { sig: "s" } }),
-			)
-			assert.deepStrictEqual(seen, ["https://api.example.com/metrics?sig=s"])
-		}),
-	)
-
-	it.effect("rejects a redirect to an internal URL", () =>
-		Effect.gen(function* () {
-			let calls = 0
-			const fakeFetch: typeof fetch = async () => {
-				calls++
-				return new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } })
+			{
+				// rejects a redirect to an internal URL
+				let calls = 0
+				const fakeFetch: typeof fetch = async () => {
+					calls++
+					return new Response(null, {
+						status: 302,
+						headers: { location: "http://127.0.0.1/admin" },
+					})
+				}
+				const error = yield* Effect.flip(
+					run(fakeFetch, (client) => client.get("https://api.example.com/x")),
+				)
+				assert.instanceOf(error, UrlValidationError)
+				assert.strictEqual(calls, 1)
 			}
-			const error = yield* Effect.flip(
-				run(fakeFetch, (client) => client.get("https://api.example.com/x")),
-			)
-			assert.instanceOf(error, UrlValidationError)
-			assert.strictEqual(calls, 1)
-		}),
-	)
-
-	it.effect("follows a redirect to another public URL, keeping method and body", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ url: string; method: string | undefined; body: string }> = []
-			const fakeFetch: typeof fetch = async (input, init) => {
-				seen.push({ url: urlOf(input), method: init?.method, body: bodyOf(init?.body) })
-				return seen.length === 1
-					? new Response(null, { status: 307, headers: { location: "https://api2.example.com/y" } })
-					: new Response("ok", { status: 200 })
+			{
+				// follows a redirect to another public URL, keeping method and body
+				const seen: Array<{ url: string; method: string | undefined; body: string }> = []
+				const fakeFetch: typeof fetch = async (input, init) => {
+					seen.push({ url: urlOf(input), method: init?.method, body: bodyOf(init?.body) })
+					return seen.length === 1
+						? new Response(null, {
+								status: 307,
+								headers: { location: "https://api2.example.com/y" },
+							})
+						: new Response("ok", { status: 200 })
+				}
+				const response = yield* run(fakeFetch, (client) =>
+					client.post("https://api1.example.com/x", { body: HttpBody.text("payload") }),
+				)
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(
+					Arr.map(seen, (s) => [s.url, s.method, s.body]),
+					[
+						["https://api1.example.com/x", "POST", "payload"],
+						["https://api2.example.com/y", "POST", "payload"],
+					],
+				)
 			}
-			const response = yield* run(fakeFetch, (client) =>
-				client.post("https://api1.example.com/x", { body: HttpBody.text("payload") }),
-			)
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(
-				Arr.map(seen, (s) => [s.url, s.method, s.body]),
-				[
-					["https://api1.example.com/x", "POST", "payload"],
-					["https://api2.example.com/y", "POST", "payload"],
-				],
-			)
-		}),
-	)
-
-	it.effect("drops credential headers on a cross-origin redirect", () =>
-		Effect.gen(function* () {
-			const seen: Array<string | null> = []
-			const fakeFetch: typeof fetch = async (_url, init) => {
-				seen.push(new Headers(init?.headers).get("authorization"))
-				return seen.length === 1
-					? new Response(null, {
-							status: 302,
-							headers: { location: "https://attacker.example/steal" },
-						})
-					: new Response("ok", { status: 200 })
+			{
+				// drops credential headers on a cross-origin redirect
+				const seen: Array<string | null> = []
+				const fakeFetch: typeof fetch = async (_url, init) => {
+					seen.push(new Headers(init?.headers).get("authorization"))
+					return seen.length === 1
+						? new Response(null, {
+								status: 302,
+								headers: { location: "https://attacker.example/steal" },
+							})
+						: new Response("ok", { status: 200 })
+				}
+				const response = yield* run(fakeFetch, (client) =>
+					client.get("https://api.example.com/metrics", {
+						headers: { Authorization: "Bearer scrape-secret", Accept: "text/plain" },
+					}),
+				)
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(seen, ["Bearer scrape-secret", null])
 			}
-			const response = yield* run(fakeFetch, (client) =>
-				client.get("https://api.example.com/metrics", {
-					headers: { Authorization: "Bearer scrape-secret", Accept: "text/plain" },
-				}),
-			)
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(seen, ["Bearer scrape-secret", null])
-		}),
-	)
-
-	it.effect("keeps credential headers on a same-origin redirect", () =>
-		Effect.gen(function* () {
-			const seen: Array<string | null> = []
-			const fakeFetch: typeof fetch = async (_url, init) => {
-				seen.push(new Headers(init?.headers).get("authorization"))
-				return seen.length === 1
-					? new Response(null, { status: 302, headers: { location: "/metrics/v2" } })
-					: new Response("ok", { status: 200 })
+			{
+				// keeps credential headers on a same-origin redirect
+				const seen: Array<string | null> = []
+				const fakeFetch: typeof fetch = async (_url, init) => {
+					seen.push(new Headers(init?.headers).get("authorization"))
+					return seen.length === 1
+						? new Response(null, { status: 302, headers: { location: "/metrics/v2" } })
+						: new Response("ok", { status: 200 })
+				}
+				yield* run(fakeFetch, (client) =>
+					client.get("https://api.example.com/metrics", {
+						headers: { Authorization: "Bearer scrape-secret" },
+					}),
+				)
+				assert.deepStrictEqual(seen, ["Bearer scrape-secret", "Bearer scrape-secret"])
 			}
-			yield* run(fakeFetch, (client) =>
-				client.get("https://api.example.com/metrics", {
-					headers: { Authorization: "Bearer scrape-secret" },
-				}),
-			)
-			assert.deepStrictEqual(seen, ["Bearer scrape-secret", "Bearer scrape-secret"])
 		}),
 	)
 
 	it.effect("does not restore credentials when a redirect bounces back to the original origin", () =>
 		Effect.gen(function* () {
-			const seen: Array<string | null> = []
-			const hops = ["https://attacker.example/a", "https://api.example.com/back"]
-			const fakeFetch: typeof fetch = async (_url, init) => {
-				seen.push(new Headers(init?.headers).get("authorization"))
-				const location = hops[seen.length - 1]
-				return location === undefined
-					? new Response("ok", { status: 200 })
-					: new Response(null, { status: 302, headers: { location } })
+			{
+				const seen: Array<string | null> = []
+				const hops = ["https://attacker.example/a", "https://api.example.com/back"]
+				const fakeFetch: typeof fetch = async (_url, init) => {
+					seen.push(new Headers(init?.headers).get("authorization"))
+					const location = hops[seen.length - 1]
+					return location === undefined
+						? new Response("ok", { status: 200 })
+						: new Response(null, { status: 302, headers: { location } })
+				}
+				yield* run(fakeFetch, (client) =>
+					client.get("https://api.example.com/metrics", {
+						headers: { Authorization: "Bearer scrape-secret" },
+					}),
+				)
+				assert.deepStrictEqual(seen, ["Bearer scrape-secret", null, null])
 			}
-			yield* run(fakeFetch, (client) =>
-				client.get("https://api.example.com/metrics", {
-					headers: { Authorization: "Bearer scrape-secret" },
-				}),
-			)
-			assert.deepStrictEqual(seen, ["Bearer scrape-secret", null, null])
-		}),
-	)
-
-	it.effect("a redirect's query replaces the original request's params", () =>
-		Effect.gen(function* () {
-			const seen: Array<string> = []
-			const fakeFetch: typeof fetch = async (input) => {
-				seen.push(urlOf(input))
-				return seen.length === 1
-					? new Response(null, { status: 302, headers: { location: "/next?token=new" } })
-					: new Response("ok", { status: 200 })
+			{
+				// a redirect's query replaces the original request's params
+				const seen: Array<string> = []
+				const fakeFetch: typeof fetch = async (input) => {
+					seen.push(urlOf(input))
+					return seen.length === 1
+						? new Response(null, { status: 302, headers: { location: "/next?token=new" } })
+						: new Response("ok", { status: 200 })
+				}
+				yield* run(fakeFetch, (client) =>
+					client.get("https://api.example.com/start", { urlParams: { token: "old" } }),
+				)
+				assert.deepStrictEqual(seen, [
+					"https://api.example.com/start?token=old",
+					"https://api.example.com/next?token=new",
+				])
 			}
-			yield* run(fakeFetch, (client) =>
-				client.get("https://api.example.com/start", { urlParams: { token: "old" } }),
-			)
-			assert.deepStrictEqual(seen, [
-				"https://api.example.com/start?token=old",
-				"https://api.example.com/next?token=new",
-			])
-		}),
-	)
-
-	it.effect("returns a redirect with an empty Location instead of re-requesting", () =>
-		Effect.gen(function* () {
-			let calls = 0
-			const fakeFetch: typeof fetch = async () => {
-				calls++
-				return new Response(null, { status: 302, headers: { location: "" } })
+			{
+				// returns a redirect with an empty Location instead of re-requesting
+				let calls = 0
+				const fakeFetch: typeof fetch = async () => {
+					calls++
+					return new Response(null, { status: 302, headers: { location: "" } })
+				}
+				const response = yield* run(fakeFetch, (client) =>
+					client.post("https://api.example.com/hook"),
+				)
+				assert.strictEqual(response.status, 302)
+				assert.strictEqual(calls, 1)
 			}
-			const response = yield* run(fakeFetch, (client) => client.post("https://api.example.com/hook"))
-			assert.strictEqual(response.status, 302)
-			assert.strictEqual(calls, 1)
 		}),
 	)
 
@@ -508,53 +503,49 @@ describe("guard with strictRedirects", () => {
 
 	it.effect("replays a cross-origin 307 as a body-less GET without headers", () =>
 		Effect.gen(function* () {
-			const { seen, fakeFetch } = redirectOnce(307, "https://elsewhere.example/y")
-			yield* postThroughStrictGuard(fakeFetch)
-			assert.deepStrictEqual(hopsOf(seen)[1], ["https://elsewhere.example/y", "GET", "", null])
-		}),
-	)
-
-	it.effect("keeps method, body and headers on a same-origin 307", () =>
-		Effect.gen(function* () {
-			const { seen, fakeFetch } = redirectOnce(307, "/y")
-			yield* postThroughStrictGuard(fakeFetch)
-			assert.deepStrictEqual(hopsOf(seen)[1], [
-				"https://api.example.com/y",
-				"POST",
-				"payload",
-				"probe-secret",
-			])
-		}),
-	)
-
-	it.effect("turns a same-origin 303 into a GET that keeps the headers", () =>
-		Effect.gen(function* () {
-			const { seen, fakeFetch } = redirectOnce(303, "/status")
-			yield* postThroughStrictGuard(fakeFetch)
-			assert.deepStrictEqual(hopsOf(seen)[1], [
-				"https://api.example.com/status",
-				"GET",
-				"",
-				"probe-secret",
-			])
-		}),
-	)
-
-	it.effect("without the option, forwards non-credential headers cross-origin as before", () =>
-		Effect.gen(function* () {
-			const { seen, fakeFetch } = redirectOnce(307, "https://elsewhere.example/y")
-			yield* run(fakeFetch, (client) =>
-				client.post("https://api.example.com/x", {
-					headers: { "X-Api-Key": "probe-secret" },
-					body: HttpBody.text("payload"),
-				}),
-			)
-			assert.deepStrictEqual(hopsOf(seen)[1], [
-				"https://elsewhere.example/y",
-				"POST",
-				"payload",
-				"probe-secret",
-			])
+			{
+				const { seen, fakeFetch } = redirectOnce(307, "https://elsewhere.example/y")
+				yield* postThroughStrictGuard(fakeFetch)
+				assert.deepStrictEqual(hopsOf(seen)[1], ["https://elsewhere.example/y", "GET", "", null])
+			}
+			{
+				// keeps method, body and headers on a same-origin 307
+				const { seen, fakeFetch } = redirectOnce(307, "/y")
+				yield* postThroughStrictGuard(fakeFetch)
+				assert.deepStrictEqual(hopsOf(seen)[1], [
+					"https://api.example.com/y",
+					"POST",
+					"payload",
+					"probe-secret",
+				])
+			}
+			{
+				// turns a same-origin 303 into a GET that keeps the headers
+				const { seen, fakeFetch } = redirectOnce(303, "/status")
+				yield* postThroughStrictGuard(fakeFetch)
+				assert.deepStrictEqual(hopsOf(seen)[1], [
+					"https://api.example.com/status",
+					"GET",
+					"",
+					"probe-secret",
+				])
+			}
+			{
+				// without the option, forwards non-credential headers cross-origin as before
+				const { seen, fakeFetch } = redirectOnce(307, "https://elsewhere.example/y")
+				yield* run(fakeFetch, (client) =>
+					client.post("https://api.example.com/x", {
+						headers: { "X-Api-Key": "probe-secret" },
+						body: HttpBody.text("payload"),
+					}),
+				)
+				assert.deepStrictEqual(hopsOf(seen)[1], [
+					"https://elsewhere.example/y",
+					"POST",
+					"payload",
+					"probe-secret",
+				])
+			}
 		}),
 	)
 })
@@ -596,42 +587,38 @@ const hopAfterRedirect = (
 describe("guard redirects follow the fetch standard", () => {
 	it.effect("a POST continues as a body-less GET after a 301, 302 or 303", () =>
 		Effect.gen(function* () {
-			const hops = yield* Effect.forEach([301, 302, 303], (status) =>
-				hopAfterRedirect(status, (client, url, options) => client.post(url, options)),
-			)
-			const bodylessGet = ["GET", "", null, null, null, "k"]
-			assert.deepStrictEqual(hops, [bodylessGet, bodylessGet, bodylessGet])
-		}),
-	)
-
-	it.effect("a PUT keeps its body on a 302 and becomes a GET only on a 303", () =>
-		Effect.gen(function* () {
-			const hops = yield* Effect.forEach([302, 303], (status) =>
-				hopAfterRedirect(status, (client, url, options) => client.put(url, options)),
-			)
-			assert.deepStrictEqual(hops, [
-				["PUT", "payload", "application/json", "identity", "en", "k"],
-				["GET", "", null, null, null, "k"],
-			])
-		}),
-	)
-
-	it.effect("a HEAD stays a HEAD after a 303", () =>
-		Effect.gen(function* () {
-			const hop = yield* hopAfterRedirect(303, (client, url, options) =>
-				client.head(url, { headers: options.headers }),
-			)
-			assert.strictEqual(hop?.[0], "HEAD")
-		}),
-	)
-
-	it.effect("a POST is replayed with its body after a 307 or 308", () =>
-		Effect.gen(function* () {
-			const hops = yield* Effect.forEach([307, 308], (status) =>
-				hopAfterRedirect(status, (client, url, options) => client.post(url, options)),
-			)
-			const replayed = ["POST", "payload", "application/json", "identity", "en", "k"]
-			assert.deepStrictEqual(hops, [replayed, replayed])
+			{
+				const hops = yield* Effect.forEach([301, 302, 303], (status) =>
+					hopAfterRedirect(status, (client, url, options) => client.post(url, options)),
+				)
+				const bodylessGet = ["GET", "", null, null, null, "k"]
+				assert.deepStrictEqual(hops, [bodylessGet, bodylessGet, bodylessGet])
+			}
+			{
+				// a PUT keeps its body on a 302 and becomes a GET only on a 303
+				const hops = yield* Effect.forEach([302, 303], (status) =>
+					hopAfterRedirect(status, (client, url, options) => client.put(url, options)),
+				)
+				assert.deepStrictEqual(hops, [
+					["PUT", "payload", "application/json", "identity", "en", "k"],
+					["GET", "", null, null, null, "k"],
+				])
+			}
+			{
+				// a HEAD stays a HEAD after a 303
+				const hop = yield* hopAfterRedirect(303, (client, url, options) =>
+					client.head(url, { headers: options.headers }),
+				)
+				assert.strictEqual(hop?.[0], "HEAD")
+			}
+			{
+				// a POST is replayed with its body after a 307 or 308
+				const hops = yield* Effect.forEach([307, 308], (status) =>
+					hopAfterRedirect(status, (client, url, options) => client.post(url, options)),
+				)
+				const replayed = ["POST", "payload", "application/json", "identity", "en", "k"]
+				assert.deepStrictEqual(hops, [replayed, replayed])
+			}
 		}),
 	)
 

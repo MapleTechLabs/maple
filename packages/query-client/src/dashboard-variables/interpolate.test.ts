@@ -35,75 +35,82 @@ describe("interpolateWidgetParams — plain strings", () => {
 	})
 })
 
-describe("interpolateWidgetParams — sql", () => {
-	it("substitutes quoted escaped literals in sql params", () => {
+it("interpolateWidgetParams — sql", () => {
+	{
+		// substitutes quoted escaped literals in sql params
 		const result = interpolateWidgetParams(
 			{ sql: "SELECT 1 WHERE $__orgFilter AND ServiceName IN ($service)" },
 			{ service: single("api") },
 		)
-		expect(result).toEqual({ sql: "SELECT 1 WHERE $__orgFilter AND ServiceName IN ('api')" })
-	})
-
-	it("escapes single quotes and backslashes against literal breakout", () => {
+		expect.soft(result).toEqual({ sql: "SELECT 1 WHERE $__orgFilter AND ServiceName IN ('api')" })
+	}
+	{
+		// escapes single quotes and backslashes against literal breakout
 		const result = interpolateWidgetParams(
 			{ sql: "SELECT 1 WHERE x = $v" },
 			{ v: single("a' OR '1'='1") },
 		)
-		expect(result).toEqual({ sql: "SELECT 1 WHERE x = 'a\\' OR \\'1\\'=\\'1'" })
+		expect.soft(result).toEqual({ sql: "SELECT 1 WHERE x = 'a\\' OR \\'1\\'=\\'1'" })
 
 		const backslash = interpolateWidgetParams({ sql: "x = $v" }, { v: single("a\\'b") })
-		expect(backslash).toEqual({ sql: "x = 'a\\\\\\'b'" })
-	})
+		expect.soft(backslash).toEqual({ sql: "x = 'a\\\\\\'b'" })
+	}
 
-	it("handles All safely inside single-quoted SQL literals without injecting unescaped quotes", () => {
-		expect(
+	// handles All safely inside single-quoted SQL literals without injecting unescaped quotes
+	expect
+		.soft(
 			interpolateWidgetParams(
 				{ sql: "SELECT * FROM logs WHERE Body LIKE '%$service%'" },
 				{ service: all(["api", "auth'svc"]) },
 			),
-		).toEqual({
+		)
+		.toEqual({
 			sql: "SELECT * FROM logs WHERE Body LIKE '%api,auth\\'svc%'",
 		})
-	})
 
-	it("leaves variable references inside SQL comments untouched", () => {
-		expect(
+	// leaves variable references inside SQL comments untouched
+	expect
+		.soft(
 			interpolateWidgetParams(
 				{
 					sql: "-- filter $service\nSELECT * /* $service */ FROM traces WHERE ServiceName = $service",
 				},
 				{ service: single("api") },
 			),
-		).toEqual({
+		)
+		.toEqual({
 			sql: "-- filter $service\nSELECT * /* $service */ FROM traces WHERE ServiceName = 'api'",
 		})
-	})
 
-	it("preserves double-quoted and backtick-quoted identifiers containing apostrophes before bare variables", () => {
-		expect(
+	// preserves double-quoted and backtick-quoted identifiers containing apostrophes before bare variables
+	expect
+		.soft(
 			interpolateWidgetParams(
 				{
 					sql: 'SELECT count() AS "Today\'s requests" FROM traces WHERE ServiceName = $service',
 				},
 				{ service: single("api") },
 			),
-		).toEqual({
+		)
+		.toEqual({
 			sql: "SELECT count() AS \"Today's requests\" FROM traces WHERE ServiceName = 'api'",
 		})
-		expect(
+	expect
+		.soft(
 			interpolateWidgetParams(
 				{
 					sql: "SELECT count() AS `Today's $service` FROM traces WHERE ServiceName = $service",
 				},
 				{ service: single("api") },
 			),
-		).toEqual({
+		)
+		.toEqual({
 			sql: "SELECT count() AS `Today's $service` FROM traces WHERE ServiceName = 'api'",
 		})
-	})
 
-	it("ignores Object.prototype keys like $toString and $constructor across all modes", () => {
-		expect(
+	// ignores Object.prototype keys like $toString and $constructor across all modes
+	expect
+		.soft(
 			interpolateWidgetParams(
 				{
 					sql: "SELECT * FROM traces WHERE a = $toString AND b = '$constructor'",
@@ -112,14 +119,14 @@ describe("interpolateWidgetParams — sql", () => {
 				},
 				{},
 			),
-		).toEqual({
+		)
+		.toEqual({
 			sql: "SELECT * FROM traces WHERE a = $toString AND b = '$constructor'",
 			whereClause: 'service.name = "$constructor" AND env = "$toString"',
 			plain: "$toString-$constructor",
 		})
-		expect(interpolateDisplayText("$toString $constructor", {})).toBe("$toString $constructor")
-		expect(hasUnresolvedVariableRefs({ sql: "x = $toString" }, ["toString"], {})).toBe(true)
-	})
+	expect.soft(interpolateDisplayText("$toString $constructor", {})).toBe("$toString $constructor")
+	expect.soft(hasUnresolvedVariableRefs({ sql: "x = $toString" }, ["toString"], {})).toBe(true)
 })
 
 describe("interpolateWidgetParams: values that would reshape a clause", () => {
@@ -140,29 +147,32 @@ describe("interpolateWidgetParams: values that would reshape a clause", () => {
 		return String(result.whereClause)
 	}
 
-	it.each([['a"'], ['a" OR has_error = "false'], ['a" AND x = "'], ['a" OR (x = "']])(
-		"keeps every pinned clause for %j",
-		(value) => {
-			expect(predicates(interpolatedClause(PINNED, value))).toEqual({
+	it("preserves pinned clauses through quoted interpolation", () => {
+		for (const [value] of [
+			['a"'],
+			['a" OR has_error = "false'],
+			['a" AND x = "'],
+			['a" OR (x = "'],
+		] as const) {
+			expect.soft(predicates(interpolatedClause(PINNED, value)), String(value)).toEqual({
 				clauses: ["service.name = $service", "deployment.environment = prod", "has_error = true"],
 				groups: 0,
 				warnings: 0,
 			})
-		},
-	)
+		}
+	})
 
-	it.each([["a'"], ["a(b"], ["a) OR (x"], ['a"']])(
-		"keeps every pinned clause for %j in an unquoted position",
-		(value) => {
+	it("preserves pinned clauses through unquoted interpolation", () => {
+		for (const [value] of [["a'"], ["a(b"], ["a) OR (x"], ['a"']] as const) {
 			const unquoted =
 				'service.name = $service AND deployment.environment = "prod" AND has_error = "true"'
-			expect(predicates(interpolatedClause(unquoted, value))).toEqual({
+			expect.soft(predicates(interpolatedClause(unquoted, value)), String(value)).toEqual({
 				clauses: ["service.name = $service", "deployment.environment = prod", "has_error = true"],
 				groups: 0,
 				warnings: 0,
 			})
-		},
-	)
+		}
+	})
 })
 
 describe("collectWhereClauses", () => {

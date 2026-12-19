@@ -1,11 +1,11 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Logger, Option, References, Array as Arr, DateTime } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { overlayIncidentId, StatusPageKeys, type StatusPageOverlayEntry } from "@maple/domain/status-page"
 import { type StatusPageId } from "@maple/primitives"
 import type { MapleDb } from "@maple/db/client"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { importEntry, StatusPageReconciler } from "./StatusPageReconciler"
 import { type InMemoryStatusPageStore, StatusPageStore } from "./StatusPageStore"
@@ -23,8 +23,7 @@ import {
 	seedPage,
 } from "./status-page-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const entry = (
 	overrides: Partial<StatusPageOverlayEntry> & Pick<StatusPageOverlayEntry, "id" | "at">,
@@ -87,7 +86,7 @@ const withReconciler = <A, E>(
 ) =>
 	Effect.gen(function* () {
 		yield* TestClock.setTime(NOW)
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const store = yield* StatusPageStore.makeInMemoryWith(options)
 		const layer = StatusPageReconciler.layer.pipe(
 			Layer.provide(Layer.succeed(StatusPageStore, store.api)),
@@ -98,9 +97,10 @@ const withReconciler = <A, E>(
 		)
 	})
 
-describe("StatusPageReconciler", () => {
-	it.effect("imports a new incident and its `bg-` follow-up once, keeping keys until published", () =>
-		withReconciler(({ testDb, store, reconciler }) =>
+it.effect("StatusPageReconciler", () =>
+	Effect.gen(function* () {
+		// imports a new incident and its `bg-` follow-up once, keeping keys until published
+		yield* withReconciler(({ testDb, store, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				const componentId = SecureRandom.uuidV4Unsafe()
@@ -170,11 +170,10 @@ describe("StatusPageReconciler", () => {
 				assert.strictEqual((yield* incidentsOf(testDb, pageId)).length, 1)
 				assert.strictEqual((yield* updatesOf(testDb, incidentId)).length, 2)
 			}),
-		),
-	)
+		)
 
-	it.effect("imports an entry once when two reconciles race", () =>
-		withReconciler(({ testDb, store, reconciler }) =>
+		// imports an entry once when two reconciles race
+		yield* withReconciler(({ testDb, store, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme-race" })
@@ -194,11 +193,10 @@ describe("StatusPageReconciler", () => {
 				assert.strictEqual(incidents.length, 1)
 				assert.strictEqual((yield* updatesOf(testDb, incidents[0]?.id ?? "")).length, 1)
 			}),
-		),
-	)
+		)
 
-	it.effect("rolls back a losing import, leaving no orphan incident", () =>
-		withReconciler(({ testDb }) =>
+		// rolls back a losing import, leaving no orphan incident
+		yield* withReconciler(({ testDb }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme-lost" })
@@ -212,13 +210,14 @@ describe("StatusPageReconciler", () => {
 				assert.strictEqual((yield* incidentsOf(testDb, pageId)).length, 1)
 				assert.strictEqual((yield* readPage(testDb, pageId))?.revision, "2")
 			}).pipe(Effect.provide(testDb.layer)),
-		),
-	)
-})
+		)
+	}),
+)
 
-describe("StatusPageReconciler.repairAutoIncidents", () => {
-	it.effect("opens the page incident a recent alert missed, once, and leaves older alerts alone", () =>
-		withReconciler(({ testDb, reconciler }) =>
+it.effect("StatusPageReconciler.repairAutoIncidents", () =>
+	Effect.gen(function* () {
+		// opens the page incident a recent alert missed, once, and leaves older alerts alone
+		yield* withReconciler(({ testDb, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				const ruleId = SecureRandom.uuidV4Unsafe()
@@ -255,11 +254,10 @@ describe("StatusPageReconciler.repairAutoIncidents", () => {
 				)
 				assert.strictEqual(yield* reconciler.repairAutoIncidents, 0)
 			}),
-		),
-	)
+		)
 
-	it.effect("resolves auto incidents whose alert incident is resolved or gone, and only those", () =>
-		withReconciler(({ testDb, reconciler }) =>
+		// resolves auto incidents whose alert incident is resolved or gone, and only those
+		yield* withReconciler(({ testDb, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme-auto" })
@@ -304,9 +302,9 @@ describe("StatusPageReconciler.repairAutoIncidents", () => {
 				assert.strictEqual(Number((yield* readPage(testDb, pageId))?.revision), before + 2)
 				assert.strictEqual(yield* reconciler.repairAutoIncidents, 0)
 			}),
-		),
-	)
-})
+		)
+	}),
+)
 
 describe("StatusPageReconciler.advanceMaintenance", () => {
 	const statusOf = (testDb: TestDb, pageId: string, id: string) =>

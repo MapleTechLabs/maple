@@ -25,14 +25,12 @@ describe("org-scoped reads cover every tenant query", () => {
 		(entry) => entry.compiled?.tenantScope === "single-tenant",
 	)
 
-	it("compiles a meaningful set of single-tenant reads", () => {
-		expect(tenantReads.length).toBeGreaterThan(100)
-	})
+	it("compiles a meaningful set of single-tenant reads and names no datasource the org-scoped token leaves out", () => {
+		expect.soft(tenantReads.length).toBeGreaterThan(100)
 
-	it("names no datasource the org-scoped token leaves out", () => {
 		const refused = Arr.flatMap(tenantReads, (entry) =>
 			Arr.map(named(entry.sql, outsideToken), (name) => `${entry.source}:${entry.name} reads ${name}`),
 		)
-		expect(refused).toEqual([])
+		expect.soft(refused).toEqual([])
 	})
 })

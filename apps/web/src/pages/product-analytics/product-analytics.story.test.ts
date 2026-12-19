@@ -183,136 +183,136 @@ describe("product analytics navigation", () => {
 		).resolves.toBeUndefined())
 })
 
-describe("product analytics step drafts", () => {
-	it("Back to another window mid-typing restarts the pause; the page's own write keeps it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const blank: Search = { tab: "funnels", steps: [{ kind: "event", eventName: "" }] }
-					const s = yield* story(blank)
-					typing(s, "sig")
-					const typed = s.model.typingVersion
-					routed(s, { ...blank, timePreset: "24h" })
-					expect(s.model.steps).toEqual([{ kind: "event", eventName: "sig" }])
-					const restarted = s.model.typingVersion
-					pauseEnds(s, typed)
-					assert.isFalse(hasNavigation(s))
-					pauseEnds(s, restarted)
-					expect(navigated(s)).toMatchObject({
-						timePreset: "24h",
-						steps: [{ kind: "event", eventName: "sig" }],
-					})
+it("product analytics step drafts", async () => {
+	// Back to another window mid-typing restarts the pause; the page's own write keeps it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const blank: Search = { tab: "funnels", steps: [{ kind: "event", eventName: "" }] }
+				const s = yield* story(blank)
+				typing(s, "sig")
+				const typed = s.model.typingVersion
+				routed(s, { ...blank, timePreset: "24h" })
+				expect(s.model.steps).toEqual([{ kind: "event", eventName: "sig" }])
+				const restarted = s.model.typingVersion
+				pauseEnds(s, typed)
+				assert.isFalse(hasNavigation(s))
+				pauseEnds(s, restarted)
+				expect(navigated(s)).toMatchObject({
+					timePreset: "24h",
+					steps: [{ kind: "event", eventName: "sig" }],
+				})
 
-					// The page's own write landing late does not cancel a later keystroke's pause.
-					const own = yield* story(blank)
-					typing(own, "sig")
-					pauseEnds(own, own.model.typingVersion)
-					const committed = navigated(own)
-					typing(own, "signup")
-					const later = own.model.typingVersion
-					routed(own, { tab: "funnels", ...committed })
-					pauseEnds(own, later)
-					assert.isTrue(hasNavigation(own))
-					navigated(own)
-				}),
-			),
-		).resolves.toBeUndefined())
+				// The page's own write landing late does not cancel a later keystroke's pause.
+				const own = yield* story(blank)
+				typing(own, "sig")
+				pauseEnds(own, own.model.typingVersion)
+				const committed = navigated(own)
+				typing(own, "signup")
+				const later = own.model.typingVersion
+				routed(own, { tab: "funnels", ...committed })
+				pauseEnds(own, later)
+				assert.isTrue(hasNavigation(own))
+				navigated(own)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a clause that does not parse says why under its step", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({
-						tab: "funnels",
-						steps: [
-							{ kind: "event", eventName: "signup_started" },
-							{
-								kind: "event",
-								eventName: "signup_completed",
-								attributeEquals: { method: "google" },
-							},
-						],
-					})
-					s.type(HtmlLocator.label("Step 2 attribute filter"), 'method = "google" AND plan')
-					s.expect(text('"plan" is not a key = "value" clause')).toExist()
-					s.resolve(WaitForTypingPause, STALE_PAUSE)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a clause that does not parse says why under its step
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page({
+					tab: "funnels",
+					steps: [
+						{ kind: "event", eventName: "signup_started" },
+						{
+							kind: "event",
+							eventName: "signup_completed",
+							attributeEquals: { method: "google" },
+						},
+					],
+				})
+				s.type(HtmlLocator.label("Step 2 attribute filter"), 'method = "google" AND plan')
+				s.expect(text('"plan" is not a key = "value" clause')).toExist()
+				s.resolve(WaitForTypingPause, STALE_PAUSE)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("product analytics answers", () => {
-	it("exactly 200 names is a full answer; one more says the totals are capped", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const names = (count: number): ReadonlyArray<EventRow> =>
-						Arr.makeBy(count, (index) => ({
-							eventName: `event_${index}`,
-							kind: "custom",
-							count: 1,
-							sessions: 1,
-							persons: 1,
-						}))
-					const full = yield* page({})
-					full.loaded("events", names(200))
-					full.expect(text("200+")).toBeAbsent()
-					const capped = yield* page({})
-					capped.loaded("events", names(201))
-					capped.expect(text("across the top 200 names")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("product analytics answers", async () => {
+	// exactly 200 names is a full answer; one more says the totals are capped
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const names = (count: number): ReadonlyArray<EventRow> =>
+					Arr.makeBy(count, (index) => ({
+						eventName: `event_${index}`,
+						kind: "custom",
+						count: 1,
+						sessions: 1,
+						persons: 1,
+					}))
+				const full = yield* page({})
+				full.loaded("events", names(200))
+				full.expect(text("200+")).toBeAbsent()
+				const capped = yield* page({})
+				capped.loaded("events", names(201))
+				capped.expect(text("across the top 200 names")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an org without events is told where they come from", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({})
-					s.loaded("events", [])
-					s.expect(text("No product events in this window")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an org without events is told where they come from
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page({})
+				s.loaded("events", [])
+				s.expect(text("No product events in this window")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a user property breakdown titles its panel by the key", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ tab: "funnels", steps: SIGNUP, breakdown: "user:plan" })
-					s.loaded("funnel", FUNNEL).expectMount(measured)
-					s.loaded("funnelBreakdown", [
-						{ name: "signup_started", value: 400, group: "pro" },
-						{ name: "signup_completed", value: 300, group: "pro" },
-					])
-					s.expect(text("By plan")).toExist()
-					s.expect(
-						text(
-							"each person counts under the property's current value; without one they are Not set",
-						),
-					).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a user property breakdown titles its panel by the key
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page({ tab: "funnels", steps: SIGNUP, breakdown: "user:plan" })
+				s.loaded("funnel", FUNNEL).expectMount(measured)
+				s.loaded("funnelBreakdown", [
+					{ name: "signup_started", value: 400, group: "pro" },
+					{ name: "signup_completed", value: 300, group: "pro" },
+				])
+				s.expect(text("By plan")).toExist()
+				s.expect(
+					text(
+						"each person counts under the property's current value; without one they are Not set",
+					),
+				).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("walking back from the anchor, a sequence that runs out is where it started", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({
-						tab: "paths",
-						direction: "before",
-						anchor: { kind: "event", eventName: "plan_started" },
-					})
-					s.loaded("paths", [
-						{ hop: 1, fromNode: "plan_started", toNode: "/pricing", count: 40 },
-						{ hop: 2, fromNode: "/pricing", toNode: "", count: 40 },
-					]).expectMount(measured)
-					s.expect(text("Where sequences started")).toExist()
-					s.expect(text("Where sequences ended")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// walking back from the anchor, a sequence that runs out is where it started
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page({
+					tab: "paths",
+					direction: "before",
+					anchor: { kind: "event", eventName: "plan_started" },
+				})
+				s.loaded("paths", [
+					{ hop: 1, fromNode: "plan_started", toNode: "/pricing", count: 40 },
+					{ hop: 2, fromNode: "/pricing", toNode: "", count: 40 },
+				]).expectMount(measured)
+				s.expect(text("Where sequences started")).toExist()
+				s.expect(text("Where sequences ended")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("product analytics previous period", () => {

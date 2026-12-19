@@ -52,98 +52,94 @@ const story = (c: CloudflareCase) =>
 		s.keepPending("chartRuntime")
 		return s
 	})
-describe("Cloudflare card", () => {
-	it("zone sort flips the active column; a new column starts by its natural order", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIVE)
-					s.send(Msg.ClickedZoneSort({ key: "name" }))
-					expect(s.model.zoneSort).toEqual({ key: "name", dir: "asc" })
-					s.send(Msg.ClickedZoneSort({ key: "name" }))
-					expect(s.model.zoneSort.dir).toBe("desc")
-					s.send(Msg.ClickedZoneSort({ key: "requests" }))
-					expect(s.model.zoneSort).toEqual({ key: "requests", dir: "desc" })
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Cloudflare card", async () => {
+	// zone sort flips the active column; a new column starts by its natural order
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(LIVE)
+				s.send(Msg.ClickedZoneSort({ key: "name" }))
+				expect(s.model.zoneSort).toEqual({ key: "name", dir: "asc" })
+				s.send(Msg.ClickedZoneSort({ key: "name" }))
+				expect(s.model.zoneSort.dir).toBe("desc")
+				s.send(Msg.ClickedZoneSort({ key: "requests" }))
+				expect(s.model.zoneSort).toEqual({ key: "requests", dir: "desc" })
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a status chip filters the board; unpressing it falls back to All", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ status: { ok: CF_MIXED }, usage: { ok: CF_USAGE } })
-					s.expect(text("Paused by you")).toExist()
-					s.click(button(/^Issues/))
-					s.expect(text("Paused by you")).toBeAbsent()
-					s.expect(text("old.acme.com")).toExist()
-					s.click(button(/^Issues/))
-					s.expect(text("Paused by you")).toExist()
-					s.type(HtmlLocator.role("textbox", { name: "Filter zones by name" }), "nothing.example")
-					s.expect(text('No zones match "nothing.example"')).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a status chip filters the board; unpressing it falls back to All
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ status: { ok: CF_MIXED }, usage: { ok: CF_USAGE } })
+				s.expect(text("Paused by you")).toExist()
+				s.click(button(/^Issues/))
+				s.expect(text("Paused by you")).toBeAbsent()
+				s.expect(text("old.acme.com")).toExist()
+				s.click(button(/^Issues/))
+				s.expect(text("Paused by you")).toExist()
+				s.type(HtmlLocator.role("textbox", { name: "Filter zones by name" }), "nothing.example")
+				s.expect(text('No zones match "nothing.example"')).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("Cloudflare Manage zones", () => {
-	it("unchecking a zone and saving sends every zone of the account with its choice", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(LIVE)
-					s.click(button("Manage zones"))
-					s.expect(checkbox("staging.acme.com")).toHaveAttribute("aria-checked", "false")
-					s.click(checkbox("acme.com"))
-					s.click(button("Save zones")).expectExact(SaveCloudflareZones)
-					expect(argsOf(s)).toEqual([
-						{
-							accounts: [
-								{
-									accountId: "acc_acme",
-									accountName: "Acme",
-									watchNewZones: true,
-									zones: [
-										{ id: "z1", name: "acme.com", watched: false },
-										{ id: "z2", name: "api.acme.com", watched: true },
-										{ id: "z3", name: "staging.acme.com", watched: false },
-									],
-								},
-							],
-						},
-					])
-					// A refused save keeps the draft open, says why and re-reads the status.
-					s.fail(SaveCloudflareZones, refused).expectExact(reread)
-					s.resolve(RetryStatuses, Component.noop)
-					s.expect(text("Only org admins can manage integrations")).toExist()
-					s.expect(checkbox("acme.com")).toHaveAttribute("aria-checked", "false")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Cloudflare Manage zones", async () => {
+	// unchecking a zone and saving sends every zone of the account with its choice
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(LIVE)
+				s.click(button("Manage zones"))
+				s.expect(checkbox("staging.acme.com")).toHaveAttribute("aria-checked", "false")
+				s.click(checkbox("acme.com"))
+				s.click(button("Save zones")).expectExact(SaveCloudflareZones)
+				expect(argsOf(s)).toEqual([
+					{
+						accounts: [
+							{
+								accountId: "acc_acme",
+								accountName: "Acme",
+								watchNewZones: true,
+								zones: [
+									{ id: "z1", name: "acme.com", watched: false },
+									{ id: "z2", name: "api.acme.com", watched: true },
+									{ id: "z3", name: "staging.acme.com", watched: false },
+								],
+							},
+						],
+					},
+				])
+				// A refused save keeps the draft open, says why and re-reads the status.
+				s.fail(SaveCloudflareZones, refused).expectExact(reread)
+				s.resolve(RetryStatuses, Component.noop)
+				s.expect(text("Only org admins can manage integrations")).toExist()
+				s.expect(checkbox("acme.com")).toHaveAttribute("aria-checked", "false")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Select none applies to the zones the name filter shows", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIVE)
-					s.send(Msg.ClickedManageZones())
-					s.send(Msg.ChangedManagedZoneSearch({ value: " API " }))
-					s.send(Msg.ClickedSetAccountZones({ accountId: "acc_acme", watched: false }))
-					s.send(Msg.ToggledWatchNewZones({ accountId: "acc_acme" }))
-					const account = s.model.zoneDraft[0]
-					expect(account?.watchNewZones).toBe(false)
-					expect(Arr.map(account?.zones ?? [], (zone) => [zone.name, zone.watched])).toEqual([
-						["acme.com", true],
-						["api.acme.com", false],
-						["staging.acme.com", false],
-					])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Select none applies to the zones the name filter shows
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(LIVE)
+				s.send(Msg.ClickedManageZones())
+				s.send(Msg.ChangedManagedZoneSearch({ value: " API " }))
+				s.send(Msg.ClickedSetAccountZones({ accountId: "acc_acme", watched: false }))
+				s.send(Msg.ToggledWatchNewZones({ accountId: "acc_acme" }))
+				const account = s.model.zoneDraft[0]
+				expect(account?.watchNewZones).toBe(false)
+				expect(Arr.map(account?.zones ?? [], (zone) => [zone.name, zone.watched])).toEqual([
+					["acme.com", true],
+					["api.acme.com", false],
+					["staging.acme.com", false],
+				])
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("Cloudflare feature switches", () => {

@@ -16,8 +16,9 @@ import {
 
 const TRUNCATION_MARKER = "…[truncated]"
 
-describe("messagesJson", () => {
-	it("truncates the payloads of a newest message that outweighs the budget, rather than dropping it", () => {
+it("messagesJson", () => {
+	{
+		// truncates the payloads of a newest message that outweighs the budget, rather than dropping it
 		const { json, dropped } = messagesJson(
 			[
 				{
@@ -31,9 +32,9 @@ describe("messagesJson", () => {
 		assert.strictEqual(dropped, 0)
 		assert.isBelow(json.length, 1_000)
 		assert.isTrue(Str.endsWith(TRUNCATION_MARKER)(String(JSON.parse(json)[0].parts[0].response)))
-	})
-
-	it("replaces a payload JSON cannot encode instead of throwing", () => {
+	}
+	{
+		// replaces a payload JSON cannot encode instead of throwing
 		const cyclic: Record<string, unknown> = {}
 		cyclic.self = cyclic
 
@@ -48,24 +49,25 @@ describe("messagesJson", () => {
 		)
 
 		assert.strictEqual(JSON.parse(json)[0].parts[0].arguments, "[object Object]")
-	})
+	}
 })
 
-describe("toolCallJson", () => {
-	it("holds a string result to the budget once escaped", () => {
+it("toolCallJson", () => {
+	{
+		// holds a string result to the budget once escaped
 		// Maple's tool results are JSON and tables: quotes and newlines double in length when wrapped.
 		const json = toolCallJson(Str.repeat(2_000)('{"row":"a"}\n'))
 
 		assert.isAtMost(json.length, 8_000)
 		assert.isTrue(Str.endsWith(TRUNCATION_MARKER)(String(JSON.parse(json).result)))
-	})
-
-	it("cuts an escape-heavy object by what its encoding costs, not to nothing", () => {
+	}
+	{
+		// cuts an escape-heavy object by what its encoding costs, not to nothing
 		const json = toolCallJson({ rows: Str.repeat(6_000)('\\"') })
 
 		assert.isAtMost(json.length, 8_000)
 		assert.isAbove(JSON.parse(json).prefix.length, 3_000)
-	})
+	}
 })
 
 describe("withToolCallContent", () => {
@@ -82,20 +84,20 @@ describe("withToolCallContent", () => {
 
 	it.effect("records the arguments and result for a run that records content", () =>
 		Effect.gen(function* () {
-			const attributes = yield* toolSpan("record")
-			assert.include(String(attributes?.get("gen_ai.tool.call.arguments")), "user_id = 42")
-			assert.include(String(attributes?.get("gen_ai.tool.call.result")), "customer@example.com")
-			assert.isUndefined(attributes?.get("maple.genai.content_redacted"))
-		}),
-	)
-
-	it.effect("leaves the arguments and result off for a run that redacts content", () =>
-		Effect.gen(function* () {
-			const attributes = yield* toolSpan("redact")
-			assert.isUndefined(attributes?.get("gen_ai.tool.call.arguments"))
-			assert.isUndefined(attributes?.get("gen_ai.tool.call.result"))
-			assert.strictEqual(attributes?.get("maple.genai.content_redacted"), true)
-			assert.strictEqual(attributes?.get("gen_ai.tool.description"), "a tool")
+			{
+				const attributes = yield* toolSpan("record")
+				assert.include(String(attributes?.get("gen_ai.tool.call.arguments")), "user_id = 42")
+				assert.include(String(attributes?.get("gen_ai.tool.call.result")), "customer@example.com")
+				assert.isUndefined(attributes?.get("maple.genai.content_redacted"))
+			}
+			{
+				// leaves the arguments and result off for a run that redacts content
+				const attributes = yield* toolSpan("redact")
+				assert.isUndefined(attributes?.get("gen_ai.tool.call.arguments"))
+				assert.isUndefined(attributes?.get("gen_ai.tool.call.result"))
+				assert.strictEqual(attributes?.get("maple.genai.content_redacted"), true)
+				assert.strictEqual(attributes?.get("gen_ai.tool.description"), "a tool")
+			}
 		}),
 	)
 })

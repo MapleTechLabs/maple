@@ -31,8 +31,9 @@ const assignedId = (
 	currentRuleId: string | null = null,
 ) => Option.getOrNull(Option.map(assignAnomalyRule(rules, scope, currentRuleId), (r) => r.id))
 
-describe("assignAnomalyRule", () => {
-	it("matches each scope field, with an empty list matching everything", () => {
+it("assignAnomalyRule", () => {
+	{
+		// matches each scope field, with an empty list matching everything
 		const byService = rule("svc", { serviceNames: ["checkout"] })
 		const byEnv = rule("env", { environments: ["staging"] })
 		const bySignal = rule("sig", { anomalySignals: ["latency_p95"] })
@@ -47,9 +48,9 @@ describe("assignAnomalyRule", () => {
 			"sig",
 		)
 		assert.isNull(assignedId(rules, incident({ serviceName: "cart" })))
-	})
-
-	it("prefers the rule with more scope fields set", () => {
+	}
+	{
+		// prefers the rule with more scope fields set
 		const rules = [
 			rule("service-only", { serviceNames: ["checkout"] }),
 			rule("service-and-env", { serviceNames: ["checkout"], environments: ["production"] }),
@@ -66,11 +67,10 @@ describe("assignAnomalyRule", () => {
 			assignedId(rules, incident({ signalType: "throughput", deploymentEnv: "staging" })),
 			"service-only",
 		)
-	})
+	}
 
-	it("assigns nothing when the org has no anomaly rules", () => {
-		assert.isNull(assignedId([], incident()))
-	})
+	// assigns nothing when the org has no anomaly rules
+	assert.isNull(assignedId([], incident()))
 })
 
 describe("anomalyGroupLabel", () => {
@@ -93,7 +93,7 @@ describe("anomalyGroupLabel", () => {
 describe("describeAnomaly", () => {
 	const base = { serviceName: "checkout", deploymentEnv: "production" }
 
-	it("states each signal in its own unit against the baseline", () => {
+	it("states each signal in its own unit against the baseline and omits an empty environment", () => {
 		assert.strictEqual(
 			describeAnomaly({
 				...base,
@@ -125,9 +125,7 @@ describe("describeAnomaly", () => {
 			describeAnomaly({ ...base, signalType: "error_spike", lastObservedValue: 42, baselineMedian: 3 }),
 			"error spike: 42 errors in 30 min vs baseline 3 in checkout (production)",
 		)
-	})
 
-	it("omits an empty environment", () => {
 		assert.strictEqual(
 			describeAnomaly({
 				serviceName: "api",

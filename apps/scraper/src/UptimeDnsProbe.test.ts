@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
 
 import { UptimeDnsConfig } from "@maple/domain/uptime"
@@ -31,9 +31,10 @@ const probeWith = (lookup: DnsLookup, config: ReturnType<typeof dnsConfig>) =>
 		return yield* dns.probe(config)
 	}).pipe(Effect.provide(UptimeDnsProbe.layer.pipe(Layer.provide(Layer.succeed(DnsLookupService, lookup)))))
 
-describe("UptimeDnsProbe", () => {
-	it.effect("a mismatch never quotes private addresses or internal names", () =>
-		Effect.gen(function* () {
+it.effect("UptimeDnsProbe", () =>
+	Effect.gen(function* () {
+		{
+			// a mismatch never quotes private addresses or internal names
 			const lookup: DnsLookup = (_, recordType) =>
 				Effect.succeed(
 					recordType === "A"
@@ -61,11 +62,9 @@ describe("UptimeDnsProbe", () => {
 			)
 			assert.notInclude(privateV6.error ?? "", "fd12")
 			assert.strictEqual(privateV6.errorType, "assertion")
-		}),
-	)
-
-	it.effect("a private address never confirms an expected answer", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// a private address never confirms an expected answer
 			const lookup: DnsLookup = (_, recordType) =>
 				Effect.succeed(recordType === "A" ? ["10.0.0.7", "93.184.216.34"] : ["fd12:3456:789a::1"])
 			const v4 = yield* probeWith(lookup, dnsConfig({ expected: "10.0.0.7" }))
@@ -83,11 +82,9 @@ describe("UptimeDnsProbe", () => {
 			)
 			assert.isFalse(v6.ok)
 			assert.isTrue((yield* probeWith(lookup, dnsConfig({ expected: "93.184.216.34" }))).ok)
-		}),
-	)
-
-	it.effect("rejects blocked hostnames and private IP literals at probe time without querying DNS", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// rejects blocked hostnames and private IP literals at probe time without querying DNS
 			const queried: Array<string> = []
 			const lookup: DnsLookup = (hostname) =>
 				Effect.sync(() => {
@@ -110,11 +107,9 @@ describe("UptimeDnsProbe", () => {
 				assert.strictEqual(outcome.errorType, "ssrf_refused", `expected ssrf_refused for ${hostname}`)
 			}
 			assert.lengthOf(queried, 0)
-		}),
-	)
-
-	it.effect("rejects private A/AAAA answers and internal CNAME/MX/NS targets even without expected", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// rejects private A/AAAA answers and internal CNAME/MX/NS targets even without expected
 			const lookup: DnsLookup = (_, recordType) => {
 				switch (recordType) {
 					case "A":
@@ -148,11 +143,9 @@ describe("UptimeDnsProbe", () => {
 			const mixed = yield* probeWith(mixedLookup, dnsConfig({ recordType: "A" }))
 			assert.isFalse(mixed.ok)
 			assert.strictEqual(mixed.errorType, "ssrf_refused")
-		}),
-	)
-
-	it.effect("NXDOMAIN and a missing record type are different sentences", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// NXDOMAIN and a missing record type are different sentences
 			const nx = yield* probeWith(zoneLookup, dnsConfig({ hostname: "nope.example.org" }))
 			assert.deepStrictEqual(
 				{ ok: nx.ok, error: nx.error, type: nx.errorType },
@@ -160,6 +153,6 @@ describe("UptimeDnsProbe", () => {
 			)
 			const nodata = yield* probeWith(zoneLookup, dnsConfig({ recordType: "AAAA" }))
 			assert.strictEqual(nodata.error, "example.com has no AAAA records")
-		}),
-	)
-})
+		}
+	}),
+)

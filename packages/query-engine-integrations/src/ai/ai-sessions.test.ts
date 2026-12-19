@@ -68,111 +68,120 @@ const orgPredicateCount = (sql: string) => Str.split("OrgId = 'org_1'")(sql).len
 
 describe("aiSessionPageQuery", () => {
 	it("ranks the page on ai_trace_index alone, never on the spans", () => {
-		const { sql } = compileUnsafe(aiSessionPageQuery(), params)
+		{
+			const { sql } = compileUnsafe(aiSessionPageQuery(), params)
 
-		// The whole point of the split: this is the only read that sees the
-		// caller's window, so it must stay on the filtered projection. The moment
-		// it touches the fan-out table it costs what the single-read shape cost —
-		// 5–15s on a day, killed on a month (see the file header).
-		expect(sql).toContain("FROM ai_trace_index")
-		expect(sql).not.toContain("FROM traces")
-		expect(sql).not.toContain("FROM trace_index")
-		expect(sql).not.toContain("SpanAttributes")
-	})
-
-	it("resolves the trace's session key, then groups the traces into sessions", () => {
-		const { sql } = compileUnsafe(aiSessionPageQuery(), params)
-
-		// Per trace first, because sessionless-ness is a property of the TRACE:
-		// keyed per index row, every non-turn agent span would become its own
-		// `trace:` session. Only then is the key grouped over.
-		expect(sql).toContain("max(ai_trace_index.SessionId) AS rawSessionId")
-		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the per-trace session key the page groups by
-		expect(sql).toContain(`${sessionKey("index_traces")} AS sessionId`)
-		expect(sql).toContain("GROUP BY traceId")
-		expect(sql).toContain("GROUP BY sessionId")
-	})
-
-	it("is org-scoped, and escapes an org id carrying a quote", () => {
-		const compiled = compileUnsafe(aiSessionPageQuery(), params)
-		expect(compiled.tenantScope).toBe("single-tenant")
-		expect(orgPredicateCount(compiled.sql)).toBe(1)
-
-		expect(
-			compileUnsafe(aiSessionPageQuery(), { ...params, orgId: OrgId.make("org'evil") }).sql,
-		).toContain("OrgId = 'org\\'evil'")
-	})
-
-	it("tests every counted filter per trace, one per index column", () => {
-		const { sql } = compileUnsafe(
-			aiSessionPageQuery({
-				deploymentEnvs: ["production"],
-				models: ["gpt-5.5", "claude-sonnet-5"],
-				agentNames: ["billing-agent"],
-				toolNames: ["send_email"],
-				search: "  wrun01M0  ",
-			}),
-			params,
-		)
-		const [where, having] = Str.split("GROUP BY traceId")(sql)
-
-		// Per trace, not per row: a model sits on the chat span and a tool on the
-		// tool span, so a row predicate ANDing the two can never match. The
-		// grouping is what lets one facet's value and another's combine.
-		expect(having).toContain("countIf(ai_trace_index.DeploymentEnv IN ('production')) > 0")
-		expect(having).toContain("countIf(ai_trace_index.Model IN ('gpt-5.5', 'claude-sonnet-5')) > 0")
-		expect(having).toContain("countIf(ai_trace_index.AgentName IN ('billing-agent')) > 0")
-		expect(having).toContain("countIf(ai_trace_index.ToolName IN ('send_email')) > 0")
-		expect(having).toContain(
-			"countIf((ai_trace_index.SessionId LIKE '%wrun01M0%' OR ai_trace_index.TraceId LIKE 'wrun01M0%')) > 0",
-		)
-		expect(where).not.toContain(" IN ('")
-		expect(where).not.toContain("LIKE")
-	})
-
-	it("ranks a page off the session level alone", () => {
-		const { sql } = compileUnsafe(aiSessionRankQuery({ limit: 25, offset: 50, hasErrors: true }), params)
-		expect(sql).toContain("HAVING errorAgentSpans > 0")
-		expect(sql).toContain("ORDER BY agentStart DESC, sessionId ASC")
-		expect(sql).toContain("LIMIT 25")
-		expect(sql).toContain("OFFSET 50")
-		expect(sql).toContain(`Timestamp >= '${params.startTime}'`)
-		// Usage ranks only once every session is netted, which is the page read.
-		expect(aiSessionPageRanksOnIndex({ sortBy: "durationMs" })).toBe(true)
-		expect(aiSessionPageRanksOnIndex({ sortBy: "cost" })).toBe(false)
-		expect(aiSessionPageRanksOnIndex({ tokensMin: 1 })).toBe(false)
-		expect(() => aiSessionRankQuery({ sortBy: "cost" })).toThrow(/cannot rank on usage/)
-	})
-
-	it("reads a ranked page over the page's own bounds, its sessions alone", () => {
-		const bounds = {
-			orgId: params.orgId,
-			fanOutStart: "2026-08-19 10:00:00",
-			fanOutEnd: "2026-08-19 11:00:00",
-			endTime: "2026-08-19 10:45:00",
+			// The whole point of the split: this is the only read that sees the
+			// caller's window, so it must stay on the filtered projection. The moment
+			// it touches the fan-out table it costs what the single-read shape cost —
+			// 5–15s on a day, killed on a month (see the file header).
+			expect.soft(sql).toContain("FROM ai_trace_index")
+			expect.soft(sql).not.toContain("FROM traces")
+			expect.soft(sql).not.toContain("FROM trace_index")
+			expect.soft(sql).not.toContain("SpanAttributes")
 		}
-		const { sql } = compileUnsafe(
-			aiSessionPageQuery({
-				sessionIds: ["wrun_a", "trace:abc"],
-				limit: 25,
-				offset: 50,
-				hasErrors: true,
-			}),
-			bounds,
-		)
-		expect(sql).toContain(`Timestamp >= '${bounds.fanOutStart}'`)
-		expect(sql).toContain(`Timestamp <= '${bounds.fanOutEnd}'`)
-		// The page's last span may end past the window; none may start past it.
-		expect(sql).toContain(`Timestamp <= '${bounds.endTime}'`)
-		// Per trace and before the select list, so no other session is netted.
-		expect(sql).toContain(
-			"AND if(max(ai_trace_index.SessionId) = '', concat('trace:', ai_trace_index.TraceId), max(ai_trace_index.SessionId)) IN ('wrun_a', 'trace:abc')",
-		)
-		// Ranked, filtered and cut already; the order is still the page's.
-		expect(sql).not.toContain("LIMIT")
-		expect(sql).not.toContain("errorAgentSpans > 0")
-		expect(sql).toContain("ORDER BY agentStart DESC, sessionId ASC")
-		expect(() => aiSessionPageQuery({ sessionIds: [] })).toThrow(/needs the ranked session ids/)
+		{
+			// resolves the trace's session key, then groups the traces into sessions
+			const { sql } = compileUnsafe(aiSessionPageQuery(), params)
+
+			// Per trace first, because sessionless-ness is a property of the TRACE:
+			// keyed per index row, every non-turn agent span would become its own
+			// `trace:` session. Only then is the key grouped over.
+			expect.soft(sql).toContain("max(ai_trace_index.SessionId) AS rawSessionId")
+			// oxlint-disable-next-line test-slop/no-sql-text-pin -- the per-trace session key the page groups by
+			expect.soft(sql).toContain(`${sessionKey("index_traces")} AS sessionId`)
+			expect.soft(sql).toContain("GROUP BY traceId")
+			expect.soft(sql).toContain("GROUP BY sessionId")
+		}
+		{
+			// is org-scoped, and escapes an org id carrying a quote
+			const compiled = compileUnsafe(aiSessionPageQuery(), params)
+			expect.soft(compiled.tenantScope).toBe("single-tenant")
+			expect.soft(orgPredicateCount(compiled.sql)).toBe(1)
+
+			expect
+				.soft(compileUnsafe(aiSessionPageQuery(), { ...params, orgId: OrgId.make("org'evil") }).sql)
+				.toContain("OrgId = 'org\\'evil'")
+		}
+		{
+			// tests every counted filter per trace, one per index column
+			const { sql } = compileUnsafe(
+				aiSessionPageQuery({
+					deploymentEnvs: ["production"],
+					models: ["gpt-5.5", "claude-sonnet-5"],
+					agentNames: ["billing-agent"],
+					toolNames: ["send_email"],
+					search: "  wrun01M0  ",
+				}),
+				params,
+			)
+			const [where, having] = Str.split("GROUP BY traceId")(sql)
+
+			// Per trace, not per row: a model sits on the chat span and a tool on the
+			// tool span, so a row predicate ANDing the two can never match. The
+			// grouping is what lets one facet's value and another's combine.
+			expect.soft(having).toContain("countIf(ai_trace_index.DeploymentEnv IN ('production')) > 0")
+			expect
+				.soft(having)
+				.toContain("countIf(ai_trace_index.Model IN ('gpt-5.5', 'claude-sonnet-5')) > 0")
+			expect.soft(having).toContain("countIf(ai_trace_index.AgentName IN ('billing-agent')) > 0")
+			expect.soft(having).toContain("countIf(ai_trace_index.ToolName IN ('send_email')) > 0")
+			expect
+				.soft(having)
+				.toContain(
+					"countIf((ai_trace_index.SessionId LIKE '%wrun01M0%' OR ai_trace_index.TraceId LIKE 'wrun01M0%')) > 0",
+				)
+			expect.soft(where).not.toContain(" IN ('")
+			expect.soft(where).not.toContain("LIKE")
+		}
+		{
+			// ranks a page off the session level alone
+			const { sql } = compileUnsafe(
+				aiSessionRankQuery({ limit: 25, offset: 50, hasErrors: true }),
+				params,
+			)
+			expect(sql).toContain("HAVING errorAgentSpans > 0")
+			expect(sql).toContain("ORDER BY agentStart DESC, sessionId ASC")
+			expect(sql).toContain("LIMIT 25")
+			expect(sql).toContain("OFFSET 50")
+			expect(sql).toContain(`Timestamp >= '${params.startTime}'`)
+			// Usage ranks only once every session is netted, which is the page read.
+			expect(aiSessionPageRanksOnIndex({ sortBy: "durationMs" })).toBe(true)
+			expect(aiSessionPageRanksOnIndex({ sortBy: "cost" })).toBe(false)
+			expect(aiSessionPageRanksOnIndex({ tokensMin: 1 })).toBe(false)
+			expect(() => aiSessionRankQuery({ sortBy: "cost" })).toThrow(/cannot rank on usage/)
+		}
+		{
+			// reads a ranked page over the page's own bounds, its sessions alone
+			const bounds = {
+				orgId: params.orgId,
+				fanOutStart: "2026-08-19 10:00:00",
+				fanOutEnd: "2026-08-19 11:00:00",
+				endTime: "2026-08-19 10:45:00",
+			}
+			const { sql } = compileUnsafe(
+				aiSessionPageQuery({
+					sessionIds: ["wrun_a", "trace:abc"],
+					limit: 25,
+					offset: 50,
+					hasErrors: true,
+				}),
+				bounds,
+			)
+			expect(sql).toContain(`Timestamp >= '${bounds.fanOutStart}'`)
+			expect(sql).toContain(`Timestamp <= '${bounds.fanOutEnd}'`)
+			// The page's last span may end past the window; none may start past it.
+			expect(sql).toContain(`Timestamp <= '${bounds.endTime}'`)
+			// Per trace and before the select list, so no other session is netted.
+			expect(sql).toContain(
+				"AND if(max(ai_trace_index.SessionId) = '', concat('trace:', ai_trace_index.TraceId), max(ai_trace_index.SessionId)) IN ('wrun_a', 'trace:abc')",
+			)
+			// Ranked, filtered and cut already; the order is still the page's.
+			expect(sql).not.toContain("LIMIT")
+			expect(sql).not.toContain("errorAgentSpans > 0")
+			expect(sql).toContain("ORDER BY agentStart DESC, sessionId ASC")
+			expect(() => aiSessionPageQuery({ sessionIds: [] })).toThrow(/needs the ranked session ids/)
+		}
 	})
 
 	it("filters the ranked row with HAVING, after the session grouping", () => {
@@ -223,21 +232,20 @@ describe("aiSessionPageQuery", () => {
 	})
 })
 
-describe("idSearchPattern", () => {
-	it("strips what the list row shows around a trace session id", () => {
-		expect(idSearchPattern("trace:7f3a4b5c…")).toBe("7f3a4b5c%")
-		expect(idSearchPattern("trace:7f3a4b5c6d7e8f901234567890abcdef")).toBe(
-			"7f3a4b5c6d7e8f901234567890abcdef%",
-		)
-	})
+it("idSearchPattern", () => {
+	// strips what the list row shows around a trace session id
+	expect.soft(idSearchPattern("trace:7f3a4b5c…")).toBe("7f3a4b5c%")
+	expect
+		.soft(idSearchPattern("trace:7f3a4b5c6d7e8f901234567890abcdef"))
+		.toBe("7f3a4b5c6d7e8f901234567890abcdef%")
 
-	it("escapes LIKE syntax so a pasted id matches literally", () => {
-		expect(idSearchPattern("50%_off\\")).toBe("50\\%\\_off\\\\%")
-	})
+	// escapes LIKE syntax so a pasted id matches literally
+	expect.soft(idSearchPattern("50%_off\\")).toBe("50\\%\\_off\\\\%")
 })
 
-describe("aiSessionDetailsQuery", () => {
-	it("restricts both index reads to the page's sessions, escaping the ids", () => {
+it("aiSessionDetailsQuery", () => {
+	{
+		// restricts both index reads to the page's sessions, escaping the ids
 		const { sql } = compileUnsafe(
 			aiSessionDetailsQuery({
 				sessionIds: ["wrun_01M0CSAEW96BH2W9185XZPRPKH", "sess'evil"],
@@ -247,39 +255,38 @@ describe("aiSessionDetailsQuery", () => {
 
 		// The ids come back off the page's own rows, but they are session ids a
 		// vendor chose, so the escaping is what stands between one and the query.
-		expect(sql).toContain(
-			`${sessionKey("agent_traces")} IN ('wrun_01M0CSAEW96BH2W9185XZPRPKH', 'sess\\'evil')`,
-		)
-		expect(Str.split(`${sessionKey("agent_traces")} IN (`)(sql).length - 1).toBe(2)
-	})
-
-	it("repeats the org predicate on every level that reads a table", () => {
+		expect
+			.soft(sql)
+			.toContain(`${sessionKey("agent_traces")} IN ('wrun_01M0CSAEW96BH2W9185XZPRPKH', 'sess\\'evil')`)
+		expect.soft(Str.split(`${sessionKey("agent_traces")} IN (`)(sql).length - 1).toBe(2)
+	}
+	{
+		// repeats the org predicate on every level that reads a table
 		const { sql } = compileUnsafe(aiSessionDetailsQuery(listOpts), listParams)
 
 		// Four: the fan-out, its trace_index seek, and both reads of the AI index
 		// (one for the id set, one for the key). A subquery contributes nothing to
 		// the outer query's scope.
-		expect(orgPredicateCount(sql)).toBe(4)
-	})
-
-	it("keys a trace with no session id on the trace itself", () => {
+		expect.soft(orgPredicateCount(sql)).toBe(4)
+	}
+	{
+		// keys a trace with no session id on the trace itself
 		const { sql } = compileUnsafe(aiSessionDetailsQuery(listOpts), listParams)
 
 		// One session per sessionless trace, resolved on the per-trace level: a
 		// span of a session-bearing trace carries no session id of its own either.
-		expect(sql).toContain("max(ai_trace_index.SessionId) AS rawSessionId")
-		expect(sql).toContain("GROUP BY sessionId")
+		expect.soft(sql).toContain("max(ai_trace_index.SessionId) AS rawSessionId")
+		expect.soft(sql).toContain("GROUP BY sessionId")
 		// The guard that used to drop them. The key is never empty now, and a
 		// blank one would have swallowed every such trace into one session.
-		expect(sql).not.toContain("WHERE sessionId != ''")
-	})
+		expect.soft(sql).not.toContain("WHERE sessionId != ''")
+	}
 
-	it("refuses an empty page rather than compiling `IN ()`", () => {
-		// Not a failure the caller recovers from: `IN ()` is not SQL, and a caller
-		// holding an empty page has nothing to detail.
-		expect(() => aiSessionDetailsQuery({ sessionIds: [] })).toThrow(QueryBuilderDefect)
-		expect(() => aiSessionDetailsQuery({ sessionIds: [] })).toThrow(/needs the page's session ids/)
-	})
+	// refuses an empty page rather than compiling `IN ()`
+	// Not a failure the caller recovers from: `IN ()` is not SQL, and a caller
+	// holding an empty page has nothing to detail.
+	expect(() => aiSessionDetailsQuery({ sessionIds: [] })).toThrow(QueryBuilderDefect)
+	expect(() => aiSessionDetailsQuery({ sessionIds: [] })).toThrow(/needs the page's session ids/)
 })
 
 describe("aiSessionDetailsSlices", () => {
@@ -360,60 +367,66 @@ describe("aiSessionDistributionsQuery", () => {
 	it("reads ai_trace_index alone, once, org-scoped", () => {
 		const compiled = compileUnsafe(aiSessionDistributionsQuery(), params)
 
-		expect(compiled.sql).toContain("FROM ai_trace_index")
-		expect(compiled.sql).not.toContain("FROM trace_index")
-		expect(compiled.sql).not.toContain("FROM traces")
-		expect(Str.split("FROM ai_trace_index")(compiled.sql).length - 1).toBe(1)
-		expect(orgPredicateCount(compiled.sql)).toBe(1)
-		expect(compiled.tenantScope).toBe("single-tenant")
-		expect(compiled.sql).not.toContain("__PARAM_")
-	})
+		expect.soft(compiled.sql).toContain("FROM ai_trace_index")
+		expect.soft(compiled.sql).not.toContain("FROM trace_index")
+		expect.soft(compiled.sql).not.toContain("FROM traces")
+		expect.soft(Str.split("FROM ai_trace_index")(compiled.sql).length - 1).toBe(1)
+		expect.soft(orgPredicateCount(compiled.sql)).toBe(1)
+		expect.soft(compiled.tenantScope).toBe("single-tenant")
+		expect.soft(compiled.sql).not.toContain("__PARAM_")
 
-	it("nets the reporters once over the unfiltered window, the way the page does", () => {
+		// nets the reporters once over the unfiltered window, the way the page does
 		const { sql } = compileUnsafe(aiSessionDistributionsQuery(), params)
 		const { sums, netted, sessions, traces } = distributionLevels(sql)
 
 		// One netting pass for all three usage measures: five grouped passes, or
 		// a netting per measure, would multiply the cost of the page's slowest part.
-		expect(
-			Str.split("arrayMap((r, own, tokenAncestor, costAncestor, parent) -> tuple(")(sql).length - 1,
-		).toBe(1)
-		expect(netted).toContain("AS netted")
-		expect(sums).toMatch(/AS llmCalls,/)
-		expect(sums).toMatch(/AS totalTokens,/)
-		expect(sums).toMatch(/AS cost\b/)
-		expect(sessions).toContain(`${sessionKey("index_traces")} AS sessionId`)
-		expect(sql).toContain("GROUP BY sessionId")
+		expect
+			.soft(
+				Str.split("arrayMap((r, own, tokenAncestor, costAncestor, parent) -> tuple(")(sql).length - 1,
+			)
+			.toBe(1)
+		expect.soft(netted).toContain("AS netted")
+		expect.soft(sums).toMatch(/AS llmCalls,/)
+		expect.soft(sums).toMatch(/AS totalTokens,/)
+		expect.soft(sums).toMatch(/AS cost\b/)
+		expect.soft(sessions).toContain(`${sessionKey("index_traces")} AS sessionId`)
+		expect.soft(sql).toContain("GROUP BY sessionId")
 		// No range, sort or page: every session in the window is placed.
-		expect(Str.split("HAVING ")(sql).length - 1).toBe(1)
-		expect(traces).toContain(
-			"HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0",
-		)
-		expect(sql).not.toContain("LIMIT")
-		expect(sql).not.toContain("ORDER BY")
-		expect(traces).toContain(`Timestamp >= '${params.startTime}'`)
-		expect(traces).toContain(`Timestamp <= '${params.endTime}'`)
+		expect.soft(Str.split("HAVING ")(sql).length - 1).toBe(1)
+		expect
+			.soft(traces)
+			.toContain(
+				"HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0",
+			)
+		expect.soft(sql).not.toContain("LIMIT")
+		expect.soft(sql).not.toContain("ORDER BY")
+		expect.soft(traces).toContain(`Timestamp >= '${params.startTime}'`)
+		expect.soft(traces).toContain(`Timestamp <= '${params.endTime}'`)
 	})
 })
 
-describe("aiSessionSpansQuery", () => {
-	it("repeats the org predicate on every level that reads a table", () => {
+it("aiSessionSpansQuery", () => {
+	{
+		// repeats the org predicate on every level that reads a table
 		const { sql } = compileUnsafe(aiSessionSpansQuery(), spanParams)
 
 		// The spans read, its trace_index seek, and the session-id detection.
-		expect(orgPredicateCount(sql)).toBe(3)
-	})
-
-	it("substitutes and escapes the sessionId param", () => {
+		expect.soft(orgPredicateCount(sql)).toBe(3)
+	}
+	{
+		// substitutes and escapes the sessionId param
 		const { sql } = compileUnsafe(aiSessionSpansQuery(), spanParams)
-		expect(sql).toContain("SpanAttributes['maple_ai.session.id'] = 'wrun_01M0CSAEW96BH2W9185XZPRPKH'")
+		expect
+			.soft(sql)
+			.toContain("SpanAttributes['maple_ai.session.id'] = 'wrun_01M0CSAEW96BH2W9185XZPRPKH'")
 
 		const escaped = compileUnsafe(aiSessionSpansQuery(), {
 			...spanParams,
 			sessionId: "sess'evil",
 		})
-		expect(escaped.sql).toContain("SpanAttributes['maple_ai.session.id'] = 'sess\\'evil'")
-	})
+		expect.soft(escaped.sql).toContain("SpanAttributes['maple_ai.session.id'] = 'sess\\'evil'")
+	}
 })
 
 describe("aiSessionWindowQuery", () => {
@@ -444,21 +457,20 @@ describe("aiTraceWindowQuery", () => {
 
 		// The trace_index seek is what bounds this, as the mapValues bloom index
 		// bounds the session-id form.
-		expect(sql).toContain("FROM traces")
-		expect(sql).toMatch(
-			/FROM trace_index\s+WHERE trace_index\.OrgId = 'org_1'\s+AND trace_index\.TraceId = '/,
-		)
-		expect(sql).toContain(`TraceId = '${TRACE_ID}'`)
-		expect(sql).not.toContain("SpanAttributes")
-		expect(sql).not.toContain("Timestamp >=")
-		expect(sql).not.toContain("Timestamp <=")
-	})
+		expect.soft(sql).toContain("FROM traces")
+		expect
+			.soft(sql)
+			.toMatch(/FROM trace_index\s+WHERE trace_index\.OrgId = 'org_1'\s+AND trace_index\.TraceId = '/)
+		expect.soft(sql).toContain(`TraceId = '${TRACE_ID}'`)
+		expect.soft(sql).not.toContain("SpanAttributes")
+		expect.soft(sql).not.toContain("Timestamp >=")
+		expect.soft(sql).not.toContain("Timestamp <=")
 
-	it("is org-scoped, and escapes the trace id", () => {
+		// is org-scoped, and escapes the trace id
 		const compiled = compileUnsafe(aiTraceWindowQuery(), traceWindowParams)
-		expect(compiled.tenantScope).toBe("single-tenant")
+		expect.soft(compiled.tenantScope).toBe("single-tenant")
 		// The `traces` read and its trace_index seek.
-		expect(orgPredicateCount(compiled.sql)).toBe(2)
+		expect.soft(orgPredicateCount(compiled.sql)).toBe(2)
 
 		// The route only ever passes 32 hex characters, but the compiled SQL is
 		// where that stops being the only thing between a forged id and the query.
@@ -466,25 +478,26 @@ describe("aiTraceWindowQuery", () => {
 			...traceWindowParams,
 			traceId: "trace'evil",
 		})
-		expect(escaped.sql).toContain("TraceId = 'trace\\'evil'")
+		expect.soft(escaped.sql).toContain("TraceId = 'trace\\'evil'")
 	})
 })
 
-describe("aiTraceSpansQuery", () => {
-	it("is org-scoped on the spans read and its seek, and escapes the trace id", () => {
+it("aiTraceSpansQuery", () => {
+	{
+		// is org-scoped on the spans read and its seek, and escapes the trace id
 		const compiled = compileUnsafe(aiTraceSpansQuery(), traceParams)
-		expect(compiled.tenantScope).toBe("single-tenant")
+		expect.soft(compiled.tenantScope).toBe("single-tenant")
 		// The spans read and its trace_index seek.
-		expect(orgPredicateCount(compiled.sql)).toBe(2)
+		expect.soft(orgPredicateCount(compiled.sql)).toBe(2)
 
 		const escaped = compileUnsafe(aiTraceSpansQuery(), {
 			...traceParams,
 			traceId: "trace'evil",
 		})
-		expect(escaped.sql).toContain("TraceId = 'trace\\'evil'")
-	})
-
-	it("decodes through the same row schema as the session form", () => {
+		expect.soft(escaped.sql).toContain("TraceId = 'trace\\'evil'")
+	}
+	{
+		// decodes through the same row schema as the session form
 		const compiled = compileUnsafe(aiTraceSpansQuery(), traceParams, {
 			rowSchema: aiSessionSpansRowSchema,
 		})
@@ -506,23 +519,24 @@ describe("aiTraceSpansQuery", () => {
 			},
 		])
 
-		expect(row?.durationMs).toBe(250)
-		expect(row?.spanAttributes).toEqual({ "maple_ai.vendor.id": "llamaindex" })
-	})
+		expect.soft(row?.durationMs).toBe(250)
+		expect.soft(row?.spanAttributes).toEqual({ "maple_ai.vendor.id": "llamaindex" })
+	}
 })
 
-describe("aiSessionSpansQuery — scope and cursor", () => {
-	it("keeps the agent spans alone under the ai scope, and the app's alone under app", () => {
+it("aiSessionSpansQuery — scope and cursor", () => {
+	{
+		// keeps the agent spans alone under the ai scope, and the app's alone under app
 		const ai = compileUnsafe(aiSessionSpansQuery({ scope: "ai" }), spanParams).sql
 		const app = compileUnsafe(aiSessionSpansQuery({ scope: "app" }), spanParams).sql
 		const all = compileUnsafe(aiSessionSpansQuery(), spanParams).sql
 
-		expect(ai).toContain("AND traces.SpanAttributes['maple_ai.vendor.id'] != ''")
-		expect(app).toContain("AND traces.SpanAttributes['maple_ai.vendor.id'] = ''")
-		expect(all).not.toContain("AND SpanAttributes['maple_ai.vendor.id']")
-	})
-
-	it("resumes strictly after the cursor in the page order", () => {
+		expect.soft(ai).toContain("AND traces.SpanAttributes['maple_ai.vendor.id'] != ''")
+		expect.soft(app).toContain("AND traces.SpanAttributes['maple_ai.vendor.id'] = ''")
+		expect.soft(all).not.toContain("AND SpanAttributes['maple_ai.vendor.id']")
+	}
+	{
+		// resumes strictly after the cursor in the page order
 		const { sql } = compileUnsafe(
 			aiSessionSpansQuery({ after: { timestamp: "2026-08-19 10:00:00.123456789", spanId: "aa11" } }),
 			spanParams,
@@ -530,19 +544,21 @@ describe("aiSessionSpansQuery — scope and cursor", () => {
 
 		// Same pair, same direction as the ORDER BY — the tuple comparison
 		// spelled out, since the tie-breaker only applies at an equal timestamp.
-		expect(sql).toContain(
-			"(traces.Timestamp > '2026-08-19 10:00:00.123456789' OR (traces.Timestamp = '2026-08-19 10:00:00.123456789' AND traces.SpanId > 'aa11'))",
-		)
-		expect(sql).toContain("ORDER BY timestamp ASC, spanId ASC")
-	})
-
-	it("escapes a cursor span id carrying a quote", () => {
+		expect
+			.soft(sql)
+			.toContain(
+				"(traces.Timestamp > '2026-08-19 10:00:00.123456789' OR (traces.Timestamp = '2026-08-19 10:00:00.123456789' AND traces.SpanId > 'aa11'))",
+			)
+		expect.soft(sql).toContain("ORDER BY timestamp ASC, spanId ASC")
+	}
+	{
+		// escapes a cursor span id carrying a quote
 		const { sql } = compileUnsafe(
 			aiSessionSpansQuery({ after: { timestamp: "2026-08-19 10:00:00.000000000", spanId: "a'b" } }),
 			spanParams,
 		)
-		expect(sql).toContain("SpanId > 'a\\'b'")
-	})
+		expect.soft(sql).toContain("SpanId > 'a\\'b'")
+	}
 })
 
 describe("aiSessionSummaryQuery", () => {

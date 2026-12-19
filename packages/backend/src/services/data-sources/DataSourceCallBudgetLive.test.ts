@@ -65,39 +65,46 @@ const budgetWith = (
 ) => DataSourceCallBudgetLive.pipe(Layer.provide(Layer.merge(limit, envLayer)))
 
 describe("DataSourceCallBudgetLive", () => {
-	it.effect("takes one unit per call and refuses once the binding says no", () => {
-		const { seen, layer } = binding(5)
-		return Effect.gen(function* () {
-			const budget = yield* DataSourceCallBudget
-			yield* budget.spend(SOURCE, 3)
-			const error = yield* Effect.flip(budget.spend(SOURCE, 3))
-			expect(error).toMatchObject({ _tag: "@maple/data-sources/RateLimited", retryAfterSeconds: 10 })
-			expect(seen).toHaveLength(6)
-			expect(new Set(seen)).toEqual(new Set([`test:ds:${SOURCE.id}`]))
-		}).pipe(Effect.provide(budgetWith(layer)))
-	})
-
-	it.effect("caps the queries sent to one SQL source, each source on its own count", () => {
-		const { seen, layer } = sqlBinding(2)
-		return Effect.gen(function* () {
-			const budget = yield* DataSourceCallBudget
-			yield* budget.spend(SQL_SOURCE, 1)
-			yield* budget.spend(SQL_SOURCE, 1)
-			const error = yield* Effect.flip(budget.spend(SQL_SOURCE, 1))
-			expect(error).toMatchObject({
-				_tag: "@maple/data-sources/RateLimited",
-				retryAfterSeconds: 60,
-				limitedBy: "maple",
-			})
-			expect(error.message).toContain("Maple's own limit")
-			// Another source is not held to the first one's count.
-			yield* budget.spend(OTHER_SQL_SOURCE, 1)
-			expect(seen).toEqual([
-				...Arr.replicate(`test:ds:${SQL_SOURCE.id}`, 3),
-				`test:ds:${OTHER_SQL_SOURCE.id}`,
-			])
-		}).pipe(Effect.provide(budgetWith(layer)))
-	})
+	it.effect("takes one unit per call and refuses once the binding says no", () =>
+		Effect.gen(function* () {
+			{
+				const { seen, layer } = binding(5)
+				yield* Effect.gen(function* () {
+					const budget = yield* DataSourceCallBudget
+					yield* budget.spend(SOURCE, 3)
+					const error = yield* Effect.flip(budget.spend(SOURCE, 3))
+					expect(error).toMatchObject({
+						_tag: "@maple/data-sources/RateLimited",
+						retryAfterSeconds: 10,
+					})
+					expect(seen).toHaveLength(6)
+					expect(new Set(seen)).toEqual(new Set([`test:ds:${SOURCE.id}`]))
+				}).pipe(Effect.provide(budgetWith(layer)))
+			}
+			{
+				// caps the queries sent to one SQL source, each source on its own count
+				const { seen, layer } = sqlBinding(2)
+				yield* Effect.gen(function* () {
+					const budget = yield* DataSourceCallBudget
+					yield* budget.spend(SQL_SOURCE, 1)
+					yield* budget.spend(SQL_SOURCE, 1)
+					const error = yield* Effect.flip(budget.spend(SQL_SOURCE, 1))
+					expect(error).toMatchObject({
+						_tag: "@maple/data-sources/RateLimited",
+						retryAfterSeconds: 60,
+						limitedBy: "maple",
+					})
+					expect(error.message).toContain("Maple's own limit")
+					// Another source is not held to the first one's count.
+					yield* budget.spend(OTHER_SQL_SOURCE, 1)
+					expect(seen).toEqual([
+						...Arr.replicate(`test:ds:${SQL_SOURCE.id}`, 3),
+						`test:ds:${OTHER_SQL_SOURCE.id}`,
+					])
+				}).pipe(Effect.provide(budgetWith(layer)))
+			}
+		}),
+	)
 
 	it.effect("lets SQL queries through without the binding, as it does API calls", () =>
 		Effect.gen(function* () {

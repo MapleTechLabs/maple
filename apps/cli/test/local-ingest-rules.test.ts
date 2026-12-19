@@ -38,201 +38,213 @@ const str = (key: string, value: string) => ({ key, value: { stringValue: value 
 
 describe("local ingest rules", () => {
 	it("drops and redacts logs before they are encoded, keeping untouched values as sent", () => {
-		const request = {
-			resourceLogs: [
-				{
-					resource: { attributes: [str("service.name", "api")] },
-					scopeLogs: [
-						{
-							logRecords: [
-								{ severityNumber: 5, body: { stringValue: "debug noise" }, attributes: [] },
-								{
-									severityNumber: 9,
-									body: { stringValue: "login a@b.co" },
-									attributes: [
-										str("user.password", "hunter2"),
-										{ key: "ratio", value: { doubleValue: 2 } },
-									],
-								},
-							],
-						},
-					],
-				},
-			],
-		}
-		expect(applyLocalIngestRules("logs", request, rules.compiled)).toEqual({
-			dropped: 1,
-			redactedValues: 2,
-		})
-		const [batch] = encodeLogs(request)
-		expect(batch?.rowCount).toBe(1)
-		expect(batch?.ndjson).toContain("login [REDACTED:email]")
-		expect(batch?.ndjson).not.toContain("hunter2")
-		expect(request.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]?.attributes[1]).toEqual({
-			key: "ratio",
-			value: { doubleValue: 2 },
-		})
-	})
-
-	it("parses log bodies into attributes, severity and time before encoding", () => {
-		const parse = parseLocalIngestRules(
-			JSON.stringify([
-				{
-					name: "JSON logs",
-					signals: ["logs"],
-					conditions: [],
-					action: {
-						_tag: "parse",
-						steps: [
-							{ _tag: "json", source: "body" },
-							{ _tag: "severity", source: "attribute", key: "level" },
-							{ _tag: "timestamp", source: "attribute", key: "ts", format: "unix_ms" },
+		{
+			const request = {
+				resourceLogs: [
+					{
+						resource: { attributes: [str("service.name", "api")] },
+						scopeLogs: [
+							{
+								logRecords: [
+									{
+										severityNumber: 5,
+										body: { stringValue: "debug noise" },
+										attributes: [],
+									},
+									{
+										severityNumber: 9,
+										body: { stringValue: "login a@b.co" },
+										attributes: [
+											str("user.password", "hunter2"),
+											{ key: "ratio", value: { doubleValue: 2 } },
+										],
+									},
+								],
+							},
 						],
 					},
-				},
-			]),
-		)
-		const log = {
-			severityNumber: 9,
-			severityText: "INFO",
-			timeUnixNano: "1",
-			body: { stringValue: '{"level":"error","ts":1700000000123,"order":{"id":42}}' },
-			attributes: [],
+				],
+			}
+			expect(applyLocalIngestRules("logs", request, rules.compiled)).toEqual({
+				dropped: 1,
+				redactedValues: 2,
+			})
+			const [batch] = encodeLogs(request)
+			expect(batch?.rowCount).toBe(1)
+			expect(batch?.ndjson).toContain("login [REDACTED:email]")
+			expect(batch?.ndjson).not.toContain("hunter2")
+			expect(request.resourceLogs[0]?.scopeLogs[0]?.logRecords[0]?.attributes[1]).toEqual({
+				key: "ratio",
+				value: { doubleValue: 2 },
+			})
 		}
-		const request = {
-			resourceLogs: [
-				{
-					resource: { attributes: [str("service.name", "api")] },
-					scopeLogs: [{ logRecords: [log] }],
-				},
-			],
-		}
-		applyLocalIngestRules("logs", request, parse.compiled)
-		expect(log).toMatchObject({
-			severityNumber: 17,
-			severityText: "ERROR",
-			timeUnixNano: "1700000000123000000",
-			attributes: [
-				{ key: "level", value: { stringValue: "error" } },
-				{ key: "order.id", value: { intValue: "42" } },
-				{ key: "ts", value: { intValue: "1700000000123" } },
-			],
-		})
-		expect(encodeLogs(request)[0]?.ndjson).toContain('"order.id":"42"')
-	})
-
-	it("lets a rule remove or mask a log record's event name, and hands the rest back untouched", () => {
-		const eventNameRule = (keys: ReadonlyArray<string>, method: "remove" | "mask") =>
-			parseLocalIngestRules(
+		{
+			// parses log bodies into attributes, severity and time before encoding
+			const parse = parseLocalIngestRules(
 				JSON.stringify([
 					{
+						name: "JSON logs",
 						signals: ["logs"],
 						conditions: [],
 						action: {
-							_tag: "redact",
-							keys,
-							detectors: [],
-							patterns: [],
-							scopes: ["attributes"],
-							method,
+							_tag: "parse",
+							steps: [
+								{ _tag: "json", source: "body" },
+								{ _tag: "severity", source: "attribute", key: "level" },
+								{ _tag: "timestamp", source: "attribute", key: "ts", format: "unix_ms" },
+							],
 						},
 					},
 				]),
-			).compiled
-		const ruled = (
-			compiled: ReturnType<typeof eventNameRule>,
-			attributes: Array<ReturnType<typeof str>> = [str("k", "v")],
-		) => {
+			)
 			const log = {
-				timeUnixNano: "1700000000000000000",
-				eventName: "gen_ai.evaluation.result",
-				attributes,
+				severityNumber: 9,
+				severityText: "INFO",
+				timeUnixNano: "1",
+				body: { stringValue: '{"level":"error","ts":1700000000123,"order":{"id":42}}' },
+				attributes: [],
 			}
-			const request = { resourceLogs: [{ scopeLogs: [{ logRecords: [log] }] }] }
-			applyLocalIngestRules("logs", request, compiled)
-			const [batch] = encodeLogs(request)
-			const row = JSON.parse(Str.split("\n")(batch?.ndjson ?? "")[0] ?? "{}")
-			return { eventName: log.eventName, attributes: log.attributes, logAttributes: row.log_attributes }
+			const request = {
+				resourceLogs: [
+					{
+						resource: { attributes: [str("service.name", "api")] },
+						scopeLogs: [{ logRecords: [log] }],
+					},
+				],
+			}
+			applyLocalIngestRules("logs", request, parse.compiled)
+			expect(log).toMatchObject({
+				severityNumber: 17,
+				severityText: "ERROR",
+				timeUnixNano: "1700000000123000000",
+				attributes: [
+					{ key: "level", value: { stringValue: "error" } },
+					{ key: "order.id", value: { intValue: "42" } },
+					{ key: "ts", value: { intValue: "1700000000123" } },
+				],
+			})
+			expect(encodeLogs(request)[0]?.ndjson).toContain('"order.id":"42"')
 		}
-		// What a Remove rule took off, listed by key (Maple's redaction convention).
-		const removedNote = (key: string) => ({
-			key: "maple.redacted.keys",
-			value: { arrayValue: { values: [{ stringValue: key }] } },
-		})
-		// Removed: gone from the record, so neither the row nor the eventing projection sees it.
-		expect(ruled(eventNameRule(["event.name"], "remove"))).toEqual({
-			eventName: undefined,
-			attributes: [str("k", "v"), removedNote("event.name")],
-			logAttributes: { k: "v", "maple.redacted.keys": '["event.name"]' },
-		})
-		// Untouched by the rule: the record keeps its eventName and its attributes as sent.
-		expect(ruled(eventNameRule(["k"], "remove"))).toEqual({
-			eventName: "gen_ai.evaluation.result",
-			attributes: [removedNote("k")],
-			logAttributes: { "event.name": "gen_ai.evaluation.result", "maple.redacted.keys": '["k"]' },
-		})
-		// Masked: the masked value is the record's eventName from here on.
-		const masked = ruled(eventNameRule(["event.name"], "mask"))
-		expect(masked.eventName).not.toBe("gen_ai.evaluation.result")
-		expect(masked.logAttributes).toEqual({ k: "v", "event.name": masked.eventName })
-		// A record with its own event.name too: masking that redacts eventName as well, and a rule
-		// that leaves it alone leaves eventName as sent.
-		const own = [str("event.name", "own.name")]
-		const ownMasked = ruled(eventNameRule(["event.name"], "mask"), own)
-		expect([
-			ownMasked.eventName === "gen_ai.evaluation.result",
-			ownMasked.eventName === "own.name",
-		]).toEqual([false, false])
-		expect(ownMasked.logAttributes).toEqual({ "event.name": ownMasked.eventName })
-		expect(ruled(eventNameRule(["k"], "remove"), [str("event.name", "own.name")]).eventName).toBe(
-			"gen_ai.evaluation.result",
-		)
 	})
 
-	it("removes a resource whose every record was dropped", () => {
-		const request = {
-			resourceLogs: [
-				{
-					resource: { attributes: [str("service.name", "api")] },
-					scopeLogs: [{ logRecords: [{ severityText: "DEBUG", body: { stringValue: "x" } }] }],
-				},
-			],
-		}
-		applyLocalIngestRules("logs", request, rules.compiled)
-		expect(request.resourceLogs).toEqual([])
-	})
-
-	it("redacts span attributes and event attributes it is scoped to", () => {
-		const request = {
-			resourceSpans: [
-				{
-					resource: { attributes: [str("service.name", "api")] },
-					scopeSpans: [
+	it("lets a rule remove or mask a log record's event name, and hands the rest back untouched", () => {
+		{
+			const eventNameRule = (keys: ReadonlyArray<string>, method: "remove" | "mask") =>
+				parseLocalIngestRules(
+					JSON.stringify([
 						{
-							spans: [
-								{
-									traceId: "0af7651916cd43dd8448eb211c80319c",
-									spanId: "b7ad6b7169203331",
-									name: "GET /users",
-									attributes: [str("enduser.email", "a@b.co")],
-									events: [
-										{
-											name: "exception",
-											attributes: [str("exception.message", "no a@b.co")],
-										},
-									],
-								},
-							],
+							signals: ["logs"],
+							conditions: [],
+							action: {
+								_tag: "redact",
+								keys,
+								detectors: [],
+								patterns: [],
+								scopes: ["attributes"],
+								method,
+							},
 						},
-					],
-				},
-			],
+					]),
+				).compiled
+			const ruled = (
+				compiled: ReturnType<typeof eventNameRule>,
+				attributes: Array<ReturnType<typeof str>> = [str("k", "v")],
+			) => {
+				const log = {
+					timeUnixNano: "1700000000000000000",
+					eventName: "gen_ai.evaluation.result",
+					attributes,
+				}
+				const request = { resourceLogs: [{ scopeLogs: [{ logRecords: [log] }] }] }
+				applyLocalIngestRules("logs", request, compiled)
+				const [batch] = encodeLogs(request)
+				const row = JSON.parse(Str.split("\n")(batch?.ndjson ?? "")[0] ?? "{}")
+				return {
+					eventName: log.eventName,
+					attributes: log.attributes,
+					logAttributes: row.log_attributes,
+				}
+			}
+			// What a Remove rule took off, listed by key (Maple's redaction convention).
+			const removedNote = (key: string) => ({
+				key: "maple.redacted.keys",
+				value: { arrayValue: { values: [{ stringValue: key }] } },
+			})
+			// Removed: gone from the record, so neither the row nor the eventing projection sees it.
+			expect(ruled(eventNameRule(["event.name"], "remove"))).toEqual({
+				eventName: undefined,
+				attributes: [str("k", "v"), removedNote("event.name")],
+				logAttributes: { k: "v", "maple.redacted.keys": '["event.name"]' },
+			})
+			// Untouched by the rule: the record keeps its eventName and its attributes as sent.
+			expect(ruled(eventNameRule(["k"], "remove"))).toEqual({
+				eventName: "gen_ai.evaluation.result",
+				attributes: [removedNote("k")],
+				logAttributes: { "event.name": "gen_ai.evaluation.result", "maple.redacted.keys": '["k"]' },
+			})
+			// Masked: the masked value is the record's eventName from here on.
+			const masked = ruled(eventNameRule(["event.name"], "mask"))
+			expect(masked.eventName).not.toBe("gen_ai.evaluation.result")
+			expect(masked.logAttributes).toEqual({ k: "v", "event.name": masked.eventName })
+			// A record with its own event.name too: masking that redacts eventName as well, and a rule
+			// that leaves it alone leaves eventName as sent.
+			const own = [str("event.name", "own.name")]
+			const ownMasked = ruled(eventNameRule(["event.name"], "mask"), own)
+			expect([
+				ownMasked.eventName === "gen_ai.evaluation.result",
+				ownMasked.eventName === "own.name",
+			]).toEqual([false, false])
+			expect(ownMasked.logAttributes).toEqual({ "event.name": ownMasked.eventName })
+			expect(ruled(eventNameRule(["k"], "remove"), [str("event.name", "own.name")]).eventName).toBe(
+				"gen_ai.evaluation.result",
+			)
 		}
-		applyLocalIngestRules("traces", request, rules.compiled)
-		const ndjson = encodeTraces(request)[0]?.ndjson ?? ""
-		expect(ndjson).toContain("[REDACTED:email]")
-		// Events are not in this rule's scopes.
-		expect(ndjson).toContain("no a@b.co")
+		{
+			// removes a resource whose every record was dropped
+			const request = {
+				resourceLogs: [
+					{
+						resource: { attributes: [str("service.name", "api")] },
+						scopeLogs: [{ logRecords: [{ severityText: "DEBUG", body: { stringValue: "x" } }] }],
+					},
+				],
+			}
+			applyLocalIngestRules("logs", request, rules.compiled)
+			expect(request.resourceLogs).toEqual([])
+		}
+		{
+			// redacts span attributes and event attributes it is scoped to
+			const request = {
+				resourceSpans: [
+					{
+						resource: { attributes: [str("service.name", "api")] },
+						scopeSpans: [
+							{
+								spans: [
+									{
+										traceId: "0af7651916cd43dd8448eb211c80319c",
+										spanId: "b7ad6b7169203331",
+										name: "GET /users",
+										attributes: [str("enduser.email", "a@b.co")],
+										events: [
+											{
+												name: "exception",
+												attributes: [str("exception.message", "no a@b.co")],
+											},
+										],
+									},
+								],
+							},
+						],
+					},
+				],
+			}
+			applyLocalIngestRules("traces", request, rules.compiled)
+			const ndjson = encodeTraces(request)[0]?.ndjson ?? ""
+			expect(ndjson).toContain("[REDACTED:email]")
+			// Events are not in this rule's scopes.
+			expect(ndjson).toContain("no a@b.co")
+		}
 	})
 
 	it("redacts span event attributes when a rule is scoped to events", () => {
@@ -279,9 +291,8 @@ describe("local ingest rules", () => {
 		const span = request.resourceSpans[0]?.scopeSpans[0]?.spans[0]
 		expect(span?.events[0]?.attributes).toEqual([str("exception.message", "no [REDACTED:email]")])
 		expect(span?.attributes).toEqual([str("enduser.email", "a@b.co")])
-	})
 
-	it("names invalid rules and keeps the valid ones", () => {
+		// names invalid rules and keeps the valid ones
 		const parsed = parseLocalIngestRules(
 			JSON.stringify([
 				{ name: "Bad", signals: ["logs"], conditions: [], action: { _tag: "drop", keepPercent: 0 } },
@@ -395,9 +406,8 @@ describe("local ingest rules", () => {
 			str("host.name", "[REDACTED]"),
 			str("user.email", "[REDACTED]"),
 		])
-	})
 
-	it("redacts metric exemplars and span status messages under the attributes scope", () => {
+		// redacts metric exemplars and span status messages under the attributes scope
 		const metrics = {
 			resourceMetrics: [
 				{

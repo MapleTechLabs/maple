@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend/platform/Env"
@@ -27,8 +27,7 @@ import { compiledQueryOf } from "@maple/query-engine/execution"
  * than failing the view that asked.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_signals_e2e")
 const USER = Schema.decodeSync(UserId)("user_signals_e2e")
@@ -65,7 +64,7 @@ const unavailableWarehouse: WarehouseQueryServiceApi = makeWarehouseServiceStub(
 })
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouse)
 
@@ -128,8 +127,9 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi) => {
 	}
 }
 
-describe("GET /v2/instrumentation/signals", () => {
-	it("reports a signal the org is sending as present, with its window", async () => {
+it("GET /v2/instrumentation/signals", async () => {
+	{
+		// reports a signal the org is sending as present, with its window
 		const harness = makeHarness(
 			warehouseStub([
 				{
@@ -160,9 +160,9 @@ describe("GET /v2/instrumentation/signals", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("always returns every signal, reporting the unsent ones as absent", async () => {
+	}
+	{
+		// always returns every signal, reporting the unsent ones as absent
 		const harness = makeHarness(
 			warehouseStub([
 				{
@@ -191,9 +191,9 @@ describe("GET /v2/instrumentation/signals", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("treats a zero-count row as absent rather than present", async () => {
+	}
+	{
+		// treats a zero-count row as absent rather than present
 		const harness = makeHarness(
 			warehouseStub([
 				{
@@ -213,9 +213,9 @@ describe("GET /v2/instrumentation/signals", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("degrades to unknown on a warehouse outage instead of failing the caller", async () => {
+	}
+	{
+		// degrades to unknown on a warehouse outage instead of failing the caller
 		const harness = makeHarness(unavailableWarehouse)
 		try {
 			const key = await harness.bootstrapKey()
@@ -230,9 +230,9 @@ describe("GET /v2/instrumentation/signals", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("requires authentication", async () => {
+	}
+	{
+		// requires authentication
 		const harness = makeHarness(warehouseStub([]))
 		try {
 			const { status } = await harness.request()
@@ -240,5 +240,5 @@ describe("GET /v2/instrumentation/signals", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

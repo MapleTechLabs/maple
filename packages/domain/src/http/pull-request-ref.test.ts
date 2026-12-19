@@ -13,17 +13,16 @@ describe("parsePullRequestUrl", () => {
 	})
 })
 
-describe("extractIssueIdsFromText", () => {
-	it("finds an issue named by explicit token", () => {
-		expect(extractIssueIdsFromText(`closes maple-issue:${ISSUE}`, APP)).toEqual([ISSUE])
-	})
+it("extractIssueIdsFromText", () => {
+	// finds an issue named by explicit token
+	expect.soft(extractIssueIdsFromText(`closes maple-issue:${ISSUE}`, APP)).toEqual([ISSUE])
 
-	it("does not treat a bare issue number as a Maple reference", () => {
-		// The whole reason `Fixes #123` is unsupported: it names a GitHub issue.
-		expect(extractIssueIdsFromText("Fixes #123\nCloses #456", APP)).toEqual([])
-	})
+	// does not treat a bare issue number as a Maple reference
+	// The whole reason `Fixes #123` is unsupported: it names a GitHub issue.
+	expect.soft(extractIssueIdsFromText("Fixes #123\nCloses #456", APP)).toEqual([])
 
-	it("deduplicates an issue referenced both ways and in both cases", () => {
+	{
+		// deduplicates an issue referenced both ways and in both cases
 		const body = Arr.join(
 			[
 				`${APP}/errors/issues/${ISSUE}`,
@@ -32,15 +31,14 @@ describe("extractIssueIdsFromText", () => {
 			],
 			"\n",
 		)
-		expect(extractIssueIdsFromText(body, APP)).toEqual([ISSUE])
-	})
-
-	it("stops the URL match at surrounding markdown punctuation", () => {
+		expect.soft(extractIssueIdsFromText(body, APP)).toEqual([ISSUE])
+	}
+	{
+		// stops the URL match at surrounding markdown punctuation
 		const body = `Fixes [the bug](${APP}/errors/issues/${ISSUE}).`
-		expect(extractIssueIdsFromText(body, APP)).toEqual([ISSUE])
-	})
+		expect.soft(extractIssueIdsFromText(body, APP)).toEqual([ISSUE])
+	}
 
-	it("still finds the token form when the app base URL is unusable", () => {
-		expect(extractIssueIdsFromText(`maple-issue:${ISSUE}`, "not-a-url")).toEqual([ISSUE])
-	})
+	// still finds the token form when the app base URL is unusable
+	expect.soft(extractIssueIdsFromText(`maple-issue:${ISSUE}`, "not-a-url")).toEqual([ISSUE])
 })

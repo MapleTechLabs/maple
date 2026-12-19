@@ -78,23 +78,19 @@ const snapshot = (overrides: Partial<StatusPageSnapshot> = {}): StatusPageSnapsh
 	...overrides,
 })
 
-describe("statusPageOrgKey", () => {
+it("statusPageOrgKey", async () => {
 	// `printf %s <id> | shasum -a 256`, first 12 hex digits: hosted addresses must never move.
-	it("derives stable keys from organization IDs", async () => {
-		for (const [orgId, key] of [
-			["org_2abcDEF123", "18cf636952b0"],
-			["org_é", "448e40b16da8"],
-			["", "e3b0c44298fc"],
-		] as const) {
-			expect(await Effect.runPromise(statusPageOrgKey(orgId)), String(orgId)).toBe(key)
-		}
-	})
+	// derives stable keys from organization IDs
+	for (const [orgId, key] of [
+		["org_2abcDEF123", "18cf636952b0"],
+		["org_é", "448e40b16da8"],
+		["", "e3b0c44298fc"],
+	] as const) {
+		expect(await Effect.runPromise(statusPageOrgKey(orgId)), String(orgId)).toBe(key)
+	}
 
-	it("prefixes the slug with the org key", async () => {
-		expect(await Effect.runPromise(statusPageAddress("org_2abcDEF123", "status"))).toBe(
-			"18cf636952b0/status",
-		)
-	})
+	// prefixes the slug with the org key
+	expect(await Effect.runPromise(statusPageAddress("org_2abcDEF123", "status"))).toBe("18cf636952b0/status")
 })
 
 describe("isStatusPageImageDataUrl", () => {
@@ -151,26 +147,26 @@ describe("bars", () => {
 			["downtime during maintenance", bar(1000, 300, 300), "maintenance", "maintenance"],
 			["maintenance on a day without checks", bar(0, 0, 0), "maintenance", "maintenance"],
 		] as const) {
-			expect(classifyDay(day, incident), label).toBe(expected)
+			expect.soft(classifyDay(day, incident), label).toBe(expected)
 		}
-	})
 
-	it("reports uptime as the share of checks that neither failed nor ran while down", () => {
-		expect(
-			uptimePercent([
-				{ day: "2026-10-27", checks: 100, failures: 0, downChecks: 0 },
-				{ day: "2026-10-28", checks: 100, failures: 2, downChecks: 1 },
-			]),
-		).toBe(99)
+		// reports uptime as the share of checks that neither failed nor ran while down
+		expect
+			.soft(
+				uptimePercent([
+					{ day: "2026-10-27", checks: 100, failures: 0, downChecks: 0 },
+					{ day: "2026-10-28", checks: 100, failures: 2, downChecks: 1 },
+				]),
+			)
+			.toBe(99)
 		// A passing check taken while the monitor recovers still counts against the day.
-		expect(uptimePercent([{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 4 }])).toBe(96)
-		expect(uptimePercent([])).toBeNull()
-	})
+		expect.soft(uptimePercent([{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 4 }])).toBe(96)
+		expect.soft(uptimePercent([])).toBeNull()
 
-	it("fills a window of days ending today, oldest first, with empty days where nothing ran", () => {
+		// fills a window of days ending today, oldest first, with empty days where nothing ran
 		const days = lastDays(NOW, 3)
-		expect(days).toEqual(["2026-10-26", "2026-10-27", "2026-10-28"])
-		expect(fillDays(days, [{ day: "2026-10-27", checks: 4, failures: 0, downChecks: 0 }])).toEqual([
+		expect.soft(days).toEqual(["2026-10-26", "2026-10-27", "2026-10-28"])
+		expect.soft(fillDays(days, [{ day: "2026-10-27", checks: 4, failures: 0, downChecks: 0 }])).toEqual([
 			{ day: "2026-10-26", checks: 0, failures: 0, downChecks: 0 },
 			{ day: "2026-10-27", checks: 4, failures: 0, downChecks: 0 },
 			{ day: "2026-10-28", checks: 0, failures: 0, downChecks: 0 },
@@ -178,28 +174,29 @@ describe("bars", () => {
 	})
 })
 
-describe("decodeStatusPageSnapshotJson", () => {
-	it("reads a snapshot published before themes existed with the default theme", () => {
+it("decodeStatusPageSnapshotJson", () => {
+	{
+		// reads a snapshot published before themes existed with the default theme
 		// JSON drops the undefined theme, as an old snapshot never had one.
 		const legacy = JSON.stringify({
 			...snapshot(),
 			page: { ...snapshot().page, theme: undefined, brandColor: "#123456" },
 		})
 		const decoded = decodeStatusPageSnapshotJson(legacy)
-		expect(Option.isSome(decoded)).toBe(true)
-		expect(Option.getOrThrow(decoded).page.theme).toEqual(DEFAULT_STATUS_PAGE_THEME)
-	})
-
-	it("reads a snapshot published before footer links and the incident index with neither", () => {
+		expect.soft(Option.isSome(decoded)).toBe(true)
+		expect.soft(Option.getOrThrow(decoded).page.theme).toEqual(DEFAULT_STATUS_PAGE_THEME)
+	}
+	{
+		// reads a snapshot published before footer links and the incident index with neither
 		const legacy = JSON.stringify({
 			...snapshot(),
 			incidentHistory: undefined,
 			page: { ...snapshot().page, privacyUrl: undefined, termsUrl: undefined },
 		})
 		const decoded = Option.getOrThrow(decodeStatusPageSnapshotJson(legacy))
-		expect(decoded.incidentHistory).toEqual([])
-		expect([decoded.page.privacyUrl, decoded.page.termsUrl]).toEqual([null, null])
-	})
+		expect.soft(decoded.incidentHistory).toEqual([])
+		expect.soft([decoded.page.privacyUrl, decoded.page.termsUrl]).toEqual([null, null])
+	}
 })
 
 describe("pageFreshness", () => {
@@ -342,64 +339,66 @@ describe("resolveStatusPageTheme", () => {
 	const theme = { ...DEFAULT_STATUS_PAGE_THEME }
 
 	it("tints the status banner visibly in every preset and mode while text on it stays AA", () => {
-		const themes: ReadonlyArray<StatusPageTheme> = [
-			...Arr.map(StatusPageThemePreset.literals, (preset) => ({ ...theme, preset })),
-			// A custom pale card with mid-grey text: the tint backs off to stay readable.
-			{ ...theme, appearance: "light", card: "#ffffff", text: "#595959" },
-		]
-		const tints = Arr.flatMap(themes, (t) => {
-			const resolved = resolveStatusPageTheme(t)
-			return Arr.flatMap([resolved.light, resolved.dark], (tokens) =>
-				Arr.map(
-					[
-						tokens.okTint,
-						tokens.degradedTint,
-						tokens.partialTint,
-						tokens.majorTint,
-						tokens.maintTint,
-					],
-					(tint) => ({ tint, fg: tokens.fg, card: tokens.card }),
-				),
-			)
-		})
-		expect(tints).toHaveLength((StatusPageThemePreset.literals.length + 1) * 10)
-		for (const { tint, fg, card } of tints) {
-			expect(contrastRatio(fg, tint)).toBeGreaterThanOrEqual(4.5)
-			expect(tint).not.toBe(card)
+		{
+			const themes: ReadonlyArray<StatusPageTheme> = [
+				...Arr.map(StatusPageThemePreset.literals, (preset) => ({ ...theme, preset })),
+				// A custom pale card with mid-grey text: the tint backs off to stay readable.
+				{ ...theme, appearance: "light", card: "#ffffff", text: "#595959" },
+			]
+			const tints = Arr.flatMap(themes, (t) => {
+				const resolved = resolveStatusPageTheme(t)
+				return Arr.flatMap([resolved.light, resolved.dark], (tokens) =>
+					Arr.map(
+						[
+							tokens.okTint,
+							tokens.degradedTint,
+							tokens.partialTint,
+							tokens.majorTint,
+							tokens.maintTint,
+						],
+						(tint) => ({ tint, fg: tokens.fg, card: tokens.card }),
+					),
+				)
+			})
+			expect.soft(tints).toHaveLength((StatusPageThemePreset.literals.length + 1) * 10)
+			for (const { tint, fg, card } of tints) {
+				expect.soft(contrastRatio(fg, tint)).toBeGreaterThanOrEqual(4.5)
+				expect.soft(tint).not.toBe(card)
+			}
 		}
-	})
-
-	it("auto applies the accent but ignores the colour overrides", () => {
-		const resolved = resolveStatusPageTheme({
-			...theme,
-			accent: "#1D4ED8",
-			background: "#123456",
-			text: "#fedcba",
-		})
-		expect(resolved.appearance).toBe("auto")
-		// A deep blue reads on white, not on near-black, so only the light mode takes it.
-		expect(resolved.light.link).toBe("#1d4ed8")
-		expect(resolved.dark.link).toBe(resolved.dark.fg)
-		expect(resolved.light.bg).toBe(resolveStatusPageTheme(theme).light.bg)
-		expect(resolved.dark.fg).toBe(resolveStatusPageTheme(theme).dark.fg)
-	})
-
-	it("a forced appearance replaces that mode's colours only", () => {
-		const resolved = resolveStatusPageTheme({
-			...theme,
-			appearance: "dark",
-			background: "#101820",
-			text: "#f0f0f0",
-			card: "#18222c",
-			border: "#2a3440",
-		})
-		expect(resolved.dark).toMatchObject({
-			bg: "#101820",
-			fg: "#f0f0f0",
-			card: "#18222c",
-			line: "#2a3440",
-		})
-		expect(resolved.light.bg).toBe(resolveStatusPageTheme(theme).light.bg)
+		{
+			// auto applies the accent but ignores the colour overrides
+			const resolved = resolveStatusPageTheme({
+				...theme,
+				accent: "#1D4ED8",
+				background: "#123456",
+				text: "#fedcba",
+			})
+			expect.soft(resolved.appearance).toBe("auto")
+			// A deep blue reads on white, not on near-black, so only the light mode takes it.
+			expect.soft(resolved.light.link).toBe("#1d4ed8")
+			expect.soft(resolved.dark.link).toBe(resolved.dark.fg)
+			expect.soft(resolved.light.bg).toBe(resolveStatusPageTheme(theme).light.bg)
+			expect.soft(resolved.dark.fg).toBe(resolveStatusPageTheme(theme).dark.fg)
+		}
+		{
+			// a forced appearance replaces that mode's colours only
+			const resolved = resolveStatusPageTheme({
+				...theme,
+				appearance: "dark",
+				background: "#101820",
+				text: "#f0f0f0",
+				card: "#18222c",
+				border: "#2a3440",
+			})
+			expect.soft(resolved.dark).toMatchObject({
+				bg: "#101820",
+				fg: "#f0f0f0",
+				card: "#18222c",
+				line: "#2a3440",
+			})
+			expect.soft(resolved.light.bg).toBe(resolveStatusPageTheme(theme).light.bg)
+		}
 	})
 })
 
@@ -418,28 +417,29 @@ describe("theme readability", () => {
 	})
 })
 
-describe("themeContrastIssue", () => {
-	it("flags #777777 text on a white background at 4.48:1", () => {
+it("themeContrastIssue", () => {
+	{
+		// flags #777777 text on a white background at 4.48:1
 		const issue = themeContrastIssue({
 			...DEFAULT_STATUS_PAGE_THEME,
 			appearance: "light",
 			background: "#ffffff",
 			text: "#777777",
 		})
-		expect(issue).toContain("4.48:1")
-	})
-
-	it("flags text that is readable on the background but not on cards", () => {
+		expect.soft(issue).toContain("4.48:1")
+	}
+	{
+		// flags text that is readable on the background but not on cards
 		const issue = themeContrastIssue({
 			...DEFAULT_STATUS_PAGE_THEME,
 			appearance: "light",
 			text: "#595959",
 			card: "#888888",
 		})
-		expect(issue).toMatch(/^Text on cards/u)
-	})
-
-	it("flags a card that keeps text readable but washes out the status labels", () => {
+		expect.soft(issue).toMatch(/^Text on cards/u)
+	}
+	{
+		// flags a card that keeps text readable but washes out the status labels
 		// Black text reads on #7a7a7a, but the preset's green and red on it fall near 1.3:1.
 		const issue = themeContrastIssue({
 			...DEFAULT_STATUS_PAGE_THEME,
@@ -447,11 +447,12 @@ describe("themeContrastIssue", () => {
 			text: "#000000",
 			card: "#7a7a7a",
 		})
-		expect(issue).toMatch(/^Status labels/u)
-	})
+		expect.soft(issue).toMatch(/^Status labels/u)
+	}
 
-	it("accepts #767676 on white, just over the line", () => {
-		expect(
+	// accepts #767676 on white, just over the line
+	expect
+		.soft(
 			themeContrastIssue({
 				...DEFAULT_STATUS_PAGE_THEME,
 				appearance: "light",
@@ -459,8 +460,8 @@ describe("themeContrastIssue", () => {
 				text: "#767676",
 				card: "#ffffff",
 			}),
-		).toBeNull()
-	})
+		)
+		.toBeNull()
 })
 
 describe("isListedIncident", () => {

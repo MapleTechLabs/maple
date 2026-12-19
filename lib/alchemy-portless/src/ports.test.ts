@@ -15,13 +15,14 @@ describe("preferredPort", () => {
 	})
 })
 
-describe("choosePort", () => {
-	it("returns the preferred port when it is free", async () => {
+it("choosePort", async () => {
+	{
+		// returns the preferred port when it is free
 		const key = "choosePort-free-test"
 		expect(await Effect.runPromise(choosePort(key))).toBe(preferredPort(key))
-	})
-
-	it("walks forward when the preferred port is taken", async () => {
+	}
+	{
+		// walks forward when the preferred port is taken
 		const key = "choosePort-taken-test"
 		const preferred = preferredPort(key)
 		const blocker = createServer()
@@ -31,5 +32,5 @@ describe("choosePort", () => {
 		} finally {
 			await new Promise<void>((resolve) => blocker.close(() => resolve()))
 		}
-	})
+	}
 })

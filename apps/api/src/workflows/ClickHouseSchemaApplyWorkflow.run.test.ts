@@ -489,11 +489,8 @@ describe("runPlannedStep", () => {
 			assert.include(message, "`ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30`")
 			assert.include(message, "`SYSTEM START MERGES trace_index`")
 			assert.notInclude(executed, "SYSTEM START MERGES trace_index")
-		}),
-	)
 
-	it.effect("keeps the step's failure when the restart fails, and restarts nothing for a lost run", () =>
-		Effect.gen(function* () {
+			// keeps the step's failure when the restart fails, and restarts nothing for a lost run
 			const restarts: string[] = []
 			const step = { onFailure: "SYSTEM START MERGES t" }
 			const restart = (_label: string, sql: string) =>

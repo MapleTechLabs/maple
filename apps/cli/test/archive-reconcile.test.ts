@@ -111,8 +111,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			strictEqual(d.kind, "CreateAbortPrepublication")
 			if (d.kind === "CreateAbortPrepublication") strictEqual(d.migrationRequired, true)
 		})
-	})
-	it("dry-run marks a malformed v3 intent FailClosed", async () => {
+
+		// dry-run marks a malformed v3 intent FailClosed
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			writeActiveIntent(archiveDir, randomUUID(), {
 				formatVersion: 3,
@@ -128,8 +128,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 				),
 			)
 		})
-	})
-	it("dry-run marks unknown active-dir debris FailClosed", async () => {
+
+		// dry-run marks unknown active-dir debris FailClosed
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			mkdirSync(join(archiveDir, "operations", "active", "junk-debris"), { recursive: true })
 			ok(
@@ -140,8 +140,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 				),
 			)
 		})
-	})
-	it("dry-run marks multiple active operations FailClosed", async () => {
+
+		// dry-run marks multiple active operations FailClosed
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const a = validV2(archiveDir, dataDir, scratchRoot),
 				b = validV2(archiveDir, dataDir, scratchRoot)
@@ -155,8 +155,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 				),
 			)
 		})
-	})
-	it("dry-run marks a corrupt v2 intent FailClosed", async () => {
+
+		// dry-run marks a corrupt v2 intent FailClosed
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			writeActiveIntent(archiveDir, randomUUID(), { formatVersion: 2 })
 			ok(
@@ -167,8 +167,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 				),
 			)
 		})
-	})
-	it("dry-run marks a v2 dir/record mismatch FailClosed and does NOT rewrite it", async () => {
+
+		// dry-run marks a v2 dir/record mismatch FailClosed and does NOT rewrite it
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const dirId = randomUUID()
 			const rec = validV2(archiveDir, dataDir, scratchRoot)
@@ -187,8 +187,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			)
 			strictEqual(sha(intentPath), before, "dry-run must not rewrite mismatched v2")
 		})
-	})
-	it("dry-run never mutates a valid v2 intent", async () => {
+
+		// dry-run never mutates a valid v2 intent
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const { operationId, record } = validV2(archiveDir, dataDir, scratchRoot)
 			writeActiveIntent(archiveDir, operationId, record)
@@ -218,8 +218,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			)
 			ok(existsSync(join(archiveDir, "operations", "active", "junk-debris")))
 		})
-	})
-	it("apply with no active operation returns NoOp", async () => {
+
+		// apply with no active operation returns NoOp
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			strictEqual(
 				(
@@ -230,8 +230,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 				"NoOp",
 			)
 		})
-	})
-	it("apply does not rewrite a v2 mismatch before rejecting it", async () => {
+
+		// apply does not rewrite a v2 mismatch before rejecting it
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const dirId = randomUUID()
 			const rec = validV2(archiveDir, dataDir, scratchRoot)
@@ -249,8 +249,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			)
 			strictEqual(sha(intentPath), before)
 		})
-	})
-	it("dry-run on a symlinked intent is FailClosed; outside target survives", async () => {
+
+		// dry-run on a symlinked intent is FailClosed; outside target survives
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const opId = randomUUID()
 			const outside = join(archiveDir, "..", "outside-intent")
@@ -273,8 +273,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			)
 			strictEqual(readFileSync(join(outside, "SENTINEL"), "utf8"), "preserve")
 		})
-	})
-	it("apply on a symlinked intent is FailClosed; outside target survives", async () => {
+
+		// apply on a symlinked intent is FailClosed; outside target survives
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const opId = randomUUID()
 			const outside = join(archiveDir, "..", "outside-intent")
@@ -296,8 +296,8 @@ describe("archive reconciliation protocol (Gate 3b r5)", () => {
 			)
 			strictEqual(readFileSync(join(outside, "SENTINEL"), "utf8"), "preserve")
 		})
-	})
-	it("dry-run fails nonzero while a live owner holds the lock", async () => {
+
+		// dry-run fails nonzero while a live owner holds the lock
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const { withMaintenanceLock } = await import("@maple/local-server/checkpoints")
 			const { record } = validV2(archiveDir, dataDir, scratchRoot)
@@ -748,9 +748,8 @@ describe("dry-run/apply parity — dangling symlinks and impossible suffix (r9)"
 				"zero mutation on dangling source symlink",
 			)
 		})
-	})
 
-	it("dangling tombstone symlink is FailClosed (not treated as absent), zero mutation", async () => {
+		// dangling tombstone symlink is FailClosed (not treated as absent), zero mutation
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const gid1 = randomUUID(),
 				activeGid = randomUUID()
@@ -930,9 +929,8 @@ describe("dry-run/apply parity — root-aware topology (r10)", () => {
 			)
 			strictEqual(durableStateSnapshot(archiveDir, dataDir, outside), before)
 		})
-	})
 
-	it("rejects an absent tombstone leaf beneath a symlinked ancestor at a full cursor", async () => {
+		// rejects an absent tombstone leaf beneath a symlinked ancestor at a full cursor
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const targetGid = randomUUID()
 			const activeGid = randomUUID()
@@ -1018,9 +1016,8 @@ describe("dry-run/apply parity — root-aware topology (r10)", () => {
 			)
 			strictEqual(durableStateSnapshot(archiveDir, dataDir), before)
 		})
-	})
 
-	it("rejects a symlinked quarantine ancestor before moving building state", async () => {
+		// rejects a symlinked quarantine ancestor before moving building state
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const operationId = randomUUID()
 			const generationId = randomUUID()
@@ -1305,9 +1302,8 @@ describe("durably aborted operation recovery", () => {
 				"owned scratch removed",
 			)
 		})
-	})
 
-	it("finishes an aborted journal whose pin and scratch were already cleaned", async () => {
+		// finishes an aborted journal whose pin and scratch were already cleaned
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			const seeded = seedAbortedOperation(archiveDir, dataDir, scratchRoot, {
 				pinPresent: false,
@@ -1318,9 +1314,8 @@ describe("durably aborted operation recovery", () => {
 			)
 			strictEqual(existsSync(seeded.opDir), false, "aborted journal archived out of active/")
 		})
-	})
 
-	it("still fails closed when a mid-flight phase has lost its pin", async () => {
+		// still fails closed when a mid-flight phase has lost its pin
 		await withRoots(async (archiveDir, dataDir, scratchRoot) => {
 			// Pin absent at a phase where release was never authorized: this is NOT
 			// the abort crash state and must stay FailClosed.

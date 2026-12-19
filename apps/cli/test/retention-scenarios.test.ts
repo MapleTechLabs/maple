@@ -280,9 +280,8 @@ describeWithChdb("product event retention", () => {
 			[day(1), 1, 1],
 			[day(1), 8, 1],
 		])
-	})
 
-	test("someone active before the window is in no cohort, unless first-ever is off", () => {
+		// someone active before the window is in no cohort, unless first-ever is off
 		const anyEvent = (firstEver: boolean): Opts => ({
 			keyBy: "user",
 			interval: "day",
@@ -298,9 +297,8 @@ describeWithChdb("product event retention", () => {
 			[day(8), 7, 1],
 			[day(9), 0, 1],
 		])
-	})
 
-	test("returns are followed past the end of the cohort window", () => {
+		// returns are followed past the end of the cohort window
 		const firstTwoDays: Range = { fromMs: 0, toMs: 2 * DAY_MS }
 		expect(sqlRetention(db, HAND.orgId, weekly(true), firstTwoDays, 2 * DAY_MS)).toEqual([[day(1), 0, 2]])
 		expect(sqlRetention(db, HAND.orgId, weekly(true), firstTwoDays, END_MS)).toEqual([
@@ -308,9 +306,8 @@ describeWithChdb("product event retention", () => {
 			[day(1), 1, 1],
 			[day(1), 8, 1],
 		])
-	})
 
-	test("a monthly period counts calendar months, across a month boundary", () => {
+		// a monthly period counts calendar months, across a month boundary
 		const monthly: Opts = {
 			startEvent: ev("signup"),
 			returnEvent: ev("visit"),
@@ -338,9 +335,8 @@ describeWithChdb("product event retention", () => {
 			[cohort, monthsLater, 1],
 		])
 		expect(rows).toEqual([...referenceRetention(MONTHS, monthly, range, END_MS)])
-	})
 
-	test("rejects a period count outside 1..26", () => {
+		// rejects a period count outside 1..26
 		expect(Result.isFailure(CH.productEventsRetentionQuery({ ...weekly(true), periods: 0 }))).toBe(true)
 		expect(Result.isFailure(CH.productEventsRetentionQuery({ ...weekly(true), periods: 27 }))).toBe(true)
 	})
@@ -434,9 +430,8 @@ describeWithChdb("product event retention", () => {
 			total: 1,
 			members: [["b", 1]],
 		})
-	})
 
-	test("never reaches back before the window, where not-in-the-window does not", () => {
+		// never reaches back before the window, where not-in-the-window does not
 		const visitedLate: Range = { fromMs: 8 * DAY_MS, toMs: END_MS }
 		const cohort = (didNotScope: "ever" | "window"): CH.ProductEventsCohortOpts => ({
 			did: ev("visit"),
@@ -513,13 +508,13 @@ describeWithChdb("product event retention", () => {
 			},
 		]
 
-	for (const example of EXAMPLES) {
-		test(example.name, () => {
+	test("applies the retention scenarios", () => {
+		for (const example of EXAMPLES) {
 			const expected = referenceRetention(example.dataset, example.opts, WHOLE, END_MS)
 			expect(expected.length).toBeGreaterThan(0)
 			expect(sqlRetention(db, example.dataset.orgId, example.opts, WHOLE, END_MS)).toEqual(expected)
-		})
-	}
+		}
+	})
 
 	test("random histories give the reference's cohorts, in every interval and key", () => {
 		const mismatches = Arr.flatMap(random, ({ dataset, asks }) =>

@@ -140,58 +140,56 @@ describe("dispatchDelivery: pagerduty", () => {
 
 	it.effect("posts an Events v2 trigger envelope to the fixed vendor host", () =>
 		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			const result = yield* dispatch(context, fetchFn)
+			{
+				const { calls, fetchFn } = recorder(ok)
+				const result = yield* dispatch(context, fetchFn)
 
-			assert.lengthOf(calls, 1)
-			const call = Option.getOrThrow(Arr.head(calls))
-			assert.strictEqual(call.url, "https://events.pagerduty.com/v2/enqueue")
-			assert.strictEqual(call.method, "POST")
-			assert.strictEqual(call.headers.get("content-type"), "application/json")
+				assert.lengthOf(calls, 1)
+				const call = Option.getOrThrow(Arr.head(calls))
+				assert.strictEqual(call.url, "https://events.pagerduty.com/v2/enqueue")
+				assert.strictEqual(call.method, "POST")
+				assert.strictEqual(call.headers.get("content-type"), "application/json")
 
-			const body = JSON.parse(call.body)
-			assert.strictEqual(body.routing_key, "R0UT1NGK3Y")
-			assert.strictEqual(body.event_action, "trigger")
-			assert.strictEqual(body.dedup_key, "org_1:rule_1:checkout")
-			assert.strictEqual(body.payload.summary, "Checkout error rate trigger")
-			assert.strictEqual(body.payload.source, "checkout")
-			assert.strictEqual(body.payload.severity, "critical")
-			assert.deepStrictEqual(body.links, [{ href: LINK, text: "Open in Maple" }])
-			assert.strictEqual(body.payload.custom_details.chatUrl, CHAT)
-			// custom_details carries RAW numbers, not the formatted strings the chat
-			// providers render — a PagerDuty payload is machine-facing.
-			assert.strictEqual(body.payload.custom_details.value, 0.08)
-			assert.strictEqual(body.payload.custom_details.threshold, 0.05)
-			assert.strictEqual(body.payload.custom_details.signalType, "error_rate")
+				const body = JSON.parse(call.body)
+				assert.strictEqual(body.routing_key, "R0UT1NGK3Y")
+				assert.strictEqual(body.event_action, "trigger")
+				assert.strictEqual(body.dedup_key, "org_1:rule_1:checkout")
+				assert.strictEqual(body.payload.summary, "Checkout error rate trigger")
+				assert.strictEqual(body.payload.source, "checkout")
+				assert.strictEqual(body.payload.severity, "critical")
+				assert.deepStrictEqual(body.links, [{ href: LINK, text: "Open in Maple" }])
+				assert.strictEqual(body.payload.custom_details.chatUrl, CHAT)
+				// custom_details carries RAW numbers, not the formatted strings the chat
+				// providers render — a PagerDuty payload is machine-facing.
+				assert.strictEqual(body.payload.custom_details.value, 0.08)
+				assert.strictEqual(body.payload.custom_details.threshold, 0.05)
+				assert.strictEqual(body.payload.custom_details.signalType, "error_rate")
 
-			assert.deepStrictEqual(result, {
-				providerMessage: "Delivered to PagerDuty",
-				providerReference: "org_1:rule_1:checkout",
-				responseCode: 200,
-			})
-		}),
-	)
+				assert.deepStrictEqual(result, {
+					providerMessage: "Delivered to PagerDuty",
+					providerReference: "org_1:rule_1:checkout",
+					responseCode: 200,
+				})
+			}
+			{
+				// maps a resolve event to event_action resolve on the same dedup key
+				const { calls, fetchFn } = recorder(ok)
+				yield* dispatch({ ...context, eventType: "resolve" }, fetchFn)
 
-	it.effect("maps a resolve event to event_action resolve on the same dedup key", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			yield* dispatch({ ...context, eventType: "resolve" }, fetchFn)
+				const body = JSON.parse(Option.getOrThrow(Arr.head(calls)).body)
+				assert.strictEqual(body.event_action, "resolve")
+				assert.strictEqual(body.dedup_key, "org_1:rule_1:checkout")
+			}
+			{
+				// collapses a warning severity to PagerDuty's warning level
+				const { calls, fetchFn } = recorder(ok)
+				yield* dispatch({ ...context, severity: "warning" }, fetchFn)
 
-			const body = JSON.parse(Option.getOrThrow(Arr.head(calls)).body)
-			assert.strictEqual(body.event_action, "resolve")
-			assert.strictEqual(body.dedup_key, "org_1:rule_1:checkout")
-		}),
-	)
-
-	it.effect("collapses a warning severity to PagerDuty's warning level", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			yield* dispatch({ ...context, severity: "warning" }, fetchFn)
-
-			assert.strictEqual(
-				JSON.parse(Option.getOrThrow(Arr.head(calls)).body).payload.severity,
-				"warning",
-			)
+				assert.strictEqual(
+					JSON.parse(Option.getOrThrow(Arr.head(calls)).body).payload.severity,
+					"warning",
+				)
+			}
 		}),
 	)
 })
@@ -201,60 +199,61 @@ describe("dispatchDelivery: webhook", () => {
 
 	it.effect("ships the caller's payload verbatim with the maple headers", () =>
 		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			const payloadJson = '{"eventType":"trigger","rule":{"id":"rule_1"}}'
-			const result = yield* dispatch(
-				contextFor({ type: "webhook", url, signingSecret: null }),
-				fetchFn,
-				payloadJson,
-			)
+			{
+				const { calls, fetchFn } = recorder(ok)
+				const payloadJson = '{"eventType":"trigger","rule":{"id":"rule_1"}}'
+				const result = yield* dispatch(
+					contextFor({ type: "webhook", url, signingSecret: null }),
+					fetchFn,
+					payloadJson,
+				)
 
-			assert.lengthOf(calls, 1)
-			const call = Option.getOrThrow(Arr.head(calls))
-			assert.strictEqual(call.url, url)
-			assert.strictEqual(call.method, "POST")
-			// Byte-identical: the webhook body IS the caller's payload string.
-			assert.strictEqual(call.body, payloadJson)
-			assert.strictEqual(call.headers.get("content-type"), "application/json")
-			assert.strictEqual(call.headers.get("x-maple-event-type"), "trigger")
-			assert.strictEqual(call.headers.get("x-maple-delivery-key"), "org_1:dest_1:delivery")
-			assert.isNull(call.headers.get("x-maple-signature"))
+				assert.lengthOf(calls, 1)
+				const call = Option.getOrThrow(Arr.head(calls))
+				assert.strictEqual(call.url, url)
+				assert.strictEqual(call.method, "POST")
+				// Byte-identical: the webhook body IS the caller's payload string.
+				assert.strictEqual(call.body, payloadJson)
+				assert.strictEqual(call.headers.get("content-type"), "application/json")
+				assert.strictEqual(call.headers.get("x-maple-event-type"), "trigger")
+				assert.strictEqual(call.headers.get("x-maple-delivery-key"), "org_1:dest_1:delivery")
+				assert.isNull(call.headers.get("x-maple-signature"))
 
-			assert.deepStrictEqual(result, {
-				providerMessage: "Delivered to webhook",
-				providerReference: "org_1:rule_1:checkout",
-				responseCode: 200,
-			})
-		}),
-	)
+				assert.deepStrictEqual(result, {
+					providerMessage: "Delivered to webhook",
+					providerReference: "org_1:rule_1:checkout",
+					responseCode: 200,
+				})
+			}
+			{
+				// signs the exact payload bytes with HMAC-SHA256 when a secret is set
+				const { calls, fetchFn } = recorder(ok)
+				const payloadJson = '{"eventType":"trigger"}'
+				yield* dispatch(
+					contextFor({ type: "webhook", url, signingSecret: "s3cr3t" }),
+					fetchFn,
+					payloadJson,
+				)
 
-	it.effect("signs the exact payload bytes with HMAC-SHA256 when a secret is set", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			const payloadJson = '{"eventType":"trigger"}'
-			yield* dispatch(
-				contextFor({ type: "webhook", url, signingSecret: "s3cr3t" }),
-				fetchFn,
-				payloadJson,
-			)
+				const signature = Option.getOrThrow(Arr.head(calls)).headers.get("x-maple-signature")
+				assert.isNotNull(signature)
+				// Pinned: consumers verify against this exact construction.
+				assert.strictEqual(
+					signature,
+					createHmac("sha256", "s3cr3t").update(payloadJson).digest("hex"),
+				)
+			}
+			{
+				// surfaces the upstream status and body on failure
+				const { fetchFn } = recorder(() => new Response("upstream exploded", { status: 500 }))
+				const error = yield* Effect.flip(
+					dispatch(contextFor({ type: "webhook", url, signingSecret: null }), fetchFn),
+				)
 
-			const signature = Option.getOrThrow(Arr.head(calls)).headers.get("x-maple-signature")
-			assert.isNotNull(signature)
-			// Pinned: consumers verify against this exact construction.
-			assert.strictEqual(signature, createHmac("sha256", "s3cr3t").update(payloadJson).digest("hex"))
-		}),
-	)
-
-	it.effect("surfaces the upstream status and body on failure", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = recorder(() => new Response("upstream exploded", { status: 500 }))
-			const error = yield* Effect.flip(
-				dispatch(contextFor({ type: "webhook", url, signingSecret: null }), fetchFn),
-			)
-
-			assert.strictEqual(error.destinationType, "webhook")
-			assert.include(error.message, "Webhook delivery failed with 500")
-			assert.include(error.message, "upstream exploded")
+				assert.strictEqual(error.destinationType, "webhook")
+				assert.include(error.message, "Webhook delivery failed with 500")
+				assert.include(error.message, "upstream exploded")
+			}
 		}),
 	)
 })
@@ -265,44 +264,51 @@ describe("dispatchDelivery: discord", () => {
 
 	it.effect("posts a username + content line + one embed to the configured webhook", () =>
 		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			const result = yield* dispatch(context, fetchFn)
+			{
+				const { calls, fetchFn } = recorder(ok)
+				const result = yield* dispatch(context, fetchFn)
 
-			assert.lengthOf(calls, 1)
-			const call = Option.getOrThrow(Arr.head(calls))
-			assert.strictEqual(call.url, webhookUrl)
-			assert.strictEqual(call.method, "POST")
-			assert.strictEqual(call.headers.get("content-type"), "application/json")
+				assert.lengthOf(calls, 1)
+				const call = Option.getOrThrow(Arr.head(calls))
+				assert.strictEqual(call.url, webhookUrl)
+				assert.strictEqual(call.method, "POST")
+				assert.strictEqual(call.headers.get("content-type"), "application/json")
 
-			const body = JSON.parse(call.body)
-			assert.strictEqual(body.username, "Maple Alerts")
-			assert.strictEqual(body.content, "**Checkout error rate**: Triggered")
-			assert.lengthOf(body.embeds, 1)
-			const embed = body.embeds[0]
-			assert.strictEqual(embed.url, LINK)
-			assert.strictEqual(embed.color, 0xe01e5a)
-			const fieldNames = embed.fields.map((f: { name: string }) => f.name)
-			assert.deepStrictEqual(fieldNames, ["Severity", "Signal", "Group", "Observed", "Window", "Links"])
+				const body = JSON.parse(call.body)
+				assert.strictEqual(body.username, "Maple Alerts")
+				assert.strictEqual(body.content, "**Checkout error rate**: Triggered")
+				assert.lengthOf(body.embeds, 1)
+				const embed = body.embeds[0]
+				assert.strictEqual(embed.url, LINK)
+				assert.strictEqual(embed.color, 0xe01e5a)
+				const fieldNames = embed.fields.map((f: { name: string }) => f.name)
+				assert.deepStrictEqual(fieldNames, [
+					"Severity",
+					"Signal",
+					"Group",
+					"Observed",
+					"Window",
+					"Links",
+				])
 
-			// NORMALIZED: Discord used to be the only provider returning no
-			// provider reference, so its delivery rows had nothing to correlate
-			// against. Discord's plain webhook POST returns an empty body, so there
-			// is no message id to quote — it now reports the dedupe key, the same
-			// correlation handle pagerduty/webhook use.
-			assert.deepStrictEqual(result, {
-				providerMessage: "Delivered to Discord",
-				providerReference: "org_1:rule_1:checkout",
-				responseCode: 200,
-			})
-		}),
-	)
+				// NORMALIZED: Discord used to be the only provider returning no
+				// provider reference, so its delivery rows had nothing to correlate
+				// against. Discord's plain webhook POST returns an empty body, so there
+				// is no message id to quote — it now reports the dedupe key, the same
+				// correlation handle pagerduty/webhook use.
+				assert.deepStrictEqual(result, {
+					providerMessage: "Delivered to Discord",
+					providerReference: "org_1:rule_1:checkout",
+					responseCode: 200,
+				})
+			}
+			{
+				// does not read the caller's payload json
+				const { calls, fetchFn } = recorder(ok)
+				yield* dispatch(context, fetchFn, '{"totally":"ignored"}')
 
-	it.effect("does not read the caller's payload json", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(ok)
-			yield* dispatch(context, fetchFn, '{"totally":"ignored"}')
-
-			assert.notInclude(Option.getOrThrow(Arr.head(calls)).body, "totally")
+				assert.notInclude(Option.getOrThrow(Arr.head(calls)).body, "totally")
+			}
 		}),
 	)
 })
@@ -313,7 +319,7 @@ describe("dispatchDelivery: google-chat", () => {
 		webhookUrl: "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t",
 	})
 
-	it.effect("names a revoked webhook on 401 and 403", () =>
+	it.effect("names a revoked webhook on 401 and 403 and asks for a new webhook on 404", () =>
 		Effect.gen(function* () {
 			for (const status of [401, 403]) {
 				const { fetchFn } = recorder(() => new Response("", { status }))
@@ -321,11 +327,7 @@ describe("dispatchDelivery: google-chat", () => {
 				assert.strictEqual(error.destinationType, "google-chat")
 				assert.include(error.message, "it was revoked")
 			}
-		}),
-	)
 
-	it.effect("asks for a new webhook on 404", () =>
-		Effect.gen(function* () {
 			const { fetchFn } = recorder(() => new Response("", { status: 404 }))
 			const error = yield* Effect.flip(dispatch(context, fetchFn))
 			assert.include(error.message, "create a new one in the space")
@@ -341,30 +343,28 @@ describe("dispatchDelivery: microsoft-teams", () => {
 	})
 	const accepted = () => new Response("", { status: 202 })
 
-	it.effect("acknowledges the 202 the Workflows trigger answers", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(accepted)
-			const result = yield* dispatch(context, fetchFn)
-			assert.lengthOf(calls, 1)
-			assert.strictEqual(JSON.parse(Option.getOrThrow(Arr.head(calls)).body).type, "message")
-			assert.deepStrictEqual(result, {
-				providerMessage: "Delivered to Microsoft Teams",
-				providerReference: "org_1:rule_1:checkout",
-				responseCode: 202,
-			})
-		}),
-	)
+	it.effect(
+		"acknowledges the 202 the Workflows trigger answers and explains a rejected or deleted flow",
+		() =>
+			Effect.gen(function* () {
+				const { calls, fetchFn } = recorder(accepted)
+				const result = yield* dispatch(context, fetchFn)
+				assert.lengthOf(calls, 1)
+				assert.strictEqual(JSON.parse(Option.getOrThrow(Arr.head(calls)).body).type, "message")
+				assert.deepStrictEqual(result, {
+					providerMessage: "Delivered to Microsoft Teams",
+					providerReference: "org_1:rule_1:checkout",
+					responseCode: 202,
+				})
 
-	it.effect("explains a rejected or deleted flow", () =>
-		Effect.gen(function* () {
-			const messages = yield* Effect.forEach([401, 404], (status) =>
-				Effect.flip(dispatch(context, recorder(() => new Response("", { status })).fetchFn)).pipe(
-					Effect.map((error) => error.message),
-				),
-			)
-			assert.include(messages[0], 'set its trigger to "Anyone"')
-			assert.include(messages[1], "no longer exists")
-		}),
+				const messages = yield* Effect.forEach([401, 404], (status) =>
+					Effect.flip(dispatch(context, recorder(() => new Response("", { status })).fetchFn)).pipe(
+						Effect.map((error) => error.message),
+					),
+				)
+				assert.include(messages[0], 'set its trigger to "Anyone"')
+				assert.include(messages[1], "no longer exists")
+			}),
 	)
 })
 
@@ -386,46 +386,41 @@ describe("dispatchDelivery: incident-io", () => {
 
 	it.effect("posts a firing event to the alert source with the token as a Bearer header", () =>
 		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(accepted)
-			const result = yield* dispatch(context, fetchFn)
+			{
+				const { calls, fetchFn } = recorder(accepted)
+				const result = yield* dispatch(context, fetchFn)
 
-			assert.lengthOf(calls, 1)
-			const call = Option.getOrThrow(Arr.head(calls))
-			assert.strictEqual(
-				call.url,
-				"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
-			)
-			assert.strictEqual(call.method, "POST")
-			assert.strictEqual(call.headers.get("authorization"), "Bearer inc-s3cret")
-			const body = JSON.parse(call.body)
-			assert.strictEqual(body.title, "Checkout error rate triggered")
-			assert.strictEqual(body.status, "firing")
-			assert.strictEqual(body.deduplication_key, "org_1:rule_1:checkout")
-			assert.strictEqual(body.source_url, LINK)
-			assert.include(body.description, `[Ask Maple AI](${CHAT})`)
-			assert.strictEqual(body.metadata.severity, "critical")
-			assert.strictEqual(body.metadata.group_key, "checkout")
-			assert.strictEqual(body.metadata.value, 0.08)
-			assert.deepStrictEqual(result, {
-				providerMessage: "Delivered to incident.io",
-				providerReference: "org_1:rule_1:checkout",
-				responseCode: 202,
-			})
-		}),
-	)
-
-	it.effect("resolves the alert it opened under the same rule-and-group key", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(accepted)
-			yield* dispatch({ ...context, eventType: "resolve" }, fetchFn)
-			assert.deepStrictEqual(bodies(calls), [["resolved", "org_1:rule_1:checkout"]])
-		}),
-	)
-
-	it.effect(
-		"pages a two-tier rule's critical escalation under its own key, and closes both on resolve",
-		() =>
-			Effect.gen(function* () {
+				assert.lengthOf(calls, 1)
+				const call = Option.getOrThrow(Arr.head(calls))
+				assert.strictEqual(
+					call.url,
+					"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
+				)
+				assert.strictEqual(call.method, "POST")
+				assert.strictEqual(call.headers.get("authorization"), "Bearer inc-s3cret")
+				const body = JSON.parse(call.body)
+				assert.strictEqual(body.title, "Checkout error rate triggered")
+				assert.strictEqual(body.status, "firing")
+				assert.strictEqual(body.deduplication_key, "org_1:rule_1:checkout")
+				assert.strictEqual(body.source_url, LINK)
+				assert.include(body.description, `[Ask Maple AI](${CHAT})`)
+				assert.strictEqual(body.metadata.severity, "critical")
+				assert.strictEqual(body.metadata.group_key, "checkout")
+				assert.strictEqual(body.metadata.value, 0.08)
+				assert.deepStrictEqual(result, {
+					providerMessage: "Delivered to incident.io",
+					providerReference: "org_1:rule_1:checkout",
+					responseCode: 202,
+				})
+			}
+			{
+				// resolves the alert it opened under the same rule-and-group key
+				const { calls, fetchFn } = recorder(accepted)
+				yield* dispatch({ ...context, eventType: "resolve" }, fetchFn)
+				assert.deepStrictEqual(bodies(calls), [["resolved", "org_1:rule_1:checkout"]])
+			}
+			{
+				// pages a two-tier rule's critical escalation under its own key, and closes both on resolve
 				const twoTier = { ...context, ruleSeverities: ["warning", "critical"] as const }
 				const fired = recorder(accepted)
 				yield* dispatch({ ...twoTier, incidentSeverity: "critical" }, fired.fetchFn)
@@ -440,30 +435,27 @@ describe("dispatchDelivery: incident-io", () => {
 					["resolved", "org_1:rule_1:checkout"],
 					["resolved", "org_1:rule_1:checkout:critical"],
 				])
-			}),
-	)
-
-	it.effect("closes a test alert as soon as it opens it", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(accepted)
-			yield* dispatch({ ...context, eventType: "test", dedupeKey: "org_1:dest_1:test" }, fetchFn)
-			assert.deepStrictEqual(bodies(calls), [
-				["firing", "org_1:dest_1:test"],
-				["resolved", "org_1:dest_1:test"],
-			])
-		}),
-	)
-
-	it.effect("names a bad token, an unknown source and the rate limit", () =>
-		Effect.gen(function* () {
-			const messages = yield* Effect.forEach([401, 404, 429], (status) =>
-				Effect.flip(dispatch(context, recorder(() => new Response("{}", { status })).fetchFn)).pipe(
-					Effect.map((error) => error.message),
-				),
-			)
-			assert.include(messages[0], "rejected the token")
-			assert.include(messages[1], "no alert source with this ID")
-			assert.include(messages[2], "rate-limited")
+			}
+			{
+				// closes a test alert as soon as it opens it
+				const { calls, fetchFn } = recorder(accepted)
+				yield* dispatch({ ...context, eventType: "test", dedupeKey: "org_1:dest_1:test" }, fetchFn)
+				assert.deepStrictEqual(bodies(calls), [
+					["firing", "org_1:dest_1:test"],
+					["resolved", "org_1:dest_1:test"],
+				])
+			}
+			{
+				// names a bad token, an unknown source and the rate limit
+				const messages = yield* Effect.forEach([401, 404, 429], (status) =>
+					Effect.flip(
+						dispatch(context, recorder(() => new Response("{}", { status })).fetchFn),
+					).pipe(Effect.map((error) => error.message)),
+				)
+				assert.include(messages[0], "rejected the token")
+				assert.include(messages[1], "no alert source with this ID")
+				assert.include(messages[2], "rate-limited")
+			}
 		}),
 	)
 })
@@ -476,65 +468,64 @@ describe("dispatchDelivery: telegram", () => {
 
 	it.effect("posts an HTML message with an Open in Maple inline button", () =>
 		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(sent)
-			const result = yield* dispatch(context, fetchFn)
+			{
+				const { calls, fetchFn } = recorder(sent)
+				const result = yield* dispatch(context, fetchFn)
 
-			assert.lengthOf(calls, 1)
-			const call = Option.getOrThrow(Arr.head(calls))
-			assert.strictEqual(call.url, `https://api.telegram.org/bot${botToken}/sendMessage`)
-			assert.strictEqual(call.method, "POST")
+				assert.lengthOf(calls, 1)
+				const call = Option.getOrThrow(Arr.head(calls))
+				assert.strictEqual(call.url, `https://api.telegram.org/bot${botToken}/sendMessage`)
+				assert.strictEqual(call.method, "POST")
 
-			const body = JSON.parse(call.body)
-			assert.strictEqual(body.chat_id, "-1001234567890")
-			assert.strictEqual(body.parse_mode, "HTML")
-			assert.include(body.text, "<b>Checkout error rate</b>")
-			assert.deepStrictEqual(
-				body.reply_markup.inline_keyboard[0].map((b: { url: string }) => b.url),
-				[LINK],
-			)
-			// The token authenticates via the path; it must never also ride in the body.
-			assert.notInclude(call.body, botToken)
+				const body = JSON.parse(call.body)
+				assert.strictEqual(body.chat_id, "-1001234567890")
+				assert.strictEqual(body.parse_mode, "HTML")
+				assert.include(body.text, "<b>Checkout error rate</b>")
+				assert.deepStrictEqual(
+					body.reply_markup.inline_keyboard[0].map((b: { url: string }) => b.url),
+					[LINK],
+				)
+				// The token authenticates via the path; it must never also ride in the body.
+				assert.notInclude(call.body, botToken)
 
-			assert.deepStrictEqual(result, {
-				providerMessage: "Delivered to Telegram chat -1001234567890",
-				providerReference: "4242",
-				responseCode: 200,
-			})
-		}),
-	)
+				assert.deepStrictEqual(result, {
+					providerMessage: "Delivered to Telegram chat -1001234567890",
+					providerReference: "4242",
+					responseCode: 200,
+				})
+			}
 
-	/**
-	 * Telegram reports logical failures as HTTP 200 + `{ ok: false }`, so a
-	 * status-only reading of the response would record a silent non-delivery as
-	 * a success.
-	 */
-	it.effect("treats a 200 with ok:false as a failure", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = recorder(
-				() =>
-					new Response(
-						JSON.stringify({
-							ok: false,
-							error_code: 403,
-							description: "Forbidden: bot was kicked",
-						}),
-						{ status: 200 },
-					),
-			)
-			const error = yield* Effect.flip(dispatch(context, fetchFn))
+			/**
+			 * Telegram reports logical failures as HTTP 200 + `{ ok: false }`, so a
+			 * status-only reading of the response would record a silent non-delivery as
+			 * a success.
+			 */
+			{
+				// treats a 200 with ok:false as a failure
+				const { fetchFn } = recorder(
+					() =>
+						new Response(
+							JSON.stringify({
+								ok: false,
+								error_code: 403,
+								description: "Forbidden: bot was kicked",
+							}),
+							{ status: 200 },
+						),
+				)
+				const error = yield* Effect.flip(dispatch(context, fetchFn))
 
-			assert.strictEqual(error.destinationType, "telegram")
-			assert.include(error.message, "bot was kicked")
-			assert.isFalse(error.error.retryable)
-		}),
-	)
+				assert.strictEqual(error.destinationType, "telegram")
+				assert.include(error.message, "bot was kicked")
+				assert.isFalse(error.error.retryable)
+			}
+			{
+				// does not read the caller's payload json
+				const { calls, fetchFn } = recorder(sent)
+				yield* dispatch(context, fetchFn, '{"totally":"ignored"}')
 
-	it.effect("does not read the caller's payload json", () =>
-		Effect.gen(function* () {
-			const { calls, fetchFn } = recorder(sent)
-			yield* dispatch(context, fetchFn, '{"totally":"ignored"}')
-
-			assert.notInclude(Option.getOrThrow(Arr.head(calls)).body, "totally")
+				assert.notInclude(Option.getOrThrow(Arr.head(calls)).body, "totally")
+			}
 		}),
 	)
 })

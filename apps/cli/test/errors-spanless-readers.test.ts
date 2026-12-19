@@ -91,9 +91,8 @@ describeWithChdb("error readers over an occurrence with no span", () => {
 			[LOG_TRACE, null, 0],
 			[TRACE, SPAN, 2000],
 		])
-	})
 
-	test("grouping samples and newest occurrences decode for a fingerprint with no span", () => {
+		// grouping samples and newest occurrences decode for a fingerprint with no span
 		const samples = run(
 			Compile.compileUnsafe(
 				CH.errorGroupingSamplesQuery({ fingerprintHashes: [MIXED, LOGS_ONLY] }),
@@ -116,9 +115,8 @@ describeWithChdb("error readers over an occurrence with no span", () => {
 			),
 		)
 		expect(Arr.map(newest, ids)).toEqual([[null, null]])
-	})
 
-	test("the summary counts occurrences with no span, and the read returns them", () => {
+		// the summary counts occurrences with no span, and the read returns them
 		const [summary] = run(
 			Compile.compileUnsafe(CH.errorFingerprintSummaryQuery({ fingerprintHash: MIXED }), params),
 		)
@@ -130,9 +128,8 @@ describeWithChdb("error readers over an occurrence with no span", () => {
 			[null, "job 42 timed out"],
 			[LOG_TRACE, "job 42 timed out"],
 		])
-	})
 
-	test("an occurrence with no trace does not take a sampled trace's slot", () => {
+		// an occurrence with no trace does not take a sampled trace's slot
 		// Two slots, and the newest occurrence has no trace to join: the traced one still gets a slot.
 		const traces = run(
 			Compile.compileUnsafe(CH.errorDetailTracesQuery({ fingerprintHash: MIXED, limit: 2 }), params),

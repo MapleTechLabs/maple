@@ -95,25 +95,23 @@ const rowsAnswers = (rows: ReadonlyArray<V2ErrorIssue> = ROWS): HubAnswers => ({
 
 const press = (s: Scene, key: string, isShift = false) => s.send(HubMessage.PressedListKey({ key, isShift }))
 
-describe("errors hub", () => {
-	it("the focused row, and only it, carries the focus mark", async () => {
-		const html = await htmlOf(rowsAnswers([hubIssue(0), hubIssue(1)]), {
-			seed: { focusedId: SECOND ?? null },
-		})
-		expect(html).toMatch(new RegExp(`data-focused="true" data-issue-id="${SECOND}"`))
-		expect(html).not.toMatch(new RegExp(`data-focused="true" data-issue-id="${FIRST}"`))
+it("errors hub", async () => {
+	// the focused row, and only it, carries the focus mark
+	const html = await htmlOf(rowsAnswers([hubIssue(0), hubIssue(1)]), {
+		seed: { focusedId: SECOND ?? null },
 	})
+	expect(html).toMatch(new RegExp(`data-focused="true" data-issue-id="${SECOND}"`))
+	expect(html).not.toMatch(new RegExp(`data-focused="true" data-issue-id="${FIRST}"`))
 
-	it("an empty org shows a skeleton until presence is known, never an all-clear", async () => {
-		const loading = await htmlOf({ ...rowsAnswers([]), presence: null })
-		expect(loading).not.toContain("Nothing open")
-		expect(loading).toContain('aria-label="Loading"')
-		const absent = await htmlOf({
-			...rowsAnswers([]),
-			presence: Effect.succeed({ traces: { status: "absent", lastSeenMs: null } }),
-		})
-		expect(absent).toContain("No errors yet")
+	// an empty org shows a skeleton until presence is known, never an all-clear
+	const loading = await htmlOf({ ...rowsAnswers([]), presence: null })
+	expect(loading).not.toContain("Nothing open")
+	expect(loading).toContain('aria-label="Loading"')
+	const absent = await htmlOf({
+		...rowsAnswers([]),
+		presence: Effect.succeed({ traces: { status: "absent", lastSeenMs: null } }),
 	})
+	expect(absent).toContain("No errors yet")
 })
 
 describe("errors hub selection and writes", () => {

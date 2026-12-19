@@ -18,34 +18,30 @@ const envelope = (type: string) => ({
 })
 const wrapped = (inner: unknown) => ({ message: "Update operation failed", cause: { cause: inner } })
 
-describe("isRejected", () => {
-	test("a refused write (invalid, missing, conflicting) leaves the store writable", () => {
-		expect(isRejected(envelope("conflict_error"))).toBe(true)
-		expect(isRejected(wrapped(envelope("invalid_request_error")))).toBe(true)
-		expect(isRejected(wrapped(envelope("not_found_error")))).toBe(true)
-	})
+test("isRejected", () => {
+	// a refused write (invalid, missing, conflicting) leaves the store writable
+	expect.soft(isRejected(envelope("conflict_error"))).toBe(true)
+	expect.soft(isRejected(wrapped(envelope("invalid_request_error")))).toBe(true)
+	expect.soft(isRejected(wrapped(envelope("not_found_error")))).toBe(true)
 
-	test("auth, outage and transport failures still lock the store", () => {
-		expect(isRejected(wrapped(envelope("authentication_error")))).toBe(false)
-		expect(isRejected(wrapped(envelope("api_error")))).toBe(false)
-		expect(isRejected(wrapped({ message: "Failed to fetch" }))).toBe(false)
-	})
+	// auth, outage and transport failures still lock the store
+	expect.soft(isRejected(wrapped(envelope("authentication_error")))).toBe(false)
+	expect.soft(isRejected(wrapped(envelope("api_error")))).toBe(false)
+	expect.soft(isRejected(wrapped({ message: "Failed to fetch" }))).toBe(false)
 
-	test("a refusal's own message reaches the toast", () => {
-		expect(refusalMessageOf(wrapped(envelope("conflict_error")))).toEqual(
-			Option.some("Someone else changed this dashboard"),
-		)
-		expect(refusalMessageOf(wrapped({ message: "Failed to fetch" }))).toEqual(Option.none())
-	})
+	// a refusal's own message reaches the toast
+	expect
+		.soft(refusalMessageOf(wrapped(envelope("conflict_error"))))
+		.toEqual(Option.some("Someone else changed this dashboard"))
+	expect.soft(refusalMessageOf(wrapped({ message: "Failed to fetch" }))).toEqual(Option.none())
 
-	test("a save that still conflicts after its retry leaves the store writable", () => {
-		const stale = new DashboardConflictError({
-			message: "This dashboard changed before your edit was saved",
-			rawId: "dash_1",
-		})
-		expect(isRejected(stale)).toBe(true)
-		expect(isRejected(wrapped(stale))).toBe(true)
+	// a save that still conflicts after its retry leaves the store writable
+	const stale = new DashboardConflictError({
+		message: "This dashboard changed before your edit was saved",
+		rawId: "dash_1",
 	})
+	expect.soft(isRejected(stale)).toBe(true)
+	expect.soft(isRejected(wrapped(stale))).toBe(true)
 })
 
 describe("importReportSummary", () => {

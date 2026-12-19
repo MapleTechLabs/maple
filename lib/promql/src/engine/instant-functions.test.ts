@@ -17,29 +17,26 @@ const values = (func: string, xs: ReadonlyArray<number>, params: ReadonlyArray<n
 	).map((x) => x.value)
 const errorOf = (r: ReturnType<typeof call>) => (Result.isFailure(r) ? r.failure.message : "succeeded")
 
-describe("math functions", () => {
-	it("drop __name__ and apply the float function", () => {
-		expect(Result.getOrThrow(call("abs", [s({ __name__: "m", a: "1" }, -2)]))).toEqual([
-			{ labels: { a: "1" }, value: 2, t: T },
-		])
-		expect(values("sgn", [-3, 0, 4])).toEqual([-1, 0, 1])
-		expect(values("deg", [Math.PI])).toEqual([180])
-		expect(values("ln", [-1])).toEqual([Number.NaN])
-	})
+it("math functions", () => {
+	// drop __name__ and apply the float function
+	expect
+		.soft(Result.getOrThrow(call("abs", [s({ __name__: "m", a: "1" }, -2)])))
+		.toEqual([{ labels: { a: "1" }, value: 2, t: T }])
+	expect.soft(values("sgn", [-3, 0, 4])).toEqual([-1, 0, 1])
+	expect.soft(values("deg", [Math.PI])).toEqual([180])
+	expect.soft(values("ln", [-1])).toEqual([Number.NaN])
 
-	it("round uses floor(v*inv + 0.5)/inv, so halves round up", () => {
-		expect(values("round", [2.5, -2.5, 1.24])).toEqual([3, -2, 1])
-		expect(values("round", [1.26, 7], [0.5])).toEqual([1.5, 7])
-		expect(values("round", [1], [0])).toEqual([Number.NaN])
-		expect(values("round", [1], [Infinity])).toEqual([Number.NaN])
-	})
+	// round uses floor(v*inv + 0.5)/inv, so halves round up
+	expect.soft(values("round", [2.5, -2.5, 1.24])).toEqual([3, -2, 1])
+	expect.soft(values("round", [1.26, 7], [0.5])).toEqual([1.5, 7])
+	expect.soft(values("round", [1], [0])).toEqual([Number.NaN])
+	expect.soft(values("round", [1], [Infinity])).toEqual([Number.NaN])
 
-	it("clamp, clamp_min and clamp_max", () => {
-		expect(values("clamp", [-5, 5, 50], [0, 10])).toEqual([0, 5, 10])
-		expect(values("clamp", [1, 2], [10, 0])).toEqual([])
-		expect(values("clamp_min", [1, 7], [5])).toEqual([5, 7])
-		expect(values("clamp_max", [1, 7], [5])).toEqual([1, 5])
-	})
+	// clamp, clamp_min and clamp_max
+	expect.soft(values("clamp", [-5, 5, 50], [0, 10])).toEqual([0, 5, 10])
+	expect.soft(values("clamp", [1, 2], [10, 0])).toEqual([])
+	expect.soft(values("clamp_min", [1, 7], [5])).toEqual([5, 7])
+	expect.soft(values("clamp_max", [1, 7], [5])).toEqual([1, 5])
 })
 
 describe("date functions", () => {
@@ -64,21 +61,20 @@ describe("label_replace and label_join", () => {
 		const r = Result.getOrThrow(
 			call("label_replace", v, ["short", "$1-${rest}", "service", "(\\w+)-(?P<rest>.*)"]),
 		)
-		expect(r[0]?.labels).toEqual({
+		expect.soft(r[0]?.labels).toEqual({
 			__name__: "up",
 			service: "api-server",
 			zone: "eu",
 			short: "api-server",
 		})
-	})
 
-	it("reports invalid regexes and label names like Prometheus", () => {
-		expect(errorOf(call("label_replace", v, ["dst", "", "src", "("]))).toBe(
-			"invalid regular expression in label_replace(): (",
-		)
-		expect(errorOf(call("label_replace", v, ["", "", "src", ".*"]))).toBe(
-			"invalid destination label name in label_replace(): ",
-		)
+		// reports invalid regexes and label names like Prometheus
+		expect
+			.soft(errorOf(call("label_replace", v, ["dst", "", "src", "("])))
+			.toBe("invalid regular expression in label_replace(): (")
+		expect
+			.soft(errorOf(call("label_replace", v, ["", "", "src", ".*"])))
+			.toBe("invalid destination label name in label_replace(): ")
 	})
 })
 
@@ -86,15 +82,13 @@ describe("sorting", () => {
 	const v = [s({ i: "a10" }, 3), s({ i: "a9" }, Number.NaN), s({ i: "b" }, 1), s({ i: "a2" }, 2)]
 	const ids = (r: ReturnType<typeof call>) => Result.getOrThrow(r).map((x) => x.labels.i)
 
-	it("sort and sort_desc put NaN last", () => {
-		expect(ids(call("sort", v))).toEqual(["b", "a2", "a10", "a9"])
-		expect(ids(call("sort_desc", v))).toEqual(["a10", "a2", "b", "a9"])
-	})
+	it("sort and sort_desc put NaN last and sort_by_label uses natural ordering", () => {
+		expect.soft(ids(call("sort", v))).toEqual(["b", "a2", "a10", "a9"])
+		expect.soft(ids(call("sort_desc", v))).toEqual(["a10", "a2", "b", "a9"])
 
-	it("sort_by_label uses natural ordering", () => {
-		expect(ids(call("sort_by_label", v, ["i"]))).toEqual(["a2", "a9", "a10", "b"])
-		expect(ids(call("sort_by_label_desc", v, ["i"]))).toEqual(["b", "a10", "a9", "a2"])
-		expect(natsortLess("x2", "x10")).toBe(true)
-		expect(natsortLess("x10", "x2")).toBe(false)
+		expect.soft(ids(call("sort_by_label", v, ["i"]))).toEqual(["a2", "a9", "a10", "b"])
+		expect.soft(ids(call("sort_by_label_desc", v, ["i"]))).toEqual(["b", "a10", "a9", "a2"])
+		expect.soft(natsortLess("x2", "x10")).toBe(true)
+		expect.soft(natsortLess("x10", "x2")).toBe(false)
 	})
 })

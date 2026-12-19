@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { vi } from "vitest"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Option, Redacted, Schema } from "effect"
@@ -51,19 +51,18 @@ const env = {
 const org = Schema.decodeSync(OrgId)
 const user = Schema.decodeSync(UserId)
 
-describe("makeClerkMembershipDirectory", () => {
-	it.effect("finds a custom role membership in any of the user's organizations", () =>
-		Effect.gen(function* () {
+it.effect("makeClerkMembershipDirectory", () =>
+	Effect.gen(function* () {
+		{
+			// finds a custom role membership in any of the user's organizations
 			const verify = yield* makeClerkMembershipDirectory(env)
 			assert.isDefined(verify)
 			const found = yield* verify(user("user_many"), org("org_150"))
 			assert.deepStrictEqual(Option.getOrUndefined(found)?.customPermissions, ["telemetry:read"])
 			assert.isTrue(Option.isNone(yield* verify(user("user_many"), org("org_151"))))
-		}),
-	)
-
-	it.effect("keeps each answer for its (user, organization) pair", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps each answer for its (user, organization) pair
 			const verify = yield* makeClerkMembershipDirectory(env)
 			assert.isDefined(verify)
 			clerkApi.calls.length = 0
@@ -74,6 +73,6 @@ describe("makeClerkMembershipDirectory", () => {
 				"GET /v1/organizations/org_7/memberships?user_id=user_many&limit=1",
 				"GET /v1/organizations/org_8/memberships?user_id=user_many&limit=1",
 			])
-		}),
-	)
-})
+		}
+	}),
+)

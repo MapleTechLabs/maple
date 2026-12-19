@@ -167,28 +167,32 @@ describe("rawQuery failures", () => {
 		)
 
 	// The server refuses writes; the user sees why, not a warehouse error.
-	it("maps the read-only refusal to its reason", async () => {
-		const error = await run(() =>
-			Effect.succeed(new Response("read-only query endpoint: CREATE is not allowed", { status: 400 })),
-		)
-		assert.ok(Schema.is(ReadOnlyQueryError)(error))
-		assert.equal(error.message, "maple query is read-only: CREATE is not allowed")
-	})
+	it("maps the read-only refusal to its reason and names the URL it could not reach", async () => {
+		{
+			const error = await run(() =>
+				Effect.succeed(
+					new Response("read-only query endpoint: CREATE is not allowed", { status: 400 }),
+				),
+			)
+			assert.ok(Schema.is(ReadOnlyQueryError)(error))
+			assert.equal(error.message, "maple query is read-only: CREATE is not allowed")
+		}
 
-	it("names the URL it could not reach", async () => {
-		const error = await run((request) =>
-			Effect.fail(
-				new HttpClientError.HttpClientError({
-					reason: new HttpClientError.TransportError({
-						request,
-						description: "connection refused",
+		{
+			const error = await run((request) =>
+				Effect.fail(
+					new HttpClientError.HttpClientError({
+						reason: new HttpClientError.TransportError({
+							request,
+							description: "connection refused",
+						}),
 					}),
-				}),
-			),
-		)
-		assert.ok(Schema.is(LocalServerUnreachableError)(error))
-		assert.match(error.message, /http:\/\/127\.0\.0\.1:4318/)
-		assert.match(error.hint ?? "", /MAPLE_LOCAL_URL/)
+				),
+			)
+			assert.ok(Schema.is(LocalServerUnreachableError)(error))
+			assert.match(error.message, /http:\/\/127\.0\.0\.1:4318/)
+			assert.match(error.hint ?? "", /MAPLE_LOCAL_URL/)
+		}
 	})
 })
 
@@ -228,16 +232,20 @@ describe("rawQuery macros", () => {
 
 	// The same SQL a workspace runs, so a query can move between the two modes unchanged.
 	it("expands the workspace macros with the local tenant and the window", async () => {
-		const body = await sent("SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)")
-		assert.match(body, /OrgId = 'local'/)
-		assert.match(body, /Timestamp >= toDateTime\('2026-08-15 12:00:00'\)/)
-		assert.doesNotMatch(body, /\$__/)
-	})
-
-	it("leaves plain SQL exactly as written", async () => {
-		const body = await sent("SELECT 1")
-		assert.match(body, /SELECT 1/)
-		assert.doesNotMatch(body, /maple_raw_sql_limited/)
+		{
+			const body = await sent(
+				"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			)
+			assert.match(body, /OrgId = 'local'/)
+			assert.match(body, /Timestamp >= toDateTime\('2026-08-15 12:00:00'\)/)
+			assert.doesNotMatch(body, /\$__/)
+		}
+		{
+			// leaves plain SQL exactly as written
+			const body = await sent("SELECT 1")
+			assert.match(body, /SELECT 1/)
+			assert.doesNotMatch(body, /maple_raw_sql_limited/)
+		}
 	})
 })
 
@@ -304,17 +312,19 @@ describe("assertKnownService", () => {
 		)
 
 	it("accepts a service with telemetry that the capped service list leaves out", async () => {
-		const exit = await run(42)
-		assert.ok(Exit.isSuccess(exit))
-	})
-
-	it("names the known services when the service has no telemetry", async () => {
-		const exit = await run(0)
-		assert.ok(Exit.isFailure(exit))
-		const error = Cause.findErrorOption(exit.cause)
-		assert.ok(Option.isSome(error) && Schema.is(CliNotFoundError)(error.value))
-		assert.strictEqual(error.value.message, "no telemetry for 'checkout' in the last hour")
-		assert.match(error.value.hint ?? "", /known services: (api, worker|worker, api)/)
+		{
+			const exit = await run(42)
+			assert.ok(Exit.isSuccess(exit))
+		}
+		{
+			// names the known services when the service has no telemetry
+			const exit = await run(0)
+			assert.ok(Exit.isFailure(exit))
+			const error = Cause.findErrorOption(exit.cause)
+			assert.ok(Option.isSome(error) && Schema.is(CliNotFoundError)(error.value))
+			assert.strictEqual(error.value.message, "no telemetry for 'checkout' in the last hour")
+			assert.match(error.value.hint ?? "", /known services: (api, worker|worker, api)/)
+		}
 	})
 })
 
@@ -369,43 +379,43 @@ describe("serviceMap in local mode", () => {
 
 	it.effect("lists databases org-wide and skips the per-service external query", () =>
 		Effect.gen(function* () {
-			const { result, sqls } = yield* run(Option.none())
-			assert.strictEqual(result.edges.length, 2)
-			assert.deepStrictEqual(
-				Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(result.databases), (databases) =>
-						Arr.map(databases, (d) => `${d.sourceService} -> ${d.dbSystem}/${d.dbNamespace}`),
+			{
+				const { result, sqls } = yield* run(Option.none())
+				assert.strictEqual(result.edges.length, 2)
+				assert.deepStrictEqual(
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(result.databases), (databases) =>
+							Arr.map(databases, (d) => `${d.sourceService} -> ${d.dbSystem}/${d.dbNamespace}`),
+						),
 					),
-				),
-				["api -> postgresql/shop"],
-			)
-			assert.strictEqual(result.external, undefined)
-			assert.ok(!Arr.some(sqls, (sql) => Str.includes("service_external_edges_hourly")(sql)))
-		}),
-	)
-
-	it.effect("scopes -s inside the query, both directions, with its databases and external calls", () =>
-		Effect.gen(function* () {
-			const { result, sqls } = yield* run(Option.some("api"))
-			// Filtering a capped org-wide list would drop a quiet service's inbound edges.
-			const foundSql = Arr.findFirst(sqls, (sql) => Str.includes("service_map_edges_hourly")(sql))
-			assert.ok(Option.isSome(foundSql))
-			const edgesSql = foundSql.value
-			assert.match(edgesSql, /SourceService = 'api' OR [\w.]*TargetService = 'api'/)
-			assert.match(edgesSql, /p\.ServiceName = 'api' OR c\.ServiceName = 'api'/)
-			assert.deepStrictEqual(
-				Arr.map(result.edges, (e) => `${e.sourceService} -> ${e.targetService}`),
-				["web -> api", "api -> billing"],
-			)
-			assert.strictEqual(result.databases?.length, 1)
-			assert.deepStrictEqual(
-				Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(result.external), (external) =>
-						Arr.map(external, (e) => `${e.targetType} ${e.targetName}`),
+					["api -> postgresql/shop"],
+				)
+				assert.strictEqual(result.external, undefined)
+				assert.ok(!Arr.some(sqls, (sql) => Str.includes("service_external_edges_hourly")(sql)))
+			}
+			{
+				// scopes -s inside the query, both directions, with its databases and external calls
+				const { result, sqls } = yield* run(Option.some("api"))
+				// Filtering a capped org-wide list would drop a quiet service's inbound edges.
+				const foundSql = Arr.findFirst(sqls, (sql) => Str.includes("service_map_edges_hourly")(sql))
+				assert.ok(Option.isSome(foundSql))
+				const edgesSql = foundSql.value
+				assert.match(edgesSql, /SourceService = 'api' OR [\w.]*TargetService = 'api'/)
+				assert.match(edgesSql, /p\.ServiceName = 'api' OR c\.ServiceName = 'api'/)
+				assert.deepStrictEqual(
+					Arr.map(result.edges, (e) => `${e.sourceService} -> ${e.targetService}`),
+					["web -> api", "api -> billing"],
+				)
+				assert.strictEqual(result.databases?.length, 1)
+				assert.deepStrictEqual(
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(result.external), (external) =>
+							Arr.map(external, (e) => `${e.targetType} ${e.targetName}`),
+						),
 					),
-				),
-				["http api.stripe.com"],
-			)
+					["http api.stripe.com"],
+				)
+			}
 		}),
 	)
 

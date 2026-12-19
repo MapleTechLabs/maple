@@ -93,41 +93,39 @@ describe("dispatch", () => {
 	})
 })
 
-describe("keeping the connection", () => {
-	it("heartbeats on its session and reconnects when one goes unanswered", () => {
-		const beat = gatewayProtocol.heartbeat(ready(), NOW)
-		expect(beat.send && Arr.map(beat.send, sent)).toEqual([{ op: "HEARTBEAT", sessionId: "session-1" }])
-		expect(beat.heartbeatAt).toBe(NOW + 25_000)
-		const acked = gatewayProtocol.onFrame(beat.state, frame({ op: "HEARTBEAT_ACK" }), NOW, config)
-		expect(acked.state.awaitingAck).toBe(false)
-		expect(gatewayProtocol.heartbeat(beat.state, NOW + 25_000).directive?._tag).toBe("reconnect")
-	})
+it("keeping the connection", () => {
+	// heartbeats on its session and reconnects when one goes unanswered
+	const beat = gatewayProtocol.heartbeat(ready(), NOW)
+	expect.soft(beat.send && Arr.map(beat.send, sent)).toEqual([{ op: "HEARTBEAT", sessionId: "session-1" }])
+	expect.soft(beat.heartbeatAt).toBe(NOW + 25_000)
+	const acked = gatewayProtocol.onFrame(beat.state, frame({ op: "HEARTBEAT_ACK" }), NOW, config)
+	expect.soft(acked.state.awaitingAck).toBe(false)
+	expect.soft(gatewayProtocol.heartbeat(beat.state, NOW + 25_000).directive?._tag).toBe("reconnect")
 
-	it("stops on a refused token, keeps the session through a conflict, and forgets it otherwise", () => {
-		const refused = gatewayProtocol.onFrame(
-			ready(),
-			frame({ op: "INVALID_SESSION", reason: "Invalid bot token" }),
-			NOW,
-			config,
-		)
-		expect(refused.directive?._tag).toBe("stop")
-		const conflict = gatewayProtocol.onFrame(
-			ready(),
-			frame({ op: "INVALID_SESSION", reason: SESSION_CONFLICT_REASON }),
-			NOW,
-			config,
-		)
-		expect(conflict).toMatchObject({
-			state: { sessionId: "session-1" },
-			directive: { _tag: "reconnect" },
-		})
-		const replaced = gatewayProtocol.onFrame(
-			ready(),
-			frame({ op: "INVALID_SESSION", reason: "session resumed by another connection" }),
-			NOW,
-			config,
-		)
-		expect(replaced.state.sessionId).toBeUndefined()
-		expect(replaced.state.offset).toBe("0000000000000007")
+	// stops on a refused token, keeps the session through a conflict, and forgets it otherwise
+	const refused = gatewayProtocol.onFrame(
+		ready(),
+		frame({ op: "INVALID_SESSION", reason: "Invalid bot token" }),
+		NOW,
+		config,
+	)
+	expect.soft(refused.directive?._tag).toBe("stop")
+	const conflict = gatewayProtocol.onFrame(
+		ready(),
+		frame({ op: "INVALID_SESSION", reason: SESSION_CONFLICT_REASON }),
+		NOW,
+		config,
+	)
+	expect.soft(conflict).toMatchObject({
+		state: { sessionId: "session-1" },
+		directive: { _tag: "reconnect" },
 	})
+	const replaced = gatewayProtocol.onFrame(
+		ready(),
+		frame({ op: "INVALID_SESSION", reason: "session resumed by another connection" }),
+		NOW,
+		config,
+	)
+	expect.soft(replaced.state.sessionId).toBeUndefined()
+	expect.soft(replaced.state.offset).toBe("0000000000000007")
 })

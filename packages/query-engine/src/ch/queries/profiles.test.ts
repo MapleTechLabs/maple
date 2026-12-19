@@ -39,16 +39,18 @@ describe("profile queries", () => {
 	})
 
 	it("scopes a span read to the trace and the listed spans, escaping the ids", () => {
-		const sql = compiled.stacks({ trace: true, spanIds: ["b7ad6b7169203331", "it's"] })
-		expect(sql).toContain("profiles.TraceId = '0af7651916cd43dd8448eb211c80319c'")
-		expect(sql).toContain("'b7ad6b7169203331'")
-		expect(sql).toContain("'it\\'s'")
-		expect(sql).not.toContain("ServiceName =")
-	})
-
-	it("matches nothing for an empty span list instead of compiling `IN ()`", () => {
-		const sql = compiled.types({ trace: true, spanIds: [] })
-		expect(sql).toContain("1 = 0")
-		expect(sql).not.toContain("IN ()")
+		{
+			const sql = compiled.stacks({ trace: true, spanIds: ["b7ad6b7169203331", "it's"] })
+			expect.soft(sql).toContain("profiles.TraceId = '0af7651916cd43dd8448eb211c80319c'")
+			expect.soft(sql).toContain("'b7ad6b7169203331'")
+			expect.soft(sql).toContain("'it\\'s'")
+			expect.soft(sql).not.toContain("ServiceName =")
+		}
+		{
+			// matches nothing for an empty span list instead of compiling `IN ()`
+			const sql = compiled.types({ trace: true, spanIds: [] })
+			expect.soft(sql).toContain("1 = 0")
+			expect.soft(sql).not.toContain("IN ()")
+		}
 	})
 })

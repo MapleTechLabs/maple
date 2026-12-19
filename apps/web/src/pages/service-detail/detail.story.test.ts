@@ -196,61 +196,61 @@ const ok = (steps: Effect.Effect<void, unknown, Scope.Scope>) => expect(run(step
 
 const OVERVIEW_ANSWERED = { overview: OVERVIEW, issues: [], operations: [] }
 
-describe("service detail reads, more", () => {
-	it("loaded deploys resolve each commit once; a deployment reference is not looked up", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({}, { deploys: deploys([deploy(SHA, 120), deploy("v1.2.3", 600)]) })
-				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
-				s.send(Msg.ClickedToggleDeploys())
-				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
-			}),
-		))
+it("service detail reads, more", async () => {
+	// loaded deploys resolve each commit once; a deployment reference is not looked up
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story({}, { deploys: deploys([deploy(SHA, 120), deploy("v1.2.3", 600)]) })
+			assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
+			s.send(Msg.ClickedToggleDeploys())
+			assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
+		}),
+	)
 
-	it("a deploy row opens its drawer by URL; the drawer reads both sides and the commit's other deploys", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({}, { deploys: deploys([deploy("v2.0.0", 60, 0.05)]) })
-				s.send(Msg.ClickedDeploy({ sha: "v2.0.0", environment: "production" }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?deploy=v2.0.0&deployEnv=production", isReplace: false },
-				])
-				s.props((p) => ({ ...p, search: { deploy: "v2.0.0" } }))
-				Arr.forEach(["deployBefore", "deployAfter", "shipped"] as const, (name) => {
-					s.keepPending(name)
-				})
-				const asked = enabled(s)
-				Arr.forEach(["deployBefore", "deployAfter", "shipped"], (name) => assert.include(asked, name))
-				assert.notDeepEqual(argsOf(s, "deployBefore", WithInput), argsOf(s, "deployAfter", WithInput))
-			}),
-		))
+	// a deploy row opens its drawer by URL; the drawer reads both sides and the commit's other deploys
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story({}, { deploys: deploys([deploy("v2.0.0", 60, 0.05)]) })
+			s.send(Msg.ClickedDeploy({ sha: "v2.0.0", environment: "production" }))
+			expect(navigated(s)).toEqual([
+				{ url: "/services/payment-svc?deploy=v2.0.0&deployEnv=production", isReplace: false },
+			])
+			s.props((p) => ({ ...p, search: { deploy: "v2.0.0" } }))
+			Arr.forEach(["deployBefore", "deployAfter", "shipped"] as const, (name) => {
+				s.keepPending(name)
+			})
+			const asked = enabled(s)
+			Arr.forEach(["deployBefore", "deployAfter", "shipped"], (name) => assert.include(asked, name))
+			assert.notDeepEqual(argsOf(s, "deployBefore", WithInput), argsOf(s, "deployAfter", WithInput))
+		}),
+	)
 
-	it("the environment switcher scopes the URL, and All environments clears it", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.PickedEnvironment({ value: "production" }))
-				expect(navigated(s)).toEqual([
-					{ url: '/services/payment-svc?environments=["production"]', isReplace: false },
-				])
-				const scoped = yield* story({ environments: ["production"] })
-				scoped.send(Msg.PickedEnvironment({ value: "all" }))
-				expect(navigated(scoped)).toEqual([{ url: "/services/payment-svc", isReplace: false }])
-			}),
-		))
+	// the environment switcher scopes the URL, and All environments clears it
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story()
+			s.send(Msg.PickedEnvironment({ value: "production" }))
+			expect(navigated(s)).toEqual([
+				{ url: '/services/payment-svc?environments=["production"]', isReplace: false },
+			])
+			const scoped = yield* story({ environments: ["production"] })
+			scoped.send(Msg.PickedEnvironment({ value: "all" }))
+			expect(navigated(scoped)).toEqual([{ url: "/services/payment-svc", isReplace: false }])
+		}),
+	)
 
-	it("an operation row drills into its spans in /traces at span level", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.ClickedOperation({ spanName: "GET /charges" }))
-				const [opened] = navigated(s)
-				assert.isTrue(Str.startsWith("/traces?")(opened?.url ?? ""))
-				const params = new URLSearchParams(Str.slice("/traces?".length)(opened?.url ?? ""))
-				assert.strictEqual(params.get("spanNames"), '["GET /charges"]')
-				assert.strictEqual(params.get("rootOnly"), "false")
-			}),
-		))
+	// an operation row drills into its spans in /traces at span level
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story()
+			s.send(Msg.ClickedOperation({ spanName: "GET /charges" }))
+			const [opened] = navigated(s)
+			assert.isTrue(Str.startsWith("/traces?")(opened?.url ?? ""))
+			const params = new URLSearchParams(Str.slice("/traces?".length)(opened?.url ?? ""))
+			assert.strictEqual(params.get("spanNames"), '["GET /charges"]')
+			assert.strictEqual(params.get("rootOnly"), "false")
+		}),
+	)
 })
 
 describe("service detail Overview", () => {
@@ -263,8 +263,8 @@ describe("service detail Overview", () => {
 		lastSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 	}
 
-	it("a deploy whose errors went up leads the page and tags the issue that arrived with it", () =>
-		ok(
+	it("a deploy whose errors went up leads the page and tags the issue that arrived with it", async () => {
+		await ok(
 			Effect.gen(function* () {
 				const s = yield* drawn(
 					{},
@@ -279,20 +279,20 @@ describe("service detail Overview", () => {
 				s.expect(Locator.text("v2.0.0", { exact: false })).toExist()
 				s.expect(Locator.text("new since", { exact: false })).toExist()
 			}),
-		))
+		)
 
-	it('a fresh deploy too quiet to compare says so, not "no change"', () =>
-		ok(
+		// a fresh deploy too quiet to compare says so, not "no change"
+		await ok(
 			Effect.gen(function* () {
 				const quiet = { ...deploy("v3.0.0", 10), afterSpans: 12, afterErrors: 0 }
 				const s = yield* drawn({}, { deploys: deploys([quiet]) })
 				s.expect(Locator.text("Too little traffic to compare yet", { exact: false })).toExist()
 				s.expect(Locator.text("No change so far", { exact: false })).toBeAbsent()
 			}),
-		))
+		)
 
-	it("makes every recorded run reachable when more than five deployments match", () =>
-		ok(
+		// makes every recorded run reachable when more than five deployments match
+		await ok(
 			Effect.gen(function* () {
 				const base = props({}, { serviceName: "fleet-api" })
 				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
@@ -333,10 +333,10 @@ describe("service detail Overview", () => {
 				s.loaded("recorded", Arr.take(runs, 5))
 				s.expect(Locator.text("+2 more")).toBeAbsent()
 			}),
-		))
+		)
 
-	it("counts a version once while keeping each environment check available", () =>
-		ok(
+		// counts a version once while keeping each environment check available
+		await ok(
 			Effect.gen(function* () {
 				const rows = Arr.flatMap(Arr.range(1, 5), (i) => [
 					deploy("v" + i, i * 60),
@@ -347,7 +347,8 @@ describe("service detail Overview", () => {
 				s.click(HtmlLocator.role("button", { name: "Show all 10 checks" }))
 				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
 			}),
-		))
+		)
+	})
 
 	const CLOUD_RUN = {
 		serviceName: "payment-svc",
@@ -426,8 +427,8 @@ describe("service detail tabs", () => {
 		externalEdges: [],
 	}
 
-	it("a row of any other kind opens the spans behind its edge", () =>
-		ok(
+	it("a row of any other kind opens the spans behind its edge", async () => {
+		await ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({ tab: "dependencies" })
 				s.loaded("dependencies", DEPENDENCIES)
@@ -437,10 +438,10 @@ describe("service detail tabs", () => {
 				assert.include(asked?.url, "db.system.name")
 				assert.include(asked?.url, "postgresql")
 			}),
-		))
+		)
 
-	it("the Rejecting filter hides endpoints that answered every request below 400", () =>
-		ok(
+		// the Rejecting filter hides endpoints that answered every request below 400
+		await ok(
 			Effect.gen(function* () {
 				const s = yield* drawn(
 					{ tab: "api" },
@@ -450,7 +451,8 @@ describe("service detail tabs", () => {
 				s.click(HtmlLocator.role("button", { name: "Rejecting > 5%" }))
 				s.expect(Locator.text("No endpoints match these filters")).toExist()
 			}),
-		))
+		)
+	})
 })
 
 describe("the API tab's endpoint drawer", () => {

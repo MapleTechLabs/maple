@@ -64,11 +64,8 @@ describe("Trace facets and stats", () => {
 				assert.ok(!Str.includes("trace_facets_hourly")(queries[1] ?? ""), kind)
 				assert.strictEqual(response.result.kind, kind)
 			}
-		}),
-	)
 
-	it.effect("skips trace_facets_hourly up front when the capability probe found it absent", () =>
-		Effect.gen(function* () {
+			// skips trace_facets_hourly up front when the capability probe found it absent
 			const probed = deriveWarehouseCapabilities({
 				indexes: [],
 				columns: [{ table: "traces", name: "TraceId" }],
@@ -90,104 +87,104 @@ describe("Trace facets and stats", () => {
 describe("Trace timeseries", () => {
 	it.effect("fills missing buckets while preserving existing traces values", () =>
 		Effect.gen(function* () {
-			const execute = makeQueryEngineExecute(
-				makeWarehouseStub({
-					sqlQuery: () =>
-						Effect.succeed([
-							makeTraceTimeseriesRow({ count: 2 }),
-							makeTraceTimeseriesRow({ groupName: "__proto__", count: 7 }),
-							makeTraceTimeseriesRow({
-								bucket: "2026-01-01 00:10:00",
-								count: 5,
-							}),
-						]),
-				}),
-			)
+			{
+				const execute = makeQueryEngineExecute(
+					makeWarehouseStub({
+						sqlQuery: () =>
+							Effect.succeed([
+								makeTraceTimeseriesRow({ count: 2 }),
+								makeTraceTimeseriesRow({ groupName: "__proto__", count: 7 }),
+								makeTraceTimeseriesRow({
+									bucket: "2026-01-01 00:10:00",
+									count: 5,
+								}),
+							]),
+					}),
+				)
 
-			const request = new QueryEngineExecuteRequest({
-				startTime: "2026-01-01 00:00:00",
-				endTime: "2026-01-01 00:15:00",
-				query: {
+				const request = new QueryEngineExecuteRequest({
+					startTime: "2026-01-01 00:00:00",
+					endTime: "2026-01-01 00:15:00",
+					query: {
+						kind: "timeseries",
+						source: "traces",
+						metric: "count",
+						groupBy: ["service"],
+						bucketSeconds: 300,
+					},
+				})
+
+				const response = yield* execute(tenant, request)
+
+				assert.strictEqual(response.result.kind, "timeseries")
+				assert.strictEqual(response.result.source, "traces")
+				const data = timeseriesData(response.result)
+				assert.strictEqual(data.length, 4)
+				assert.deepStrictEqual(data[0], {
+					bucket: "2026-01-01T00:00:00.000Z",
+					series: { checkout: 2, ["__proto__"]: 7 },
+				})
+				assert.deepStrictEqual(data[1], {
+					bucket: "2026-01-01T00:05:00.000Z",
+					series: {},
+				})
+				assert.deepStrictEqual(data[2], {
+					bucket: "2026-01-01T00:10:00.000Z",
+					series: { checkout: 5 },
+				})
+				assert.deepStrictEqual(data[3], {
+					bucket: "2026-01-01T00:15:00.000Z",
+					series: {},
+				})
+			}
+			{
+				// forwards http method grouping for traces timeseries
+				let receivedSql: string | undefined
+
+				const execute = makeQueryEngineExecute(
+					makeWarehouseStub({
+						sqlQuery: (_tenant, sql) => {
+							receivedSql = sql
+							return Effect.succeed([
+								makeTraceTimeseriesRow({
+									groupName: "GET",
+									count: 3,
+								}),
+							])
+						},
+					}),
+				)
+
+				const request = new QueryEngineExecuteRequest({
+					startTime: "2026-01-01 00:00:00",
+					endTime: "2026-01-01 00:05:00",
+					query: {
+						kind: "timeseries",
+						source: "traces",
+						metric: "count",
+						groupBy: ["http_method"],
+						bucketSeconds: 300,
+					},
+				})
+
+				const response = yield* execute(tenant, request)
+
+				assert.include(receivedSql ?? "", "http.method")
+				assert.deepStrictEqual(response.result, {
 					kind: "timeseries",
 					source: "traces",
-					metric: "count",
-					groupBy: ["service"],
-					bucketSeconds: 300,
-				},
-			})
-
-			const response = yield* execute(tenant, request)
-
-			assert.strictEqual(response.result.kind, "timeseries")
-			assert.strictEqual(response.result.source, "traces")
-			const data = timeseriesData(response.result)
-			assert.strictEqual(data.length, 4)
-			assert.deepStrictEqual(data[0], {
-				bucket: "2026-01-01T00:00:00.000Z",
-				series: { checkout: 2, ["__proto__"]: 7 },
-			})
-			assert.deepStrictEqual(data[1], {
-				bucket: "2026-01-01T00:05:00.000Z",
-				series: {},
-			})
-			assert.deepStrictEqual(data[2], {
-				bucket: "2026-01-01T00:10:00.000Z",
-				series: { checkout: 5 },
-			})
-			assert.deepStrictEqual(data[3], {
-				bucket: "2026-01-01T00:15:00.000Z",
-				series: {},
-			})
-		}),
-	)
-
-	it.effect("forwards http method grouping for traces timeseries", () =>
-		Effect.gen(function* () {
-			let receivedSql: string | undefined
-
-			const execute = makeQueryEngineExecute(
-				makeWarehouseStub({
-					sqlQuery: (_tenant, sql) => {
-						receivedSql = sql
-						return Effect.succeed([
-							makeTraceTimeseriesRow({
-								groupName: "GET",
-								count: 3,
-							}),
-						])
-					},
-				}),
-			)
-
-			const request = new QueryEngineExecuteRequest({
-				startTime: "2026-01-01 00:00:00",
-				endTime: "2026-01-01 00:05:00",
-				query: {
-					kind: "timeseries",
-					source: "traces",
-					metric: "count",
-					groupBy: ["http_method"],
-					bucketSeconds: 300,
-				},
-			})
-
-			const response = yield* execute(tenant, request)
-
-			assert.include(receivedSql ?? "", "http.method")
-			assert.deepStrictEqual(response.result, {
-				kind: "timeseries",
-				source: "traces",
-				data: [
-					{
-						bucket: "2026-01-01T00:00:00.000Z",
-						series: { GET: 3 },
-					},
-					{
-						bucket: "2026-01-01T00:05:00.000Z",
-						series: {},
-					},
-				],
-			})
+					data: [
+						{
+							bucket: "2026-01-01T00:00:00.000Z",
+							series: { GET: 3 },
+						},
+						{
+							bucket: "2026-01-01T00:05:00.000Z",
+							series: {},
+						},
+					],
+				})
+			}
 		}),
 	)
 

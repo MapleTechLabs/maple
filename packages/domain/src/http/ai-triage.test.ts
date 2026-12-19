@@ -36,12 +36,11 @@ describe("normalizeTriageSubmission", () => {
 /** The shapes prod models sent where a list belongs; each one used to end the turn. */
 describe("AiTriageSubmission list leniency", () => {
 	it("reads a bare string in evidence as one entry's note", () => {
-		expect(decode({ evidence: "p99 tripled at 14:02" }).evidence).toEqual([
-			{ note: "p99 tripled at 14:02" },
-		])
-	})
+		expect
+			.soft(decode({ evidence: "p99 tripled at 14:02" }).evidence)
+			.toEqual([{ note: "p99 tripled at 14:02" }])
 
-	it("still rejects a value that is no list shape at all", () => {
+		// still rejects a value that is no list shape at all
 		expect(() => decode({ suggestedActions: 42 })).toThrow()
 	})
 

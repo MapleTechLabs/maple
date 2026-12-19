@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, String as Str } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { readTextPrefix, readTextWithin, ResponseTooLargeError } from "./index"
@@ -42,49 +42,45 @@ const endless = () => {
 	return { response, pulled }
 }
 
-describe("readTextPrefix", () => {
-	it.effect("reads a body under the limit in full", () =>
-		Effect.gen(function* () {
+it.effect("readTextPrefix", () =>
+	Effect.gen(function* () {
+		{
+			// reads a body under the limit in full
 			const { response } = chunked(["hello ", "wörld"])
 			const result = yield* readTextPrefix(response, 1024)
 			assert.deepStrictEqual(result, { text: "hello wörld", truncated: false })
-		}),
-	)
-
-	it.effect("stops at the limit on an endless chunked body", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// stops at the limit on an endless chunked body
 			const { response, pulled } = endless()
 			const result = yield* readTextPrefix(response, 4096 + 10)
 			assert.strictEqual(result.text.length, 4096 + 10)
 			assert.isTrue(result.truncated)
 			assert.isAtMost(pulled.count, 8)
-		}),
-	)
-})
+		}
+	}),
+)
 
-describe("readTextWithin", () => {
-	it.effect("reads a body of exactly the limit", () =>
-		Effect.gen(function* () {
+it.effect("readTextWithin", () =>
+	Effect.gen(function* () {
+		{
+			// reads a body of exactly the limit
 			const { response } = chunked(["abcd", "efgh"])
 			assert.strictEqual(yield* readTextWithin(response, 8), "abcdefgh")
-		}),
-	)
-
-	it.effect("fails once an endless body passes the limit", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails once an endless body passes the limit
 			const { response, pulled } = endless()
 			const error = yield* Effect.flip(readTextWithin(response, 64 * 1024))
 			assert.instanceOf(error, ResponseTooLargeError)
 			assert.isAtMost(pulled.count, 70)
-		}),
-	)
-
-	it.effect("fails on a declared Content-Length over the limit without reading", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails on a declared Content-Length over the limit without reading
 			const { response, pulled } = chunked(["abc"], { "content-length": "999999" })
 			const error = yield* Effect.flip(readTextWithin(response, 1024))
 			assert.instanceOf(error, ResponseTooLargeError)
 			assert.strictEqual(pulled.count, 0)
-		}),
-	)
-})
+		}
+	}),
+)

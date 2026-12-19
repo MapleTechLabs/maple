@@ -64,8 +64,8 @@ describe("logs rail minimum severity", () => {
 describe("logs rail events", () => {
 	const eventBox = (name: string) => role("checkbox", { name })
 
-	it("hides the counts under a namespace pin or an attribute filter, which the rollup cannot follow", () =>
-		expect(
+	it("hides the counts under a namespace pin or an attribute filter, which the rollup cannot follow", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const pinned = yield* mounted({}, FIXTURE_FACETS, "shop")
@@ -76,10 +76,10 @@ describe("logs rail events", () => {
 					filtered.expect(Locator.text("96")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("has no Event section for an org that sends no events, and keeps it while a filter is set", () =>
-		expect(
+		// has no Event section for an org that sends no events, and keeps it while a filter is set
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const none: LogFacets = { ...FIXTURE_FACETS, eventNames: [] }
@@ -92,5 +92,6 @@ describe("logs rail events", () => {
 					linked.expect(Locator.text("Events only")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

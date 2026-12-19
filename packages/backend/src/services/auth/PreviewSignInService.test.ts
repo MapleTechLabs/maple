@@ -42,40 +42,39 @@ describe("previewKey", () => {
 		expect(previewKey(previewEnv)).toEqual(Option.some("shared-key"))
 	})
 
-	it.each([
-		["production", { MAPLE_ENVIRONMENT: "production" }],
-		["a dev stage", { MAPLE_ENVIRONMENT: "development" }],
-		["a live Clerk instance", { CLERK_SECRET_KEY: Option.some(Redacted.make("sk_live_abc")) }],
-		["self-hosted auth", { MAPLE_AUTH_MODE: "self_hosted" }],
-		["an unset key", { PREVIEW_SIGNIN_KEY: Option.none() }],
-		["a blank key", { PREVIEW_SIGNIN_KEY: Option.some(Redacted.make("  ")) }],
-	])("is none on %s", (_, override) => {
-		expect(previewKey({ ...previewEnv, ...override })).toEqual(Option.none())
+	it("returns none for invalid preview configuration", () => {
+		for (const [_, override] of [
+			["production", { MAPLE_ENVIRONMENT: "production" }],
+			["a dev stage", { MAPLE_ENVIRONMENT: "development" }],
+			["a live Clerk instance", { CLERK_SECRET_KEY: Option.some(Redacted.make("sk_live_abc")) }],
+			["self-hosted auth", { MAPLE_AUTH_MODE: "self_hosted" }],
+			["an unset key", { PREVIEW_SIGNIN_KEY: Option.none() }],
+			["a blank key", { PREVIEW_SIGNIN_KEY: Option.some(Redacted.make("  ")) }],
+		] as const) {
+			expect.soft(previewKey({ ...previewEnv, ...override }), String(_)).toEqual(Option.none())
+		}
 	})
 })
 
-describe("makePreviewSignIn", () => {
-	it.effect("reports disabled and refuses sign-in outside previews", () =>
-		Effect.gen(function* () {
+it.effect("makePreviewSignIn", () =>
+	Effect.gen(function* () {
+		{
+			// reports disabled and refuses sign-in outside previews
 			const service = makePreviewSignIn(Option.none())
 			expect((yield* service.status).enabled).toBe(false)
 			const error = yield* Effect.flip(service.signIn("shared-key"))
 			expect(error._tag).toBe("@maple/http/errors/PreviewSignInDisabledError")
-		}),
-	)
-
-	it.effect("rejects a wrong key without touching Clerk", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// rejects a wrong key without touching Clerk
 			const { clerk, writes } = fakeClerk()
 			const service = makePreviewSignIn(Option.some({ key: "shared-key", clerk }))
 			const error = yield* Effect.flip(service.signIn("shared-kez"))
 			expect(error._tag).toBe("@maple/http/errors/PreviewSignInInvalidKeyError")
 			expect(writes).toEqual([])
-		}),
-	)
-
-	it.effect("creates the reviewer and its org on first use, then mints a ticket", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// creates the reviewer and its org on first use, then mints a ticket
 			const { clerk, writes } = fakeClerk()
 			const service = makePreviewSignIn(Option.some({ key: "shared-key", clerk }))
 			expect((yield* service.status).enabled).toBe(true)
@@ -85,11 +84,9 @@ describe("makePreviewSignIn", () => {
 				`createUser ${PREVIEW_REVIEWER_EMAIL}`,
 				`createOrg user_new ${PREVIEW_REVIEWER_ORG_NAME}`,
 			])
-		}),
-	)
-
-	it.effect("reuses an existing reviewer that already has an org", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reuses an existing reviewer that already has an org
 			const { clerk, writes } = fakeClerk({
 				[PREVIEW_REVIEWER_EMAIL]: { id: "user_1", orgs: [PREVIEW_REVIEWER_ORG_NAME] },
 			})
@@ -97,17 +94,15 @@ describe("makePreviewSignIn", () => {
 			const { ticket } = yield* service.signIn("shared-key")
 			expect(ticket).toBe("ticket:user_1:120")
 			expect(writes).toEqual([])
-		}),
-	)
-
-	it.effect("creates the Preview org for a reviewer that only belongs to other orgs", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// creates the Preview org for a reviewer that only belongs to other orgs
 			const { clerk, writes } = fakeClerk({
 				[PREVIEW_REVIEWER_EMAIL]: { id: "user_1", orgs: ["Acme"] },
 			})
 			const service = makePreviewSignIn(Option.some({ key: "shared-key", clerk }))
 			yield* service.signIn("shared-key")
 			expect(writes).toEqual([`createOrg user_1 ${PREVIEW_REVIEWER_ORG_NAME}`])
-		}),
-	)
-})
+		}
+	}),
+)

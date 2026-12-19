@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { decodeOAuthReturnHash, OrgId, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
 import { HttpRouter } from "effect/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow } from "@maple/backend/testing/test-pglite"
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
 
 import { ChatCallbackRouter } from "./chat-integration.http"
@@ -13,8 +13,7 @@ import {
 	IntegrationsCallbackRouter,
 } from "./integrations-callback.http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -41,7 +40,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const db = createTestDb(createdDbs)
+	const db = freshDb()
 	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provide(testConfig())))
 	const service = CloudflareOAuthService.layer.pipe(Layer.provideMerge(base))
 	const routes = Layer.mergeAll(IntegrationsCallbackRouter, ChatCallbackRouter).pipe(

@@ -215,11 +215,8 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(wide).toContain("'2026-07-15 17:10:00'")
 			// One index check, and no trace-wide probe: the widening adds a single read.
 			expect(statements).toHaveLength(3)
-		}),
-	)
 
-	it.effect("counts the spans of a truncated trace, and only of a truncated one", () =>
-		Effect.gen(function* () {
+			// counts the spans of a truncated trace, and only of a truncated one
 			const counted = (statements: ReadonlyArray<string>) =>
 				Arr.filter(statements, (sql) => Str.includes("AS spanCount")(sql))
 			const truncated = traceWarehouse({

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import type { HttpEffect } from "alchemy/Http"
@@ -44,8 +44,9 @@ const initialize = JSON.stringify({
 	params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
 })
 
-describe("the maple-ai route graphs", () => {
-	it("answers /mcp from its own graph without building the other routes", async () => {
+it("the maple-ai route graphs", async () => {
+	{
+		// answers /mcp from its own graph without building the other routes
 		const mcpApp = buildMcpApp(Context.empty(), offlinePorts)
 		const rest = Effect.fail(new UnexpectedGraphBuild({ message: "a /mcp request built the rest graph" }))
 		const fetch = await Effect.runPromise(
@@ -59,9 +60,9 @@ describe("the maple-ai route graphs", () => {
 		})
 		// The rest graph is still what every other path selects.
 		expect((await serve(fetch, "GET", "/internal/mcp/tools")).status).toBe(503)
-	})
-
-	it("serves the other routes from the rest graph without building /mcp", async () => {
+	}
+	{
+		// serves the other routes from the rest graph without building /mcp
 		const app = buildApp(Context.empty(), offlinePorts)
 		const mcp = Effect.fail(
 			new UnexpectedGraphBuild({ message: "a catalog request built the /mcp graph" }),
@@ -73,5 +74,5 @@ describe("the maple-ai route graphs", () => {
 		// Session-only, so unauthenticated it is the rest graph's 401: not `/mcp`'s 404, nor a 503.
 		expect((await serve(fetch, "GET", "/internal/mcp/tools")).status).toBe(401)
 		expect((await serve(fetch, "POST", "/mcp", initialize)).status).toBe(503)
-	})
+	}
 })

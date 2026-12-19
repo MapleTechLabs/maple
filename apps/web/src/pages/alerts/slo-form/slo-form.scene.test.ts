@@ -7,7 +7,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 
 import { searchSlo } from "../model/shared/slo-test-fixtures"
 import { DESTINATION_ID, destinationRow, ORG } from "../../../kit/alert-test-rows"
@@ -48,90 +48,84 @@ const named = Effect.gen(function* () {
 	return s
 })
 
-describe("SLO form", () => {
-	it("the destinations a tier notifies are picked from the org's and can be removed", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* named
-					s.childEmit(Menu, WARNING_MENU_ID, MenuEvents.SelectedItem({ value: DESTINATION_ID }))
-					s.expect(button("Stop notifying On-call webhook")).toHaveCount(1)
-					// A value the org has no destination under is not added.
-					s.childEmit(Menu, CRITICAL_MENU_ID, MenuEvents.SelectedItem({ value: "dest_unknown" }))
-					s.expect(button("Stop notifying On-call webhook")).toHaveCount(1)
-					s.click(button("Stop notifying On-call webhook"))
-					s.expect(button("Stop notifying On-call webhook")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("SLO form", async () => {
+	// the destinations a tier notifies are picked from the org's and can be removed
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* named
+				s.childEmit(Menu, WARNING_MENU_ID, MenuEvents.SelectedItem({ value: DESTINATION_ID }))
+				s.expect(button("Stop notifying On-call webhook")).toHaveCount(1)
+				// A value the org has no destination under is not added.
+				s.childEmit(Menu, CRITICAL_MENU_ID, MenuEvents.SelectedItem({ value: "dest_unknown" }))
+				s.expect(button("Stop notifying On-call webhook")).toHaveCount(1)
+				s.click(button("Stop notifying On-call webhook"))
+				s.expect(button("Stop notifying On-call webhook")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a low target reads the burn its tiers really fire at, and says what capped them", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* named
-					s.click(button("Custom"))
-					s.type(CUSTOM_TARGET, "90")
-					s.expect(text("Pages when the budget burns at 8x over 1h and 5m.")).toExist()
-					s.expect(text("14.4x over 1h and 5m")).toBeAbsent()
-					s.expect(
-						text(
-							"A target of 90% can burn at most 10x, so the critical tier fires at 8x, not 14.4x.",
-						),
-					).toExist()
-					// At 50% a total outage burns 2x: every tier is capped at 1.6x.
-					s.type(CUSTOM_TARGET, "50")
-					s.expect(text("Pages when the budget burns at 1.6x over 1h and 5m.")).toExist()
-					s.expect(
-						text("A target of 50% can burn at most 2x, so no tier fires above 1.6x."),
-					).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a low target reads the burn its tiers really fire at, and says what capped them
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* named
+				s.click(button("Custom"))
+				s.type(CUSTOM_TARGET, "90")
+				s.expect(text("Pages when the budget burns at 8x over 1h and 5m.")).toExist()
+				s.expect(text("14.4x over 1h and 5m")).toBeAbsent()
+				s.expect(
+					text(
+						"A target of 90% can burn at most 10x, so the critical tier fires at 8x, not 14.4x.",
+					),
+				).toExist()
+				// At 50% a total outage burns 2x: every tier is capped at 1.6x.
+				s.type(CUSTOM_TARGET, "50")
+				s.expect(text("Pages when the budget burns at 1.6x over 1h and 5m.")).toExist()
+				s.expect(text("A target of 50% can burn at most 2x, so no tier fires above 1.6x.")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("editing reads the SLO and fills the form from it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const slo = searchSlo({ target_percent: 99.7 })
-					const s = yield* given(ENGINEER, { sloId: Schema.encodeSync(SloPublicId)(slo.id) }, slo)
-					s.expect(HtmlLocator.role("heading", { name: "Edit SLO" })).toExist()
-					s.expect(HtmlLocator.role("textbox", { name: "Name" })).toHaveValue("Search latency")
-					s.expect(button("Latency")).toHaveAttribute("aria-pressed", "true")
-					s.expect(button("500 ms")).toHaveAttribute("aria-pressed", "true")
-					// 99.7 is off the presets, so it reads as a custom target.
-					s.expect(CUSTOM_TARGET).toHaveValue("99.7")
-					s.expect(button("28 days")).toHaveAttribute("aria-pressed", "true")
-					s.click(button("Save changes")).expectExact(SaveSlo)
-					expect(s.pending[0]?.command.args).toMatchObject({
-						editingId: slo.id,
-						payload: {
-							service_name: "search",
-							sli: { type: "latency", threshold_ms: 500 },
-							target_percent: 99.7,
-							window_days: 28,
-							alerting: { enabled: false },
-						},
-					})
-					s.resolve(SaveSlo, SloFormMessage.SucceededSave({ slo }))
-					// An edit is not a creation: no product event.
-					s.expectExact(Navigate).resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// editing reads the SLO and fills the form from it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const slo = searchSlo({ target_percent: 99.7 })
+				const s = yield* given(ENGINEER, { sloId: Schema.encodeSync(SloPublicId)(slo.id) }, slo)
+				s.expect(HtmlLocator.role("heading", { name: "Edit SLO" })).toExist()
+				s.expect(HtmlLocator.role("textbox", { name: "Name" })).toHaveValue("Search latency")
+				s.expect(button("Latency")).toHaveAttribute("aria-pressed", "true")
+				s.expect(button("500 ms")).toHaveAttribute("aria-pressed", "true")
+				// 99.7 is off the presets, so it reads as a custom target.
+				s.expect(CUSTOM_TARGET).toHaveValue("99.7")
+				s.expect(button("28 days")).toHaveAttribute("aria-pressed", "true")
+				s.click(button("Save changes")).expectExact(SaveSlo)
+				expect(s.pending[0]?.command.args).toMatchObject({
+					editingId: slo.id,
+					payload: {
+						service_name: "search",
+						sli: { type: "latency", threshold_ms: 500 },
+						target_percent: 99.7,
+						window_days: 28,
+						alerting: { enabled: false },
+					},
+				})
+				s.resolve(SaveSlo, SloFormMessage.SucceededSave({ slo }))
+				// An edit is not a creation: no product event.
+				s.expectExact(Navigate).resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member is told which permission changes SLOs", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(MEMBER)
-					s.expect(text(Policy.denialFor("slos:manage").message)).toExist()
-					s.expect(button("Create SLO")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member is told which permission changes SLOs
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(MEMBER)
+				s.expect(text(Policy.denialFor("slos:manage").message)).toExist()
+				s.expect(button("Create SLO")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

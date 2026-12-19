@@ -87,227 +87,211 @@ const dbSpans = (spans: ReadonlyArray<Tracer.NativeSpan>) =>
 describe("PgConnectionScope", () => {
 	it.effect("creates one pool and reuses it across every execute", () =>
 		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
+			{
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-			yield* scope.run(noop)
-			yield* scope.run(noop)
-			yield* scope.run(noop)
+				yield* scope.run(noop)
+				yield* scope.run(noop)
+				yield* scope.run(noop)
 
-			// The whole point: these used to be three connections.
-			assert.strictEqual(rec.creations(), 1)
-			yield* scope.close
-			assert.strictEqual(rec.ends(), 1)
-		}),
-	)
-
-	it.effect("creates nothing for a scope that never touches the database", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
-
-			yield* scope.close
-
-			assert.strictEqual(rec.creations(), 0)
-			assert.strictEqual(rec.ends(), 0)
-		}),
-	)
-
-	it.effect("shares one database across executes; statement capture is per call", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
-			const clients: Array<MapleDb> = []
-			const capture = (db: MapleDb) => {
-				clients.push(db)
-				return Effect.succeed("ok")
+				// The whole point: these used to be three connections.
+				assert.strictEqual(rec.creations(), 1)
+				yield* scope.close
+				assert.strictEqual(rec.ends(), 1)
 			}
+			{
+				// creates nothing for a scope that never touches the database
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-			yield* Effect.all([scope.run(capture), scope.run(capture)], { concurrency: 2 })
+				yield* scope.close
 
-			// One pool, one database. The per-call statement collector is a fiber
-			// reference, so sharing the database cannot cross-attribute SQL.
-			assert.strictEqual(rec.creations(), 1)
-			assert.strictEqual(clients.length, 2)
-			assert.strictEqual(clients[0], clients[1])
-			yield* scope.close
-		}),
-	)
+				assert.strictEqual(rec.creations(), 0)
+				assert.strictEqual(rec.ends(), 0)
+			}
+			{
+				// shares one database across executes; statement capture is per call
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
+				const clients: Array<MapleDb> = []
+				const capture = (db: MapleDb) => {
+					clients.push(db)
+					return Effect.succeed("ok")
+				}
 
-	it.effect("reports reuse on the span", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const { spans, tracer } = makeRecordingTracer()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
+				yield* Effect.all([scope.run(capture), scope.run(capture)], { concurrency: 2 })
 
-			yield* scope.run(noop).pipe(Effect.withTracer(tracer))
-			yield* scope.run(noop).pipe(Effect.withTracer(tracer))
+				// One pool, one database. The per-call statement collector is a fiber
+				// reference, so sharing the database cannot cross-attribute SQL.
+				assert.strictEqual(rec.creations(), 1)
+				assert.strictEqual(clients.length, 2)
+				assert.strictEqual(clients[0], clients[1])
+				yield* scope.close
+			}
+			{
+				// reports reuse on the span
+				const rec = recorder()
+				const { spans, tracer } = makeRecordingTracer()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-			const [first, second] = dbSpans(spans)
-			assert.isDefined(first)
-			assert.isDefined(second)
-			assert.strictEqual(first.attributes.get("db.connect.reused"), false)
-			assert.strictEqual(second.attributes.get("db.connect.reused"), true)
-			yield* scope.close
-		}),
-	)
+				yield* scope.run(noop).pipe(Effect.withTracer(tracer))
+				yield* scope.run(noop).pipe(Effect.withTracer(tracer))
 
-	it.effect("carries the connection-source attributes onto every span", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const { spans, tracer } = makeRecordingTracer()
-			const scope = makePgConnectionScope(
-				"postgres://unused",
-				{ "db.namespace": "maple", "server.address": "cfg.hyperdrive.local" },
-				{ openClient: rec.openClient },
-			)
+				const [first, second] = dbSpans(spans)
+				assert.isDefined(first)
+				assert.isDefined(second)
+				assert.strictEqual(first.attributes.get("db.connect.reused"), false)
+				assert.strictEqual(second.attributes.get("db.connect.reused"), true)
+				yield* scope.close
+			}
+			{
+				// carries the connection-source attributes onto every span
+				const rec = recorder()
+				const { spans, tracer } = makeRecordingTracer()
+				const scope = makePgConnectionScope(
+					"postgres://unused",
+					{ "db.namespace": "maple", "server.address": "cfg.hyperdrive.local" },
+					{ openClient: rec.openClient },
+				)
 
-			yield* scope.run(noop).pipe(Effect.withTracer(tracer))
+				yield* scope.run(noop).pipe(Effect.withTracer(tracer))
 
-			const [span] = dbSpans(spans)
-			assert.isDefined(span)
-			assert.strictEqual(span.attributes.get("db.namespace"), "maple")
-			assert.strictEqual(span.attributes.get("server.address"), "cfg.hyperdrive.local")
-			yield* scope.close
-		}),
-	)
+				const [span] = dbSpans(spans)
+				assert.isDefined(span)
+				assert.strictEqual(span.attributes.get("db.namespace"), "maple")
+				assert.strictEqual(span.attributes.get("server.address"), "cfg.hyperdrive.local")
+				yield* scope.close
+			}
+			{
+				// surfaces a failing call without swallowing it
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-	it.effect("surfaces a failing call without swallowing it", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
+				// With no probe there is no separate connect phase: a connection problem
+				// arrives as the statement's own error, which is what `postgres-errors`
+				// classifies. Here the callback itself fails; the pool was still opened
+				// for it.
+				const exit = yield* Effect.exit(scope.run(boom))
 
-			// With no probe there is no separate connect phase: a connection problem
-			// arrives as the statement's own error, which is what `postgres-errors`
-			// classifies. Here the callback itself fails; the pool was still opened
-			// for it.
-			const exit = yield* Effect.exit(scope.run(boom))
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(rec.creations(), 1)
+				yield* scope.close
+			}
+			{
+				// opens the pool at Cloudflare's ceiling rather than serializing on one connection
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(rec.creations(), 1)
-			yield* scope.close
-		}),
-	)
+				yield* scope.run(noop)
 
-	it.effect("opens the pool at Cloudflare's ceiling rather than serializing on one connection", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
-
-			yield* scope.run(noop)
-
-			// This was 1 for one day and serialized every statement in a cron tick
-			// behind a single connection — `SELECT actors` p50 928ms -> 5687ms at flat
-			// volume. `max` is a ceiling, not a reservation.
-			assert.strictEqual(rec.lastOptions()?.maxConnections, 5)
-			yield* scope.close
+				// This was 1 for one day and serialized every statement in a cron tick
+				// behind a single connection — `SELECT actors` p50 928ms -> 5687ms at flat
+				// volume. `max` is a ceiling, not a reservation.
+				assert.strictEqual(rec.lastOptions()?.maxConnections, 5)
+				yield* scope.close
+			}
 		}),
 	)
 
 	it.effect("bounds the dial so a stall is classifiable instead of unbounded", () =>
 		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
+			{
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-			yield* scope.run(noop)
+				yield* scope.run(noop)
 
-			// Unset, a stalled dial hangs for the whole invocation and lands with no
-			// error.type at all.
-			const connectTimeoutSeconds = rec.lastOptions()?.connectTimeoutSeconds
-			assert.isDefined(connectTimeoutSeconds)
-			assert.isAbove(connectTimeoutSeconds, 0)
-			yield* scope.close
-		}),
-	)
+				// Unset, a stalled dial hangs for the whole invocation and lands with no
+				// error.type at all.
+				const connectTimeoutSeconds = rec.lastOptions()?.connectTimeoutSeconds
+				assert.isDefined(connectTimeoutSeconds)
+				assert.isAbove(connectTimeoutSeconds, 0)
+				yield* scope.close
+			}
+			{
+				// closes twice without opening a second connection
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-	it.effect("closes twice without opening a second connection", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
+				yield* scope.run(noop)
+				yield* scope.close
+				yield* scope.close
 
-			yield* scope.run(noop)
-			yield* scope.close
-			yield* scope.close
+				assert.strictEqual(rec.creations(), 1)
+				assert.strictEqual(rec.ends(), 1)
+			}
+			{
+				// refuses a call that arrives after the scope closed instead of dialing again
+				const rec = recorder()
+				const { spans, tracer } = makeRecordingTracer()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-			assert.strictEqual(rec.creations(), 1)
-			assert.strictEqual(rec.ends(), 1)
-		}),
-	)
+				yield* scope.run(noop)
+				yield* scope.close
 
-	it.effect("refuses a call that arrives after the scope closed instead of dialing again", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const { spans, tracer } = makeRecordingTracer()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
+				// The bug this replaces: `close` set the handle back to `undefined`, which
+				// is also what "never dialed" looked like, so this call opened a second
+				// socket after the invocation that owned it had ended — on Workers, past
+				// the point where one may exist at all. Late work is a defect to report,
+				// not a connection to open.
+				const exit = yield* Effect.exit(scope.run(noop).pipe(Effect.withTracer(tracer)))
 
-			yield* scope.run(noop)
-			yield* scope.close
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(rec.creations(), 1)
+				assert.strictEqual(rec.ends(), 1)
+				const [span] = dbSpans(spans)
+				assert.isDefined(span)
+				assert.strictEqual(span.attributes.get("db.connect.scope_state"), "closed")
+				// Not a driver fault, so it must not land as an unlabelled database
+				// error beside real ones.
+				assert.strictEqual(span.attributes.get("error.type"), "SCOPE_CLOSED")
+			}
+			{
+				// keeps the closed-scope failure discriminable behind the DatabaseError channel
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: recorder().openClient,
+				})
 
-			// The bug this replaces: `close` set the handle back to `undefined`, which
-			// is also what "never dialed" looked like, so this call opened a second
-			// socket after the invocation that owned it had ended — on Workers, past
-			// the point where one may exist at all. Late work is a defect to report,
-			// not a connection to open.
-			const exit = yield* Effect.exit(scope.run(noop).pipe(Effect.withTracer(tracer)))
+				yield* scope.close
+				const error = yield* Effect.flip(scope.run(noop))
 
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(rec.creations(), 1)
-			assert.strictEqual(rec.ends(), 1)
-			const [span] = dbSpans(spans)
-			assert.isDefined(span)
-			assert.strictEqual(span.attributes.get("db.connect.scope_state"), "closed")
-			// Not a driver fault, so it must not land as an unlabelled database
-			// error beside real ones.
-			assert.strictEqual(span.attributes.get("error.type"), "SCOPE_CLOSED")
-		}),
-	)
+				// `run` stays typed as DatabaseError — ~200 call sites depend on that —
+				// but the reason travels as a tagged cause instead of flattened prose.
+				assert.strictEqual(error._tag, "@maple/backend/lib/DatabaseError")
+				assert.instanceOf(error.cause, PgConnectionScopeClosedError)
+			}
+			{
+				// refuses a first call after close without ever creating a connection
+				const rec = recorder()
+				const scope = makePgConnectionScope("postgres://unused", undefined, {
+					openClient: rec.openClient,
+				})
 
-	it.effect("keeps the closed-scope failure discriminable behind the DatabaseError channel", () =>
-		Effect.gen(function* () {
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: recorder().openClient,
-			})
+				yield* scope.close
+				const exit = yield* Effect.exit(scope.run(noop))
 
-			yield* scope.close
-			const error = yield* Effect.flip(scope.run(noop))
-
-			// `run` stays typed as DatabaseError — ~200 call sites depend on that —
-			// but the reason travels as a tagged cause instead of flattened prose.
-			assert.strictEqual(error._tag, "@maple/backend/lib/DatabaseError")
-			assert.instanceOf(error.cause, PgConnectionScopeClosedError)
-		}),
-	)
-
-	it.effect("refuses a first call after close without ever creating a connection", () =>
-		Effect.gen(function* () {
-			const rec = recorder()
-			const scope = makePgConnectionScope("postgres://unused", undefined, {
-				openClient: rec.openClient,
-			})
-
-			yield* scope.close
-			const exit = yield* Effect.exit(scope.run(noop))
-
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(rec.creations(), 0)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(rec.creations(), 0)
+			}
 		}),
 	)
 
@@ -445,28 +429,24 @@ describe("connection failures through the real driver", () => {
 	)
 })
 
-describe("executeOnFreshPgClient", () => {
-	it.effect("runs the callback on its own connection and returns its value", () =>
-		Effect.gen(function* () {
-			// No seam: this builds a real pool, which connects lazily. Nothing here
-			// issues a statement, so the unroutable port is never dialed.
-			const result = yield* executeOnFreshPgClient("postgres://maple:maple@127.0.0.1:1/never", noop)
+it.effect("executeOnFreshPgClient", () =>
+	Effect.gen(function* () {
+		// runs the callback on its own connection and returns its value
+		// No seam: this builds a real pool, which connects lazily. Nothing here
+		// issues a statement, so the unroutable port is never dialed.
+		const result = yield* executeOnFreshPgClient("postgres://maple:maple@127.0.0.1:1/never", noop)
 
-			assert.strictEqual(result, "ok")
-		}),
-	)
+		assert.strictEqual(result, "ok")
 
-	it.effect("passes the callback's own failure through untouched", () =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(
-				executeOnFreshPgClient("postgres://maple:maple@127.0.0.1:1/never", boom),
-			)
+		// passes the callback's own failure through untouched
+		const error = yield* Effect.flip(
+			executeOnFreshPgClient("postgres://maple:maple@127.0.0.1:1/never", boom),
+		)
 
-			assert.instanceOf(error, CallbackFailure)
-			assert.strictEqual(error.message, "boom")
-		}),
-	)
-})
+		assert.instanceOf(error, CallbackFailure)
+		assert.strictEqual(error.message, "boom")
+	}),
+)
 
 describe("pgConnectionScopeFrom", () => {
 	it.effect("spans a database someone else owns and never closes it", () =>
@@ -515,25 +495,25 @@ const countingScope = () => {
 describe("withPgConnectionScopeOf", () => {
 	it.effect("releases the connection when the program succeeds", () =>
 		Effect.gen(function* () {
-			const { scope, closes } = countingScope()
+			{
+				const { scope, closes } = countingScope()
 
-			const result = yield* withPgConnectionScopeOf(scope, Effect.succeed("done"))
+				const result = yield* withPgConnectionScopeOf(scope, Effect.succeed("done"))
 
-			assert.strictEqual(result, "done")
-			assert.strictEqual(closes(), 1)
-		}),
-	)
+				assert.strictEqual(result, "done")
+				assert.strictEqual(closes(), 1)
+			}
+			{
+				// releases the connection when the program fails, and preserves the error
+				const { scope, closes } = countingScope()
 
-	it.effect("releases the connection when the program fails, and preserves the error", () =>
-		Effect.gen(function* () {
-			const { scope, closes } = countingScope()
+				const exit = yield* Effect.exit(withPgConnectionScopeOf(scope, Effect.fail("boom")))
 
-			const exit = yield* Effect.exit(withPgConnectionScopeOf(scope, Effect.fail("boom")))
-
-			// A leak here is the worst case: the request is over, but its connection
-			// is still holding one of the Worker's six outbound slots.
-			assert.strictEqual(closes(), 1)
-			assert.isTrue(Exit.isFailure(exit))
+				// A leak here is the worst case: the request is over, but its connection
+				// is still holding one of the Worker's six outbound slots.
+				assert.strictEqual(closes(), 1)
+				assert.isTrue(Exit.isFailure(exit))
+			}
 		}),
 	)
 

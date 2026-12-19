@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	DEFAULT_SECURITY_DUE_DAYS,
 	type SecurityFindingEntry,
@@ -9,7 +9,7 @@ import { Array as Arr, Effect, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { ProductId } from "@maple/domain/product"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import {
 	NotificationDispatcher,
 	type NotificationDestinationResult,
@@ -19,8 +19,7 @@ import { OVERDUE_CHECK_HOUR_UTC, SecurityFindingOverdueService } from "./Securit
 import { SecurityFindingsService } from "./SecurityFindingsService"
 import { SecurityFindingTrackingStore } from "./SecurityFindingTrackingStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const DAY = 24 * 60 * 60 * 1000
 const orgOn = Schema.decodeSync(OrgId)("org_on")
@@ -58,7 +57,7 @@ const harnessFor = (orgProduct: Layer.Layer<OrgProductService> = OrgProductServi
 		const overdue = yield* Ref.make<ReadonlyArray<SecurityFindingEntry>>([finding("f-1", 7 * DAY)])
 		const sent = yield* Ref.make<ReadonlyArray<NotificationRequest>>([])
 		const failing = yield* Ref.make(false)
-		const db = createTestDb(trackedDbs).layer
+		const db = freshDb().layer
 		const deps = Layer.mergeAll(
 			SecurityFindingTrackingStore.layer.pipe(Layer.provide(db)),
 			Layer.mock(SecurityFindingsService)({

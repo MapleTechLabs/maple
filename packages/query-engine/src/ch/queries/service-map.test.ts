@@ -51,56 +51,68 @@ const baseParams = {
 
 describe("serviceExternalEdgesSQL", () => {
 	it("derives tenant scope from its union branches, not from the anti-join", () => {
-		const compiled = Effect.runSync(serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams))
-		// The outer query carries no OrgId predicate of its own — both branches do.
-		// The `NOT IN (…)` subquery is scoped too, but a subquery never confines
-		// its outer scan, so it must not be what makes this pass.
-		expect(compiled.tenantScope).toBe("single-tenant")
-	})
-
-	it("excludes DB spans from the raw-traces branch with the same coalesce the DB edges select on", () => {
-		const { sql } = Effect.runSync(serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams))
-		// A span with only the legacy `db.system` is a DB edge, so it must not also be external.
-		expect(sql).toContain(
-			"coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''",
-		)
-		expect(sql).not.toContain("SpanAttributes['db.system.name'] = ''")
-	})
-
-	it("names an http target in host order, with peer.service last", () => {
-		const keys = [
-			"server.address",
-			"net.peer.name",
-			"http.host",
-			"url.full",
-			"http.url",
-			"url.authority",
-			"peer.service",
-		]
-		const hostChain = Str.slice(Option.getOrThrow(Str.lastIndexOf("multiIf(")(EXTERNAL_TARGET_NAME_SQL)))(
-			EXTERNAL_TARGET_NAME_SQL,
-		)
-		const positions = Arr.map(keys, (key) => Option.getOrThrow(Str.indexOf(`['${key}']`)(hostChain)))
-		expect(positions).toEqual(Arr.sort(positions, Order.Number))
-	})
-
-	it("drops an http target named like a service this one has a traced edge to", () => {
-		const { sql } = Effect.runSync(serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams))
-		expect(sql).toMatch(
-			/edges\.targetName IN \(SELECT\s+service_map_edges_hourly\.TargetService AS TargetService\s+FROM service_map_edges_hourly/,
-		)
-		expect(sql).toContain("service_map_edges_hourly.SourceService = 'artifacts-api'")
-	})
-
-	it("escapes single quotes in serviceName / orgId to prevent SQL injection", () => {
-		const { sql } = Effect.runSync(
-			serviceExternalEdgesSQL(
-				{ serviceName: "weird'service" },
-				{ ...baseParams, orgId: OrgId.make("org'attack") },
-			),
-		)
-		expect(sql).toContain("ServiceName = 'weird\\'service'")
-		expect(sql).toContain("OrgId = 'org\\'attack'")
+		{
+			const compiled = Effect.runSync(
+				serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams),
+			)
+			// The outer query carries no OrgId predicate of its own — both branches do.
+			// The `NOT IN (…)` subquery is scoped too, but a subquery never confines
+			// its outer scan, so it must not be what makes this pass.
+			expect.soft(compiled.tenantScope).toBe("single-tenant")
+		}
+		{
+			// excludes DB spans from the raw-traces branch with the same coalesce the DB edges select on
+			const { sql } = Effect.runSync(
+				serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams),
+			)
+			// A span with only the legacy `db.system` is a DB edge, so it must not also be external.
+			expect
+				.soft(sql)
+				.toContain(
+					"coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''",
+				)
+			expect.soft(sql).not.toContain("SpanAttributes['db.system.name'] = ''")
+		}
+		{
+			// names an http target in host order, with peer.service last
+			const keys = [
+				"server.address",
+				"net.peer.name",
+				"http.host",
+				"url.full",
+				"http.url",
+				"url.authority",
+				"peer.service",
+			]
+			const hostChain = Str.slice(
+				Option.getOrThrow(Str.lastIndexOf("multiIf(")(EXTERNAL_TARGET_NAME_SQL)),
+			)(EXTERNAL_TARGET_NAME_SQL)
+			const positions = Arr.map(keys, (key) => Option.getOrThrow(Str.indexOf(`['${key}']`)(hostChain)))
+			expect.soft(positions).toEqual(Arr.sort(positions, Order.Number))
+		}
+		{
+			// drops an http target named like a service this one has a traced edge to
+			const { sql } = Effect.runSync(
+				serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams),
+			)
+			expect
+				.soft(sql)
+				.toMatch(
+					/edges\.targetName IN \(SELECT\s+service_map_edges_hourly\.TargetService AS TargetService\s+FROM service_map_edges_hourly/,
+				)
+			expect.soft(sql).toContain("service_map_edges_hourly.SourceService = 'artifacts-api'")
+		}
+		{
+			// escapes single quotes in serviceName / orgId to prevent SQL injection
+			const { sql } = Effect.runSync(
+				serviceExternalEdgesSQL(
+					{ serviceName: "weird'service" },
+					{ ...baseParams, orgId: OrgId.make("org'attack") },
+				),
+			)
+			expect.soft(sql).toContain("ServiceName = 'weird\\'service'")
+			expect.soft(sql).toContain("OrgId = 'org\\'attack'")
+		}
 	})
 
 	it.effect("decodes external edge rows and validates targetType", () =>
@@ -228,37 +240,41 @@ describe("serviceDbEdgesForServiceQuery", () => {
 	)
 
 	it("splits database nodes by namespace on both branches, collapsing Hyperdrive (org-wide SQL)", () => {
-		const { sql } = Effect.runSync(serviceDbEdgesSQL({}, baseParams))
-		// hourly branch reads the rollup's stored dimension, re-collapsing pre-migration hex…
-		expect(sql).toContain(SEALED_DB_EDGES)
-		// …the raw branch derives the SAME identity via the shared write-side fragment
-		expect(sql).toContain(RAW_NAMESPACE)
-		// …and every GROUP BY carries it so distinct databases stay distinct rows
-		const matches = Arr.fromIterable(Str.matchAll(/GROUP BY sourceService, dbSystem, dbNamespace/g)(sql))
-		expect(matches.length).toBe(4)
-	})
-
-	it("bounds the minute-tier coverage lookup to the day before the window, not the org's 30 days", () => {
-		const { sql } = Effect.runSync(serviceDbEdgesSQL({}, baseParams))
-		const afterLookup = Str.split("FirstInsertedAt AS insertedAt")(sql)[1] ?? ""
-		const lookup = Str.split("GROUP BY")(afterLookup)[0]
-		expect(lookup).toContain("Minute >= toStartOfMinute(")
-		expect(lookup).toContain("- INTERVAL 1 DAY")
-	})
-
-	it("without the minute tier (no migration 0049), reads the partial hours from raw traces only", () => {
-		const { sql } = Effect.runSync(serviceDbEdgesSQL({ minuteTier: false }, baseParams))
-		expect(sql).not.toContain("service_map_db_edges_minutely")
-		expect(sql).toContain("FROM service_map_db_edges_hourly")
-		expect(sql).toContain("FROM traces")
-	})
-
-	it("escapes single quotes in serviceName to prevent SQL injection", () => {
-		const { sql } = compileUnsafe(
-			serviceDbEdgesForServiceQuery({ serviceName: "weird'service" }),
-			baseParams,
-		)
-		expect(sql).toContain("ServiceName = 'weird\\'service'")
+		{
+			const { sql } = Effect.runSync(serviceDbEdgesSQL({}, baseParams))
+			// hourly branch reads the rollup's stored dimension, re-collapsing pre-migration hex…
+			expect.soft(sql).toContain(SEALED_DB_EDGES)
+			// …the raw branch derives the SAME identity via the shared write-side fragment
+			expect.soft(sql).toContain(RAW_NAMESPACE)
+			// …and every GROUP BY carries it so distinct databases stay distinct rows
+			const matches = Arr.fromIterable(
+				Str.matchAll(/GROUP BY sourceService, dbSystem, dbNamespace/g)(sql),
+			)
+			expect.soft(matches.length).toBe(4)
+		}
+		{
+			// bounds the minute-tier coverage lookup to the day before the window, not the org's 30 days
+			const { sql } = Effect.runSync(serviceDbEdgesSQL({}, baseParams))
+			const afterLookup = Str.split("FirstInsertedAt AS insertedAt")(sql)[1] ?? ""
+			const lookup = Str.split("GROUP BY")(afterLookup)[0]
+			expect.soft(lookup).toContain("Minute >= toStartOfMinute(")
+			expect.soft(lookup).toContain("- INTERVAL 1 DAY")
+		}
+		{
+			// without the minute tier (no migration 0049), reads the partial hours from raw traces only
+			const { sql } = Effect.runSync(serviceDbEdgesSQL({ minuteTier: false }, baseParams))
+			expect.soft(sql).not.toContain("service_map_db_edges_minutely")
+			expect.soft(sql).toContain("FROM service_map_db_edges_hourly")
+			expect.soft(sql).toContain("FROM traces")
+		}
+		{
+			// escapes single quotes in serviceName to prevent SQL injection
+			const { sql } = compileUnsafe(
+				serviceDbEdgesForServiceQuery({ serviceName: "weird'service" }),
+				baseParams,
+			)
+			expect.soft(sql).toContain("ServiceName = 'weird\\'service'")
+		}
 	})
 })
 
@@ -273,108 +289,121 @@ describe("service-map database query summaries", () => {
 	}
 
 	it("reads the sealed rollup for complete hours and raw traces for the in-progress hour", () => {
-		const { sql } = Effect.runSync(serviceDbQuerySummarySQL(params))
-		// sealed rollup branch — complete hours only
-		expect(sql).toContain("FROM service_map_db_query_shapes_hourly")
-		// Canonical on read: a row sealed as `postgres` is the same database.
-		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'postgresql'`)
-		expect(sql).toContain("DeploymentEnv = 'production'")
-		// `baseParams` is hour-aligned, so the first whole hour IS the start hour.
-		expect(sql).toContain("Hour >= if(toDateTime('2024-01-01 00:00:00') = ")
-		expect(sql).toContain("Hour < toStartOfHour(toDateTime('2024-01-02 00:00:00'))")
-		// raw branch — the two partial hours, bounded by the requested window
-		expect(sql).toContain("FROM traces")
-		expect(sql).toContain("Timestamp >= toDateTime('2024-01-01 00:00:00')")
-		expect(sql).toContain("Timestamp <= toDateTime('2024-01-02 00:00:00')")
-		expect(sql).toContain("OR Timestamp >= toStartOfHour(toDateTime('2024-01-02 00:00:00'))")
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("ServiceName = 'artifacts-api'")
-		expect(sql).toContain(
-			"coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'",
-		)
-		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'postgresql'`)
-	})
-
-	it("buckets sub-hour query activity from raw traces (rollup can't serve <1h buckets)", () => {
-		const { sql } = Effect.runSync(serviceDbQueryTimeseriesSQL(params)) // bucketSeconds: 300
-		expect(sql).toContain(
-			"toStartOfInterval(toDateTime(traces.Timestamp), INTERVAL 300 SECOND) AS bucket",
-		)
-		expect(sql).not.toContain("service_map_db_query_shapes_hourly")
-		expect(sql).toContain("GROUP BY bucket")
-	})
-
-	it("clamps untrusted bucket and limit values", () => {
-		const timeseries = Effect.runSync(serviceDbQueryTimeseriesSQL({ ...params, bucketSeconds: 1 })).sql
-		const topQueries = Effect.runSync(serviceDbTopQueriesSQL({ ...params, topN: 500 })).sql
-		expect(timeseries).toContain("INTERVAL 60 SECOND")
-		expect(topQueries).toContain("LIMIT 50")
-	})
-
-	it("scopes to one database identity when dbNamespace is set (rollup + raw branches)", () => {
-		const { sql } = Effect.runSync(serviceDbQuerySummarySQL({ ...params, dbNamespace: "orders" }))
-		// sealed rollup branch filters the stored dimension (re-collapsed)…
-		expect(sql).toContain(`${SEALED_DB_QUERIES} = 'orders'`)
-		// …the raw branch filters via the shared identity fragment
-		expect(sql).toContain(`${RAW_NAMESPACE} = 'orders'`)
-	})
-
-	it("treats dbNamespace='' as the legacy/unknown node and undefined as unscoped", () => {
-		const scoped = Effect.runSync(serviceDbQuerySummarySQL({ ...params, dbNamespace: "" })).sql
-		expect(scoped).toContain(`${SEALED_DB_QUERIES} = ''`)
-		const unscoped = Effect.runSync(serviceDbQuerySummarySQL(params)).sql
-		expect(unscoped).not.toContain(`${SEALED_DB_QUERIES} = `)
-	})
-
-	it("scopes hour-aligned timeseries and top-queries to dbNamespace on both branches", () => {
-		// Both sibling builders must thread the same filter as the summary — a
-		// regression here silently widens the panel to every database of the system.
-		// (Sub-hour timeseries is raw-only, covered separately below.)
-		const namespaceCoalesce = `${RAW_NAMESPACE} = 'orders'`
-		const timeseries = Effect.runSync(
-			serviceDbQueryTimeseriesSQL({
-				...params,
-				dbNamespace: "orders",
-				bucketSeconds: 3600,
-			}),
-		).sql
-		const topQueries = Effect.runSync(serviceDbTopQueriesSQL({ ...params, dbNamespace: "orders" })).sql
-		for (const sql of [timeseries, topQueries]) {
-			expect(sql).toContain(`${SEALED_DB_QUERIES} = 'orders'`) // sealed rollup branch
-			expect(sql).toContain(namespaceCoalesce) // raw in-progress-hour branch
+		{
+			const { sql } = Effect.runSync(serviceDbQuerySummarySQL(params))
+			// sealed rollup branch — complete hours only
+			expect.soft(sql).toContain("FROM service_map_db_query_shapes_hourly")
+			// Canonical on read: a row sealed as `postgres` is the same database.
+			expect.soft(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'postgresql'`)
+			expect.soft(sql).toContain("DeploymentEnv = 'production'")
+			// `baseParams` is hour-aligned, so the first whole hour IS the start hour.
+			expect.soft(sql).toContain("Hour >= if(toDateTime('2024-01-01 00:00:00') = ")
+			expect.soft(sql).toContain("Hour < toStartOfHour(toDateTime('2024-01-02 00:00:00'))")
+			// raw branch — the two partial hours, bounded by the requested window
+			expect.soft(sql).toContain("FROM traces")
+			expect.soft(sql).toContain("Timestamp >= toDateTime('2024-01-01 00:00:00')")
+			expect.soft(sql).toContain("Timestamp <= toDateTime('2024-01-02 00:00:00')")
+			expect.soft(sql).toContain("OR Timestamp >= toStartOfHour(toDateTime('2024-01-02 00:00:00'))")
+			expect.soft(sql).toContain("OrgId = 'org_1'")
+			expect.soft(sql).toContain("ServiceName = 'artifacts-api'")
+			expect
+				.soft(sql)
+				.toContain(
+					"coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'",
+				)
+			expect.soft(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'postgresql'`)
+		}
+		{
+			// buckets sub-hour query activity from raw traces (rollup can't serve <1h buckets)
+			const { sql } = Effect.runSync(serviceDbQueryTimeseriesSQL(params)) // bucketSeconds: 300
+			expect
+				.soft(sql)
+				.toContain("toStartOfInterval(toDateTime(traces.Timestamp), INTERVAL 300 SECOND) AS bucket")
+			expect.soft(sql).not.toContain("service_map_db_query_shapes_hourly")
+			expect.soft(sql).toContain("GROUP BY bucket")
+		}
+		{
+			// clamps untrusted bucket and limit values
+			const timeseries = Effect.runSync(
+				serviceDbQueryTimeseriesSQL({ ...params, bucketSeconds: 1 }),
+			).sql
+			const topQueries = Effect.runSync(serviceDbTopQueriesSQL({ ...params, topN: 500 })).sql
+			expect.soft(timeseries).toContain("INTERVAL 60 SECOND")
+			expect.soft(topQueries).toContain("LIMIT 50")
+		}
+		{
+			// scopes to one database identity when dbNamespace is set (rollup + raw branches)
+			const { sql } = Effect.runSync(serviceDbQuerySummarySQL({ ...params, dbNamespace: "orders" }))
+			// sealed rollup branch filters the stored dimension (re-collapsed)…
+			expect.soft(sql).toContain(`${SEALED_DB_QUERIES} = 'orders'`)
+			// …the raw branch filters via the shared identity fragment
+			expect.soft(sql).toContain(`${RAW_NAMESPACE} = 'orders'`)
+		}
+		{
+			// treats dbNamespace='' as the legacy/unknown node and undefined as unscoped
+			const scoped = Effect.runSync(serviceDbQuerySummarySQL({ ...params, dbNamespace: "" })).sql
+			expect.soft(scoped).toContain(`${SEALED_DB_QUERIES} = ''`)
+			const unscoped = Effect.runSync(serviceDbQuerySummarySQL(params)).sql
+			expect.soft(unscoped).not.toContain(`${SEALED_DB_QUERIES} = `)
+		}
+		{
+			// scopes hour-aligned timeseries and top-queries to dbNamespace on both branches
+			// Both sibling builders must thread the same filter as the summary — a
+			// regression here silently widens the panel to every database of the system.
+			// (Sub-hour timeseries is raw-only, covered separately below.)
+			const namespaceCoalesce = `${RAW_NAMESPACE} = 'orders'`
+			const timeseries = Effect.runSync(
+				serviceDbQueryTimeseriesSQL({
+					...params,
+					dbNamespace: "orders",
+					bucketSeconds: 3600,
+				}),
+			).sql
+			const topQueries = Effect.runSync(
+				serviceDbTopQueriesSQL({ ...params, dbNamespace: "orders" }),
+			).sql
+			for (const sql of [timeseries, topQueries]) {
+				expect.soft(sql).toContain(`${SEALED_DB_QUERIES} = 'orders'`) // sealed rollup branch
+				expect.soft(sql).toContain(namespaceCoalesce) // raw in-progress-hour branch
+			}
 		}
 	})
 
 	it("scopes sub-hour timeseries to dbNamespace via the raw identity fragment", () => {
-		// The <1h path reads raw traces only (rollup can't serve sub-hour buckets),
-		// so it filters on the coalesced identity, not the stored DbNamespace column.
-		const { sql } = Effect.runSync(
-			serviceDbQueryTimeseriesSQL({ ...params, dbNamespace: "orders", bucketSeconds: 300 }),
-		)
-		expect(sql).not.toContain("service_map_db_query_shapes_hourly")
-		expect(sql).toContain(`${RAW_NAMESPACE} = 'orders'`)
-	})
-
-	it("escapes raw params in summary SQL", () => {
-		const { sql } = Effect.runSync(
-			serviceDbQuerySummarySQL({
-				...baseParams,
-				dbSystem: "post'gres",
-				sourceService: "svc'one",
-				deploymentEnv: "prod'west",
-			}),
-		)
-		expect(sql).toContain("= 'post\\'gres'")
-		expect(sql).toContain("ServiceName = 'svc\\'one'")
-		expect(sql).toContain(
-			"coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'prod\\'west'",
-		)
+		{
+			// The <1h path reads raw traces only (rollup can't serve sub-hour buckets),
+			// so it filters on the coalesced identity, not the stored DbNamespace column.
+			const { sql } = Effect.runSync(
+				serviceDbQueryTimeseriesSQL({ ...params, dbNamespace: "orders", bucketSeconds: 300 }),
+			)
+			expect.soft(sql).not.toContain("service_map_db_query_shapes_hourly")
+			expect.soft(sql).toContain(`${RAW_NAMESPACE} = 'orders'`)
+		}
+		{
+			// escapes raw params in summary SQL
+			const { sql } = Effect.runSync(
+				serviceDbQuerySummarySQL({
+					...baseParams,
+					dbSystem: "post'gres",
+					sourceService: "svc'one",
+					deploymentEnv: "prod'west",
+				}),
+			)
+			expect.soft(sql).toContain("= 'post\\'gres'")
+			expect.soft(sql).toContain("ServiceName = 'svc\\'one'")
+			expect
+				.soft(sql)
+				.toContain(
+					"coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'prod\\'west'",
+				)
+		}
 	})
 })
 
-describe("servicePlatformsSQL", () => {
-	it.effect("reads platforms without identity columns on a cluster before migration 0074", () =>
-		Effect.gen(function* () {
+it.effect("servicePlatformsSQL", () =>
+	Effect.gen(function* () {
+		{
+			// reads platforms without identity columns on a cluster before migration 0074
 			const compiled = yield* servicePlatformsSQL({ identity: false }, baseParams)
 			expect(compiled.sql).not.toMatch(/ScopeNames|ServerSpanCount|TelemetrySdkName/)
 
@@ -402,11 +431,9 @@ describe("servicePlatformsSQL", () => {
 			expect(rows[0]).toMatchObject({ scopeNames: [], classifiedSpanCount: 0, serverSpanCount: 0 })
 			// No signals were read, so no identity is claimed.
 			expect(servicePlatformIdentity(rows[0]!)).toBeUndefined()
-		}),
-	)
-
-	it.effect("fails decoding when a platform string column is missing", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails decoding when a platform string column is missing
 			const compiled = yield* servicePlatformsSQL({}, baseParams)
 
 			const exit = yield* Effect.exit(
@@ -425,9 +452,9 @@ describe("servicePlatformsSQL", () => {
 			)
 
 			expect(Exit.isFailure(exit)).toBe(true)
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("serviceDbQuerySpansQuery", () => {
 	const spans = () =>

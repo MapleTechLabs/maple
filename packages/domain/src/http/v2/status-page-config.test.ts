@@ -51,8 +51,9 @@ const current = {
 	],
 } satisfies StatusPageConfig
 
-describe("diffStatusPageConfig", () => {
-	it("reads omitted optional fields as their defaults, so a minimal copy changes nothing", () => {
+it("diffStatusPageConfig", () => {
+	{
+		// reads omitted optional fields as their defaults, so a minimal copy changes nothing
 		const minimal: StatusPageConfig = {
 			name: "Acme",
 			slug: "acme",
@@ -62,7 +63,7 @@ describe("diffStatusPageConfig", () => {
 				{ id: DOCS, name: "Docs" },
 			],
 		}
-		expect(diffStatusPageConfig(current, minimal)).toEqual({
+		expect.soft(diffStatusPageConfig(current, minimal)).toEqual({
 			fields: [],
 			created: [],
 			updated: [],
@@ -71,9 +72,9 @@ describe("diffStatusPageConfig", () => {
 			unknownIds: [],
 			duplicateIds: [],
 		})
-	})
-
-	it("lists changed fields, created, updated and deleted components and a new order", () => {
+	}
+	{
+		// lists changed fields, created, updated and deleted components and a new order
 		const changes = diffStatusPageConfig(current, {
 			...current,
 			name: "Acme Inc",
@@ -84,16 +85,16 @@ describe("diffStatusPageConfig", () => {
 				{ name: "Status" },
 			],
 		})
-		expect(changes).toMatchObject({
+		expect.soft(changes).toMatchObject({
 			fields: ["name", "theme"],
 			created: ["Status"],
 			updated: ["API"],
 			deleted: ["Web"],
 			reordered: true,
 		})
-	})
-
-	it("reads text and colours as an apply stores them, so padding or case is no change", () => {
+	}
+	{
+		// reads text and colours as an apply stores them, so padding or case is no change
 		const changes = diffStatusPageConfig(
 			{ ...current, theme: { ...DEFAULT_STATUS_PAGE_THEME, accent: "#1a2b3c" } },
 			{
@@ -108,23 +109,25 @@ describe("diffStatusPageConfig", () => {
 				})),
 			},
 		)
-		expect(changes).toMatchObject({ fields: [], updated: [] })
-	})
-
-	it("reports set and cleared footer links as page field changes", () => {
+		expect.soft(changes).toMatchObject({ fields: [], updated: [] })
+	}
+	{
+		// reports set and cleared footer links as page field changes
 		const linked = { ...current, privacy_url: "https://acme.test/privacy", terms_url: " " }
-		expect(diffStatusPageConfig(current, linked).fields).toEqual(["privacy_url"])
-		expect(
-			diffStatusPageConfig(linked, {
-				...linked,
-				privacy_url: null,
-				terms_url: "https://acme.test/terms",
-			}).fields,
-		).toEqual(["privacy_url", "terms_url"])
-		expect(statusPageConfigVersion(linked)).not.toBe(statusPageConfigVersion(current))
-	})
-
-	it("flags ids that are not on the page and ids listed twice", () => {
+		expect.soft(diffStatusPageConfig(current, linked).fields).toEqual(["privacy_url"])
+		expect
+			.soft(
+				diffStatusPageConfig(linked, {
+					...linked,
+					privacy_url: null,
+					terms_url: "https://acme.test/terms",
+				}).fields,
+			)
+			.toEqual(["privacy_url", "terms_url"])
+		expect.soft(statusPageConfigVersion(linked)).not.toBe(statusPageConfigVersion(current))
+	}
+	{
+		// flags ids that are not on the page and ids listed twice
 		const changes = diffStatusPageConfig(current, {
 			...current,
 			components: [
@@ -133,53 +136,53 @@ describe("diffStatusPageConfig", () => {
 				{ id: STRAY, name: "Stray" },
 			],
 		})
-		expect(changes.unknownIds).toEqual([STRAY])
-		expect(changes.duplicateIds).toEqual([API])
-	})
-
-	it("decodes public ids on the wire and refuses a component without a name", () => {
+		expect.soft(changes.unknownIds).toEqual([STRAY])
+		expect.soft(changes.duplicateIds).toEqual([API])
+	}
+	{
+		// decodes public ids on the wire and refuses a component without a name
 		const decode = Schema.decodeUnknownSync(StatusPageConfig)
 		const encoded = Schema.encodeSync(StatusPageConfig)(current)
 		expect(encoded.components[0]?.id).toMatch(/^stc_/)
 		expect(decode(encoded)).toEqual(current)
 		expect(() => decode({ name: "Acme", slug: "acme", components: [{ name: "" }] })).toThrow()
-	})
-
-	it("refuses more than 200 components", () => {
+	}
+	{
+		// refuses more than 200 components
 		const decode = Schema.decodeUnknownExit(StatusPageConfig)
 		const document = (count: number) => ({
 			name: "Acme",
 			slug: "acme",
 			components: Array.from({ length: count }, (_, index) => ({ name: `C${index}` })),
 		})
-		expect(decode(document(200))._tag).toBe("Success")
-		expect(decode(document(201))._tag).toBe("Failure")
-	})
+		expect.soft(decode(document(200))._tag).toBe("Success")
+		expect.soft(decode(document(201))._tag).toBe("Failure")
+	}
 })
 
 describe("statusPageConfigVersion", () => {
 	const version = statusPageConfigVersion(current)
 
 	it("is the same short tag for equal documents, whatever their version key says", () => {
-		expect(version).toMatch(/^[0-9a-z]{1,11}$/u)
-		expect(statusPageConfigVersion(structuredClone(current))).toBe(version)
-		expect(statusPageConfigVersion({ ...current, version: "anything" })).toBe(version)
-	})
+		expect.soft(version).toMatch(/^[0-9a-z]{1,11}$/u)
+		expect.soft(statusPageConfigVersion(structuredClone(current))).toBe(version)
+		expect.soft(statusPageConfigVersion({ ...current, version: "anything" })).toBe(version)
 
-	it("changes when a component changes, is added or moves", () => {
+		// changes when a component changes, is added or moves
 		const renamed = Arr.map(current.components, (component) =>
 			component.id === API ? { ...component, name: "API v2" } : component,
 		)
-		expect(statusPageConfigVersion({ ...current, components: renamed })).not.toBe(version)
-		expect(
-			statusPageConfigVersion({ ...current, components: [...current.components, { name: "New" }] }),
-		).not.toBe(version)
-		expect(
-			statusPageConfigVersion({ ...current, components: [...current.components].reverse() }),
-		).not.toBe(version)
-	})
+		expect.soft(statusPageConfigVersion({ ...current, components: renamed })).not.toBe(version)
+		expect
+			.soft(
+				statusPageConfigVersion({ ...current, components: [...current.components, { name: "New" }] }),
+			)
+			.not.toBe(version)
+		expect
+			.soft(statusPageConfigVersion({ ...current, components: [...current.components].reverse() }))
+			.not.toBe(version)
 
-	it("ignores key order", () => {
+		// ignores key order
 		const reordered: StatusPageConfig = {
 			components: Arr.map(current.components, (component) => ({
 				show_uptime: component.show_uptime,
@@ -206,22 +209,23 @@ describe("statusPageConfigVersion", () => {
 			slug: current.slug,
 			name: current.name,
 		}
-		expect(statusPageConfigVersion(reordered)).toBe(version)
-	})
+		expect.soft(statusPageConfigVersion(reordered)).toBe(version)
 
-	it("ignores differences an apply would normalize away: padding, blanks, hex case, defaults", () => {
+		// ignores differences an apply would normalize away: padding, blanks, hex case, defaults
 		const accented = { ...current, theme: { ...DEFAULT_STATUS_PAGE_THEME, accent: "#1a2b3c" } }
-		expect(
-			statusPageConfigVersion({
-				...accented,
-				name: " Acme ",
-				description: "  ",
-				theme: { ...DEFAULT_STATUS_PAGE_THEME, accent: " #1A2B3C" },
-				components: Arr.map(current.components, (component) => ({
-					id: component.id,
-					name: ` ${component.name}`,
-				})),
-			}),
-		).toBe(statusPageConfigVersion(accented))
+		expect
+			.soft(
+				statusPageConfigVersion({
+					...accented,
+					name: " Acme ",
+					description: "  ",
+					theme: { ...DEFAULT_STATUS_PAGE_THEME, accent: " #1A2B3C" },
+					components: Arr.map(current.components, (component) => ({
+						id: component.id,
+						name: ` ${component.name}`,
+					})),
+				}),
+			)
+			.toBe(statusPageConfigVersion(accented))
 	})
 })

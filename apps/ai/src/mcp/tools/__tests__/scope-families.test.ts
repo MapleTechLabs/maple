@@ -2,7 +2,7 @@
  * Tools whose data sits outside the families every MCP key must already read ask for that family's
  * scope, as the matching `/v2/<family>` routes do.
  */
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES } from "@maple/domain/http/v2"
@@ -66,8 +66,9 @@ const REQUIRED = [
 	["get_ingest_setup", "ingest_keys:write"],
 ] as const
 
-describe("MCP tools outside the baseline scope families", () => {
-	it("refuse a scoped key that lacks their family, naming the scope to add", async () => {
+it("MCP tools outside the baseline scope families", async () => {
+	{
+		// refuse a scoped key that lacks their family, naming the scope to add
 		const results = await Promise.all(
 			Arr.map(REQUIRED, async ([name, scope]) => ({ name, scope, result: await call(name, BASELINE) })),
 		)
@@ -81,19 +82,19 @@ describe("MCP tools outside the baseline scope families", () => {
 				expect(result.failure.message).toContain(`\`${scope}\``)
 			}
 		})
-	})
-
-	it("ask for every family a tool reads", async () => {
+	}
+	{
+		// ask for every family a tool reads
 		const result = await call("get_status_page", [...BASELINE, "status_pages:read"])
 		expect(result._tag).toBe("Failure")
 		if (result._tag === "Failure") {
 			expect(result.failure.message).toContain("`status_page_incidents:read`")
 		}
-	})
-
-	it("refuse a read scope on a tool that changes data", async () => {
+	}
+	{
+		// refuse a read scope on a tool that changes data
 		const result = await call("create_slo", [...BASELINE, "slos:read"])
 		expect(result._tag).toBe("Failure")
 		if (result._tag === "Failure") expect(result.failure.message).toContain("`slos:write`")
-	})
+	}
 })

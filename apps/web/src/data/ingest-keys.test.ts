@@ -4,7 +4,7 @@ import { MapleApiV2 } from "@maple/domain/http/v2"
 import { Effect, Layer, Predicate, Ref, Schema, String as Str } from "effect"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
-import { describe, expect, test } from "vitest"
+import { expect, test } from "vitest"
 import { MapleApiV2Client } from "../platform/api-clients"
 import { retrieveIngestKeys, retrievePublicKeyOrNull, retrieveSetupKeys } from "./ingest-keys"
 import { SessionTenant } from "./session-tenant"
@@ -78,8 +78,9 @@ const run = <A, E>(
 		return { result, requests: yield* Ref.get(sent) }
 	}).pipe(Effect.runPromise)
 
-describe("reading the ingest keys", () => {
-	test("a member below engineer gets a permission failure without a request", async () => {
+test("reading the ingest keys", async () => {
+	{
+		// a member below engineer gets a permission failure without a request
 		const { result, requests } = await run(["org:member"], retrieveIngestKeys)
 		expect(requests).toBe(0)
 		expect(result._tag).toBe("Failure")
@@ -87,15 +88,15 @@ describe("reading the ingest keys", () => {
 			expect(Predicate.isTagged(result.failure, "@maple/http/v2/InsufficientPermissionsError")).toBe(
 				true,
 			)
-	})
-
-	test("an engineer reads them from the API", async () => {
+	}
+	{
+		// an engineer reads them from the API
 		const { result, requests } = await run(["org:engineer"], retrieveIngestKeys)
 		expect(requests).toBe(1)
 		expect(result._tag).toBe("Success")
-	})
-
-	test("setup screens give a member the public key and an engineer both", async () => {
+	}
+	{
+		// setup screens give a member the public key and an engineer both
 		const member = await run(["org:member"], retrieveSetupKeys)
 		expect(member.requests).toBe(1)
 		expect(member.result).toEqual(
@@ -105,28 +106,28 @@ describe("reading the ingest keys", () => {
 		expect(engineer.result).toEqual(
 			expect.objectContaining({ success: { privateKey: "maple_sk_test", publicKey: "maple_pk_test" } }),
 		)
-	})
-
-	test("a refusal from the API itself also falls back to the public key", async () => {
+	}
+	{
+		// a refusal from the API itself also falls back to the public key
 		const { result, requests } = await run(["org:engineer"], retrieveSetupKeys, "denied")
 		expect(requests).toBe(2)
 		expect(result).toEqual(
 			expect.objectContaining({ success: { privateKey: null, publicKey: "maple_pk_test" } }),
 		)
-	})
-
-	test("a setup prompt's key: a member reads it, an analyst gets none without a request", async () => {
+	}
+	{
+		// a setup prompt's key: a member reads it, an analyst gets none without a request
 		const member = await run(["org:member"], retrievePublicKeyOrNull)
 		expect(member.requests).toBe(1)
 		expect(member.result).toEqual(expect.objectContaining({ success: "maple_pk_test" }))
 		const analyst = await run(["org:analyst"], retrievePublicKeyOrNull)
 		expect(analyst.requests).toBe(0)
 		expect(analyst.result).toEqual(expect.objectContaining({ success: null }))
-	})
-
-	test("a key store outage stays a failure, so an admin is never handed the public key instead", async () => {
+	}
+	{
+		// a key store outage stays a failure, so an admin is never handed the public key instead
 		const { result, requests } = await run(["org:admin"], retrieveSetupKeys, "outage")
 		expect(requests).toBe(1)
 		expect(result._tag).toBe("Failure")
-	})
+	}
 })

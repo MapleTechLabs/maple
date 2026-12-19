@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { adjustClockSkew, spanStartMs, summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
 
@@ -31,8 +31,9 @@ function node(partial: {
 
 const BASE = Date.UTC(2026, 7, 12, 13, 20, 12)
 
-describe("adjustClockSkew", () => {
-	it("pulls a child that starts after its parent ended back inside it", () => {
+it("adjustClockSkew", () => {
+	{
+		// pulls a child that starts after its parent ended back inside it
 		// The real shape from a browser→API trace: the client span reports 27.2ms
 		// while the server span it caused starts 36.3ms later. Only clocks can do that.
 		const child = node({
@@ -51,18 +52,18 @@ describe("adjustClockSkew", () => {
 
 		const result = adjustClockSkew([parent])
 
-		expect(result.adjustedCount).toBe(1)
+		expect.soft(result.adjustedCount).toBe(1)
 		const parentStart = spanStartMs(parent)
 		const childStart = spanStartMs(child)
-		expect(childStart).toBeGreaterThanOrEqual(parentStart)
-		expect(childStart + child.durationMs).toBeLessThanOrEqual(parentStart + parent.durationMs)
+		expect.soft(childStart).toBeGreaterThanOrEqual(parentStart)
+		expect.soft(childStart + child.durationMs).toBeLessThanOrEqual(parentStart + parent.durationMs)
 		// Centred in the parent's window, as Jaeger does. Millisecond tolerance:
 		// `startTime` is a datetime string, so the fixture's fractional start is
 		// truncated the same way the real UI truncates the warehouse's nanoseconds.
-		expect(childStart - parentStart).toBeCloseTo((27.2 - 23.6) / 2, 3)
-	})
-
-	it("leaves the reported startTime untouched — only the drawn position moves", () => {
+		expect.soft(childStart - parentStart).toBeCloseTo((27.2 - 23.6) / 2, 3)
+	}
+	{
+		// leaves the reported startTime untouched — only the drawn position moves
 		const child = node({ spanId: "server", serviceName: "api", startMs: BASE + 40, durationMs: 5 })
 		const parent = node({
 			spanId: "client",
@@ -75,11 +76,11 @@ describe("adjustClockSkew", () => {
 
 		adjustClockSkew([parent])
 
-		expect(child.startTime).toBe(reported)
-		expect(child.clockSkewMs).toBeLessThan(0)
-	})
-
-	it("shifts the whole subtree by one delta, so relative timing inside it survives", () => {
+		expect.soft(child.startTime).toBe(reported)
+		expect.soft(child.clockSkewMs).toBeLessThan(0)
+	}
+	{
+		// shifts the whole subtree by one delta, so relative timing inside it survives
 		const grandchild = node({ spanId: "db", serviceName: "api", startMs: BASE + 42, durationMs: 3 })
 		const child = node({
 			spanId: "server",
@@ -98,11 +99,11 @@ describe("adjustClockSkew", () => {
 
 		adjustClockSkew([parent])
 
-		expect(grandchild.clockSkewMs).toBe(child.clockSkewMs)
-		expect(spanStartMs(grandchild) - spanStartMs(child)).toBeCloseTo(2, 6)
-	})
-
-	it("does not touch spans from the same service — one process, one clock", () => {
+		expect.soft(grandchild.clockSkewMs).toBe(child.clockSkewMs)
+		expect.soft(spanStartMs(grandchild) - spanStartMs(child)).toBeCloseTo(2, 6)
+	}
+	{
+		// does not touch spans from the same service — one process, one clock
 		// A child outside its parent within a single process is real data (or a real
 		// bug); inventing a correction there would hide it.
 		const child = node({ spanId: "b", serviceName: "api", startMs: BASE + 40, durationMs: 5 })
@@ -114,11 +115,11 @@ describe("adjustClockSkew", () => {
 			children: [child],
 		})
 
-		expect(adjustClockSkew([parent]).adjustedCount).toBe(0)
-		expect(child.clockSkewMs).toBeUndefined()
-	})
-
-	it("leaves a child longer than its parent alone — that is not skew", () => {
+		expect.soft(adjustClockSkew([parent]).adjustedCount).toBe(0)
+		expect.soft(child.clockSkewMs).toBeUndefined()
+	}
+	{
+		// leaves a child longer than its parent alone — that is not skew
 		const child = node({ spanId: "server", serviceName: "api", startMs: BASE + 5, durationMs: 50 })
 		const parent = node({
 			spanId: "client",
@@ -128,10 +129,10 @@ describe("adjustClockSkew", () => {
 			children: [child],
 		})
 
-		expect(adjustClockSkew([parent]).adjustedCount).toBe(0)
-	})
-
-	it("does nothing when the child already fits", () => {
+		expect.soft(adjustClockSkew([parent]).adjustedCount).toBe(0)
+	}
+	{
+		// does nothing when the child already fits
 		const child = node({ spanId: "server", serviceName: "api", startMs: BASE + 2, durationMs: 5 })
 		const parent = node({
 			spanId: "client",
@@ -141,11 +142,11 @@ describe("adjustClockSkew", () => {
 			children: [child],
 		})
 
-		expect(adjustClockSkew([parent]).adjustedCount).toBe(0)
-		expect(summarizeClockSkew([parent])).toBeNull()
-	})
-
-	it("summarizes the largest correction for the badge", () => {
+		expect.soft(adjustClockSkew([parent]).adjustedCount).toBe(0)
+		expect.soft(summarizeClockSkew([parent])).toBeNull()
+	}
+	{
+		// summarizes the largest correction for the badge
 		const child = node({ spanId: "server", serviceName: "api", startMs: BASE + 40, durationMs: 5 })
 		const parent = node({
 			spanId: "client",
@@ -158,7 +159,7 @@ describe("adjustClockSkew", () => {
 		adjustClockSkew([parent])
 		const summary = summarizeClockSkew([parent])
 
-		expect(summary?.adjustedCount).toBe(1)
-		expect(Math.abs(summary?.maxSkewMs ?? 0)).toBeCloseTo(32.5, 6)
-	})
+		expect.soft(summary?.adjustedCount).toBe(1)
+		expect.soft(Math.abs(summary?.maxSkewMs ?? 0)).toBeCloseTo(32.5, 6)
+	}
 })

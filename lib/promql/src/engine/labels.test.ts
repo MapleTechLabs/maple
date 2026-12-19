@@ -6,14 +6,12 @@ describe("signature", () => {
 	const a = { __name__: "up", job: "api", instance: "1" }
 	const b = { __name__: "down", job: "api", instance: "1" }
 
-	it("ignoring drops __name__ so series of different metrics match", () => {
-		expect(signature(a, [], false)).toBe(signature(b, [], false))
-		expect(signature(a, ["instance"], false)).toBe(signature({ job: "api" }, [], false))
-	})
+	it("ignoring drops __name__ so series of different metrics match and on keeps only the listed labels", () => {
+		expect.soft(signature(a, [], false)).toBe(signature(b, [], false))
+		expect.soft(signature(a, ["instance"], false)).toBe(signature({ job: "api" }, [], false))
 
-	it("on keeps only the listed labels", () => {
-		expect(signature(a, ["job"], true)).toBe(signature({ job: "api", zone: "x" }, ["job"], true))
-		expect(signature(a, ["job"], true)).not.toBe(signature({ job: "web" }, ["job"], true))
+		expect.soft(signature(a, ["job"], true)).toBe(signature({ job: "api", zone: "x" }, ["job"], true))
+		expect.soft(signature(a, ["job"], true)).not.toBe(signature({ job: "web" }, ["job"], true))
 	})
 })
 

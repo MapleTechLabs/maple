@@ -17,18 +17,19 @@ const classify = (pipe: string, error: unknown, authoredBy?: "maple" | "caller")
 	mapWarehouseError(pipe, WarehouseDriverError.fromUnknown(error), authoredBy)
 
 describe("mapWarehouseError", () => {
-	describe("quota", () => {
-		it("maps the execution-time code to a quota error", () => {
+	it("quota", () => {
+		{
+			// maps the execution-time code to a quota error
 			const mapped = classify("testPipe", { message: "took too long", code: "159" })
 			expect(mapped).toBeInstanceOf(WarehouseQuotaExceededError)
 			expect(mapped).toMatchObject({ setting: "max_execution_time", pipeName: "testPipe" })
-		})
-
-		it("maps the memory code to a quota error", () => {
+		}
+		{
+			// maps the memory code to a quota error
 			const mapped = classify("testPipe", { message: "out of memory", code: "241" })
 			expect(mapped).toBeInstanceOf(WarehouseQuotaExceededError)
 			expect(mapped).toMatchObject({ setting: "max_memory_usage" })
-		})
+		}
 	})
 
 	describe("malformed SQL", () => {
@@ -44,61 +45,65 @@ describe("mapWarehouseError", () => {
 		// on-call for someone else's mistake.
 		describe("written by the caller", () => {
 			it("keeps the database's own message so the author can act on it", () => {
-				const mapped = classify(
-					"rawSqlQuery",
-					{
-						message: "Illegal type String of argument of function plus",
-						type: "ILLEGAL_TYPE_OF_ARGUMENT",
-					},
-					"caller",
-				)
-				expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
-				expect(mapped.message).toContain("Illegal type String of argument")
-			})
+				{
+					const mapped = classify(
+						"rawSqlQuery",
+						{
+							message: "Illegal type String of argument of function plus",
+							type: "ILLEGAL_TYPE_OF_ARGUMENT",
+						},
+						"caller",
+					)
+					expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
+					expect(mapped.message).toContain("Illegal type String of argument")
+				}
 
-			// A plain typo used to fall past every authorship-guarded rule into the
-			// generic 502 "Database query failed. Contact support", which hid the one
-			// thing the author needed: ClickHouse's own explanation.
-			it("surfaces a caller's syntax error as invalid SQL rather than a 502", () => {
-				const mapped = classify(
-					"rawSqlQuery",
-					{ message: "Syntax error near FROM", type: "SYNTAX_ERROR" },
-					"caller",
-				)
-				expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
-				expect(mapped).not.toBeInstanceOf(WarehouseQueryError)
-			})
+				// A plain typo used to fall past every authorship-guarded rule into the
+				// generic 502 "Database query failed. Contact support", which hid the one
+				// thing the author needed: ClickHouse's own explanation.
+				{
+					// surfaces a caller's syntax error as invalid SQL rather than a 502
+					const mapped = classify(
+						"rawSqlQuery",
+						{ message: "Syntax error near FROM", type: "SYNTAX_ERROR" },
+						"caller",
+					)
+					expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
+					expect(mapped).not.toBeInstanceOf(WarehouseQueryError)
+				}
 
-			// Production: `EventsName != ''` on an Array column, written by the chat agent.
-			it("reports a literal the column cannot read as invalid SQL", () => {
-				const mapped = classify(
-					"rawSqlQuery",
-					{
-						message:
-							"Array does not start with '[' character: while converting '' to Array(String) (CANNOT_READ_ARRAY_FROM_TEXT)",
-					},
-					"caller",
-				)
-				expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
-			})
+				// Production: `EventsName != ''` on an Array column, written by the chat agent.
+				{
+					// reports a literal the column cannot read as invalid SQL
+					const mapped = classify(
+						"rawSqlQuery",
+						{
+							message:
+								"Array does not start with '[' character: while converting '' to Array(String) (CANNOT_READ_ARRAY_FROM_TEXT)",
+						},
+						"caller",
+					)
+					expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
+				}
 
-			// The stale `FROM web_events` left in a saved raw_sql widget by the
-			// product_events rename: the author's to fix, not a Maple 5xx.
-			it("reports a table dropped out from under a saved widget to the author", () => {
-				const mapped = classify(
-					"rawSqlQuery",
-					{
-						message: "Unknown table expression identifier 'web_events' in scope SELECT",
-						type: "UNKNOWN_TABLE",
-					},
-					"caller",
-				)
-				expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
-				expect(mapped.message).toContain("web_events")
-			})
+				// The stale `FROM web_events` left in a saved raw_sql widget by the
+				// product_events rename: the author's to fix, not a Maple 5xx.
+				{
+					// reports a table dropped out from under a saved widget to the author
+					const mapped = classify(
+						"rawSqlQuery",
+						{
+							message: "Unknown table expression identifier 'web_events' in scope SELECT",
+							type: "UNKNOWN_TABLE",
+						},
+						"caller",
+					)
+					expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
+					expect(mapped.message).toContain("web_events")
+				}
 
-			// Agent SQL from prod, as Tinybird returns it: the exception type only in the text.
-			it("classifies rejected agent SQL as invalid", () => {
+				// Agent SQL from prod, as Tinybird returns it: the exception type only in the text.
+				// classifies rejected agent SQL as invalid
 				for (const message of [
 					"[Error] Unknown expression identifier `Status` in scope SELECT * FROM traces FORMAT JSON. (UNKNOWN_IDENTIFIER)",
 					"[Error] Function with name `toStartOfTenSeconds` does not exist. In scope SELECT 1. (UNKNOWN_FUNCTION)",
@@ -128,23 +133,19 @@ describe("mapWarehouseError", () => {
 
 			it("classifies caller errors from Tinybird as invalid SQL", () => {
 				for (const message of tinybirdSuffixed) {
-					expect(
-						classify("rawSqlQuery", { message, status: 400 }, "caller"),
-						String(message),
-					).toBeInstanceOf(WarehouseInvalidSqlError)
+					expect
+						.soft(classify("rawSqlQuery", { message, status: 400 }, "caller"), String(message))
+						.toBeInstanceOf(WarehouseInvalidSqlError)
 				}
-			})
 
-			it("distinguishes internal SQL failures from caller errors", () => {
+				// distinguishes internal SQL failures from caller errors
 				for (const message of tinybirdSuffixed) {
-					expect(
-						classify("p", { message, status: 400 }, "maple"),
-						String(message),
-					).not.toBeInstanceOf(WarehouseInvalidSqlError)
+					expect
+						.soft(classify("p", { message, status: 400 }, "maple"), String(message))
+						.not.toBeInstanceOf(WarehouseInvalidSqlError)
 				}
-			})
 
-			it("defaults to caller authorship, the conservative reading", () => {
+				// defaults to caller authorship, the conservative reading
 				expect(classify("p", { message: noCommonType })).toBeInstanceOf(WarehouseInvalidSqlError)
 			})
 		})
@@ -157,12 +158,11 @@ describe("mapWarehouseError", () => {
 		// hitting `Missing columns: t.OrgId` — their own bad alias — told the customer
 		// their cluster was out of sync.
 		it("classifies an unknown identifier as drift only for Maple-authored SQL", () => {
-			expect(
-				classify("p", { message: "Missing columns", type: "UNKNOWN_IDENTIFIER" }, "maple"),
-			).toBeInstanceOf(WarehouseSchemaDriftError)
-		})
+			expect
+				.soft(classify("p", { message: "Missing columns", type: "UNKNOWN_IDENTIFIER" }, "maple"))
+				.toBeInstanceOf(WarehouseSchemaDriftError)
 
-		it("classifies an unknown identifier in caller-authored SQL as invalid SQL, not drift", () => {
+			// classifies an unknown identifier in caller-authored SQL as invalid SQL, not drift
 			const mapped = classify(
 				"p",
 				{ message: "Missing columns: t.OrgId", type: "UNKNOWN_IDENTIFIER" },
@@ -170,14 +170,13 @@ describe("mapWarehouseError", () => {
 			)
 			expect(mapped).toBeInstanceOf(WarehouseInvalidSqlError)
 			expect(mapped).not.toBeInstanceOf(WarehouseSchemaDriftError)
-		})
 
-		// `mapWarehouseError` defaults to "caller" — the conservative reading — so an
-		// unannotated call site must not produce a customer-blaming drift error.
-		it("does not claim drift when authorship is unstated", () => {
-			expect(
-				classify("p", { message: "Missing columns", type: "UNKNOWN_IDENTIFIER" }),
-			).not.toBeInstanceOf(WarehouseSchemaDriftError)
+			// `mapWarehouseError` defaults to "caller" — the conservative reading — so an
+			// unannotated call site must not produce a customer-blaming drift error.
+			// does not claim drift when authorship is unstated
+			expect
+				.soft(classify("p", { message: "Missing columns", type: "UNKNOWN_IDENTIFIER" }))
+				.not.toBeInstanceOf(WarehouseSchemaDriftError)
 		})
 	})
 
@@ -194,14 +193,12 @@ describe("mapWarehouseError", () => {
 				["UNSUPPORTED_METHOD", "[Error] Qualified matcher turns.* found a non-compound expression"],
 				["CANNOT_PARSE_NUMBER", "[Error] Cannot parse Float64 from String"],
 			] as const) {
-				expect(
-					classify("rawSqlQuery", { message, type, status: 400 }, "caller"),
-					String(type),
-				).toBeInstanceOf(WarehouseInvalidSqlError)
+				expect
+					.soft(classify("rawSqlQuery", { message, type, status: 400 }, "caller"), String(type))
+					.toBeInstanceOf(WarehouseInvalidSqlError)
 			}
-		})
 
-		it("reads an unknown column as invalid SQL even when the echoed SQL looks like a network failure", () => {
+			// reads an unknown column as invalid SQL even when the echoed SQL looks like a network failure
 			const message =
 				"[Error] Unknown expression or function identifier `DeploymentEnv` in scope SELECT count() FROM traces WHERE StatusMessage LIKE '%fetch failed%'"
 			expect(classify("rawSqlQuery", { message, type: "UNKNOWN_IDENTIFIER" }, "caller")).toBeInstanceOf(
@@ -224,23 +221,26 @@ describe("mapWarehouseError", () => {
 		})
 
 		it("reads a table Maple never had as invalid SQL, and a missing Maple table as configuration", () => {
-			expect(
-				classify(
-					"rawSqlQuery",
-					{ message: "HTTP 403: Resource 'traces_hourly' not found", status: 403 },
-					"caller",
-				),
-			).toBeInstanceOf(WarehouseInvalidSqlError)
-			expect(
-				classify(
-					"rawSqlQuery",
-					{ message: "HTTP 403: Resource 'profiles' not found", status: 403 },
-					"caller",
-				),
-			).toBeInstanceOf(WarehouseConfigError)
-		})
+			expect
+				.soft(
+					classify(
+						"rawSqlQuery",
+						{ message: "HTTP 403: Resource 'traces_hourly' not found", status: 403 },
+						"caller",
+					),
+				)
+				.toBeInstanceOf(WarehouseInvalidSqlError)
+			expect
+				.soft(
+					classify(
+						"rawSqlQuery",
+						{ message: "HTTP 403: Resource 'profiles' not found", status: 403 },
+						"caller",
+					),
+				)
+				.toBeInstanceOf(WarehouseConfigError)
 
-		it("preserves server-side failures on caller SQL", () => {
+			// preserves server-side failures on caller SQL
 			for (const [type, code] of [
 				["MEMORY_LIMIT_EXCEEDED", undefined],
 				["TOO_MANY_PARTS", undefined],
@@ -260,60 +260,57 @@ describe("mapWarehouseError", () => {
 					},
 					"caller",
 				)
-				expect(mapped, String(type)).not.toBeInstanceOf(WarehouseInvalidSqlError)
+				expect.soft(mapped, String(type)).not.toBeInstanceOf(WarehouseInvalidSqlError)
 			}
 		})
 	})
 
-	describe("auth", () => {
-		it("classifies the auth ClickHouse type", () => {
-			expect(classify("p", { message: "nope", type: "AUTHENTICATION_FAILED" })).toBeInstanceOf(
-				WarehouseAuthError,
-			)
-		})
+	it("auth", () => {
+		// classifies the auth ClickHouse type
+		expect(classify("p", { message: "nope", type: "AUTHENTICATION_FAILED" })).toBeInstanceOf(
+			WarehouseAuthError,
+		)
 
-		it("classifies a 401 leaked in the message and keeps the status", () => {
+		{
+			// classifies a 401 leaked in the message and keeps the status
 			const mapped = classify("p", "Request failed with status 401")
 			expect(mapped).toBeInstanceOf(WarehouseAuthError)
 			expect(mapped).toMatchObject({ upstreamStatus: 401 })
-		})
-
-		it("classifies Tinybird's invalid-token workspace-not-found message", () => {
+		}
+		{
+			// classifies Tinybird's invalid-token workspace-not-found message
 			const mapped = classify(
 				"p",
 				"invalid authentication token. Workspace not found, make sure you use the token host",
 			)
 			expect(mapped).toBeInstanceOf(WarehouseAuthError)
-		})
+		}
 	})
 
-	describe("config", () => {
+	it("config", () => {
 		// Authorship decides who a missing table indicts. Maple-generated SQL can
 		// testify that the warehouse is pointed somewhere wrong; the same complaint
 		// about SQL the caller wrote is a typo in their query.
-		it("classifies an unknown-database ClickHouse type in Maple-authored SQL", () => {
-			expect(classify("p", { message: "x", type: "UNKNOWN_DATABASE" }, "maple")).toBeInstanceOf(
-				WarehouseConfigError,
-			)
-		})
+		// classifies an unknown-database ClickHouse type in Maple-authored SQL
+		expect(classify("p", { message: "x", type: "UNKNOWN_DATABASE" }, "maple")).toBeInstanceOf(
+			WarehouseConfigError,
+		)
 
-		it("classifies an unknown-database message in Maple-authored SQL", () => {
-			expect(classify("p", "Code: 81. unknown database 'foo'", "maple")).toBeInstanceOf(
-				WarehouseConfigError,
-			)
-		})
+		// classifies an unknown-database message in Maple-authored SQL
+		expect(classify("p", "Code: 81. unknown database 'foo'", "maple")).toBeInstanceOf(
+			WarehouseConfigError,
+		)
 
-		it("blames the author, not the warehouse, for a table the caller invented", () => {
-			// `maple query "SELECT … FROM spans"` used to come back as a config
-			// error, telling someone who mistyped a table name that their warehouse
-			// was misconfigured.
-			expect(classify("p", { message: "x", type: "UNKNOWN_TABLE" }, "caller")).toBeInstanceOf(
-				WarehouseInvalidSqlError,
-			)
-			expect(
-				classify("p", "Code: 60. DB::Exception: Table default.spans does not exist."),
-			).toBeInstanceOf(WarehouseInvalidSqlError)
-		})
+		// blames the author, not the warehouse, for a table the caller invented
+		// `maple query "SELECT … FROM spans"` used to come back as a config
+		// error, telling someone who mistyped a table name that their warehouse
+		// was misconfigured.
+		expect(classify("p", { message: "x", type: "UNKNOWN_TABLE" }, "caller")).toBeInstanceOf(
+			WarehouseInvalidSqlError,
+		)
+		expect(classify("p", "Code: 60. DB::Exception: Table default.spans does not exist.")).toBeInstanceOf(
+			WarehouseInvalidSqlError,
+		)
 	})
 
 	describe("client", () => {
@@ -325,8 +322,9 @@ describe("mapWarehouseError", () => {
 	})
 })
 
-describe("cleanErrorMessage", () => {
-	it("retains the authentication diagnostic without the echoed token", () => {
+it("cleanErrorMessage", () => {
+	{
+		// retains the authentication diagnostic without the echoed token
 		const message =
 			"invalid authentication token. Invalid token b'opaque-secret': Signature verification failed"
 		expect(cleanErrorMessage(message)).toBe(
@@ -336,18 +334,18 @@ describe("cleanErrorMessage", () => {
 		expect(classified).toBeInstanceOf(WarehouseAuthError)
 		expect(classified.message).not.toContain("opaque-secret")
 		expect(String(classified.cause)).not.toContain("opaque-secret")
-	})
-
-	it("redacts JWTs from both generic failures and HTML fallbacks", () => {
+	}
+	{
+		// redacts JWTs from both generic failures and HTML fallbacks
 		const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature"
 		const cause = new Error(`Request failed with bearer ${jwt}`)
 		const error = toWarehouseQueryError("alertRawQuery", cause)
-		expect(error.message).toBe("Request failed with bearer [redacted]")
-		expect(String(error.cause)).not.toContain(jwt)
-		expect(cleanErrorMessage(`<html>${jwt}</html>`)).not.toContain(jwt)
-	})
-
-	it("redacts Basic/Bearer tokens and auth header values from driver errors", () => {
+		expect.soft(error.message).toBe("Request failed with bearer [redacted]")
+		expect.soft(String(error.cause)).not.toContain(jwt)
+		expect.soft(cleanErrorMessage(`<html>${jwt}</html>`)).not.toContain(jwt)
+	}
+	{
+		// redacts Basic/Bearer tokens and auth header values from driver errors
 		const basic = "cmVhZGVyOnMzY3JldC1wdw=="
 		const bearer = "sk_live_abc123456789"
 		const cfSecret = "cf-super-secret-value"
@@ -358,27 +356,27 @@ describe("cleanErrorMessage", () => {
 			`cf-access-client-secret: ${cfSecret}, CF-Access-Client-Id=${cfId}, ` +
 			`X-ClickHouse-Key: ${chKey}`
 		const cleaned = cleanErrorMessage(raw)
-		expect(cleaned).not.toContain(basic)
-		expect(cleaned).not.toContain(bearer)
-		expect(cleaned).not.toContain(cfSecret)
-		expect(cleaned).not.toContain(cfId)
-		expect(cleaned).not.toContain(chKey)
-		expect(cleaned).toContain("Bearer [redacted]")
-		expect(cleaned).toContain("cf-access-client-secret: [redacted]")
-		expect(cleaned).toContain("CF-Access-Client-Id=[redacted]")
+		expect.soft(cleaned).not.toContain(basic)
+		expect.soft(cleaned).not.toContain(bearer)
+		expect.soft(cleaned).not.toContain(cfSecret)
+		expect.soft(cleaned).not.toContain(cfId)
+		expect.soft(cleaned).not.toContain(chKey)
+		expect.soft(cleaned).toContain("Bearer [redacted]")
+		expect.soft(cleaned).toContain("cf-access-client-secret: [redacted]")
+		expect.soft(cleaned).toContain("CF-Access-Client-Id=[redacted]")
 
 		const classified = classify("testPipe", new Error(`Authorization: Basic ${basic}`))
-		expect(classified.message).not.toContain(basic)
-		expect(String(classified.cause)).not.toContain(basic)
-	})
-
-	it("strips a leaked nginx HTML body", () => {
+		expect.soft(classified.message).not.toContain(basic)
+		expect.soft(String(classified.cause)).not.toContain(basic)
+	}
+	{
+		// strips a leaked nginx HTML body
 		const cleaned = cleanErrorMessage(
 			"Request failed with status 503: <html><head><title>503 Service Temporarily Unavailable</title></head><body><center><h1>503</h1></center></body></html>",
 		)
-		expect(cleaned).not.toContain("<")
-		expect(cleaned).toBe("Request failed with status 503")
-	})
+		expect.soft(cleaned).not.toContain("<")
+		expect.soft(cleaned).toBe("Request failed with status 503")
+	}
 })
 
 describe("mapWarehouseError on structured driver errors", () => {
@@ -401,17 +399,15 @@ describe("mapWarehouseError on structured driver errors", () => {
 			expect(mapped, String(author)).toBeInstanceOf(WarehouseUpstreamError)
 			expect(mapped, String(author)).toMatchObject({ upstreamStatus: 503, clickhouseCode: "503" })
 		}
-	})
 
-	it("classifies a 401 with no ClickHouse identity as an auth failure", () => {
+		// classifies a 401 with no ClickHouse identity as an auth failure
 		const mapped = mapWarehouseError("p", driver({ reason: "server", status: 401 }))
 		expect(mapped).toBeInstanceOf(WarehouseAuthError)
 		expect(mapped).toMatchObject({ upstreamStatus: 401 })
-	})
 
-	it("keeps the driver error as the cause when nothing was redacted", () => {
+		// keeps the driver error as the cause when nothing was redacted
 		const error = driver({ reason: "server", status: 500 })
-		expect(mapWarehouseError("p", error).cause).toBe(error)
+		expect.soft(mapWarehouseError("p", error).cause).toBe(error)
 	})
 })
 

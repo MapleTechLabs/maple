@@ -9,7 +9,7 @@ import type { RunUsageDelta } from "@yielded/agent/run-options"
 import { InputTokenUsage, ModelCallUsage, OutputTokenUsage } from "@yielded/agent/usage"
 import { Effect, Array as Arr } from "effect"
 import { Response } from "effect/ai"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 
 import { accumulateUsage, makeRunUsage, type RunUsage } from "./usage"
 
@@ -58,8 +58,9 @@ const consume = (usage: RunUsage, call: Call) => {
 	return Effect.runPromise(accumulateUsage(usage).consume(delta))
 }
 
-describe("AI credit charges", () => {
-	it("merges small calls to one model into one charge", async () => {
+it("AI credit charges", async () => {
+	{
+		// merges small calls to one model into one charge
 		const usage = makeRunUsage()
 		await consume(usage, { model: GLM, uncached: 3000, text: 100 })
 		await consume(usage, { model: GLM, uncached: 4000, text: 200 })
@@ -67,9 +68,9 @@ describe("AI credit charges", () => {
 		assert.strictEqual(usage.charges.length, 1)
 		assert.strictEqual(usage.charges[0]?.inputTokens, 7000)
 		assert.strictEqual(usage.charges[0]?.outputTokens, 300)
-	})
-
-	it("keeps a call with no reported cost apart from priced ones, to bill by its tokens", async () => {
+	}
+	{
+		// keeps a call with no reported cost apart from priced ones, to bill by its tokens
 		const usage = makeRunUsage()
 		await consume(usage, { model: GLM, uncached: 1000, text: 100, costMicrousd: 500 })
 		await consume(usage, { model: GLM, uncached: 1000, text: 100 })
@@ -78,5 +79,5 @@ describe("AI credit charges", () => {
 			Arr.map(usage.charges, (charge) => charge.providerCostMicrousd),
 			[500, undefined],
 		)
-	})
+	}
 })

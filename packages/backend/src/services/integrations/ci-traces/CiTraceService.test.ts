@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
 import type { WorkflowJobJob, WorkflowRunJob } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -21,15 +21,14 @@ import {
 } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 
 import { WorkflowEventSink } from "@maple/backend/services/integrations/vcs/WorkflowEventSink"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { CiTraceSinkWith } from "./CiTraceService"
 import { type IngestRefusal, SharedIngestRefusals } from "./ingest-refusals"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeSync(OrgId)("org_ci")
 
@@ -255,7 +254,7 @@ const attr = (attributes: OtlpRequest["resourceSpans"][number]["resource"]["attr
 
 describe("CiTraceService", () => {
 	it.live("writes a run and its job into one trace: run → job → steps", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
@@ -302,7 +301,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("prefers a failure that says where over a bare summary", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
@@ -324,7 +323,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("puts a re-run attempt in its own trace", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
@@ -338,7 +337,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("holds a refused org: later CI spans are not posted and its job log is not read", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		let logReads = 0
 		return Effect.gen(function* () {
@@ -360,7 +359,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("after a key rotation elsewhere, drops the stale memoized key and sends once more", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			// The isolate memo the queue consumer shares across batches.
@@ -390,7 +389,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("ends the hold once the refused key is rotated, and sends with the new key", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			// The isolate caches the queue consumer shares across batches.
@@ -413,7 +412,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("does not re-read the key or resend after a 403", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			yield* WorkflowEventSink.use((sink) => sink.onWorkflowJob(orgId, job, []))
@@ -422,7 +421,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("places lines on the step that printed them when steps share a second", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const logCalls: Array<OtlpLogsRequest> = []
 		// The step layout of a real Maple CI job: the API gives whole seconds, skipped steps take the
 		// next step's start, and the post steps all start and end in one second.
@@ -493,7 +492,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("records a log that cannot be read on its span, without failing the webhook job", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const spans: Array<Tracer.NativeSpan> = []
 		const tracer = Tracer.make({
 			span(options) {

@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Effect, Layer, Option, String as Str } from "effect"
 import type { UptimeMonitorConfig } from "@maple/domain/uptime"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
@@ -12,18 +12,11 @@ import {
 	openRouterKeySlot,
 	uptimeMonitorHeadersSlot,
 } from "@maple/backend/platform/secret-slots"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { RESEAL_TARGETS } from "./reseal-targets"
 import { SecretResealService } from "./SecretResealService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const keyOf = (byte: number) => Buffer.alloc(32, byte).toString("base64")
 const fail = (message: string) => message
@@ -144,18 +137,17 @@ const sealedPassword = (key: number, orgId: string, password: string) =>
 	)
 
 describe("SecretResealService", () => {
-	it.effect("reads every sealed column without touching an empty database", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			assert.deepStrictEqual(yield* sweep(testDb, 1), { resealed: 0, failed: 0, remaining: 0 })
-		})
-	})
+	it.effect("reads every sealed column without touching an empty database", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
 
-	it.effect(
-		"after a rotation, moves values onto the new key, still bound to their rows, and then rests",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
+				assert.deepStrictEqual(yield* sweep(testDb, 1), { resealed: 0, failed: 0, remaining: 0 })
+			}
+			{
+				// after a rotation, moves values onto the new key, still bound to their rows, and then rests
+				const testDb = freshDb()
+
 				const oldRing = yield* keyring(1)
 				const ref = { orgId: "org_a", provider: "linear" }
 				yield* seedClickHouseSettings(testDb, "org_a", yield* sealedPassword(1, "org_a", "ch-pass"))
@@ -230,31 +222,30 @@ describe("SecretResealService", () => {
 				)
 
 				assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 0, failed: 0, remaining: 0 })
-			})
-		},
+			}
+			{
+				// leaves a value it cannot open untouched and still reseals the rest
+				const testDb = freshDb()
+
+				const lostKey = yield* sealedPassword(7, "org_a", "unreadable")
+				const preV2 = {
+					ciphertext: Buffer.from("old-ciphertext").toString("base64"),
+					iv: Buffer.alloc(12, 1).toString("base64"),
+					tag: Buffer.alloc(16, 1).toString("base64"),
+				}
+				yield* seedClickHouseSettings(testDb, "org_a", lostKey)
+				yield* seedClickHouseSettings(testDb, "org_b", yield* sealedPassword(1, "org_b", "ch-pass"))
+				yield* seedClickHouseSettings(testDb, "org_c", preV2)
+
+				assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 1, failed: 2, remaining: 2 })
+				assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_a"), lostKey)
+				assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_c"), preV2)
+			}
+		}),
 	)
 
-	it.effect("leaves a value it cannot open untouched and still reseals the rest", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const lostKey = yield* sealedPassword(7, "org_a", "unreadable")
-			const preV2 = {
-				ciphertext: Buffer.from("old-ciphertext").toString("base64"),
-				iv: Buffer.alloc(12, 1).toString("base64"),
-				tag: Buffer.alloc(16, 1).toString("base64"),
-			}
-			yield* seedClickHouseSettings(testDb, "org_a", lostKey)
-			yield* seedClickHouseSettings(testDb, "org_b", yield* sealedPassword(1, "org_b", "ch-pass"))
-			yield* seedClickHouseSettings(testDb, "org_c", preV2)
-
-			assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 1, failed: 2, remaining: 2 })
-			assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_a"), lostKey)
-			assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_c"), preV2)
-		})
-	})
-
 	it.effect("works through more rows than one page holds", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* Effect.forEach(Arr.range(1, 450), (n) => {
 				const orgId = `org_${Str.padStart(4, "0")(String(n))}`
@@ -299,91 +290,96 @@ describe("SecretResealService", () => {
 			),
 		)
 
-	it.effect("counts a destination slot's leftover v2 value as failed and remaining, untouched", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const ring = yield* keyring(1)
-			// How writers sealed this column before it named a destination.
-			const v2Slot = { name: clickHousePasswordSlot.name, binding: clickHousePasswordSlot.binding }
-			const v2 = yield* sealSecret(ring, v2Slot, { orgId: "org_a", chUrl: CH_URL }, "ch-pass", fail)
-			yield* seedClickHouseSettings(testDb, "org_a", v2)
+	it.effect("counts a destination slot's leftover v2 value as failed and remaining, untouched", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
 
-			assert.deepStrictEqual(yield* sweep(testDb, 1), { resealed: 0, failed: 1, remaining: 1 })
-			assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_a"), v2)
-		})
-	})
+				const ring = yield* keyring(1)
+				// How writers sealed this column before it named a destination.
+				const v2Slot = { name: clickHousePasswordSlot.name, binding: clickHousePasswordSlot.binding }
+				const v2 = yield* sealSecret(ring, v2Slot, { orgId: "org_a", chUrl: CH_URL }, "ch-pass", fail)
+				yield* seedClickHouseSettings(testDb, "org_a", v2)
 
-	it.effect("reseals a value whose ref reads the row's stored config", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seedUptimeMonitor(
-				testDb,
-				"mon_1",
-				JSON.stringify(uptimeConfig),
-				yield* sealedHeaders(1, "mon_1"),
-			)
+				assert.deepStrictEqual(yield* sweep(testDb, 1), { resealed: 0, failed: 1, remaining: 1 })
+				assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_a"), v2)
+			}
+			{
+				// reseals a value whose ref reads the row's stored config
+				const testDb = freshDb()
 
-			assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 1, failed: 0, remaining: 0 })
-			const resealed = yield* readTriple(
-				testDb,
-				`select headers_ciphertext as ciphertext, headers_iv as iv, headers_tag as tag
-				 from uptime_monitors where id = 'mon_1'`,
-				[],
-			)
-			const ref = { orgId: "org_a", id: "mon_1", config: uptimeConfig }
-			const opened = yield* Effect.flatMap(keyring(2), (ring) =>
-				openSecret(ring, uptimeMonitorHeadersSlot, ref, resealed, fail),
-			)
-			assert.strictEqual(opened, '{"v":2,"requests":[]}')
-		})
-	})
-
-	it.effect("fails only the row whose stored config no longer decodes, and reseals the rest", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seedUptimeMonitor(testDb, "mon_1", '{"_tag":"http"}', yield* sealedHeaders(1, "mon_1"))
-			yield* seedUptimeMonitor(
-				testDb,
-				"mon_2",
-				JSON.stringify(uptimeConfig),
-				yield* sealedHeaders(1, "mon_2"),
-			)
-
-			assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 1, failed: 1, remaining: 1 })
-		})
-	})
-
-	it.effect("does not overwrite a value that changed after it was read", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const ring = yield* keyring(2, [1])
-			const target = RESEAL_TARGETS.clickHousePasswordSlot
-			yield* seedClickHouseSettings(testDb, "org_a", yield* sealedPassword(1, "org_a", "old-pass"))
-			const database = yield* Database
-			const [row] = yield* database.execute((db) =>
-				target.pending(db, target.currentPrefixes(ring), null, 10),
-			)
-			assert.isDefined(row)
-
-			const newer = yield* sealSecret(
-				ring,
-				clickHousePasswordSlot,
-				{ orgId: "org_a", chUrl: CH_URL },
-				"new-pass",
-				fail,
-			)
-			yield* Effect.promise(() =>
-				executeSql(
+				yield* seedUptimeMonitor(
 					testDb,
-					`update org_clickhouse_settings
-					 set ch_password_ciphertext = $1, ch_password_iv = $2, ch_password_tag = $3`,
-					[newer.ciphertext, newer.iv, newer.tag],
-				),
-			)
+					"mon_1",
+					JSON.stringify(uptimeConfig),
+					yield* sealedHeaders(1, "mon_1"),
+				)
 
-			const stale = yield* row.reseal(ring)
-			assert.isFalse(yield* database.execute((db) => row.write(db, stale)))
-			assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_a"), newer)
-		}).pipe(Effect.provide(testDb.layer))
-	})
+				assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 1, failed: 0, remaining: 0 })
+				const resealed = yield* readTriple(
+					testDb,
+					`select headers_ciphertext as ciphertext, headers_iv as iv, headers_tag as tag
+				 from uptime_monitors where id = 'mon_1'`,
+					[],
+				)
+				const ref = { orgId: "org_a", id: "mon_1", config: uptimeConfig }
+				const opened = yield* Effect.flatMap(keyring(2), (ring) =>
+					openSecret(ring, uptimeMonitorHeadersSlot, ref, resealed, fail),
+				)
+				assert.strictEqual(opened, '{"v":2,"requests":[]}')
+			}
+			{
+				// fails only the row whose stored config no longer decodes, and reseals the rest
+				const testDb = freshDb()
+
+				yield* seedUptimeMonitor(testDb, "mon_1", '{"_tag":"http"}', yield* sealedHeaders(1, "mon_1"))
+				yield* seedUptimeMonitor(
+					testDb,
+					"mon_2",
+					JSON.stringify(uptimeConfig),
+					yield* sealedHeaders(1, "mon_2"),
+				)
+
+				assert.deepStrictEqual(yield* sweep(testDb, 2, [1]), { resealed: 1, failed: 1, remaining: 1 })
+			}
+			{
+				// does not overwrite a value that changed after it was read
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const ring = yield* keyring(2, [1])
+					const target = RESEAL_TARGETS.clickHousePasswordSlot
+					yield* seedClickHouseSettings(
+						testDb,
+						"org_a",
+						yield* sealedPassword(1, "org_a", "old-pass"),
+					)
+					const database = yield* Database
+					const [row] = yield* database.execute((db) =>
+						target.pending(db, target.currentPrefixes(ring), null, 10),
+					)
+					assert.isDefined(row)
+
+					const newer = yield* sealSecret(
+						ring,
+						clickHousePasswordSlot,
+						{ orgId: "org_a", chUrl: CH_URL },
+						"new-pass",
+						fail,
+					)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`update org_clickhouse_settings
+					 set ch_password_ciphertext = $1, ch_password_iv = $2, ch_password_tag = $3`,
+							[newer.ciphertext, newer.iv, newer.tag],
+						),
+					)
+
+					const stale = yield* row.reseal(ring)
+					assert.isFalse(yield* database.execute((db) => row.write(db, stale)))
+					assert.deepStrictEqual(yield* clickHousePassword(testDb, "org_a"), newer)
+				}).pipe(Effect.provide(testDb.layer))
+			}
+		}),
+	)
 })

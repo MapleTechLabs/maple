@@ -1,4 +1,4 @@
-import { assert, describe, expect, it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Array as Arr } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { compile, from } from "@maple-dev/effect-orm/clickhouse"
@@ -7,9 +7,10 @@ import { OrgId } from "@maple/domain"
 import { orgIdParam } from "./tables"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 
-describe("wrapped utcDateTime64 columns", () => {
-	it.effect("an Array(DateTime64) column decodes each element to DateTime.Utc", () =>
-		Effect.gen(function* () {
+it.effect("wrapped utcDateTime64 columns", () =>
+	Effect.gen(function* () {
+		{
+			// an Array(DateTime64) column decodes each element to DateTime.Utc
 			const q = from(Datasources.metricsSum)
 				.select(($) => ({ exemplars: $.ExemplarsTimestamp }))
 				.where(($) => [$.OrgId.eq(orgIdParam)])
@@ -23,11 +24,9 @@ describe("wrapped utcDateTime64 columns", () => {
 				"2026-10-07T10:00:00.123Z",
 				"2026-10-07T10:00:01.000Z",
 			])
-		}),
-	)
-
-	it.effect("a SimpleAggregateFunction(min, DateTime64) column decodes to DateTime.Utc", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// a SimpleAggregateFunction(min, DateTime64) column decodes to DateTime.Utc
 			const q = from(Datasources.identityLinks)
 				.select(($) => ({ firstSeen: $.FirstSeen, earliest: CH.min_($.FirstSeen) }))
 				.where(($) => [$.OrgId.eq(orgIdParam)])
@@ -40,6 +39,6 @@ describe("wrapped utcDateTime64 columns", () => {
 			assert.isDefined(row)
 			expect(DateTime.formatIso(row.firstSeen)).toBe("2026-10-07T10:00:00.250Z")
 			expect(DateTime.formatIso(row.earliest)).toBe("2026-10-07T09:00:00.000Z")
-		}),
-	)
-})
+		}
+	}),
+)

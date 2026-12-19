@@ -38,35 +38,40 @@ describe("webAnalyticsAiReferralsQuery", () => {
 	})
 })
 
-describe("AI crawler queries", () => {
-	it("counts requests by trace and pages only when the site served them", () => {
+it("AI crawler queries", () => {
+	{
+		// counts requests by trace and pages only when the site served them
 		const flat = oneLine(compileUnsafe(webAnalyticsAiCrawlersQuery({}), params).sql)
-		expect(flat).toContain("FROM ai_crawler_requests")
-		expect(flat).toContain("uniq(ai_crawler_requests.TraceId) AS requests")
-		expect(flat).toContain(
-			"uniqIf(ai_crawler_requests.TraceId, NOT (ai_crawler_requests.HttpStatus < 400)) AS failedRequests",
-		)
-		expect(flat).toContain(
-			"uniqIf(concat(ai_crawler_requests.Host, ai_crawler_requests.Path), ai_crawler_requests.HttpStatus < 400) AS pages",
-		)
-		expect(flat).toContain("GROUP BY crawler")
-	})
-
-	it("narrows by host and path only", () => {
+		expect.soft(flat).toContain("FROM ai_crawler_requests")
+		expect.soft(flat).toContain("uniq(ai_crawler_requests.TraceId) AS requests")
+		expect
+			.soft(flat)
+			.toContain(
+				"uniqIf(ai_crawler_requests.TraceId, NOT (ai_crawler_requests.HttpStatus < 400)) AS failedRequests",
+			)
+		expect
+			.soft(flat)
+			.toContain(
+				"uniqIf(concat(ai_crawler_requests.Host, ai_crawler_requests.Path), ai_crawler_requests.HttpStatus < 400) AS pages",
+			)
+		expect.soft(flat).toContain("GROUP BY crawler")
+	}
+	{
+		// narrows by host and path only
 		const flat = oneLine(
 			compileUnsafe(
 				webAnalyticsAiCrawlerFormatsQuery({ host: "maple.dev", pagePath: "/llms.txt" }),
 				params,
 			).sql,
 		)
-		expect(flat).toContain("Host = 'maple.dev'")
-		expect(flat).toContain("Path = '/llms.txt'")
-		expect(flat).toContain("OrgId = 'org_1'")
-	})
-
-	it("lists only served pages, most read first", () => {
+		expect.soft(flat).toContain("Host = 'maple.dev'")
+		expect.soft(flat).toContain("Path = '/llms.txt'")
+		expect.soft(flat).toContain("OrgId = 'org_1'")
+	}
+	{
+		// lists only served pages, most read first
 		const flat = oneLine(compileUnsafe(webAnalyticsAiCrawledPagesQuery({ limit: 10 }), params).sql)
-		expect(flat).toContain("AND ai_crawler_requests.HttpStatus < 400")
-		expect(flat).toContain("ORDER BY requests DESC LIMIT 10")
-	})
+		expect.soft(flat).toContain("AND ai_crawler_requests.HttpStatus < 400")
+		expect.soft(flat).toContain("ORDER BY requests DESC LIMIT 10")
+	}
 })

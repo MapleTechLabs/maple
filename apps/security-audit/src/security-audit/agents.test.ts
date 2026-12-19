@@ -50,20 +50,18 @@ describe("agent time limits", () => {
 
 	/** A step that times out first kills an agent still inside its own rail, with no answer. */
 	it("lets every agent reach its rail inside its workflow step", () => {
-		expect(rail + 5 * 60 * 1000).toBeLessThanOrEqual(Duration.toMillis(AGENT_STEP.timeout))
-	})
+		expect.soft(rail + 5 * 60 * 1000).toBeLessThanOrEqual(Duration.toMillis(AGENT_STEP.timeout))
 
-	/** Recon and synthesis send the executor nothing: parallel recon, then up to two syntheses. */
-	it("keeps the executor alive through recon and synthesis at the rail", () => {
-		expect(3 * rail).toBeLessThan(EXECUTOR_INACTIVITY_TIMEOUT_MS)
-	})
+		/** Recon and synthesis send the executor nothing: parallel recon, then up to two syntheses. */
+		// keeps the executor alive through recon and synthesis at the rail
+		expect.soft(3 * rail).toBeLessThan(EXECUTOR_INACTIVITY_TIMEOUT_MS)
 
-	it("sets finite turn and tool-call ceilings on audit agent policies", () => {
+		// sets finite turn and tool-call ceilings on audit agent policies
 		const policy = policyFor(models.discovery)
-		expect(policy.maxTurns).toBe(AGENT_MAX_TURNS)
-		expect(policy.maxToolCalls).toBe(AGENT_MAX_TOOL_CALLS)
-		expect(policy.maxTurns).toBeGreaterThan(0)
-		expect(policy.maxToolCalls).toBeGreaterThan(0)
+		expect.soft(policy.maxTurns).toBe(AGENT_MAX_TURNS)
+		expect.soft(policy.maxToolCalls).toBe(AGENT_MAX_TOOL_CALLS)
+		expect.soft(policy.maxTurns).toBeGreaterThan(0)
+		expect.soft(policy.maxToolCalls).toBeGreaterThan(0)
 	})
 })
 
@@ -178,8 +176,9 @@ const runAgent = (models: Parameters<typeof makeAuditAgents>[0], role: AuditRole
 		),
 	)
 
-describe("discovery fallback", () => {
-	it("reruns a hunter the org's model refused on the fallback model", async () => {
+it("discovery fallback", async () => {
+	{
+		// reruns a hunter the org's model refused on the fallback model
 		const chosen = scriptedModel("openai/gpt-6.1-sol", refusing)
 		const fallback = scriptedModel("anthropic/claude-haiku-5.5", answering("no findings"))
 		const verifier = scriptedModel("anthropic/claude-sonnet-5.5", answering("unused"))
@@ -191,9 +190,9 @@ describe("discovery fallback", () => {
 
 		expect(Exit.isSuccess(exit) && exit.value.text).toBe("no findings")
 		expect(fallback.calls.count).toBe(1)
-	})
-
-	it("never moves a verifier onto the hunting fallback", async () => {
+	}
+	{
+		// never moves a verifier onto the hunting fallback
 		const hunter = scriptedModel("anthropic/claude-haiku-5.5", answering("unused"))
 		const verifier = scriptedModel("openai/gpt-6-luna", refusing)
 
@@ -204,9 +203,9 @@ describe("discovery fallback", () => {
 
 		expect(Exit.isFailure(exit)).toBe(true)
 		expect(hunter.calls.count).toBe(0)
-	})
-
-	it("accumulates primary attempt spend onto the fallback result instead of discarding it", async () => {
+	}
+	{
+		// accumulates primary attempt spend onto the fallback result instead of discarding it
 		const primary = scriptedSequenceModel("openai/gpt-6.1-sol", [
 			[
 				{ type: "tool-call", id: "tc1", name: "list_files", params: { path: "." } },
@@ -240,9 +239,9 @@ describe("discovery fallback", () => {
 			expect(exit.value.usage?.outputTokens).toBe(250)
 			expect(exit.value.usage?.costUsd).toBeCloseTo(0.35, 6)
 		}
-	})
-
-	it("reports accrued spend through onFailureSpend when an agent fails after spending", async () => {
+	}
+	{
+		// reports accrued spend through onFailureSpend when an agent fails after spending
 		const primary = scriptedSequenceModel("openai/gpt-6.1-sol", [
 			[
 				{ type: "tool-call", id: "tc1", name: "list_files", params: { path: "." } },
@@ -279,7 +278,7 @@ describe("discovery fallback", () => {
 		expect(reported).toHaveLength(1)
 		expect(reported[0]?.agentId).toBe("hunter-1")
 		expect(reported[0]?.costUsd).toBeCloseTo(0.4, 6)
-	})
+	}
 })
 
 describe("liveContextLimit, security audit", () => {
@@ -287,12 +286,11 @@ describe("liveContextLimit, security audit", () => {
 	const CRITIC_FIRST_PROMPT = 113_342
 
 	it("leaves a large-ledger critic room to read source on a million-token model", () => {
-		expect(liveContextLimit(1_000_000, AUDIT_MAX_LIVE_CONTEXT_TOKENS)).toBeGreaterThan(
-			CRITIC_FIRST_PROMPT * 4,
-		)
-	})
+		expect
+			.soft(liveContextLimit(1_000_000, AUDIT_MAX_LIVE_CONTEXT_TOKENS))
+			.toBeGreaterThan(CRITIC_FIRST_PROMPT * 4)
 
-	it("still leaves a small-window model room for its own output", () => {
-		expect(liveContextLimit(128_000, AUDIT_MAX_LIVE_CONTEXT_TOKENS)).toBe(liveContextLimit(128_000))
+		// still leaves a small-window model room for its own output
+		expect.soft(liveContextLimit(128_000, AUDIT_MAX_LIVE_CONTEXT_TOKENS)).toBe(liveContextLimit(128_000))
 	})
 })

@@ -38,25 +38,22 @@ describe("pricing calculator island", () => {
 		expect(html).not.toContain("Adjust your usage")
 	})
 
-	it.each(VENDORS)(
-		"every %s slider starts on a value it can hold, so the browser does not snap it",
-		(vendor) => {
+	it("every slider starts on a value it can hold, so the browser does not snap it", () => {
+		for (const vendor of VENDORS) {
 			vendorConfigs[vendor].sliders.forEach((slider) => {
 				expect((slider.default - slider.min) % slider.step, slider.key).toBe(0)
 			})
-		},
-	)
+		}
+	})
 
-	it("rejects props that name no vendor", async () => {
+	it("rejects props that name no vendor and re-seeds the sliders with the new vendor's defaults on a switch", async () => {
 		await expect(
 			renderer.renderToStaticMarkup(PricingCalculator, { competitor: "acme" }),
 		).rejects.toMatchObject({
 			_tag: "SchemaError",
 		})
-	})
 
-	it("re-seeds the sliders with the new vendor's defaults on a switch", () =>
-		story(
+		await story(
 			Effect.gen(function* () {
 				const s = yield* Story.make(Calculator, DATADOG)
 				s.send(CalculatorMessage.ChangedSlider({ key: "hosts", value: 40 })).expectExact(
@@ -76,5 +73,6 @@ describe("pricing calculator island", () => {
 				).expectExact(ReportCalculatorChange)
 				s.resolve(ReportCalculatorChange, Component.noop)
 			}),
-		))
+		)
+	})
 })

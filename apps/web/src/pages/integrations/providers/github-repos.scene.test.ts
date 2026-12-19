@@ -89,79 +89,77 @@ describe("GitHub audit categories", () => {
 	})
 })
 
-describe("GitHub repositories", () => {
-	it("another branch confirms first, saves, then polls the backfill for 10 s; the current one just closes", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(CONNECTED)
-					s.send(Msg.ChangedBranchOpen({ repoId: SHOP, open: true }))
-					s.send(Msg.ClickedBranch({ repoId: SHOP, branch: "main" }))
-					expect(s.model.branchRepo).toBe(null)
-					expect(s.pending).toHaveLength(0)
-					s.send(Msg.ChangedBranchOpen({ repoId: SHOP, open: true }))
-					s.send(Msg.ClickedBranch({ repoId: SHOP, branch: "release" }))
-					expect(s.model.pendingBranch).toEqual({ repoId: SHOP, branch: "release" })
-					expect(s.model.isBranchDialogOpen).toBe(true)
-					s.send(Msg.ConfirmedBranch()).expectExact(SetGithubTrackedBranch)
-					expect(argsOf(s)).toEqual([{ repoId: SHOP, branch: "release" }])
-					s.keepPending(SetGithubTrackedBranch)
-					// Escape waits for the save; the dialog stays, its confirm pending.
-					s.send(Msg.ClosedBranchDialog())
-					expect(s.model.isBranchDialogOpen).toBe(true)
-					s.resolve(SetGithubTrackedBranch, true)
-					expect(s.model.isBranchDialogOpen).toBe(false)
-					expect(s.model.branchRepo).toBe(null)
-					expect(s.model.isForcePolling).toBe(true)
-					expect(argsOf(s)).toEqual([
-						{
-							type: "success",
-							title: "Now tracking release, re-syncing commits…",
-							description: "",
-						},
-						{ names: ["github"] },
-					])
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-					expect(keysOf(s.subscriptions, "github-force-poll")).toEqual(["github-force-poll:1"])
-					expect(keysOf(s.subscriptions, "github-poll")).toEqual(['github-poll:"on"'])
-					// The window's end, one last read, then the poll stops; a stale end is ignored.
-					s.send(Msg.EndedForcePoll({ version: 0 }))
-					expect(s.model.isForcePolling).toBe(true)
-					s.send(Msg.EndedForcePoll({ version: 1 }))
-					expect(s.model.isForcePolling).toBe(false)
-					expect(keysOf(s.subscriptions, "github-force-poll")).toEqual(["github-force-poll:0"])
-					expect(keysOf(s.subscriptions, "github-poll")).toEqual(['github-poll:""'])
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("GitHub repositories", async () => {
+	// another branch confirms first, saves, then polls the backfill for 10 s; the current one just closes
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(CONNECTED)
+				s.send(Msg.ChangedBranchOpen({ repoId: SHOP, open: true }))
+				s.send(Msg.ClickedBranch({ repoId: SHOP, branch: "main" }))
+				expect(s.model.branchRepo).toBe(null)
+				expect(s.pending).toHaveLength(0)
+				s.send(Msg.ChangedBranchOpen({ repoId: SHOP, open: true }))
+				s.send(Msg.ClickedBranch({ repoId: SHOP, branch: "release" }))
+				expect(s.model.pendingBranch).toEqual({ repoId: SHOP, branch: "release" })
+				expect(s.model.isBranchDialogOpen).toBe(true)
+				s.send(Msg.ConfirmedBranch()).expectExact(SetGithubTrackedBranch)
+				expect(argsOf(s)).toEqual([{ repoId: SHOP, branch: "release" }])
+				s.keepPending(SetGithubTrackedBranch)
+				// Escape waits for the save; the dialog stays, its confirm pending.
+				s.send(Msg.ClosedBranchDialog())
+				expect(s.model.isBranchDialogOpen).toBe(true)
+				s.resolve(SetGithubTrackedBranch, true)
+				expect(s.model.isBranchDialogOpen).toBe(false)
+				expect(s.model.branchRepo).toBe(null)
+				expect(s.model.isForcePolling).toBe(true)
+				expect(argsOf(s)).toEqual([
+					{
+						type: "success",
+						title: "Now tracking release, re-syncing commits…",
+						description: "",
+					},
+					{ names: ["github"] },
+				])
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(RetryStatuses, Component.noop)
+				expect(keysOf(s.subscriptions, "github-force-poll")).toEqual(["github-force-poll:1"])
+				expect(keysOf(s.subscriptions, "github-poll")).toEqual(['github-poll:"on"'])
+				// The window's end, one last read, then the poll stops; a stale end is ignored.
+				s.send(Msg.EndedForcePoll({ version: 0 }))
+				expect(s.model.isForcePolling).toBe(true)
+				s.send(Msg.EndedForcePoll({ version: 1 }))
+				expect(s.model.isForcePolling).toBe(false)
+				expect(keysOf(s.subscriptions, "github-force-poll")).toEqual(["github-force-poll:0"])
+				expect(keysOf(s.subscriptions, "github-poll")).toEqual(['github-poll:""'])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a removed repository's delete confirms once; Escape waits; success toasts and re-reads", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const view = yield* given({ status: "many" })
-					view.click(role("button", { name: "Delete" }))
-					view.expect(Locator.text("Delete repository from Maple?")).toExist()
-					const s = yield* story({ status: "many" })
-					s.send(Msg.ClickedRepoDelete({ repoId: repoId(REPO_OLD) }))
-					s.send(Msg.ConfirmedRepoDelete()).expectExact(DeleteGithubRepository)
-					s.keepPending(DeleteGithubRepository)
-					s.send(Msg.ClosedRepoDelete())
-					s.send(Msg.ConfirmedRepoDelete())
-					expect(s.model.isDeleteOpen).toBe(true)
-					expect(s.pending).toHaveLength(1)
-					s.resolve(DeleteGithubRepository, Component.noop)
-					expect(s.model.isDeleteOpen).toBe(false)
-					expect(argsOf(s)).toEqual([
-						{ type: "success", title: "Deleted acme-shop/legacy from Maple", description: "" },
-						{ names: ["github"] },
-					])
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a removed repository's delete confirms once; Escape waits; success toasts and re-reads
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const view = yield* given({ status: "many" })
+				view.click(role("button", { name: "Delete" }))
+				view.expect(Locator.text("Delete repository from Maple?")).toExist()
+				const s = yield* story({ status: "many" })
+				s.send(Msg.ClickedRepoDelete({ repoId: repoId(REPO_OLD) }))
+				s.send(Msg.ConfirmedRepoDelete()).expectExact(DeleteGithubRepository)
+				s.keepPending(DeleteGithubRepository)
+				s.send(Msg.ClosedRepoDelete())
+				s.send(Msg.ConfirmedRepoDelete())
+				expect(s.model.isDeleteOpen).toBe(true)
+				expect(s.pending).toHaveLength(1)
+				s.resolve(DeleteGithubRepository, Component.noop)
+				expect(s.model.isDeleteOpen).toBe(false)
+				expect(argsOf(s)).toEqual([
+					{ type: "success", title: "Deleted acme-shop/legacy from Maple", description: "" },
+					{ names: ["github"] },
+				])
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(RetryStatuses, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

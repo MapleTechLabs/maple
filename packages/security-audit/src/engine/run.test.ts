@@ -63,8 +63,9 @@ const happy =
 
 const roles = (invocations: ReadonlyArray<AgentInvocation>) => Arr.map(invocations, (i) => i.agentId)
 
-describe("runAudit, deep profile", () => {
-	it("runs every phase in order and completes with a validated ledger and findings", async () => {
+it("runAudit, deep profile", async () => {
+	{
+		// runs every phase in order and completes with a validated ledger and findings
 		const { result, recorded } = await runScripted(baseInput(), happy())
 		expect(roles(recorded.invocations)).toEqual([
 			"recon-1a",
@@ -92,9 +93,9 @@ describe("runAudit, deep profile", () => {
 		})
 		expect(ledgerErrors(recorded.ledger)).toEqual([])
 		expect(recorded.reports?.report).toContain("| high | Any org member can roll another org's API key |")
-	})
-
-	it("produces a ledger and findings that encode through the stored schemas", async () => {
+	}
+	{
+		// produces a ledger and findings that encode through the stored schemas
 		const { result } = await runScripted(baseInput(), happy())
 		const encoded = Schema.encodeUnknownSync(Ledger)(result.ledger)
 		expect(Rec.fromEntries(Arr.map(encoded, (u) => [u.surface, u.priority ?? null]))).toEqual({
@@ -105,15 +106,15 @@ describe("runAudit, deep profile", () => {
 		expect(Arr.map(Schema.encodeUnknownSync(Findings)(result.findings), (f) => f.fingerprint)).toEqual([
 			FINGERPRINT,
 		])
-	})
-
-	it("hunts the highest-priority unit first", async () => {
+	}
+	{
+		// hunts the highest-priority unit first
 		const { recorded } = await runScripted(baseInput(), happy())
 		const first = firstOf(recorded.invocations, (i) => i.agentId === "hunter-w1-1")
 		expect(first?.prompt).toContain(`"coverage_id":"${idOf(KEYS)}"`)
-	})
-
-	it("discards a prose-wrapped hunter result and re-hunts its unit with a fresh hunter", async () => {
+	}
+	{
+		// discards a prose-wrapped hunter result and re-hunts its unit with a fresh hunter
 		const { result, recorded } = await runScripted(baseInput(), (i) =>
 			i.agentId === "hunter-w1-2" ? `Done! ${json(hunterAnswer(i, ALL))}` : happy()(i),
 		)
@@ -126,9 +127,9 @@ describe("runAudit, deep profile", () => {
 		)
 		expect(Arr.map(rehunt, (i) => i.agentId)).toEqual(["hunter-w1-2", "hunter-w2-1"])
 		expect(firstOf(result.ledger, (u) => u.surface === "POST /search")?.status).toBe("covered")
-	})
-
-	it("archives a reassigned unit's attempt and gives it to a fresh hunter", async () => {
+	}
+	{
+		// archives a reassigned unit's attempt and gives it to a fresh hunter
 		const { result, recorded } = await runScripted(baseInput(), (i) =>
 			i.agentId === "critic-w1-post"
 				? json({ ...emptyCritic, reassign_ids: [idOf(SEARCH)], stop: false })
@@ -140,9 +141,9 @@ describe("runAudit, deep profile", () => {
 		])
 		expect([search?.agent_id, search?.wave]).toEqual(["hunter-w2-1", 2])
 		expect(ledgerErrors(recorded.ledger)).toEqual([])
-	})
-
-	it("reassigns the unit a critic names by the id its ledger line shows", async () => {
+	}
+	{
+		// reassigns the unit a critic names by the id its ledger line shows
 		const { result } = await runScripted(baseInput(), (i) => {
 			if (i.agentId !== "critic-w1-post") return happy()(i)
 			const line =
@@ -153,9 +154,9 @@ describe("runAudit, deep profile", () => {
 		const search = firstOf(result.ledger, (u) => u.coverage_id === idOf(SEARCH))
 		expect(search && Arr.map(search.attempts, (a) => a.agent_id)).toEqual(["hunter-w1-2"])
 		expect(search?.agent_id).toBe("hunter-w2-1")
-	})
-
-	it("refuses a critic's missing unit that names a block the skill does not define", async () => {
+	}
+	{
+		// refuses a critic's missing unit that names a block the skill does not define
 		const bogus = {
 			...EXPORT,
 			ordinary_attack_class_block: "ATTACK-CLASSES.md#Export abuse",
@@ -167,9 +168,9 @@ describe("runAudit, deep profile", () => {
 				: happy()(i),
 		)
 		expect(Arr.map(result.ledger, (u) => u.surface)).toEqual(expect.not.arrayContaining(["POST /export"]))
-	})
-
-	it("refuses a local check without a promoted artifact and returns the unit to planned", async () => {
+	}
+	{
+		// refuses a local check without a promoted artifact and returns the unit to planned
 		const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) => {
 			if (i.agentId !== "hunter-w1-2") return happy()(i)
 			const answer = hunterAnswer(i, ALL)
@@ -186,19 +187,20 @@ describe("runAudit, deep profile", () => {
 			})
 		})
 		expect(firstOf(recorded.ledger, (u) => u.surface === "POST /search")?.status).toBe("deferred")
-	})
+	}
 })
 
-describe("runAudit, budget", () => {
-	it("launches no agent when the budget cannot fund reconnaissance, a hunter and the reserves", async () => {
+it("runAudit, budget", async () => {
+	{
+		// launches no agent when the budget cannot fund reconnaissance, a hunter and the reserves
 		// 8 covers reconnaissance, synthesis, two critics and a verifier, but no hunter.
 		const { result, recorded } = await runScripted(baseInput({ budget: 8 }), happy())
 		expect(recorded.invocations).toEqual([])
 		expect(result.status).toBe("incomplete")
 		expect(result.incompleteReasons).toEqual(["budget_cannot_fund_reconnaissance_and_reserves"])
-	})
-
-	it("defers what the allowance cannot reach and keeps the validation reserve for both reviews", async () => {
+	}
+	{
+		// defers what the allowance cannot reach and keeps the validation reserve for both reviews
 		const { result, recorded } = await runScripted(baseInput({ budget: 9 }), happy())
 		expect(
 			Arr.map(
@@ -217,7 +219,7 @@ describe("runAudit, budget", () => {
 			["confirmed"],
 		])
 		expect(result.gaps).toContain("budget_cannot_reserve_critics_and_validation")
-	})
+	}
 })
 
 describe("runAudit, disclosed coverage", () => {
@@ -298,47 +300,50 @@ describe("runAudit, local checks", () => {
 	const available = { execution: { _tag: "Available" as const, limits: "no network" } }
 
 	it("accepts a local check that cites a file the parent promoted for that agent", async () => {
-		const { result, recorded } = await runScripted(
-			baseInput(available),
-			localHunter(
-				(id) => `agents/${id}/artifacts/poc/out.txt`,
-				(id) => [`agents/${id}/artifacts/poc/out.txt`],
-			),
-		)
-		const keys = firstOf(recorded.ledger, (unit) => unit.coverage_id === idOf(KEYS))
-		expect([
-			keys?.status,
-			keys?.local_checks[0]?.method,
-			ledgerErrors(Schema.decodeSync(Ledger)(recorded.ledger)),
-		]).toEqual(["candidate", "local", []])
-		expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["confirmed"])
-		expect(
-			Arr.some(
-				recorded.events,
-				(e) =>
-					e._tag === "Note" &&
-					Str.endsWith("promoted agents/hunter-w1-1/artifacts/poc/out.txt")(e.message),
-			),
-		).toBe(true)
-	})
-
-	it("reverts a unit whose local check cites anything the parent did not promote", async () => {
-		const { recorded } = await runScripted(
-			baseInput({ ...available, profile: "quick" }),
-			localHunter(
-				(id) => `agents/${id}/artifacts/poc/claimed.txt`,
-				(id) => [`agents/${id}/artifacts/poc/out.txt`],
-			),
-		)
-		expect(firstOf(recorded.ledger, (unit) => unit.coverage_id === idOf(KEYS))?.status).not.toBe(
-			"candidate",
-		)
-		expect(recorded.findings).toEqual([])
+		{
+			const { result, recorded } = await runScripted(
+				baseInput(available),
+				localHunter(
+					(id) => `agents/${id}/artifacts/poc/out.txt`,
+					(id) => [`agents/${id}/artifacts/poc/out.txt`],
+				),
+			)
+			const keys = firstOf(recorded.ledger, (unit) => unit.coverage_id === idOf(KEYS))
+			expect([
+				keys?.status,
+				keys?.local_checks[0]?.method,
+				ledgerErrors(Schema.decodeSync(Ledger)(recorded.ledger)),
+			]).toEqual(["candidate", "local", []])
+			expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["confirmed"])
+			expect(
+				Arr.some(
+					recorded.events,
+					(e) =>
+						e._tag === "Note" &&
+						Str.endsWith("promoted agents/hunter-w1-1/artifacts/poc/out.txt")(e.message),
+				),
+			).toBe(true)
+		}
+		{
+			// reverts a unit whose local check cites anything the parent did not promote
+			const { recorded } = await runScripted(
+				baseInput({ ...available, profile: "quick" }),
+				localHunter(
+					(id) => `agents/${id}/artifacts/poc/claimed.txt`,
+					(id) => [`agents/${id}/artifacts/poc/out.txt`],
+				),
+			)
+			expect(firstOf(recorded.ledger, (unit) => unit.coverage_id === idOf(KEYS))?.status).not.toBe(
+				"candidate",
+			)
+			expect(recorded.findings).toEqual([])
+		}
 	})
 })
 
-describe("runAudit, record verification", () => {
-	it("applies a material replacement only after a fresh verifier agrees", async () => {
+it("runAudit, record verification", async () => {
+	{
+		// applies a material replacement only after a fresh verifier agrees
 		const { result, recorded } = await runScripted(
 			baseInput(),
 			happy({
@@ -356,9 +361,9 @@ describe("runAudit, record verification", () => {
 		expect(finding?.verdict === "confirmed" ? finding.severity.overall_severity : undefined).toBe(
 			"medium",
 		)
-	})
-
-	it("drops a record whose material replacement cannot be independently verified", async () => {
+	}
+	{
+		// drops a record whose material replacement cannot be independently verified
 		const { result } = await runScripted(
 			baseInput(),
 			happy({
@@ -374,9 +379,9 @@ describe("runAudit, record verification", () => {
 		expect(result.findings).toEqual([])
 		expect(result.status).toBe("incomplete")
 		expect(result.incompleteReasons).toContain("record_verification_incomplete")
-	})
-
-	it("keeps a rejected candidate as a rejected record without a second review", async () => {
+	}
+	{
+		// keeps a rejected candidate as a rejected record without a second review
 		const { result, recorded } = await runScripted(baseInput(), (i) =>
 			i.role === "candidate-verifier"
 				? json({ decision: "rejected", record: rejectedRecord })
@@ -384,66 +389,68 @@ describe("runAudit, record verification", () => {
 		)
 		expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["rejected"])
 		expect(Arr.some(recorded.invocations, (i) => i.role === "record-verifier")).toBe(false)
-	})
+	}
 })
 
 describe("runAudit, prior runs", () => {
 	const priorRun = async () => (await runScripted(baseInput(), happy())).result
 
 	it("carries an unchanged confirmed record to a verifier instead of a hunter", async () => {
-		const prior = await priorRun()
-		const { result, recorded } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior: {
-					runId: "run-1",
-					sourceRef: "abc123",
-					ledger: prior.ledger,
-					findings: prior.findings,
-				},
-			}),
-			happy(),
-		)
-		const keysId = idOf(KEYS)
-		expect(
-			Arr.filter(
-				recorded.invocations,
-				(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${keysId}"`)(i.prompt),
-			),
-		).toEqual([])
-		const keys = firstOf(result.ledger, (u) => u.coverage_id === keysId)
-		expect([keys?.prior_status, keys?.status, keys?.agent_id]).toEqual([
-			"prior_confirmed_same_source",
-			"candidate",
-			"verify-1",
-		])
-		expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["confirmed"])
-	})
-
-	it("hunts a confirmed record's unit again when its source changed", async () => {
-		const prior = await priorRun()
-		const { result, recorded } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior: {
-					runId: "run-1",
-					sourceRef: "abc123",
-					ledger: prior.ledger,
-					findings: prior.findings,
-				},
-				changedSincePrior: (paths) => Arr.some(paths, (p) => Str.includes("keys")(p)),
-			}),
-			happy(),
-		)
-		expect(
-			Arr.some(
-				recorded.invocations,
-				(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${idOf(KEYS)}"`)(i.prompt),
-			),
-		).toBe(true)
-		expect(firstOf(result.ledger, (u) => u.coverage_id === idOf(KEYS))?.prior_status).toBe(
-			"prior_confirmed_changed_source",
-		)
+		{
+			const prior = await priorRun()
+			const { result, recorded } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior: {
+						runId: "run-1",
+						sourceRef: "abc123",
+						ledger: prior.ledger,
+						findings: prior.findings,
+					},
+				}),
+				happy(),
+			)
+			const keysId = idOf(KEYS)
+			expect(
+				Arr.filter(
+					recorded.invocations,
+					(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${keysId}"`)(i.prompt),
+				),
+			).toEqual([])
+			const keys = firstOf(result.ledger, (u) => u.coverage_id === keysId)
+			expect([keys?.prior_status, keys?.status, keys?.agent_id]).toEqual([
+				"prior_confirmed_same_source",
+				"candidate",
+				"verify-1",
+			])
+			expect(Arr.map(result.findings, (f) => f.verdict)).toEqual(["confirmed"])
+		}
+		{
+			// hunts a confirmed record's unit again when its source changed
+			const prior = await priorRun()
+			const { result, recorded } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior: {
+						runId: "run-1",
+						sourceRef: "abc123",
+						ledger: prior.ledger,
+						findings: prior.findings,
+					},
+					changedSincePrior: (paths) => Arr.some(paths, (p) => Str.includes("keys")(p)),
+				}),
+				happy(),
+			)
+			expect(
+				Arr.some(
+					recorded.invocations,
+					(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${idOf(KEYS)}"`)(i.prompt),
+				),
+			).toBe(true)
+			expect(firstOf(result.ledger, (u) => u.coverage_id === idOf(KEYS))?.prior_status).toBe(
+				"prior_confirmed_changed_source",
+			)
+		}
 	})
 })
 
@@ -471,118 +478,124 @@ describe("runAudit, review regressions", () => {
 	}
 
 	it("hunts only in-scope prior units in a scoped run and records the rest out of scope", async () => {
-		const prior = await priorOf()
-		const { result, recorded } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior,
-				scopePaths: ["src/routes/search.ts"],
-				changedSincePrior: () => true,
-			}),
-			happy(),
-		)
-		const hunted = Arr.filter(recorded.invocations, (i) => i.role === "hunter")
-		expect(Arr.some(hunted, (i) => Str.includes(`"coverage_id":"${idOf(EXPORT)}"`)(i.prompt))).toBe(false)
-		expect(firstOf(result.ledger, (u) => u.coverage_id === idOf(EXPORT))?.status).toBe("out_of_scope")
+		{
+			const prior = await priorOf()
+			const { result, recorded } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior,
+					scopePaths: ["src/routes/search.ts"],
+					changedSincePrior: () => true,
+				}),
+				happy(),
+			)
+			const hunted = Arr.filter(recorded.invocations, (i) => i.role === "hunter")
+			expect(Arr.some(hunted, (i) => Str.includes(`"coverage_id":"${idOf(EXPORT)}"`)(i.prompt))).toBe(
+				false,
+			)
+			expect(firstOf(result.ledger, (u) => u.coverage_id === idOf(EXPORT))?.status).toBe("out_of_scope")
+		}
+		{
+			// never reuses an agent id when the last wave's final-clean critic still finds work
+			const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) =>
+				i.agentId === "critic-w1-post"
+					? json(emptyCritic)
+					: i.agentId === "critic-w1-final"
+						? json({
+								...emptyCritic,
+								missing_units: [{ ...EXPORT, reason: "unmapped" }],
+								stop: false,
+							})
+						: happy()(i),
+			)
+			const ids = roles(recorded.invocations)
+			expect(new Set(ids).size).toBe(ids.length)
+		}
+		{
+			// validates a carried record a hunter raised again once, with the hunter's claim
+			const prior = await priorOf()
+			const { recorded } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior,
+					changedSincePrior: (paths) => Arr.some(paths, (p) => Str.includes("search")(p)),
+				}),
+				(i) => {
+					if (i.role !== "hunter") return happy()(i)
+					// The re-hunted search unit raises the carried keys fingerprint again.
+					const answer = hunterAnswer(i, ALL)
+					return json({
+						...answer,
+						units: Arr.map(answer.units, (u) => ({
+							...u,
+							disposition: "candidate",
+							candidate_fingerprints: [FINGERPRINT],
+						})),
+						candidates: [keysCandidate],
+					})
+				},
+			)
+			expect(Arr.filter(recorded.invocations, (i) => i.role === "candidate-verifier")).toHaveLength(1)
+		}
+		{
+			// defers a quick run's units whose hunter failed instead of leaving them planned
+			const { result } = await runScripted(baseInput({ profile: "quick" }), (i) =>
+				i.agentId === "hunter-w1-2" ? "not json" : happy()(i),
+			)
+			expect(Arr.filter(result.ledger, (u) => u.status === "planned")).toEqual([])
+		}
+		{
+			// does not count synthesis re-proposing a prior unit as lost coverage
+			const prior = await priorOf()
+			const { result } = await runScripted(baseInput({ runId: "run-2", prior }), happy())
+			expect(result.gaps).toEqual([])
+		}
 	})
 
-	it("never reuses an agent id when the last wave's final-clean critic still finds work", async () => {
-		const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) =>
-			i.agentId === "critic-w1-post"
-				? json(emptyCritic)
-				: i.agentId === "critic-w1-final"
-					? json({
-							...emptyCritic,
-							missing_units: [{ ...EXPORT, reason: "unmapped" }],
-							stop: false,
-						})
-					: happy()(i),
-		)
-		const ids = roles(recorded.invocations)
-		expect(new Set(ids).size).toBe(ids.length)
-	})
-
-	it("validates a carried record a hunter raised again once, with the hunter's claim", async () => {
-		const prior = await priorOf()
-		const { recorded } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior,
-				changedSincePrior: (paths) => Arr.some(paths, (p) => Str.includes("search")(p)),
-			}),
-			(i) => {
+	it("treats a prior candidate that never got a verdict as open work", async () => {
+		{
+			const prior = await priorOf()
+			const { result } = await runScripted(
+				baseInput({ runId: "run-2", prior: { ...prior, findings: [] } }),
+				happy(),
+			)
+			expect(firstOf(result.ledger, (u) => u.coverage_id === idOf(KEYS))?.prior_status).toBe(
+				"prior_deferred",
+			)
+		}
+		{
+			// validates a rejected fingerprint again when its new trace reaches other files
+			const prior = await priorOf()
+			const { recorded } = await runScripted(
+				baseInput({ runId: "run-2", prior: { ...prior, findings: [rejectedRecord] } }),
+				(i) => {
+					if (i.role !== "hunter") return happy()(i)
+					const answer = hunterAnswer(i, ALL)
+					const moved = {
+						...keysCandidate,
+						evidence: [{ file: "src/services/other.ts", line: 3, description: "new path" }],
+					}
+					return json({ ...answer, candidates: answer.candidates.length === 0 ? [] : [moved] })
+				},
+			)
+			expect(Arr.some(recorded.invocations, (i) => i.role === "candidate-verifier")).toBe(true)
+		}
+		{
+			// does not validate a candidate whose unit result was refused
+			const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) => {
 				if (i.role !== "hunter") return happy()(i)
-				// The re-hunted search unit raises the carried keys fingerprint again.
 				const answer = hunterAnswer(i, ALL)
+				// The keys unit's check claims another agent's ownership, so that unit result is refused.
 				return json({
 					...answer,
 					units: Arr.map(answer.units, (u) => ({
 						...u,
-						disposition: "candidate",
-						candidate_fingerprints: [FINGERPRINT],
+						checks: Arr.map(u.checks, (c) => ({ ...c, agent_id: "someone-else" })),
 					})),
-					candidates: [keysCandidate],
 				})
-			},
-		)
-		expect(Arr.filter(recorded.invocations, (i) => i.role === "candidate-verifier")).toHaveLength(1)
-	})
-
-	it("defers a quick run's units whose hunter failed instead of leaving them planned", async () => {
-		const { result } = await runScripted(baseInput({ profile: "quick" }), (i) =>
-			i.agentId === "hunter-w1-2" ? "not json" : happy()(i),
-		)
-		expect(Arr.filter(result.ledger, (u) => u.status === "planned")).toEqual([])
-	})
-
-	it("does not count synthesis re-proposing a prior unit as lost coverage", async () => {
-		const prior = await priorOf()
-		const { result } = await runScripted(baseInput({ runId: "run-2", prior }), happy())
-		expect(result.gaps).toEqual([])
-	})
-
-	it("treats a prior candidate that never got a verdict as open work", async () => {
-		const prior = await priorOf()
-		const { result } = await runScripted(
-			baseInput({ runId: "run-2", prior: { ...prior, findings: [] } }),
-			happy(),
-		)
-		expect(firstOf(result.ledger, (u) => u.coverage_id === idOf(KEYS))?.prior_status).toBe(
-			"prior_deferred",
-		)
-	})
-
-	it("validates a rejected fingerprint again when its new trace reaches other files", async () => {
-		const prior = await priorOf()
-		const { recorded } = await runScripted(
-			baseInput({ runId: "run-2", prior: { ...prior, findings: [rejectedRecord] } }),
-			(i) => {
-				if (i.role !== "hunter") return happy()(i)
-				const answer = hunterAnswer(i, ALL)
-				const moved = {
-					...keysCandidate,
-					evidence: [{ file: "src/services/other.ts", line: 3, description: "new path" }],
-				}
-				return json({ ...answer, candidates: answer.candidates.length === 0 ? [] : [moved] })
-			},
-		)
-		expect(Arr.some(recorded.invocations, (i) => i.role === "candidate-verifier")).toBe(true)
-	})
-
-	it("does not validate a candidate whose unit result was refused", async () => {
-		const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) => {
-			if (i.role !== "hunter") return happy()(i)
-			const answer = hunterAnswer(i, ALL)
-			// The keys unit's check claims another agent's ownership, so that unit result is refused.
-			return json({
-				...answer,
-				units: Arr.map(answer.units, (u) => ({
-					...u,
-					checks: Arr.map(u.checks, (c) => ({ ...c, agent_id: "someone-else" })),
-				})),
 			})
-		})
-		expect(Arr.some(recorded.invocations, (i) => i.role === "candidate-verifier")).toBe(false)
+			expect(Arr.some(recorded.invocations, (i) => i.role === "candidate-verifier")).toBe(false)
+		}
 	})
 })
 
@@ -666,8 +679,9 @@ describe("runAudit, third review regressions", () => {
 	})
 })
 
-describe("runAudit, fourth review regressions", () => {
-	it("decides every unit that carries the same prior record with one verifier", async () => {
+it("runAudit, fourth review regressions", async () => {
+	{
+		// decides every unit that carries the same prior record with one verifier
 		const searchId = idOf(SEARCH)
 		// Run 1: the search unit's hunter raises the keys record too, so both units link it.
 		const { result: first } = await runScripted(baseInput(), (i) => {
@@ -691,9 +705,9 @@ describe("runAudit, fourth review regressions", () => {
 		expect(Arr.filter(recorded.invocations, (i) => i.role === "candidate-verifier")).toHaveLength(1)
 		expect(result.status).toBe("complete")
 		expect(ledgerErrors(result.ledger)).toEqual([])
-	})
-
-	it("reports a run whose budget leaves no hunter for its planned units as incomplete", async () => {
+	}
+	{
+		// reports a run whose budget leaves no hunter for its planned units as incomplete
 		const prior = await runScripted(baseInput(), happy())
 		const { result, recorded } = await runScripted(
 			baseInput({
@@ -711,9 +725,9 @@ describe("runAudit, fourth review regressions", () => {
 		expect(Arr.some(recorded.invocations, (i) => i.role === "hunter")).toBe(false)
 		expect(result.status).toBe("incomplete")
 		expect(result.incompleteReasons).toContain("budget_cannot_fund_a_hunter")
-	})
-
-	it("does not treat a reworded reason as a material replacement", () => {
+	}
+	{
+		// does not treat a reworded reason as a material replacement
 		const reworded = confirmed({
 			severity: {
 				likelihood: { score: "medium", reason: "an attacker needs a valid key id" },
@@ -722,11 +736,11 @@ describe("runAudit, fourth review regressions", () => {
 			},
 			confidence: { score: "medium", reason: "the full source trace was read" },
 		})
-		expect(isMaterial(confirmed(), reworded)).toBe(false)
-		expect(isMaterial(confirmed(), lowered())).toBe(true)
-	})
-
-	it("logs only where a discarded result broke its contract", async () => {
+		expect.soft(isMaterial(confirmed(), reworded)).toBe(false)
+		expect.soft(isMaterial(confirmed(), lowered())).toBe(true)
+	}
+	{
+		// logs only where a discarded result broke its contract
 		const { recorded } = await runScripted(baseInput(), (i) =>
 			i.agentId === "hunter-w1-2" ? json({ units: "token-ABC123-do-not-log" }) : happy()(i),
 		)
@@ -737,7 +751,7 @@ describe("runAudit, fourth review regressions", () => {
 		const message = discarded?._tag === "Agent" ? discarded.message : undefined
 		expect(message).toContain("at: units")
 		expect(message).not.toContain("ABC123")
-	})
+	}
 })
 
 describe("runAudit, fifth review regressions", () => {
@@ -747,79 +761,84 @@ describe("runAudit, fifth review regressions", () => {
 	}
 
 	it("marks a carried unit resolved when a critic resolves its prior lead, and keeps the mark", async () => {
-		const prior = await priorOf()
-		const { result } = await runScripted(baseInput({ runId: "run-2", prior }), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({ ...emptyCritic, resolved_prior_leads: [FINGERPRINT] })
-				: happy()(i),
-		)
-		const keys = firstOf(result.ledger, (u) => u.coverage_id === idOf(KEYS))
-		expect(keys?.resolved_prior_leads).toEqual([FINGERPRINT])
-		expect(ledgerErrors(result.ledger)).toEqual([])
-	})
-
-	it("lists candidates and uncovered surfaces to the critic in a stable order, not hunter order", async () => {
-		const searchFp = "a-search/injection"
-		const { recorded } = await runScripted(baseInput({ concurrency: 4 }), (i) => {
-			if (i.role !== "hunter") return happy()(i)
-			const answer = hunterAnswer(i, ALL)
-			const ownsSearch = Str.includes(`"coverage_id":"${idOf(SEARCH)}"`)(i.prompt)
-			const uncovered = {
-				surface: ownsSearch ? "GET /a-first" : "GET /z-last",
-				boundary: "none",
-				subsystem: "services",
-				attack_class: "Injection",
-				starting_paths: ["src/routes/other.ts"],
-				reason: "unmapped",
-			}
-			if (!ownsSearch) return json({ ...answer, uncovered: [uncovered] })
-			return json({
-				...answer,
-				units: Arr.map(answer.units, (u) => ({
-					...u,
-					disposition: "candidate",
-					candidate_fingerprints: [searchFp],
-				})),
-				candidates: [{ ...keysCandidate, fingerprint: searchFp }],
-				uncovered: [uncovered],
-			})
-		})
-		const critic = firstOf(recorded.invocations, (i) => i.agentId === "critic-w1-post")?.prompt ?? ""
-		const at = (text: string) => Option.getOrElse(Str.indexOf(text)(critic), () => -1)
-		expect(at(searchFp)).toBeGreaterThan(-1)
-		expect(at(`"fingerprint":"${searchFp}"`)).toBeLessThan(at(`"fingerprint":"${FINGERPRINT}"`))
-		expect(at("GET /a-first")).toBeGreaterThan(-1)
-		expect(at("GET /a-first")).toBeLessThan(at("GET /z-last"))
-	})
-
-	it("stores every valid record and discloses the one that fails validation", async () => {
-		const prior = await priorOf()
-		const broken = { ...rejectedRecord, reason: "" }
-		const { result, recorded } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior: { ...prior, findings: [...prior.findings, { ...broken, fingerprint: "search/old" }] },
-			}),
-			(i) => {
-				if (i.role !== "hunter" || !Str.includes(`"coverage_id":"${idOf(SEARCH)}"`)(i.prompt))
-					return happy()(i)
-				// The search hunter raises the unchanged rejected claim again, so it is reported.
+		{
+			const prior = await priorOf()
+			const { result } = await runScripted(baseInput({ runId: "run-2", prior }), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({ ...emptyCritic, resolved_prior_leads: [FINGERPRINT] })
+					: happy()(i),
+			)
+			const keys = firstOf(result.ledger, (u) => u.coverage_id === idOf(KEYS))
+			expect(keys?.resolved_prior_leads).toEqual([FINGERPRINT])
+			expect(ledgerErrors(result.ledger)).toEqual([])
+		}
+		{
+			// lists candidates and uncovered surfaces to the critic in a stable order, not hunter order
+			const searchFp = "a-search/injection"
+			const { recorded } = await runScripted(baseInput({ concurrency: 4 }), (i) => {
+				if (i.role !== "hunter") return happy()(i)
 				const answer = hunterAnswer(i, ALL)
+				const ownsSearch = Str.includes(`"coverage_id":"${idOf(SEARCH)}"`)(i.prompt)
+				const uncovered = {
+					surface: ownsSearch ? "GET /a-first" : "GET /z-last",
+					boundary: "none",
+					subsystem: "services",
+					attack_class: "Injection",
+					starting_paths: ["src/routes/other.ts"],
+					reason: "unmapped",
+				}
+				if (!ownsSearch) return json({ ...answer, uncovered: [uncovered] })
 				return json({
 					...answer,
 					units: Arr.map(answer.units, (u) => ({
 						...u,
 						disposition: "candidate",
-						candidate_fingerprints: ["search/old"],
+						candidate_fingerprints: [searchFp],
 					})),
-					candidates: [{ ...keysCandidate, fingerprint: "search/old" }],
+					candidates: [{ ...keysCandidate, fingerprint: searchFp }],
+					uncovered: [uncovered],
 				})
-			},
-		)
-		expect(Arr.map(result.findings, (f) => f.fingerprint)).toEqual([FINGERPRINT, "search/old"])
-		expect(Arr.map(recorded.findings, (f) => f.fingerprint)).toEqual([FINGERPRINT])
-		expect(result.status).toBe("incomplete")
-		expect(Arr.some(result.gaps, (gap) => Str.includes("search/old")(gap))).toBe(true)
+			})
+			const critic = firstOf(recorded.invocations, (i) => i.agentId === "critic-w1-post")?.prompt ?? ""
+			const at = (text: string) => Option.getOrElse(Str.indexOf(text)(critic), () => -1)
+			expect(at(searchFp)).toBeGreaterThan(-1)
+			expect(at(`"fingerprint":"${searchFp}"`)).toBeLessThan(at(`"fingerprint":"${FINGERPRINT}"`))
+			expect(at("GET /a-first")).toBeGreaterThan(-1)
+			expect(at("GET /a-first")).toBeLessThan(at("GET /z-last"))
+		}
+		{
+			// stores every valid record and discloses the one that fails validation
+			const prior = await priorOf()
+			const broken = { ...rejectedRecord, reason: "" }
+			const { result, recorded } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior: {
+						...prior,
+						findings: [...prior.findings, { ...broken, fingerprint: "search/old" }],
+					},
+				}),
+				(i) => {
+					if (i.role !== "hunter" || !Str.includes(`"coverage_id":"${idOf(SEARCH)}"`)(i.prompt))
+						return happy()(i)
+					// The search hunter raises the unchanged rejected claim again, so it is reported.
+					const answer = hunterAnswer(i, ALL)
+					return json({
+						...answer,
+						units: Arr.map(answer.units, (u) => ({
+							...u,
+							disposition: "candidate",
+							candidate_fingerprints: ["search/old"],
+						})),
+						candidates: [{ ...keysCandidate, fingerprint: "search/old" }],
+					})
+				},
+			)
+			expect(Arr.map(result.findings, (f) => f.fingerprint)).toEqual([FINGERPRINT, "search/old"])
+			expect(Arr.map(recorded.findings, (f) => f.fingerprint)).toEqual([FINGERPRINT])
+			expect(result.status).toBe("incomplete")
+			expect(Arr.some(result.gaps, (gap) => Str.includes("search/old")(gap))).toBe(true)
+		}
 	})
 })
 
@@ -853,35 +872,37 @@ describe("runAudit, answers without a tool call", () => {
 	const unread = { text: "I'll start by mapping the repository structure.", toolCalls: 0 }
 
 	it("retries a reconnaissance agent that answered without reading, and uses the retry's facts", async () => {
-		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "recon-1c"
-				? unread
-				: i.agentId === "recon-1c-r1"
-					? { text: "entry surfaces: POST /keys", toolCalls: 7 }
-					: happy()(i),
-		)
-		const retry = firstOf(recorded.invocations, (i) => i.agentId === "recon-1c-r1")
-		expect(retry?.prompt).toContain("without reading the repository")
-		const synthesis = firstOf(recorded.invocations, (i) => i.role === "synthesis")?.prompt ?? ""
-		expect(synthesis).toContain("entry surfaces: POST /keys")
-		expect(synthesis).not.toContain(unread.text)
-		expect(result.gaps).toEqual([])
-	})
-
-	it("records a gap when the retry also answers without reading", async () => {
-		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			Str.startsWith("recon-1c")(i.agentId) ? unread : happy()(i),
-		)
-		expect(
-			Arr.map(
-				Arr.filter(recorded.invocations, (i) => Str.startsWith("recon-1c")(i.agentId)),
-				(i) => i.agentId,
-			),
-		).toEqual(["recon-1c", "recon-1c-r1"])
-		expect(firstOf(recorded.invocations, (i) => i.role === "synthesis")?.prompt).not.toContain(
-			unread.text,
-		)
-		expect(result.gaps).toContain("recon-1c answered twice without reading the repository")
+		{
+			const { result, recorded } = await runScripted(baseInput(), (i) =>
+				i.agentId === "recon-1c"
+					? unread
+					: i.agentId === "recon-1c-r1"
+						? { text: "entry surfaces: POST /keys", toolCalls: 7 }
+						: happy()(i),
+			)
+			const retry = firstOf(recorded.invocations, (i) => i.agentId === "recon-1c-r1")
+			expect(retry?.prompt).toContain("without reading the repository")
+			const synthesis = firstOf(recorded.invocations, (i) => i.role === "synthesis")?.prompt ?? ""
+			expect(synthesis).toContain("entry surfaces: POST /keys")
+			expect(synthesis).not.toContain(unread.text)
+			expect(result.gaps).toEqual([])
+		}
+		{
+			// records a gap when the retry also answers without reading
+			const { result, recorded } = await runScripted(baseInput(), (i) =>
+				Str.startsWith("recon-1c")(i.agentId) ? unread : happy()(i),
+			)
+			expect(
+				Arr.map(
+					Arr.filter(recorded.invocations, (i) => Str.startsWith("recon-1c")(i.agentId)),
+					(i) => i.agentId,
+				),
+			).toEqual(["recon-1c", "recon-1c-r1"])
+			expect(firstOf(recorded.invocations, (i) => i.role === "synthesis")?.prompt).not.toContain(
+				unread.text,
+			)
+			expect(result.gaps).toContain("recon-1c answered twice without reading the repository")
+		}
 	})
 })
 
@@ -903,20 +924,22 @@ describe("runAudit, critic repair", () => {
 	const broken = json({ ...emptyCritic, missing_units: "secret-XYZ789" })
 
 	it("gives a critic whose JSON breaks its contract one repair turn naming where it broke", async () => {
-		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post" ? broken : happy()(i),
-		)
-		const repair = firstOf(recorded.invocations, (i) => i.agentId === "critic-w1-post-r1")
-		expect(repair?.prompt).toContain("broke its contract at: missing_units")
-		expect(repair?.prompt).not.toContain("XYZ789")
-		expect(result.status).toBe("complete")
-	})
-
-	it("ends the run incomplete only when the repair breaks its contract too", async () => {
-		const { result } = await runScripted(baseInput(), (i) =>
-			Str.startsWith("critic-w1-post")(i.agentId) ? broken : happy()(i),
-		)
-		expect(result.incompleteReasons).toContain("critic_unavailable: post-wave critic after wave 1")
+		{
+			const { result, recorded } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post" ? broken : happy()(i),
+			)
+			const repair = firstOf(recorded.invocations, (i) => i.agentId === "critic-w1-post-r1")
+			expect(repair?.prompt).toContain("broke its contract at: missing_units")
+			expect(repair?.prompt).not.toContain("XYZ789")
+			expect(result.status).toBe("complete")
+		}
+		{
+			// ends the run incomplete only when the repair breaks its contract too
+			const { result } = await runScripted(baseInput(), (i) =>
+				Str.startsWith("critic-w1-post")(i.agentId) ? broken : happy()(i),
+			)
+			expect(result.incompleteReasons).toContain("critic_unavailable: post-wave critic after wave 1")
+		}
 	})
 })
 
@@ -949,124 +972,21 @@ describe("runAudit, estimated severity", () => {
 		}
 
 	it("stores the verifier's revised estimate beside a lead whose record stays the skill's shape", async () => {
-		const { result, recorded } = await runScripted(baseInput(), leads())
-		const verifier = firstOf(recorded.invocations, (i) => i.agentId === "verify-1")
-		// The hunter's estimate reaches its verifier inside the candidate it checks.
-		expect(verifier?.prompt).toContain('"overall_severity":"high"')
-		expect(recorded.findings).toEqual([leadRecord])
-		expect(findingsErrors(recorded.findings)).toEqual([])
-		expect(recorded.estimates.get(FINGERPRINT)).toEqual(estimate("medium"))
-		expect(result.estimates.get(FINGERPRINT)?.overall_severity).toBe("medium")
-		expect(recorded.reports?.needsValidation).toContain("Estimated severity: medium (unverified;")
-	})
-
-	it("keeps a hunter's lead that has no estimate, unscored, without re-hunting its unit", async () => {
-		const { estimated_severity: _dropped, ...bare } = keysLead
-		const { recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "hunter-w1-1"
-				? json({ ...hunterAnswer(i, ALL, keysLead), candidates: [bare] })
-				: leads((v) =>
-						v.agentId === "verify-1"
-							? json({ decision: "needs_validation", record: leadRecord })
-							: undefined,
-					)(i),
-		)
-		expect(
-			Arr.map(
-				Arr.filter(
-					recorded.invocations,
-					(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${idOf(KEYS)}"`)(i.prompt),
-				),
-				(i) => i.agentId,
-			),
-		).toEqual(["hunter-w1-1"])
-		expect(recorded.findings).toEqual([leadRecord])
-		expect(recorded.estimates.get(FINGERPRINT) ?? null).toBeNull()
-	})
-
-	it("keeps the hunter's estimate when the verifier gives none", async () => {
-		const { recorded } = await runScripted(
-			baseInput(),
-			leads((i) =>
-				i.agentId === "verify-1"
-					? json({ decision: "needs_validation", record: leadRecord })
-					: undefined,
-			),
-		)
-		expect(Arr.filter(roles(recorded.invocations), (id) => Str.startsWith("verify-")(id))).toEqual([
-			"verify-1",
-		])
-		expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("high")
-	})
-
-	it("keeps a lead whose estimate is malformed, unscored, without re-hunting its unit", async () => {
-		const { recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "hunter-w1-1"
-				? json({
-						...hunterAnswer(i, ALL, keysLead),
-						candidates: [{ ...keysLead, estimated_severity: { overall_severity: "moderate" } }],
-					})
-				: leads((v) =>
-						v.agentId === "verify-1"
-							? json({
-									decision: "needs_validation",
-									record: leadRecord,
-									estimated_severity: "very high",
-								})
-							: undefined,
-					)(i),
-		)
-		expect(
-			Arr.map(
-				Arr.filter(
-					recorded.invocations,
-					(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${idOf(KEYS)}"`)(i.prompt),
-				),
-				(i) => i.agentId,
-			),
-		).toEqual(["hunter-w1-1"])
-		expect(recorded.findings).toEqual([leadRecord])
-		expect(recorded.estimates.get(FINGERPRINT) ?? null).toBeNull()
-	})
-
-	it("a lead carried from the last run keeps its level when its re-check gives no estimate", async () => {
-		const { result: first } = await runScripted(baseInput(), leads())
-		const noEstimate = leads((i) =>
-			i.role === "candidate-verifier"
-				? json({ decision: "needs_validation", record: leadRecord })
-				: undefined,
-		)
-		const { recorded } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior: {
-					runId: "run-1",
-					sourceRef: "abc123",
-					ledger: first.ledger,
-					findings: first.findings,
-					estimates: new Map([[FINGERPRINT, "medium"]]),
-				},
-			}),
-			(i) => (i.role === "hunter" ? happy()(i) : noEstimate(i)),
-		)
-		const verifier = firstOf(recorded.invocations, (i) => i.role === "candidate-verifier")
-		expect(verifier?.prompt).toContain("The previous run estimated this lead at `medium` (unverified).")
-		expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("medium")
-	})
-
-	it("a lead a hunter raises again without an estimate keeps the last run's level", async () => {
-		const { estimated_severity: _dropped, ...bare } = keysLead
-		const { recorded } = await runScripted(
-			baseInput({
-				prior: {
-					runId: "run-0",
-					sourceRef: "abc123",
-					ledger: [],
-					findings: [],
-					estimates: new Map([[FINGERPRINT, "critical"]]),
-				},
-			}),
-			(i) =>
+		{
+			const { result, recorded } = await runScripted(baseInput(), leads())
+			const verifier = firstOf(recorded.invocations, (i) => i.agentId === "verify-1")
+			// The hunter's estimate reaches its verifier inside the candidate it checks.
+			expect(verifier?.prompt).toContain('"overall_severity":"high"')
+			expect(recorded.findings).toEqual([leadRecord])
+			expect(findingsErrors(recorded.findings)).toEqual([])
+			expect(recorded.estimates.get(FINGERPRINT)).toEqual(estimate("medium"))
+			expect(result.estimates.get(FINGERPRINT)?.overall_severity).toBe("medium")
+			expect(recorded.reports?.needsValidation).toContain("Estimated severity: medium (unverified;")
+		}
+		{
+			// keeps a hunter's lead that has no estimate, unscored, without re-hunting its unit
+			const { estimated_severity: _dropped, ...bare } = keysLead
+			const { recorded } = await runScripted(baseInput(), (i) =>
 				i.agentId === "hunter-w1-1"
 					? json({ ...hunterAnswer(i, ALL, keysLead), candidates: [bare] })
 					: leads((v) =>
@@ -1074,36 +994,147 @@ describe("runAudit, estimated severity", () => {
 								? json({ decision: "needs_validation", record: leadRecord })
 								: undefined,
 						)(i),
-		)
-		expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("critical")
+			)
+			expect(
+				Arr.map(
+					Arr.filter(
+						recorded.invocations,
+						(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${idOf(KEYS)}"`)(i.prompt),
+					),
+					(i) => i.agentId,
+				),
+			).toEqual(["hunter-w1-1"])
+			expect(recorded.findings).toEqual([leadRecord])
+			expect(recorded.estimates.get(FINGERPRINT) ?? null).toBeNull()
+		}
+		{
+			// keeps the hunter's estimate when the verifier gives none
+			const { recorded } = await runScripted(
+				baseInput(),
+				leads((i) =>
+					i.agentId === "verify-1"
+						? json({ decision: "needs_validation", record: leadRecord })
+						: undefined,
+				),
+			)
+			expect(Arr.filter(roles(recorded.invocations), (id) => Str.startsWith("verify-")(id))).toEqual([
+				"verify-1",
+			])
+			expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("high")
+		}
+		{
+			// keeps a lead whose estimate is malformed, unscored, without re-hunting its unit
+			const { recorded } = await runScripted(baseInput(), (i) =>
+				i.agentId === "hunter-w1-1"
+					? json({
+							...hunterAnswer(i, ALL, keysLead),
+							candidates: [
+								{ ...keysLead, estimated_severity: { overall_severity: "moderate" } },
+							],
+						})
+					: leads((v) =>
+							v.agentId === "verify-1"
+								? json({
+										decision: "needs_validation",
+										record: leadRecord,
+										estimated_severity: "very high",
+									})
+								: undefined,
+						)(i),
+			)
+			expect(
+				Arr.map(
+					Arr.filter(
+						recorded.invocations,
+						(i) => i.role === "hunter" && Str.includes(`"coverage_id":"${idOf(KEYS)}"`)(i.prompt),
+					),
+					(i) => i.agentId,
+				),
+			).toEqual(["hunter-w1-1"])
+			expect(recorded.findings).toEqual([leadRecord])
+			expect(recorded.estimates.get(FINGERPRINT) ?? null).toBeNull()
+		}
+		{
+			// a lead carried from the last run keeps its level when its re-check gives no estimate
+			const { result: first } = await runScripted(baseInput(), leads())
+			const noEstimate = leads((i) =>
+				i.role === "candidate-verifier"
+					? json({ decision: "needs_validation", record: leadRecord })
+					: undefined,
+			)
+			const { recorded } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior: {
+						runId: "run-1",
+						sourceRef: "abc123",
+						ledger: first.ledger,
+						findings: first.findings,
+						estimates: new Map([[FINGERPRINT, "medium"]]),
+					},
+				}),
+				(i) => (i.role === "hunter" ? happy()(i) : noEstimate(i)),
+			)
+			const verifier = firstOf(recorded.invocations, (i) => i.role === "candidate-verifier")
+			expect(verifier?.prompt).toContain(
+				"The previous run estimated this lead at `medium` (unverified).",
+			)
+			expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("medium")
+		}
 	})
 
-	it("applies a record verifier's revised estimate directly: it is not a material change", async () => {
-		const { recorded } = await runScripted(baseInput(), (i) =>
-			i.role === "record-verifier"
-				? json({
-						decision: "replace",
-						reason: "the estimate overstates impact",
-						record: leadRecord,
-						estimated_severity: estimate("low"),
-					})
-				: leads()(i),
-		)
-		const record = firstOf(recorded.invocations, (i) => i.agentId === "record-1-0")
-		expect(record?.prompt).toContain(JSON.stringify(estimate("medium")))
-		expect(Arr.filter(roles(recorded.invocations), (id) => Str.startsWith("record-")(id))).toEqual([
-			"record-1-0",
-		])
-		expect(recorded.estimates.get(FINGERPRINT)).toEqual(estimate("low"))
-	})
-
-	it("drops the estimate when a verifier confirms the lead", async () => {
-		const { recorded } = await runScripted(
-			baseInput(),
-			leads(() => json({ decision: "confirmed", record: confirmed() })),
-		)
-		expect(Arr.map(recorded.findings, (f) => f.verdict)).toEqual(["confirmed"])
-		expect(recorded.estimates.size).toBe(0)
+	it("a lead a hunter raises again without an estimate keeps the last run's level", async () => {
+		{
+			const { estimated_severity: _dropped, ...bare } = keysLead
+			const { recorded } = await runScripted(
+				baseInput({
+					prior: {
+						runId: "run-0",
+						sourceRef: "abc123",
+						ledger: [],
+						findings: [],
+						estimates: new Map([[FINGERPRINT, "critical"]]),
+					},
+				}),
+				(i) =>
+					i.agentId === "hunter-w1-1"
+						? json({ ...hunterAnswer(i, ALL, keysLead), candidates: [bare] })
+						: leads((v) =>
+								v.agentId === "verify-1"
+									? json({ decision: "needs_validation", record: leadRecord })
+									: undefined,
+							)(i),
+			)
+			expect(recorded.estimates.get(FINGERPRINT)?.overall_severity).toBe("critical")
+		}
+		{
+			// applies a record verifier's revised estimate directly: it is not a material change
+			const { recorded } = await runScripted(baseInput(), (i) =>
+				i.role === "record-verifier"
+					? json({
+							decision: "replace",
+							reason: "the estimate overstates impact",
+							record: leadRecord,
+							estimated_severity: estimate("low"),
+						})
+					: leads()(i),
+			)
+			const record = firstOf(recorded.invocations, (i) => i.agentId === "record-1-0")
+			expect(record?.prompt).toContain(JSON.stringify(estimate("medium")))
+			expect(Arr.filter(roles(recorded.invocations), (id) => Str.startsWith("record-")(id))).toEqual([
+				"record-1-0",
+			])
+			expect(recorded.estimates.get(FINGERPRINT)).toEqual(estimate("low"))
+		}
+		{
+			// drops the estimate when a verifier confirms the lead
+			const { recorded } = await runScripted(
+				baseInput(),
+				leads(() => json({ decision: "confirmed", record: confirmed() })),
+			)
+			expect(Arr.map(recorded.findings, (f) => f.verdict)).toEqual(["confirmed"])
+			expect(recorded.estimates.size).toBe(0)
+		}
 	})
 })
 
@@ -1115,172 +1146,184 @@ describe("runAudit, skill block references", () => {
 		Arr.flatMap(events, (e) => (e._tag === "Note" ? [e.message] : []))
 
 	it("asks the critic once more, listing the refused and valid references, and admits the repair", async () => {
-		const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
-		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({ ...emptyCritic, missing_units: [invented], stop: false })
-				: i.agentId === "critic-w1-post-r1"
-					? json({
-							...emptyCritic,
-							missing_units: [{ ...EXPORT, reason: "unmapped" }],
-							stop: false,
-						})
-					: happy()(i),
-		)
-		const repairs = Arr.filter(recorded.invocations, (i) => Str.startsWith("critic-w1-post-")(i.agentId))
-		expect(Arr.map(repairs, (i) => i.agentId)).toEqual(["critic-w1-post-r1"])
-		const lines = new Set(Str.split("\n")(repairs[0]?.prompt ?? ""))
-		expect(lines.has(`- ${BEARER}: not a block of the skill`)).toBe(true)
-		expect(Arr.filter(SKILL_BLOCK_REFS, (ref) => !lines.has(ref))).toEqual([])
-		expect(firstOf(result.ledger, (u) => u.surface === "POST /export")?.status).toBe("covered")
-		expect(result.status).toBe("complete")
-	})
-
-	it("keeps the first critic answer when the repair turn answers unusably", async () => {
-		const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
-		const { result } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({ ...emptyCritic, missing_units: [invented], stop: false })
-				: i.agentId === "critic-w1-post-r1"
-					? "not json"
-					: happy()(i),
-		)
-		expect(Arr.map(result.ledger, (u) => u.surface)).toEqual(expect.not.arrayContaining(["POST /export"]))
-		expect(result.gaps).toContain("critic-w1-post proposed 1 of 1 units the ledger refused")
-	})
-
-	it("keeps the first critic answer when the repair admits fewer units", async () => {
-		const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
-		const extra = { ...seed("audit", "Injection"), reason: "unmapped" }
-		const { result } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({ ...emptyCritic, missing_units: [invented, extra], stop: false })
-				: i.agentId === "critic-w1-post-r1"
-					? json({ ...emptyCritic, missing_units: [], stop: false })
-					: happy()(i),
-		)
-		expect(Arr.map(result.ledger, (u) => u.surface)).toContain("POST /audit")
-	})
-
-	it("gives a gap critic no repair turn: what it accepts is only deferred", async () => {
-		const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
-		const extra = { ...seed("audit", "Injection"), reason: "unmapped" }
-		// The post-wave critic accepts work at the wave cap, so the gap critic records it.
-		const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) =>
-			i.role === "critic"
-				? json({ ...emptyCritic, missing_units: [extra, invented], stop: false })
-				: happy()(i),
-		)
-		const critics = Arr.map(
-			Arr.filter(recorded.invocations, (i) => i.role === "critic"),
-			(i) => i.agentId,
-		)
-		expect(critics).toEqual(["critic-w1-post", "critic-w1-post-r1", "critic-w1-gap"])
-	})
-
-	it("admits a unit whose unknown excluded and companion references are dropped, without a repair", async () => {
-		const unit = {
-			...EXPORT,
-			selected_companion_blocks: [
-				BEARER,
-				"data-isolation-and-lifecycle.md#export, backup, restore, and migration attack classes",
-			],
-			excluded_blocks: [
-				{ block: REVOCATION, reason: "no deletion path" },
-				{ block: FIREWALL, reason: "no ingress config" },
-			],
-			reason: "unmapped",
+		{
+			const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
+			const { result, recorded } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({ ...emptyCritic, missing_units: [invented], stop: false })
+					: i.agentId === "critic-w1-post-r1"
+						? json({
+								...emptyCritic,
+								missing_units: [{ ...EXPORT, reason: "unmapped" }],
+								stop: false,
+							})
+						: happy()(i),
+			)
+			const repairs = Arr.filter(recorded.invocations, (i) =>
+				Str.startsWith("critic-w1-post-")(i.agentId),
+			)
+			expect(Arr.map(repairs, (i) => i.agentId)).toEqual(["critic-w1-post-r1"])
+			const lines = new Set(Str.split("\n")(repairs[0]?.prompt ?? ""))
+			expect(lines.has(`- ${BEARER}: not a block of the skill`)).toBe(true)
+			expect(Arr.filter(SKILL_BLOCK_REFS, (ref) => !lines.has(ref))).toEqual([])
+			expect(firstOf(result.ledger, (u) => u.surface === "POST /export")?.status).toBe("covered")
+			expect(result.status).toBe("complete")
 		}
-		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({ ...emptyCritic, missing_units: [unit], stop: false })
-				: happy()(i),
-		)
-		expect(Arr.some(recorded.invocations, (i) => i.agentId === "critic-w1-post-r1")).toBe(false)
-		const exported = firstOf(result.ledger, (u) => u.surface === "POST /export")
-		expect(exported?.selected_companion_blocks).toEqual([
-			"DATA-ISOLATION-AND-LIFECYCLE.md#Export, backup, restore, and migration attack classes",
-		])
-		expect(exported?.excluded_blocks).toEqual([])
-		expect(notes(recorded.events)).toContain(
-			`critic unit kept: POST /export / Feature abuse and data leakage: dropped 3 unknown block references (${BEARER}, ${REVOCATION}, ${FIREWALL})`,
-		)
-		expect(result.status).toBe("complete")
+		{
+			// keeps the first critic answer when the repair turn answers unusably
+			const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
+			const { result } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({ ...emptyCritic, missing_units: [invented], stop: false })
+					: i.agentId === "critic-w1-post-r1"
+						? "not json"
+						: happy()(i),
+			)
+			expect(Arr.map(result.ledger, (u) => u.surface)).toEqual(
+				expect.not.arrayContaining(["POST /export"]),
+			)
+			expect(result.gaps).toContain("critic-w1-post proposed 1 of 1 units the ledger refused")
+		}
+		{
+			// keeps the first critic answer when the repair admits fewer units
+			const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
+			const extra = { ...seed("audit", "Injection"), reason: "unmapped" }
+			const { result } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({ ...emptyCritic, missing_units: [invented, extra], stop: false })
+					: i.agentId === "critic-w1-post-r1"
+						? json({ ...emptyCritic, missing_units: [], stop: false })
+						: happy()(i),
+			)
+			expect(Arr.map(result.ledger, (u) => u.surface)).toContain("POST /audit")
+		}
+		{
+			// gives a gap critic no repair turn: what it accepts is only deferred
+			const invented = { ...EXPORT, ordinary_attack_class_block: BEARER, reason: "unmapped" }
+			const extra = { ...seed("audit", "Injection"), reason: "unmapped" }
+			// The post-wave critic accepts work at the wave cap, so the gap critic records it.
+			const { recorded } = await runScripted(baseInput({ maxWaves: 1 }), (i) =>
+				i.role === "critic"
+					? json({ ...emptyCritic, missing_units: [extra, invented], stop: false })
+					: happy()(i),
+			)
+			const critics = Arr.map(
+				Arr.filter(recorded.invocations, (i) => i.role === "critic"),
+				(i) => i.agentId,
+			)
+			expect(critics).toEqual(["critic-w1-post", "critic-w1-post-r1", "critic-w1-gap"])
+		}
+		{
+			// admits a unit whose unknown excluded and companion references are dropped, without a repair
+			const unit = {
+				...EXPORT,
+				selected_companion_blocks: [
+					BEARER,
+					"data-isolation-and-lifecycle.md#export, backup, restore, and migration attack classes",
+				],
+				excluded_blocks: [
+					{ block: REVOCATION, reason: "no deletion path" },
+					{ block: FIREWALL, reason: "no ingress config" },
+				],
+				reason: "unmapped",
+			}
+			const { result, recorded } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({ ...emptyCritic, missing_units: [unit], stop: false })
+					: happy()(i),
+			)
+			expect(Arr.some(recorded.invocations, (i) => i.agentId === "critic-w1-post-r1")).toBe(false)
+			const exported = firstOf(result.ledger, (u) => u.surface === "POST /export")
+			expect(exported?.selected_companion_blocks).toEqual([
+				"DATA-ISOLATION-AND-LIFECYCLE.md#Export, backup, restore, and migration attack classes",
+			])
+			expect(exported?.excluded_blocks).toEqual([])
+			expect(notes(recorded.events)).toContain(
+				`critic unit kept: POST /export / Feature abuse and data leakage: dropped 3 unknown block references (${BEARER}, ${REVOCATION}, ${FIREWALL})`,
+			)
+			expect(result.status).toBe("complete")
+		}
 	})
 
 	it("keeps the first critic answer when the repair swaps new work for a unit the ledger holds", async () => {
-		const invented = {
-			...seed("audit", "Injection"),
-			ordinary_attack_class_block: BEARER,
-			reason: "unmapped",
+		{
+			const invented = {
+				...seed("audit", "Injection"),
+				ordinary_attack_class_block: BEARER,
+				reason: "unmapped",
+			}
+			const { result } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({
+							...emptyCritic,
+							missing_units: [{ ...EXPORT, reason: "unmapped" }, invented],
+							stop: false,
+						})
+					: i.agentId === "critic-w1-post-r1"
+						? json({
+								...emptyCritic,
+								missing_units: [{ ...KEYS, reason: "unmapped" }],
+								stop: false,
+							})
+						: happy()(i),
+			)
+			expect(firstOf(result.ledger, (u) => u.surface === "POST /export")?.status).toBe("covered")
 		}
-		const { result } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({
-						...emptyCritic,
-						missing_units: [{ ...EXPORT, reason: "unmapped" }, invented],
-						stop: false,
-					})
-				: i.agentId === "critic-w1-post-r1"
-					? json({ ...emptyCritic, missing_units: [{ ...KEYS, reason: "unmapped" }], stop: false })
+		{
+			// does not count attempts archived by an earlier run as this run's coverage
+			// Run 1: a critic reopens the search unit, so its covered attempt is archived.
+			const { result: first } = await runScripted(baseInput(), (i) =>
+				i.agentId === "critic-w1-post"
+					? json({ ...emptyCritic, reassign_ids: [idOf(SEARCH)], stop: false })
 					: happy()(i),
-		)
-		expect(firstOf(result.ledger, (u) => u.surface === "POST /export")?.status).toBe("covered")
-	})
-
-	it("does not count attempts archived by an earlier run as this run's coverage", async () => {
-		// Run 1: a critic reopens the search unit, so its covered attempt is archived.
-		const { result: first } = await runScripted(baseInput(), (i) =>
-			i.agentId === "critic-w1-post"
-				? json({ ...emptyCritic, reassign_ids: [idOf(SEARCH)], stop: false })
-				: happy()(i),
-		)
-		// Run 2 is scoped away from search, and its one in-scope hunter never answers usably.
-		const { result } = await runScripted(
-			baseInput({
-				runId: "run-2",
-				prior: { runId: "run-1", sourceRef: "a", ledger: first.ledger, findings: first.findings },
-				scopePaths: ["src/routes/export.ts"],
-				changedSincePrior: () => true,
-			}),
-			(i) => (i.role === "hunter" ? "not json" : happy()(i)),
-		)
-		const search = firstOf(result.ledger, (u) => u.coverage_id === idOf(SEARCH))
-		expect(search && [search.status, Arr.map(search.attempts, (a) => a.status)]).toEqual([
-			"out_of_scope",
-			["covered"],
-		])
-		expect(result.status).toBe("incomplete")
-		expect(result.incompleteReasons).toContain(NO_UNITS_COVERED)
-	})
-
-	it("ends a run whose every proposal is refused incomplete with no_units_covered, one note per unit", async () => {
-		const invent = (unit: typeof KEYS) => ({ ...unit, ordinary_attack_class_block: BEARER })
-		const { result, recorded } = await runScripted(baseInput(), (i) =>
-			i.role === "synthesis"
-				? json({ architecture_md: "An API.", units: [invent(KEYS), invent(SEARCH)] })
-				: i.role === "critic"
-					? json({ ...emptyCritic, missing_units: [{ ...invent(EXPORT), reason: "unmapped" }] })
-					: happy()(i),
-		)
-		expect(result.ledger).toEqual([])
-		expect(result.status).toBe("incomplete")
-		expect(result.incompleteReasons).toEqual([NO_UNITS_COVERED])
-		const refusedNotes = Arr.filter(notes(recorded.events), (m) => Str.includes(" unit refused: ")(m))
-		expect(refusedNotes).toContain(
-			`seed unit refused: POST /keys / Access control: unknown ordinary attack-class block: ${BEARER}`,
-		)
-		expect(Arr.filter(refusedNotes, (m) => Str.startsWith("seed unit ")(m))).toHaveLength(2)
-		// Each critic and its one repair turn: no critic is asked a third time.
-		const critics = Arr.map(
-			Arr.filter(recorded.invocations, (i) => i.role === "critic"),
-			(i) => i.agentId,
-		)
-		expect(critics).toEqual([
-			"critic-w1-post",
-			"critic-w1-post-r1",
-			"critic-w1-final",
-			"critic-w1-final-r1",
-		])
+			)
+			// Run 2 is scoped away from search, and its one in-scope hunter never answers usably.
+			const { result } = await runScripted(
+				baseInput({
+					runId: "run-2",
+					prior: { runId: "run-1", sourceRef: "a", ledger: first.ledger, findings: first.findings },
+					scopePaths: ["src/routes/export.ts"],
+					changedSincePrior: () => true,
+				}),
+				(i) => (i.role === "hunter" ? "not json" : happy()(i)),
+			)
+			const search = firstOf(result.ledger, (u) => u.coverage_id === idOf(SEARCH))
+			expect(search && [search.status, Arr.map(search.attempts, (a) => a.status)]).toEqual([
+				"out_of_scope",
+				["covered"],
+			])
+			expect(result.status).toBe("incomplete")
+			expect(result.incompleteReasons).toContain(NO_UNITS_COVERED)
+		}
+		{
+			// ends a run whose every proposal is refused incomplete with no_units_covered, one note per unit
+			const invent = (unit: typeof KEYS) => ({ ...unit, ordinary_attack_class_block: BEARER })
+			const { result, recorded } = await runScripted(baseInput(), (i) =>
+				i.role === "synthesis"
+					? json({ architecture_md: "An API.", units: [invent(KEYS), invent(SEARCH)] })
+					: i.role === "critic"
+						? json({ ...emptyCritic, missing_units: [{ ...invent(EXPORT), reason: "unmapped" }] })
+						: happy()(i),
+			)
+			expect(result.ledger).toEqual([])
+			expect(result.status).toBe("incomplete")
+			expect(result.incompleteReasons).toEqual([NO_UNITS_COVERED])
+			const refusedNotes = Arr.filter(notes(recorded.events), (m) => Str.includes(" unit refused: ")(m))
+			expect(refusedNotes).toContain(
+				`seed unit refused: POST /keys / Access control: unknown ordinary attack-class block: ${BEARER}`,
+			)
+			expect(Arr.filter(refusedNotes, (m) => Str.startsWith("seed unit ")(m))).toHaveLength(2)
+			// Each critic and its one repair turn: no critic is asked a third time.
+			const critics = Arr.map(
+				Arr.filter(recorded.invocations, (i) => i.role === "critic"),
+				(i) => i.agentId,
+			)
+			expect(critics).toEqual([
+				"critic-w1-post",
+				"critic-w1-post-r1",
+				"critic-w1-final",
+				"critic-w1-final-r1",
+			])
+		}
 	})
 })

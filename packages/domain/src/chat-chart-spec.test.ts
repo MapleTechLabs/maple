@@ -20,41 +20,45 @@ const timeseries = JSON.stringify({
 	],
 })
 
-it("reads a timeseries fence and flattens its series onto the rows a chart takes", () => {
-	const spec = parseChartSpec(timeseries)
-	expect(spec?.type).toBe("line")
-	if (spec?.type === "ranked" || spec == null) throw new Error("expected a timeseries spec")
-	expect(timeseriesRows(spec.data)).toEqual([
-		{ bucket: "2026-09-11T10:00:00Z", "checkout-api": 142 },
-		{ bucket: "2026-09-11T10:01:00Z", "checkout-api": 388 },
-	])
+it("reads a timeseries fence and flattens its series onto the rows a chart takes and reads a ranked fence", () => {
+	{
+		const spec = parseChartSpec(timeseries)
+		expect.soft(spec?.type).toBe("line")
+		if (spec?.type === "ranked" || spec == null) throw new Error("expected a timeseries spec")
+		expect.soft(timeseriesRows(spec.data)).toEqual([
+			{ bucket: "2026-09-11T10:00:00Z", "checkout-api": 142 },
+			{ bucket: "2026-09-11T10:01:00Z", "checkout-api": 388 },
+		])
+	}
+
+	{
+		const spec = parseChartSpec(
+			JSON.stringify({ type: "ranked", data: [{ name: "TimeoutError", value: 412 }] }),
+		)
+		if (spec?.type !== "ranked") throw new Error("expected a ranked spec")
+		expect.soft(rankedRows(spec.data)).toEqual([{ name: "TimeoutError", value: 412 }])
+	}
 })
 
-it("reads a ranked fence", () => {
-	const spec = parseChartSpec(
-		JSON.stringify({ type: "ranked", data: [{ name: "TimeoutError", value: 412 }] }),
-	)
-	if (spec?.type !== "ranked") throw new Error("expected a ranked spec")
-	expect(rankedRows(spec.data)).toEqual([{ name: "TimeoutError", value: 412 }])
-})
-
-it.each([
-	["a truncated fence", '{"type":"line","data":[{"bucket":"2026-09-11T10:0'],
-	["a chart type nothing renders", JSON.stringify({ type: "sankey", data: [{ name: "a", value: 1 }] })],
-	["ranked points in a line chart", JSON.stringify({ type: "line", data: [{ name: "a", value: 1 }] })],
-	["a non-numeric value", JSON.stringify({ type: "ranked", data: [{ name: "a", value: "many" }] })],
-	["no rows at all", JSON.stringify({ type: "area", data: [] })],
-	[
-		"buckets that are not times",
-		JSON.stringify({ type: "line", data: [{ bucket: "sometime", series: { api: 1 } }] }),
-	],
-	[
-		"rows that name no series",
-		JSON.stringify({ type: "line", data: [{ bucket: "2026-09-11T10:00:00Z", series: {} }] }),
-	],
-	["prose", "the p95 climbed to 388ms"],
-])("refuses %s", (_label, source) => {
-	expect(parseChartSpec(source)).toBeNull()
+it("refuses malformed chart specifications", () => {
+	for (const [_label, source] of [
+		["a truncated fence", '{"type":"line","data":[{"bucket":"2026-09-11T10:0'],
+		["a chart type nothing renders", JSON.stringify({ type: "sankey", data: [{ name: "a", value: 1 }] })],
+		["ranked points in a line chart", JSON.stringify({ type: "line", data: [{ name: "a", value: 1 }] })],
+		["a non-numeric value", JSON.stringify({ type: "ranked", data: [{ name: "a", value: "many" }] })],
+		["no rows at all", JSON.stringify({ type: "area", data: [] })],
+		[
+			"buckets that are not times",
+			JSON.stringify({ type: "line", data: [{ bucket: "sometime", series: { api: 1 } }] }),
+		],
+		[
+			"rows that name no series",
+			JSON.stringify({ type: "line", data: [{ bucket: "2026-09-11T10:00:00Z", series: {} }] }),
+		],
+		["prose", "the p95 climbed to 388ms"],
+	] as const) {
+		expect.soft(parseChartSpec(source), String(_label)).toBeNull()
+	}
 })
 
 it("lands every unit on one the image renderer knows, scaling the values with it", () => {

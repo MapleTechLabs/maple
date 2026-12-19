@@ -12,33 +12,31 @@ import { localConfig } from "../src/LocalConfig"
 
 const identity = { dotAlchemy: "/project/.alchemy", stack: "app", stage: "dev", fqn: "observability" }
 
-describe("Maple.Local configuration", () => {
-	it("uses stable isolated storage per project, stack, stage and namespace", () => {
-		const config = localConfig({}, identity)
-		expect(config).toEqual(localConfig({}, identity))
-		expect(config.port).toBeUndefined()
-		expect(localConfig({ port: 5000 }, identity).port).toBe(5000)
-		expect(config.onDirtyStore).toBe("fail")
-		expect(Str.startsWith("/project/.alchemy/maple-local/")(config.dataDir)).toBe(true)
-		for (const changed of [
-			{ dotAlchemy: "/another-project/.alchemy" },
-			{ stack: "another-app" },
-			{ stage: "preview" },
-			{ fqn: "namespace/observability" },
-		]) {
-			expect(localConfig({}, { ...identity, ...changed }).dataDir).not.toBe(config.dataDir)
-		}
-	})
+it("Maple.Local configuration", () => {
+	// uses stable isolated storage per project, stack, stage and namespace
+	const config = localConfig({}, identity)
+	expect.soft(config).toEqual(localConfig({}, identity))
+	expect.soft(config.port).toBeUndefined()
+	expect.soft(localConfig({ port: 5000 }, identity).port).toBe(5000)
+	expect.soft(config.onDirtyStore).toBe("fail")
+	expect.soft(Str.startsWith("/project/.alchemy/maple-local/")(config.dataDir)).toBe(true)
+	for (const changed of [
+		{ dotAlchemy: "/another-project/.alchemy" },
+		{ stack: "another-app" },
+		{ stage: "preview" },
+		{ fqn: "namespace/observability" },
+	]) {
+		expect.soft(localConfig({}, { ...identity, ...changed }).dataDir).not.toBe(config.dataDir)
+	}
 
-	it("resolves explicit storage, port and dirty-store policy", () => {
-		expect(localConfig({ dataDir: "./local-maple", port: 4320, onDirtyStore: "wipe" }, identity)).toEqual(
-			{
-				dataDir: resolve("./local-maple"),
-				port: 4320,
-				onDirtyStore: "wipe",
-			},
-		)
-	})
+	// resolves explicit storage, port and dirty-store policy
+	expect
+		.soft(localConfig({ dataDir: "./local-maple", port: 4320, onDirtyStore: "wipe" }, identity))
+		.toEqual({
+			dataDir: resolve("./local-maple"),
+			port: 4320,
+			onDirtyStore: "wipe",
+		})
 })
 
 describe("Maple.Local providers", () => {

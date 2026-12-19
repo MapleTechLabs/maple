@@ -317,116 +317,126 @@ describe("AlertsService.previewRule", () => {
 		})
 	})
 
-	it.effect("previews a grouped raw-SQL rule that alerts on no data the way the scheduler fires", () => {
-		const testDb = freshDb()
-		const state = {
-			rawQueryRows: [
-				{ bucket: "2026-01-01 00:00:00", group: "a", value: 1, samples: 5 },
-				{ bucket: "2026-01-01 00:05:00", group: "a", value: 1, samples: 5 },
-			],
-		}
+	it.effect("previews a grouped raw-SQL rule that alerts on no data the way the scheduler fires", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const state = {
+					rawQueryRows: [
+						{ bucket: "2026-01-01 00:00:00", group: "a", value: 1, samples: 5 },
+						{ bucket: "2026-01-01 00:05:00", group: "a", value: 1, samples: 5 },
+					],
+				}
 
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const request = decodePreviewRequest({
-				rule: {
-					name: "Raw grouped no data",
-					severity: "warning",
-					signalType: "raw_query",
-					rawQuerySql:
-						"SELECT $__timeGroup(Timestamp) AS bucket, ServiceName AS group, count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY bucket, group",
-					comparator: "gt",
-					threshold: 10,
-					windowMinutes: 5,
-					consecutiveBreachesRequired: 1,
-					alertOnNoData: true,
-					destinationIds: [],
-				},
-				startTime: "2026-01-01T00:00:00.000Z",
-				endTime: "2026-01-01T00:30:00.000Z",
-			})
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const request = decodePreviewRequest({
+						rule: {
+							name: "Raw grouped no data",
+							severity: "warning",
+							signalType: "raw_query",
+							rawQuerySql:
+								"SELECT $__timeGroup(Timestamp) AS bucket, ServiceName AS group, count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY bucket, group",
+							comparator: "gt",
+							threshold: 10,
+							windowMinutes: 5,
+							consecutiveBreachesRequired: 1,
+							alertOnNoData: true,
+							destinationIds: [],
+						},
+						startTime: "2026-01-01T00:00:00.000Z",
+						endTime: "2026-01-01T00:30:00.000Z",
+					})
 
-			const preview = yield* alerts.previewRule(
-				asOrgId("org_preview_raw_grouped"),
-				adminGrants,
-				request,
-			)
-			const byGroup = new Map(Arr.map(preview.series, (series) => [series.groupKey, series.points]))
-			// A group missing from a tick is not evaluated by the scheduler, so it never breaches.
-			const a = byGroup.get("a") ?? []
-			assert.isTrue(Arr.every(a.slice(2), (p) => p.status === "skipped" && p.skipReason === "no_data"))
-			// Ticks where nothing reported at all breach under the empty-result key.
-			const empty = byGroup.get("all") ?? []
-			assert.deepStrictEqual(
-				Arr.map(empty, (p) => p.status),
-				["healthy", "healthy", "breached", "breached", "breached", "breached"],
-			)
-			assert.isTrue(Arr.every(preview.wouldFire, (span) => span.groupKey === "all"))
-		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
-	})
+					const preview = yield* alerts.previewRule(
+						asOrgId("org_preview_raw_grouped"),
+						adminGrants,
+						request,
+					)
+					const byGroup = new Map(
+						Arr.map(preview.series, (series) => [series.groupKey, series.points]),
+					)
+					// A group missing from a tick is not evaluated by the scheduler, so it never breaches.
+					const a = byGroup.get("a") ?? []
+					assert.isTrue(
+						Arr.every(a.slice(2), (p) => p.status === "skipped" && p.skipReason === "no_data"),
+					)
+					// Ticks where nothing reported at all breach under the empty-result key.
+					const empty = byGroup.get("all") ?? []
+					assert.deepStrictEqual(
+						Arr.map(empty, (p) => p.status),
+						["healthy", "healthy", "breached", "breached", "breached", "breached"],
+					)
+					assert.isTrue(Arr.every(preview.wouldFire, (span) => span.groupKey === "all"))
+				}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+			}
+			{
+				// previews the end of a silent group's incident after 24 hours without data
+				const testDb = freshDb()
+				const at = (day: string, hour: string, groupName: string) =>
+					tracesRow({
+						bucket: `2026-01-${day} ${hour}:00:00`,
+						groupName,
+						count: 200,
+						errorRate: 0.5,
+						estimatedSpanCount: 200,
+					})
+				const hours = Arr.map(Arr.range(0, 23), (hour) => Str.padStart(2, "0")(String(hour)))
+				// Checkout reports every hour of both days. Payments reports once, at midnight, and
+				// again in the last hour of the second day.
+				const state = {
+					tracesAggregateRows: [
+						...Arr.flatMap(["01", "02"], (day) =>
+							Arr.map(hours, (hour) => at(day, hour, "checkout")),
+						),
+						at("01", "00", "payments"),
+						at("02", "23", "payments"),
+					],
+				}
 
-	it.effect("previews the end of a silent group's incident after 24 hours without data", () => {
-		const testDb = freshDb()
-		const at = (day: string, hour: string, groupName: string) =>
-			tracesRow({
-				bucket: `2026-01-${day} ${hour}:00:00`,
-				groupName,
-				count: 200,
-				errorRate: 0.5,
-				estimatedSpanCount: 200,
-			})
-		const hours = Arr.map(Arr.range(0, 23), (hour) => Str.padStart(2, "0")(String(hour)))
-		// Checkout reports every hour of both days. Payments reports once, at midnight, and
-		// again in the last hour of the second day.
-		const state = {
-			tracesAggregateRows: [
-				...Arr.flatMap(["01", "02"], (day) => Arr.map(hours, (hour) => at(day, hour, "checkout"))),
-				at("01", "00", "payments"),
-				at("02", "23", "payments"),
-			],
-		}
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const request = decodePreviewRequest({
+						rule: {
+							name: "Grouped absent preview, two days",
+							severity: "warning",
+							signalType: "error_rate",
+							groupBy: ["service.name"],
+							comparator: "gt",
+							threshold: 5,
+							windowMinutes: 60,
+							consecutiveBreachesRequired: 2,
+							alertOnNoData: true,
+							destinationIds: [],
+						},
+						startTime: "2026-01-01T00:00:00.000Z",
+						endTime: "2026-01-03T00:00:00.000Z",
+					})
 
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const request = decodePreviewRequest({
-				rule: {
-					name: "Grouped absent preview, two days",
-					severity: "warning",
-					signalType: "error_rate",
-					groupBy: ["service.name"],
-					comparator: "gt",
-					threshold: 5,
-					windowMinutes: 60,
-					consecutiveBreachesRequired: 2,
-					alertOnNoData: true,
-					destinationIds: [],
-				},
-				startTime: "2026-01-01T00:00:00.000Z",
-				endTime: "2026-01-03T00:00:00.000Z",
-			})
-
-			const preview = yield* alerts.previewRule(
-				asOrgId("org_preview_grouped_expired"),
-				adminGrants,
-				request,
-			)
-			const ofPayments = Arr.filter(preview.series, (series) => series.groupKey === "payments")
-			const points = Arr.flatMap(ofPayments, (series) => series.points)
-			const payments = Arr.map(points, (point) => point.status)
-			// Seen at 00:00, then 24 hours of windows without it are breaches. From 01:00 the next
-			// day the rule no longer expects it, until it reports again in the last window.
-			assert.deepStrictEqual(payments, [
-				"healthy",
-				...Arr.replicate("breached" as const, 24),
-				...Arr.replicate("skipped" as const, 22),
-				"healthy",
-			])
-			assert.deepStrictEqual(
-				Arr.map(preview.wouldFire, (span) => [span.groupKey, span.start, span.end]),
-				[["payments", "2026-01-01T01:00:00.000Z", "2026-01-02T01:00:00.000Z"]],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
-	})
+					const preview = yield* alerts.previewRule(
+						asOrgId("org_preview_grouped_expired"),
+						adminGrants,
+						request,
+					)
+					const ofPayments = Arr.filter(preview.series, (series) => series.groupKey === "payments")
+					const points = Arr.flatMap(ofPayments, (series) => series.points)
+					const payments = Arr.map(points, (point) => point.status)
+					// Seen at 00:00, then 24 hours of windows without it are breaches. From 01:00 the next
+					// day the rule no longer expects it, until it reports again in the last window.
+					assert.deepStrictEqual(payments, [
+						"healthy",
+						...Arr.replicate("breached" as const, 24),
+						...Arr.replicate("skipped" as const, 22),
+						"healthy",
+					])
+					assert.deepStrictEqual(
+						Arr.map(preview.wouldFire, (span) => [span.groupKey, span.start, span.end]),
+						[["payments", "2026-01-01T01:00:00.000Z", "2026-01-02T01:00:00.000Z"]],
+					)
+				}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+			}
+		}),
+	)
 
 	it.effect("dedupes rule destinations and environments, preserving order", () => {
 		const testDb = freshDb()

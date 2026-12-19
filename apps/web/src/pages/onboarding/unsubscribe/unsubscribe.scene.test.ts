@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { UnsubscribeEmail, UnsubscribeMessage } from "./messages"
 import { UnsubscribePageNoDeps } from "./UnsubscribePage"
 
@@ -18,60 +18,55 @@ const clicked = (token: string) =>
 		return s
 	})
 
-describe("unsubscribe", () => {
-	it("a click sends the token, shows the loading button, then the done card", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* clicked("digest.abc")
-					s.expect(unsubscribeButton)
-						.toHaveAttribute("data-loading", "")
-						.resolve(UnsubscribeEmail, UnsubscribeMessage.SucceededUnsubscribe())
-						.expect(Locator.text("You're unsubscribed"))
-						.toExist()
-						.expect(HtmlLocator.role("link", { name: "Notification settings" }))
-						.toHaveAttribute("href", "/account?tab=email-preferences")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("unsubscribe", async () => {
+	// a click sends the token, shows the loading button, then the done card
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* clicked("digest.abc")
+				s.expect(unsubscribeButton)
+					.toHaveAttribute("data-loading", "")
+					.resolve(UnsubscribeEmail, UnsubscribeMessage.SucceededUnsubscribe())
+					.expect(Locator.text("You're unsubscribed"))
+					.toExist()
+					.expect(HtmlLocator.role("link", { name: "Notification settings" }))
+					.toHaveAttribute("href", "/account?tab=email-preferences")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an invalid token says to use the email's link; another failure says try again", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* clicked("digest.abc")
-					s.resolve(
-						UnsubscribeEmail,
-						UnsubscribeMessage.FailedUnsubscribe({ isInvalidToken: true }),
+	// an invalid token says to use the email's link; another failure says try again
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* clicked("digest.abc")
+				s.resolve(UnsubscribeEmail, UnsubscribeMessage.FailedUnsubscribe({ isInvalidToken: true }))
+					.expect(
+						Locator.text("This unsubscribe link is invalid. Use the link from the email itself."),
 					)
-						.expect(
-							Locator.text(
-								"This unsubscribe link is invalid. Use the link from the email itself.",
-							),
-						)
-						.toExist()
-						.click(unsubscribeButton)
-						.expectExact(UnsubscribeEmail)
-						.resolve(
-							UnsubscribeEmail,
-							UnsubscribeMessage.FailedUnsubscribe({ isInvalidToken: false }),
-						)
-						.expect(Locator.text("Couldn't unsubscribe this address. Try again."))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+					.toExist()
+					.click(unsubscribeButton)
+					.expectExact(UnsubscribeEmail)
+					.resolve(
+						UnsubscribeEmail,
+						UnsubscribeMessage.FailedUnsubscribe({ isInvalidToken: false }),
+					)
+					.expect(Locator.text("Couldn't unsubscribe this address. Try again."))
+					.toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a link with no token offers no button", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(UnsubscribePageNoDeps, { token: null })
-					s.expect(Locator.text("Invalid unsubscribe link"))
-						.toExist()
-						.expect(unsubscribeButton)
-						.toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a link with no token offers no button
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(UnsubscribePageNoDeps, { token: null })
+				s.expect(Locator.text("Invalid unsubscribe link"))
+					.toExist()
+					.expect(unsubscribeButton)
+					.toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

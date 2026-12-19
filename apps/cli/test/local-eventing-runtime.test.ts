@@ -269,127 +269,129 @@ describe("LocalEventingRuntime", () => {
 		}))
 
 	it("normalizes typed generic OTLP fields while preserving the existing warehouse encoding", () => {
-		const [signal] = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-07T20:00:00Z"))
-		strictEqual(signal?.occurrenceId, "01K20EXAMPLERECORD42")
-		strictEqual(signal?.identityQuality, "source")
-		strictEqual(signal?.source, "https://events.example.test")
-		deepStrictEqual(signal?.fields.get("attribute:example.record.sequence"), {
-			type: "int64",
-			value: "42",
-		})
-		const batches = encodeLogs(exampleRecordObserved)
-		strictEqual(batches.length, 1)
-		strictEqual(batches[0]?.rowCount, 1)
-		strictEqual(JSON.parse(batches[0].ndjson).log_attributes["example.record.sequence"], "42")
-	})
-
-	it("uses the first nonblank occurrence alias and derives identity when every alias is blank", () => {
-		const aliased = structuredClone(exampleRecordObserved)
-		const aliasedRecord = firstLogRecord(aliased)
-		aliasedRecord.attributes = [
-			attr("event.id", { stringValue: "   " }),
-			attr("cloudevents.id", { stringValue: " cloud-event-42 " }),
-			...Arr.filter(
-				aliasedRecord.attributes,
-				({ key }) => !["event.id", "cloudevents.id"].includes(key),
-			),
-		]
-		const [aliasedSignal] = run(normalizeOtlpLogs(aliased, "2026-08-07T20:00:00Z"))
-		strictEqual(aliasedSignal?.occurrenceId, "cloud-event-42")
-		strictEqual(aliasedSignal?.identityQuality, "source")
-
-		const derivedA = structuredClone(aliased)
-		const derivedARecord = firstLogRecord(derivedA)
-		derivedARecord.attributes = Arr.map(derivedARecord.attributes, (entry) =>
-			["event.id", "cloudevents.id"].includes(entry.key)
-				? attr(entry.key, { stringValue: entry.key === "event.id" ? "" : " \t " })
-				: entry,
-		)
-		const derivedB = structuredClone(derivedA)
-		firstLogRecord(derivedB).body = { stringValue: "A different record occurrence" }
-		const [signalA] = run(normalizeOtlpLogs(derivedA, "2026-08-07T20:00:00Z"))
-		const [signalB] = run(normalizeOtlpLogs(derivedB, "2026-08-07T20:00:00Z"))
-		strictEqual(signalA?.identityQuality, "derived")
-		strictEqual(signalB?.identityQuality, "derived")
-		strictEqual(
-			signalA?.occurrenceId !== undefined &&
-				signalA.occurrenceId !== null &&
-				Str.startsWith("derived:sha256:")(signalA.occurrenceId),
-			true,
-		)
-		strictEqual(signalA?.occurrenceId === signalB?.occurrenceId, false)
-	})
-
-	it("keeps projectable retries byte-identical and skips timestamp-less durable logs", () => {
-		const first = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-07T20:00:00Z"))
-		const retry = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-08T20:00:00Z"))
-		deepStrictEqual(first, retry)
-
-		const timestampLess = structuredClone(exampleRecordObserved)
-		const timestampLessRecord = firstLogRecord(timestampLess) as {
-			timeUnixNano?: string
-			observedTimeUnixNano?: string
+		{
+			const [signal] = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-07T20:00:00Z"))
+			strictEqual(signal?.occurrenceId, "01K20EXAMPLERECORD42")
+			strictEqual(signal?.identityQuality, "source")
+			strictEqual(signal?.source, "https://events.example.test")
+			deepStrictEqual(signal?.fields.get("attribute:example.record.sequence"), {
+				type: "int64",
+				value: "42",
+			})
+			const batches = encodeLogs(exampleRecordObserved)
+			strictEqual(batches.length, 1)
+			strictEqual(batches[0]?.rowCount, 1)
+			strictEqual(JSON.parse(batches[0].ndjson).log_attributes["example.record.sequence"], "42")
 		}
-		delete timestampLessRecord.timeUnixNano
-		delete timestampLessRecord.observedTimeUnixNano
-		deepStrictEqual(run(normalizeOtlpLogs(timestampLess, "2026-08-07T20:00:00Z")), [])
-		deepStrictEqual(
-			run(normalizeOtlpLogsWithDiagnostics(timestampLess, "2026-08-07T20:00:00Z"))
-				.unprojectedIdentities,
-			[
-				{
-					sourceKind: "otel.log",
-					source: "https://events.example.test",
-					tenantId: "local",
-					occurrenceId: "01K20EXAMPLERECORD42",
-					occurredAt: null,
-				},
-			],
-		)
-	})
+		{
+			// uses the first nonblank occurrence alias and derives identity when every alias is blank
+			const aliased = structuredClone(exampleRecordObserved)
+			const aliasedRecord = firstLogRecord(aliased)
+			aliasedRecord.attributes = [
+				attr("event.id", { stringValue: "   " }),
+				attr("cloudevents.id", { stringValue: " cloud-event-42 " }),
+				...Arr.filter(
+					aliasedRecord.attributes,
+					({ key }) => !["event.id", "cloudevents.id"].includes(key),
+				),
+			]
+			const [aliasedSignal] = run(normalizeOtlpLogs(aliased, "2026-08-07T20:00:00Z"))
+			strictEqual(aliasedSignal?.occurrenceId, "cloud-event-42")
+			strictEqual(aliasedSignal?.identityQuality, "source")
 
-	it("uses a locale-independent source-fingerprint field order", () => {
-		const [signal] = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-07T20:00:00Z"))
-		ok(signal !== undefined)
-		const fields = new Map(signal.fields)
-		fields.set("attribute:ä", { type: "string", value: "umlaut" })
-		fields.set("attribute:z", { type: "string", value: "ascii" })
-		const forward = { ...signal, fields }
-		const reverse = { ...signal, fields: new Map([...fields].reverse()) }
-		strictEqual(
-			Result.getOrThrow(sourceOccurrenceFingerprint(forward)),
-			Result.getOrThrow(sourceOccurrenceFingerprint(reverse)),
-		)
-		strictEqual(
-			Result.getOrThrow(sourceOccurrenceFingerprint(forward)),
-			"sha256:4ed4d210645f2df1959e5c56acb5b22140a01aa267fdf1fab8b62e56ea63e31e",
-		)
-	})
+			const derivedA = structuredClone(aliased)
+			const derivedARecord = firstLogRecord(derivedA)
+			derivedARecord.attributes = Arr.map(derivedARecord.attributes, (entry) =>
+				["event.id", "cloudevents.id"].includes(entry.key)
+					? attr(entry.key, { stringValue: entry.key === "event.id" ? "" : " \t " })
+					: entry,
+			)
+			const derivedB = structuredClone(derivedA)
+			firstLogRecord(derivedB).body = { stringValue: "A different record occurrence" }
+			const [signalA] = run(normalizeOtlpLogs(derivedA, "2026-08-07T20:00:00Z"))
+			const [signalB] = run(normalizeOtlpLogs(derivedB, "2026-08-07T20:00:00Z"))
+			strictEqual(signalA?.identityQuality, "derived")
+			strictEqual(signalB?.identityQuality, "derived")
+			strictEqual(
+				signalA?.occurrenceId !== undefined &&
+					signalA.occurrenceId !== null &&
+					Str.startsWith("derived:sha256:")(signalA.occurrenceId),
+				true,
+			)
+			strictEqual(signalA?.occurrenceId === signalB?.occurrenceId, false)
+		}
+		{
+			// keeps projectable retries byte-identical and skips timestamp-less durable logs
+			const first = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-07T20:00:00Z"))
+			const retry = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-08T20:00:00Z"))
+			deepStrictEqual(first, retry)
 
-	it("preserves __proto__ as ordinary OTLP data without prototype mutation", () => {
-		const request = structuredClone(exampleRecordObserved)
-		firstLogRecord(request).attributes.push(
-			attr("__proto__", {
-				kvlistValue: { values: [attr("nested", { stringValue: "top-level" })] },
-			}),
-			attr("safe", {
-				kvlistValue: { values: [attr("__proto__", { stringValue: "nested" })] },
-			}),
-		)
-		const [signal] = run(normalizeOtlpLogs(request, "2026-08-07T20:00:00Z"))
-		ok(signal !== undefined)
-		const record = (signal.data as { record: { attributes: Record<string, JsonValue> } }).record
-		ok(Rec.has(record.attributes, "__proto__"))
-		// Attribute maps are null-prototype on purpose, so a `__proto__` key stays data.
-		deepStrictEqual(
-			record.attributes["__proto__"],
-			Object.assign(Object.create(null), { nested: "top-level" }),
-		)
-		const safe = record.attributes.safe as Record<string, JsonValue>
-		ok(Rec.has(safe, "__proto__"))
-		strictEqual(safe["__proto__"], "nested")
-		const empty: Record<string, JsonValue> = {}
-		strictEqual(Rec.has(empty, "nested"), false)
+			const timestampLess = structuredClone(exampleRecordObserved)
+			const timestampLessRecord = firstLogRecord(timestampLess) as {
+				timeUnixNano?: string
+				observedTimeUnixNano?: string
+			}
+			delete timestampLessRecord.timeUnixNano
+			delete timestampLessRecord.observedTimeUnixNano
+			deepStrictEqual(run(normalizeOtlpLogs(timestampLess, "2026-08-07T20:00:00Z")), [])
+			deepStrictEqual(
+				run(normalizeOtlpLogsWithDiagnostics(timestampLess, "2026-08-07T20:00:00Z"))
+					.unprojectedIdentities,
+				[
+					{
+						sourceKind: "otel.log",
+						source: "https://events.example.test",
+						tenantId: "local",
+						occurrenceId: "01K20EXAMPLERECORD42",
+						occurredAt: null,
+					},
+				],
+			)
+		}
+		{
+			// uses a locale-independent source-fingerprint field order
+			const [signal] = run(normalizeOtlpLogs(exampleRecordObserved, "2026-08-07T20:00:00Z"))
+			ok(signal !== undefined)
+			const fields = new Map(signal.fields)
+			fields.set("attribute:ä", { type: "string", value: "umlaut" })
+			fields.set("attribute:z", { type: "string", value: "ascii" })
+			const forward = { ...signal, fields }
+			const reverse = { ...signal, fields: new Map([...fields].reverse()) }
+			strictEqual(
+				Result.getOrThrow(sourceOccurrenceFingerprint(forward)),
+				Result.getOrThrow(sourceOccurrenceFingerprint(reverse)),
+			)
+			strictEqual(
+				Result.getOrThrow(sourceOccurrenceFingerprint(forward)),
+				"sha256:4ed4d210645f2df1959e5c56acb5b22140a01aa267fdf1fab8b62e56ea63e31e",
+			)
+		}
+		{
+			// preserves __proto__ as ordinary OTLP data without prototype mutation
+			const request = structuredClone(exampleRecordObserved)
+			firstLogRecord(request).attributes.push(
+				attr("__proto__", {
+					kvlistValue: { values: [attr("nested", { stringValue: "top-level" })] },
+				}),
+				attr("safe", {
+					kvlistValue: { values: [attr("__proto__", { stringValue: "nested" })] },
+				}),
+			)
+			const [signal] = run(normalizeOtlpLogs(request, "2026-08-07T20:00:00Z"))
+			ok(signal !== undefined)
+			const record = (signal.data as { record: { attributes: Record<string, JsonValue> } }).record
+			ok(Rec.has(record.attributes, "__proto__"))
+			// Attribute maps are null-prototype on purpose, so a `__proto__` key stays data.
+			deepStrictEqual(
+				record.attributes["__proto__"],
+				Object.assign(Object.create(null), { nested: "top-level" }),
+			)
+			const safe = record.attributes.safe as Record<string, JsonValue>
+			ok(Rec.has(safe, "__proto__"))
+			strictEqual(safe["__proto__"], "nested")
+			const empty: Record<string, JsonValue> = {}
+			strictEqual(Rec.has(empty, "nested"), false)
+		}
 	})
 
 	it("catalogs only the scalar body field that the OTLP adapter can populate", async () =>

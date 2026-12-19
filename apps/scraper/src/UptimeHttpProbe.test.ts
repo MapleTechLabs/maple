@@ -36,51 +36,52 @@ const probeWith = (
 describe("UptimeHttpProbe", () => {
 	it.effect("a 200 is up, sent at the pinned address with traceparent and user-agent", () =>
 		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* probeWith(recorded, () => new Response("ok", { status: 200 }), {
-				headers: { "X-Probe": "1" },
-			})
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const outcome = yield* probeWith(recorded, () => new Response("ok", { status: 200 }), {
+					headers: { "X-Probe": "1" },
+				})
 
-			assert.deepStrictEqual(
-				{ ok: outcome.ok, statusCode: outcome.statusCode, error: outcome.error },
-				{ ok: true, statusCode: 200, error: null },
-			)
-			const [request] = recorded
-			assert.strictEqual(request?.url, "https://93.184.216.34/checkout/health")
-			assert.strictEqual(request?.headers.host, "api.example.com")
-			assert.strictEqual(request?.headers.traceparent, `00-${TRACE.traceId}-${TRACE.spanId}-01`)
-			assert.strictEqual(request?.headers["user-agent"], UPTIME_USER_AGENT)
-			assert.strictEqual(request?.headers["x-probe"], "1")
-		}).pipe(Effect.provide(ProbeLive)),
-	)
+				assert.deepStrictEqual(
+					{ ok: outcome.ok, statusCode: outcome.statusCode, error: outcome.error },
+					{ ok: true, statusCode: 200, error: null },
+				)
+				const [request] = recorded
+				assert.strictEqual(request?.url, "https://93.184.216.34/checkout/health")
+				assert.strictEqual(request?.headers.host, "api.example.com")
+				assert.strictEqual(request?.headers.traceparent, `00-${TRACE.traceId}-${TRACE.spanId}-01`)
+				assert.strictEqual(request?.headers["user-agent"], UPTIME_USER_AGENT)
+				assert.strictEqual(request?.headers["x-probe"], "1")
+			}).pipe(Effect.provide(ProbeLive))
 
-	it.effect("a body past the read budget settles only a contains found in the prefix", () =>
-		Effect.gen(function* () {
-			// "ok" up front, "error" only past 64 KB.
-			const respond = () => new Response(`ok ${Str.repeat(70 * 1024)("x")} error`, { status: 200 })
-			const check = (assertion: Record<string, unknown>) =>
-				probeWith([], respond, { assertions: [assertion] })
-			const found = yield* check({ _tag: "body", op: "contains", value: "ok" })
-			const absent = yield* check({ _tag: "body", op: "not_contains", value: "error" })
-			const tail = yield* check({ _tag: "body", op: "contains", value: "error" })
-			assert.isTrue(found.ok)
-			const down = yield* probeWith(
-				[],
-				() => new Response(`${Str.repeat(70 * 1024)("x")} error`, { status: 503 }),
-				{ assertions: [{ _tag: "body", op: "not_contains", value: "error" }] },
-			)
-			// A definite status failure is reported over the unread body.
-			assert.strictEqual(down.error, "Status 503, expected 2xx")
-			assert.deepStrictEqual(
-				[absent.ok, absent.error, tail.ok, tail.error],
-				[
-					false,
-					"Response body is over 64 KB, more than body checks read",
-					false,
-					"Response body is over 64 KB, more than body checks read",
-				],
-			)
-		}).pipe(Effect.provide(ProbeLive)),
+			// a body past the read budget settles only a contains found in the prefix
+			yield* Effect.gen(function* () {
+				// "ok" up front, "error" only past 64 KB.
+				const respond = () => new Response(`ok ${Str.repeat(70 * 1024)("x")} error`, { status: 200 })
+				const check = (assertion: Record<string, unknown>) =>
+					probeWith([], respond, { assertions: [assertion] })
+				const found = yield* check({ _tag: "body", op: "contains", value: "ok" })
+				const absent = yield* check({ _tag: "body", op: "not_contains", value: "error" })
+				const tail = yield* check({ _tag: "body", op: "contains", value: "error" })
+				assert.isTrue(found.ok)
+				const down = yield* probeWith(
+					[],
+					() => new Response(`${Str.repeat(70 * 1024)("x")} error`, { status: 503 }),
+					{ assertions: [{ _tag: "body", op: "not_contains", value: "error" }] },
+				)
+				// A definite status failure is reported over the unread body.
+				assert.strictEqual(down.error, "Status 503, expected 2xx")
+				assert.deepStrictEqual(
+					[absent.ok, absent.error, tail.ok, tail.error],
+					[
+						false,
+						"Response body is over 64 KB, more than body checks read",
+						false,
+						"Response body is over 64 KB, more than body checks read",
+					],
+				)
+			}).pipe(Effect.provide(ProbeLive))
+		}),
 	)
 
 	it.effect("times out after the configured timeout with one sentence", () =>
@@ -99,88 +100,87 @@ describe("UptimeHttpProbe", () => {
 
 	it.effect("re-validates each redirect hop and refuses one that resolves privately", () =>
 		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* probeWith(recorded, () =>
-				recorded.length === 1
-					? new Response(null, {
-							status: 302,
-							headers: { location: "https://rebind.example.com/" },
-						})
-					: new Response("internal", { status: 200 }),
-			)
-			assert.strictEqual(outcome.errorType, "ssrf_refused")
-			assert.isFalse(outcome.ok)
-			assert.include(outcome.error ?? "", "rebind.example.com")
-			// The private hop was never dialled.
-			assert.lengthOf(recorded, 1)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("sends no configured header or body across origins on a redirect", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* probeWith(
-				recorded,
-				() =>
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const outcome = yield* probeWith(recorded, () =>
 					recorded.length === 1
 						? new Response(null, {
 								status: 302,
-								headers: { location: "https://moved.example.org/h" },
+								headers: { location: "https://rebind.example.com/" },
 							})
-						: new Response("ok", { status: 200 }),
-				{
-					method: "POST",
-					body: '{"secret":true}',
-					headers: { Authorization: "Bearer probe-secret", "X-Api-Key": "key-secret" },
-				},
-			)
-			assert.isTrue(outcome.ok)
-			const hop = recorded[1]
-			assert.strictEqual(hop?.url, "https://93.184.216.35/h")
-			assert.strictEqual(hop?.method, "GET")
-			assert.isNull(hop?.body ?? null)
-			assert.isUndefined(hop?.headers.authorization)
-			assert.isUndefined(hop?.headers["x-api-key"])
-			// The probe's own headers survive, so the destination's spans still join the check's trace.
-			assert.strictEqual(hop?.headers.traceparent, `00-${TRACE.traceId}-${TRACE.spanId}-01`)
-			assert.strictEqual(hop?.headers["user-agent"], UPTIME_USER_AGENT)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
+						: new Response("internal", { status: 200 }),
+				)
+				assert.strictEqual(outcome.errorType, "ssrf_refused")
+				assert.isFalse(outcome.ok)
+				assert.include(outcome.error ?? "", "rebind.example.com")
+				// The private hop was never dialled.
+				assert.lengthOf(recorded, 1)
+			}).pipe(Effect.provide(ProbeLive))
 
-	it.effect("keeps method, body and headers on a same-origin 307", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			yield* probeWith(
-				recorded,
-				() =>
-					recorded.length === 1
-						? new Response(null, { status: 307, headers: { location: "/v2/health" } })
-						: new Response("ok", { status: 200 }),
-				{ method: "POST", body: "ping", headers: { "X-Api-Key": "key-secret" } },
-			)
-			const hop = recorded[1]
-			assert.strictEqual(hop?.method, "POST")
-			assert.strictEqual(hop?.body, "ping")
-			assert.strictEqual(hop?.headers["x-api-key"], "key-secret")
-		}).pipe(Effect.provide(ProbeLive)),
-	)
+			// sends no configured header or body across origins on a redirect
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const outcome = yield* probeWith(
+					recorded,
+					() =>
+						recorded.length === 1
+							? new Response(null, {
+									status: 302,
+									headers: { location: "https://moved.example.org/h" },
+								})
+							: new Response("ok", { status: 200 }),
+					{
+						method: "POST",
+						body: '{"secret":true}',
+						headers: { Authorization: "Bearer probe-secret", "X-Api-Key": "key-secret" },
+					},
+				)
+				assert.isTrue(outcome.ok)
+				const hop = recorded[1]
+				assert.strictEqual(hop?.url, "https://93.184.216.35/h")
+				assert.strictEqual(hop?.method, "GET")
+				assert.isNull(hop?.body ?? null)
+				assert.isUndefined(hop?.headers.authorization)
+				assert.isUndefined(hop?.headers["x-api-key"])
+				// The probe's own headers survive, so the destination's spans still join the check's trace.
+				assert.strictEqual(hop?.headers.traceparent, `00-${TRACE.traceId}-${TRACE.spanId}-01`)
+				assert.strictEqual(hop?.headers["user-agent"], UPTIME_USER_AGENT)
+			}).pipe(Effect.provide(ProbeLive))
 
-	it.effect("names the host it could not resolve, and refuses a private literal without a request", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const missing = yield* probeWith(recorded, () => new Response("", { status: 200 }), {
-				url: "https://gone.example.net/",
-			})
-			assert.deepStrictEqual(
-				{ error: missing.error, type: missing.errorType },
-				{ error: "Couldn't resolve gone.example.net", type: "dns" },
-			)
-			const local = yield* probeWith(recorded, () => new Response("", { status: 200 }), {
-				url: "http://127.0.0.1:8080/",
-			})
-			assert.strictEqual(local.errorType, "ssrf_refused")
-			assert.lengthOf(recorded, 0)
-		}).pipe(Effect.provide(ProbeLive)),
+			// keeps method, body and headers on a same-origin 307
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				yield* probeWith(
+					recorded,
+					() =>
+						recorded.length === 1
+							? new Response(null, { status: 307, headers: { location: "/v2/health" } })
+							: new Response("ok", { status: 200 }),
+					{ method: "POST", body: "ping", headers: { "X-Api-Key": "key-secret" } },
+				)
+				const hop = recorded[1]
+				assert.strictEqual(hop?.method, "POST")
+				assert.strictEqual(hop?.body, "ping")
+				assert.strictEqual(hop?.headers["x-api-key"], "key-secret")
+			}).pipe(Effect.provide(ProbeLive))
+
+			// names the host it could not resolve, and refuses a private literal without a request
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const missing = yield* probeWith(recorded, () => new Response("", { status: 200 }), {
+					url: "https://gone.example.net/",
+				})
+				assert.deepStrictEqual(
+					{ error: missing.error, type: missing.errorType },
+					{ error: "Couldn't resolve gone.example.net", type: "dns" },
+				)
+				const local = yield* probeWith(recorded, () => new Response("", { status: 200 }), {
+					url: "http://127.0.0.1:8080/",
+				})
+				assert.strictEqual(local.errorType, "ssrf_refused")
+				assert.lengthOf(recorded, 0)
+			}).pipe(Effect.provide(ProbeLive))
+		}),
 	)
 
 	it.effect("keeps the configured host's certificate, not a redirect target's", () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { renderTemplate, type TemplateContext } from "./renderer"
 
 const ctx: TemplateContext = {
@@ -9,14 +9,12 @@ const ctx: TemplateContext = {
 	window: "5m",
 }
 
-describe("renderTemplate", () => {
-	it("never throws on a malformed template — leaves it as literal text", () => {
-		const broken = "hello {{ rule.name "
-		expect(() => renderTemplate(broken, ctx)).not.toThrow()
-		expect(renderTemplate(broken, ctx).text).toBe("hello {{ rule.name ")
-	})
+it("renderTemplate", () => {
+	// never throws on a malformed template — leaves it as literal text
+	const broken = "hello {{ rule.name "
+	expect(() => renderTemplate(broken, ctx)).not.toThrow()
+	expect(renderTemplate(broken, ctx).text).toBe("hello {{ rule.name ")
 
-	it("tolerates whitespace inside the braces", () => {
-		expect(renderTemplate("{{rule.name}} {{   severity   }}", ctx).text).toBe("Checkout errors critical")
-	})
+	// tolerates whitespace inside the braces
+	expect.soft(renderTemplate("{{rule.name}} {{   severity   }}", ctx).text).toBe("Checkout errors critical")
 })

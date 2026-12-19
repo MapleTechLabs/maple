@@ -30,41 +30,41 @@ const scopeLines = (s: { all: (locator: Locator.Locator) => ReadonlyArray<Locato
 		Str.startsWith("scope:"),
 	)
 
-describe("log sheet instrumentation scope", () => {
-	it("shows the scope and its version", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({
-							...FIXTURE_ERROR_LOG,
-							scopeName: "checkout.payments",
-							scopeVersion: "2.3.1",
-						}),
-					)
-					expect(scopeLines(s)).toEqual(["scope:checkout.payments 2.3.1"])
-				}),
-			),
-		).resolves.toBeUndefined())
+it("log sheet instrumentation scope", async () => {
+	// shows the scope and its version
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					LogSheet,
+					propsOf({
+						...FIXTURE_ERROR_LOG,
+						scopeName: "checkout.payments",
+						scopeVersion: "2.3.1",
+					}),
+				)
+				expect(scopeLines(s)).toEqual(["scope:checkout.payments 2.3.1"])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("shows the scope alone when it carries no version, and no line when the log names none", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const named = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "checkout.payments", scopeVersion: "" }),
-					)
-					expect(scopeLines(named)).toEqual(["scope:checkout.payments"])
-					const unnamed = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "", scopeVersion: "" }),
-					)
-					expect(scopeLines(unnamed)).toEqual([])
-				}),
-			),
-		).resolves.toBeUndefined())
+	// shows the scope alone when it carries no version, and no line when the log names none
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const named = yield* HtmlScene.make(
+					LogSheet,
+					propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "checkout.payments", scopeVersion: "" }),
+				)
+				expect(scopeLines(named)).toEqual(["scope:checkout.payments"])
+				const unnamed = yield* HtmlScene.make(
+					LogSheet,
+					propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "", scopeVersion: "" }),
+				)
+				expect(scopeLines(unnamed)).toEqual([])
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const text = Locator.text

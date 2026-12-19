@@ -7,28 +7,23 @@ const meta = {
 	imagePath: "/share/og/abc.def.png",
 }
 
-describe("shareTokenFromPath", () => {
-	it("reads the token out of a share path", () => {
-		expect(shareTokenFromPath("/share/mshare_abc123")).toBe("mshare_abc123")
-	})
+it("shareTokenFromPath", () => {
+	// reads the token out of a share path
+	expect.soft(shareTokenFromPath("/share/mshare_abc123")).toBe("mshare_abc123")
 
-	it("stops at the first segment, so a suffixed path cannot smuggle one in", () => {
-		expect(shareTokenFromPath("/share/mshare_abc123/extra")).toBe("mshare_abc123")
-	})
+	// stops at the first segment, so a suffixed path cannot smuggle one in
+	expect.soft(shareTokenFromPath("/share/mshare_abc123/extra")).toBe("mshare_abc123")
 
-	it("never treats an image id as a token", () => {
-		expect(shareTokenFromPath("/share/og/abc.def.png")).toBeUndefined()
-	})
+	// never treats an image id as a token
+	expect.soft(shareTokenFromPath("/share/og/abc.def.png")).toBeUndefined()
 
-	it("ignores everything that is not a share link", () => {
-		expect(shareTokenFromPath("/dashboards/d1")).toBeUndefined()
-		expect(shareTokenFromPath("/share/")).toBeUndefined()
-		expect(shareTokenFromPath("/")).toBeUndefined()
-	})
+	// ignores everything that is not a share link
+	expect.soft(shareTokenFromPath("/dashboards/d1")).toBeUndefined()
+	expect.soft(shareTokenFromPath("/share/")).toBeUndefined()
+	expect.soft(shareTokenFromPath("/")).toBeUndefined()
 
-	it("treats a token that will not decode as no token, not a thrown error", () => {
-		expect(shareTokenFromPath("/share/%")).toBeUndefined()
-	})
+	// treats a token that will not decode as no token, not a thrown error
+	expect.soft(shareTokenFromPath("/share/%")).toBeUndefined()
 })
 
 describe("ogMetaAdditions", () => {

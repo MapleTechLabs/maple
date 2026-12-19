@@ -80,98 +80,95 @@ const table = HtmlLocator.role("table", { name: "Smart Alerts decisions" })
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
-describe("smart alerts", () => {
-	it("says why nothing is stored while the worker waits, warms up or scores a quiet org", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const waiting = yield* entered()
-					given(waiting, SHADOW_WAITING, [])
-					waiting.expect(Locator.text("Waiting for first report")).toExist()
-					waiting
-						.expect(Locator.text("The worker has not reported for this organization yet."))
-						.toExist()
-					waiting.expect(table).toHaveCount(0)
+it("smart alerts", async () => {
+	// says why nothing is stored while the worker waits, warms up or scores a quiet org
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const waiting = yield* entered()
+				given(waiting, SHADOW_WAITING, [])
+				waiting.expect(Locator.text("Waiting for first report")).toExist()
+				waiting
+					.expect(Locator.text("The worker has not reported for this organization yet."))
+					.toExist()
+				waiting.expect(table).toHaveCount(0)
 
-					const warming = yield* entered()
-					given(warming, SHADOW_WARMING_UP, [])
-					warming.expect(Locator.text("Warming up")).toExist()
-					warming.expect(Locator.text("84 of 120 minutes")).toExist()
-					warming.expect(HtmlLocator.role("meter", { name: "Calibration" })).toExist()
-					warming
-						.expect(Locator.text("Decisions start after 120 minutes of calibration."))
-						.toExist()
+				const warming = yield* entered()
+				given(warming, SHADOW_WARMING_UP, [])
+				warming.expect(Locator.text("Warming up")).toExist()
+				warming.expect(Locator.text("84 of 120 minutes")).toExist()
+				warming.expect(HtmlLocator.role("meter", { name: "Calibration" })).toExist()
+				warming.expect(Locator.text("Decisions start after 120 minutes of calibration.")).toExist()
 
-					const quiet = yield* entered()
-					given(quiet, shadowScoring([]), [])
-					quiet.expect(Locator.text("No decisions yet")).toExist()
-					quiet.expect(Locator.text("A quiet service produces none.")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+				const quiet = yield* entered()
+				given(quiet, shadowScoring([]), [])
+				quiet.expect(Locator.text("No decisions yet")).toExist()
+				quiet.expect(Locator.text("A quiet service produces none.")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a later page that failed stops the list there, even when the page after it was read", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const after = "off_50"
-					const s = yield* entered(
-						{},
-						{ more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR, after] } },
-					)
-					given(s, shadowScoring(ALL), ROWS, SMART_ALERTS_NEXT_CURSOR)
-					s.loadFailed("pages", pageArgs(null, SMART_ALERTS_NEXT_CURSOR), DOWN)
-					s.loaded("pages", pageArgs(null, after), decisionPage(SMART_ALERTS_OLDER_ROWS, "off_75"))
-					// Page three's rows would sit under page one's with page two's missing between them.
-					s.expect(HtmlLocator.role("row")).toHaveCount(ROWS.length + 1)
-					s.expect(Locator.text("Couldn't load more decisions")).toExist()
-					s.expect(button("Load more")).toHaveCount(0)
-					s.click(button("Try again")).expectExact(RefreshSmartAlerts.make({}))
-					s.resolve(RefreshSmartAlerts, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a later page that failed stops the list there, even when the page after it was read
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const after = "off_50"
+				const s = yield* entered(
+					{},
+					{ more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR, after] } },
+				)
+				given(s, shadowScoring(ALL), ROWS, SMART_ALERTS_NEXT_CURSOR)
+				s.loadFailed("pages", pageArgs(null, SMART_ALERTS_NEXT_CURSOR), DOWN)
+				s.loaded("pages", pageArgs(null, after), decisionPage(SMART_ALERTS_OLDER_ROWS, "off_75"))
+				// Page three's rows would sit under page one's with page two's missing between them.
+				s.expect(HtmlLocator.role("row")).toHaveCount(ROWS.length + 1)
+				s.expect(Locator.text("Couldn't load more decisions")).toExist()
+				s.expect(button("Load more")).toHaveCount(0)
+				s.click(button("Try again")).expectExact(RefreshSmartAlerts.make({}))
+				s.resolve(RefreshSmartAlerts, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("entry reads the clock; a live tick reads again; a cursor is asked for once, under its filter", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(SmartAlertsPageNoDeps, smartAlertsFixtureProps(ORG))
-					s.expectExact(ReadSmartAlertsClock).resolve(
-						ReadSmartAlertsClock,
-						SmartAlertsMessage.ReadClock({ nowMs: SMART_ALERTS_NOW }),
-					)
-					s.keepPending("status").keepPending("pages")
-					s.keepPending("settings").keepPending("destinations")
-					s.send(SmartAlertsMessage.TickedLive({ nowMs: SMART_ALERTS_NOW + 60_000 })).expectExact(
-						RefreshSmartAlerts.make({}),
-					)
-					s.resolve(RefreshSmartAlerts, Component.noop)
-					expect(s.model.nowMs).toBe(SMART_ALERTS_NOW + 60_000)
-					s.send(
-						SmartAlertsMessage.ClickedLoadMore({ cursor: SMART_ALERTS_NEXT_CURSOR }),
-					).keepPending("pages")
-					s.send(SmartAlertsMessage.ClickedLoadMore({ cursor: SMART_ALERTS_NEXT_CURSOR }))
-					expect(s.model.more).toEqual({ decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR] })
+	// entry reads the clock; a live tick reads again; a cursor is asked for once, under its filter
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(SmartAlertsPageNoDeps, smartAlertsFixtureProps(ORG))
+				s.expectExact(ReadSmartAlertsClock).resolve(
+					ReadSmartAlertsClock,
+					SmartAlertsMessage.ReadClock({ nowMs: SMART_ALERTS_NOW }),
+				)
+				s.keepPending("status").keepPending("pages")
+				s.keepPending("settings").keepPending("destinations")
+				s.send(SmartAlertsMessage.TickedLive({ nowMs: SMART_ALERTS_NOW + 60_000 })).expectExact(
+					RefreshSmartAlerts.make({}),
+				)
+				s.resolve(RefreshSmartAlerts, Component.noop)
+				expect(s.model.nowMs).toBe(SMART_ALERTS_NOW + 60_000)
+				s.send(SmartAlertsMessage.ClickedLoadMore({ cursor: SMART_ALERTS_NEXT_CURSOR })).keepPending(
+					"pages",
+				)
+				s.send(SmartAlertsMessage.ClickedLoadMore({ cursor: SMART_ALERTS_NEXT_CURSOR }))
+				expect(s.model.more).toEqual({ decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR] })
 
-					// A cursor kept from the unfiltered list is not read under another filter.
-					const filtered = yield* Story.make(
-						seededSmartAlertsPage({
-							nowMs: SMART_ALERTS_NOW,
-							more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR] },
-						}),
-						smartAlertsFixtureProps(ORG, { decision: "held" }),
-					)
-					filtered.keepPending("status").keepPending("pages")
-					filtered.keepPending("settings").keepPending("destinations")
-					expect(
-						Option.getOrUndefined(
-							Arr.findFirst(filtered.queryInfo, (info) => info.name === "pages"),
-						)?.args,
-					).toEqual([pageArgs("held")])
-				}),
-			),
-		).resolves.toBeUndefined())
+				// A cursor kept from the unfiltered list is not read under another filter.
+				const filtered = yield* Story.make(
+					seededSmartAlertsPage({
+						nowMs: SMART_ALERTS_NOW,
+						more: { decision: null, cursors: [SMART_ALERTS_NEXT_CURSOR] },
+					}),
+					smartAlertsFixtureProps(ORG, { decision: "held" }),
+				)
+				filtered.keepPending("status").keepPending("pages")
+				filtered.keepPending("settings").keepPending("destinations")
+				expect(
+					Option.getOrUndefined(Arr.findFirst(filtered.queryInfo, (info) => info.name === "pages"))
+						?.args,
+				).toEqual([pageArgs("held")])
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const PAGERDUTY = smartAlertsDestination("PagerDuty Platform on-call")
@@ -210,8 +207,8 @@ const savedToast = toast("success", "Smart Alerts destinations saved")
 const NOTHING_SENT = Locator.text("No destination set. Decisions are recorded and nothing is sent.")
 
 describe("smart alerts destinations", () => {
-	it("add and remove, then Save sends both lists once and the form follows what was stored", () =>
-		expect(
+	it("add and remove, then Save sends both lists once and the form follows what was stored", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* configured()
@@ -237,10 +234,10 @@ describe("smart alerts destinations", () => {
 					s.expect(list("Warnings destinations")).toHaveText(/platform-oncall@acme\.dev/)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a viewer without alerts:manage reads the destinations and gets no control", () =>
-		expect(
+		// a viewer without alerts:manage reads the destinations and gets no control
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* configured({ grants: Policy.grantsOf(["org:analyst"]) })
@@ -278,10 +275,10 @@ describe("smart alerts destinations", () => {
 					engineer.expect(button("Stop sending pages to #incidents")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org with no destination links to where one is created; with none chosen it says nothing is sent", () =>
-		expect(
+		// an org with no destination links to where one is created; with none chosen it says nothing is sent
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const none = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS, destinations: [] })
@@ -303,7 +300,8 @@ describe("smart alerts destinations", () => {
 						.toHaveCount(0)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("a row at the limit offers no more, and a stored id the org no longer lists can be removed", () =>
 		expect(

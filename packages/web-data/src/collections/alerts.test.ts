@@ -76,14 +76,16 @@ const rule = (row: AlertRuleRow, states: Map<string, AlertRuleStateRow>) =>
 const incident = (row: AlertIncidentRow) => Option.getOrThrow(rowToAlertIncidentDocument(row))
 
 describe("rowToAlertRuleDocument", () => {
-	it.each([
-		["signal type", { signal_type: "a_future_signal" }],
-		["comparator", { comparator: "approx" }],
-		["missing tier list", { thresholds_json: null }],
-		["window", { window_minutes: 0 }],
-		["group by", { group_by: "not json" }],
-	])("drops a row with an unknown %s instead of throwing", (_field, patch) => {
-		assert.isTrue(Option.isNone(rowToAlertRuleDocument({ ...ruleRow, ...patch }, new Map())))
+	it("drops rows with unknown field values", () => {
+		for (const [_field, patch] of [
+			["signal type", { signal_type: "a_future_signal" }],
+			["comparator", { comparator: "approx" }],
+			["missing tier list", { thresholds_json: null }],
+			["window", { window_minutes: 0 }],
+			["group by", { group_by: "not json" }],
+		] as const) {
+			assert.isTrue(Option.isNone(rowToAlertRuleDocument({ ...ruleRow, ...patch }, new Map())))
+		}
 	})
 
 	it("keeps the readable rules when one is not", () => {
@@ -144,16 +146,18 @@ describe("rowToAlertIncidentDocument", () => {
 		)
 	})
 
-	it.each([
-		["severity", { severity: "page" }],
-		["peak severity", { peak_severity: "page" }],
-		["status", { status: "snoozed" }],
-		["comparator", { comparator: "approx" }],
-		["event type", { last_delivered_event_type: "escalate_again" }],
-		["hold reason", { hold_reason: "maintenance" }],
-		["timestamp", { first_triggered_at: "yesterday" }],
-	])("drops a row with an unknown %s instead of throwing", (_field, patch) => {
-		assert.isTrue(Option.isNone(rowToAlertIncidentDocument({ ...incidentRow, ...patch })))
+	it("drops rows with unknown field values", () => {
+		for (const [_field, patch] of [
+			["severity", { severity: "page" }],
+			["peak severity", { peak_severity: "page" }],
+			["status", { status: "snoozed" }],
+			["comparator", { comparator: "approx" }],
+			["event type", { last_delivered_event_type: "escalate_again" }],
+			["hold reason", { hold_reason: "maintenance" }],
+			["timestamp", { first_triggered_at: "yesterday" }],
+		] as const) {
+			assert.isTrue(Option.isNone(rowToAlertIncidentDocument({ ...incidentRow, ...patch })))
+		}
 	})
 })
 
@@ -178,38 +182,40 @@ describe("rowToAlertDestinationDocument", () => {
 	const toDocument = (row: AlertDestinationRow) => Option.getOrThrow(rowToAlertDestinationDocument(row))
 
 	it("maps a raw alert_destinations row and derives the public config", () => {
-		const doc = toDocument(base)
-		assert.strictEqual(doc.id, DEST_ID)
-		assert.strictEqual(doc.name, "Ops Telegram")
-		assert.strictEqual(doc.type, "telegram")
-		assert.strictEqual(doc.enabled, true)
-		assert.strictEqual(doc.summary, "Telegram chat -100123")
-		assert.strictEqual(doc.channelLabel, "-100123")
-		assert.strictEqual(doc.lastTestedAt, "2026-07-04T00:00:00.000Z")
-		assert.strictEqual(doc.lastTestError, null)
-		assert.strictEqual(doc.createdAt, "2026-06-01T00:00:00.000Z")
-	})
-
-	it("carries why Maple auto-disabled a destination", () => {
-		const doc = toDocument({
-			...base,
-			enabled: false,
-			disabled_at: "2026-07-05T00:00:00.000Z",
-			disabled_reason: "delivery failed with 404",
-		})
-		assert.strictEqual(doc.disabledAt, "2026-07-05T00:00:00.000Z")
-		assert.strictEqual(doc.disabledReason, "delivery failed with 404")
-	})
-
-	it("falls back to the server's invalid-config summary when config_json is unusable", () => {
-		const doc = toDocument({ ...base, config_json: { nope: true } })
-		assert.strictEqual(doc.summary, "Invalid destination config")
-		assert.strictEqual(doc.channelLabel, null)
-	})
-
-	it("leaves lastTestedAt null when the destination was never tested", () => {
-		const doc = toDocument({ ...base, last_tested_at: null })
-		assert.strictEqual(doc.lastTestedAt, null)
+		{
+			const doc = toDocument(base)
+			assert.strictEqual(doc.id, DEST_ID)
+			assert.strictEqual(doc.name, "Ops Telegram")
+			assert.strictEqual(doc.type, "telegram")
+			assert.strictEqual(doc.enabled, true)
+			assert.strictEqual(doc.summary, "Telegram chat -100123")
+			assert.strictEqual(doc.channelLabel, "-100123")
+			assert.strictEqual(doc.lastTestedAt, "2026-07-04T00:00:00.000Z")
+			assert.strictEqual(doc.lastTestError, null)
+			assert.strictEqual(doc.createdAt, "2026-06-01T00:00:00.000Z")
+		}
+		{
+			// carries why Maple auto-disabled a destination
+			const doc = toDocument({
+				...base,
+				enabled: false,
+				disabled_at: "2026-07-05T00:00:00.000Z",
+				disabled_reason: "delivery failed with 404",
+			})
+			assert.strictEqual(doc.disabledAt, "2026-07-05T00:00:00.000Z")
+			assert.strictEqual(doc.disabledReason, "delivery failed with 404")
+		}
+		{
+			// falls back to the server's invalid-config summary when config_json is unusable
+			const doc = toDocument({ ...base, config_json: { nope: true } })
+			assert.strictEqual(doc.summary, "Invalid destination config")
+			assert.strictEqual(doc.channelLabel, null)
+		}
+		{
+			// leaves lastTestedAt null when the destination was never tested
+			const doc = toDocument({ ...base, last_tested_at: null })
+			assert.strictEqual(doc.lastTestedAt, null)
+		}
 	})
 })
 
@@ -306,68 +312,72 @@ describe("v2 alert HTTP fallback row adapters", () => {
 	})
 
 	it("round-trips a V2AlertIncident through v2AlertIncidentToRow", () => {
-		const v2Incident = Schema.decodeSync(V2AlertIncident)({
-			id: encodePublicId(PublicIdPrefixes.alertIncident, INCIDENT_ID),
-			object: "alert_incident",
-			rule_id: encodePublicId(PublicIdPrefixes.alertRule, RULE_ID),
-			rule_name: "Checkout error rate",
-			group_key: "checkout",
-			signal_type: "error_rate",
-			severity: "critical",
-			peak_severity: "critical",
-			status: "open",
-			comparator: "gt",
-			threshold: 0.05,
-			threshold_upper: null,
-			first_triggered_at: "2026-07-04T00:00:00.000Z",
-			last_triggered_at: "2026-07-04T00:05:00.000Z",
-			resolved_at: null,
-			last_observed_value: 0.12,
-			last_sample_count: 200,
-			dedupe_key: "k1",
-			last_delivered_event_type: "trigger",
-			last_notified_at: "2026-07-04T00:00:05.000Z",
-			hold_reason: null,
-			held_since: null,
-			acknowledged_at: "2026-07-04T00:02:00.000Z",
-			acknowledged_by: { user_id: "user_1", name: "Dana Kim" },
-			acknowledged_via: "slack",
-			first_acknowledged_at: "2026-07-04T00:02:00.000Z",
-			error_issue_id: null,
-			escalation: null,
-			silence_id: null,
-			silenced_at: null,
-		})
+		{
+			const v2Incident = Schema.decodeSync(V2AlertIncident)({
+				id: encodePublicId(PublicIdPrefixes.alertIncident, INCIDENT_ID),
+				object: "alert_incident",
+				rule_id: encodePublicId(PublicIdPrefixes.alertRule, RULE_ID),
+				rule_name: "Checkout error rate",
+				group_key: "checkout",
+				signal_type: "error_rate",
+				severity: "critical",
+				peak_severity: "critical",
+				status: "open",
+				comparator: "gt",
+				threshold: 0.05,
+				threshold_upper: null,
+				first_triggered_at: "2026-07-04T00:00:00.000Z",
+				last_triggered_at: "2026-07-04T00:05:00.000Z",
+				resolved_at: null,
+				last_observed_value: 0.12,
+				last_sample_count: 200,
+				dedupe_key: "k1",
+				last_delivered_event_type: "trigger",
+				last_notified_at: "2026-07-04T00:00:05.000Z",
+				hold_reason: null,
+				held_since: null,
+				acknowledged_at: "2026-07-04T00:02:00.000Z",
+				acknowledged_by: { user_id: "user_1", name: "Dana Kim" },
+				acknowledged_via: "slack",
+				first_acknowledged_at: "2026-07-04T00:02:00.000Z",
+				error_issue_id: null,
+				escalation: null,
+				silence_id: null,
+				silenced_at: null,
+			})
 
-		const doc = incident(v2AlertIncidentToRow("org_1", v2Incident))
-		assert.strictEqual(doc.id, INCIDENT_ID)
-		assert.strictEqual(doc.ruleId, RULE_ID)
-		assert.strictEqual(doc.acknowledgedByName, "Dana Kim")
-		assert.strictEqual(doc.acknowledgedVia, "slack")
-		assert.strictEqual(doc.lastObservedValue, 0.12)
-	})
+			const doc = incident(v2AlertIncidentToRow("org_1", v2Incident))
+			assert.strictEqual(doc.id, INCIDENT_ID)
+			assert.strictEqual(doc.ruleId, RULE_ID)
+			assert.strictEqual(doc.acknowledgedByName, "Dana Kim")
+			assert.strictEqual(doc.acknowledgedVia, "slack")
+			assert.strictEqual(doc.lastObservedValue, 0.12)
+		}
+		{
+			// round-trips a V2AlertDestination through v2AlertDestinationToRow
+			const v2Dest = Schema.decodeSync(V2AlertDestination)({
+				id: encodePublicId(PublicIdPrefixes.alertDestination, DEST_ID),
+				object: "alert_destination",
+				name: "On-call PagerDuty",
+				type: "pagerduty",
+				enabled: true,
+				summary: "PagerDuty Events API v2",
+				channel_label: null,
+				member_user_ids: null,
+				last_tested_at: "2026-07-04T00:00:00.000Z",
+				last_test_error: null,
+				created_at: "2026-06-01T00:00:00.000Z",
+				updated_at: "2026-07-04T00:00:00.000Z",
+			})
 
-	it("round-trips a V2AlertDestination through v2AlertDestinationToRow", () => {
-		const v2Dest = Schema.decodeSync(V2AlertDestination)({
-			id: encodePublicId(PublicIdPrefixes.alertDestination, DEST_ID),
-			object: "alert_destination",
-			name: "On-call PagerDuty",
-			type: "pagerduty",
-			enabled: true,
-			summary: "PagerDuty Events API v2",
-			channel_label: null,
-			member_user_ids: null,
-			last_tested_at: "2026-07-04T00:00:00.000Z",
-			last_test_error: null,
-			created_at: "2026-06-01T00:00:00.000Z",
-			updated_at: "2026-07-04T00:00:00.000Z",
-		})
-
-		const doc = Option.getOrThrow(rowToAlertDestinationDocument(v2AlertDestinationToRow("org_1", v2Dest)))
-		assert.strictEqual(doc.id, DEST_ID)
-		assert.strictEqual(doc.name, "On-call PagerDuty")
-		assert.strictEqual(doc.type, "pagerduty")
-		assert.strictEqual(doc.summary, "PagerDuty Events API v2")
-		assert.strictEqual(doc.lastTestedAt, "2026-07-04T00:00:00.000Z")
+			const doc = Option.getOrThrow(
+				rowToAlertDestinationDocument(v2AlertDestinationToRow("org_1", v2Dest)),
+			)
+			assert.strictEqual(doc.id, DEST_ID)
+			assert.strictEqual(doc.name, "On-call PagerDuty")
+			assert.strictEqual(doc.type, "pagerduty")
+			assert.strictEqual(doc.summary, "PagerDuty Events API v2")
+			assert.strictEqual(doc.lastTestedAt, "2026-07-04T00:00:00.000Z")
+		}
 	})
 })

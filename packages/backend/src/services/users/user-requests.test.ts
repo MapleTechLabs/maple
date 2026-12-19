@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { RoleName } from "@maple/domain/http"
-import { afterEach, assert, describe, it } from "@effect/vitest"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { assert, describe, it } from "@effect/vitest"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Array as Arr, Effect, Layer, Option, Schema, String as Str } from "effect"
 import {
 	OrgId,
@@ -21,8 +21,7 @@ const asRole = Schema.decodeSync(RoleName)
 // The users pages' span and log reads: rollup slices first, a raw read only where they point, and
 // a cluster without `user_activity_hourly` (migration 0056) answering empty instead of failing.
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_user_requests")
 const USER = Schema.decodeSync(UserId)("user_member")
@@ -46,7 +45,7 @@ const missingRollup = new WarehouseConfigError({
 /** A warehouse answering by query context; without the rollup, any SQL naming it fails like BYO. */
 /** The warehouse double beside an empty database, which the issue lookups read. */
 const warehouse = (fixture: Fixture, ran: Ran, hasRollup = true) =>
-	Layer.merge(createTestDb(createdDbs).layer, warehouseStub(fixture, ran, hasRollup))
+	Layer.merge(freshDb().layer, warehouseStub(fixture, ran, hasRollup))
 
 const warehouseStub = (fixture: Fixture, ran: Ran, hasRollup: boolean) =>
 	Layer.succeed(
@@ -237,115 +236,107 @@ describe("a directory page over a large org", () => {
 
 	it.effect("aggregates only the users active after the newest rows' floor", () =>
 		Effect.gen(function* () {
-			const ran: Ran = []
-			const page = Arr.makeBy(3, (i) => listRow(`user_${i}`, ""))
-			const response = yield* list(
-				{ limit: 2 },
-				ran,
-				bounded([
-					["usersRecentFloor", [floor]],
-					["usersList", page],
-				]),
-			)
-			const lists = Arr.filter(ran, (query) => query.context === "usersList")
-			assert.strictEqual(lists.length, 1)
-			assert.include(lists[0]?.sql ?? "", "> '2026-11-01 23:40:00.000000000'")
-			assert.deepStrictEqual(
-				Arr.map(response.users, (user) => user.userId),
-				["user_0", "user_1"],
-			)
-			assert.strictEqual(response.next?.userId, "user_1")
-		}),
-	)
-
-	it.effect("widens once when the floor leaves the page short, and still offers the next page", () =>
-		Effect.gen(function* () {
-			const ran: Ran = []
-			const response = yield* list(
-				{ limit: 5 },
-				ran,
-				bounded([
-					["usersRecentFloor", [{ ...floor, rows: "200000" }]],
-					["usersList", [listRow("user_0", "")]],
-				]),
-			)
-			const floors = Arr.filter(ran, (query) => query.context === "usersRecentFloor")
-			assert.deepStrictEqual(
-				Arr.map(floors, (query) => Str.includes("LIMIT 200000")(query.sql)),
-				[false, true],
-			)
-			assert.strictEqual(Arr.filter(ran, (query) => query.context === "usersList").length, 2)
-			// More users rank below the floor, so the page carries a cursor though it is short.
-			assert.strictEqual(response.next?.userId, "user_0")
-		}),
-	)
-
-	it.effect("resumes just above the floor when no user ranks above it", () =>
-		Effect.gen(function* () {
-			const ran: Ran = []
-			const resume = "2026-11-01 23:40:00.000000001"
-			const response = yield* list(
-				{ limit: 5, hasErrors: true },
-				ran,
-				bounded([
-					["usersMatching", [{ users: "900000" }]],
-					["usersRecentFloor", [{ ...floor, resume, rows: "200000" }]],
-					["usersList", []],
-				]),
-			)
-			assert.deepStrictEqual(response.users, [])
-			assert.strictEqual(response.next?.lastSeen, resume)
-		}),
-	)
-
-	it.effect("reads every user when the window holds fewer rows than the floor needs", () =>
-		Effect.gen(function* () {
-			const ran: Ran = []
-			const response = yield* list(
-				{},
-				ran,
-				bounded([
-					["usersRecentFloor", [{ ...floor, rows: "12" }]],
-					["usersList", [listRow("user_0", "")]],
-				]),
-			)
-			const lists = Arr.filter(ran, (query) => query.context === "usersList")
-			assert.notInclude(lists[0]?.sql ?? "", "'2026-11-01 23:40:00.000000000'")
-			assert.isUndefined(response.next)
-		}),
-	)
-
-	it.effect("reads all the users a selective filter matches, without a floor", () =>
-		Effect.gen(function* () {
-			const ran: Ran = []
-			yield* list(
-				{ hasErrors: true },
-				ran,
-				bounded([
-					["usersMatching", [{ users: "49" }]],
-					["usersList", [listRow("user_0", "")]],
-				]),
-			)
-			assert.isFalse(Arr.some(ran, (query) => query.context === "usersRecentFloor"))
-			const lists = Arr.filter(ran, (query) => query.context === "usersList")
-			assert.strictEqual(lists.length, 1)
-		}),
-	)
-
-	it.effect("falls back to the floor when the filter matches too many users to read", () =>
-		Effect.gen(function* () {
-			const ran: Ran = []
-			yield* list(
-				{ search: "a" },
-				ran,
-				bounded([
-					["usersMatching", [{ users: "900000" }]],
-					["usersRecentFloor", [floor]],
-					["usersList", Arr.makeBy(201, (i) => listRow(`user_${i}`, "a"))],
-				]),
-			)
-			const lists = Arr.filter(ran, (query) => query.context === "usersList")
-			assert.include(lists[0]?.sql ?? "", "> '2026-11-01 23:40:00.000000000'")
+			{
+				const ran: Ran = []
+				const page = Arr.makeBy(3, (i) => listRow(`user_${i}`, ""))
+				const response = yield* list(
+					{ limit: 2 },
+					ran,
+					bounded([
+						["usersRecentFloor", [floor]],
+						["usersList", page],
+					]),
+				)
+				const lists = Arr.filter(ran, (query) => query.context === "usersList")
+				assert.strictEqual(lists.length, 1)
+				assert.include(lists[0]?.sql ?? "", "> '2026-11-01 23:40:00.000000000'")
+				assert.deepStrictEqual(
+					Arr.map(response.users, (user) => user.userId),
+					["user_0", "user_1"],
+				)
+				assert.strictEqual(response.next?.userId, "user_1")
+			}
+			{
+				// widens once when the floor leaves the page short, and still offers the next page
+				const ran: Ran = []
+				const response = yield* list(
+					{ limit: 5 },
+					ran,
+					bounded([
+						["usersRecentFloor", [{ ...floor, rows: "200000" }]],
+						["usersList", [listRow("user_0", "")]],
+					]),
+				)
+				const floors = Arr.filter(ran, (query) => query.context === "usersRecentFloor")
+				assert.deepStrictEqual(
+					Arr.map(floors, (query) => Str.includes("LIMIT 200000")(query.sql)),
+					[false, true],
+				)
+				assert.strictEqual(Arr.filter(ran, (query) => query.context === "usersList").length, 2)
+				// More users rank below the floor, so the page carries a cursor though it is short.
+				assert.strictEqual(response.next?.userId, "user_0")
+			}
+			{
+				// resumes just above the floor when no user ranks above it
+				const ran: Ran = []
+				const resume = "2026-11-01 23:40:00.000000001"
+				const response = yield* list(
+					{ limit: 5, hasErrors: true },
+					ran,
+					bounded([
+						["usersMatching", [{ users: "900000" }]],
+						["usersRecentFloor", [{ ...floor, resume, rows: "200000" }]],
+						["usersList", []],
+					]),
+				)
+				assert.deepStrictEqual(response.users, [])
+				assert.strictEqual(response.next?.lastSeen, resume)
+			}
+			{
+				// reads every user when the window holds fewer rows than the floor needs
+				const ran: Ran = []
+				const response = yield* list(
+					{},
+					ran,
+					bounded([
+						["usersRecentFloor", [{ ...floor, rows: "12" }]],
+						["usersList", [listRow("user_0", "")]],
+					]),
+				)
+				const lists = Arr.filter(ran, (query) => query.context === "usersList")
+				assert.notInclude(lists[0]?.sql ?? "", "'2026-11-01 23:40:00.000000000'")
+				assert.isUndefined(response.next)
+			}
+			{
+				// reads all the users a selective filter matches, without a floor
+				const ran: Ran = []
+				yield* list(
+					{ hasErrors: true },
+					ran,
+					bounded([
+						["usersMatching", [{ users: "49" }]],
+						["usersList", [listRow("user_0", "")]],
+					]),
+				)
+				assert.isFalse(Arr.some(ran, (query) => query.context === "usersRecentFloor"))
+				const lists = Arr.filter(ran, (query) => query.context === "usersList")
+				assert.strictEqual(lists.length, 1)
+			}
+			{
+				// falls back to the floor when the filter matches too many users to read
+				const ran: Ran = []
+				yield* list(
+					{ search: "a" },
+					ran,
+					bounded([
+						["usersMatching", [{ users: "900000" }]],
+						["usersRecentFloor", [floor]],
+						["usersList", Arr.makeBy(201, (i) => listRow(`user_${i}`, "a"))],
+					]),
+				)
+				const lists = Arr.filter(ran, (query) => query.context === "usersList")
+				assert.include(lists[0]?.sql ?? "", "> '2026-11-01 23:40:00.000000000'")
+			}
 		}),
 	)
 })

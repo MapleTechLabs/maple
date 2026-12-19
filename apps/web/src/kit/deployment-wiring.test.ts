@@ -18,36 +18,39 @@ const edges: ReadonlyArray<DeploymentEdge> = [
 	{ from: "api", to: "external:hyperdrive/ad4c487838594b89", kind: "hyperdrive", via: "DB" },
 ]
 
-describe("wiringLayout", () => {
-	it("puts binders on the left, bound resources on the right with externals last, and skips deploy ordering", () => {
+it("wiringLayout", () => {
+	{
+		// puts binders on the left, bound resources on the right with externals last, and skips deploy ordering
 		const layout = wiringLayout(resources, edges)
-		expect(Arr.map(layout.sources, (n) => n.id)).toEqual(["api", "orders", "web"])
-		expect(Arr.map(layout.targets, (n) => n.label)).toEqual(["images", "Hyperdrive ad4c48"])
-		expect(layout.paths).toHaveLength(5)
-		expect(layout.sources[0]?.service).toBe("shop-api")
-		expect(layout.sources[0]?.kind).toBe("Cloudflare Worker")
-		expect(Arr.map(layout.targets, (n) => n.kind)).toEqual(["R2 bucket", null])
-		expect(layout.tones).toEqual(["service", "queue", "storage", "database"])
-	})
-
-	it("draws an edge between two binders as an arc that returns to the left column", () => {
+		expect.soft(Arr.map(layout.sources, (n) => n.id)).toEqual(["api", "orders", "web"])
+		expect.soft(Arr.map(layout.targets, (n) => n.label)).toEqual(["images", "Hyperdrive ad4c48"])
+		expect.soft(layout.paths).toHaveLength(5)
+		expect.soft(layout.sources[0]?.service).toBe("shop-api")
+		expect.soft(layout.sources[0]?.kind).toBe("Cloudflare Worker")
+		expect.soft(Arr.map(layout.targets, (n) => n.kind)).toEqual(["R2 bucket", null])
+		expect.soft(layout.tones).toEqual(["service", "queue", "storage", "database"])
+	}
+	{
+		// draws an edge between two binders as an arc that returns to the left column
 		const layout = wiringLayout(resources, edges)
 		const arc = Option.getOrUndefined(
 			Arr.findFirst(layout.paths, (p) => Str.startsWith("web → api")(p.title)),
 		)
-		expect(arc?.d).toMatch(new RegExp(`^M${layout.leftX + 4} .* ${layout.leftX + 4} \\d+(\\.\\d+)?$`))
-	})
+		expect
+			.soft(arc?.d)
+			.toMatch(new RegExp(`^M${layout.leftX + 4} .* ${layout.leftX + 4} \\d+(\\.\\d+)?$`))
+	}
 
-	it("keeps a minimum height for an empty graph", () => {
-		expect(wiringLayout([], []).height).toBeGreaterThan(0)
-	})
+	// keeps a minimum height for an empty graph
+	expect.soft(wiringLayout([], []).height).toBeGreaterThan(0)
 
-	it("names an external source without its prefix, as it names an external target", () => {
+	{
+		// names an external source without its prefix, as it names an external target
 		const layout = wiringLayout(resources, [
 			{ from: "external:queue/abc123", to: "api", kind: "queue_consumer" },
 		])
-		expect(Arr.map(layout.paths, (p) => p.title)).toEqual(["queue/abc123 → api (Consumes)"])
-	})
+		expect.soft(Arr.map(layout.paths, (p) => p.title)).toEqual(["queue/abc123 → api (Consumes)"])
+	}
 })
 
 describe("label budgets", () => {

@@ -2,7 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Array as Arr, Effect } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 
 import type { UptimeMonitor } from "../../../kit/uptime/derive"
 import { downMonitor, httpMonitor, monitorId, pausedMonitor } from "../../../kit/uptime/test-monitors"
@@ -34,99 +34,92 @@ const onUptime = (monitors: ReadonlyArray<UptimeMonitor>, extra: Partial<Given> 
 	...extra,
 })
 
-describe("alerts hub, Uptime tab", () => {
-	it("the monitors and the namespaces they group by are read only when the Uptime tab is open", async () => {
-		const reads = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> }) =>
-			Arr.map(
-				Arr.filter(s.queryInfo, (info) => info.args !== undefined),
-				(info) => info.name,
-			)
-		await expect(
-			run(
-				Effect.gen(function* () {
-					expect(reads(yield* given({ grants: ENGINEER }))).not.toContain("monitors")
-					expect(reads(yield* given(onUptime([])))).toEqual(
-						expect.arrayContaining(["monitors", "namespaces"]),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("alerts hub, Uptime tab", async () => {
+	// the monitors and the namespaces they group by are read only when the Uptime tab is open
+	const reads = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> }) =>
+		Arr.map(
+			Arr.filter(s.queryInfo, (info) => info.args !== undefined),
+			(info) => info.name,
+		)
+	await expect(
+		run(
+			Effect.gen(function* () {
+				expect(reads(yield* given({ grants: ENGINEER }))).not.toContain("monitors")
+				expect(reads(yield* given(onUptime([])))).toEqual(
+					expect.arrayContaining(["monitors", "namespaces"]),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a pinned namespace lists only its own monitors, without a header", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(
-						onUptime(GROUPED, { namespaces: { ok: NAMESPACES }, pinnedNamespace: "billing" }),
-					)
-					s.expect(link("payments-api")).toExist()
-					s.expect(link("checkout-api")).toBeAbsent()
-					s.expect(link("cron-heartbeat")).toBeAbsent()
-					s.expect(text("No namespace")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a pinned namespace lists only its own monitors, without a header
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(
+					onUptime(GROUPED, { namespaces: { ok: NAMESPACES }, pinnedNamespace: "billing" }),
+				)
+				s.expect(link("payments-api")).toExist()
+				s.expect(link("checkout-api")).toBeAbsent()
+				s.expect(link("cron-heartbeat")).toBeAbsent()
+				s.expect(text("No namespace")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member sees monitors with create locked, and keeps the row menus", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const empty = yield* given(onUptime([], { grants: MEMBER }))
-					empty.expect(text("No uptime checks yet")).toExist()
-					empty.expect(link("New monitor")).toBeAbsent()
-					empty.expect(button("New monitor")).toBeDisabled()
-					empty.expect(denial).toExist()
-					const listed = yield* given(onUptime(THREE, { grants: MEMBER }))
-					// The row menu stays, its items disabled with who can use them (hub.grants.test.ts).
-					listed.expect(button(`Actions for ${httpMonitor().name}`)).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member sees monitors with create locked, and keeps the row menus
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const empty = yield* given(onUptime([], { grants: MEMBER }))
+				empty.expect(text("No uptime checks yet")).toExist()
+				empty.expect(link("New monitor")).toBeAbsent()
+				empty.expect(button("New monitor")).toBeDisabled()
+				empty.expect(denial).toExist()
+				const listed = yield* given(onUptime(THREE, { grants: MEMBER }))
+				// The row menu stays, its items disabled with who can use them (hub.grants.test.ts).
+				listed.expect(button(`Actions for ${httpMonitor().name}`)).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a custom role with only uptime_monitors:manage creates monitors; alerts:manage alone does not", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const uptimeOnly = yield* given(onUptime([], { grants: UPTIME_ONLY }))
-					uptimeOnly.expect(link("New monitor")).toHaveAttribute("href", "/alerts/uptime/new")
-					const listed = yield* given(onUptime(THREE, { grants: UPTIME_ONLY }))
-					listed.expect(link("New monitor")).toHaveAttribute("href", "/alerts/uptime/new")
-					const alertsOnly = yield* given(onUptime([], { grants: ALERTS_ONLY }))
-					alertsOnly.expect(link("New monitor")).toBeAbsent()
-					alertsOnly.expect(denial).toExist()
-					const alertsListed = yield* given(onUptime(THREE, { grants: ALERTS_ONLY }))
-					alertsListed.expect(link("New monitor")).toBeAbsent()
-					alertsListed.expect(button("New monitor")).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a custom role with only uptime_monitors:manage creates monitors; alerts:manage alone does not
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const uptimeOnly = yield* given(onUptime([], { grants: UPTIME_ONLY }))
+				uptimeOnly.expect(link("New monitor")).toHaveAttribute("href", "/alerts/uptime/new")
+				const listed = yield* given(onUptime(THREE, { grants: UPTIME_ONLY }))
+				listed.expect(link("New monitor")).toHaveAttribute("href", "/alerts/uptime/new")
+				const alertsOnly = yield* given(onUptime([], { grants: ALERTS_ONLY }))
+				alertsOnly.expect(link("New monitor")).toBeAbsent()
+				alertsOnly.expect(denial).toExist()
+				const alertsListed = yield* given(onUptime(THREE, { grants: ALERTS_ONLY }))
+				alertsListed.expect(link("New monitor")).toBeAbsent()
+				alertsListed.expect(button("New monitor")).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Pause from a row menu PATCHes once, and the write reads the list again", async () => {
-		const target = httpMonitor()
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(onUptime(THREE))
-					s.send(
-						Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" }),
-					).expectExact(ToggleMonitor.make({ monitorId: target.id, enabled: false }))
-					s.keepPending(ToggleMonitor)
-					s.send(
-						Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" }),
-					).expectExact(ToggleMonitor)
-					s.resolve(
-						ToggleMonitor,
-						Msg.SucceededToggleMonitor({ monitor: { ...target, enabled: false } }),
-					).expectExact(
-						ShowToast.make({ type: "success", title: "Monitor paused", description: "" }),
-					)
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Pause from a row menu PATCHes once, and the write reads the list again
+	const target = httpMonitor()
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(onUptime(THREE))
+				s.send(
+					Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" }),
+				).expectExact(ToggleMonitor.make({ monitorId: target.id, enabled: false }))
+				s.keepPending(ToggleMonitor)
+				s.send(
+					Msg.PickedRowAction({ menuId: monitorMenuId(target.id), value: "toggle" }),
+				).expectExact(ToggleMonitor)
+				s.resolve(
+					ToggleMonitor,
+					Msg.SucceededToggleMonitor({ monitor: { ...target, enabled: false } }),
+				).expectExact(ShowToast.make({ type: "success", title: "Monitor paused", description: "" }))
+				s.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

@@ -2,7 +2,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { MountSelect, Select, type SelectEntry, SelectEvents, SelectMessage, SelectView } from "./Select"
 
 // Select: a click opens it with nothing highlighted, keys open it on the value; arrows, Enter and
@@ -43,65 +43,65 @@ const scene = (initialOpen: boolean) =>
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
-describe("select scene", () => {
-	it("a click opens the list with the value selected and nothing highlighted until hovered", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* scene(false)
-				s.expect(trigger)
-					.toHaveText("Staging")
-					.expect(listbox)
-					.toBeAbsent()
-					.click(trigger)
-					.expectMount(mount)
-					.expect(trigger)
-					.toHaveAttribute("aria-expanded", "true")
-					.expect(popup)
-					.toHaveAttribute("data-starting-style", "")
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(popup)
-					.toHaveAttribute("data-starting-style", false)
-					.expect(option("Staging"))
-					.toHaveAttribute("aria-selected", "true")
-					.expect(option("Staging"))
-					.toHaveAttribute("data-highlighted", false)
-					.fire(option("Production"), "pointermove", {})
-					.resolve(HtmlCommand.Focus, { found: true })
-				expect(s.get(option("Production")).attrs?.["data-highlighted"]).toBe("")
-			}),
-		))
+it("select scene", async () => {
+	// a click opens the list with the value selected and nothing highlighted until hovered
+	await run(
+		Effect.gen(function* () {
+			const s = yield* scene(false)
+			s.expect(trigger)
+				.toHaveText("Staging")
+				.expect(listbox)
+				.toBeAbsent()
+				.click(trigger)
+				.expectMount(mount)
+				.expect(trigger)
+				.toHaveAttribute("aria-expanded", "true")
+				.expect(popup)
+				.toHaveAttribute("data-starting-style", "")
+				.resolve(HtmlCommand.WaitForPaint, undefined)
+				.expect(popup)
+				.toHaveAttribute("data-starting-style", false)
+				.expect(option("Staging"))
+				.toHaveAttribute("aria-selected", "true")
+				.expect(option("Staging"))
+				.toHaveAttribute("data-highlighted", false)
+				.fire(option("Production"), "pointermove", {})
+				.resolve(HtmlCommand.Focus, { found: true })
+			expect(s.get(option("Production")).attrs?.["data-highlighted"]).toBe("")
+		}),
+	)
 
-	it("a click on an option selects it; a disabled option takes no click", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* scene(true)
-				s.expectMount(mount)
-				expect(() => s.click(option("Retired"))).toThrow()
-				s.click(option("Development"))
-					.emitted(SelectEvents.ChangedValue({ value: "development" }))
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-					.expect(listbox)
-					.toBeAbsent()
-			}),
-		))
+	// a click on an option selects it; a disabled option takes no click
+	await run(
+		Effect.gen(function* () {
+			const s = yield* scene(true)
+			s.expectMount(mount)
+			expect(() => s.click(option("Retired"))).toThrow()
+			s.click(option("Development"))
+				.emitted(SelectEvents.ChangedValue({ value: "development" }))
+				.resolve(HtmlCommand.WaitForAnimations, { found: true })
+				.expect(listbox)
+				.toBeAbsent()
+		}),
+	)
 
-	it("Escape and a press outside close without selecting", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* scene(true)
-				s.expectMount(mount)
-					.keydown(popup, "Escape")
-					.expectDefaultPrevented()
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-					.expect(listbox)
-					.toBeAbsent()
-					.expect(trigger)
-					.toHaveText("Staging")
-				const t = yield* scene(true)
-				t.expectMount(mount)
-					.mounted(mount, SelectMessage.PressedOutside())
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-				expect(t.query(listbox)).toBeUndefined()
-			}),
-		))
+	// Escape and a press outside close without selecting
+	await run(
+		Effect.gen(function* () {
+			const s = yield* scene(true)
+			s.expectMount(mount)
+				.keydown(popup, "Escape")
+				.expectDefaultPrevented()
+				.resolve(HtmlCommand.WaitForAnimations, { found: true })
+				.expect(listbox)
+				.toBeAbsent()
+				.expect(trigger)
+				.toHaveText("Staging")
+			const t = yield* scene(true)
+			t.expectMount(mount)
+				.mounted(mount, SelectMessage.PressedOutside())
+				.resolve(HtmlCommand.WaitForAnimations, { found: true })
+			expect(t.query(listbox)).toBeUndefined()
+		}),
+	)
 })

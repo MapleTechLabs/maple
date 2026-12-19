@@ -157,20 +157,23 @@ describeWithChdb("metric exemplars on chDB", () => {
 	})
 
 	test("scopes to one service and keeps the per-bucket cap", async () => {
-		const result = await read({ service: "api", perBucket: 1 })
-		expect(result._tag === "found" && Arr.map(result.exemplars, (e) => e.traceId)).toEqual([
-			"trace-spike",
-		])
-	})
-
-	test("a name not in the catalog is missing, with the names that matched the search", async () => {
-		const result = await read({ metricName: "http.server.request" })
-		expect(result).toEqual({ _tag: "missing", similar: [METRIC] })
+		{
+			const result = await read({ service: "api", perBucket: 1 })
+			expect(result._tag === "found" && Arr.map(result.exemplars, (e) => e.traceId)).toEqual([
+				"trace-spike",
+			])
+		}
+		{
+			// a name not in the catalog is missing, with the names that matched the search
+			const result = await read({ metricName: "http.server.request" })
+			expect(result).toEqual({ _tag: "missing", similar: [METRIC] })
+		}
 	})
 })
 
-describe("table", () => {
-	test("lists each exemplar's time, value, service and trace id, highest first", () => {
+test("table", () => {
+	{
+		// lists each exemplar's time, value, service and trace id, highest first
 		const view = metricExemplarsView("none")
 		const text = renderSections(
 			view.table?.({
@@ -187,14 +190,14 @@ describe("table", () => {
 		expect(rows).toHaveLength(2)
 		expect(rows[0]).toMatch(/4\.25\s+checkout\s+4bf92f3577b34da6a3ce929d0e0e4736/)
 		expect(rows[1]).toMatch(/0\.5\s+checkout\s+0af7651916cd43dd8448eb211c80319c/)
-	})
-
-	test("an empty list is empty, so the empty message prints instead of a table", () => {
+	}
+	{
+		// an empty list is empty, so the empty message prints instead of a table
 		const view = metricExemplarsView("none")
 		expect(
 			view.isEmpty?.({ metricName: "m", metricType: "histogram", bucketSeconds: 60, exemplars: [] }),
 		).toBe(true)
-	})
+	}
 })
 
 const CLI = join(import.meta.dir, "..", "src", "bin.ts")

@@ -99,125 +99,128 @@ const createPage = (slug: string, orgId: OrgId = ORG) =>
 	})
 
 describe("StatusPagesService", () => {
-	it.effect("creates, lists, updates and deletes a page, scoped to its org", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* StatusPagesService
-			const page = yield* service.create(ORG, {
-				name: " Acme ",
-				slug: "acme",
-				websiteUrl: "https://acme.test",
-				theme: { ...DEFAULT_STATUS_PAGE_THEME, accent: "#AABBCC" },
-				createdBy: USER,
-			})
-			assert.strictEqual(page.name, "Acme")
-			assert.strictEqual(page.theme.accent, "#aabbcc")
-			assert.strictEqual(page.revision, 1)
-			assert.strictEqual(page.publishedRevision, 0)
-			yield* createPage("elsewhere", OTHER_ORG)
+	it.effect("creates, lists, updates and deletes a page, scoped to its org", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* StatusPagesService
+					const page = yield* service.create(ORG, {
+						name: " Acme ",
+						slug: "acme",
+						websiteUrl: "https://acme.test",
+						theme: { ...DEFAULT_STATUS_PAGE_THEME, accent: "#AABBCC" },
+						createdBy: USER,
+					})
+					assert.strictEqual(page.name, "Acme")
+					assert.strictEqual(page.theme.accent, "#aabbcc")
+					assert.strictEqual(page.revision, 1)
+					assert.strictEqual(page.publishedRevision, 0)
+					yield* createPage("elsewhere", OTHER_ORG)
 
-			const listed = yield* service.list(ORG)
-			assert.deepStrictEqual(
-				Arr.map(listed, (row) => row.slug),
-				["acme"],
-			)
-			const crossOrg = yield* Effect.flip(service.get(OTHER_ORG, page.id))
-			assert.strictEqual(crossOrg._tag, "@maple/http/errors/StatusPageNotFoundError")
+					const listed = yield* service.list(ORG)
+					assert.deepStrictEqual(
+						Arr.map(listed, (row) => row.slug),
+						["acme"],
+					)
+					const crossOrg = yield* Effect.flip(service.get(OTHER_ORG, page.id))
+					assert.strictEqual(crossOrg._tag, "@maple/http/errors/StatusPageNotFoundError")
 
-			const updated = yield* service.update(ORG, page.id, { name: "Acme Inc", description: "  " })
-			assert.strictEqual(updated.name, "Acme Inc")
-			assert.isNull(updated.description)
-			assert.strictEqual(updated.revision, 2)
+					const updated = yield* service.update(ORG, page.id, {
+						name: "Acme Inc",
+						description: "  ",
+					})
+					assert.strictEqual(updated.name, "Acme Inc")
+					assert.isNull(updated.description)
+					assert.strictEqual(updated.revision, 2)
 
-			const badUrl = yield* Effect.flip(
-				service.update(ORG, page.id, { logoUrl: "http://acme.test/logo.png" }),
-			)
-			assert.strictEqual(badUrl._tag, "@maple/http/errors/StatusPageValidationError")
-			const badColor = yield* Effect.flip(
-				service.update(ORG, page.id, { theme: { ...DEFAULT_STATUS_PAGE_THEME, card: "red" } }),
-			)
-			assert.strictEqual(badColor._tag, "@maple/http/errors/StatusPageValidationError")
+					const badUrl = yield* Effect.flip(
+						service.update(ORG, page.id, { logoUrl: "http://acme.test/logo.png" }),
+					)
+					assert.strictEqual(badUrl._tag, "@maple/http/errors/StatusPageValidationError")
+					const badColor = yield* Effect.flip(
+						service.update(ORG, page.id, {
+							theme: { ...DEFAULT_STATUS_PAGE_THEME, card: "red" },
+						}),
+					)
+					assert.strictEqual(badColor._tag, "@maple/http/errors/StatusPageValidationError")
 
-			assert.strictEqual(yield* service.remove(ORG, page.id), page.id)
-			const gone = yield* Effect.flip(service.get(ORG, page.id))
-			assert.strictEqual(gone._tag, "@maple/http/errors/StatusPageNotFoundError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("stores a forced theme with lower-cased colours and refuses unreadable text", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* StatusPagesService
-			const page = yield* createPage("themed")
-			assert.deepStrictEqual(page.theme, DEFAULT_STATUS_PAGE_THEME)
-			const dark: StatusPageTheme = {
-				...DEFAULT_STATUS_PAGE_THEME,
-				preset: "midnight",
-				appearance: "dark",
-				background: "#0F1115",
-				text: " #F5F5F5 ",
-				border: "",
+					assert.strictEqual(yield* service.remove(ORG, page.id), page.id)
+					const gone = yield* Effect.flip(service.get(ORG, page.id))
+					assert.strictEqual(gone._tag, "@maple/http/errors/StatusPageNotFoundError")
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-			const updated = yield* service.update(ORG, page.id, { theme: dark })
-			assert.deepStrictEqual(updated.theme, {
-				...dark,
-				background: "#0f1115",
-				text: "#f5f5f5",
-				border: null,
-			})
+			{
+				// stores a forced theme with lower-cased colours and refuses unreadable text
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* StatusPagesService
+					const page = yield* createPage("themed")
+					assert.deepStrictEqual(page.theme, DEFAULT_STATUS_PAGE_THEME)
+					const dark: StatusPageTheme = {
+						...DEFAULT_STATUS_PAGE_THEME,
+						preset: "midnight",
+						appearance: "dark",
+						background: "#0F1115",
+						text: " #F5F5F5 ",
+						border: "",
+					}
+					const updated = yield* service.update(ORG, page.id, { theme: dark })
+					assert.deepStrictEqual(updated.theme, {
+						...dark,
+						background: "#0f1115",
+						text: "#f5f5f5",
+						border: null,
+					})
 
-			const unreadable = yield* Effect.flip(
-				service.update(ORG, page.id, {
-					theme: { ...DEFAULT_STATUS_PAGE_THEME, appearance: "light", text: "#757575" },
-				}),
-			)
-			assert.strictEqual(unreadable._tag, "@maple/http/errors/StatusPageValidationError")
-			assert.include(unreadable.message, "4.49:1")
-			assert.strictEqual((yield* service.get(ORG, page.id)).theme.background, "#0f1115")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect(
-		"refuses a slug the org already uses, on create and on rename, and allows it in another org",
-		() => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* StatusPagesService
-				const elsewhere = yield* createPage("shared", OTHER_ORG)
-				const here = yield* createPage("shared")
-				assert.strictEqual(here.slug, elsewhere.slug)
-				yield* createPage("taken")
-				const onCreate = yield* Effect.flip(createPage("taken"))
-				assert.strictEqual(onCreate._tag, "@maple/http/errors/StatusPageSlugTakenError")
-				const mine = yield* createPage("mine")
-				const onRename = yield* Effect.flip(service.update(ORG, mine.id, { slug: "taken" }))
-				assert.strictEqual(onRename._tag, "@maple/http/errors/StatusPageSlugTakenError")
-				// Keeping your own slug is not a conflict.
-				const same = yield* service.update(ORG, mine.id, { slug: "mine" })
-				assert.strictEqual(same.slug, "mine")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		},
-	)
-
-	it.effect(
-		"keeps a slug still served at the bare /s/<slug> reserved in every org until it is renamed",
-		() => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const service = yield* StatusPagesService
-				const old = yield* createPage("legacy", OTHER_ORG)
-				yield* Effect.promise(() =>
-					executeSql(testDb, `UPDATE status_pages SET legacy_slug_route = true WHERE id = $1`, [
-						old.id,
-					]),
-				)
-				const reserved = yield* Effect.flip(createPage("legacy"))
-				assert.strictEqual(reserved._tag, "@maple/http/errors/StatusPageSlugTakenError")
-				yield* service.update(OTHER_ORG, old.id, { slug: "legacy-renamed" })
-				const mine = yield* createPage("legacy")
-				assert.strictEqual(mine.slug, "legacy")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		},
+					const unreadable = yield* Effect.flip(
+						service.update(ORG, page.id, {
+							theme: { ...DEFAULT_STATUS_PAGE_THEME, appearance: "light", text: "#757575" },
+						}),
+					)
+					assert.strictEqual(unreadable._tag, "@maple/http/errors/StatusPageValidationError")
+					assert.include(unreadable.message, "4.49:1")
+					assert.strictEqual((yield* service.get(ORG, page.id)).theme.background, "#0f1115")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses a slug the org already uses, on create and on rename, and allows it in another org
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* StatusPagesService
+					const elsewhere = yield* createPage("shared", OTHER_ORG)
+					const here = yield* createPage("shared")
+					assert.strictEqual(here.slug, elsewhere.slug)
+					yield* createPage("taken")
+					const onCreate = yield* Effect.flip(createPage("taken"))
+					assert.strictEqual(onCreate._tag, "@maple/http/errors/StatusPageSlugTakenError")
+					const mine = yield* createPage("mine")
+					const onRename = yield* Effect.flip(service.update(ORG, mine.id, { slug: "taken" }))
+					assert.strictEqual(onRename._tag, "@maple/http/errors/StatusPageSlugTakenError")
+					// Keeping your own slug is not a conflict.
+					const same = yield* service.update(ORG, mine.id, { slug: "mine" })
+					assert.strictEqual(same.slug, "mine")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// keeps a slug still served at the bare /s/<slug> reserved in every org until it is renamed
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* StatusPagesService
+					const old = yield* createPage("legacy", OTHER_ORG)
+					yield* Effect.promise(() =>
+						executeSql(testDb, `UPDATE status_pages SET legacy_slug_route = true WHERE id = $1`, [
+							old.id,
+						]),
+					)
+					const reserved = yield* Effect.flip(createPage("legacy"))
+					assert.strictEqual(reserved._tag, "@maple/http/errors/StatusPageSlugTakenError")
+					yield* service.update(OTHER_ORG, old.id, { slug: "legacy-renamed" })
+					const mine = yield* createPage("legacy")
+					assert.strictEqual(mine.slug, "legacy")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
 	)
 
 	it.effect("links components only to monitors of the same org and reorders them", () => {
@@ -490,67 +493,73 @@ describe("StatusPagesService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("rotates a break-glass token, storing only its hash and suffix", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* StatusPagesService
-			const page = yield* createPage("acme")
-			const token = yield* service.rotateBreakGlassToken(ORG, page.id)
-			assert.isTrue(Str.startsWith(STATUS_PAGE_BREAK_GLASS_PREFIX)(token))
-			const row = yield* pageRow(testDb, page.id)
-			assert.strictEqual(
-				row?.break_glass_token_sha256,
-				yield* Effect.promise(() => sha256Base64Url(token)),
-			)
-			// The raw token appears in no column of the page.
-			const dump = yield* Effect.promise(() =>
-				testDb.pglite.query<{ dump: string }>(
-					`SELECT row_to_json(p)::text AS dump FROM status_pages p`,
-				),
-			)
-			assert.isFalse(Arr.some(dump.rows, (entry) => Str.includes(token)(entry.dump)))
-			const record = yield* service.get(ORG, page.id)
-			assert.strictEqual(record.breakGlassTokenSuffix, Str.slice(-6)(token))
+	it.effect("rotates a break-glass token, storing only its hash and suffix", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* StatusPagesService
+					const page = yield* createPage("acme")
+					const token = yield* service.rotateBreakGlassToken(ORG, page.id)
+					assert.isTrue(Str.startsWith(STATUS_PAGE_BREAK_GLASS_PREFIX)(token))
+					const row = yield* pageRow(testDb, page.id)
+					assert.strictEqual(
+						row?.break_glass_token_sha256,
+						yield* Effect.promise(() => sha256Base64Url(token)),
+					)
+					// The raw token appears in no column of the page.
+					const dump = yield* Effect.promise(() =>
+						testDb.pglite.query<{ dump: string }>(
+							`SELECT row_to_json(p)::text AS dump FROM status_pages p`,
+						),
+					)
+					assert.isFalse(Arr.some(dump.rows, (entry) => Str.includes(token)(entry.dump)))
+					const record = yield* service.get(ORG, page.id)
+					assert.strictEqual(record.breakGlassTokenSuffix, Str.slice(-6)(token))
 
-			yield* service.revokeBreakGlassToken(ORG, page.id)
-			assert.isNull((yield* pageRow(testDb, page.id))?.break_glass_token_sha256)
-			assert.isNull((yield* service.get(ORG, page.id)).breakGlassTokenSuffix)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					yield* service.revokeBreakGlassToken(ORG, page.id)
+					assert.isNull((yield* pageRow(testDb, page.id))?.break_glass_token_sha256)
+					assert.isNull((yield* service.get(ORG, page.id)).breakGlassTokenSuffix)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// stores only a slow hash of the page password and checks visibility against it
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* StatusPagesService
+					const page = yield* createPage("acme")
+					const early = yield* Effect.flip(service.update(ORG, page.id, { visibility: "password" }))
+					assert.include(early.message, "Set a page password")
+					const short = yield* Effect.flip(service.setPassword(ORG, page.id, "seven77"))
+					assert.strictEqual(short._tag, "@maple/http/errors/StatusPageValidationError")
 
-	it.effect("stores only a slow hash of the page password and checks visibility against it", () => {
-		const testDb = freshDb()
-		return Effect.gen(function* () {
-			const service = yield* StatusPagesService
-			const page = yield* createPage("acme")
-			const early = yield* Effect.flip(service.update(ORG, page.id, { visibility: "password" }))
-			assert.include(early.message, "Set a page password")
-			const short = yield* Effect.flip(service.setPassword(ORG, page.id, "seven77"))
-			assert.strictEqual(short._tag, "@maple/http/errors/StatusPageValidationError")
+					const before = yield* revision(testDb, page.id)
+					const withPassword = yield* service.setPassword(ORG, page.id, "correct horse battery")
+					assert.isTrue(withPassword.hasPassword)
+					assert.strictEqual(yield* revision(testDb, page.id), before + 1)
+					const stored = yield* Effect.promise(() =>
+						testDb.pglite.query<{ password_hash: string; dump: string }>(
+							`SELECT password_hash, row_to_json(p)::text AS dump FROM status_pages p WHERE id = $1`,
+							[page.id],
+						),
+					)
+					const row = stored.rows[0]
+					assert.isTrue(
+						yield* verifyStatusPagePassword("correct horse battery", row?.password_hash ?? ""),
+					)
+					assert.isFalse(Str.includes("correct horse battery")(row?.dump ?? ""))
 
-			const before = yield* revision(testDb, page.id)
-			const withPassword = yield* service.setPassword(ORG, page.id, "correct horse battery")
-			assert.isTrue(withPassword.hasPassword)
-			assert.strictEqual(yield* revision(testDb, page.id), before + 1)
-			const stored = yield* Effect.promise(() =>
-				testDb.pglite.query<{ password_hash: string; dump: string }>(
-					`SELECT password_hash, row_to_json(p)::text AS dump FROM status_pages p WHERE id = $1`,
-					[page.id],
-				),
-			)
-			const row = stored.rows[0]
-			assert.isTrue(yield* verifyStatusPagePassword("correct horse battery", row?.password_hash ?? ""))
-			assert.isFalse(Str.includes("correct horse battery")(row?.dump ?? ""))
+					const locked = yield* service.update(ORG, page.id, { visibility: "password" })
+					assert.strictEqual(locked.visibility, "password")
+					const removing = yield* Effect.flip(service.removePassword(ORG, page.id))
+					assert.include(removing.message, "before removing its password")
 
-			const locked = yield* service.update(ORG, page.id, { visibility: "password" })
-			assert.strictEqual(locked.visibility, "password")
-			const removing = yield* Effect.flip(service.removePassword(ORG, page.id))
-			assert.include(removing.message, "before removing its password")
-
-			yield* service.update(ORG, page.id, { visibility: "internal" })
-			assert.isFalse((yield* service.removePassword(ORG, page.id)).hasPassword)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					yield* service.update(ORG, page.id, { visibility: "internal" })
+					assert.isFalse((yield* service.removePassword(ORG, page.id)).hasPassword)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
 	it.effect("bumps the page revision on every visible mutation", () => {
 		const testDb = freshDb()
@@ -644,165 +653,186 @@ describe("StatusPagesService", () => {
 				return { service, page, api, web, docs, config: yield* service.getConfig(ORG, page.id) }
 			})
 
-		it.effect("a document without a visibility keeps the page's, so it never opens a page", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const { service, page, config } = yield* seeded(testDb)
-				const internal = yield* service.applyConfig(
-					ORG,
-					page.id,
-					{ ...config, visibility: "internal" },
-					USER,
-				)
-				assert.deepStrictEqual(internal.changes.fields, ["visibility"])
-				const { visibility: _visibility, ...withoutVisibility } = config
-				const kept = yield* service.applyConfig(ORG, page.id, withoutVisibility, USER)
-				assert.strictEqual(kept.config.visibility, "internal")
-				assert.deepStrictEqual(kept.changes, NO_CHANGES)
-				const refused = yield* Effect.flip(
-					service.applyConfig(ORG, page.id, { ...config, visibility: "password" }, USER),
-				)
-				assert.include(refused.message, "Set a page password")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+		it.effect("a document without a visibility keeps the page's, so it never opens a page", () =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const { service, page, config } = yield* seeded(testDb)
+						const internal = yield* service.applyConfig(
+							ORG,
+							page.id,
+							{ ...config, visibility: "internal" },
+							USER,
+						)
+						assert.deepStrictEqual(internal.changes.fields, ["visibility"])
+						const { visibility: _visibility, ...withoutVisibility } = config
+						const kept = yield* service.applyConfig(ORG, page.id, withoutVisibility, USER)
+						assert.strictEqual(kept.config.visibility, "internal")
+						assert.deepStrictEqual(kept.changes, NO_CHANGES)
+						const refused = yield* Effect.flip(
+							service.applyConfig(ORG, page.id, { ...config, visibility: "password" }, USER),
+						)
+						assert.include(refused.message, "Set a page password")
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// refuses ids of another page, duplicates, foreign monitors and bad themes, changing nothing
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const { service, page, config } = yield* seeded(testDb)
+						const other = yield* createPage("config-other")
+						const elsewhere = yield* service.createComponent(ORG, other.id, { name: "Elsewhere" })
+						const foreignOrgPage = yield* createPage("config-foreign", OTHER_ORG)
+						const foreignOrg = yield* service.createComponent(OTHER_ORG, foreignOrgPage.id, {
+							name: "X",
+						})
+						const before = yield* revision(testDb, page.id)
+						const first = config.components[0]
+						assert.isDefined(first)
+						const withRenamedPage = { ...config, name: "Renamed" }
+						const cases: ReadonlyArray<readonly [StatusPageConfig, string]> = [
+							[
+								{
+									...withRenamedPage,
+									components: [...config.components, { id: elsewhere.id, name: "E" }],
+								},
+								`Component ${Schema.encodeSync(StatusPageComponentPublicId)(elsewhere.id)} is not on this page`,
+							],
+							[
+								{ ...withRenamedPage, components: [{ id: foreignOrg.id, name: "X" }] },
+								`Component ${Schema.encodeSync(StatusPageComponentPublicId)(foreignOrg.id)} is not on this page`,
+							],
+							[
+								{
+									...withRenamedPage,
+									components: [...config.components, { ...first, name: "Twice" }],
+								},
+								"is listed more than once",
+							],
+							[
+								{
+									...withRenamedPage,
+									components: [{ name: "Foreign", monitor_id: OTHER_MONITOR }],
+								},
+								"Unknown uptime monitor upm_",
+							],
+							[
+								{ ...withRenamedPage, theme: { appearance: "light", text: "#757575" } },
+								"4.49:1",
+							],
+							[
+								{ ...withRenamedPage, components: [{ name: " " }] },
+								"components[0].name is required",
+							],
+						]
+						yield* Effect.forEach(cases, ([input, message]) =>
+							Effect.flip(service.applyConfig(ORG, page.id, input, USER)).pipe(
+								Effect.map((error) => {
+									assert.strictEqual(
+										error._tag,
+										"@maple/http/errors/StatusPageValidationError",
+									)
+									assert.include(error.message, message)
+								}),
+							),
+						)
+						assert.strictEqual(yield* revision(testDb, page.id), before)
+						assert.deepStrictEqual(yield* service.getConfig(ORG, page.id), config)
+						assert.strictEqual((yield* service.listComponents(ORG, other.id)).length, 1)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// with if_version, an edited config is a conflict and nothing is written
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const { service, page, config, web } = yield* seeded(testDb)
+						yield* service.createComponent(ORG, page.id, { name: "Added meanwhile" })
+						const moved = yield* service.getConfig(ORG, page.id)
+						assert.notStrictEqual(moved.version, config.version)
+						const conflict = yield* Effect.flip(
+							service.applyConfig(ORG, page.id, config, USER, { ifVersion: config.version }),
+						)
+						assert.strictEqual(conflict._tag, "@maple/http/errors/StatusPageConflictError")
+						assert.include(conflict.message, "changed since it was read")
+						assert.deepStrictEqual(yield* service.getConfig(ORG, page.id), moved)
 
-		it.effect(
-			"refuses ids of another page, duplicates, foreign monitors and bad themes, changing nothing",
-			() => {
-				const testDb = freshDb()
-				return Effect.gen(function* () {
-					const { service, page, config } = yield* seeded(testDb)
-					const other = yield* createPage("config-other")
-					const elsewhere = yield* service.createComponent(ORG, other.id, { name: "Elsewhere" })
-					const foreignOrgPage = yield* createPage("config-foreign", OTHER_ORG)
-					const foreignOrg = yield* service.createComponent(OTHER_ORG, foreignOrgPage.id, {
-						name: "X",
-					})
-					const before = yield* revision(testDb, page.id)
-					const first = config.components[0]
-					assert.isDefined(first)
-					const withRenamedPage = { ...config, name: "Renamed" }
-					const cases: ReadonlyArray<readonly [StatusPageConfig, string]> = [
-						[
+						const applied = yield* service.applyConfig(
+							ORG,
+							page.id,
+							{ ...moved, name: "Fresh" },
+							USER,
 							{
-								...withRenamedPage,
-								components: [...config.components, { id: elsewhere.id, name: "E" }],
+								ifVersion: moved.version,
 							},
-							`Component ${Schema.encodeSync(StatusPageComponentPublicId)(elsewhere.id)} is not on this page`,
-						],
-						[
-							{ ...withRenamedPage, components: [{ id: foreignOrg.id, name: "X" }] },
-							`Component ${Schema.encodeSync(StatusPageComponentPublicId)(foreignOrg.id)} is not on this page`,
-						],
-						[
-							{
-								...withRenamedPage,
-								components: [...config.components, { ...first, name: "Twice" }],
-							},
-							"is listed more than once",
-						],
-						[
-							{
-								...withRenamedPage,
-								components: [{ name: "Foreign", monitor_id: OTHER_MONITOR }],
-							},
-							"Unknown uptime monitor upm_",
-						],
-						[{ ...withRenamedPage, theme: { appearance: "light", text: "#757575" } }, "4.49:1"],
-						[
-							{ ...withRenamedPage, components: [{ name: " " }] },
-							"components[0].name is required",
-						],
-					]
-					yield* Effect.forEach(cases, ([input, message]) =>
-						Effect.flip(service.applyConfig(ORG, page.id, input, USER)).pipe(
-							Effect.map((error) => {
-								assert.strictEqual(error._tag, "@maple/http/errors/StatusPageValidationError")
-								assert.include(error.message, message)
-							}),
-						),
-					)
-					assert.strictEqual(yield* revision(testDb, page.id), before)
-					assert.deepStrictEqual(yield* service.getConfig(ORG, page.id), config)
-					assert.strictEqual((yield* service.listComponents(ORG, other.id)).length, 1)
-				}).pipe(Effect.provide(makeLayer(testDb)))
-			},
+						)
+						assert.strictEqual(applied.config.name, "Fresh")
+						assert.notStrictEqual(applied.config.version, moved.version)
+						assert.isTrue(Arr.some(applied.config.components, (c) => c.id === web.id))
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+			}),
 		)
 
-		it.effect("with if_version, an edited config is a conflict and nothing is written", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const { service, page, config, web } = yield* seeded(testDb)
-				yield* service.createComponent(ORG, page.id, { name: "Added meanwhile" })
-				const moved = yield* service.getConfig(ORG, page.id)
-				assert.notStrictEqual(moved.version, config.version)
-				const conflict = yield* Effect.flip(
-					service.applyConfig(ORG, page.id, config, USER, { ifVersion: config.version }),
-				)
-				assert.strictEqual(conflict._tag, "@maple/http/errors/StatusPageConflictError")
-				assert.include(conflict.message, "changed since it was read")
-				assert.deepStrictEqual(yield* service.getConfig(ORG, page.id), moved)
-
-				const applied = yield* service.applyConfig(ORG, page.id, { ...moved, name: "Fresh" }, USER, {
-					ifVersion: moved.version,
-				})
-				assert.strictEqual(applied.config.name, "Fresh")
-				assert.notStrictEqual(applied.config.version, moved.version)
-				assert.isTrue(Arr.some(applied.config.components, (c) => c.id === web.id))
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-
-		it.effect("a status flip between read and apply is no conflict; a rename by someone else is", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const { service, page, config, web } = yield* seeded(testDb)
-				const before = yield* revision(testDb, page.id)
-				// What a monitor flip does to the page (`bumpPagesForMonitors`), and a reconcile's bump.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`UPDATE status_pages SET revision = revision + 1 WHERE id IN (
+		it.effect("a status flip between read and apply is no conflict; a rename by someone else is", () =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const { service, page, config, web } = yield* seeded(testDb)
+						const before = yield* revision(testDb, page.id)
+						// What a monitor flip does to the page (`bumpPagesForMonitors`), and a reconcile's bump.
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`UPDATE status_pages SET revision = revision + 1 WHERE id IN (
 							SELECT page_id FROM status_page_components WHERE monitor_id = $1)`,
-						[MONITOR],
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(testDb, `UPDATE status_pages SET revision = revision + 1 WHERE id = $1`, [
-						page.id,
-					]),
-				)
-				assert.strictEqual(yield* revision(testDb, page.id), before + 2)
-				const applied = yield* service.applyConfig(
-					ORG,
-					page.id,
-					{ ...config, description: "Edited during an outage." },
-					USER,
-					{ ifVersion: config.version },
-				)
-				assert.deepStrictEqual(applied.changes.fields, ["description"])
+								[MONITOR],
+							),
+						)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								`UPDATE status_pages SET revision = revision + 1 WHERE id = $1`,
+								[page.id],
+							),
+						)
+						assert.strictEqual(yield* revision(testDb, page.id), before + 2)
+						const applied = yield* service.applyConfig(
+							ORG,
+							page.id,
+							{ ...config, description: "Edited during an outage." },
+							USER,
+							{ ifVersion: config.version },
+						)
+						assert.deepStrictEqual(applied.changes.fields, ["description"])
 
-				const read = yield* service.getConfig(ORG, page.id)
-				yield* service.updateComponent(ORG, web.id, { name: "Web app" })
-				const conflict = yield* Effect.flip(
-					service.applyConfig(ORG, page.id, { ...read, name: "Mine" }, USER, {
-						ifVersion: read.version,
-					}),
-				)
-				assert.strictEqual(conflict._tag, "@maple/http/errors/StatusPageConflictError")
-				assert.strictEqual((yield* service.get(ORG, page.id)).name, read.name)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-
-		it.effect("a missing or cross-org page is not found", () => {
-			const testDb = freshDb()
-			return Effect.gen(function* () {
-				const { service, page, config } = yield* seeded(testDb)
-				const read = yield* Effect.flip(service.getConfig(OTHER_ORG, page.id))
-				assert.strictEqual(read._tag, "@maple/http/errors/StatusPageNotFoundError")
-				const write = yield* Effect.flip(service.applyConfig(OTHER_ORG, page.id, config, USER))
-				assert.strictEqual(write._tag, "@maple/http/errors/StatusPageNotFoundError")
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+						const read = yield* service.getConfig(ORG, page.id)
+						yield* service.updateComponent(ORG, web.id, { name: "Web app" })
+						const conflict = yield* Effect.flip(
+							service.applyConfig(ORG, page.id, { ...read, name: "Mine" }, USER, {
+								ifVersion: read.version,
+							}),
+						)
+						assert.strictEqual(conflict._tag, "@maple/http/errors/StatusPageConflictError")
+						assert.strictEqual((yield* service.get(ORG, page.id)).name, read.name)
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+				{
+					// a missing or cross-org page is not found
+					const testDb = freshDb()
+					yield* Effect.gen(function* () {
+						const { service, page, config } = yield* seeded(testDb)
+						const read = yield* Effect.flip(service.getConfig(OTHER_ORG, page.id))
+						assert.strictEqual(read._tag, "@maple/http/errors/StatusPageNotFoundError")
+						const write = yield* Effect.flip(
+							service.applyConfig(OTHER_ORG, page.id, config, USER),
+						)
+						assert.strictEqual(write._tag, "@maple/http/errors/StatusPageNotFoundError")
+					}).pipe(Effect.provide(makeLayer(testDb)))
+				}
+			}),
+		)
 	})
 
 	describe("create with components and drafts", () => {

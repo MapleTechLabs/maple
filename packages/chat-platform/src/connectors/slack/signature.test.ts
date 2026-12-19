@@ -6,7 +6,7 @@
  * the fixture that proves it right.
  */
 import { createHmac } from "node:crypto"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 
 import { verifySlackSignature } from "./signature"
 import { String as Str } from "effect"
@@ -34,33 +34,29 @@ const verify = (overrides: Partial<Parameters<typeof verifySlackSignature>[0]> =
 		...overrides,
 	})
 
-describe("slack request signatures", () => {
-	it("accepts a request signed with this app's secret", () => {
-		expect(verify()).toEqual({ _tag: "ok" })
+it("slack request signatures", () => {
+	// accepts a request signed with this app's secret
+	expect.soft(verify()).toEqual({ _tag: "ok" })
+
+	// rejects a valid signature from a different app
+	const timestamp = seconds(NOW)
+	expect.soft(verify({ signature: sign(timestamp, BODY, "another-apps-secret") })).toEqual({
+		_tag: "rejected",
+		reason: "signature mismatch",
 	})
 
-	it("rejects a valid signature from a different app", () => {
-		const timestamp = seconds(NOW)
-		expect(verify({ signature: sign(timestamp, BODY, "another-apps-secret") })).toEqual({
-			_tag: "rejected",
-			reason: "signature mismatch",
-		})
+	// refuses a signature of the wrong shape before comparing anything
+	// A constant-time compare throws on unequal lengths, so a short value must never reach it.
+	expect.soft(verify({ signature: "v0=deadbeef" })).toEqual({
+		_tag: "rejected",
+		reason: "malformed signature",
+	})
+	expect.soft(verify({ signature: `v1=${Str.repeat(64)("a")}` })).toEqual({
+		_tag: "rejected",
+		reason: "malformed signature",
 	})
 
-	it("refuses a signature of the wrong shape before comparing anything", () => {
-		// A constant-time compare throws on unequal lengths, so a short value must never reach it.
-		expect(verify({ signature: "v0=deadbeef" })).toEqual({
-			_tag: "rejected",
-			reason: "malformed signature",
-		})
-		expect(verify({ signature: `v1=${Str.repeat(64)("a")}` })).toEqual({
-			_tag: "rejected",
-			reason: "malformed signature",
-		})
-	})
-
-	it("refuses a request that carries no signature or no timestamp at all", () => {
-		expect(verify({ signature: undefined })).toEqual({ _tag: "rejected", reason: "missing signature" })
-		expect(verify({ timestamp: undefined })).toEqual({ _tag: "rejected", reason: "missing timestamp" })
-	})
+	// refuses a request that carries no signature or no timestamp at all
+	expect.soft(verify({ signature: undefined })).toEqual({ _tag: "rejected", reason: "missing signature" })
+	expect.soft(verify({ timestamp: undefined })).toEqual({ _tag: "rejected", reason: "missing timestamp" })
 })

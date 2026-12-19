@@ -5,7 +5,7 @@ import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { VcsRepositoryId } from "@maple/domain/http"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { RetryStatuses } from "../hub-messages"
 import { MEMBER } from "../detail/piece-states"
@@ -19,69 +19,61 @@ const role = HtmlLocator.role
 const CHOOSE: GithubCase = { status: "reviewable", choose: true }
 const API = Schema.decodeSync(VcsRepositoryId)(REPO_API)
 
-describe("GitHub connect flow review picker", () => {
-	it("ticks the repositories that opened pull requests, busiest first, and saves them in one call", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(CHOOSE)
-					s.expect(role("checkbox", { name: /acme-shop\/shop/ })).toHaveAttribute(
-						"aria-checked",
-						"true",
-					)
-					s.expect(role("checkbox", { name: /acme-shop\/api/ })).toHaveAttribute(
-						"aria-checked",
-						"true",
-					)
-					s.expect(role("checkbox", { name: /acme-shop\/web/ })).toHaveAttribute(
-						"aria-checked",
-						"false",
-					)
-					s.expect(Locator.text("12 pull requests this week")).toExist()
-					s.expect(Locator.text("No pull requests this week")).toExist()
-					// Already reviewed: not offered again.
-					s.expect(Locator.text("acme-shop/docs")).toBeAbsent()
-					s.click(role("button", { name: "Review 2 repositories" })).expectExact(
-						SetGithubPrReviewMany,
-					)
-					expect(argsOf(s)).toEqual([{ repositoryIds: [REPO_SHOP, REPO_API] }])
-					s.fail(SetGithubPrReviewMany, toLoadFailure("x"))
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(TrackReviewReposToggled, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("GitHub connect flow review picker", async () => {
+	// ticks the repositories that opened pull requests, busiest first, and saves them in one call
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(CHOOSE)
+				s.expect(role("checkbox", { name: /acme-shop\/shop/ })).toHaveAttribute(
+					"aria-checked",
+					"true",
+				)
+				s.expect(role("checkbox", { name: /acme-shop\/api/ })).toHaveAttribute("aria-checked", "true")
+				s.expect(role("checkbox", { name: /acme-shop\/web/ })).toHaveAttribute(
+					"aria-checked",
+					"false",
+				)
+				s.expect(Locator.text("12 pull requests this week")).toExist()
+				s.expect(Locator.text("No pull requests this week")).toExist()
+				// Already reviewed: not offered again.
+				s.expect(Locator.text("acme-shop/docs")).toBeAbsent()
+				s.click(role("button", { name: "Review 2 repositories" })).expectExact(SetGithubPrReviewMany)
+				expect(argsOf(s)).toEqual([{ repositoryIds: [REPO_SHOP, REPO_API] }])
+				s.fail(SetGithubPrReviewMany, toLoadFailure("x"))
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(RetryStatuses, Component.noop)
+				s.resolve(TrackReviewReposToggled, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a failed save keeps the repositories the member ticked", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(CHOOSE)
-					s.send(Msg.ToggledReviewRepo({ repoId: API }))
-					s.send(Msg.ClickedReviewRepos()).expectExact(SetGithubPrReviewMany)
-					s.fail(SetGithubPrReviewMany, toLoadFailure("x"))
-					expect(reviewPicksOf(s.model, statusOf(CHOOSE))).toEqual([REPO_SHOP])
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(TrackReviewReposToggled, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a failed save keeps the repositories the member ticked
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(CHOOSE)
+				s.send(Msg.ToggledReviewRepo({ repoId: API }))
+				s.send(Msg.ClickedReviewRepos()).expectExact(SetGithubPrReviewMany)
+				s.fail(SetGithubPrReviewMany, toLoadFailure("x"))
+				expect(reviewPicksOf(s.model, statusOf(CHOOSE))).toEqual([REPO_SHOP])
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(RetryStatuses, Component.noop)
+				s.resolve(TrackReviewReposToggled, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member without code review rights sees the picker locked", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...CHOOSE, grants: MEMBER })
-					s.expect(role("button", { name: "Review 2 repositories" })).toHaveAttribute("disabled")
-					const locked = yield* story({ ...CHOOSE, grants: MEMBER })
-					locked.send(Msg.ClickedReviewRepos())
-					expect(locked.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member without code review rights sees the picker locked
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ ...CHOOSE, grants: MEMBER })
+				s.expect(role("button", { name: "Review 2 repositories" })).toHaveAttribute("disabled")
+				const locked = yield* story({ ...CHOOSE, grants: MEMBER })
+				locked.send(Msg.ClickedReviewRepos())
+				expect(locked.pending).toHaveLength(0)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

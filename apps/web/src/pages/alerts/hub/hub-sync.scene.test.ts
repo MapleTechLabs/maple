@@ -65,9 +65,8 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("handles destination-only sync failures independently while rules and incidents stay live", async () => {
+		// handles destination-only sync failures independently while rules and incidents stay live
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -162,9 +161,8 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Try again after a failed snapshot resets snapshot flags and bumps syncAttempt", async () => {
+		// Try again after a failed snapshot resets snapshot flags and bumps syncAttempt
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -180,9 +178,8 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("invalidates the corresponding HTTP fallback snapshot tags on rule, incident, and destination writes", () => {
+		// invalidates the corresponding HTTP fallback snapshot tags on rule, incident, and destination writes
 		const rule = Schema.decodeSync(AlertRuleId)(ruleId(1))
 		const incident = Schema.decodeSync(AlertIncidentId)(incidentRow().id)
 		const destination = Schema.decodeSync(AlertDestinationId)(destinationRow().id)
@@ -193,31 +190,29 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 			url: "https://example.com/hook",
 			enabled: true,
 		}
-		expect(ToggleRule.make({ ruleId: rule, isEnabled: false }).invalidates).toContain(
-			AlertRulesSnapshotTag,
-		)
-		expect(AcknowledgeIncident.make({ incidentId: incident, acknowledged: true }).invalidates).toContain(
-			AlertIncidentsSnapshotTag,
-		)
-		expect(
-			UpdateDestination.make({ destinationId: destination, payload: updatePayload }).invalidates,
-		).toContain(AlertDestinationsSnapshotTag)
-		expect(TestDestination.make({ destinationId: destination }).invalidates).toContain(
-			AlertDestinationsSnapshotTag,
-		)
-		expect(DeleteDestination.make({ destinationId: destination }).invalidates).toContain(
-			AlertDestinationsSnapshotTag,
-		)
-		expect(DialogCreateDestination.make({ payload: createPayload }).invalidates).toContain(
-			AlertDestinationsSnapshotTag,
-		)
-		expect(
-			DialogUpdateDestination.make({ id: destination, payload: updatePayload }).invalidates,
-		).toContain(AlertDestinationsSnapshotTag)
-		expect(RefreshAlertsSnapshots.make({}).invalidates).toEqual([
-			AlertRulesSnapshotTag,
-			AlertIncidentsSnapshotTag,
-			AlertDestinationsSnapshotTag,
-		])
+		expect
+			.soft(ToggleRule.make({ ruleId: rule, isEnabled: false }).invalidates)
+			.toContain(AlertRulesSnapshotTag)
+		expect
+			.soft(AcknowledgeIncident.make({ incidentId: incident, acknowledged: true }).invalidates)
+			.toContain(AlertIncidentsSnapshotTag)
+		expect
+			.soft(UpdateDestination.make({ destinationId: destination, payload: updatePayload }).invalidates)
+			.toContain(AlertDestinationsSnapshotTag)
+		expect
+			.soft(TestDestination.make({ destinationId: destination }).invalidates)
+			.toContain(AlertDestinationsSnapshotTag)
+		expect
+			.soft(DeleteDestination.make({ destinationId: destination }).invalidates)
+			.toContain(AlertDestinationsSnapshotTag)
+		expect
+			.soft(DialogCreateDestination.make({ payload: createPayload }).invalidates)
+			.toContain(AlertDestinationsSnapshotTag)
+		expect
+			.soft(DialogUpdateDestination.make({ id: destination, payload: updatePayload }).invalidates)
+			.toContain(AlertDestinationsSnapshotTag)
+		expect
+			.soft(RefreshAlertsSnapshots.make({}).invalidates)
+			.toEqual([AlertRulesSnapshotTag, AlertIncidentsSnapshotTag, AlertDestinationsSnapshotTag])
 	})
 })

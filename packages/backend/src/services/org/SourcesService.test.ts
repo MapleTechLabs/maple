@@ -1,21 +1,14 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, DateTime, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { CreateSourceRequest, OrgId, UpdateSourceRequest, UserId } from "@maple/domain/http"
 
 import { hashIngestKey } from "../../platform/credential-tokens"
 import { Env } from "@maple/backend/platform/Env"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SourcesService } from "./SourcesService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const LOOKUP_HMAC_KEY = "maple-test-lookup-secret"
 
@@ -73,222 +66,249 @@ const ownSources = (keys: SourcesService["Service"], orgId: OrgId) =>
 	keys.list(orgId).pipe(Effect.map((sources) => Arr.filter(sources, (source) => source.kind !== "default")))
 
 describe("SourcesService", () => {
-	it.effect("creates a source whose token is stored only as its lookup hash", () => {
-		const testDb = createTestDb(trackedDbs)
+	it.effect("creates a source whose token is stored only as its lookup hash", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
 
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({
-					platform: "nodejs",
-					name: "  Checkout staging  ",
-					allowedSignals: ["traces", "logs", "traces"],
-					rateLimitRps: 200,
-					resourceAttributes: [{ key: " service.name ", value: "checkout", mode: "set" }],
-				}),
-			)
-
-			assert.isTrue(Str.startsWith("maple_src_")(created.secret))
-			assert.isTrue(Str.startsWith(created.source.keyPrefix ?? "-")(created.secret))
-			assert.strictEqual(created.source.name, "Checkout staging")
-			assert.deepStrictEqual(created.source.allowedSignals, ["traces", "logs"])
-			assert.deepStrictEqual(created.source.resourceAttributes, [
-				{ key: "service.name", value: "checkout", mode: "set" },
-			])
-
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<{ key_hash: string }>(testDb, "SELECT key_hash FROM sources WHERE id = $1", [
-					created.source.id,
-				]),
-			)
-			assert.strictEqual(row?.key_hash, hashIngestKey(created.secret, LOOKUP_HMAC_KEY))
-
-			const listed = yield* keys.list(orgA)
-			assert.deepStrictEqual(
-				Arr.map(listed, (source) => source.kind),
-				["default", "token"],
-			)
-			assert.deepStrictEqual(listed[1], created.source)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("rejects reserved, duplicate and out-of-range settings", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const attempt = (request: CreateSourceRequest) =>
-				keys.create(orgA, user, request).pipe(
-					Effect.flip,
-					Effect.map((error) => error._tag),
-				)
-
-			const reserved = yield* attempt(
-				new CreateSourceRequest({
-					platform: "nodejs",
-					name: "a",
-					resourceAttributes: [{ key: "maple_org_id", value: "other", mode: "set" }],
-				}),
-			)
-			const duplicate = yield* attempt(
-				new CreateSourceRequest({
-					platform: "nodejs",
-					name: "a",
-					resourceAttributes: [
-						{ key: "env", value: "a", mode: "set" },
-						{ key: "env", value: "b", mode: "default" },
-					],
-				}),
-			)
-			const rate = yield* attempt(
-				new CreateSourceRequest({ platform: "nodejs", name: "a", rateLimitRps: 0 }),
-			)
-			const signals = yield* attempt(
-				new CreateSourceRequest({ platform: "nodejs", name: "a", allowedSignals: [] }),
-			)
-			const name = yield* attempt(new CreateSourceRequest({ platform: "nodejs", name: "   " }))
-			const expiry = yield* attempt(
-				new CreateSourceRequest({ platform: "nodejs", name: "a", expiresAtMs: 0 }),
-			)
-			const reservedCase = yield* attempt(
-				new CreateSourceRequest({
-					platform: "nodejs",
-					name: "a",
-					resourceAttributes: [{ key: "Maple_Org_Id", value: "other", mode: "set" }],
-				}),
-			)
-			const emptyValue = yield* attempt(
-				new CreateSourceRequest({
-					platform: "nodejs",
-					name: "a",
-					resourceAttributes: [{ key: "service.name", value: "", mode: "default" }],
-				}),
-			)
-			const description = yield* attempt(
-				new CreateSourceRequest({ platform: "nodejs", name: "a", description: Str.repeat(501)("x") }),
-			)
-
-			assert.deepStrictEqual(
-				[reserved, duplicate, rate, signals, name, expiry, reservedCase, emptyValue, description],
-				Array(9).fill("@maple/http/errors/SourceValidationError"),
-			)
-			assert.deepStrictEqual(yield* ownSources(keys, orgA), [])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("a browser source gets a public token, on create and on roll", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "browser", name: "Web" }),
-			)
-			assert.isTrue(Str.startsWith("maple_src_pk_")(created.secret))
-			assert.strictEqual(created.source.keyPrefix?.length, "maple_src_pk_".length + 5)
-			assert.isTrue(Str.startsWith(created.source.keyPrefix ?? "-")(created.secret))
-
-			const rolled = yield* keys.roll(orgA, user, created.source.id)
-			assert.isTrue(Str.startsWith("maple_src_pk_")(rolled.secret))
-
-			const server = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "nodejs", name: "API" }),
-			)
-			assert.isFalse(Str.startsWith("maple_src_pk_")(server.secret))
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("roll replaces the secret but keeps the id and settings", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "nodejs", name: "k", rateLimitRps: 5 }),
-			)
-			const rolled = yield* keys.roll(orgA, user, created.source.id)
-
-			assert.notStrictEqual(rolled.secret, created.secret)
-			assert.strictEqual(rolled.source.id, created.source.id)
-			assert.strictEqual(rolled.source.rateLimitRps, 5)
-
-			const oldHashRow = yield* Effect.promise(() =>
-				queryFirstRow<{ id: string }>(testDb, "SELECT id FROM sources WHERE key_hash = $1", [
-					hashIngestKey(created.secret, LOOKUP_HMAC_KEY),
-				]),
-			)
-			assert.isUndefined(oldHashRow)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("keeps sources isolated by org", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			const created = yield* keys.create(
-				orgA,
-				user,
-				new CreateSourceRequest({ platform: "nodejs", name: "k" }),
-			)
-
-			const errors = yield* Effect.all([
-				keys.get(orgB, created.source.id).pipe(Effect.flip),
-				keys
-					.update(orgB, user, created.source.id, new UpdateSourceRequest({ name: "x" }))
-					.pipe(Effect.flip),
-				keys.pause(orgB, user, created.source.id, null).pipe(Effect.flip),
-				keys.resume(orgB, user, created.source.id).pipe(Effect.flip),
-				keys.roll(orgB, user, created.source.id).pipe(Effect.flip),
-				keys.delete(orgB, created.source.id).pipe(Effect.flip),
-			])
-
-			assert.deepStrictEqual(
-				Arr.map(errors, (error) => error._tag),
-				Array(6).fill("@maple/http/errors/SourceNotFoundError"),
-			)
-			assert.deepStrictEqual(yield* ownSources(keys, orgB), [])
-			assert.strictEqual((yield* keys.get(orgA, created.source.id)).status, "active")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("caps an organization at 100 sources", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const keys = yield* SourcesService
-			yield* Effect.forEach(
-				Array.from({ length: 100 }, (_, index) => index),
-				(index) =>
-					keys.create(
+				yield* Effect.gen(function* () {
+					const keys = yield* SourcesService
+					const created = yield* keys.create(
 						orgA,
 						user,
-						new CreateSourceRequest({ platform: "nodejs", name: `k${index}` }),
-					),
-			)
-			const overCap = yield* keys
-				.create(orgA, user, new CreateSourceRequest({ platform: "nodejs", name: "k100" }))
-				.pipe(Effect.flip)
+						new CreateSourceRequest({
+							platform: "nodejs",
+							name: "  Checkout staging  ",
+							allowedSignals: ["traces", "logs", "traces"],
+							rateLimitRps: 200,
+							resourceAttributes: [{ key: " service.name ", value: "checkout", mode: "set" }],
+						}),
+					)
 
-			assert.strictEqual(overCap._tag, "@maple/http/errors/SourceValidationError")
-			assert.strictEqual((yield* ownSources(keys, orgA)).length, 100)
-			assert.isTrue(
-				(yield* keys.create(orgB, user, new CreateSourceRequest({ platform: "nodejs", name: "b" })))
-					.secret.length > 0,
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.isTrue(Str.startsWith("maple_src_")(created.secret))
+					assert.isTrue(Str.startsWith(created.source.keyPrefix ?? "-")(created.secret))
+					assert.strictEqual(created.source.name, "Checkout staging")
+					assert.deepStrictEqual(created.source.allowedSignals, ["traces", "logs"])
+					assert.deepStrictEqual(created.source.resourceAttributes, [
+						{ key: "service.name", value: "checkout", mode: "set" },
+					])
+
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{ key_hash: string }>(
+							testDb,
+							"SELECT key_hash FROM sources WHERE id = $1",
+							[created.source.id],
+						),
+					)
+					assert.strictEqual(row?.key_hash, hashIngestKey(created.secret, LOOKUP_HMAC_KEY))
+
+					const listed = yield* keys.list(orgA)
+					assert.deepStrictEqual(
+						Arr.map(listed, (source) => source.kind),
+						["default", "token"],
+					)
+					assert.deepStrictEqual(listed[1], created.source)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// rejects reserved, duplicate and out-of-range settings
+				const testDb = freshDb()
+
+				yield* Effect.gen(function* () {
+					const keys = yield* SourcesService
+					const attempt = (request: CreateSourceRequest) =>
+						keys.create(orgA, user, request).pipe(
+							Effect.flip,
+							Effect.map((error) => error._tag),
+						)
+
+					const reserved = yield* attempt(
+						new CreateSourceRequest({
+							platform: "nodejs",
+							name: "a",
+							resourceAttributes: [{ key: "maple_org_id", value: "other", mode: "set" }],
+						}),
+					)
+					const duplicate = yield* attempt(
+						new CreateSourceRequest({
+							platform: "nodejs",
+							name: "a",
+							resourceAttributes: [
+								{ key: "env", value: "a", mode: "set" },
+								{ key: "env", value: "b", mode: "default" },
+							],
+						}),
+					)
+					const rate = yield* attempt(
+						new CreateSourceRequest({ platform: "nodejs", name: "a", rateLimitRps: 0 }),
+					)
+					const signals = yield* attempt(
+						new CreateSourceRequest({ platform: "nodejs", name: "a", allowedSignals: [] }),
+					)
+					const name = yield* attempt(new CreateSourceRequest({ platform: "nodejs", name: "   " }))
+					const expiry = yield* attempt(
+						new CreateSourceRequest({ platform: "nodejs", name: "a", expiresAtMs: 0 }),
+					)
+					const reservedCase = yield* attempt(
+						new CreateSourceRequest({
+							platform: "nodejs",
+							name: "a",
+							resourceAttributes: [{ key: "Maple_Org_Id", value: "other", mode: "set" }],
+						}),
+					)
+					const emptyValue = yield* attempt(
+						new CreateSourceRequest({
+							platform: "nodejs",
+							name: "a",
+							resourceAttributes: [{ key: "service.name", value: "", mode: "default" }],
+						}),
+					)
+					const description = yield* attempt(
+						new CreateSourceRequest({
+							platform: "nodejs",
+							name: "a",
+							description: Str.repeat(501)("x"),
+						}),
+					)
+
+					assert.deepStrictEqual(
+						[
+							reserved,
+							duplicate,
+							rate,
+							signals,
+							name,
+							expiry,
+							reservedCase,
+							emptyValue,
+							description,
+						],
+						Array(9).fill("@maple/http/errors/SourceValidationError"),
+					)
+					assert.deepStrictEqual(yield* ownSources(keys, orgA), [])
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
+
+	it.effect("a browser source gets a public token, on create and on roll", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+
+				yield* Effect.gen(function* () {
+					const keys = yield* SourcesService
+					const created = yield* keys.create(
+						orgA,
+						user,
+						new CreateSourceRequest({ platform: "browser", name: "Web" }),
+					)
+					assert.isTrue(Str.startsWith("maple_src_pk_")(created.secret))
+					assert.strictEqual(created.source.keyPrefix?.length, "maple_src_pk_".length + 5)
+					assert.isTrue(Str.startsWith(created.source.keyPrefix ?? "-")(created.secret))
+
+					const rolled = yield* keys.roll(orgA, user, created.source.id)
+					assert.isTrue(Str.startsWith("maple_src_pk_")(rolled.secret))
+
+					const server = yield* keys.create(
+						orgA,
+						user,
+						new CreateSourceRequest({ platform: "nodejs", name: "API" }),
+					)
+					assert.isFalse(Str.startsWith("maple_src_pk_")(server.secret))
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// roll replaces the secret but keeps the id and settings
+				const testDb = freshDb()
+
+				yield* Effect.gen(function* () {
+					const keys = yield* SourcesService
+					const created = yield* keys.create(
+						orgA,
+						user,
+						new CreateSourceRequest({ platform: "nodejs", name: "k", rateLimitRps: 5 }),
+					)
+					const rolled = yield* keys.roll(orgA, user, created.source.id)
+
+					assert.notStrictEqual(rolled.secret, created.secret)
+					assert.strictEqual(rolled.source.id, created.source.id)
+					assert.strictEqual(rolled.source.rateLimitRps, 5)
+
+					const oldHashRow = yield* Effect.promise(() =>
+						queryFirstRow<{ id: string }>(testDb, "SELECT id FROM sources WHERE key_hash = $1", [
+							hashIngestKey(created.secret, LOOKUP_HMAC_KEY),
+						]),
+					)
+					assert.isUndefined(oldHashRow)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// keeps sources isolated by org
+				const testDb = freshDb()
+
+				yield* Effect.gen(function* () {
+					const keys = yield* SourcesService
+					const created = yield* keys.create(
+						orgA,
+						user,
+						new CreateSourceRequest({ platform: "nodejs", name: "k" }),
+					)
+
+					const errors = yield* Effect.all([
+						keys.get(orgB, created.source.id).pipe(Effect.flip),
+						keys
+							.update(orgB, user, created.source.id, new UpdateSourceRequest({ name: "x" }))
+							.pipe(Effect.flip),
+						keys.pause(orgB, user, created.source.id, null).pipe(Effect.flip),
+						keys.resume(orgB, user, created.source.id).pipe(Effect.flip),
+						keys.roll(orgB, user, created.source.id).pipe(Effect.flip),
+						keys.delete(orgB, created.source.id).pipe(Effect.flip),
+					])
+
+					assert.deepStrictEqual(
+						Arr.map(errors, (error) => error._tag),
+						Array(6).fill("@maple/http/errors/SourceNotFoundError"),
+					)
+					assert.deepStrictEqual(yield* ownSources(keys, orgB), [])
+					assert.strictEqual((yield* keys.get(orgA, created.source.id)).status, "active")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// caps an organization at 100 sources
+				const testDb = freshDb()
+
+				yield* Effect.gen(function* () {
+					const keys = yield* SourcesService
+					yield* Effect.forEach(
+						Array.from({ length: 100 }, (_, index) => index),
+						(index) =>
+							keys.create(
+								orgA,
+								user,
+								new CreateSourceRequest({ platform: "nodejs", name: `k${index}` }),
+							),
+					)
+					const overCap = yield* keys
+						.create(orgA, user, new CreateSourceRequest({ platform: "nodejs", name: "k100" }))
+						.pipe(Effect.flip)
+
+					assert.strictEqual(overCap._tag, "@maple/http/errors/SourceValidationError")
+					assert.strictEqual((yield* ownSources(keys, orgA)).length, 100)
+					assert.isTrue(
+						(yield* keys.create(
+							orgB,
+							user,
+							new CreateSourceRequest({ platform: "nodejs", name: "b" }),
+						)).secret.length > 0,
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
 	it.effect("accepts an unchanged past expiry on update", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const keys = yield* SourcesService
@@ -314,7 +334,7 @@ describe("SourcesService", () => {
 	})
 
 	it.effect("reports an expired source as expired even while paused", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const keys = yield* SourcesService
@@ -330,7 +350,7 @@ describe("SourcesService", () => {
 	})
 
 	it.effect("lists one default source per org that only takes a name and description", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const keys = yield* SourcesService
@@ -366,7 +386,7 @@ describe("SourcesService", () => {
 	})
 
 	it.effect("reads an AWS source's health from its metric stream, not from the role check", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const now = 2 * 3_600_000
 		const iso = (ms: number | null) => (ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms)))
 		const insertAws = (
@@ -495,7 +515,7 @@ describe("SourcesService", () => {
 	})
 
 	it.effect("reads a revoked GitHub installation as disconnected", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const insertInstallation = (id: string, login: string, status: string) =>
 			Effect.promise(() =>
 				executeSql(

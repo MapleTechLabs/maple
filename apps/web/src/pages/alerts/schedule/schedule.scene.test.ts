@@ -66,9 +66,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a member who cannot edit is told who can take the departed out of the rotation", async () => {
+		// a member who cannot edit is told who can take the departed out of the rotation
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -82,9 +81,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the DST week runs Thursday to Wednesday on the Berlin clock, through the fall-back Sunday", async () => {
+		// the DST week runs Thursday to Wednesday on the Berlin clock, through the fall-back Sunday
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -94,9 +92,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a failed header re-read keeps the last schedule and tries again on the five-minute clock", async () => {
+		// a failed header re-read keeps the last schedule and tries again on the five-minute clock
 		const handoff = toEpochMs(SCHEDULE.on_call_now?.ends_at ?? "")
 		await expect(
 			run(
@@ -125,9 +122,8 @@ describe("on-call schedule page", () => {
 			previousSuccess: Option.some(AsyncResult.success(SCHEDULE)),
 		})
 		expect(scheduleValueOf(kept)).toBe(SCHEDULE)
-	})
 
-	it("an override without a person says what is missing and sends nothing", async () => {
+		// an override without a person says what is missing and sends nothing
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -167,9 +163,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an ended shift is a read-only bar; a running one opens an override from now to its real end", async () => {
+		// an ended shift is a read-only bar; a running one opens an override from now to its real end
 		const { range, shifts } = finalShifts()
 		const weekStart = range?.fromMs ?? 0
 		const ended = Option.getOrThrow(

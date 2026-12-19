@@ -60,8 +60,8 @@ const navigatedTo = (s: Steps): string => {
 }
 
 describe("kubernetes node", () => {
-	it("scopes pods and metric strips to the summary cluster when ?cluster= is omitted", () =>
-		expect(
+	it("scopes pods and metric strips to the summary cluster when ?cluster= is omitted", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
@@ -80,10 +80,10 @@ describe("kubernetes node", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("scopes summary, pods, charts and zoom URL to the cluster search param when present", () =>
-		expect(
+		// scopes summary, pods, charts and zoom URL to the cluster search param when present
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown({ cluster: "prod" })
@@ -117,10 +117,10 @@ describe("kubernetes node", () => {
 					assert.include(url, "startTime=")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a drag across the strips zooms the URL", () =>
-		expect(
+		// a drag across the strips zooms the URL
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
@@ -137,10 +137,10 @@ describe("kubernetes node", () => {
 					assert.include(url, "startTime=")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("shows a stat skeleton while summary is loading instead of flashing no-metrics", () =>
-		expect(
+		// shows a stat skeleton while summary is loading instead of flashing no-metrics
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(
@@ -155,10 +155,10 @@ describe("kubernetes node", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("pods on the node show a skeleton while loading and the failure when the read fails", () =>
-		expect(
+		// pods on the node show a skeleton while loading and the failure when the read fails
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -168,10 +168,11 @@ describe("kubernetes node", () => {
 					s.expect(Locator.text(failureSentence(PODS_FAILURE))).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a pod row links to the pod in its namespace and the rail exposes host/log/trace pivots", () =>
-		expect(
+	it("a pod row links to the pod in its namespace and the rail exposes host/log/trace pivots", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -189,10 +190,10 @@ describe("kubernetes node", () => {
 					s.expect(HtmlLocator.role("link", { name: /Cluster nodes/ })).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Reload re-reads every infra read and stops its spinner", () =>
-		expect(
+		// Reload re-reads every infra read and stops its spinner
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
@@ -204,5 +205,6 @@ describe("kubernetes node", () => {
 					s.keepPending("window")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

@@ -103,14 +103,12 @@ describeWithChdb("users identity from spans and logs", () => {
 		expect(users.get("cat")).toEqual({ userId: "cat", name: "", email: "" })
 		expect(users.get("dan")).toEqual({ userId: "dan", name: "", email: "dan@example.com" })
 		expect(users.get("eve")).toEqual({ userId: "eve", name: "", email: "eve@new.example" })
-	})
 
-	test("finds a user by an email only their spans carried", () => {
+		// finds a user by an email only their spans carried
 		expect([...list({ search: "ben@example" }).keys()]).toEqual(["ben"])
 		expect([...list({ search: "eve@new" }).keys()]).toEqual(["eve"])
-	})
 
-	test("finds a user by an email only their spans carried, with the candidate bound", () => {
+		// finds a user by an email only their spans carried, with the candidate bound
 		const rows = decodeList(
 			run(
 				CH.compileUnsafe(
@@ -120,9 +118,8 @@ describeWithChdb("users identity from spans and logs", () => {
 			),
 		)
 		expect(Arr.map(rows, (row) => row.userId)).toEqual(["ada"])
-	})
 
-	test("reads one user's identity for their profile", () => {
+		// reads one user's identity for their profile
 		const identity = decodeIdentity(
 			run(CH.compileUnsafe(CH.userActivityIdentityQuery({ userId: "ada" }), params).sql),
 		)

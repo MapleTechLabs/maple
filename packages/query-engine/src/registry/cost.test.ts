@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import { baselineWarehouseCapabilities } from "../capabilities"
@@ -17,9 +17,10 @@ const window = {
 
 const oneLine = (sql: string): string => Str.replace(/\s+/g, " ")(sql)
 
-describe("cost registry queries", () => {
-	it.effect("reads whole days of the org's sources, with the period before for the comparison", () =>
-		Effect.gen(function* () {
+it.effect("cost registry queries", () =>
+	Effect.gen(function* () {
+		{
+			// reads whole days of the org's sources, with the period before for the comparison
 			const { sql } = yield* costTotals.compile(window, orgId, capabilities)
 			const flat = oneLine(sql)
 			expect(flat).toContain("cost_daily.OrgId = 'org_cost_registry'")
@@ -29,11 +30,9 @@ describe("cost registry queries", () => {
 			expect(flat).toContain("cost_daily.Date <= '2026-10-30 00:00:00'")
 			expect(flat).toContain("latest.date >= '2026-10-01 00:00:00'")
 			expect(flat).toContain("max(cost_daily.BilledCost)")
-		}),
-	)
-
-	it.effect("lists the currencies of the window and the period before, over the same rows", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// lists the currencies of the window and the period before, over the same rows
 			const { sql } = yield* costCurrencies.compile(
 				{ ...window, metric: "effective", filters: { region: ["eu-central-1"] } },
 				orgId,
@@ -50,11 +49,9 @@ describe("cost registry queries", () => {
 			expect(flat).toContain(
 				"GROUP BY currency ORDER BY inWindow DESC, cost DESC, previousCost DESC, currency ASC",
 			)
-		}),
-	)
-
-	it.effect("orders and cuts the breakdown as asked", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// orders and cuts the breakdown as asked
 			const byCost = yield* costBreakdown.compile({ ...window, groupBy: "region" }, orgId, capabilities)
 			expect(oneLine(byCost.sql)).toContain("ORDER BY cost DESC, key ASC LIMIT 50")
 			const byChange = yield* costBreakdown.compile(
@@ -65,6 +62,6 @@ describe("cost registry queries", () => {
 			const flat = oneLine(byChange.sql)
 			expect(flat).toContain("ORDER BY changeSize DESC, key ASC LIMIT 7")
 			expect(flat).toContain("cost_daily.Date >= '2026-09-01 00:00:00'")
-		}),
-	)
-})
+		}
+	}),
+)

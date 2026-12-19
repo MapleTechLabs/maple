@@ -108,9 +108,8 @@ describe("Vercel card: connecting", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("warns before connecting a team Vercel reports on Hobby", async () => {
+		// warns before connecting a team Vercel reports on Hobby
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -121,9 +120,8 @@ describe("Vercel card: connecting", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a single team skips the team step; picking projects with none picked cannot connect", async () => {
+		// a single team skips the team step; picking projects with none picked cannot connect
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -185,9 +183,8 @@ describe("Vercel card: connecting", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a refused token stays on the token step with Vercel's reason; a token seeing no team says why", async () => {
+		// a refused token stays on the token step with Vercel's reason; a token seeing no team says why
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -246,9 +243,8 @@ describe("Vercel card: configure", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a new token is saved for the same team with the saved settings", async () => {
+		// a new token is saved for the same team with the saved settings
 		await expect(
 			run(
 				Effect.gen(function* () {

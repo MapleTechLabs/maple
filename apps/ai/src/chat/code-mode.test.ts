@@ -220,16 +220,15 @@ describe("run_code", () => {
 		},
 	)
 
-	it("lists only registered, read-only tools", () => {
+	it("lists only registered, read-only tools", async () => {
 		const registered = new Set(Arr.map(mapleToolCatalog, (definition) => definition.name))
 		const unknown = Arr.filter(
 			[...CODE_MODE_TOOLS],
 			(name) => !registered.has(name) || MUTATING_TOOL_NAMES.has(name),
 		)
 		assert.deepEqual(unknown, [])
-	})
 
-	it("is offered to investigations and reviews only, and only with an executor", async () => {
+		// is offered to investigations and reviews only, and only with an executor
 		const offeredTo = async (sessionId: string, withCode: boolean) => {
 			const { model, offered } = scriptedModel([answer("Hi.")])
 			await run({

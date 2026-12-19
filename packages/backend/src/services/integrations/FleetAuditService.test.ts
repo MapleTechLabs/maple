@@ -1,16 +1,15 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import type { AuditTrailEvent } from "@maple/domain/audit-trail"
 import { AuditTrailPersistenceError, OrgId, UserId } from "@maple/domain/http"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { FleetAuditService } from "./FleetAuditService"
 import { FleetConnectionService } from "./FleetConnectionService"
 import { type FakeFleet, type FakeFleetActivity, fakeFleetDeps, makeFakeFleet } from "./fleet/fake-fleet"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_fleet")
 const USER = Schema.decodeSync(UserId)("user_fleet")
@@ -79,76 +78,79 @@ const row = (testDb: TestDb) =>
 		),
 	)
 
-describe("FleetAuditService", () => {
-	it.effect("stops polling a server that rejects the token until a new one is saved", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeFleet({ activities: [activityAt(1)] })
-		const trail: Trail = { written: [], failing: false }
-		return run(
-			testDb,
-			world,
-			trail,
-			Effect.gen(function* () {
-				yield* connect
-				world.status = 401
-				assert.strictEqual((yield* pollAll).failedConnections, 1)
-				assert.isNotNull((yield* row(testDb))?.auth_failed_at)
+it.effect("FleetAuditService", () =>
+	Effect.gen(function* () {
+		{
+			// stops polling a server that rejects the token until a new one is saved
+			const testDb = freshDb()
+			const world = makeFakeFleet({ activities: [activityAt(1)] })
+			const trail: Trail = { written: [], failing: false }
+			yield* run(
+				testDb,
+				world,
+				trail,
+				Effect.gen(function* () {
+					yield* connect
+					world.status = 401
+					assert.strictEqual((yield* pollAll).failedConnections, 1)
+					assert.isNotNull((yield* row(testDb))?.auth_failed_at)
 
-				const calls = world.fake.calls.length
-				assert.strictEqual((yield* pollAll).connections, 0)
-				assert.strictEqual(world.fake.calls.length, calls)
+					const calls = world.fake.calls.length
+					assert.strictEqual((yield* pollAll).connections, 0)
+					assert.strictEqual(world.fake.calls.length, calls)
 
-				world.status = null
-				yield* connect
-				assert.strictEqual((yield* pollAll).events, 1)
-			}),
-		)
-	})
-
-	it.effect("reads every id between the cursor and the newest page of a server that ignores it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeFleet({
-			activities: Arr.makeBy(1_200, (index) => activityAt(index + 1)),
-			ignoresAfter: true,
-		})
-		const trail: Trail = { written: [], failing: false }
-		return run(
-			testDb,
-			world,
-			trail,
-			Effect.gen(function* () {
-				yield* connect
-				// 1 to 500 first, then 1,200 down to 501 over two newest-first pages: none skipped.
-				assert.strictEqual((yield* pollAll).events, 1_200)
-				const ids = new Set(Arr.map(trail.written, ({ event }) => event.providerEventId))
-				assert.strictEqual(ids.size, 1_200)
-			}),
-		)
-	})
-
-	it.effect("starts the feed over when the org switches to another server", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeFakeFleet({ activities: [activityAt(1)] })
-		const trail: Trail = { written: [], failing: false }
-		return run(
-			testDb,
-			world,
-			trail,
-			Effect.gen(function* () {
-				yield* connect
-				yield* pollAll
-				assert.strictEqual((yield* row(testDb))?.activity_cursor, 1)
-				// The same server again keeps its place.
-				yield* connect
-				assert.strictEqual((yield* row(testDb))?.activity_cursor, 1)
-				yield* FleetConnectionService.use((service) =>
-					service.connect(ORG, USER, {
-						url: "https://devices.example.com",
-						token: "fleet-api-token-0123456789",
-					}),
-				)
-				assert.isNull((yield* row(testDb))?.activity_cursor)
-			}),
-		)
-	})
-})
+					world.status = null
+					yield* connect
+					assert.strictEqual((yield* pollAll).events, 1)
+				}),
+			)
+		}
+		{
+			// reads every id between the cursor and the newest page of a server that ignores it
+			const testDb = freshDb()
+			const world = makeFakeFleet({
+				activities: Arr.makeBy(1_200, (index) => activityAt(index + 1)),
+				ignoresAfter: true,
+			})
+			const trail: Trail = { written: [], failing: false }
+			yield* run(
+				testDb,
+				world,
+				trail,
+				Effect.gen(function* () {
+					yield* connect
+					// 1 to 500 first, then 1,200 down to 501 over two newest-first pages: none skipped.
+					assert.strictEqual((yield* pollAll).events, 1_200)
+					const ids = new Set(Arr.map(trail.written, ({ event }) => event.providerEventId))
+					assert.strictEqual(ids.size, 1_200)
+				}),
+			)
+		}
+		{
+			// starts the feed over when the org switches to another server
+			const testDb = freshDb()
+			const world = makeFakeFleet({ activities: [activityAt(1)] })
+			const trail: Trail = { written: [], failing: false }
+			yield* run(
+				testDb,
+				world,
+				trail,
+				Effect.gen(function* () {
+					yield* connect
+					yield* pollAll
+					assert.strictEqual((yield* row(testDb))?.activity_cursor, 1)
+					// The same server again keeps its place.
+					yield* connect
+					assert.strictEqual((yield* row(testDb))?.activity_cursor, 1)
+					yield* FleetConnectionService.use((service) =>
+						service.connect(ORG, USER, {
+							url: "https://devices.example.com",
+							token: "fleet-api-token-0123456789",
+						}),
+					)
+					assert.isNull((yield* row(testDb))?.activity_cursor)
+				}),
+			)
+		}
+	}),
+)

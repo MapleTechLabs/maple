@@ -180,9 +180,10 @@ const window = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 00:05:00
 const pageRows = <A>(query: string, rows: ReadonlyArray<A>): ReadonlyArray<A> =>
 	Str.includes("FROM ai_trace_index")(query) ? [] : rows
 
-describe("Grouped trace list over the trace index", () => {
-	it.effect("lists traces with no stored root from the index and marks them", () =>
-		Effect.gen(function* () {
+it.effect("Grouped trace list over the trace index", () =>
+	Effect.gen(function* () {
+		{
+			// lists traces with no stored root from the index and marks them
 			const receivedSql: string[] = []
 			const execute = makeQueryEngineExecute(
 				makeWarehouseStub({
@@ -218,11 +219,9 @@ describe("Grouped trace list over the trace index", () => {
 			assert.include(sql, "countIf(trace_index.ServiceName = 'worker') > 0")
 			assert.include(sql, "ORDER BY spans DESC")
 			assert.notInclude(sql, "trace_list_mv")
-		}),
-	)
-
-	it.effect("refuses what the index cannot answer instead of ignoring it", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses what the index cannot answer instead of ignoring it
 			const execute = makeQueryEngineExecute(
 				makeWarehouseStub({ sqlQuery: () => Effect.die("no query expected") }),
 			)
@@ -257,9 +256,9 @@ describe("Grouped trace list over the trace index", () => {
 				filters: { environments: [DeploymentEnvironment.make("production")] },
 			})
 			assert.strictEqual(facet._tag, "@maple/http/errors/QueryEngineValidationError")
-		}),
-	)
-})
+		}
+	}),
+)
 
 const genAiMeasures = {
 	traceId: "trace-rootless",

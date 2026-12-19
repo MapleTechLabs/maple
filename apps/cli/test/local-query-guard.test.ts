@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -21,54 +21,53 @@ const rejection = (sql: string, canonical: string, allowWrites = false) => {
 	return Result.isFailure(prepared) ? prepared.failure.message : undefined
 }
 
-describe("read-only statement preparation", () => {
-	test("refuses writes, client-side file output and the file() function", () => {
-		expect(rejection("INSERT INTO t SELECT 1", "INSERT INTO t SELECT 1")).toMatch(/only SELECT/)
-		expect(rejection("SELECT 1 INTO OUTFILE 'x'", "SELECT 1 INTO OUTFILE 'x' FORMAT TSV")).toBe(
-			"INTO OUTFILE is not allowed",
-		)
-		expect(rejection("SELECT file('/etc/hosts')", "SELECT file('/etc/hosts')")).toBe(
-			"function file is not allowed",
-		)
-		expect(rejection("SELECT `file`('/x')", "SELECT `file`('/x')")).toBe("function file is not allowed")
-		expect(rejection("EXPLAIN INSERT", "EXPLAIN INSERT INTO t SELECT 1")).toMatch(/EXPLAIN/)
-		expect(rejection("DESC (SELECT 1)", "DESCRIBE TABLE (SELECT 1)")).toMatch(
-			/DESCRIBE only accepts a table name/,
-		)
-		expect(rejection("SELECT 1 SETTINGS readonly = 0", "SELECT 1 SETTINGS readonly = 0")).toBe(
-			"setting readonly is not allowed",
-		)
-		expect(rejection("SELECT '\0'", "SELECT 1")).toBe("NUL bytes are not allowed")
-	})
+test("read-only statement preparation", () => {
+	// refuses writes, client-side file output and the file() function
+	expect(rejection("INSERT INTO t SELECT 1", "INSERT INTO t SELECT 1")).toMatch(/only SELECT/)
+	expect(rejection("SELECT 1 INTO OUTFILE 'x'", "SELECT 1 INTO OUTFILE 'x' FORMAT TSV")).toBe(
+		"INTO OUTFILE is not allowed",
+	)
+	expect(rejection("SELECT file('/etc/hosts')", "SELECT file('/etc/hosts')")).toBe(
+		"function file is not allowed",
+	)
+	expect(rejection("SELECT `file`('/x')", "SELECT `file`('/x')")).toBe("function file is not allowed")
+	expect(rejection("EXPLAIN INSERT", "EXPLAIN INSERT INTO t SELECT 1")).toMatch(/EXPLAIN/)
+	expect(rejection("DESC (SELECT 1)", "DESCRIBE TABLE (SELECT 1)")).toMatch(
+		/DESCRIBE only accepts a table name/,
+	)
+	expect(rejection("SELECT 1 SETTINGS readonly = 0", "SELECT 1 SETTINGS readonly = 0")).toBe(
+		"setting readonly is not allowed",
+	)
+	expect(rejection("SELECT '\0'", "SELECT 1")).toBe("NUL bytes are not allowed")
 
-	test("allows only in-memory generators as table functions and refuses readers anywhere", () => {
-		for (const canonical of [
-			"SELECT number FROM numbers(10)",
-			"SELECT * FROM numbers(1, 3)",
-			"SELECT * FROM generateSeries(1, 3)",
-			"SELECT * FROM system.numbers LIMIT 1",
-			"SELECT urlHash('x'), cityHash64(1) FROM t",
-			"SELECT x, y FROM numbers(1) ARRAY JOIN [1, 2] AS x, arrayEnumerate([1, 2]) AS y",
-		])
-			expect(rejection(canonical, canonical)).toBeUndefined()
-		for (const [canonical, name] of [
-			["SELECT * FROM url('http://h/x', 'CSV')", "url"],
-			["SELECT * FROM t JOIN s3('http://h/b/k', 'CSV') AS s ON 1", "s3"],
-			["SELECT * FROM t, remoteSecure('h', system.one)", "remotesecure"],
-			["SELECT * FROM values('a UInt8', 1)", "values"],
-			["SELECT * FROM (SELECT * FROM merge('default', '.*'))", "merge"],
-			["SELECT 1 WHERE 1 IN (SELECT * FROM `input`('a String'))", "input"],
-			["EXPLAIN SELECT * FROM urlCluster('c', 'http://h/x')", "urlcluster"],
-			["SELECT file('/etc/hosts')", "file"],
-			["SELECT * FROM numbers(1) AS limit, filesystem('/') AS f", "filesystem"],
-			["SELECT * FROM numbers(1) AS limit, values('a UInt8', 1) AS f", "values"],
-			["SELECT * FROM t ARRAY JOIN [1] AS x, [2] AS y JOIN url('http://h/x') AS u ON 1", "url"],
-			["SELECT * FROM t ARRAY JOIN [1] AS x JOIN s ON 1, values('a UInt8', 1) AS v", "values"],
-		] as const)
-			expect(rejection(canonical, canonical)).toBe(`function ${name} is not allowed`)
-	})
+	// allows only in-memory generators as table functions and refuses readers anywhere
+	for (const canonical of [
+		"SELECT number FROM numbers(10)",
+		"SELECT * FROM numbers(1, 3)",
+		"SELECT * FROM generateSeries(1, 3)",
+		"SELECT * FROM system.numbers LIMIT 1",
+		"SELECT urlHash('x'), cityHash64(1) FROM t",
+		"SELECT x, y FROM numbers(1) ARRAY JOIN [1, 2] AS x, arrayEnumerate([1, 2]) AS y",
+	])
+		expect(rejection(canonical, canonical)).toBeUndefined()
+	for (const [canonical, name] of [
+		["SELECT * FROM url('http://h/x', 'CSV')", "url"],
+		["SELECT * FROM t JOIN s3('http://h/b/k', 'CSV') AS s ON 1", "s3"],
+		["SELECT * FROM t, remoteSecure('h', system.one)", "remotesecure"],
+		["SELECT * FROM values('a UInt8', 1)", "values"],
+		["SELECT * FROM (SELECT * FROM merge('default', '.*'))", "merge"],
+		["SELECT 1 WHERE 1 IN (SELECT * FROM `input`('a String'))", "input"],
+		["EXPLAIN SELECT * FROM urlCluster('c', 'http://h/x')", "urlcluster"],
+		["SELECT file('/etc/hosts')", "file"],
+		["SELECT * FROM numbers(1) AS limit, filesystem('/') AS f", "filesystem"],
+		["SELECT * FROM numbers(1) AS limit, values('a UInt8', 1) AS f", "values"],
+		["SELECT * FROM t ARRAY JOIN [1] AS x, [2] AS y JOIN url('http://h/x') AS u ON 1", "url"],
+		["SELECT * FROM t ARRAY JOIN [1] AS x JOIN s ON 1, values('a UInt8', 1) AS v", "values"],
+	] as const)
+		expect(rejection(canonical, canonical)).toBe(`function ${name} is not allowed`)
 
-	test("maps a multi-statement body to a read-only rejection", () => {
+	{
+		// maps a multi-statement body to a read-only rejection
 		const prepared = prepareLocalQuery(
 			{
 				query: () => {
@@ -81,9 +80,9 @@ describe("read-only statement preparation", () => {
 			{ allowWrites: false },
 		)
 		expect(Result.isFailure(prepared) && prepared.failure._tag).toBe("@maple/cli/ReadOnlyQueryRejected")
-	})
-
-	test("hands the parser the query with every quote and backslash escaped", () => {
+	}
+	{
+		// hands the parser the query with every quote and backslash escaped
 		const parsed: Array<string> = []
 		prepareLocalQuery(
 			{
@@ -96,15 +95,15 @@ describe("read-only statement preparation", () => {
 			{ allowWrites: false },
 		)
 		expect(parsed[0]).toStartWith(String.raw`SELECT formatQuerySingleLine('SELECT \'a\\\'b\\\\\'')`)
-	})
-
-	test("does not mistake string contents for clauses", () => {
+	}
+	{
+		// does not mistake string contents for clauses
 		const canonical = "SELECT 'INTO OUTFILE', 'file(x)' AS `a b` FROM t"
 		const prepared = prepareLocalQuery(engine(canonical), canonical, { allowWrites: false })
 		expect(Result.isSuccess(prepared)).toBe(true)
-	})
-
-	test("moves the query's own settings under the caps and ends with readonly", () => {
+	}
+	{
+		// moves the query's own settings under the caps and ends with readonly
 		const canonical = "SELECT 1 SETTINGS max_threads = 2, max_execution_time = 90 FORMAT JSON"
 		const prepared = prepareLocalQuery(engine(canonical), canonical, { allowWrites: false })
 		if (Result.isFailure(prepared)) throw prepared.failure
@@ -114,26 +113,26 @@ describe("read-only statement preparation", () => {
 		expect(prepared.success.sql).toContain("max_execution_time = 30")
 		expect(prepared.success.sql).toContain("max_threads = 2")
 		expect(prepared.success.sql).toEndWith("output_format_json_array_of_rows = 1, readonly = 1")
-	})
-
-	test("lets the maintenance token run a single write statement", () => {
+	}
+	{
+		// lets the maintenance token run a single write statement
 		const canonical = "INSERT INTO t SELECT 1"
 		const prepared = prepareLocalQuery(engine(canonical), canonical, { allowWrites: true })
 		expect(Result.isSuccess(prepared) && prepared.success).toEqual({ kind: "write", sql: canonical })
-	})
-
-	test("rejects an INSERT whose inline rows canonicalization would drop", () => {
+	}
+	{
+		// rejects an INSERT whose inline rows canonicalization would drop
 		const sql = "INSERT INTO t VALUES (1, 'a')"
 		const prepared = prepareLocalQuery(engine("INSERT INTO t FORMAT Values"), sql, { allowWrites: true })
 		expect(Result.isFailure(prepared) && prepared.failure).toBeInstanceOf(ReadOnlyQueryRejected)
-	})
-
-	test("counts array-of-rows output", () => {
+	}
+	{
+		// counts array-of-rows output
 		const encode = (text: string) => new TextEncoder().encode(text)
 		expect(countArrayRows(encode("[\n\n]\n"))).toBe(0)
 		expect(countArrayRows(encode('[\n{"a":"x\\n{"}\n]\n'))).toBe(1)
 		expect(countArrayRows(encode('[\n{"a":1},\n{"a":2}\n]\n'))).toBe(2)
-	})
+	}
 })
 
 describeWithChdb("read-only /local/query against the engine", () => {

@@ -66,71 +66,66 @@ const DAYS = ["2026-10-28", "2026-03-01", "2024-02-29", "2026-01-01", "2025-12-3
 const counts = (bar: StatusPageDayBar): ReadonlyArray<number> | 0 =>
 	bar.checks === 0 ? 0 : [bar.checks, bar.failures, bar.downChecks]
 
-describe("page script logic", () => {
-	it("moves days and labels them as the server does, across months, years and leap days", () => {
-		for (const day of DAYS) {
-			for (const offset of [-400, -90, -1, 0, 1, 31]) {
-				expect(logic.shift(day, offset)).toBe(shiftDay(day, offset))
-			}
-			expect(logic.mlabel(day)).toBe(monthLabel(day))
-			expect(logic.fday(day)).toBe(formatDay(day))
+it("page script logic", () => {
+	// moves days and labels them as the server does, across months, years and leap days
+	for (const day of DAYS) {
+		for (const offset of [-400, -90, -1, 0, 1, 31]) {
+			expect.soft(logic.shift(day, offset)).toBe(shiftDay(day, offset))
 		}
-	})
+		expect.soft(logic.mlabel(day)).toBe(monthLabel(day))
+		expect.soft(logic.fday(day)).toBe(formatDay(day))
+	}
 
-	it("pages windows of 90 days back from the newest", () => {
-		expect(windowBounds(365, 0)).toEqual({ from: 275, to: 365 })
-		expect(windowBounds(365, 4)).toEqual({ from: -85, to: 5 })
-		for (const page of [0, 1, 2, 3, 4]) {
-			expect(logic.bounds(365, page)).toEqual(windowBounds(365, page))
-		}
-	})
+	// pages windows of 90 days back from the newest
+	expect.soft(windowBounds(365, 0)).toEqual({ from: 275, to: 365 })
+	expect.soft(windowBounds(365, 4)).toEqual({ from: -85, to: 5 })
+	for (const page of [0, 1, 2, 3, 4]) {
+		expect.soft(logic.bounds(365, page)).toEqual(windowBounds(365, page))
+	}
 
-	it("titles each bar, with the incident or maintenance marked on it, and rounds uptime, as the server does", () => {
-		const bars = makeDays(FIXTURE_NOW, { 0: "none", 1: "degraded", 2: "down" })
-		const marked = [
-			undefined,
-			{ tone: "maintenance", title: "Database upgrade" },
-			{ tone: "partial_outage", title: "Elevated API errors" },
-		]
-		for (const bar of bars.slice(0, 4)) {
-			for (const entry of marked) {
-				expect(logic.tip(bar.day, counts(bar), entry ?? null)).toBe(dayTitle(bar, entry))
-			}
+	// titles each bar, with the incident or maintenance marked on it, and rounds uptime, as the server does
+	const bars = makeDays(FIXTURE_NOW, { 0: "none", 1: "degraded", 2: "down" })
+	const marked = [
+		undefined,
+		{ tone: "maintenance", title: "Database upgrade" },
+		{ tone: "partial_outage", title: "Elevated API errors" },
+	]
+	for (const bar of bars.slice(0, 4)) {
+		for (const entry of marked) {
+			expect.soft(logic.tip(bar.day, counts(bar), entry ?? null)).toBe(dayTitle(bar, entry))
 		}
-		// 624 of 625 up is 99.84, which float error puts just below it.
-		for (const percent of [100, 99.999, 99.97, 99.9, (624 / 625) * 100, 50, 0]) {
-			expect(logic.pct(percent)).toBe(formatPercent(percent))
-		}
-	})
+	}
+	// 624 of 625 up is 99.84, which float error puts just below it.
+	for (const percent of [100, 99.999, 99.97, 99.9, (624 / 625) * 100, 50, 0]) {
+		expect.soft(logic.pct(percent)).toBe(formatPercent(percent))
+	}
 
-	it("reads back every day state the server writes, and a day before the history as no data", () => {
-		for (const [state, letter] of Rec.toEntries(DAY_STATE_LETTER)) {
-			expect(logic.state(letter)).toBe(state)
-		}
-		expect(logic.state("")).toBe("none")
-	})
+	// reads back every day state the server writes, and a day before the history as no data
+	for (const [state, letter] of Rec.toEntries(DAY_STATE_LETTER)) {
+		expect.soft(logic.state(letter)).toBe(state)
+	}
+	expect.soft(logic.state("")).toBe("none")
 
-	it("lays out Monday-first month grids and steps back through months as the server does", () => {
-		// October 2026 starts on a Thursday and has 31 days.
-		const october = monthCells(2026, 10)
-		expect(october.slice(0, 4)).toEqual([0, 0, 0, 1])
-		expect(october).toHaveLength(35)
-		expect(Arr.filter(october, (date) => date > 0)).toHaveLength(31)
-		// February 2021 starts on a Monday and fills exactly four weeks.
-		expect(monthCells(2021, 2)).toHaveLength(28)
-		for (const [year, month] of [
-			[2026, 10],
-			[2021, 2],
-			[2024, 2],
-			[2026, 6],
-		] as const) {
-			expect(logic.cells(year, month)).toEqual(monthCells(year, month))
-		}
-		for (const back of [0, 1, 9, 10, 12, 13]) {
-			expect(logic.mback("2026-10-28", back)).toBe(monthBefore("2026-10-28", back))
-		}
-		expect(monthBefore("2026-10-28", 10)).toBe("2025-12")
-	})
+	// lays out Monday-first month grids and steps back through months as the server does
+	// October 2026 starts on a Thursday and has 31 days.
+	const october = monthCells(2026, 10)
+	expect.soft(october.slice(0, 4)).toEqual([0, 0, 0, 1])
+	expect.soft(october).toHaveLength(35)
+	expect.soft(Arr.filter(october, (date) => date > 0)).toHaveLength(31)
+	// February 2021 starts on a Monday and fills exactly four weeks.
+	expect.soft(monthCells(2021, 2)).toHaveLength(28)
+	for (const [year, month] of [
+		[2026, 10],
+		[2021, 2],
+		[2024, 2],
+		[2026, 6],
+	] as const) {
+		expect.soft(logic.cells(year, month)).toEqual(monthCells(year, month))
+	}
+	for (const back of [0, 1, 9, 10, 12, 13]) {
+		expect.soft(logic.mback("2026-10-28", back)).toBe(monthBefore("2026-10-28", back))
+	}
+	expect.soft(monthBefore("2026-10-28", 10)).toBe("2025-12")
 })
 
 describe("local times", () => {

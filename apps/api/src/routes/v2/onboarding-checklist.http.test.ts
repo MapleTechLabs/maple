@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -8,7 +8,7 @@ import {
 	type OnboardingChecklistEvaluation,
 	OnboardingRewardNotClaimableError,
 } from "@maple/domain/onboarding-checklist"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -29,8 +29,7 @@ import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-te
  * 409 envelope rather than a 500.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_checklist_e2e")
 const USER = Schema.decodeSync(UserId)("user_checklist_e2e")
@@ -68,7 +67,7 @@ const report = (status: OnboardingChecklistEvaluation["status"]): OnboardingChec
 })
 
 const makeHarness = (status: OnboardingChecklistEvaluation["status"]) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub({}))
 	const claims: Array<string> = []
@@ -157,8 +156,9 @@ const makeHarness = (status: OnboardingChecklistEvaluation["status"]) => {
 	}
 }
 
-describe("GET /v2/onboarding/checklist", () => {
-	it("renders the checklist with every step's title and destination", async () => {
+it("GET /v2/onboarding/checklist", async () => {
+	{
+		// renders the checklist with every step's title and destination
 		const harness = makeHarness("in_progress")
 		try {
 			const key = await harness.bootstrapKey()
@@ -190,9 +190,9 @@ describe("GET /v2/onboarding/checklist", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("requires authentication", async () => {
+	}
+	{
+		// requires authentication
 		const harness = makeHarness("in_progress")
 		try {
 			const { status } = await harness.request("GET", "/v2/onboarding/checklist")
@@ -200,11 +200,12 @@ describe("GET /v2/onboarding/checklist", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })
 
-describe("POST /v2/onboarding/checklist/claim", () => {
-	it("applies the credit for an admin and returns the claimed checklist", async () => {
+it("POST /v2/onboarding/checklist/claim", async () => {
+	{
+		// applies the credit for an admin and returns the claimed checklist
 		const harness = makeHarness("claimable")
 		try {
 			const key = await harness.bootstrapKey()
@@ -219,9 +220,9 @@ describe("POST /v2/onboarding/checklist/claim", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("refuses a member before the service is even asked", async () => {
+	}
+	{
+		// refuses a member before the service is even asked
 		const harness = makeHarness("claimable")
 		try {
 			const key = await harness.bootstrapKey({ member: true })
@@ -236,9 +237,9 @@ describe("POST /v2/onboarding/checklist/claim", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("answers a premature claim with the 409 envelope", async () => {
+	}
+	{
+		// answers a premature claim with the 409 envelope
 		const harness = makeHarness("in_progress")
 		try {
 			const key = await harness.bootstrapKey()
@@ -255,5 +256,5 @@ describe("POST /v2/onboarding/checklist/claim", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

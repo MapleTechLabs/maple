@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { OrgId } from "@maple/primitives"
 import { Effect, Schema, Array as Arr } from "effect"
 import { makeIncidentPushBudget, type IncidentPushClaim } from "./alert-push-budget"
@@ -14,9 +14,10 @@ const claim = (ruleId: string, kind: IncidentPushClaim["kind"] = "firing"): Inci
 	kind,
 })
 
-describe("makeIncidentPushBudget", () => {
-	it.effect("gives a rule three banners a tick and counts the rest for the digest", () =>
-		Effect.gen(function* () {
+it.effect("makeIncidentPushBudget", () =>
+	Effect.gen(function* () {
+		{
+			// gives a rule three banners a tick and counts the rest for the digest
 			const budget = yield* makeIncidentPushBudget
 			const allowed = yield* Effect.forEach([1, 2, 3, 4, 5], () => budget.claim(claim("rule-1")))
 			expect(allowed).toEqual([true, true, true, false, false])
@@ -30,19 +31,15 @@ describe("makeIncidentPushBudget", () => {
 					linkUrl: "https://app.maple.dev/alerts",
 				},
 			])
-		}),
-	)
-
-	it.effect("shares are per rule, so one storm cannot silence another rule", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// shares are per rule, so one storm cannot silence another rule
 			const budget = yield* makeIncidentPushBudget
 			yield* Effect.forEach([1, 2, 3, 4], () => budget.claim(claim("rule-1")))
 			expect(yield* budget.claim(claim("rule-2"))).toBe(true)
-		}),
-	)
-
-	it.effect("never folds a resolve into the digest, and never spends a rule's share on one", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// never folds a resolve into the digest, and never spends a rule's share on one
 			const budget = yield* makeIncidentPushBudget
 			const resolves = yield* Effect.forEach([1, 2, 3, 4, 5], () =>
 				budget.claim(claim("rule-1", "resolve")),
@@ -58,17 +55,15 @@ describe("makeIncidentPushBudget", () => {
 			expect(yield* budget.suppressed).toEqual([
 				expect.objectContaining({ ruleId: "rule-1", suppressed: 1 }),
 			])
-		}),
-	)
-
-	it.effect("stops at the tick-wide ceiling however many rules are breaking", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// stops at the tick-wide ceiling however many rules are breaking
 			const budget = yield* makeIncidentPushBudget
 			const rules = Array.from({ length: 12 }, (_, i) => `rule-${i}`)
 			const allowed = yield* Effect.forEach(rules, (rule) =>
 				Effect.forEach([1, 2, 3], () => budget.claim(claim(rule))),
 			)
 			expect(Arr.filter(allowed.flat(), Boolean)).toHaveLength(25)
-		}),
-	)
-})
+		}
+	}),
+)

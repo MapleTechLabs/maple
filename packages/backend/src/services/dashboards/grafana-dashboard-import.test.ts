@@ -285,44 +285,40 @@ describe("ClickHouse org scoping reads code, not comments or literals", () => {
 					"SELECT count() AS value FROM logs WHERE $__timeFilter(Timestamp) /* OrgId */",
 				),
 			).toBeNull()
-		}),
-	)
 
-	it.effect("needs $__orgFilter in every SELECT of a UNION, not just one", () =>
-		Effect.gen(function* () {
-			const scoped = "SELECT count() FROM a WHERE $__timeFilter(ts) AND $__orgFilter"
-			expect(
-				yield* importSql(`${scoped} UNION ALL SELECT count() FROM b WHERE $__timeFilter(ts)`),
-			).toBeNull()
-			expect(yield* importSql(`${scoped} UNION ALL ${scoped}`)).toBe(`${scoped} UNION ALL ${scoped}`)
-		}),
-	)
-
-	it.effect("finds an EXCEPT or INTERSECT however its SELECT is spaced or commented", () =>
-		Effect.gen(function* () {
-			const scoped = "SELECT 1 FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)"
-			const open = "SELECT 1 FROM logs WHERE $__timeFilter(Timestamp)"
-			for (const op of [
-				"EXCEPT /*c*/ ",
-				"EXCEPT -- c\n",
-				"EXCEPT(",
-				"EXCEPT ALL(",
-				"INTERSECT DISTINCT /* x */ (",
-			]) {
-				const close = Str.endsWith("(")(op) ? ")" : ""
-				expect(yield* importSql(`${scoped} ${op}${open}${close}`), op).toBeNull()
+			{
+				// needs $__orgFilter in every SELECT of a UNION, not just one
+				const scoped = "SELECT count() FROM a WHERE $__timeFilter(ts) AND $__orgFilter"
+				expect(
+					yield* importSql(`${scoped} UNION ALL SELECT count() FROM b WHERE $__timeFilter(ts)`),
+				).toBeNull()
+				expect(yield* importSql(`${scoped} UNION ALL ${scoped}`)).toBe(
+					`${scoped} UNION ALL ${scoped}`,
+				)
 			}
-			// Column exclusion is not a set operation.
-			expect(
-				yield* importSql(
-					"SELECT * EXCEPT (Body) FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-				),
-			).not.toBeNull()
-		}),
-	)
+			{
+				// finds an EXCEPT or INTERSECT however its SELECT is spaced or commented
+				const scoped = "SELECT 1 FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+				const open = "SELECT 1 FROM logs WHERE $__timeFilter(Timestamp)"
+				for (const op of [
+					"EXCEPT /*c*/ ",
+					"EXCEPT -- c\n",
+					"EXCEPT(",
+					"EXCEPT ALL(",
+					"INTERSECT DISTINCT /* x */ (",
+				]) {
+					const close = Str.endsWith("(")(op) ? ")" : ""
+					expect(yield* importSql(`${scoped} ${op}${open}${close}`), op).toBeNull()
+				}
+				// Column exclusion is not a set operation.
+				expect(
+					yield* importSql(
+						"SELECT * EXCEPT (Body) FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+					),
+				).not.toBeNull()
+			}
 
-	it.effect("leaves a join scoped only by one OrgId to its author", () =>
-		Effect.gen(function* () {
+			// leaves a join scoped only by one OrgId to its author
 			expect(
 				yield* importSql(
 					"SELECT x.* FROM traces t JOIN (SELECT * FROM logs) x ON 1 WHERE t.OrgId = 'a' AND $__timeFilter(t.Timestamp)",
@@ -336,11 +332,8 @@ describe("ClickHouse org scoping reads code, not comments or literals", () => {
 			).toBe(
 				"SELECT tag FROM logs ARRAY JOIN Tags AS tag WHERE (OrgId = 'a' AND $__timeFilter(Timestamp)) AND $__orgFilter",
 			)
-		}),
-	)
 
-	it.effect("does not read a column named like a clause as that clause", () =>
-		Effect.gen(function* () {
+			// does not read a column named like a clause as that clause
 			expect(
 				yield* importSql(
 					"SELECT format, count() FROM logs WHERE OrgId = 1 AND $__timeFilter(Timestamp)",
@@ -370,18 +363,17 @@ describe("ClickHouse org scoping reads code, not comments or literals", () => {
 			).toBe(
 				"SELECT OrgId, count() FROM traces WHERE (OrgId = 'a' AND $__timeFilter(Timestamp)) AND $__orgFilter GROUP BY /* k */ OrgId HAVING count() > 1",
 			)
-		}),
-	)
 
-	it.effect("rewrites an interval variable to the macro raw SQL expands", () =>
-		Effect.gen(function* () {
-			const sql = yield* importSql(
-				"SELECT toStartOfInterval(Timestamp, INTERVAL $resolution SECOND) AS t, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY t",
-				[{ name: "resolution", type: "interval", query: "1m,5m" }],
-			)
-			expect(sql).toBe(
-				"SELECT toStartOfInterval(Timestamp, INTERVAL $__interval_s SECOND) AS t, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY t",
-			)
+			{
+				// rewrites an interval variable to the macro raw SQL expands
+				const sql = yield* importSql(
+					"SELECT toStartOfInterval(Timestamp, INTERVAL $resolution SECOND) AS t, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY t",
+					[{ name: "resolution", type: "interval", query: "1m,5m" }],
+				)
+				expect(sql).toBe(
+					"SELECT toStartOfInterval(Timestamp, INTERVAL $__interval_s SECOND) AS t, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY t",
+				)
+			}
 		}),
 	)
 })

@@ -123,94 +123,96 @@ describeWithChdb("release verification", () => {
 	})
 
 	test("a version that has only served ten minutes is measured over those ten", () => {
-		const web = Arr.findFirst(run(), (row) => row.commitSha === "w2")
-		if (web._tag !== "Some") throw new Error("w2 missing")
-		expect(web.value.afterSpans).toBe(500)
-		expect(web.value.afterErrors).toBe(10)
-		expect(web.value.beforeSpans).toBe(1_500)
-	})
-
-	test("the oldest version in the window has no before", () => {
-		const v1 = Arr.findFirst(run(), (row) => row.commitSha === "v1")
-		if (v1._tag !== "Some") throw new Error("v1 missing")
-		expect(v1.value.beforeSpans).toBe(0)
-	})
-
-	test("one commit across services: only that commit's deploys come back", () => {
-		const { sql } = compileUnsafe(CH.releaseVerificationQuery({ commitSha: "v2" }), {
-			orgId: OrgId.make(ORG),
-			startTime: seconds(DEPLOY_MS - 3 * 3_600_000),
-			endTime: seconds(DEPLOY_MS + 3_600_000),
-			deploysFrom: seconds(DEPLOY_MS - 3 * 3_600_000),
-		})
-		const rows = decode(db.query(normalizeSqlForClickHouseClient(sql)))
-		expect(Arr.map(rows, (row) => [row.serviceName, row.commitSha])).toEqual([["api", "v2"]])
-		expect(rows[0]?.beforeSpans).toBe(3_000)
-	})
-
-	test("the service page's read starts early: a deploy near the window's start still has its before", () => {
-		const compiled = Effect.runSync(
-			Queries.serviceDeploys.compile(
-				new ServiceDeploysRequest({
-					serviceName: Schema.decodeSync(ServiceName)("api"),
-					startTime: seconds(DEPLOY_MS - 10 * MINUTE_MS),
-					endTime: seconds(DEPLOY_MS + 3_600_000),
-				}),
-				OrgId.make(ORG),
-				baselineWarehouseCapabilities(),
-			),
-		)
-		const rows = decode(db.query(normalizeSqlForClickHouseClient(compiled.sql)))
-		expect(new Set(Arr.map(rows, (row) => row.serviceName))).toEqual(new Set(["api"]))
-		const v2 = Arr.findFirst(rows, (row) => row.commitSha === "v2")
-		if (v2._tag !== "Some") throw new Error("v2 missing")
-		expect(v2.value.beforeSpans).toBe(3_000)
-		// v1 was running before the window: the query leaves it out rather than call it a deploy.
-		expect(Arr.some(rows, (row) => row.commitSha === "v1")).toBe(false)
-	})
-
-	test("a commit's read is bounded to the services it reached, as the API runs it", () => {
-		const request = new ServiceDeploysRequest({
-			commitSha: Schema.decodeSync(CommitSha)("w2"),
-			startTime: seconds(DEPLOY_MS - 10 * MINUTE_MS),
-			endTime: seconds(DEPLOY_MS + 3_600_000),
-		})
-		const services = decodeJsonEachRow(CH.commitServicesRowSchema)(
-			db.query(
-				normalizeSqlForClickHouseClient(
-					Effect.runSync(
-						Queries.commitServices.compile(
-							{ ...request, commitSha: Schema.decodeSync(CommitSha)("w2") },
-							OrgId.make(ORG),
-							baselineWarehouseCapabilities(),
-						),
-					).sql,
+		{
+			const web = Arr.findFirst(run(), (row) => row.commitSha === "w2")
+			if (web._tag !== "Some") throw new Error("w2 missing")
+			expect(web.value.afterSpans).toBe(500)
+			expect(web.value.afterErrors).toBe(10)
+			expect(web.value.beforeSpans).toBe(1_500)
+		}
+		{
+			// the oldest version in the window has no before
+			const v1 = Arr.findFirst(run(), (row) => row.commitSha === "v1")
+			if (v1._tag !== "Some") throw new Error("v1 missing")
+			expect(v1.value.beforeSpans).toBe(0)
+		}
+		{
+			// one commit across services: only that commit's deploys come back
+			const { sql } = compileUnsafe(CH.releaseVerificationQuery({ commitSha: "v2" }), {
+				orgId: OrgId.make(ORG),
+				startTime: seconds(DEPLOY_MS - 3 * 3_600_000),
+				endTime: seconds(DEPLOY_MS + 3_600_000),
+				deploysFrom: seconds(DEPLOY_MS - 3 * 3_600_000),
+			})
+			const rows = decode(db.query(normalizeSqlForClickHouseClient(sql)))
+			expect(Arr.map(rows, (row) => [row.serviceName, row.commitSha])).toEqual([["api", "v2"]])
+			expect(rows[0]?.beforeSpans).toBe(3_000)
+		}
+		{
+			// the service page's read starts early: a deploy near the window's start still has its before
+			const compiled = Effect.runSync(
+				Queries.serviceDeploys.compile(
+					new ServiceDeploysRequest({
+						serviceName: Schema.decodeSync(ServiceName)("api"),
+						startTime: seconds(DEPLOY_MS - 10 * MINUTE_MS),
+						endTime: seconds(DEPLOY_MS + 3_600_000),
+					}),
+					OrgId.make(ORG),
+					baselineWarehouseCapabilities(),
 				),
-			),
-		)
-		expect(Arr.map(services, (row) => row.serviceName)).toEqual(["web"])
-		const rows = decode(
-			db.query(
-				normalizeSqlForClickHouseClient(
-					Effect.runSync(
-						Queries.serviceDeploys.compile(
-							{ ...request, serviceNames: Arr.map(services, (row) => row.serviceName) },
-							OrgId.make(ORG),
-							baselineWarehouseCapabilities(),
-						),
-					).sql,
+			)
+			const rows = decode(db.query(normalizeSqlForClickHouseClient(compiled.sql)))
+			expect(new Set(Arr.map(rows, (row) => row.serviceName))).toEqual(new Set(["api"]))
+			const v2 = Arr.findFirst(rows, (row) => row.commitSha === "v2")
+			if (v2._tag !== "Some") throw new Error("v2 missing")
+			expect(v2.value.beforeSpans).toBe(3_000)
+			// v1 was running before the window: the query leaves it out rather than call it a deploy.
+			expect(Arr.some(rows, (row) => row.commitSha === "v1")).toBe(false)
+		}
+		{
+			// a commit's read is bounded to the services it reached, as the API runs it
+			const request = new ServiceDeploysRequest({
+				commitSha: Schema.decodeSync(CommitSha)("w2"),
+				startTime: seconds(DEPLOY_MS - 10 * MINUTE_MS),
+				endTime: seconds(DEPLOY_MS + 3_600_000),
+			})
+			const services = decodeJsonEachRow(CH.commitServicesRowSchema)(
+				db.query(
+					normalizeSqlForClickHouseClient(
+						Effect.runSync(
+							Queries.commitServices.compile(
+								{ ...request, commitSha: Schema.decodeSync(CommitSha)("w2") },
+								OrgId.make(ORG),
+								baselineWarehouseCapabilities(),
+							),
+						).sql,
+					),
 				),
-			),
-		)
-		expect(Arr.map(rows, (row) => [row.serviceName, row.commitSha, row.beforeSpans])).toEqual([
-			["web", "w2", 1_500],
-		])
-	})
-
-	test("traffic that reported no version still counts as the before of the first tagged build", () => {
-		const cron = Arr.findFirst(run(), (row) => row.commitSha === "c1")
-		if (cron._tag !== "Some") throw new Error("c1 missing")
-		expect(cron.value.beforeSpans).toBe(1_800)
-		expect(Arr.some(run(), (row) => row.commitSha === "unknown")).toBe(false)
+			)
+			expect(Arr.map(services, (row) => row.serviceName)).toEqual(["web"])
+			const rows = decode(
+				db.query(
+					normalizeSqlForClickHouseClient(
+						Effect.runSync(
+							Queries.serviceDeploys.compile(
+								{ ...request, serviceNames: Arr.map(services, (row) => row.serviceName) },
+								OrgId.make(ORG),
+								baselineWarehouseCapabilities(),
+							),
+						).sql,
+					),
+				),
+			)
+			expect(Arr.map(rows, (row) => [row.serviceName, row.commitSha, row.beforeSpans])).toEqual([
+				["web", "w2", 1_500],
+			])
+		}
+		{
+			// traffic that reported no version still counts as the before of the first tagged build
+			const cron = Arr.findFirst(run(), (row) => row.commitSha === "c1")
+			if (cron._tag !== "Some") throw new Error("c1 missing")
+			expect(cron.value.beforeSpans).toBe(1_800)
+			expect(Arr.some(run(), (row) => row.commitSha === "unknown")).toBe(false)
+		}
 	})
 })

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Array as Arr, Clock, Effect, Layer, Schema } from "effect"
 import { ErrorIssueId, OrgId, UserId } from "@maple/primitives"
 import { ErrorGroupingKeys, ErrorIssues } from "@maple/db/tables"
@@ -15,7 +15,7 @@ import { ErrorValidationError, GroupingRulesUpdateRequest } from "@maple/domain/
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { fakeCompiledQuery, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
@@ -27,8 +27,7 @@ import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 const ORG = Schema.decodeSync(OrgId)("org_error_grouping_test")
 const USER = Schema.decodeSync(UserId)("user_error_grouping_test")
 const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 interface WarehouseRows {
 	samples: ReadonlyArray<Record<string, unknown>>
@@ -67,7 +66,7 @@ const makeLayer = (
 	rows: WarehouseRows = { samples: [], spans: [] },
 	symbolicator: Layer.Layer<never> = Layer.empty,
 ) => {
-	const database = createTestDb(createdDbs).layer
+	const database = freshDb().layer
 	const actors = ErrorActorsService.layer.pipe(Layer.provide(database))
 	const workflow = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
 		Layer.provide(Layer.mergeAll(database, actors, AuditLogService.layerMemory)),

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { expect, it } from "bun:test"
 import { Array as Arr } from "effect"
 import { resolve } from "node:path"
 
@@ -33,32 +33,33 @@ async function collectResolvedImports(entrypoint: string): Promise<ReadonlySet<s
 	return resolved
 }
 
-describe("CLI and query-engine pure subpath isolation", () => {
-	it("keeps the local CLI executor free of effect/http-api and the internal @maple/domain/http barrel", async () => {
+it("CLI and query-engine pure subpath isolation", async () => {
+	{
+		// keeps the local CLI executor free of effect/http-api and the internal @maple/domain/http barrel
 		const imports = await collectResolvedImports(resolve(CLI_ROOT, "src/core/executor.ts"))
 		expect(imports.has("effect/http-api")).toBe(false)
 		expect(imports.has("@maple/domain/http")).toBe(false)
-	})
-
-	it("keeps @maple/query-engine/runtime/raw-sql free of effect/http-api and @maple/domain/http", async () => {
+	}
+	{
+		// keeps @maple/query-engine/runtime/raw-sql free of effect/http-api and @maple/domain/http
 		const imports = await collectResolvedImports(
 			resolve(REPO_ROOT, "packages/query-engine/src/runtime/raw-sql.ts"),
 		)
 		expect(imports.has("effect/http-api")).toBe(false)
 		expect(imports.has("@maple/domain/http")).toBe(false)
-	})
-
-	it("keeps @maple/query-engine/execution free of effect/http-api and @maple/domain/http", async () => {
+	}
+	{
+		// keeps @maple/query-engine/execution free of effect/http-api and @maple/domain/http
 		const imports = await collectResolvedImports(
 			resolve(REPO_ROOT, "packages/query-engine/src/execution/index.ts"),
 		)
 		expect(imports.has("effect/http-api")).toBe(false)
 		expect(imports.has("@maple/domain/http")).toBe(false)
-	})
-
-	it("keeps CLI operations free of @maple/domain/http and the full @maple/query-engine/runtime barrel", async () => {
+	}
+	{
+		// keeps CLI operations free of @maple/domain/http and the full @maple/query-engine/runtime barrel
 		const imports = await collectResolvedImports(resolve(CLI_ROOT, "src/core/operations.ts"))
 		expect(imports.has("@maple/domain/http")).toBe(false)
 		expect(imports.has("@maple/query-engine/runtime")).toBe(false)
-	})
+	}
 })

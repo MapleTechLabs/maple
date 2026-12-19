@@ -57,24 +57,25 @@ const NON_AI_ATTRS = {
 	"url.full": "",
 }
 
-describe("value decoding", () => {
-	it("decodes numbers out of the Map(String, String) wire format", () => {
+it("value decoding", () => {
+	{
+		// decodes numbers out of the Map(String, String) wire format
 		const mapped = mapAiSpan(row(INVOKE_AGENT_ATTRS))
 
-		expect(mapped.genAi.usageCacheReadInputTokens).toBe(4924)
-	})
-
-	it("keeps malformed JSON as its raw text rather than throwing", () => {
+		expect.soft(mapped.genAi.usageCacheReadInputTokens).toBe(4924)
+	}
+	{
+		// keeps malformed JSON as its raw text rather than throwing
 		// One truncated attribute must not cost the caller the rest of the span.
 		const mapped = mapAiSpan(
 			row({ "gen_ai.tool.call.arguments": '{"emoji":', "gen_ai.tool.name": "add_reaction" }),
 		)
 
-		expect(mapped.genAi.toolCallArguments).toBe('{"emoji":')
-		expect(mapped.genAi.toolName).toBe("add_reaction")
-	})
-
-	it("falls through to the next alias when the first key does not decode", () => {
+		expect.soft(mapped.genAi.toolCallArguments).toBe('{"emoji":')
+		expect.soft(mapped.genAi.toolName).toBe("add_reaction")
+	}
+	{
+		// falls through to the next alias when the first key does not decode
 		const mapped = mapAiSpan(
 			row({
 				"gen_ai.usage.cache_read.input_tokens": "n/a",
@@ -82,8 +83,8 @@ describe("value decoding", () => {
 			}),
 		)
 
-		expect(mapped.genAi.usageCacheReadInputTokens).toBe(4924)
-	})
+		expect.soft(mapped.genAi.usageCacheReadInputTokens).toBe(4924)
+	}
 })
 
 describe("legacy aliases", () => {
@@ -102,11 +103,16 @@ describe("legacy aliases", () => {
 		["gen_ai.usage.cache_write.input_tokens", "512", "usageCacheCreationInputTokens", 512],
 	]
 
-	for (const [key, value, field, expected] of cases) {
-		it(`reads the deprecated ${key} into ${field}`, () => {
-			expect(mapAiSpan(row({ [key]: value })).genAi[field]).toEqual(expected)
-		})
-	}
+	it("reads deprecated keys into their canonical fields", () => {
+		for (const [key, value, field, expected] of cases) {
+			expect
+				.soft(
+					mapAiSpan(row({ [key]: value })).genAi[field],
+					`reads the deprecated ${key} into ${field}`,
+				)
+				.toEqual(expected)
+		}
+	})
 
 	it("prefers the canonical cache_creation key over the cache_write spelling", () => {
 		// Pins the alias ordering that protects rows materialized under the
@@ -132,11 +138,16 @@ describe("value normalisation", () => {
 		["xai", "x_ai"],
 	]
 
-	for (const [legacy, canonical] of renames) {
-		it(`rewrites the legacy provider value ${legacy}`, () => {
-			expect(mapAiSpan(row({ "gen_ai.system": legacy })).genAi.providerName).toBe(canonical)
-		})
-	}
+	it("rewrites the legacy provider value", () => {
+		for (const [legacy, canonical] of renames) {
+			expect
+				.soft(
+					mapAiSpan(row({ "gen_ai.system": legacy })).genAi.providerName,
+					`rewrites the legacy provider value ${legacy}`,
+				)
+				.toBe(canonical)
+		}
+	})
 })
 
 describe("span envelope", () => {

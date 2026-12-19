@@ -204,47 +204,47 @@ describe("AlertDelivery.http span", () => {
 
 	it.effect("records the upstream status even when the delivery fails", () =>
 		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const context = contextFor({
-				type: "webhook",
-				url: "https://hooks.example.test/maple",
-				signingSecret: null,
-			})
+			{
+				const { spans, tracer } = makeRecordingTracer()
+				const context = contextFor({
+					type: "webhook",
+					url: "https://hooks.example.test/maple",
+					signingSecret: null,
+				})
 
-			const exit = yield* dispatch(
-				context,
-				respondWith(() => new Response("nope", { status: 503 })),
-			).pipe(Effect.withTracer(tracer), Effect.exit)
-			assert.strictEqual(exit._tag, "Failure")
+				const exit = yield* dispatch(
+					context,
+					respondWith(() => new Response("nope", { status: 503 })),
+				).pipe(Effect.withTracer(tracer), Effect.exit)
+				assert.strictEqual(exit._tag, "Failure")
 
-			// The status lands on the span even though the call failed, so an
-			// upstream 5xx is attributable without parsing the error message.
-			const [span] = spansNamed(spans, HTTP_SPAN)
-			assert.isDefined(span)
-			assert.strictEqual(span.attributes.get("http.response.status_code"), 503)
-			assert.strictEqual(span.attributes.get("peer.service"), "webhook")
-		}),
-	)
+				// The status lands on the span even though the call failed, so an
+				// upstream 5xx is attributable without parsing the error message.
+				const [span] = spansNamed(spans, HTTP_SPAN)
+				assert.isDefined(span)
+				assert.strictEqual(span.attributes.get("http.response.status_code"), 503)
+				assert.strictEqual(span.attributes.get("peer.service"), "webhook")
+			}
+			{
+				// emits no provider span for the non-HTTP email transport
+				const { spans, tracer } = makeRecordingTracer()
+				const context = contextFor({
+					type: "email",
+					members: [{ userId: "u1", email: "on-call@example.test" }],
+				})
 
-	it.effect("emits no provider span for the non-HTTP email transport", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const context = contextFor({
-				type: "email",
-				members: [{ userId: "u1", email: "on-call@example.test" }],
-			})
+				yield* dispatchDelivery(
+					context,
+					"{}",
+					respondWith(() => new Response("", { status: 200 })),
+					5_000,
+					"https://web.localhost/alerts",
+					"https://web.localhost/alerts/rule_1",
+					{ ...deps, sendEmail: () => Effect.void },
+				).pipe(Effect.withTracer(tracer))
 
-			yield* dispatchDelivery(
-				context,
-				"{}",
-				respondWith(() => new Response("", { status: 200 })),
-				5_000,
-				"https://web.localhost/alerts",
-				"https://web.localhost/alerts/rule_1",
-				{ ...deps, sendEmail: () => Effect.void },
-			).pipe(Effect.withTracer(tracer))
-
-			assert.deepStrictEqual(spansNamed(spans, HTTP_SPAN), [])
+				assert.deepStrictEqual(spansNamed(spans, HTTP_SPAN), [])
+			}
 		}),
 	)
 })

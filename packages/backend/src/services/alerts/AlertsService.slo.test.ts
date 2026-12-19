@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	Number as Num,
 	Clock,
@@ -13,7 +13,7 @@ import {
 import { TestClock } from "effect/testing"
 import { AlertDestinationId } from "@maple/primitives"
 
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { MAX_SLOS_PER_ORG, SlosService } from "@maple/backend/services/slos/SlosService"
@@ -30,8 +30,7 @@ import { SloReadService } from "@maple/backend/services/slos/SloReadService"
 import { SLO_BUDGET_GROUP_KEY } from "@maple/domain/slo"
 import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 /** The traffic every warehouse read sees, uniform over the past; mutated as a test moves on. */
 interface Traffic {
@@ -151,7 +150,7 @@ const sloWarehouse = (traffic: Traffic, reads: Array<string> = []) =>
 	})
 
 const harness = (traffic: Traffic, reads: Array<string> = []) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const warehouse = sloWarehouse(traffic, reads)
 	const slos = Layer.effect(SlosService, SlosService.make).pipe(
 		Layer.provide(Layer.effect(SloReadService, SloReadService.make)),

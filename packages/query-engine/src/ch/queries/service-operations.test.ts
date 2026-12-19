@@ -55,45 +55,50 @@ describe("hybrid minute coverage", () => {
 	const minute = (value: string) => Math.floor(Date.parse(value) / 60_000) * 60_000
 
 	it("assigns every requested timestamp to exactly one branch", () => {
-		const start = Date.parse("2024-01-01T00:00:30Z")
-		const end = Date.parse("2024-01-01T00:03:15Z")
-		const firstFullMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(start))) + 60_000
-		const endMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(end)))
-		const timestamps = [
-			start,
-			Date.parse("2024-01-01T00:00:59Z"),
-			Date.parse("2024-01-01T00:01:00Z"),
-			Date.parse("2024-01-01T00:02:59Z"),
-			Date.parse("2024-01-01T00:03:00Z"),
-			end,
-		]
+		{
+			const start = Date.parse("2024-01-01T00:00:30Z")
+			const end = Date.parse("2024-01-01T00:03:15Z")
+			const firstFullMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(start))) + 60_000
+			const endMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(end)))
+			const timestamps = [
+				start,
+				Date.parse("2024-01-01T00:00:59Z"),
+				Date.parse("2024-01-01T00:01:00Z"),
+				Date.parse("2024-01-01T00:02:59Z"),
+				Date.parse("2024-01-01T00:03:00Z"),
+				end,
+			]
 
-		for (const timestamp of timestamps) {
-			const rawEdge = timestamp < firstFullMinute || timestamp >= endMinute
-			const rollupInterior =
-				minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) >= firstFullMinute &&
-				minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) < endMinute
-			expect(Number(rawEdge) + Number(rollupInterior)).toBe(1)
+			for (const timestamp of timestamps) {
+				const rawEdge = timestamp < firstFullMinute || timestamp >= endMinute
+				const rollupInterior =
+					minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) >= firstFullMinute &&
+					minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) < endMinute
+				expect.soft(Number(rawEdge) + Number(rollupInterior)).toBe(1)
+			}
 		}
-	})
-
-	it("keeps every timestamp raw for a sub-minute window", () => {
-		const start = Date.parse("2024-01-01T00:00:10Z")
-		const end = Date.parse("2024-01-01T00:00:40Z")
-		const firstFullMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(start))) + 60_000
-		const endMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(end)))
-		for (const timestamp of [start, Date.parse("2024-01-01T00:00:25Z"), end]) {
-			expect(timestamp < firstFullMinute || timestamp >= endMinute).toBe(true)
-			expect(
-				minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) >= firstFullMinute &&
-					minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) < endMinute,
-			).toBe(false)
+		{
+			// keeps every timestamp raw for a sub-minute window
+			const start = Date.parse("2024-01-01T00:00:10Z")
+			const end = Date.parse("2024-01-01T00:00:40Z")
+			const firstFullMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(start))) + 60_000
+			const endMinute = minute(DateTime.formatIso(DateTime.makeUnsafe(end)))
+			for (const timestamp of [start, Date.parse("2024-01-01T00:00:25Z"), end]) {
+				expect.soft(timestamp < firstFullMinute || timestamp >= endMinute).toBe(true)
+				expect
+					.soft(
+						minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) >= firstFullMinute &&
+							minute(DateTime.formatIso(DateTime.makeUnsafe(timestamp))) < endMinute,
+					)
+					.toBe(false)
+			}
 		}
 	})
 })
 
-describe("row schemas (BYO-CH UInt64-as-string)", () => {
-	it("decodes numeric strings in summary rows", () => {
+it("row schemas (BYO-CH UInt64-as-string)", () => {
+	{
+		// decodes numeric strings in summary rows
 		const decoded = Schema.decodeSync(serviceOperationsSummaryRowSchema)({
 			spanName: "GET /users",
 			spanCount: "1200",
@@ -106,18 +111,18 @@ describe("row schemas (BYO-CH UInt64-as-string)", () => {
 			p95DurationMs: "42",
 			p99DurationMs: "77",
 		})
-		expect(decoded.spanCount).toBe(1200)
-		expect(decoded.errorRate).toBeCloseTo(0.0025)
-		expect(decoded.p95DurationMs).toBe(42)
-		expect(decoded.p99DurationMs).toBe(77)
-	})
-
-	it("decodes numeric strings in timeseries rows", () => {
+		expect.soft(decoded.spanCount).toBe(1200)
+		expect.soft(decoded.errorRate).toBeCloseTo(0.0025)
+		expect.soft(decoded.p95DurationMs).toBe(42)
+		expect.soft(decoded.p99DurationMs).toBe(77)
+	}
+	{
+		// decodes numeric strings in timeseries rows
 		const decoded = Schema.decodeSync(serviceOperationsTimeseriesRowSchema)({
 			bucket: "2024-01-01 00:00:00",
 			spanName: "GET /users",
 			count: "17",
 		})
-		expect(decoded.count).toBe(17)
-	})
+		expect.soft(decoded.count).toBe(17)
+	}
 })

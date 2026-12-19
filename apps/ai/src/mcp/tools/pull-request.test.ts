@@ -44,91 +44,83 @@ describe("annotatePatch", () => {
 	})
 
 	it("restarts numbering at every hunk header", () => {
-		const patch = Arr.join(["@@ -1,1 +1,1 @@", "+first", "@@ -40,1 +50,2 @@", "+second", " ctx"], "\n")
-		const { lines } = annotatePatch(patch)
-		assert.include(lines, "    1 + first")
-		assert.include(lines, "   50 + second")
-		assert.include(lines, "   51   ctx")
-	})
-
-	it("handles a hunk header without a count", () => {
-		const { lines } = annotatePatch("@@ -0,0 +1 @@\n+only")
-		assert.include(lines, "    1 + only")
-	})
-
-	it("cuts a diff past the line bound and says so", () => {
-		const patch = Arr.join(
-			["@@ -1,0 +1,2000 @@", ...Array.from({ length: 2_000 }, (_, i) => `+line ${i}`)],
-			"\n",
-		)
-		const { lines, truncated } = annotatePatch(patch)
-		assert.isTrue(truncated)
-		assert.isAtMost(lines.length, 1_500)
+		{
+			const patch = Arr.join(
+				["@@ -1,1 +1,1 @@", "+first", "@@ -40,1 +50,2 @@", "+second", " ctx"],
+				"\n",
+			)
+			const { lines } = annotatePatch(patch)
+			assert.include(lines, "    1 + first")
+			assert.include(lines, "   50 + second")
+			assert.include(lines, "   51   ctx")
+		}
+		{
+			// handles a hunk header without a count
+			const { lines } = annotatePatch("@@ -0,0 +1 @@\n+only")
+			assert.include(lines, "    1 + only")
+		}
+		{
+			// cuts a diff past the line bound and says so
+			const patch = Arr.join(
+				["@@ -1,0 +1,2000 @@", ...Array.from({ length: 2_000 }, (_, i) => `+line ${i}`)],
+				"\n",
+			)
+			const { lines, truncated } = annotatePatch(patch)
+			assert.isTrue(truncated)
+			assert.isAtMost(lines.length, 1_500)
+		}
 	})
 })
 
-describe("classifyChangedFile", () => {
-	it("keeps tests, generated files, docs and lockfiles out of the review", () => {
-		assert.equal(classifyChangedFile("apps/api/src/routes/orders.test.ts"), "test")
-		assert.equal(classifyChangedFile("packages/domain/src/__tests__/x.ts"), "test")
-		assert.equal(classifyChangedFile("apps/web/src/routeTree.gen.ts"), "generated")
-		assert.equal(
-			classifyChangedFile("packages/query-engine/src/__sql_baseline__/catalog.sql"),
-			"generated",
-		)
-		assert.equal(classifyChangedFile("apps/web/src/__snapshots__/chart.test.tsx.snap"), "generated")
-		assert.equal(classifyChangedFile("bun.lock"), "lockfile")
-		assert.equal(classifyChangedFile("docs/api-v2.md"), "docs")
-		assert.equal(classifyChangedFile("README.md"), "docs")
-	})
-
-	it("reads any resolver's lock output as a lockfile, not only the well-known names", () => {
-		assert.equal(classifyChangedFile("packages/artifact-sdk/vendor.lock.json"), "lockfile")
-		assert.equal(classifyChangedFile("skills-lock.json"), "lockfile")
-		assert.equal(classifyChangedFile("charts/api/Chart.lock"), "lockfile")
-		assert.equal(classifyChangedFile("infra/.terraform.lock.hcl"), "lockfile")
-		assert.equal(classifyChangedFile("apps/api/pnpm-lock.yaml"), "lockfile")
-		assert.equal(classifyChangedFile("go.sum"), "lockfile")
-		// A lock in the name is not a lock file.
-		assert.equal(classifyChangedFile("src/lock.ts"), "source")
-		assert.equal(classifyChangedFile("src/file-lock.ts"), "source")
-	})
-
-	it("reads a tool's fixed-name output as generated", () => {
-		assert.equal(classifyChangedFile("apps/api/worker-configuration.d.ts"), "generated")
-		assert.equal(classifyChangedFile("apps/api/drizzle/meta/0002_snapshot.json"), "generated")
-		assert.equal(classifyChangedFile("apps/api/drizzle/meta/_journal.json"), "generated")
-		assert.equal(classifyChangedFile("packages/db/drizzle/20261111_cost/snapshot.json"), "generated")
-		assert.equal(classifyChangedFile("apps/web/.open-next/worker.js"), "generated")
-		assert.equal(
-			classifyChangedFile("public/embed/outer-60c368c1e1eddba7bd149e4b4f5408df.js"),
-			"generated",
-		)
-		// Hand-written neighbours of those outputs are still reviewed.
-		assert.equal(classifyChangedFile("packages/db/drizzle/20261111_cost/migration.sql"), "source")
-		assert.equal(classifyChangedFile("apps/api/src/env.d.ts"), "source")
-		assert.equal(classifyChangedFile("public/embed/outer.js"), "source")
-		assert.equal(classifyChangedFile("ios/Localizable.xcstrings"), "source")
-	})
-
-	it("classifies developer tooling as its own kind", () => {
-		assert.equal(classifyChangedFile("apps/ai/scripts/pr-review-local.ts"), "tooling")
-		assert.equal(classifyChangedFile("scripts/oxlint-plugins/maple.mjs"), "tooling")
-		assert.equal(classifyChangedFile("apps/web/vite.config.ts"), "tooling")
-		assert.equal(classifyChangedFile("tools/release.ts"), "tooling")
-		assert.equal(classifyChangedFile("apps/landing/tools/build-og.ts"), "tooling")
-		// An agent's tool handlers run in production.
-		assert.equal(classifyChangedFile("apps/ai/src/mcp/tools/pull-request.ts"), "source")
-		assert.equal(classifyChangedFile("apps/ai/src/chat/prompts.ts"), "source")
-	})
-
-	it("tells infra and config from source", () => {
-		assert.equal(classifyChangedFile(".github/workflows/deploy.yml"), "infra")
-		assert.equal(classifyChangedFile("apps/api/alchemy.run.ts"), "infra")
-		assert.equal(classifyChangedFile("apps/api/package.json"), "config")
-		assert.equal(classifyChangedFile("apps/api/src/routes/orders.ts"), "source")
-		assert.equal(classifyChangedFile("apps/ingest/src/main.rs"), "source")
-	})
+it("separates reviewable source from generated files, tooling and metadata", () => {
+	const examples = {
+		test: ["apps/api/src/routes/orders.test.ts", "packages/domain/src/__tests__/x.ts"],
+		generated: [
+			"apps/web/src/routeTree.gen.ts",
+			"packages/query-engine/src/__sql_baseline__/catalog.sql",
+			"apps/web/src/__snapshots__/chart.test.tsx.snap",
+			"apps/api/worker-configuration.d.ts",
+			"apps/api/drizzle/meta/0002_snapshot.json",
+			"apps/api/drizzle/meta/_journal.json",
+			"packages/db/drizzle/20261111_cost/snapshot.json",
+			"apps/web/.open-next/worker.js",
+			"public/embed/outer-60c368c1e1eddba7bd149e4b4f5408df.js",
+		],
+		lockfile: [
+			"bun.lock",
+			"packages/artifact-sdk/vendor.lock.json",
+			"skills-lock.json",
+			"charts/api/Chart.lock",
+			"infra/.terraform.lock.hcl",
+			"apps/api/pnpm-lock.yaml",
+			"go.sum",
+		],
+		docs: ["docs/api-v2.md", "README.md"],
+		source: [
+			"src/lock.ts",
+			"src/file-lock.ts",
+			"packages/db/drizzle/20261111_cost/migration.sql",
+			"apps/api/src/env.d.ts",
+			"public/embed/outer.js",
+			"ios/Localizable.xcstrings",
+			"apps/ai/src/mcp/tools/pull-request.ts",
+			"apps/ai/src/chat/prompts.ts",
+			"apps/api/src/routes/orders.ts",
+			"apps/ingest/src/main.rs",
+		],
+		tooling: [
+			"apps/ai/scripts/pr-review-local.ts",
+			"scripts/oxlint-plugins/maple.mjs",
+			"apps/web/vite.config.ts",
+			"tools/release.ts",
+			"apps/landing/tools/build-og.ts",
+		],
+		infra: [".github/workflows/deploy.yml", "apps/api/alchemy.run.ts"],
+		config: ["apps/api/package.json"],
+	}
+	for (const [kind, paths] of Object.entries(examples)) {
+		for (const path of paths) assert.equal(classifyChangedFile(path), kind, path)
+	}
 })
 
 describe("renderChangedFiles", () => {

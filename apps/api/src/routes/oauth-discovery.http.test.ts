@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
 import { OAuthDiscoveryRouter } from "./oauth-discovery.http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const decodeClient = Schema.decodeUnknownSync(Schema.Struct({ client_id: Schema.String }))
 
@@ -31,7 +30,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const db = createTestDb(createdDbs)
+	const db = freshDb()
 	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provide(testConfig())))
 	// `provideMerge`, so the router can read the same `Env` the service was built
 	// with — its canonical origin now comes from configuration.

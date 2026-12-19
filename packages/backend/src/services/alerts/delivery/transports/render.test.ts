@@ -151,9 +151,8 @@ describe("transport render: guard flags", () => {
 		// is no attacker-controlled URL to validate, so the guard would only cost a
 		// redirect walk.
 		assert.deepStrictEqual(guarded, ["webhook", "discord", "google-chat", "microsoft-teams"])
-	})
 
-	it("marks exactly the providers whose token rides in the URL path", () => {
+		// marks exactly the providers whose token rides in the URL path
 		const sensitive = Arr.map(
 			Arr.filter(specs, ([, spec]) => spec.sensitivePath),
 			([name]) => name,
@@ -163,22 +162,21 @@ describe("transport render: guard flags", () => {
 		// path may hold the receiver's token. google-chat and teams carry theirs in
 		// the query string, which no span records.
 		assert.deepStrictEqual(sensitive, ["webhook", "discord", "telegram"])
-	})
 
-	it("always produces a parseable JSON body", () => {
+		// always produces a parseable JSON body
 		for (const [name, spec] of specs) {
 			assert.doesNotThrow(() => JSON.parse(spec.body), `${name} body must be JSON`)
 		}
-	})
 
-	it("is deterministic — no Clock, no randomness in a render", () => {
+		// is deterministic — no Clock, no randomness in a render
 		const render = () => pagerDutyTransport.render(inputFor({ type: "pagerduty", integrationKey: "k" }))
 		assert.deepStrictEqual(render(), render())
 	})
 })
 
-describe("transport render: templates", () => {
-	it("discord uses the template title for both the content line and the embed", () => {
+it("transport render: templates", () => {
+	{
+		// discord uses the template title for both the content line and the embed
 		const spec = discordTransport.render(
 			inputFor(
 				{ type: "discord", webhookUrl: "https://discord.com/api/w/1/tok" },
@@ -189,9 +187,9 @@ describe("transport render: templates", () => {
 		assert.strictEqual(body.content, "Custom title")
 		assert.strictEqual(body.embeds[0].title, "Custom title")
 		assert.strictEqual(body.embeds[0].description, "Custom **body**")
-	})
-
-	it("pagerduty takes only the summary and a custom_details message from a template", () => {
+	}
+	{
+		// pagerduty takes only the summary and a custom_details message from a template
 		const spec = pagerDutyTransport.render(
 			inputFor({ type: "pagerduty", integrationKey: "k" }, { templated: TEMPLATED }),
 		)
@@ -201,9 +199,9 @@ describe("transport render: templates", () => {
 		// The envelope is fixed by the Events v2 API — a template cannot reshape it.
 		assert.strictEqual(body.event_action, "trigger")
 		assert.strictEqual(body.routing_key, "k")
-	})
-
-	it("webhook ignores templates: it ships the canonical payload", () => {
+	}
+	{
+		// webhook ignores templates: it ships the canonical payload
 		const spec = webhookTransport.render(
 			inputFor(
 				{ type: "webhook", url: "https://hooks.test/x", signingSecret: null },
@@ -211,7 +209,7 @@ describe("transport render: templates", () => {
 			),
 		)
 		assert.strictEqual(spec.body, '{"canonical":"payload"}')
-	})
+	}
 })
 
 /**
@@ -234,9 +232,8 @@ describe("transport render: sparkline", () => {
 
 	it("rides in the Discord footer on the default path", () => {
 		assert.include(discordBody(withSpark, null), SPARK)
-	})
 
-	it("rides in the Discord footer on the templated path too", () => {
+		// rides in the Discord footer on the templated path too
 		assert.include(discordBody(withSpark, TEMPLATED), SPARK)
 	})
 
@@ -247,27 +244,24 @@ describe("transport render: sparkline", () => {
 		for (const templated of [null, TEMPLATED]) {
 			assert.include(discordBody(withChart, templated), CHART_URL)
 		}
-	})
 
-	it("keeps the sparkline even when the image is present", () => {
+		// keeps the sparkline even when the image is present
 		// The embed image does not render on a lock screen or in a push preview;
 		// the sparkline is what travels there.
 		assert.include(discordBody(withChart, null), SPARK)
-	})
 
-	it("emits no image block when there is no chart URL", () => {
+		// emits no image block when there is no chart URL
 		for (const templated of [null, TEMPLATED]) {
 			assert.notInclude(discordBody(withSpark, templated), '"image"')
 		}
-	})
 
-	/**
-	 * The degrade path, and the reason every step of the chart feature returns
-	 * `null` rather than failing: no series must cost the picture and nothing
-	 * else. A message that fails to render because a warehouse read timed out is
-	 * a page that did not arrive.
-	 */
-	it("renders a complete message when there is no sparkline", () => {
+		/**
+		 * The degrade path, and the reason every step of the chart feature returns
+		 * `null` rather than failing: no series must cost the picture and nothing
+		 * else. A message that fails to render because a warehouse read timed out is
+		 * a page that did not arrive.
+		 */
+		// renders a complete message when there is no sparkline
 		for (const templated of [null, TEMPLATED]) {
 			const discordJson = discordBody(context, templated)
 			assert.notInclude(discordJson, "undefined")
@@ -295,9 +289,8 @@ describe("pagerduty dedup keys across severity tiers", () => {
 		assert.deepStrictEqual(pd({ ruleSeverities: ["critical"], eventType: "resolve" }), [
 			"resolve org_1:rule_1:checkout",
 		])
-	})
 
-	it("pages a tiered rule's critical on its own key, so an acknowledged warning cannot swallow it", () => {
+		// pages a tiered rule's critical on its own key, so an acknowledged warning cannot swallow it
 		assert.deepStrictEqual(pd({ ...tiered, severity: "warning" }), [
 			"trigger org_1:rule_1:checkout",
 			"resolve org_1:rule_1:checkout:critical",
@@ -305,9 +298,8 @@ describe("pagerduty dedup keys across severity tiers", () => {
 		assert.deepStrictEqual(pd({ ...tiered, severity: "critical" }), [
 			"trigger org_1:rule_1:checkout:critical",
 		])
-	})
 
-	it("closes the critical alert of an incident that peaked at critical after the rule dropped that tier", () => {
+		// closes the critical alert of an incident that peaked at critical after the rule dropped that tier
 		assert.deepStrictEqual(
 			pd({
 				ruleSeverities: ["warning"],
@@ -321,16 +313,14 @@ describe("pagerduty dedup keys across severity tiers", () => {
 			pd({ ruleSeverities: ["warning"], incidentPeakSeverity: "critical", eventType: "resolve" }),
 			["resolve org_1:rule_1:checkout", "resolve org_1:rule_1:checkout:critical"],
 		)
-	})
 
-	it("leaves the critical page open when a warning event is delivered after an escalation", () => {
+		// leaves the critical page open when a warning event is delivered after an escalation
 		assert.deepStrictEqual(
 			pd({ ...tiered, severity: "warning", eventType: "renotify", incidentSeverity: "critical" }),
 			["trigger org_1:rule_1:checkout"],
 		)
-	})
 
-	it("does not re-open the critical alert when a critical event is retried after a de-escalation", () => {
+		// does not re-open the critical alert when a critical event is retried after a de-escalation
 		assert.deepStrictEqual(pd({ ...tiered, severity: "critical", incidentSeverity: "warning" }), [
 			"trigger org_1:rule_1:checkout",
 			"resolve org_1:rule_1:checkout:critical",
@@ -394,18 +384,19 @@ describe("transport render: uptime monitors", () => {
 		)
 
 	it("leads with the monitor being down and says why, not a threshold", () => {
-		const body = discord()
-		assert.strictEqual(body.content, "**checkout-api is down**")
-		assert.strictEqual(body.embeds[0]?.title, "\u{1F6A8} checkout-api is down")
-		assert.deepStrictEqual(
-			Option.getOrUndefined(
-				Arr.findFirst(body.embeds[0]?.fields ?? [], (field) => field.name === "Observed"),
-			),
-			{ name: "Observed", value: "Status 503, expected 2xx" },
-		)
-	})
+		{
+			const body = discord()
+			assert.strictEqual(body.content, "**checkout-api is down**")
+			assert.strictEqual(body.embeds[0]?.title, "\u{1F6A8} checkout-api is down")
+			assert.deepStrictEqual(
+				Option.getOrUndefined(
+					Arr.findFirst(body.embeds[0]?.fields ?? [], (field) => field.name === "Observed"),
+				),
+				{ name: "Observed", value: "Status 503, expected 2xx" },
+			)
+		}
 
-	it("reads as back up on recovery and still down on a reminder", () => {
+		// reads as back up on recovery and still down on a reminder
 		assert.strictEqual(
 			discord({ eventType: "resolve", value: 0, detail: "The check is passing" }).embeds[0]?.title,
 			"✅ checkout-api is back up",
@@ -414,32 +405,35 @@ describe("transport render: uptime monitors", () => {
 			discord({ eventType: "renotify" }).embeds[0]?.title,
 			"\u{1F514} checkout-api is still down",
 		)
-	})
 
-	it("puts the check's error in the PagerDuty summary and details", () => {
-		const body = Schema.decodeSync(
-			Schema.fromJsonString(
-				Schema.Struct({
-					payload: Schema.Struct({
-						summary: Schema.String,
-						custom_details: Schema.Struct({ detail: Schema.String }),
+		{
+			// puts the check's error in the PagerDuty summary and details
+			const body = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						payload: Schema.Struct({
+							summary: Schema.String,
+							custom_details: Schema.Struct({ detail: Schema.String }),
+						}),
 					}),
-				}),
-			),
-		)(pagerDutyTransport.render(uptimeInput({ type: "pagerduty", integrationKey: "k" })).body)
-		assert.strictEqual(body.payload.summary, "checkout-api is down: Status 503, expected 2xx.")
-		assert.strictEqual(body.payload.custom_details.detail, "Status 503, expected 2xx")
-	})
-
-	it("writes the Telegram message from the check's error", () => {
-		const body = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ text: Schema.String })))(
-			telegramTransport.render(
-				uptimeInput({ type: "telegram", botToken: "123456789:AA-token", chatId: "-100123" }),
-			).body,
-		)
-		assert.isTrue(
-			Str.startsWith("\u{1F6A8} <b>checkout-api is down</b>\n\nStatus 503, expected 2xx.")(body.text),
-		)
+				),
+			)(pagerDutyTransport.render(uptimeInput({ type: "pagerduty", integrationKey: "k" })).body)
+			assert.strictEqual(body.payload.summary, "checkout-api is down: Status 503, expected 2xx.")
+			assert.strictEqual(body.payload.custom_details.detail, "Status 503, expected 2xx")
+		}
+		{
+			// writes the Telegram message from the check's error
+			const body = Schema.decodeSync(Schema.fromJsonString(Schema.Struct({ text: Schema.String })))(
+				telegramTransport.render(
+					uptimeInput({ type: "telegram", botToken: "123456789:AA-token", chatId: "-100123" }),
+				).body,
+			)
+			assert.isTrue(
+				Str.startsWith("\u{1F6A8} <b>checkout-api is down</b>\n\nStatus 503, expected 2xx.")(
+					body.text,
+				),
+			)
+		}
 	})
 })
 
@@ -460,18 +454,16 @@ describe("pagerduty acknowledge", () => {
 		assert.deepStrictEqual(ack({ ruleSeverities: ["critical"] }), [
 			{ routing_key: "k", event_action: "acknowledge", dedup_key: "org_1:rule_1:checkout" },
 		])
-	})
 
-	it("acknowledges both keys an incident of a tiered rule may hold open, whatever its tier now", () => {
+		// acknowledges both keys an incident of a tiered rule may hold open, whatever its tier now
 		const keys = (overrides: Partial<DispatchContext>) =>
 			Arr.map(ack(overrides), (body) => `${body.event_action} ${body.dedup_key}`)
 		const both = ["acknowledge org_1:rule_1:checkout", "acknowledge org_1:rule_1:checkout:critical"]
 		assert.deepStrictEqual(keys({ ...tiered, severity: "critical", incidentSeverity: "critical" }), both)
 		// A warning alert stays open beside a critical one; PagerDuty ignores a key with no open alert.
 		assert.deepStrictEqual(keys({ ...tiered, severity: "warning", incidentSeverity: "warning" }), both)
-	})
 
-	it("acknowledges the critical key of an incident that peaked there, after the rule lost its tiers", () => {
+		// acknowledges the critical key of an incident that peaked there, after the rule lost its tiers
 		assert.deepStrictEqual(
 			Arr.map(
 				ack({ ruleSeverities: ["critical"], incidentPeakSeverity: "critical" }),

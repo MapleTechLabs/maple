@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 
 import { type VariableValues } from "./dashboard-variables/interpolate"
 import { snapRangeForCache } from "./datetime"
@@ -17,8 +17,9 @@ const timeseriesRequest = {
 	},
 }
 
-describe("planWidgetRequest", () => {
-	it("substitutes variables into raw SQL as escaped literals", () => {
+it("planWidgetRequest", () => {
+	{
+		// substitutes variables into raw SQL as escaped literals
 		const plan = planWidgetRequest({
 			request: {
 				endpoint: "raw_sql_chart",
@@ -28,11 +29,11 @@ describe("planWidgetRequest", () => {
 			variableValues: { service: single("o'neil") },
 		})
 		if (plan.kind !== "request") throw new Error("expected a request")
-		expect(plan.params.sql).toBe("SELECT 1 WHERE service = 'o\\'neil'")
-		expect(plan.params.displayType).toBe("line")
-	})
-
-	it("lets a widget's own time range beat the dashboard window, snapped like the browser", () => {
+		expect.soft(plan.params.sql).toBe("SELECT 1 WHERE service = 'o\\'neil'")
+		expect.soft(plan.params.displayType).toBe("line")
+	}
+	{
+		// lets a widget's own time range beat the dashboard window, snapped like the browser
 		const plan = planWidgetRequest({
 			request: timeseriesRequest,
 			dashboardWindow: DASHBOARD,
@@ -40,14 +41,14 @@ describe("planWidgetRequest", () => {
 			nowMs: NOW_MS,
 		})
 		if (plan.kind !== "request") throw new Error("expected a request")
-		expect(plan.window).toEqual(
-			snapRangeForCache({ startTime: "2026-03-09 12:00:00", endTime: "2026-03-10 12:00:00" }),
-		)
-		expect(plan.params.startTime).toBe(plan.window.startTime)
-		expect(plan.params.endTime).toBe(plan.window.endTime)
-	})
-
-	it("judges the metric name after variable substitution", () => {
+		expect
+			.soft(plan.window)
+			.toEqual(snapRangeForCache({ startTime: "2026-03-09 12:00:00", endTime: "2026-03-10 12:00:00" }))
+		expect.soft(plan.params.startTime).toBe(plan.window.startTime)
+		expect.soft(plan.params.endTime).toBe(plan.window.endTime)
+	}
+	{
+		// judges the metric name after variable substitution
 		const request = {
 			endpoint: "custom_query_builder_timeseries",
 			params: {
@@ -59,12 +60,12 @@ describe("planWidgetRequest", () => {
 			dashboardWindow: DASHBOARD,
 			variableValues: { metric: single("http.server.duration") },
 		})
-		expect(resolved.kind).toBe("request")
+		expect.soft(resolved.kind).toBe("request")
 		const empty = planWidgetRequest({
 			request,
 			dashboardWindow: DASHBOARD,
 			variableValues: { metric: single("") },
 		})
-		expect(empty).toEqual({ kind: "disabled", reason: "metric_not_selected" })
-	})
+		expect.soft(empty).toEqual({ kind: "disabled", reason: "metric_not_selected" })
+	}
 })

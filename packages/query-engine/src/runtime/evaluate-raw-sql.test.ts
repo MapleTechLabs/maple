@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import { RawSqlValidationError } from "@maple/domain/http/warehouse-errors"
@@ -18,20 +18,19 @@ const evaluate = (
 		sampleCountStrategy: null,
 	})
 
-describe("evaluate with a raw_sql source", () => {
-	it.effect("translates raw warehouse limits once into the alert validation contract", () =>
-		Effect.gen(function* () {
+it.effect("evaluate with a raw_sql source", () =>
+	Effect.gen(function* () {
+		{
+			// translates raw warehouse limits once into the alert validation contract
 			const message = "Raw SQL results may contain at most 5000000 encoded bytes"
 			const failure = yield* Effect.flip(
 				evaluate(() => Effect.fail(new RawSqlValidationError({ code: "ResourceLimit", message }))),
 			)
 			assert.ok(Schema.is(QueryEngineValidationError)(failure))
 			assert.deepStrictEqual(failure.details, [message])
-		}),
-	)
-
-	it.effect("uses the alert profile and reduces each group with its full sample count", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// uses the alert profile and reduces each group with its full sample count
 			const observations = yield* evaluate(
 				(_tenant, _sql, options) => {
 					assert.strictEqual(options.profile, "rawAlert")
@@ -52,20 +51,16 @@ describe("evaluate with a raw_sql source", () => {
 					{ groupKey: "payments", value: 5, sampleCount: 2, hasData: true },
 				],
 			)
-		}),
-	)
-
-	it.effect("emits a single no-data observation when the query returns no rows", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// emits a single no-data observation when the query returns no rows
 			const response = yield* evaluate(() => Effect.succeed([]))
 			assert.deepStrictEqual(response, [
 				{ groupKey: "all", value: null, sampleCount: 0, hasData: false },
 			])
-		}),
-	)
-
-	it.effect("reports malformed rows before reducing them", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reports malformed rows before reducing them
 			const error = yield* Effect.flip(
 				evaluate(
 					() => Effect.succeed([{ bucket: "2026-01-01 00:00:00", errors: 42 }]),
@@ -75,11 +70,9 @@ describe("evaluate with a raw_sql source", () => {
 			assert.ok(Schema.is(QueryEngineValidationError)(error))
 			assert.strictEqual(error.message, "Invalid raw SQL alert query")
 			assert.deepStrictEqual(error.details, ["Raw SQL alert queries must return a column named value."])
-		}),
-	)
-
-	it.effect("rejects SQL without $__orgFilter before calling the warehouse", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// rejects SQL without $__orgFilter before calling the warehouse
 			const error = yield* Effect.flip(
 				evaluate(
 					() => Effect.die(new Error("should not run")),
@@ -88,6 +81,6 @@ describe("evaluate with a raw_sql source", () => {
 			)
 			assert.ok(Schema.is(QueryEngineValidationError)(error))
 			assert.include(error.details[0] ?? "", "$__orgFilter")
-		}),
-	)
-})
+		}
+	}),
+)

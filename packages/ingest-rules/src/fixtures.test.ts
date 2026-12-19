@@ -10,11 +10,11 @@ import { Record as Rec } from "effect"
 const suites = { drop: dropCases, redact: redactCases, parse: parseCases }
 
 describe("ingest rule conformance", () => {
-	for (const [kind, cases] of Rec.toEntries(suites)) {
-		it(`${kind} agrees with the gateway fixtures`, () => {
+	it("agrees with the gateway fixtures", () => {
+		for (const [kind, cases] of Rec.toEntries(suites)) {
 			for (const fixture of cases) {
-				expect(runCase(fixture), fixture.name).toEqual(fixture.expected)
+				expect(runCase(fixture), `${kind}: ${fixture.name}`).toEqual(fixture.expected)
 			}
-		})
-	}
+		}
+	})
 })

@@ -58,9 +58,10 @@ describe("Clerk call share", () => {
 	)
 })
 
-describe("Clerk parameters", () => {
-	it.effect("rounds fractional epoch-ms bounds to integers with the same meaning", () =>
-		Effect.gen(function* () {
+it.effect("Clerk parameters", () =>
+	Effect.gen(function* () {
+		{
+			// rounds fractional epoch-ms bounds to integers with the same meaning
 			const fake = crowded()
 			yield* run(fake, {
 				_tag: "resource",
@@ -75,11 +76,9 @@ describe("Clerk parameters", () => {
 				["created_at_after", "999"],
 				["last_active_at_before", "2001"],
 			])
-		}),
-	)
-
-	it.effect("counts only users whose primary email matches, not a secondary address", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// counts only users whose primary email matches, not a secondary address
 			const users = Arr.map(seedClerkUsers(2, START_MS, END_MS), (user, i) =>
 				i === 0
 					? { ...user, email: "owner@acme.dev" }
@@ -97,11 +96,9 @@ describe("Clerk parameters", () => {
 			expect((yield* query("contains", "owner@")).table.rows).toEqual([{ count: 1 }])
 			// Clerk still narrows the scan server side.
 			expect(paramsOf(fake)).toContainEqual(["email_address", "owner@acme.dev"])
-		}),
-	)
-
-	it.effect("keeps personal filter values out of the HTTP client span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// keeps personal filter values out of the HTTP client span
 			const spans: Array<Tracer.NativeSpan> = []
 			const tracer = Tracer.make({
 				span(options) {
@@ -139,6 +136,6 @@ describe("Clerk parameters", () => {
 			).toBe(true)
 			// The values still reach Clerk.
 			expect(paramsOf(fake)).toContainEqual(["email_address_query", "person7@"])
-		}),
-	)
-})
+		}
+	}),
+)

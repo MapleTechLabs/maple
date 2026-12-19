@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { AlertRuleUpsertRequest, MAX_AUDIT_DETECTIONS_PER_ORG } from "@maple/domain/http"
 import { AlertDestinationId, AlertRuleId } from "@maple/primitives"
 import { Array as Arr, Duration, Effect, Layer } from "effect"
@@ -13,15 +13,14 @@ import {
 	createWebhookDestination,
 	makeLayer,
 } from "@maple/backend/services/alerts/alerts-service-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	compiledQueryAnswering,
 	makeWarehouseServiceStub,
 } from "@maple/backend/testing/warehouse-test-support"
 import { AuditDetectionsService, type CreateAuditDetectionInput } from "./AuditDetectionsService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = asOrgId("org_audit_detections")
 const otherOrgId = asOrgId("org_audit_detections_other")
@@ -30,7 +29,7 @@ const editorId = asUserId("user_audit_detections_editor")
 
 /** `matchingEvents` is what the audit trail counts for every detection's window. */
 const harness = (matchingEvents = 0) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const warehouse = makeWarehouseServiceStub({
 		compiledQuery: compiledQueryAnswering((_compiled, options) =>
 			options?.context === "auditTrailCount" ? [{ events: matchingEvents }] : [],
@@ -241,118 +240,135 @@ describe("AuditDetectionsService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("keeps a managed rule and a concurrent destination deletion consistent", () => {
-		const { layer } = harness()
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const detections = yield* AuditDetectionsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const [created, removed] = yield* Effect.all(
-				[
-					Effect.result(
-						detections.create(orgId, detectionInput({ destinationIds: [destination.id] })),
-					),
-					Effect.result(alerts.deleteDestination(orgId, adminGrants, destination.id)),
-				],
-				{ concurrency: 2 },
-			)
-			if (created._tag === "Success") {
-				assert.strictEqual(removed._tag, "Failure")
-				if (removed._tag === "Failure")
-					assert.strictEqual(removed.failure._tag, "@maple/http/errors/AlertDestinationInUseError")
-			} else {
-				assert.strictEqual(removed._tag, "Success")
-				assert.strictEqual(created.failure._tag, "@maple/http/errors/AuditDetectionInvalidError")
+	it.effect("keeps a managed rule and a concurrent destination deletion consistent", () =>
+		Effect.gen(function* () {
+			{
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const detections = yield* AuditDetectionsService
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					const [created, removed] = yield* Effect.all(
+						[
+							Effect.result(
+								detections.create(
+									orgId,
+									detectionInput({ destinationIds: [destination.id] }),
+								),
+							),
+							Effect.result(alerts.deleteDestination(orgId, adminGrants, destination.id)),
+						],
+						{ concurrency: 2 },
+					)
+					if (created._tag === "Success") {
+						assert.strictEqual(removed._tag, "Failure")
+						if (removed._tag === "Failure")
+							assert.strictEqual(
+								removed.failure._tag,
+								"@maple/http/errors/AlertDestinationInUseError",
+							)
+					} else {
+						assert.strictEqual(removed._tag, "Success")
+						assert.strictEqual(
+							created.failure._tag,
+							"@maple/http/errors/AuditDetectionInvalidError",
+						)
+					}
+				}).pipe(Effect.provide(layer))
 			}
-		}).pipe(Effect.provide(layer))
-	})
+			{
+				// refuses an unknown destination and saves nothing
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const detections = yield* AuditDetectionsService
+					const unknown = AlertDestinationId.make("00000000-0000-4000-8000-000000000000")
 
-	it.effect("refuses an unknown destination and saves nothing", () => {
-		const { layer } = harness()
-		return Effect.gen(function* () {
-			const detections = yield* AuditDetectionsService
-			const unknown = AlertDestinationId.make("00000000-0000-4000-8000-000000000000")
+					const refused = yield* detections
+						.create(orgId, detectionInput({ destinationIds: [unknown] }))
+						.pipe(Effect.flip)
+					assert.strictEqual(refused._tag, "@maple/http/errors/AuditDetectionInvalidError")
+					assert.lengthOf(yield* detections.list(orgId), 0)
 
-			const refused = yield* detections
-				.create(orgId, detectionInput({ destinationIds: [unknown] }))
-				.pipe(Effect.flip)
-			assert.strictEqual(refused._tag, "@maple/http/errors/AuditDetectionInvalidError")
-			assert.lengthOf(yield* detections.list(orgId), 0)
+					const created = yield* detections.create(orgId, detectionInput())
+					const refusedEdit = yield* detections
+						.update(orgId, created.id, { destinationIds: [unknown], updatedBy: userId })
+						.pipe(Effect.flip)
+					assert.strictEqual(refusedEdit._tag, "@maple/http/errors/AuditDetectionInvalidError")
+					assert.deepStrictEqual(yield* detections.get(orgId, created.id), created)
+				}).pipe(Effect.provide(layer))
+			}
 
-			const created = yield* detections.create(orgId, detectionInput())
-			const refusedEdit = yield* detections
-				.update(orgId, created.id, { destinationIds: [unknown], updatedBy: userId })
-				.pipe(Effect.flip)
-			assert.strictEqual(refusedEdit._tag, "@maple/http/errors/AuditDetectionInvalidError")
-			assert.deepStrictEqual(yield* detections.get(orgId, created.id), created)
-		}).pipe(Effect.provide(layer))
-	})
+			// Another org's destination must read as unknown, not as usable.
+			{
+				// refuses a destination that belongs to another org
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const detections = yield* AuditDetectionsService
+					const theirs = yield* createWebhookDestination(alerts, otherOrgId, userId)
 
-	// Another org's destination must read as unknown, not as usable.
-	it.effect("refuses a destination that belongs to another org", () => {
-		const { layer } = harness()
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const detections = yield* AuditDetectionsService
-			const theirs = yield* createWebhookDestination(alerts, otherOrgId, userId)
+					const refused = yield* detections
+						.create(orgId, detectionInput({ destinationIds: [theirs.id] }))
+						.pipe(Effect.flip)
 
-			const refused = yield* detections
-				.create(orgId, detectionInput({ destinationIds: [theirs.id] }))
-				.pipe(Effect.flip)
+					assert.strictEqual(refused._tag, "@maple/http/errors/AuditDetectionInvalidError")
+				}).pipe(Effect.provide(layer))
+			}
 
-			assert.strictEqual(refused._tag, "@maple/http/errors/AuditDetectionInvalidError")
-		}).pipe(Effect.provide(layer))
-	})
+			// Rule names are unique per org across every kind of rule: the index would answer a 500.
+			{
+				// refuses a name another detection or another alert rule already has
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const detections = yield* AuditDetectionsService
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+					yield* detections.create(orgId, detectionInput({ name: "Members added" }))
+					const other = yield* detections.create(orgId, detectionInput({ name: "Tokens created" }))
 
-	// Rule names are unique per org across every kind of rule: the index would answer a 500.
-	it.effect("refuses a name another detection or another alert rule already has", () => {
-		const { layer } = harness()
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const detections = yield* AuditDetectionsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			yield* detections.create(orgId, detectionInput({ name: "Members added" }))
-			const other = yield* detections.create(orgId, detectionInput({ name: "Tokens created" }))
+					const duplicate = yield* detections
+						.create(orgId, detectionInput({ name: "Members added" }))
+						.pipe(Effect.flip)
+					const sameAsRule = yield* detections
+						.create(orgId, detectionInput({ name: rule.name }))
+						.pipe(Effect.flip)
+					const renamed = yield* detections
+						.update(orgId, other.id, { name: "Members added", updatedBy: userId })
+						.pipe(Effect.flip)
 
-			const duplicate = yield* detections
-				.create(orgId, detectionInput({ name: "Members added" }))
-				.pipe(Effect.flip)
-			const sameAsRule = yield* detections
-				.create(orgId, detectionInput({ name: rule.name }))
-				.pipe(Effect.flip)
-			const renamed = yield* detections
-				.update(orgId, other.id, { name: "Members added", updatedBy: userId })
-				.pipe(Effect.flip)
+					assert.deepStrictEqual(
+						[duplicate._tag, sameAsRule._tag, renamed._tag],
+						[
+							"@maple/http/errors/AuditDetectionInvalidError",
+							"@maple/http/errors/AuditDetectionInvalidError",
+							"@maple/http/errors/AuditDetectionInvalidError",
+						],
+					)
+					// The same name is free in another org.
+					yield* detections.create(otherOrgId, detectionInput({ name: "Members added" }))
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// caps an org's detections and leaves another org's room alone
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const detections = yield* AuditDetectionsService
+					const create = (index: number) =>
+						detections.create(orgId, detectionInput({ name: `Detection ${index}` }))
+					yield* Effect.forEach(Arr.range(1, MAX_AUDIT_DETECTIONS_PER_ORG), create, {
+						discard: true,
+					})
 
-			assert.deepStrictEqual(
-				[duplicate._tag, sameAsRule._tag, renamed._tag],
-				[
-					"@maple/http/errors/AuditDetectionInvalidError",
-					"@maple/http/errors/AuditDetectionInvalidError",
-					"@maple/http/errors/AuditDetectionInvalidError",
-				],
-			)
-			// The same name is free in another org.
-			yield* detections.create(otherOrgId, detectionInput({ name: "Members added" }))
-		}).pipe(Effect.provide(layer))
-	})
+					const refused = yield* create(MAX_AUDIT_DETECTIONS_PER_ORG + 1).pipe(Effect.flip)
 
-	it.effect("caps an org's detections and leaves another org's room alone", () => {
-		const { layer } = harness()
-		return Effect.gen(function* () {
-			const detections = yield* AuditDetectionsService
-			const create = (index: number) =>
-				detections.create(orgId, detectionInput({ name: `Detection ${index}` }))
-			yield* Effect.forEach(Arr.range(1, MAX_AUDIT_DETECTIONS_PER_ORG), create, { discard: true })
-
-			const refused = yield* create(MAX_AUDIT_DETECTIONS_PER_ORG + 1).pipe(Effect.flip)
-
-			assert.strictEqual(refused._tag, "@maple/http/errors/AuditDetectionInvalidError")
-			assert.lengthOf(yield* detections.list(orgId), MAX_AUDIT_DETECTIONS_PER_ORG)
-			yield* detections.create(otherOrgId, detectionInput())
-		}).pipe(Effect.provide(layer))
-	})
+					assert.strictEqual(refused._tag, "@maple/http/errors/AuditDetectionInvalidError")
+					assert.lengthOf(yield* detections.list(orgId), MAX_AUDIT_DETECTIONS_PER_ORG)
+					yield* detections.create(otherOrgId, detectionInput())
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("removes the rule with its state and incidents, open ones included", () => {
 		const { layer, testDb } = harness(3)
@@ -384,70 +400,73 @@ describe("AuditDetectionsService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("answers not found for an id that is not one of the org's detections", () => {
-		const { layer } = harness()
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const detections = yield* AuditDetectionsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			// Another kind of rule is edited and deleted through its own owner, never from here.
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			const theirs = yield* detections.create(otherOrgId, detectionInput())
+	it.effect("answers not found for an id that is not one of the org's detections", () =>
+		Effect.gen(function* () {
+			{
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const detections = yield* AuditDetectionsService
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					// Another kind of rule is edited and deleted through its own owner, never from here.
+					const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+					const theirs = yield* detections.create(otherOrgId, detectionInput())
 
-			const outcomes = yield* Effect.all([
-				refusal(detections.get(orgId, theirs.id)),
-				refusal(detections.update(orgId, theirs.id, { threshold: 9, updatedBy: userId })),
-				refusal(detections.remove(orgId, theirs.id)),
-				refusal(detections.update(orgId, rule.id, { threshold: 9, updatedBy: userId })),
-				refusal(detections.remove(orgId, rule.id)),
-			])
+					const outcomes = yield* Effect.all([
+						refusal(detections.get(orgId, theirs.id)),
+						refusal(detections.update(orgId, theirs.id, { threshold: 9, updatedBy: userId })),
+						refusal(detections.remove(orgId, theirs.id)),
+						refusal(detections.update(orgId, rule.id, { threshold: 9, updatedBy: userId })),
+						refusal(detections.remove(orgId, rule.id)),
+					])
 
-			assert.deepStrictEqual(Arr.dedupe(outcomes), ["@maple/http/errors/AuditDetectionNotFoundError"])
-			assert.lengthOf((yield* alerts.listRules(orgId)).rules, 1)
-			assert.strictEqual((yield* detections.get(otherOrgId, theirs.id)).threshold, 3)
-		}).pipe(Effect.provide(layer))
-	})
+					assert.deepStrictEqual(Arr.dedupe(outcomes), [
+						"@maple/http/errors/AuditDetectionNotFoundError",
+					])
+					assert.lengthOf((yield* alerts.listRules(orgId)).rules, 1)
+					assert.strictEqual((yield* detections.get(otherOrgId, theirs.id)).threshold, 3)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// the generic rule APIs refuse to create, edit or delete a detection's rule and do not list it
+				const { layer } = harness()
+				yield* Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const detections = yield* AuditDetectionsService
+					const created = yield* detections.create(orgId, detectionInput())
+					const request = new AlertRuleUpsertRequest({
+						name: "Sneaky detection",
+						severity: "critical",
+						signalType: "audit",
+						comparator: "gte",
+						threshold: 1,
+						windowMinutes: 5,
+					})
 
-	it.effect(
-		"the generic rule APIs refuse to create, edit or delete a detection's rule and do not list it",
-		() => {
-			const { layer } = harness()
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const detections = yield* AuditDetectionsService
-				const created = yield* detections.create(orgId, detectionInput())
-				const request = new AlertRuleUpsertRequest({
-					name: "Sneaky detection",
-					severity: "critical",
-					signalType: "audit",
-					comparator: "gte",
-					threshold: 1,
-					windowMinutes: 5,
-				})
+					assert.lengthOf((yield* alerts.listRules(orgId)).rules, 0)
+					const refusedCreate = yield* alerts
+						.createRule(orgId, userId, adminGrants, request)
+						.pipe(Effect.flip)
+					const refusedEdit = yield* alerts
+						.updateRule(orgId, userId, adminGrants, created.id, request)
+						.pipe(Effect.flip)
+					const refusedDelete = yield* alerts
+						.deleteRule(orgId, adminGrants, created.id)
+						.pipe(Effect.flip)
 
-				assert.lengthOf((yield* alerts.listRules(orgId)).rules, 0)
-				const refusedCreate = yield* alerts
-					.createRule(orgId, userId, adminGrants, request)
-					.pipe(Effect.flip)
-				const refusedEdit = yield* alerts
-					.updateRule(orgId, userId, adminGrants, created.id, request)
-					.pipe(Effect.flip)
-				const refusedDelete = yield* alerts
-					.deleteRule(orgId, adminGrants, created.id)
-					.pipe(Effect.flip)
-
-				assert.deepStrictEqual(
-					[refusedCreate._tag, refusedEdit._tag, refusedDelete._tag],
-					[
-						"@maple/http/errors/AlertValidationError",
-						"@maple/http/errors/AlertValidationError",
-						"@maple/http/errors/AlertRuleNotFoundError",
-					],
-				)
-				// The refusal says where a detection is managed instead.
-				assert.include(refusedEdit.message, "Security hub")
-				assert.deepStrictEqual(yield* detections.list(orgId), [created])
-			}).pipe(Effect.provide(layer))
-		},
+					assert.deepStrictEqual(
+						[refusedCreate._tag, refusedEdit._tag, refusedDelete._tag],
+						[
+							"@maple/http/errors/AlertValidationError",
+							"@maple/http/errors/AlertValidationError",
+							"@maple/http/errors/AlertRuleNotFoundError",
+						],
+					)
+					// The refusal says where a detection is managed instead.
+					assert.include(refusedEdit.message, "Security hub")
+					assert.deepStrictEqual(yield* detections.list(orgId), [created])
+				}).pipe(Effect.provide(layer))
+			}
+		}),
 	)
 })

@@ -41,11 +41,12 @@ const storedRow = (
 	...overrides,
 })
 
-describe("auditDetectionRuleFields", () => {
-	it("is a managed audit rule that fires at the event count, one tier to the detection's destinations", () => {
+it("auditDetectionRuleFields", () => {
+	{
+		// is a managed audit rule that fires at the event count, one tier to the detection's destinations
 		const fields = auditDetectionRuleFields(input())
 
-		expect(fields).toMatchObject({
+		expect.soft(fields).toMatchObject({
 			signalType: "audit",
 			comparator: "gte",
 			threshold: 3,
@@ -55,26 +56,27 @@ describe("auditDetectionRuleFields", () => {
 			destinationIdsJson: [PAGER],
 			thresholdsJson: [{ severity: "critical", value: 3, destinationIds: [PAGER] }],
 		})
-	})
+	}
 
 	// One event is enough to open and an empty window enough to resolve: nothing has to wait
 	// for a second check, and a count of zero must never be skipped for too few samples.
-	it("opens and resolves on a single check, with no minimum sample count", () => {
+	{
+		// opens and resolves on a single check, with no minimum sample count
 		const fields = auditDetectionRuleFields(input())
 
-		expect(fields).toMatchObject({
+		expect.soft(fields).toMatchObject({
 			evaluationIntervalMinutes: 1,
 			minimumSampleCount: 0,
 			consecutiveBreachesRequired: 1,
 			consecutiveHealthyRequired: 1,
 			breachesOutOf: null,
 		})
-	})
-
-	it("carries no query, service scope or grouping: the evaluator counts the audit trail", () => {
+	}
+	{
+		// carries no query, service scope or grouping: the evaluator counts the audit trail
 		const fields = auditDetectionRuleFields(input())
 
-		expect(fields).toMatchObject({
+		expect.soft(fields).toMatchObject({
 			querySpecJson: null,
 			rawQuerySql: null,
 			queryBuilderDraftJson: null,
@@ -82,46 +84,45 @@ describe("auditDetectionRuleFields", () => {
 			environmentsJson: null,
 			groupBy: null,
 		})
-	})
+	}
 })
 
-describe("auditDetectionFromRow", () => {
-	it("reads back the detection its rule fields were written from", () => {
-		const detection = auditDetectionFromRow(storedRow(auditDetectionRuleFields(input())))
+it("auditDetectionFromRow", () => {
+	// reads back the detection its rule fields were written from
+	const detection = auditDetectionFromRow(storedRow(auditDetectionRuleFields(input())))
 
-		expect(Option.getOrNull(detection)).toEqual({
-			id: RULE_ID,
-			name: "Members added outside business hours",
-			enabled: true,
-			filters: { provider: "vercel", category: "membership" },
-			windowMinutes: 10,
-			threshold: 3,
-			severity: "critical",
-			destinationIds: [PAGER],
-			createdAt: 1_700_000_000_000,
-			updatedAt: 1_700_000_060_000,
-		})
+	expect.soft(Option.getOrNull(detection)).toEqual({
+		id: RULE_ID,
+		name: "Members added outside business hours",
+		enabled: true,
+		filters: { provider: "vercel", category: "membership" },
+		windowMinutes: 10,
+		threshold: 3,
+		severity: "critical",
+		destinationIds: [PAGER],
+		createdAt: 1_700_000_000_000,
+		updatedAt: 1_700_000_060_000,
 	})
 
-	it("reads a rule stored without a filters column as counting every event", () => {
-		const row = storedRow(auditDetectionRuleFields(input()), { auditFiltersJson: null })
+	// reads a rule stored without a filters column as counting every event
+	const row = storedRow(auditDetectionRuleFields(input()), { auditFiltersJson: null })
 
-		expect(Option.getOrNull(auditDetectionFromRow(row))?.filters).toEqual({})
-	})
+	expect.soft(Option.getOrNull(auditDetectionFromRow(row))?.filters).toEqual({})
 
 	// Showing a guess would let the next save overwrite what is stored.
-	it("does not read a rule whose filters or tier this build cannot decode", () => {
-		const fields = auditDetectionRuleFields(input())
+	// does not read a rule whose filters or tier this build cannot decode
+	const fields = auditDetectionRuleFields(input())
 
-		expect(
+	expect
+		.soft(
 			Option.isNone(
 				auditDetectionFromRow(
 					storedRow(fields, { auditFiltersJson: { provider: "a-new-platform" } }),
 				),
 			),
-		).toBe(true)
-		expect(Option.isNone(auditDetectionFromRow(storedRow(fields, { thresholdsJson: null })))).toBe(true)
-	})
+		)
+		.toBe(true)
+	expect.soft(Option.isNone(auditDetectionFromRow(storedRow(fields, { thresholdsJson: null })))).toBe(true)
 })
 
 describe("auditCountReason", () => {

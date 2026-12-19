@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Array as Arr, Effect, Metric, String as Str } from "effect"
 import { makeMetricBuffer } from "./flushable-metrics.js"
 
@@ -15,16 +15,17 @@ const observe = (buffer: ReturnType<typeof makeMetricBuffer>, read: () => number
 const gaugeValues = (buffer: ReturnType<typeof makeMetricBuffer>) =>
 	Arr.map(buffer.drain(), (snapshot) => snapshot.state)
 
-describe("makeMetricBuffer observable metrics", () => {
-	it("stops draining once the observable is removed", () => {
+it("makeMetricBuffer observable metrics", () => {
+	{
+		// stops draining once the observable is removed
 		const buffer = makeMetricBuffer()
 		const registration = observe(buffer, () => 1)
 		gaugeValues(buffer)
 		registration.remove()
 		assert.deepStrictEqual(buffer.drain(), [])
-	})
-
-	it("keeps metrics working when consent is revoked before the first sample", () => {
+	}
+	{
+		// keeps metrics working when consent is revoked before the first sample
 		const buffer = makeMetricBuffer()
 		observe(buffer, () => 4)
 		buffer.setDisabled(true)
@@ -39,22 +40,22 @@ describe("makeMetricBuffer observable metrics", () => {
 				["requests", { count: 1, incremental: false }],
 			],
 		)
-	})
-
-	it("waits for consent, then drains an observable registered before it", () => {
+	}
+	{
+		// waits for consent, then drains an observable registered before it
 		const buffer = makeMetricBuffer()
 		buffer.setDisabled(true)
 		observe(buffer, () => 3)
 		assert.deepStrictEqual(buffer.drain(), [])
 		buffer.setDisabled(false)
 		assert.deepStrictEqual(gaugeValues(buffer), [{ value: 3 }])
-	})
-
-	it("never drains an observable sealed before consent was given", () => {
+	}
+	{
+		// never drains an observable sealed before consent was given
 		const buffer = makeMetricBuffer()
 		buffer.setDisabled(true)
 		observe(buffer, () => 4)
 		buffer.seal()
 		assert.deepStrictEqual(buffer.drain(), [])
-	})
+	}
 })

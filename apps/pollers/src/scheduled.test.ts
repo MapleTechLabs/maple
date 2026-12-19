@@ -44,21 +44,19 @@ const buildLane = <L extends PollerTickLane>(lane: L) =>
 
 describe("pollers Effect root", () => {
 	it.effect("acquires every remaining cron lane's partitioned production layer graph", () =>
-		Effect.forEach(ALL_LANES, buildLane, { discard: true }),
-	)
-
-	it.effect("partitions each poller lane from unrelated sweep services", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const ctx = yield* Layer.build(layerPollerTick("digest", workerEnv))
-				expect(Option.isSome(Context.getOption(ctx, DigestService))).toBe(true)
-				expect(Option.isNone(Context.getOption(ctx, SecretResealService))).toBe(true)
-			}),
-		),
-	)
-
-	it.effect("runs every tick in exactly one lane of one cron, and no lane idle", () =>
 		Effect.gen(function* () {
+			yield* Effect.forEach(ALL_LANES, buildLane, { discard: true })
+
+			// partitions each poller lane from unrelated sweep services
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const ctx = yield* Layer.build(layerPollerTick("digest", workerEnv))
+					expect(Option.isSome(Context.getOption(ctx, DigestService))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, SecretResealService))).toBe(true)
+				}),
+			)
+
+			// runs every tick in exactly one lane of one cron, and no lane idle
 			const perLane: Array<Array<string>> = []
 			for (const cron of POLLERS_CRONS) {
 				for (const lane of scheduleFor(cron)?.lanes ?? []) {
@@ -75,33 +73,31 @@ describe("pollers Effect root", () => {
 	)
 
 	it("removes 1-minute and 5-minute integration crons now served by Effect Cluster and keeps hops <= 6", () => {
-		expect(POLLERS_CRONS).not.toContain("* * * * *")
-		expect(POLLERS_CRONS).not.toContain("*/5 * * * *")
-		expect(POLLERS_CRONS).not.toContain("2-59/5 * * * *")
-		expect(MAX_CONCURRENT_HOPS).toBeLessThanOrEqual(6)
+		expect.soft(POLLERS_CRONS).not.toContain("* * * * *")
+		expect.soft(POLLERS_CRONS).not.toContain("*/5 * * * *")
+		expect.soft(POLLERS_CRONS).not.toContain("2-59/5 * * * *")
+		expect.soft(MAX_CONCURRENT_HOPS).toBeLessThanOrEqual(6)
 		const lanes = Arr.flatMap(POLLERS_CRONS, (cron) => scheduleFor(cron)?.lanes ?? [])
-		expect(lanes).toContain("cluster_reconcile")
-	})
+		expect.soft(lanes).toContain("cluster_reconcile")
 
-	it("stops re-arming integration wakes for revoked/disconnected targets while keeping transient and paused skips active", () => {
-		expect(isActivePollSummary({ skipped: null })).toBe(true)
-		expect(isActivePollSummary({ skipped: "lease held" })).toBe(true)
-		expect(isActivePollSummary({ skipped: "backoff: rate limited" })).toBe(true)
-		expect(isActivePollSummary({ skipped: "source paused" })).toBe(true)
-		expect(isActivePollSummary({ skipped: "not connected" })).toBe(false)
-		expect(isActivePollSummary({ skipped: "grant revoked" })).toBe(false)
-		expect(isActivePollSummary({ skipped: "token rejected" })).toBe(false)
-		expect(isActivePollSummary({ skipped: "disconnected" })).toBe(false)
-		expect(isActivePollSummary({ skipped: "acctA: revoked; acctB: revoked" })).toBe(false)
-		expect(isActivePollSummary({ skipped: "acctA: revoked; acctB: lease held" })).toBe(true)
-	})
+		// stops re-arming integration wakes for revoked/disconnected targets while keeping transient and paused skips active
+		expect.soft(isActivePollSummary({ skipped: null })).toBe(true)
+		expect.soft(isActivePollSummary({ skipped: "lease held" })).toBe(true)
+		expect.soft(isActivePollSummary({ skipped: "backoff: rate limited" })).toBe(true)
+		expect.soft(isActivePollSummary({ skipped: "source paused" })).toBe(true)
+		expect.soft(isActivePollSummary({ skipped: "not connected" })).toBe(false)
+		expect.soft(isActivePollSummary({ skipped: "grant revoked" })).toBe(false)
+		expect.soft(isActivePollSummary({ skipped: "token rejected" })).toBe(false)
+		expect.soft(isActivePollSummary({ skipped: "disconnected" })).toBe(false)
+		expect.soft(isActivePollSummary({ skipped: "acctA: revoked; acctB: revoked" })).toBe(false)
+		expect.soft(isActivePollSummary({ skipped: "acctA: revoked; acctB: lease held" })).toBe(true)
 
-	it("bounds queued lanes to the fire's shared deadline so no lane crosses into the next fire", () => {
-		expect(deadlineMsFor("*/15 * * * *")).toBe(600_000)
-		expect(remainingDeadlineMs("*/15 * * * *", 1_000_000, 1_590_000)).toBe(10_000)
-		expect(remainingDeadlineMs("*/15 * * * *", 1_000_000, 1_600_000)).toBe(0)
-		expect(clampDeadlineMs("*/15 * * * *", 10_000)).toBe(10_000)
-		expect(clampDeadlineMs("*/15 * * * *", 999_999)).toBe(600_000)
+		// bounds queued lanes to the fire's shared deadline so no lane crosses into the next fire
+		expect.soft(deadlineMsFor("*/15 * * * *")).toBe(600_000)
+		expect.soft(remainingDeadlineMs("*/15 * * * *", 1_000_000, 1_590_000)).toBe(10_000)
+		expect.soft(remainingDeadlineMs("*/15 * * * *", 1_000_000, 1_600_000)).toBe(0)
+		expect.soft(clampDeadlineMs("*/15 * * * *", 10_000)).toBe(10_000)
+		expect.soft(clampDeadlineMs("*/15 * * * *", 999_999)).toBe(600_000)
 	})
 
 	it.effect("honors a tighter remaining fire budget and defers when exhausted", () =>
@@ -153,26 +149,28 @@ describe("pollers Effect root", () => {
 		}),
 	)
 
-	it.effect("isolates ordinary tick failures", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.fail("boom").pipe(
-				catchPollerTickFailure("expected test failure"),
-				Effect.exit,
-			)
-			expect(Exit.isSuccess(exit)).toBe(true)
-		}),
-	)
+	it.effect(
+		"isolates ordinary tick failures and preserves interrupt-only causes for graceful worker teardown",
+		() =>
+			Effect.gen(function* () {
+				{
+					const exit = yield* Effect.fail("boom").pipe(
+						catchPollerTickFailure("expected test failure"),
+						Effect.exit,
+					)
+					expect(Exit.isSuccess(exit)).toBe(true)
+				}
 
-	it.effect("preserves interrupt-only causes for graceful worker teardown", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.interrupt.pipe(
-				catchPollerTickFailure("must not be logged"),
-				Effect.exit,
-			)
-			expect(Exit.isFailure(exit)).toBe(true)
-			if (Exit.isFailure(exit)) {
-				expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true)
-			}
-		}),
+				{
+					const exit = yield* Effect.interrupt.pipe(
+						catchPollerTickFailure("must not be logged"),
+						Effect.exit,
+					)
+					expect(Exit.isFailure(exit)).toBe(true)
+					if (Exit.isFailure(exit)) {
+						expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+					}
+				}
+			}),
 	)
 })

@@ -1,17 +1,16 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES } from "@maple/domain/http/v2"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { resolveMcpTenantContext } from "./resolve-tenant"
 
 const INTERNAL_TOKEN = "internal-token"
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const config = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
@@ -29,7 +28,7 @@ const config = ConfigProvider.layer(
 )
 
 const makeLayer = () => {
-	const base = Layer.mergeAll(createTestDb(createdDbs).layer, Env.layer.pipe(Layer.provide(config)))
+	const base = Layer.mergeAll(freshDb().layer, Env.layer.pipe(Layer.provide(config)))
 	return Layer.mergeAll(
 		ApiKeysService.layer.pipe(Layer.provide(base)),
 		AuthService.layer.pipe(Layer.provide(base)),
@@ -55,20 +54,20 @@ const resolveWithScopes = (scopes: ReadonlyArray<string> | null) =>
 
 const readAll = Arr.map(INVESTIGATION_READ_FAMILIES, (family) => `${family}:read`)
 
-describe("scoped API keys on the MCP server", () => {
-	it.effect("admits a read-only key and marks the tenant read-only", () =>
-		Effect.gen(function* () {
+it.effect("scoped API keys on the MCP server", () =>
+	Effect.gen(function* () {
+		// admits a read-only key and marks the tenant read-only
+		yield* Effect.gen(function* () {
 			const result = yield* resolveWithScopes(readAll)
 			expect(result._tag).toBe("Success")
 			if (result._tag === "Success") {
 				expect(result.success.orgId).toBe(orgId)
 				expect(result.success.readOnly).toBe(true)
 			}
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("refuses a key too narrow for the toolset, naming what is missing", () =>
-		Effect.gen(function* () {
+		// refuses a key too narrow for the toolset, naming what is missing
+		yield* Effect.gen(function* () {
 			const result = yield* resolveWithScopes(["traces:read"])
 			expect(result._tag).toBe("Failure")
 			if (result._tag === "Failure") {
@@ -76,38 +75,35 @@ describe("scoped API keys on the MCP server", () => {
 				expect(result.failure.message).toContain('"logs:read"')
 				expect(result.failure.message).not.toContain('"traces:read"')
 			}
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("carries a scoped key's scopes to the tools, and none for an unscoped key", () =>
-		Effect.gen(function* () {
+		// carries a scoped key's scopes to the tools, and none for an unscoped key
+		yield* Effect.gen(function* () {
 			const scoped = yield* resolveWithScopes([...readAll, "users:read"])
 			const unscoped = yield* resolveWithScopes(null)
 			expect(scoped._tag === "Success" ? scoped.success.scopes : undefined).toContain("users:read")
 			expect(unscoped._tag === "Success" ? unscoped.success.scopes : "failed").toBeUndefined()
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("treats `*` and unscoped keys as full access", () =>
-		Effect.gen(function* () {
+		// treats `*` and unscoped keys as full access
+		yield* Effect.gen(function* () {
 			const results = yield* Effect.forEach([["*"], null], resolveWithScopes)
 			for (const result of results) {
 				expect(result._tag).toBe("Success")
 				if (result._tag === "Success") expect(result.success.readOnly).toBeUndefined()
 			}
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("treats a key that writes every family as full access", () =>
-		Effect.gen(function* () {
+		// treats a key that writes every family as full access
+		yield* Effect.gen(function* () {
 			const result = yield* resolveWithScopes(
 				Arr.map(INVESTIGATION_READ_FAMILIES, (family) => `${family}:write`),
 			)
 			expect(result._tag).toBe("Success")
 			if (result._tag === "Success") expect(result.success.readOnly).toBeUndefined()
-		}).pipe(Effect.provide(makeLayer())),
-	)
-})
+		}).pipe(Effect.provide(makeLayer()))
+	}),
+)
 
 describe("device credentials on the MCP server", () => {
 	it.effect("refuses one even when it carries no scopes", () =>

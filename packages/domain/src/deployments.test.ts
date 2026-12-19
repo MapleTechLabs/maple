@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { DeploymentSnapshot, diffSnapshots, snapshotFromAlchemyState } from "./deployments"
 
@@ -91,74 +91,68 @@ const state = (overrides: { apiVersion?: string; withSandbox?: boolean; webStatu
 	"app/prd/output": { url: "https://app.example.com" },
 })
 
-describe("snapshotFromAlchemyState", () => {
-	it("keeps no secret held in props, outputs or value bindings", () => {
-		const out = JSON.stringify(snapshotFromAlchemyState(state()).snapshot)
-		for (const secret of Rec.values(SECRETS)) expect(out).not.toContain(secret)
-		expect(out).not.toContain("STRIPE_KEY")
-		expect(out).not.toContain("other-account")
-	})
+it("snapshotFromAlchemyState", () => {
+	// keeps no secret held in props, outputs or value bindings
+	const out = JSON.stringify(snapshotFromAlchemyState(state()).snapshot)
+	for (const secret of Rec.values(SECRETS)) expect.soft(out).not.toContain(secret)
+	expect.soft(out).not.toContain("STRIPE_KEY")
+	expect.soft(out).not.toContain("other-account")
 
-	it("refuses a snapshot carrying an identity key outside the allowlist", () => {
-		const snapshot = snapshotFromAlchemyState(state()).snapshot
-		const tampered = {
-			...snapshot,
-			resources: Arr.map(snapshot.resources, (r) =>
-				r.fqn === "role" ? { ...r, ids: { ...r.ids, password: SECRETS.password } } : r,
-			),
-		}
-		expect(() => Schema.decodeSync(DeploymentSnapshot)(tampered)).toThrow()
-	})
+	// refuses a snapshot carrying an identity key outside the allowlist
+	const snapshot = snapshotFromAlchemyState(state()).snapshot
+	const tampered = {
+		...snapshot,
+		resources: Arr.map(snapshot.resources, (r) =>
+			r.fqn === "role" ? { ...r, ids: { ...r.ids, password: SECRETS.password } } : r,
+		),
+	}
+	expect(() => Schema.decodeSync(DeploymentSnapshot)(tampered)).toThrow()
 })
 
-describe("diffSnapshots", () => {
-	it("compares known fields across parser upgrades without inventing account or release changes", () => {
-		const current = snapshotFromAlchemyState(state(), new Map(), {
-			releases: new Map([["api", "blue"]]),
-		}).snapshot
-		const api = Arr.findFirst(current.resources, (r) => r.fqn === "api").pipe(Option.getOrThrow)
-		const next = { ...current, resources: [api] }
-		const legacy = {
-			...next,
-			parser: 1,
-			resources: [
-				{
-					fqn: api.fqn,
-					type: api.type,
-					status: api.status,
-					service: "api",
-					ids: { workerName: "app-api", versionId: "v1" },
-				},
-			],
-		}
-		expect(diffSnapshots(legacy, next).changed).toEqual([])
-		expect(diffSnapshots(next, legacy).changed).toEqual([])
-		const moved = {
-			...next,
-			resources: [
-				{ ...api, release: "green", ids: { ...api.ids, accountId: "acc_2", versionId: "v2" } },
-			],
-		}
-		expect(diffSnapshots(legacy, moved).changed).toEqual([
-			{ fqn: "api", type: api.type, keys: ["versionId"] },
-		])
-		expect(diffSnapshots(next, moved).changed).toEqual([
-			{ fqn: "api", type: api.type, keys: ["accountId", "versionId", "release"] },
-		])
-	})
-
-	it("keeps an unknown binding type's wiring but not its name", () => {
-		const { snapshot } = snapshotFromAlchemyState({
-			"app/prd/api": {
-				resourceType: "Cloudflare.Worker",
-				fqn: "api",
-				status: "created",
-				attr: { workerName: "app-api" },
-				bindings: [
-					{ sid: "s", data: { bindings: [{ type: "secret_key", name: "STRIPE_SIGNING_KEY" }] } },
-				],
+it("diffSnapshots", () => {
+	// compares known fields across parser upgrades without inventing account or release changes
+	const current = snapshotFromAlchemyState(state(), new Map(), {
+		releases: new Map([["api", "blue"]]),
+	}).snapshot
+	const api = Arr.findFirst(current.resources, (r) => r.fqn === "api").pipe(Option.getOrThrow)
+	const next = { ...current, resources: [api] }
+	const legacy = {
+		...next,
+		parser: 1,
+		resources: [
+			{
+				fqn: api.fqn,
+				type: api.type,
+				status: api.status,
+				service: "api",
+				ids: { workerName: "app-api", versionId: "v1" },
 			},
-		})
-		expect(snapshot.edges).toEqual([{ from: "api", to: "external:secret_key", kind: "other" }])
+		],
+	}
+	expect.soft(diffSnapshots(legacy, next).changed).toEqual([])
+	expect.soft(diffSnapshots(next, legacy).changed).toEqual([])
+	const moved = {
+		...next,
+		resources: [{ ...api, release: "green", ids: { ...api.ids, accountId: "acc_2", versionId: "v2" } }],
+	}
+	expect
+		.soft(diffSnapshots(legacy, moved).changed)
+		.toEqual([{ fqn: "api", type: api.type, keys: ["versionId"] }])
+	expect
+		.soft(diffSnapshots(next, moved).changed)
+		.toEqual([{ fqn: "api", type: api.type, keys: ["accountId", "versionId", "release"] }])
+
+	// keeps an unknown binding type's wiring but not its name
+	const { snapshot } = snapshotFromAlchemyState({
+		"app/prd/api": {
+			resourceType: "Cloudflare.Worker",
+			fqn: "api",
+			status: "created",
+			attr: { workerName: "app-api" },
+			bindings: [
+				{ sid: "s", data: { bindings: [{ type: "secret_key", name: "STRIPE_SIGNING_KEY" }] } },
+			],
+		},
 	})
+	expect.soft(snapshot.edges).toEqual([{ from: "api", to: "external:secret_key", kind: "other" }])
 })

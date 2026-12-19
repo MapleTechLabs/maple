@@ -12,56 +12,52 @@ const repeat = (text: string, count: number) => Str.repeat(count)(text)
 
 const decodeWire = Schema.decodeUnknownSync(V2UptimeMonitorConfig)
 
-describe("multi-step wire config", () => {
-	it("fills a step's defaults on the way in and spells them out on the way back", () => {
-		const sent = decodeWire({
-			type: "multistep",
-			steps: [
-				{
-					name: "Log in",
-					method: "POST",
-					url: "https://api.example.com/login",
-					body: "{}",
-					extract: [{ name: "token", from: { type: "json_path", path: "token" } }],
-				},
-				{
-					name: "Orders",
-					url: "https://api.example.com/orders",
-					headers: { authorization: "Bearer {{token}}" },
-				},
-			],
-		})
-		expect(uptimeConfigToWire(uptimeConfigFromWire(sent))).toEqual({
-			type: "multistep",
-			timeout_ms: 30_000,
-			steps: [
-				{
-					name: "Log in",
-					method: "POST",
-					url: "https://api.example.com/login",
-					headers: {},
-					body: "{}",
-					assertions: [{ type: "status", op: "is", value: "2xx" }],
-					extract: [{ name: "token", from: { type: "json_path", path: "token" } }],
-				},
-				{
-					name: "Orders",
-					method: "GET",
-					url: "https://api.example.com/orders",
-					headers: { authorization: "Bearer {{token}}" },
-					assertions: [{ type: "status", op: "is", value: "2xx" }],
-					extract: [],
-				},
-			],
-		})
+it("multi-step wire config", () => {
+	// fills a step's defaults on the way in and spells them out on the way back
+	const sent = decodeWire({
+		type: "multistep",
+		steps: [
+			{
+				name: "Log in",
+				method: "POST",
+				url: "https://api.example.com/login",
+				body: "{}",
+				extract: [{ name: "token", from: { type: "json_path", path: "token" } }],
+			},
+			{
+				name: "Orders",
+				url: "https://api.example.com/orders",
+				headers: { authorization: "Bearer {{token}}" },
+			},
+		],
+	})
+	expect.soft(uptimeConfigToWire(uptimeConfigFromWire(sent))).toEqual({
+		type: "multistep",
+		timeout_ms: 30_000,
+		steps: [
+			{
+				name: "Log in",
+				method: "POST",
+				url: "https://api.example.com/login",
+				headers: {},
+				body: "{}",
+				assertions: [{ type: "status", op: "is", value: "2xx" }],
+				extract: [{ name: "token", from: { type: "json_path", path: "token" } }],
+			},
+			{
+				name: "Orders",
+				method: "GET",
+				url: "https://api.example.com/orders",
+				headers: { authorization: "Bearer {{token}}" },
+				assertions: [{ type: "status", op: "is", value: "2xx" }],
+				extract: [],
+			},
+		],
 	})
 
-	it("refuses more than ten steps", () => {
-		const step = { name: "Ping", url: "https://api.example.com/" }
-		expect(() =>
-			decodeWire({ type: "multistep", steps: Array.from({ length: 11 }, () => step) }),
-		).toThrow()
-	})
+	// refuses more than ten steps
+	const step = { name: "Ping", url: "https://api.example.com/" }
+	expect(() => decodeWire({ type: "multistep", steps: Array.from({ length: 11 }, () => step) })).toThrow()
 })
 
 describe("wire config size limits", () => {
@@ -85,21 +81,16 @@ describe("wire config size limits", () => {
 	]
 
 	it("refuses an oversized config in a request body", () => {
-		expect(Arr.map(oversized, (config) => decodeInput(config)._tag)).toEqual([
-			"Failure",
-			"Failure",
-			"Failure",
-		])
-		expect(decodeInput({ type: "http", url: "https://api.example.com/", body: "{}" })._tag).toBe(
-			"Success",
-		)
-	})
+		expect
+			.soft(Arr.map(oversized, (config) => decodeInput(config)._tag))
+			.toEqual(["Failure", "Failure", "Failure"])
+		expect
+			.soft(decodeInput({ type: "http", url: "https://api.example.com/", body: "{}" })._tag)
+			.toBe("Success")
 
-	it("still carries a monitor saved before the limits in a response", () => {
-		expect(Arr.map(oversized, (config) => decodeResponse(config)._tag)).toEqual([
-			"Success",
-			"Success",
-			"Success",
-		])
+		// still carries a monitor saved before the limits in a response
+		expect
+			.soft(Arr.map(oversized, (config) => decodeResponse(config)._tag))
+			.toEqual(["Success", "Success", "Success"])
 	})
 })

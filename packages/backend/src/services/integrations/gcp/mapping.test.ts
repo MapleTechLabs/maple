@@ -54,106 +54,102 @@ describe("mapGcpTimeSeries", () => {
 	})
 })
 
-describe("distributionQuantile", () => {
-	it("reads exponential and explicit buckets, closing the open-ended ones at their bound", () => {
-		// Bucket i covers [scale * growth^(i-1), scale * growth^i): 1-2, 2-4, 4-8.
-		const exponential = {
-			bucketOptions: { exponentialBuckets: { numFiniteBuckets: 3, growthFactor: 2, scale: 1 } },
-			bucketCounts: ["0", "0", "10", "0", "10"],
-		}
-		expect(distributionQuantile(exponential, 0.25)).toBe(3)
-		// The upper half sits in the overflow bucket, which starts at 8.
-		expect(distributionQuantile(exponential, 0.99)).toBe(8)
+it("distributionQuantile", () => {
+	// reads exponential and explicit buckets, closing the open-ended ones at their bound
+	// Bucket i covers [scale * growth^(i-1), scale * growth^i): 1-2, 2-4, 4-8.
+	const exponential = {
+		bucketOptions: { exponentialBuckets: { numFiniteBuckets: 3, growthFactor: 2, scale: 1 } },
+		bucketCounts: ["0", "0", "10", "0", "10"],
+	}
+	expect.soft(distributionQuantile(exponential, 0.25)).toBe(3)
+	// The upper half sits in the overflow bucket, which starts at 8.
+	expect.soft(distributionQuantile(exponential, 0.99)).toBe(8)
 
-		const explicit = {
-			bucketOptions: { explicitBuckets: { bounds: [10, 20] } },
-			bucketCounts: ["4", "4"],
-		}
-		// Underflow bucket: everything below 10.
-		expect(distributionQuantile(explicit, 0.5)).toBe(10)
-		expect(distributionQuantile(explicit, 0.75)).toBe(15)
-		expect(distributionQuantile({}, 0.5)).toBeUndefined()
-	})
+	const explicit = {
+		bucketOptions: { explicitBuckets: { bounds: [10, 20] } },
+		bucketCounts: ["4", "4"],
+	}
+	// Underflow bucket: everything below 10.
+	expect.soft(distributionQuantile(explicit, 0.5)).toBe(10)
+	expect.soft(distributionQuantile(explicit, 0.75)).toBe(15)
+	expect.soft(distributionQuantile({}, 0.5)).toBeUndefined()
 
-	it("reads the underflow bucket from zero, as Cloud Monitoring does", () => {
-		// A real `run.googleapis.com/request_latencies` point: 25 requests of about 3 ms, all below
-		// the first bound of 10 ms. Google's REDUCE_PERCENTILE_50/95/99 answered 5, 9.5 and 9.9.
-		const fast = {
-			bucketOptions: { exponentialBuckets: { numFiniteBuckets: 135, growthFactor: 1.1, scale: 10 } },
-			bucketCounts: ["25"],
-		}
-		expect(distributionQuantile(fast, 0.5)).toBe(5)
-		expect(distributionQuantile(fast, 0.95)).toBe(9.5)
-		expect(distributionQuantile(fast, 0.99)).toBeCloseTo(9.9, 10)
-	})
+	// reads the underflow bucket from zero, as Cloud Monitoring does
+	// A real `run.googleapis.com/request_latencies` point: 25 requests of about 3 ms, all below
+	// the first bound of 10 ms. Google's REDUCE_PERCENTILE_50/95/99 answered 5, 9.5 and 9.9.
+	const fast = {
+		bucketOptions: { exponentialBuckets: { numFiniteBuckets: 135, growthFactor: 1.1, scale: 10 } },
+		bucketCounts: ["25"],
+	}
+	expect.soft(distributionQuantile(fast, 0.5)).toBe(5)
+	expect.soft(distributionQuantile(fast, 0.95)).toBe(9.5)
+	expect.soft(distributionQuantile(fast, 0.99)).toBeCloseTo(9.9, 10)
 })
 
-describe("gcpResourceAttributes", () => {
-	it("names compute workloads after the workload, as the log receiver does", () => {
-		// The project comes from the series, so a folder or organization scope attributes each one.
-		expect(gcpResourceAttributes("cloud_run_revision", cloudRun.labels, {})).toEqual({
-			"cloud.provider": "gcp",
-			"cloud.account.id": "acme-prod",
-			"cloud.platform": "gcp_cloud_run",
-			"cloud.region": "europe-west4",
-			"gcp.resource.type": "cloud_run_revision",
-			"faas.name": "checkout",
-			"service.name": "checkout",
-			"gcp.resource.labels.project_id": "acme-prod",
-			"gcp.resource.labels.service_name": "checkout",
-			"gcp.resource.labels.location": "europe-west4",
-		})
-
-		const container = gcpResourceAttributes(
-			"k8s_container",
-			{
-				cluster_name: "prod",
-				location: "us-central1-a",
-				namespace_name: "payments",
-				container_name: "api",
-			},
-			{},
-		)
-		expect(container).toMatchObject({
-			"service.name": "api",
-			"cloud.platform": "gcp_kubernetes_engine",
-			"cloud.region": "us-central1",
-			"cloud.availability_zone": "us-central1-a",
-			"k8s.cluster.name": "prod",
-			"k8s.namespace.name": "payments",
-			"k8s.container.name": "api",
-		})
-
-		// The instance name is a metric label on Compute Engine metrics.
-		const instance = gcpResourceAttributes(
-			"gce_instance",
-			{ instance_id: "8123456789", zone: "europe-west1-b" },
-			{ instance_name: "web-1" },
-		)
-		expect(instance).toMatchObject({
-			"service.name": "web-1",
-			"host.name": "web-1",
-			"gcp.gce.instance.name": "web-1",
-			"host.id": "8123456789",
-			"cloud.platform": "gcp_compute_engine",
-			"cloud.availability_zone": "europe-west1-b",
-		})
+it("gcpResourceAttributes", () => {
+	// names compute workloads after the workload, as the log receiver does
+	// The project comes from the series, so a folder or organization scope attributes each one.
+	expect.soft(gcpResourceAttributes("cloud_run_revision", cloudRun.labels, {})).toEqual({
+		"cloud.provider": "gcp",
+		"cloud.account.id": "acme-prod",
+		"cloud.platform": "gcp_cloud_run",
+		"cloud.region": "europe-west4",
+		"gcp.resource.type": "cloud_run_revision",
+		"faas.name": "checkout",
+		"service.name": "checkout",
+		"gcp.resource.labels.project_id": "acme-prod",
+		"gcp.resource.labels.service_name": "checkout",
+		"gcp.resource.labels.location": "europe-west4",
 	})
 
-	it("names managed services gcp/<resource type>", () => {
-		const database = gcpResourceAttributes(
-			"cloudsql_database",
-			{ database_id: "acme-prod:main", region: "us-central1" },
-			{},
-		)
-		expect(database["service.name"]).toBe("gcp/cloudsql_database")
-		expect(database["cloud.region"]).toBe("us-central1")
-		expect(database).not.toHaveProperty("cloud.platform")
-
-		const nodes = gcpResourceAttributes("k8s_node", { cluster_name: "prod" }, {})
-		expect(nodes).toMatchObject({ "service.name": "gcp/k8s_node", "k8s.cluster.name": "prod" })
-		expect(gcpResourceAttributes("pubsub_topic", { topic_id: "orders" }, {})["service.name"]).toBe(
-			"gcp/pubsub_topic",
-		)
+	const container = gcpResourceAttributes(
+		"k8s_container",
+		{
+			cluster_name: "prod",
+			location: "us-central1-a",
+			namespace_name: "payments",
+			container_name: "api",
+		},
+		{},
+	)
+	expect.soft(container).toMatchObject({
+		"service.name": "api",
+		"cloud.platform": "gcp_kubernetes_engine",
+		"cloud.region": "us-central1",
+		"cloud.availability_zone": "us-central1-a",
+		"k8s.cluster.name": "prod",
+		"k8s.namespace.name": "payments",
+		"k8s.container.name": "api",
 	})
+
+	// The instance name is a metric label on Compute Engine metrics.
+	const instance = gcpResourceAttributes(
+		"gce_instance",
+		{ instance_id: "8123456789", zone: "europe-west1-b" },
+		{ instance_name: "web-1" },
+	)
+	expect.soft(instance).toMatchObject({
+		"service.name": "web-1",
+		"host.name": "web-1",
+		"gcp.gce.instance.name": "web-1",
+		"host.id": "8123456789",
+		"cloud.platform": "gcp_compute_engine",
+		"cloud.availability_zone": "europe-west1-b",
+	})
+
+	// names managed services gcp/<resource type>
+	const database = gcpResourceAttributes(
+		"cloudsql_database",
+		{ database_id: "acme-prod:main", region: "us-central1" },
+		{},
+	)
+	expect.soft(database["service.name"]).toBe("gcp/cloudsql_database")
+	expect.soft(database["cloud.region"]).toBe("us-central1")
+	expect.soft(database).not.toHaveProperty("cloud.platform")
+
+	const nodes = gcpResourceAttributes("k8s_node", { cluster_name: "prod" }, {})
+	expect.soft(nodes).toMatchObject({ "service.name": "gcp/k8s_node", "k8s.cluster.name": "prod" })
+	expect
+		.soft(gcpResourceAttributes("pubsub_topic", { topic_id: "orders" }, {})["service.name"])
+		.toBe("gcp/pubsub_topic")
 })

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { warehouseTargetIdentity } from "./backend"
 
 /**
@@ -10,9 +10,10 @@ import { warehouseTargetIdentity } from "./backend"
  * `alerting` reading Tinybird showed up as a second, nameless "tinybird" node
  * next to the `api.tinybird.co` one the gateway writes to.
  */
-describe("warehouseTargetIdentity", () => {
-	it("uses the database as the namespace on ClickHouse-protocol backends", () => {
-		expect(
+it("warehouseTargetIdentity", () => {
+	// uses the database as the namespace on ClickHouse-protocol backends
+	expect
+		.soft(
 			warehouseTargetIdentity({
 				kind: "clickhouse",
 				url: "https://ch.superwall.dev:8443",
@@ -20,12 +21,11 @@ describe("warehouseTargetIdentity", () => {
 				password: "p",
 				database: "default",
 			}),
-		).toEqual({ namespace: "default", address: "ch.superwall.dev:8443" })
-	})
-
-	it("survives a malformed URL rather than throwing on a hot path", () => {
-		expect(warehouseTargetIdentity({ kind: "tinybird", host: "not a url", token: "t" }).address).toBe(
-			"not a url",
 		)
-	})
+		.toEqual({ namespace: "default", address: "ch.superwall.dev:8443" })
+
+	// survives a malformed URL rather than throwing on a hot path
+	expect
+		.soft(warehouseTargetIdentity({ kind: "tinybird", host: "not a url", token: "t" }).address)
+		.toBe("not a url")
 })

@@ -53,26 +53,27 @@ describe("evaluateGoldenSignals — error rate", () => {
 	})
 })
 
-describe("evaluateGoldenSignals — p95 latency", () => {
-	it("breaches on a sustained 3x p95 regression", () => {
+it("evaluateGoldenSignals — p95 latency", () => {
+	{
+		// breaches on a sustained 3x p95 regression
 		const evals = evaluateGoldenSignals(
 			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 600 }),
 			normalConfig,
 		)
 		const e = byKey(evals, "latency_p95")
-		expect(e.status).toBe("breached")
-		expect(e.severity).toBe("warning")
-	})
-
-	it("ignores a rise under 250ms however large the ratio", () => {
+		expect.soft(e.status).toBe("breached")
+		expect.soft(e.severity).toBe("warning")
+	}
+	{
+		// ignores a rise under 250ms however large the ratio
 		const evals = evaluateGoldenSignals(
 			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 260 }, goldenBaseline({ p95Ms: 20 })),
 			normalConfig,
 		)
-		expect(byKey(evals, "latency_p95").status).toBe("healthy")
-	})
-
-	it("keeps a 4x rise under 500ms at warning", () => {
+		expect.soft(byKey(evals, "latency_p95").status).toBe("healthy")
+	}
+	{
+		// keeps a 4x rise under 500ms at warning
 		const e = byKey(
 			evaluateGoldenSignals(
 				goldenSeries(
@@ -83,9 +84,9 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 			),
 			"latency_p95",
 		)
-		expect(e.status).toBe("breached")
-		expect(e.severity).toBe("warning")
-	})
+		expect.soft(e.status).toBe("breached")
+		expect.soft(e.severity).toBe("warning")
+	}
 })
 
 describe("evaluateGoldenSignals — throughput", () => {
@@ -107,26 +108,28 @@ describe("evaluateGoldenSignals — throughput", () => {
 	]
 
 	it("breaches on a near-total outage", () => {
-		const evals = evaluateGoldenSignals(
-			goldenSeries({ requestCount: 3, errorCount: 0, p95Ms: 200 }, highVarianceBaseline),
-			normalConfig,
-		)
-		expect(byKey(evals, "throughput").status).toBe("breached")
-	})
-
-	it("stays fireable on high-variance series with a non-negative outage threshold", () => {
-		const noisy = Array.from({ length: 21 }, (_, i) => ({
-			requestCount: i % 2 === 0 ? 600 : 12000,
-			errorCount: 0,
-			p95Ms: 200,
-		}))
-		const evals = evaluateGoldenSignals(
-			goldenSeries({ requestCount: 0, errorCount: 0, p95Ms: 0 }, noisy),
-			{ sensitivity: SENSITIVITY.low }, // k=6 worst case
-		)
-		const e = byKey(evals, "throughput")
-		expect(e.threshold).toBeGreaterThan(0)
-		expect(e.status).toBe("breached")
+		{
+			const evals = evaluateGoldenSignals(
+				goldenSeries({ requestCount: 3, errorCount: 0, p95Ms: 200 }, highVarianceBaseline),
+				normalConfig,
+			)
+			expect.soft(byKey(evals, "throughput").status).toBe("breached")
+		}
+		{
+			// stays fireable on high-variance series with a non-negative outage threshold
+			const noisy = Array.from({ length: 21 }, (_, i) => ({
+				requestCount: i % 2 === 0 ? 600 : 12000,
+				errorCount: 0,
+				p95Ms: 200,
+			}))
+			const evals = evaluateGoldenSignals(
+				goldenSeries({ requestCount: 0, errorCount: 0, p95Ms: 0 }, noisy),
+				{ sensitivity: SENSITIVITY.low }, // k=6 worst case
+			)
+			const e = byKey(evals, "throughput")
+			expect.soft(e.threshold).toBeGreaterThan(0)
+			expect.soft(e.status).toBe("breached")
+		}
 	})
 })
 
@@ -201,31 +204,41 @@ describe("rekeyedErrorSpikeBaselines", () => {
 		nowMs,
 	}
 
-	it("does not mix environments", () => {
-		const baselines = rekeyedErrorSpikeBaselines(
-			[observed("new", 100), observed("new", 100, "staging")],
-			[...rekeyedRows, row("old", 3_360, "staging")],
-			previousByHash,
-		)
-		expect(baselineOf(baselines, "new")).toEqual({ totalCount: 33_600 })
-		expect(baselineOf(baselines, "new", "staging")).toEqual({ totalCount: 3_360 })
-	})
+	it("does not mix environments and keeps two hashes a user merged into one issue on independent baselines", () => {
+		{
+			const baselines = rekeyedErrorSpikeBaselines(
+				[observed("new", 100), observed("new", 100, "staging")],
+				[...rekeyedRows, row("old", 3_360, "staging")],
+				previousByHash,
+			)
+			expect.soft(baselineOf(baselines, "new")).toEqual({ totalCount: 33_600 })
+			expect.soft(baselineOf(baselines, "new", "staging")).toEqual({ totalCount: 3_360 })
+		}
 
-	it("keeps two hashes a user merged into one issue on independent baselines", () => {
-		// One issue owns both, but lineage does not relate them: 1 and 1,000 per half hour.
-		const observations = [observed("quiet", 100), observed("busy", 1000)]
-		const baselines = rekeyedErrorSpikeBaselines(
-			observations,
-			[row("quiet", 336), row("busy", 336_000)],
-			noLineage,
-		)
-		const [quiet, busy] = Arr.map(observations, (observation) =>
-			evaluateErrorSpike(observation, baselineOf(baselines, observation.fingerprintHash), spikeConfig),
-		)
-		// λ = 1; threshold = max(1 + 20, 4, 20) = 21. Against the pooled history it was 4,004.
-		expect(quiet).toMatchObject({ status: "breached", value: 100, baselineMedian: 1, threshold: 21 })
-		// λ = 1000; threshold = max(1000 + 94.9, 4000, 20) = 4000.
-		expect(busy).toMatchObject({ status: "healthy", value: 1000, baselineMedian: 1000, threshold: 4000 })
+		{
+			// One issue owns both, but lineage does not relate them: 1 and 1,000 per half hour.
+			const observations = [observed("quiet", 100), observed("busy", 1000)]
+			const baselines = rekeyedErrorSpikeBaselines(
+				observations,
+				[row("quiet", 336), row("busy", 336_000)],
+				noLineage,
+			)
+			const [quiet, busy] = Arr.map(observations, (observation) =>
+				evaluateErrorSpike(
+					observation,
+					baselineOf(baselines, observation.fingerprintHash),
+					spikeConfig,
+				),
+			)
+			// λ = 1; threshold = max(1 + 20, 4, 20) = 21. Against the pooled history it was 4,004.
+			expect
+				.soft(quiet)
+				.toMatchObject({ status: "breached", value: 100, baselineMedian: 1, threshold: 21 })
+			// λ = 1000; threshold = max(1000 + 94.9, 4000, 20) = 4000.
+			expect
+				.soft(busy)
+				.toMatchObject({ status: "healthy", value: 1000, baselineMedian: 1000, threshold: 4000 })
+		}
 	})
 })
 

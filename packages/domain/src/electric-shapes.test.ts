@@ -44,18 +44,16 @@ describe("lookupShape", () => {
 	})
 })
 
-describe("scoped shapes", () => {
-	it("marks exactly the investigation shape as scoped", () => {
-		assert.strictEqual(subscriptionScopeColumn("investigation_v2"), "id")
-		// Everything else is org-wide; a stray `scope` on one of these is ignored.
-		assert.isNull(subscriptionScopeColumn("dashboards"))
-		assert.isNull(subscriptionScopeColumn("alert_rules"))
-	})
+it("scoped shapes", () => {
+	// marks exactly the investigation shape as scoped
+	assert.strictEqual(subscriptionScopeColumn("investigation_v2"), "id")
+	// Everything else is org-wide; a stray `scope` on one of these is ignored.
+	assert.isNull(subscriptionScopeColumn("dashboards"))
+	assert.isNull(subscriptionScopeColumn("alert_rules"))
 
-	it("rejects an absent or unbounded scope value", () => {
-		assert.isFalse(isValidScopeValue(null))
-		assert.isFalse(isValidScopeValue(""))
-		assert.isFalse(isValidScopeValue(Str.repeat(129)("x")))
-		assert.isTrue(isValidScopeValue("inv_YofPTrK9782DWwcnXhpcCw"))
-	})
+	// rejects an absent or unbounded scope value
+	assert.isFalse(isValidScopeValue(null))
+	assert.isFalse(isValidScopeValue(""))
+	assert.isFalse(isValidScopeValue(Str.repeat(129)("x")))
+	assert.isTrue(isValidScopeValue("inv_YofPTrK9782DWwcnXhpcCw"))
 })

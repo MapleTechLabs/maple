@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Exit, Layer } from "effect"
 import { Env } from "./Env"
 
@@ -28,42 +28,35 @@ const CLERK_DEPS = {
 	TINYBIRD_WORKSPACE_ID: "ws_123",
 }
 
-describe("Env MAPLE_AUTH_MODE validation", () => {
-	it.effect("defaults unset and blank MAPLE_AUTH_MODE to self_hosted", () =>
-		Effect.gen(function* () {
-			const unset = yield* buildEnv({ MAPLE_ROOT_PASSWORD: ROOT_PASSWORD })
-			expect(Context.get(unset, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
+it.effect("Env MAPLE_AUTH_MODE validation", () =>
+	Effect.gen(function* () {
+		// defaults unset and blank MAPLE_AUTH_MODE to self_hosted
+		const unset = yield* buildEnv({ MAPLE_ROOT_PASSWORD: ROOT_PASSWORD })
+		expect(Context.get(unset, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
 
-			const blank = yield* buildEnv({ MAPLE_AUTH_MODE: "   ", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD })
-			expect(Context.get(blank, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
-		}),
-	)
+		const blank = yield* buildEnv({ MAPLE_AUTH_MODE: "   ", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD })
+		expect(Context.get(blank, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
 
-	it.effect("trims and normalises known auth modes at boot", () =>
-		Effect.gen(function* () {
-			const clerk = yield* buildEnv({ MAPLE_AUTH_MODE: "  CLERK  ", ...CLERK_DEPS })
-			expect(Context.get(clerk, Env).MAPLE_AUTH_MODE).toBe("clerk")
+		// trims and normalises known auth modes at boot
+		const clerk = yield* buildEnv({ MAPLE_AUTH_MODE: "  CLERK  ", ...CLERK_DEPS })
+		expect(Context.get(clerk, Env).MAPLE_AUTH_MODE).toBe("clerk")
 
-			const selfHosted = yield* buildEnv({
-				MAPLE_AUTH_MODE: " SELF_HOSTED ",
-				MAPLE_ROOT_PASSWORD: ROOT_PASSWORD,
-			})
-			expect(Context.get(selfHosted, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
-		}),
-	)
+		const selfHosted = yield* buildEnv({
+			MAPLE_AUTH_MODE: " SELF_HOSTED ",
+			MAPLE_ROOT_PASSWORD: ROOT_PASSWORD,
+		})
+		expect(Context.get(selfHosted, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
 
-	it.effect("refuses to boot on an unknown non-empty MAPLE_AUTH_MODE", () =>
-		Effect.gen(function* () {
-			const typo = yield* Effect.flip(
-				buildEnv({ MAPLE_AUTH_MODE: "clrek", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD, ...CLERK_DEPS }),
-			)
-			expect(typo.message).toContain("MAPLE_AUTH_MODE")
-			expect(typo.message).toContain("clrek")
+		// refuses to boot on an unknown non-empty MAPLE_AUTH_MODE
+		const typo = yield* Effect.flip(
+			buildEnv({ MAPLE_AUTH_MODE: "clrek", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD, ...CLERK_DEPS }),
+		)
+		expect(typo.message).toContain("MAPLE_AUTH_MODE")
+		expect(typo.message).toContain("clrek")
 
-			const hyphenated = yield* Effect.exit(
-				buildEnv({ MAPLE_AUTH_MODE: "self-hosted", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD }),
-			)
-			expect(Exit.isFailure(hyphenated)).toBe(true)
-		}),
-	)
-})
+		const hyphenated = yield* Effect.exit(
+			buildEnv({ MAPLE_AUTH_MODE: "self-hosted", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD }),
+		)
+		expect(Exit.isFailure(hyphenated)).toBe(true)
+	}),
+)

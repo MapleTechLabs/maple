@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, PortableDashboardDocument, UserId } from "@maple/domain/http"
 import { makeMaplePgliteDb } from "@maple/db/pglite"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
@@ -12,7 +12,7 @@ import {
 	type PgConnectionScopeApi,
 	withPgConnectionScopeOf,
 } from "@maple/backend/platform/pg-connection-scope"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { McpToolRateLimiter } from "@maple/backend/services/auth/McpToolRateLimiter"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -23,8 +23,7 @@ import { McpToolExecutorLoader } from "./executor-loader"
 import { McpLive } from "./app"
 import { listMcpTools } from "./tool-descriptors-render"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
@@ -64,7 +63,7 @@ const ToolCallBody = Schema.Struct({
  * Each request gets its own connection scope, opened and closed around it as `makeFetch` does.
  */
 const isolate = async () => {
-	const db = createTestDb(createdDbs)
+	const db = freshDb()
 	const seeded = await Effect.runPromise(
 		Effect.gen(function* () {
 			const apiKeys = yield* ApiKeysService
@@ -171,8 +170,9 @@ const isolate = async () => {
 	return { callTool, send, statements }
 }
 
-describe("MCP tool calls on one isolate", () => {
-	it("reads Postgres on every request, not only the one that built the tool graph", async () => {
+it("MCP tool calls on one isolate", async () => {
+	{
+		// reads Postgres on every request, not only the one that built the tool graph
 		const { callTool } = await isolate()
 
 		const first = await callTool("first", "list_dashboards")
@@ -190,9 +190,9 @@ describe("MCP tool calls on one isolate", () => {
 			{ isError: false, names: ["Checkout latency"] },
 			{ isError: false, names: ["Checkout latency"] },
 		])
-	})
-
-	it("runs a tool's statements on the calling request's connection scope", async () => {
+	}
+	{
+		// runs a tool's statements on the calling request's connection scope
 		const { callTool, statements } = await isolate()
 
 		await callTool("first", "list_dashboards")
@@ -202,7 +202,7 @@ describe("MCP tool calls on one isolate", () => {
 		const secondRequest = statements.slice(afterFirst)
 		expect(secondRequest.length).toBeGreaterThan(0)
 		expect(new Set(secondRequest)).toEqual(new Set(["second"]))
-	})
+	}
 })
 
 describe("MCP tools from the generated descriptors", () => {

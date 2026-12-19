@@ -227,184 +227,193 @@ describeWithChdb("search_traces any-span filters on chDB", () => {
 
 	test("without filters every trace's entry span comes back, newest first", async () => {
 		expect(await search({})).toEqual(ALL)
-	})
 
-	test("an any-span predicate matches a trace on a child span only, or on its root only", async () => {
-		const onChild = [span("db.system", { value: "postgres" })]
-		expect(await search({ anySpanFilters: onChild })).toEqual([
-			"late-child",
-			"different-spans",
-			"child-only",
-		])
-		const onRoot = [span("tenant", { value: "acme" })]
-		expect(await search({ anySpanFilters: onRoot })).toEqual(["different-spans", "root-only"])
-		// The same key as an entry-span filter never sees the child.
-		expect(await search({ attributeFilters: [{ key: "db.system", value: "postgres" }] })).toEqual([])
-	})
+		{
+			// an any-span predicate matches a trace on a child span only, or on its root only
+			const onChild = [span("db.system", { value: "postgres" })]
+			expect(await search({ anySpanFilters: onChild })).toEqual([
+				"late-child",
+				"different-spans",
+				"child-only",
+			])
+			const onRoot = [span("tenant", { value: "acme" })]
+			expect(await search({ anySpanFilters: onRoot })).toEqual(["different-spans", "root-only"])
+			// The same key as an entry-span filter never sees the child.
+			expect(await search({ attributeFilters: [{ key: "db.system", value: "postgres" }] })).toEqual([])
+		}
 
-	test("two predicates may match on different spans of one trace", async () => {
+		// two predicates may match on different spans of one trace
 		expect(
 			await search({
 				anySpanFilters: [span("tenant", { value: "acme" }), span("db.system", { value: "postgres" })],
 			}),
 		).toEqual(["different-spans"])
-	})
 
-	test("a negated predicate keeps the traces no span of which matches", async () => {
-		const noDb = span("db.system", { mode: "exists", negated: true })
-		expect(await search({ anySpanFilters: [noDb] })).toEqual(["plain", "root-only"])
-		expect(await search({ anySpanFilters: [span("tenant", { value: "acme" }), noDb] })).toEqual([
-			"root-only",
-		])
-	})
-
-	test("every mode works on any span: exists, contains, numbers, a set and array membership", async () => {
-		const names = (filter: AnySpan) => search({ anySpanFilters: [filter] })
-		expect(await names(span("retry.count", { mode: "exists" }))).toEqual(["child-only"])
-		expect(await names(span("db.system", { mode: "contains", value: "POSTGR" }))).toEqual([
-			"late-child",
-			"different-spans",
-			"child-only",
-		])
-		expect(await names(span("retry.count", { mode: "gte", value: "3" }))).toEqual(["child-only"])
-		expect(await names(span("retry.count", { mode: "lt", value: "3" }))).toEqual([])
-		expect(await names(span("tenant", { mode: "in", values: ["acme", "globex"] }))).toEqual([
-			"different-spans",
-			"root-only",
-		])
-		expect(await names(span("tags", { mode: "has", value: "blue" }))).toEqual(["child-only"])
-		expect(await names(span("tags", { mode: "has", value: "red" }))).toEqual(["root-only"])
-		expect(await names(span("tags", { mode: "has", value: "blue", negated: true }))).toEqual([
-			"late-child",
-			"plain",
-			"different-spans",
-			"root-only",
-		])
-	})
-
-	test("kind, status and resource attributes are any-span keys too", async () => {
-		const names = (filter: AnySpan) => search({ anySpanFilters: [filter] })
-		expect(await names(span("status.code", { value: "ERROR" }))).toEqual(["child-only", "root-only"])
-		expect(await names(span("span.kind", { value: "client" }))).toEqual([
-			"late-child",
-			"different-spans",
-			"child-only",
-		])
-		expect(await names(span("status.message", { mode: "contains", value: "DEADLOCK" }))).toEqual([
-			"child-only",
-		])
-		expect(await names({ scope: "resource", key: "k8s.pod.name", value: "pay-1" })).toEqual([
-			"different-spans",
-		])
+		{
+			// a negated predicate keeps the traces no span of which matches
+			const noDb = span("db.system", { mode: "exists", negated: true })
+			expect(await search({ anySpanFilters: [noDb] })).toEqual(["plain", "root-only"])
+			expect(await search({ anySpanFilters: [span("tenant", { value: "acme" }), noDb] })).toEqual([
+				"root-only",
+			])
+		}
+		{
+			// every mode works on any span: exists, contains, numbers, a set and array membership
+			const names = (filter: AnySpan) => search({ anySpanFilters: [filter] })
+			expect(await names(span("retry.count", { mode: "exists" }))).toEqual(["child-only"])
+			expect(await names(span("db.system", { mode: "contains", value: "POSTGR" }))).toEqual([
+				"late-child",
+				"different-spans",
+				"child-only",
+			])
+			expect(await names(span("retry.count", { mode: "gte", value: "3" }))).toEqual(["child-only"])
+			expect(await names(span("retry.count", { mode: "lt", value: "3" }))).toEqual([])
+			expect(await names(span("tenant", { mode: "in", values: ["acme", "globex"] }))).toEqual([
+				"different-spans",
+				"root-only",
+			])
+			expect(await names(span("tags", { mode: "has", value: "blue" }))).toEqual(["child-only"])
+			expect(await names(span("tags", { mode: "has", value: "red" }))).toEqual(["root-only"])
+			expect(await names(span("tags", { mode: "has", value: "blue", negated: true }))).toEqual([
+				"late-child",
+				"plain",
+				"different-spans",
+				"root-only",
+			])
+		}
+		{
+			// kind, status and resource attributes are any-span keys too
+			const names = (filter: AnySpan) => search({ anySpanFilters: [filter] })
+			expect(await names(span("status.code", { value: "ERROR" }))).toEqual(["child-only", "root-only"])
+			expect(await names(span("span.kind", { value: "client" }))).toEqual([
+				"late-child",
+				"different-spans",
+				"child-only",
+			])
+			expect(await names(span("status.message", { mode: "contains", value: "DEADLOCK" }))).toEqual([
+				"child-only",
+			])
+			expect(await names({ scope: "resource", key: "k8s.pod.name", value: "pay-1" })).toEqual([
+				"different-spans",
+			])
+		}
 	})
 
 	test("entry-span filters still apply to the row beside the any-span ones", async () => {
-		const postgres = [span("db.system", { value: "postgres" })]
-		expect(await search({ anySpanFilters: postgres, hasError: false })).toEqual([
-			"late-child",
-			"different-spans",
-			"child-only",
-		])
-		expect(
-			await search({
-				anySpanFilters: postgres,
-				attributeFilters: [{ key: "tenant", value: "acme" }],
-			}),
-		).toEqual(["different-spans"])
-		expect(await search({ anySpanFilters: postgres, limit: 1 })).toEqual(["late-child"])
-		expect(await search({ anySpanFilters: postgres, limit: 1, offset: 1 })).toEqual(["different-spans"])
-		expect(await search({ anySpanFilters: postgres, limit: 1, offset: 3 })).toEqual([])
-	})
-
-	test("the entry span is filtered by kind, status, status message and array membership", async () => {
-		const entry = (filter: NonNullable<SearchTracesInput["attributeFilters"]>[number]) =>
-			search({ attributeFilters: [filter] })
-		expect(await entry({ key: "span.kind", value: "server" })).toEqual([
-			"late-child",
-			"different-spans",
-			"child-only",
-			"root-only",
-		])
-		expect(await entry({ key: "span.kind", value: "SPAN_KIND_INTERNAL" })).toEqual(["plain"])
-		expect(await entry({ key: "status.code", value: "error" })).toEqual(["root-only"])
-		expect(await entry({ key: "status.message", mode: "contains", value: "TIMEOUT" })).toEqual([
-			"root-only",
-		])
-		expect(await entry({ key: "tags", mode: "has", value: "red" })).toEqual(["root-only"])
-		// Several entry-span filters at root level, which the single-filter params could not carry.
-		expect(
-			await search({
-				attributeFilters: [
-					{ key: "span.kind", value: "server" },
-					{ key: "tenant", value: "acme" },
-					{ key: "status.code", value: "error", negated: true },
-				],
-			}),
-		).toEqual(["different-spans"])
-	})
-
-	test("another org's spans never match, and never bring their trace in", async () => {
-		const blue = span("tags", { mode: "has", value: "blue" })
-		// `plain` shares its trace id with a blue span of another org.
-		expect(await search({ anySpanFilters: [blue] })).toEqual(["child-only"])
-		expect(await search({ anySpanFilters: [{ ...blue, negated: true }] })).toContain("plain")
-		// The narrowing set is org-bound too: that span is also the other org's tenant=acme client.
-		expect(
-			await search({
-				anySpanFilters: [span("tenant", { value: "acme" }), span("span.kind", { value: "internal" })],
-			}),
-		).toEqual(["different-spans", "root-only"])
-		expect(
-			await search({
-				anySpanFilters: [
-					span("span.kind", { value: "client" }),
-					span("db.system", { value: "postgres" }),
-				],
-			}),
-		).not.toContain("plain")
-	})
-
-	test("kind, status and negated conditions give the same traces beside a narrowing condition", async () => {
-		const acme = span("tenant", { value: "acme" })
-		const postgres = span("db.system", { value: "postgres" })
-		const client = span("span.kind", { value: "client" })
-		const failed = span("status.code", { value: "error" })
-		// Narrowed by the exact condition, whichever position it has.
-		expect(await search({ anySpanFilters: [client, postgres] })).toEqual([
-			"late-child",
-			"different-spans",
-			"child-only",
-		])
-		expect(await search({ anySpanFilters: [failed, acme] })).toEqual(["root-only"])
-		expect(await search({ anySpanFilters: [acme, failed] })).toEqual(["root-only"])
-		expect(await search({ anySpanFilters: [{ ...client, negated: true }, acme] })).toEqual(["root-only"])
-		expect(await search({ anySpanFilters: [{ ...failed, negated: true }, postgres, client] })).toEqual([
-			"late-child",
-			"different-spans",
-		])
-		// Narrowed by a substring condition when no exact one is given.
-		expect(
-			await search({
-				anySpanFilters: [failed, span("db.system", { mode: "contains", value: "POSTGR" })],
-			}),
-		).toEqual(["child-only"])
-		// Nothing to narrow by: the sets are read over the whole window.
-		expect(await search({ anySpanFilters: [failed, { ...client, negated: true }] })).toEqual([
-			"root-only",
-		])
-	})
-
-	test("shapes that cannot be served are refused with the reason", async () => {
-		const postgres = span("db.system", { value: "postgres" })
-		expect(await refusal({ anySpanFilters: [postgres], spanName: "x" })).toContain("root-level")
-		expect(await refusal({ anySpanFilters: Arr.replicate(postgres, 5) })).toContain("At most 4")
-		expect(await refusal({ anySpanFilters: [span("db.system", { value: "" })] })).toContain(
-			"non-empty value",
-		)
-		expect(
-			await refusal({ anySpanFilters: [span("db.system", { mode: "in", values: [""] })] }),
-		).toContain("non-empty value")
-		expect(await refusal({ anySpanFilters: [postgres], spanName: "x", rootOnly: true })).toBe("ran")
+		{
+			const postgres = [span("db.system", { value: "postgres" })]
+			expect(await search({ anySpanFilters: postgres, hasError: false })).toEqual([
+				"late-child",
+				"different-spans",
+				"child-only",
+			])
+			expect(
+				await search({
+					anySpanFilters: postgres,
+					attributeFilters: [{ key: "tenant", value: "acme" }],
+				}),
+			).toEqual(["different-spans"])
+			expect(await search({ anySpanFilters: postgres, limit: 1 })).toEqual(["late-child"])
+			expect(await search({ anySpanFilters: postgres, limit: 1, offset: 1 })).toEqual([
+				"different-spans",
+			])
+			expect(await search({ anySpanFilters: postgres, limit: 1, offset: 3 })).toEqual([])
+		}
+		{
+			// the entry span is filtered by kind, status, status message and array membership
+			const entry = (filter: NonNullable<SearchTracesInput["attributeFilters"]>[number]) =>
+				search({ attributeFilters: [filter] })
+			expect(await entry({ key: "span.kind", value: "server" })).toEqual([
+				"late-child",
+				"different-spans",
+				"child-only",
+				"root-only",
+			])
+			expect(await entry({ key: "span.kind", value: "SPAN_KIND_INTERNAL" })).toEqual(["plain"])
+			expect(await entry({ key: "status.code", value: "error" })).toEqual(["root-only"])
+			expect(await entry({ key: "status.message", mode: "contains", value: "TIMEOUT" })).toEqual([
+				"root-only",
+			])
+			expect(await entry({ key: "tags", mode: "has", value: "red" })).toEqual(["root-only"])
+			// Several entry-span filters at root level, which the single-filter params could not carry.
+			expect(
+				await search({
+					attributeFilters: [
+						{ key: "span.kind", value: "server" },
+						{ key: "tenant", value: "acme" },
+						{ key: "status.code", value: "error", negated: true },
+					],
+				}),
+			).toEqual(["different-spans"])
+		}
+		{
+			// another org's spans never match, and never bring their trace in
+			const blue = span("tags", { mode: "has", value: "blue" })
+			// `plain` shares its trace id with a blue span of another org.
+			expect(await search({ anySpanFilters: [blue] })).toEqual(["child-only"])
+			expect(await search({ anySpanFilters: [{ ...blue, negated: true }] })).toContain("plain")
+			// The narrowing set is org-bound too: that span is also the other org's tenant=acme client.
+			expect(
+				await search({
+					anySpanFilters: [
+						span("tenant", { value: "acme" }),
+						span("span.kind", { value: "internal" }),
+					],
+				}),
+			).toEqual(["different-spans", "root-only"])
+			expect(
+				await search({
+					anySpanFilters: [
+						span("span.kind", { value: "client" }),
+						span("db.system", { value: "postgres" }),
+					],
+				}),
+			).not.toContain("plain")
+		}
+		{
+			// kind, status and negated conditions give the same traces beside a narrowing condition
+			const acme = span("tenant", { value: "acme" })
+			const postgres = span("db.system", { value: "postgres" })
+			const client = span("span.kind", { value: "client" })
+			const failed = span("status.code", { value: "error" })
+			// Narrowed by the exact condition, whichever position it has.
+			expect(await search({ anySpanFilters: [client, postgres] })).toEqual([
+				"late-child",
+				"different-spans",
+				"child-only",
+			])
+			expect(await search({ anySpanFilters: [failed, acme] })).toEqual(["root-only"])
+			expect(await search({ anySpanFilters: [acme, failed] })).toEqual(["root-only"])
+			expect(await search({ anySpanFilters: [{ ...client, negated: true }, acme] })).toEqual([
+				"root-only",
+			])
+			expect(
+				await search({ anySpanFilters: [{ ...failed, negated: true }, postgres, client] }),
+			).toEqual(["late-child", "different-spans"])
+			// Narrowed by a substring condition when no exact one is given.
+			expect(
+				await search({
+					anySpanFilters: [failed, span("db.system", { mode: "contains", value: "POSTGR" })],
+				}),
+			).toEqual(["child-only"])
+			// Nothing to narrow by: the sets are read over the whole window.
+			expect(await search({ anySpanFilters: [failed, { ...client, negated: true }] })).toEqual([
+				"root-only",
+			])
+		}
+		{
+			// shapes that cannot be served are refused with the reason
+			const postgres = span("db.system", { value: "postgres" })
+			expect(await refusal({ anySpanFilters: [postgres], spanName: "x" })).toContain("root-level")
+			expect(await refusal({ anySpanFilters: Arr.replicate(postgres, 5) })).toContain("At most 4")
+			expect(await refusal({ anySpanFilters: [span("db.system", { value: "" })] })).toContain(
+				"non-empty value",
+			)
+			expect(
+				await refusal({ anySpanFilters: [span("db.system", { mode: "in", values: [""] })] }),
+			).toContain("non-empty value")
+			expect(await refusal({ anySpanFilters: [postgres], spanName: "x", rootOnly: true })).toBe("ran")
+		}
 	})
 
 	test("the compiled SQL is bounded by time and read through the sort key and the attribute index", async () => {

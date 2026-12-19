@@ -324,11 +324,8 @@ describe("the api Worker through alchemy's bridge", () => {
 			assert.isFalse(ran)
 			yield* Effect.forEach(handedOver, (work) => work, { discard: true })
 			assert.isTrue(ran)
-		}),
-	)
 
-	it.effect("records isolate age for successful requests and graph-build failures", () =>
-		Effect.gen(function* () {
+			// records isolate age for successful requests and graph-build failures
 			const success = yield* event(
 				"GET",
 				"/ok",
@@ -395,45 +392,43 @@ describe("the api Worker through alchemy's bridge", () => {
 
 	it.effect("answers liveness without the route graph", () =>
 		Effect.gen(function* () {
-			const { response, body } = yield* event(
-				"GET",
-				"/health",
-				Effect.die("the graph must not be built"),
-			)
-			assert.strictEqual(response.status, 200)
-			assert.strictEqual(body, "OK")
-			assert.strictEqual(response.headers.get("access-control-allow-origin"), "*")
-			// What `deploy-prd.yml` asserts against to catch a partial deploy.
-			assert.strictEqual(response.headers.get("x-maple-revision"), "deadbeefcafe")
-		}),
-	)
-
-	it.effect("answers a preflight without the route graph", () =>
-		Effect.gen(function* () {
-			const { response } = yield* event(
-				"OPTIONS",
-				"/v2/traces",
-				Effect.die("the graph must not be built"),
-			)
-			assert.strictEqual(response.status, 204)
-			assert.include(response.headers.get("access-control-allow-headers") ?? "", "Authorization")
-			assert.isNull(response.headers.get("timing-allow-origin"))
-		}),
-	)
-
-	it.effect("a route graph that fails to build answers the v2 envelope and a plain 504 elsewhere", () =>
-		Effect.gen(function* () {
-			const broken = Effect.fail(new GraphBuildFailure({ message: "binding unavailable" }))
-			const v2 = yield* event("GET", "/v2/traces", broken)
-			assert.strictEqual(v2.response.status, v2WorkerUnavailableDefinition.status)
-			assert.strictEqual(
-				v2.response.headers.get("retry-after"),
-				String(v2WorkerUnavailableDefinition.retryAfterSeconds),
-			)
-			assert.strictEqual(JSON.parse(v2.body).error.code, v2WorkerUnavailableDefinition.code)
-			const other = yield* event("GET", "/internal/errors/escalation-policy", broken)
-			assert.strictEqual(other.response.status, 504)
-			assert.strictEqual(other.body, "The API worker is temporarily unavailable.")
+			{
+				const { response, body } = yield* event(
+					"GET",
+					"/health",
+					Effect.die("the graph must not be built"),
+				)
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(body, "OK")
+				assert.strictEqual(response.headers.get("access-control-allow-origin"), "*")
+				// What `deploy-prd.yml` asserts against to catch a partial deploy.
+				assert.strictEqual(response.headers.get("x-maple-revision"), "deadbeefcafe")
+			}
+			{
+				// answers a preflight without the route graph
+				const { response } = yield* event(
+					"OPTIONS",
+					"/v2/traces",
+					Effect.die("the graph must not be built"),
+				)
+				assert.strictEqual(response.status, 204)
+				assert.include(response.headers.get("access-control-allow-headers") ?? "", "Authorization")
+				assert.isNull(response.headers.get("timing-allow-origin"))
+			}
+			{
+				// a route graph that fails to build answers the v2 envelope and a plain 504 elsewhere
+				const broken = Effect.fail(new GraphBuildFailure({ message: "binding unavailable" }))
+				const v2 = yield* event("GET", "/v2/traces", broken)
+				assert.strictEqual(v2.response.status, v2WorkerUnavailableDefinition.status)
+				assert.strictEqual(
+					v2.response.headers.get("retry-after"),
+					String(v2WorkerUnavailableDefinition.retryAfterSeconds),
+				)
+				assert.strictEqual(JSON.parse(v2.body).error.code, v2WorkerUnavailableDefinition.code)
+				const other = yield* event("GET", "/internal/errors/escalation-policy", broken)
+				assert.strictEqual(other.response.status, 504)
+				assert.strictEqual(other.body, "The API worker is temporarily unavailable.")
+			}
 		}),
 	)
 
@@ -463,25 +458,25 @@ describe("the api Worker through alchemy's bridge", () => {
 
 	it.effect("a 5xx no seam recorded stays anonymous and carries the isolate shape", () =>
 		Effect.gen(function* () {
-			const { response, server } = yield* event("GET", "/boom", renderedServerErrorApp)
-			assert.strictEqual(response.status, 500)
-			// The exit is a success, so the tracer flags the span from the status alone.
-			assert.strictEqual(server[0]?.status.code, 2 /* Error */)
-			// Nothing named it, which is exactly what the generic type means.
-			assert.strictEqual(exceptionTypeOf(server[0]), "HttpServerErrorResponse")
-			assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.age_ms")), 0)
-			assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.request_ordinal")), 1)
-		}),
-	)
-
-	it.effect("a cause escaping the route graph reaches error tracking under its own name", () =>
-		Effect.gen(function* () {
-			const { response, server, logs } = yield* event("GET", "/boom", dyingApp)
-			assert.strictEqual(response.status, 500)
-			assert.include(logs, "Cause escaped the route graph")
-			assert.strictEqual(attributeOf(server[0], "error.type"), "Error")
-			// The real exception survives instead of being relabelled by the tracer.
-			assert.strictEqual(exceptionTypeOf(server[0]), "Error")
+			{
+				const { response, server } = yield* event("GET", "/boom", renderedServerErrorApp)
+				assert.strictEqual(response.status, 500)
+				// The exit is a success, so the tracer flags the span from the status alone.
+				assert.strictEqual(server[0]?.status.code, 2 /* Error */)
+				// Nothing named it, which is exactly what the generic type means.
+				assert.strictEqual(exceptionTypeOf(server[0]), "HttpServerErrorResponse")
+				assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.age_ms")), 0)
+				assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.request_ordinal")), 1)
+			}
+			{
+				// a cause escaping the route graph reaches error tracking under its own name
+				const { response, server, logs } = yield* event("GET", "/boom", dyingApp)
+				assert.strictEqual(response.status, 500)
+				assert.include(logs, "Cause escaped the route graph")
+				assert.strictEqual(attributeOf(server[0], "error.type"), "Error")
+				// The real exception survives instead of being relabelled by the tracer.
+				assert.strictEqual(exceptionTypeOf(server[0]), "Error")
+			}
 		}),
 	)
 
@@ -507,11 +502,8 @@ describe("the api Worker through alchemy's bridge", () => {
 				"content-length": String(SHARE_BODY_MAX_BYTES + 1),
 			})
 			assert.strictEqual(response.status, 413)
-		}),
-	)
 
-	it.effect("refuses share bodies with malformed content-length headers before the route graph", () =>
-		Effect.gen(function* () {
+			// refuses share bodies with malformed content-length headers before the route graph
 			for (const bad of ["", " ", "-1", "NaN", "12.5", "1e2", " 512", "512 "]) {
 				assert.isTrue(
 					oversizedShareBody("POST", "/v2/share/widget-data", { "content-length": bad }),

@@ -56,8 +56,8 @@ const point = (metric: string, total: number): BucketPoint => ({
 const CONSOLE = HtmlLocator.role("link", { name: /Open in AWS console/ })
 
 describe("aws resource", () => {
-	it("an ECS service reads its own series and the traced services", () =>
-		expect(
+	it("an ECS service reads its own series and the traced services", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered({
@@ -73,10 +73,10 @@ describe("aws resource", () => {
 					s.keepPending("series").keepPending("traced")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an instance runs as no traced service, so its page never asks", () =>
-		expect(
+		// an instance runs as no traced service, so its page never asks
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered({
@@ -89,10 +89,10 @@ describe("aws resource", () => {
 					s.keepPending("series")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a hot service says so beside its name, and opens on itself in the AWS console", () =>
-		expect(
+		// a hot service says so beside its name, and opens on itself in the AWS console
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(
@@ -111,10 +111,10 @@ describe("aws resource", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a load balancer and a queue open on themselves in the AWS console", () =>
-		expect(
+		// a load balancer and a queue open on themselves in the AWS console
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const balancer = yield* drawn(
@@ -147,10 +147,10 @@ describe("aws resource", () => {
 						)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed traced read says so instead of loading forever", () =>
-		expect(
+		// a failed traced read says so instead of loading forever
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(
@@ -161,7 +161,8 @@ describe("aws resource", () => {
 					s.expect(Locator.text("Couldn't load the traced service")).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("dragging across AWS charts zooms the URL while preserving scope params", () =>
 		expect(

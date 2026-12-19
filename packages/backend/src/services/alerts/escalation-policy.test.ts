@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { AlertDestinationId, IssueEscalationPolicyRule } from "@maple/domain/http"
 import { Schema } from "effect"
 import { evaluateEscalationPolicy } from "./escalation-policy"
@@ -14,43 +14,40 @@ const rules: ReadonlyArray<IssueEscalationPolicyRule> = [
 	}),
 ]
 
-describe("evaluateEscalationPolicy", () => {
-	it("applies confidence gates to AI decisions", () => {
-		assert.deepStrictEqual(
-			evaluateEscalationPolicy({
-				enabled: true,
-				rules,
-				severity: "high",
-				source: "ai",
-				confidence: "medium",
-			}),
-			{ outcome: "skip", destinationIds: [], skipReason: "below_min_confidence" },
-		)
-	})
+it("evaluateEscalationPolicy", () => {
+	// applies confidence gates to AI decisions
+	assert.deepStrictEqual(
+		evaluateEscalationPolicy({
+			enabled: true,
+			rules,
+			severity: "high",
+			source: "ai",
+			confidence: "medium",
+		}),
+		{ outcome: "skip", destinationIds: [], skipReason: "below_min_confidence" },
+	)
 
-	it("treats manual severity as explicit human intent", () => {
-		assert.deepStrictEqual(
-			evaluateEscalationPolicy({
-				enabled: true,
-				rules,
-				severity: "high",
-				source: "manual",
-				enabledDestinationIds: new Set([primary]),
-			}),
-			{ outcome: "route", destinationIds: [primary], skipReason: null },
-		)
-	})
+	// treats manual severity as explicit human intent
+	assert.deepStrictEqual(
+		evaluateEscalationPolicy({
+			enabled: true,
+			rules,
+			severity: "high",
+			source: "manual",
+			enabledDestinationIds: new Set([primary]),
+		}),
+		{ outcome: "route", destinationIds: [primary], skipReason: null },
+	)
 
-	it("returns an explicit reason when every matched destination is disabled", () => {
-		assert.deepStrictEqual(
-			evaluateEscalationPolicy({
-				enabled: true,
-				rules,
-				severity: "high",
-				source: "manual",
-				enabledDestinationIds: new Set(),
-			}),
-			{ outcome: "skip", destinationIds: [], skipReason: "no_enabled_destinations" },
-		)
-	})
+	// returns an explicit reason when every matched destination is disabled
+	assert.deepStrictEqual(
+		evaluateEscalationPolicy({
+			enabled: true,
+			rules,
+			severity: "high",
+			source: "manual",
+			enabledDestinationIds: new Set(),
+		}),
+		{ outcome: "skip", destinationIds: [], skipReason: "no_enabled_destinations" },
+	)
 })

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Duration, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertDestinationId, ErrorIssueId, IssueEscalationId, OrgId } from "@maple/domain/http"
@@ -8,13 +8,11 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, ErrorIssues, IssueEscalationPolicies, IssueEscalations } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { EscalationService } from "./EscalationService"
 import { NotificationDispatcher, type NotificationRequest } from "./NotificationDispatcher"
 
-const createdDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -66,7 +64,7 @@ const makeHarness = (
 				}
 			}),
 	})
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
 	const layer = Layer.effect(EscalationService, EscalationService.make).pipe(
 		Layer.provide(dispatcherStub),
@@ -197,91 +195,116 @@ const highRule = (overrides: Record<string, unknown> = {}) => [
 ]
 
 describe("EscalationService.runEscalationTick", () => {
-	it.effect("dispatches a queued escalation through the policy and marks it sent", () => {
-		const { calls, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(issueId)
-			yield* seedEscalation(issueId)
-			yield* seedPolicy(highRule())
+	it.effect("dispatches a queued escalation through the policy and marks it sent", () =>
+		Effect.gen(function* () {
+			{
+				const { calls, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const issueId = asIssueId(randomUUID())
+					yield* seedIssue(issueId)
+					yield* seedEscalation(issueId)
+					yield* seedPolicy(highRule())
 
-			const service = yield* EscalationService
-			const result = yield* service.runEscalationTick
+					const service = yield* EscalationService
+					const result = yield* service.runEscalationTick
 
-			assert.deepStrictEqual(result, { processed: 1, sent: 1, skipped: 0, failed: 0, retried: 0 })
-			assert.lengthOf(calls, 1)
-			assert.strictEqual(calls[0]?.orgId, ORG)
-			const escalation = asRecord(calls[0]?.request.escalation)
-			assert.strictEqual(asRecord(escalation.issue).id, issueId)
-			assert.strictEqual(escalation.source, "ai")
+					assert.deepStrictEqual(result, {
+						processed: 1,
+						sent: 1,
+						skipped: 0,
+						failed: 0,
+						retried: 0,
+					})
+					assert.lengthOf(calls, 1)
+					assert.strictEqual(calls[0]?.orgId, ORG)
+					const escalation = asRecord(calls[0]?.request.escalation)
+					assert.strictEqual(asRecord(escalation.issue).id, issueId)
+					assert.strictEqual(escalation.source, "ai")
 
-			const rows = yield* loadEscalations
-			assert.strictEqual(rows[0]?.status, "sent")
-			assert.strictEqual(rows[0]?.attempts, 1)
-			assert.deepStrictEqual(rows[0]?.deliveryResultsJson, [
-				{
-					destinationId: DESTINATION_ID,
-					destinationName: "On-call",
-					status: "delivered",
-					error: null,
-				},
-			])
-		}).pipe(Effect.provide(layer))
-	})
+					const rows = yield* loadEscalations
+					assert.strictEqual(rows[0]?.status, "sent")
+					assert.strictEqual(rows[0]?.attempts, 1)
+					assert.deepStrictEqual(rows[0]?.deliveryResultsJson, [
+						{
+							destinationId: DESTINATION_ID,
+							destinationName: "On-call",
+							status: "delivered",
+							error: null,
+						},
+					])
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// a product's org gets an escalation that opens the issue in its own app
+				const { calls, layer } = makeHarness(undefined, { baseUrl: "https://app.acme.test" })
+				yield* Effect.gen(function* () {
+					const issueId = asIssueId(randomUUID())
+					yield* seedIssue(issueId)
+					yield* seedEscalation(issueId)
+					yield* seedPolicy(highRule())
 
-	it.effect("a product's org gets an escalation that opens the issue in its own app", () => {
-		const { calls, layer } = makeHarness(undefined, { baseUrl: "https://app.acme.test" })
-		return Effect.gen(function* () {
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(issueId)
-			yield* seedEscalation(issueId)
-			yield* seedPolicy(highRule())
+					yield* (yield* EscalationService).runEscalationTick
 
-			yield* (yield* EscalationService).runEscalationTick
+					const issueUrl = `https://app.acme.test/errors/issues/${issueId}`
+					assert.strictEqual(calls[0]?.request.linkUrl, issueUrl)
+					assert.strictEqual(
+						asRecord(asRecord(calls[0]?.request.escalation).issue).linkUrl,
+						issueUrl,
+					)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// skips when no policy exists or the policy is disabled
+				const { calls, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const issueId = asIssueId(randomUUID())
+					yield* seedIssue(issueId)
+					yield* seedEscalation(issueId)
+					yield* seedPolicy(highRule(), false)
 
-			const issueUrl = `https://app.acme.test/errors/issues/${issueId}`
-			assert.strictEqual(calls[0]?.request.linkUrl, issueUrl)
-			assert.strictEqual(asRecord(asRecord(calls[0]?.request.escalation).issue).linkUrl, issueUrl)
-		}).pipe(Effect.provide(layer))
-	})
+					const service = yield* EscalationService
+					const result = yield* service.runEscalationTick
 
-	it.effect("skips when no policy exists or the policy is disabled", () => {
-		const { calls, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(issueId)
-			yield* seedEscalation(issueId)
-			yield* seedPolicy(highRule(), false)
+					assert.deepStrictEqual(result, {
+						processed: 1,
+						sent: 0,
+						skipped: 1,
+						failed: 0,
+						retried: 0,
+					})
+					assert.lengthOf(calls, 0)
+					const rows = yield* loadEscalations
+					assert.strictEqual(rows[0]?.status, "skipped")
+					assert.strictEqual(rows[0]?.error, "policy_disabled")
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// treats malformed policy rules as an empty rule set
+				const { calls, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const issueId = asIssueId(randomUUID())
+					yield* seedIssue(issueId)
+					yield* seedEscalation(issueId)
+					yield* seedPolicy(["not a rule shape"])
 
-			const service = yield* EscalationService
-			const result = yield* service.runEscalationTick
+					const service = yield* EscalationService
+					const result = yield* service.runEscalationTick
 
-			assert.deepStrictEqual(result, { processed: 1, sent: 0, skipped: 1, failed: 0, retried: 0 })
-			assert.lengthOf(calls, 0)
-			const rows = yield* loadEscalations
-			assert.strictEqual(rows[0]?.status, "skipped")
-			assert.strictEqual(rows[0]?.error, "policy_disabled")
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("treats malformed policy rules as an empty rule set", () => {
-		const { calls, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const issueId = asIssueId(randomUUID())
-			yield* seedIssue(issueId)
-			yield* seedEscalation(issueId)
-			yield* seedPolicy(["not a rule shape"])
-
-			const service = yield* EscalationService
-			const result = yield* service.runEscalationTick
-
-			assert.deepStrictEqual(result, { processed: 1, sent: 0, skipped: 1, failed: 0, retried: 0 })
-			assert.lengthOf(calls, 0)
-			const rows = yield* loadEscalations
-			assert.strictEqual(rows[0]?.status, "skipped")
-			assert.strictEqual(rows[0]?.error, "no_destinations_for_severity")
-		}).pipe(Effect.provide(layer))
-	})
+					assert.deepStrictEqual(result, {
+						processed: 1,
+						sent: 0,
+						skipped: 1,
+						failed: 0,
+						retried: 0,
+					})
+					assert.lengthOf(calls, 0)
+					const rows = yield* loadEscalations
+					assert.strictEqual(rows[0]?.status, "skipped")
+					assert.strictEqual(rows[0]?.error, "no_destinations_for_severity")
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("a row claimed by a tick still in flight is left alone until its lease expires", () => {
 		const { calls, layer } = makeHarness()

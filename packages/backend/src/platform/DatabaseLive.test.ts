@@ -222,13 +222,14 @@ describe("Database execute span instrumentation", () => {
  * a slow query — the ambiguity that made the production p95 investigation
  * guesswork. These cover the split that resolves it.
  */
-describe("Database execute failure classification", () => {
-	// There is no connect/query split. The pool connects on the first statement,
-	// so the split could only ever be synthesized by a `select 1` probe that cost
-	// a round trip on every request. What it was used to infer — is this a
-	// connection problem or a query problem — `error.type` states outright.
-	it.effect("classifies a connection failure by class rather than by duration", () =>
-		Effect.gen(function* () {
+it.effect("Database execute failure classification", () =>
+	Effect.gen(function* () {
+		// There is no connect/query split. The pool connects on the first statement,
+		// so the split could only ever be synthesized by a `select 1` probe that cost
+		// a round trip on every request. What it was used to infer — is this a
+		// connection problem or a query problem — `error.type` states outright.
+		{
+			// classifies a connection failure by class rather than by duration
 			const { spans, tracer } = makeRecordingTracer()
 			const failure = new SqlError({
 				reason: new ConnectionError({
@@ -249,11 +250,9 @@ describe("Database execute failure classification", () => {
 			assert.strictEqual(span.attributes.get("error.type"), "ECONNREFUSED")
 			assert.strictEqual(span.attributes.get("db.connect.failed"), true)
 			assert.isNumber(span.attributes.get("db.duration_ms"))
-		}),
-	)
-
-	it.effect("classifies a statement failure separately, with its SQLSTATE", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// classifies a statement failure separately, with its SQLSTATE
 			const { spans, tracer } = makeRecordingTracer()
 			const failure = new Orm.DatabaseError({
 				message: 'duplicate key value violates unique constraint "api_keys_pkey"',
@@ -282,6 +281,6 @@ describe("Database execute failure classification", () => {
 			assert.strictEqual(span.attributes.get("error.type"), "23505")
 			assert.strictEqual(span.attributes.get("db.response.status_code"), "23505")
 			assert.strictEqual(span.attributes.get("db.connect.failed"), false)
-		}),
-	)
-})
+		}
+	}),
+)

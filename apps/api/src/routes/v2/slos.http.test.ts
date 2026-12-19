@@ -182,8 +182,8 @@ const checkoutSlo = {
 }
 
 describe("v2 slos", () => {
-	it("rolls the backing rule back when the SLO insert fails", () =>
-		withHarness(async ({ request, bootstrapKey, testDb }) => {
+	it("rolls the backing rule back when the SLO insert fails and recreates a missing burn rule on the next edit", async () => {
+		await withHarness(async ({ request, bootstrapKey, testDb }) => {
 			const { secret } = await bootstrapKey()
 			await executeSql(
 				testDb,
@@ -194,10 +194,9 @@ describe("v2 slos", () => {
 			expect(
 				await queryFirstRow(testDb, "select id from alert_rules where org_id = $1", [ORG]),
 			).toBeUndefined()
-		}))
+		})
 
-	it("recreates a missing burn rule on the next edit", () =>
-		withHarness(async ({ request, bootstrapKey, testDb }) => {
+		await withHarness(async ({ request, bootstrapKey, testDb }) => {
 			const { secret } = await bootstrapKey()
 			const created = await request("POST", "/v2/slos", secret, checkoutSlo)
 			expect(created.status).toBe(200)
@@ -213,7 +212,8 @@ describe("v2 slos", () => {
 					[ORG],
 				),
 			).toBeDefined()
-		}))
+		})
+	})
 
 	it.each([{ sli: { type: "latency", threshold_ms: 250 } }, { window_days: 7 }])(
 		"fences stale observations when only evaluation inputs change %j",
@@ -264,8 +264,8 @@ describe("v2 slos", () => {
 			}),
 	)
 
-	it("creates, lists, retrieves, updates and deletes an SLO", () =>
-		withHarness(async (harness) => {
+	it("creates, lists, retrieves, updates and deletes an SLO", async () => {
+		await withHarness(async (harness) => {
 			const { secret: token } = await harness.bootstrapKey()
 
 			const created = await harness.request("POST", "/v2/slos", token, checkoutSlo)
@@ -323,10 +323,10 @@ describe("v2 slos", () => {
 			const missing = await harness.request("GET", `/v2/slos/${id}`, token)
 			expect(missing.status).toBe(404)
 			expect(missing.body.error.code).toBe("slo_not_found")
-		}))
+		})
 
-	it("rejects a target, window or latency threshold off the allowed values", () =>
-		withHarness(async (harness) => {
+		// rejects a target, window or latency threshold off the allowed values
+		await withHarness(async (harness) => {
 			const { secret: token } = await harness.bootstrapKey()
 			const statuses = await Promise.all(
 				Arr.map(
@@ -342,10 +342,10 @@ describe("v2 slos", () => {
 			)
 			expect(statuses).toEqual([400, 400, 400, 400, 400])
 			expect((await harness.request("GET", "/v2/slos", token)).body.data).toEqual([])
-		}))
+		})
 
-	it("keeps names unique within the org", () =>
-		withHarness(async (harness) => {
+		// keeps names unique within the org
+		await withHarness(async (harness) => {
 			const { secret: token } = await harness.bootstrapKey()
 			expect((await harness.request("POST", "/v2/slos", token, checkoutSlo)).status).toBe(200)
 			const other = await harness.request("POST", "/v2/slos", token, { ...checkoutSlo, name: "Other" })
@@ -358,10 +358,10 @@ describe("v2 slos", () => {
 				name: checkoutSlo.name,
 			})
 			expect(rename.status).toBe(400)
-		}))
+		})
 
-	it("lets members read but not write", () =>
-		withHarness(async (harness) => {
+		// lets members read but not write
+		await withHarness(async (harness) => {
 			const { secret: admin } = await harness.bootstrapKey()
 			const { secret: member } = await harness.bootstrapKey(MEMBER)
 			const created = await harness.request("POST", "/v2/slos", admin, checkoutSlo)
@@ -375,7 +375,8 @@ describe("v2 slos", () => {
 				await harness.request("DELETE", path, member),
 			]
 			expect(Arr.map(writes, (response) => response.status)).toEqual([403, 403, 403])
-		}))
+		})
+	})
 
 	it("enforces the slos read and write scopes derived from the route", () =>
 		withHarness(async (harness) => {

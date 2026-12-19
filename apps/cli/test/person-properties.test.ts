@@ -275,9 +275,8 @@ describeWithChdb("person properties", () => {
 		db.exec("OPTIMIZE TABLE person_properties FINAL")
 		db.exec("OPTIMIZE TABLE identity_links FINAL")
 		expectations()
-	})
 
-	test("the local store step's backfill rebuilds the same values", () => {
+		// the local store step's backfill rebuilds the same values
 		const step = Option.getOrUndefined(
 			Arr.findFirst(LOCAL_STORE_STEPS, (candidate) => Str.endsWith("person-properties")(candidate.id)),
 		)
@@ -288,9 +287,8 @@ describeWithChdb("person properties", () => {
 		db.exec("TRUNCATE TABLE person_properties")
 		Arr.forEach(statements, (statement) => db.exec(statement))
 		expectations()
-	})
 
-	test("the self-hosted migration's chunked backfills rebuild the same values", () => {
+		// the self-hosted migration's chunked backfills rebuild the same values
 		db.exec("TRUNCATE TABLE person_properties")
 		const migration = Option.getOrUndefined(
 			Arr.findFirst(migrations, (candidate) => candidate.version === 71),
@@ -449,9 +447,8 @@ describeWithChdb("reads by person and group property", () => {
 				groupPropertyFilters: [{ key: "tier", mode: "equals", value: "gold" }],
 			}),
 		).toEqual([1, 1])
-	})
 
-	test("an account filter keeps a person's steps before they joined the account", () => {
+		// an account filter keeps a person's steps before they joined the account
 		// a's landing has no account; a is in gold acme, so the step stays.
 		expect(
 			funnel({
@@ -492,9 +489,8 @@ describeWithChdb("reads by person and group property", () => {
 				breakdownBy: "user:plan",
 			}),
 		).toEqual(["pro:1=1"])
-	})
 
-	test("a host breakdown reads the host of a visit that entered on a session step", () => {
+		// a host breakdown reads the host of a visit that entered on a session step
 		expect(
 			funnelGroups({
 				steps: [{ kind: "session", dimension: "referrerHost", value: "google.com" }, event("signup")],
@@ -503,86 +499,87 @@ describeWithChdb("reads by person and group property", () => {
 				breakdownBy: "host",
 			}),
 		).toEqual(["app.example:1=1", "app.example:2=0"])
-	})
 
-	test("a negated filter keeps the people without the value", () => {
-		const rows = decodeCohort(
-			run(
-				db,
-				CH.compileUnsafe(
-					Result.getOrThrow(
-						CH.productEventsCohortQuery({
-							did: event("signup"),
-							didNotScope: "window",
-							keyBy: "user",
-							limit: 10,
-							userPropertyFilters: [
-								{ key: "plan", mode: "equals", value: "pro", negated: true },
-							],
-						}),
-					),
-					WINDOW,
-				).sql,
-			),
-		)
-		expect(
-			Arr.sort(
-				Arr.map(rows, (row) => row.key),
-				Str.Order,
-			),
-		).toEqual(["b", "d"])
-	})
-
-	test("a funnel breaks down by the user's property", () => {
-		const rows = decodeGroups(
-			run(
-				db,
-				CH.compileUnsafe(
-					Result.getOrThrow(
-						CH.productEventsFunnelBreakdownQuery({
-							steps: [event("signup"), event("create_project"), event("invite")],
-							keyBy: "person",
-							windowSeconds: 3600,
-							breakdownBy: "user:plan",
-						}),
-					),
-					WINDOW,
-				).sql,
-			),
-		)
-		expect(Arr.map(rows, (row) => `${row.group}:${row.step}=${row.count}`)).toEqual([
-			":1=1",
-			":2=1",
-			":3=0",
-			"free:1=1",
-			"free:2=1",
-			"free:3=0",
-			"pro:1=2",
-			"pro:2=2",
-			"pro:3=1",
-		])
-	})
-
-	test("a cohort keeps the members whose property matches", () => {
-		const rows = decodeCohort(
-			run(
-				db,
-				CH.compileUnsafe(
-					Result.getOrThrow(
-						CH.productEventsCohortQuery({
-							did: event("signup"),
-							didNot: event("invite"),
-							didNotScope: "window",
-							keyBy: "user",
-							limit: 10,
-							userPropertyFilters: [{ key: "plan", mode: "equals", value: "pro" }],
-						}),
-					),
-					WINDOW,
-				).sql,
-			),
-		)
-		expect(Arr.map(rows, (row) => row.key)).toEqual(["c"])
+		{
+			// a negated filter keeps the people without the value
+			const rows = decodeCohort(
+				run(
+					db,
+					CH.compileUnsafe(
+						Result.getOrThrow(
+							CH.productEventsCohortQuery({
+								did: event("signup"),
+								didNotScope: "window",
+								keyBy: "user",
+								limit: 10,
+								userPropertyFilters: [
+									{ key: "plan", mode: "equals", value: "pro", negated: true },
+								],
+							}),
+						),
+						WINDOW,
+					).sql,
+				),
+			)
+			expect(
+				Arr.sort(
+					Arr.map(rows, (row) => row.key),
+					Str.Order,
+				),
+			).toEqual(["b", "d"])
+		}
+		{
+			// a funnel breaks down by the user's property
+			const rows = decodeGroups(
+				run(
+					db,
+					CH.compileUnsafe(
+						Result.getOrThrow(
+							CH.productEventsFunnelBreakdownQuery({
+								steps: [event("signup"), event("create_project"), event("invite")],
+								keyBy: "person",
+								windowSeconds: 3600,
+								breakdownBy: "user:plan",
+							}),
+						),
+						WINDOW,
+					).sql,
+				),
+			)
+			expect(Arr.map(rows, (row) => `${row.group}:${row.step}=${row.count}`)).toEqual([
+				":1=1",
+				":2=1",
+				":3=0",
+				"free:1=1",
+				"free:2=1",
+				"free:3=0",
+				"pro:1=2",
+				"pro:2=2",
+				"pro:3=1",
+			])
+		}
+		{
+			// a cohort keeps the members whose property matches
+			const rows = decodeCohort(
+				run(
+					db,
+					CH.compileUnsafe(
+						Result.getOrThrow(
+							CH.productEventsCohortQuery({
+								did: event("signup"),
+								didNot: event("invite"),
+								didNotScope: "window",
+								keyBy: "user",
+								limit: 10,
+								userPropertyFilters: [{ key: "plan", mode: "equals", value: "pro" }],
+							}),
+						),
+						WINDOW,
+					).sql,
+				),
+			)
+			expect(Arr.map(rows, (row) => row.key)).toEqual(["c"])
+		}
 	})
 
 	const directory = (filter: CH.UsersListFilter, bound?: CH.UsersListBound) => {
@@ -608,15 +605,13 @@ describeWithChdb("reads by person and group property", () => {
 				{ matching: true },
 			),
 		).toEqual(["a", "c"])
-	})
 
-	test("a negated directory filter keeps the users without the value, those with none included", () => {
+		// a negated directory filter keeps the users without the value, those with none included
 		expect(
 			directory({ userProperties: [{ key: "plan", mode: "equals", value: "pro", negated: true }] }),
 		).toEqual(["b", "d"])
-	})
 
-	test("directory property filters all hold, and combine with the search", () => {
+		// directory property filters all hold, and combine with the search
 		expect(
 			directory({
 				userProperties: [
@@ -626,17 +621,14 @@ describeWithChdb("reads by person and group property", () => {
 				search: "c",
 			}),
 		).toEqual(["c"])
-	})
 
-	test("a blank directory filter matches a blank value, not a cleared one", () => {
+		// a blank directory filter matches a blank value, not a cleared one
 		expect(directory({ userProperties: [{ key: "note", mode: "equals", value: "" }] })).toEqual(["a"])
-	})
 
-	test("a numeric directory filter skips a text value", () => {
+		// a numeric directory filter skips a text value
 		expect(directory({ userProperties: [{ key: "seats", mode: "lt", value: "10" }] })).toEqual(["a"])
-	})
 
-	test("the profile's property states keep a cleared key, with when it was written", () => {
+		// the profile's property states keep a cleared key, with when it was written
 		const rows = decodeStates(
 			run(db, CH.compileUnsafe(CH.personPropertyStatesQuery({ kind: "user", ids: ["b"] }), WINDOW).sql),
 		)

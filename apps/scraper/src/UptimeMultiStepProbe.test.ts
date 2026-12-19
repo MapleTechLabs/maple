@@ -76,89 +76,89 @@ const run = (
 describe("UptimeMultiStepProbe", () => {
 	it.effect("carries extracted values into later steps, each under its own child span id", () =>
 		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* run(LOGIN_THEN_ORDERS, recorded, (request) =>
-				Str.endsWith("/login")(request.url)
-					? new Response('{"session":{"token":"t-123"}}', {
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const outcome = yield* run(LOGIN_THEN_ORDERS, recorded, (request) =>
+					Str.endsWith("/login")(request.url)
+						? new Response('{"session":{"token":"t-123"}}', {
+								status: 200,
+								headers: { "x-region": "eu" },
+							})
+						: new Response('{"orders":[]}', { status: 200 }),
+				)
+				assert.deepStrictEqual(
+					{ ok: outcome.ok, statusCode: outcome.statusCode, error: outcome.error },
+					{ ok: true, statusCode: 200, error: null },
+				)
+				const [login, orders] = recorded
+				assert.strictEqual(login?.method, "POST")
+				assert.strictEqual(login?.body, '{"user":"probe"}')
+				assert.strictEqual(orders?.url, "https://93.184.216.34/orders?region=eu")
+				assert.strictEqual(orders?.headers.authorization, "Bearer t-123")
+				const steps = outcome.steps ?? []
+				assert.deepStrictEqual(
+					Arr.map(steps, (run) => [run.name, run.outcome.ok]),
+					[
+						["Log in", true],
+						["List orders", true],
+					],
+				)
+				// Each request's traceparent is its step's span, in the check's trace.
+				assert.deepStrictEqual(
+					Arr.map(recorded, (request) => request.headers.traceparent),
+					Arr.map(steps, (run) => `00-${TRACE.traceId}-${run.spanId}-01`),
+				)
+				assert.notStrictEqual(steps[0]?.spanId, steps[1]?.spanId)
+				// Each run keeps its configured URL: the filled-in one carries the region read from a response.
+				assert.deepStrictEqual(
+					Arr.map(steps, (run) => run.url),
+					["https://api.example.com/login", "https://api.example.com/orders?region={{region}}"],
+				)
+			}).pipe(Effect.provide(ProbeLive))
+
+			// refuses a step whose interpolated URL reaches a private address
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const config = decodeConfig({
+					_tag: "multistep",
+					timeoutMs: 30_000,
+					steps: [
+						step("Discover", "https://api.example.com/discover", {
+							extract: [{ name: "next", from: { _tag: "json_path", path: "next" } }],
+						}),
+						step("Follow", "{{next}}"),
+					],
+				})
+				const outcome = yield* run(
+					config,
+					recorded,
+					() => new Response('{"next":"https://inside.example.com/admin"}', { status: 200 }),
+				)
+				assert.strictEqual(outcome.errorType, "ssrf_refused")
+				assert.match(outcome.error ?? "", /^Step 2 \(Follow\): Refused to connect/u)
+				// The private host was never dialled.
+				assert.strictEqual(recorded.length, 1)
+			}).pipe(Effect.provide(ProbeLive))
+
+			// fails the step a response value would break the header of, without sending it
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const outcome = yield* run(
+					LOGIN_THEN_ORDERS,
+					recorded,
+					() =>
+						new Response('{"session":{"token":"a\\r\\nX-Injected: 1"}}', {
 							status: 200,
 							headers: { "x-region": "eu" },
-						})
-					: new Response('{"orders":[]}', { status: 200 }),
-			)
-			assert.deepStrictEqual(
-				{ ok: outcome.ok, statusCode: outcome.statusCode, error: outcome.error },
-				{ ok: true, statusCode: 200, error: null },
-			)
-			const [login, orders] = recorded
-			assert.strictEqual(login?.method, "POST")
-			assert.strictEqual(login?.body, '{"user":"probe"}')
-			assert.strictEqual(orders?.url, "https://93.184.216.34/orders?region=eu")
-			assert.strictEqual(orders?.headers.authorization, "Bearer t-123")
-			const steps = outcome.steps ?? []
-			assert.deepStrictEqual(
-				Arr.map(steps, (run) => [run.name, run.outcome.ok]),
-				[
-					["Log in", true],
-					["List orders", true],
-				],
-			)
-			// Each request's traceparent is its step's span, in the check's trace.
-			assert.deepStrictEqual(
-				Arr.map(recorded, (request) => request.headers.traceparent),
-				Arr.map(steps, (run) => `00-${TRACE.traceId}-${run.spanId}-01`),
-			)
-			assert.notStrictEqual(steps[0]?.spanId, steps[1]?.spanId)
-			// Each run keeps its configured URL: the filled-in one carries the region read from a response.
-			assert.deepStrictEqual(
-				Arr.map(steps, (run) => run.url),
-				["https://api.example.com/login", "https://api.example.com/orders?region={{region}}"],
-			)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("refuses a step whose interpolated URL reaches a private address", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const config = decodeConfig({
-				_tag: "multistep",
-				timeoutMs: 30_000,
-				steps: [
-					step("Discover", "https://api.example.com/discover", {
-						extract: [{ name: "next", from: { _tag: "json_path", path: "next" } }],
-					}),
-					step("Follow", "{{next}}"),
-				],
-			})
-			const outcome = yield* run(
-				config,
-				recorded,
-				() => new Response('{"next":"https://inside.example.com/admin"}', { status: 200 }),
-			)
-			assert.strictEqual(outcome.errorType, "ssrf_refused")
-			assert.match(outcome.error ?? "", /^Step 2 \(Follow\): Refused to connect/u)
-			// The private host was never dialled.
-			assert.strictEqual(recorded.length, 1)
-		}).pipe(Effect.provide(ProbeLive)),
-	)
-
-	it.effect("fails the step a response value would break the header of, without sending it", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const outcome = yield* run(
-				LOGIN_THEN_ORDERS,
-				recorded,
-				() =>
-					new Response('{"session":{"token":"a\\r\\nX-Injected: 1"}}', {
-						status: 200,
-						headers: { "x-region": "eu" },
-					}),
-			)
-			assert.strictEqual(
-				outcome.error,
-				"Step 2 (List orders): Header authorization has a character an HTTP header cannot carry (a line break, a control or non-Latin-1 character)",
-			)
-			assert.strictEqual(recorded.length, 1)
-		}).pipe(Effect.provide(ProbeLive)),
+						}),
+				)
+				assert.strictEqual(
+					outcome.error,
+					"Step 2 (List orders): Header authorization has a character an HTTP header cannot carry (a line break, a control or non-Latin-1 character)",
+				)
+				assert.strictEqual(recorded.length, 1)
+			}).pipe(Effect.provide(ProbeLive))
+		}),
 	)
 
 	/** A first step that extracts `value` from its response, then `second` using it. */

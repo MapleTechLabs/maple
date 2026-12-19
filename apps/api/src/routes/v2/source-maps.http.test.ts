@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -11,13 +11,12 @@ import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { SourceMapService } from "@maple/backend/services/sourcemaps/SourceMapService"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2SourceMapsLive } from "./source-maps.http"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
@@ -44,7 +43,7 @@ const makeHarness = () => {
 		Layer.provideMerge(
 			Layer.mergeAll(
 				Env.layer.pipe(Layer.provide(testConfig)),
-				createTestDb(createdDbs).layer,
+				freshDb().layer,
 				sourceMapBucketLayer(inMemoryObjectStore(objects)),
 			),
 		),
@@ -136,8 +135,9 @@ const mapBody = (contentType = "application/octet-stream") => ({
 	contentType,
 })
 
-describe("v2 source_maps over HTTP", () => {
-	it("uploads raw bytes, lists and deletes with the public wire shape", async () => {
+it("v2 source_maps over HTTP", async () => {
+	{
+		// uploads raw bytes, lists and deletes with the public wire shape
 		const harness = makeHarness()
 		const key = await harness.createKey({ scopes: ["source_maps:write"] })
 
@@ -183,9 +183,9 @@ describe("v2 source_maps over HTTP", () => {
 		expect(missing.status).toBe(404)
 		expect(missing.body.error._tag).toBe("@maple/http/sourcemaps/SourceMapNotFoundError")
 		await harness.dispose()
-	})
-
-	it("refuses a body over 10 MiB by its Content-Length, and one that runs over while read", async () => {
+	}
+	{
+		// refuses a body over 10 MiB by its Content-Length, and one that runs over while read
 		const harness = makeHarness()
 		const key = await harness.createKey({ scopes: ["source_maps:write"] })
 		const path = `/v2/source_maps?minified_path=assets/a.js&debug_id=${DEBUG_ID}`
@@ -207,9 +207,9 @@ describe("v2 source_maps over HTTP", () => {
 		expect(oversized.status).toBe(413)
 		expect(harness.objects.size).toBe(0)
 		await harness.dispose()
-	})
-
-	it("rejects an upload that cannot be matched, a read-only key and a member", async () => {
+	}
+	{
+		// rejects an upload that cannot be matched, a read-only key and a member
 		const harness = makeHarness()
 		const writer = await harness.createKey()
 
@@ -247,5 +247,5 @@ describe("v2 source_maps over HTTP", () => {
 		expect((await harness.request("GET", "/v2/source_maps", member.secret)).status).toBe(200)
 		expect(harness.objects.size).toBe(0)
 		await harness.dispose()
-	})
+	}
 })

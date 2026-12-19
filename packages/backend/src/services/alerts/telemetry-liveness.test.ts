@@ -27,151 +27,146 @@ const pair = (
 	baseline: ReturnType<typeof totals> | null,
 ): ServiceWindowPair => [observed, baseline]
 
-describe("verdictForServiceTotals", () => {
-	it("passes a service whose traffic held steady", () => {
+it("verdictForServiceTotals", () => {
+	{
+		// passes a service whose traffic held steady
 		const v = verdictForServiceTotals([pair(totals(1000), totals(1000))])
-		expect(v.dataFlowing).toBe(true)
-		expect(v.reason).toBe("ok")
-		expect(v.ratio).toBe(1)
-	})
-
-	it("vetoes when a service that had traffic goes completely dark", () => {
+		expect.soft(v.dataFlowing).toBe(true)
+		expect.soft(v.reason).toBe("ok")
+		expect.soft(v.ratio).toBe(1)
+	}
+	{
+		// vetoes when a service that had traffic goes completely dark
 		// The ingest-outage case: the alert looks healthy because nothing arrived.
 		const v = verdictForServiceTotals([pair(totals(0), totals(5000))])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("no_data")
-	})
-
-	it("vetoes on one dark service even when the others carry the totals", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("no_data")
+	}
+	{
+		// vetoes on one dark service even when the others carry the totals
 		const v = verdictForServiceTotals([
 			pair(totals(10_000), totals(10_000)),
 			pair(totals(0), totals(200)),
 		])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("no_data")
-	})
-
-	it("vetoes when volume survives but collapses below the floor", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("no_data")
+	}
+	{
+		// vetoes when volume survives but collapses below the floor
 		const v = verdictForServiceTotals([pair(totals(100), totals(1000))])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("volume_collapsed")
-		expect(v.ratio).toBeLessThan(LIVENESS_MIN_VOLUME_RATIO)
-	})
-
-	it("allows a dip that stays above the floor", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("volume_collapsed")
+		expect.soft(v.ratio).toBeLessThan(LIVENESS_MIN_VOLUME_RATIO)
+	}
+	{
+		// allows a dip that stays above the floor
 		const v = verdictForServiceTotals([pair(totals(800), totals(1000))])
-		expect(v.dataFlowing).toBe(true)
-		expect(v.reason).toBe("ok")
-	})
-
-	it("calls a sampler change a sampling change, not a recovery", () => {
+		expect.soft(v.dataFlowing).toBe(true)
+		expect.soft(v.reason).toBe("ok")
+	}
+	{
+		// calls a sampler change a sampling change, not a recovery
 		// Raw spans collapse 10x while the sample-corrected count holds: the
 		// sampler was turned down, the traffic never moved.
 		const v = verdictForServiceTotals([pair(totals(100, 1000), totals(1000, 1000))])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("sampling_changed")
-	})
-
-	it("treats a service with no baseline traffic as unprovable, not dark", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("sampling_changed")
+	}
+	{
+		// treats a service with no baseline traffic as unprovable, not dark
 		// A rule on a service that was already silent must not be permanently
 		// ineligible for resolution — there is no gap to detect.
 		const v = verdictForServiceTotals([pair(totals(0), totals(0))])
-		expect(v.dataFlowing).toBe(true)
-		expect(v.reason).toBe("no_baseline")
-		expect(v.ratio).toBeNull()
-	})
-
-	it("fails closed when the observed probe errored", () => {
+		expect.soft(v.dataFlowing).toBe(true)
+		expect.soft(v.reason).toBe("no_baseline")
+		expect.soft(v.ratio).toBeNull()
+	}
+	{
+		// fails closed when the observed probe errored
 		const v = verdictForServiceTotals([pair(null, totals(1000))])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("probe_failed")
-	})
-
-	it("fails closed when the BASELINE probe errored", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("probe_failed")
+	}
+	{
+		// fails closed when the BASELINE probe errored
 		// The dangerous one: a failed baseline must not read as "never had
 		// traffic", which would wave the resolve through.
 		const v = verdictForServiceTotals([pair(totals(0), null)])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("probe_failed")
-	})
-
-	it("fails closed if any service in the set errored", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("probe_failed")
+	}
+	{
+		// fails closed if any service in the set errored
 		const v = verdictForServiceTotals([pair(totals(1000), totals(1000)), pair(null, null)])
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("probe_failed")
-	})
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("probe_failed")
+	}
 
-	it("treats an empty service list as unprovable", () => {
-		expect(verdictForServiceTotals([]).reason).toBe("no_baseline")
-	})
+	// treats an empty service list as unprovable
+	expect.soft(verdictForServiceTotals([]).reason).toBe("no_baseline")
 })
 
-describe("verdictForOrgTotals", () => {
-	it("passes an org still emitting at baseline volume", () => {
+it("verdictForOrgTotals", () => {
+	{
+		// passes an org still emitting at baseline volume
 		const v = verdictForOrgTotals(5000, 5000)
-		expect(v.dataFlowing).toBe(true)
-		expect(v.reason).toBe("ok")
-	})
-
-	it("vetoes an org that went entirely dark", () => {
+		expect.soft(v.dataFlowing).toBe(true)
+		expect.soft(v.reason).toBe("ok")
+	}
+	{
+		// vetoes an org that went entirely dark
 		const v = verdictForOrgTotals(0, 5000)
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("no_data")
-	})
-
-	it("vetoes an org whose volume collapsed below the floor", () => {
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("no_data")
+	}
+	{
+		// vetoes an org whose volume collapsed below the floor
 		const v = verdictForOrgTotals(100, 5000)
-		expect(v.dataFlowing).toBe(false)
-		expect(v.reason).toBe("volume_collapsed")
-	})
+		expect.soft(v.dataFlowing).toBe(false)
+		expect.soft(v.reason).toBe("volume_collapsed")
+	}
 
-	it("fails closed on a probe error from either window", () => {
-		expect(verdictForOrgTotals(null, 5000).reason).toBe("probe_failed")
-		expect(verdictForOrgTotals(5000, null).reason).toBe("probe_failed")
-	})
+	// fails closed on a probe error from either window
+	expect.soft(verdictForOrgTotals(null, 5000).reason).toBe("probe_failed")
+	expect.soft(verdictForOrgTotals(5000, null).reason).toBe("probe_failed")
 
-	it("treats a never-active org as unprovable", () => {
+	{
+		// treats a never-active org as unprovable
 		const v = verdictForOrgTotals(0, 0)
-		expect(v.dataFlowing).toBe(true)
-		expect(v.reason).toBe("no_baseline")
-	})
+		expect.soft(v.dataFlowing).toBe(true)
+		expect.soft(v.reason).toBe("no_baseline")
+	}
 })
 
-describe("baseline selection", () => {
-	it("prefers yesterday's window when it carried traffic", () => {
-		expect(pickServiceBaseline(totals(1000), totals(60))).toEqual(totals(60))
-		expect(pickOrgBaseline(1000, 60)).toBe(60)
-	})
+it("baseline selection", () => {
+	// prefers yesterday's window when it carried traffic
+	expect.soft(pickServiceBaseline(totals(1000), totals(60))).toEqual(totals(60))
+	expect.soft(pickOrgBaseline(1000, 60)).toBe(60)
 
-	it("falls back to the onset window for a service with no prior day", () => {
-		expect(pickServiceBaseline(totals(1000), totals(0))).toEqual(totals(1000))
-		expect(pickServiceBaseline(totals(1000), null)).toEqual(totals(1000))
-		expect(pickOrgBaseline(1000, 0)).toBe(1000)
-		expect(pickOrgBaseline(1000, null)).toBe(1000)
-	})
+	// falls back to the onset window for a service with no prior day
+	expect.soft(pickServiceBaseline(totals(1000), totals(0))).toEqual(totals(1000))
+	expect.soft(pickServiceBaseline(totals(1000), null)).toEqual(totals(1000))
+	expect.soft(pickOrgBaseline(1000, 0)).toBe(1000)
+	expect.soft(pickOrgBaseline(1000, null)).toBe(1000)
 
-	it("keeps an onset probe failure a failure even when yesterday is absent", () => {
-		// The fallback covers absence, not errors: a null onset with no prior
-		// day must still read as probe_failed downstream.
-		expect(pickServiceBaseline(null, null)).toBe(null)
-		expect(pickOrgBaseline(null, 0)).toBe(null)
-	})
+	// keeps an onset probe failure a failure even when yesterday is absent
+	// The fallback covers absence, not errors: a null onset with no prior
+	// day must still read as probe_failed downstream.
+	expect.soft(pickServiceBaseline(null, null)).toBe(null)
+	expect.soft(pickOrgBaseline(null, 0)).toBe(null)
 })
 
-describe("holdCeilingMs", () => {
-	it("bounds a diurnal collapse at a few windows, never under half an hour", () => {
-		expect(holdCeilingMs("volume_collapsed", 5)).toBe(30 * 60_000)
-		expect(holdCeilingMs("volume_collapsed", 15)).toBe(45 * 60_000)
-	})
+it("holdCeilingMs", () => {
+	// bounds a diurnal collapse at a few windows, never under half an hour
+	expect.soft(holdCeilingMs("volume_collapsed", 5)).toBe(30 * 60_000)
+	expect.soft(holdCeilingMs("volume_collapsed", 15)).toBe(45 * 60_000)
 
-	it("holds the outage signatures for hours, not forever", () => {
-		expect(holdCeilingMs("no_data", 5)).toBe(6 * 60 * 60_000)
-		expect(holdCeilingMs("sampling_changed", 5)).toBe(6 * 60 * 60_000)
-	})
+	// holds the outage signatures for hours, not forever
+	expect.soft(holdCeilingMs("no_data", 5)).toBe(6 * 60 * 60_000)
+	expect.soft(holdCeilingMs("sampling_changed", 5)).toBe(6 * 60 * 60_000)
 
-	it("never resolves on the clock when the probe itself failed", () => {
-		expect(holdCeilingMs("probe_failed", 5)).toBe(null)
-	})
+	// never resolves on the clock when the probe itself failed
+	expect.soft(holdCeilingMs("probe_failed", 5)).toBe(null)
 })
 
 describe("probeLiveness prior-day baseline", () => {

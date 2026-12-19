@@ -43,44 +43,49 @@ describe("session usage SQL", () => {
 	it("collects a trace's reporters and model calls, capped", () => {
 		// The five buckets ride along as elements 7–11; a span reports by its
 		// total or cost, which the buckets sum to, so they add no predicate.
-		expect(sql(trace.usageSpans)).toBe(
-			`groupArrayIf(2000)(tuple(${key("SpanId")}, ${key("ParentSpanId")}, Tokens, Cost, ResponseId, IsLlmCall, InputTokens, CacheReadTokens, CacheWriteTokens, OutputTokens, ReasoningTokens), ((Tokens > 0 OR Cost > 0) OR IsLlmCall = 1))`,
-		)
-	})
+		expect
+			.soft(sql(trace.usageSpans))
+			.toBe(
+				`groupArrayIf(2000)(tuple(${key("SpanId")}, ${key("ParentSpanId")}, Tokens, Cost, ResponseId, IsLlmCall, InputTokens, CacheReadTokens, CacheWriteTokens, OutputTokens, ReasoningTokens), ((Tokens > 0 OR Cost > 0) OR IsLlmCall = 1))`,
+			)
 
-	it("maps each of a trace's spans to itself when it reported the measure, else to its parent", () => {
+		// maps each of a trace's spans to itself when it reported the measure, else to its parent
 		// Both measures in one table, the key's lowest bit telling them apart.
-		expect(sql(trace.usageLinks)).toBe(
-			`groupArrayArray(4000)([tuple(${key("SpanId")} * 2 + 0, if(Tokens > 0, ${key("SpanId")}, ${key("ParentSpanId")}) * 2 + 0), tuple(${key("SpanId")} * 2 + 1, if(Cost > 0, ${key("SpanId")}, ${key("ParentSpanId")}) * 2 + 1)])`,
-		)
-	})
+		expect
+			.soft(sql(trace.usageLinks))
+			.toBe(
+				`groupArrayArray(4000)([tuple(${key("SpanId")} * 2 + 0, if(Tokens > 0, ${key("SpanId")}, ${key("ParentSpanId")}) * 2 + 0), tuple(${key("SpanId")} * 2 + 1, if(Cost > 0, ${key("SpanId")}, ${key("ParentSpanId")}) * 2 + 1)])`,
+			)
 
-	it("climbs four links from every reporter's parent, each hop one lookup", () => {
+		// climbs four links from every reporter's parent, each hop one lookup
 		const parents =
 			"arrayConcat(arrayMap(r -> r.2 * 2, usageSpans), arrayMap(r -> r.2 * 2 + 1, usageSpans))"
 		const hop = (needles: string) => lookup("usageLinks", needles, "toUInt64(0)")
 		// Each reporter gains the nearest ancestor that reported tokens (12) and
 		// the nearest that reported a cost (13).
-		expect(sql(trace.usageReporters)).toBe(
-			bind(
-				"ancestors",
-				hop(hop(hop(hop(parents)))),
-				"arrayMap((r, t, c) -> tupleConcat(r, (intDiv(t, 2), intDiv(c, 2))), usageSpans, arraySlice(ancestors, 1, length(usageSpans)), arraySlice(ancestors, length(usageSpans) + 1))",
-			),
-		)
+		expect
+			.soft(sql(trace.usageReporters))
+			.toBe(
+				bind(
+					"ancestors",
+					hop(hop(hop(hop(parents)))),
+					"arrayMap((r, t, c) -> tupleConcat(r, (intDiv(t, 2), intDiv(c, 2))), usageSpans, arraySlice(ancestors, 1, length(usageSpans)), arraySlice(ancestors, length(usageSpans) + 1))",
+				),
+			)
 	})
 
-	it.each([
-		["tokens", 3],
-		["cost", 4],
-		["inputTokens", 5],
-		["reasoningTokens", 9],
-	] as const)(
-		"sums the netted claims: every unkeyed one, and the largest per response id (%s)",
-		(measure, element) => {
-			expect(sql(sessionUsageSum("netted", measure))).toBe(
-				`arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), ${element})) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.${element}), arrayFilter(n -> n.1 != '', netted)))))`,
-			)
-		},
-	)
+	it("sums every unkeyed claim and the largest per response id", () => {
+		for (const [measure, element] of [
+			["tokens", 3],
+			["cost", 4],
+			["inputTokens", 5],
+			["reasoningTokens", 9],
+		] as const) {
+			expect
+				.soft(sql(sessionUsageSum("netted", measure)), String(measure))
+				.toBe(
+					`arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), ${element})) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.${element}), arrayFilter(n -> n.1 != '', netted)))))`,
+				)
+		}
+	})
 })

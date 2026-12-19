@@ -1,5 +1,5 @@
 import { Number as Num, Array as Arr, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { aiCreditUsageOf, AutumnGroupedAggregate } from "./ai-credit-usage"
 import { camelizeKeys } from "./autumn-http"
 
@@ -10,8 +10,9 @@ const fromAutumn = (raw: unknown, byModel: unknown = { list: [] }) =>
 
 const day = (date: string) => Date.parse(`${date}T00:00:00Z`)
 
-describe("aiCreditUsageOf", () => {
-	it("splits the cycle's spend by source, largest first, and lists the days that spent", () => {
+it("aiCreditUsageOf", () => {
+	{
+		// splits the cycle's spend by source, largest first, and lists the days that spent
 		const usage = fromAutumn({
 			list: [
 				{
@@ -31,18 +32,18 @@ describe("aiCreditUsageOf", () => {
 				},
 			],
 		})
-		expect(Arr.map(usage.bySource, (entry) => [entry.source, entry.credits])).toEqual([
+		expect.soft(Arr.map(usage.bySource, (entry) => [entry.source, entry.credits])).toEqual([
 			["review", 1],
 			["chat", 0.45],
 			["triage", 0.3],
 		])
-		expect(Arr.map(usage.days, (entry) => [entry.date, entry.credits])).toEqual([
+		expect.soft(Arr.map(usage.days, (entry) => [entry.date, entry.credits])).toEqual([
 			["2026-11-02", 0.5],
 			["2026-11-04", 1.25],
 		])
-	})
-
-	it("folds Autumn's overflow bucket and unknown sources into other", () => {
+	}
+	{
+		// folds Autumn's overflow bucket and unknown sources into other
 		const usage = fromAutumn({
 			list: [
 				{
@@ -52,18 +53,18 @@ describe("aiCreditUsageOf", () => {
 				},
 			],
 		})
-		expect(Arr.map(usage.bySource, (entry) => [entry.source, entry.credits])).toEqual([
+		expect.soft(Arr.map(usage.bySource, (entry) => [entry.source, entry.credits])).toEqual([
 			["security_audit", 1.5],
 			["other", 1.5],
 		])
-	})
-
-	it("reads an empty cycle as nothing spent", () => {
+	}
+	{
+		// reads an empty cycle as nothing spent
 		const usage = fromAutumn({ list: [] })
-		expect([usage.bySource, usage.days]).toEqual([[], []])
-	})
-
-	it("totals each model over the cycle, largest first, leaving out spend with no model", () => {
+		expect.soft([usage.bySource, usage.days]).toEqual([[], []])
+	}
+	{
+		// totals each model over the cycle, largest first, leaving out spend with no model
 		const usage = fromAutumn(
 			{ list: [] },
 			{
@@ -85,11 +86,11 @@ describe("aiCreditUsageOf", () => {
 				],
 			},
 		)
-		expect(
-			Arr.map(usage.byModel, (entry) => [entry.model, Num.round(entry.credits * 100, 0) / 100]),
-		).toEqual([
-			["openrouter/a/small", 0.8],
-			["openrouter/b/large", 0.5],
-		])
-	})
+		expect
+			.soft(Arr.map(usage.byModel, (entry) => [entry.model, Num.round(entry.credits * 100, 0) / 100]))
+			.toEqual([
+				["openrouter/a/small", 0.8],
+				["openrouter/b/large", 0.5],
+			])
+	}
 })

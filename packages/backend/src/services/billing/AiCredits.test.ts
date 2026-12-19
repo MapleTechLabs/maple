@@ -50,17 +50,15 @@ describe("missingAiCredits", () => {
 			(c) => Option.isNone(missingAiCredits(c, NOW)),
 		)
 		assert.deepStrictEqual(allowed, [true, true, true, true])
-	})
 
-	it("refuses a plan without AI credits for good", () => {
+		// refuses a plan without AI credits for good
 		assert.deepStrictEqual(
 			[resetOf(withoutBalances), resetOf(customer({ logs: { granted: 100 } }))],
 			[Option.some(null), Option.some(null)],
 		)
 		assert.deepStrictEqual(reasonOf(withoutBalances), Option.some("no_credits"))
-	})
 
-	it("refuses spent credits until their own reset, else the end of the UTC month", () => {
+		// refuses spent credits until their own reset, else the end of the UTC month
 		const reset = Date.UTC(2026, 10, 7, 9)
 		const spent = (nextResetAt: number | null) =>
 			customer({ ai_credits: { granted: 10, remaining: 0, overageAllowed: false, nextResetAt } })
@@ -96,9 +94,8 @@ describe("missingAiCredits", () => {
 		it("lets the org spend while its overage is under the cap", () => {
 			assert.isTrue(Option.isNone(missingAiCredits(overBy(4.99, [cap(5)]), NOW)))
 			assert.isTrue(Option.isNone(missingAiCredits(overBy(0, [cap(5)]), NOW)))
-		})
 
-		it("refuses once the overage reaches or passes the cap, until the balance resets", () => {
+			// refuses once the overage reaches or passes the cap, until the balance resets
 			const refusals = Arr.map([overBy(5, [cap(5)]), overBy(7.5, [cap(5)]), overBy(0, [cap(0)])], (c) =>
 				Option.map(missingAiCredits(c, NOW), (r) => [r.reason, r.resetsAt] as const),
 			)
@@ -109,9 +106,8 @@ describe("missingAiCredits", () => {
 			])
 			const message = Option.map(missingAiCredits(overBy(5, [cap(5)]), NOW), (r) => r.message)
 			assert.isTrue(Option.exists(message, (text) => Str.includes("Settings > Billing")(text)))
-		})
 
-		it("ignores a disabled limit and a limit on another feature", () => {
+			// ignores a disabled limit and a limit on another feature
 			const ignored = Arr.map(
 				[
 					overBy(50, [cap(5, { enabled: false })]),
@@ -242,11 +238,8 @@ describe("AiCredits", () => {
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(ensureFor(CUSTOMER_ORG, BILLED, 200, NO_CREDITS))
 			assert.strictEqual(error._tag, "@maple/backend/billing/AiCreditsExhausted")
-		}),
-	)
 
-	it.effect("refuses an org at its AI spending cap", () =>
-		Effect.gen(function* () {
+			// refuses an org at its AI spending cap
 			const body = JSON.stringify({
 				id: "org_customer",
 				subscriptions: [{ plan_id: "startup", status: "active" }],
@@ -262,52 +255,41 @@ describe("AiCredits", () => {
 				),
 			)
 			assert.strictEqual(reason, "cap_reached")
-		}),
-	)
 
-	it.effect(
-		"asks an org on the no-card trial for a card, credits or not, and lets it in once it pays",
-		() =>
-			Effect.gen(function* () {
-				const credits = { ai_credits: { granted: 10, remaining: 10 } }
-				const onTrial = JSON.stringify({
-					id: "org_customer",
-					subscriptions: [{ plan_id: "trial", status: "active" }],
-					balances: credits,
-				})
-				const reasonOf = (body: string) =>
-					ensureFor(CUSTOMER_ORG, BILLED, 200, body).pipe(
-						Effect.as("allowed"),
-						Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", (error) =>
-							Effect.succeed(`${error.reason}:${String(error.resetsAt)}`),
-						),
-					)
-				const subscribed = JSON.stringify({
-					id: "org_customer",
-					subscriptions: [
-						{ plan_id: "trial", status: "expired" },
-						{ plan_id: "startup", status: "active" },
-					],
-					balances: credits,
-				})
-				// An ended trial whose balances Autumn dropped is refused too, never read as unmetered.
-				const ended = JSON.stringify({ id: "org_customer", subscriptions: [], balances: {} })
-				assert.deepStrictEqual(
-					[yield* reasonOf(onTrial), yield* reasonOf(subscribed), yield* reasonOf(ended)],
-					["card_required:null", "allowed", "card_required:null"],
+			// asks an org on the no-card trial for a card, credits or not, and lets it in once it pays
+			const credits = { ai_credits: { granted: 10, remaining: 10 } }
+			const onTrial = JSON.stringify({
+				id: "org_customer",
+				subscriptions: [{ plan_id: "trial", status: "active" }],
+				balances: credits,
+			})
+			const reasonOf = (body: string) =>
+				ensureFor(CUSTOMER_ORG, BILLED, 200, body).pipe(
+					Effect.as("allowed"),
+					Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", (error) =>
+						Effect.succeed(`${error.reason}:${String(error.resetsAt)}`),
+					),
 				)
-			}),
-	)
+			const subscribed = JSON.stringify({
+				id: "org_customer",
+				subscriptions: [
+					{ plan_id: "trial", status: "expired" },
+					{ plan_id: "startup", status: "active" },
+				],
+				balances: credits,
+			})
+			// An ended trial whose balances Autumn dropped is refused too, never read as unmetered.
+			const ended = JSON.stringify({ id: "org_customer", subscriptions: [], balances: {} })
+			assert.deepStrictEqual(
+				[yield* reasonOf(onTrial), yield* reasonOf(subscribed), yield* reasonOf(ended)],
+				["card_required:null", "allowed", "card_required:null"],
+			)
 
-	it.effect("lets an org on its own OpenRouter key spend without AI credits, resolved or stated", () =>
-		Effect.gen(function* () {
+			// lets an org on its own OpenRouter key spend without AI credits, resolved or stated
 			yield* ensureFor(CUSTOMER_ORG, BILLED, 200, NO_CREDITS, Option.some("sk-or-org"))
 			yield* ensureFor(CUSTOMER_ORG, BILLED, 200, NO_CREDITS, Option.none(), { ownKey: true })
-		}),
-	)
 
-	it.effect("lets every org spend on a deployment without billing, and Maple's own org always", () =>
-		Effect.gen(function* () {
+			// lets every org spend on a deployment without billing, and Maple's own org always
 			yield* ensureFor(CUSTOMER_ORG, {}, 401, UNAUTHORIZED)
 			yield* ensureFor(MAPLE_ORG, BILLED, 401, UNAUTHORIZED)
 		}),

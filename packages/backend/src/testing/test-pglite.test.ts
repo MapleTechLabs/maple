@@ -51,12 +51,18 @@ describe("PGlite test fixture", () => {
 			"SELECT count(*)::int AS n FROM _effect_orm_migrations",
 		)
 		await insertDestination(db)
+		await db.pglite.exec(`
+			CREATE TABLE fixture_identity (id bigint generated always as identity);
+			SELECT nextval('fixture_identity_id_seq');
+		`)
 		await Effect.runPromise(reusable.fresh)
 		const left = await db.pglite.query<{ n: number }>("SELECT count(*)::int AS n FROM alert_destinations")
 		const kept = await db.pglite.query<{ n: number }>(
 			"SELECT count(*)::int AS n FROM _effect_orm_migrations",
 		)
 		expect(left.rows).toEqual([{ n: 0 }])
+		const next = await db.pglite.query("INSERT INTO fixture_identity DEFAULT VALUES RETURNING id::int")
+		expect(next.rows).toEqual([{ id: 1 }])
 		expect(kept.rows).toEqual(migrations.rows)
 		expect(migrations.rows[0]?.n ?? 0).toBeGreaterThan(0)
 	})

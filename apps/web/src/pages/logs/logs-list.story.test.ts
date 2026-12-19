@@ -58,78 +58,74 @@ const listParam = (params: URLSearchParams, name: string): ReadonlyArray<string>
 	return raw === null ? null : Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))(raw)
 }
 
-describe("logs list", () => {
-	it("the org namespace pin overrides the URL's namespace filters in the request", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({ namespaces: ["other"] }, "shop")
-				windowed(s)
-				assert.deepInclude(argsOf(s, "facets"), { scope: "org_parity" })
-				const args = argsOf(s, "volume")
-				const filters =
-					typeof args === "object" && args !== null && "filters" in args ? args.filters : null
-				assert.deepInclude(filters, { namespaces: ["shop"] })
-			}),
-		))
+it("logs list", async () => {
+	// the org namespace pin overrides the URL's namespace filters in the request
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered({ namespaces: ["other"] }, "shop")
+			windowed(s)
+			assert.deepInclude(argsOf(s, "facets"), { scope: "org_parity" })
+			const args = argsOf(s, "volume")
+			const filters =
+				typeof args === "object" && args !== null && "filters" in args ? args.filters : null
+			assert.deepInclude(filters, { namespaces: ["shop"] })
+		}),
+	)
 
-	it("a log on a host or pod gets the Infrastructure tab; one without does not", () => {
-		assert.isTrue(hasInfraCorrelations(FIXTURE_ERROR_LOG))
-		assert.isFalse(hasInfraCorrelations({ ...fixtureLog(1), resourceAttributes: {} }))
-	})
+	// a log on a host or pod gets the Infrastructure tab; one without does not
+	assert.isTrue(hasInfraCorrelations(FIXTURE_ERROR_LOG))
+	assert.isFalse(hasInfraCorrelations({ ...fixtureLog(1), resourceAttributes: {} }))
 
-	it("the live tail ticks on the URL's cadence, holds while the reader inspects and is off for a custom range", () =>
-		story(
-			Effect.gen(function* () {
-				const live = yield* entered({ refresh: 5 })
-				assert.include(live.subscriptions, "logs-auto-refresh:5")
-				live.send(LogsListMessage.ChangedInspecting({ isInspecting: true, isScrolledAway: false }))
-				assert.include(live.subscriptions, "logs-auto-refresh:0")
-				live.send(LogsListMessage.ChangedInspecting({ isInspecting: false, isScrolledAway: false }))
-				live.send(LogsListMessage.TickedAutoRefresh()).expectExact(
-					RefreshLogs,
-					CompleteLogsReloadSpin,
-				)
-				assert.deepInclude(argsOf(live, "window"), { refreshVersion: 1 })
-				live.resolve(RefreshLogs, Component.noop)
-				live.resolve(CompleteLogsReloadSpin, LogsListMessage.CompletedReloadSpin({ version: 1 }))
-				live.keepPending("window")
-				const fixed = yield* entered({ ...FIXTURE_WINDOW, refresh: 5 })
-				assert.include(fixed.subscriptions, "logs-auto-refresh:0")
-			}),
-		))
+	// the live tail ticks on the URL's cadence, holds while the reader inspects and is off for a custom range
+	await story(
+		Effect.gen(function* () {
+			const live = yield* entered({ refresh: 5 })
+			assert.include(live.subscriptions, "logs-auto-refresh:5")
+			live.send(LogsListMessage.ChangedInspecting({ isInspecting: true, isScrolledAway: false }))
+			assert.include(live.subscriptions, "logs-auto-refresh:0")
+			live.send(LogsListMessage.ChangedInspecting({ isInspecting: false, isScrolledAway: false }))
+			live.send(LogsListMessage.TickedAutoRefresh()).expectExact(RefreshLogs, CompleteLogsReloadSpin)
+			assert.deepInclude(argsOf(live, "window"), { refreshVersion: 1 })
+			live.resolve(RefreshLogs, Component.noop)
+			live.resolve(CompleteLogsReloadSpin, LogsListMessage.CompletedReloadSpin({ version: 1 }))
+			live.keepPending("window")
+			const fixed = yield* entered({ ...FIXTURE_WINDOW, refresh: 5 })
+			assert.include(fixed.subscriptions, "logs-auto-refresh:0")
+		}),
+	)
 
-	it("the pinned-namespace notice lifts the app-wide pin", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({}, "shop")
-				s.send(LogsListMessage.ClickedClearNamespacePin()).expectExact(PinNamespace)
-				assert.deepStrictEqual(s.pending[0]?.command.args, { maybeNamespace: Option.none() })
-				s.resolve(PinNamespace, Component.noop)
-			}),
-		))
+	// the pinned-namespace notice lifts the app-wide pin
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered({}, "shop")
+			s.send(LogsListMessage.ClickedClearNamespacePin()).expectExact(PinNamespace)
+			assert.deepStrictEqual(s.pending[0]?.command.args, { maybeNamespace: Option.none() })
+			s.resolve(PinNamespace, Component.noop)
+		}),
+	)
 
-	it("a copy in the sheet is toasted, and a saved views failure keeps its tone", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(LogsListMessage.Copied({ label: "Log JSON", isOk: true })).expectExact(ShowToast)
-				assert.deepStrictEqual(s.pending[0]?.command.args, {
-					type: "success",
-					title: "Log JSON copied",
+	// a copy in the sheet is toasted, and a saved views failure keeps its tone
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered({})
+			s.send(LogsListMessage.Copied({ label: "Log JSON", isOk: true })).expectExact(ShowToast)
+			assert.deepStrictEqual(s.pending[0]?.command.args, {
+				type: "success",
+				title: "Log JSON copied",
+				description: "",
+			})
+			s.resolve(ShowToast, Component.noop)
+			s.send(
+				LogsListMessage.RequestedViewsToast({
+					type: "error",
+					title: "Couldn't update",
 					description: "",
-				})
-				s.resolve(ShowToast, Component.noop)
-				s.send(
-					LogsListMessage.RequestedViewsToast({
-						type: "error",
-						title: "Couldn't update",
-						description: "",
-					}),
-				).expectExact(ShowToast)
-				assert.deepInclude(s.pending[0]?.command.args, { type: "error", title: "Couldn't update" })
-				s.resolve(ShowToast, Component.noop)
-			}),
-		))
+				}),
+			).expectExact(ShowToast)
+			assert.deepInclude(s.pending[0]?.command.args, { type: "error", title: "Couldn't update" })
+			s.resolve(ShowToast, Component.noop)
+		}),
+	)
 })
 
 describe("logs advanced filter", () => {

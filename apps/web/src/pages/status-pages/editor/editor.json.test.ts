@@ -69,8 +69,8 @@ describe("the JSON editor under Advanced", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("Edit fills the editor with the current document, and Reset brings it back", () =>
-		expect(
+	it("Edit fills the editor with the current document, and Reset brings it back", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(entered(ADVANCED).model, ADVANCED)
@@ -84,10 +84,10 @@ describe("the JSON editor under Advanced", () => {
 					s.expect(text("No changes yet")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("invalid JSON shows where it breaks and disables Apply", () =>
-		expect(
+		// invalid JSON shows where it breaks and disables Apply
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(
@@ -99,7 +99,8 @@ describe("the JSON editor under Advanced", () => {
 					s.expect(role("button", { name: "Apply" })).toBeDisabled()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("a conflict keeps the draft and says why", () => {
 		const reason = "The page's config changed since it was read."
@@ -139,21 +140,23 @@ describe("the JSON editor under Advanced", () => {
 	})
 
 	it("cancelling after a conflict ends the rebase, so a later draft keeps its own base", () => {
-		const s = refused()
-			// Cancel before the read lands, then start a fresh draft on v7.
-			.send(Msg.ClickedCancelJson())
-			.send(Msg.ClickedEditJson())
-			.send(Msg.ChangedJson({ value: JSON.stringify(documentOf([1])) }))
-		s.loaded("config", { ...BASE, version: "v8" })
-		expect(ifVersionOf(s)).toMatchObject({ ifVersion: "v7" })
-	})
-
-	it("a failed read after a conflict leaves the rebase pending for the next good read", () => {
-		const s = refused()
-		s.loadFailed("config", toLoadFailure(new Error("unreachable")))
-		expect(s.model.jsonEdit?.isRebasing).toBe(true)
-		s.send(Msg.ClickedRetry()).resolve(RetryEditorReads, Component.noop)
-		s.loaded("config", { ...BASE, version: "v8" })
-		expect(ifVersionOf(s)).toMatchObject({ ifVersion: "v8" })
+		{
+			const s = refused()
+				// Cancel before the read lands, then start a fresh draft on v7.
+				.send(Msg.ClickedCancelJson())
+				.send(Msg.ClickedEditJson())
+				.send(Msg.ChangedJson({ value: JSON.stringify(documentOf([1])) }))
+			s.loaded("config", { ...BASE, version: "v8" })
+			expect.soft(ifVersionOf(s)).toMatchObject({ ifVersion: "v7" })
+		}
+		{
+			// a failed read after a conflict leaves the rebase pending for the next good read
+			const s = refused()
+			s.loadFailed("config", toLoadFailure(new Error("unreachable")))
+			expect.soft(s.model.jsonEdit?.isRebasing).toBe(true)
+			s.send(Msg.ClickedRetry()).resolve(RetryEditorReads, Component.noop)
+			s.loaded("config", { ...BASE, version: "v8" })
+			expect.soft(ifVersionOf(s)).toMatchObject({ ifVersion: "v8" })
+		}
 	})
 })

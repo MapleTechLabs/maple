@@ -136,27 +136,30 @@ describe("auditPeerValueInventoryQuery", () => {
 	})
 })
 
-describe("auditLogCorrelationQuery", () => {
-	it("reads narrow columns and prunes on both timestamp columns", () => {
+it("auditLogCorrelationQuery", () => {
+	{
+		// reads narrow columns and prunes on both timestamp columns
 		const { sql } = compileUnsafe(auditLogCorrelationQuery(), baseParams)
-		expect(sql).toContain("FROM logs")
-		expect(sql).toContain("countIf(logs.TraceId = '')")
-		expect(sql).toContain("countIf(upper(SeverityText) IN ('ERROR', 'FATAL'))")
-		expect(sql).toContain("countIf((logs.TraceId = '' AND upper(SeverityText) IN ('ERROR', 'FATAL')))")
+		expect.soft(sql).toContain("FROM logs")
+		expect.soft(sql).toContain("countIf(logs.TraceId = '')")
+		expect.soft(sql).toContain("countIf(upper(SeverityText) IN ('ERROR', 'FATAL'))")
+		expect
+			.soft(sql)
+			.toContain("countIf((logs.TraceId = '' AND upper(SeverityText) IN ('ERROR', 'FATAL')))")
 		// TimestampTime prunes day partitions; Timestamp narrows within them.
-		expect(sql).toContain("TimestampTime >= '2024-01-01 00:00:00'")
-		expect(sql).toContain("Timestamp >= '2024-01-01 00:00:00'")
+		expect.soft(sql).toContain("TimestampTime >= '2024-01-01 00:00:00'")
+		expect.soft(sql).toContain("Timestamp >= '2024-01-01 00:00:00'")
 		// Never the attribute maps nor the body: the message sample is its own, narrower read.
-		expect(sql).not.toContain("LogAttributes")
-		expect(sql).not.toContain("Body")
-	})
-
-	it("reads a bounded body prefix only for the listed services' uncorrelated lines", () => {
+		expect.soft(sql).not.toContain("LogAttributes")
+		expect.soft(sql).not.toContain("Body")
+	}
+	{
+		// reads a bounded body prefix only for the listed services' uncorrelated lines
 		const { sql } = compileUnsafe(auditUncorrelatedLogMessagesQuery(["api"]), baseParams)
-		expect(sql).toContain("logs.ServiceName IN ('api')")
-		expect(sql).toContain("logs.TraceId = ''")
-		expect(sql).toContain("topK(1)(leftUTF8(Body, 120))")
-	})
+		expect.soft(sql).toContain("logs.ServiceName IN ('api')")
+		expect.soft(sql).toContain("logs.TraceId = ''")
+		expect.soft(sql).toContain("topK(1)(leftUTF8(Body, 120))")
+	}
 })
 
 describe("service identity reads", () => {
@@ -170,21 +173,24 @@ describe("service identity reads", () => {
 	})
 })
 
-describe("key attribution reads", () => {
-	it("escapes a key so it cannot break out of its literal", () => {
+it("key attribution reads", () => {
+	{
+		// escapes a key so it cannot break out of its literal
 		const { sql } = compileUnsafe(auditResourceKeyServicesQuery(["a'b"]), baseParams)
-		expect(sql).toContain("'a\\'b'")
-	})
-
-	it("names who emits a sensitive span key without ever reading its value", () => {
+		expect.soft(sql).toContain("'a\\'b'")
+	}
+	{
+		// names who emits a sensitive span key without ever reading its value
 		const { sql } = compileUnsafe(
 			auditSensitiveKeyEmittersQuery(["http.request.header.x-token"]),
 			baseParams,
 		)
-		expect(sql).toContain("countIf(mapContains(traces.SpanAttributes, 'http.request.header.x-token'))")
-		expect(sql).not.toContain("SpanAttributes['http.request.header.x-token']")
-		expect(sql).toContain("LIMIT 20")
-	})
+		expect
+			.soft(sql)
+			.toContain("countIf(mapContains(traces.SpanAttributes, 'http.request.header.x-token'))")
+		expect.soft(sql).not.toContain("SpanAttributes['http.request.header.x-token']")
+		expect.soft(sql).toContain("LIMIT 20")
+	}
 })
 
 describe("auditTraceSampleModulus", () => {
@@ -206,75 +212,79 @@ describe("trace-completeness joins", () => {
 	}
 
 	it("auditOrphanSpansSQL left-joins children to parents over a lagged window", () => {
-		const { sql } = Effect.runSync(auditOrphanSpansSQL(window))
-		expect(sql).toContain("FROM service_map_children")
-		// oxlint-disable-next-line test-slop/no-sql-text-pin -- an inner join would count no orphans
-		expect(sql).toContain("LEFT JOIN")
-		expect(sql).toContain("FROM service_map_spans")
-		expect(sql).toContain("ON (c.TraceId = p.TraceId AND c.ParentSpanId = p.SpanId)")
-		// join_use_nulls = 0 makes a miss an empty string, not NULL.
-		expect(sql).toContain("countIf(p.SpanId = '')")
-		// Both sides scoped to the org; the parent side reaches further back for long spans.
-		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(3)
-		expect(sql).toContain("Timestamp >= '2024-01-01 09:00:00'")
-		expect(sql).toContain("Timestamp >= '2024-01-01 10:00:00'")
-		// Sampling-marked orphans are split out rather than counted as defects.
-		expect(sql).toContain("sampledOrphanCount")
-		// An orphan whose trace has no root in the org continues a caller from outside it.
-		expect(sql).toContain("FROM trace_list_mv")
-		expect(sql).toContain("r.TraceId = '')) AS externalParentCount")
-	})
-
-	it("auditRootlessTracesSQL only counts traces that start inside the window", () => {
-		const { sql } = Effect.runSync(auditRootlessTracesSQL(window, null))
-		// Read from the parent lookback, so a trace with spans before `childStart` is seen as older.
-		expect(sql).toContain("traces.Timestamp >= '2024-01-01 09:00:00'")
-		expect(sql).toContain("HAVING min(traces.Timestamp) >= '2024-01-01 10:00:00'")
-	})
-
-	it("auditRootlessTracesSQL treats traces made only of sampler-kept spans as sampled", () => {
-		const none = Effect.runSync(auditRootlessTracesSQL(window, null)).sql
-		expect(none).not.toContain("StatusCode")
-
-		const { sql } = Effect.runSync(
-			auditRootlessTracesSQL(window, { keepErrorSpans: true, slowSpanNs: 2_000_000_000 }),
-		)
-		expect(sql).toContain(
-			"countIf(NOT ((traces.StatusCode = 'Error' OR traces.Duration >= 2000000000))) AS unkeptSpans",
-		)
-		expect(sql).toContain("(t.thresholdSampled = 1 OR t.unkeptSpans = 0)")
-	})
-
-	it("applies the trace-sampling modulus to both sides of each join, or neither", () => {
-		const unsampled = Effect.runSync(auditOrphanSpansSQL(window)).sql
-		expect(unsampled).not.toContain("cityHash64")
-
-		for (const [sql, sides] of [
-			[Effect.runSync(auditOrphanSpansSQL({ ...window, traceSampleModulus: 16 })).sql, 3],
-			[Effect.runSync(auditRootlessTracesSQL({ ...window, traceSampleModulus: 16 }, null)).sql, 2],
-		] as const) {
-			// Every side, so every span of a kept trace survives and per-trace correctness is exact.
-			expect(Arr.fromIterable(Str.matchAll(/cityHash64\(\w+\.TraceId\) % 16 = 0/g)(sql))).toHaveLength(
-				sides,
-			)
+		{
+			const { sql } = Effect.runSync(auditOrphanSpansSQL(window))
+			expect.soft(sql).toContain("FROM service_map_children")
+			// oxlint-disable-next-line test-slop/no-sql-text-pin -- an inner join would count no orphans
+			expect.soft(sql).toContain("LEFT JOIN")
+			expect.soft(sql).toContain("FROM service_map_spans")
+			expect.soft(sql).toContain("ON (c.TraceId = p.TraceId AND c.ParentSpanId = p.SpanId)")
+			// join_use_nulls = 0 makes a miss an empty string, not NULL.
+			expect.soft(sql).toContain("countIf(p.SpanId = '')")
+			// Both sides scoped to the org; the parent side reaches further back for long spans.
+			expect.soft(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(3)
+			expect.soft(sql).toContain("Timestamp >= '2024-01-01 09:00:00'")
+			expect.soft(sql).toContain("Timestamp >= '2024-01-01 10:00:00'")
+			// Sampling-marked orphans are split out rather than counted as defects.
+			expect.soft(sql).toContain("sampledOrphanCount")
+			// An orphan whose trace has no root in the org continues a caller from outside it.
+			expect.soft(sql).toContain("FROM trace_list_mv")
+			expect.soft(sql).toContain("r.TraceId = '')) AS externalParentCount")
 		}
-	})
+		{
+			// auditRootlessTracesSQL only counts traces that start inside the window
+			const { sql } = Effect.runSync(auditRootlessTracesSQL(window, null))
+			// Read from the parent lookback, so a trace with spans before `childStart` is seen as older.
+			expect.soft(sql).toContain("traces.Timestamp >= '2024-01-01 09:00:00'")
+			expect.soft(sql).toContain("HAVING min(traces.Timestamp) >= '2024-01-01 10:00:00'")
+		}
+		{
+			// auditRootlessTracesSQL treats traces made only of sampler-kept spans as sampled
+			const none = Effect.runSync(auditRootlessTracesSQL(window, null)).sql
+			expect.soft(none).not.toContain("StatusCode")
 
-	it("derives tenant scope from the join sources rather than asserting it", () => {
+			const { sql } = Effect.runSync(
+				auditRootlessTracesSQL(window, { keepErrorSpans: true, slowSpanNs: 2_000_000_000 }),
+			)
+			expect
+				.soft(sql)
+				.toContain(
+					"countIf(NOT ((traces.StatusCode = 'Error' OR traces.Duration >= 2000000000))) AS unkeptSpans",
+				)
+			expect.soft(sql).toContain("(t.thresholdSampled = 1 OR t.unkeptSpans = 0)")
+		}
+		{
+			// applies the trace-sampling modulus to both sides of each join, or neither
+			const unsampled = Effect.runSync(auditOrphanSpansSQL(window)).sql
+			expect.soft(unsampled).not.toContain("cityHash64")
+
+			for (const [sql, sides] of [
+				[Effect.runSync(auditOrphanSpansSQL({ ...window, traceSampleModulus: 16 })).sql, 3],
+				[Effect.runSync(auditRootlessTracesSQL({ ...window, traceSampleModulus: 16 }, null)).sql, 2],
+			] as const) {
+				// Every side, so every span of a kept trace survives and per-trace correctness is exact.
+				expect
+					.soft(Arr.fromIterable(Str.matchAll(/cityHash64\(\w+\.TraceId\) % 16 = 0/g)(sql)))
+					.toHaveLength(sides)
+			}
+		}
+
+		// derives tenant scope from the join sources rather than asserting it
 		// Neither outer query carries an OrgId predicate — the scope comes from
 		// both join sides being scoped. Asserting it by hand is what these used to
 		// do, and an omitted filter would have sailed through the executor's gate.
-		expect(Effect.runSync(auditOrphanSpansSQL(window)).tenantScope).toBe("single-tenant")
-		expect(Effect.runSync(auditRootlessTracesSQL(window, null)).tenantScope).toBe("single-tenant")
-	})
+		expect.soft(Effect.runSync(auditOrphanSpansSQL(window)).tenantScope).toBe("single-tenant")
+		expect.soft(Effect.runSync(auditRootlessTracesSQL(window, null)).tenantScope).toBe("single-tenant")
 
-	it("escapes the org id so an embedded quote cannot terminate the literal", () => {
-		const { sql } = Effect.runSync(
-			auditOrphanSpansSQL({ ...window, orgId: OrgId.make("org_'; DROP TABLE traces; --") }),
-		)
-		// The injected quote is escaped, so the whole payload stays inside one string literal.
-		expect(sql).toContain("OrgId = 'org_\\'\\x3B DROP TABLE traces\\x3B --'")
-		expect(sql).not.toContain("OrgId = 'org_'")
+		{
+			// escapes the org id so an embedded quote cannot terminate the literal
+			const { sql } = Effect.runSync(
+				auditOrphanSpansSQL({ ...window, orgId: OrgId.make("org_'; DROP TABLE traces; --") }),
+			)
+			// The injected quote is escaped, so the whole payload stays inside one string literal.
+			expect.soft(sql).toContain("OrgId = 'org_\\'\\x3B DROP TABLE traces\\x3B --'")
+			expect.soft(sql).not.toContain("OrgId = 'org_'")
+		}
 	})
 })
 

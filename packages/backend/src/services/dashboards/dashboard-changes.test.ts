@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Schema } from "effect"
 import { DashboardDocument } from "@maple/domain/http"
 
@@ -19,20 +19,21 @@ const decodeSectioned = (input: { widgets?: unknown[]; sections?: unknown[] }) =
 
 const overview = { id: "s1", title: "Overview", tabs: [{ id: "t1", title: "Latency" }] }
 
-describe("summarizeDashboardChange — sections", () => {
-	it("emits section_added with the group name", () => {
+it("summarizeDashboardChange — sections", () => {
+	{
+		// emits section_added with the group name
 		const summary = summarizeDashboardChange(
 			decodeSectioned({}),
 			decodeSectioned({ sections: [overview] }),
 		)
-		expect(summary).toEqual({ kind: "section_added", summary: 'Added group "Overview"' })
-	})
-
-	it("emits section_removed", () => {
+		expect.soft(summary).toEqual({ kind: "section_added", summary: 'Added group "Overview"' })
+	}
+	{
+		// emits section_removed
 		const summary = summarizeDashboardChange(
 			decodeSectioned({ sections: [overview] }),
 			decodeSectioned({ sections: [] }),
 		)
-		expect(summary).toEqual({ kind: "section_removed", summary: 'Removed group "Overview"' })
-	})
+		expect.soft(summary).toEqual({ kind: "section_removed", summary: 'Removed group "Overview"' })
+	}
 })

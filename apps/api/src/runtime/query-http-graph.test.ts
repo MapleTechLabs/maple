@@ -62,63 +62,69 @@ describe("dashboard query graph", () => {
 	// route answered 500 "Service not found", so the warehouse failure it should
 	// have named never reached the boundary.
 	it("names the warehouse failure for raw SQL in either graph build order", async () => {
-		const session = await login()
-		const payload = JSON.stringify({
-			sql: "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-			displayType: "table",
-			startTime: "2026-09-14 00:00:00",
-			endTime: "2026-09-14 01:00:00",
-		})
-		for (const order of [
-			["query", "full"],
-			["full", "query"],
-		] as const) {
-			const memo = Layer.makeMemoMapUnsafe()
-			const first = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, order[0], memo))
-			const second = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, order[1], memo))
-			for (const handler of [first, second]) {
-				const answer = await request(
-					handler,
-					"/internal/query-engine/execute-raw-sql",
-					{ authorization: `Bearer ${session.token}` },
-					payload,
+		{
+			const session = await login()
+			const payload = JSON.stringify({
+				sql: "SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+				displayType: "table",
+				startTime: "2026-09-14 00:00:00",
+				endTime: "2026-09-14 01:00:00",
+			})
+			for (const order of [
+				["query", "full"],
+				["full", "query"],
+			] as const) {
+				const memo = Layer.makeMemoMapUnsafe()
+				const first = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, order[0], memo))
+				const second = await Effect.runPromise(
+					buildApp(Context.empty(), offlinePorts, order[1], memo),
 				)
-				expect(answer.status, `${Arr.join(order, "→")}: ${answer.body}`).not.toBe(500)
-				expect(JSON.parse(answer.body)._tag).not.toBe("@maple/http/v1/V1UnexpectedError")
+				for (const handler of [first, second]) {
+					const answer = await request(
+						handler,
+						"/internal/query-engine/execute-raw-sql",
+						{ authorization: `Bearer ${session.token}` },
+						payload,
+					)
+					expect(answer.status, `${Arr.join(order, "→")}: ${answer.body}`).not.toBe(500)
+					expect(JSON.parse(answer.body)._tag).not.toBe("@maple/http/v1/V1UnexpectedError")
+				}
 			}
 		}
-	})
-
-	it("preserves auth and error responses in either graph build order", async () => {
-		const session = await login()
-		for (const order of [
-			["query", "full"],
-			["full", "query"],
-		] as const) {
-			const memo = Layer.makeMemoMapUnsafe()
-			const first = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, order[0], memo))
-			const second = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, order[1], memo))
-			for (const path of [
-				"/internal/query-engine/execute-batch",
-				"/internal/query-engine/not-a-route",
-			]) {
-				for (const headers of [
-					undefined,
-					{ authorization: "Bearer maple_ak_rejected" },
-					{ authorization: `Bearer ${session.token}` },
+		{
+			// preserves auth and error responses in either graph build order
+			const session = await login()
+			for (const order of [
+				["query", "full"],
+				["full", "query"],
+			] as const) {
+				const memo = Layer.makeMemoMapUnsafe()
+				const first = await Effect.runPromise(buildApp(Context.empty(), offlinePorts, order[0], memo))
+				const second = await Effect.runPromise(
+					buildApp(Context.empty(), offlinePorts, order[1], memo),
+				)
+				for (const path of [
+					"/internal/query-engine/execute-batch",
+					"/internal/query-engine/not-a-route",
 				]) {
-					const a = await request(first, path, headers)
-					const b = await request(second, path, headers)
-					expect(a).toEqual(b)
-					expect(a.status).toBe(
-						Str.endsWith("not-a-route")(path)
-							? 404
-							: headers
-								? Str.startsWith("Bearer maple_ak_")(headers.authorization)
-									? 403
-									: 400
-								: 401,
-					)
+					for (const headers of [
+						undefined,
+						{ authorization: "Bearer maple_ak_rejected" },
+						{ authorization: `Bearer ${session.token}` },
+					]) {
+						const a = await request(first, path, headers)
+						const b = await request(second, path, headers)
+						expect(a).toEqual(b)
+						expect(a.status).toBe(
+							Str.endsWith("not-a-route")(path)
+								? 404
+								: headers
+									? Str.startsWith("Bearer maple_ak_")(headers.authorization)
+										? 403
+										: 400
+									: 401,
+						)
+					}
 				}
 			}
 		}

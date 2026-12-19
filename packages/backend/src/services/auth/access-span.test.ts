@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { type CalledEndpoint, EndpointAccess, handlerChecks, requires } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Ref } from "effect"
@@ -23,9 +23,10 @@ const accessOf = (span: { readonly attributes: ReadonlyMap<string, unknown> }) =
 	undeclared: span.attributes.get("maple.access.undeclared"),
 })
 
-describe("watchHandlerAccess", () => {
-	it.effect("marks the request's span, not the service's, when a handler check refuses", () =>
-		Effect.gen(function* () {
+it.effect("watchHandlerAccess", () =>
+	Effect.gen(function* () {
+		// marks the request's span, not the service's, when a handler check refuses
+		yield* Effect.gen(function* () {
 			const denials = yield* Ref.make<ReadonlyArray<AccessDenial>>([])
 			const refused = yield* Effect.flip(
 				handler(["telemetry:read"], "alerts:manage").pipe(
@@ -42,47 +43,43 @@ describe("watchHandlerAccess", () => {
 				undeclared: undefined,
 			})
 			expect(yield* Ref.get(denials)).toEqual([Policy.denialFor("alerts:manage")])
-		}).pipe(Effect.withSpan("http.server")),
-	)
+		}).pipe(Effect.withSpan("http.server"))
 
-	it.effect("leaves the span as the gate marked it when every handler check holds", () =>
-		Effect.gen(function* () {
+		// leaves the span as the gate marked it when every handler check holds
+		yield* Effect.gen(function* () {
 			const denials = yield* Ref.make(0)
 			yield* handler(["alerts:manage"], "alerts:manage").pipe(
 				watchHandlerAccess(alertWrite, () => Ref.update(denials, (count) => count + 1)),
 			)
 			expect(accessOf(yield* Effect.currentSpan).outcome).toBeUndefined()
 			expect(yield* Ref.get(denials)).toBe(0)
-		}).pipe(Effect.withSpan("http.server")),
-	)
+		}).pipe(Effect.withSpan("http.server"))
 
-	it.effect("names a permission the handler asked that the endpoint does not declare, allowed or not", () =>
-		Effect.gen(function* () {
+		// names a permission the handler asked that the endpoint does not declare, allowed or not
+		yield* Effect.gen(function* () {
 			yield* handler(["query:sql"], "query:sql").pipe(watchHandlerAccess(alertWrite, () => Effect.void))
 			expect(accessOf(yield* Effect.currentSpan)).toMatchObject({
 				outcome: undefined,
 				undeclared: "query:sql",
 			})
-		}).pipe(Effect.withSpan("http.server")),
-	)
+		}).pipe(Effect.withSpan("http.server"))
 
-	it.effect("lists every undeclared permission a handler asked, each once", () =>
-		Effect.gen(function* () {
+		// lists every undeclared permission a handler asked, each once
+		yield* Effect.gen(function* () {
 			yield* Effect.all([
 				handler(["query:sql", "billing:manage"], "query:sql"),
 				handler(["query:sql", "billing:manage"], "billing:manage"),
 				handler(["query:sql", "billing:manage"], "query:sql"),
 			]).pipe(watchHandlerAccess(alertWrite, () => Effect.void))
 			expect(accessOf(yield* Effect.currentSpan).undeclared).toBe("query:sql,billing:manage")
-		}).pipe(Effect.withSpan("http.server")),
-	)
+		}).pipe(Effect.withSpan("http.server"))
 
-	it.effect("counts what the gate already required as declared", () =>
-		Effect.gen(function* () {
+		// counts what the gate already required as declared
+		yield* Effect.gen(function* () {
 			yield* handler(["telemetry:read"], "telemetry:read").pipe(
 				watchHandlerAccess(alertWrite, () => Effect.void),
 			)
 			expect(accessOf(yield* Effect.currentSpan).undeclared).toBeUndefined()
-		}).pipe(Effect.withSpan("http.server")),
-	)
-})
+		}).pipe(Effect.withSpan("http.server"))
+	}),
+)

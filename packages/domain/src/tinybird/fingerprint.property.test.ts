@@ -166,77 +166,67 @@ const VOLATILE = [
 ] as const
 type Volatile = (typeof VOLATILE)[number]
 
-const ValueChurn = Gen.all({
-	n: int(0, 2_000_000_000),
-	uuid: Gen.uuid,
-	traceId: chars(HEX, 32, 32),
-	user: chars(LOWER + DIGITS + ".", 1, 12),
-	key: chars(LOWER, 2, 8),
-	idTail: Gen.all([chars(UPPER + DIGITS, 1, 1), chars(ALNUM, 11, 19)]),
-	ulid: chars("0123456789ABCDEFGHJKMNPQRSTVWXYZ", 26, 26),
-	token: chars(ALNUM, 25, 40),
-	value: chars(ALNUM, 1, 20),
-	host: chars(LOWER + DIGITS + "-.", 1, 24),
-	// A random key mixes both cases and a digit; the prefix guarantees all three.
-	opaque: Gen.all([
-		chars(UPPER, 1, 1),
-		chars(LOWER, 1, 1),
-		chars(DIGITS, 1, 1),
-		chars(ALNUM + "_", 17, 37),
-	]),
-	date: Gen.date(
-		DateTime.toDateUtc(DateTime.makeUnsafe("2000-01-01")),
-		DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01")),
-	),
-	path: chars(ALNUM + "._~%-/", 0, 40),
-})
-type ValueChurn = typeof ValueChurn extends Gen.Arbitrary<infer A> ? A : never
+// Draw just the fields the selected format uses. A message used to generate
+// a UUID, ULID, timestamp and every other kind of value for each word.
+const n = int(0, 2_000_000_000)
+const user = chars(LOWER + DIGITS + ".", 1, 12)
+const key = chars(LOWER, 2, 8)
+const volatileValue = {
+	int: () => Gen.map(n, String),
+	uuid: () => Gen.uuid,
+	traceId: () => chars(HEX, 32, 32),
+	email: (word) => Gen.map(user, (u) => `${u}@${word}.com`),
+	home: (word) => Gen.map(user, (u) => `/Users/${u}/.maple/${word}`),
+	prefixedId: () =>
+		Gen.map(
+			Gen.all([key, chars(UPPER + DIGITS, 1, 1), chars(ALNUM, 11, 19)]),
+			([prefix, head, tail]) => `${prefix}_${head}${tail}`,
+		),
+	ulid: () => chars("0123456789ABCDEFGHJKMNPQRSTVWXYZ", 26, 26),
+	quoted: () => Gen.map(chars(ALNUM, 25, 40), (token) => `'${token}'`),
+	query: (word) => Gen.map(Gen.all([key, chars(ALNUM, 1, 20)]), ([k, v]) => `/api/${word}?${k}=${v}`),
+	origin: (word) => Gen.map(chars(LOWER + DIGITS + "-.", 1, 24), (host) => `https://${host}/api/${word}`),
+	ansi: (word) => Gen.map(n, (value) => `\x1b[${value % 100}m${word}\x1b[0m`),
+	// The prefix guarantees both cases and a digit.
+	opaque: () =>
+		Gen.map(
+			Gen.all([
+				chars(UPPER, 1, 1),
+				chars(LOWER, 1, 1),
+				chars(DIGITS, 1, 1),
+				chars(ALNUM + "_", 17, 37),
+			]),
+			(parts) => `rejected ${Arr.join(parts, "")}`,
+		),
+	timestamp: () =>
+		Gen.map(
+			Gen.date(
+				DateTime.toDateUtc(DateTime.makeUnsafe("2000-01-01")),
+				DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-01")),
+			),
+			(date) => date.toISOString(),
+		),
+	handle: (word) => Gen.map(n, (value) => `/v1/users/@${word}${value % 1000}`),
+	routeNotFound: () => Gen.map(chars(ALNUM + "._~%-/", 0, 40), (path) => `RouteNotFound (GET /${path})`),
+	// One outage answers 502, 520 and 530 in turn: every 5xx but 500 is one class.
+	upstream5xx: (word) => Gen.map(n, (value) => `StatusCode error (${501 + (value % 99)} GET /api/${word})`),
+} satisfies Record<Volatile, (word: string) => Gen.Arbitrary<string>>
 
-const renderVolatile = (kind: Volatile, word: string, c: ValueChurn): string => {
-	const values = {
-		int: String(c.n),
-		uuid: c.uuid,
-		traceId: c.traceId,
-		email: `${c.user}@${word}.com`,
-		home: `/Users/${c.user}/.maple/${word}`,
-		prefixedId: `${c.key}_${Arr.join(c.idTail, "")}`,
-		ulid: c.ulid,
-		quoted: `'${c.token}'`,
-		query: `/api/${word}?${c.key}=${c.value}`,
-		origin: `https://${c.host}/api/${word}`,
-		ansi: `\x1b[${c.n % 100}m${word}\x1b[0m`,
-		opaque: `rejected ${Arr.join(c.opaque, "")}`,
-		timestamp: c.date.toISOString(),
-		handle: `/v1/users/@${word}${c.n % 1000}`,
-		routeNotFound: `RouteNotFound (GET /${c.path})`,
-		// One outage answers 502, 520 and 530 in turn: every 5xx but 500 is one class.
-		upstream5xx: `StatusCode error (${501 + (c.n % 99)} GET /api/${word})`,
-	} satisfies Record<Volatile, string>
-	return values[kind]
-}
+const pair = <A>(draw: Gen.Arbitrary<A>) => Gen.all({ a: draw, b: draw })
 
 const Part = Gen.weighted(
 	{ arbitrary: Gen.all({ kind: Gen.Constant("word" as const), word: name }), weight: 2 },
 	{ arbitrary: Gen.all({ kind: Gen.pick(VOLATILE), word: name }), weight: 3 },
 )
-type Part = typeof Part extends Gen.Arbitrary<infer A> ? A : never
-
-const renderMessage = (parts: ReadonlyArray<Part>, churn: ReadonlyArray<ValueChurn>) =>
-	Arr.join(
-		Arr.map(parts, (part, i) =>
-			part.kind === "word" ? part.word : renderVolatile(part.kind, part.word, Arr.getUnsafe(churn, i)),
-		),
-		" ",
-	)
-
 /** A message of names and values. Kept under MSG_SCAN_CHARS, which cuts before redaction. */
-const Message = Gen.flatMap(Gen.array(Part, { maxLength: 12 }), (parts) =>
-	Gen.all({
-		parts: Gen.Constant(parts),
-		a: churnFor(ValueChurn, parts.length),
-		b: churnFor(ValueChurn, parts.length),
-	}),
-)
+const Message = Gen.flatMap(Gen.array(Part, { maxLength: 12 }), (parts) => {
+	const words = Gen.all(
+		Arr.map(parts, ({ kind, word }) =>
+			kind === "word" ? Gen.Constant(word) : volatileValue[kind](word),
+		),
+	)
+	return pair(Gen.map(words, (values) => Arr.join(values, " ")))
+})
 
 const ExceptionType = Gen.oneOf(
 	Gen.pick(["", "Error", "TypeError", "HttpServerError"]),
@@ -248,18 +238,8 @@ describe("one bug is one issue", () => {
 		Gen.assert(
 			Gen.all([ExceptionType, Stack, Message]),
 			([type, stack, message]) => {
-				expect(
-					fingerprint(
-						type,
-						renderStack(stack.sites, stack.a),
-						renderMessage(message.parts, message.a),
-					),
-				).toEqual(
-					fingerprint(
-						type,
-						renderStack(stack.sites, stack.b),
-						renderMessage(message.parts, message.b),
-					),
+				expect(fingerprint(type, renderStack(stack.sites, stack.a), message.a)).toEqual(
+					fingerprint(type, renderStack(stack.sites, stack.b), message.b),
 				)
 			},
 			{ runs: 300 },
@@ -274,33 +254,22 @@ describe("one bug is one issue", () => {
 			maxLength: 6,
 			selector: (entry) => entry.key,
 		}),
-		(entries) =>
-			Gen.all({
-				entries: Gen.Constant(entries),
-				a: churnFor(ValueChurn, entries.length),
-				b: churnFor(ValueChurn, entries.length),
-			}),
+		(entries) => {
+			const fields = Gen.all(
+				Arr.map(entries, ({ key, kind, word }) =>
+					Gen.map(
+						volatileValue[kind](word),
+						(value) => [key, kind === "int" ? Number(value) : value] as const,
+					),
+				),
+			)
+			return pair(Gen.map(fields, (values) => JSON.stringify(Rec.fromEntries(values))))
+		},
 	)
-	const renderJson = (
-		entries: ReadonlyArray<{ key: string; kind: (typeof JSON_VOLATILE)[number]; word: string }>,
-		churn: ReadonlyArray<ValueChurn>,
-	) =>
-		JSON.stringify(
-			Rec.fromEntries(
-				Arr.map(entries, ({ key, kind, word }, i) => [
-					key,
-					kind === "int"
-						? Arr.getUnsafe(churn, i).n
-						: renderVolatile(kind, word, Arr.getUnsafe(churn, i)),
-				]),
-			),
-		)
 
 	it("ignores everything volatile in a JSON-object message", () => {
-		Gen.assert(JsonMessage, ({ entries, a, b }) => {
-			expect(fingerprint("", "", renderJson(entries, a)).msgSignature).toBe(
-				fingerprint("", "", renderJson(entries, b)).msgSignature,
-			)
+		Gen.assert(JsonMessage, ({ a, b }) => {
+			expect(fingerprint("", "", a).msgSignature).toBe(fingerprint("", "", b).msgSignature)
 		})
 	})
 
@@ -385,7 +354,7 @@ describe("two bugs are two issues", () => {
 		Gen.assert(
 			Gen.filter(Gen.all([identifier, identifier, Message]), ([a, b]) => a !== b),
 			([a, b, message]) => {
-				const rest = renderMessage(message.parts, message.a)
+				const rest = message.a
 				expect(fingerprint("", "", `${a} failed ${rest}`).msgSignature).not.toBe(
 					fingerprint("", "", `${b} failed ${rest}`).msgSignature,
 				)
@@ -410,7 +379,7 @@ describe("an HTTP status is part of the bug", () => {
 		Gen.assert(
 			Gen.all([int(100, 599), int(100, 599), Gen.pick(STATUS_FORMS), name, Message]),
 			([a, b, form, word, message]) => {
-				const rest = renderMessage(message.parts, message.a)
+				const rest = message.a
 				const sigA = fingerprint("", "", `${form(a, word)} ${rest}`).msgSignature
 				const sigB = fingerprint("", "", `${form(b, word)} ${rest}`).msgSignature
 				if (statusClass(a) === statusClass(b)) expect(sigA).toBe(sigB)
@@ -456,7 +425,7 @@ describe("signature bounds", () => {
 			Gen.filter(
 				Gen.map(
 					Gen.all([Message, Gen.text({ maxLength: 40 })]),
-					([message, text]) => `${text} ${renderMessage(message.parts, message.a)}`,
+					([message, text]) => `${text} ${message.a}`,
 				),
 				(text) => !Str.startsWith("{")(Str.trimStart(text)),
 			),

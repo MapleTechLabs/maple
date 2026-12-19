@@ -1,7 +1,7 @@
 import type { RepoSandboxServiceApi } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { OrgId } from "@maple/domain/http"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { inspectDependencies } from "./dependencies"
 
 const ORG = Schema.decodeSync(OrgId)("org_a")
@@ -27,21 +27,22 @@ const sandbox = (npmrcTruncated: boolean): RepoSandboxServiceApi => {
 	}
 }
 
-describe("inspectDependencies", () => {
-	it("scans a config file read in full", async () => {
+it("inspectDependencies", async () => {
+	{
+		// scans a config file read in full
 		const profile = await Effect.runPromise(inspectDependencies(sandbox(false), ORG, TARGET))
 		expect([
 			profile.privateDependencies,
 			Arr.some(profile.reasons, (r) => Str.includes("too large")(r)),
 		]).toEqual([[".npmrc: private source npm.pkg.github.com"], false])
-	})
-
-	it("labels a config file whose read was cut as uninspected instead of scanning its prefix", async () => {
+	}
+	{
+		// labels a config file whose read was cut as uninspected instead of scanning its prefix
 		const profile = await Effect.runPromise(inspectDependencies(sandbox(true), ORG, TARGET))
 		expect([profile.mode, profile.privateDependencies, profile.reasons.at(-1)]).toEqual([
 			"source_only",
 			[],
 			"config files too large to inspect in full (.npmrc)",
 		])
-	})
+	}
 })

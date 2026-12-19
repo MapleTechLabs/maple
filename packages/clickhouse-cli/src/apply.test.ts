@@ -26,8 +26,9 @@ const failureOf = (
 		),
 	)
 
-describe("applySchemaFeatures", () => {
-	it("skips unsupported features without executing or recording them", async () => {
+it("applySchemaFeatures", async () => {
+	{
+		// skips unsupported features without executing or recording them
 		const executed: string[] = []
 		const recorded: string[] = []
 		const result = await applySchemaFeatures({
@@ -47,9 +48,9 @@ describe("applySchemaFeatures", () => {
 		expect(executed).toEqual([])
 		expect(recorded).toEqual([])
 		expect(result.skippedFeatures[0]?.reason).toContain("requires ClickHouse 26.2.0+")
-	})
-
-	it("skips a feature whose revision is already recorded", async () => {
+	}
+	{
+		// skips a feature whose revision is already recorded
 		const executed: string[] = []
 		const recorded: string[] = []
 		const result = await applySchemaFeatures({
@@ -69,9 +70,9 @@ describe("applySchemaFeatures", () => {
 		expect(executed).toEqual([])
 		expect(recorded).toEqual([])
 		expect(result.skippedFeatures[0]?.reason).toBe("already present")
-	})
-
-	it("does not record a partially applied feature and reports the failure", async () => {
+	}
+	{
+		// does not record a partially applied feature and reports the failure
 		const executed: string[] = []
 		const recorded: string[] = []
 		const result = await applySchemaFeatures({
@@ -91,9 +92,9 @@ describe("applySchemaFeatures", () => {
 		expect(recorded).toEqual([])
 		expect(result.appliedFeatures).toEqual([])
 		expect(result.skippedFeatures[0]?.reason).toBe("DDL rejected")
-	})
-
-	it("records only after every statement succeeds", async () => {
+	}
+	{
+		// records only after every statement succeeds
 		const events: string[] = []
 		const result = await applySchemaFeatures({
 			serverVersion: "26.2.1",
@@ -114,7 +115,7 @@ describe("applySchemaFeatures", () => {
 		expect(events.at(-1)).toBe("record:search_text_v1")
 		expect(Arr.every(events.slice(0, -1), (event) => Str.startsWith("execute:")(event))).toBe(true)
 		expect(Arr.some(events, (event) => Str.includes("MATERIALIZE")(event))).toBe(false)
-	})
+	}
 })
 
 describe("reconcileSchemaFeatures", () => {
@@ -126,30 +127,32 @@ describe("reconcileSchemaFeatures", () => {
 	}
 
 	it("reports feature bookkeeping creation failures without rejecting", async () => {
-		const result = await reconcileSchemaFeatures({
-			...optionalAdapters,
-			ensureBookkeeping: refuse("CREATE TABLE denied"),
-		})
+		{
+			const result = await reconcileSchemaFeatures({
+				...optionalAdapters,
+				ensureBookkeeping: refuse("CREATE TABLE denied"),
+			})
 
-		expect(result.appliedFeatures).toEqual([])
-		expect(result.skippedFeatures).toEqual([
-			{
-				id: "feature_reconciliation",
-				description: "Reconcile optional schema features",
-				reason: "CREATE TABLE denied",
-			},
-		])
-	})
+			expect(result.appliedFeatures).toEqual([])
+			expect(result.skippedFeatures).toEqual([
+				{
+					id: "feature_reconciliation",
+					description: "Reconcile optional schema features",
+					reason: "CREATE TABLE denied",
+				},
+			])
+		}
+		{
+			// reports feature bookkeeping read failures without rejecting
+			const result = await reconcileSchemaFeatures({
+				...optionalAdapters,
+				ensureBookkeeping: Effect.void,
+				readAppliedFeatureRevisions: refuse("SELECT denied"),
+			})
 
-	it("reports feature bookkeeping read failures without rejecting", async () => {
-		const result = await reconcileSchemaFeatures({
-			...optionalAdapters,
-			ensureBookkeeping: Effect.void,
-			readAppliedFeatureRevisions: refuse("SELECT denied"),
-		})
-
-		expect(result.appliedFeatures).toEqual([])
-		expect(result.skippedFeatures[0]?.reason).toBe("SELECT denied")
+			expect(result.appliedFeatures).toEqual([])
+			expect(result.skippedFeatures[0]?.reason).toBe("SELECT denied")
+		}
 	})
 })
 
@@ -174,32 +177,34 @@ describe("applyMigrationSteps", () => {
 	}
 
 	it("restores the DEFAULT, then restarts merges, when 0077's key ALTER fails; the ALTER's error stands", async () => {
-		const steps = await Effect.runPromise(
-			expandMigrationToSteps(retentionStorage, "maple", () => Effect.succeed("")),
-		)
-		const { executed, execute } = cluster("ALTER TABLE trace_index ADD COLUMN", "30")
+		{
+			const steps = await Effect.runPromise(
+				expandMigrationToSteps(retentionStorage, "maple", () => Effect.succeed("")),
+			)
+			const { executed, execute } = cluster("ALTER TABLE trace_index ADD COLUMN", "30")
 
-		expect(await failureOf(steps, execute)).toBe("BAD_ARGUMENTS")
-		expect(executed.slice(-4)).toEqual([
-			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS RetentionDays UInt16, MODIFY ORDER BY (OrgId, TraceId, ServiceName, Bucket, RetentionDays)",
-			"ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30",
-			"SELECT default_expression FROM system.columns WHERE database = 'maple' AND table = 'trace_index' AND name = 'RetentionDays' FORMAT JSONEachRow",
-			"SYSTEM START MERGES trace_index",
-		])
-	})
+			expect(await failureOf(steps, execute)).toBe("BAD_ARGUMENTS")
+			expect(executed.slice(-4)).toEqual([
+				"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS RetentionDays UInt16, MODIFY ORDER BY (OrgId, TraceId, ServiceName, Bucket, RetentionDays)",
+				"ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30",
+				"SELECT default_expression FROM system.columns WHERE database = 'maple' AND table = 'trace_index' AND name = 'RetentionDays' FORMAT JSONEachRow",
+				"SYSTEM START MERGES trace_index",
+			])
+		}
+		{
+			// leaves merges stopped when the DEFAULT cannot be restored, and says what to run
+			const steps = await Effect.runPromise(
+				expandMigrationToSteps(retentionStorage, "maple", () => Effect.succeed("")),
+			)
+			const { executed, execute } = cluster("ALTER TABLE trace_index MODIFY COLUMN", "")
 
-	it("leaves merges stopped when the DEFAULT cannot be restored, and says what to run", async () => {
-		const steps = await Effect.runPromise(
-			expandMigrationToSteps(retentionStorage, "maple", () => Effect.succeed("")),
-		)
-		const { executed, execute } = cluster("ALTER TABLE trace_index MODIFY COLUMN", "")
-
-		const failure = await failureOf(steps, execute)
-		expect(failure).toMatch(/^BAD_ARGUMENTS\n/)
-		expect(failure).toContain(
-			"Run `ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30`, then `SYSTEM START MERGES trace_index`.",
-		)
-		expect(executed).not.toContain("SYSTEM START MERGES trace_index")
+			const failure = await failureOf(steps, execute)
+			expect(failure).toMatch(/^BAD_ARGUMENTS\n/)
+			expect(failure).toContain(
+				"Run `ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30`, then `SYSTEM START MERGES trace_index`.",
+			)
+			expect(executed).not.toContain("SYSTEM START MERGES trace_index")
+		}
 	})
 
 	it("keeps the step's error when the restart fails too, and reports the failed restart", async () => {

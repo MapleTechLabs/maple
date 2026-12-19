@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Effect, Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { makeSpanBuffer } from "./flushable-tracer.js"
@@ -21,36 +21,33 @@ const bufferAt = (rate: number | undefined) => makeSpanBuffer({ sampler: makeHea
 const root = (buffer: ReturnType<typeof makeSpanBuffer>, effect: Effect.Effect<unknown> = Effect.void) =>
 	effect.pipe(Effect.withSpan("root", { root: true }), Effect.provide(buffer.tracerLayer))
 
-describe("makeHeadSampler", () => {
-	it("keeps a trace whose low 56 bits reach the rejection threshold", () => {
-		const half = makeHeadSampler(() => 0.5)
-		assert.isTrue(half.decide(traceId("ffffffffffffff")).sampled)
-		assert.isTrue(half.decide(traceId("80000000000000")).sampled)
-		assert.isFalse(half.decide(traceId("7fffffffffffff")).sampled)
-		assert.isFalse(half.decide(traceId("00000000000000")).sampled)
-	})
+it("makeHeadSampler", () => {
+	// keeps a trace whose low 56 bits reach the rejection threshold
+	const half = makeHeadSampler(() => 0.5)
+	assert.isTrue(half.decide(traceId("ffffffffffffff")).sampled)
+	assert.isTrue(half.decide(traceId("80000000000000")).sampled)
+	assert.isFalse(half.decide(traceId("7fffffffffffff")).sampled)
+	assert.isFalse(half.decide(traceId("00000000000000")).sampled)
 
-	it("samples everything, with no tracestate, at 1 or when unset", () => {
-		for (const rate of [1, undefined]) {
-			const decision = makeHeadSampler(() => rate).decide(traceId("00000000000000"))
-			assert.deepStrictEqual(decision, { sampled: true, traceState: undefined })
-		}
-	})
+	// samples everything, with no tracestate, at 1 or when unset
+	for (const rate of [1, undefined]) {
+		const decision = makeHeadSampler(() => rate).decide(traceId("00000000000000"))
+		assert.deepStrictEqual(decision, { sampled: true, traceState: undefined })
+	}
 })
 
-describe("head sampling in the tracer", () => {
-	it.effect("honours the ratio over many trace ids", () =>
-		Effect.gen(function* () {
+it.effect("head sampling in the tracer", () =>
+	Effect.gen(function* () {
+		{
+			// honours the ratio over many trace ids
 			const buffer = bufferAt(0.25)
 			yield* Effect.forEach(Arr.range(1, 4000), () => root(buffer), { discard: true })
 			const kept = buffer.size() / 4000
 			assert.isAbove(kept, 0.22)
 			assert.isBelow(kept, 0.28)
-		}),
-	)
-
-	it.effect("a kept trace carries the threshold on the root and every descendant", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// a kept trace carries the threshold on the root and every descendant
 			const buffer = bufferAt(0.5)
 			const nested = Effect.void.pipe(Effect.withSpan("grandchild"), Effect.withSpan("child"))
 			yield* Effect.forEach(Arr.range(1, 200), () => root(buffer, nested), { discard: true })
@@ -61,11 +58,9 @@ describe("head sampling in the tracer", () => {
 			assert.isTrue(Arr.every(Rec.values(perTrace), (trace) => trace.length === 3))
 			assert.isTrue(Arr.every(spans, (span) => span.traceState === "ot=th:8"))
 			assert.strictEqual(warehouseSampleRate("ot=th:8"), 2)
-		}),
-	)
-
-	it.effect("drops a subtree named in dropSpanSubtrees inside a kept trace", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// drops a subtree named in dropSpanSubtrees inside a kept trace
 			const buffer = makeSpanBuffer({
 				sampler: makeHeadSampler(() => 0.5),
 				dropSpanSubtrees: ["poll"],
@@ -75,6 +70,6 @@ describe("head sampling in the tracer", () => {
 			const spans = buffer.drain()
 			assert.isAbove(spans.length, 0)
 			assert.isTrue(Arr.every(spans, (span) => span.name === "root"))
-		}),
-	)
-})
+		}
+	}),
+)

@@ -1,4 +1,4 @@
-import { describe, it } from "@effect/vitest"
+import { it } from "@effect/vitest"
 import { ok, strictEqual } from "node:assert"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
@@ -103,70 +103,63 @@ const seedInterruptedCalibration = async (roots: Roots, checkpointId: string) =>
 	return { pinPath, scratch }
 }
 
-describe("legacy archive calibration state", () => {
-	it("reconcile releases calibration pins and removes calibration dirs, keeping other pins", async () => {
-		await withRoots(async (roots) => {
-			const checkpointId = seedCheckpoint(roots.dataDir)
-			const { pinPath, scratch } = await seedInterruptedCalibration(roots, checkpointId)
-			const archivePin = await acquireCheckpointPin(
-				roots.dataDir,
-				checkpointId,
-				`archive:${randomUUID()}`,
-			)
-			const unrelatedScratch = join(roots.scratchRoot, `archive-${randomUUID()}`)
-			mkdirSync(unrelatedScratch)
-			const decision = await Effect.runPromise(
-				runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot),
-			)
-			strictEqual(decision.kind, "NoOp")
-			ok(!existsSync(pinPath), "calibration pin released")
-			ok(!existsSync(scratch), "calibration scratch removed")
-			ok(!existsSync(join(roots.archiveDir, "calibration")), "calibration tree removed")
-			ok(existsSync(archivePin), "unrelated archive pin kept")
-			ok(existsSync(unrelatedScratch), "unrelated scratch kept")
-		})
+it("legacy archive calibration state", async () => {
+	// reconcile releases calibration pins and removes calibration dirs, keeping other pins
+	await withRoots(async (roots) => {
+		const checkpointId = seedCheckpoint(roots.dataDir)
+		const { pinPath, scratch } = await seedInterruptedCalibration(roots, checkpointId)
+		const archivePin = await acquireCheckpointPin(roots.dataDir, checkpointId, `archive:${randomUUID()}`)
+		const unrelatedScratch = join(roots.scratchRoot, `archive-${randomUUID()}`)
+		mkdirSync(unrelatedScratch)
+		const decision = await Effect.runPromise(
+			runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot),
+		)
+		strictEqual(decision.kind, "NoOp")
+		ok(!existsSync(pinPath), "calibration pin released")
+		ok(!existsSync(scratch), "calibration scratch removed")
+		ok(!existsSync(join(roots.archiveDir, "calibration")), "calibration tree removed")
+		ok(existsSync(archivePin), "unrelated archive pin kept")
+		ok(existsSync(unrelatedScratch), "unrelated scratch kept")
 	})
 
-	it("a dry-run reconcile leaves the legacy state untouched", async () => {
-		await withRoots(async (roots) => {
-			const checkpointId = seedCheckpoint(roots.dataDir)
-			const { pinPath, scratch } = await seedInterruptedCalibration(roots, checkpointId)
-			const decision = await Effect.runPromise(
-				runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot, {
-					dryRun: true,
-				}),
-			)
-			strictEqual(decision.kind, "NoOp")
-			ok(existsSync(pinPath))
-			ok(existsSync(scratch))
-			ok(existsSync(join(roots.archiveDir, "calibration", "recovery.json")))
-		})
+	// a dry-run reconcile leaves the legacy state untouched
+	await withRoots(async (roots) => {
+		const checkpointId = seedCheckpoint(roots.dataDir)
+		const { pinPath, scratch } = await seedInterruptedCalibration(roots, checkpointId)
+		const decision = await Effect.runPromise(
+			runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot, {
+				dryRun: true,
+			}),
+		)
+		strictEqual(decision.kind, "NoOp")
+		ok(existsSync(pinPath))
+		ok(existsSync(scratch))
+		ok(existsSync(join(roots.archiveDir, "calibration", "recovery.json")))
 	})
 
-	it("never fails on state it cannot prove owned, and leaves it in place", async () => {
-		await withRoots(async (roots) => {
-			const checkpointId = seedCheckpoint(roots.dataDir)
-			const outside = join(roots.parent, "outside")
-			mkdirSync(outside)
-			writeFileSync(join(outside, "keep.txt"), "keep")
-			symlinkSync(outside, join(roots.archiveDir, "calibration"))
-			const operationId = randomUUID()
-			const pinPath = await acquireCheckpointPin(
-				roots.dataDir,
-				checkpointId,
-				`archive-calibrate:${operationId}`,
-			)
-			const result = await Effect.runPromise(
-				retireLegacyCalibration(roots.dataDir, roots.archiveDir, roots.scratchRoot),
-			)
-			strictEqual(result.releasedPins, 1)
-			ok(!existsSync(pinPath))
-			strictEqual(result.failures.length, 1, "symlinked calibration tree is reported, not followed")
-			ok(existsSync(join(outside, "keep.txt")), "symlink target untouched")
-			const decision = await Effect.runPromise(
-				runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot),
-			)
-			strictEqual(decision.kind, "NoOp")
-		})
+	// never fails on state it cannot prove owned, and leaves it in place
+	await withRoots(async (roots) => {
+		const checkpointId = seedCheckpoint(roots.dataDir)
+		const outside = join(roots.parent, "outside")
+		mkdirSync(outside)
+		writeFileSync(join(outside, "keep.txt"), "keep")
+		symlinkSync(outside, join(roots.archiveDir, "calibration"))
+		const operationId = randomUUID()
+		const pinPath = await acquireCheckpointPin(
+			roots.dataDir,
+			checkpointId,
+			`archive-calibrate:${operationId}`,
+		)
+		const result = await Effect.runPromise(
+			retireLegacyCalibration(roots.dataDir, roots.archiveDir, roots.scratchRoot),
+		)
+		strictEqual(result.releasedPins, 1)
+		ok(!existsSync(pinPath))
+		strictEqual(result.failures.length, 1, "symlinked calibration tree is reported, not followed")
+		ok(existsSync(join(outside, "keep.txt")), "symlink target untouched")
+		const decision = await Effect.runPromise(
+			runArchiveReconciliation(roots.dataDir, roots.archiveDir, roots.scratchRoot),
+		)
+		strictEqual(decision.kind, "NoOp")
 	})
 })

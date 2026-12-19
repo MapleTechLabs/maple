@@ -20,35 +20,33 @@ import {
 } from "./messages"
 import { orderedRows } from "./state"
 
-describe("status page builder: the list", () => {
-	it("a small org starts with every monitor on the page except heartbeats", () => {
+it("status page builder: the list", () => {
+	{
+		// a small org starts with every monitor on the page except heartbeats
 		const s = entered([httpMonitor(), downMonitor(), tcpMonitor(), heartbeatMonitor()])
-		expect(rowNames(s.model)).toEqual(["checkout-api", "payments-api", "postgres"])
-		expect(pendingNames(s)).toContain("statusPageBuilder/WaitPreview")
-	})
-
-	it("a group moves with its rows among the groups, and the page lists them in that order", () => {
+		expect.soft(rowNames(s.model)).toEqual(["checkout-api", "payments-api", "postgres"])
+		expect.soft(pendingNames(s)).toContain("statusPageBuilder/WaitPreview")
+	}
+	{
+		// a group moves with its rows among the groups, and the page lists them in that order
 		const s = named(entered([httpMonitor(), downMonitor(), tcpMonitor()]))
 			.send(Msg.ClickedRow({ key: monitorKey(downMonitor().id) }))
 			.send(Msg.PickedGroup({ group: "Payments" }))
 			.send(Msg.DroppedGroup({ group: "Payments", index: 0 }))
-		expect(Arr.map(orderedRows(s.model), (row) => row.form.name)).toEqual([
-			"payments-api",
-			"checkout-api",
-			"postgres",
-		])
+		expect
+			.soft(Arr.map(orderedRows(s.model), (row) => row.form.name))
+			.toEqual(["payments-api", "checkout-api", "postgres"])
 		s.send(Msg.PressedMoveGroup({ group: "Payments", offset: 1 }))
-		expect(pendingNames(s)).toContain("statusPageBuilder/Focus")
-		expect(Arr.map(orderedRows(s.model), (row) => row.form.name)).toEqual([
-			"checkout-api",
-			"postgres",
-			"payments-api",
-		])
-	})
+		expect.soft(pendingNames(s)).toContain("statusPageBuilder/Focus")
+		expect
+			.soft(Arr.map(orderedRows(s.model), (row) => row.form.name))
+			.toEqual(["checkout-api", "postgres", "payments-api"])
+	}
 })
 
-describe("status page builder: the Add sheet", () => {
-	it("Escape while a monitor is being created keeps the sheet, so a second create cannot start", () => {
+it("status page builder: the Add sheet", () => {
+	{
+		// Escape while a monitor is being created keeps the sheet, so a second create cannot start
 		const s = entered([httpMonitor()])
 			.send(Msg.ClickedAddComponents())
 			.send(picker(PickerMessage.ClickedOpenUrl()))
@@ -56,28 +54,28 @@ describe("status page builder: the Add sheet", () => {
 			.send(picker(PickerMessage.SubmittedUrl()))
 			.keepPending(CreateBuilderMonitor)
 			.send(Msg.RequestedCloseAddSheet())
-		expect(s.model.isAddOpen).toBe(true)
-		expect(s.model.addPicker.isCreatingMonitor).toBe(true)
-	})
-
-	it("a component without a monitor gets a name and a manual status", () => {
+		expect.soft(s.model.isAddOpen).toBe(true)
+		expect.soft(s.model.addPicker.isCreatingMonitor).toBe(true)
+	}
+	{
+		// a component without a monitor gets a name and a manual status
 		const s = named(entered([]))
 			.send(Msg.ClickedAddComponents())
 			.send(picker(PickerMessage.ClickedAddManual()))
 		const key = s.model.addPicker.autofocusKey ?? ""
-		expect(key).not.toBe("")
+		expect.soft(key).not.toBe("")
 		s.send(picker(PickerMessage.ChangedRowName({ key, value: "Docs" })))
 			.send(picker(PickerMessage.PickedRowStatus({ key, value: "degraded" })))
 			.send(Msg.ClickedSubmitAdd())
 			.send(Msg.ClickedSubmit({ mode: "publish" }))
-		expect(argsOf(s, "statusPageBuilder/CreatePage")).toMatchObject({
+		expect.soft(argsOf(s, "statusPageBuilder/CreatePage")).toMatchObject({
 			payload: {
 				components: [
 					{ name: "Docs", monitor_id: null, manual_status: "degraded", show_uptime: true },
 				],
 			},
 		})
-	})
+	}
 })
 
 const DOMAIN = {

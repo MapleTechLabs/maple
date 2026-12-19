@@ -76,9 +76,8 @@ describe("a Supabase project's metrics payload", () => {
 			serviceTypes.add(attributes.get("service_type") ?? "missing")
 		})
 		assert.deepStrictEqual(serviceTypes, new Set(["db", "gotrue", "postgresql", "postgrest"]))
-	})
 
-	it("names the resource after the one supabase service, not the project", () => {
+		// names the resource after the one supabase service, not the project
 		const resource = converted.request?.resourceMetrics[0]?.resource.attributes ?? []
 		assert.deepInclude(resource, { key: "service.name", value: { stringValue: "supabase" } })
 	})

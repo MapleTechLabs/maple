@@ -239,8 +239,8 @@ describe("native shell: namespace search", () => {
 		send(s, ShellMessage.SucceededLoadNamespaces({ orgId: ORG, namespaces }))
 	}
 
-	it("from eight namespaces a search row filters the list; no match says so", () =>
-		expectShell(signedIn(HOME), (s) => {
+	it("from eight namespaces a search row filters the list; no match says so", async () => {
+		await expectShell(signedIn(HOME), (s) => {
 			const search = HtmlLocator.role("textbox")
 			openWith(s, many)
 			s.expect(search).toHaveAttribute("placeholder", "Search namespaces…")
@@ -250,14 +250,15 @@ describe("native shell: namespace search", () => {
 			s.expect(HtmlLocator.role("menuitem", { name: "All namespaces" })).toBeAbsent()
 			s.type(search, "zzz")
 			s.expect(Locator.text("No namespaces match")).toExist()
-		}))
+		})
 
-	it("below eight namespaces there is no search row", () =>
-		expectShell(signedIn(HOME), (s) => {
+		// below eight namespaces there is no search row
+		await expectShell(signedIn(HOME), (s) => {
 			openWith(s, many.slice(0, 7))
 			s.expect(HtmlLocator.role("textbox")).toBeAbsent()
 			s.expect(HtmlLocator.role("menuitem", { name: "All namespaces" })).toExist()
-		}))
+		})
+	})
 })
 
 describe("native shell: app update banner", () => {

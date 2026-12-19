@@ -4,7 +4,7 @@ import { HtmlCommand } from "effect/ui/html"
 import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import type { InvestigationsSearch } from "../../../route/search"
 import { Navigate } from "../../../app-requests"
 import { LIST_NOW, listInvestigation, listPage } from "./fixture-wire"
@@ -57,75 +57,75 @@ const navigatedUrl = (s: Scene) => {
 const pagesArgs = (s: Scene) =>
 	Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "pages"))?.args
 
-describe("investigations list", () => {
-	it("the view, kind and sort pickers write the URL, their defaults leaving it", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered({ kind: "alert", sort: "severity" })
-				withRows(s)
-				s.send(ListMessage.SelectedView({ value: "history" }))
-				assert.strictEqual(navigatedUrl(s), "/investigations?view=history&kind=alert&sort=severity")
-				s.send(ListMessage.SelectedView({ value: "active" }))
-				s.expectExact()
-				s.send(ListMessage.PickedKind({ value: "all" }))
-				assert.strictEqual(navigatedUrl(s), "/investigations?sort=severity")
-				s.send(ListMessage.PickedKind({ value: "question" }))
-				assert.strictEqual(navigatedUrl(s), "/investigations?kind=question&sort=severity")
-				s.send(ListMessage.PickedSort({ value: "updated:asc" }))
-				assert.strictEqual(navigatedUrl(s), "/investigations?kind=alert&dir=asc")
-				s.send(ListMessage.PickedSort({ value: "updated:desc" }))
-				assert.strictEqual(navigatedUrl(s), "/investigations?kind=alert")
-				s.send(ListMessage.ClickedClearFilters())
-				assert.strictEqual(navigatedUrl(s), "/investigations?sort=severity")
-			}),
-		))
+it("investigations list", async () => {
+	// the view, kind and sort pickers write the URL, their defaults leaving it
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({ kind: "alert", sort: "severity" })
+			withRows(s)
+			s.send(ListMessage.SelectedView({ value: "history" }))
+			assert.strictEqual(navigatedUrl(s), "/investigations?view=history&kind=alert&sort=severity")
+			s.send(ListMessage.SelectedView({ value: "active" }))
+			s.expectExact()
+			s.send(ListMessage.PickedKind({ value: "all" }))
+			assert.strictEqual(navigatedUrl(s), "/investigations?sort=severity")
+			s.send(ListMessage.PickedKind({ value: "question" }))
+			assert.strictEqual(navigatedUrl(s), "/investigations?kind=question&sort=severity")
+			s.send(ListMessage.PickedSort({ value: "updated:asc" }))
+			assert.strictEqual(navigatedUrl(s), "/investigations?kind=alert&dir=asc")
+			s.send(ListMessage.PickedSort({ value: "updated:desc" }))
+			assert.strictEqual(navigatedUrl(s), "/investigations?kind=alert")
+			s.send(ListMessage.ClickedClearFilters())
+			assert.strictEqual(navigatedUrl(s), "/investigations?sort=severity")
+		}),
+	)
 
-	it("J and K move the focus through the rows in their sorted order, and Escape clears it", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				assert.notInclude(s.subscriptions, "investigations-list-keys:true")
-				withRows(s)
-				assert.include(s.subscriptions, "investigations-list-keys:true")
-				// A step scrolls the focused row into view.
-				const press = (key: string) =>
-					s
-						.send(ListMessage.PressedListKey({ key }))
-						.expectExact(HtmlCommand.ScrollIntoView)
-						.resolve(HtmlCommand.ScrollIntoView, { found: true })
-				press("j")
-				assert.strictEqual(s.model.focusedIndex, 0)
-				press("ArrowDown")
-				press("j")
-				press("j")
-				assert.strictEqual(s.model.focusedIndex, 2)
-				press("k")
-				assert.strictEqual(s.model.focusedIndex, 1)
-				// Enter opens the focused row (the sorted second: Search index lag) as a click on it does.
-				s.send(ListMessage.PressedListKey({ key: "Enter" }))
-				assert.strictEqual(navigatedUrl(s), `/investigations/${older.id}`)
-				s.send(ListMessage.ClickedRow({ id: older.id }))
-				assert.strictEqual(navigatedUrl(s), `/investigations/${older.id}`)
-				s.send(ListMessage.PressedListKey({ key: "Escape" })).expectNone()
-				assert.isNull(s.model.focusedIndex)
-				s.send(ListMessage.PressedListKey({ key: "Enter" }))
-				s.expectExact()
-			}),
-		))
+	// J and K move the focus through the rows in their sorted order, and Escape clears it
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			assert.notInclude(s.subscriptions, "investigations-list-keys:true")
+			withRows(s)
+			assert.include(s.subscriptions, "investigations-list-keys:true")
+			// A step scrolls the focused row into view.
+			const press = (key: string) =>
+				s
+					.send(ListMessage.PressedListKey({ key }))
+					.expectExact(HtmlCommand.ScrollIntoView)
+					.resolve(HtmlCommand.ScrollIntoView, { found: true })
+			press("j")
+			assert.strictEqual(s.model.focusedIndex, 0)
+			press("ArrowDown")
+			press("j")
+			press("j")
+			assert.strictEqual(s.model.focusedIndex, 2)
+			press("k")
+			assert.strictEqual(s.model.focusedIndex, 1)
+			// Enter opens the focused row (the sorted second: Search index lag) as a click on it does.
+			s.send(ListMessage.PressedListKey({ key: "Enter" }))
+			assert.strictEqual(navigatedUrl(s), `/investigations/${older.id}`)
+			s.send(ListMessage.ClickedRow({ id: older.id }))
+			assert.strictEqual(navigatedUrl(s), `/investigations/${older.id}`)
+			s.send(ListMessage.PressedListKey({ key: "Escape" })).expectNone()
+			assert.isNull(s.model.focusedIndex)
+			s.send(ListMessage.PressedListKey({ key: "Enter" }))
+			s.expectExact()
+		}),
+	)
 
-	it("Load more asks for the next page once; a failed first page is read again on Try again", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* entered()
-				withRows(s, ROWS, "cursor-2")
-				s.send(ListMessage.ClickedLoadMore({ cursor: "cursor-2" })).keepPending("pages")
-				s.send(ListMessage.ClickedLoadMore({ cursor: "cursor-2" }))
-				expect(pagesArgs(s)).toEqual([FIRST, { orgId: "org_parity", cursor: "cursor-2" }])
-				const failed = yield* entered()
-				failed.loadFailed("pages", FIRST, DOWN)
-				failed.send(ListMessage.ClickedRetry()).expectExact(RetryInvestigationsPage)
-				assert.deepStrictEqual(failed.pending[0]?.command.args, FIRST)
-				failed.resolve(RetryInvestigationsPage, Component.noop)
-			}),
-		))
+	// Load more asks for the next page once; a failed first page is read again on Try again
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			withRows(s, ROWS, "cursor-2")
+			s.send(ListMessage.ClickedLoadMore({ cursor: "cursor-2" })).keepPending("pages")
+			s.send(ListMessage.ClickedLoadMore({ cursor: "cursor-2" }))
+			expect(pagesArgs(s)).toEqual([FIRST, { orgId: "org_parity", cursor: "cursor-2" }])
+			const failed = yield* entered()
+			failed.loadFailed("pages", FIRST, DOWN)
+			failed.send(ListMessage.ClickedRetry()).expectExact(RetryInvestigationsPage)
+			assert.deepStrictEqual(failed.pending[0]?.command.args, FIRST)
+			failed.resolve(RetryInvestigationsPage, Component.noop)
+		}),
+	)
 })

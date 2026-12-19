@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { String as Str } from "effect"
 
 import {
@@ -17,50 +17,49 @@ const parseRule = (steps: ReadonlyArray<IngestParseStep>, signals: IngestRuleSpe
 const regex = (pattern: string): IngestParseStep => ({ _tag: "regex", source: "body", pattern })
 const grok = (pattern: string): IngestParseStep => ({ _tag: "grok", source: "body", pattern })
 
-describe("parse rule validation", () => {
-	it("accepts patterns a backtracking engine would choke on, since both engines are linear", () => {
-		expect(ingestRuleProblems(parseRule([regex("^(?<a>.*) (?<b>.*)$")]))).toEqual([])
-		expect(ingestRuleProblems(parseRule([regex("(?<x>(a+)+)b")]))).toEqual([])
-		expect(
-			ingestRuleProblems(parseRule([grok("%{DATA:path} %{NUMBER:status:int} %{GREEDYDATA:rest}")])),
-		).toEqual([])
-	})
+it("parse rule validation", () => {
+	// accepts patterns a backtracking engine would choke on, since both engines are linear
+	expect.soft(ingestRuleProblems(parseRule([regex("^(?<a>.*) (?<b>.*)$")]))).toEqual([])
+	expect.soft(ingestRuleProblems(parseRule([regex("(?<x>(a+)+)b")]))).toEqual([])
+	expect
+		.soft(ingestRuleProblems(parseRule([grok("%{DATA:path} %{NUMBER:status:int} %{GREEDYDATA:rest}")])))
+		.toEqual([])
 
-	it("rejects invalid parsing steps", () => {
-		for (const [steps, problem] of [
-			[[regex("(?<x>a)(?=b)")], "step 1: lookaround is not supported"],
-			[[regex("[0-9]+")], "step 1: add a named group, like (?<status>[0-9]+)"],
-			[[regex("\\Qa.b\\E(?<x>c)")], "step 1: \\Q, \\E and \\C are not supported"],
-			[
-				[regex("(?<x>[\\W])")],
-				"step 1: inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested [",
-			],
-			[[regex("(?<a>[]\\D])")], "step 1: write a ] at the start of a class as \\]"],
-			[[regex("(?<a>\\\\[]\\D])")], "step 1: write a ] at the start of a class as \\]"],
-			[[grok("%{NOPE:x}")], "step 1: unknown grok pattern NOPE"],
-			[[grok("%{WORD}")], "step 1: name at least one field, like %{WORD:method}"],
-			[[grok("%{WORD:x:bool}")], "step 1: field type bool must be int or float"],
-			[[grok("(?<x>a)%{WORD:y}")], "step 1: name fields with %{PATTERN:field}, not (?<name>...)"],
-			[[{ _tag: "json", source: "attribute" } as const], "step 1: an attribute source needs a key"],
-			[[{ _tag: "json", source: "body", key: "x" } as const], "step 1: the body takes no key"],
-			[
-				[{ _tag: "json", source: "body", prefix: Str.repeat(65)("p") } as const],
-				"step 1: the prefix is longer than 64 characters",
-			],
-			[[], "add at least one step"],
-		] as const) {
-			expect(ingestRuleProblems(parseRule(steps)), problem).toContain(problem)
-		}
-	})
+	// rejects invalid parsing steps
+	for (const [steps, problem] of [
+		[[regex("(?<x>a)(?=b)")], "step 1: lookaround is not supported"],
+		[[regex("[0-9]+")], "step 1: add a named group, like (?<status>[0-9]+)"],
+		[[regex("\\Qa.b\\E(?<x>c)")], "step 1: \\Q, \\E and \\C are not supported"],
+		[
+			[regex("(?<x>[\\W])")],
+			"step 1: inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested [",
+		],
+		[[regex("(?<a>[]\\D])")], "step 1: write a ] at the start of a class as \\]"],
+		[[regex("(?<a>\\\\[]\\D])")], "step 1: write a ] at the start of a class as \\]"],
+		[[grok("%{NOPE:x}")], "step 1: unknown grok pattern NOPE"],
+		[[grok("%{WORD}")], "step 1: name at least one field, like %{WORD:method}"],
+		[[grok("%{WORD:x:bool}")], "step 1: field type bool must be int or float"],
+		[[grok("(?<x>a)%{WORD:y}")], "step 1: name fields with %{PATTERN:field}, not (?<name>...)"],
+		[[{ _tag: "json", source: "attribute" } as const], "step 1: an attribute source needs a key"],
+		[[{ _tag: "json", source: "body", key: "x" } as const], "step 1: the body takes no key"],
+		[
+			[{ _tag: "json", source: "body", prefix: Str.repeat(65)("p") } as const],
+			"step 1: the prefix is longer than 64 characters",
+		],
+		[[], "add at least one step"],
+	] as const) {
+		expect.soft(ingestRuleProblems(parseRule(steps)), problem).toContain(problem)
+	}
 
-	it("summarizes the steps in order", () => {
-		expect(
+	// summarizes the steps in order
+	expect
+		.soft(
 			summarizeIngestRule(
 				parseRule([
 					{ _tag: "json", source: "body" },
 					{ _tag: "severity", source: "attribute", key: "level" },
 				]),
 			),
-		).toBe("Parse logs with JSON, then severity")
-	})
+		)
+		.toBe("Parse logs with JSON, then severity")
 })

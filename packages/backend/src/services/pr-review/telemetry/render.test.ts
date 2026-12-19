@@ -88,8 +88,9 @@ const finding = (overrides: Partial<ConstructorParameters<typeof PrReviewFinding
 const PRIVATE = { isPrivate: true } as const
 const PUBLIC = { isPrivate: false } as const
 
-describe("telemetryFindings", () => {
-	it("files a costly log line and a templated span name, and keeps cheap logs to the summary", () => {
+it("telemetryFindings", () => {
+	{
+		// files a costly log line and a templated span name, and keeps cheap logs to the summary
 		const findings = telemetryFindings(
 			telemetry({
 				contractBreaks: [],
@@ -108,9 +109,9 @@ describe("telemetryFindings", () => {
 				["TEL-03", "warn", 3],
 			],
 		)
-	})
-
-	it("names no alert or dashboard on a public repository", () => {
+	}
+	{
+		// names no alert or dashboard on a public repository
 		const findings = telemetryFindings(telemetry(), PUBLIC)
 		assert.deepStrictEqual(
 			Arr.map(findings, (item) => item.title),
@@ -125,7 +126,7 @@ describe("telemetryFindings", () => {
 		)
 		assert.notInclude(text, "Checkout by provider")
 		assert.notInclude(text, "“Payments”")
-	})
+	}
 })
 
 describe("weighByTraffic", () => {
@@ -157,29 +158,30 @@ describe("lineStillEmits", () => {
 
 describe("rendering", () => {
 	it("gives a public repository's kickoff counts, and no span or error text", () => {
-		const facts = telemetry({
-			linkedIssues: [
-				new PrReviewLinkedIssue({
-					issueId: "i-1",
-					fingerprintHash: "fp-1",
-					title: "TypeError: secret@example.com",
-					service: "billing",
-					path: "src/checkout.ts",
-					topFrame: "src/checkout.ts:9",
-					occurrences: 40,
-					lastSeenAt: 0,
-				}),
-			],
-		})
-		const text = Arr.join(renderTelemetryKickoff(facts, { isPrivate: false }), "\n")
-		assert.include(text, "src/checkout.ts: ~41k calls/day")
-		assert.include(text, "An issue with 40 occurrences → src/checkout.ts")
-		for (const leaked of ["POST /checkout", "secret@example.com", "billing", "src/checkout.ts:9"]) {
-			assert.notInclude(text, leaked)
+		{
+			const facts = telemetry({
+				linkedIssues: [
+					new PrReviewLinkedIssue({
+						issueId: "i-1",
+						fingerprintHash: "fp-1",
+						title: "TypeError: secret@example.com",
+						service: "billing",
+						path: "src/checkout.ts",
+						topFrame: "src/checkout.ts:9",
+						occurrences: 40,
+						lastSeenAt: 0,
+					}),
+				],
+			})
+			const text = Arr.join(renderTelemetryKickoff(facts, { isPrivate: false }), "\n")
+			assert.include(text, "src/checkout.ts: ~41k calls/day")
+			assert.include(text, "An issue with 40 occurrences → src/checkout.ts")
+			for (const leaked of ["POST /checkout", "secret@example.com", "billing", "src/checkout.ts:9"]) {
+				assert.notInclude(text, leaked)
+			}
 		}
-	})
 
-	it("says the check blocks only when the repository asked", () => {
+		// says the check blocks only when the repository asked
 		assert.include(
 			Arr.join(renderTelemetryMarkdown(telemetry(), { blocking: true, isPrivate: true }), "\n"),
 			"This check fails",
@@ -189,20 +191,21 @@ describe("rendering", () => {
 			"This check fails",
 		)
 		assert.deepStrictEqual(renderTelemetryMarkdown(undefined, { blocking: false, isPrivate: true }), [])
-	})
 
-	it("names no alert, dashboard, span or error in a public repository's summary", () => {
-		const text = Arr.join(
-			renderTelemetryMarkdown(telemetry({ linkedIssues: [issue("a", "ForbiddenError", 4_600)] }), {
-				blocking: false,
-				isPrivate: false,
-			}),
-			"\n",
-		)
-		assert.include(text, "1 alert")
-		assert.include(text, "1 open error group")
-		for (const name of ["Checkout by provider", "“Payments”", "ForbiddenError", "POST /checkout"]) {
-			assert.notInclude(text, name)
+		{
+			// names no alert, dashboard, span or error in a public repository's summary
+			const text = Arr.join(
+				renderTelemetryMarkdown(telemetry({ linkedIssues: [issue("a", "ForbiddenError", 4_600)] }), {
+					blocking: false,
+					isPrivate: false,
+				}),
+				"\n",
+			)
+			assert.include(text, "1 alert")
+			assert.include(text, "1 open error group")
+			for (const name of ["Checkout by provider", "“Payments”", "ForbiddenError", "POST /checkout"]) {
+				assert.notInclude(text, name)
+			}
 		}
 	})
 
@@ -239,10 +242,9 @@ describe("rendering", () => {
 		assert.include(text, "| ForbiddenError (3 issues) | alerting | 14k | `src/scheduled.ts` |")
 		assert.include(text, "| WarehouseAuthError | alerting | 1.5k | `src/scheduled.ts` |")
 		assert.notInclude(text, "<details open>")
-	})
 
-	// The comment keeps what needs action; traffic, the telemetry inventory and log costs are the check's.
-	it("keeps only breaks and open errors in the brief comment section", () => {
+		// The comment keeps what needs action; traffic, the telemetry inventory and log costs are the check's.
+		// keeps only breaks and open errors in the brief comment section
 		const full = telemetry({
 			linkedIssues: [issue("a", "ForbiddenError", 10)],
 			added: [
@@ -320,25 +322,22 @@ describe("post-merge", () => {
 		assert.isUndefined(
 			pick(null, { mergedAt: later, now: DateTime.addDuration(later, POST_MERGE_EXACT_WAIT) }),
 		)
-	})
 
-	it("calls a jump in error rate or latency a regression, never noise", () => {
+		// calls a jump in error rate or latency a regression, never noise
 		const base = { service: "api", spanName: "x", count: 100, errorCount: 1, p95Ms: 200 }
 		assert.isTrue(operationRegressed(base, { ...base, errorCount: 8 }))
 		assert.isTrue(operationRegressed(base, { ...base, p95Ms: 400 }))
 		assert.isFalse(operationRegressed(base, { ...base, p95Ms: 250 }))
 		assert.isFalse(operationRegressed(base, { ...base, count: 5, errorCount: 5 }))
-	})
 
-	it("compares the busiest operations and finds names that stopped arriving", () => {
+		// compares the busiest operations and finds names that stopped arriving
 		assert.deepStrictEqual(
 			Arr.map(comparedOperations(telemetry()), (operation) => operation.spanName),
 			["POST /checkout"],
 		)
 		assert.deepStrictEqual(missingAfterDeploy(telemetry(), new Set(["http.route"])), ["payment.provider"])
-	})
 
-	it("names no service on a public repository's follow-up", () => {
+		// names no service on a public repository's follow-up
 		const body = renderPostMergeComment(
 			"r-1",
 			new PrReviewPostMerge({

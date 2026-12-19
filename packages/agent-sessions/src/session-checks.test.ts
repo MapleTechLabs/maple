@@ -208,14 +208,15 @@ describe("buildSessionChecks", () => {
 				}),
 			])
 			const replyLength = byId(report, "reply-length")
-			expect(replyLength.status).toBe("warning")
-			expect(replyLength.headline).toMatch(/^1 reply hit the output token limit \(max_tokens 600\)/)
+			expect.soft(replyLength.status).toBe("warning")
+			expect
+				.soft(replyLength.headline)
+				.toMatch(/^1 reply hit the output token limit \(max_tokens 600\)/)
 		}
-	})
 
-	// The one rule behind red and amber, pinned per kind: a class that needs a
-	// fix stays red when survived; everything else survived is amber.
-	it("keeps a survived context overflow red and a survived provider error amber", () => {
+		// The one rule behind red and amber, pinned per kind: a class that needs a
+		// fix stays red when survived; everything else survived is amber.
+		// keeps a survived context overflow red and a survived provider error amber
 		const survived = (spanId: string, statusMessage: string, errorType: string) => [
 			...firstTurn(),
 			agentSpan({
@@ -245,20 +246,19 @@ describe("buildSessionChecks", () => {
 		]
 
 		const overflow = checks(survived("l-ctx", "prompt is too long", "context_length_exceeded"))
-		expect(overflow.verdict.status).toBe("attention")
-		expect(byId(overflow, "context-window").status).toBe("failed")
-		expect(byId(overflow, "context-window").headline).toMatch(/; the session carried on$/)
-		expect(overflow.headline).toBe("but 1 check failed")
+		expect.soft(overflow.verdict.status).toBe("attention")
+		expect.soft(byId(overflow, "context-window").status).toBe("failed")
+		expect.soft(byId(overflow, "context-window").headline).toMatch(/; the session carried on$/)
+		expect.soft(overflow.headline).toBe("but 1 check failed")
 
 		const provider = checks(survived("l-prov", "upstream unavailable", "provider_error"))
-		expect(byId(provider, "provider").status).toBe("warning")
-		expect(byId(provider, "provider").headline).toBe(
-			"1 model call failed at the provider on turn 2; the session carried on",
-		)
-		expect(provider.headline).toBe("with 1 warning")
-	})
+		expect.soft(byId(provider, "provider").status).toBe("warning")
+		expect
+			.soft(byId(provider, "provider").headline)
+			.toBe("1 model call failed at the provider on turn 2; the session carried on")
+		expect.soft(provider.headline).toBe("with 1 warning")
 
-	it("names the tool that killed the final turn, in the verdict and in its own row", () => {
+		// names the tool that killed the final turn, in the verdict and in its own row
 		const report = checks([
 			...firstTurn(),
 			agentSpan({
@@ -281,12 +281,12 @@ describe("buildSessionChecks", () => {
 			}),
 		])
 
-		expect(report.verdict.status).toBe("failed")
-		expect(report.headline).toBe("the final turn died on `fetch_docs` timing out")
-		expect(Arr.getUnsafe(report.checks, 0).id).toBe("tool-timeouts")
-		expect(Arr.getUnsafe(report.checks, 0).headline).toBe(
-			"`fetch_docs` timed out once on turn 2 (final): deadline exceeded after 8s",
-		)
-		expect(Arr.getUnsafe(report.checks, 0).fixArea).toBe("tool")
+		expect.soft(report.verdict.status).toBe("failed")
+		expect.soft(report.headline).toBe("the final turn died on `fetch_docs` timing out")
+		expect.soft(Arr.getUnsafe(report.checks, 0).id).toBe("tool-timeouts")
+		expect
+			.soft(Arr.getUnsafe(report.checks, 0).headline)
+			.toBe("`fetch_docs` timed out once on turn 2 (final): deadline exceeded after 8s")
+		expect.soft(Arr.getUnsafe(report.checks, 0).fixArea).toBe("tool")
 	})
 })

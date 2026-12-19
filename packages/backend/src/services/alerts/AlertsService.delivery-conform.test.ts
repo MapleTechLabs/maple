@@ -9,7 +9,7 @@ import {
 	STALLED_LEDGER_TRACE,
 	STALLED_TRACE,
 } from "@maple/alerting-core/delivery-lease-oracle-model"
-import { describe, expect, it } from "@effect/vitest"
+import { afterAll, describe, expect, it } from "@effect/vitest"
 import { Conform } from "@maple/oracle"
 import type { QueryOptions, Results } from "@electric-sql/pglite"
 import {
@@ -29,7 +29,7 @@ import {
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDatabaseFromInstance } from "@maple/backend/testing/DatabasePgliteLive"
-import { createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { executeSql, makeReusableTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	adminGrants,
 	alertServices,
@@ -331,12 +331,14 @@ const seed = (db: TestDb, kind: Destination["kind"], attempt: number) =>
 
 const tickOf = (clock: number) => (clock - BASE - ((clock - BASE) % TICK)) / TICK
 
+// Conform scopes and tears down both workers before replaying the next path.
+// All paths use the same schema. Reset rows and sequences before seeding each one.
+const replayDb = makeReusableTestDb()
+afterAll(() => replayDb.db.close())
+
 const setup = (destination: Destination) =>
 	Effect.gen(function* () {
-		const db = yield* Effect.acquireRelease(
-			Effect.sync(() => createTestDb()),
-			(opened) => Effect.promise(() => opened.close()),
-		)
+		const db = yield* replayDb.fresh
 		const provider: Provider = { sends: 0, effects: 0, keys: new Set() }
 		const workers = yield* Effect.forEach(["w1", "w2"], (name) => {
 			const state = newWorker(name)

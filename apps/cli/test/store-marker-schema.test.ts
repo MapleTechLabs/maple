@@ -6,7 +6,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { makeStoreMarker, readMarkerState, storeMarkerPath } from "@maple/local-server/store-version"
 import { CHDB_VERSION } from "@maple/local-server/version"
 import { String as Str } from "effect"
@@ -45,52 +45,53 @@ const readAs = (value: unknown) => {
 	return readMarkerState(dataDir)
 }
 
-describe("store marker", () => {
-	it("accepts a v1 marker written before the format was versioned", () => {
+it("store marker", () => {
+	{
+		// accepts a v1 marker written before the format was versioned
 		const state = readAs(goldenV1)
 		expect(state).toEqual({ kind: "valid", marker: { formatVersion: 1, ...goldenV1 } })
-	})
-
-	it("accepts a v2 marker written by a shipped build, unchanged", () => {
+	}
+	{
+		// accepts a v2 marker written by a shipped build, unchanged
 		const state = readAs(goldenV2)
 		expect(state.kind === "valid" && state.marker).toEqual(goldenV2)
-	})
-
-	it("degrades unusable provenance rather than refusing to open the store", () => {
+	}
+	{
+		// degrades unusable provenance rather than refusing to open the store
 		// Who made the store is not something the loader acts on. Identity is.
 		const state = readAs({ ...goldenV2, maple: 42, createdAt: null })
 		expect(state.kind === "valid" && state.marker.maple).toBe("unknown")
 		expect(state.kind === "valid" && state.marker.createdAt).toBe("unknown")
-	})
-
-	it("falls back to the recorded maple version when no creator was stamped", () => {
+	}
+	{
+		// falls back to the recorded maple version when no creator was stamped
 		const { createdByMaple: _dropped, ...withoutCreator } = goldenV2
 		const state = readAs(withoutCreator)
 		expect(
 			state.kind === "valid" && state.marker.formatVersion === 2 && state.marker.createdByMaple,
 		).toBe(goldenV2.maple)
-	})
+	}
 
-	it("reports a malformed identity instead of guessing at it", () => {
-		for (const patch of [
-			{ schema: "not-hex" },
-			{ schema: "51081e951066442" },
-			{ schemaDigest: Str.repeat(63)("a") },
-			{ schemaVersion: -1 },
-			{ schemaVersion: 1.5 },
-			{ storeId: "" },
-			{ activation: "somewhere-else" },
-			{ chdb: "" },
-			{ lastMigration: { id: "x", completedAt: "nope", fromVersion: 7, toVersion: 8 } },
-		]) {
-			expect(readAs({ ...goldenV2, ...patch }).kind).toBe("malformed")
-		}
-		expect(readAs({ ...goldenV2, formatVersion: 3 }).kind).toBe("malformed")
-		expect(readAs({ maple: "0.1.0" }).kind).toBe("malformed")
-		expect(readAs([]).kind).toBe("malformed")
-	})
+	// reports a malformed identity instead of guessing at it
+	for (const patch of [
+		{ schema: "not-hex" },
+		{ schema: "51081e951066442" },
+		{ schemaDigest: Str.repeat(63)("a") },
+		{ schemaVersion: -1 },
+		{ schemaVersion: 1.5 },
+		{ storeId: "" },
+		{ activation: "somewhere-else" },
+		{ chdb: "" },
+		{ lastMigration: { id: "x", completedAt: "nope", fromVersion: 7, toVersion: 8 } },
+	]) {
+		expect(readAs({ ...goldenV2, ...patch }).kind).toBe("malformed")
+	}
+	expect(readAs({ ...goldenV2, formatVersion: 3 }).kind).toBe("malformed")
+	expect(readAs({ maple: "0.1.0" }).kind).toBe("malformed")
+	expect(readAs([]).kind).toBe("malformed")
 
-	it("constructs a marker through the same rules it reads one with", () => {
+	{
+		// constructs a marker through the same rules it reads one with
 		const marker = makeStoreMarker("0.4.2", "2026-08-19T10:15:00.000Z", "51081e951066442a", {
 			storeId: goldenV2.storeId,
 			schemaVersion: 8,
@@ -109,9 +110,9 @@ describe("store marker", () => {
 			activation: "active",
 		})
 		expect(readAs(marker).kind).toBe("valid")
-	})
-
-	it("refuses to construct a marker without a full identity", () => {
+	}
+	{
+		// refuses to construct a marker without a full identity
 		const now = "2026-08-19T10:15:00.000Z"
 		expect(() =>
 			makeStoreMarker("0.4.2", now, "not-hex", { schemaVersion: 8, schemaDigest: Str.repeat(64)("a") }),
@@ -120,5 +121,5 @@ describe("store marker", () => {
 		expect(() =>
 			makeStoreMarker("0.4.2", now, "51081e951066442a", { schemaDigest: Str.repeat(64)("a") }),
 		).toThrow(/schemaVersion/)
-	})
+	}
 })

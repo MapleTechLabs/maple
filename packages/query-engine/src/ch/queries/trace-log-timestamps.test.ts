@@ -1,4 +1,4 @@
-import { assert, describe, expect, it } from "@effect/vitest"
+import { assert, expect, it } from "@effect/vitest"
 import { DateTime, Effect, Option, Schema, SchemaAST, Array as Arr } from "effect"
 import { compile, from, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
@@ -59,19 +59,17 @@ const decodesUtc = <Output>(
 		)
 	})
 
-describe("trace and log rows decode timestamps to DateTime.Utc", () => {
-	it.effect("traces lists", () =>
-		Effect.gen(function* () {
-			yield* decodesUtc(compile(tracesListQuery({}), params), ["timestamp"])
-			yield* decodesUtc(compile(tracesRootListQuery({}), params), ["startTime", "endTime"])
-			yield* decodesUtc(compile(traceListQuery({}), params), ["startTime", "endTime"])
-			yield* decodesUtc(compile(spanSearchQuery({}), params), ["timestamp"])
-			yield* decodesUtc(compile(spanSearchQuery({ traceId: "t1" }), params), ["timestamp"])
-		}),
-	)
+it.effect("trace and log rows decode timestamps to DateTime.Utc", () =>
+	Effect.gen(function* () {
+		// traces lists
+		yield* decodesUtc(compile(tracesListQuery({}), params), ["timestamp"])
+		yield* decodesUtc(compile(tracesRootListQuery({}), params), ["startTime", "endTime"])
+		yield* decodesUtc(compile(traceListQuery({}), params), ["startTime", "endTime"])
+		yield* decodesUtc(compile(spanSearchQuery({}), params), ["timestamp"])
+		yield* decodesUtc(compile(spanSearchQuery({ traceId: "t1" }), params), ["timestamp"])
 
-	it.effect("trace_list_mv reads (DateTime, whole seconds)", () =>
-		Effect.gen(function* () {
+		{
+			// trace_list_mv reads (DateTime, whole seconds)
 			const compiled = yield* compile(slowTracesQuery({}), params)
 			expect(compiled.rowSchemaSource).toBe("derived")
 			const [row] = yield* compiled.decodeRows([
@@ -87,11 +85,9 @@ describe("trace and log rows decode timestamps to DateTime.Utc", () => {
 			assert.isDefined(row)
 			expect(DateTime.formatIso(row.timestamp)).toBe("2024-01-01T10:00:00.000Z")
 			yield* decodesUtc(compile(traceSummariesQuery({}), params), ["startTime"])
-		}),
-	)
-
-	it.effect("trace detail reads", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// trace detail reads
 			yield* decodesUtc(compile(spanHierarchyQuery({ traceId: "t1" }), params), ["startTime"])
 			yield* decodesUtc(compile(spanDetailQuery({ traceId: "t1", spanId: "s1" }), params), [
 				"startTime",
@@ -109,11 +105,9 @@ describe("trace and log rows decode timestamps to DateTime.Utc", () => {
 			yield* decodesUtc(compile(sessionTraceSummariesQuery({ traceIds: ["t1"] }), params), [
 				"startTime",
 			])
-		}),
-	)
-
-	it.effect("decodes span event timestamps inside the array column", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// decodes span event timestamps inside the array column
 			const compiled = yield* compile(
 				from(Datasources.traces)
 					.select(($) => ({ events: $.EventsTimestamp }))
@@ -129,6 +123,6 @@ describe("trace and log rows decode timestamps to DateTime.Utc", () => {
 				"2024-01-01T10:00:00.500Z",
 				"2024-01-01T10:00:01.123Z",
 			])
-		}),
-	)
-})
+		}
+	}),
+)

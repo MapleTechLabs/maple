@@ -187,29 +187,27 @@ const failureTag = async <S>(tool: string, params: unknown, layer: Layer.Layer<S
 
 const text = (result: McpToolResult) => result.content[0]?.text ?? ""
 
-describe("explain_error_grouping", () => {
-	it("explains each fingerprint's source and rule and suggests detaching the grouped one", async () => {
-		const seen: Seen = {}
-		const result = await ok("explain_error_grouping", { issue_id: ISSUE }, groupingService(seen))
-		expect(seen).toEqual({ orgId: ORG, issueId: ISSUE })
+it("explain_error_grouping", async () => {
+	// explains each fingerprint's source and rule and suggests detaching the grouped one
+	const seen: Seen = {}
+	const result = await ok("explain_error_grouping", { issue_id: ISSUE }, groupingService(seen))
+	expect(seen).toEqual({ orgId: ORG, issueId: ISSUE })
 
-		const output = Schema.decodeUnknownSync(ExplainErrorGroupingOutput)(result.structuredContent)
-		expect(output.fingerprints.map((fp) => fp.source)).toEqual(["primary", "group"])
+	const output = Schema.decodeUnknownSync(ExplainErrorGroupingOutput)(result.structuredContent)
+	expect(output.fingerprints.map((fp) => fp.source)).toEqual(["primary", "group"])
 
-		const markdown = text(result)
-		expect(markdown).toContain("type-message: same error type and message")
-		expect(markdown).toContain("type-function: same type, first named function applyDiscount")
-		expect(markdown).toContain("node_modules/react/index.js")
-		expect(markdown).toContain(`detach_error_fingerprint issue_id="${ISSUE}" fingerprint="200"`)
-		expect(markdown).not.toContain('fingerprint="100"')
-		expect(markdown).toContain(`list_similar_error_issues issue_id="${ISSUE}"`)
-	})
+	const markdown = text(result)
+	expect(markdown).toContain("type-message: same error type and message")
+	expect(markdown).toContain("type-function: same type, first named function applyDiscount")
+	expect(markdown).toContain("node_modules/react/index.js")
+	expect(markdown).toContain(`detach_error_fingerprint issue_id="${ISSUE}" fingerprint="200"`)
+	expect(markdown).not.toContain('fingerprint="100"')
+	expect(markdown).toContain(`list_similar_error_issues issue_id="${ISSUE}"`)
 
-	it("reports an unknown issue as invalid input", async () => {
-		expect(
-			await failureTag("explain_error_grouping", { issue_id: ISSUE }, groupingService({}, false)),
-		).toBe("@maple/mcp/errors/McpInvalidInputError")
-	})
+	// reports an unknown issue as invalid input
+	expect(await failureTag("explain_error_grouping", { issue_id: ISSUE }, groupingService({}, false))).toBe(
+		"@maple/mcp/errors/McpInvalidInputError",
+	)
 })
 
 describe("list_similar_error_issues", () => {
@@ -225,8 +223,9 @@ describe("list_similar_error_issues", () => {
 	})
 })
 
-describe("detach_error_fingerprint", () => {
-	it("detaches a grouped fingerprint as the pinned actor", async () => {
+it("detach_error_fingerprint", async () => {
+	{
+		// detaches a grouped fingerprint as the pinned actor
 		const seen: Seen = {}
 		const result = await ok(
 			"detach_error_fingerprint",
@@ -237,9 +236,9 @@ describe("detach_error_fingerprint", () => {
 		const output = Schema.decodeUnknownSync(DetachErrorFingerprintOutput)(result.structuredContent)
 		expect(output.detachedFingerprintHash).toBe("200")
 		expect(output.fingerprintHashes).toEqual(["100"])
-	})
-
-	it("passes the service's refusal of a merged fingerprint back as invalid input", async () => {
+	}
+	{
+		// passes the service's refusal of a merged fingerprint back as invalid input
 		const result = await run(
 			"detach_error_fingerprint",
 			{ issue_id: ISSUE, fingerprint: "300" },
@@ -248,5 +247,5 @@ describe("detach_error_fingerprint", () => {
 		const failure = result._tag === "Failure" ? result.failure : undefined
 		expect(failure?._tag).toBe("@maple/mcp/errors/McpInvalidInputError")
 		expect(failure?.message).toContain("unmerge")
-	})
+	}
 })

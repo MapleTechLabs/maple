@@ -29,44 +29,48 @@ describe("computeBucketSeconds", () => {
 	})
 })
 
-describe("computeBucketSecondsForRange", () => {
-	it("falls back rather than throwing on absent, unparseable or inverted ranges", () => {
-		expect(computeBucketSecondsForRange(undefined, "2026-02-01 00:00:00")).toBe(300)
-		expect(computeBucketSecondsForRange("2026-02-01 00:00:00", undefined)).toBe(300)
-		expect(computeBucketSecondsForRange("not a date", "2026-02-01 00:00:00")).toBe(300)
-		// endTime <= startTime is inverted, not a zero-width window.
-		expect(computeBucketSecondsForRange("2026-02-01 06:00:00", "2026-02-01 00:00:00")).toBe(300)
-	})
+it("computeBucketSecondsForRange", () => {
+	// falls back rather than throwing on absent, unparseable or inverted ranges
+	expect.soft(computeBucketSecondsForRange(undefined, "2026-02-01 00:00:00")).toBe(300)
+	expect.soft(computeBucketSecondsForRange("2026-02-01 00:00:00", undefined)).toBe(300)
+	expect.soft(computeBucketSecondsForRange("not a date", "2026-02-01 00:00:00")).toBe(300)
+	// endTime <= startTime is inverted, not a zero-width window.
+	expect.soft(computeBucketSecondsForRange("2026-02-01 06:00:00", "2026-02-01 00:00:00")).toBe(300)
 
-	it("honors the rawSql floor through the policy name", () => {
-		expect(computeBucketSecondsForRange("2026-02-01 00:00:00", "2026-02-01 00:30:00", "rawSql")).toBe(300)
-		expect(computeBucketSecondsForRange("2026-02-01 00:00:00", "2026-02-01 06:00:00", "rawSql")).toBe(900)
-	})
+	// honors the rawSql floor through the policy name
+	expect
+		.soft(computeBucketSecondsForRange("2026-02-01 00:00:00", "2026-02-01 00:30:00", "rawSql"))
+		.toBe(300)
+	expect
+		.soft(computeBucketSecondsForRange("2026-02-01 00:00:00", "2026-02-01 06:00:00", "rawSql"))
+		.toBe(900)
 })
 
-describe("computeBucketSecondsForWidth", () => {
-	it("keeps at least minBuckets over a short window", () => {
-		// 5 minutes at any width: 300/30 = 10s → 1m rung → 5 buckets < 6 → still 1m (the floor).
-		expect(computeBucketSecondsForWidth(0, 5 * 60_000, { maxDataPoints: 30 })).toBe(60)
-		// 30 minutes @ 30px → 60s → 30 buckets, fine.
-		expect(computeBucketSecondsForWidth(0, 30 * 60_000, { maxDataPoints: 30 })).toBe(60)
-	})
+it("computeBucketSecondsForWidth", () => {
+	// keeps at least minBuckets over a short window
+	// 5 minutes at any width: 300/30 = 10s → 1m rung → 5 buckets < 6 → still 1m (the floor).
+	expect.soft(computeBucketSecondsForWidth(0, 5 * 60_000, { maxDataPoints: 30 })).toBe(60)
+	// 30 minutes @ 30px → 60s → 30 buckets, fine.
+	expect.soft(computeBucketSecondsForWidth(0, 30 * 60_000, { maxDataPoints: 30 })).toBe(60)
 
-	it("string form falls back to the chart policy width for a bad range", () => {
-		expect(
-			computeBucketSecondsForWidthRange(undefined, "2026-02-01 00:00:00", { maxDataPoints: 800 }),
-		).toBe(BUCKET_POLICIES.chart.fallbackSeconds)
-		expect(
+	// string form falls back to the chart policy width for a bad range
+	expect
+		.soft(computeBucketSecondsForWidthRange(undefined, "2026-02-01 00:00:00", { maxDataPoints: 800 }))
+		.toBe(BUCKET_POLICIES.chart.fallbackSeconds)
+	expect
+		.soft(
 			computeBucketSecondsForWidthRange("2026-02-01 12:00:00", "2026-02-01 00:00:00", {
 				maxDataPoints: 800,
 			}),
-		).toBe(BUCKET_POLICIES.chart.fallbackSeconds)
-		expect(
+		)
+		.toBe(BUCKET_POLICIES.chart.fallbackSeconds)
+	expect
+		.soft(
 			computeBucketSecondsForWidthRange("2026-02-01 00:00:00", "2026-02-01 12:00:00", {
 				maxDataPoints: 800,
 			}),
-		).toBe(60)
-	})
+		)
+		.toBe(60)
 })
 
 describe("alertRuleIntervalMinutes", () => {
@@ -153,45 +157,51 @@ describe("resolveRelativeRangeToWarehouse", () => {
 
 describe("calendar arithmetic in an IANA zone", () => {
 	it("reports the offset with its sign and across DST", () => {
-		expect(timeZoneOffsetMs("Asia/Tokyo", Date.parse("2026-03-08T14:30:00Z"))).toBe(9 * 3_600_000)
-		expect(timeZoneOffsetMs("America/New_York", Date.parse("2026-01-15T12:00:00Z"))).toBe(-5 * 3_600_000)
-		expect(timeZoneOffsetMs("America/New_York", Date.parse("2026-07-15T12:00:00Z"))).toBe(-4 * 3_600_000)
-		expect(timeZoneOffsetMs("UTC", Date.parse("2026-07-15T12:00:00.750Z"))).toBe(0)
+		expect.soft(timeZoneOffsetMs("Asia/Tokyo", Date.parse("2026-03-08T14:30:00Z"))).toBe(9 * 3_600_000)
+		expect
+			.soft(timeZoneOffsetMs("America/New_York", Date.parse("2026-01-15T12:00:00Z")))
+			.toBe(-5 * 3_600_000)
+		expect
+			.soft(timeZoneOffsetMs("America/New_York", Date.parse("2026-07-15T12:00:00Z")))
+			.toBe(-4 * 3_600_000)
+		expect.soft(timeZoneOffsetMs("UTC", Date.parse("2026-07-15T12:00:00.750Z"))).toBe(0)
+
+		{
+			// counts day presets on the calendar across a DST change
+			// 00:30 EDT on Mar 14 (04:30Z); six 24h steps back is 23:30 EST on Mar 7,
+			// which would have made "7d" eight calendar days.
+			const now = Date.parse("2026-03-14T04:30:00Z")
+			expect
+				.soft(resolveRelativeRange("7d", now, "America/New_York")!.startMs)
+				.toBe(Date.parse("2026-03-08T05:00:00Z"))
+		}
+		{
+			// keeps a calendar-aligned start when snapping for the cache
+			const now = Date.parse("2026-03-10T12:07:00Z")
+			const resolved = resolveRelativeRangeToWarehouse("7d", now, "Asia/Tokyo")!
+			const snapped = snapRangeForCache(resolved, { anchoredStart: true })
+			expect.soft(snapped.startTime).toBe(resolved.startTime)
+			expect.soft(snapped.endTime).not.toBe(resolved.endTime)
+			expect.soft(isCalendarAlignedShorthand("7d")).toBe(true)
+			expect.soft(isCalendarAlignedShorthand("2w")).toBe(true)
+			expect.soft(isCalendarAlignedShorthand("today")).toBe(true)
+			expect.soft(isCalendarAlignedShorthand("12h")).toBe(false)
+			// A month start keeps the time of day, so it must slide with the snapped end.
+			expect.soft(isCalendarAlignedShorthand("1mo")).toBe(false)
+		}
 	})
 
-	it("counts day presets on the calendar across a DST change", () => {
-		// 00:30 EDT on Mar 14 (04:30Z); six 24h steps back is 23:30 EST on Mar 7,
-		// which would have made "7d" eight calendar days.
-		const now = Date.parse("2026-03-14T04:30:00Z")
-		expect(resolveRelativeRange("7d", now, "America/New_York")!.startMs).toBe(
-			Date.parse("2026-03-08T05:00:00Z"),
-		)
-	})
-
-	it("keeps a calendar-aligned start when snapping for the cache", () => {
-		const now = Date.parse("2026-03-10T12:07:00Z")
-		const resolved = resolveRelativeRangeToWarehouse("7d", now, "Asia/Tokyo")!
-		const snapped = snapRangeForCache(resolved, { anchoredStart: true })
-		expect(snapped.startTime).toBe(resolved.startTime)
-		expect(snapped.endTime).not.toBe(resolved.endTime)
-		expect(isCalendarAlignedShorthand("7d")).toBe(true)
-		expect(isCalendarAlignedShorthand("2w")).toBe(true)
-		expect(isCalendarAlignedShorthand("today")).toBe(true)
-		expect(isCalendarAlignedShorthand("12h")).toBe(false)
-		// A month start keeps the time of day, so it must slide with the snapped end.
-		expect(isCalendarAlignedShorthand("1mo")).toBe(false)
-	})
-
-	it.each(["today", "7d", "2w", "1mo", "15m", "12h"])(
-		"flags %s as zone-dependent exactly when its window differs across zones",
-		(shorthand) => {
+	it("flags a shorthand as zone-dependent exactly when its window differs across zones", () => {
+		for (const shorthand of ["today", "7d", "2w", "1mo", "15m", "12h"] as const) {
 			// Nov 10 2026, after LA's DST change, so a month start differs by an hour too.
 			const now = Date.parse("2026-11-10T18:00:00Z")
 			const la = resolveRelativeRange(shorthand, now, "America/Los_Angeles")
 			const tokyo = resolveRelativeRange(shorthand, now, "Asia/Tokyo")
-			expect(isZoneDependentShorthand(shorthand)).toBe(la?.startMs !== tokyo?.startMs)
-		},
-	)
+			expect
+				.soft(isZoneDependentShorthand(shorthand), String(shorthand))
+				.toBe(la?.startMs !== tokyo?.startMs)
+		}
+	})
 })
 
 describe("query window boundaries", () => {

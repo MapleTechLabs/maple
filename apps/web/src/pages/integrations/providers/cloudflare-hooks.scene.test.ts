@@ -39,75 +39,70 @@ const story = (c: CloudflareCase) =>
 		return s
 	})
 
-describe("Cloudflare card connect hooks", () => {
-	it("a new attempt primes again; a connect primes once, and the prime's answer settles it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIVE)
-					s.props((props) => ({ ...props, connectedVersion: 1 }))
-					expect(keysOf(s.subscriptions, "cloudflare-connected")).toEqual([
-						"cloudflare-connected:1",
-					])
-					s.send(Msg.Connected({ version: 1 })).expectExact(PrimeCloudflare)
-					s.keepPending(PrimeCloudflare)
-					// A relayed connect while the prime is out does not prime twice.
-					s.send(Msg.Connected({ version: 2 }))
-					expect(namesOf(s)).toEqual([PrimeCloudflare.key])
-					s.resolve(PrimeCloudflare, { isConnected: true, isOk: true })
-					expect(s.model).toMatchObject({ isPrimed: true, isPriming: false })
-					// Primed against a live grant: a later connect of the same attempt does nothing.
-					s.send(Msg.Connected({ version: 3 }))
-					expect(s.pending).toHaveLength(0)
-					// The next popup attempt primes again.
-					s.props((props) => ({ ...props, connectAttempt: 2 }))
-					expect(keysOf(s.subscriptions, "cloudflare-attempt")).toEqual(["cloudflare-attempt:2"])
-					s.send(Msg.StartedAttempt({ attempt: 2 }))
-					expect(s.model.isPrimed).toBe(false)
-					s.send(Msg.Connected({ version: 4 })).expectExact(PrimeCloudflare)
-					// A prime that found no grant yet leaves the next connect free to prime.
-					s.resolve(PrimeCloudflare, { isConnected: false, isOk: true })
-					expect(s.model.isPrimed).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("Cloudflare card connect hooks", async () => {
+	// a new attempt primes again; a connect primes once, and the prime's answer settles it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(LIVE)
+				s.props((props) => ({ ...props, connectedVersion: 1 }))
+				expect(keysOf(s.subscriptions, "cloudflare-connected")).toEqual(["cloudflare-connected:1"])
+				s.send(Msg.Connected({ version: 1 })).expectExact(PrimeCloudflare)
+				s.keepPending(PrimeCloudflare)
+				// A relayed connect while the prime is out does not prime twice.
+				s.send(Msg.Connected({ version: 2 }))
+				expect(namesOf(s)).toEqual([PrimeCloudflare.key])
+				s.resolve(PrimeCloudflare, { isConnected: true, isOk: true })
+				expect(s.model).toMatchObject({ isPrimed: true, isPriming: false })
+				// Primed against a live grant: a later connect of the same attempt does nothing.
+				s.send(Msg.Connected({ version: 3 }))
+				expect(s.pending).toHaveLength(0)
+				// The next popup attempt primes again.
+				s.props((props) => ({ ...props, connectAttempt: 2 }))
+				expect(keysOf(s.subscriptions, "cloudflare-attempt")).toEqual(["cloudflare-attempt:2"])
+				s.send(Msg.StartedAttempt({ attempt: 2 }))
+				expect(s.model.isPrimed).toBe(false)
+				s.send(Msg.Connected({ version: 4 })).expectExact(PrimeCloudflare)
+				// A prime that found no grant yet leaves the next connect free to prime.
+				s.resolve(PrimeCloudflare, { isConnected: false, isOk: true })
+				expect(s.model.isPrimed).toBe(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a closed popup re-reads the usage and primes in case the grant landed", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIVE)
-					s.props((props) => ({ ...props, connectAttempt: 1, closedAttempt: 1 }))
-					expect(keysOf(s.subscriptions, "cloudflare-closed")).toEqual(["cloudflare-closed:1"])
-					s.send(Msg.ClosedPopup({ attempt: 1 }))
-					expect(namesOf(s)).toEqual([RefreshCloudflareUsage.key, PrimeCloudflare.key])
-					s.resolve(RefreshCloudflareUsage, Component.noop)
-					s.resolve(PrimeCloudflare, { isConnected: true, isOk: true })
-					// The same close heard again changes nothing.
-					s.send(Msg.ClosedPopup({ attempt: 1 }))
-					expect(s.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a closed popup re-reads the usage and primes in case the grant landed
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(LIVE)
+				s.props((props) => ({ ...props, connectAttempt: 1, closedAttempt: 1 }))
+				expect(keysOf(s.subscriptions, "cloudflare-closed")).toEqual(["cloudflare-closed:1"])
+				s.send(Msg.ClosedPopup({ attempt: 1 }))
+				expect(namesOf(s)).toEqual([RefreshCloudflareUsage.key, PrimeCloudflare.key])
+				s.resolve(RefreshCloudflareUsage, Component.noop)
+				s.resolve(PrimeCloudflare, { isConnected: true, isOk: true })
+				// The same close heard again changes nothing.
+				s.send(Msg.ClosedPopup({ attempt: 1 }))
+				expect(s.pending).toHaveLength(0)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a disconnect re-reads the usage; a status that was never connected does not", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIVE)
-					s.send(Msg.ReadConnection({ isConnected: true }))
-					expect(s.pending).toHaveLength(0)
-					s.send(Msg.ReadConnection({ isConnected: false })).expectExact(refreshUsage)
-					s.resolve(RefreshCloudflareUsage, Component.noop)
-					const t = yield* story({ status: { ok: CF_ABSENT }, usage: { ok: CF_USAGE_EMPTY } })
-					t.send(Msg.ReadConnection({ isConnected: false }))
-					expect(t.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a disconnect re-reads the usage; a status that was never connected does not
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(LIVE)
+				s.send(Msg.ReadConnection({ isConnected: true }))
+				expect(s.pending).toHaveLength(0)
+				s.send(Msg.ReadConnection({ isConnected: false })).expectExact(refreshUsage)
+				s.resolve(RefreshCloudflareUsage, Component.noop)
+				const t = yield* story({ status: { ok: CF_ABSENT }, usage: { ok: CF_USAGE_EMPTY } })
+				t.send(Msg.ReadConnection({ isConnected: false }))
+				expect(t.pending).toHaveLength(0)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("Cloudflare card grants", () => {

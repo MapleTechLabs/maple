@@ -62,36 +62,41 @@ describe("bucketed evaluation matches raw samples", () => {
 	const range = { startMs: DATA_START_MS + 1800_000, endMs: DATA_END_MS - 600_000, stepMs: 60_000 }
 	const instant = { startMs: DATA_START_MS + 3600_000, endMs: DATA_START_MS + 3600_000, stepMs: 0 }
 	// Exercise each storage access pattern here. The compliance runner owns the full language corpus.
-	for (const query of [
-		'http_requests_total{code="500"}',
-		"http_requests_total offset 10m",
-		"http_requests_total @ 1700005400",
-		"timestamp(http_requests_total)",
-		"rate(http_requests_total[5m])",
-		"irate(http_requests_total[5m])",
-		"increase(http_requests_total[10m] offset 5m)",
-		"resets(http_requests_total[30m])",
-		"avg_over_time(node_memory_free_bytes[5m])",
-		"count_over_time(http_requests_total[5m])",
-		"quantile_over_time(0.9, room_temperature_celsius[10m])",
-		"histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))",
-		"absent_over_time(nope_total[5m])",
-		"rate(http_requests_total[5m]) / ignoring(code) group_left sum without (code) (rate(http_requests_total[5m]))",
-	]) {
-		it(query, () => {
-			expect(mismatch(flatten(run(query, range)), flatten(run(query, range, raw)))).toBeUndefined()
-			expect(mismatch(flatten(run(query, instant)), flatten(run(query, instant, raw)))).toBeUndefined()
-		})
-	}
+	it("matches instant and range results for each access pattern", () => {
+		for (const query of [
+			'http_requests_total{code="500"}',
+			"http_requests_total offset 10m",
+			"http_requests_total @ 1700005400",
+			"timestamp(http_requests_total)",
+			"rate(http_requests_total[5m])",
+			"irate(http_requests_total[5m])",
+			"increase(http_requests_total[10m] offset 5m)",
+			"resets(http_requests_total[30m])",
+			"avg_over_time(node_memory_free_bytes[5m])",
+			"count_over_time(http_requests_total[5m])",
+			"quantile_over_time(0.9, room_temperature_celsius[10m])",
+			"histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))",
+			"absent_over_time(nope_total[5m])",
+			"rate(http_requests_total[5m]) / ignoring(code) group_left sum without (code) (rate(http_requests_total[5m]))",
+		]) {
+			expect
+				.soft(mismatch(flatten(run(query, range)), flatten(run(query, range, raw))), query)
+				.toBeUndefined()
+			expect
+				.soft(mismatch(flatten(run(query, instant)), flatten(run(query, instant, raw))), query)
+				.toBeUndefined()
+		}
+	})
 })
 
-describe("evaluate", () => {
-	it("rejects a range vector in a range query", () => {
+it("evaluate", () => {
+	{
+		// rejects a range vector in a range query
 		const result = runQuery("x[5m]", { startMs: 0, endMs: 60_000, stepMs: 15_000 }, bucketed)
-		expect(Result.isFailure(result)).toBe(true)
-	})
-
-	it("enforces the point limit", () => {
+		expect.soft(Result.isFailure(result)).toBe(true)
+	}
+	{
+		// enforces the point limit
 		const result = runQuery(
 			"http_requests_total",
 			{ startMs: DATA_START_MS, endMs: DATA_END_MS, stepMs: 15_000 },
@@ -101,8 +106,8 @@ describe("evaluate", () => {
 				maxPoints: 1000,
 			},
 		)
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/too many samples/)
-	})
+		expect.soft(Result.isFailure(result) && result.failure.message).toMatch(/too many samples/)
+	}
 })
 
 describe("regex matchers", () => {
@@ -160,14 +165,15 @@ describe("top-level resolution", () => {
 	}
 
 	it("counts intervals like Prometheus: 11000 steps pass, 11001 fail", () => {
-		expect(message({ startMs: 0, endMs: 11_000_000, stepMs: 1000 })).toBe("ok")
-		expect(message({ startMs: 0, endMs: 11_000_999, stepMs: 1000 })).toBe("ok")
-		expect(message({ startMs: 0, endMs: 11_001_000, stepMs: 1000 })).toBe(
-			"exceeded maximum resolution of 11,000 points per timeseries. Try decreasing the query resolution (?step=XX)",
-		)
-	})
+		expect.soft(message({ startMs: 0, endMs: 11_000_000, stepMs: 1000 })).toBe("ok")
+		expect.soft(message({ startMs: 0, endMs: 11_000_999, stepMs: 1000 })).toBe("ok")
+		expect
+			.soft(message({ startMs: 0, endMs: 11_001_000, stepMs: 1000 }))
+			.toBe(
+				"exceeded maximum resolution of 11,000 points per timeseries. Try decreasing the query resolution (?step=XX)",
+			)
 
-	it("is enforced by evaluate itself, not only runQuery", () => {
+		// is enforced by evaluate itself, not only runQuery
 		const parsed = parse("vector(1)")
 		if (Result.isFailure(parsed)) throw new Error(parsed.failure.message)
 		const result = evaluate({
@@ -175,7 +181,7 @@ describe("top-level resolution", () => {
 			params: { startMs: 0, endMs: 1_000_000_000_000, stepMs: 1 },
 			data: new Map(),
 		})
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/exceeded maximum resolution/)
+		expect.soft(Result.isFailure(result) && result.failure.message).toMatch(/exceeded maximum resolution/)
 	})
 })
 
@@ -196,31 +202,33 @@ describe("review regressions", () => {
 	}
 
 	it("drops a filtered comparison before checking for duplicate matches", () => {
-		const src = source([
-			{ labels: { __name__: "a", job: "x", i: "1" }, samples: [[at(10), 0]] },
-			{ labels: { __name__: "a", job: "x", i: "2" }, samples: [[at(10), 2]] },
-			{ labels: { __name__: "b", job: "x" }, samples: [[at(10), 1]] },
-		])
-		expect(flatten(ok("a > on(job) b", instant(20), src))).toHaveLength(1)
-	})
-
-	it("gives a negated series the evaluation time and rejects duplicate label sets", () => {
-		const src = source([
-			{ labels: { __name__: "a", job: "x" }, samples: [[at(15), 1]] },
-			{ labels: { __name__: "b", job: "x" }, samples: [[at(15), 1]] },
-		])
-		expect(flatten(ok("timestamp(-a)", instant(20), src))[0]?.[2]).toBe(at(20) / 1000)
-		const dup = runQuery('-{__name__=~"a|b"}', instant(20), src)
-		expect(Result.isFailure(dup) && dup.failure.message).toMatch(/same labelset/)
-	})
-
-	it("charges raw range samples against the point budget", () => {
-		const samples = [15, 30, 45, 60].map((s): readonly [number, number] => [at(s), s])
-		const result = runQuery("x[1m]", instant(60), source([{ labels: { __name__: "x" }, samples }]), {
-			maxSeries: 10,
-			maxPoints: 2,
-		})
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/too many samples/)
+		{
+			const src = source([
+				{ labels: { __name__: "a", job: "x", i: "1" }, samples: [[at(10), 0]] },
+				{ labels: { __name__: "a", job: "x", i: "2" }, samples: [[at(10), 2]] },
+				{ labels: { __name__: "b", job: "x" }, samples: [[at(10), 1]] },
+			])
+			expect.soft(flatten(ok("a > on(job) b", instant(20), src))).toHaveLength(1)
+		}
+		{
+			// gives a negated series the evaluation time and rejects duplicate label sets
+			const src = source([
+				{ labels: { __name__: "a", job: "x" }, samples: [[at(15), 1]] },
+				{ labels: { __name__: "b", job: "x" }, samples: [[at(15), 1]] },
+			])
+			expect.soft(flatten(ok("timestamp(-a)", instant(20), src))[0]?.[2]).toBe(at(20) / 1000)
+			const dup = runQuery('-{__name__=~"a|b"}', instant(20), src)
+			expect.soft(Result.isFailure(dup) && dup.failure.message).toMatch(/same labelset/)
+		}
+		{
+			// charges raw range samples against the point budget
+			const samples = [15, 30, 45, 60].map((s): readonly [number, number] => [at(s), s])
+			const result = runQuery("x[1m]", instant(60), source([{ labels: { __name__: "x" }, samples }]), {
+				maxSeries: 10,
+				maxPoints: 2,
+			})
+			expect.soft(Result.isFailure(result) && result.failure.message).toMatch(/too many samples/)
+		}
 	})
 })
 
@@ -237,32 +245,34 @@ describe("second-review regressions", () => {
 	}
 
 	it("charges a range function's raw input against the budget", () => {
-		const src = one(
-			{},
-			[15, 30, 45, 60].map((s): readonly [number, number] => [at(s), s]),
-		)
-		const result = runQuery("quantile_over_time(0.5, x[1m])", instant(60), src, {
-			maxSeries: 10,
-			maxPoints: 2,
-		})
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/too many samples/)
-	})
-
-	it("reads an infinite value at a whole rank in quantile_over_time, as the aggregation does", () => {
-		const src = one({}, [
-			[at(10), 1],
-			[at(20), Infinity],
-		])
-		expect(value("quantile_over_time(0, x[1m])", instant(30), src)).toBe(1)
-	})
-
-	it("refuses an invalid smoothing factor instead of returning nothing", () => {
-		const src = one({}, [
-			[at(10), 1],
-			[at(20), 2],
-		])
-		const result = runQuery("double_exponential_smoothing(x[1m], 0, 0.5)", instant(30), src)
-		expect(Result.isFailure(result) && result.failure.message).toMatch(/smoothing factor/)
+		{
+			const src = one(
+				{},
+				[15, 30, 45, 60].map((s): readonly [number, number] => [at(s), s]),
+			)
+			const result = runQuery("quantile_over_time(0.5, x[1m])", instant(60), src, {
+				maxSeries: 10,
+				maxPoints: 2,
+			})
+			expect.soft(Result.isFailure(result) && result.failure.message).toMatch(/too many samples/)
+		}
+		{
+			// reads an infinite value at a whole rank in quantile_over_time, as the aggregation does
+			const src = one({}, [
+				[at(10), 1],
+				[at(20), Infinity],
+			])
+			expect.soft(value("quantile_over_time(0, x[1m])", instant(30), src)).toBe(1)
+		}
+		{
+			// refuses an invalid smoothing factor instead of returning nothing
+			const src = one({}, [
+				[at(10), 1],
+				[at(20), 2],
+			])
+			const result = runQuery("double_exponential_smoothing(x[1m], 0, 0.5)", instant(30), src)
+			expect.soft(Result.isFailure(result) && result.failure.message).toMatch(/smoothing factor/)
+		}
 	})
 })
 
@@ -274,20 +284,21 @@ describe("prototype-named labels and the native-histogram functions", () => {
 		const joined = flatten(
 			run('label_join(http_requests_total, "joined", "-", "constructor", "code")', instant),
 		)
-		expect(joined.length).toBeGreaterThan(0)
-		expect(Arr.some(joined, ([key]) => Str.includes("function")(key))).toBe(false)
-		expect(
-			flatten(run('sort_by_label(http_requests_total, "toString")', instant)).length,
-		).toBeGreaterThan(0)
-	})
+		expect.soft(joined.length).toBeGreaterThan(0)
+		expect.soft(Arr.some(joined, ([key]) => Str.includes("function")(key))).toBe(false)
+		expect
+			.soft(flatten(run('sort_by_label(http_requests_total, "toString")', instant)).length)
+			.toBeGreaterThan(0)
 
-	it("answers histogram_fraction from classic buckets and nothing for float-only functions", () => {
+		// answers histogram_fraction from classic buckets and nothing for float-only functions
 		const fraction = flatten(
 			run("histogram_fraction(-Inf, +Inf, http_request_duration_seconds_bucket)", instant),
 		)
-		expect(fraction.length).toBeGreaterThan(0)
-		for (const [, , v] of fraction) expect(v).toBe(1)
-		expect(flatten(run("histogram_count(http_request_duration_seconds_bucket)", instant))).toEqual([])
+		expect.soft(fraction.length).toBeGreaterThan(0)
+		for (const [, , v] of fraction) expect.soft(v).toBe(1)
+		expect
+			.soft(flatten(run("histogram_count(http_request_duration_seconds_bucket)", instant)))
+			.toEqual([])
 	})
 })
 
@@ -301,15 +312,14 @@ describe("go-live engine fixes", () => {
 		`(vector(${a}) * (time() == bool 60) + vector(${b}) * (time() == bool 120) + vector(${c}) * (time() == bool 180))[3m:1m]`
 
 	it("sums with Kahan compensation and averages without overflow, as Prometheus 3.5", () => {
-		expect(value(`sum_over_time(${steps("1", "-1e16", "1e16")})`)).toBe(1)
-		expect(value(`avg_over_time(${steps("1", "-1e16", "1e16")})`)).toBe(1 / 3)
-		expect(value("avg_over_time(vector(1e308)[3m:1m])")).toBe(1e308)
-		expect(value("sum_over_time(vector(1e308)[3m:1m])")).toBe(Number.POSITIVE_INFINITY)
-		expect(value(`avg_over_time(${steps("-1e308", "1e308", "1e308")})`)).toBe(3.333333333333333e307)
-		expect(value(`avg_over_time(${steps("1e308", "1e308", "-1e308")})`)).toBe(3.333333333333333e307)
-	})
+		expect.soft(value(`sum_over_time(${steps("1", "-1e16", "1e16")})`)).toBe(1)
+		expect.soft(value(`avg_over_time(${steps("1", "-1e16", "1e16")})`)).toBe(1 / 3)
+		expect.soft(value("avg_over_time(vector(1e308)[3m:1m])")).toBe(1e308)
+		expect.soft(value("sum_over_time(vector(1e308)[3m:1m])")).toBe(Number.POSITIVE_INFINITY)
+		expect.soft(value(`avg_over_time(${steps("-1e308", "1e308", "1e308")})`)).toBe(3.333333333333333e307)
+		expect.soft(value(`avg_over_time(${steps("1e308", "1e308", "-1e308")})`)).toBe(3.333333333333333e307)
 
-	it("compensates bucket sums so bucket and raw mode agree", () => {
+		// compensates bucket sums so bucket and raw mode agree
 		const src = memorySource([
 			{
 				labels: { __name__: "g" },
@@ -322,8 +332,8 @@ describe("go-live engine fixes", () => {
 		])
 		const rawSrc = (request: SelectorRequest) => src({ ...request, widthMs: 0, needsValues: true })
 		for (const source of [src, rawSrc]) {
-			expect(value("sum_over_time(g[1m])", instant(t0 + 40_000), source)).toBe(1)
-			expect(value("avg_over_time(g[1m])", instant(t0 + 40_000), source)).toBe(1 / 3)
+			expect.soft(value("sum_over_time(g[1m])", instant(t0 + 40_000), source)).toBe(1)
+			expect.soft(value("avg_over_time(g[1m])", instant(t0 + 40_000), source)).toBe(1 / 3)
 		}
 	})
 })

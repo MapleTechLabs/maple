@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Effect } from "effect"
 import type { WorkflowState } from "@maple/domain/http"
 import { moveThroughClaim } from "../transition-error-issue"
@@ -23,15 +23,13 @@ const movesFor = async (from: WorkflowState, to: WorkflowState) => {
 	return { moves, result }
 }
 
-describe("transition_error_issue moves", () => {
-	it("claims from todo and regressed too", async () => {
-		expect((await movesFor("todo", "in_review")).result.via).toBe("in_progress")
-		expect((await movesFor("regressed", "in_review")).result.via).toBe("in_progress")
-	})
+it("transition_error_issue moves", async () => {
+	// claims from todo and regressed too
+	expect((await movesFor("todo", "in_review")).result.via).toBe("in_progress")
+	expect((await movesFor("regressed", "in_review")).result.via).toBe("in_progress")
 
-	it("leaves other refused moves to the state machine", async () => {
-		const { moves } = await movesFor("wontfix", "in_review")
-		expect(moves).toEqual([{ to: "in_review", note: "fix in PR #12" }])
-		expect((await movesFor("triage", "verifying")).moves).toHaveLength(1)
-	})
+	// leaves other refused moves to the state machine
+	const { moves } = await movesFor("wontfix", "in_review")
+	expect(moves).toEqual([{ to: "in_review", note: "fix in PR #12" }])
+	expect((await movesFor("triage", "verifying")).moves).toHaveLength(1)
 })

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { isRunnableSql, type RawSqlState } from "./raw-sql"
 
 const UNBOUNDED = "SELECT count() AS value FROM logs WHERE $__orgFilter"
@@ -11,13 +11,11 @@ const stateOf = (initial: string, draft: string): RawSqlState => ({
 	isCollapsed: false,
 })
 
-describe("isRunnableSql", () => {
-	it("keeps a widget saved without a time filter runnable while its SQL is untouched", () => {
-		expect(isRunnableSql(stateOf(UNBOUNDED, UNBOUNDED))).toBe(true)
-	})
+it("isRunnableSql", () => {
+	// keeps a widget saved without a time filter runnable while its SQL is untouched
+	expect.soft(isRunnableSql(stateOf(UNBOUNDED, UNBOUNDED))).toBe(true)
 
-	it("requires a time filter once the SQL is edited", () => {
-		expect(isRunnableSql(stateOf(UNBOUNDED, `${UNBOUNDED} AND ServiceName = 'api'`))).toBe(false)
-		expect(isRunnableSql(stateOf(UNBOUNDED, BOUNDED))).toBe(true)
-	})
+	// requires a time filter once the SQL is edited
+	expect.soft(isRunnableSql(stateOf(UNBOUNDED, `${UNBOUNDED} AND ServiceName = 'api'`))).toBe(false)
+	expect.soft(isRunnableSql(stateOf(UNBOUNDED, BOUNDED))).toBe(true)
 })

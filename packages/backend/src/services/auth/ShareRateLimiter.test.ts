@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, Layer, String as Str } from "effect"
 import { ApiV2RateLimit, ShareLinkRateLimit, type RateLimiter } from "@maple/backend/platform/bindings"
 import { testEnv } from "@maple/backend/services/integrations/vcs/__tests__/harness"
@@ -31,9 +31,10 @@ const limiterLayer = (bindings: { readonly link?: RateLimiter; readonly viewer?:
 
 const LINK = "a1b2c3d4e5f6a7b8c9d0e1f2"
 
-describe("ShareRateLimiter", () => {
-	it.effect("still serves a second viewer after one viewer exhausts its own budget", () =>
-		Effect.gen(function* () {
+it.effect("ShareRateLimiter", () =>
+	Effect.gen(function* () {
+		// still serves a second viewer after one viewer exhausts its own budget
+		yield* Effect.gen(function* () {
 			const limiter = yield* ShareRateLimiter
 			const busy = { tokenHashPrefix: LINK, ip: "198.51.100.7" }
 			yield* Effect.forEach(indices(API_V2_RATE_LIMIT_REQUESTS), () => limiter.check(busy), {
@@ -49,11 +50,10 @@ describe("ShareRateLimiter", () => {
 					viewer: countingBinding(API_V2_RATE_LIMIT_REQUESTS),
 				}),
 			),
-		),
-	)
+		)
 
-	it.effect("never lets one viewer spend the link's whole budget", () =>
-		Effect.gen(function* () {
+		// never lets one viewer spend the link's whole budget
+		yield* Effect.gen(function* () {
 			const limiter = yield* ShareRateLimiter
 			const busy = { tokenHashPrefix: LINK, ip: "198.51.100.7" }
 			yield* Effect.forEach(indices(SHARE_LINK_RATE_LIMIT_REQUESTS), () => limiter.check(busy), {
@@ -68,11 +68,10 @@ describe("ShareRateLimiter", () => {
 					viewer: countingBinding(API_V2_RATE_LIMIT_REQUESTS),
 				}),
 			),
-		),
-	)
+		)
 
-	it.effect("limits the link once its aggregate budget is spent, whoever is asking", () =>
-		Effect.gen(function* () {
+		// limits the link once its aggregate budget is spent, whoever is asking
+		yield* Effect.gen(function* () {
 			const limiter = yield* ShareRateLimiter
 			yield* Effect.forEach(
 				indices(SHARE_LINK_RATE_LIMIT_REQUESTS),
@@ -91,11 +90,10 @@ describe("ShareRateLimiter", () => {
 					viewer: countingBinding(API_V2_RATE_LIMIT_REQUESTS),
 				}),
 			),
-		),
-	)
+		)
 
-	it.effect("skips the viewer bucket without a client IP", () =>
-		Effect.gen(function* () {
+		// skips the viewer bucket without a client IP
+		yield* Effect.gen(function* () {
 			const limiter = yield* ShareRateLimiter
 			expect(yield* limiter.check({ tokenHashPrefix: LINK, ip: undefined })).toBe("allowed")
 		}).pipe(
@@ -105,15 +103,14 @@ describe("ShareRateLimiter", () => {
 					viewer: { limit: () => Effect.die("no IP, so no viewer bucket") },
 				}),
 			),
-		),
-	)
+		)
 
-	it.effect("fails open when the link binding is missing", () =>
-		Effect.gen(function* () {
+		// fails open when the link binding is missing
+		yield* Effect.gen(function* () {
 			const limiter = yield* ShareRateLimiter
 			expect(yield* limiter.check({ tokenHashPrefix: LINK, ip: undefined })).toBe("failed_open")
-		}).pipe(Effect.provide(limiterLayer({ viewer: countingBinding(API_V2_RATE_LIMIT_REQUESTS) }))),
-	)
-})
+		}).pipe(Effect.provide(limiterLayer({ viewer: countingBinding(API_V2_RATE_LIMIT_REQUESTS) })))
+	}),
+)
 
 const indices = (n: number): ReadonlyArray<number> => Array.from({ length: n }, (_, i) => i)

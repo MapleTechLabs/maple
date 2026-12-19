@@ -141,30 +141,31 @@ describe("MCP dispatcher", () => {
 
 	it.effect("returns MCP validation feedback for invalid model tool input", () =>
 		Effect.gen(function* () {
-			const executor = yield* makeValidationExecutor
-			const result = yield* executor.execute(TENANT, "inspect_trace", {}, "mcp")
-			expect(result.isError).toBe(true)
-			expect(result.content[0]?.text).toContain("Invalid parameters")
-			expect(result.content[0]?.text).toContain("inspect_trace")
-		}),
-	)
+			{
+				const executor = yield* makeValidationExecutor
+				const result = yield* executor.execute(TENANT, "inspect_trace", {}, "mcp")
+				expect(result.isError).toBe(true)
+				expect(result.content[0]?.text).toContain("Invalid parameters")
+				expect(result.content[0]?.text).toContain("inspect_trace")
+			}
 
-	// On /mcp the visibility gate hides these tools first; this is the registry's own refusal.
-	it.effect("answers a read-only key's write call as a permission problem, not a bug", () =>
-		Effect.gen(function* () {
-			const executor = yield* makeValidationExecutor
-			const result = yield* executor.execute(
-				{ ...TENANT, readOnly: true },
-				"create_alert_rule",
-				{},
-				"mcp",
-			)
-			expect({
-				isError: result.isError,
-				category: result.failureCategory,
-				lead: Str.startsWith("Permission denied:")(result.content[0]?.text ?? ""),
-				bugHint: Str.includes("send_maple_feedback")(result.content[0]?.text ?? ""),
-			}).toEqual({ isError: true, category: "permission", lead: true, bugHint: false })
+			// On /mcp the visibility gate hides these tools first; this is the registry's own refusal.
+			{
+				// answers a read-only key's write call as a permission problem, not a bug
+				const executor = yield* makeValidationExecutor
+				const result = yield* executor.execute(
+					{ ...TENANT, readOnly: true },
+					"create_alert_rule",
+					{},
+					"mcp",
+				)
+				expect({
+					isError: result.isError,
+					category: result.failureCategory,
+					lead: Str.startsWith("Permission denied:")(result.content[0]?.text ?? ""),
+					bugHint: Str.includes("send_maple_feedback")(result.content[0]?.text ?? ""),
+				}).toEqual({ isError: true, category: "permission", lead: true, bugHint: false })
+			}
 		}),
 	)
 

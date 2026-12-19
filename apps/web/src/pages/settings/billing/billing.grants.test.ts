@@ -63,9 +63,8 @@ const CASES = [
 ] as const
 
 describe("/settings Billing grants", () => {
-	it.each(CASES)(
-		"%s changes the plan, caps and details only with `billing:manage`",
-		async (_name, grants) => {
+	it("changes the plan, caps and details only with `billing:manage`", async () => {
+		for (const [_name, grants] of CASES) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -90,13 +89,13 @@ describe("/settings Billing grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
-	it.each(CASES)(
-		"%s stops a member org's billing link only with `billing:manage`",
-		async (_name, grants) => {
+	it("stops a member org's billing link only with `billing:manage`", async () => {
+		for (const [_name, grants] of CASES) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -107,9 +106,10 @@ describe("/settings Billing grants", () => {
 						else s.expect(stop).toBeDisabled()
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
 	it("enables accountUsage only when the viewer has billing:manage or full telemetry:read", () => {
 		const payerAccount = fx.payerAccount()

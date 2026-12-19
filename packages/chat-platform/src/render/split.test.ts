@@ -19,31 +19,37 @@ describe("cutMarkdown", () => {
 	 * has to append, and the opener it has to repeat at the top of the next chunk. Asserting the
 	 * length on adversarial inputs is what catches those; asserting parity alone does not.
 	 */
-	it.each([
-		// A fence whose payload shares the opener's line: the opener is longer than a whole message.
-		["fenced payload on the opening line", `\`\`\`json ${Str.repeat(400)("z")}`, 100],
-		["a fence longer than several messages", Arr.join(["```", Str.repeat(300)("a"), "```"], "\n"), 40],
-		["one line longer than a message", Str.repeat(500)("x"), 64],
-		[
-			"prose around a long fence",
-			Arr.join(
-				[
-					"intro",
-					"```ts",
-					...Array.from({ length: 30 }, (_, i) => `const v${i} = ${i}`),
-					"```",
-					"outro",
-				],
-				"\n",
-			),
-			80,
-		],
-	])("keeps every chunk inside the budget: %s", (_name, markdown, maxChars) => {
-		const chunks = cutMarkdown(markdown, maxChars)
-		expect(chunks.length).toBeGreaterThan(0)
-		for (const chunk of chunks) {
-			expect(chunk.length).toBeLessThanOrEqual(maxChars)
-			expect(countFences(chunk) % 2).toBe(0)
+	it("keeps every chunk inside the budget", () => {
+		for (const [_name, markdown, maxChars] of [
+			// A fence whose payload shares the opener's line: the opener is longer than a whole message.
+			["fenced payload on the opening line", `\`\`\`json ${Str.repeat(400)("z")}`, 100],
+			[
+				"a fence longer than several messages",
+				Arr.join(["```", Str.repeat(300)("a"), "```"], "\n"),
+				40,
+			],
+			["one line longer than a message", Str.repeat(500)("x"), 64],
+			[
+				"prose around a long fence",
+				Arr.join(
+					[
+						"intro",
+						"```ts",
+						...Array.from({ length: 30 }, (_, i) => `const v${i} = ${i}`),
+						"```",
+						"outro",
+					],
+					"\n",
+				),
+				80,
+			],
+		] as const) {
+			const chunks = cutMarkdown(markdown, maxChars)
+			expect.soft(chunks.length, String(_name)).toBeGreaterThan(0)
+			for (const chunk of chunks) {
+				expect.soft(chunk.length, String(_name)).toBeLessThanOrEqual(maxChars)
+				expect.soft(countFences(chunk) % 2, String(_name)).toBe(0)
+			}
 		}
 	})
 })

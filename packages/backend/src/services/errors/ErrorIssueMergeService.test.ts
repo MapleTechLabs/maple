@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Clock, Effect, Layer, Schema, Array as Arr } from "effect"
 import { ErrorIssueId, OrgId, UserId } from "@maple/primitives"
 import { ErrorGroupingKeys, ErrorIssueEvents, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueMergeService } from "./ErrorIssueMergeService"
@@ -17,12 +17,10 @@ const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
 
 const ORG = asOrgId("org_error_issue_merge_test")
 const USER = asUserId("user_error_issue_merge_test")
-const createdDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const makeLayer = () => {
-	const database = createTestDb(createdDbs).layer
+	const database = freshDb().layer
 	const actors = ErrorActorsService.layer.pipe(Layer.provide(database))
 	const workflow = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
 		Layer.provide(Layer.mergeAll(database, actors, AuditLogService.layerMemory)),
@@ -93,9 +91,10 @@ const actor = Effect.gen(function* () {
 	return (yield* actors.ensureUserActor(ORG, USER)).id
 })
 
-describe("ErrorIssueMergeService", () => {
-	it.effect("folds duplicates into the kept issue and archives them pointing at it", () =>
-		Effect.gen(function* () {
+it.effect("ErrorIssueMergeService", () =>
+	Effect.gen(function* () {
+		// folds duplicates into the kept issue and archives them pointing at it
+		yield* Effect.gen(function* () {
 			const merges = yield* ErrorIssueMergeService
 			const database = yield* Database
 			const actorId = yield* actor
@@ -142,11 +141,10 @@ describe("ErrorIssueMergeService", () => {
 				Arr.map(events, (event) => event.issueId),
 				[target, first, second],
 			)
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("unmerging pins the issue's hashes so the grouping key never folds them back", () =>
-		Effect.gen(function* () {
+		// unmerging pins the issue's hashes so the grouping key never folds them back
+		yield* Effect.gen(function* () {
 			const merges = yield* ErrorIssueMergeService
 			const database = yield* Database
 			const actorId = yield* actor
@@ -168,11 +166,10 @@ describe("ErrorIssueMergeService", () => {
 			)
 			// "250" came with an earlier merge and stays with the kept issue, so only "200" moved.
 			assert.deepStrictEqual(keys, [{ fingerprintHash: "200", pinned: true }])
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("refuses to detach an issue's own fingerprint or a merged issue's", () =>
-		Effect.gen(function* () {
+		// refuses to detach an issue's own fingerprint or a merged issue's
+		yield* Effect.gen(function* () {
 			const merges = yield* ErrorIssueMergeService
 			const actorId = yield* actor
 			const target = yield* seedIssue("100")
@@ -185,6 +182,6 @@ describe("ErrorIssueMergeService", () => {
 			assert.strictEqual(own._tag, "@maple/http/errors/ErrorValidationError")
 			assert.strictEqual(merged._tag, "@maple/http/errors/ErrorValidationError")
 			assert.include(merged.message, "unmerge")
-		}).pipe(Effect.provide(makeLayer())),
-	)
-})
+		}).pipe(Effect.provide(makeLayer()))
+	}),
+)

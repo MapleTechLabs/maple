@@ -177,70 +177,66 @@ describe("widget editor over a PromQL widget", () => {
 		))
 })
 
-describe("the PromQL autocomplete", () => {
-	it("typing a metric name lists the org's metrics, and Enter writes the highlighted one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* opened()
-					typed(s, "http_", 5)
-					expect(discoveries(s)).toEqual([{ key: "__name__|", label: "__name__" }])
-					discovered(s, "__name__|", ["http_requests_total", "process_cpu_seconds_total"])
-					// The same context asks for nothing new.
-					sent(s, Msg.GotPromqlCaret({ caret: 5, opens: true }))
-					expect(discoveries(s)).toEqual([])
-					const view = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
-					view.expect(text("http_requests_total")).toExist()
-					view.expect(text("process_cpu_seconds_total")).toBeAbsent()
-					sent(s, Msg.PressedPromqlKey({ key: "Enter" }))
-					expect(s.model.promql?.draft.query).toBe("http_requests_total")
-					assert.isNull(s.model.promql?.completion)
-					s.expectHas(FocusCaret)
-					settled(s)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an open suggestion list hides the half-typed query's parse error, which still blocks Apply", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* opened()
-					typed(s, "rate(http_", 10)
-					discovered(s, "__name__|", ["http_requests_total"])
-					paused(s)
-					assert.isNotNull(s.model.promql?.parseError)
-					sent(s, Msg.ClickedApply())
-					expect(names(s)).not.toContain("widgetEditor/SaveDashboardWidget")
-					settled(s)
-					const open = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
-					open.expect(text("http_requests_total")).toExist()
-					open.expect(text("unexpected end of input")).toBeAbsent()
-					sent(s, Msg.PressedPromqlKey({ key: "Escape" }))
-					const closed = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
-					closed.expect(text("unexpected end of input")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a pick stops at a quoted value's unescaped quote and at a subquery's step", () =>
+it("the PromQL autocomplete", async () => {
+	// typing a metric name lists the org's metrics, and Enter writes the highlighted one
+	await expect(
 		run(
 			Effect.gen(function* () {
-				const value = yield* opened()
-				typed(value, 'up{job="ap\\"old"}', 10)
-				discovered(value, 'job|{__name__="up"}', ["api"])
-				sent(value, Msg.PressedPromqlKey({ key: "Enter" }))
-				expect(value.model.promql?.draft.query).toBe('up{job="api"}')
-				settled(value)
-				const duration = yield* opened()
-				typed(duration, "max_over_time(up[5m:1m])", 17)
-				sent(
-					duration,
-					Msg.PressedPromqlKey({ key: "ArrowDown" }),
-					Msg.PressedPromqlKey({ key: "Enter" }),
-				)
-				expect(duration.model.promql?.draft.query).toBe("max_over_time(up[$__interval:1m])")
-				settled(duration)
+				const s = yield* opened()
+				typed(s, "http_", 5)
+				expect(discoveries(s)).toEqual([{ key: "__name__|", label: "__name__" }])
+				discovered(s, "__name__|", ["http_requests_total", "process_cpu_seconds_total"])
+				// The same context asks for nothing new.
+				sent(s, Msg.GotPromqlCaret({ caret: 5, opens: true }))
+				expect(discoveries(s)).toEqual([])
+				const view = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
+				view.expect(text("http_requests_total")).toExist()
+				view.expect(text("process_cpu_seconds_total")).toBeAbsent()
+				sent(s, Msg.PressedPromqlKey({ key: "Enter" }))
+				expect(s.model.promql?.draft.query).toBe("http_requests_total")
+				assert.isNull(s.model.promql?.completion)
+				s.expectHas(FocusCaret)
+				settled(s)
 			}),
-		))
+		),
+	).resolves.toBeUndefined()
+
+	// an open suggestion list hides the half-typed query's parse error, which still blocks Apply
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				typed(s, "rate(http_", 10)
+				discovered(s, "__name__|", ["http_requests_total"])
+				paused(s)
+				assert.isNotNull(s.model.promql?.parseError)
+				sent(s, Msg.ClickedApply())
+				expect(names(s)).not.toContain("widgetEditor/SaveDashboardWidget")
+				settled(s)
+				const open = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
+				open.expect(text("http_requests_total")).toExist()
+				open.expect(text("unexpected end of input")).toBeAbsent()
+				sent(s, Msg.PressedPromqlKey({ key: "Escape" }))
+				const closed = yield* drawnScene(s.model, { board: BOARD, widgetId: "rate" })
+				closed.expect(text("unexpected end of input")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a pick stops at a quoted value's unescaped quote and at a subquery's step
+	await run(
+		Effect.gen(function* () {
+			const value = yield* opened()
+			typed(value, 'up{job="ap\\"old"}', 10)
+			discovered(value, 'job|{__name__="up"}', ["api"])
+			sent(value, Msg.PressedPromqlKey({ key: "Enter" }))
+			expect(value.model.promql?.draft.query).toBe('up{job="api"}')
+			settled(value)
+			const duration = yield* opened()
+			typed(duration, "max_over_time(up[5m:1m])", 17)
+			sent(duration, Msg.PressedPromqlKey({ key: "ArrowDown" }), Msg.PressedPromqlKey({ key: "Enter" }))
+			expect(duration.model.promql?.draft.query).toBe("max_over_time(up[$__interval:1m])")
+			settled(duration)
+		}),
+	)
 })

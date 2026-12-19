@@ -319,35 +319,41 @@ const killWhenHung = <A, E, R>(
 	})
 
 describe("SearchConsoleImportService", () => {
-	it.effect("leaves a property another tick holds, and two concurrent ticks import it once", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			yield* connectSite
-			yield* h.sql("UPDATE search_console_sites SET lease_until = to_timestamp($1 / 1000.0)", [
-				NOW + 10 * 60_000,
-			])
-			const held = yield* poll
-			assert.deepStrictEqual([held.due, h.google.queries.length], [0, 0])
+	it.effect("leaves a property another tick holds, and two concurrent ticks import it once", () =>
+		Effect.gen(function* () {
+			{
+				const h = harness()
+				yield* Effect.gen(function* () {
+					yield* connectSite
+					yield* h.sql("UPDATE search_console_sites SET lease_until = to_timestamp($1 / 1000.0)", [
+						NOW + 10 * 60_000,
+					])
+					const held = yield* poll
+					assert.deepStrictEqual([held.due, h.google.queries.length], [0, 0])
 
-			yield* h.sql("UPDATE search_console_sites SET lease_until = NULL")
-			const ticks = yield* Effect.all([poll, poll], { concurrency: "unbounded" })
-			assert.strictEqual(
-				Arr.reduce(ticks, 0, (sum, tick) => sum + tick.imported),
-				1,
-			)
-			assert.strictEqual(h.google.queries.length, 14 * 3)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("skips properties whose Google grant is revoked", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			yield* connectSite
-			yield* h.sql("UPDATE oauth_connections SET revoked_at = now() WHERE org_id = $1", ["org_a"])
-			const summary = yield* poll
-			assert.deepStrictEqual([summary.due, h.google.queries.length, h.writes.length], [0, 0, 0])
-		}).pipe(Effect.provide(h.layer))
-	})
+					yield* h.sql("UPDATE search_console_sites SET lease_until = NULL")
+					const ticks = yield* Effect.all([poll, poll], { concurrency: "unbounded" })
+					assert.strictEqual(
+						Arr.reduce(ticks, 0, (sum, tick) => sum + tick.imported),
+						1,
+					)
+					assert.strictEqual(h.google.queries.length, 14 * 3)
+				}).pipe(Effect.provide(h.layer))
+			}
+			{
+				// skips properties whose Google grant is revoked
+				const h = harness()
+				yield* Effect.gen(function* () {
+					yield* connectSite
+					yield* h.sql("UPDATE oauth_connections SET revoked_at = now() WHERE org_id = $1", [
+						"org_a",
+					])
+					const summary = yield* poll
+					assert.deepStrictEqual([summary.due, h.google.queries.length, h.writes.length], [0, 0, 0])
+				}).pipe(Effect.provide(h.layer))
+			}
+		}),
+	)
 
 	it.effect("holds a property out of the next tick when Google's quota is spent", () => {
 		const h = harness({ failStatus: 429 })
@@ -368,76 +374,82 @@ describe("SearchConsoleImportService", () => {
 
 const importOrg = (orgId: OrgId) => SearchConsoleImportService.use((service) => service.importOrg(orgId))
 
-describe("SearchConsoleImportService.importOrg", () => {
-	it.effect("imports only that org's properties", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			yield* connectSite
-			// org_b's property under its own grant, due as much as org_a's.
-			yield* h.sql(
-				"CREATE TEMP TABLE grant_b AS SELECT * FROM oauth_connections WHERE org_id = 'org_a'",
-			)
-			yield* h.sql("UPDATE grant_b SET id = 'grant-b', org_id = 'org_b'")
-			yield* h.sql("INSERT INTO oauth_connections SELECT * FROM grant_b")
-			yield* h.sql(
-				`INSERT INTO search_console_sites (id, org_id, oauth_connection_id, site_url, permission_level, created_at, updated_at)
+it.effect("SearchConsoleImportService.importOrg", () =>
+	Effect.gen(function* () {
+		{
+			// imports only that org's properties
+			const h = harness()
+			yield* Effect.gen(function* () {
+				yield* connectSite
+				// org_b's property under its own grant, due as much as org_a's.
+				yield* h.sql(
+					"CREATE TEMP TABLE grant_b AS SELECT * FROM oauth_connections WHERE org_id = 'org_a'",
+				)
+				yield* h.sql("UPDATE grant_b SET id = 'grant-b', org_id = 'org_b'")
+				yield* h.sql("INSERT INTO oauth_connections SELECT * FROM grant_b")
+				yield* h.sql(
+					`INSERT INTO search_console_sites (id, org_id, oauth_connection_id, site_url, permission_level, created_at, updated_at)
 				 SELECT '0190f2b3-0000-7000-8000-00000000000b', 'org_b', c.id, 'sc-domain:other.dev', 'siteOwner', now(), now()
 				   FROM oauth_connections c WHERE c.org_id = 'org_b'`,
-			)
-			const summary = yield* importOrg(orgA)
-			assert.deepStrictEqual([summary.connected, summary.due, summary.imported], [true, 1, 1])
-			assert.deepStrictEqual(Arr.dedupe(h.google.querySites), [SITE])
-			assert.strictEqual((yield* h.siteState)?.watermark, "2026-11-08")
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("a prime cut off part-way leaves the cron's backoff as it was and keeps its days", () => {
-		const h = harness({ hangDaysOnce: ["2026-10-28"] })
-		return Effect.gen(function* () {
-			yield* connectSite
-			yield* h.sql(
-				"UPDATE search_console_sites SET next_attempt_at = to_timestamp($1 / 1000.0), consecutive_failures = 2",
-				[NOW + 60 * 60_000],
-			)
-			yield* killWhenHung(h.google, importOrg(orgA))
-			assert.deepStrictEqual(yield* h.backoffOf, { failures: 2, next: String(NOW + 60 * 60_000) })
-			const state = yield* h.siteState
-			assert.deepStrictEqual(
-				[state?.watermark, state?.lease],
-				["2026-10-27", String(NOW + 15 * 60_000)],
-			)
-			// Its lease still holds the property, so a tick cannot import it twice.
-			yield* h.sql("UPDATE search_console_sites SET next_attempt_at = NULL")
-			assert.strictEqual((yield* poll).due, 0)
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("a failed prime records the error but leaves the cron's backoff as it was", () => {
-		const h = harness({ failStatus: 500 })
-		return Effect.gen(function* () {
-			yield* connectSite
-			yield* h.sql(
-				"UPDATE search_console_sites SET next_attempt_at = to_timestamp($1 / 1000.0), consecutive_failures = 2",
-				[NOW + 60 * 60_000],
-			)
-			const summary = yield* importOrg(orgA)
-			assert.strictEqual(summary.failures, 1)
-			assert.deepStrictEqual(yield* h.backoffOf, { failures: 2, next: String(NOW + 60 * 60_000) })
-			const state = yield* h.siteState
-			assert.deepStrictEqual([state?.error, state?.lease], ["Search Console returned 500", null])
-		}).pipe(Effect.provide(h.layer))
-	})
-
-	it.effect("reports an org without a live grant as not connected", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			yield* connectSite
-			yield* h.sql("UPDATE oauth_connections SET revoked_at = now() WHERE org_id = $1", ["org_a"])
-			const summary = yield* importOrg(orgA)
-			assert.deepStrictEqual([summary.connected, summary.due, h.google.queries.length], [false, 0, 0])
-		}).pipe(Effect.provide(h.layer))
-	})
-})
+				)
+				const summary = yield* importOrg(orgA)
+				assert.deepStrictEqual([summary.connected, summary.due, summary.imported], [true, 1, 1])
+				assert.deepStrictEqual(Arr.dedupe(h.google.querySites), [SITE])
+				assert.strictEqual((yield* h.siteState)?.watermark, "2026-11-08")
+			}).pipe(Effect.provide(h.layer))
+		}
+		{
+			// a prime cut off part-way leaves the cron's backoff as it was and keeps its days
+			const h = harness({ hangDaysOnce: ["2026-10-28"] })
+			yield* Effect.gen(function* () {
+				yield* connectSite
+				yield* h.sql(
+					"UPDATE search_console_sites SET next_attempt_at = to_timestamp($1 / 1000.0), consecutive_failures = 2",
+					[NOW + 60 * 60_000],
+				)
+				yield* killWhenHung(h.google, importOrg(orgA))
+				assert.deepStrictEqual(yield* h.backoffOf, { failures: 2, next: String(NOW + 60 * 60_000) })
+				const state = yield* h.siteState
+				assert.deepStrictEqual(
+					[state?.watermark, state?.lease],
+					["2026-10-27", String(NOW + 15 * 60_000)],
+				)
+				// Its lease still holds the property, so a tick cannot import it twice.
+				yield* h.sql("UPDATE search_console_sites SET next_attempt_at = NULL")
+				assert.strictEqual((yield* poll).due, 0)
+			}).pipe(Effect.provide(h.layer))
+		}
+		{
+			// a failed prime records the error but leaves the cron's backoff as it was
+			const h = harness({ failStatus: 500 })
+			yield* Effect.gen(function* () {
+				yield* connectSite
+				yield* h.sql(
+					"UPDATE search_console_sites SET next_attempt_at = to_timestamp($1 / 1000.0), consecutive_failures = 2",
+					[NOW + 60 * 60_000],
+				)
+				const summary = yield* importOrg(orgA)
+				assert.strictEqual(summary.failures, 1)
+				assert.deepStrictEqual(yield* h.backoffOf, { failures: 2, next: String(NOW + 60 * 60_000) })
+				const state = yield* h.siteState
+				assert.deepStrictEqual([state?.error, state?.lease], ["Search Console returned 500", null])
+			}).pipe(Effect.provide(h.layer))
+		}
+		{
+			// reports an org without a live grant as not connected
+			const h = harness()
+			yield* Effect.gen(function* () {
+				yield* connectSite
+				yield* h.sql("UPDATE oauth_connections SET revoked_at = now() WHERE org_id = $1", ["org_a"])
+				const summary = yield* importOrg(orgA)
+				assert.deepStrictEqual(
+					[summary.connected, summary.due, h.google.queries.length],
+					[false, 0, 0],
+				)
+			}).pipe(Effect.provide(h.layer))
+		}
+	}),
+)
 
 describe("planImport", () => {
 	it("restarts a head left far behind at Google's 16-month floor", () => {

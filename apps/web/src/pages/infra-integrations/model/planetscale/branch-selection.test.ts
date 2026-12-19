@@ -32,34 +32,30 @@ const candidate = (over: Partial<BranchCandidate> & { name: string }): BranchCan
 	...over,
 })
 
-describe("matchesGlob", () => {
-	it("anchors the pattern", () => {
-		expect(matchesGlob("pr-*", "pr-246")).toBe(true)
-		expect(matchesGlob("pr-*", "not-pr-246")).toBe(false)
-		expect(matchesGlob("main", "main")).toBe(true)
-		expect(matchesGlob("main", "maintenance")).toBe(false)
-	})
+it("matchesGlob", () => {
+	// anchors the pattern
+	expect.soft(matchesGlob("pr-*", "pr-246")).toBe(true)
+	expect.soft(matchesGlob("pr-*", "not-pr-246")).toBe(false)
+	expect.soft(matchesGlob("main", "main")).toBe(true)
+	expect.soft(matchesGlob("main", "maintenance")).toBe(false)
 
-	it("treats regex metacharacters as literals", () => {
-		expect(matchesGlob("v1.0", "v1.0")).toBe(true)
-		expect(matchesGlob("v1.0", "v1x0")).toBe(false)
-	})
+	// treats regex metacharacters as literals
+	expect.soft(matchesGlob("v1.0", "v1.0")).toBe(true)
+	expect.soft(matchesGlob("v1.0", "v1x0")).toBe(false)
 
 	// `?` is a single-character wildcard on the scraper side. The client used to
 	// escape it as a literal, so a `pr-?` filter collected different branches
 	// than the preview showed. Both now share @maple/domain/glob.
-	it("treats `?` as a one-character wildcard, matching the scraper", () => {
-		expect(matchesGlob("pr-?", "pr-1")).toBe(true)
-		expect(matchesGlob("pr-?", "pr-12")).toBe(false)
-		expect(matchesGlob("pr-?", "pr-")).toBe(false)
-		expect(matchesGlob("main?", "main?")).toBe(true)
-		expect(matchesGlob("main?", "mainx")).toBe(true)
-	})
+	// treats `?` as a one-character wildcard, matching the scraper
+	expect.soft(matchesGlob("pr-?", "pr-1")).toBe(true)
+	expect.soft(matchesGlob("pr-?", "pr-12")).toBe(false)
+	expect.soft(matchesGlob("pr-?", "pr-")).toBe(false)
+	expect.soft(matchesGlob("main?", "main?")).toBe(true)
+	expect.soft(matchesGlob("main?", "mainx")).toBe(true)
 
-	it("matches nothing for an empty pattern", () => {
-		expect(matchesGlob("", "main")).toBe(false)
-		expect(matchesGlob("", "")).toBe(false)
-	})
+	// matches nothing for an empty pattern
+	expect.soft(matchesGlob("", "main")).toBe(false)
+	expect.soft(matchesGlob("", "")).toBe(false)
 })
 
 describe("isExcluded", () => {

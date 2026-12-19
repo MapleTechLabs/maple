@@ -133,37 +133,37 @@ describe("listMetricsWithTemporality", () => {
 
 	it.effect("names each row's temporalities from the catalog's mask, and none for a mask of 0", () =>
 		Effect.gen(function* () {
-			const sql: Array<string> = []
-			const rows = yield* list(
-				[catalogRow(2, 0), catalogRow(3, 0), catalogRow(1, 1), catalogRow(0, 1)],
-				sql,
-			)
-			assert.deepStrictEqual(
-				Arr.map(rows, (row) => row.temporalities),
-				[["cumulative"], ["delta", "cumulative"], ["delta"], []],
-			)
-			assert.strictEqual(rows[0]?.metricName, "jobs.processed")
-			// One catalog read, with the caller's filters: a list reads no raw points.
-			assert.strictEqual(sql.length, 1)
-			assert.include(sql[0], "groupBitOr(Temporalities)")
-			assert.include(sql[0], "ILIKE '%jobs%'")
-			assert.include(sql[0], "LIMIT 25")
-		}),
-	)
-
-	it.effect("lists the metrics without a temporality on a cluster whose catalog has no such column", () =>
-		Effect.gen(function* () {
-			const sql: Array<string> = []
-			const rows = yield* list("missing column", sql)
-			assert.deepStrictEqual(
-				Arr.map(rows, (row) => [row.metricName, row.temporalities]),
-				[["jobs.processed", []]],
-			)
-			// The read without the column ran second, with the same filters.
-			assert.strictEqual(sql.length, 2)
-			assert.include(sql[0], "Temporalities")
-			assert.notInclude(sql[1], "Temporalities")
-			assert.include(sql[1], "ILIKE '%jobs%'")
+			{
+				const sql: Array<string> = []
+				const rows = yield* list(
+					[catalogRow(2, 0), catalogRow(3, 0), catalogRow(1, 1), catalogRow(0, 1)],
+					sql,
+				)
+				assert.deepStrictEqual(
+					Arr.map(rows, (row) => row.temporalities),
+					[["cumulative"], ["delta", "cumulative"], ["delta"], []],
+				)
+				assert.strictEqual(rows[0]?.metricName, "jobs.processed")
+				// One catalog read, with the caller's filters: a list reads no raw points.
+				assert.strictEqual(sql.length, 1)
+				assert.include(sql[0], "groupBitOr(Temporalities)")
+				assert.include(sql[0], "ILIKE '%jobs%'")
+				assert.include(sql[0], "LIMIT 25")
+			}
+			{
+				// lists the metrics without a temporality on a cluster whose catalog has no such column
+				const sql: Array<string> = []
+				const rows = yield* list("missing column", sql)
+				assert.deepStrictEqual(
+					Arr.map(rows, (row) => [row.metricName, row.temporalities]),
+					[["jobs.processed", []]],
+				)
+				// The read without the column ran second, with the same filters.
+				assert.strictEqual(sql.length, 2)
+				assert.include(sql[0], "Temporalities")
+				assert.notInclude(sql[1], "Temporalities")
+				assert.include(sql[1], "ILIKE '%jobs%'")
+			}
 		}),
 	)
 })

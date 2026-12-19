@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Exit, Layer, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import {
@@ -17,7 +17,7 @@ import { destinationTestKey, sealTestDestination } from "./alert-destination-tes
 import { OrgProductService, type OrgLinks } from "@maple/backend/services/org/OrgProductService"
 import { requestBodyText } from "@maple/backend/services/warehouse/warehouse-driver-test-support"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertDestinationDelivery, type DeliverableDestination } from "./AlertDestinationDelivery"
 import { makeAlertNotificationPayload } from "./AlertNotificationPayload"
 import { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
@@ -25,8 +25,7 @@ import { ChatAlertPoster } from "./ChatAlertPoster"
 import type { WithinLease } from "./delivery/Transport"
 import { LinearIssueTracker } from "./LinearIssueTracker"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const asOrgId = Schema.decodeSync(OrgId)
 const asDestinationId = Schema.decodeSync(AlertDestinationId)
@@ -176,7 +175,7 @@ describe("makeAlertNotificationPayload", () => {
 
 describe("AlertDestinationDelivery service", () => {
 	it.effect("hydrates destinations and maps public config, decryption, and secret config failures", () => {
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		const layer = AlertDestinationDelivery.layer.pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(EmailSender.none),
@@ -221,7 +220,7 @@ describe("AlertDestinationDelivery service", () => {
 	it.effect(
 		"rebases links, preserves chatUrl differences between rule deliveries and notifications, and applies branding",
 		() => {
-			const testDb = createTestDb(createdDbs)
+			const testDb = freshDb()
 			const bodies: Array<string> = []
 			const receiver: typeof fetch = async (_input, init) => {
 				bodies.push(requestBodyText(init?.body))
@@ -332,7 +331,7 @@ describe("AlertDestinationDelivery service", () => {
 	)
 
 	it.live("honors AlertRuntime overrides from both layer context and withRuntime", () => {
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		const slowFetch: typeof fetch = (_input, init) =>
 			new Promise((_resolve, reject) => {
 				init?.signal?.addEventListener("abort", () => {
@@ -413,7 +412,7 @@ describe("AlertDestinationDelivery service", () => {
 	})
 
 	it.effect("brands and rebases digest emails and runs each member send withinLease", () => {
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		const sentEmails: Array<{
 			readonly to: string
 			readonly subject: string

@@ -131,71 +131,73 @@ const byReference = (decision: "approve" | "deny") => ({
 
 describe("POST /internal/chat/apply", () => {
 	it("settles the proposal by reference, as the caller, and answers with what was recorded", async () => {
-		const harness = makeHarness({})
-		try {
-			const response = await harness.apply(byReference("approve"))
+		{
+			const harness = makeHarness({})
+			try {
+				const response = await harness.apply(byReference("approve"))
 
-			expect(response).toEqual({
-				status: 200,
-				body: { content: "Approved in Maple.\nAlert rule deleted." },
-			})
-			expect(harness.settlements).toEqual([
-				{
-					sessionId: SESSION_ID,
-					toolCallId: "call_9",
-					decision: "approve",
-					approver: { kind: "app" },
-					// The caller's own tenant and permissions: the change runs as them, nothing granted here.
-					tenant: {
-						orgId: TENANT.orgId,
-						userId: TENANT.userId,
-						roles: ["org:member"],
-						permissions: TENANT.permissions,
-						authMode: "clerk",
+				expect(response).toEqual({
+					status: 200,
+					body: { content: "Approved in Maple.\nAlert rule deleted." },
+				})
+				expect(harness.settlements).toEqual([
+					{
+						sessionId: SESSION_ID,
+						toolCallId: "call_9",
+						decision: "approve",
+						approver: { kind: "app" },
+						// The caller's own tenant and permissions: the change runs as them, nothing granted here.
+						tenant: {
+							orgId: TENANT.orgId,
+							userId: TENANT.userId,
+							roles: ["org:member"],
+							permissions: TENANT.permissions,
+							authMode: "clerk",
+						},
 					},
-				},
-			])
-		} finally {
-			await harness.dispose()
+				])
+			} finally {
+				await harness.dispose()
+			}
 		}
-	})
+		{
+			// refuses a decision from someone who may not act through Maple AI, without settling it
+			const analyst = new CurrentTenant.TenantSchema({
+				...TENANT,
+				roles: ["org:analyst" as CurrentTenant.TenantSchema["roles"][number]],
+				permissions: Policy.grantsOf(["org:analyst"]),
+			})
+			const harness = makeHarness({ tenant: analyst })
+			try {
+				const approved = await harness.apply(byReference("approve"))
+				const denied = await harness.apply(byReference("deny"))
 
-	it("refuses a decision from someone who may not act through Maple AI, without settling it", async () => {
-		const analyst = new CurrentTenant.TenantSchema({
-			...TENANT,
-			roles: ["org:analyst" as CurrentTenant.TenantSchema["roles"][number]],
-			permissions: Policy.grantsOf(["org:analyst"]),
-		})
-		const harness = makeHarness({ tenant: analyst })
-		try {
-			const approved = await harness.apply(byReference("approve"))
-			const denied = await harness.apply(byReference("deny"))
-
-			expect([approved.status, denied.status]).toEqual([403, 403])
-			expect(JSON.stringify(approved.body)).toContain(Policy.denialFor("ai:act").message)
-			expect(harness.settlements).toEqual([])
-		} finally {
-			await harness.dispose()
+				expect([approved.status, denied.status]).toEqual([403, 403])
+				expect(JSON.stringify(approved.body)).toContain(Policy.denialFor("ai:act").message)
+				expect(harness.settlements).toEqual([])
+			} finally {
+				await harness.dispose()
+			}
 		}
-	})
+		{
+			// lets an analyst decide a dashboard change, which needs dashboards:edit
+			const analyst = new CurrentTenant.TenantSchema({
+				...TENANT,
+				roles: ["org:analyst" as CurrentTenant.TenantSchema["roles"][number]],
+				permissions: Policy.grantsOf(["org:analyst"]),
+			})
+			const harness = makeHarness({
+				tenant: analyst,
+				history: recorded({ output: "Approved in Maple.\nDashboard created." }, "create_dashboard"),
+			})
+			try {
+				const response = await harness.apply(byReference("approve"))
 
-	it("lets an analyst decide a dashboard change, which needs dashboards:edit", async () => {
-		const analyst = new CurrentTenant.TenantSchema({
-			...TENANT,
-			roles: ["org:analyst" as CurrentTenant.TenantSchema["roles"][number]],
-			permissions: Policy.grantsOf(["org:analyst"]),
-		})
-		const harness = makeHarness({
-			tenant: analyst,
-			history: recorded({ output: "Approved in Maple.\nDashboard created." }, "create_dashboard"),
-		})
-		try {
-			const response = await harness.apply(byReference("approve"))
-
-			expect(response.status).toBe(200)
-			expect(Arr.map(harness.settlements, (settlement) => settlement.decision)).toEqual(["approve"])
-		} finally {
-			await harness.dispose()
+				expect(response.status).toBe(200)
+				expect(Arr.map(harness.settlements, (settlement) => settlement.decision)).toEqual(["approve"])
+			} finally {
+				await harness.dispose()
+			}
 		}
 	})
 
@@ -225,29 +227,34 @@ describe("POST /internal/chat/apply", () => {
 	})
 
 	it("answers 404 for another org's conversation without reaching it", async () => {
-		const harness = makeHarness({})
-		try {
-			const response = await harness.apply({ ...byReference("approve"), sessionId: "org_other:inv-1" })
+		{
+			const harness = makeHarness({})
+			try {
+				const response = await harness.apply({
+					...byReference("approve"),
+					sessionId: "org_other:inv-1",
+				})
 
-			expect(response.status).toBe(404)
-			expect(harness.settlements).toEqual([])
-		} finally {
-			await harness.dispose()
+				expect(response.status).toBe(404)
+				expect(harness.settlements).toEqual([])
+			} finally {
+				await harness.dispose()
+			}
 		}
-	})
+		{
+			// answers 404 for a connector thread of the caller's own org without reaching it
+			const harness = makeHarness({})
+			try {
+				const response = await harness.apply({
+					...byReference("approve"),
+					sessionId: `${TENANT.orgId}:bot-slack-C1`,
+				})
 
-	it("answers 404 for a connector thread of the caller's own org without reaching it", async () => {
-		const harness = makeHarness({})
-		try {
-			const response = await harness.apply({
-				...byReference("approve"),
-				sessionId: `${TENANT.orgId}:bot-slack-C1`,
-			})
-
-			expect(response.status).toBe(404)
-			expect(harness.settlements).toEqual([])
-		} finally {
-			await harness.dispose()
+				expect(response.status).toBe(404)
+				expect(harness.settlements).toEqual([])
+			} finally {
+				await harness.dispose()
+			}
 		}
 	})
 })

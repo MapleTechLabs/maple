@@ -92,28 +92,30 @@ describe("makeTextSanitizer", () => {
 	}
 
 	it("drops a tool call written as text and names the tag once", () => {
-		const call = "<tool_call>search_errors<arg_key>service</arg_key></tool_call>"
-		const { text, leaked } = stripped(["Errors are up.", Str.slice(0, 9)(call), Str.slice(9)(call)])
+		{
+			const call = "<tool_call>search_errors<arg_key>service</arg_key></tool_call>"
+			const { text, leaked } = stripped(["Errors are up.", Str.slice(0, 9)(call), Str.slice(9)(call)])
 
-		assert.equal(text, "Errors are up.")
-		assert.equal(leaked, "<tool_call>")
-	})
+			assert.equal(text, "Errors are up.")
+			assert.equal(leaked, "<tool_call>")
+		}
+		{
+			// takes the rest of the turn with a block the model never closes
+			const { text, leaked } = stripped(["The answer. <tool_call>search", "_errors<arg_key>svc"])
 
-	it("takes the rest of the turn with a block the model never closes", () => {
-		const { text, leaked } = stripped(["The answer. <tool_call>search", "_errors<arg_key>svc"])
+			assert.equal(text, "The answer. ")
+			assert.equal(leaked, "<tool_call>")
+		}
 
-		assert.equal(text, "The answer. ")
-		assert.equal(leaked, "<tool_call>")
-	})
-
-	it("reports nothing for a turn that only ever wrote prose", () => {
+		// reports nothing for a turn that only ever wrote prose
 		assert.equal(stripped(["1 < 2 and 2 > 1"]).leaked, undefined)
-	})
 
-	it("keeps a tag the model quoted, rather than eating the reply that explains it", () => {
-		const { text, leaked } = stripped(["I never write `<tool", "_call>` in a reply. Here is why."])
+		{
+			// keeps a tag the model quoted, rather than eating the reply that explains it
+			const { text, leaked } = stripped(["I never write `<tool", "_call>` in a reply. Here is why."])
 
-		assert.equal(text, "I never write `<tool_call>` in a reply. Here is why.")
-		assert.equal(leaked, undefined)
+			assert.equal(text, "I never write `<tool_call>` in a reply. Here is why.")
+			assert.equal(leaked, undefined)
+		}
 	})
 })

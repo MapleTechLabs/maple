@@ -13,10 +13,10 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { applyEscalationPlan, planEscalationWork, selectEscalationWork } from "./alert-escalation-runs"
@@ -38,8 +38,7 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 
 const decodeChainId = Schema.decodeUnknownSync(EscalationChainId)
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const errorRateRows = (errorRate: number): ReadonlyArray<Record<string, unknown>> => [
 	tracesRow({
@@ -212,7 +211,7 @@ const silenceCheckout = (orgId: OrgId, userId: UserId, minutes = 60) =>
 
 describe("escalation chains", () => {
 	it.effect("pages the next step after the wait, once, and ends after the last step", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -237,7 +236,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("repeats the whole chain repeatCount more times", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -256,7 +255,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("stops at an acknowledgement and picks up where it was after an unacknowledge", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -277,7 +276,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("ends without paging once the incident resolves mid-wait", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -294,7 +293,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("reads only runs with a decision to make, so standing acks cannot crowd out a due step", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -351,7 +350,7 @@ describe("escalation chains", () => {
 		["critical", "warning"],
 	] as const) {
 		it.effect(`uses the refreshed ${after} payload when a worker selected the step at ${before}`, () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const state = { tracesAggregateRows: errorRateRows(before === "warning" ? 10 : 30) }
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
@@ -393,7 +392,7 @@ describe("escalation chains", () => {
 	it.effect(
 		"keeps the inherited chain running when an incident that opened critical drops to warning",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const state = { tracesAggregateRows: errorRateRows(30) }
 			const requests: Array<string> = []
 			return Effect.gen(function* () {
@@ -418,7 +417,7 @@ describe("escalation chains", () => {
 	)
 
 	it.effect("stops the critical tier's chain when the incident drops back to warning", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(30) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -459,7 +458,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("holds a step that falls due under a silence, and sends it once the silence ends", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -485,7 +484,7 @@ describe("escalation chains", () => {
 	it.effect(
 		"starts the chain of an incident that opens under a silence, paging step 1 once it ends",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const state = { tracesAggregateRows: errorRateRows(10) }
 			const requests: Array<string> = []
 			return Effect.gen(function* () {
@@ -510,7 +509,7 @@ describe("escalation chains", () => {
 	)
 
 	it.effect("restarts on the critical tier's own chain when a warning incident escalates", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -558,7 +557,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("refuses a rule naming an unknown chain, and deleting a chain or destination in use", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {

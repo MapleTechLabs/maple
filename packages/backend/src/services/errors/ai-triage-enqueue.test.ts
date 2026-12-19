@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { ErrorIssueId, type IncidentTriageRequest, IncidentTriageVerdict, OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -7,14 +7,12 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { type MaybeEnqueueTriageInput, maybeEnqueueTriage as enqueueTriage } from "./ai-triage-enqueue"
 import { InvestigationStarter } from "./InvestigationStarter"
 import { IncidentClassifier } from "./IncidentClassifier"
 
-const createdDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -33,7 +31,7 @@ const testConfig = () =>
 	)
 
 const makeLayer = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	return testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
 }
 
@@ -214,183 +212,186 @@ const fakeClassifier = (answers: ReadonlyArray<IncidentTriageVerdict | null>) =>
 describe("maybeEnqueueTriage", () => {
 	it.effect("does nothing when the org has not opted in", () =>
 		Effect.gen(function* () {
-			const chat = fakeChatSession()
-			const result = yield* maybeEnqueueTriage(baseInput("incident-1", chat.chatSessions))
-			assert.deepStrictEqual(result, { enqueued: false, reason: "disabled" })
-			assert.lengthOf(chat.turns, 0)
-		}).pipe(Effect.provide(makeLayer())),
-	)
+			yield* Effect.gen(function* () {
+				const chat = fakeChatSession()
+				const result = yield* maybeEnqueueTriage(baseInput("incident-1", chat.chatSessions))
+				assert.deepStrictEqual(result, { enqueued: false, reason: "disabled" })
+				assert.lengthOf(chat.turns, 0)
+			}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("holds the daily cap when one org's starts run concurrently", () =>
-		Effect.gen(function* () {
-			yield* enableSettings
-			const chat = fakeChatSession()
-			// A classifier that yields, so every start has read the quota before any inserts.
-			const slowClassifier = Layer.succeed(IncidentClassifier, {
-				classify: () => Effect.yieldNow.pipe(Effect.repeat({ times: 5 }), Effect.as(null)),
-			})
-			// Every statement yields first, as a network round trip would, so the
-			// starts interleave between their quota read and their insert.
-			const database = yield* Database
-			const roundTrips = Layer.succeed(Database, {
-				...database,
-				execute: (run) =>
-					Effect.andThen(Effect.yieldNow.pipe(Effect.repeat({ times: 3 })), database.execute(run)),
-			})
-			const results = yield* Effect.forEach(
-				["incident-1", "incident-2", "incident-3", "incident-4", "incident-5"],
-				(id) =>
-					maybeEnqueueTriage(baseInput(id, chat.chatSessions)).pipe(
-						Effect.provide(Layer.merge(slowClassifier, roundTrips)),
+			// holds the daily cap when one org's starts run concurrently
+			yield* Effect.gen(function* () {
+				yield* enableSettings
+				const chat = fakeChatSession()
+				// A classifier that yields, so every start has read the quota before any inserts.
+				const slowClassifier = Layer.succeed(IncidentClassifier, {
+					classify: () => Effect.yieldNow.pipe(Effect.repeat({ times: 5 }), Effect.as(null)),
+				})
+				// Every statement yields first, as a network round trip would, so the
+				// starts interleave between their quota read and their insert.
+				const database = yield* Database
+				const roundTrips = Layer.succeed(Database, {
+					...database,
+					execute: (run) =>
+						Effect.andThen(
+							Effect.yieldNow.pipe(Effect.repeat({ times: 3 })),
+							database.execute(run),
+						),
+				})
+				const results = yield* Effect.forEach(
+					["incident-1", "incident-2", "incident-3", "incident-4", "incident-5"],
+					(id) =>
+						maybeEnqueueTriage(baseInput(id, chat.chatSessions)).pipe(
+							Effect.provide(Layer.merge(slowClassifier, roundTrips)),
+						),
+					{ concurrency: "unbounded" },
+				)
+
+				assert.strictEqual(Arr.filter(results, (result) => result.enqueued).length, 2)
+				assert.strictEqual(Arr.filter(results, (result) => result.reason === "daily_cap").length, 3)
+				assert.lengthOf(chat.turns, 2)
+			}).pipe(Effect.provide(makeLayer()))
+
+			// force bypasses the enabled flag but still requires a binding
+			yield* Effect.gen(function* () {
+				const chat = fakeChatSession()
+				// No settings row at all: an org that has never touched these settings
+				// still gets the full investigation, because how one runs is not a setting.
+				const result = yield* maybeEnqueueTriage({
+					...baseInput("incident-1", chat.chatSessions),
+					force: true,
+				})
+				assert.isTrue(result.enqueued)
+				assert.lengthOf(chat.turns, 1)
+			}).pipe(Effect.provide(makeLayer()))
+
+			// does not re-diagnose an issue diagnosed this week, until it regresses
+			yield* Effect.gen(function* () {
+				yield* enableAutomation
+				const chat = fakeChatSession()
+				const database = yield* Database
+				const nowMs = yield* Clock.currentTimeMillis
+				const issueId = asIssueId("00000000-0000-4000-8000-000000000002")
+				yield* seedIssue(issueId)
+
+				const first = yield* maybeEnqueueTriage(issueInput("incident-1", issueId, chat.chatSessions))
+				assert.isTrue(first.enqueued)
+				const firstId = first.investigationId
+				assert.isDefined(firstId)
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(Investigations)
+							.set({ status: "diagnosed", diagnosedAt: nowMs, updatedAt: nowMs })
+							.where(($) => [$.orgId.eq(ORG)]),
 					),
-				{ concurrency: "unbounded" },
-			)
+				)
 
-			assert.strictEqual(Arr.filter(results, (result) => result.enqueued).length, 2)
-			assert.strictEqual(Arr.filter(results, (result) => result.reason === "daily_cap").length, 3)
-			assert.lengthOf(chat.turns, 2)
-		}).pipe(Effect.provide(makeLayer())),
-	)
+				// The next incident under the same issue, half an hour later on the same
+				// retry cadence: the diagnosis on file still answers for it.
+				const second = yield* maybeEnqueueTriage(issueInput("incident-2", issueId, chat.chatSessions))
+				assert.deepStrictEqual(second, {
+					enqueued: false,
+					reason: "recently_diagnosed",
+					priorInvestigationId: firstId,
+				})
 
-	it.effect("force bypasses the enabled flag but still requires a binding", () =>
-		Effect.gen(function* () {
-			const chat = fakeChatSession()
-			// No settings row at all: an org that has never touched these settings
-			// still gets the full investigation, because how one runs is not a setting.
-			const result = yield* maybeEnqueueTriage({
-				...baseInput("incident-1", chat.chatSessions),
-				force: true,
-			})
-			assert.isTrue(result.enqueued)
-			assert.lengthOf(chat.turns, 1)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("does not re-diagnose an issue diagnosed this week, until it regresses", () =>
-		Effect.gen(function* () {
-			yield* enableAutomation
-			const chat = fakeChatSession()
-			const database = yield* Database
-			const nowMs = yield* Clock.currentTimeMillis
-			const issueId = asIssueId("00000000-0000-4000-8000-000000000002")
-			yield* seedIssue(issueId)
-
-			const first = yield* maybeEnqueueTriage(issueInput("incident-1", issueId, chat.chatSessions))
-			assert.isTrue(first.enqueued)
-			const firstId = first.investigationId
-			assert.isDefined(firstId)
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(Investigations)
-						.set({ status: "diagnosed", diagnosedAt: nowMs, updatedAt: nowMs })
-						.where(($) => [$.orgId.eq(ORG)]),
-				),
-			)
-
-			// The next incident under the same issue, half an hour later on the same
-			// retry cadence: the diagnosis on file still answers for it.
-			const second = yield* maybeEnqueueTriage(issueInput("incident-2", issueId, chat.chatSessions))
-			assert.deepStrictEqual(second, {
-				enqueued: false,
-				reason: "recently_diagnosed",
-				priorInvestigationId: firstId,
-			})
-
-			// A regression is the one thing that makes that diagnosis stale on purpose.
-			const regressed = yield* maybeEnqueueTriage(
-				issueInput("incident-3", issueId, chat.chatSessions, { reason: "regression" }),
-			)
-			assert.isTrue(regressed.enqueued)
-			assert.lengthOf(chat.turns, 2)
-		}).pipe(Effect.provide(makeLayer())),
+				// A regression is the one thing that makes that diagnosis stale on purpose.
+				const regressed = yield* maybeEnqueueTriage(
+					issueInput("incident-3", issueId, chat.chatSessions, { reason: "regression" }),
+				)
+				assert.isTrue(regressed.enqueued)
+				assert.lengthOf(chat.turns, 2)
+			}).pipe(Effect.provide(makeLayer()))
+		}),
 	)
 
 	it.effect("skips confident noise, labels the untriaged issue, and starts nothing", () =>
 		Effect.gen(function* () {
-			yield* enableAutomation
-			const chat = fakeChatSession()
-			const classifier = fakeClassifier([noiseVerdict()])
-			const database = yield* Database
-			const issueId = asIssueId("00000000-0000-4000-8000-000000000003")
-			yield* seedIssue(issueId)
+			yield* Effect.gen(function* () {
+				yield* enableAutomation
+				const chat = fakeChatSession()
+				const classifier = fakeClassifier([noiseVerdict()])
+				const database = yield* Database
+				const issueId = asIssueId("00000000-0000-4000-8000-000000000003")
+				yield* seedIssue(issueId)
 
-			const result = yield* maybeEnqueueTriage(
-				issueInput("incident-1", issueId, chat.chatSessions, {
+				const result = yield* maybeEnqueueTriage(
+					issueInput("incident-1", issueId, chat.chatSessions, {
+						exceptionMessage: "maple is already running (PID 1)",
+						occurrenceCount: 1_661_421,
+					}),
+				).pipe(Effect.provide(classifier.layer))
+				assert.deepStrictEqual(result, { enqueued: false, reason: "noise" })
+				assert.lengthOf(chat.turns, 0)
+
+				// The classifier was shown what the snapshot knows, reason included.
+				assert.lengthOf(classifier.requests, 1)
+				assert.deepInclude(classifier.requests[0], {
+					serviceName: "maple-cli",
+					reason: "first_seen",
 					exceptionMessage: "maple is already running (PID 1)",
 					occurrenceCount: 1_661_421,
-				}),
-			).pipe(Effect.provide(classifier.layer))
-			assert.deepStrictEqual(result, { enqueued: false, reason: "noise" })
-			assert.lengthOf(chat.turns, 0)
+				})
 
-			// The classifier was shown what the snapshot knows, reason included.
-			assert.lengthOf(classifier.requests, 1)
-			assert.deepInclude(classifier.requests[0], {
-				serviceName: "maple-cli",
-				reason: "first_seen",
-				exceptionMessage: "maple is already running (PID 1)",
-				occurrenceCount: 1_661_421,
-			})
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select()
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				)
+				assert.lengthOf(rows, 0)
 
-			const rows = yield* database.execute((db) =>
-				db.run(
-					PG.from(Investigations)
-						.select()
-						.where(($) => [$.orgId.eq(ORG)]),
-				),
-			)
-			assert.lengthOf(rows, 0)
+				// The one write a skip makes: the untriaged issue takes the model's severity,
+				// on the timeline, without an escalation.
+				const issue = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssues)
+							.select()
+							.where(($) => [$.id.eq(issueId)]),
+					),
+				)
+				assert.strictEqual(issue[0]?.severity, "low")
+				assert.strictEqual(issue[0]?.severitySource, "ai")
+				const events = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssueEvents)
+							.select()
+							.where(($) => [$.issueId.eq(issueId), $.type.eq("severity_change")]),
+					),
+				)
+				assert.lengthOf(events, 1)
+			}).pipe(Effect.provide(makeLayer()))
 
-			// The one write a skip makes: the untriaged issue takes the model's severity,
-			// on the timeline, without an escalation.
-			const issue = yield* database.execute((db) =>
-				db.run(
-					PG.from(ErrorIssues)
-						.select()
-						.where(($) => [$.id.eq(issueId)]),
-				),
-			)
-			assert.strictEqual(issue[0]?.severity, "low")
-			assert.strictEqual(issue[0]?.severitySource, "ai")
-			const events = yield* database.execute((db) =>
-				db.run(
-					PG.from(ErrorIssueEvents)
-						.select()
-						.where(($) => [$.issueId.eq(issueId), $.type.eq("severity_change")]),
-				),
-			)
-			assert.lengthOf(events, 1)
-		}).pipe(Effect.provide(makeLayer())),
-	)
+			// seeds the run with the model's severity and judges the quota by it
+			yield* Effect.gen(function* () {
+				yield* enableWithLimits(50, 4)
+				const chat = fakeChatSession()
+				const database = yield* Database
+				const ordinary = (id: string) => maybeEnqueueTriage(baseInput(id, chat.chatSessions))
+				assert.isTrue((yield* ordinary("incident-1")).enqueued)
+				assert.isTrue((yield* ordinary("incident-2")).enqueued)
+				assert.strictEqual((yield* ordinary("incident-3")).reason, "daily_cap")
 
-	it.effect("seeds the run with the model's severity and judges the quota by it", () =>
-		Effect.gen(function* () {
-			yield* enableWithLimits(50, 4)
-			const chat = fakeChatSession()
-			const database = yield* Database
-			const ordinary = (id: string) => maybeEnqueueTriage(baseInput(id, chat.chatSessions))
-			assert.isTrue((yield* ordinary("incident-1")).enqueued)
-			assert.isTrue((yield* ordinary("incident-2")).enqueued)
-			assert.strictEqual((yield* ordinary("incident-3")).reason, "daily_cap")
-
-			// Unclassified by the detector, critical to the model: the reserve is its to spend.
-			const classifier = fakeClassifier([
-				noiseVerdict({
-					disposition: "investigate",
-					dispositionConfidence: 0.9,
-					severity: "critical",
-				}),
-			])
-			const raised = yield* ordinary("incident-4").pipe(Effect.provide(classifier.layer))
-			assert.isTrue(raised.enqueued)
-			const row = yield* database.execute((db) =>
-				db.run(
-					PG.from(Investigations)
-						.select()
-						.where(($) => [$.incidentId.eq("incident-4")]),
-				),
-			)
-			assert.strictEqual(row[0]?.snapshotJson?.severity, "critical")
-		}).pipe(Effect.provide(makeLayer())),
+				// Unclassified by the detector, critical to the model: the reserve is its to spend.
+				const classifier = fakeClassifier([
+					noiseVerdict({
+						disposition: "investigate",
+						dispositionConfidence: 0.9,
+						severity: "critical",
+					}),
+				])
+				const raised = yield* ordinary("incident-4").pipe(Effect.provide(classifier.layer))
+				assert.isTrue(raised.enqueued)
+				const row = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select()
+							.where(($) => [$.incidentId.eq("incident-4")]),
+					),
+				)
+				assert.strictEqual(row[0]?.snapshotJson?.severity, "critical")
+			}).pipe(Effect.provide(makeLayer()))
+		}),
 	)
 })

@@ -2,7 +2,7 @@
  * `run_sql` failures an agent hit in production, replayed against the real tool: the column
  * names it fixes by itself and the internal SQL it keeps out of the error.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
 import { RunSqlOutput } from "@maple/domain/mcp-outputs"
 import { makeEvalRuntime, runToolDirect, markdown, type EvalRuntime } from "./eval-runtime"
@@ -87,8 +87,9 @@ afterAll(async () => {
 
 const WINDOW = { start_time: "2026-09-24 00:00:00", end_time: "2026-09-24 06:00:00" }
 
-describe("run_sql recovery", () => {
-	it("stops rewriting after three passes", async () => {
+it("run_sql recovery", async () => {
+	{
+		// stops rewriting after three passes
 		const result = await runToolDirect(rt, "run_sql", {
 			...WINDOW,
 			sql: "SELECT trace_id, span_id, span_name, status_code FROM traces WHERE $__orgFilter",
@@ -97,10 +98,11 @@ describe("run_sql recovery", () => {
 		const text = markdown(result)
 		expect(text).toContain("`status_code`")
 		expect(text).toContain("`TraceId` for `trace_id`, `SpanId` for `span_id`, `SpanName` for `span_name`")
-	})
+	}
 
 	// The seek names `ServiceName`/`Timestamp`, which an outer query over a subquery may lack.
-	it("runs a trace-id lookup as written when the warehouse cannot analyse the seeked form", async () => {
+	{
+		// runs a trace-id lookup as written when the warehouse cannot analyse the seeked form
 		const result = await runToolDirect(rt, "run_sql", {
 			...WINDOW,
 			sql: `SELECT count() AS n FROM (SELECT TraceId FROM traces WHERE $__orgFilter) WHERE TraceId = '${FALLBACK_ID}'`,
@@ -111,18 +113,18 @@ describe("run_sql recovery", () => {
 		expect(lookups).toHaveLength(2)
 		expect(lookups[0]).toContain("FROM trace_index")
 		expect(lookups[1]).not.toContain("FROM trace_index")
-	})
-
-	it("parenthesises an OR beside the org filter and runs it", async () => {
+	}
+	{
+		// parenthesises an OR beside the org filter and runs it
 		const result = await runToolDirect(rt, "run_sql", {
 			...WINDOW,
 			sql: "SELECT count() AS n FROM logs WHERE $__orgFilter AND SeverityNumber >= 17 OR Body ILIKE '%error%'",
 		})
 		expect(result.isError).not.toBe(true)
 		expect(Schema.decodeUnknownSync(RunSqlOutput)(result.structuredContent).rows).toEqual([{ n: 3 }])
-	})
-
-	it("refuses an attribute scan too large for the time limit, naming a window that fits", async () => {
+	}
+	{
+		// refuses an attribute scan too large for the time limit, naming a window that fits
 		const before = issued.length
 		const result = await runToolDirect(rt, "run_sql", {
 			start_time: "2026-09-18 00:00:00",
@@ -139,9 +141,9 @@ describe("run_sql recovery", () => {
 		)
 		// Only the estimate ran, never the scan.
 		expect(Arr.some(issued.slice(before), (sql) => Str.includes("SpanAttributes['k']")(sql))).toBe(false)
-	})
-
-	it("adds a missing org filter to a one-table query, says so, and runs it", async () => {
+	}
+	{
+		// adds a missing org filter to a one-table query, says so, and runs it
 		const result = await runToolDirect(rt, "run_sql", {
 			...WINDOW,
 			sql: "SELECT count() AS n FROM logs",
@@ -149,14 +151,14 @@ describe("run_sql recovery", () => {
 		expect(result.isError).not.toBe(true)
 		expect(Schema.decodeUnknownSync(RunSqlOutput)(result.structuredContent).rows).toEqual([{ n: 5 }])
 		expect(markdown(result)).toContain("it was added for you")
-	})
-
-	it("shows each table's filter when it cannot add one", async () => {
+	}
+	{
+		// shows each table's filter when it cannot add one
 		const result = await runToolDirect(rt, "run_sql", {
 			...WINDOW,
 			sql: "SELECT count() FROM traces a JOIN logs b ON b.TraceId = a.TraceId",
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("`$__orgFilter(a)` AND `$__orgFilter(b)`")
-	})
+	}
 })
