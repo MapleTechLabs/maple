@@ -93,3 +93,6 @@ scripts/seed-demo/.last-seed.json
 .stryker-tmp/
 stryker.oracle.config.json
 vitest.oracle-mutation.config.mts
+
+# Built on prepack from lib/oxlint-config/plugins/anti-slop/index.ts
+lib/oxlint-config/plugins/anti-slop.mjs

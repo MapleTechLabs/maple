@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createHash } from "node:crypto"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { encodeJson } from "../src/json"
 import {
 	LOCAL_SCHEMA_HISTORY_TIP,
@@ -33,5 +33,20 @@ describe("local schema history", () => {
 	it("refuses versions it has no snapshot for", () => {
 		expect(() => localSchemaSnapshot(0)).toThrow(/no bundled DDL snapshot/)
 		expect(() => localSchemaIdentity(LOCAL_SCHEMA_HISTORY_TIP + 1)).toThrow(/no entry for version/)
+	})
+
+	it("round-trips delta blocks byte-for-byte", async () => {
+		const { formatSchemaDeltaBlock, reconstructSchemaVersions } = await import(
+			"../src/schema-history-delta"
+		)
+		const v1 = "CREATE TABLE a (id Int32);\n-- end\n"
+		const v2 = "CREATE TABLE a (id Int32, name String);\nCREATE TABLE b (x UInt8);\n-- end\n"
+		const v3 = "CREATE TABLE a (id Int32, name String);\n-- end\n"
+		const deltas = formatSchemaDeltaBlock(2, v1, v2) + formatSchemaDeltaBlock(3, v2, v3)
+		expect(reconstructSchemaVersions(v1, deltas)).toEqual([v1, v2, v3])
+		// CRLF checkouts reconstruct identical LF SQL.
+		const crlfV1 = Str.replaceAll("\n", "\r\n")(v1)
+		const crlfDeltas = Str.replaceAll("\n", "\r\n")(deltas)
+		expect(reconstructSchemaVersions(crlfV1, crlfDeltas)).toEqual([v1, v2, v3])
 	})
 })
