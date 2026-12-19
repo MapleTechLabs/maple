@@ -255,6 +255,13 @@ export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOpt
 		Transcript(h, transcriptHostOf(h, model, options), model.messages, () =>
 			emptyStateOf(h, model, options),
 		),
+		model.historyError !== null && (model.messages.length > 0 || options.fallback !== undefined)
+			? FailureNotice(h, {
+					text: [HISTORY_FAILURE.title],
+					actionLabel: "Try again",
+					onAction: options.onChat(ChatMessage.ClickedRetryHistory()),
+				})
+			: null,
 		model.readOnly !== null || options.canReply === false
 			? null
 			: h.div

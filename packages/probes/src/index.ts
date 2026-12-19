@@ -41,7 +41,7 @@ export function installProbes(targets: readonly Target[]) {
 			throw new Error(`Invalid or duplicate probe target: ${target.id}`)
 		}
 		// Use the same filtered order for generated arguments, lookup and discovery.
-		const parameters = target.parameters.filter((name) => !sensitiveParameter(name))
+		const parameters = target.parameters.filter((name) => name !== "this" && !sensitiveParameter(name))
 		if (parameters.length === 0) continue
 		const site = { name: target.name, parameters, slot: hooks.length }
 		hooks.push(undefined)

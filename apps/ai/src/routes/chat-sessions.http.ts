@@ -272,18 +272,10 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 				const { stub, fresh } = resolved.session
 				return yield* readWithRetry(
 					fresh,
-					(session) =>
-						Effect.all(
-							[
-								sessionCall("history", session.history()),
-								sessionCall("cursor", session.cursor()),
-								sessionCall("running", session.running()),
-							],
-							{ concurrency: "unbounded" },
-						),
+					(session) => sessionCall("historySnapshot", session.historySnapshot()),
 					stub,
 				).pipe(
-					Effect.map(([messages, cursor, running]) =>
+					Effect.map(({ messages, cursor, running }) =>
 						json(
 							encodeHistory(
 								new ChatHistoryResponse({ messages: [...messages], cursor, running }),

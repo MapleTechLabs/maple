@@ -157,20 +157,56 @@ test("chat conversation", () => {
 	}
 	{
 		// probe approval joins the session follow-up without posting a second message
-		const streaming = step(ready(), history(ready().generation, 12, true)).model
-		const applied = step(
+		const initial = step(ready(), history(ready().generation, 12, true)).model
+		const streaming = step(
+			initial,
+			events(initial.generation, [
+				{ type: "turn-start", seq: 13, messageId: "proposal" },
+				{
+					type: "tool-call",
+					seq: 14,
+					messageId: "proposal",
+					callId: "probe",
+					name: "investigate_probe",
+					input: {},
+					proposed: true,
+				},
+			]),
+		).model
+		const approve = (model: ChatModel) =>
+			step(
+				model,
+				Message.SucceededDecideApproval({
+					toolCallId: "probe",
+					tool: "investigate_probe",
+					decision: "approve",
+					isError: false,
+					content: "started",
+				}),
+			)
+		const applied = approve(streaming)
+		const disconnected = step(
 			streaming,
-			Message.SucceededDecideApproval({
-				toolCallId: "probe",
-				tool: "investigate_probe",
-				decision: "approve",
-				isError: false,
-				content: "started",
-			}),
-		)
+			Message.FailedChatStream({ generation: streaming.generation, message: "Lost connection" }),
+		).model
+		expect(disconnected.error).toBe("Lost connection")
+		expect(approve(disconnected).model.error).toBeNull()
 		expect(applied.model.stream).toBeNull()
 		expect(step(applied.model, history(applied.model.generation, 15, false)).model.status).toBe("ready")
 		expect(names(applied.commands)).toEqual(["chat/LoadHistory"])
+		const failed = step(
+			applied.model,
+			Message.FailedLoadHistory({ generation: applied.model.generation, error: "Offline" }),
+		).model
+		expect(failed.historyError).toBe("Offline")
+		expect(failed.messages).toHaveLength(1)
+		const retry = step(failed, Message.ClickedRetryHistory())
+		expect(names(retry.commands)).toEqual(["chat/LoadHistory"])
+		expect(retry.model.historyError).toBeNull()
+		expect(step(retry.model, history(retry.model.generation, 16, true)).model.stream).toEqual({
+			generation: retry.model.generation,
+			cursor: 16,
+		})
 		const follow = step(applied.model, history(applied.model.generation, 15, true))
 		expect(follow.model.stream).toEqual({ generation: applied.model.generation, cursor: 15 })
 		expect(follow.model.status).toBe("streaming")

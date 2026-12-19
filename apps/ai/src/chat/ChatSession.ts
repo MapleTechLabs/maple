@@ -830,37 +830,64 @@ export class ChatSession {
 						output: `Declined ${decidedBy(input.approver)}. The tool did not run.`,
 						isError: true,
 					})
-		return decided.pipe(
-			Effect.map((result): ChatProposalOutcome => {
-				this.append({
-					type: "tool-result",
-					// The assistant message that issued the proposal: the transcript fold opens a message
-					// by id and only then finds the call in it, so anything else leaves the proposal open.
-					messageId: proposal.messageId,
-					callId: input.toolCallId,
-					output: result.output,
-					...(result.isError ? { isError: true } : undefined),
-				})
-				this.persistHistorySnapshot()
-				if (probeApproval && "tenant" in input && !result.isError && result.probe !== undefined) {
-					// No synthetic user message. The recorded decision authorizes this exact revision.
-					const messageId = SecureRandom.uuidV4Unsafe()
-					const turn: TurnInput = {
-						sessionId: input.sessionId,
-						tenant: input.tenant,
-						origin: input.approver,
-						userMessageId: input.toolCallId,
-						probe: result.probe,
-						text: "",
-						startedAt: DateTime.nowUnsafe().epochMilliseconds,
-					}
-					if (this.transition({ _tag: "Begin", messageId, input: turn })) {
-						this.append({ type: "turn-start", messageId })
-						this.startTurn(messageId, turn)
-					}
+		let controllerStarted = false
+		const record = (result: AppliedProposal): ChatProposalOutcome => {
+			this.append({
+				type: "tool-result",
+				// The assistant message that issued the proposal: the transcript fold opens a message
+				// by id and only then finds the call in it, so anything else leaves the proposal open.
+				messageId: proposal.messageId,
+				callId: input.toolCallId,
+				output: result.output,
+				...(result.isError ? { isError: true } : undefined),
+			})
+			this.persistHistorySnapshot()
+			if (probeApproval && "tenant" in input && !result.isError && result.probe !== undefined) {
+				// No synthetic user message. The recorded decision authorizes this exact revision.
+				const messageId = SecureRandom.uuidV4Unsafe()
+				const turn: TurnInput = {
+					sessionId: input.sessionId,
+					tenant: input.tenant,
+					origin: input.approver,
+					userMessageId: input.toolCallId,
+					probe: result.probe,
+					text: "",
+					startedAt: DateTime.nowUnsafe().epochMilliseconds,
 				}
-				return "decided"
-			}),
+				if (this.transition({ _tag: "Begin", messageId, input: turn })) {
+					this.append({ type: "turn-start", messageId })
+					this.startTurn(messageId, turn)
+					controllerStarted = true
+				}
+			}
+			return "decided"
+		}
+		// Publication precedes the first durable write. Until the runner owns
+		// cleanup, compensate even for a failed INSERT or an interrupted handoff.
+		const settle = probeApproval
+			? Effect.acquireUseRelease(
+					decided,
+					(result) => Effect.sync(() => record(result)),
+					(result) => {
+						if (controllerStarted || result.isError || !result.probe) return Effect.void
+						const { service, environment, revision } = result.probe
+						return this.applyProposal(input, {
+							...proposal,
+							name: "stop_probe",
+							input: { service, environment, revision },
+						}).pipe(
+							Effect.flatMap((stop) =>
+								stop.isError
+									? Effect.logWarning(
+											"[chat.approval] Could not stop an unclaimed probe",
+										).pipe(Effect.annotateLogs({ revision }))
+									: Effect.void,
+							),
+						)
+					},
+				)
+			: Effect.map(decided, record)
+		return settle.pipe(
 			Effect.ensuring(
 				Effect.sync(() => {
 					this.settling.delete(input.toolCallId)
@@ -1358,6 +1385,12 @@ export const chatSessionRpc = (session: ChatSession) =>
 		cursor: () => Effect.sync(() => session.cursor()),
 		running: () => Effect.sync(() => session.running()),
 		history: () => Effect.sync(() => session.history()),
+		historySnapshot: () =>
+			Effect.sync(() => ({
+				messages: session.history(),
+				cursor: session.cursor(),
+				running: session.running(),
+			})),
 		since: (cursor) => Effect.sync(() => session.since(cursor)),
 		subscribe: (cursor) => Effect.sync(() => session.subscribe(cursor)),
 		append: (event) => Effect.sync(() => session.append(event)),

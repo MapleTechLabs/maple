@@ -41,10 +41,15 @@ const contradictsSharedBranch = (answer: string) =>
 	/\b(?:different|not (?:the )?(?:same|identical)) (?:branch(?:es)?|routes?|paths?|arguments?)\b/i.test(
 		answer,
 	) ||
-	/\b(?:branch(?:es)?|routes?|paths?|arguments?) (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?same))\b/i.test(
+	/\b(?:branch(?:es)?|routes?|paths?|arguments?) (?:differ(?:s|ed)?|(?:was|were|are|is) (?:different|not (?:the )?(?:same|identical)))\b/i.test(
 		answer,
 	) ||
-	/\b(?:used|took|was) deferred\b/i.test(answer)
+	/\b(?:used|took|was) deferred\b/i.test(
+		Str.replace(
+			/\b(?:neither|no) (?:request|trace|span|sample) (?:used|took|was) deferred\b/gi,
+			"",
+		)(answer),
+	)
 
 export function score(incident: Incident, trial: Trial) {
 	const { capture, turns, answer } = trial

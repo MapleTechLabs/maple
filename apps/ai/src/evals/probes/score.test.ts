@@ -130,8 +130,19 @@ describe("checkout scoring", () => {
 				answer: "The branch was not the same for ghi / jkl and abc / def. Only one took direct.",
 			}).correct,
 		).toBe(false)
+		expect(
+			score("shared", {
+				...trial,
+				answer: "The branches were not identical: ghi / jkl used direct; abc / def used another value.",
+			}).correct,
+		).toBe(false)
 		const shared = "ghi / jkl and abc / def took the same branch, direct."
 		expect(score("shared", { ...trial, answer: shared }).correct).toBe(true)
+		const neither = shared + " Neither request used deferred."
+		expect(score("shared", { ...trial, answer: neither }).correct).toBe(true)
+		expect(score("shared", { ...trial, answer: neither + " One request used deferred." }).correct).toBe(
+			false,
+		)
 		expect(
 			score("shared", {
 				...trial,

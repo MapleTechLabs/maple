@@ -237,6 +237,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						...settleApproval(model, toolCallId, message.isError ? undefined : "applied"),
 						stream: null,
 						status: "ready",
+						error: null,
 						historyReady: false,
 						historyError: null,
 						generation,

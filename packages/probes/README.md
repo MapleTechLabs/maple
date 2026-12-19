@@ -153,6 +153,7 @@ Verification checks one event for the target, revision, duration and argument ke
 ## Boundaries
 
 - The loader rewrites only the selected ESM files in memory. It supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
+- The loader skips modules that reference `eval` because those calls can observe injected bindings. A TypeScript `this` declaration is never eligible for capture.
 - Timing starts after parameter initialization and ends on body exit, including throws and time spent in explicit `await` expressions. A returned promise that the function does not await may finish later. The probe leaves promise identity and return semantics alone.
 - Only a recording OpenTelemetry span active at entry can receive an event. Sampling, span limits, early span completion and downstream filtering still apply. The prototype does not install an exporter or integrate with the Effect SDK's own tracer.
 - One active target per installation, one parameter per revision, up to 100 admissions per revision per process and at most ten minutes. Only booleans, finite numbers and strings of up to 128 UTF-16 code units are captured. A short string can still be sensitive. Only allow fields safe to export.

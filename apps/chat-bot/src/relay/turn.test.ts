@@ -238,6 +238,7 @@ const session = (
 		cursors,
 		settlements,
 		stub: {
+			historySnapshot: () => Promise.resolve({ messages: [], cursor: 0, running: false }),
 			cursor: () => Promise.resolve(0),
 			running: () => Promise.resolve(false),
 			history: () => Promise.resolve(options?.transcript ?? []),

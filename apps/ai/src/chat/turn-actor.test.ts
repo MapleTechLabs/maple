@@ -17,7 +17,7 @@ import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { RoleName } from "@maple/primitives"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { Logger, Option } from "effect"
-import { turnTenant, turnStarterOf, withConnectorActor } from "./turn-actor"
+import { probeFollowUpTenant, turnTenant, turnStarterOf, withConnectorActor } from "./turn-actor"
 
 const ORG = Schema.decodeSync(OrgId)("org_turn_actor_test")
 const PLACEHOLDER_USER = Schema.decodeSync(UserId)("chat-connector")
@@ -111,6 +111,17 @@ const STARTER = Schema.decodeSync(UserId)("user_starter")
 const memberships = (now: string, directory: "clerk" | "none" = "clerk", custom: Policy.Grants = []) =>
 	Layer.mock(OrgMembershipService)({
 		directory,
+		currentMembership: () =>
+			now === "unavailable"
+				? Effect.fail(new AuthorizationUnavailableError({ message: "directory down" }))
+				: Effect.succeed(
+						now === "gone"
+							? Option.none()
+							: Option.some({
+									id: "membership",
+									grants: now === "org:custom" ? custom : Policy.grantsOf([now]),
+								}),
+					),
 		verify: (_userId, orgId) =>
 			now === "unavailable"
 				? Effect.fail(new AuthorizationUnavailableError({ message: "directory down" }))
@@ -120,6 +131,34 @@ const memberships = (now: string, directory: "clerk" | "none" = "clerk", custom:
 							: Option.some({ orgId, role: role(now), customPermissions: custom }),
 					),
 	})
+
+it.effect("rechecks probe evidence access without widening the approval after eviction", () =>
+	Effect.gen(function* () {
+		const permissions = [
+			"telemetry:read",
+			"probes:read",
+			"probes:manage",
+			"ai:act",
+			"ai:ask",
+			"investigations:run",
+		] as const
+		const check = probeFollowUpTenant({ ...tenant, permissions }, { kind: "app" })
+		for (const now of ["gone", "unavailable", "org:member"]) {
+			const refusal = yield* check.pipe(Effect.provide(memberships(now)), Effect.flip)
+			assert.strictEqual(refusal._tag, "@maple/ai/LinkedUserNotPermitted")
+		}
+		const revoked = Arr.filter(permissions, (permission) => permission !== "telemetry:read")
+		const denial = yield* check.pipe(
+			Effect.provide(memberships("org:custom", "clerk", revoked)),
+			Effect.flip,
+		)
+		assert.strictEqual(denial.reason, "not_permitted")
+		const promoted = yield* check.pipe(Effect.provide(memberships("org:admin")))
+		assert.deepStrictEqual(promoted.permissions, permissions)
+		const local = yield* check.pipe(Effect.provide(memberships("unavailable", "none")))
+		assert.deepStrictEqual(local.permissions, permissions)
+	}),
+)
 
 /** A person answering for a pass, holding `permissions`. */
 const person = (roles: ReadonlyArray<string>, permissions: Policy.Grants) =>

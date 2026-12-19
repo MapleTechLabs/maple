@@ -33,6 +33,12 @@ export interface ChatSessionStub {
 	readonly cursor: () => Promise<number>
 	readonly running: () => Promise<boolean>
 	readonly history: () => Promise<ReadonlyArray<ChatMessage>>
+	/** Read these in one synchronous step so an append cannot advance the cursor past the transcript. */
+	readonly historySnapshot: () => Promise<{
+		readonly messages: ReadonlyArray<ChatMessage>
+		readonly cursor: number
+		readonly running: boolean
+	}>
 	readonly since: (cursor: number) => Promise<ReadonlyArray<ChatEvent>>
 	/**
 	 * Replay from `cursor` then stay open, as pre-framed SSE bytes.
@@ -188,6 +194,7 @@ const subscription = <E>(body: ReadableStream<Uint8Array> | Stream.Stream<Uint8A
 export const chatSessionClient = <E>(rpc: ChatSessionRpc<E>): ChatSessionClient => ({
 	cursor: () => rpc.cursor().pipe(Effect.mapError(callFailed("cursor"))),
 	running: () => rpc.running().pipe(Effect.mapError(callFailed("running"))),
+	historySnapshot: () => rpc.historySnapshot().pipe(Effect.mapError(callFailed("historySnapshot"))),
 	history: () => rpc.history().pipe(Effect.mapError(callFailed("history"))),
 	since: (cursor) => rpc.since(cursor).pipe(Effect.mapError(callFailed("since"))),
 	subscribe: (cursor) =>
@@ -212,6 +219,7 @@ export const chatSessionClientFromStub = (stub: ChatSessionStub): ChatSessionCli
 	return {
 		cursor: call("cursor", () => stub.cursor()),
 		running: call("running", () => stub.running()),
+		historySnapshot: call("historySnapshot", () => stub.historySnapshot()),
 		history: call("history", () => stub.history()),
 		since: call("since", (cursor: number) => stub.since(cursor)),
 		subscribe: call("subscribe", (cursor: number) => stub.subscribe(cursor)),

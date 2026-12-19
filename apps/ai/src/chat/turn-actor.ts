@@ -146,6 +146,50 @@ export const linkedUserTenant = Effect.fn("ChatTurnActor.linkedUserTenant")(func
 	} satisfies TenantContext
 })
 
+// An eviction can separate approval from the evidence read. Check every start,
+// including recovery, without widening the permissions recorded at approval.
+export const probeFollowUpTenant = Effect.fn("ChatTurnActor.probeFollowUpTenant")(function* (
+	tenant: TenantContext,
+	origin: ChatTurnOrigin,
+) {
+	if (origin.kind !== "app")
+		return yield* new LinkedUserNotPermitted({
+			reason: "not_permitted",
+			message: "Probe follow-ups require an app approval.",
+		})
+	const memberships = yield* OrgMembershipService
+	let permissions = tenant.permissions
+	if (memberships.directory !== "none") {
+		// The cached verification can outlive an entire probe. Read current grants.
+		const current = yield* memberships.currentMembership(tenant.userId, tenant.orgId).pipe(
+			Effect.mapError(
+				(cause) =>
+					new LinkedUserNotPermitted({
+						reason: "unavailable",
+						message: "Maple could not verify access to this probe.",
+						cause,
+					}),
+			),
+		)
+		if (Option.isNone(current))
+			return yield* new LinkedUserNotPermitted({
+				reason: "not_a_member",
+				message: "This account is no longer in the organization.",
+			})
+		permissions = Arr.intersection(permissions, current.value.grants)
+	}
+	const missing = Arr.findFirst(
+		["telemetry:read", "probes:read", "probes:manage", "ai:act", "ai:ask", "investigations:run"] as const,
+		(permission) => !Policy.can(permissions, permission),
+	)
+	if (Option.isSome(missing))
+		return yield* new LinkedUserNotPermitted({
+			reason: "not_permitted",
+			message: Policy.denialFor(missing.value).message,
+		})
+	return { ...tenant, permissions }
+})
+
 const decodeUserId = Schema.decodeUnknownOption(UserId)
 const decodeRoles = Schema.decodeUnknownOption(Schema.Array(RoleName))
 const decodePermissions = Schema.decodeUnknownOption(Schema.Array(Policy.PermissionName))

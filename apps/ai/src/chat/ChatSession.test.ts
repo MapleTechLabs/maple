@@ -243,56 +243,89 @@ describe("ChatSession eviction recovery", () => {
 		return { session, state, runs }
 	}
 
-	it("resumes the approved revision after eviction without publishing again", async () => {
-		const state = makeFakeDurableObjectState()
-		const probe = {
-			service: "api",
-			environment: "prod",
-			target: "charge",
-			parameter: "provider",
-			span_name: "payments.charge",
-			root_operation: "POST /checkout",
-			trace_id: "0123456789abcdef0123456789abcdef",
-			if_supported: "Check upstream latency",
-			if_refuted: "Review the retry policy",
-			question: "Which path is slower?",
-			revision: 7,
-			expires_at_ms: DateTime.nowUnsafe().epochMilliseconds + 60000,
-		}
-		const first = new ChatSession(
-			state,
-			{},
-			() => Effect.succeed({ output: "Applied", isError: false, probe }),
-			() => Effect.never,
-		)
-		first.append({ type: "turn-start", messageId: "a1" })
-		first.append({
-			type: "tool-call",
-			messageId: "a1",
-			callId: "p",
-			name: "investigate_probe",
-			input: probe,
-			proposed: true,
-		})
-		first.append({ type: "turn-end", messageId: "a1", reason: "stop" })
-		const decision = {
-			sessionId: "org_test:inv-1",
-			toolCallId: "p",
-			decision: "approve",
-			approver: APP,
-			tenant: TENANT,
-		} as const
-		assert.equal(await Effect.runPromise(first.settleProposal(decision)), "decided")
-		const cursor = first.cursor()
-		const revived = recording(state)
-		revived.session.alarm()
-		assert.deepEqual(revived.runs[0]?.probe, probe)
-		const resumed = revived.runs[0]!.messageId
-		const [closed, started] = revived.session.since(cursor, 2)
-		assert.include(closed, { type: "turn-end", nextMessageId: resumed })
-		assert.include(started, { type: "turn-start", messageId: resumed })
-		assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
-	})
+	it.each(["success", "failed write"] as const)(
+		"hands off an approved revision or stops it on %s",
+		async (scenario) => {
+			const state = makeFakeDurableObjectState()
+			const probe = {
+				service: "api",
+				environment: "prod",
+				target: "charge",
+				parameter: "provider",
+				span_name: "payments.charge",
+				root_operation: "POST /checkout",
+				trace_id: "0123456789abcdef0123456789abcdef",
+				if_supported: "Check upstream latency",
+				if_refuted: "Review the retry policy",
+				question: "Which path is slower?",
+				revision: 7,
+				expires_at_ms: DateTime.nowUnsafe().epochMilliseconds + 60000,
+			}
+			const calls: Array<{ tool: string; input: unknown }> = []
+			const first = new ChatSession(
+				state,
+				{},
+				({ tool, input }) => {
+					calls.push({ tool, input })
+					return Effect.succeed({
+						output: "Applied",
+						isError: false,
+						...(tool === "investigate_probe" ? { probe } : undefined),
+					})
+				},
+				() => Effect.never,
+			)
+			first.append({ type: "turn-start", messageId: "a1" })
+			first.append({
+				type: "tool-call",
+				messageId: "a1",
+				callId: "p",
+				name: "investigate_probe",
+				input: probe,
+				proposed: true,
+			})
+			first.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+			const decision = {
+				sessionId: "org_test:inv-1",
+				toolCallId: "p",
+				decision: "approve",
+				approver: APP,
+				tenant: TENANT,
+			} as const
+			if (scenario === "failed write") {
+				vi.spyOn(first, "append").mockImplementationOnce(() => {
+					throw new Error("INSERT failed")
+				})
+				const exit = await Effect.runPromiseExit(first.settleProposal(decision))
+				assert.equal(exit._tag, "Failure")
+				assert.deepEqual(calls, [
+					{ tool: "investigate_probe", input: probe },
+					{
+						tool: "stop_probe",
+						input: { service: probe.service, environment: probe.environment, revision: 7 },
+					},
+				])
+				assert.isFalse(first.running())
+				return
+			}
+			assert.equal(await Effect.runPromise(first.settleProposal(decision)), "decided")
+			assert.lengthOf(calls, 1)
+			const { cursor, messages, running } = await Effect.runPromise(
+				chatSessionRpc(first).historySnapshot(),
+			)
+			assert.isTrue(running)
+			assert.deepEqual(messages, first.history())
+			assert.equal(cursor, first.cursor())
+			const revived = recording(state)
+			revived.session.alarm()
+			assert.deepEqual(revived.runs[0]?.probe, probe)
+			const resumed = revived.runs[0]!.messageId
+			const [closed, started] = revived.session.since(cursor, 2)
+			assert.include(closed, { type: "turn-end", nextMessageId: resumed })
+			assert.include(started, { type: "turn-start", messageId: resumed })
+			assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
+		},
+	)
 
 	const beginReview = (session: ChatSession) =>
 		session.beginTurn({

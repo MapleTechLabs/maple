@@ -42,9 +42,15 @@ it.each(runtimes)(
 )
 
 const site = { name: "charge", parameters: ["provider"], slot: 0 }
-it("keeps injected names out of direct eval references", () => {
-	const source = 'function charge(provider) { return eval("typeof __mapleHooks") }'
+it("keeps injected names out of source literals", () => {
+	const source = 'function charge(provider) { return "typeof __mapleHooks" }'
 	expect(instrument("payment.js", source, [site])?.source).toContain("const __maple_End=__maple_Hooks[0]")
+})
+
+it("excludes the TypeScript receiver but keeps real parameters eligible", () => {
+	const source = "function charge(this: string, provider: string) { return provider }"
+	expect(instrument("payment.ts", source, [{ ...site, parameters: ["this"] }])).toBeUndefined()
+	expect(instrument("payment.ts", source, [site])?.source).toContain("?.(provider)")
 })
 
 it("avoids escaped parameter and var bindings when injecting hooks", () => {
@@ -53,6 +59,9 @@ it("avoids escaped parameter and var bindings when injecting hooks", () => {
 })
 
 it.each([
+	'function charge(provider) { return eval("typeof " + provider) }',
+	"function charge(provider) {} function sibling(name) { return eval(name) }",
+	'function charge(provider) { return eval("typeof __mapleHooks") }',
 	"function* charge(provider) { yield provider }",
 	"function charge({provider}) { return provider }",
 	"function charge(renamed) {}",

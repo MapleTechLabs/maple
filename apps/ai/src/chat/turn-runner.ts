@@ -82,7 +82,7 @@ import { AGENTS, type AgentDefinition, isAutonomousTurn, probeFollowUpAgent, ses
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
 import { runChatTurn } from "./run"
-import { toTenantContext, turnTenant } from "./turn-actor"
+import { probeFollowUpTenant, toTenantContext, turnTenant } from "./turn-actor"
 import { dataSourcesPromptSection } from "../mcp/lib/data-sources"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
@@ -489,10 +489,10 @@ export const runChatSessionTurn = (
 				// closes before any LLM streaming begins.
 				const preflight = yield* withDbBurst(
 					Effect.gen(function* () {
-						const runTenant = yield* turnTenant(
-							tenant,
-							origin,
-							investigationId !== undefined,
+						const runTenant = yield* (
+							input.probe
+								? probeFollowUpTenant(tenant, origin)
+								: turnTenant(tenant, origin, investigationId !== undefined)
 						).pipe(
 							Effect.map((resolved): TenantContext => ({
 								...resolved,
