@@ -1,4 +1,4 @@
-import { canvases, isSameCanvases, waitForPaint } from "./chart-test-support"
+import { canvases, isSameCanvases, waitForPaint } from "./test-canvas"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { DateTime, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"

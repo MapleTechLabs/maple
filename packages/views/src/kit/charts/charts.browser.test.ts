@@ -1,4 +1,4 @@
-import { canvases, isSameCanvases, waitForPaint, pixelSum } from "./chart-test-support"
+import { canvases, isSameCanvases, waitForPaint, pixelSum } from "./test-canvas"
 import { Mount, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { DateTime, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
