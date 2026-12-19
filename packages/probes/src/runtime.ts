@@ -1,0 +1,153 @@
+import { trace, type Span } from "@opentelemetry/api"
+import { performance } from "node:perf_hooks"
+
+// One stable slot per instrumented function for the lifetime of the loaded module.
+// Never recycle a slot. Previously loaded code could otherwise observe a later installation.
+type Begin = (...args: readonly unknown[]) => (() => void) | undefined
+export const hooks: Array<Begin | undefined> = []
+
+export interface Activation {
+	readonly revision: number
+	readonly target: string
+	readonly span_name?: string
+	readonly parameter: string
+	readonly expiresAt: number
+	readonly maxEvents: number
+}
+
+export type Snapshot = Activation | { readonly revision: number; readonly target: null }
+
+const MAX_DURATION_MS = 600_000
+const MAX_EVENTS = 100
+
+// BOUNDARY: untrusted JSON read from the configuration endpoint.
+function isSnapshot(input: unknown): input is Snapshot {
+	if (
+		!input ||
+		typeof input !== "object" ||
+		!("revision" in input) ||
+		typeof input.revision !== "number" ||
+		!Number.isSafeInteger(input.revision) ||
+		input.revision < 0 ||
+		!("target" in input)
+	)
+		return false
+	if (input.target === null) return true
+	return (
+		typeof input.target === "string" &&
+		(!("span_name" in input) || typeof input.span_name === "string") &&
+		"parameter" in input &&
+		typeof input.parameter === "string" &&
+		"expiresAt" in input &&
+		typeof input.expiresAt === "number" &&
+		Number.isSafeInteger(input.expiresAt) &&
+		"maxEvents" in input &&
+		typeof input.maxEvents === "number" &&
+		Number.isInteger(input.maxEvents) &&
+		input.maxEvents > 0 &&
+		input.maxEvents <= MAX_EVENTS
+	)
+}
+
+// BOUNDARY: a parameter of the host application. Never inspect or stringify an object.
+function scalar(value: unknown): string | number | boolean | undefined {
+	if (typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return value
+	if (typeof value === "string" && value.length <= 128) return value
+	return undefined
+}
+
+function recordingSpan(expectedName?: string): Span | undefined {
+	try {
+		const span = trace.getActiveSpan()
+		if (!span?.isRecording()) return
+		if (expectedName !== undefined && (!("name" in span) || span.name !== expectedName)) return
+		return span
+	} catch {
+		// A broken context manager must not prevent the application call.
+		return undefined
+	}
+}
+
+export interface Binding {
+	readonly spanName?: string
+	readonly slot: number
+	readonly parameters: readonly string[]
+}
+
+export function controller(bindings: ReadonlyMap<string, Binding>, bound: ReadonlySet<number>) {
+	let revision = -1
+	let observedRevision: number | undefined
+	let current: number | undefined
+	let timer: NodeJS.Timeout | undefined
+	let closed = false
+
+	function stop() {
+		if (current !== undefined) hooks[current] = undefined
+		current = undefined
+		clearTimeout(timer)
+	}
+
+	// BOUNDARY: snapshot from a remote configuration source.
+	function apply(input: unknown) {
+		if (closed || !isSnapshot(input)) return "invalid"
+		if (input.revision <= revision) return "stale"
+		revision = input.revision
+		observedRevision = revision
+		stop()
+		if (input.target === null) return "stopped"
+
+		const { target, parameter, expiresAt, maxEvents } = input
+		const binding = bindings.get(target)
+		const index = binding?.parameters.indexOf(parameter) ?? -1
+		if (!binding || index < 0 || (input.span_name !== undefined && input.span_name !== binding.spanName))
+			return "unavailable"
+		const remaining = expiresAt - Date.now()
+		if (remaining <= 0 || remaining > MAX_DURATION_MS) {
+			observedRevision = undefined
+			return "invalid"
+		}
+		const deadline = performance.now() + remaining
+		const activeRevision = revision
+		const valid = () =>
+			current === binding.slot &&
+			revision === activeRevision &&
+			Date.now() < expiresAt &&
+			performance.now() < deadline
+		let budget = maxEvents
+		current = binding.slot
+		timer = setTimeout(stop, remaining).unref()
+		hooks[current] = (...args) => {
+			if (!valid() || budget === 0) return
+			const value = scalar(args[index])
+			if (value === undefined) return
+			const span = recordingSpan(binding.spanName)
+			if (!span) return
+			budget--
+			if (budget === 0) hooks[binding.slot] = undefined
+			const start = performance.now()
+			return () => {
+				if (!valid()) return
+				try {
+					span.addEvent("maple.probe", {
+						"maple.probe.target": target,
+						"maple.probe.revision": activeRevision,
+						"maple.probe.duration_ms": performance.now() - start,
+						[`maple.probe.arg.${parameter}`]: value,
+					})
+				} catch {
+					// A failing reporter must not replace a return value or application exception.
+				}
+			}
+		}
+		return bound.has(binding.slot) ? "active" : "pending"
+	}
+
+	return {
+		apply,
+		observedRevision: () => (closed ? undefined : observedRevision),
+		close() {
+			closed = true
+			stop()
+		},
+	}
+}

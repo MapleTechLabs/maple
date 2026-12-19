@@ -70,6 +70,7 @@
 		"./vcs": "./src/vcs.ts",
 		"./http": "./src/http/index.ts",
 		"./http/ai-sessions": "./src/http/ai-sessions.ts",
+		"./http/probes": "./src/http/probes.ts",
 		"./http/alerts": "./src/http/alerts.ts",
 		"./http/anomalies": "./src/http/anomalies.ts",
 		"./http/api-keys": "./src/http/api-keys.ts",

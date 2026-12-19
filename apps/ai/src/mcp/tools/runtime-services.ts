@@ -41,6 +41,7 @@ import { SearchConsoleService } from "@maple/backend/services/integrations/Searc
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
+import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
 import { StatusPageSnapshotBuilder } from "@maple/backend/services/status-pages/StatusPageSnapshotBuilder"
 import { StatusPageCustomDomainsService } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
@@ -123,6 +124,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	AiEvaluationReadService.layer,
 	McpReadService.layer,
 	IngestRuleService.layer,
+	ProbeService.layer,
 	VcsCommitService.layer,
 	VcsSourceService.layer,
 	VercelIntegrationService.layer,

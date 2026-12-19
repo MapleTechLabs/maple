@@ -497,6 +497,7 @@ export const AutonomousTurnStarter = Schema.Union([
 		permissions: Schema.optionalKey(Schema.Array(PermissionName)),
 		/** Whether their credential could read data sources (a scoped key may not). Absent reads as no. */
 		mayReadDataSources: Schema.optionalKey(Schema.Boolean),
+		mayReadProbes: Schema.optionalKey(Schema.Boolean),
 	}),
 ])
 export type AutonomousTurnStarter = (typeof AutonomousTurnStarter)["Encoded"]
@@ -664,7 +665,7 @@ export type ChatProposalSettlement = ChatProposalApproval & {
  * decision actually produced. `"settled"` is the second click on the same control — someone else
  * got there first, or the same person clicked twice — and is a no-op by design.
  */
-export type ChatProposalOutcome = "unknown" | "settled" | "decided"
+export type ChatProposalOutcome = "unknown" | "settled" | "decided" | "busy"
 
 /**
  * The origin of a turn raised through Maple's own HTTP surface.

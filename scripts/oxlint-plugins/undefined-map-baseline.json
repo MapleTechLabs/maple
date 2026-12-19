@@ -10,7 +10,6 @@
 	"apps/ai/src/chat/turn-outcome.ts": 2,
 	"apps/ai/src/chat/turn-runner.ts": 11,
 	"apps/ai/src/chat/usage.ts": 1,
-	"apps/ai/src/evals/chat-turn.ts": 1,
 	"apps/ai/src/evals/product/chdb-warehouse.ts": 1,
 	"apps/ai/src/evals/product/scenarios.ts": 1,
 	"apps/ai/src/mcp/dispatcher.ts": 4,

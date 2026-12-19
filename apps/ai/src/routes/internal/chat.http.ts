@@ -64,6 +64,13 @@ export const HttpChatLive = HttpApiBuilder.group(MapleAiApi, "chat", (handlers) 
 				(c) => c.id === toolCallId && c.proposed === true,
 			)
 			if (Option.isSome(proposed)) {
+				if (proposed.value.name === "investigate_probe") {
+					yield* Policy.check(
+						tenant.permissions,
+						"probes:manage",
+						(denial) => new CurrentTenant.LimitedRoleError({ message: denial.message }),
+					)
+				}
 				yield* Policy.check(
 					tenant.permissions,
 					approvalPermission(proposed.value.name),
@@ -88,6 +95,12 @@ export const HttpChatLive = HttpApiBuilder.group(MapleAiApi, "chat", (handlers) 
 				}),
 			)
 			if (outcome === "unknown") return yield* notFound
+			if (outcome === "busy") {
+				return yield* new ChatToolNotApplicableError({
+					toolCallId,
+					message: "Wait for the current turn to finish, then approve the probe.",
+				})
+			}
 			if (outcome === "settled") {
 				return yield* new ChatToolNotApplicableError({
 					toolCallId,

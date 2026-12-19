@@ -48,6 +48,7 @@ import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSess
 import { AiEvaluationReadService } from "@maple/backend/services/ai-evaluations/AiEvaluationReadService"
 import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
+import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
 import { StatusPageSnapshotBuilder } from "@maple/backend/services/status-pages/StatusPageSnapshotBuilder"
@@ -109,6 +110,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(AiEvaluationReadService)({}),
 	Layer.mock(McpReadService)({}),
 	Layer.mock(IngestRuleService)({}),
+	Layer.mock(ProbeService)({}),
 	Layer.mock(StatusPagesService)({}),
 	Layer.mock(StatusPageSnapshotBuilder)({}),
 	Layer.mock(StatusPageCustomDomainsService)({}),

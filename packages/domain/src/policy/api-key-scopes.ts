@@ -15,6 +15,8 @@ export const apiKeyScopeFamilies = [
 	{ id: "scrape_targets", label: "Scrape targets", write: "scrape_targets:manage" },
 	{ id: "slos", label: "SLOs", read: "telemetry:read", write: "slos:manage" },
 	{ id: "uptime_monitors", label: "Uptime monitors", write: "uptime_monitors:manage" },
+	{ id: "probe_reports", label: "Probe reports", write: "probes:report" },
+	{ id: "probes", label: "Probes", read: "probes:read", write: "probes:manage" },
 	{ id: "ingest_rules", label: "Ingest rules", write: "ingest_rules:manage" },
 	{ id: "data_sources", label: "Data sources", write: "data_sources:manage" },
 	{ id: "status_pages", label: "Status pages", write: "status_pages:edit" },

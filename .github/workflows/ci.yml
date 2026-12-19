@@ -173,6 +173,12 @@ jobs:
                       product-scenarios:
                         - *base
                         - 'apps/ai/src/mcp/**'
+                        - 'apps/ai/src/chat/probe-follow-up.ts'
+                        - 'packages/probes/**'
+                        - 'packages/backend/src/services/org/ProbeService.ts'
+                        - 'packages/domain/src/http/probes.ts'
+                        - 'packages/local-server/src/otlp/**'
+                        - 'packages/local-server/src/inserts.ts'
                         - 'apps/ai/src/evals/**'
                         - 'packages/backend/src/testing/telemetry-workload.ts'
                         - 'packages/query-engine/**'
@@ -694,6 +700,7 @@ jobs:
                   src/evals/product/golden.test.ts
                   src/evals/product/telemetry.test.ts
                   src/evals/product/trace-inspect.test.ts
+                  src/evals/probes/golden.test.ts
 
     # Org isolation and metamorphic laws for the query engine on a real ClickHouse engine (chDB).
     query-oracle:

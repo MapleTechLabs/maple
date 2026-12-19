@@ -1,0 +1,301 @@
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import * as Policy from "@maple/domain/policy"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
+import { OrgId, RoleName, UserId } from "@maple/domain/http"
+import { Env } from "@maple/backend/platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { ProbeService } from "@maple/backend/services/org/ProbeService"
+import { fakeableWarehouseLayer, installFakeWarehouse, restoreWarehouse } from "../__evals__/fake-warehouse"
+import { CurrentMcpTenant } from "../tenant"
+import { TestClock } from "effect/testing"
+import { executeRegisteredMcpToolUnscoped } from "./registry"
+import { unimplementedMcpToolServices } from "../../../test/mcp/unimplemented-tool-services"
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+
+const testConfig = () =>
+	ConfigProvider.layer(
+		ConfigProvider.fromUnknown({
+			PORT: "3474",
+			MCP_PORT: "3475",
+			TINYBIRD_HOST: "https://api.tinybird.co",
+			TINYBIRD_TOKEN: "test-token",
+			MAPLE_AUTH_MODE: "self_hosted",
+			MAPLE_ROOT_PASSWORD: "test-root-password",
+			MAPLE_DEFAULT_ORG_ID: "default",
+			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+			INTERNAL_SERVICE_TOKEN: "test-internal-token",
+		}),
+	)
+
+const layerFor = (testDb: TestDb, roles: ReadonlyArray<string>) =>
+	Layer.mergeAll(
+		unimplementedMcpToolServices,
+		ProbeService.layer,
+		Layer.succeed(CurrentMcpTenant, {
+			orgId: Schema.decodeSync(OrgId)("org_mcp_probes"),
+			userId: Schema.decodeSync(UserId)("user_mcp_probes"),
+			roles: Arr.map(roles, (role) => Schema.decodeSync(RoleName)(role)),
+			permissions: Policy.grantsOf(Arr.map(roles, (role) => Schema.decodeSync(RoleName)(role))),
+			authMode: "self_hosted",
+		}),
+	).pipe(
+		Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive, fakeableWarehouseLayer)),
+		Layer.provideMerge(Env.layer),
+		Layer.provide(testConfig()),
+	)
+
+const scope = { service: "payments", environment: "prod" }
+const create = {
+	...scope,
+	target: "payments.charge",
+	parameter: "provider",
+	max_events: 5,
+	duration_seconds: 60,
+}
+const call = (name: string, input: unknown) => executeRegisteredMcpToolUnscoped(name, input, "mcp")
+describe("probe tools", () => {
+	it.effect("requires an attended investigation and a fresh binding at approval time", () =>
+		Effect.gen(function* () {
+			const tenant = yield* CurrentMcpTenant
+			const service = yield* ProbeService
+			const input = {
+				...scope,
+				target: create.target,
+				parameter: create.parameter,
+				span_name: "payments.charge",
+				root_operation: "POST /checkout",
+				trace_id: "0123456789abcdef0123456789abcdef",
+				if_supported: "Investigate provider latency.",
+				if_refuted: "Review the retry policy.",
+				question: "Which path is slow?",
+			}
+			const approve = () =>
+				executeRegisteredMcpToolUnscoped("investigate_probe", input, "chat").pipe(
+					Effect.provideService(CurrentMcpTenant, {
+						...tenant,
+						chatMode: "investigate",
+						turnOrigin: { kind: "app" },
+					}),
+				)
+			assert.include((yield* call("investigate_probe", input).pipe(Effect.flip))._tag, "NotFound")
+			const denied = yield* executeRegisteredMcpToolUnscoped("investigate_probe", input, "chat").pipe(
+				Effect.flip,
+			)
+			assert.include(denied.message, "Approve")
+			const report = () =>
+				service.report(tenant.orgId, {
+					...scope,
+					revision: 0,
+					instance: "2580ee4e-d011-4c62-9eb3-3c568c0de9f0",
+					targets: [
+						{
+							target: create.target,
+							span_name: input.span_name,
+							parameters: [create.parameter],
+							bound: true,
+						},
+					],
+				})
+			yield* report()
+			yield* TestClock.adjust("3 minutes")
+			assert.include((yield* approve().pipe(Effect.flip)).message, "No recent SDK")
+			yield* report()
+			installFakeWarehouse([
+				{
+					match: () => true,
+					rows: () => [
+						{
+							trace_id: input.trace_id,
+							operation: input.root_operation,
+							parent: "",
+							status: "Error",
+							duration_ms: 52,
+						},
+						{
+							trace_id: input.trace_id,
+							operation: input.span_name,
+							parent: "root",
+							status: "Error",
+							duration_ms: 48,
+						},
+					],
+				},
+			])
+			assert.deepEqual((yield* approve()).structuredContent, {
+				...scope,
+				snapshot: {
+					revision: 1,
+					parameter: "provider",
+					target: create.target,
+					max_events: 5,
+					expires_at_ms: 240000,
+					span_name: input.span_name,
+					root_operation: input.root_operation,
+				},
+			})
+			assert.include((yield* approve().pipe(Effect.flip)).message, "already active")
+		}).pipe(
+			Effect.ensuring(Effect.sync(restoreWarehouse)),
+			Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"])),
+		),
+	)
+
+	it.effect("distinguishes observed configuration, binding, and stored evidence, even after stop", () => {
+		const evidence = { trace_id: "1234567890abcdef1234567890abcdef", span_id: "1234567890abcdef" }
+		let delivered = false
+		installFakeWarehouse([
+			{
+				match: (sql) => sql.includes("maple.probe.revision") && sql.includes("org_mcp_probes"),
+				rows: () => (delivered ? [evidence] : []),
+			},
+		])
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(1_800_000_000_000)
+			const service = yield* ProbeService
+			const tenant = yield* CurrentMcpTenant
+			const input = { ...scope, revision: 1 }
+			const restricted = yield* call("verify_probe", input).pipe(
+				Effect.provideService(CurrentMcpTenant, { ...tenant, permissions: ["probes:read"] }),
+				Effect.flip,
+			)
+			assert.equal(restricted.message, Policy.denialFor("telemetry:read").message)
+			const noTraces = yield* call("verify_probe", input).pipe(
+				Effect.provideService(CurrentMcpTenant, { ...tenant, scopes: ["probes:read"] }),
+				Effect.flip,
+			)
+			assert.include(noTraces.message, "traces:read")
+			const verify = () =>
+				call("verify_probe", input).pipe(Effect.map((result) => result.structuredContent))
+			const report = (
+				revision: number,
+				bound: boolean,
+				instance = "2580ee4e-d011-4c62-9eb3-3c568c0de9f0",
+				parameter = "provider",
+			) =>
+				service.report(tenant.orgId, {
+					...scope,
+					revision,
+					instance,
+					targets: [{ target: create.target, parameters: [parameter], bound }],
+				})
+			yield* report(0, false)
+			yield* call("create_probe", create)
+			assert.include(yield* verify(), { status: "awaiting_sdk", trace_id: null })
+			yield* report(1, false)
+			yield* report(1, true, "2580ee4e-d011-4c62-9eb3-3c568c0de9f1", "currency")
+			assert.include(yield* verify(), { status: "unbound", reporting_instances: 2, bound_instances: 0 })
+			yield* report(1, true)
+			yield* report(0, false)
+			assert.include(yield* verify(), {
+				status: "waiting_for_event",
+				reporting_instances: 2,
+				bound_instances: 1,
+			})
+			const inventory = yield* call("list_probe_targets", scope)
+			assert.deepEqual(inventory.structuredContent, {
+				...scope,
+				instances: 2,
+				truncated: false,
+				targets: [
+					{
+						target: create.target,
+						parameter: "provider",
+						configured_instances: 1,
+						bound_instances: 1,
+					},
+					{
+						target: create.target,
+						parameter: "currency",
+						configured_instances: 1,
+						bound_instances: 1,
+					},
+				],
+			})
+			yield* TestClock.adjust("10 seconds")
+			yield* call("stop_probe", input)
+			assert.include(yield* verify(), { status: "ended_without_evidence", active: false })
+			const invalid = yield* call("verify_probe", { ...scope, revision: 2 }).pipe(Effect.flip)
+			assert.include(invalid.message, "No activation")
+			yield* TestClock.adjust("3 minutes")
+			assert.deepEqual((yield* call("list_probe_targets", scope)).structuredContent, {
+				...scope,
+				instances: 0,
+				truncated: false,
+				targets: [],
+			})
+			delivered = true
+			assert.include(yield* verify(), {
+				status: "delivered",
+				active: false,
+				reporting_instances: 0,
+				...evidence,
+			})
+		}).pipe(
+			Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"])),
+			Effect.ensuring(Effect.sync(restoreWarehouse)),
+		)
+	})
+	it.effect("publishes, expires and stops exact revisions without replacing an active capture", () =>
+		Effect.gen(function* () {
+			const first = yield* call("create_probe", create)
+			assert.deepEqual(first.structuredContent, {
+				...scope,
+				snapshot: {
+					revision: 1,
+					target: "payments.charge",
+					parameter: "provider",
+					max_events: 5,
+					expires_at_ms: 60000,
+				},
+			})
+			assert.deepEqual((yield* call("get_probe", scope)).structuredContent, first.structuredContent)
+			assert.deepEqual((yield* call("get_probe", { ...scope, service: "other" })).structuredContent, {
+				...scope,
+				service: "other",
+				snapshot: { revision: 0, target: null },
+			})
+			const conflict = yield* call("create_probe", create).pipe(Effect.flip)
+			assert.include(conflict.message, "already active")
+			yield* TestClock.adjust("60 seconds")
+			assert.deepEqual((yield* call("get_probe", scope)).structuredContent, {
+				...scope,
+				snapshot: { revision: 2, target: null },
+			})
+			yield* call("create_probe", create)
+			const stale = yield* call("stop_probe", { ...scope, revision: 1 }).pipe(Effect.flip)
+			assert.include(stale.message, "no longer active")
+			const off = yield* call("stop_probe", { ...scope, revision: 3 })
+			assert.deepEqual(off.structuredContent, { ...scope, snapshot: { revision: 4, target: null } })
+			assert.deepEqual((yield* call("get_probe", scope)).structuredContent, off.structuredContent)
+		}).pipe(Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"]))),
+	)
+	it.effect("rejects unsafe capture settings before writing", () =>
+		Effect.gen(function* () {
+			for (const bad of [
+				{ duration_seconds: 601 },
+				{ duration_seconds: 0 },
+				{ max_events: 101 },
+				{ max_events: 1.5 },
+				{ parameter: "user.secret" },
+				{ environment: "" },
+			]) {
+				const error = yield* call("create_probe", { ...create, ...bad }).pipe(Effect.flip)
+				assert.include(error._tag, "McpDecodeError")
+			}
+			assert.deepEqual((yield* call("get_probe", scope)).structuredContent, {
+				...scope,
+				snapshot: { revision: 0, target: null },
+			})
+		}).pipe(Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"]))),
+	)
+	it.effect("requires a management grant even on a direct MCP call", () =>
+		Effect.gen(function* () {
+			const error = yield* call("create_probe", create).pipe(Effect.flip)
+			assert.equal(error.message, Policy.denialFor("probes:manage").message)
+		}).pipe(Effect.provide(layerFor(createTestDb(trackedDbs), ["org:engineer"]))),
+	)
+})

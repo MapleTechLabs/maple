@@ -18,6 +18,7 @@ import {
 	type ChatConnectorOrigin,
 	type ChatProposalApproval,
 } from "@maple/domain/chat-session"
+import { InvestigationProbe, ProbeConfiguration } from "@maple/domain/http/probes"
 import { OrgId, UserId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -51,7 +52,13 @@ export type ApplyChatProposalInput = ReceivedApproval &
 		readonly input: unknown
 	}
 
+export type ProbeFollowUp = InvestigationProbe & {
+	readonly revision: number
+	readonly expires_at_ms: number
+}
+
 export interface AppliedProposal {
+	readonly probe?: ProbeFollowUp
 	/** What the conversation records as this call's `tool-result`, and what the channel shows. */
 	readonly output: string
 	readonly isError: boolean
@@ -136,9 +143,14 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 		// environment, rather than from inside one.
 		// Loaded here, not with this module: the set is derived from the tool registry, which the agent
 		// records (read for the surface below) depend on too.
-		const [{ MUTATING_TOOL_NAMES }, { agentForSession }, { toolSurfaceForApproval }] = yield* loadModules(
-			() => Promise.all([import("./permissions"), import("./agents"), import("./profiles")]),
-		)
+		const [{ MUTATING_TOOL_NAMES }, { agentForSession, sessionOf }, { toolSurfaceForApproval }] =
+			yield* loadModules(() =>
+				Promise.all([import("./permissions"), import("./agents"), import("./profiles")]),
+			)
+		if (canonicalToolName(input.tool) === "create_probe")
+			return failure("Use a verified investigation proposal to start a probe in Maple chat.")
+		if (input.tool === "investigate_probe" && sessionOf(input.sessionId).row?.kind !== "investigate")
+			return failure("A probe follow-up needs a saved investigation.")
 		// A proposal made under a name since retired is still the change its replacement applies.
 		if (!MUTATING_TOOL_NAMES.has(canonicalToolName(input.tool))) {
 			return failure(`"${input.tool}" is not a change Maple applies from an approval.`)
@@ -179,12 +191,32 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 				"\n",
 			)
 			const refused = result.isError === true
+			let probe: ProbeFollowUp | undefined
+			if (!refused && input.tool === "investigate_probe") {
+				const proposal = Schema.decodeUnknownOption(InvestigationProbe)(input.input)
+				const published = Schema.decodeUnknownOption(ProbeConfiguration)(result.structuredContent)
+				if (
+					Option.isNone(proposal) ||
+					Option.isNone(published) ||
+					published.value.snapshot.target === null ||
+					published.value.service !== proposal.value.service ||
+					published.value.environment !== proposal.value.environment ||
+					published.value.snapshot.target !== proposal.value.target ||
+					published.value.snapshot.parameter !== proposal.value.parameter ||
+					published.value.snapshot.span_name !== proposal.value.span_name ||
+					published.value.snapshot.root_operation !== proposal.value.root_operation
+				)
+					return failure(UNCERTAIN)
+				const { revision, expires_at_ms } = published.value.snapshot
+				probe = { ...proposal.value, revision, expires_at_ms }
+			}
 			yield* Effect.annotateCurrentSpan("maple.chat.apply", refused ? "refused" : "applied")
 			return {
 				output: refused
 					? `Approved ${by}, but it did not go through.\n${content}`
 					: `Approved ${by}.\n${content}`,
 				isError: refused,
+				...(probe === undefined ? undefined : { probe }),
 			}
 		}).pipe(
 			// One Postgres pool for the whole apply — the actor lookup, the tool and its audit entry are

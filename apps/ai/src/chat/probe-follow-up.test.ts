@@ -1,0 +1,284 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Clock, Effect, Fiber, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { OrgId, UserId } from "@maple/primitives"
+import type { ChatEventInput } from "@maple/domain/chat-session"
+import type { McpToolExecutorApi } from "../mcp/dispatcher"
+import { collectProbeEvidence, suggestProbe } from "./probe-follow-up"
+
+const scope = { service: "api", environment: "prod" }
+const selection = { target: "payments.charge", parameter: "provider" }
+const probe = {
+	...scope,
+	...selection,
+	span_name: "payments.charge",
+	root_operation: "POST /checkout",
+	trace_id: "0123456789abcdef0123456789abcdef",
+	if_supported: "Investigate provider latency.",
+	if_refuted: "Review the retry policy.",
+	question: "Which path is slower?",
+}
+const activation = { ...probe, revision: 3, expires_at_ms: 60_000 }
+
+function harness(execute: McpToolExecutorApi["execute"]) {
+	const events: ChatEventInput[] = []
+	return {
+		events,
+		messageId: "message",
+		executor: { execute },
+		tenant: {
+			orgId: Schema.decodeSync(OrgId)("org_probe"),
+			userId: Schema.decodeSync(UserId)("user_probe"),
+			roles: [],
+			permissions: ["probes:read"],
+			authMode: "self_hosted",
+		} as const,
+		append: (event: ChatEventInput) => {
+			events.push(event)
+		},
+	}
+}
+
+const verification = (status: string) => ({
+	...scope,
+	...selection,
+	revision: 3,
+	status,
+	active: status !== "ended_without_evidence",
+	reporting_instances: 1,
+	bound_instances: 1,
+	truncated: false,
+	trace_id: status === "delivered" ? "0123456789abcdef0123456789abcdef" : null,
+	span_id: status === "delivered" ? "0123456789abcdef" : null,
+})
+
+describe("investigation probe follow-up", () => {
+	it.effect("proposes only a matching bound pair in an idle scope, never publishing", () =>
+		Effect.gen(function* () {
+			let active = true
+			const ctx = harness((_tenant, name, input) => {
+				assert.equal(name, "assess_probe")
+				return Effect.succeed({
+					content: [],
+					structuredContent: { eligible: !active && input === probe, reason: "assessment" },
+				})
+			})
+			yield* suggestProbe(ctx, probe)
+			active = false
+			yield* suggestProbe(ctx, { ...probe, parameter: "token" })
+			assert.lengthOf(ctx.events, 0)
+			yield* suggestProbe(ctx, probe)
+			assert.lengthOf(ctx.events, 1)
+			assert.include(ctx.events[0], {
+				type: "tool-call",
+				name: "investigate_probe",
+				proposed: true,
+				input: probe,
+			})
+		}),
+	)
+	it.effect("waits for storage then stops the approved revision and hands off only evidence IDs", () =>
+		Effect.gen(function* () {
+			const calls: string[] = []
+			const ctx = harness((_tenant, name, input) => {
+				calls.push(name)
+				assert.deepStrictEqual(input, { ...scope, revision: 3 })
+				return Effect.succeed({
+					content: [],
+					structuredContent:
+						name === "stop_probe"
+							? { ...scope, snapshot: { revision: 4, target: null } }
+							: verification(calls.length === 1 ? "waiting_for_event" : "delivered"),
+				})
+			})
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("5 seconds")
+			const result = yield* Fiber.join(fiber)
+			assert.deepStrictEqual(calls, ["verify_probe", "verify_probe", "stop_probe"])
+			assert.deepStrictEqual(result, {
+				status: "delivered",
+				trace_id: "0123456789abcdef0123456789abcdef",
+				span_id: "0123456789abcdef",
+				early_stop_confirmed: true,
+			})
+			assert.lengthOf(ctx.events, 2)
+		}),
+	)
+	it.effect(
+		"rejects evidence for a different revision and does not claim a conflicting stop succeeded",
+		() =>
+			Effect.gen(function* () {
+				const ctx = harness((_tenant, name) =>
+					Effect.succeed({
+						content: [],
+						structuredContent:
+							name === "stop_probe"
+								? { ...scope, snapshot: { revision: 6, target: null } }
+								: { ...verification("delivered"), revision: 5 },
+					}),
+				)
+				const result = yield* collectProbeEvidence(ctx, activation)
+				assert.deepStrictEqual(result, {
+					status: "verification_failed",
+					trace_id: null,
+					span_id: null,
+					early_stop_confirmed: false,
+				})
+			}),
+	)
+	it.effect("bounds the wait, allows late exports and leaves expired revisions alone", () =>
+		Effect.gen(function* () {
+			const ctx = harness((_tenant, name) =>
+				Effect.gen(function* () {
+					assert.equal(name, "verify_probe")
+					const now = yield* Clock.currentTimeMillis
+					return {
+						content: [],
+						structuredContent: verification(
+							now < 60_000 ? "waiting_for_event" : "ended_without_evidence",
+						),
+					}
+				}),
+			)
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("70 seconds")
+			assert.equal((yield* Fiber.join(fiber)).status, "ended_without_evidence")
+			assert.lengthOf(ctx.events, 2)
+		}),
+	)
+	it.effect("keeps polling after the first event and stops only the approved comparison revision", () =>
+		Effect.gen(function* () {
+			const comparison = { kind: "error" } as const
+			const pair = {
+				argument_equal: true,
+				reference: {
+					trace_id: "11111111111111111111111111111111",
+					span_id: "2222222222222222",
+					root_span_id: "refroot",
+					root_status: "Ok",
+					root_duration_ms: 8,
+				},
+				affected: {
+					trace_id: "0123456789abcdef0123456789abcdef",
+					span_id: "0123456789abcdef",
+					root_span_id: "root",
+					root_status: "Error",
+					root_duration_ms: 12,
+				},
+			}
+			const calls: string[] = []
+			const ctx = harness((_tenant, name, input) => {
+				calls.push(name)
+				if (name === "stop_probe") {
+					assert.deepStrictEqual(input, { ...scope, revision: 3 })
+					return Effect.succeed({
+						content: [],
+						structuredContent: { ...scope, snapshot: { revision: 4, target: null } },
+					})
+				}
+				assert.deepStrictEqual(input, { ...scope, revision: 3, comparison })
+				return Effect.succeed({
+					content: [],
+					structuredContent: {
+						...verification("delivered"),
+						comparison,
+						...(calls.length > 1 ? { pair } : undefined),
+					},
+				})
+			})
+			const fiber = yield* collectProbeEvidence(ctx, { ...activation, comparison }).pipe(
+				Effect.forkChild,
+			)
+			yield* TestClock.adjust("5 seconds")
+			const result = yield* Fiber.join(fiber)
+			assert.deepStrictEqual(calls, ["verify_probe", "verify_probe", "stop_probe"])
+			assert.deepStrictEqual(result.pair, pair)
+			const table = ctx.events.at(-1)
+			assert.isTrue(table?.type === "text-delta")
+			if (table?.type === "text-delta") {
+				assert.include(table.text, pair.reference.trace_id)
+				assert.include(table.text, pair.affected.span_id)
+				assert.include(table.text, "same in both")
+			}
+			assert.isTrue(result.early_stop_confirmed)
+		}),
+	)
+	it.effect("reports a one-sided comparison as incomplete after the export grace period", () =>
+		Effect.gen(function* () {
+			const comparison = { kind: "latency", threshold_ms: 40 } as const
+			const ctx = harness((_tenant, name) =>
+				Effect.gen(function* () {
+					assert.equal(name, "verify_probe")
+					const now = yield* Clock.currentTimeMillis
+					return {
+						content: [],
+						structuredContent: { ...verification("delivered"), comparison, active: now < 60_000 },
+					}
+				}),
+			)
+			const fiber = yield* collectProbeEvidence(ctx, { ...activation, comparison }).pipe(
+				Effect.forkChild,
+			)
+			yield* TestClock.adjust("70 seconds")
+			const result = yield* Fiber.join(fiber)
+			assert.equal(result.status, "comparison_incomplete")
+			assert.isUndefined(result.pair)
+			assert.isFalse(result.early_stop_confirmed)
+		}),
+	)
+	it.effect("rejects a pair whose sides do not satisfy the approved split", () =>
+		Effect.gen(function* () {
+			const comparison = { kind: "latency", threshold_ms: 40 } as const
+			const ctx = harness((_tenant, name) =>
+				Effect.succeed({
+					content: [],
+					structuredContent:
+						name === "stop_probe"
+							? { ...scope, snapshot: { revision: 4, target: null } }
+							: {
+									...verification("delivered"),
+									comparison,
+									pair: {
+										argument_equal: false,
+										reference: {
+											trace_id: "reference",
+											span_id: "refspan",
+											root_span_id: "refroot",
+											root_status: "Ok",
+											root_duration_ms: 42,
+										},
+										affected: {
+											trace_id: "0123456789abcdef0123456789abcdef",
+											span_id: "0123456789abcdef",
+											root_span_id: "root",
+											root_status: "Unset",
+											root_duration_ms: 90,
+										},
+									},
+								},
+				}),
+			)
+			const result = yield* collectProbeEvidence(ctx, { ...activation, comparison })
+			assert.equal(result.status, "verification_failed")
+			assert.isUndefined(result.pair)
+			assert.isTrue(result.early_stop_confirmed)
+		}),
+	)
+	it.effect("requests cleanup on cancellation and never treats query failures as empty traces", () =>
+		Effect.gen(function* () {
+			const calls: string[] = []
+			const ctx = harness((_tenant, name) => {
+				calls.push(name)
+				return name === "verify_probe" && calls.length === 1
+					? Effect.never
+					: Effect.succeed({ content: [], isError: true })
+			})
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("1 second")
+			yield* Fiber.interrupt(fiber)
+			assert.deepStrictEqual(calls, ["verify_probe", "stop_probe"])
+			assert.equal((yield* collectProbeEvidence(ctx, activation)).status, "verification_failed")
+			assert.deepStrictEqual(calls, ["verify_probe", "stop_probe", "verify_probe", "stop_probe"])
+		}),
+	)
+})

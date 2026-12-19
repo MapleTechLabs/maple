@@ -76,6 +76,7 @@ import { OnboardingAgentRuns } from "./onboarding-agent-runs"
 import { OrgClickHouseSchemaApplyRuns } from "./org-clickhouse-schema-apply-runs"
 import { OrgClickHouseSettings } from "./org-clickhouse-settings"
 import { OrgIngestAttributeMappings } from "./org-ingest-attribute-mappings"
+import { ProbeRevisions, ProbeReports } from "./probes"
 import { OrgIngestRules, OrgIngestRuleSettings, OrgIngestRuleStats } from "./org-ingest-rules"
 import { OrgIngestKeys } from "./org-ingest-keys"
 import { OrgIngestSamplingPolicies } from "./org-ingest-sampling-policies"
@@ -205,6 +206,7 @@ export * from "./onboarding-agent-runs"
 export * from "./org-clickhouse-schema-apply-runs"
 export * from "./org-clickhouse-settings"
 export * from "./org-ingest-attribute-mappings"
+export * from "./probes"
 export * from "./org-ingest-rules"
 export * from "./org-ingest-keys"
 export * from "./org-ingest-sampling-policies"
@@ -325,6 +327,8 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	OrgClickHouseSchemaApplyRuns,
 	OrgClickHouseSettings,
 	OrgIngestAttributeMappings,
+	ProbeRevisions,
+	ProbeReports,
 	OrgIngestRules,
 	OrgIngestRuleSettings,
 	OrgIngestRuleStats,

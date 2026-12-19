@@ -89,6 +89,7 @@ import { HttpV2SourceMapsLive } from "@/routes/v2/source-maps.http"
 import { HttpV2DeploymentsLive } from "@/routes/v2/deployments.http"
 import { HttpV2DataSourcesLive } from "@/routes/v2/data-sources.http"
 import { HttpV2IngestRulesLive } from "@/routes/v2/ingest-rules.http"
+import { HttpV2ProbesLive, HttpV2ProbeReportsLive } from "@/routes/v2/probes.http"
 import { HttpV2RetentionLive } from "@/routes/v2/retention.http"
 import { HttpV2DashboardsLive } from "@/routes/v2/dashboards.http"
 import { V2TransportErrorBoundaryLive } from "@/routes/v2/error-envelope"
@@ -275,6 +276,8 @@ const ApiV2Routes = HttpApiBuilder.layer(MapleApiV2).pipe(
 			HttpV2DeploymentsLive,
 			HttpV2DataSourcesLive,
 			HttpV2IngestRulesLive,
+			HttpV2ProbesLive,
+			HttpV2ProbeReportsLive,
 			HttpV2RetentionLive,
 			HttpV2AuditLogLive,
 			HttpV2ScrapeTargetsLive,

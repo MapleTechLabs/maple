@@ -77,6 +77,60 @@ beforeEach(() => {
 })
 
 describe("settling a proposal", () => {
+	it("starts exactly one evidence turn after successful approval without inventing user input", async () => {
+		const state = makeFakeDurableObjectState()
+		const probe = {
+			service: "api",
+			environment: "prod",
+			target: "charge",
+			parameter: "provider",
+			span_name: "payments.charge",
+			root_operation: "POST /checkout",
+			trace_id: "0123456789abcdef0123456789abcdef",
+			if_supported: "Investigate provider latency.",
+			if_refuted: "Review the retry policy.",
+			question: "Which path is slow?",
+			revision: 3,
+			expires_at_ms: 60000,
+		}
+		const seen: unknown[] = []
+		const session = new ChatSession(
+			state,
+			{},
+			() => Effect.succeed({ output: "Applied", isError: false, probe }),
+			(run) =>
+				Effect.sync(() => {
+					seen.push(run.probe)
+					run.session.endTurn(run.messageId, { reason: "stop" })
+				}),
+		)
+		session.append({ type: "turn-start", messageId: "a1" })
+		for (const callId of ["yes", "no"])
+			session.append({
+				type: "tool-call",
+				messageId: "a1",
+				callId,
+				name: "investigate_probe",
+				input: probe,
+				proposed: true,
+			})
+		session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+		const approval = {
+			sessionId: "org_1:inv-0190e640-7ca1-7daa-8cd2-3f8ab2529267",
+			approver: { kind: "app" },
+			tenant: { orgId: "org_1", userId: "user_ada", roles: ["org:admin"], authMode: "self_hosted" },
+			toolCallId: "yes",
+			decision: "approve",
+		} as const
+		assert.equal(await settleOn(session, { ...approval, toolCallId: "no", decision: "deny" }), "decided")
+		assert.lengthOf(seen, 0)
+		assert.equal(await settleOn(session, approval), "decided")
+		assert.equal(await settleOn(session, approval), "settled")
+		await Promise.all(state.pending)
+		assert.deepEqual(seen, [probe])
+		assert.isFalse(Arr.some(session.history(), (message) => message.role === "user"))
+	})
+
 	it("declines a decision that is neither approve nor deny, and runs nothing", async () => {
 		const session = withProposal(makeSession())
 		// What a skewed Worker could send over RPC, where nothing decodes the decision.

@@ -1,0 +1,186 @@
+import { execFile } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import { context, trace } from "@opentelemetry/api"
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace"
+import { afterEach, expect, it, vi } from "vitest"
+import { controller, hooks } from "../src/runtime.ts"
+import { instrument } from "../src/transform.ts"
+
+const runtimes = [
+	{ name: "Node", executable: process.execPath, preload: "--import" },
+	{ name: "Bun", executable: "bun", preload: "--preload" },
+]
+it.each(runtimes)(
+	"activates and stops a probe over HTTP on $name with a real OTel span",
+	async ({ executable }) => {
+		const entry = fileURLToPath(new URL("../demo/run.ts", import.meta.url))
+		const { stdout } = await promisify(execFile)(executable, [entry])
+		const rows: unknown[] = []
+		for (const line of stdout.trim().split("\n")) rows.push(JSON.parse(line))
+		expect(rows).toEqual([
+			{ phase: "before", traceId: expect.stringMatching(/^[a-f0-9]{32}$/), events: [] },
+			{
+				phase: "active",
+				traceId: expect.stringMatching(/^[a-f0-9]{32}$/),
+				events: [
+					expect.objectContaining({
+						name: "maple.probe",
+						attributes: {
+							"maple.probe.target": "checkout.charge",
+							"maple.probe.revision": 1,
+							"maple.probe.duration_ms": expect.any(Number),
+							"maple.probe.arg.provider": "stripe",
+						},
+					}),
+				],
+			},
+			{ phase: "stopped", traceId: expect.stringMatching(/^[a-f0-9]{32}$/), events: [] },
+		])
+	},
+)
+
+const site = { name: "charge", parameters: ["provider"], slot: 0 }
+it.each([
+	"function* charge(provider) { yield provider }",
+	"function charge({provider}) { return provider }",
+	"function charge(renamed) {}",
+	"function charge(provider) { 'use strict'; return 1 }",
+	"function charge(provider) { function inner() {} }",
+	"function charge(provider) {",
+	"const charge = (provider) => provider",
+])("skips an unsupported site in %s", (source) => {
+	expect(instrument("payment.ts", source, [site])).toBeUndefined()
+})
+
+function harness(spanName?: string) {
+	const runtime = controller(
+		new Map([["charge", { ...site, ...(spanName ? { spanName } : undefined) }]]),
+		new Set([0]),
+	)
+	const snapshot = {
+		target: "charge",
+		revision: 1,
+		parameter: "provider",
+		expiresAt: Date.now() + 1000,
+		maxEvents: 1,
+	}
+	const exporter = new InMemorySpanExporter()
+	const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
+	context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
+	const tracer = provider.getTracer("test")
+	const span = tracer.startSpan("checkout")
+	const enter = (value: string | number | { readonly value: void }) =>
+		context.with(trace.setSpan(context.active(), span), () => hooks[0]?.(value))
+	async function finish() {
+		span.end()
+		await provider.forceFlush()
+		const events = exporter.getFinishedSpans()[0]?.events
+		await provider.shutdown()
+		return events
+	}
+	return { runtime, snapshot, enter, finish }
+}
+
+afterEach(() => {
+	context.disable()
+	vi.useRealTimers()
+})
+
+it("requires the local mapping and the active span to match the approved operation", async () => {
+	const { runtime, snapshot, enter, finish } = harness("payments.charge")
+	expect(runtime.apply({ ...snapshot, span_name: "checkout" })).toBe("unavailable")
+	expect(enter("unapproved")).toBeUndefined()
+	expect(runtime.apply({ ...snapshot, revision: 2, span_name: "payments.charge" })).toBe("active")
+	expect(enter("wrong span")).toBeUndefined()
+	expect(await finish()).toEqual([])
+	runtime.close()
+})
+
+it("admits only bounded primitive values on recording spans and does not reset a budget on replay", async () => {
+	const { runtime, snapshot, enter, finish } = harness()
+	expect(runtime.apply(snapshot)).toBe("active")
+	expect(hooks[0]?.("no context")).toBeUndefined()
+	expect(
+		enter({
+			get value() {
+				throw new Error("never read objects")
+			},
+		}),
+	).toBeUndefined()
+	expect(enter("x".repeat(129))).toBeUndefined()
+	expect(enter(Infinity)).toBeUndefined()
+	const first = enter("visa")
+	expect(runtime.apply(snapshot)).toBe("stale")
+	expect(enter("extra")).toBeUndefined()
+	first?.()
+	expect(await finish()).toHaveLength(1)
+	runtime.close()
+})
+
+it("stops pending calls and rejects delayed updates", async () => {
+	const { runtime, snapshot, enter, finish } = harness()
+	runtime.apply(snapshot)
+	const pending = enter("visa")
+	expect(pending).toBeDefined()
+	expect(runtime.apply({ revision: 2, target: null })).toBe("stopped")
+	expect(runtime.apply(snapshot)).toBe("stale")
+	expect(enter("visa")).toBeUndefined()
+	pending?.()
+	expect(await finish()).toEqual([])
+	runtime.close()
+})
+
+it("checks expiry even when the timer has not run", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] })
+	const { runtime, snapshot, enter, finish } = harness()
+	runtime.apply({ ...snapshot, maxEvents: 2 })
+	const pending = enter("visa")
+	expect(pending).toBeDefined()
+	vi.setSystemTime(snapshot.expiresAt)
+	pending?.()
+	expect(enter("visa")).toBeUndefined()
+	expect(await finish()).toEqual([])
+	runtime.close()
+})
+
+it("rejects unknown parameters, unbounded requests and activations after close", async () => {
+	const { runtime, snapshot, finish } = harness()
+	expect(runtime.apply({ ...snapshot, maxEvents: 101 })).toBe("invalid")
+	expect(runtime.apply({ ...snapshot, expiresAt: Date.now() + 900_000 })).toBe("invalid")
+	expect(runtime.apply({ ...snapshot, revision: 2, parameter: "password" })).toBe("unavailable")
+	expect(hooks[0]).toBeUndefined()
+	runtime.close()
+	expect(runtime.apply({ ...snapshot, revision: 3 })).toBe("invalid")
+	expect(await finish()).toEqual([])
+})
+
+it("leaves unbound and closed modules usable on Bun", async () => {
+	const entry = fileURLToPath(new URL("./bun-loader.ts", import.meta.url))
+	await expect(promisify(execFile)("bun", [entry])).resolves.toMatchObject({ stdout: "" })
+})
+
+it.each(runtimes)(
+	"keeps overlapping requests separate and preserves returns and rejections on $name",
+	async ({ executable, preload: flag }) => {
+		const preload = new URL("../demo/register.ts", import.meta.url)
+		const entry = fileURLToPath(new URL("./concurrent.ts", import.meta.url))
+		const result = await promisify(execFile)(executable, [flag, fileURLToPath(preload), entry])
+		expect(JSON.parse(result.stdout)).toEqual({ stripe: ["stripe"], offline: ["offline"], pending: [] })
+	},
+)
+
+it("distinguishes a requested probe from a loaded target", () => {
+	const runtime = controller(new Map([["charge", site]]), new Set())
+	expect(
+		runtime.apply({
+			revision: 1,
+			target: "charge",
+			parameter: "provider",
+			expiresAt: Date.now() + 1000,
+			maxEvents: 1,
+		}),
+	).toBe("pending")
+	runtime.close()
+})

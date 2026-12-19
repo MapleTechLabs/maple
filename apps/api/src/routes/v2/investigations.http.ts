@@ -184,6 +184,7 @@ export const manualStarter = (tenant: {
 	userId: tenant.userId,
 	roles: tenant.roles,
 	permissions: tenant.permissions,
+	mayReadProbes: scopeAllows(tenant.scopes, { family: "probes", access: "read" }),
 	mayReadDataSources: scopeAllows(tenant.scopes, { family: "data_sources", access: "read" }),
 })
 

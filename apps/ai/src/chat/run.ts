@@ -36,6 +36,7 @@ import { withRunSessionAttributes } from "@maple/ai-platform/genai-spans"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { type AgentDefinition, agentForSession, chatAgent } from "./agents"
 import { profileForTenant, profileForTurn } from "./profiles"
+import { assessProposal } from "./probe-follow-up"
 import { MUTATING_TOOL_NAMES } from "./permissions"
 import {
 	makeTextSanitizer,
@@ -361,8 +362,30 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 		// An abort clears the claim; the run notices at the next event rather than only after the
 		// in-flight model call drains.
 		Stream.takeWhile(() => input.holdsTurn()),
-		Stream.runForEach((event) =>
-			Effect.andThen(
+		Stream.runForEach((event) => {
+			if (
+				event._tag === "ToolCallDeclared" &&
+				event.toolName === "investigate_probe" &&
+				isProposed(event.toolName)
+			) {
+				return assessProposal(
+					{ tenant: input.tenant, executor: input.toolExecutor },
+					event.parameters,
+				).pipe(
+					Effect.map((decision) => {
+						if (!input.holdsTurn()) return
+						if (decision?.eligible) {
+							for (const chat of toChatEvents(event, context)) input.append(chat)
+						} else
+							input.append({
+								type: "text-delta",
+								messageId: input.messageId,
+								text: `\n\nNo probe was requested. ${decision?.reason ?? "Maple could not verify the proposed observation against recent traces."}`,
+							})
+					}),
+				)
+			}
+			return Effect.andThen(
 				childSettled(event),
 				Effect.sync(() => {
 					if (event._tag === "CompactionPerformed") compactions = Num.increment(compactions)
@@ -392,8 +415,8 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 					if (settledTerminal(event)) return
 					for (const chat of toChatEvents(event, context)) input.append(chat)
 				}),
-			),
-		),
+			)
+		}),
 		// The gate's refusal is how a run stops on a proposal: the turn finished, it did not fail.
 		Effect.catchIf(Schema.is(ApprovalRequired), () => Effect.void),
 		// A landed submission makes any later failure moot, defects included; only an abort stays one.

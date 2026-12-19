@@ -37,6 +37,12 @@ const apply = (overrides: { sessionId?: string; tool?: string; actingUserId?: st
 	})
 
 describe("refusing an approved proposal before it runs", () => {
+	it("refuses the manual MCP capture path even for a recorded proposal", async () => {
+		const result = await apply({ tool: "create_probe" })
+		assert.isTrue(result.isError)
+		assert.include(result.output, "verified investigation")
+	})
+
 	it("refuses it for an app approver too, whose own roles do not widen the allowlist", async () => {
 		const result = await run({
 			env: {},

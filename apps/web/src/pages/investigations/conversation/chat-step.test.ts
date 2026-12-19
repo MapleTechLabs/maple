@@ -131,6 +131,34 @@ describe("chat conversation", () => {
 		expect(lost.error).toBe("Lost connection to chat.")
 	})
 
+	test("probe approval joins the session follow-up without posting a second message", () => {
+		const applied = step(
+			ready(),
+			Message.SucceededDecideApproval({
+				toolCallId: "probe",
+				tool: "investigate_probe",
+				decision: "approve",
+				isError: false,
+				content: "started",
+			}),
+		)
+		expect(names(applied.commands)).toEqual(["chat/LoadHistory"])
+		const follow = step(applied.model, history(applied.model.generation, 15, true))
+		expect(follow.model.stream).toEqual({ generation: applied.model.generation, cursor: 15 })
+		expect(follow.model.status).toBe("streaming")
+		const denied = step(
+			ready(),
+			Message.SucceededDecideApproval({
+				toolCallId: "probe",
+				tool: "investigate_probe",
+				decision: "deny",
+				isError: true,
+				content: "declined",
+			}),
+		)
+		expect(denied.commands).toEqual([])
+	})
+
 	test("approving a proposal applies it once and reports the outcome", () => {
 		const deciding = step(
 			ready(),

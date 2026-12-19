@@ -165,12 +165,16 @@ const NOBODY = { kind: "person", roles: [], permissions: [] } as const satisfies
 export const turnStarterOf = Effect.fn("ChatTurnActor.turnStarterOf")(function* (
 	orgId: OrgId,
 	origin: AutonomousOrigin,
+	family: "data_sources" | "probes" = "data_sources",
 ) {
 	const startedBy = origin.startedBy
 	if (startedBy?.kind === "producer") return { kind: "producer" } as const
-	// What the starter's permissions gate here is a query on a data source, so a credential whose
-	// scopes did not reach them answers as nobody, whatever it held.
-	if (startedBy?.mayReadDataSources !== true) return NOBODY
+	// Never let a scope on one family stand in for access to the other.
+	if (
+		!startedBy ||
+		(family === "data_sources" ? startedBy.mayReadDataSources : startedBy.mayReadProbes) !== true
+	)
+		return NOBODY
 	const roles = decodeRoles(startedBy.roles)
 	if (Option.isNone(roles)) return NOBODY
 	// A start recorded before permissions holds what its roles grant, never more.
@@ -211,6 +215,7 @@ export const turnStarterOf = Effect.fn("ChatTurnActor.turnStarterOf")(function* 
 export const turnTenant = Effect.fn("ChatTurnActor.turnTenant")(function* (
 	tenant: TenantContext,
 	origin: ChatTurnOrigin,
+	investigation = false,
 ) {
 	if (origin.kind === "connector" && origin.actingUserId !== undefined) {
 		// The origin crosses the Durable Object hop in its encoded form, so the brand is re-checked
@@ -234,6 +239,23 @@ export const turnTenant = Effect.fn("ChatTurnActor.turnTenant")(function* (
 	}
 	if (origin.kind === "autonomous") {
 		const turnStarter = yield* turnStarterOf(tenant.orgId, origin)
+		if (investigation) {
+			const starter = origin.startedBy
+			const reader =
+				starter?.kind === "producer"
+					? turnStarter
+					: starter?.mayReadProbes !== true
+						? NOBODY
+						: starter.mayReadDataSources === true
+							? turnStarter
+							: yield* turnStarterOf(tenant.orgId, origin, "probes")
+			if (reader.kind === "producer" || Policy.can(reader.permissions ?? [], "probes:read"))
+				return {
+					...tenant,
+					turnStarter,
+					permissions: [...tenant.permissions, "probes:read"],
+				} satisfies TenantContext
+		}
 		return { ...tenant, turnStarter } satisfies TenantContext
 	}
 	return yield* withConnectorActor(tenant, origin)

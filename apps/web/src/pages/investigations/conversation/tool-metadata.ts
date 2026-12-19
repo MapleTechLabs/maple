@@ -8,6 +8,9 @@ export const normalizeToolName = (toolName: string): string => Str.replace(/^mcp
 const TOOL_LABELS = new Map<string, string>([
 	// observability / diagnostics
 	["system_health", "System Health"],
+	["investigate_probe", "Capture Live Evidence"],
+	["list_probe_targets", "List Probe Targets"],
+	["verify_probe", "Verify Probe Delivery"],
 	["diagnose_service", "Diagnose Service"],
 	["list_services", "List Services"],
 	["service_map", "Service map"],

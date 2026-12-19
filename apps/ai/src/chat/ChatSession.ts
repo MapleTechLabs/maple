@@ -393,6 +393,8 @@ export class ChatSession {
 	 * and costs at most a tool run the reader asked for twice.
 	 */
 	private readonly settling = new Set<string>()
+	// Reserve the next turn while the approved activation is being published.
+	private startingProbe = false
 
 	/** Set by {@link erase}: the tables are gone, so a turn still draining must not write. */
 	private erased = false
@@ -682,7 +684,7 @@ export class ChatSession {
 				readonly duplicate?: boolean
 		  }
 		| undefined {
-		if (!tenantOwnsSession(input)) return undefined
+		if (this.startingProbe || !tenantOwnsSession(input)) return undefined
 		// The origin decides what the turn may reach, so it is held to its schema here, whoever
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
@@ -799,6 +801,18 @@ export class ChatSession {
 		// Two clicks on one control: the durable half catches the second once the first has written
 		// its result, and the in-memory half catches it while the first is still running the tool.
 		if (proposal.settled || this.settling.has(input.toolCallId)) return Effect.succeed("settled")
+		const probeApproval = input.decision === "approve" && proposal.name === "investigate_probe"
+		if (probeApproval) {
+			if (
+				!("tenant" in input) ||
+				!tenantOwnsSession(input) ||
+				chatSessionKind(input.sessionId).mode !== "investigate"
+			)
+				return Effect.succeed("unknown")
+			this.expireStale({ sessionId: input.sessionId, origin: input.approver })
+			if (this.startingProbe || this.slot()._tag !== "Idle") return Effect.succeed("busy")
+			this.startingProbe = true
+		}
 		this.settling.add(input.toolCallId)
 		// Only an explicit approve runs the tool. This arrives undecoded over RPC from other
 		// Workers, so a skewed or malformed decision declines rather than approving.
@@ -821,9 +835,30 @@ export class ChatSession {
 					...(result.isError ? { isError: true } : undefined),
 				})
 				this.persistHistorySnapshot()
+				if (probeApproval && "tenant" in input && !result.isError && result.probe !== undefined) {
+					// No synthetic user message. The recorded decision authorizes this exact revision.
+					const messageId = SecureRandom.uuidV4Unsafe()
+					const turn: TurnInput = {
+						sessionId: input.sessionId,
+						tenant: input.tenant,
+						origin: input.approver,
+						userMessageId: input.toolCallId,
+						text: "",
+						startedAt: DateTime.nowUnsafe().epochMilliseconds,
+					}
+					if (this.transition({ _tag: "Begin", messageId, input: turn })) {
+						this.append({ type: "turn-start", messageId })
+						this.startTurn(messageId, turn, { probe: result.probe })
+					}
+				}
 				return "decided"
 			}),
-			Effect.ensuring(Effect.sync(() => this.settling.delete(input.toolCallId))),
+			Effect.ensuring(
+				Effect.sync(() => {
+					this.settling.delete(input.toolCallId)
+					if (probeApproval) this.startingProbe = false
+				}),
+			),
 		)
 	}
 
@@ -1057,7 +1092,7 @@ export class ChatSession {
 	private startTurn(
 		turnId: string,
 		turn: TurnInput,
-		restart?: Pick<RunChatSessionTurnInput, "resume" | "abandoned">,
+		restart?: Pick<RunChatSessionTurnInput, "resume" | "abandoned" | "probe">,
 	): void {
 		const controller = new AbortController()
 		this.liveTurn = { messageId: turnId, controller }

@@ -140,6 +140,7 @@ import { SourceMapService } from "@maple/backend/services/sourcemaps/SourceMapSe
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { StackSymbolicator } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
+import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { IngestRulePreviewService } from "@maple/backend/services/org/IngestRulePreviewService"
 import { OnboardingChecklistService } from "@maple/backend/services/org/OnboardingChecklistService"
@@ -274,6 +275,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	SourceMapService.layer,
 	DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	IngestRuleService.layer,
+	ProbeService.layer,
 	RetentionService.layer,
 	IngestRulePreviewService.layer,
 	AutumnClient.layer,

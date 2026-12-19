@@ -17,7 +17,7 @@ import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { RoleName } from "@maple/primitives"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { Logger, Option } from "effect"
-import { turnStarterOf, withConnectorActor } from "./turn-actor"
+import { turnTenant, turnStarterOf, withConnectorActor } from "./turn-actor"
 
 const ORG = Schema.decodeSync(OrgId)("org_turn_actor_test")
 const PLACEHOLDER_USER = Schema.decodeSync(UserId)("chat-connector")
@@ -230,5 +230,24 @@ describe("turnStarterOf on a deployment with no membership directory", () => {
 			)
 			assert.deepStrictEqual(scoped, NOBODY)
 		}).pipe(Effect.provide(memberships("unavailable", "none"))),
+	)
+})
+
+describe("turnTenant for an unattended pass", () => {
+	it.effect("resolves probe read separately from data source access without granting changes", () =>
+		Effect.gen(function* () {
+			const base = startedBy(["org:admin"], "named", "cannot read data sources")
+			const origin = { ...base, startedBy: { ...base.startedBy, mayReadProbes: true } }
+			const resolved = yield* turnTenant(tenant, origin, true)
+			assert.deepStrictEqual(resolved.turnStarter, NOBODY)
+			assert.isTrue(Policy.can(resolved.permissions, "probes:read"))
+			assert.isFalse(Policy.can(resolved.permissions, "probes:manage"))
+			assert.isFalse(Policy.can((yield* turnTenant(tenant, base, true)).permissions, "probes:read"))
+			assert.isFalse(Policy.can((yield* turnTenant(tenant, origin)).permissions, "probes:read"))
+			const demoted = yield* turnTenant(tenant, origin, true).pipe(
+				Effect.provide(memberships("org:member")),
+			)
+			assert.isFalse(Policy.can(demoted.permissions, "probes:read"))
+		}).pipe(Effect.provide(Layer.merge(memberships("org:admin"), unavailableActors))),
 	)
 })

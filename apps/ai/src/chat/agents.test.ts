@@ -101,6 +101,12 @@ describe("profileForTurn", () => {
 		}
 	}
 
+	it("keeps live capture tools out of connector chats", () => {
+		const { tools } = toolsFor(connectorSession, CONNECTOR_ORIGIN)
+		for (const name of ["create_probe", "investigate_probe", "assess_probe"])
+			assert.notProperty(tools, name)
+	})
+
 	const appProfileFor = (permissions: Policy.Grants) =>
 		profileForTenant(profileForTurn(agentForSession(appSession), { kind: "app" }), { permissions })
 
@@ -127,10 +133,18 @@ describe("profileForTurn", () => {
 		assert.equal(evaluatePermission(member.ruleset, "create_dashboard"), "ask")
 		assert.equal(evaluatePermission(member.ruleset, "propose_fix"), "ask")
 		assert.equal(evaluatePermission(member.ruleset, "manage_alert_destination"), "deny")
-		// An engineer holds every permission a change needs, so each one is proposed.
+		// Live probes require a separate grant. An admin can approve all changes.
 		const engineer = appProfileFor(Policy.grantsOf(["org:engineer"]))
+		const admin = appProfileFor(Policy.grantsOf(["org:admin"]))
 		for (const name of MUTATING_TOOL_NAMES) {
-			assert.equal(evaluatePermission(engineer.ruleset, name), "ask", name)
+			assert.equal(evaluatePermission(admin.ruleset, name), "ask", name)
+			assert.equal(
+				evaluatePermission(engineer.ruleset, name),
+				name === "create_probe" || name === "investigate_probe" || name === "stop_probe"
+					? "deny"
+					: "ask",
+				name,
+			)
 		}
 	})
 
@@ -147,7 +161,7 @@ describe("profileForTurn", () => {
 
 	it("proposes no dashboard change to a custom role that acts through Maple AI but may not edit dashboards", () => {
 		const profile = appProfileFor(
-			Arr.filter(Policy.grantsOf(["org:engineer"]), (permission) => permission !== "dashboards:edit"),
+			Arr.filter(Policy.grantsOf(["org:admin"]), (permission) => permission !== "dashboards:edit"),
 		)
 		for (const name of MUTATING_TOOL_NAMES) {
 			assert.equal(

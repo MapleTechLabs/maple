@@ -1,0 +1,52 @@
+// Run the loopback demo as an external Bun and npm consumer. Node skips TypeScript
+// stripping in node_modules, so importing workspace sources would miss failures.
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const dir = mkdtempSync(join(tmpdir(), "maple-packed-"))
+try {
+	const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+	const otel = Object.entries(pkg.devDependencies)
+		.filter(([name]) => name.startsWith("@opentelemetry/"))
+		.map(([name, version]) => name + "@" + version)
+	const tarball = execFileSync("npm", ["pack", "--ignore-scripts", "--silent", "--pack-destination", dir], {
+		encoding: "utf8",
+	}).trim()
+	for (const [manager, runtime, args] of [
+		["npm", process.execPath, ["install", "--no-audit", "--no-fund"]],
+		["bun", "bun", ["add"]],
+	]) {
+		const cwd = join(dir, manager)
+		mkdirSync(cwd)
+		writeFileSync(join(cwd, "package.json"), '{"private":true,"type":"module"}')
+		execFileSync(manager, [...args, "--ignore-scripts", "../" + tarball, ...otel], {
+			cwd,
+			stdio: "inherit",
+			timeout: 90000,
+		})
+		for (const file of ["checkout.ts", "service.ts", "register.ts", "run.ts"]) {
+			const source = readFileSync(new URL("../demo/" + file, import.meta.url), "utf8")
+			writeFileSync(join(cwd, file), source.replaceAll("../src/index.ts", pkg.name))
+		}
+		const output = execFileSync(runtime, ["run.ts"], { cwd, encoding: "utf8", timeout: 15000 })
+		const rows = output
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line))
+		assert.deepEqual(
+			rows.map((row) => row.phase),
+			["before", "active", "stopped"],
+		)
+		assert.deepEqual(
+			rows.map((row) => row.events.length),
+			[0, 1, 0],
+		)
+		assert.equal(rows[1].events[0].attributes["maple.probe.arg.provider"], "stripe")
+		console.log(`Packed SDK passed discovery, capture and stop in an isolated ${manager} project.`)
+	}
+} finally {
+	rmSync(dir, { recursive: true, force: true })
+}

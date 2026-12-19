@@ -62,6 +62,7 @@ import { registerDeleteDashboardTool } from "./delete-dashboard"
 import { registerAlertDestinationTools } from "./alert-destinations"
 import { registerUptimeMonitorTools } from "./uptime-monitors"
 import { registerSloTools } from "./slos"
+import { registerProbeTools } from "./probes"
 import { registerIngestRuleTools } from "./ingest-rules"
 import { registerStatusPageTools } from "./status-pages"
 import { registerGetInstrumentationRecommendationsTool } from "./get-instrumentation-recommendations"
@@ -271,6 +272,7 @@ const MAPLE_TOOL_REGISTERS: ReadonlyArray<McpToolRegister> = [
 	registerUptimeMonitorTools,
 	registerSloTools,
 	registerIngestRuleTools,
+	registerProbeTools,
 	registerStatusPageTools,
 	registerSourceCodeTools,
 	registerSandboxTools,

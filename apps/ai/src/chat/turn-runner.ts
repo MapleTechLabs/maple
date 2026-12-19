@@ -16,7 +16,12 @@
  *     made the service require itself through the Effect requirements channel. Here the turn builds
  *     its *own* runtime, so it just resolves `InvestigationService` without a cycle.
  */
-import { chatSessionKind, type ChatTurnOrigin, type ChatTurnTenantEncoded } from "@maple/domain/chat-session"
+import {
+	chatSessionKind,
+	type ChatEventInput,
+	type ChatTurnOrigin,
+	type ChatTurnTenantEncoded,
+} from "@maple/domain/chat-session"
 import type { BillingCustomerId, PrReviewFailureReason, PrReviewId, TenantContext } from "@maple/domain/http"
 import type { PrReviewServiceApi } from "@maple/backend/services/pr-review/PrReviewService"
 import type { OrgId } from "@maple/primitives"
@@ -32,6 +37,7 @@ import {
 	Match,
 	Option,
 	Redacted,
+	Schema,
 	Array as Arr,
 	String as Str,
 } from "effect"
@@ -55,6 +61,8 @@ import {
 	type ReviewCheckpoint,
 } from "./review/checkpoint"
 import { reviewFailureError } from "./review/failure"
+import { collectProbeEvidence, suggestProbe } from "./probe-follow-up"
+import type { ProbeFollowUp } from "./apply-proposal"
 import { diagnosisCompletion } from "./investigation"
 import { replyCompletion } from "./reply"
 import {
@@ -70,7 +78,7 @@ import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./t
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "./autonomous-phases"
 import { makeUnfinishedSettler, runAutonomousTurn, settleAbandonedTurn, settleRow } from "./autonomous-settle"
-import { AGENTS, type AgentDefinition, isAutonomousTurn, sessionOf } from "./agents"
+import { AGENTS, type AgentDefinition, isAutonomousTurn, probeFollowUpAgent, sessionOf } from "./agents"
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
 import { runChatTurn } from "./run"
@@ -85,6 +93,8 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { trackAiCredits, trackTokenUsage } from "@maple/backend/services/billing/autumn-tracker"
 
 export interface RunChatSessionTurnInput extends ChatRuntimeInput {
+	/** Supplied only by the durable session after applying a specific approval. */
+	readonly probe?: ProbeFollowUp
 	/** The Durable Object itself. Appends are direct calls, not stub RPC. */
 	readonly session: ChatSession
 	readonly sessionId: string
@@ -478,7 +488,11 @@ export const runChatSessionTurn = (
 				// closes before any LLM streaming begins.
 				const preflight = yield* withDbBurst(
 					Effect.gen(function* () {
-						const runTenant = yield* turnTenant(tenant, origin).pipe(
+						const runTenant = yield* turnTenant(
+							tenant,
+							origin,
+							investigationId !== undefined,
+						).pipe(
 							Effect.map((resolved): TenantContext => ({
 								...resolved,
 								chatMode: chatSessionKind(input.sessionId).mode,
@@ -674,16 +688,12 @@ export const runChatSessionTurn = (
 							yield* annotateTurn()
 							return undefined
 						}
-						const dataSourcesSection = yield* dataSourcesContext(
-							agent,
-							origin,
-							rawToolExecutor,
-							runTenant,
-							{
-								sessionId: input.sessionId,
-								turnId: input.messageId,
-							},
-						)
+						const dataSourcesSection = input.probe
+							? undefined
+							: yield* dataSourcesContext(agent, origin, rawToolExecutor, runTenant, {
+									sessionId: input.sessionId,
+									turnId: input.messageId,
+								})
 						const model = yield* Match.value(agent.model).pipe(
 							Match.when("triage", () =>
 								Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
@@ -730,7 +740,7 @@ export const runChatSessionTurn = (
 				}
 				// An investigation picks its commit from telemetry mid-pass, so warm the repositories it
 				// could read instead: the deployed commit then clones from a filled mirror in seconds.
-				if (investigationId !== undefined) {
+				if (investigationId !== undefined && !input.probe) {
 					yield* forkRequestScoped(toolExecutor.prepareConnectedRepositories(runTenant))
 				}
 				const history = input.session.history()
@@ -747,7 +757,7 @@ export const runChatSessionTurn = (
 				// A failed import is logged and the turn runs without the tool, never fails over it.
 				const codeLoader = yield* CodeLoader
 				const codeExecutor =
-					agent.codeMode !== true || Option.isNone(codeLoader)
+					input.probe !== undefined || agent.codeMode !== true || Option.isNone(codeLoader)
 						? undefined
 						: yield* Effect.tryPromise({
 								try: () => import("@yielded/agent-platform-cloudflare/cloudflare-code-mode"),
@@ -831,19 +841,30 @@ export const runChatSessionTurn = (
 					investigationFeed === undefined
 						? Effect.void
 						: investigationFeed.flush.pipe(Effect.andThen(investigationFeed.close))
+				const probeContext = {
+					tenant: runTenant,
+					executor: toolExecutor,
+					messageId: input.messageId,
+					append: (event: ChatEventInput) => {
+						if (input.session.holdsTurn(input.messageId)) input.session.append(event)
+					},
+				}
 				// The tool the turn answers through, bound to the session's row.
 				const completion: MakeCompletion | undefined =
-					investigationId !== undefined
-						? diagnosisCompletion(origin, (request) =>
-								beforeReport(
-									withDbBurst(
-										investigations.submitDiagnosis(
-											tenant.orgId,
-											investigationId,
-											request,
+					investigationId !== undefined && input.probe === undefined
+						? diagnosisCompletion(
+								origin,
+								(request) =>
+									beforeReport(
+										withDbBurst(
+											investigations.submitDiagnosis(
+												tenant.orgId,
+												investigationId,
+												request,
+											),
 										),
 									),
-								),
+								(probe) => suggestProbe(probeContext, probe),
 							)
 						: prReviewId !== undefined && review !== undefined
 							? reviewCompletion(origin, review, (request) =>
@@ -900,6 +921,7 @@ export const runChatSessionTurn = (
 						// a conversation that has moved on.
 						holdsTurn,
 						append: (event) => {
+							if (input.probe && event.type === "turn-start" && event.task === undefined) return
 							// The report call is the run ending, not a step of it.
 							if (
 								event.type === "tool-call" &&
@@ -925,7 +947,27 @@ export const runChatSessionTurn = (
 						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
 					}).pipe(Effect.provide(openRouterClient))
 
-				// `autonomous` implies a row, so this is the row's agent's completion; the narrowing is for the compiler.
+				// A probe posts an assessment to the conversation without replacing the filed diagnosis.
+				if (input.probe && investigationId !== undefined && origin.kind === "app") {
+					const evidence = yield* collectProbeEvidence(probeContext, input.probe)
+					if (!holdsTurn()) return
+					observability.compactions = (yield* run({
+						history: spoken,
+						text: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+							investigation_id: investigationId,
+							probe: input.probe,
+							evidence,
+						}).pipe(
+							Effect.orElseSucceed(
+								() =>
+									"Probe details unavailable. Report that the observation could not be verified.",
+							),
+						),
+						agent: probeFollowUpAgent(agent),
+					})).compactions
+					yield* annotateTurn()
+					return
+				}
 				const rowCompletion = row === undefined ? undefined : AGENTS[row.kind].completion
 				if (!autonomous || rowCompletion === undefined) {
 					observability.compactions = (yield* run({ text, history: prior })).compactions

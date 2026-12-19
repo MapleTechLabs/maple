@@ -9,6 +9,7 @@ import { AGENTS, type AgentDefinition } from "./agents"
 import { CHAT_BUDGET } from "./budgets"
 import {
 	DEFAULT_RULESET,
+	PROBE_FOLLOW_UP_RULESET,
 	MUTATING_TOOL_NAMES,
 	PR_REVIEW_PUBLIC_RULESET,
 	PR_REVIEW_PUBLIC_TOOLS,
@@ -19,6 +20,19 @@ import {
 import { profileForTurn } from "./profiles"
 import { pullRequestTurnOrigin } from "@maple/domain/chat-session"
 import { Array as Arr } from "effect"
+
+it("limits probe follow-ups to the diagnosis and trace readers", () => {
+	const offered = Arr.filter(
+		mapleToolCatalog,
+		(tool) => evaluatePermission(PROBE_FOLLOW_UP_RULESET, tool.name) !== "deny",
+	)
+	assert.deepEqual(Arr.map(offered, (tool) => tool.name).sort(), [
+		"get_investigation",
+		"inspect_span",
+		"inspect_trace",
+	])
+	for (const tool of offered) assert.isTrue(tool.hints.readOnly)
+})
 
 describe("PR_REVIEW_RULESET", () => {
 	const registered = new Set(Arr.map(mapleToolCatalog, (definition) => definition.name))

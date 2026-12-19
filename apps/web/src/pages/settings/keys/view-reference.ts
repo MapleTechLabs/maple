@@ -42,6 +42,8 @@ const SCOPE_FAMILY_ROWS = [
 		label: "Uptime monitors",
 		description: "Uptime monitors, their checks and test runs",
 	},
+	{ id: "probe_reports", label: "Probe reports", description: "SDK target names and binding status" },
+	{ id: "probes", label: "Probes", description: "Read configuration or manage temporary instrumentation" },
 	{ id: "ingest_rules", label: "Ingest rules", description: "Ingest-time drop, sample and redact rules" },
 	{
 		id: "data_sources",
