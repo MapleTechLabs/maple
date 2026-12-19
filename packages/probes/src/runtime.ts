@@ -20,6 +20,17 @@ export type Snapshot = Activation | { readonly revision: number; readonly target
 const MAX_DURATION_MS = 600_000
 const MAX_EVENTS = 100
 
+// Defense in depth for accidental allowlist entries. Names cannot establish
+// that a value is safe to export, so the application's allowlist still applies.
+const credential =
+	/password|passwd|passphrase|passcode|pwd|token|secret|credential|apikey|accesskey|privatekey|authorization|cookie|sessionid|bearer|jwt/
+const personal =
+	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|ssn$|creditcard|cardnumber|cvv|iban/
+export function sensitiveParameter(name: string) {
+	const key = name.replace(/[_$]/g, "").toLowerCase()
+	return credential.test(key) || personal.test(key)
+}
+
 // BOUNDARY: untrusted JSON read from the configuration endpoint.
 function isSnapshot(input: unknown): input is Snapshot {
 	if (
@@ -99,10 +110,17 @@ export function controller(bindings: ReadonlyMap<string, Binding>, bound: Readon
 		const { target, parameter, expiresAt, maxEvents } = input
 		const binding = bindings.get(target)
 		const index = binding?.parameters.indexOf(parameter) ?? -1
-		if (!binding || index < 0 || (input.span_name !== undefined && input.span_name !== binding.spanName))
+		if (
+			!binding ||
+			index < 0 ||
+			sensitiveParameter(parameter) ||
+			(input.span_name !== undefined && input.span_name !== binding.spanName)
+		)
 			return "unavailable"
-		const remaining = expiresAt - Date.now()
-		if (remaining <= 0 || remaining > MAX_DURATION_MS) {
+		// A slow host clock can put the API's expiry more than ten minutes away.
+		// Bound both the timer and the monotonic deadline from first receipt.
+		const remaining = Math.min(expiresAt - Date.now(), MAX_DURATION_MS)
+		if (remaining <= 0) {
 			observedRevision = undefined
 			return "invalid"
 		}

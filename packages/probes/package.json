@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/probes",
-	"version": "0.1.0-pilot.2",
+	"version": "0.1.0-pilot.3",
 	"private": true,
 	"description": "Experimental load-time probes for Node.js and Bun services with OpenTelemetry",
 	"files": [

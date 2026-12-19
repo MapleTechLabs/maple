@@ -8,10 +8,10 @@ Maple supplies a private tarball. Install it in the service directory with your 
 
 ```sh
 # Bun
-bun add ./maple-dev-probes-0.1.0-pilot.2.tgz
+bun add ./maple-dev-probes-0.1.0-pilot.3.tgz
 
 # Node.js
-npm install ./maple-dev-probes-0.1.0-pilot.2.tgz
+npm install ./maple-dev-probes-0.1.0-pilot.3.tgz
 ```
 
 Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. Keep target modules out of bundles that change function or parameter names.
@@ -140,13 +140,13 @@ Use a Maple admin or a custom role with `probes:manage`. A scoped MCP key also n
 
 ### Reading verification results
 
-| Status | Meaning |
-| --- | --- |
-| `awaiting_sdk` | No fresh process report for this revision. Reporting may be disabled. |
-| `unbound` | A process observed the revision, but none reported this exact target and parameter bound. Check the allowlist and module loading. |
-| `waiting_for_event` | At least one process bound the pair. Check traffic, recording spans and exporter delay. |
-| `ended_without_evidence` | The capture ended with no matching event found yet. Retry after export. |
-| `delivered` | A stored span contains a matching event. This works even without SDK reporting. |
+| Status                   | Meaning                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `awaiting_sdk`           | No fresh process report for this revision. Reporting may be disabled.                                                             |
+| `unbound`                | A process observed the revision, but none reported this exact target and parameter bound. Check the allowlist and module loading. |
+| `waiting_for_event`      | At least one process bound the pair. Check traffic, recording spans and exporter delay.                                           |
+| `ended_without_evidence` | The capture ended with no matching event found yet. Retry after export.                                                           |
+| `delivered`              | A stored span contains a matching event. This works even without SDK reporting.                                                   |
 
 Verification checks one event for the target, revision, duration and argument key from activation up to the original expiry. An early stop takes effect on each process at its next successful poll. Verification still accepts events recorded before that poll and exported later. Investigation evidence also requires exactly one in-scope trace root matching the approved request operation. It checks the span's `service.name` and `deployment.environment.name` (or legacy `deployment.environment`) against the polling scope. Keep service clocks synchronized. To bound reads, verification skips spans that began more than 15 minutes before activation. Late exports remain verifiable while the span is retained.
 
@@ -156,6 +156,8 @@ Verification checks one event for the target, revision, duration and argument ke
 - Timing starts after parameter initialization and ends on body exit, including throws and time spent in explicit `await` expressions. A returned promise that the function does not await may finish later. The probe leaves promise identity and return semantics alone.
 - Only a recording OpenTelemetry span active at entry can receive an event. Sampling, span limits, early span completion and downstream filtering still apply. The prototype does not install an exporter or integrate with the Effect SDK's own tracer.
 - One active target per installation, one parameter per revision, up to 100 admissions per revision per process and at most ten minutes. Only booleans, finite numbers and strings of up to 128 UTF-16 code units are captured. A short string can still be sensitive. Only allow fields safe to export.
+- The SDK filters common credential and personal data names such as `accessToken`, `api_key`, `password` and `customerEmail` from instrumentation and discovery. It skips a target if no parameters remain. This check cannot detect sensitive values under other names. Review each parameter before enabling it.
+- Keep process clocks synchronized with the API. The SDK stops at the reported expiry or ten minutes after accepting the revision, whichever comes first. Polling the same revision cannot extend it.
 - One configuration applies to every opted-in process in the organization with that service and environment. Each process enforces its own budget. A restart resets the process budget. There is no fleet-wide event cap. One matching event confirms delivery for that revision on at least one span.
 
 ## Benchmark

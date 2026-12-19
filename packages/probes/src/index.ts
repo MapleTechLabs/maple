@@ -2,7 +2,7 @@ import Module from "node:module"
 import { readFileSync } from "node:fs"
 import { extname } from "node:path"
 import { fileURLToPath } from "node:url"
-import { controller, hooks, type Binding } from "./runtime.ts"
+import { controller, hooks, sensitiveParameter, type Binding } from "./runtime.ts"
 import { instrument, type Site } from "./transform.ts"
 
 export type { Activation, Snapshot } from "./runtime.ts"
@@ -40,7 +40,10 @@ export function installProbes(targets: readonly Target[]) {
 		) {
 			throw new Error(`Invalid or duplicate probe target: ${target.id}`)
 		}
-		const site = { name: target.name, parameters: [...target.parameters], slot: hooks.length }
+		// Use the same filtered order for generated arguments, lookup and discovery.
+		const parameters = target.parameters.filter((name) => !sensitiveParameter(name))
+		if (parameters.length === 0) continue
+		const site = { name: target.name, parameters, slot: hooks.length }
 		hooks.push(undefined)
 		sites.push(site)
 		modules.set(url, sites)

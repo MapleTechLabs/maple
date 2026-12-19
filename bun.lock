@@ -1063,7 +1063,7 @@
     },
     "packages/probes": {
       "name": "@maple-dev/probes",
-      "version": "0.1.0-pilot.2",
+      "version": "0.1.0-pilot.3",
       "dependencies": {
         "@opentelemetry/api": "1.9.0",
         "magic-string": "1.5.1",

@@ -64,15 +64,15 @@ it.each([
 	expect(instrument("payment.ts", source, [site])).toBeUndefined()
 })
 
-function harness(spanName?: string) {
+function harness(spanName?: string, parameter = "provider") {
 	const runtime = controller(
-		new Map([["charge", { ...site, ...(spanName ? { spanName } : undefined) }]]),
+		new Map([["charge", { ...site, parameters: [parameter], ...(spanName ? { spanName } : undefined) }]]),
 		new Set([0]),
 	)
 	const snapshot = {
 		target: "charge",
 		revision: 1,
-		parameter: "provider",
+		parameter,
 		expiresAt: Date.now() + 1000,
 		maxEvents: 1,
 	}
@@ -155,10 +155,47 @@ it("checks expiry even when the timer has not run", async () => {
 	runtime.close()
 })
 
-it("rejects unknown parameters, unbounded requests and activations after close", async () => {
+it.each([600_001, 900_000])("caps a skewed %i ms lifetime at ten minutes even on replay", async (ms) => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+	const { runtime, snapshot, enter, finish } = harness()
+	const activation = { ...snapshot, expiresAt: Date.now() + ms, maxEvents: 2 }
+	expect(runtime.apply(activation)).toBe("active")
+	vi.advanceTimersByTime(599_999)
+	const pending = enter("visa")
+	expect(pending).toBeDefined()
+	expect(runtime.apply(activation)).toBe("stale")
+	vi.advanceTimersByTime(1)
+	expect(hooks[0]).toBeUndefined()
+	pending?.()
+	vi.useRealTimers()
+	expect(await finish()).toEqual([])
+	runtime.close()
+})
+
+it.each([
+	"email",
+	"customerEmail",
+	"token",
+	"access_token",
+	"API_KEY",
+	"sessionId",
+	"clientSecret",
+	"password",
+	"creditCardNumber",
+	"phoneNumber",
+])("never arms an explicitly allowlisted %s parameter", async (name) => {
+	const { runtime, snapshot, enter, finish } = harness(undefined, name)
+	expect(runtime.apply(snapshot)).toBe("unavailable")
+	expect(hooks[0]).toBeUndefined()
+	expect(enter("private")).toBeUndefined()
+	expect(await finish()).toEqual([])
+	runtime.close()
+})
+
+it("rejects unknown parameters, invalid budgets, expired requests and activations after close", async () => {
 	const { runtime, snapshot, finish } = harness()
 	expect(runtime.apply({ ...snapshot, maxEvents: 101 })).toBe("invalid")
-	expect(runtime.apply({ ...snapshot, expiresAt: Date.now() + 900_000 })).toBe("invalid")
+	expect(runtime.apply({ ...snapshot, expiresAt: Date.now() })).toBe("invalid")
 	expect(runtime.apply({ ...snapshot, revision: 2, parameter: "password" })).toBe("unavailable")
 	expect(hooks[0]).toBeUndefined()
 	runtime.close()
