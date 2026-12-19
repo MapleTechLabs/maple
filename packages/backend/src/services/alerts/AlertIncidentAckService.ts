@@ -25,12 +25,13 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Number as Num, DateTime, Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
 import { acknowledgeDeliveryEventRow } from "./alert-delivery-rows"
+import { nextIncidentEventTime } from "./alert-incident-event-time"
 import { AlertRuntime } from "./AlertRuntime"
 import { rowToIncidentDocument } from "./AlertReadModelsService"
 import { IncidentAcknowledgedDeferred } from "./alert-flow-workflow"
@@ -147,7 +148,13 @@ export class AlertIncidentAckService extends Context.Service<
 						db.run(
 							PG.insertInto(AlertDeliveryEvents)
 								.values(
-									acknowledgeDeliveryEventRow(incident, destination.id, now, makeUuid()),
+									acknowledgeDeliveryEventRow(
+										incident,
+										destination.id,
+										now,
+										makeUuid(),
+										incident.acknowledgedAt ?? now,
+									),
 								)
 								.onConflictDoNothing(),
 						),
@@ -197,38 +204,27 @@ export class AlertIncidentAckService extends Context.Service<
 								return { row: current, changed: false }
 							}
 
-							// listEvents orders by milliseconds then UUID. Give successive changes
-							// distinct times even on a clock tie or a backwards step.
-							const [last] = yield* db.run(
-								PG.from(AlertIncidentEvents)
-									.select("createdAt")
-									.where(($) => [$.orgId.eq(orgId), $.incidentId.eq(incidentId)])
-									.orderBy(["createdAt", "desc"])
-									.limit(1),
-							)
 							const clock = yield* runtime.now
-							const now =
-								last === undefined
-									? clock
-									: Num.ReducerMax.combine(clock, Num.increment(last.createdAt))
+							const eventTime = yield* nextIncidentEventTime(db, orgId, incidentId, clock)
 							const [updated] = yield* db.run(
 								PG.update(AlertIncidents)
 									.set(
 										acknowledged
 											? {
-													acknowledgedAt: now,
-													firstAcknowledgedAt: current.firstAcknowledgedAt ?? now,
+													acknowledgedAt: eventTime,
+													firstAcknowledgedAt:
+														current.firstAcknowledgedAt ?? eventTime,
 													acknowledgedByUserId: actor.userId,
 													acknowledgedByName: actor.name,
 													acknowledgedVia: actor.source,
-													updatedAt: now,
+													updatedAt: eventTime,
 												}
 											: {
 													acknowledgedAt: null,
 													acknowledgedByUserId: null,
 													acknowledgedByName: null,
 													acknowledgedVia: null,
-													updatedAt: now,
+													updatedAt: eventTime,
 												},
 									)
 									.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
@@ -240,7 +236,7 @@ export class AlertIncidentAckService extends Context.Service<
 								})
 							}
 							if (acknowledged) {
-								const queued = yield* queuePagerDutyAcknowledge(db, updated, now, () =>
+								const queued = yield* queuePagerDutyAcknowledge(db, updated, clock, () =>
 									runtime.makeUuid(),
 								)
 								yield* Effect.annotateCurrentSpan("maple.alert.pagerduty_acks_queued", queued)
@@ -254,7 +250,7 @@ export class AlertIncidentAckService extends Context.Service<
 									actorUserId: actor.userId,
 									actorName: actor.name,
 									source: actor.source,
-									createdAt: now,
+									createdAt: eventTime,
 								}),
 							)
 							if (acknowledged && updated.flowRunId !== null) {
@@ -262,8 +258,8 @@ export class AlertIncidentAckService extends Context.Service<
 									orgId,
 									runId: updated.flowRunId,
 									deferred: IncidentAcknowledgedDeferred,
-									exit: Exit.succeed({ acknowledgedAtMs: now }),
-									nowMs: now,
+									exit: Exit.succeed({ acknowledgedAtMs: eventTime }),
+									nowMs: clock,
 								})
 							}
 							return { row: updated, changed: true }

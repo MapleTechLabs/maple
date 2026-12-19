@@ -64,6 +64,9 @@ export const acknowledgeDeliveryEventRow = (
 	destinationId: AlertDestinationId,
 	nowMs: number,
 	id: string,
+	// A person's re-ack has a unique event time, even while the clock is fixed.
+	// A later page needs its own acknowledgement identified by its landing time.
+	keyTimeMs: number = nowMs,
 ): AlertDeliveryEventRow =>
 	queuedDeliveryEventRow({
 		id,
@@ -87,7 +90,7 @@ export const acknowledgeDeliveryEventRow = (
 			},
 		},
 		scheduledAt: nowMs,
-		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", nowMs),
+		deliveryKey: makeAlertDeliveryKey(incident.id, destinationId, "acknowledge", keyTimeMs),
 		attemptNumber: 1,
 	})
 

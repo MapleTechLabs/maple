@@ -6,7 +6,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, String as Str } from "effect"
+import { Array as Arr, Duration, Effect, Layer, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	cleanupTestDbs,
@@ -15,9 +15,10 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import type { AlertIncidentActor } from "./AlertIncidentAckService"
+import { AlertIncidentAckService, type AlertIncidentActor } from "./AlertIncidentAckService"
 import { QUIET_AFTER_RESOLVE_CEILING_MS } from "./AlertsService"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	alertServices,
@@ -127,6 +128,41 @@ const statuses = (alerts: AlertServices, orgId: OrgId) =>
 
 describe("AlertsService manual resolve", () => {
 	const dana: AlertIncidentActor = { userId: asUserId("user_dana"), name: "Dana Kim", source: "web" }
+
+	for (const clock of ["fixed", "backwards"]) {
+		it.effect(`records a resolve after re-acknowledgement with a ${clock} clock`, () => {
+			const testDb = createTestDb(trackedDbs)
+			const layer = Layer.merge(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: errorRateRows(10) }), {
+					fetch: recordingFetch([]),
+				}),
+				AlertIncidentAckService.layer.pipe(Layer.provide(testDb.layer)),
+			)
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const acks = yield* AlertIncidentAckService
+				const orgId = asOrgId("org_resolve_history")
+				const incident = yield* firing(alerts, orgId, asUserId("user_resolve_history"))
+				yield* acks.acknowledge(orgId, incident.id, dana)
+				yield* acks.unacknowledge(orgId, incident.id, dana)
+				yield* acks.acknowledge(orgId, incident.id, dana)
+				if (clock === "backwards") yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const resolved = yield* alerts.resolveIncident(orgId, incident.id, dana)
+				assert.isTrue(
+					resolved.resolvedAt !== null && resolved.resolvedAt >= incident.firstTriggeredAt,
+				)
+				const events = yield* acks.listEvents(orgId, incident.id)
+				assert.deepStrictEqual(
+					Arr.map(events, (event) => event.type),
+					["acknowledged", "unacknowledged", "acknowledged", "resolved"],
+				)
+				assert.isTrue(
+					Arr.every(events, (event, i) => i === 0 || event.createdAt > events[i - 1]!.createdAt),
+				)
+			}).pipe(Effect.provide(layer))
+		})
+	}
 
 	it.effect(
 		"closes the incident, sends an all-clear that says who resolved it, and refuses a second resolve",

@@ -608,3 +608,55 @@ it.effect("only retires incidents and state that predate the rule edit", () => {
 		assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["first-breach"])
 	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 })
+
+it.effect("rolls back a grouped edit if the all-clear outbox cannot accept every retirement", () => {
+	const testDb = createTestDb(trackedDbs)
+	const state = { tracesAggregateRows: [failing("payments"), failing("checkout")] }
+	return Effect.gen(function* () {
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		const alerts = yield* alertServices
+		const orgId = asOrgId("org_edit_outbox")
+		const rule = yield* createGroupedRule(alerts, orgId, true)
+		yield* alerts.runSchedulerTick()
+		yield* tick(alerts)
+		const before = yield* incidentsOf(alerts, orgId)
+		assert.sameDeepMembers(before, [
+			["payments", "open", 42],
+			["checkout", "open", 42],
+		])
+		yield* Effect.promise(() =>
+			executeSql(
+				testDb,
+				`
+			alter table alert_delivery_events add constraint block_all_clears check (event_type <> 'resolve')`,
+			),
+		)
+		const edit = rule.edit({ environments: ["production"] })
+		assert.isTrue(Exit.isFailure(yield* Effect.exit(edit)))
+		assert.sameDeepMembers(yield* incidentsOf(alerts, orgId), before)
+		assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+		yield* Effect.promise(() =>
+			executeSql(testDb, "alter table alert_delivery_events drop constraint block_all_clears"),
+		)
+		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+		yield* edit
+		yield* edit
+		const invalidTimes = yield* Effect.promise(() =>
+			queryFirstRow<{ count: number }>(
+				testDb,
+				"select count(*)::int as count from alert_incidents where resolved_at is null or resolved_at < first_triggered_at",
+				[],
+			),
+		)
+		assert.strictEqual(invalidTimes?.count, 0)
+		const queued = yield* Effect.promise(() =>
+			queryFirstRow<{ count: number; due: number }>(
+				testDb,
+				`select count(*)::int as count, count(*) filter (where scheduled_at <= to_timestamp($1))::int as due
+from alert_delivery_events where event_type = 'resolve'`,
+				[DEFAULT_CLOCK_EPOCH_MS / 1000],
+			),
+		)
+		assert.deepStrictEqual(queued, { count: 2, due: 2 })
+	}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+})

@@ -44,6 +44,7 @@ import {
 } from "./AlertRuleModel"
 import { tierConditionChanged } from "./alert-thresholds"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
+import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import { retireAlertGroups } from "./alert-stale-groups"
 import { computeStaleGroupKeys, ruleStartsFresh } from "./alert-service-shared"
 import {
@@ -177,6 +178,7 @@ export const deleteRuleRows = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =
 	})
 
 export const makeAlertRulePersistence = (options: {
+	readonly notifications?: AlertIncidentNotifications
 	readonly database: DatabaseApi
 	readonly runtime: AlertRuntimeApi
 }) => {
@@ -261,7 +263,6 @@ export const makeAlertRulePersistence = (options: {
 	) {
 		const normalized = yield* normalizeRule(orgId, request)
 		const ruleId = existingId ?? normalized.id
-		const timestamp = yield* runtime.now
 		const groupByJson =
 			normalized.groupBy != null
 				? yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(normalized.groupBy).pipe(
@@ -308,7 +309,6 @@ export const makeAlertRulePersistence = (options: {
 			reducer: normalized.compiledPlan.reducer,
 			sampleCountStrategy: normalized.compiledPlan.sampleCountStrategy,
 			noDataBehavior: normalized.compiledPlan.noDataBehavior,
-			updatedAt: timestamp,
 			updatedBy: userId,
 		} as const
 
@@ -424,6 +424,7 @@ export const makeAlertRulePersistence = (options: {
 									),
 								)
 
+					const timestamp = yield* runtime.now
 					const rows = yield* existingId == null
 						? db.run(
 								PG.insertInto(AlertRules)
@@ -431,6 +432,7 @@ export const makeAlertRulePersistence = (options: {
 										id: ruleId,
 										orgId,
 										...ruleFields,
+										updatedAt: timestamp,
 										createdAt: timestamp,
 										createdBy: userId,
 									})
@@ -445,7 +447,7 @@ export const makeAlertRulePersistence = (options: {
 								db
 									.run(
 										PG.update(AlertRules)
-											.set(ruleFields)
+											.set({ ...ruleFields, updatedAt: timestamp })
 											.where(($) => [$.orgId.eq(orgId), $.id.eq(existingId)])
 											.returning(() => ({ txid: currentTxid })),
 									)
@@ -471,7 +473,17 @@ export const makeAlertRulePersistence = (options: {
 										),
 									),
 							)
-					const retired = yield* retireAlertGroups(db, orgId, ruleId, staleKeys, timestamp)
+					const retirement =
+						existingId === null
+							? { retired: [], timestamp }
+							: yield* retireAlertGroups(
+									db,
+									orgId,
+									{ ...normalized, id: ruleId },
+									staleKeys,
+									runtime.now,
+									options.notifications,
+								)
 					if (staleKeys === "all") {
 						yield* db.run(
 							PG.update(AlertIncidents)
@@ -483,14 +495,14 @@ export const makeAlertRulePersistence = (options: {
 								]),
 						)
 					}
-					return { rows, retired }
+					return { rows, ...retirement }
 				}),
 			),
 		)
 		return {
 			normalized,
 			ruleId,
-			timestamp,
+			timestamp: written.timestamp,
 			retired: written.retired,
 			txid: readTxid(written.rows),
 		}

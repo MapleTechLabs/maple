@@ -326,7 +326,17 @@ export const makeAlertIncidentNotifications = (options: {
 				.pipe(
 					Effect.timeout("20 seconds"),
 					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("Incident mobile push failed").pipe(
+									Effect.annotateLogs({
+										orgId,
+										ruleId: rule.id,
+										incidentId: incident.id,
+										eventType,
+										cause: summarizeCause(cause),
+									}),
+								),
 					),
 				)
 		} else {

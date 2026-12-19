@@ -5,7 +5,14 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AlertIncidentId, AlertRuleId, OrgId } from "@maple/domain/http"
 import { Effect, Layer, Option, Schema, Array as Arr } from "effect"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { TestClock } from "effect/testing"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { AlertChatCardService } from "./AlertChatCardService"
 import { AlertIncidentAckService, type AlertIncidentActor } from "./AlertIncidentAckService"
 
@@ -109,6 +116,39 @@ const seed = (testDb: TestDb) =>
 			[ORG, INCIDENT, RULE, CHAT_DEST, MESSAGE_TS, payload, PD_PRIOR, PD_RULE],
 		)
 	})
+
+describe("PagerDuty acknowledgement scheduling", () => {
+	it.effect("queues each distinct ack immediately despite tied and backwards clocks", () => {
+		const testDb = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			yield* seed(testDb)
+			const acks = yield* AlertIncidentAckService
+			const start = 1_800_000_000_000
+			yield* TestClock.setTime(start)
+			yield* acks.acknowledge(ORG, INCIDENT, sam)
+			const rollback = start - 60_000
+			yield* TestClock.setTime(rollback)
+			for (const expected of [2, 3]) {
+				yield* acks.unacknowledge(ORG, INCIDENT, sam)
+				yield* acks.acknowledge(ORG, INCIDENT, sam)
+				assert.isFalse((yield* acks.acknowledge(ORG, INCIDENT, sam)).changed)
+				const rows = yield* Effect.promise(() =>
+					queryFirstRow<{ total: number; due: number; keys: number }>(
+						testDb,
+						`SELECT count(*)::int AS total,
+						        count(*) FILTER (WHERE scheduled_at = to_timestamp($3))::int AS due,
+						        count(DISTINCT delivery_key)::int AS keys
+						   FROM alert_delivery_events
+						  WHERE incident_id = $1 AND destination_id = $2
+						    AND event_type = 'acknowledge' AND status = 'queued'`,
+						[INCIDENT, PD_PRIOR, rollback / 1000],
+					),
+				)
+				assert.deepStrictEqual(rows, { total: expected, due: expected - 1, keys: expected })
+			}
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+})
 
 describe("redrawing the chat card an ack was clicked on", () => {
 	it.effect("redraws a product org's card under the product its alert was sent for", () => {
