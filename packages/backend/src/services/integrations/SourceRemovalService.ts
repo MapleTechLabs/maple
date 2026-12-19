@@ -1,8 +1,9 @@
 import { type OrgId, type Source, SourcePersistenceError } from "@maple/domain/http"
 import { PullSourcePlatform, type SourceId } from "@maple/primitives"
-import { AwsConnections, GcpConnectors, ScrapeTargets, Sources, VcsInstallations } from "@maple/db/tables"
+import { AwsConnections, GcpConnectors, ScrapeTargets, VcsInstallations } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Array as Arr, Context, Effect, Layer, Option, Schema } from "effect"
+import { deleteSourcesOf } from "./integration-sources"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
@@ -218,15 +219,7 @@ export class SourceRemovalService extends Context.Service<SourceRemovalService>(
 				}
 				const cleanupScript = yield* disconnect(orgId, source)
 				// A source whose integration row is already gone has nothing to disconnect.
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(Sources).where(($) => [
-							$.orgId.eq(orgId),
-							$.id.eq(sourceId),
-							$.kind.eq("integration"),
-						]),
-					),
-				)
+				yield* dbExecute((db) => deleteSourcesOf(db, orgId, [{ sourceId }]))
 				return { source, cleanupScript } satisfies SourceRemoval
 			})
 

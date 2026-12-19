@@ -12,8 +12,15 @@
  * Clocks are read inside steps only: the body replays, and a clock read there
  * would differ on every replay.
  */
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { OrgClickHouseSchemaApplyRuns, OrgClickHouseSettings } from "@maple/db/tables"
+import {
+	ClickHouseSettingsStore,
+	type RunFence,
+	type RunPatch,
+} from "@maple/backend/services/org/ClickHouseSettingsStore"
+export {
+	SchemaApplyRunSupersededError,
+	type RunFence,
+} from "@maple/backend/services/org/ClickHouseSettingsStore"
 import {
 	clickHouseSchemaVersion,
 	clickHouseSchemaFeatures,
@@ -59,7 +66,7 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { EdgeCacheService } from "@maple/cache"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { Database, type DatabaseApi, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import type { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import {
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
@@ -76,7 +83,6 @@ import {
 	type SecretKeyring,
 } from "@maple/backend/platform/SecretBox"
 import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
-import { transitionRow } from "@maple/backend/platform/transition-row"
 import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/external-url"
 
 /**
@@ -338,12 +344,6 @@ export class SchemaApplyPayloadError extends Schema.TaggedError<SchemaApplyPaylo
 	{ message: Schema.String, rawOrgId: Schema.String },
 ) {}
 
-/** A newer applySchema reclaimed the org's run row, so this instance stops writing and migrating. */
-export class SchemaApplyRunSupersededError extends Schema.TaggedError<SchemaApplyRunSupersededError>()(
-	"@maple/api/workflows/SchemaApplyRunSupersededError",
-	{ message: Schema.String, orgId: OrgId, runId: Schema.String },
-) {}
-
 /** A settings row that cannot be turned into a usable ClickHouse target. */
 export class SchemaApplyConfigError extends Schema.TaggedError<SchemaApplyConfigError>()(
 	"@maple/api/workflows/SchemaApplyConfigError",
@@ -351,20 +351,12 @@ export class SchemaApplyConfigError extends Schema.TaggedError<SchemaApplyConfig
 ) {}
 
 const loadConfig = (
-	database: DatabaseApi,
-	orgId: OrgId,
+	fence: RunFence,
 	keyring: SecretKeyring,
 ): Effect.Effect<ChConfig, SchemaApplyConfigError | DatabaseError> =>
 	Effect.gen(function* () {
-		const rows = yield* database.execute((db) =>
-			db.run(
-				PG.from(OrgClickHouseSettings)
-					.select()
-					.where(($) => [$.orgId.eq(orgId)])
-					.limit(1),
-			),
-		)
-		const row = rows[0]
+		const { orgId } = fence
+		const [row] = yield* fence.settings
 		if (row === undefined) {
 			return yield* new SchemaApplyConfigError({
 				message: `No ClickHouse settings configured for org ${orgId}`,
@@ -431,68 +423,6 @@ const loadConfig = (
 		}
 	})
 
-type RunPatch = Partial<{
-	status: "queued" | "running" | "succeeded" | "failed"
-	phase: string | null
-	currentMigration: number | null
-	stepsTotal: number | null
-	stepsDone: number | null
-	appliedVersions: ReadonlyArray<number> | null
-	skipped: unknown
-	errorMessage: string | null
-	startedAt: number | null
-	finishedAt: number | null
-}>
-
-type RunStatus = "queued" | "running" | "succeeded" | "failed"
-
-/** The run row this instance owns: the org's row while it still carries the claim's run id. */
-export interface RunFence {
-	readonly database: DatabaseApi
-	readonly orgId: OrgId
-	readonly runId: string
-}
-
-/**
- * Stamps `updatedAt` from the clock, so it only ever runs inside a step (or on the failure path).
- * Fenced on the run id and a live status: a reclaimed or settled run fails it as superseded.
- */
-const updateRun = (fence: RunFence, patch: RunPatch) =>
-	Effect.gen(function* () {
-		const now = yield* Clock.currentTimeMillis
-		yield* transitionRow<RunStatus, { readonly orgId: OrgId }, DatabaseError, never>(
-			{
-				table: "org_clickhouse_schema_apply_runs",
-				id: fence.orgId,
-				from: ["queued", "running"],
-				to: patch.status ?? "running",
-			},
-			(from) =>
-				fence.database.execute((db) =>
-					db.run(
-						PG.update(OrgClickHouseSchemaApplyRuns)
-							.set({ ...patch, updatedAt: now })
-							.where(($) => [
-								$.orgId.eq(fence.orgId),
-								$.workflowInstanceId.eq(fence.runId),
-								$.status.in_(...from),
-							])
-							.returning("orgId"),
-					),
-				),
-		)
-	}).pipe(
-		Effect.catchTag("@maple/backend/TransitionConflictError", (conflict) =>
-			Effect.fail(
-				new SchemaApplyRunSupersededError({
-					message: conflict.message,
-					orgId: fence.orgId,
-					runId: fence.runId,
-				}),
-			),
-		),
-	)
-
 /** Under the 30 minute staleness window the service reclaims a silent run after. */
 const RUN_HEARTBEAT = "5 minutes"
 
@@ -505,11 +435,13 @@ export const withRunHeartbeat = <A, E, R>(fence: RunFence, statement: Effect.Eff
 		statement,
 		Effect.sleep(RUN_HEARTBEAT).pipe(
 			Effect.andThen(
-				updateRun(fence, {}).pipe(
-					Effect.catchTag("@maple/backend/lib/DatabaseError", (error) =>
-						Effect.logWarning("Schema apply heartbeat failed", error.message),
+				fence
+					.update({})
+					.pipe(
+						Effect.catchTag("@maple/backend/lib/DatabaseError", (error) =>
+							Effect.logWarning("Schema apply heartbeat failed", error.message),
+						),
 					),
-				),
 			),
 			Effect.forever,
 		),
@@ -517,9 +449,9 @@ export const withRunHeartbeat = <A, E, R>(fence: RunFence, statement: Effect.Eff
 
 /** Claims the step for this run, then runs its statement under the heartbeat. */
 const fencedExec = (fence: RunFence, cfg: ChConfig, patch: RunPatch, sql: string) =>
-	updateRun(fence, patch).pipe(
-		Effect.andThen(withRunHeartbeat(fence, execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))),
-	)
+	fence
+		.update(patch)
+		.pipe(Effect.andThen(withRunHeartbeat(fence, execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))))
 
 /**
  * A planned step's statement, or for a 0-row repair each statement it decides on from the cluster's
@@ -719,8 +651,8 @@ export const runClickHouseSchemaApply = (
 				rawOrgId: payload.orgId,
 			})
 		}
-		const fence: RunFence = { database: yield* Database, orgId, runId: payload.runId }
-		const { database } = fence
+		const store = yield* ClickHouseSettingsStore.make
+		const fence = store.forRun(orgId, payload.runId)
 
 		// Inside the protected region below: a config-load failure (settings row
 		// deleted, missing encryption key, decrypt failure, invalid URL) must still
@@ -731,41 +663,30 @@ export const runClickHouseSchemaApply = (
 				const finishedAt = yield* Clock.currentTimeMillis
 				const message = causeMessage(cause)
 				// Only the run that still owns the row may report the org's sync error.
-				const owned = yield* updateRun(fence, {
-					status: "failed",
-					errorMessage: message,
-					finishedAt,
-				}).pipe(
-					Effect.as(true),
-					Effect.catchTag("@maple/api/workflows/SchemaApplyRunSupersededError", () =>
-						Effect.succeed(false),
-					),
-					Effect.catch((error) =>
-						Effect.logWarning("Failed to mark schema apply run failed", error.message).pipe(
-							Effect.as(true),
-						),
-					),
-				)
-				if (!owned) return
-				yield* database
-					.execute((db) =>
-						db.run(
-							PG.update(OrgClickHouseSettings)
-								.set({
-									syncStatus: "error",
-									lastSyncError: message,
-									updatedAt: finishedAt,
-								})
-								.where(($) => [$.orgId.eq(orgId)]),
-						),
-					)
+				yield* fence
+					.update({
+						status: "failed",
+						errorMessage: message,
+						finishedAt,
+					})
 					.pipe(
+						Effect.as("confirmed" as const),
+						Effect.catchTag("@maple/backend/lib/DatabaseError", (error) =>
+							Effect.logWarning("Failed to mark schema apply run failed", error.message).pipe(
+								Effect.as("unconfirmed" as const),
+							),
+						),
+						Effect.flatMap((transition) => fence.recordError(finishedAt, message, transition)),
+						Effect.andThen(bustRuntimeConfigCache(orgId)),
+						Effect.catchTag(
+							"@maple/api/workflows/SchemaApplyRunSupersededError",
+							() => Effect.void,
+						),
 						Effect.ignore({
 							log: true,
 							message: "Failed to record schema apply error on settings",
 						}),
 					)
-				yield* bustRuntimeConfigCache(orgId)
 			})
 
 		return yield* applySchema(fence).pipe(
@@ -782,7 +703,7 @@ export const runClickHouseSchemaApply = (
 
 const applySchema = (fence: RunFence) =>
 	Effect.gen(function* () {
-		const { database, orgId } = fence
+		const { orgId } = fence
 		const encryptionKeyText = yield* Config.Redacted(PRIMARY_KEY_ENV).pipe(
 			Effect.mapError(
 				(error) =>
@@ -813,9 +734,9 @@ const applySchema = (fence: RunFence) =>
 		const cfg = yield* durableStep(
 			"load-config",
 			Effect.gen(function* () {
-				const c = yield* loadConfig(database, orgId, keyring)
+				const c = yield* loadConfig(fence, keyring)
 				const startedAt = yield* Clock.currentTimeMillis
-				yield* updateRun(fence, {
+				yield* fence.update({
 					status: "running",
 					phase: "connecting",
 					errorMessage: null,
@@ -889,9 +810,9 @@ const applySchema = (fence: RunFence) =>
 		// cluster + add missing columns (metadata-only, fits a step easily).
 		yield* durableStep(
 			"snapshot-diff",
-			updateRun(fence, { phase: "reconciling schema snapshot" }).pipe(
-				Effect.andThen(withRunHeartbeat(fence, reconcileSchemaSnapshot(cfg))),
-			),
+			fence
+				.update({ phase: "reconciling schema snapshot" })
+				.pipe(Effect.andThen(withRunHeartbeat(fence, reconcileSchemaSnapshot(cfg)))),
 			STEP,
 		)
 
@@ -902,21 +823,9 @@ const applySchema = (fence: RunFence) =>
 			"stamp-correctness",
 			Effect.gen(function* () {
 				// Only the run that still owns the row speaks for the org's settings.
-				yield* updateRun(fence, { phase: "stamping schema version" })
+				yield* fence.update({ phase: "stamping schema version" })
 				const stampedAt = yield* Clock.currentTimeMillis
-				yield* database.execute((db) =>
-					db.run(
-						PG.update(OrgClickHouseSettings)
-							.set({
-								lastSyncAt: stampedAt,
-								lastSyncError: null,
-								syncStatus: "connected",
-								schemaVersion: clickHouseSchemaVersion,
-								updatedAt: stampedAt,
-							})
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
+				yield* fence.recordSuccess(stampedAt, clickHouseSchemaVersion)
 				yield* bustRuntimeConfigCache(orgId)
 			}),
 			STEP,
@@ -1085,7 +994,7 @@ const applySchema = (fence: RunFence) =>
 			"finalize",
 			Effect.gen(function* () {
 				const finishedAt = yield* Clock.currentTimeMillis
-				yield* updateRun(fence, {
+				yield* fence.update({
 					status: "succeeded",
 					phase: "done",
 					currentMigration: null,

@@ -27,7 +27,6 @@ import {
 	ErrorIssueVerifications,
 	ErrorNotificationPolicies,
 	ErrorTickStates,
-	IssueEscalations,
 } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
 import {
@@ -56,6 +55,7 @@ import {
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { toPgText } from "@maple/backend/platform/pg-text"
 import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
+import { deleteIssueEscalations } from "@maple/backend/services/alerts/issue-escalation-rows"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { StackSymbolicator } from "@maple/backend/services/sourcemaps/StackSymbolicator"
@@ -998,14 +998,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						]),
 					),
 				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(IssueEscalations).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
+				yield* dbExecute((db) => deleteIssueEscalations(db, orgId, ids))
 				// The issues merged into a purged one get back what they brought, as an unmerge
 				// hands it back: their own hash is their primary again, the rest their aliases.
 				const freed = yield* dbExecute((db) =>

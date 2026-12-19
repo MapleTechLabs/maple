@@ -2,8 +2,7 @@
  * Drains `alert_member_notifications`, the pages escalation steps queued for people: email, or a
  * direct message through the linked chat workspace. The standard lane runs it after the destination drain.
  */
-import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
-import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { emailBrandOf, type OrgLinks, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -50,7 +49,6 @@ import {
 	renderLiveActivityState,
 	type LiveActivitySubject,
 } from "@maple/backend/services/push/MobilePushService"
-import { Env } from "@maple/backend/platform/Env"
 import { OrgMembersService, type OrgMember } from "@maple/backend/services/org/OrgMembersService"
 import { buildAlertEmailContent } from "./alert-email"
 import {
@@ -247,7 +245,6 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const env = yield* Env
 			const runtime = yield* AlertRuntime
 			const orgMembers = yield* OrgMembersService
 			const email = yield* EmailService
@@ -350,6 +347,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				row: AlertMemberNotificationRow,
 				input: ChatAlertCardInput,
 				members: Exit.Exit<ReadonlyArray<OrgMember>, { readonly _tag: string }>,
+				links: OrgLinks,
 				lastResort: boolean,
 			) =>
 				Effect.gen(function* () {
@@ -374,7 +372,6 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					}
 					// A deployment that cannot send email never will: fail now instead of retrying.
 					if (!email.isConfigured) return failure(FailureMessages.emailNotConfigured, false)
-					const links = yield* orgProduct.links(row.orgId)
 					const content = yield* buildAlertEmailContent(
 						input.context,
 						input.linkUrl,
@@ -593,12 +590,12 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				}
 				const payload = decodePayload(row.payloadJson)
 				// Queued with Maple's links; a product's org opens them in its own app.
-				const { baseUrl: orgBaseUrl } = yield* orgProduct.links(row.orgId)
+				const links = yield* orgProduct.deliveryLinks(row.orgId)
 				const input = Option.map(payload, (value) => {
-					const card = cardInput(row, value, orgBaseUrl, claimedAt)
+					const card = cardInput(row, value, links.baseUrl, claimedAt)
 					return {
 						...card,
-						linkUrl: rebaseAppUrl(card.linkUrl, env.MAPLE_APP_BASE_URL, orgBaseUrl),
+						linkUrl: links.rebase(card.linkUrl),
 					}
 				})
 				const attempt: Attempt =
@@ -609,6 +606,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 									row,
 									input.value,
 									members(row.orgId),
+									links,
 									payload.value.recipient.lastResort === true,
 								)
 							: row.channel === PUSH_CHANNEL

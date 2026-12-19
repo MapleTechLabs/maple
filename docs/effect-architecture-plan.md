@@ -4,11 +4,13 @@ The first five changes narrowed onboarding, alert configuration, SCIM, ClickHous
 
 The next review followed the dependencies behind alert delivery, flow cancellation and membership revocation. A shared table or a large dependency count is a reason to inspect the code. Each change below addresses a concrete responsibility that crossed a service boundary.
 
-After the three alerting changes, ten services meet the exploratory thresholds. Direct dependencies fell from nine to seven for `AlertDestinationsService`, eight to six for `AlertDelivery` and seven to three for `NotificationDispatcher`. The flow runner, manual resolver and backtests no longer reach evaluation or destination delivery through their service reads.
+After the three alerting changes, ten services met the exploratory thresholds. Direct dependencies fell from nine to seven for `AlertDestinationsService`, eight to six for `AlertDelivery` and seven to three for `NotificationDispatcher`. The flow runner, manual resolver and backtests no longer reach evaluation or destination delivery through their service reads.
+
+The first pass against `0c6092d328` raised the architecture score from 81 to 99. Unmediated cross-domain writes fell from 18 tables to zero. The scan attributed 872 of 893 write sites and left two services on the advisory watchlist. The follow-up scored 100 on both axes with zero strict findings or advisory penalties. It attributed all 891 distinct write sites across 6,917 files and 475 Effect keys. Section 11 explains the two-site difference. Static coverage applies only to operations the scanner recognizes.
 
 ## Reproduce the review
 
-Run these from the repository root with dependencies installed. Each command scans the checkout directly. The dashboard and CLI use the same graph queries.
+Run these from the repository root with dependencies installed. Commands scan the checkout unless you pass `--snapshot`. The dashboard and CLI use the same graph queries.
 
 On a trusted workstation, run `bun run audit:effect --serve` and open the [node graph](http://127.0.0.1:4545/#nodes). Stop the server with Ctrl+C. Other local users and processes can read the checkout inventory and service relationships while the server is running.
 
@@ -18,38 +20,39 @@ On a shared host, use a private HTML snapshot instead. The following command cre
 (umask 077 && report=$(mktemp -d)/effect-audit.html && bun run audit:effect --html > "$report" && printf '%s\n' "$report")
 ```
 
-For the CLI review, run the queries below.
+### Review one scan at a time
+
+Save a full report once per revision. Reuse it to inspect the same evidence while following callers, writes and layer wiring.
 
 ```bash
-bun run audit:effect --score
 dir=$(mktemp -d)
-bun run audit:effect --score --json > "$dir/maple-score-before.json"
-bun run audit:effect --score --baseline "$dir/maple-score-before.json"
-bun run audit:effect --graph split --json
-bun run audit:effect --graph writes --search ScrapeTargets --json
-bun run audit:effect --graph cross --from backend/auth --to backend/alerts --json
-bun run audit:effect --graph cross --from backend/org --to backend/alerts --json
-bun run audit:effect --focus OnboardingStepReads --json
-bun run audit:effect --focus AlertDestinationsService --json
-bun run audit:effect --focus NotificationDispatcher --json
-bun run audit:effect --focus AlertFlowRunner --json
-bun run audit:effect --focus AlertIncidentResolver --json
-bun run audit:effect --focus AlertFlowBacktestService --json
-bun run audit:effect --focus MembershipRevocationService --json
-bun run audit:effect --focus AlertDestinationRevocation --json
-bun run audit:effect --focus EnterpriseSsoService --json
-bun run audit:effect --focus OrgClickHouseSettingsService --json
-bun run audit:effect --focus OrgClickHouseRuntimeConfig --json
-bun run audit:effect --focus ScrapeTargetsService --json
-bun run audit:effect --focus ScrapeTargetRuntimeService --json
-bun run audit:effect --focus PlanetScaleDiscoveryCache --json
-bun run audit:effect --graph issues --json
-bun run audit:effect --graph all --json > /tmp/maple-graph.json
+bun run audit:effect --json > "$dir/before.json"
+bun run audit:effect --snapshot "$dir/before.json" --score
+bun run audit:effect --snapshot "$dir/before.json" --graph issues
+bun run audit:effect --snapshot "$dir/before.json" --graph split --limit 10
+bun run audit:effect --snapshot "$dir/before.json" --graph writes --search ApiKeys
+bun run audit:effect --snapshot "$dir/before.json" --graph cross --from backend/auth --to backend/alerts
+bun run audit:effect --snapshot "$dir/before.json" --focus MembershipRevocationService
+bun run audit:effect --snapshot "$dir/before.json" --tree OnboardingStepReads
+
+# After editing, scan the checkout again and compare both revisions.
+bun run audit:effect --json > "$dir/after.json"
+bun run audit:effect --snapshot "$dir/after.json" --score --baseline "$dir/before.json"
+bun run audit:effect --snapshot "$dir/after.json" --graph issues
 ```
+
+`--snapshot` requires the full `--json` output. The CLI validates references and recomputes findings from the saved graph using the current rules. It cannot see edits since the scan. Score follow-up commands keep the same snapshot path. If the scanner itself changes, regenerate both reports with the same scanner to isolate code changes. A smaller `--score --json` report works as a comparison baseline only.
 
 Omit `--json` for text. In JSON, `totalMatches` counts matching services before `--limit`, `matches` lists the ranked IDs, and `nodes` also includes linked services. Node counts describe the whole scan. Use `--search` for a name, key or path substring. Pass a qualified `file#name` ID to `--focus` for ambiguous names. Focus includes links among neighbors, external reads in `consumers`, attributed `writes` and `sharedTables`.
 
 ### Architecture score and stopping rule (`--score`)
+
+Run `bun run audit:effect --score --check` to reproduce the TypeScript quality check in CI.
+It scans the checkout and requires 100/100 on the overall, hard and advisory scores, high scan
+confidence, and at least one detected write with every detected write attributed. A single missing
+owner fails the check even when the score rounds to 100 and the exploratory action is `stop`.
+The error lists sample file and line locations. With `--json`, the report stays on stdout and the
+failure goes to stderr. The gate uses absolute targets, so updating a baseline cannot relax them.
 
 Use `--score` (with optional `--json`, `--limit <n>`, and `--baseline <path>`) to decide whether to continue refactoring, inspect advisory hotspots, or stop. The score keeps three axes separate so hard guardrail failures, soft advisory pressure, and static-scan blind spots never hide one another:
 
@@ -109,7 +112,7 @@ Keep the validated reads for now. A raw existence check would allow malformed ro
 
 [OrgClickHouseRuntimeConfig](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L434) owns routing, cache priming, invalidation and write readiness. [Warehouse queries](../packages/backend/src/services/warehouse/WarehouseQueryService.ts#L46), alert evaluation, anomaly detection, error processing, service map rollups, [Cloudflare analytics](../packages/backend/src/services/integrations/cloudflare-analytics/status-and-settings.ts#L222) and the [retention route](../apps/api/src/routes/v2/retention.http.ts#L95) now use the reader. It needs the database, environment and edge cache.
 
-[Settings administration](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts#L608) retains billing, schema administration and all three settings writes. Its factory went from 923 to 415 lines. It calls the same reader to invalidate local and shared state after saves, deletions and schema repairs. The [schema workflow](../apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts#L98) uses the same cache bucket and memo. Existing span names are preserved for schema-drift alerts.
+[Settings administration](../packages/backend/src/services/org/OrgClickHouseSettingsService.ts) retains billing and schema administration. It calls the runtime reader to invalidate local and shared state after saves, deletions and schema repairs. The [schema workflow](../apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts) uses the same cache bucket and memo. Existing span names are preserved for schema-drift alerts.
 
 [Runtime tests](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.test.ts) exercise construction without billing, HTTP or the workflow. They verify that [write readiness](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L919) changes immediately while a route is still cached, and that [invalidation](../packages/backend/src/services/org/OrgClickHouseRuntimeConfig.ts#L501) only signals a retry for an existing override.
 
@@ -137,24 +140,38 @@ Cancellation fences the current attempt, resolves the incident and its status pa
 
 [Revocation tests](../packages/backend/src/services/alerts/AlertDestinationRevocation.test.ts) exercise rollback, concurrent removals, organization scoping and repeated requests. The service requires only the database and environment.
 
+### 9. Keep writes in the owning domain
+
+A coordinator passes its existing database handle to a domain function when work must commit together. For example, [API key mutations](../packages/backend/src/services/org/api-key-rows.ts) distinguish revoking live keys from stamping an entire OAuth family. Membership revocation keeps its transaction and uses the returned IDs for audit counts. [Billing link mutations](../packages/backend/src/services/billing/billing-link-rows.ts) use the same lock for linking and organization deletion.
+
+[Alert flow routing](../packages/backend/src/services/alerts/alert-flow-routing.ts) records diagnosis readiness and completes the durable deferred before the best-effort cluster wake. The [investigation](../packages/backend/src/services/errors/investigation-rows.ts) and [PR review](../packages/backend/src/services/pr-review/conversation-rows.ts) modules return session IDs during deletion so the caller can queue erasure in the same transaction. Use `--graph writes` to verify that callers remain visible after moving a mutation.
+
+### 10. Narrow onboarding's support read
+
+[Onboarding](../packages/backend/src/services/org/OnboardingChecklistService.ts) uses [SupportChannelReads](../packages/backend/src/services/support/SupportChannelReads.ts) to check bot configuration and the organization's saved channel without acquiring a Slack client. The checklist omits the step when the bot is unavailable. A reservation remains incomplete until it has both a channel ID and a name. The step stays optional when claiming a reward.
+
+### 11. Trace writes from workflows and scheduled jobs
+
+The [ClickHouse settings store](../packages/backend/src/services/org/ClickHouseSettingsStore.ts) owns the settings and schema run tables. The API claims work and releases a queued claim if startup fails. The workflow binds the organization and run ID once and checks that claim on each progress update. Before publishing a schema version or sync error, the workflow locks the matching run row and verifies its status in the same transaction as the settings write. This prevents a delayed error from overwriting the result of a retry. Schema repair and workflow completion use one version update. The API retains its contention retries and the workflow retains its durable step retries.
+
+The [erasure worker](../packages/backend/src/services/org/org-erasure.ts) shares lease handling across global and single-org runs. [Integration retention](../packages/backend/src/services/integrations/IntegrationRetention.ts) runs scrape, PlanetScale and VCS sweeps sequentially on one connection. [Storage metering](../packages/backend/src/services/billing/storage-metering.ts) reads unbilled days and records completed charges through its ledger. The [chat relay](../packages/backend/src/services/integrations/chat-workspace-rows.ts) and [PlanetScale webhook consumer](../packages/backend/src/services/integrations/planetscale/webhook-events.ts) use database-only services.
+
+When the write count changes, compare distinct sites by table and operation. This pass moved one [Vercel test fixture](../packages/backend/src/testing/fake-vercel.ts) into the existing test tree and consolidated two identical ClickHouse version updates. All 20 previously unattributed production writes are accounted for. The scanner's scope, scoring rules and thresholds stayed the same.
+
 ## Decisions for the remaining original candidates
 
-| Service                   | Decision    | Reason or trigger to revisit                                                                                                                                                                  |
-| ------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AlertMemberNotifier       | Keep        | [Workspace selection](../packages/backend/src/services/alerts/AlertMemberNotifier.ts#L495) checks current delivery policy. The earlier enqueue step checks whether a connector exists.        |
-| SetupAuditService         | Investigate | Check [configuration reads](../packages/backend/src/services/org/SetupAuditService.ts#L163) for drift from the owning domains. Group projections internally if their schemas change together. |
-| ExternalDataSourceService | Investigate | Separate catalog and query helpers only if both can share the same cooldowns and connection version checks.                                                                                   |
-| VercelIntegrationService  | Investigate | Isolate [polling](../packages/backend/src/services/integrations/VercelIntegrationService.ts#L987) if lease handling and connection changes start interfering.                                 |
-| CostSyncService           | Keep        | The [provider registry](../packages/backend/src/services/cost/CostSyncService.ts#L200) uses one lease and backoff algorithm.                                                                  |
-| CancellationReportBuilder | Keep        | Specialized readers already gather the evidence. The builder assembles one report.                                                                                                            |
-| VcsSyncService            | Keep        | The dispatcher shares one installation-disconnect policy across specialized handlers.                                                                                                         |
-| SecurityFindingSources    | Keep        | The [source adapters](../packages/backend/src/services/security/SecurityFindingsService.ts#L289) apply a common unavailable-source policy.                                                    |
-| AlertEvaluation           | Keep        | [Preview and scheduled evaluation](../packages/backend/src/services/alerts/alert-evaluation.ts#L23) should continue to use the same evaluator.                                                |
-| OnCallSchedulesService    | Keep        | Schedule math is already separate. The remaining operations share a directory cache and rule locks.                                                                                           |
-
-### Smaller onboarding follow-up
-
-[Onboarding](../packages/backend/src/services/org/OnboardingChecklistService.ts#L138) only needs [support channel status](../packages/backend/src/services/support/SupportChannelService.ts#L161). The checklist already uses organization and membership services in other steps. A narrow read could remove the Slack client from this path. Preserve the Slack configuration check and distinguish unavailable, uncreated and active channels in both checklist and claim tests. A support-owned reader would still leave an org-to-support edge. The benefit is fewer dependencies behind the read.
+| Service                   | Decision   | Reason or trigger to revisit                                                                                                                                                                                         |
+| ------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AlertMemberNotifier       | Simplified | [Product links](../packages/backend/src/services/org/OrgProductService.ts) resolve branding and rebase queued URLs together. The notifier now has seven direct dependencies and reads the product once per delivery. |
+| SetupAuditService         | Extracted  | [Configuration reads](../packages/backend/src/services/org/setup-audit-config.ts) gather named Postgres projections independently of warehouse checks.                                                               |
+| ExternalDataSourceService | Extracted  | [Source calls](../packages/backend/src/services/data-sources/source-caller.ts) share a budget and respect the longest outstanding retry delay for each source across probes, catalog refreshes and queries.          |
+| VercelIntegrationService  | Extracted  | [Inventory writes](../packages/backend/src/services/integrations/vercel/inventory.ts) check the team and lock the connection for both project and deployment updates.                                                |
+| CostSyncService           | Keep       | The [provider registry](../packages/backend/src/services/cost/CostSyncService.ts#L200) uses one lease and backoff algorithm.                                                                                         |
+| CancellationReportBuilder | Keep       | Specialized readers already gather the evidence. The builder assembles one report.                                                                                                                                   |
+| VcsSyncService            | Keep       | The dispatcher shares one installation-disconnect policy across specialized handlers.                                                                                                                                |
+| SecurityFindingSources    | Keep       | The [source adapters](../packages/backend/src/services/security/SecurityFindingsService.ts#L289) apply a common unavailable-source policy.                                                                           |
+| AlertEvaluation           | Keep       | [Preview and scheduled evaluation](../packages/backend/src/services/alerts/alert-evaluation.ts#L23) should continue to use the same evaluator.                                                                       |
+| OnCallSchedulesService    | Extracted  | [Override queries](../packages/backend/src/services/alerts/oncall-override-reads.ts) read active overrides separately from capped windows. The schedule service retains its directory cache and rule locks.          |
 
 ## Verify each change
 
@@ -166,6 +183,9 @@ bun run --cwd packages/backend test src/services/alerts/AlertDestinationConfig.t
 bun run --cwd packages/backend test src/services/alerts/{AlertDestinationDelivery,AlertDeliveryDispatch,AlertDeliveryDispatch.providers,NotificationDispatcher,EscalationService,SmartAlertsNotifier}.test.ts
 bun run --cwd packages/backend test src/services/alerts/{AlertIncidentLifecycle,AlertFlowRunner,AlertFlowsService,AlertFlowBacktestService,AlertsService.flows}.test.ts
 bun run --cwd packages/backend test src/services/{alerts/AlertDestinationRevocation,auth/MembershipRevocationService,roles/RolesService}.test.ts
+bun run --cwd packages/backend test src/services/{auth/CliDeviceAuthService,auth/McpOAuthService,org/ApiKeysService,org/OrganizationDeletionService,org/org-erasure,billing/BillingOrgService}.test.ts
+bun run --cwd packages/backend test src/services/{support/SupportChannelService,errors/InvestigationService,integrations/SupabaseConnectionService,integrations/VercelIntegrationService,retention/RetentionService,data-sources/ExternalDataSourceService,data-sources/source-caller}.test.ts
+bun run --cwd apps/api test src/routes/v2/{support-channel,onboarding-checklist,onboarding-agent-run,setup-audit,retention}.http.test.ts
 bun run --cwd packages/backend test src/services/org/{OrgClickHouseRuntimeConfig,OrgClickHouseSettingsService,SetupAuditService}.test.ts src/services/warehouse/{WarehouseQueryService,WarehouseQueryService.data-scope,route-resolution}.test.ts
 bun run --cwd packages/backend test src/services/integrations/{ScrapeTargetsService,SourceRemovalService,PlanetScaleConnectionService,PlanetScaleDiscoveryService,PlanetScaleMetricsService,PlanetScaleService,PlanetScaleWebhookService,supabase/scrape-targets}.test.ts
 bun run --cwd apps/api test src/routes/scraper-internal{,.router}.test.ts src/routes/v2/{alerts.http,retention.http,config-resources.http,alchemy-provider.integration}.test.ts src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts
@@ -173,6 +193,11 @@ bun run --cwd apps/ai test src/mcp/tools/__tests__/{integration-tools,alert-tool
 bun run --cwd apps/alerting test src/scheduled.test.ts
 bun run --cwd apps/pollers test src/scheduled.test.ts
 bun run --cwd packages/domain test src/onboarding-checklist.test.ts
+bun run --cwd packages/backend test src/services/{alerts/OnCallSchedulesService,alerts/AlertsService.oncall-paging,org/OrgProductService,org/org-erasure-workflow,billing/storage-metering}.test.ts
+bun run --cwd packages/backend test src/services/integrations/{IntegrationRetention,ChatWorkspaceService,planetscale/webhook-events,planetscale-event-retention,scrape-check-retention,vcs/__tests__/VcsWebhookDedupeService}.test.ts
+bunx turbo build --filter=@maple-dev/effect-sdk --filter=@maple-dev/alchemy
+bun run --cwd apps/api test src/planetscale-webhook-runtime.test.ts src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts
+bun run --cwd apps/chat-bot test src/relay
 bun run --cwd packages/backend typecheck
 bun run --cwd packages/backend typecheck:test
 bun run playwright install chromium

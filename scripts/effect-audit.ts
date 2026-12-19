@@ -8,13 +8,16 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { type GraphQuery, indexGraph, isRepositoryName, queryGraph } from "./lib/effect-graph.mjs"
 import {
 	audit,
+	type Access,
 	type Audit,
+	type Service,
 	MAX_HELPER_DEPTH,
 	type Provision,
 	type Site,
 	type Write,
 } from "./lib/effect-audit-scan.ts"
 import {
+	AuditReportSchema,
 	compareScoreReports,
 	formatScoreReport,
 	parseBaselineReport,
@@ -379,14 +382,12 @@ export function scoreReport(
 	result: AuditInput,
 	options?: {
 		readonly limit?: number | undefined
+		readonly snapshot?: string | undefined
 		readonly baseline?: { readonly path: string; readonly report: ScoreReport } | undefined
 	},
 ): ScoreReport {
 	const { files, services, consumers, writes, findings, limitations } = reportData(result)
-	const report = scoreAudit(
-		{ files, services, consumers, writes, findings, limitations },
-		options?.limit !== undefined ? { limit: options.limit } : undefined,
-	)
+	const report = scoreAudit({ files, services, consumers, writes, findings, limitations }, options)
 	if (!options?.baseline) return report
 	return {
 		...report,
@@ -394,32 +395,110 @@ export function scoreReport(
 	}
 }
 
+// The exploratory stopping rule tolerates small penalties and gaps in attribution.
+// Check each score independently because overall rounds to the nearest point.
+export function scoreCheckFailures({ scores, coverage }: ScoreReport): string[] {
+	const failures: string[] = []
+	for (const axis of ["overall", "hard", "advisory"] as const) {
+		if (scores[axis] !== 100) failures.push(`${axis} score is ${scores[axis]}/100 (required 100)`)
+	}
+	if (coverage.confidence !== "high")
+		failures.push(`scan confidence is ${coverage.confidence} (required high)`)
+	if (coverage.totalWrites === 0) failures.push("scan found no write sites")
+	if (coverage.unattributedWrites > 0) {
+		failures.push(`unattributed writes: ${coverage.unattributedWrites} (required 0)`)
+		for (const site of coverage.unattributedSample)
+			failures.push(`  ${location(site)} ${site.operation} ${site.table}`)
+	}
+	return failures
+}
+
 const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
-const loadBaselineReport = Effect.fn("EffectAudit.loadBaselineReport")(function* (path: string) {
+const readReport = Effect.fn("EffectAudit.readReport")(function* (
+	path: string,
+	kind: "Baseline" | "Snapshot",
+) {
 	const fs = yield* FileSystem.FileSystem
-	const rawText = yield* fs
-		.readFileString(path)
-		.pipe(
-			Effect.mapError(
-				(error) =>
-					new AuditInputError({ message: `Could not read baseline ${path}: ${error.message}` }),
-			),
-		)
-	const parsed = yield* decodeUnknownJson(rawText).pipe(
+	const rawText = yield* fs.readFileString(path).pipe(
 		Effect.mapError(
 			(error) =>
-				new AuditInputError({ message: `Baseline ${path} is not valid JSON: ${error.message}` }),
+				new AuditInputError({
+					message: `Could not read ${kind.toLowerCase()} ${path}: ${error.message}`,
+				}),
 		),
 	)
-	const baseline = parseBaselineReport(parsed)
-	if (!baseline.ok) {
-		return yield* new AuditInputError({
-			message: `Baseline ${path}: ${baseline.message}`,
-		})
-	}
+	return yield* decodeUnknownJson(rawText).pipe(
+		Effect.mapError(
+			(error) =>
+				new AuditInputError({ message: `${kind} ${path} is not valid JSON: ${error.message}` }),
+		),
+	)
+})
+
+const loadBaselineReport = Effect.fn("EffectAudit.loadBaselineReport")(function* (path: string) {
+	const raw = yield* readReport(path, "Baseline")
+	const baseline = parseBaselineReport(raw)
+	if (!baseline.ok) return yield* new AuditInputError({ message: `Baseline ${path}: ${baseline.message}` })
 	return baseline.report
 })
+
+// Rebuild only the scanner's inputs to review. Derived findings and table summaries
+// are recomputed by the same code as a live scan.
+const decodeSnapshot = Schema.decodeUnknownEffect(AuditReportSchema)
+export const restoreSnapshot = Effect.fn("EffectAudit.restoreSnapshot")(function* (
+	raw: unknown,
+	path: string,
+) {
+	const invalid = (detail: string) =>
+		new AuditInputError({ message: `Invalid snapshot ${path}. Use audit:effect --json. ${detail}` })
+	const data = yield* decodeSnapshot(raw).pipe(Effect.mapError((error) => invalid(error.message)))
+	if (!data.consumers) return yield* invalid("Missing consumers")
+	if (data.services.length === 0) return yield* invalid("No Effect keys resolved")
+	const graph = Graph.beginMutation(Graph.directed<Service, Access>())
+	const ids = new Map<string, Graph.NodeIndex>()
+	const provisions: Provision[] = []
+	for (const { id, name, key, file, line, implementations } of data.services) {
+		if (ids.has(id)) return yield* invalid(`Duplicate service ${id}`)
+		ids.set(
+			id,
+			Graph.addNode(graph, { id, name, key, file, line, implementations: [...implementations] }),
+		)
+	}
+	for (const service of data.services) {
+		const source = ids.get(service.id)!
+		for (const access of service.accesses) {
+			const target = ids.get(access.target)
+			if (target === undefined) return yield* invalid(`Unknown target ${access.target}`)
+			Graph.addEdge(graph, source, target, access)
+		}
+		if (!service.provisions) return yield* invalid(`Missing provisions for ${service.id}`)
+		for (const provision of service.provisions) {
+			if (provision.source !== service.id || !ids.has(provision.target))
+				return yield* invalid(`Invalid provision for ${service.id}`)
+			provisions.push(provision)
+		}
+	}
+	for (const consumer of data.consumers) {
+		if (!ids.has(consumer.target)) return yield* invalid(`Unknown consumer target ${consumer.target}`)
+	}
+	const writes: Write[] = []
+	for (const { callChain, ...write } of data.writes) {
+		if (write.owner !== undefined && !ids.has(write.owner))
+			return yield* invalid(`Unknown writer ${write.owner}`)
+		writes.push({ ...write, ...(callChain ? { callChain: [...callChain] } : undefined) })
+	}
+	return {
+		files: data.files,
+		graph: Graph.endMutation(graph),
+		consumers: [...data.consumers],
+		writes,
+		provisions,
+	}
+})
+
+const loadSnapshot = (path: string) =>
+	readReport(path, "Snapshot").pipe(Effect.flatMap((raw) => restoreSnapshot(raw, path)))
 
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
@@ -570,6 +649,18 @@ const command = Command.make(
 				"Compute a deterministic architecture score, action signal (continue/review/stop), ranked reasons and stopping rule",
 			),
 		),
+		check: Flag.Boolean("check").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription(
+				"With --score, require perfect scores, high scan confidence and full attribution of a nonempty set of writes",
+			),
+		),
+		snapshot: Flag.String("snapshot").pipe(
+			Flag.withDescription(
+				"Read a saved full --json report instead of scanning for --graph, --focus, --tree or --score",
+			),
+			Flag.optional,
+		),
 		baseline: Flag.String("baseline").pipe(
 			Flag.withDescription(
 				"Compare --score against a saved --score --json or --json snapshot to detect improvements and regressions",
@@ -609,6 +700,20 @@ const command = Command.make(
 			const minLines = Option.getOrUndefined(flags.minLines)
 			const limit = Option.getOrUndefined(flags.limit)
 			const baselinePath = Option.getOrUndefined(flags.baseline)
+			const snapshot = Option.getOrUndefined(flags.snapshot)
+			if (
+				snapshot !== undefined &&
+				(flags.serve ||
+					flags.html ||
+					(!mode && focus === undefined && !flags.score && Option.isNone(flags.tree)))
+			)
+				return yield* new AuditInputError({
+					message: "--snapshot requires --graph, --focus, --tree or --score",
+				})
+			const input = () =>
+				snapshot === undefined ? scanWorkspace({ allowEmpty: flags.score }) : loadSnapshot(snapshot)
+			if (flags.check && !flags.score)
+				return yield* new AuditInputError({ message: "--check requires --score" })
 			if (baselinePath !== undefined && !flags.score)
 				return yield* new AuditInputError({ message: "--baseline requires --score" })
 			if (
@@ -626,7 +731,7 @@ const command = Command.make(
 					minLines !== undefined)
 			)
 				return yield* new AuditInputError({
-					message: "--score only supports --json, --limit and --baseline",
+					message: "--score only supports --check, --json, --limit, --snapshot and --baseline",
 				})
 			if (
 				(mode || focus !== undefined) &&
@@ -654,13 +759,21 @@ const command = Command.make(
 					baselinePath !== undefined
 						? { path: baselinePath, report: yield* loadBaselineReport(baselinePath) }
 						: undefined
-				const result = yield* scanWorkspace({ allowEmpty: true })
-				const report = scoreReport(result, { limit, baseline })
+				const result = yield* input()
+				const report = scoreReport(result, { limit, baseline, snapshot })
 				const output = flags.json ? yield* encodeReport(report) : formatScoreReport(report, limit)
-				return yield* Console.log(output)
+				yield* Console.log(output)
+				if (flags.check) {
+					const failures = scoreCheckFailures(report)
+					if (failures.length > 0)
+						return yield* new AuditInputError({
+							message: `Effect architecture check failed:\n${failures.join("\n")}`,
+						})
+				}
+				return
 			}
 			if (mode || focus !== undefined) {
-				const result = yield* scanWorkspace()
+				const result = yield* input()
 				const report = yield* graphReport(result, {
 					mode: mode ?? "all",
 					focus,
@@ -687,11 +800,13 @@ const command = Command.make(
 				return yield* new AuditInputError({ message: "Choose either --html or --json" })
 			if (Option.isSome(flags.tree) && flags.json)
 				return yield* new AuditInputError({ message: "Choose either --tree or --json" })
+			if (!flags.html && Option.isSome(flags.tree)) {
+				const { graph } = yield* input()
+				return yield* tree(graph, flags.tree.value).pipe(Effect.flatMap(Console.log))
+			}
 			const result = yield* scanWorkspace()
 			const { graph, files } = result
 			if (flags.html) return yield* htmlReport(result, flags.tree).pipe(Effect.flatMap(Console.log))
-			if (Option.isSome(flags.tree))
-				return yield* tree(graph, flags.tree.value).pipe(Effect.flatMap(Console.log))
 			const report = jsonReport(result)
 			const { findings } = report
 			if (flags.json) return yield* encodeReport(report).pipe(Effect.flatMap(Console.log))

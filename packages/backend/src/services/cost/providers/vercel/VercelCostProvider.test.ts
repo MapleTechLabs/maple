@@ -6,7 +6,13 @@ import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import type { Database } from "@maple/backend/platform/DatabaseLive"
 import type { Env } from "@maple/backend/platform/Env"
 import type { CostProviderError, CostPullWindow } from "../../CostProvider"
-import { connectFakeVercel, type FakeVercel, fakeVercelDeps, jsonl, makeFakeVercel } from "./fake-vercel"
+import {
+	connectFakeVercel,
+	type FakeVercel,
+	fakeVercelDeps,
+	jsonl,
+	makeFakeVercel,
+} from "@maple/backend/testing/fake-vercel"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { VercelCostProvider } from "./VercelCostProvider"
 

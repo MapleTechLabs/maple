@@ -9,12 +9,9 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import { OrgClickHouseSchemaApplyRuns } from "@maple/db/tables"
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { Array as Arr, Clock, Duration, Effect, Number as Num, Option, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import type { SchemaApplyWorkflow } from "@maple/backend/platform/bindings"
-import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
-import type { makeDbExecute } from "@maple/backend/platform/db-execute"
+import type { ClickHouseSettingsStoreApi } from "./ClickHouseSettingsStore"
 
 const SkippedEntries = Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.String }))
 const decodeSkippedEntriesOption = Schema.decodeUnknownOption(SkippedEntries)
@@ -32,28 +29,18 @@ export const decodeSkippedEntries = (
 ): ReadonlyArray<{ readonly id: string; readonly reason: string }> =>
 	Option.getOrElse(decodeSkippedEntriesOption(value), () => [])
 
-/**
- * A queued/running apply-run row whose `updatedAt` is older than this is
- * treated as abandoned and may be reclaimed by a new applySchema call. The
- * workflow touches the row on every durable step, so half an hour of silence
- * means the instance died somewhere its catch could not reach.
- */
-const STALE_APPLY_RUN_MS = Duration.toMillis(Duration.minutes(30))
-
 // The migration runner + backfill chunking now live in the background
 // schema-apply Workflow (apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts),
 // which `applySchema` kicks off. The `_maple_schema_migrations` bookkeeping
 // protocol is shared with `@maple/clickhouse-cli`.
 
 export const makeSchemaApplication = ({
-	database,
-	dbExecute,
+	store,
 	requireAdmin,
 	requireActiveRow,
 	schemaApplyWorkflow,
 }: {
-	readonly database: DatabaseApi
-	readonly dbExecute: ReturnType<typeof makeDbExecute<OrgClickHouseSettingsPersistenceError>>
+	readonly store: Pick<ClickHouseSettingsStoreApi, "claim" | "releaseQueued" | "status">
 	readonly requireAdmin: (
 		permissions: Policy.Grants,
 	) => Effect.Effect<void, OrgClickHouseSettingsForbiddenError>
@@ -94,50 +81,7 @@ export const makeSchemaApplication = ({
 		// The run id fences every progress write: an instance reclaimed as stale finds it
 		// replaced and stops instead of writing over (or migrating under) the new run.
 		const runId = yield* Effect.sync(() => randomUUID())
-		const claimed = yield* dbExecute((db) =>
-			db.run(
-				PG.insertInto(OrgClickHouseSchemaApplyRuns)
-					.values({
-						orgId,
-						workflowInstanceId: runId,
-						status: "queued",
-						phase: "queued",
-						currentMigration: null,
-						stepsTotal: null,
-						stepsDone: null,
-						appliedVersions: null,
-						skipped: null,
-						errorMessage: null,
-						startedAt: null,
-						finishedAt: null,
-						createdAt: now,
-						updatedAt: now,
-					})
-					.onConflictDoUpdate({
-						target: ["orgId"],
-						where: ($) =>
-							PG.or(
-								$.status.notIn("queued", "running"),
-								$.updatedAt.lt(Num.subtract(now, STALE_APPLY_RUN_MS)),
-							),
-						set: {
-							workflowInstanceId: runId,
-							status: "queued",
-							phase: "queued",
-							currentMigration: null,
-							stepsTotal: null,
-							stepsDone: null,
-							appliedVersions: null,
-							skipped: null,
-							errorMessage: null,
-							startedAt: null,
-							finishedAt: null,
-							updatedAt: now,
-						},
-					})
-					.returning("orgId"),
-			),
-		)
+		const claimed = yield* store.claim(orgId, runId, now)
 		if (claimed.length === 0) {
 			return new OrgClickHouseApplySchemaStarted({ status: "already_running" })
 		}
@@ -153,24 +97,7 @@ export const makeSchemaApplication = ({
 			// here (best-effort) — otherwise the org is wedged on already_running
 			// until manual database repair.
 			Effect.tapError((error) =>
-				database
-					.execute((db) =>
-						db.run(
-							PG.update(OrgClickHouseSchemaApplyRuns)
-								.set({
-									status: "failed",
-									errorMessage: error.message,
-									finishedAt: now,
-									updatedAt: now,
-								})
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.workflowInstanceId.eq(runId),
-									$.status.eq("queued"),
-								]),
-						),
-					)
-					.pipe(Effect.ignore),
+				store.releaseQueued(orgId, runId, now, error.message).pipe(Effect.ignore),
 			),
 		)
 
@@ -183,14 +110,7 @@ export const makeSchemaApplication = ({
 	) {
 		yield* Effect.annotateCurrentSpan("orgId", orgId)
 		yield* requireAdmin(permissions)
-		const rows = yield* dbExecute((db) =>
-			db.run(
-				PG.from(OrgClickHouseSchemaApplyRuns)
-					.select()
-					.where(($) => [$.orgId.eq(orgId)])
-					.limit(1),
-			),
-		)
+		const rows = yield* store.status(orgId)
 		const row = rows[0]
 		if (row === undefined) {
 			return new OrgClickHouseApplySchemaStatus({

@@ -1,9 +1,9 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AlertDestinations, AlertRuleClaims, AlertRules } from "@maple/db/tables"
-import type { ManagedSignalType } from "@maple/domain/http"
+import { AlertThresholds, type AlertSeverity, type ManagedSignalType } from "@maple/domain/http"
 import type { AlertDestinationId, AlertRuleId, OrgId, UserId } from "@maple/primitives"
-import { Number as Num, Array as Arr, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 
 export const missingDestination = Effect.fnUntraced(function* (
 	db: MapleDb,
@@ -95,3 +95,39 @@ export const makeManagedRuleWriter = <E>(
 				.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
 		)
 	})
+
+const decodeThresholds = Schema.decodeUnknownOption(AlertThresholds)
+
+/** Lock the rule before merging display values to preserve concurrent tier routing edits. */
+export const resyncBurnRule = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	ruleId: AlertRuleId,
+	expected: {
+		readonly threshold: number
+		readonly windowMinutes: number
+		readonly valueOf: (severity: AlertSeverity) => number
+	},
+) {
+	const rows = yield* db.run(
+		PG.from(AlertRules)
+			.select("thresholdsJson")
+			.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId), $.signalType.eq("slo_burn_rate")])
+			.forUpdate(),
+	)
+	const stored = Option.getOrNull(decodeThresholds(rows[0]?.thresholdsJson))
+	if (stored === null) return
+	// `updatedAt` stays: this changes what is displayed, not what the rule is.
+	yield* db.run(
+		PG.update(AlertRules)
+			.set({
+				thresholdsJson: Arr.map(stored, (tier) => ({
+					...tier,
+					value: expected.valueOf(tier.severity),
+				})),
+				threshold: expected.threshold,
+				windowMinutes: expected.windowMinutes,
+			})
+			.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId)]),
+	)
+})

@@ -22,7 +22,7 @@ import {
 	type OrgBillingLinkRow,
 	UptimeMonitors,
 } from "@maple/db/tables"
-import * as Orm from "@maple-dev/effect-orm/database"
+import { lockBillingLinks } from "@maple/backend/services/billing/billing-link-rows"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -355,9 +355,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 					db.transaction(
 						Effect.gen(function* () {
 							// One lock for every link write keeps the one-level rule true under races.
-							yield* db.execute(
-								Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
-							)
+							yield* lockBillingLinks(db)
 							const current = yield* checkLinkable(db, orgId, payer)
 							// The flag was checked only when no link existed; one removed since must be re-checked.
 							if (existing !== null && current === null) {
@@ -430,9 +428,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 					db.transaction(
 						Effect.gen(function* () {
 							// The same lock as link writes, monitor creates and monitor deletes.
-							yield* db.execute(
-								Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
-							)
+							yield* lockBillingLinks(db)
 							const [current] = yield* db.run(linkQuery(memberOrgId))
 							// The member may leave, and the billing org may let it go; nobody else may.
 							if (

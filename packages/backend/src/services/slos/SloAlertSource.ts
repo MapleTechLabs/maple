@@ -1,20 +1,10 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertRules, Slos } from "@maple/db/tables"
-import { AlertThresholds, SloPersistenceError, type WarehouseReadError } from "@maple/domain/http"
+import { Slos } from "@maple/db/tables"
+import { SloPersistenceError, type WarehouseReadError } from "@maple/domain/http"
 import type { AlertRuleId, OrgId } from "@maple/primitives"
 import type { SloBurnWindow, SloCounts } from "@maple/domain/slo"
-import {
-	Number as Num,
-	Array as Arr,
-	Cache,
-	Context,
-	Data,
-	Duration,
-	Effect,
-	Layer,
-	Option,
-	Schema,
-} from "effect"
+import { Number as Num, Array as Arr, Cache, Context, Data, Duration, Effect, Layer, Option } from "effect"
+import { resyncBurnRule } from "@maple/backend/services/alerts/managed-rule-write"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makeSloPersistenceError } from "./slo-persistence"
@@ -61,8 +51,6 @@ export interface SloAlertSourceApi {
 
 /** One tick of one org: every SLO rule checked in it shares a read. */
 class TickKey extends Data.Class<{ readonly orgId: OrgId; readonly endMs: number }> {}
-
-const decodeThresholds = Schema.decodeUnknownOption(AlertThresholds)
 
 const MINUTE_MS = 60_000
 /** The budget is read when the tick's minute is a multiple of this. */
@@ -172,37 +160,7 @@ export class SloAlertSource extends Context.Service<SloAlertSource, SloAlertSour
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.alert.rule_id": ruleId })
 				const expected = sloRuleThresholds(targetPercent)
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							const rows = yield* db.run(
-								PG.from(AlertRules)
-									.select("thresholdsJson")
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.eq(ruleId),
-										$.signalType.eq("slo_burn_rate"),
-									])
-									.forUpdate(),
-							)
-							const stored = Option.getOrNull(decodeThresholds(rows[0]?.thresholdsJson))
-							if (stored === null) return
-							// `updatedAt` stays: this changes what is displayed, not what the rule is.
-							yield* db.run(
-								PG.update(AlertRules)
-									.set({
-										thresholdsJson: Arr.map(stored, (tier) => ({
-											...tier,
-											value: expected.valueOf(tier.severity),
-										})),
-										threshold: expected.threshold,
-										windowMinutes: expected.windowMinutes,
-									})
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId)]),
-							)
-						}),
-					),
-				)
+				yield* dbExecute((db) => db.transaction(resyncBurnRule(db, orgId, ruleId, expected)))
 			})
 
 			return { observe, resyncRule } satisfies SloAlertSourceApi
