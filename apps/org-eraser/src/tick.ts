@@ -1,6 +1,6 @@
 /**
- * One cron fire: drain the org erasure outbox. Imported on the first fire, so the service graph
- * stays off the Worker's startup.
+ * Per-invocation runtime for org erasure Effect Cluster activities and hourly reconciliation.
+ * Imported lazily on the first wake so the service graph stays off Worker startup.
  */
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import { ReplayBlobEraser, SourceMapEraser } from "@maple/backend/platform/bindings"
@@ -8,15 +8,16 @@ import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend/pla
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { runOrgErasures } from "@maple/backend/services/org/org-erasure"
+import { listPendingErasureOrgs, runOrgErasureStep } from "@maple/backend/services/org/org-erasure"
 import { WarehouseDeleteClient } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
 import { WarehouseDeleteToken } from "@maple/infra/secrets"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
+import type { OrgId } from "@maple/primitives"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { prefixEraser } from "./replay-eraser.ts"
 
-export const runTick = (
+const erasurePorts = (
 	env: Record<string, unknown>,
 	chatSessions: ChatSessionNamespace,
 	replayBlobs: Cloudflare.R2.ReadWriteBucketClient,
@@ -24,7 +25,7 @@ export const runTick = (
 ) => {
 	const config = workerEnvLayer(env)
 	const connection = layerMapleDbConnection(env)
-	const ports = Layer.mergeAll(
+	return Layer.mergeAll(
 		DatabasePgLive.pipe(Layer.provide(connection)),
 		connection,
 		layerChatSessions(chatSessions, env),
@@ -35,7 +36,27 @@ export const runTick = (
 			Layer.provide(config),
 		),
 	)
-	// The fire is the boundary this graph belongs to.
-	// oxlint-disable-next-line effecttsgo/strict-effect-provide
-	return withPgConnectionScope(runOrgErasures).pipe(Effect.provide(ports))
 }
+
+export const runOrgStep = (
+	env: Record<string, unknown>,
+	chatSessions: ChatSessionNamespace,
+	replayBlobs: Cloudflare.R2.ReadWriteBucketClient,
+	sourceMaps: Cloudflare.R2.ReadWriteBucketClient,
+	orgId: OrgId,
+) =>
+	withPgConnectionScope(runOrgErasureStep(orgId)).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- workflow activity boundary
+		Effect.provide(erasurePorts(env, chatSessions, replayBlobs, sourceMaps)),
+	)
+
+export const listPendingOrgs = (
+	env: Record<string, unknown>,
+	chatSessions: ChatSessionNamespace,
+	replayBlobs: Cloudflare.R2.ReadWriteBucketClient,
+	sourceMaps: Cloudflare.R2.ReadWriteBucketClient,
+) =>
+	withPgConnectionScope(listPendingErasureOrgs).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- reconcile invocation boundary
+		Effect.provide(erasurePorts(env, chatSessions, replayBlobs, sourceMaps)),
+	)

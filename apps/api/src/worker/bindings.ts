@@ -41,6 +41,13 @@ import {
 	type WritableObjectStore,
 } from "@maple/backend/platform/bindings"
 import { bindChatSessions, layerChatSessions } from "@maple/backend/platform/chat-sessions"
+import {
+	ApiClusterWake,
+	type ApiClusterWakeApi,
+	layerAlertingClusterWakeFromEnv,
+	layerOrgEraserClusterWakeFromEnv,
+	layerPollersClusterWakeFromEnv,
+} from "@maple/backend/platform/cluster-wake"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { queueProducer } from "@maple/backend/platform/queue-producer"
@@ -245,6 +252,7 @@ export const apiPorts = (
 	clients: ApiBindingClients,
 	schemaApply: Cloudflare.WorkflowHandle<{ readonly orgId: string }>,
 	env: Record<string, unknown>,
+	apiClusterWake?: ApiClusterWakeApi,
 ) =>
 	Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, queueProducer(clients.vcsSync)),
@@ -274,6 +282,10 @@ export const apiPorts = (
 		layerMapleDbConnection(env),
 		envPorts(env),
 		layerChatSessions(clients.chatSessions, env),
+		layerPollersClusterWakeFromEnv(env),
+		layerAlertingClusterWakeFromEnv(env),
+		layerOrgEraserClusterWakeFromEnv(env),
+		apiClusterWake === undefined ? Layer.empty : Layer.succeed(ApiClusterWake, apiClusterWake),
 	)
 
 export type ApiPortsLayer = ReturnType<typeof apiPorts>

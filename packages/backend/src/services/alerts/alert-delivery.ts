@@ -42,6 +42,8 @@ const makePaging = Effect.gen(function* () {
 		return {
 			advanceEscalations: escalationAdvancer.advanceEscalations,
 			drainMembers: memberNotifier.drain,
+			drainMembersForOrg: memberNotifier.drainForOrg,
+			listDueMemberOrgs: memberNotifier.listDueOrgs,
 		}
 	}
 })
@@ -76,6 +78,8 @@ const make = Effect.gen(function* () {
 			})
 			return {
 				processQueuedDeliveries: deliveryWorker.processQueuedDeliveries,
+				processDestinationDeliveries: deliveryWorker.processDestinationDeliveries,
+				listDueDestinations: deliveryWorker.listDueDestinations,
 				...pagingFor(database, runtime, rulePersistence, notifications),
 			}
 		}

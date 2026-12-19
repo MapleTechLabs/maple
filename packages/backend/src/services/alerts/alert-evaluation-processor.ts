@@ -60,6 +60,7 @@ import {
 	openSignalEpisode,
 	setSignalSeverity,
 	virtualSignalIncident,
+	wakeFlowRunsAfterCommit,
 	type SignalEpisode,
 } from "./alert-flow-routing"
 import { makePersistenceError } from "./alert-persistence"
@@ -403,8 +404,8 @@ export const makeAlertEvaluationProcessor = (options: {
 				)
 				// A group the rule has already resolved (by its own hysteresis) hands over nothing:
 				// its next breach starts a run. One healthy check still holds the episode.
-				if (lifecycle.transition !== "resolved")
-					yield* writeUnderClaim(claim, (db) =>
+				if (lifecycle.transition !== "resolved") {
+					const woken = yield* writeUnderClaim(claim, (db) =>
 						openSignalEpisode(
 							db,
 							{
@@ -420,6 +421,8 @@ export const makeAlertEvaluationProcessor = (options: {
 							() => decodeAlertFlowRunIdSync(makeUuid()),
 						),
 					)
+					yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+				}
 				return routedResult
 			}
 
@@ -438,15 +441,17 @@ export const makeAlertEvaluationProcessor = (options: {
 					"maple.alert_flow.signal_transition": lifecycle.transition,
 				})
 				if (yield* holdsQuiet) return routedResult
-				if (lifecycle.transition === "opened")
-					yield* writeUnderClaim(claim, (db) =>
+				if (lifecycle.transition === "opened") {
+					const woken = yield* writeUnderClaim(claim, (db) =>
 						openSignalEpisode(db, episode, flows, () => decodeAlertFlowRunIdSync(makeUuid())),
 					)
-				else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
+					yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+				} else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
 					yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
-				else if (lifecycle.transition === "resolved")
-					yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
-				else if (lifecycle.hold === "missing_telemetry" && state?.signalSince != null) {
+				else if (lifecycle.transition === "resolved") {
+					const woken = yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+					yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+				} else if (lifecycle.hold === "missing_telemetry" && state?.signalSince != null) {
 					// The group read no data: end the episode only if telemetry it needs still flows.
 					const ended = yield* signalEpisodeQuietEnded(
 						row.orgId,
@@ -455,7 +460,10 @@ export const makeAlertEvaluationProcessor = (options: {
 						state.signalSince,
 						timestamp,
 					)
-					if (ended) yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+					if (ended) {
+						const woken = yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					}
 				}
 				return routedResult
 			}
@@ -473,20 +481,23 @@ export const makeAlertEvaluationProcessor = (options: {
 				}
 				// A shadow flow only watches: a failed write of its own must not stop the rule's alert below.
 				yield* Effect.gen(function* () {
-					if (lifecycle.transition === "opened")
-						yield* writeUnderClaim(claim, (db) =>
+					if (lifecycle.transition === "opened") {
+						const woken = yield* writeUnderClaim(claim, (db) =>
 							openSignalEpisode(db, episode, shadowFlows, () =>
 								decodeAlertFlowRunIdSync(makeUuid()),
 							),
 						)
-					else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					} else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
 						yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
-					else if (lifecycle.transition === "resolved")
-						yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+					else if (lifecycle.transition === "resolved") {
+						const woken = yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					}
 					// A shadow flow saved while the rule's incident was already open watches that
 					// episode from its start, as a live flow taking it over would.
-					else if (openIncident != null && state?.signalSince == null)
-						yield* writeUnderClaim(claim, (db) =>
+					else if (openIncident != null && state?.signalSince == null) {
+						const woken = yield* writeUnderClaim(claim, (db) =>
 							openSignalEpisode(
 								db,
 								{
@@ -498,6 +509,8 @@ export const makeAlertEvaluationProcessor = (options: {
 								() => decodeAlertFlowRunIdSync(makeUuid()),
 							),
 						)
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					}
 				}).pipe(
 					Effect.catchIf(
 						(error) => !Schema.is(AlertRuleClaimLostError)(error),

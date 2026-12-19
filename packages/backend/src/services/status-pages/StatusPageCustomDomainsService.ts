@@ -22,6 +22,7 @@ import {
 import type { OrgId, StatusPageCustomDomainStatus, StatusPageId } from "@maple/primitives"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
 import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
@@ -113,6 +114,17 @@ export interface StatusPageCustomDomainsServiceApi {
 	readonly poll: (
 		nowMs: number,
 	) => Effect.Effect<StatusPageCustomDomainPollResult, StatusPagePersistenceError>
+	/**
+	 * Single-domain check for the Effect Cluster `CustomDomainEntity`.
+	 * Expires claims past 7 days, refreshes DNS/Cloudflare state, and returns the exact next wake
+	 * epoch ms (or `null` when the domain was removed, replaced, or expired).
+	 */
+	readonly pollOne: (
+		orgId: OrgId,
+		pageId: StatusPageId,
+		hostname: string,
+		options?: { readonly revalidate?: boolean },
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, StatusPagePersistenceError>
 }
 
 /** Cloudflare hostname statuses that mean the hostname will not come up without someone acting. */
@@ -689,7 +701,21 @@ export class StatusPageCustomDomainsService extends Context.Service<
 				return view(pageId, current)
 			}
 			const refreshed = yield* refresh(inserted, { revalidate: false, ownershipProven: proven })
-			return view(pageId, refreshed.row ?? (yield* load(orgId, pageId)))
+			const finalRow = refreshed.row ?? (yield* load(orgId, pageId))
+			if (finalRow !== null) {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isSome(alertingWake)) {
+					const now = yield* Clock.currentTimeMillis
+					yield* alertingWake.value.trigger({
+						_tag: "CustomDomain",
+						orgId,
+						pageId,
+						hostname: finalRow.hostname,
+						dueAt: nextDomainCheckAt(finalRow, now),
+					})
+				}
+			}
+			return view(pageId, finalRow)
 		})
 
 		const remove = Effect.fn("StatusPageCustomDomainsService.remove")(function* (
@@ -727,7 +753,21 @@ export class StatusPageCustomDomainsService extends Context.Service<
 					message: "This status page has no custom domain",
 				})
 			const refreshed = yield* refresh(existing, { revalidate: true })
-			return view(pageId, refreshed.row ?? (yield* load(orgId, pageId)))
+			const finalRow = refreshed.row ?? (yield* load(orgId, pageId))
+			if (finalRow !== null) {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isSome(alertingWake)) {
+					const now = yield* Clock.currentTimeMillis
+					yield* alertingWake.value.trigger({
+						_tag: "CustomDomain",
+						orgId,
+						pageId,
+						hostname: finalRow.hostname,
+						dueAt: nextDomainCheckAt(finalRow, now),
+					})
+				}
+			}
+			return view(pageId, finalRow)
 		})
 
 		const poll = Effect.fn("StatusPageCustomDomainsService.poll")(function* (nowMs: number) {
@@ -797,7 +837,90 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			return result
 		})
 
-		return { get, set, remove, check, poll } satisfies StatusPageCustomDomainsServiceApi
+		const nextDomainCheckAt = (row: StatusPageCustomDomainRow, baseMs: number): number => {
+			const normalNext =
+				row.status === "pending_dns" || row.status === "pending_ssl"
+					? Num.sum(
+							baseMs,
+							Num.subtract(baseMs, row.createdAt) < FRESH_FOR_MS
+								? FRESH_INTERVAL_MS
+								: PENDING_INTERVAL_MS,
+						)
+					: Num.sum(baseMs, SETTLED_INTERVAL_MS)
+			return row.activatedAt === null
+				? Num.min(normalNext, Num.sum(row.createdAt, CLAIM_EXPIRES_MS))
+				: normalNext
+		}
+
+		const pollOne = Effect.fn("StatusPageCustomDomainsService.pollOne")(function* (
+			orgId: OrgId,
+			pageId: StatusPageId,
+			hostname: string,
+			options?: { readonly revalidate?: boolean },
+		) {
+			if (cnameTarget === null) return { nextAtMs: null }
+			const nowMs = yield* Clock.currentTimeMillis
+			const [current] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(StatusPageCustomDomains)
+						.select()
+						.where(($) => [$.orgId.eq(orgId), $.pageId.eq(pageId), $.hostname.eq(hostname)])
+						.limit(1),
+				),
+			)
+			if (current === undefined) return { nextAtMs: null }
+			if (current.activatedAt === null && Num.subtract(nowMs, current.createdAt) >= CLAIM_EXPIRES_MS) {
+				// Re-read and lock inside the transaction so a concurrent activation or hostname
+				// replacement is never deleted by a stale pre-transaction snapshot.
+				const dropped = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const [locked] = yield* db.run(
+								PG.from(StatusPageCustomDomains)
+									.select()
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.pageId.eq(pageId),
+										$.hostname.eq(hostname),
+										$.activatedAt.isNull(),
+										$.createdAt.lte(Num.subtract(nowMs, CLAIM_EXPIRES_MS)),
+									])
+									.limit(1)
+									.forUpdate(),
+							)
+							if (locked === undefined) return false
+							yield* dropDomain(db, locked)
+							return true
+						}),
+					),
+				)
+				if (dropped) return { nextAtMs: null }
+				const [fresh] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(StatusPageCustomDomains)
+							.select()
+							.where(($) => [$.orgId.eq(orgId), $.pageId.eq(pageId), $.hostname.eq(hostname)])
+							.limit(1),
+					),
+				)
+				if (fresh === undefined) return { nextAtMs: null }
+				const afterMs = yield* Clock.currentTimeMillis
+				return { nextAtMs: nextDomainCheckAt(fresh, afterMs) }
+			}
+			if (options?.revalidate !== true && current.lastCheckedAt !== null) {
+				const scheduledAt = nextDomainCheckAt(current, current.lastCheckedAt)
+				if (scheduledAt > nowMs) {
+					return { nextAtMs: scheduledAt }
+				}
+			}
+			const outcome = yield* refresh(current, { revalidate: options?.revalidate === true })
+			const updated = outcome.row
+			if (updated === null) return { nextAtMs: null }
+			const afterMs = yield* Clock.currentTimeMillis
+			return { nextAtMs: nextDomainCheckAt(updated, afterMs) }
+		})
+
+		return { get, set, remove, check, poll, pollOne } satisfies StatusPageCustomDomainsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

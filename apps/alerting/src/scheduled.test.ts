@@ -1,14 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
+import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
-import { Cause, Context, Effect, Exit, Fiber, Latch, Layer, Option, Order, Array as Arr } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from "./schedule"
 import {
 	catchTickFailure,
+	layerAlertFlowWake,
 	layerTick,
 	scheduledTickNames,
 	selectLaneProgram,
@@ -16,7 +18,6 @@ import {
 	type ScheduledTickPrograms,
 } from "./scheduled"
 
-/** Every tick recording its name when it runs, with `overrides` swapped in. */
 const recordingTicks = (
 	calls: Array<string>,
 	overrides: Partial<ScheduledTickPrograms> = {},
@@ -51,12 +52,42 @@ describe("alerting Effect root", () => {
 		),
 	)
 
-	it.effect("escalation lane builds AlertFlowRunner without AlertsService", () =>
+	it.effect("alertFlowRun entity layer builds AlertFlowRunner without AlertsService", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
-				const ctx = yield* Layer.build(layerTick("escalation", workerEnv))
+				const ctx = yield* Layer.build(
+					layerAlertFlowWake({
+						env: workerEnv,
+						email: Option.none(),
+						chatSessions: { idFromName: () => ({}), get: () => ({}) } as never,
+						statusPages: Option.none(),
+						clusterWake: Option.none(),
+					}),
+				)
 				expect(Option.isSome(Context.getOption(ctx, AlertFlowRunner))).toBe(true)
 				expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
+			}),
+		),
+	)
+
+	it.effect("exposes AlertingClusterWake to alert, alert_long_query, and error cron lanes", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fakeWake = Option.some({ trigger: () => Effect.succeed(true) })
+				for (const lane of ["alert", "alert_long_query", "error"] as const) {
+					const ctx = yield* Layer.build(
+						layerTick(
+							lane,
+							workerEnv,
+							Option.none(),
+							undefined,
+							Option.none(),
+							Option.none(),
+							fakeWake,
+						) as Layer.Layer<unknown, unknown>,
+					)
+					expect(Option.isSome(Context.getOption(ctx, AlertingClusterWake))).toBe(true)
+				}
 			}),
 		),
 	)
@@ -84,25 +115,13 @@ describe("alerting Effect root", () => {
 		}
 	})
 
-	it.effect("never starts fixVerification before the error tick completes", () =>
-		Effect.gen(function* () {
-			const calls: Array<string> = []
-			const errorGate = yield* Latch.make(false)
-			const ticks = recordingTicks(calls, {
-				error: errorGate.await.pipe(
-					Effect.andThen(Effect.sync(() => calls.push("error"))),
-					Effect.asVoid,
-				),
-			})
-			const fiber = yield* Effect.forkChild(selectLaneProgram("* * * * *", "error", ticks))
-			yield* Effect.yieldNow
-			yield* Effect.yieldNow
-			expect(calls).not.toContain("fixVerification")
-			yield* errorGate.open
-			yield* Fiber.join(fiber)
-			expect(calls).toEqual(["error", "fixVerification"])
-		}),
-	)
+	it("moves fix verification, alert flows, and issue escalations off cron onto Effect Cluster", () => {
+		expect(scheduledTickNames).not.toContain("fixVerification")
+		expect(scheduledTickNames).not.toContain("alertFlows")
+		expect(scheduledTickNames).not.toContain("escalation")
+		const lanes = Arr.flatMap(ALERTING_CRONS, (cron) => scheduleFor(cron)?.lanes ?? [])
+		expect(lanes).toContain("cluster_reconcile")
+	})
 
 	it.effect("fails closed for an unknown cron or a lane of another cron", () =>
 		Effect.gen(function* () {

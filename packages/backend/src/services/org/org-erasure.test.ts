@@ -20,6 +20,7 @@ import {
 import {
 	ERASURE_LEASE_MS,
 	erasureBackoffMs,
+	listPendingErasureOrgs,
 	MAX_WAREHOUSE_JOBS,
 	MAX_WAREHOUSE_STATUS_ATTEMPTS,
 	purgeConversationRows,
@@ -695,6 +696,52 @@ describe("runOrgErasures", () => {
 					[`${ORG_A}:inv-ready`],
 				)
 			}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+		},
+	)
+
+	it.effect(
+		"listPendingErasureOrgs groups distinct orgs in SQL so one org with >200 rows cannot starve others",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const manyOrgARows: ReadonlyArray<PG.InsertRowOf<typeof OrgErasures>> = Arr.map(
+					Arr.range(1, 210),
+					(n) => ({
+						id: `org-a-session-${n}`,
+						orgId: ORG_A,
+						kind: "chat_session",
+						target: `${ORG_A}:session-${n}`,
+						jobId: null,
+						claimedUntil: null,
+						attempts: 0,
+						lastError: null,
+						nextAttemptAt: 100,
+						createdAt: 0,
+					}),
+				)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							...manyOrgARows,
+							{
+								id: "org-b-session-1",
+								orgId: ORG_B,
+								kind: "chat_session",
+								target: `${ORG_B}:session-1`,
+								jobId: null,
+								claimedUntil: null,
+								attempts: 0,
+								lastError: null,
+								nextAttemptAt: 50,
+								createdAt: 0,
+							},
+						]),
+					),
+				)
+				const orgs = yield* listPendingErasureOrgs
+				assert.deepStrictEqual(orgs, [ORG_B, ORG_A])
+			}).pipe(Effect.provide(testDb.layer))
 		},
 	)
 

@@ -85,9 +85,11 @@
       "name": "@maple/alerting",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@effect/platform-cloudflare": "catalog:effect",
         "@maple/backend": "workspace:*",
         "@maple/chat-platform": "workspace:*",
         "@maple/infra": "workspace:*",
+        "@maple/primitives": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
       },
@@ -104,6 +106,7 @@
       "name": "@maple/api",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@effect/platform-cloudflare": "catalog:effect",
         "@maple-dev/effect-orm": "1.3.1",
         "@maple/ai-model-catalog": "workspace:*",
         "@maple/backend": "workspace:*",
@@ -290,8 +293,10 @@
       "name": "@maple/org-eraser",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@effect/platform-cloudflare": "catalog:effect",
         "@maple/backend": "workspace:*",
         "@maple/infra": "workspace:*",
+        "@maple/primitives": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -308,6 +313,7 @@
         "@maple/backend": "workspace:*",
         "@maple/chat-platform": "workspace:*",
         "@maple/infra": "workspace:*",
+        "@maple/primitives": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
       },

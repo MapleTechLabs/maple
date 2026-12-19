@@ -355,6 +355,10 @@ const FAILED: ConnectorOutcome = { ...NOTHING, failed: true }
 export interface GcpMetricsServiceApi {
 	/** No-op unless `MAPLE_GCP_SERVICE_ACCOUNT_KEY` is set. */
 	readonly pollAll: Effect.Effect<GcpMetricsPollSummary, IntegrationsPersistenceError | GcpApiError>
+	/** Single-connector poll for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly pollConnectorById: (
+		connectorId: GcpConnectorRow["id"],
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError | GcpApiError>
 }
 
 export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMetricsServiceApi>()(
@@ -991,7 +995,61 @@ export class GcpMetricsService extends Context.Service<GcpMetricsService, GcpMet
 				} satisfies GcpMetricsPollSummary
 			}).pipe(Effect.withSpan("GcpMetricsService.pollAll"))
 
-			return { pollAll } satisfies GcpMetricsServiceApi
+			const pollConnectorById = Effect.fn("GcpMetricsService.pollConnectorById")(function* (
+				connectorId: GcpConnectorRow["id"],
+			) {
+				const encodedKey = serviceAccountKey
+				if (Option.isNone(encodedKey)) return { nextAtMs: null }
+				const now = yield* Clock.currentTimeMillis
+				const budget = { calls: 0 }
+				const httpClient = baseHttpClient.pipe(
+					HttpClient.tapRequest(() =>
+						Effect.sync(() => {
+							budget.calls = Num.increment(budget.calls)
+						}),
+					),
+				)
+				const signer = yield* importServiceAccountKey(encodedKey.value)
+				const tick: Tick = {
+					now,
+					httpClient,
+					mapleToken: yield* fetchMapleAccessToken(httpClient, signer, now),
+					budget,
+				}
+				yield* withLease(connectorLease(connectorId), now, (lease) =>
+					pollConnector(lease.row, tick, lease),
+				).pipe(
+					Effect.catchTags({
+						"@maple/http/errors/IngestKeyEncryptionError": (error) =>
+							Effect.logWarning("GCP connector poll ingest key encryption error").pipe(
+								Effect.annotateLogs({ connectorId, error: error.message }),
+							),
+						"@maple/http/errors/IngestKeyPersistenceError": (error) =>
+							Effect.logWarning("GCP connector poll ingest key persistence error").pipe(
+								Effect.annotateLogs({ connectorId, error: error.message }),
+							),
+					}),
+				)
+				const [row] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(GcpConnectors)
+							.select("metricsEnabled", "metricsHoldUntil")
+							.where(($) => [$.id.eq(connectorId)])
+							.limit(1),
+					),
+				)
+				if (row === undefined || !row.metricsEnabled) return { nextAtMs: null }
+				const after = yield* Clock.currentTimeMillis
+				const cadence = Num.sum(after, TICK_MS)
+				return {
+					nextAtMs:
+						row.metricsHoldUntil !== null && row.metricsHoldUntil > cadence
+							? row.metricsHoldUntil
+							: cadence,
+				}
+			})
+
+			return { pollAll, pollConnectorById } satisfies GcpMetricsServiceApi
 		}),
 	},
 ) {

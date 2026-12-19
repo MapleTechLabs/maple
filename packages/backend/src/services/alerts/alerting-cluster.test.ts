@@ -1,0 +1,187 @@
+import { assert, describe, it } from "@effect/vitest"
+import {
+	AlertDestinationId,
+	AlertFlowRunId,
+	ErrorIssueVerificationId,
+	IssueEscalationId,
+	OrgId,
+	StatusPageId,
+} from "@maple/primitives"
+import { Clock, Effect, Layer, Number as Num } from "effect"
+import { TestRunner } from "effect/cluster"
+import { TestClock } from "effect/testing"
+import { dispatchAlertingClusterTrigger, makeAlertingClusterLayers } from "./alerting-cluster"
+
+const ORG_1 = OrgId.make("org_1")
+const VER_1 = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000001")
+const PAGE_1 = StatusPageId.make("00000000-0000-4000-8000-000000000002")
+const RUN_1 = AlertFlowRunId.make("00000000-0000-4000-8000-000000000003")
+const DEST_1 = AlertDestinationId.make("00000000-0000-4000-8000-000000000004")
+const ESC_1 = IssueEscalationId.make("00000000-0000-4000-8000-000000000005")
+
+describe("alerting-cluster entities", () => {
+	it.effect(
+		"sleeps FixVerificationEntity until verifyAfter, loops past 48 steps, and stops on null",
+		() => {
+			const calls: Array<string> = []
+			const targetSteps = 55
+			const layer = makeAlertingClusterLayers({
+				fixVerification: (orgId, verificationId) =>
+					Clock.currentTimeMillis.pipe(
+						Effect.map((now) => {
+							calls.push(`${orgId}:${verificationId}`)
+							return { nextAtMs: calls.length < targetSteps ? Num.sum(now, 60_000) : null }
+						}),
+					),
+				customDomain: () => Effect.succeed({ nextAtMs: null }),
+				alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
+				alertDelivery: () => Effect.succeed({ nextAtMs: null }),
+				alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
+				issueEscalation: () => Effect.succeed({ nextAtMs: null }),
+				smartAlerts: () => Effect.succeed({ nextAtMs: null }),
+			}).pipe(Layer.provideMerge(TestRunner.layer))
+
+			return Effect.gen(function* () {
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "FixVerification",
+					orgId: ORG_1,
+					verificationId: VER_1,
+					attempt: 0,
+					verifyAfter: 60_000,
+				})
+				yield* TestClock.adjust("59 seconds")
+				assert.deepStrictEqual(calls, [])
+
+				yield* TestClock.adjust("2 seconds")
+				assert.deepStrictEqual(calls, [`${ORG_1}:${VER_1}`])
+
+				for (let i = 1; i < targetSteps; i = Num.increment(i)) {
+					yield* TestClock.adjust("65 seconds")
+				}
+				assert.lengthOf(calls, targetSteps)
+
+				// Terminal once null returned.
+				yield* TestClock.adjust("5 minutes")
+				assert.lengthOf(calls, targetSteps)
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it.effect(
+		"dispatches CustomDomain, AlertFlowRun, AlertDelivery, MemberDelivery, Escalation, and SmartAlerts",
+		() => {
+			const seen: Array<string> = []
+			const layer = makeAlertingClusterLayers({
+				fixVerification: () => Effect.succeed({ nextAtMs: null }),
+				customDomain: ({ orgId, pageId, hostname, revalidate }) =>
+					Effect.sync(() => {
+						seen.push(`domain:${orgId}:${pageId}:${hostname}:${revalidate}`)
+						return { nextAtMs: null }
+					}),
+				alertFlowRun: (orgId, runId, options) =>
+					Effect.sync(() => {
+						seen.push(`flow:${orgId}:${runId}:force=${String(options?.force === true)}`)
+						return { nextWakeAt: null }
+					}),
+				alertDelivery: (orgId, destinationId) =>
+					Effect.sync(() => {
+						seen.push(`delivery:${orgId}:${destinationId}`)
+						return { nextAtMs: null }
+					}),
+				alertMemberDelivery: (orgId) =>
+					Effect.sync(() => {
+						seen.push(`member:${orgId}`)
+						return { nextAtMs: null }
+					}),
+				issueEscalation: (orgId, escalationId) =>
+					Effect.sync(() => {
+						seen.push(`escalation:${orgId}:${escalationId}`)
+						return { nextAtMs: null }
+					}),
+				smartAlerts: (orgId) =>
+					Effect.sync(() => {
+						seen.push(`smart:${orgId}`)
+						return { nextAtMs: null }
+					}),
+			}).pipe(Layer.provideMerge(TestRunner.layer))
+
+			return Effect.gen(function* () {
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "CustomDomain",
+					orgId: ORG_1,
+					pageId: PAGE_1,
+					hostname: "status.example.com",
+					immediate: true,
+					revalidate: true,
+				})
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "AlertFlowRun",
+					orgId: ORG_1,
+					runId: RUN_1,
+					immediate: true,
+				})
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "AlertDeliveryDestination",
+					orgId: ORG_1,
+					destinationId: DEST_1,
+				})
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "AlertMemberNotifications",
+					orgId: ORG_1,
+				})
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "IssueEscalation",
+					orgId: ORG_1,
+					escalationId: ESC_1,
+				})
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "SmartAlertsNotify",
+					orgId: ORG_1,
+				})
+
+				yield* TestClock.adjust("1 second")
+				assert.sameMembers(seen, [
+					`domain:${ORG_1}:${PAGE_1}:status.example.com:true`,
+					`flow:${ORG_1}:${RUN_1}:force=true`,
+					`delivery:${ORG_1}:${DEST_1}`,
+					`member:${ORG_1}`,
+					`escalation:${ORG_1}:${ESC_1}`,
+					`smart:${ORG_1}`,
+				])
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it.effect("reschedules a retry wake instead of ending the chain when a handler dies with a defect", () => {
+		let attempts = 0
+		const layer = makeAlertingClusterLayers({
+			fixVerification: () => Effect.succeed({ nextAtMs: null }),
+			customDomain: () => Effect.succeed({ nextAtMs: null }),
+			alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
+			alertDelivery: () => Effect.succeed({ nextAtMs: null }),
+			alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
+			issueEscalation: () => Effect.succeed({ nextAtMs: null }),
+			smartAlerts: () =>
+				Effect.suspend(() => {
+					attempts += 1
+					if (attempts === 1) return Effect.die(new Error("transient handler defect"))
+					return Effect.succeed({ nextAtMs: null })
+				}),
+		}).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchAlertingClusterTrigger({
+				_tag: "SmartAlertsNotify",
+				orgId: ORG_1,
+			})
+			yield* TestClock.adjust("1 second")
+			assert.strictEqual(attempts, 1)
+
+			yield* TestClock.adjust("65 seconds")
+			assert.strictEqual(attempts, 2)
+
+			yield* TestClock.adjust("5 minutes")
+			assert.strictEqual(attempts, 2)
+		}).pipe(Effect.provide(layer))
+	})
+})

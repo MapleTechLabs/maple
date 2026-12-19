@@ -51,6 +51,7 @@ import {
 	Schema,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { PollersClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
@@ -122,6 +123,16 @@ export interface PrReviewServiceApi {
 		orgId: OrgId,
 		job: PullRequestEventJob,
 	) => Effect.Effect<PrReviewTriggerOutcome>
+	/**
+	 * Marks a still-queued deferred review failed after cluster retry exhaustion, leaving rows
+	 * that already started, completed, or were superseded untouched.
+	 */
+	readonly settleExhaustedDeferredReview: (
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
+		prNumber: number,
+		headSha: GitCommitSha,
+	) => Effect.Effect<void, PrReviewPersistenceError>
 	readonly getReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
@@ -292,7 +303,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					const latest = yield* database.execute((db) =>
 						db.run(
 							PG.from(PrReviews)
-								.select("id", "postMergeStatus")
+								.select("id", "postMergeStatus", "commentAttempt")
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.repositoryId.eq(repositoryId),
@@ -306,25 +317,38 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 					const row = latest[0]
 					if (row === undefined || row.postMergeStatus !== null) return
-					yield* database.execute((db) =>
+					const dueAt = Num.sum(merge.mergedAtMs, Duration.toMillis(POST_MERGE_FIRST_LOOK))
+					const scheduled = yield* database.execute((db) =>
 						db.run(
 							PG.update(PrReviews)
 								.set({
 									mergeCommitSha: merge.mergeCommitSha,
 									postMergeStatus: "waiting",
-									postMergeAfter: Num.sum(
-										merge.mergedAtMs,
-										Duration.toMillis(POST_MERGE_FIRST_LOOK),
-									),
+									postMergeAfter: dueAt,
 									updatedAt: nowMs,
 								})
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.id.eq(row.id),
+									$.commentAttempt.eq(row.commentAttempt),
 									$.postMergeStatus.isNull(),
-								]),
+								])
+								.returning("id"),
 						),
 					)
+					if (scheduled.length === 0) return
+					const pollersWake = yield* Effect.serviceOption(PollersClusterWake)
+					if (Option.isSome(pollersWake)) {
+						yield* pollersWake.value
+							.trigger({
+								_tag: "PostMergeReview",
+								orgId,
+								reviewId: row.id,
+								commentAttempt: row.commentAttempt,
+								dueAt,
+							})
+							.pipe(Effect.timeout("5 seconds"))
+					}
 					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", row.id)
 				}).pipe(
 					Effect.catchCause((cause) =>
@@ -879,23 +903,25 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					),
 				)
 
-			const { onPullRequestEvent, onCiApproved, reviewNow } = yield* makeReviewAdmission({
-				dbExecute,
-				repositories,
-				upstream,
-				updates,
-				provider,
-				kickoff,
-				history,
-				schedulePostMerge,
-				remindOpenMergeSteps,
-			})
+			const { onPullRequestEvent, onCiApproved, reviewNow, settleExhaustedDeferredReview } =
+				yield* makeReviewAdmission({
+					dbExecute,
+					repositories,
+					upstream,
+					updates,
+					provider,
+					kickoff,
+					history,
+					schedulePostMerge,
+					remindOpenMergeSteps,
+				})
 			return {
 				reviewTarget,
 				reviewModel,
 				onPullRequestEvent,
 				reviewNow,
 				onCiApproved,
+				settleExhaustedDeferredReview,
 				onMergeStepsTicked,
 				getReview,
 				submitReview,

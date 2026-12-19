@@ -1,16 +1,20 @@
 /**
- * The pollers Worker (alchemy single-module form): runs third-party integration pollers,
- * cloud-security/cost syncs, digests and maintenance sweeps off `apps/alerting`. Ticks live in
- * `./scheduled`, imported on the first fire to keep the backend graph off startup.
+ * The pollers Worker (alchemy single-module form): hosts Effect Cluster Entities and Workflows for
+ * all third-party integration pollers, Search Console imports, cloud cost syncs, and post-merge PR
+ * reviews, plus periodic sweep crons (digests, session checks, secret reseal, first data, and hourly
+ * cluster reconciliation). Ticks and entity handlers live in `./scheduled`, imported lazily to keep
+ * the backend graph off startup.
  */
 import {
+	authorizeClusterTrigger,
+	CLUSTER_TRIGGER_PATH,
+	clusterJurisdictionFor,
 	createMapleAwsOidcKey,
 	MapleDb,
 	mapleDbEnv,
-	MapleRegion,
 	MapleStack,
 	mapleWorkerProps,
-	REGION_INFRA,
+	POLLERS_CLUSTER_SECRET,
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
@@ -18,21 +22,28 @@ import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/work
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { integrationPollerTargetId, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
 import {
+	dispatchPollersClusterTrigger,
+	INTEGRATION_POLLER_CADENCE_MS,
+	makePollersClusterLayers,
+	POLLERS_CLUSTER_ENTITIES,
+} from "@maple/backend/services/integrations/poller-cluster"
+import {
 	postMergeWorkflowLayer,
 	type PostMergeWake,
 } from "@maple/backend/services/pr-review/post-merge-workflow"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
-import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
+import { seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, ConfigProvider, Effect, Option, Ref } from "effect"
+import { Cause, Clock, Config, Effect, Layer, Number as Num, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
-import { pollersConfiguredEnv, preserveEmptyRolloutOverrides } from "./resources/env.ts"
+import { pollersConfiguredEnv } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
 import {
 	authorizePollerTickRequest,
@@ -52,9 +63,7 @@ const props = Effect.gen(function* () {
 	if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
 	const stack = yield* MapleStack
 	const { stage, region, domains, devEnv, db } = stack
-	const env = yield* resolveWorkerEnv("pollers", pollersConfiguredEnv(stage, region, domains)).pipe(
-		Effect.updateService(ConfigProvider.ConfigProvider, preserveEmptyRolloutOverrides),
-	)
+	const env = yield* resolveWorkerEnv("pollers", pollersConfiguredEnv(stage, region, domains))
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("pollers", stack),
@@ -69,6 +78,8 @@ const props = Effect.gen(function* () {
 			[SELF_BINDING]: Cloudflare.Workers.Self,
 			// Minted once and kept in state; bound to this Worker alone.
 			[POLLERS_HOP_SECRET]: yield* makeRandom("PollersHopSecret"),
+			[POLLERS_CLUSTER_SECRET]:
+				stack.clusterTriggerSecrets?.pollers ?? (yield* makeRandom("PollersClusterSecret")),
 			...env,
 			// The same AWS OIDC key as api's: alchemy registers a resource by id.
 			...(yield* createMapleAwsOidcKey),
@@ -78,8 +89,8 @@ const props = Effect.gen(function* () {
 })
 
 /**
- * Non-prod stages share live org data, so their crons would poll real customer integrations
- * with stage-local credentials (duplicate digests, cursor races). Off unless overridden.
+ * Non-prod stages share live org data, so their crons and cluster wakes would poll real customer
+ * integrations with stage-local credentials (duplicate digests, cursor races). Off unless overridden.
  */
 const CronGate = Config.all({
 	environment: Config.option(Config.String("MAPLE_ENVIRONMENT")),
@@ -108,7 +119,7 @@ const cronGateFor = (env: Record<string, unknown>) =>
 const logWakeFailure = (wake: PostMergeWake, retrying: boolean, cause?: string) =>
 	Effect.logWarning(
 		retrying
-			? "[PrReviewPostMerge] wake retry failed, leaving review to cron"
+			? "[PrReviewPostMerge] wake retry failed"
 			: "[PrReviewPostMerge] wake failed, retrying in one minute",
 	).pipe(Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode, cause }))
 
@@ -117,7 +128,7 @@ const telemetryOptions = {
 	anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
 	isAnticipatedError: isAnticipatedAlertingFailure,
 }
-// Workflow activities can outlive the Worker event that started them. Flush at activity exit.
+// Workflow activities and entity handlers can outlive the Worker event that started them. Flush on exit.
 const wakeTelemetry = eventTelemetry(telemetryOptions)
 
 export default class Pollers extends Cloudflare.Worker<Pollers>()(
@@ -136,64 +147,130 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, http)),
 		)
 
-		// Register all four classes even when scheduling is off. Removing a class on
-		// rollback would destroy its namespace. Never read deployment config at plan time.
+		// Register all four cluster classes on every deploy with the region's storage jurisdiction.
 		const environment = yield* Cloudflare.WorkerEnvironment
-		const jurisdiction = globalThis.__ALCHEMY_RUNTIME__
-			? yield* Config.schema(MapleRegion, "MAPLE_REGION").pipe(
-					Effect.map((region) => REGION_INFRA[region].storageJurisdiction),
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Worker config boundary
-					Effect.provide(workerEnvLayer(environment)),
-					// oxlint-disable-next-line maple/no-effect-or-die -- invalid region must never create unrestricted objects
-					Effect.orDie,
-				)
-			: undefined
+		const jurisdiction = yield* clusterJurisdictionFor(environment)
+
+		const retryNextAt = (delayMs: number): Effect.Effect<{ readonly nextAtMs: number | null }> =>
+			Clock.currentTimeMillis.pipe(Effect.map((now) => ({ nextAtMs: Num.sum(now, delayMs) })))
+
+		const withEntityBoundary = <A, E>(
+			spanName: string,
+			attributes: Record<string, string>,
+			disabledFallback: A,
+			retryFallback: Effect.Effect<A>,
+			effect: Effect.Effect<A, E>,
+		): Effect.Effect<A> =>
+			Effect.gen(function* () {
+				if (!(yield* cronGateFor(environment)).enabled) return disabledFallback
+				return yield* effect
+			}).pipe(
+				Effect.timeout("4 minutes"),
+				Effect.withSpan(spanName, { attributes }),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning(`[PollersCluster] ${spanName} failed`).pipe(
+								Effect.annotateLogs({ ...attributes, cause: summarizeCause(cause) }),
+								Effect.andThen(retryFallback),
+							),
+				),
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object entity boundary
+				Effect.provide(wakeTelemetry),
+				Effect.provideService(Cloudflare.WorkerEnvironment, environment),
+			)
+
+		const postMergeLayer = postMergeWorkflowLayer((wake, retrying) =>
+			Effect.gen(function* () {
+				if (!(yield* cronGateFor(environment)).enabled) return null
+				if (wake.mode !== "active") return null
+				const { runPostMergeWake } = yield* scheduled
+				return yield* runPostMergeWake(environment, wake)
+			}).pipe(
+				Effect.timeout("2 minutes"),
+				Effect.withSpan("pollers.post_merge_wake", {
+					attributes: {
+						"maple.pr_review.id": wake.reviewId,
+						"maple.pr_review.driver": wake.mode,
+					},
+				}),
+				Effect.tap((result) => (result === "retry" ? logWakeFailure(wake, retrying) : Effect.void)),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: logWakeFailure(wake, retrying, summarizeCause(cause)).pipe(
+								Effect.as("retry" as const),
+							),
+				),
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object activity boundary
+				Effect.provide(wakeTelemetry),
+				Effect.provideService(Cloudflare.WorkerEnvironment, environment),
+			),
+		)
+
+		const entitiesLayer = makePollersClusterLayers({
+			searchConsole: (orgId, siteId, mode) =>
+				withEntityBoundary(
+					"pollers.cluster.search_console",
+					{
+						"maple.org_id": orgId,
+						"maple.search_console.site_id": siteId,
+						"maple.search_console.mode": mode,
+					},
+					{ nextAtMs: null },
+					retryNextAt(Num.multiply(5, 60_000)),
+					Effect.flatMap(scheduled, ({ runSearchConsoleWake }) =>
+						runSearchConsoleWake(environment, orgId, siteId, mode),
+					),
+				),
+			costSource: (orgId, sourceId) =>
+				withEntityBoundary(
+					"pollers.cluster.cost_sync",
+					{ "maple.org_id": orgId, "maple.cost.source_id": sourceId },
+					{ nextAtMs: null },
+					retryNextAt(Num.multiply(5, 60_000)),
+					Effect.flatMap(scheduled, ({ runCostSourceWake }) =>
+						runCostSourceWake(environment, orgId, sourceId),
+					),
+				),
+			integration: (target) =>
+				withEntityBoundary(
+					`pollers.cluster.${target.kind}`,
+					{
+						"maple.pollers.kind": target.kind,
+						"maple.pollers.target_id": integrationPollerTargetId(target),
+						"maple.org_id": target.orgId,
+					},
+					{ nextAtMs: null },
+					retryNextAt(INTEGRATION_POLLER_CADENCE_MS[target.kind]),
+					Effect.flatMap(scheduled, ({ runIntegrationWake }) =>
+						runIntegrationWake(environment, target),
+					),
+				),
+		})
+
 		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
 		const cluster = yield* AlchemyCloudflareCluster.make({
-			entities: [],
+			entities: [...POLLERS_CLUSTER_ENTITIES],
 			jurisdiction,
-			layer: postMergeWorkflowLayer((wake, retrying) =>
-				Effect.gen(function* () {
-					if (!(yield* cronGateFor(environment)).enabled) return null
-					const rollout = yield* rolloutFor(environment)
-					if (!matchesRollout(rollout, wake)) return null
-					const { runPostMergeWake } = yield* scheduled
-					return yield* runPostMergeWake(environment, wake)
-				}).pipe(
-					Effect.timeout("2 minutes"),
-					Effect.withSpan("pollers.post_merge_wake", {
-						attributes: {
-							"maple.pr_review.id": wake.reviewId,
-							"maple.pr_review.driver": wake.mode,
-						},
-					}),
-					Effect.tap((result) =>
-						result === "retry" ? logWakeFailure(wake, retrying) : Effect.void,
-					),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: logWakeFailure(wake, retrying, summarizeCause(cause)).pipe(
-									Effect.as("retry" as const),
-								),
-					),
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object activity boundary
-					Effect.provide(wakeTelemetry),
-					Effect.provideService(Cloudflare.WorkerEnvironment, environment),
-				),
-			),
+			layer: Layer.mergeAll(postMergeLayer, entitiesLayer),
 		})
 
 		const runTick = (cron: string, lane: string, env: Record<string, unknown>, timeoutMs?: number) =>
 			Effect.gen(function* () {
 				const { runScheduled } = yield* scheduled
-				if (lane === "pr_review_post_merge" && (yield* cronGateFor(env)).enabled) {
-					const rollout = yield* rolloutFor(env)
-					if (Option.isSome(rollout)) {
-						return yield* runScheduled(cron, lane, env, email, timeoutMs, (service) =>
-							cluster.provide(seedPostMerge(rollout.value, service)),
-						)
-					}
+				if (lane === "cluster_reconcile" && (yield* cronGateFor(env)).enabled) {
+					return yield* runScheduled(cron, lane, env, email, timeoutMs, ({ triggers, postMerge }) =>
+						cluster.provide(
+							Effect.gen(function* () {
+								yield* seedPostMerge(postMerge)
+								yield* Effect.forEach(triggers, dispatchPollersClusterTrigger, {
+									concurrency: 4,
+									discard: true,
+								})
+							}),
+						),
+					)
 				}
 				yield* runScheduled(cron, lane, env, email, timeoutMs)
 			}).pipe(
@@ -209,8 +286,6 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 				),
 			)
 
-		// One placed invocation per lane, so a stalled integration cannot hold up unrelated pollers.
-		// Answers whether the lane still has to run inline.
 		const dispatchLane = (cron: string, lane: string, env: Record<string, unknown>, timeoutMs: number) =>
 			dispatchPollerTick(cron, lane, env, timeoutMs).pipe(
 				Effect.andThen(Effect.annotateCurrentSpan("maple.pollers.dispatch", "placed")),
@@ -218,7 +293,6 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 				Effect.catchTags({
 					"@maple/pollers/errors/PollerTickDispatchUnavailable": () =>
 						Effect.annotateCurrentSpan("maple.pollers.dispatch", "inline").pipe(Effect.as(true)),
-					// A failed hop is not retried inline: the placed handler may have run part of the lane.
 					"@maple/pollers/errors/PollerTickDispatchError": (error) =>
 						Effect.logError("Placed poller tick failed", error).pipe(
 							Effect.annotateLogs({ "maple.pollers.cron": cron, "maple.pollers.lane": lane }),
@@ -254,9 +328,6 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 				}
 				const fireStartedAtMs = yield* Clock.currentTimeMillis
 				const fireColo = yield* isolateColo
-				// Bounded at 6 simultaneous outbound connections so `*/5` runs all integration pollers
-				// without exceeding the Workers connection limit or needing a `2-59/5` stagger cron.
-				// Every lane shares the fire's wall-clock deadline so queued lanes never cross into the next fire.
 				const inline = yield* Effect.filter(
 					schedule.lanes,
 					(lane) =>
@@ -309,10 +380,27 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 				)
 			})
 
-		// Reached only through `SELF_BINDING`: the Worker has no route and no workers.dev URL.
+		// Reached only through private Service Bindings (`SELF_BINDING` / `POLLERS_WORKER`).
 		const fetch = Effect.gen(function* () {
 			const request = yield* Cloudflare.Request
 			const env = yield* Cloudflare.WorkerEnvironment
+			if (new URL(request.url).pathname === CLUSTER_TRIGGER_PATH) {
+				const trigger = yield* authorizeClusterTrigger(
+					request,
+					env,
+					POLLERS_CLUSTER_SECRET,
+					PollersClusterTrigger,
+				)
+				if ((yield* cronGateFor(env)).enabled) {
+					const accepted = yield* cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
+						Effect.withSpan("pollers.cluster.trigger", {
+							attributes: { "maple.cluster.trigger_tag": trigger._tag },
+						}),
+					)
+					if (!accepted) return HttpServerResponse.empty({ status: 503 })
+				}
+				return HttpServerResponse.empty({ status: 202 })
+			}
 			const tick = yield* authorizePollerTickRequest(request, env)
 			const colo = yield* isolateColo
 			yield* runTick(tick.cron, tick.lane, env, tick.timeoutMs).pipe(
@@ -324,9 +412,12 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			)
 			return HttpServerResponse.empty({ status: 204 })
 		}).pipe(
-			Effect.catchTag("@maple/pollers/errors/PollerTickRequestRefused", ({ status }) =>
-				Effect.succeed(HttpServerResponse.empty({ status })),
-			),
+			Effect.catchTags({
+				"@maple/pollers/errors/PollerTickRequestRefused": ({ status }) =>
+					Effect.succeed(HttpServerResponse.empty({ status })),
+				"@maple/infra/ClusterTriggerRefused": ({ status }) =>
+					Effect.succeed(HttpServerResponse.empty({ status })),
+			}),
 		)
 
 		yield* Effect.forEach(POLLERS_CRONS, (cron) => Cloudflare.Workers.cron(cron, onFire), {

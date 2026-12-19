@@ -1,11 +1,19 @@
 import {
+	type ErrorIssueVerificationId,
 	type ErrorPersistenceError,
 	MAX_VERIFICATION_ATTEMPTS,
+	type OrgId,
 	type VerificationVerdict,
 } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssuePullRequests, ErrorIssues, type ErrorIssueVerificationRow } from "@maple/db/tables"
+import {
+	ErrorIssuePullRequests,
+	ErrorIssues,
+	ErrorIssueVerifications,
+	Investigations,
+	type ErrorIssueVerificationRow,
+} from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
 import {
 	Number as Num,
@@ -133,6 +141,15 @@ export interface FixVerificationTickServiceApi {
 	 * invocation for something that self-heals.
 	 */
 	readonly runTick: Effect.Effect<FixVerificationTickResult>
+	/**
+	 * Single-verification step for the Effect Cluster `FixVerificationWorkflow`.
+	 * Returns the next epoch ms to wake (when still waiting, deferred, running an investigation, or
+	 * re-armed for another attempt) or `null` once the verification is terminal.
+	 */
+	readonly verifyOne: (
+		orgId: OrgId,
+		verificationId: ErrorIssueVerificationId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }>
 }
 
 const make: Effect.Effect<
@@ -181,33 +198,178 @@ const make: Effect.Effect<
 
 	const verdictFromRun = verdictFromInvestigationStatus
 
+	const evaluateWaitingRow = (row: ErrorIssueVerificationRow, nowMs: number) =>
+		Effect.gen(function* () {
+			const applyVerdictGuarded = (verdict: VerificationVerdict, note: string) =>
+				verification.applyVerdict(row, verdict, note, nowMs).pipe(
+					Effect.as(true),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logError("[FixVerification] could not apply a verdict").pipe(
+									Effect.annotateLogs({
+										orgId: row.orgId,
+										verificationId: row.id,
+										verdict,
+										error: summarizeCause(cause),
+									}),
+									Effect.as(false),
+								),
+					),
+				)
+			const guardedWrite = (
+				action: "abandon" | "defer",
+				write: Effect.Effect<void, ErrorPersistenceError>,
+			) =>
+				write.pipe(
+					Effect.as(true),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logError("[FixVerification] could not update a verification").pipe(
+									Effect.annotateLogs({
+										orgId: row.orgId,
+										verificationId: row.id,
+										action,
+										error: summarizeCause(cause),
+									}),
+									Effect.as(false),
+								),
+					),
+				)
+
+			const context = yield* dbExecute((db) =>
+				db.run(
+					PG.from(ErrorIssues)
+						.innerJoin(ErrorIssuePullRequests, "pr", (issue, pr) =>
+							pr.id
+								.eq(row.pullRequestId)
+								.and(pr.orgId.eq(issue.orgId))
+								.and(pr.issueId.eq(issue.id)),
+						)
+						.select(($) => ({
+							fingerprintHash: $.fingerprintHash,
+							workflowState: $.workflowState,
+							url: $.pr.url,
+						}))
+						.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.issueId)])
+						.limit(1),
+				),
+			)
+			const subject = context[0]
+			if (subject === undefined) {
+				const abandoned = yield* guardedWrite("abandon", verification.abandonVerification(row, nowMs))
+				return abandoned ? ("abandoned" as const) : ("failed" as const)
+			}
+
+			const split = yield* occurrenceSplit(row, subject.fingerprintHash, nowMs).pipe(
+				Effect.asSome,
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("[FixVerification] occurrence split unavailable").pipe(
+								Effect.annotateLogs({
+									orgId: row.orgId,
+									verificationId: row.id,
+									error: summarizeCause(cause),
+								}),
+								Effect.andThen(
+									guardedWrite("defer", verification.deferVerification(row, nowMs)),
+								),
+								Effect.as(
+									Option.none<{
+										postMerge: number
+										staleClients: number
+										unattributed: number
+									}>(),
+								),
+							),
+				),
+			)
+			if (Option.isNone(split)) return "skipped" as const
+
+			if (split.value.postMerge > 0) {
+				const applied = yield* applyVerdictGuarded(
+					"not_fixed",
+					`${split.value.postMerge} occurrence(s) since the merge came from builds that were not running when the fix landed.`,
+				)
+				return applied ? ("refuted" as const) : ("failed" as const)
+			}
+
+			if (split.value.unattributed > 0) {
+				const applied = yield* applyVerdictGuarded(
+					"inconclusive",
+					"Occurrences since the merge carried no service.version (or the version scan was truncated), so they cannot be attributed to a pre- or post-merge build.",
+				)
+				return applied ? ("verdict" as const) : ("failed" as const)
+			}
+
+			const hadUsableRate = row.baselineRatePerHour > 0
+			if (!hadUsableRate && split.value.staleClients === 0) {
+				const applied = yield* applyVerdictGuarded(
+					"inconclusive",
+					"This error fired too rarely before the merge for silence afterwards to confirm the fix.",
+				)
+				return applied ? ("verdict" as const) : ("failed" as const)
+			}
+
+			const enqueued = yield* enqueueFixVerification({
+				verification: row,
+				pullRequestUrl: subject.url,
+				postMergeOccurrences: split.value.postMerge,
+				staleClientOccurrences: split.value.staleClients,
+			}).pipe(
+				Effect.provideService(Database, database),
+				Effect.provideService(InvestigationStarter, starter),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("[FixVerification] could not enqueue verification agent").pipe(
+								Effect.annotateLogs({
+									orgId: row.orgId,
+									verificationId: row.id,
+									error: summarizeCause(cause),
+								}),
+								Effect.as({ enqueued: false, reason: "error" } as const),
+							),
+				),
+			)
+
+			if (enqueued.enqueued) {
+				yield* verification.markRunning(row, enqueued.investigationId, nowMs)
+				return "started" as const
+			}
+
+			const fallbackVerdict: VerificationVerdict =
+				Num.increment(row.attempt) >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
+					? "verified"
+					: "inconclusive"
+			const applied = yield* applyVerdictGuarded(
+				fallbackVerdict,
+				fallbackVerdict === "verified"
+					? `No occurrences from post-merge builds across the verification window. (Verified from the occurrence data; no agent pass ran: ${enqueued.reason}.)`
+					: `Verification could not reach a confident answer and no agent pass was available: ${enqueued.reason}.`,
+			)
+			return applied ? ("verdict" as const) : ("failed" as const)
+		})
+
 	// Not annotated with the public signature: this one can fail on persistence.
 	// `runTickSafely` below is what satisfies the never-failing contract.
 	const runTick = Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
-
-		/**
-		 * Applying a verdict is guarded per row rather than per tick. `settledRuns`
-		 * re-selects on `status = "running"` and only `applyVerdict` clears it, so a
-		 * row that fails deterministically would otherwise abort the tick before
-		 * phase 2 is reached — every minute, freezing every other issue in
-		 * `verifying` with all-zero counters to show for it. Reports whether the
-		 * verdict landed so the counters describe work actually done.
-		 */
-		const applyVerdictGuarded = (
-			row: ErrorIssueVerificationRow,
-			verdict: VerificationVerdict,
-			note: string,
-		) =>
-			verification.applyVerdict(row, verdict, note, nowMs).pipe(
+		const settled = yield* verification.settledRuns(MAX_VERIFICATIONS_PER_TICK)
+		const settledApplied = yield* Effect.forEach(settled, (run) => {
+			const { verdict, reason } = verdictFromRun(run.investigationStatus)
+			const note = run.summary === null ? reason : `${reason}\n\n${run.summary}`
+			return verification.applyVerdict(run.verification, verdict, note, nowMs).pipe(
 				Effect.as(true),
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
 						? Effect.interrupt
 						: Effect.logError("[FixVerification] could not apply a verdict").pipe(
 								Effect.annotateLogs({
-									orgId: row.orgId,
-									verificationId: row.id,
+									orgId: run.verification.orgId,
+									verificationId: run.verification.id,
 									verdict,
 									error: summarizeCause(cause),
 								}),
@@ -215,204 +377,9 @@ const make: Effect.Effect<
 							),
 				),
 			)
-
-		// The two writes that are not verdicts, guarded per row for the same reason.
-		const guardedWrite = (
-			row: ErrorIssueVerificationRow,
-			action: "abandon" | "defer",
-			write: Effect.Effect<void, ErrorPersistenceError>,
-		) =>
-			write.pipe(
-				Effect.as(true),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("[FixVerification] could not update a verification").pipe(
-								Effect.annotateLogs({
-									orgId: row.orgId,
-									verificationId: row.id,
-									action,
-									error: summarizeCause(cause),
-								}),
-								Effect.as(false),
-							),
-				),
-			)
-
-		// Phase 1: settle runs that have finished since the last tick. Done first so
-		// a verification that already has an answer is not competing for this
-		// minute's budget with one that still needs an agent.
-		const settled = yield* verification.settledRuns(MAX_VERIFICATIONS_PER_TICK)
-		const settledApplied = yield* Effect.forEach(settled, (run) => {
-			const { verdict, reason } = verdictFromRun(run.investigationStatus)
-			const note = run.summary === null ? reason : `${reason}\n\n${run.summary}`
-			return applyVerdictGuarded(run.verification, verdict, note)
 		})
-
 		const due = yield* verification.dueVerifications(nowMs, MAX_VERIFICATIONS_PER_TICK)
-
-		const outcomes = yield* Effect.forEach(due, (row) =>
-			Effect.gen(function* () {
-				const context = yield* dbExecute((db) =>
-					db.run(
-						PG.from(ErrorIssues)
-							.innerJoin(ErrorIssuePullRequests, "pr", (issue, pr) =>
-								pr.id
-									.eq(row.pullRequestId)
-									.and(pr.orgId.eq(issue.orgId))
-									.and(pr.issueId.eq(issue.id)),
-							)
-							.select(($) => ({
-								fingerprintHash: $.fingerprintHash,
-								workflowState: $.workflowState,
-								url: $.pr.url,
-							}))
-							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.issueId)])
-							.limit(1),
-					),
-				)
-				const subject = context[0]
-				if (subject === undefined) {
-					// The issue or its link is gone, so no later tick can judge this row.
-					// Left `waiting` it would hold a slot in every tick's page forever.
-					const abandoned = yield* guardedWrite(
-						row,
-						"abandon",
-						verification.abandonVerification(row, nowMs),
-					)
-					return abandoned ? "abandoned" : "failed"
-				}
-
-				const split = yield* occurrenceSplit(row, subject.fingerprintHash, nowMs).pipe(
-					Effect.asSome,
-					// Interrupts (isolate teardown) are NOT failures — re-raise them so the
-					// tick cancels promptly instead of recording a non-answer for this row.
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning("[FixVerification] occurrence split unavailable").pipe(
-									Effect.annotateLogs({
-										orgId: row.orgId,
-										verificationId: row.id,
-										error: summarizeCause(cause),
-									}),
-									// Leave the row waiting; the warehouse being down is not a verdict.
-									// It goes to the back of the due queue, so an org whose warehouse
-									// keeps failing does not sit ahead of every other org.
-									Effect.andThen(
-										guardedWrite(
-											row,
-											"defer",
-											verification.deferVerification(row, nowMs),
-										),
-									),
-									Effect.as(
-										Option.none<{
-											postMerge: number
-											staleClients: number
-											unattributed: number
-										}>(),
-									),
-								),
-					),
-				)
-				if (Option.isNone(split)) return "skipped"
-
-				// The decisive case, and it needs no agent: the error fired from a build
-				// that did not exist when the fix merged.
-				if (split.value.postMerge > 0) {
-					const applied = yield* applyVerdictGuarded(
-						row,
-						"not_fixed",
-						`${split.value.postMerge} occurrence(s) since the merge came from builds that were not running when the fix landed.`,
-					)
-					return applied ? "refuted" : "failed"
-				}
-
-				// Occurrences that could not be attributed to a build make the window
-				// unreadable: proceeding as though they did not happen is how an error
-				// still firing from a version-less service gets `verified` and
-				// auto-closed. Inconclusive, not a refutation — those occurrences may
-				// equally be old clients — and `applyVerdict` re-arms one longer window
-				// before handing the issue back to a human.
-				if (split.value.unattributed > 0) {
-					const applied = yield* applyVerdictGuarded(
-						row,
-						"inconclusive",
-						"Occurrences since the merge carried no service.version (or the version scan was truncated), so they cannot be attributed to a pre- or post-merge build.",
-					)
-					return applied ? "verdict" : "failed"
-				}
-
-				// Nothing observed at all, from any build, and the window has run its
-				// course. That is only meaningful if the issue had enough traffic for
-				// silence to mean something — which is exactly what the window length
-				// was computed from, so reaching here with a usable pre-merge rate is
-				// itself the evidence. With no usable rate, say so rather than guess.
-				const hadUsableRate = row.baselineRatePerHour > 0
-				if (!hadUsableRate && split.value.staleClients === 0) {
-					// A verdict, not a skip: the row leaves `waiting` for good here.
-					const applied = yield* applyVerdictGuarded(
-						row,
-						"inconclusive",
-						"This error fired too rarely before the merge for silence afterwards to confirm the fix.",
-					)
-					return applied ? "verdict" : "failed"
-				}
-
-				const enqueued = yield* enqueueFixVerification({
-					verification: row,
-					pullRequestUrl: subject.url,
-					postMergeOccurrences: split.value.postMerge,
-					staleClientOccurrences: split.value.staleClients,
-				}).pipe(
-					Effect.provideService(Database, database),
-					Effect.provideService(InvestigationStarter, starter),
-					// An interrupt here must never become `{ enqueued: false }`: the fallback
-					// below reads that as "no agent available" and can write a terminal
-					// `verified` verdict, auto-closing the issue on an isolate teardown.
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning(
-									"[FixVerification] could not enqueue verification agent",
-								).pipe(
-									Effect.annotateLogs({
-										orgId: row.orgId,
-										verificationId: row.id,
-										error: summarizeCause(cause),
-									}),
-									Effect.as({ enqueued: false, reason: "error" } as const),
-								),
-					),
-				)
-
-				if (enqueued.enqueued) {
-					yield* verification.markRunning(row, enqueued.investigationId, nowMs)
-					return "started"
-				}
-
-				// No agent available. Rather than leaving the row waiting forever, fall
-				// back to the deterministic reading: zero post-merge occurrences across a
-				// window sized from this issue's own rate IS the evidence, and the agent
-				// was only ever going to corroborate it. Recorded as a verdict so the
-				// timeline says what happened and why.
-				const fallbackVerdict: VerificationVerdict =
-					Num.increment(row.attempt) >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
-						? "verified"
-						: "inconclusive"
-				// A verdict, and the riskiest one in the tick — it can auto-close without
-				// any agent pass — so it is counted as a verdict rather than a skip.
-				const applied = yield* applyVerdictGuarded(
-					row,
-					fallbackVerdict,
-					fallbackVerdict === "verified"
-						? `No occurrences from post-merge builds across the verification window. (Verified from the occurrence data; no agent pass ran: ${enqueued.reason}.)`
-						: `Verification could not reach a confident answer and no agent pass was available: ${enqueued.reason}.`,
-				)
-				return applied ? "verdict" : "failed"
-			}),
-		)
+		const outcomes = yield* Effect.forEach(due, (row) => evaluateWaitingRow(row, nowMs))
 
 		const countOutcome = (outcome: (typeof outcomes)[number]) =>
 			Arr.filter(outcomes, (candidate) => candidate === outcome).length
@@ -448,10 +415,6 @@ const make: Effect.Effect<
 	}).pipe(Effect.withSpan("FixVerificationTick.runTick"))
 
 	const runTickSafely: FixVerificationTickServiceApi["runTick"] = runTick.pipe(
-		// Interrupts are re-raised rather than reported as an empty tick: the
-		// worker's `catchTickFailure` re-raises them for every other tick so the
-		// isolate tears down gracefully, and swallowing them here would make that
-		// guard dead code for this one.
 		Effect.catchCause((cause) =>
 			Cause.hasInterruptsOnly(cause)
 				? Effect.interrupt
@@ -470,7 +433,152 @@ const make: Effect.Effect<
 		),
 	)
 
-	return { runTick: runTickSafely } satisfies FixVerificationTickServiceApi
+	const nextAfterRow = (orgId: OrgId, verificationId: ErrorIssueVerificationId) =>
+		dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIssueVerifications)
+					.select("status", "verifyAfter")
+					.where(($) => [$.orgId.eq(orgId), $.id.eq(verificationId)])
+					.limit(1),
+			),
+		).pipe(
+			Effect.map(([after]) =>
+				after !== undefined && after.status === "waiting"
+					? { nextAtMs: after.verifyAfter }
+					: { nextAtMs: null },
+			),
+		)
+
+	const verifyOne: FixVerificationTickServiceApi["verifyOne"] = Effect.fn("FixVerificationTick.verifyOne")(
+		function* (orgId: OrgId, verificationId: ErrorIssueVerificationId) {
+			const nowMs = yield* Clock.currentTimeMillis
+			const [row] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(ErrorIssueVerifications)
+						.select()
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(verificationId)])
+						.limit(1),
+				),
+			)
+			if (row === undefined) return { nextAtMs: null }
+			if (row.status === "running") {
+				const investigationId = row.investigationId
+				if (investigationId === null) return { nextAtMs: Num.sum(nowMs, 60_000) }
+				const [inv] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select(($) => ({
+								status: $.status,
+								// Undecoded: a malformed report must not stall verification settlement.
+								reportJson: PG.undecoded($.reportJson),
+							}))
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(investigationId)])
+							.limit(1),
+					),
+				)
+				if (inv === undefined || inv.status === "investigating") {
+					return { nextAtMs: Num.sum(nowMs, 60_000) }
+				}
+				const { verdict, reason } = verdictFromRun(inv.status)
+				if (verdict !== "not_fixed") {
+					// Re-check post-merge occurrences before settling to `verified` / `inconclusive`
+					// so a recurrence that arrived while the investigation ran still refutes the fix.
+					const [issue] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(ErrorIssues)
+								.select("fingerprintHash")
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(row.issueId)])
+								.limit(1),
+						),
+					)
+					if (issue !== undefined) {
+						const split = yield* occurrenceSplit(row, issue.fingerprintHash, nowMs).pipe(
+							Effect.asSome,
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logWarning(
+											"[FixVerification] post-merge re-check unavailable before verdict",
+										).pipe(
+											Effect.annotateLogs({
+												orgId,
+												verificationId,
+												error: summarizeCause(cause),
+											}),
+											Effect.as(Option.none()),
+										),
+							),
+						)
+						if (Option.isNone(split)) {
+							return { nextAtMs: Num.sum(nowMs, 60_000) }
+						}
+						if (split.value.postMerge > 0) {
+							yield* verification.applyVerdict(
+								row,
+								"not_fixed",
+								`${split.value.postMerge} occurrence(s) since the merge came from builds that were not running when the fix landed.`,
+								nowMs,
+							)
+							return yield* nextAfterRow(orgId, verificationId)
+						}
+						if (verdict === "verified" && split.value.unattributed > 0) {
+							yield* verification.applyVerdict(
+								row,
+								"inconclusive",
+								"Occurrences since the merge carried no service.version (or the version scan was truncated), so they cannot be attributed to a pre- or post-merge build.",
+								nowMs,
+							)
+							return yield* nextAfterRow(orgId, verificationId)
+						}
+						if (
+							verdict === "verified" &&
+							row.baselineRatePerHour <= 0 &&
+							split.value.staleClients === 0
+						) {
+							yield* verification.applyVerdict(
+								row,
+								"inconclusive",
+								"This error fired too rarely before the merge for silence afterwards to confirm the fix.",
+								nowMs,
+							)
+							return yield* nextAfterRow(orgId, verificationId)
+						}
+					}
+				}
+				const summary =
+					typeof inv.reportJson === "object" &&
+					inv.reportJson !== null &&
+					"summary" in inv.reportJson &&
+					typeof inv.reportJson.summary === "string"
+						? inv.reportJson.summary
+						: null
+				const note = summary === null ? reason : `${reason}\n\n${summary}`
+				yield* verification.applyVerdict(row, verdict, note, nowMs)
+				return yield* nextAfterRow(orgId, verificationId)
+			}
+			if (row.status !== "waiting") return { nextAtMs: null }
+			if (row.verifyAfter > nowMs) return { nextAtMs: row.verifyAfter }
+			const outcome = yield* evaluateWaitingRow(row, nowMs)
+			if (outcome === "started" || outcome === "skipped" || outcome === "failed") {
+				return { nextAtMs: Num.sum(nowMs, 60_000) }
+			}
+			return yield* nextAfterRow(orgId, verificationId)
+		},
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.logWarning("[FixVerification] single-row verification failed").pipe(
+						Effect.annotateLogs({ error: summarizeCause(cause) }),
+						Effect.andThen(
+							Clock.currentTimeMillis.pipe(
+								Effect.map((now) => ({ nextAtMs: Num.sum(now, 60_000) })),
+							),
+						),
+					),
+		),
+	)
+
+	return { runTick: runTickSafely, verifyOne } satisfies FixVerificationTickServiceApi
 })
 
 export class FixVerificationTickService extends Context.Service<

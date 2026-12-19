@@ -70,7 +70,7 @@ describe("pollers through alchemy's Worker bridge", () => {
 				fire,
 			)
 			yield* Effect.withSpan("pollers.vercel_tick")(Effect.void).pipe(
-				Effect.provide(layerPollerTick("vercel", workerEnv)),
+				Effect.provide(layerPollerTick("digest", workerEnv)),
 				Effect.provide(services),
 			)
 			const flushedBeforeClose = recorded.length

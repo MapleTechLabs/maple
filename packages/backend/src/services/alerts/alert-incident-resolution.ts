@@ -18,12 +18,14 @@ import {
 	HashMap,
 	HashSet,
 	Metric,
+	Option,
 	Ref,
 	Result,
 	Schema,
 } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { resolveForAlertIncident } from "@maple/backend/services/status-pages/auto-incidents"
 import { closeSignalEpisodes } from "./alert-flow-routing"
@@ -327,6 +329,24 @@ export const makeAlertIncidentResolution = (options: {
 		)
 		const resolvedRow = resolved[0]
 		if (resolvedRow === undefined) return yield* alreadyResolved
+		if (incident.flowRunId !== null) {
+			const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+			if (Option.isSome(alertingCluster)) {
+				yield* alertingCluster.value
+					.trigger({
+						_tag: "AlertFlowRun",
+						orgId,
+						runId: incident.flowRunId,
+						immediate: true,
+					})
+					.pipe(
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to wake AlertFlowRunEntity after incident resolution",
+						}),
+					)
+			}
+		}
 		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, 1)
 		// What is left tells status pages and phones: best effort, logged when it fails.
 		yield* announceResolved(

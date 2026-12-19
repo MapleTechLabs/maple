@@ -90,6 +90,10 @@ interface FeedPoll {
 
 export interface AwsSecurityFindingsServiceApi {
 	readonly pollAll: Effect.Effect<AwsSecurityPollSummary, IntegrationsPersistenceError>
+	/** Single-connection poll for the Effect Cluster `IntegrationPollerEntity`. Returns `false` when gone/ineligible. */
+	readonly pollConnectionById: (
+		connectionId: AwsConnectionRow["id"],
+	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 }
 
 /** A role that cannot be assumed fails the connection's poll; the connection check reports why. */
@@ -368,7 +372,50 @@ export class AwsSecurityFindingsService extends Context.Service<
 			return summary
 		}).pipe(Effect.withSpan("AwsSecurityFindingsService.pollAll"))
 
-		return { pollAll } satisfies AwsSecurityFindingsServiceApi
+		const pollConnectionById = Effect.fn("AwsSecurityFindingsService.pollConnectionById")(function* (
+			connectionId: AwsConnectionRow["id"],
+		) {
+			if (signer === undefined) return { active: false }
+			const [row] = yield* dbExecute((db) =>
+				db.run(
+					PG.from(AwsConnections)
+						.select()
+						.where(($) => [$.id.eq(connectionId), $.grantedModules.isNotNull()])
+						.limit(1),
+				),
+			)
+			if (row === undefined) return { active: false }
+			const isOn = (module: AwsModule) =>
+				Arr.contains(row.modules, module) && awsModuleGranted(row.grantedModules, module)
+			const feeds = Arr.filter(AwsSecurityFeed.literals, (feed) =>
+				feed === "cloudtrail" ? isOn("audit") : isOn("security"),
+			)
+			if (feeds.length === 0) return { active: false }
+			const currentTimeMs = yield* Clock.currentTimeMillis
+			yield* pollConnection(signer, row, feeds, Num.sum(currentTimeMs, TICK_BUDGET_MS)).pipe(
+				Effect.catchTags({
+					"@maple/backend/cloud-security/AssumeFailed": (error) =>
+						Effect.logWarning("AWS security connection assume failed").pipe(
+							Effect.annotateLogs({
+								orgId: row.orgId,
+								connectionId: row.id,
+								error: error.message,
+							}),
+						),
+					"@maple/http/errors/AuditTrailPersistenceError": (error) =>
+						Effect.logWarning("AWS security audit trail persistence failed").pipe(
+							Effect.annotateLogs({
+								orgId: row.orgId,
+								connectionId: row.id,
+								error: error.message,
+							}),
+						),
+				}),
+			)
+			return { active: true }
+		})
+
+		return { pollAll, pollConnectionById } satisfies AwsSecurityFindingsServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(

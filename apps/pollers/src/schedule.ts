@@ -1,10 +1,12 @@
 import { Number as Num, Array as Arr, Duration, Record as Rec } from "effect"
 
 /**
- * The third-party integration poller, sync and digest schedule. Split out of `apps/alerting`
- * so slow or flaky external APIs stay isolated from latency-sensitive observability crons and
- * never require the `2-59/5` stagger workaround. Kept free of the tick graph so the Worker
- * shell can read it at startup without importing `./scheduled`.
+ * The pollers Worker's remaining periodic batch/sweep schedule.
+ *
+ * All per-site, per-source, per-connection, and per-review workloads (Search Console, Cost Sync,
+ * Post-Merge PR Reviews, and all 13 third-party integration pollers) now run as Effect Cluster
+ * Entities and Workflows with per-ID Durable Object alarms. Only pure periodic sweeps and an
+ * hourly `cluster_reconcile` bootstrap pass remain on cron triggers.
  */
 interface CronSchedule {
 	readonly lanes: ReadonlyArray<string>
@@ -17,55 +19,23 @@ interface CronSchedule {
 
 /**
  * Workers allow at most six simultaneous outbound connections per invocation.
- * `onFire` bounds concurrent self-hop dispatches to this cap so the 5-minute cron runs all
- * integration pollers on one clean schedule without exceeding the connection ceiling.
+ * `onFire` bounds concurrent self-hop dispatches to this cap.
  */
 export const MAX_CONCURRENT_HOPS = 6
 
 export const POLLERS_SCHEDULE = {
-	// `supabase_logs` reads each opted-in project's last minute (Supabase allows 10 queries a minute).
-	"* * * * *": {
-		lanes: ["supabase_logs"],
-		deadline: "110 seconds",
-	},
-	// All 5-minute third-party integration pollers & syncs share one `*/5` cron, dispatched with
-	// bounded concurrency (`MAX_CONCURRENT_HOPS`), eliminating the `2-59/5` stagger workaround.
-	// `cost_sync` pulls cloud cost: a source's head once a day, its history a few months per tick.
-	// `aws_security` pulls AWS security findings changed since each region's cursor.
-	// `gcp_security` lists each security-enabled GCP connector's active Security Command Center findings.
-	// `fleet` reads each Fleet server's activity feed after its cursor into the audit log.
-	// `fleet_findings` syncs a server's policies and vulnerable software once its last sync is an hour old.
-	"*/5 * * * *": {
-		lanes: [
-			// `gcp_security` performs complete-listing reconciliation without a per-feed lease, so it
-			// sits in the immediate first wave (`< MAX_CONCURRENT_HOPS`) and every lane shares the
-			// fire's wall-clock deadline (270 s < 300 s) to guarantee zero cross-fire overlap.
-			"gcp_security",
-			"cloudflare_analytics",
-			"gcp_metrics",
-			"planetscale",
-			"railway_metrics",
-			"pr_review_post_merge",
-			"vercel",
-			"cost_sync",
-			"aws_security",
-			"fleet",
-			"fleet_findings",
-		],
-		deadline: "270 seconds",
-	},
-	// `supabase_insights` reads top queries every tick and advisors hourly (it tracks the hour itself).
-	// `search_console` imports Google Search Console days; a property re-imports its head every 6 hours
-	// and walks its backfill one chunk per tick.
+	// `digest` runs weekly ops + web analytics email digests.
 	// `session_checks` writes finished agent sessions' checks as evaluation scores (`llmEvals` orgs).
 	"*/15 * * * *": {
-		lanes: ["digest", "supabase_insights", "search_console", "session_checks"],
+		lanes: ["digest", "session_checks"],
 		deadline: "10 minutes",
 	},
 	// `secret_reseal` moves stored credentials onto the current key (docs/secret-encryption.md).
-	// `first_data` stamps recent orgs whose first telemetry has landed (emits `first_data_received`).
+	// `first_data` stamps recent orgs whose first telemetry has landed + security overdue notices.
+	// `cluster_reconcile` reconciles provider cost sources and idempotently seeds any active
+	// integration targets or waiting post-merge reviews into Effect Cluster.
 	"0 * * * *": {
-		lanes: ["supabase_discovery", "aws_connections", "secret_reseal", "first_data"],
+		lanes: ["secret_reseal", "first_data", "cluster_reconcile"],
 		deadline: "15 minutes",
 	},
 } as const satisfies Record<string, CronSchedule>
