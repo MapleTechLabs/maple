@@ -861,8 +861,9 @@ jobs:
                         mkdir -p "$TMPDIR"
                         bun run apps/cli/test/native-projector-modules.ts "$GITHUB_WORKSPACE/dist"
 
+                  # The migration itself can take 300s. Allow time for setup, reopen and verification.
                   - name: Run native local-store migration and reopen probe
-                    timeout-minutes: 4
+                    timeout-minutes: 7
                     env:
                         KEEP_ROOT: "1"
                         TMPDIR: ${{ runner.temp }}/maple-native-migration
