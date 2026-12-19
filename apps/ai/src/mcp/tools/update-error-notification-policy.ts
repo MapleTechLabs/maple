@@ -37,7 +37,7 @@ export function registerUpdateErrorNotificationPolicyTool(server: McpToolRegistr
 						}),
 						destination_ids: Schema.Array(Schema.String).annotate({
 							description:
-								"Alert destination UUIDs or REST ids (dest_...) for these environments; empty silences them",
+								"Alert destination UUIDs or REST ids (dest_...) for these environments; empty falls back to default destination_ids",
 						}),
 					}),
 				).annotate({

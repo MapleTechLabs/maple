@@ -101,7 +101,7 @@ export const renderPolicy = (title: string, output: PolicyOutput): ToolDoc => ({
 							Arr.map(output.environmentRoutes, (route) => {
 								const dests =
 									route.destinations.length === 0
-										? "muted"
+										? "default destinations"
 										: Arr.join(
 												Arr.map(route.destinations, (d) =>
 													destinationLabel(
