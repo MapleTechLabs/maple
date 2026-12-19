@@ -29,8 +29,12 @@ even when the same diff edits tests. A changed file outside every workspace
 root tsconfig), plans every suite. Before this, six of ten lanes on a typical PR were 100% Turbo
 cache hits (1-4s of work, run 38901779054) that still paid setup and a queue slot.
 
-A full plan produces 21 lanes, including eleven backend shards, three API shards,
-two web shards and five small lanes. A synthetic fivefold increase in files stays under GitHub's
+The AI suite took 234s across 124 files on [run 50492083283](https://github.com/MapleTechLabs/maple/actions/runs/50492083283),
+leaving too little room for startup and other suites under the 240s limit.
+At 1.9s per file the planner splits it across two shards.
+
+A full plan produces 22 lanes, including eleven backend shards, three API shards,
+two web shards, two AI shards and four small lanes. A synthetic fivefold increase in files stays under GitHub's
 256-job limit. The planner tests run in change detection and cover workspace
 ownership, contiguous shard
 coverage, bounded estimates, new workspaces, the matrix limit and the

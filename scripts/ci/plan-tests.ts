@@ -36,7 +36,8 @@ const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
 	["@maple/api", 4.1],
 	["@maple/backend", 3.2],
-	["@maple/ai", 1.1],
+	// Run 50492083283 took 234s for 124 AI files. Keep the suite sharded on cold runs.
+	["@maple/ai", 1.9],
 	["@maple/views", 0.33],
 	["@maple/query-engine", 0.56],
 	["@maple/ui", 0.4],

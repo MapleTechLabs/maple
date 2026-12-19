@@ -41,6 +41,33 @@ describe("fixUnknownIdentifier", () => {
 		}
 	})
 
+	it("leaves string literals and comments alone", () => {
+		const sql =
+			"SELECT service.name FROM traces WHERE $__orgFilter AND Body LIKE '%service.name%' -- service.name"
+		expect(fixUnknownIdentifier(sql, unknown("service.name"))?.sql).toBe(
+			"SELECT ServiceName FROM traces WHERE $__orgFilter AND Body LIKE '%service.name%' -- service.name",
+		)
+	})
+
+	it("keeps a literal intact next to a backticked name that contains a quote", () => {
+		const sql =
+			"SELECT `it's`, count() FROM traces WHERE $__orgFilter AND SpanName = 'service.name' AND service.name = 'a' GROUP BY 1"
+		expect(fixUnknownIdentifier(sql, unknown("service.name"))?.sql).toBe(
+			"SELECT `it's`, count() FROM traces WHERE $__orgFilter AND SpanName = 'service.name' AND ServiceName = 'a' GROUP BY 1",
+		)
+	})
+
+	it("never renames a table alias declared without AS", () => {
+		const sql = "SELECT service FROM traces service WHERE $__orgFilter(service)"
+		expect(fixUnknownIdentifier(sql, unknown("service"))).toBeUndefined()
+	})
+
+	it("never renames the alias of a CTE reference", () => {
+		const sql =
+			"WITH s AS (SELECT ServiceName FROM traces) SELECT service FROM s service WHERE $__orgFilter(service)"
+		expect(fixUnknownIdentifier(sql, unknown("service"))).toBeUndefined()
+	})
+
 	// Two candidate columns, or none on the tables read: no guess.
 	it("leaves ambiguous identifiers alone", () => {
 		for (const [sql, name] of [

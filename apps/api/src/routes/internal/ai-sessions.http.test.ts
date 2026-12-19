@@ -8,7 +8,7 @@ import {
 	ApiUnexpectedErrors,
 } from "@maple/domain/http"
 
-import { Context, Effect, Layer, String as Str } from "effect"
+import { Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import type { WarehouseServiceStubOverrides } from "@maple/backend/testing/warehouse-test-support"
@@ -258,6 +258,211 @@ describe("POST /internal/ai-sessions/distributions", () => {
 	})
 })
 
+describe("POST /internal/ai-sessions/list", () => {
+	const LIST_BODY = { ...WINDOW, limit: 3 }
+
+	/** A page row in the wire shape the index read decodes: everything the
+	 *  list row shows, measured over the session's agent spans. */
+	const pageRow = (sessionId: string, agentStart: string, agentEnd: string) => ({
+		sessionId,
+		vendorId: "eve",
+		vendorVersion: "1",
+		agentStart,
+		agentEnd,
+		traceCount: "2",
+		spanCount: "7",
+		serviceNames: ["agent-runner"],
+		models: ["claude-sonnet-5"],
+		// Deliberately not `agentNames[0]`: the query resolves the heading name in
+		// span order, the set is unordered, and the route must carry the former.
+		agentNames: ["web-fetcher", "slack-agent"],
+		firstAgentName: "slack-agent",
+		llmCalls: "4",
+		toolCalls: "2",
+		errorAgentSpans: "1",
+		toolErrors: 1,
+		turnErrors: 0,
+		totalTokens: 18_400,
+		inputTokens: 12_000,
+		cacheReadTokens: 4_000,
+		cacheWriteTokens: 0,
+		outputTokens: 2_000,
+		reasoningTokens: 400,
+		cost: 0.12,
+		agentDurationMs: "600000",
+	})
+
+	const PAGE = [
+		pageRow("wrun_beta", "2026-08-19 10:20:00.000000000", "2026-08-19 10:30:00.000000000"),
+		pageRow("wrun_alpha", "2026-08-19 10:05:00.000000000", "2026-08-19 10:40:00.000000000"),
+		pageRow(`trace:${TRACE_ID}`, "2026-08-19 09:50:00.000000000", "2026-08-19 10:00:00.000000000"),
+	]
+
+	it("ranks the page over the caller's window, then reads its rows over the page's extent, never touching the spans", async () => {
+		const reads: Array<{ context: string | undefined; sql: string }> = []
+		const harness = makeHarness({
+			compiledQuery: (_tenant, compiled, options) => {
+				reads.push({ context: options?.context, sql: compiledQueryOf(compiled).sql })
+				return compiledQueryOf(compiled).decodeRows(PAGE).pipe(Effect.orDie)
+			},
+		})
+
+		try {
+			const response = await harness.post("/internal/ai-sessions/list", LIST_BODY)
+			expect(response.status).toBe(200)
+			// The fan-out over `traces` is seconds on a cold partition,
+			// which is why it is the client's second request (`/details`) and not
+			// part of this one.
+			expect(Arr.map(reads, (read) => read.context)).toEqual(["aiSessionsRank", "aiSessionsPage"])
+			const [rank, page] = Arr.map(reads, (read) => read.sql)
+			for (const sql of [rank, page]) {
+				expect(sql).toContain("FROM ai_trace_index")
+				expect(sql).not.toContain("FROM traces")
+				expect(sql).not.toContain("__PARAM_")
+			}
+			expect(rank).toContain(`Timestamp <= '${WINDOW.endTime}'`)
+			expect(rank).toContain("LIMIT 3")
+			// The rows: the ranked sessions, between the earliest start and the
+			// latest end among them.
+			expect(page).toContain("IN ('wrun_beta', 'wrun_alpha', 'trace:")
+			expect(page).toContain("Timestamp >= '2026-08-19 09:50:00.000000000'")
+			expect(page).toContain("Timestamp <= '2026-08-19 10:40:00.000000000'")
+			expect(page).toContain(`Timestamp <= '${WINDOW.endTime}'`)
+			expect(page).not.toContain("LIMIT")
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("carries the index's row through in the page's order, its agent-span extent as the bounds", async () => {
+		const harness = makeHarness({
+			compiledQuery: (_tenant, compiled) =>
+				compiledQueryOf(compiled).decodeRows(PAGE).pipe(Effect.orDie),
+		})
+
+		try {
+			const response = await harness.post("/internal/ai-sessions/list", LIST_BODY)
+			expect(response.status).toBe(200)
+			const data = response.body.data as ReadonlyArray<Record<string, unknown>>
+			// The page's order is the order that was paged; re-sorting here would
+			// let a row jump between pages on a scroll.
+			expect(Arr.map(data, (r) => r.sessionId)).toEqual([
+				"wrun_beta",
+				"wrun_alpha",
+				`trace:${TRACE_ID}`,
+			])
+			expect(data[0]).toMatchObject({
+				vendorId: "eve",
+				vendorVersion: "1",
+				traceCount: 2,
+				// Agent spans and their services until the details replace them.
+				spanCount: 7,
+				serviceNames: ["agent-runner"],
+				// The failed agent spans, under the row's all-span name; the split
+				// beside it is the page's.
+				errorSpanCount: 1,
+				toolErrorCount: 1,
+				turnErrorCount: 0,
+				models: ["claude-sonnet-5"],
+				agentNames: ["web-fetcher", "slack-agent"],
+				firstAgentName: "slack-agent",
+				llmCalls: 4,
+				toolCalls: 2,
+				totalTokens: 18_400,
+				inputTokens: 12_000,
+				cacheReadTokens: 4_000,
+				cacheWriteTokens: 0,
+				outputTokens: 2_000,
+				reasoningTokens: 400,
+				cost: 0.12,
+				startTime: "2026-08-19 10:20:00.000000000",
+				endTime: "2026-08-19 10:30:00.000000000",
+				durationMs: 600_000,
+			})
+			expect(data[0]).not.toHaveProperty("errorAgentSpans")
+			expect(data[0]).not.toHaveProperty("agentStart")
+			// Every ranked session is a row now, and `ranked` stays the paging
+			// contract the client sums its next offset from.
+			expect(response.body.ranked).toBe(3)
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
+
+describe("POST /internal/ai-sessions/details", () => {
+	/** The page's extent as the client hands it back: its rows' earliest start
+	 *  and latest end, verbatim. */
+	const DETAILS_BODY = {
+		startTime: "2026-08-19 09:50:00.000000000",
+		endTime: "2026-08-19 10:40:00.000000000",
+		sessionIds: ["wrun_beta", "wrun_alpha", `trace:${TRACE_ID}`],
+		vendorIds: ["eve"],
+	}
+
+	/** A details row, in the wire shape the fan-out's SELECT decodes. */
+	const detailsRow = (sessionId: string) => ({
+		sessionId,
+		spanCount: "12",
+		errorSpanCount: "2",
+		serviceNames: ["agent-runner", "web-service"],
+		startTime: "2026-08-19 10:19:59.950000000",
+		endTime: "2026-08-19 10:45:00.000000000",
+		durationMs: "1500050",
+	})
+
+	it("fans out over the page's own extent, padded, and its ids under the page's filters", async () => {
+		const detailsSql: Array<string> = []
+		const harness = makeHarness({
+			compiledQuery: (_tenant, compiled, options) => {
+				expect(options?.context).toBe("aiSessionsDetails")
+				detailsSql.push(compiledQueryOf(compiled).sql)
+				return compiledQueryOf(compiled)
+					.decodeRows(Arr.map(DETAILS_BODY.sessionIds, detailsRow))
+					.pipe(Effect.orDie)
+			},
+		})
+
+		try {
+			const response = await harness.post("/internal/ai-sessions/details", DETAILS_BODY)
+			expect(response.status).toBe(200)
+			// The fan-out reads `traces` over the page's extent, padded
+			// by an hour — the caller's window would be a week of partitions on
+			// the page the UI offers — as one read, because the padded extent lies
+			// inside one day; both `ai_trace_index` reads take the page's bounds.
+			expect(detailsSql).toHaveLength(1)
+			const sql = Option.getOrThrow(Arr.head(detailsSql))
+			expect(sql).toContain("FROM traces")
+			expect(sql).toContain(
+				"(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT",
+			)
+			expect(sql).toContain("Timestamp >= '2026-08-19 08:50:00.000000000'")
+			expect(sql).toContain("Timestamp <= '2026-08-19 11:40:00.000000000'")
+			expect(sql).not.toContain("INTERVAL")
+			expect(Str.split("Timestamp >= '2026-08-19 09:50:00.000000000'")(sql)).toHaveLength(3)
+			// Exactly the page's ids, and the page's counted filters, so a trace
+			// resolves to the session it was ranked into.
+			for (const sessionId of DETAILS_BODY.sessionIds) expect(sql).toContain(`'${sessionId}'`)
+			expect(sql).toContain("countIf(ai_trace_index.VendorId IN ('eve')) > 0")
+			expect(sql).not.toContain("__PARAM_")
+			// The rows as the fan-out returned them; the client merges by id.
+			expect(response.body).toEqual({
+				data: Arr.map(DETAILS_BODY.sessionIds, (sessionId) => ({
+					sessionId,
+					spanCount: 12,
+					errorSpanCount: 2,
+					serviceNames: ["agent-runner", "web-service"],
+					startTime: "2026-08-19 10:19:59.950000000",
+					endTime: "2026-08-19 10:45:00.000000000",
+					durationMs: 1_500_050,
+				})),
+			})
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
+
 describe("POST /internal/ai-sessions/list evaluation filter", () => {
 	const EVALUATION = { name: "context_window", verdict: "fail" }
 
@@ -325,6 +530,27 @@ describe("POST /internal/ai-sessions/spans — pages and scopes", () => {
 		})
 		return { harness, sql: () => sql }
 	}
+
+	it("resumes after the cursor, on the agent spans alone", async () => {
+		const { harness, sql } = captureSpansSql()
+		try {
+			const after = { timestamp: "2026-08-19 10:00:00.000000000", spanId: "00000000000007cf" }
+			const response = await harness.post("/internal/ai-sessions/spans", {
+				...SPANS_BODY,
+				scope: "ai",
+				after,
+				limit: 500,
+			})
+			expect(response.status).toBe(200)
+			expect(sql()).toContain("SpanAttributes['maple_ai.vendor.id'] != ''")
+			expect(sql()).toContain(
+				`(traces.Timestamp > '${after.timestamp}' OR (traces.Timestamp = '${after.timestamp}' AND traces.SpanId > '${after.spanId}'))`,
+			)
+			expect(sql()).toContain("LIMIT 501")
+		} finally {
+			await harness.dispose()
+		}
+	})
 
 	it("reads a turn's app spans by its traces, skipping session detection", async () => {
 		const { harness, sql } = captureSpansSql()

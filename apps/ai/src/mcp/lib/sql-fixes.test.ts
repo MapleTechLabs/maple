@@ -129,6 +129,13 @@ describe("fixFromError", () => {
 })
 
 describe("guardSelectStar", () => {
+	it("leaves aggregate states out of SELECT * on a rollup", () => {
+		const fix = guardSelectStar("SELECT * FROM service_operations_hourly WHERE $__orgFilter LIMIT 5")
+		expect(fix?.sql).toBe(
+			"SELECT * EXCEPT (DurationQuantiles) FROM service_operations_hourly WHERE $__orgFilter LIMIT 5",
+		)
+	})
+
 	it("leaves unrelated queries alone", () => {
 		for (const sql of [
 			"SELECT * FROM traces WHERE $__orgFilter LIMIT 5",
