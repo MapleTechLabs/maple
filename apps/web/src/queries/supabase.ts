@@ -11,7 +11,7 @@ import { Effect, Schema } from "effect"
 import { loadSupabaseFleetInsights } from "../pages/infra-integrations/model/supabase/data"
 import { SupabaseFleetInsights, SupabaseProjectRow } from "../pages/infra-integrations/model/supabase/model"
 import { IntegrationStatusTag } from "./integrations"
-import { warehouseRead } from "./warehouse"
+import { warehouseRead, WindowFields } from "./warehouse"
 
 /** The project metrics; Try again and Reload invalidate it. */
 export const SupabaseProjectsTag = Query.Tag("supabase/projects")
@@ -49,7 +49,6 @@ export class RefreshSupabaseStatus extends Command.Service<RefreshSupabaseStatus
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 export class ListSupabaseProjects extends Query.Service<ListSupabaseProjects>()(
 	"maple/ListSupabaseProjects",

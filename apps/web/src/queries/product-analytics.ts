@@ -28,7 +28,7 @@ import {
 	PathsRow,
 } from "../pages/product-analytics/rows"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
-import { warehouseRead } from "./warehouse"
+import { warehouseRead, WindowFields } from "./warehouse"
 
 /** Each read's tag: Try again refetches the panel that failed, Reload every one of them. */
 export const BreakdownsTag = Query.Tag("productAnalytics/breakdowns")
@@ -75,7 +75,6 @@ export class ResolveProductAnalyticsWindow extends Query.Service<ResolveProductA
 
 // --- the reads ----------------------------------------------------------------------------------
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 /** The request's inputs, as the request key spells them: everything but the org. */
 const dataOf = <A extends { readonly orgId: string }>({ orgId: _orgId, ...data }: A) => data

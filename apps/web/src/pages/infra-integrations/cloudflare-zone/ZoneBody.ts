@@ -169,10 +169,7 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 			window,
 			isReloading: model.isReloading,
 			isFailed: false,
-			onReset: Msg.ClickedResetTimeRange(),
-			onReload: Msg.ClickedReload(),
-			onPick: (patch) => Msg.PickedTimeRange({ patch }),
-			onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+			messages: Msg,
 		}),
 		zoneError:
 			account === null || account.zoneError === null || account.zoneError === ""

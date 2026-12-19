@@ -20,7 +20,7 @@ import {
 	TimeseriesInput,
 	TimeseriesRow,
 } from "../pages/infra-integrations/model/planetscale/data"
-import { warehouseRead } from "./warehouse"
+import { warehouseRead, WindowFields } from "./warehouse"
 
 export const PlanetscaleStatsTag = Query.Tag("planetscale/stats")
 export const PlanetscaleBranchStatsTag = Query.Tag("planetscale/branch-stats")
@@ -36,7 +36,6 @@ export class RefreshPlanetscaleStats extends Command.Service<RefreshPlanetscaleS
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 /** Each database's connections, CPU, memory, storage and replica lag over the window. */
 export class ListPlanetscaleStats extends Query.Service<ListPlanetscaleStats>()(
