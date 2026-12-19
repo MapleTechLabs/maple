@@ -434,7 +434,7 @@ export const makeReviewAdmission = (options: {
 					.pipe(Effect.mapError(toPersistence))
 				if (Option.isSome(closedRepo)) {
 					const nowMs = yield* Clock.currentTimeMillis
-					// Durably cancel any queued (debounced, not yet started) reviews for this PR so a
+					// Durably cancel any queued (or retryable start-failed) reviews for this PR so a
 					// delayed FlushPush still skips even if the debounce Durable Object moved or evicted.
 					yield* dbExecute((db) =>
 						db.run(
@@ -449,7 +449,10 @@ export const makeReviewAdmission = (options: {
 									$.orgId.eq(orgId),
 									$.repositoryId.eq(closedRepo.value.id),
 									$.number.eq(job.number),
-									$.status.eq("queued"),
+									PG.or(
+										$.status.eq("queued"),
+										PG.and($.status.eq("failed"), $.error.eq(START_FAILED_ERROR)),
+									),
 								]),
 						),
 					)

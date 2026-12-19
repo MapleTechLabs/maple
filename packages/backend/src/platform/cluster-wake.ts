@@ -130,7 +130,7 @@ export const layerPollersClusterWakeFromEnv = (env: Record<string, unknown>) =>
 				host: "maple-pollers.internal",
 				schema: PollersClusterTrigger,
 				payload,
-			}),
+			}).pipe(Effect.asVoid),
 	})
 
 // ── Alerting cluster triggers ────────────────────────────────────────────────────────────────
@@ -223,7 +223,7 @@ export const layerOrgEraserClusterWakeFromEnv = (env: Record<string, unknown>) =
 				host: "maple-org-eraser.internal",
 				schema: OrgEraserClusterTrigger,
 				payload,
-			}),
+			}).pipe(Effect.asVoid),
 	})
 
 // ── API-local cluster wake port (PR review debounce + VCS backfills) ─────────────────────────

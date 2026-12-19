@@ -553,7 +553,6 @@ const drainDueRows = (database: DatabaseApi, now: number, orgId?: OrgId) =>
 					.limit(DRAIN_BATCH),
 			),
 		)
-		const warehouse = yield* claimDueWarehouseRows(database, now, orgId)
 		const otherResults = yield* Effect.forEach(
 			others,
 			(row) =>
@@ -564,9 +563,12 @@ const drainDueRows = (database: DatabaseApi, now: number, orgId?: OrgId) =>
 				),
 			{ concurrency: SESSION_CONCURRENCY },
 		)
+		// Reserve warehouse capacity after the non-warehouse pass so global slots are not held idle.
+		const warehouseNow = yield* Clock.currentTimeMillis
+		const warehouse = yield* claimDueWarehouseRows(database, warehouseNow, orgId)
 		const warehouseResults = yield* Effect.forEach(
 			warehouse.claims,
-			(claim) => Effect.asSome(eraseClaimed(claim, database, now)),
+			(claim) => Effect.asSome(eraseClaimed(claim, database, warehouseNow)),
 			{ concurrency: SESSION_CONCURRENCY },
 		)
 		return {

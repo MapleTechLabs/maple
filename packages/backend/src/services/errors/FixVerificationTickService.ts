@@ -467,7 +467,11 @@ const make: Effect.Effect<
 				const [inv] = yield* dbExecute((db) =>
 					db.run(
 						PG.from(Investigations)
-							.select("status", "reportJson")
+							.select(($) => ({
+								status: $.status,
+								// Undecoded: a malformed report must not stall verification settlement.
+								reportJson: PG.undecoded($.reportJson),
+							}))
 							.where(($) => [$.orgId.eq(orgId), $.id.eq(investigationId)])
 							.limit(1),
 					),

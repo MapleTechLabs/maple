@@ -317,7 +317,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					const row = latest[0]
 					if (row === undefined || row.postMergeStatus !== null) return
 					const dueAt = Num.sum(merge.mergedAtMs, Duration.toMillis(POST_MERGE_FIRST_LOOK))
-					yield* database.execute((db) =>
+					const scheduled = yield* database.execute((db) =>
 						db.run(
 							PG.update(PrReviews)
 								.set({
@@ -329,10 +329,13 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.id.eq(row.id),
+									$.commentAttempt.eq(row.commentAttempt),
 									$.postMergeStatus.isNull(),
-								]),
+								])
+								.returning("id"),
 						),
 					)
+					if (scheduled.length === 0) return
 					const pollersWake = yield* Effect.serviceOption(PollersClusterWake)
 					if (Option.isSome(pollersWake)) {
 						yield* pollersWake.value

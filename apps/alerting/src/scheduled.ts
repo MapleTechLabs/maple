@@ -271,7 +271,9 @@ const wakeOverdueAiOutbox = Effect.gen(function* () {
 const errorTick = makeTick(
 	ErrorsService.use((errors) => errors.runTick).pipe(
 		Effect.onExit((exit) =>
-			Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? Effect.void : wakeOverdueAiOutbox,
+			Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+				? Effect.void
+				: Effect.interruptible(wakeOverdueAiOutbox),
 		),
 	),
 	"error",
