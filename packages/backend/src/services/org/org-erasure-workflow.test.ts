@@ -1,37 +1,64 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { Clock, Effect, Layer, Number as Num } from "effect"
+import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
-import { WorkflowEngine } from "effect/workflow"
-import { makeOrgErasureWorkflowLayer, OrgErasureWorkflow } from "./org-erasure-workflow"
+import { dispatchOrgErasureTrigger, makeOrgErasureEntityLayer } from "./org-erasure-workflow"
 
-describe("OrgErasureWorkflow", () => {
-	it.effect("steps through multi-stage erasure with durable sleeps and deduplicates per org", () => {
-		const steps: Array<string> = []
-		const layer = makeOrgErasureWorkflowLayer((orgId) =>
-			Effect.sync(() => {
-				steps.push(orgId)
-				if (steps.length === 1) return { nextAtMs: 15_000 }
-				if (steps.length === 2) return { nextAtMs: 75_000 }
-				return { nextAtMs: null }
-			}),
-		).pipe(Layer.provideMerge(WorkflowEngine.layerMemory))
+describe("OrgErasureEntity", () => {
+	it.effect("drains an org across multiple scheduled steps and stops when done", () => {
+		const seen: Array<string> = []
+		const layer = makeOrgErasureEntityLayer((orgId) =>
+			Clock.currentTimeMillis.pipe(
+				Effect.map((now) => {
+					seen.push(orgId)
+					return { nextAtMs: seen.length < 3 ? Num.sum(now, 60_000) : null }
+				}),
+			),
+		).pipe(Layer.provideMerge(TestRunner.layer))
 
 		return Effect.gen(function* () {
-			yield* OrgErasureWorkflow.execute({ orgId: "org_deleted" }, { discard: true })
-			// Duplicate start for the same orgId reuses the existing workflow execution.
-			yield* OrgErasureWorkflow.execute({ orgId: "org_deleted" }, { discard: true })
+			yield* dispatchOrgErasureTrigger("org_deleted")
+			// Duplicate wake in the same 15s slot coalesces onto the single serialized entity.
+			yield* dispatchOrgErasureTrigger("org_deleted")
 			yield* TestClock.adjust("1 second")
-			assert.deepStrictEqual(steps, ["org_deleted"])
+			assert.strictEqual(seen.length, 1)
 
-			yield* TestClock.adjust("15 seconds")
-			assert.deepStrictEqual(steps, ["org_deleted", "org_deleted"])
+			yield* TestClock.adjust("65 seconds")
+			assert.strictEqual(seen.length, 2)
 
-			yield* TestClock.adjust("60 seconds")
-			assert.deepStrictEqual(steps, ["org_deleted", "org_deleted", "org_deleted"])
+			yield* TestClock.adjust("65 seconds")
+			assert.strictEqual(seen.length, 3)
 
-			// Completed workflow does not run again.
+			// No further steps after returning nextAtMs: null.
 			yield* TestClock.adjust("10 minutes")
-			assert.lengthOf(steps, 3)
+			assert.strictEqual(seen.length, 3)
+
+			// Re-seeding later (e.g. from hourly reconcile if rows remained) runs again without getting stuck.
+			yield* dispatchOrgErasureTrigger("org_deleted")
+			yield* TestClock.adjust("1 second")
+			assert.strictEqual(seen.length, 4)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("continues draining past 500 steps with no step cap", () => {
+		let steps = 0
+		const targetSteps = 505
+		const layer = makeOrgErasureEntityLayer(() =>
+			Clock.currentTimeMillis.pipe(
+				Effect.map((now) => {
+					steps = Num.increment(steps)
+					return { nextAtMs: steps < targetSteps ? Num.sum(now, 15_000) : null }
+				}),
+			),
+		).pipe(Layer.provideMerge(TestRunner.layer))
+
+		return Effect.gen(function* () {
+			yield* dispatchOrgErasureTrigger("org_large")
+			yield* TestClock.adjust("1 second")
+			for (let i = 1; i < targetSteps; i = Num.increment(i)) {
+				yield* TestClock.adjust("20 seconds")
+			}
+			assert.strictEqual(steps, targetSteps)
 		}).pipe(Effect.provide(layer))
 	})
 })

@@ -489,12 +489,9 @@ export const runCustomDomainWake = (
 	)
 }
 
-export const runAlertFlowWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string, runIdRaw: string) => {
-	const orgId = decodeOrgId(orgIdRaw)
-	const runId = decodeFlowRunId(runIdRaw)
-	if (Option.isNone(orgId) || Option.isNone(runId)) return Effect.succeed({ nextWakeAt: null })
+export const layerAlertFlowWake = (deps: AlertingClusterEnvDeps) => {
 	const { dbConnection, base } = baseLayer(deps.env, deps.email, deps.chatSessions, deps.clusterWake)
-	const layer = Layer.mergeAll(
+	return Layer.mergeAll(
 		AlertFlowRunner.layer,
 		IncidentClassifier.layer,
 		statusPagesLayerIfBound(deps.statusPages),
@@ -505,6 +502,13 @@ export const runAlertFlowWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string,
 		Layer.provideMerge(base),
 		Layer.provideMerge(dbConnection),
 	)
+}
+
+export const runAlertFlowWake = (deps: AlertingClusterEnvDeps, orgIdRaw: string, runIdRaw: string) => {
+	const orgId = decodeOrgId(orgIdRaw)
+	const runId = decodeFlowRunId(runIdRaw)
+	if (Option.isNone(orgId) || Option.isNone(runId)) return Effect.succeed({ nextWakeAt: null })
+	const layer = layerAlertFlowWake(deps)
 	return withPgConnectionScope(
 		withManagedReadCircuit(AlertFlowRunner.use((runner) => runner.advanceById(orgId.value, runId.value))),
 	).pipe(

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
 import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
@@ -8,6 +9,7 @@ import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from "./schedule"
 import {
 	catchTickFailure,
+	layerAlertFlowWake,
 	layerTick,
 	scheduledTickNames,
 	selectLaneProgram,
@@ -45,6 +47,24 @@ describe("alerting Effect root", () => {
 				expect(Option.isSome(Context.getOption(ctx, AlertsService))).toBe(true)
 				expect(Option.isNone(Context.getOption(ctx, ErrorsService))).toBe(true)
 				expect(Option.isNone(Context.getOption(ctx, ServiceMapRollupService))).toBe(true)
+			}),
+		),
+	)
+
+	it.effect("alertFlowRun entity layer builds AlertFlowRunner without AlertsService", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const ctx = yield* Layer.build(
+					layerAlertFlowWake({
+						env: workerEnv,
+						email: Option.none(),
+						chatSessions: { idFromName: () => ({}), get: () => ({}) } as never,
+						statusPages: Option.none(),
+						clusterWake: Option.none(),
+					}),
+				)
+				expect(Option.isSome(Context.getOption(ctx, AlertFlowRunner))).toBe(true)
+				expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
 			}),
 		),
 	)

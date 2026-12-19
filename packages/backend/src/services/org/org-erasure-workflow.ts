@@ -1,53 +1,98 @@
 /**
- * Effect Cluster Workflow for draining a deleted organization's external data
+ * Effect Cluster Entity for draining a deleted organization's external data
  * (chat session DOs, R2 replay blobs, source maps, and ranked warehouse delete jobs).
+ *
+ * Keyed by `orgId` with `concurrency: 1` and persisted `DeliverAt` self-scheduling, so large
+ * erasures (hundreds of R2 listing pages or long warehouse queues) drain with O(1) Durable Object
+ * state, no step cap, and safe re-waking from hourly reconcile whenever rows remain.
  */
-import { Clock, Effect, Number as Num, Schema } from "effect"
-import { Activity, DurableClock, Workflow } from "effect/workflow"
+import { Cause, Clock, DateTime, Effect, Number as Num, PrimaryKey, Schema } from "effect"
+import { ClusterSchema, DeliverAt, Entity } from "effect/cluster"
+import { Rpc } from "effect/rpc"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 
-export const OrgErasurePayload = Schema.Struct({
+const SLOT_WINDOW_MS = 15_000
+
+const slotFor = (dueAtMs: number): string => String(Math.floor(Num.divideUnsafe(dueAtMs, SLOT_WINDOW_MS)))
+
+export class OrgErasureDrainPayload extends Schema.Class<OrgErasureDrainPayload>("OrgErasureDrainPayload")({
 	orgId: Schema.String,
-})
-export type OrgErasurePayload = typeof OrgErasurePayload.Type
+	dueAt: Schema.Int,
+	slot: Schema.String,
+}) {
+	[PrimaryKey.symbol]() {
+		return `drain:${this.slot}`
+	}
+	[DeliverAt.symbol]() {
+		return DateTime.makeUnsafe(this.dueAt)
+	}
+}
 
-export const OrgErasureWorkflow = Workflow.make("OrgErasure", {
-	payload: OrgErasurePayload,
-	idempotencyKey: ({ orgId }) => orgId,
-})
+export const OrgErasureEntity = Entity.make("OrgErasure", [
+	Rpc.make("Drain", { payload: OrgErasureDrainPayload }).annotate(ClusterSchema.Persisted, true),
+])
 
-const StepNext = Schema.NullOr(Schema.Int)
-
-export const makeOrgErasureWorkflowLayer = (
+export const makeOrgErasureEntityLayer = (
 	runStep: (orgId: string) => Effect.Effect<{ readonly nextAtMs: number | null }>,
 ) =>
-	OrgErasureWorkflow.toLayer(({ orgId }) =>
+	OrgErasureEntity.toLayer(
 		Effect.gen(function* () {
-			let step = 0
-			let dueAt: number | null = 0
-			// High cap accommodates large R2 prefixes and multi-table warehouse delete queues.
-			const MAX_STEPS = 500
-			yield* Effect.whileLoop({
-				while: () => dueAt !== null && step < MAX_STEPS,
-				body: () =>
-					Effect.gen(function* () {
-						const now = yield* Clock.currentTimeMillis
-						if (dueAt !== null && dueAt > now) {
-							yield* DurableClock.sleep({
-								name: `wait-${step}-${dueAt}`,
-								duration: Num.subtract(dueAt, now),
-								inMemoryThreshold: 0,
-							})
-						}
-						return yield* Activity.make({
-							name: `erase-${step}`,
-							success: StepNext,
-							execute: runStep(orgId).pipe(Effect.map(({ nextAtMs }) => nextAtMs)),
-						})
-					}),
-				step: (nextAtMs) => {
-					step = Num.increment(step)
-					dueAt = nextAtMs
-				},
+			const makeClient = yield* OrgErasureEntity.client
+			return OrgErasureEntity.of({
+				Drain: ({ payload }) =>
+					runStep(payload.orgId).pipe(
+						Effect.flatMap(({ nextAtMs }) => {
+							if (nextAtMs === null) return Effect.void
+							return Clock.currentTimeMillis.pipe(
+								Effect.flatMap((now) => {
+									const dueAt = Num.ReducerMax.combine(
+										Num.sum(now, SLOT_WINDOW_MS),
+										Math.floor(nextAtMs),
+									)
+									return makeClient(payload.orgId)
+										.Drain(
+											new OrgErasureDrainPayload({
+												orgId: payload.orgId,
+												dueAt,
+												slot: slotFor(dueAt),
+											}),
+											{ discard: true },
+										)
+										.pipe(
+											Effect.catchCause((cause) =>
+												Cause.hasInterruptsOnly(cause)
+													? Effect.interrupt
+													: Effect.logWarning(
+															"Failed to schedule next org erasure step",
+														).pipe(
+															Effect.annotateLogs({
+																orgId: payload.orgId,
+																dueAt,
+																cause: summarizeCause(cause),
+															}),
+														),
+											),
+										)
+								}),
+							)
+						}),
+					),
 			})
 		}),
+		{ concurrency: 1, disableFatalDefects: true },
 	)
+
+/** Enqueues an immediate drain wake for `orgId`, coalescing duplicate wakes within the same 15s slot. */
+export const dispatchOrgErasureTrigger = (orgId: string) =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis
+		const makeClient = yield* OrgErasureEntity.client
+		yield* makeClient(orgId).Drain(
+			new OrgErasureDrainPayload({
+				orgId,
+				dueAt: now,
+				slot: slotFor(now),
+			}),
+			{ discard: true },
+		)
+	})

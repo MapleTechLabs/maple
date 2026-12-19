@@ -58,10 +58,10 @@ export const offlinePortsWith = (env: Record<string, unknown>) =>
 		Layer.succeed(MapleDbConnection, Option.none()),
 		Layer.succeed(EmailSender, Option.none()),
 		Layer.succeed(SchemaApplyWorkflow, { create: rejectIO }),
-		Layer.succeed(PollersClusterWake, { trigger: () => Effect.void }),
-		Layer.succeed(AlertingClusterWake, { trigger: () => Effect.void }),
-		Layer.succeed(OrgEraserClusterWake, { trigger: () => Effect.void }),
-		Layer.succeed(ApiClusterWake, { trigger: () => Effect.void }),
+		Layer.succeed(PollersClusterWake, { trigger: rejectIO }),
+		Layer.succeed(AlertingClusterWake, { trigger: rejectIO }),
+		Layer.succeed(OrgEraserClusterWake, { trigger: rejectIO }),
+		Layer.succeed(ApiClusterWake, { trigger: rejectIO }),
 		// Every session call fails: the probe must not reach a Durable Object.
 		fakeChatSessionsLayer(() => ({})),
 		envPorts({

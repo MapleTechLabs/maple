@@ -625,9 +625,20 @@ export const runOrgErasureStep = (orgId: OrgId) =>
 		return { nextAtMs: Num.sum(after, hasOnlyWarehouse ? 60_000 : 15_000) }
 	}).pipe(Effect.withSpan("OrgErasure.step", { attributes: { orgId } }))
 
-/** Distinct org IDs with pending erasure rows, for hourly Cluster seeding. */
+/** Distinct org IDs with pending erasure rows, ordered by earliest due attempt for hourly Cluster seeding. */
 export const listPendingErasureOrgs = Effect.gen(function* () {
 	const database = yield* Database
-	const rows = yield* database.execute((db) => db.run(PG.from(OrgErasures).select("orgId").limit(200)))
-	return Arr.dedupe(Arr.map(rows, (row) => row.orgId))
+	const rows = yield* database.execute((db) =>
+		db.run(
+			PG.from(OrgErasures)
+				.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
+				.groupBy("orgId")
+				.orderBy(($) => [
+					[PG.min($.nextAttemptAt), "asc"],
+					[$.orgId, "asc"],
+				])
+				.limit(200),
+		),
+	)
+	return Arr.map(rows, (row) => row.orgId)
 })

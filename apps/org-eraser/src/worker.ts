@@ -1,5 +1,5 @@
 /**
- * The org-eraser Worker: hosts `OrgErasureWorkflow` on Effect Cluster to erase what deleted
+ * The org-eraser Worker: hosts `OrgErasureEntity` on Effect Cluster to erase what deleted
  * organizations left outside Postgres (chat session DOs, R2 replay blobs, source maps, and
  * warehouse rows). Serves only private Service Binding cluster triggers (no public route, no
  * workers.dev URL, internet requests refused with 404).
@@ -25,8 +25,9 @@ import { OrgEraserClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import {
-	makeOrgErasureWorkflowLayer,
-	OrgErasureWorkflow,
+	dispatchOrgErasureTrigger,
+	makeOrgErasureEntityLayer,
+	OrgErasureEntity,
 } from "@maple/backend/services/org/org-erasure-workflow"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -35,7 +36,7 @@ import { Cause, Clock, Config, Effect, Number as Num, Option } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { orgEraserConfiguredEnv } from "./resources/env.ts"
 
-/** Hourly reconcile pass to seed any pre-existing `org_erasures` rows into `OrgErasureWorkflow`. */
+/** Hourly reconcile pass to seed any pre-existing `org_erasures` rows into `OrgErasureEntity`. */
 export const ORG_ERASER_CRON = "0 * * * *"
 
 const props = Effect.gen(function* () {
@@ -87,9 +88,9 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 
 		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
 		const cluster = yield* AlchemyCloudflareCluster.make({
-			entities: [],
+			entities: [OrgErasureEntity],
 			jurisdiction,
-			layer: makeOrgErasureWorkflowLayer((orgId) =>
+			layer: makeOrgErasureEntityLayer((orgId) =>
 				Effect.gen(function* () {
 					if (!(yield* isProduction(environment))) return { nextAtMs: null }
 					const { runOrgStep } = yield* tick
@@ -100,7 +101,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 					Effect.catchCause((cause) =>
 						Cause.hasInterruptsOnly(cause)
 							? Effect.interrupt
-							: Effect.logError("Org erasure workflow step failed").pipe(
+							: Effect.logError("Org erasure entity step failed").pipe(
 									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 									Effect.andThen(
 										Clock.currentTimeMillis.pipe(
@@ -111,12 +112,30 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 									),
 								),
 					),
-					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object activity boundary
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object entity boundary
 					Effect.provide(wakeTelemetry),
 					Effect.provideService(Cloudflare.WorkerEnvironment, environment),
 				),
 			),
 		})
+
+		const enqueueOrgErasure = (orgId: string, source: "reconcile" | "trigger") =>
+			cluster.provide(dispatchOrgErasureTrigger(orgId)).pipe(
+				Effect.withSpan("org_eraser.cluster.enqueue", {
+					attributes: { orgId, "maple.org_erasure.source": source },
+				}),
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("Failed to enqueue org erasure wake").pipe(
+								Effect.annotateLogs({
+									orgId,
+									source,
+									cause: summarizeCause(cause),
+								}),
+							),
+				),
+			)
 
 		const onFire = () =>
 			Effect.gen(function* () {
@@ -124,15 +143,12 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 				if (!(yield* isProduction(env))) return
 				const { listPendingOrgs } = yield* tick
 				const orgs = yield* listPendingOrgs(env, chatSessions, replayBlobs, sourceMaps)
-				yield* cluster.provide(
-					Effect.forEach(
-						orgs,
-						(orgId) =>
-							OrgErasureWorkflow.execute({ orgId }, { discard: true }).pipe(Effect.ignore),
-						{ concurrency: 4, discard: true },
-					),
-				)
+				yield* Effect.forEach(orgs, (orgId) => enqueueOrgErasure(orgId, "reconcile"), {
+					concurrency: 4,
+					discard: true,
+				})
 			}).pipe(
+				Effect.withSpan("org_eraser.reconcile"),
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
 						? Effect.void
@@ -153,11 +169,7 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 					OrgEraserClusterTrigger,
 				)
 				if (yield* isProduction(env)) {
-					yield* cluster.provide(
-						OrgErasureWorkflow.execute({ orgId: trigger.orgId }, { discard: true }).pipe(
-							Effect.ignore,
-						),
-					)
+					yield* enqueueOrgErasure(trigger.orgId, "trigger")
 				}
 				return HttpServerResponse.empty({ status: 202 })
 			}

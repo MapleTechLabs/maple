@@ -8,11 +8,7 @@ import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend/pla
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import {
-	listPendingErasureOrgs,
-	runOrgErasures,
-	runOrgErasureStep,
-} from "@maple/backend/services/org/org-erasure"
+import { listPendingErasureOrgs, runOrgErasureStep } from "@maple/backend/services/org/org-erasure"
 import { WarehouseDeleteClient } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
 import { WarehouseDeleteToken } from "@maple/infra/secrets"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
@@ -43,17 +39,6 @@ const erasurePorts = (
 		),
 	)
 }
-
-export const runTick = (
-	env: Record<string, unknown>,
-	chatSessions: ChatSessionNamespace,
-	replayBlobs: Cloudflare.R2.ReadWriteBucketClient,
-	sourceMaps: Cloudflare.R2.ReadWriteBucketClient,
-) =>
-	withPgConnectionScope(runOrgErasures).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- invocation boundary
-		Effect.provide(erasurePorts(env, chatSessions, replayBlobs, sourceMaps)),
-	)
 
 export const runOrgStep = (
 	env: Record<string, unknown>,
