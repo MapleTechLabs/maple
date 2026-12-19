@@ -109,7 +109,7 @@ export const makePrReviewDebounceEntityLayer = (
 		Effect.gen(function* () {
 			const makeClient = yield* PrReviewDebounceEntity.client
 			// Keyed by entityId (`orgId:repositoryId:prNumber`) so PRs never interfere across a shared layer.
-			const latestHeadsRef = yield* Ref.make(HashMap.empty<string, string>())
+			const latestHeadsRef = yield* Ref.make(HashMap.empty<string, GitCommitSha | "__cancelled__">())
 			return PrReviewDebounceEntity.of({
 				SchedulePush: ({ payload }) =>
 					Effect.gen(function* () {
@@ -118,7 +118,9 @@ export const makePrReviewDebounceEntityLayer = (
 							payload.repositoryId,
 							payload.prNumber,
 						)
-						yield* Ref.update(latestHeadsRef, HashMap.set(entityId, payload.headSha))
+						yield* Ref.update(latestHeadsRef, (current) =>
+							HashMap.set(current, entityId, payload.headSha),
+						)
 						const client = makeClient(entityId)
 						const accepted = yield* enqueueWithRetry(
 							"PrReviewDebounce.FlushPush",
@@ -223,9 +225,9 @@ export const makePrReviewDebounceEntityLayer = (
 						)
 					}),
 				Cancel: ({ payload }) =>
-					Ref.update(
-						latestHeadsRef,
+					Ref.update(latestHeadsRef, (current) =>
 						HashMap.set(
+							current,
 							prReviewDebounceEntityId(payload.orgId, payload.repositoryId, payload.prNumber),
 							"__cancelled__",
 						),
