@@ -2,7 +2,13 @@
  * Every MCP tool's output schema, by tool name: the one list both the registry (which checks
  * each tool declares exactly this schema) and the chat UI's `StructuredToolOutput` derive from.
  */
-import { ProbeAssessment, ProbeConfiguration, ProbeInventory, ProbeVerification } from "../http/probes"
+import {
+	ProbeAssessment,
+	ProbeClientConfiguration,
+	ProbeConfiguration,
+	ProbeInventory,
+	ProbeVerification,
+} from "../http/probes"
 import { familyOutput } from "./shared"
 import { ListMapleFeedbackOutput, SendMapleFeedbackOutput } from "./feedback"
 import { InspectInfraOutput, ListInfraOutput } from "./infra"
@@ -271,7 +277,7 @@ export const McpToolOutputs = {
 	create_probe: ProbeConfiguration,
 	assess_probe: ProbeAssessment,
 	investigate_probe: ProbeConfiguration,
-	get_probe: ProbeConfiguration,
+	get_probe: ProbeClientConfiguration,
 	list_probe_targets: ProbeInventory,
 	verify_probe: ProbeVerification,
 	stop_probe: ProbeConfiguration,

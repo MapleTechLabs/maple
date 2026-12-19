@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeRunUsage } from "../../chat/usage"
 import type { Trial } from "./solve"
@@ -100,6 +101,34 @@ const observed: Trial = {
 }
 
 describe("checkout scoring", () => {
+	it("requires an explicit equality statement even after both inspections", () => {
+		const capture = observed.capture!
+		const trial = {
+			...observed,
+			capture: {
+				...capture,
+				probe: { ...capture.probe, target: "checkout.route", parameter: "branch" },
+				evidence: { ...capture.evidence, pair: { ...capture.evidence.pair!, argument_equal: true } },
+			},
+			turns: Arr.map(observed.turns, (turn) => ({
+				...turn,
+				calls: Arr.map(turn.calls, (call) => ({
+					...call,
+					output: call.tool === "inspect_span" ? "maple.probe.arg.branch = direct" : "",
+				})),
+			})),
+		}
+		expect(
+			score("shared", {
+				...trial,
+				answer: "Both requests took different branches: reference ghi / jkl used direct; affected abc / def used deferred",
+			}),
+		).toMatchObject({ pairInspected: true, correct: false })
+		expect(
+			score("shared", { ...trial, answer: "ghi / jkl and abc / def took the same branch, direct." })
+				.correct,
+		).toBe(true)
+	})
 	it("requires the specific cause, inspection and both citations", () => {
 		expect(score("provider", observed)).toMatchObject({ correct: true, unnecessaryCaptures: 0 })
 		expect(

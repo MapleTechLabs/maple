@@ -68,6 +68,27 @@ function evidenceTable(pair: ProbePair) {
 	return `${statement}\n\n| Request | Trace | Probe span | Root duration |\n| --- | --- | --- | --- |\n${normal}\n${observed}\n\n`
 }
 
+export const stopApprovedProbe = (ctx: Pick<ProbeContext, "executor" | "tenant">, probe: ProbeFollowUp) =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis
+		if (now >= probe.expires_at_ms) return false
+		const input = { ...scopeOf(probe), revision: probe.revision }
+		const result = yield* ctx.executor.execute(ctx.tenant, "stop_probe", input, "chat")
+		const config = Schema.decodeUnknownOption(ProbeConfiguration)(result.structuredContent)
+		return (
+			result.isError !== true &&
+			Option.isSome(config) &&
+			config.value.service === input.service &&
+			config.value.environment === input.environment &&
+			config.value.snapshot.target === null &&
+			config.value.snapshot.revision === Num.increment(input.revision)
+		)
+	}).pipe(
+		Effect.timeoutOption("5 seconds"),
+		Effect.map((result) => Option.getOrElse(result, () => false)),
+		Effect.orElseSucceed(() => false),
+	)
+
 // The controller, not the model, owns polling and cleanup. Each executor call
 // has its own connection scope so no Postgres connection is held between polls.
 export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp) =>
@@ -87,19 +108,11 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp) =>
 		})
 		const deadline = Num.sum(probe.expires_at_ms, 10_000)
 		let stopped = false
-		const stop = Effect.gen(function* () {
-			const now = yield* Clock.currentTimeMillis
-			if (now >= probe.expires_at_ms) return
-			const result = yield* executor.execute(tenant, "stop_probe", stopInput, "chat")
-			const config = Schema.decodeUnknownOption(ProbeConfiguration)(result.structuredContent)
-			stopped =
-				result.isError !== true &&
-				Option.isSome(config) &&
-				config.value.service === input.service &&
-				config.value.environment === input.environment &&
-				config.value.snapshot.target === null &&
-				config.value.snapshot.revision === Num.increment(input.revision)
-		}).pipe(Effect.timeoutOption("5 seconds"), Effect.ignore)
+		const stop = stopApprovedProbe(ctx, probe).pipe(
+			Effect.map((confirmed) => {
+				stopped = confirmed
+			}),
+		)
 		const verify = Effect.gen(function* () {
 			const result = yield* executor.execute(tenant, "verify_probe", input, "chat")
 			if (result.isError) return Option.none()
@@ -136,8 +149,7 @@ export const collectProbeEvidence = (ctx: ProbeContext, probe: ProbeFollowUp) =>
 				while: ({ row, checkedAt }) =>
 					checkedAt < deadline &&
 					Option.isSome(row) &&
-					(row.value.status !== "delivered" || (comparison !== undefined && !row.value.pair)) &&
-					(row.value.active || checkedAt >= probe.expires_at_ms),
+					(row.value.status !== "delivered" || (comparison !== undefined && !row.value.pair)),
 				times: 14,
 			}),
 			Effect.map(({ row }) => row),

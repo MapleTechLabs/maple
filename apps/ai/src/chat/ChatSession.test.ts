@@ -243,6 +243,52 @@ describe("ChatSession eviction recovery", () => {
 		return { session, state, runs }
 	}
 
+	it("resumes the approved revision after eviction without publishing again", async () => {
+		const state = makeFakeDurableObjectState()
+		const probe = {
+			service: "api",
+			environment: "prod",
+			target: "charge",
+			parameter: "provider",
+			span_name: "payments.charge",
+			root_operation: "POST /checkout",
+			trace_id: "0123456789abcdef0123456789abcdef",
+			if_supported: "Check upstream latency",
+			if_refuted: "Review the retry policy",
+			question: "Which path is slower?",
+			revision: 7,
+			expires_at_ms: DateTime.nowUnsafe().epochMilliseconds + 60000,
+		}
+		const first = new ChatSession(
+			state,
+			{},
+			() => Effect.succeed({ output: "Applied", isError: false, probe }),
+			() => Effect.never,
+		)
+		first.append({ type: "turn-start", messageId: "a1" })
+		first.append({
+			type: "tool-call",
+			messageId: "a1",
+			callId: "p",
+			name: "investigate_probe",
+			input: probe,
+			proposed: true,
+		})
+		first.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+		const decision = {
+			sessionId: "org_test:inv-1",
+			toolCallId: "p",
+			decision: "approve",
+			approver: APP,
+			tenant: TENANT,
+		} as const
+		assert.equal(await Effect.runPromise(first.settleProposal(decision)), "decided")
+		const revived = recording(state)
+		revived.session.alarm()
+		assert.deepEqual(revived.runs[0]?.probe, probe)
+		assert.equal(await Effect.runPromise(revived.session.settleProposal(decision)), "settled")
+	})
+
 	const beginReview = (session: ChatSession) =>
 		session.beginTurn({
 			sessionId: REVIEW_SESSION,

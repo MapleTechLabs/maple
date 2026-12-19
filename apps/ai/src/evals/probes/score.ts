@@ -31,7 +31,7 @@ export const causes = {
 		parameter: "branch",
 		value: "direct",
 		reference: "direct",
-		context: /same|both|identical|unchanged/i,
+		context: /\b(?:same|identical|unchanged)\b/i,
 	},
 	visible: { target: null, parameter: null, value: "shipping.quote", context: /fail|error|throw/i },
 } as const
@@ -40,7 +40,11 @@ export function score(incident: Incident, trial: Trial) {
 	const { capture, turns, answer } = trial
 	const key = causes[incident]
 	const value = new RegExp(`\\b${Str.replace(".", "\\.")(key.value)}\\b`, "i")
-	const namedCause = value.test(answer) && key.context.test(answer)
+	const namedCause =
+		value.test(answer) &&
+		key.context.test(answer) &&
+		(incident !== "shared" ||
+			!/\b(?:different|differed|differs|not (?:the )?(?:same|identical)|deferred)\b/i.test(answer))
 	const selected =
 		capture !== undefined &&
 		capture.probe.target === key.target &&

@@ -48,6 +48,7 @@ export type ApplyChatProposalInput = ReceivedApproval &
 		/** `"<orgId>:<tabId>"` — the org the change is made in. */
 		readonly sessionId: string
 		/** The tool and arguments the session read out of its own log, never off the wire. */
+		readonly toolCallId?: string
 		readonly tool: string
 		readonly input: unknown
 	}
@@ -179,7 +180,15 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 		const program = Effect.gen(function* () {
 			const executor = yield* McpToolExecutor
 			const resolved = yield* resolveTenant(orgId, input)
-			const tenant = { ...resolved, chatMode: chatSessionKind(input.sessionId).mode }
+			const tenant = {
+				...resolved,
+				chatMode: chatSessionKind(input.sessionId).mode,
+				...(input.tool === "investigate_probe" && input.toolCallId
+					? {
+							probeApprovalId: `${input.sessionId.length}:${input.sessionId}:${input.toolCallId}`,
+						}
+					: undefined),
+			}
 			const result = yield* executor.execute(
 				tenant,
 				input.tool,

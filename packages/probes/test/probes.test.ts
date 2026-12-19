@@ -42,6 +42,11 @@ it.each(runtimes)(
 )
 
 const site = { name: "charge", parameters: ["provider"], slot: 0 }
+it("avoids escaped parameter and var bindings when injecting hooks", () => {
+	const source = String.raw`function charge(provider, __m\u0061pleHooks) { var __m\u0061ple_End; return provider }`
+	expect(instrument("payment.js", source, [site])?.source).toContain("const __maple__End=__maple__Hooks[0]")
+})
+
 it.each([
 	"function* charge(provider) { yield provider }",
 	"function charge({provider}) { return provider }",

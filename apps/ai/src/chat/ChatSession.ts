@@ -65,6 +65,7 @@ import {
 	chatSessionKind,
 	orgIdFromChatSessionId,
 } from "@maple/domain/chat-session"
+import { InvestigationProbe } from "@maple/domain/http/probes"
 import { type ChatAbortReason, type ChatSessionRpc, isChatAbortReason } from "@maple/domain/chat-session-stub"
 import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend/platform/chat-sessions"
 import type { ChatTranscript } from "@maple/domain/chat-transcript"
@@ -258,6 +259,13 @@ type SlotChange =
  * session row, decoded back through the same schemas that describe it on the wire.
  */
 const TurnInput = Schema.Struct({
+	probe: Schema.optionalKey(
+		Schema.Struct({
+			...InvestigationProbe.fields,
+			revision: Schema.Int,
+			expires_at_ms: Schema.Int,
+		}),
+	),
 	sessionId: Schema.String,
 	userMessageId: Schema.String,
 	text: Schema.String,
@@ -273,7 +281,7 @@ const encodeTurnOrigin = Schema.encodeSync(ChatTurnOriginSchema)
 const encodeTurnInput = Schema.encodeSync(Schema.fromJsonString(TurnInput))
 
 /**
- * Only an autonomous review is started again. Its kickoff is self-contained and its row guards
+ * Only an autonomous review restarts its original kickoff. Its row guards
  * against a second report; a person's chat turn is theirs to retry, and an investigation already
  * has its own abandoned-run sweep.
  */
@@ -843,12 +851,13 @@ export class ChatSession {
 						tenant: input.tenant,
 						origin: input.approver,
 						userMessageId: input.toolCallId,
+						probe: result.probe,
 						text: "",
 						startedAt: DateTime.nowUnsafe().epochMilliseconds,
 					}
 					if (this.transition({ _tag: "Begin", messageId, input: turn })) {
 						this.append({ type: "turn-start", messageId })
-						this.startTurn(messageId, turn, { probe: result.probe })
+						this.startTurn(messageId, turn)
 					}
 				}
 				return "decided"
@@ -990,8 +999,8 @@ export class ChatSession {
 	/**
 	 * The object came back holding a claim whose fiber is gone — almost always a deploy.
 	 *
-	 * An autonomous review is started again under a new turn id, from the kickoff `beginTurn`
-	 * stored, up to {@link MAX_TURN_RESUMES} times. Past that, or for any other turn, the slot is
+	 * A probe resumes verification for its saved revision. An autonomous review restarts its kickoff.
+	 * Both are limited to {@link MAX_TURN_RESUMES} retries. Otherwise the slot is
 	 * released; a review or a pull request reply is also told it failed, since nothing else would
 	 * move its row off `running`, its check run off in-progress, or tell the pull request.
 	 */
@@ -999,6 +1008,23 @@ export class ChatSession {
 		const row = this.sessionRow()
 		const turn = row.running_input === null ? Option.none() : decodeTurnInput(row.running_input)
 		const resumes = row.running_resumes ?? 0
+		if (Option.isSome(turn) && turn.value.probe && resumes < MAX_TURN_RESUMES) {
+			// Resume evidence collection only. Never re-run the approved mutation.
+			const turnId = SecureRandom.uuidV4Unsafe()
+			if (
+				this.transition({
+					_tag: "Resume",
+					from: messageId,
+					to: turnId,
+					resumes: Num.increment(resumes),
+					notice: "The session restarted. Resuming verification of the approved probe.",
+				})
+			) {
+				this.append({ type: "turn-start", messageId: turnId })
+				this.startTurn(turnId, turn.value)
+			}
+			return
+		}
 		if (Option.isSome(turn) && resumable(turn.value) && resumes <= MAX_TURN_RESUMES) {
 			// Attempts left: start the review again. Spent: one more run, with the slot and heartbeat
 			// held, files only what they found; if that run is reset too, the review is just failed.
@@ -1077,6 +1103,7 @@ export class ChatSession {
 			messageId,
 			tenant: turn.tenant,
 			origin: turn.origin,
+			...(turn.probe ? { probe: turn.probe } : undefined),
 			kickoff: {
 				userMessageId: turn.userMessageId,
 				...(turn.startedAt === undefined ? undefined : { startedAt: turn.startedAt }),
@@ -1092,7 +1119,7 @@ export class ChatSession {
 	private startTurn(
 		turnId: string,
 		turn: TurnInput,
-		restart?: Pick<RunChatSessionTurnInput, "resume" | "abandoned" | "probe">,
+		restart?: Pick<RunChatSessionTurnInput, "resume" | "abandoned">,
 	): void {
 		const controller = new AbortController()
 		this.liveTurn = { messageId: turnId, controller }

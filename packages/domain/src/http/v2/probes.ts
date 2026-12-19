@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
-import { ProbeReport, ProbeConfiguration, ProbePersistenceError, ProbeScope } from "../probes"
+import { ProbeReport, ProbeClientConfiguration, ProbePersistenceError, ProbeScope } from "../probes"
 import { AuthorizationV2 } from "./auth"
 import { publicError } from "./public-error"
 import { EndpointAccess, requires } from "../endpoint-access"
@@ -9,7 +9,7 @@ export class V2ProbesApiGroup extends HttpApiGroup.make("probes")
 	.add(
 		HttpApiEndpoint.get("config", "/config", {
 			query: ProbeScope,
-			success: ProbeConfiguration,
+			success: ProbeClientConfiguration,
 			error: [publicError(ProbePersistenceError)],
 		}).annotateMerge(
 			OpenApi.annotations({
@@ -42,7 +42,7 @@ export class V2ProbeReportsApiGroup extends HttpApiGroup.make("probeReports")
 				identifier: "reportProbeTargets",
 				summary: "Report available probe targets",
 				description:
-					"Replaces this process's target names, approved parameters and binding state. Requires probe_reports:write. Omit all captured values.",
+					"Replaces this process's target names, approved parameters and binding state. Requires probe_reports~SERVICE~ENVIRONMENT:write for this deployment. Omit all captured values.",
 			}),
 		),
 	)

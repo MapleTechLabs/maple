@@ -132,8 +132,9 @@ describe("chat conversation", () => {
 	})
 
 	test("probe approval joins the session follow-up without posting a second message", () => {
+		const streaming = step(ready(), history(ready().generation, 12, true)).model
 		const applied = step(
-			ready(),
+			streaming,
 			Message.SucceededDecideApproval({
 				toolCallId: "probe",
 				tool: "investigate_probe",
@@ -142,6 +143,8 @@ describe("chat conversation", () => {
 				content: "started",
 			}),
 		)
+		expect(applied.model.stream).toBeNull()
+		expect(step(applied.model, history(applied.model.generation, 15, false)).model.status).toBe("ready")
 		expect(names(applied.commands)).toEqual(["chat/LoadHistory"])
 		const follow = step(applied.model, history(applied.model.generation, 15, true))
 		expect(follow.model.stream).toEqual({ generation: applied.model.generation, cursor: 15 })

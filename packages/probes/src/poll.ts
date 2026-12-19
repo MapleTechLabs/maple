@@ -7,7 +7,7 @@ export interface ProbeSource {
 	readonly apiUrl: string
 	/** A server-side Maple API key with probes:read. */
 	readonly apiKey: string
-	/** Also send the local allowlist and binding state. Requires probe_reports:write. */
+	/** Also send the local allowlist and binding state. Requires probe_reports~SERVICE~ENVIRONMENT:write. */
 	readonly reportTargets?: boolean
 	readonly service: string
 	readonly environment: string

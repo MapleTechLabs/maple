@@ -1,5 +1,5 @@
 import MagicString from "magic-string"
-import { parseSync } from "oxc-parser"
+import { parseSync, Visitor } from "oxc-parser"
 
 export interface Site {
 	readonly name: string
@@ -15,7 +15,13 @@ export function instrument(filename: string, source: string, sites: readonly Sit
 	const output = new MagicString(source)
 	const bound: number[] = []
 	let prefix = "__maple"
-	while (source.includes(prefix)) prefix += "_"
+	const identifiers = new Set<string>()
+	new Visitor({
+		Identifier(node) {
+			identifiers.add(node.name)
+		},
+	}).visit(parsed.program)
+	while (identifiers.has(prefix + "Hooks") || identifiers.has(prefix + "End")) prefix += "_"
 	for (const item of parsed.program.body) {
 		const fn =
 			item.type === "ExportNamedDeclaration" || item.type === "ExportDefaultDeclaration"

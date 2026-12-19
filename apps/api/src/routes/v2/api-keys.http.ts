@@ -51,6 +51,7 @@ const withinCallerScopes = (
 	if (granted == null || granted.length === 0) return false
 	return Arr.every(granted, (scope) => {
 		if (scope === "*") return caller.includes("*")
+		if (Policy.isProbeReportScope(scope)) return caller.includes("*") || caller.includes(scope)
 		const parts = Str.split(":")(scope)
 		if (parts.length !== 2) return false
 		const [family, access] = parts

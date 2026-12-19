@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import { HttpTaggedError } from "./error-policy"
 
 const label = Schema.String.check(
@@ -87,13 +87,21 @@ export const StopProbe = Schema.Struct({
 })
 export type StopProbe = typeof StopProbe.Type
 
+const idle = Schema.Struct({ revision: Schema.Int, target: Schema.Null })
+const activation = Schema.Struct({
+	revision: Schema.Int,
+	...selection,
+	expires_at_ms: Schema.Int,
+	span_name: Schema.optionalKey(operation),
+})
+export const ProbeClientConfiguration = Schema.Struct({
+	...ProbeScope.fields,
+	snapshot: Schema.Union([idle, activation]),
+})
 export const ProbeSnapshot = Schema.Union([
-	Schema.Struct({ revision: Schema.Int, target: Schema.Null }),
+	idle,
 	Schema.Struct({
-		revision: Schema.Int,
-		...selection,
-		expires_at_ms: Schema.Int,
-		span_name: Schema.optionalKey(operation),
+		...activation.fields,
 		root_operation: Schema.optionalKey(operation),
 	}),
 ])
@@ -143,7 +151,14 @@ export const ProbeReport = Schema.Struct({
 	...ProbeScope.fields,
 	instance: Schema.String.check(Schema.isUUID()),
 	revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	targets: Schema.Array(ProbeTarget).check(Schema.isMaxLength(128)),
+	targets: Schema.Array(ProbeTarget).check(
+		Schema.isMaxLength(128),
+		Schema.makeFilter(
+			(targets) =>
+				Arr.dedupe(Arr.map(targets, (item) => item.target)).length === targets.length ||
+				"Target IDs must be unique per process",
+		),
+	),
 })
 export type ProbeReport = typeof ProbeReport.Type
 

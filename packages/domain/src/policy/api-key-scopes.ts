@@ -1,6 +1,13 @@
 import { Array as Arr, Option, String as Str } from "effect"
 import type { Permission } from "./permissions"
 
+// "~" is outside the service and environment alphabets. Keep both names exact,
+// including case, and retain the standard write suffix for API key consumers.
+export const probeReportScope = (service: string, environment: string) =>
+	`probe_reports~${service}~${environment}:write`
+export const isProbeReportScope = (scope: string) =>
+	/^probe_reports~[a-zA-Z0-9_][\w./:@-]{0,127}~[a-zA-Z0-9_][\w./:@-]{0,127}:write$/u.test(scope)
+
 /**
  * The v2 resource families an API key can be scoped to, and the permission each access needs from
  * someone who creates restricted keys without `api_keys:manage`. A family that names none is open
@@ -15,7 +22,7 @@ export const apiKeyScopeFamilies = [
 	{ id: "scrape_targets", label: "Scrape targets", write: "scrape_targets:manage" },
 	{ id: "slos", label: "SLOs", read: "telemetry:read", write: "slos:manage" },
 	{ id: "uptime_monitors", label: "Uptime monitors", write: "uptime_monitors:manage" },
-	{ id: "probe_reports", label: "Probe reports", write: "probes:report" },
+	{ id: "probe_reports", label: "Probe reports", writeOnly: true, write: "probes:report" },
 	{ id: "probes", label: "Probes", read: "probes:read", write: "probes:manage" },
 	{ id: "ingest_rules", label: "Ingest rules", write: "ingest_rules:manage" },
 	{ id: "data_sources", label: "Data sources", write: "data_sources:manage" },
@@ -43,6 +50,7 @@ export const apiKeyScopeFamilies = [
 	readonly id: string
 	readonly label: string
 	readonly read?: Permission
+	readonly writeOnly?: true
 	readonly write?: Permission
 }>
 
@@ -59,7 +67,8 @@ export const canGrantFamily = (
 	holds: (permission: Permission) => boolean,
 	family: ApiKeyScopeFamily,
 	access: ScopeAccess,
-): boolean => Arr.every(permissionsFor(family, access), holds)
+): boolean =>
+	(access !== "read" || !("writeOnly" in family)) && Arr.every(permissionsFor(family, access), holds)
 
 /**
  * Whether every scope in `scopes` is one `holds` may grant. `*`, an unknown family and an empty
@@ -72,6 +81,8 @@ export const canGrantScopes = (
 	scopes != null &&
 	scopes.length > 0 &&
 	Arr.every(scopes, (scope) => {
+		if (isProbeReportScope(scope)) return holds("probes:report")
+		if (Str.startsWith("probe_reports:")(scope)) return false
 		const parts = Str.split(":")(scope)
 		if (parts.length !== 2) return false
 		const [id, access] = parts

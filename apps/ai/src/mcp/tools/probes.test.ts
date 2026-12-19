@@ -4,7 +4,12 @@ import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	makeSwitchableDatabase,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { fakeableWarehouseLayer, installFakeWarehouse, restoreWarehouse } from "../__evals__/fake-warehouse"
 import { CurrentMcpTenant } from "../tenant"
@@ -73,11 +78,12 @@ describe("probe tools", () => {
 				if_refuted: "Review the retry policy.",
 				question: "Which path is slow?",
 			}
-			const approve = () =>
+			const approve = (probeApprovalId = "p1") =>
 				executeRegisteredMcpToolUnscoped("investigate_probe", input, "chat").pipe(
 					Effect.provideService(CurrentMcpTenant, {
 						...tenant,
 						chatMode: "investigate",
+						probeApprovalId,
 						turnOrigin: { kind: "app" },
 					}),
 				)
@@ -104,7 +110,18 @@ describe("probe tools", () => {
 			yield* TestClock.adjust("3 minutes")
 			assert.include((yield* approve().pipe(Effect.flip)).message, "No recent SDK")
 			yield* report()
+			const event = { trace_id: input.trace_id, span_id: "0123456789abcdef" }
+			const root = {
+				trace_id: input.trace_id,
+				root_span_id: "fedcba9876543210",
+				operation: "POST /other",
+				root_duration_ms: 100,
+				root_status: "Ok",
+			}
+			const roots = [root]
 			installFakeWarehouse([
+				{ match: (sql) => sql.includes("maple.probe.revision"), rows: () => [event] },
+				{ match: (sql) => sql.includes("root_span_id"), rows: () => roots },
 				{
 					match: () => true,
 					rows: () => [
@@ -137,7 +154,24 @@ describe("probe tools", () => {
 					root_operation: input.root_operation,
 				},
 			})
-			assert.include((yield* approve().pipe(Effect.flip)).message, "already active")
+			assert.include((yield* approve("p2").pipe(Effect.flip)).message, "already active")
+			assert.notProperty((yield* service.get(tenant.orgId, scope)).snapshot, "root_operation")
+			const verify = () =>
+				call("verify_probe", { ...scope, revision: 1 }).pipe(Effect.map((r) => r.structuredContent))
+			assert.include(yield* verify(), { trace_id: null })
+			roots.push({ ...root, operation: input.root_operation })
+			assert.include(yield* verify(), { trace_id: null })
+			roots.shift()
+			assert.include(yield* verify(), { status: "delivered", ...event })
+			yield* TestClock.adjust("61 seconds")
+			assert.deepEqual(
+				(yield* approve()).structuredContent,
+				yield* service.findApproval(tenant.orgId, scope, "p1"),
+			)
+			assert.deepEqual((yield* service.get(tenant.orgId, scope)).snapshot, {
+				target: null,
+				revision: 2,
+			})
 		}).pipe(
 			Effect.ensuring(Effect.sync(restoreWarehouse)),
 			Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"])),
@@ -216,7 +250,17 @@ describe("probe tools", () => {
 				],
 			})
 			yield* TestClock.adjust("10 seconds")
+			yield* Effect.forEach(
+				Array.from({ length: 100 }, (_, i) => i),
+				(i) => report(0, false, "2580ee4e-d011-4c62-9eb3-" + String(i).padStart(12, "0")),
+			)
+			assert.include(yield* verify(), { reporting_instances: 2, bound_instances: 1, truncated: false })
 			yield* call("stop_probe", input)
+			yield* TestClock.adjust("1 second")
+			assert.include(yield* service.verification(tenant.orgId, input), {
+				active: false,
+				end: 1_800_000_011_001,
+			})
 			assert.include(yield* verify(), { status: "ended_without_evidence", active: false })
 			const invalid = yield* call("verify_probe", { ...scope, revision: 2 }).pipe(Effect.flip)
 			assert.include(invalid.message, "No activation")
@@ -273,6 +317,20 @@ describe("probe tools", () => {
 			assert.deepEqual((yield* call("get_probe", scope)).structuredContent, off.structuredContent)
 		}).pipe(Effect.provide(layerFor(createTestDb(trackedDbs), ["org:admin"]))),
 	)
+	it.effect("does not claim a capture is active when publication consumed its lifetime", () => {
+		const db = makeSwitchableDatabase(createTestDb(trackedDbs))
+		db.state.afterCall = () => TestClock.setTime(1_000)
+		return Effect.gen(function* () {
+			const service = yield* ProbeService
+			const org = Schema.decodeSync(OrgId)("org_mcp_probes")
+			const user = Schema.decodeSync(UserId)("user_mcp_probes")
+			const conflict = yield* service
+				.publish(org, user, { ...create, duration_seconds: 1 })
+				.pipe(Effect.flip)
+			assert.include(conflict.message, "expired during publication")
+			assert.deepEqual((yield* service.get(org, scope)).snapshot, { revision: 2, target: null })
+		}).pipe(Effect.provide(ProbeService.layer.pipe(Layer.provide(db.layer))))
+	})
 	it.effect("rejects unsafe capture settings before writing", () =>
 		Effect.gen(function* () {
 			for (const bad of [

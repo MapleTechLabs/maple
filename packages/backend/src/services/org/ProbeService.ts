@@ -18,6 +18,30 @@ import {
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
+// A retry after the database committed but before chat recorded the outcome
+// must recover the same activation, even after it has expired.
+const approved = (db: MapleDb, orgId: OrgId, scope: ProbeScope, approvalId: string) =>
+	db
+		.run(
+			PG.from(ProbeRevisions)
+				.select(($) => ({ snapshot: $.snapshot }))
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.service.eq(scope.service),
+					$.environment.eq(scope.environment),
+					PG.jsonText($.snapshot, "approval_id").eq(approvalId),
+				])
+				.limit(1),
+		)
+		.pipe(
+			Effect.map((rows) => {
+				const snapshot = rows[0]?.snapshot
+				if (!snapshot || snapshot.target === null) return
+				const { approval_id: _approval, ...activation } = snapshot
+				return configuration(scope, activation)
+			}),
+		)
+
 const latest = (db: MapleDb, orgId: OrgId, scope: ProbeScope) =>
 	db
 		.run(
@@ -31,7 +55,14 @@ const latest = (db: MapleDb, orgId: OrgId, scope: ProbeScope) =>
 				.orderBy(($) => [[$.revision, "desc"]])
 				.limit(1),
 		)
-		.pipe(Effect.map((rows) => rows[0]?.snapshot))
+		.pipe(
+			Effect.map((rows) => {
+				const snapshot = rows[0]?.snapshot
+				if (!snapshot || snapshot.target === null) return snapshot
+				const { approval_id: _approval, ...activation } = snapshot
+				return activation
+			}),
+		)
 
 // The revision following each activation belongs to its stop, explicit or automatic.
 // Repeated reads after expiry produce the same tombstone without a scheduled job.
@@ -111,13 +142,21 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 		const get = Effect.fn("ProbeService.get")(function* (orgId: OrgId, scope: ProbeScope) {
 			const last = yield* execute((db) => latest(db, orgId, scope))
 			const now = yield* Clock.currentTimeMillis
-			return configuration(scope, effective(last, now))
+			const snapshot = effective(last, now)
+			if (snapshot.target === null) return configuration(scope, snapshot)
+			// Request roots are telemetry and only needed by the investigation controller.
+			const { root_operation: _root, ...client } = snapshot
+			return configuration(scope, client)
 		})
+
+		const findApproval = (orgId: OrgId, scope: ProbeScope, approvalId: string) =>
+			execute((db) => approved(db, orgId, scope, approvalId))
 
 		const publish = Effect.fn("ProbeService.publish")(function* (
 			orgId: OrgId,
 			userId: UserId,
 			input: CreateProbe | StopProbe | (CreateProbe & InvestigationProbe),
+			approvalId?: string,
 		) {
 			const result = yield* execute((db) =>
 				db.transaction(
@@ -126,6 +165,10 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 						yield* db.execute(
 							Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('probe_revisions'))`,
 						)
+						if (approvalId) {
+							const existing = yield* approved(db, orgId, input, approvalId)
+							if (existing) return { config: existing, inserted: false }
+						}
 						const last = yield* latest(db, orgId, input)
 						const now = yield* Clock.currentTimeMillis
 						const current = effective(last, now)
@@ -156,16 +199,31 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 								service: input.service,
 								environment: input.environment,
 								revision,
-								snapshot,
+								snapshot:
+									approvalId && snapshot.target !== null
+										? { ...snapshot, approval_id: approvalId }
+										: snapshot,
 								createdAt: now,
 							}),
 						)
-						return configuration(input, snapshot)
+						return { config: configuration(input, snapshot), inserted: true }
 					}),
 				),
 			)
 			if (typeof result === "string") return yield* new ProbeConflictError({ message: result })
-			return result
+			// A slow commit can consume the whole requested lifetime. Preserve the audit
+			// record and its expiry, but never announce a newly expired capture as active.
+			const { snapshot } = result.config
+			if (
+				result.inserted &&
+				snapshot.target !== null &&
+				snapshot.expires_at_ms <= (yield* Clock.currentTimeMillis)
+			)
+				return yield* new ProbeConflictError({
+					message:
+						"The activation expired during publication. Check the revision with get_probe before requesting another capture.",
+				})
+			return result.config
 		})
 		const report = Effect.fn("ProbeService.report")(function* (orgId: OrgId, input: ProbeReport) {
 			const reportedAt = yield* Clock.currentTimeMillis
@@ -192,7 +250,7 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 			return { received_at_ms: reportedAt }
 		})
 
-		const recent = Effect.fnUntraced(function* (orgId: OrgId, scope: ProbeScope) {
+		const recent = Effect.fnUntraced(function* (orgId: OrgId, scope: ProbeScope, revision?: number) {
 			const now = yield* Clock.currentTimeMillis
 			const rows = yield* execute((db) =>
 				db.run(
@@ -203,6 +261,7 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 							$.service.eq(scope.service),
 							$.environment.eq(scope.environment),
 							$.reportedAt.gt(Num.subtract(now, REPORT_FRESH_MS)),
+							...(revision === undefined ? [] : [$.revision.eq(revision)]),
 						])
 						.orderBy(($) => [
 							[$.reportedAt, "desc"],
@@ -227,6 +286,8 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 			orgId: OrgId,
 			scope: StopProbe,
 		) {
+			// Read acknowledgements first so a reported stop cannot precede our view of the stop.
+			const { rows: acknowledged, truncated } = yield* recent(orgId, scope, scope.revision)
 			const [activation, next] = yield* execute((db) =>
 				db.run(
 					PG.from(ProbeRevisions)
@@ -250,10 +311,9 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 					message: "No activation with that revision in this service and environment.",
 				})
 			const { target, parameter, expires_at_ms, span_name, root_operation } = activation.snapshot
-			const end = Num.ReducerMin.combine(expires_at_ms, next?.createdAt ?? expires_at_ms)
+			// A stop takes effect on each SDK's next poll. The writer's pre-commit timestamp
+			// cannot bound capture. The SDK enforces expiry even if it misses the stop.
 			const now = yield* Clock.currentTimeMillis
-			const { rows, truncated } = yield* recent(orgId, scope)
-			const acknowledged = Arr.filter(rows, (row) => row.revision === scope.revision)
 			const bound = Arr.filter(acknowledged, (row) =>
 				Arr.some(
 					row.targets,
@@ -269,15 +329,15 @@ export class ProbeService extends Context.Service<ProbeService>()("@maple/backen
 				parameter,
 				...(span_name && root_operation ? { span_name, root_operation } : undefined),
 				start: activation.createdAt,
-				end: Num.ReducerMin.combine(end, Num.increment(now)),
-				active: now < end,
+				end: Num.ReducerMin.combine(expires_at_ms, Num.increment(now)),
+				active: !next && now < expires_at_ms,
 				reporting_instances: acknowledged.length,
 				bound_instances: bound.length,
 				truncated,
 			}
 		})
 
-		return { get, publish, report, listTargets, verification }
+		return { get, findApproval, publish, report, listTargets, verification }
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

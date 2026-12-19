@@ -45,7 +45,7 @@ export function probeDeliveryQuery(opts: Delivery) {
 			deploymentEnvExpr($.ResourceAttributes).eq(opts.environment),
 			matches,
 		])
-		.limit(1)
+		.limit(opts.root_operation ? 100 : 1)
 		.format("JSON")
 }
 
@@ -93,7 +93,7 @@ export function probeRootsQuery(opts: Delivery, ids: ReadonlyArray<string>) {
 			$.ServiceName.eq(opts.service),
 			deploymentEnvExpr($.ResourceAttributes).eq(opts.environment),
 			$.ParentSpanId.eq(""),
-			CH.when(opts.root_operation, (name: string) => $.SpanName.eq(name)),
+			// Keep every operation so a second root cannot hide behind an operation filter.
 			CH.inList($.TraceId, ids),
 		])
 		.limit(101)

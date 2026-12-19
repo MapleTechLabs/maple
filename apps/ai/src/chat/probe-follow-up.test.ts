@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/primitives"
 import type { ChatEventInput } from "@maple/domain/chat-session"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
-import { collectProbeEvidence, suggestProbe } from "./probe-follow-up"
+import { collectProbeEvidence, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
 
 const scope = { service: "api", environment: "prod" }
 const selection = { target: "payments.charge", parameter: "provider" }
@@ -125,6 +125,44 @@ describe("investigation probe follow-up", () => {
 					early_stop_confirmed: false,
 				})
 			}),
+	)
+	it.effect("can release an approved capture before verification starts", () =>
+		Effect.gen(function* () {
+			const calls: string[] = []
+			const ctx = harness((_tenant, name, input) => {
+				calls.push(name)
+				assert.deepStrictEqual(input, { ...scope, revision: activation.revision })
+				return Effect.succeed({
+					content: [],
+					structuredContent: { ...scope, snapshot: { revision: 4, target: null } },
+				})
+			})
+			assert.isTrue(yield* stopApprovedProbe(ctx, activation))
+			yield* TestClock.adjust("60 seconds")
+			assert.isFalse(yield* stopApprovedProbe(ctx, activation))
+			assert.deepStrictEqual(calls, ["stop_probe"])
+		}),
+	)
+	it.effect("accepts a delayed export after an operator stop", () =>
+		Effect.gen(function* () {
+			let checks = 0
+			const ctx = harness((_tenant, name) =>
+				Effect.succeed({
+					content: [],
+					structuredContent:
+						name === "stop_probe"
+							? {}
+							: {
+									...verification(++checks === 1 ? "ended_without_evidence" : "delivered"),
+									active: false,
+								},
+				}),
+			)
+			const fiber = yield* collectProbeEvidence(ctx, activation).pipe(Effect.forkChild)
+			yield* TestClock.adjust("5 seconds")
+			assert.equal((yield* Fiber.join(fiber)).status, "delivered")
+			assert.equal(checks, 2)
+		}),
 	)
 	it.effect("bounds the wait, allows late exports and leaves expired revisions alone", () =>
 		Effect.gen(function* () {

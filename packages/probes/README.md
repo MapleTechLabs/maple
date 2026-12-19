@@ -35,7 +35,7 @@ The packed test installs the tarball and OpenTelemetry dependencies in isolated 
 
 The API and AI services must share the database with the probe revisions and probe reports migrations applied. Each revision records a configuration change and the actor who made it. Reports hold the latest inventory per SDK process. Captured values travel through your existing OpenTelemetry exporter.
 
-Use a server-side Maple API key with `probes:read` for the SDK. It can read probe settings across the organization. To enable discovery, add only `probe_reports:write` and set `reportTargets: true` as shown below. This requires the `probes:report` permission. The SDK never needs `probes:write`. Keep it separate from the application's ingest key and the agent's credential. Set `MAPLE_API_URL` to the regional Maple API origin and supply the key through your secret manager.
+Use a server-side Maple API key with `probes:read` for the SDK. It can read probe settings across the organization. To enable discovery, select **Probe reports → Write** and enter the exact service and environment. Use a separate restricted key per deployment. For example, the API scope for checkout in staging is `probe_reports~checkout~staging:write`. Anyone with this credential can claim bindings for that deployment, so only install it in trusted processes. Set `reportTargets: true` as shown below. This requires the `probes:report` permission. The SDK never needs `probes:write`. Keep it separate from the application's ingest key and the agent's credential. Set `MAPLE_API_URL` to the regional Maple API origin and supply the key through your secret manager.
 
 Load the registration module before the first import of any target. Choose the command for your runtime.
 
@@ -88,7 +88,7 @@ Call `closeProbes()` from the service shutdown handler. The poller requests `GET
 
 Discovery is off by default. When enabled, the poller sends a report to `POST /v2/probe_reports` when a revision or binding changes and approximately once a minute while polling succeeds. Each report includes a random instance ID, service, environment, observed revision, target IDs, optional span names, approved parameter names and binding flags. File paths and argument values stay out of reports. Use at most 128 targets with 32 parameters each and keep names within 128 characters. Report failures leave local probe operation intact.
 
-If discovery fails, `poll` yields the local configuration result first, then a separate diagnostic for the failed POST. For `report-forbidden` (401 or 403), check the SDK key and its `probe_reports:write` scope. For `report-rejected`, check the API response status in server logs. For `report-offline`, check connectivity and timeouts. An unchanged manifest is retried on the next poll after 15 seconds.
+If discovery fails, `poll` yields the local configuration result first, then a separate diagnostic for the failed POST. For `report-forbidden` (401 or 403), check the SDK key and its deployment-specific reporting scope. For `report-rejected`, check the API response status in server logs. For `report-offline`, check connectivity and timeouts. An unchanged manifest is retried on the next poll after 15 seconds.
 
 ## Investigations in Maple
 
@@ -98,7 +98,7 @@ Maple checks for a recent bound target, consistent span mappings, an idle scope 
 
 The card identifies the missing observation and proposed next actions. Open the linked traces and decide whether the result could change the response to the incident. A proposal alone captures nothing. A person with `ai:act` and `probes:manage` can approve it in the investigation thread. Maple repeats the evidence and binding checks at approval time. The approver needs telemetry read access.
 
-Approval authorizes up to five events per process over 60 seconds. The thread checks for a matching stored event about every five seconds, allowing ten extra seconds for late exports. It requests a stop for that revision once the requested event or pair arrives, on cancellation during polling or on verification failure. The local expiry remains in force if the service loses contact.
+Approval authorizes up to five events per process over 60 seconds. The thread checks for a matching stored event about every five seconds, allowing ten extra seconds for late exports. It requests a stop for that revision once the requested event or pair arrives, on cancellation during polling, on verification failure or if the model credit check refuses the turn. Retrying an interrupted approval recovers the original revision, even after expiry. After a chat restart, the session can resume verification without publishing another capture. The local expiry remains in force if the service loses contact.
 
 An optional `comparison` on an investigation proposal or `verify_probe` changes the evidence requirement. The SDK still captures one approved argument with the same budget. Maple matches two distinct traces of the same root operation in the approved service and environment.
 
@@ -148,7 +148,7 @@ Use a Maple admin or a custom role with `probes:manage`. A scoped MCP key also n
 | `ended_without_evidence` | The capture ended with no matching event found yet. Retry after export. |
 | `delivered` | A stored span contains a matching event. This works even without SDK reporting. |
 
-Verification checks one event for the target, revision, duration and argument key within the activation window, ending at expiry or an earlier stop. It checks the span's `service.name` and `deployment.environment.name` (or legacy `deployment.environment`) against the polling scope. Keep service clocks synchronized. To bound reads, verification skips spans that began more than 15 minutes before activation. Late exports remain verifiable while the span is retained.
+Verification checks one event for the target, revision, duration and argument key from activation up to the original expiry. An early stop takes effect on each process at its next successful poll. Verification still accepts events recorded before that poll and exported later. Investigation evidence also requires exactly one in-scope trace root matching the approved request operation. It checks the span's `service.name` and `deployment.environment.name` (or legacy `deployment.environment`) against the polling scope. Keep service clocks synchronized. To bound reads, verification skips spans that began more than 15 minutes before activation. Late exports remain verifiable while the span is retained.
 
 ## Boundaries
 

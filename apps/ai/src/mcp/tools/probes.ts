@@ -9,7 +9,7 @@ import {
 	type ProbeConfiguration,
 } from "@maple/domain/http/probes"
 import { decisionBlocker } from "./probe-decision"
-import { compareCaptures } from "./probe-comparison"
+import { compareCaptures, matchingCaptures } from "./probe-comparison"
 import { ProbeService } from "@maple/backend/services/org/ProbeService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
@@ -174,25 +174,33 @@ export function registerProbeTools(server: McpToolRegistrar) {
 						endTime: warehouseDateTime(Num.sum(end, 1000)),
 					}
 					const settings = { profile: "aggregation", context: "probeDelivery" } as const
+					const rootsFor = (ids: ReadonlyArray<string>) =>
+						executor.compiledQuery(CH.compile(CH.probeRootsQuery(options, ids), params), settings)
 					if (!input.comparison) {
-						const [event] = yield* executor.compiledQuery(
+						const events = yield* executor.compiledQuery(
 							CH.compile(CH.probeDeliveryQuery(options), params),
 							settings,
 						)
-						return { event, pair: undefined }
+						if (!state.root_operation || events.length === 0)
+							return { event: events[0], pair: undefined }
+						const roots = yield* rootsFor(Arr.dedupe(Arr.map(events, (row) => row.trace_id)))
+						return {
+							event: matchingCaptures(events, roots, state.root_operation)[0],
+							pair: undefined,
+						}
 					}
 					const samples = yield* executor.compiledQuery(
 						CH.compile(CH.probeSamplesQuery(options), params),
 						settings,
 					)
 					const ids = Arr.dedupe(Arr.map(samples, (row) => row.trace_id))
-					if (ids.length < 2) return { event: samples[0], pair: undefined }
-					const roots = yield* executor.compiledQuery(
-						CH.compile(CH.probeRootsQuery(options, ids), params),
-						settings,
-					)
-					const pair = compareCaptures(input.comparison, samples, roots)
-					return { event: pair?.affected ?? samples[0], pair }
+					if (ids.length === 0) return { event: undefined, pair: undefined }
+					const roots = yield* rootsFor(ids)
+					const eligible = state.root_operation
+						? matchingCaptures(samples, roots, state.root_operation)
+						: samples
+					const pair = compareCaptures(input.comparison, eligible, roots)
+					return { event: pair?.affected ?? eligible[0], pair }
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("verify_probe")))
 			const status = event
@@ -317,6 +325,7 @@ export function registerProbeTools(server: McpToolRegistrar) {
 			if (
 				tenant.chatMode !== "investigate" ||
 				tenant.turnOrigin?.kind !== "app" ||
+				!Policy.can(tenant.permissions, "telemetry:read") ||
 				!Policy.can(tenant.permissions, "ai:act")
 			)
 				return yield* new McpAuthInvalidError({
@@ -325,10 +334,21 @@ export function registerProbeTools(server: McpToolRegistrar) {
 				})
 			const probes = yield* ProbeService
 			const onError = toMcpHttpError("investigate_probe")
+			if (tenant.probeApprovalId) {
+				const previous = yield* probes
+					.findApproval(tenant.orgId, input, tenant.probeApprovalId)
+					.pipe(Effect.mapError(onError))
+				if (previous) return previous
+			}
 			const assessment = yield* assess(input)
 			if (!assessment.eligible) return yield* new McpInvalidInputError({ message: assessment.reason })
 			return yield* probes
-				.publish(tenant.orgId, tenant.userId, { ...input, ...investigationLimits })
+				.publish(
+					tenant.orgId,
+					tenant.userId,
+					{ ...input, ...investigationLimits },
+					tenant.probeApprovalId,
+				)
 				.pipe(Effect.mapError(onError))
 		}),
 		render,

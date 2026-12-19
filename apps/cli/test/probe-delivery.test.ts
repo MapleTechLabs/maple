@@ -77,6 +77,25 @@ describeWithChdb("probe delivery evidence", () => {
 			expect(read({ ...event, ...change })).toBe("")
 		expect(read(event, Schema.decodeSync(OrgId)("org_other"))).toBe("")
 	}, 30_000)
+	test("retains competing roots so verification can reject ambiguous requests", () => {
+		const id = "abcdef0123456789abcdef0123456789"
+		for (const operation of ["POST /checkout", "GET /other"]) {
+			db.exec(`INSERT INTO traces (OrgId, Timestamp, ServiceName, ResourceAttributes, TraceId, SpanId, SpanName, ParentSpanId)
+				VALUES ('org_probes','2027-01-15 07:59:30','checkout',map('deployment.environment.name','prod'),'${id}','${operation === "POST /checkout" ? "1234567890abcdef" : "abcdef0123456789"}','${operation}','')`)
+		}
+		const query = CH.probeRootsQuery({ ...event, root_operation: "POST /checkout" }, [id])
+		const output = db.query(
+			normalizeSqlForClickHouseClient(
+				CH.compileUnsafe(query, {
+					orgId,
+					startTime: "2027-01-15 07:55:00",
+					endTime: "2027-01-15 08:02:00",
+				}).sql,
+			),
+		)
+		expect(output).toContain('"root_span_id":"1234567890abcdef"')
+		expect(output).toContain('"root_span_id":"abcdef0123456789"')
+	}, 30_000)
 	test("compares only unambiguous in-window events without returning the argument", () => {
 		const at = "'2027-01-15 08:00:00.123'"
 		const params = { orgId, startTime: "2027-01-15 07:55:00", endTime: "2027-01-15 08:02:00" }

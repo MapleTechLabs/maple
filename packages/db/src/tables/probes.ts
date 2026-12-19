@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgId, UserId } from "@maple/primitives"
 import { ProbeSnapshot, ProbeReport } from "@maple/domain/http/probes"
@@ -9,7 +10,15 @@ export const ProbeRevisions = PG.table("probe_revisions", {
 		service: PG.text,
 		environment: PG.text,
 		revision: PG.int8,
-		snapshot: PG.jsonb(ProbeSnapshot),
+		snapshot: PG.jsonb(
+			Schema.Union([
+				ProbeSnapshot.members[0],
+				Schema.Struct({
+					...ProbeSnapshot.members[1].fields,
+					approval_id: Schema.optionalKey(Schema.String),
+				}),
+			]),
+		),
 		userId: PG.column(PG.brand(PG.text, UserId), { name: "user_id" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},

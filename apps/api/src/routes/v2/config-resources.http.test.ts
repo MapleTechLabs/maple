@@ -303,6 +303,12 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 						service: "checkout",
 						environment: "prod",
 						target: "charge",
+						span_name: "payments.charge",
+						root_operation: "POST /private",
+						trace_id: "0123456789abcdef0123456789abcdef",
+						question: "Which provider was called?",
+						if_supported: "Check latency.",
+						if_refuted: "Check retries.",
 						parameter: "provider",
 						max_events: 3,
 						duration_seconds: 60,
@@ -1108,7 +1114,14 @@ describe("v2 probe configuration over HTTP", () => {
 		const other = await harness.bootstrapOtherOrgKey()
 		expect((await harness.request("POST", path, { token: other.secret, body })).status).toBe(200)
 		expect((await harness.targets()).instances).toBe(0)
-		const { secret: token } = await harness.bootstrapKey(["probes:read", "probe_reports:write"])
+		const { secret: token } = await harness.bootstrapKey([
+			"probes:read",
+			"probe_reports~checkout~prod:write",
+		])
+		for (const change of [{ service: "other" }, { environment: "dev" }])
+			expect(
+				(await harness.request("POST", path, { token, body: { ...body, ...change } })).status,
+			).toBe(403)
 		const bad = { ...body, targets: [{ target: "charge", parameters: ["invalid.name"], bound: true }] }
 		expect((await harness.request("POST", path, { token, body: bad })).status).toBe(400)
 		expect((await harness.request("POST", path, { token, body })).status).toBe(200)
@@ -1121,6 +1134,8 @@ describe("v2 probe configuration over HTTP", () => {
 				bound_instances: 1,
 			},
 		])
+		const duplicate = { ...body, targets: [...body.targets, { ...body.targets[0]!, span_name: "other" }] }
+		expect((await harness.request("POST", path, { token, body: duplicate })).status).toBe(400)
 		const conflicting = {
 			...body,
 			instance: "2580ee4e-d011-4c62-9eb3-3c568c0de9f1",
@@ -1140,7 +1155,12 @@ describe("v2 probe configuration over HTTP", () => {
 		const response = await harness.request("GET", path, { token })
 		expect(response.status).toBe(200)
 		expect(response.cache).toBe("no-store")
-		expect(response.body).toEqual(config)
+		expect(config.snapshot).toHaveProperty("root_operation")
+		expect(response.body.snapshot).not.toHaveProperty("root_operation")
+		expect(response.body).toEqual({
+			...config,
+			snapshot: { ...config.snapshot, root_operation: undefined },
+		})
 		const other = await harness.bootstrapOtherOrgKey()
 		const off = { revision: 0, target: null }
 		expect((await harness.request("GET", path, { token: other.secret })).body.snapshot).toEqual(off)

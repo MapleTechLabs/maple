@@ -15,6 +15,20 @@ interface Root {
 	readonly root_duration_ms: number
 }
 
+// A partial root set cannot establish uniqueness. Apply the operation constraint
+// only after checking all in-scope roots, including those with a different name.
+export function matchingCaptures<A extends { readonly trace_id: string }>(
+	captures: ReadonlyArray<A>,
+	roots: ReadonlyArray<Root>,
+	operation: string,
+) {
+	if (roots.length > 100) return []
+	return Arr.filter(captures, (capture) => {
+		const matches = Arr.filter(roots, (root) => root.trace_id === capture.trace_id)
+		return matches.length === 1 && matches[0]?.operation === operation
+	})
+}
+
 // Choose by outcome alone. Looking for a particular argument, or even preferring
 // pairs where it differs, would bias the observation we are trying to make.
 export function compareCaptures(

@@ -230,11 +230,13 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 			if (decision === "deny") return stepOf(settleApproval(model, toolCallId, "denied"))
 			// The session starts the follow-up itself. Attach to the durable tail, including
 			// any verification events that arrived before the approval response.
-			if (tool === "investigate_probe" && !isLoading(model)) {
+			if (tool === "investigate_probe") {
 				const generation = Num.increment(model.generation)
 				return stepOf(
 					{
 						...settleApproval(model, toolCallId, message.isError ? undefined : "applied"),
+						stream: null,
+						status: "ready",
 						historyReady: false,
 						historyError: null,
 						generation,
