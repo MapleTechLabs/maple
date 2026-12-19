@@ -86,7 +86,9 @@ export const Topbar = <M, R = never>(h: Html.H<M>, inputs: TopbarInputs<M, R>) =
 		gap: "2",
 		align: "center",
 		as: "header",
-		className: "h-12 shrink-0 border-b px-(--page-gutter)",
+		// The inset panel's 1px top border pushes this bar down a pixel; one pixel shorter keeps its row
+		// centre and bottom rule level with the sidebar's org switcher.
+		className: "h-12 shrink-0 border-b px-(--page-gutter) md:h-[calc(--spacing(12)-1px)]",
 	})
 		.attrs({ "data-slot": "app-topbar" })
 		.children(
