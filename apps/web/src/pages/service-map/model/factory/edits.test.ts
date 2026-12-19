@@ -19,6 +19,7 @@ import {
 	optimisticEntities,
 	outstandingOps,
 	reconcile,
+	settleBatch,
 	redo,
 	undo,
 	type WorldEdits,
@@ -226,6 +227,50 @@ describe("outstandingOps and reconcile", () => {
 				expectedRevision: null,
 			},
 		])
+	})
+
+	test("a replay confirms the committed removal but respects a teammate's competing edit", () => {
+		const sent = run(
+			start(),
+			{ _tag: "ResetBuilding", nodeId: "api" },
+			{ _tag: "MoveBuilding", nodeId: "pg", cell: { x: 8, z: 0 } },
+		)
+		const later = run(sent, { _tag: "MoveBuilding", nodeId: "api", cell: { x: 7, z: 0 } })
+		const theirs = record(building("pg", { x: 10, z: 0 }), 2)
+		const settled = settleBatch(
+			later,
+			{
+				_tag: "Conflicted",
+				conflict: new WorldConflictError({
+					message: "changed",
+					ids: [STORED.id, theirs.id],
+					current: [theirs],
+				}),
+			},
+			outstandingOps(sent),
+		)
+		expect(settled.conflicted).toBe(true)
+		expect(settled.state.local.get(theirs.id)).toEqual(theirs.entity)
+		expect(canUndo(settled.state)).toBe(false)
+		expect(outstandingOps(settled.state)).toEqual([
+			{ _tag: "Put", id: STORED.id, entity: building("api", { x: 7, z: 0 }), expectedRevision: null },
+		])
+	})
+
+	test("a matching value several revisions later is still a competing edit", () => {
+		const sent = run(start(), { _tag: "MoveBuilding", nodeId: "api", cell: { x: 5, z: 5 } })
+		const later = undo(sent).state
+		const theirs = record(building("api", { x: 5, z: 5 }), 7)
+		const settled = settleBatch(
+			later,
+			{
+				_tag: "Conflicted",
+				conflict: new WorldConflictError({ message: "changed", ids: [STORED.id], current: [theirs] }),
+			},
+			outstandingOps(sent),
+		)
+		expect(settled.conflicted).toBe(true)
+		expect(outstandingOps(settled.state)).toEqual([])
 	})
 
 	test("choosing Automatic for a building nobody placed stores nothing, so it keeps following the layout", () => {

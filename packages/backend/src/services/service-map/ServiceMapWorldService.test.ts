@@ -1,5 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { TestClock } from "effect/testing"
+import { Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId, UserId, WorldEntityId, type WorldEntity, type WorldOp } from "@maple/domain/http"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ServiceMapWorldService } from "./ServiceMapWorldService"
@@ -209,6 +210,32 @@ describe("ServiceMapWorldService", () => {
 				)
 				const placed = yield* world.apply(ORG, USER, [put(API, 1)])
 				assert.deepStrictEqual(summary(placed.put), ["svc:api@1"])
+			}),
+		),
+	)
+
+	it.effect("a stale tab cannot overwrite a building after its tombstone was reclaimed", () =>
+		withService((testDb) =>
+			Effect.gen(function* () {
+				const world = yield* ServiceMapWorldService
+				yield* world.apply(ORG, USER, [put(API, 1)])
+				yield* world.apply(ORG, USER, [remove(API, 1)])
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO service_map_world_entities
+						(org_id, entity_id, kind, data, revision, created_at, updated_at, updated_by, deleted_at)
+					SELECT $1, 'svc:old' || i, 'ServiceBuilding', '{}', 7, now(), now(), NULL, timestamptz '1969-11-01 00:00:00+00'
+					FROM generate_series(1, 9999) AS i`,
+						[ORG],
+					),
+				)
+				yield* TestClock.adjust(Duration.days(31))
+				yield* world.apply(ORG, USER, [put(DB, 5)])
+				const recreated = yield* world.apply(ORG, USER, [put(API, 3)])
+				const stale = yield* world.apply(ORG, USER, [put(API, 9, 1)]).pipe(Effect.flip)
+				assert.strictEqual(stale._tag, "@maple/http/service-map-world/WorldConflictError")
+				assert.strictEqual(recreated.put[0]?.revision, 8)
 			}),
 		),
 	)

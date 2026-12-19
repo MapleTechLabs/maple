@@ -482,8 +482,52 @@ describe("escalation chains", () => {
 				adminGrants,
 				ruleRequest([tier("warning", 5, [team.id], chain.id), tier("critical", 20, [team.id], null)]),
 			)
-			return { alerts, orgId }
+			return { alerts, orgId, pager }
 		})
+
+	for (const [before, after] of [
+		["warning", "critical"],
+		["critical", "warning"],
+	] as const) {
+		it.effect(`uses the refreshed ${after} payload when a worker selected the step at ${before}`, () => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(before === "warning" ? 10 : 30) }
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const { alerts, orgId, pager } = yield* setupInherited(`org_esc_refresh_${after}`)
+				const database = yield* Database
+				yield* alerts.runSchedulerTick()
+				yield* tick(alerts)
+				const nowMs = DEFAULT_CLOCK_EPOCH_MS + 11 * 60_000
+				const [row] = yield* database.execute((db) => selectEscalationWork(db, nowMs))
+				if (row === undefined) return assert.fail("expected a due run")
+				const plan = planEscalationWork(row, false, nowMs)
+				assert.deepStrictEqual(yield* runPayloadSeverities(testDb, orgId), [before])
+				state.tracesAggregateRows = errorRateRows(after === "warning" ? 10 : 30)
+				yield* ticks(alerts, 4)
+				assert.deepStrictEqual(yield* runPayloadSeverities(testDb, orgId), [after])
+				const outcome = yield* database.execute((db) =>
+					db.transaction(
+						applyEscalationPlan(db, {
+							row,
+							plan,
+							nowMs,
+							enabled: new Set([pager.id]),
+							makeDeliveryId: crypto.randomUUID.bind(crypto),
+						}),
+					),
+				)
+				assert.strictEqual(outcome, "sent")
+				const queued = yield* Effect.promise(() =>
+					testDb.pglite.query<{ severity: string }>(
+						"select payload_json->'rule'->>'severity' as severity from alert_delivery_events where org_id = $1 and destination_id = $2",
+						[orgId, pager.id],
+					),
+				)
+				assert.deepStrictEqual(queued.rows, [{ severity: after }])
+			}).pipe(Effect.provide(layerFor(testDb, state, [])))
+		})
+	}
 
 	it.effect(
 		"keeps the inherited chain running when an incident that opened critical drops to warning",

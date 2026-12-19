@@ -260,6 +260,51 @@ describe("service map 3D: customize", () => {
 		expect(run(lost, [moveCheckout(3)]).scene3d.isConflicted).toBe(false)
 	})
 
+	for (const next of ["undo", "move"] as const) {
+		test(`a lost save reply preserves the next ${next} and sends it against the committed revision`, () => {
+			const stored = checkoutAt(12, 2)
+			const failed = run(customizing([checkoutAt(0, 1)]), [
+				moveCheckout(12),
+				scene3d(
+					Scene3d.Message.SettledWorldOps({
+						batch: 1,
+						result: Result.fail(toLoadFailure("offline")),
+					}),
+				),
+			])
+			const editing = run(failed, [
+				next === "undo" ? scene3d(Scene3d.Message.ClickedUndo()) : moveCheckout(18),
+			])
+			expect(editing.scene3d.isSaving).toBe(true)
+			const retry = Scene3d.update(
+				editing.scene3d,
+				Scene3d.Message.SettledWorldOps({
+					batch: 2,
+					result: Result.succeed(
+						Conflicted.make({
+							conflict: new WorldConflictError({
+								message: "changed",
+								ids: [stored.id],
+								current: [stored],
+							}),
+						}),
+					),
+				}),
+			)
+			const wanted = checkoutAt(next === "undo" ? 0 : 18, 3)
+			expect(retry.model.isConflicted).toBe(false)
+			expect(retry.model.world.value.local.get(stored.id)).toEqual(wanted.entity)
+			expect(retry.outMessage).toMatchObject({
+				_tag: "SavedWorldOps",
+				batch: 3,
+				ops: [{ _tag: "Put", id: stored.id, expectedRevision: 2, entity: wanted.entity }],
+			})
+			const saved = run({ ...editing, scene3d: retry.model }, [applied(3, [wanted])])
+			expect(saved.scene3d.isSaving).toBe(false)
+			expect(saved.scene3d.world.value.known.get(stored.id)).toEqual(wanted)
+		})
+	}
+
 	test("a failed save keeps the edit on screen until Retry", () => {
 		const failed = run(customizing([]), [
 			moveCheckout(12),
