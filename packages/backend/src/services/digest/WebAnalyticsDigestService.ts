@@ -486,9 +486,14 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 									.set({ webAnalyticsLastAttemptedAt: nowMs })
 									.where(($) => [
 										PG.inList($.id, ids),
+										$.webAnalyticsEnabled.eq(true),
 										PG.or(
 											$.webAnalyticsLastAttemptedAt.isNull(),
 											$.webAnalyticsLastAttemptedAt.lte(cutoffMs),
+										),
+										PG.or(
+											$.webAnalyticsLastSentAt.isNull(),
+											$.webAnalyticsLastSentAt.lte(cutoffMs),
 										),
 									])
 									.returning("id"),

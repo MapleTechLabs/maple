@@ -1,12 +1,25 @@
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import {
+	Cause,
+	ConfigProvider,
+	Deferred,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 
-import { FetchHttpClient } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { CreateScrapeTargetRequest, OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
+import { makeGate } from "@maple/backend/testing/gate"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache, PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
@@ -415,4 +428,163 @@ describe("PlanetScaleDiscoveryService", () => {
 			assert.strictEqual(recorded.length, 2)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+
+	it.effect("a defect in the single-flight leader settles concurrent awaiters instead of hanging", () => {
+		const testDb = createTestDb(trackedDbs)
+		let calls = 0
+		return Effect.gen(function* () {
+			const started = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const flakyClient = HttpClient.make((request) =>
+				Effect.gen(function* () {
+					calls += 1
+					if (calls === 1) {
+						yield* Deferred.succeed(started, undefined)
+						yield* Deferred.await(release)
+						return yield* Effect.die("unexpected http defect")
+					}
+					return HttpClientResponse.fromWeb(request, Response.json(SD_PAYLOAD))
+				}),
+			)
+			const oauthLive = PlanetScaleOAuthService.layer
+			const discoveryLayer = Layer.effect(
+				PlanetScaleDiscoveryService,
+				PlanetScaleDiscoveryService.make,
+			).pipe(
+				Layer.provide(PlanetScaleDiscoveryCache.layer),
+				Layer.provide(Layer.succeed(HttpClient.HttpClient, flakyClient)),
+				Layer.provide(oauthLive),
+			)
+			const layer = Layer.mergeAll(
+				discoveryLayer,
+				ScrapeTargetsService.layer,
+				Layer.effect(ScrapeTargetRuntimeService, ScrapeTargetRuntimeService.make).pipe(
+					Layer.provide(FetchHttpClient.layer),
+					Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
+				),
+				oauthLive,
+			).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
+
+			yield* Effect.gen(function* () {
+				const discovery = yield* PlanetScaleDiscoveryService
+				const row = yield* createPlanetScaleTargetRow("my-org")
+
+				const leader = yield* Effect.forkChild(Effect.exit(discovery.discover(row)), {
+					startImmediately: true,
+				})
+				yield* Deferred.await(started)
+				const waiter = yield* Effect.forkChild(Effect.exit(discovery.discover(row)), {
+					startImmediately: true,
+				})
+				yield* Effect.yieldNow
+				yield* Deferred.succeed(release, undefined)
+
+				const [leaderExit, waiterExit] = yield* Effect.all([Fiber.join(leader), Fiber.join(waiter)])
+				assert.isTrue(Exit.isFailure(leaderExit) && Cause.hasDies(leaderExit.cause))
+				assert.isTrue(Exit.isFailure(waiterExit) && Cause.hasDies(waiterExit.cause))
+
+				// In-flight was cleaned up so the next discover succeeds cleanly.
+				const recovered = yield* discovery.discover(row)
+				assert.strictEqual(calls, 2)
+				assert.deepStrictEqual(
+					Arr.map(recovered, (entry) => entry.subTargetKey),
+					["branch-1", "branch-2"],
+				)
+			}).pipe(Effect.provide(layer))
+		})
+	})
+
+	it.effect(
+		"invalidate mid-flight prevents stale refresh from poisoning cache or breaking successor dedup",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const firstStarted = makeGate()
+			const releaseFirst = makeGate()
+			const secondStarted = makeGate()
+			const releaseSecond = makeGate()
+			let callCount = 0
+			const fetchStub: typeof fetch = async () => {
+				callCount += 1
+				const current = callCount
+				if (current === 1) {
+					firstStarted.resolve()
+					await releaseFirst.promise
+					return Response.json([
+						{
+							targets: ["old.metrics.psdb.cloud:443"],
+							labels: { planetscale_database_branch_id: "branch-old" },
+						},
+					])
+				}
+				secondStarted.resolve()
+				await releaseSecond.promise
+				return Response.json([
+					{
+						targets: ["new.metrics.psdb.cloud:443"],
+						labels: { planetscale_database_branch_id: "branch-new" },
+					},
+				])
+			}
+			return Effect.gen(function* () {
+				const discovery = yield* PlanetScaleDiscoveryService
+				const row = yield* createPlanetScaleTargetRow("my-org")
+
+				// Start stale refresh 1 and wait until it is in flight.
+				const staleFiber = yield* Effect.forkChild(
+					discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub)),
+					{ startImmediately: true },
+				)
+				yield* Effect.promise(() => firstStarted.promise)
+
+				// Invalidate while refresh 1 is still in flight.
+				yield* discovery.invalidate(row.id)
+
+				// Start refresh 2 (post-invalidate); it must issue a new fetch rather than joining refresh 1.
+				const freshFiber = yield* Effect.forkChild(
+					discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub)),
+					{ startImmediately: true },
+				)
+				yield* Effect.promise(() => secondStarted.promise)
+				assert.strictEqual(callCount, 2)
+
+				// Complete stale refresh 1 BEFORE refresh 2 finishes.
+				releaseFirst.resolve()
+				const staleResult = yield* Fiber.join(staleFiber)
+				assert.deepStrictEqual(
+					Arr.map(staleResult, (e) => e.subTargetKey),
+					["branch-old"],
+				)
+
+				// Stale refresh 1 must NOT have poisoned cache or removed refresh 2 from inFlight:
+				// a third discover joins refresh 2 (no 3rd fetch).
+				const joinedFiber = yield* Effect.forkChild(
+					discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub)),
+					{ startImmediately: true },
+				)
+				yield* Effect.yieldNow
+				assert.strictEqual(callCount, 2)
+
+				releaseSecond.resolve()
+				const [freshResult, joinedResult] = yield* Effect.all([
+					Fiber.join(freshFiber),
+					Fiber.join(joinedFiber),
+				])
+				assert.deepStrictEqual(
+					Arr.map(freshResult, (e) => e.subTargetKey),
+					["branch-new"],
+				)
+				assert.deepStrictEqual(joinedResult, freshResult)
+
+				// Subsequent discover serves the fresh cache entry without another fetch.
+				const cachedResult = yield* discovery
+					.discover(row)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
+				assert.strictEqual(callCount, 2)
+				assert.deepStrictEqual(
+					Arr.map(cachedResult, (e) => e.subTargetKey),
+					["branch-new"],
+				)
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
+	)
 })

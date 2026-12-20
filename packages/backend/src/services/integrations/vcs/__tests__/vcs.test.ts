@@ -1418,8 +1418,11 @@ describe("VcsRepository", () => {
 			assert.ok(yield* repo.purgeRepository(orgId, r.id))
 			assert.strictEqual(yield* repo.upsertCommits(r, [commitFixture]), 0)
 			yield* repo.upsertBranches(r, [{ name: "main", headSha: null }])
+			assert.ok(Option.isNone(yield* repo.getOrCreateBranch(r, "feature/late")))
+			yield* repo.recordPullRequestOpened(orgId, r.id, 1_700_000_000_000)
 			assert.strictEqual(yield* countRows("vcs_commits"), 0)
 			assert.strictEqual(yield* countRows("vcs_repository_branches"), 0)
+			assert.strictEqual(yield* countRows("vcs_repository_pr_activity"), 0)
 			assert.ok(Option.isNone(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA))))
 
 			// Purge the installation, then replay a repo upsert from a stale snapshot.
@@ -2492,6 +2495,58 @@ describe("VcsSyncService orchestrator", () => {
 						yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(follow))
 						assert.strictEqual(sent.length, 1)
 					}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, forwardedAudit: [] })))
+				}
+				{
+					// caps rate-limit self-requeues and skips requeuing when retry-after reaches the 15-minute cadence
+					const testDb = freshDb()
+					const sent: Array<VcsSyncJob> = []
+					const sentDelays: Array<number | undefined> = []
+					let retryAfterSeconds = 120
+					yield* Effect.gen(function* () {
+						const svc = yield* VcsSyncService
+						const repo = yield* VcsRepository
+						const installation = yield* seedInstallation(repo, asOrgId("org_rule_suites_rl"))
+						yield* repo.upsertRepositories(installation, [repoNamed("api", "7")])
+
+						// Attempt 0 -> requeues as attempt 1
+						yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(scanJob))
+						assert.strictEqual(sent.length, 1)
+						const firstRetry = sent[0]
+						if (firstRetry?.kind !== "rule-suite-scan") return assert.fail("expected retry 1")
+						assert.strictEqual(firstRetry.attempt, 1)
+						assert.strictEqual(sentDelays[0], 120)
+
+						// Attempt 1 -> requeues as attempt 2
+						yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(firstRetry))
+						assert.strictEqual(sent.length, 2)
+						const secondRetry = sent[1]
+						if (secondRetry?.kind !== "rule-suite-scan") return assert.fail("expected retry 2")
+						assert.strictEqual(secondRetry.attempt, 2)
+
+						// Attempt 2 -> hits cap, does not self-requeue again
+						yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(secondRetry))
+						assert.strictEqual(sent.length, 2)
+
+						// Retry-after >= 15 minutes skips requeue even on attempt 0
+						retryAfterSeconds = 900
+						yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(scanJob))
+						assert.strictEqual(sent.length, 2)
+					}).pipe(
+						Effect.provide(
+							orchestratorLayer(testDb, {
+								sent,
+								sentDelays,
+								forwardedAudit: [],
+								refusedPushes: () =>
+									Effect.fail(
+										new VcsRateLimitedError({
+											message: "rate limited",
+											retryAfterSeconds,
+										}),
+									),
+							}),
+						),
+					)
 				}
 			}),
 		)

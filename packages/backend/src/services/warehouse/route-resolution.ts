@@ -12,7 +12,7 @@ import type {
 import { orgScopedReadsApply } from "@maple/backend/platform/Env"
 import { resolveClickHouseAccessHeaders } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import type { RetentionServiceApi } from "@maple/backend/services/retention/RetentionService"
-import { effectiveDataScope } from "./data-scope"
+import { effectiveDataScope, effectiveRetentionHorizon } from "./data-scope"
 import { makeLimitedRoute } from "./limited-route"
 import { resolveManagedConfig } from "./managed-config"
 import { resolveOverride, scopedReadToken, type RouteCredentials } from "./route-credentials"
@@ -124,7 +124,7 @@ export const makeResolveRoute = (deps: RouteDependencies): WarehouseRouteResolve
 		if (Option.isSome(override)) {
 			yield* Effect.annotateCurrentSpan("clientSource", "org_override")
 			yield* Effect.annotateCurrentSpan("db.client", "clickhouse")
-			const accessHeaders = resolveClickHouseAccessHeaders(override.value, env, override.value.url)
+			const accessHeaders = resolveClickHouseAccessHeaders(override.value, override.value.url)
 			return {
 				source: "org-byo" as const,
 				config: {
@@ -144,7 +144,9 @@ export const makeResolveRoute = (deps: RouteDependencies): WarehouseRouteResolve
 		if (purpose === "read" && orgScopedRead === undefined) {
 			// The org token carries the org's retention read horizon. `warmRoute` lands here,
 			// so the reads a request then fans out find it cached instead of each asking Postgres.
-			if (orgScopedReadsApply(env)) yield* retention.readHorizon(tenant.orgId)
+			if (orgScopedReadsApply(env)) {
+				yield* effectiveRetentionHorizon(tenant.orgId, retention.readHorizon)
+			}
 			return { source: "managed" as const, ...managed }
 		}
 

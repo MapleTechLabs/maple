@@ -61,8 +61,9 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { externalDataSourceSecretSlot } from "@maple/backend/platform/secret-slots"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
 import { Env } from "@maple/backend/platform/Env"
 import { makeSourceCaller } from "./source-caller"
 import { DataSourceCallBudget, DataSourceDrivers } from "./DataSourceDrivers"
@@ -180,6 +181,14 @@ export interface ExternalDataSourceServiceApi {
 		caller: QueryCaller,
 	) => Effect.Effect<DataSourceQueryResult, ExternalDataSourceServiceError | DataSourceForbiddenError>
 }
+
+const UNIQUE_VIOLATION = "23505"
+
+const duplicateNameError = (name: string) =>
+	new DataSourceValidationError({
+		message: `A data source named "${name}" already exists`,
+		field: "name",
+	})
 
 const toPersistenceError = makePersistenceErrorMapper(
 	DataSourcePersistenceError,
@@ -302,6 +311,12 @@ export class ExternalDataSourceService extends Context.Service<
 			(message) => new DataSourcePersistenceError({ message }),
 		)
 		const dbExecute = makeDbExecute(database, "ExternalDataSourceService", toPersistenceError)
+		const dbExecuteNamed = (name: string) =>
+			makeDbExecute(database, "ExternalDataSourceService", (error: DatabaseError) =>
+				postgresSqlState(error) === UNIQUE_VIOLATION
+					? duplicateNameError(name)
+					: toPersistenceError(error),
+			)
 		const persistenceError = (message: string) => new DataSourcePersistenceError({ message })
 
 		const driverFor = (
@@ -713,10 +728,7 @@ export class ExternalDataSourceService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({ "maple.data_source.kind": kind })
 			const existing = yield* loadRows(orgId)
 			if (Arr.some(existing, (row) => row.name === input.name)) {
-				return yield* new DataSourceValidationError({
-					message: `A data source named "${input.name}" already exists`,
-					field: "name",
-				})
+				return yield* duplicateNameError(input.name)
 			}
 			const driver = yield* driverFor(kind)
 			const validated = yield* driver.validateConnection(input.connection, null)
@@ -747,7 +759,7 @@ export class ExternalDataSourceService extends Context.Service<
 							persistenceError,
 						)
 			const now = yield* Clock.currentTimeMillis
-			yield* dbExecute((db) =>
+			yield* dbExecuteNamed(input.name)((db) =>
 				db.run(
 					PG.insertInto(ExternalDataSources).values({
 						id,
@@ -794,10 +806,7 @@ export class ExternalDataSourceService extends Context.Service<
 			if (input.name !== undefined && input.name !== row.name) {
 				const rows = yield* loadRows(orgId)
 				if (Arr.some(rows, (other) => other.name === input.name)) {
-					return yield* new DataSourceValidationError({
-						message: `A data source named "${input.name}" already exists`,
-						field: "name",
-					})
+					return yield* duplicateNameError(input.name)
 				}
 			}
 			const now = yield* Clock.currentTimeMillis
@@ -825,6 +834,7 @@ export class ExternalDataSourceService extends Context.Service<
 				}
 				const stored = yield* connectionFor(row)
 				const secret = validated.secret === null ? stored.secret : Redacted.make(validated.secret)
+				callSource.clearCooldown(id)
 				const test = yield* runTest(
 					driver,
 					{ sourceId: id, config: validated.config, secret },
@@ -866,7 +876,8 @@ export class ExternalDataSourceService extends Context.Service<
 			}
 			// Absent keys stay absent (optionalKey), so the input's own fields are the column patch.
 			const { connection: _connection, ...fields } = input
-			yield* dbExecute((db) =>
+			const executeUpdate = input.name !== undefined ? dbExecuteNamed(input.name) : dbExecute
+			yield* executeUpdate((db) =>
 				db.run(
 					PG.update(ExternalDataSources)
 						.set({ ...fields, ...connectionPatch, updatedAt: now, updatedBy: userId })
@@ -874,7 +885,10 @@ export class ExternalDataSourceService extends Context.Service<
 				),
 			)
 			const next = yield* resolveById(orgId, id)
-			if (input.connection !== undefined) yield* captureCatalogRecorded(next)
+			if (input.connection !== undefined) {
+				callSource.clearCooldown(id)
+				yield* captureCatalogRecorded(next)
+			}
 			const document = yield* Effect.flatMap(resolveById(orgId, id), documentForPeople)
 			return { ...document, warnings } satisfies SavedExternalDataSource
 		})
@@ -887,6 +901,7 @@ export class ExternalDataSourceService extends Context.Service<
 			yield* dbExecute((db) =>
 				db.run(PG.deleteFrom(ExternalDataSources).where(($) => [$.orgId.eq(orgId), $.id.eq(id)])),
 			)
+			callSource.clearCooldown(id)
 		})
 
 		const test = Effect.fn("ExternalDataSourceService.test")(function* (

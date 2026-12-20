@@ -1293,6 +1293,89 @@ describe("UptimeMonitorsService backing alert rule", () => {
 				assert.include(orphan.message, "no stored body to keep")
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		})
+
+		it.effect(
+			"re-evaluates [redacted] restoration and origin checks against the locked row under concurrency",
+			() => {
+				const testDb = freshDb()
+				return Effect.gen(function* () {
+					const racing = yield* racingDatabase(testDb)
+					yield* Effect.gen(function* () {
+						const service = yield* UptimeMonitorsService
+						const monitor = yield* service.create(ORG, {
+							name: "Auth check",
+							kind: "http",
+							config: httpConfig("https://status.example.com/health", {
+								headers: { Authorization: "Bearer old-token" },
+							}),
+							createdBy: USER,
+						})
+
+						// Case 1: Concurrent secret rotation lands right before the locked update runs.
+						// A concurrent edit sending `[redacted]` must restore the rotated secret, not the stale one.
+						yield* racing.arm(
+							1,
+							Effect.asVoid(
+								Effect.orDie(
+									service.update(ORG, monitor.id, {
+										updatedBy: USER,
+										config: httpConfig("https://status.example.com/health", {
+											headers: { Authorization: "Bearer rotated-token" },
+										}),
+									}),
+								),
+							),
+						)
+						const updatedPath = yield* service.update(ORG, monitor.id, {
+							updatedBy: USER,
+							config: httpConfig("https://status.example.com/v2/health", {
+								headers: { Authorization: "[redacted]" },
+							}),
+						})
+						assert.strictEqual(
+							updatedPath.config._tag === "http"
+								? updatedPath.config.headers.Authorization
+								: null,
+							"Bearer rotated-token",
+						)
+
+						// Case 2: Concurrent origin change lands right before a `[redacted]` edit runs.
+						// Re-running `refuseRedactedForNewOrigin` against the locked row must reject it.
+						yield* racing.arm(
+							1,
+							Effect.asVoid(
+								Effect.orDie(
+									service.update(ORG, monitor.id, {
+										updatedBy: USER,
+										config: httpConfig("https://other.example.net/health", {
+											headers: { Authorization: "Bearer other-origin-token" },
+										}),
+									}),
+								),
+							),
+						)
+						const originRace = yield* Effect.flip(
+							service.update(ORG, monitor.id, {
+								updatedBy: USER,
+								config: httpConfig("https://status.example.com/v3/health", {
+									headers: { Authorization: "[redacted]" },
+								}),
+							}),
+						)
+						assert.strictEqual(originRace._tag, "@maple/http/errors/UptimeMonitorValidationError")
+						const persisted = yield* service.get(ORG, monitor.id)
+						assert.strictEqual(
+							persisted.config._tag === "http" ? persisted.config.url : null,
+							"https://other.example.net/health",
+						)
+						assert.strictEqual(
+							persisted.config._tag === "http" ? persisted.config.headers.Authorization : null,
+							"Bearer other-origin-token",
+						)
+					}).pipe(Effect.provide(makeLayer(testDb, { database: racing.layer })))
+				})
+			},
+		)
 	})
 
 	describe("request size limits", () => {

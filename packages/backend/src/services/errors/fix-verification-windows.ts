@@ -19,9 +19,9 @@ import {
 	type ErrorIssueRow,
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
-import { DateTime, Duration, Number as Num, Array as Arr, Cause, Effect, Option, Schema } from "effect"
+import { DateTime, Duration, Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { makeErrorDatabaseExecute } from "./error-persistence"
 import type { IssueFixVerificationServiceApi } from "./IssueFixVerificationService"
 import type { ErrorActorsServiceApi } from "./ErrorActorsService"
@@ -85,7 +85,12 @@ export const makeFixVerificationWindows = (
 	actors: Pick<ErrorActorsServiceApi, "ensureSystemActor">,
 	workflow: Pick<
 		ErrorIssueWorkflowServiceApi,
-		"requireIssue" | "buildEvent" | "recordEvent" | "applyTransition"
+		| "requireIssue"
+		| "buildEvent"
+		| "recordEvent"
+		| "recordEventAudit"
+		| "applyTransitionInTx"
+		| "applyTransition"
 	>,
 ) => {
 	const newVerificationId = () => decodeVerificationIdSync(randomUUID())
@@ -315,18 +320,16 @@ export const makeFixVerificationWindows = (
 
 			const opened = yield* Effect.forEach(links, (link) =>
 				openForLink(link).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logError("[IssueFixVerification] could not open a verification").pipe(
-									Effect.annotateLogs({
-										orgId,
-										issueId: link.issueId,
-										pullRequestId: link.id,
-										error: summarizeCause(cause),
-									}),
-									Effect.as(false),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logError("[IssueFixVerification] could not open a verification").pipe(
+							Effect.annotateLogs({
+								orgId,
+								issueId: link.issueId,
+								pullRequestId: link.id,
+								error: summarizeCause(cause),
+							}),
+							Effect.as(false),
+						),
 					),
 				),
 			)
@@ -423,10 +426,8 @@ export const makeFixVerificationWindows = (
 	)(function* (row, investigationId, nowMs) {
 		// CAS on the state the tick selected the row in: the error tick can refute
 		// this row while the agent is being enqueued, and resurrecting a terminal
-		// `not_fixed` back to `running` would overwrite that decisive verdict. The
-		// orphaned agent run is the cheaper casualty — with no investigationId
-		// linked, `settledRuns` never picks it up.
-		yield* dbExecute((db) =>
+		// `not_fixed` back to `running` would overwrite that decisive verdict.
+		const updated = yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssueVerifications)
 					.set({
@@ -434,9 +435,19 @@ export const makeFixVerificationWindows = (
 						investigationId,
 						updatedAt: nowMs,
 					})
-					.where(($) => [$.id.eq(row.id), $.status.eq(row.status), $.attempt.eq(row.attempt)]),
+					.where(($) => [
+						$.orgId.eq(row.orgId),
+						$.id.eq(row.id),
+						$.status.eq(row.status),
+						$.attempt.eq(row.attempt),
+						row.status === "running" && row.investigationId === null
+							? $.investigationId.isNull()
+							: undefined,
+					])
+					.returning("id"),
 			),
 		)
+		return updated.length > 0
 	})
 
 	const abandonVerification: IssueFixVerificationServiceApi["abandonVerification"] = Effect.fn(
@@ -471,12 +482,19 @@ export const makeFixVerificationWindows = (
 		// Every status write CASes on the state and attempt the caller read. Two
 		// writers travel these rows — the error tick's refutation and this path —
 		// so a stale snapshot must become a no-op, never a `verified` written over
-		// a decisive `not_fixed`. The verdict event commits in the same
-		// transaction: a status that settled without its event is invisible to
-		// the timeline AND to the next tick, so nothing could ever repair it.
+		// a decisive `not_fixed`. For `not_fixed` from a live state (`waiting` or
+		// `running`), accept either live state on the same attempt so an in-flight
+		// refutation still lands if the row concurrently moved `waiting` → `running`,
+		// while never overwriting terminal states or newer attempts. The verdict
+		// event commits in the same transaction: a status that settled without its
+		// event is invisible to the timeline AND to the next tick, so nothing could
+		// ever repair it.
 		const guard = ($: PG.ColumnAccessor<typeof ErrorIssueVerifications.columns>) => [
+			$.orgId.eq(row.orgId),
 			$.id.eq(row.id),
-			$.status.eq(row.status),
+			verdict === "not_fixed" && (row.status === "waiting" || row.status === "running")
+				? $.status.in_("waiting", "running")
+				: $.status.eq(row.status),
 			$.attempt.eq(row.attempt),
 		]
 		const lostRace = Effect.logInfo("[FixVerification] verdict lost a race and was not applied").pipe(
@@ -535,7 +553,7 @@ export const makeFixVerificationWindows = (
 				),
 			)
 			if (!landed) yield* lostRace
-			return
+			return landed
 		}
 
 		const status =
@@ -572,7 +590,22 @@ export const makeFixVerificationWindows = (
 			}),
 		)
 
-		const landed = yield* dbExecute((db) =>
+		// `verified` on a high/critical issue deliberately transitions nothing: the
+		// verdict and its evidence are on the timeline, and a human closes it. See
+		// `verificationVerdictAutoCloses`.
+		const target =
+			verdict === "not_fixed"
+				? "in_progress"
+				: autoCloses
+					? "done"
+					: verdict === "inconclusive"
+						? "in_review"
+						: null
+
+		// Commit the verdict, its timeline event, and the issue workflow transition in a single
+		// transaction so a transient persistence failure rolls both back and the next tick retries
+		// cleanly instead of stranding the issue in `verifying` behind a terminal verification.
+		const outcome = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
 					const updated = yield* db.run(
@@ -586,51 +619,45 @@ export const makeFixVerificationWindows = (
 							.where(guard)
 							.returning("id"),
 					)
-					if (updated.length === 0) return false
+					if (updated.length === 0) return { landed: false, transitioned: false }
 					if (Option.isSome(verdictEvent))
 						yield* db.run(PG.insertInto(ErrorIssueEvents).values(verdictEvent.value))
-					return true
+					if (Option.isNone(issue) || target === null) {
+						return { landed: true, transitioned: false }
+					}
+					const transitioned = yield* workflow
+						.applyTransitionInTx(db, row.orgId, systemActor.id, issue.value, target, {
+							payload: { viaVerification: row.id, verdict },
+							timestamp: nowMs,
+						})
+						.pipe(
+							Effect.catchTag("@maple/http/errors/ErrorIssueTransitionError", (error) =>
+								Effect.logInfo("[FixVerification] verdict could not move the issue").pipe(
+									Effect.annotateLogs({
+										issueId: row.issueId,
+										from: issue.value.workflowState,
+										to: target,
+										reason: error.message,
+									}),
+									Effect.as(false),
+								),
+							),
+						)
+					return { landed: true, transitioned }
 				}),
 			),
 		)
-		if (!landed) {
+		if (!outcome.landed) {
 			yield* lostRace
-			return
+			return false
 		}
-		if (Option.isNone(issue)) return
-
-		// `verified` on a high/critical issue deliberately transitions nothing: the
-		// verdict and its evidence are on the timeline, and a human closes it. See
-		// `verificationVerdictAutoCloses`.
-		const target =
-			verdict === "not_fixed"
-				? "in_progress"
-				: autoCloses
-					? "done"
-					: verdict === "inconclusive"
-						? "in_review"
-						: null
-		if (target === null) return
-
-		yield* workflow
-			.applyTransition(row.orgId, systemActor.id, issue.value, target, {
-				payload: { viaVerification: row.id, verdict },
-				timestamp: nowMs,
+		if (outcome.transitioned && Option.isSome(issue) && target !== null) {
+			yield* workflow.recordEventAudit(row.orgId, row.issueId, systemActor.id, "state_change", {
+				fromState: issue.value.workflowState,
+				toState: target,
 			})
-			.pipe(
-				Effect.catchTags({
-					"@maple/http/errors/ErrorIssueTransitionError": (error) =>
-						Effect.logInfo("[FixVerification] verdict could not move the issue").pipe(
-							Effect.annotateLogs({
-								issueId: row.issueId,
-								from: issue.value.workflowState,
-								to: target,
-								reason: error.message,
-							}),
-						),
-					"@maple/http/errors/ErrorIssueNotFoundError": () => Effect.void,
-				}),
-			)
+		}
+		return true
 	})
 
 	return {

@@ -384,12 +384,16 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 							index: number,
 							delivered: number,
 						): Effect.Effect<
-							{ readonly delivered: number; readonly failure: IngestSendError | null },
+							{
+								readonly delivered: number
+								readonly failure: IngestSendError | null
+								readonly leaseLost: boolean
+							},
 							IntegrationsPersistenceError
 						> =>
 							Effect.gen(function* () {
 								const chunk = chunks[index]
-								if (chunk === undefined) return { delivered, failure: null }
+								if (chunk === undefined) return { delivered, failure: null, leaseLost: false }
 								const accepted = yield* Effect.result(
 									ingest.send({
 										signal: "logs",
@@ -399,16 +403,20 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 									}),
 								)
 								if (accepted._tag === "Failure")
-									return { delivered, failure: accepted.failure }
+									return { delivered, failure: accepted.failure, leaseLost: false }
+								const nextDelivered = Num.sum(delivered, chunk.length)
 								if (index < Num.decrement(chunks.length)) {
 									const mark = acceptedWatermark(rows, Arr.lastNonEmpty(chunk))
-									yield* lease.write({
+									const stillOurs = yield* lease.write({
 										logsWatermarkAt: mark.watermarkAt,
 										logsBoundaryIds: mark.boundaryIds,
 										logsLastPolledAt: now,
 									})
+									if (!stillOurs) {
+										return { delivered: nextDelivered, failure: null, leaseLost: true }
+									}
 								}
-								return yield* sendFrom(Num.increment(index), Num.sum(delivered, chunk.length))
+								return yield* sendFrom(Num.increment(index), nextDelivered)
 							})
 						const delivery = yield* sendFrom(0, 0)
 						if (delivery.failure !== null) {
@@ -424,17 +432,25 @@ export class SupabaseLogsService extends Context.Service<SupabaseLogsService, Su
 								error: yield* recordError(delivery.failure.message),
 							}
 						}
+						if (delivery.leaseLost) {
+							return {
+								...called,
+								rows: Num.sum(called.rows, delivery.delivered),
+							}
+						}
 						const next = advanceWatermark(window, page.success.length, rows, fresh.length)
-						yield* lease.write({
+						const stillOurs = yield* lease.write({
 							logsWatermarkAt: next.watermarkAt,
 							logsBoundaryIds: next.boundaryIds,
 							logsLastPolledAt: now,
 							logsError: null,
 						})
-						return yield* step(next.watermarkAt, next.boundaryIds, {
+						const updated = {
 							...called,
 							rows: Num.sum(called.rows, fresh.length),
-						})
+						}
+						if (!stillOurs) return updated
+						return yield* step(next.watermarkAt, next.boundaryIds, updated)
 					})
 
 				const result = yield* step(

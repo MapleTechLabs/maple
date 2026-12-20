@@ -218,12 +218,12 @@ export const buildWorkItems = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>,
 				const zoneIds = [
 					...new Set(Arr.map([...group.byDataset.values()].flat(), (row) => row.zoneId)),
 				].sort()
-				// Every dataset in this group contributes its own node to the shared `zones`
-				// selection, and Cloudflare rejects the document on `zones × nodes`, not on zones
-				// alone — so the chunk has to shrink as datasets batch together.
-				const nodeCount = Arr.filter(scopeDatasets, (dataset) =>
-					group.byDataset.has(dataset.id),
-				).length
+				// Every aliased selection a dataset adds to the shared `zones` node counts as a
+				// query node, and Cloudflare rejects the document on `zones × nodes`, not on zones
+				// or datasets alone — so the chunk has to shrink by total aliases batched together.
+				const nodeCount = Arr.reduce(scopeDatasets, 0, (sum, dataset) =>
+					group.byDataset.has(dataset.id) ? Num.sum(sum, dataset.aliases.length) : sum,
+				)
 				for (const chunk of Arr.chunksOf(zoneIds, zoneChunkSizeFor(nodeCount))) {
 					const chunkSet = new Set(chunk)
 					const parts = Arr.flatMap(scopeDatasets, (dataset) => {

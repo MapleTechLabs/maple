@@ -5,6 +5,7 @@ import { OrgId, type StatusPageId } from "@maple/primitives"
 import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudflareCustomHostnames, type CloudflareCustomHostnamesApi } from "./CloudflareCustomHostnames"
+import { encodeCleanupDeleteLease } from "./cleanup-delete-lease"
 import { customDomainOwnershipRecord } from "./custom-domain-ownership"
 import { StatusPageCustomDomainsService } from "./StatusPageCustomDomainsService"
 import { StatusPagesService } from "./StatusPagesService"
@@ -339,6 +340,86 @@ describe("StatusPageCustomDomainsService", () => {
 					assert.deepStrictEqual(
 						Arr.map(yield* queuedCloudflareRemovals(testDb), (row) => row.cloudflare_hostname_id),
 						[id],
+					)
+				}),
+			)
+
+			// adopts this organization's queued Cloudflare IDs atomically inside claim, before refresh runs
+			const observed = { adoptedBeforeRefresh: false, queuedBeforeRefresh: -1 }
+			let currentDb: TestDb | null = null
+			yield* withDomains(
+				({ testDb, cloudflare, dns, domains }) =>
+					Effect.gen(function* () {
+						currentDb = testDb
+						const pageId = newPageId()
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						yield* publishOwnership(dns, pageId, "status.acme.com")
+						yield* domains.set(ORG, pageId, "status.acme.com")
+						const id = yield* onlyHostnameId(cloudflare)
+						yield* domains.remove(ORG, pageId)
+
+						const readded = yield* domains.set(ORG, pageId, "status.acme.com")
+						assert.strictEqual(readded.domain?.cloudflareHostnameId, id)
+						assert.isTrue(observed.adoptedBeforeRefresh)
+						assert.strictEqual(observed.queuedBeforeRefresh, 0)
+					}),
+				{
+					api: (api) => ({
+						...api,
+						getHostname: (hostnameId) =>
+							Effect.gen(function* () {
+								// If claim adopted inside its transaction, getHostname is called immediately
+								// with the adopted ID and the cleanup row's Cloudflare IDs are already cleared.
+								observed.adoptedBeforeRefresh = hostnameId.length > 0
+								if (currentDb !== null) {
+									observed.queuedBeforeRefresh = (yield* queuedCloudflareRemovals(
+										currentDb,
+									)).length
+								}
+								return yield* api.getHostname(hostnameId)
+							}),
+					}),
+				},
+			)
+
+			// never adopts queued Cloudflare IDs that already carry a deleting lease
+			yield* withDomains(({ testDb, cloudflare, dns, domains }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme" })
+					yield* publishOwnership(dns, pageId, "status.acme.com")
+					yield* domains.set(ORG, pageId, "status.acme.com")
+					const id = yield* onlyHostnameId(cloudflare)
+					yield* domains.remove(ORG, pageId)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`UPDATE status_page_cleanups
+							 SET cloudflare_hostname_id = $1, cloudflare_route_id = $2
+							 WHERE hostname = $3`,
+							[
+								encodeCleanupDeleteLease(id, 0),
+								encodeCleanupDeleteLease("route-in-flight", 0),
+								"status.acme.com",
+							],
+						),
+					)
+
+					// Ownership remains published so set() reaches refresh -> createHostname -> findHostname;
+					// neither direct adoption nor provider rediscovery may reuse the deletion target `id`.
+					const readded = yield* domains.set(ORG, pageId, "status.acme.com")
+					assert.notStrictEqual(readded.domain?.cloudflareHostnameId, id)
+					assert.notStrictEqual(
+						readded.domain?.cloudflareHostnameId,
+						encodeCleanupDeleteLease(id, 0),
+					)
+					assert.isNull(readded.domain?.cloudflareHostnameId)
+					assert.deepStrictEqual(
+						Arr.map(yield* queuedCloudflareRemovals(testDb), (row) => [
+							row.cloudflare_hostname_id,
+							row.cloudflare_route_id,
+						]),
+						[[encodeCleanupDeleteLease(id, 0), encodeCleanupDeleteLease("route-in-flight", 0)]],
 					)
 				}),
 			)

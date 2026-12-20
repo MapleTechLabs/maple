@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, afterEach, describe, expect, it } from "@effect/vitest"
-import { OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { OrgId, SessionId, UserId, WarehouseQueryError } from "@maple/domain/http"
+import { MapleApiV2, SessionReplayPublicId } from "@maple/domain/http/v2"
 import { QueryEngineExecuteResponse, type QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	ConfigProvider,
@@ -46,7 +46,8 @@ import {
 } from "@maple/backend/testing/warehouse-test-support"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
-import { ReplayBlobStore } from "@maple/backend/services/session-replays/ReplayBlobStore"
+import { ReplayBlobStore, replayObjectKey } from "@maple/backend/services/session-replays/ReplayBlobStore"
+import { type ObjectStore, ReplayBlobBucket } from "@maple/backend/platform/bindings"
 import {
 	HttpV2EnvironmentsLive,
 	HttpV2LogsLive,
@@ -384,6 +385,7 @@ const makeHarness = (
 	warehouseService: WarehouseQueryServiceApi = warehouseStub,
 	/** `"engine"` runs the real query engine over `warehouseService`. */
 	queryEngineService: QueryEngineServiceApi | "engine" = queryEngineStub,
+	replayBucket?: ObjectStore,
 ) => {
 	const testDb = createTestDb(createdDbs)
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
@@ -441,7 +443,13 @@ const makeHarness = (
 				HttpV2SessionReplaysLive.pipe(
 					Layer.provide(
 						Layer.effect(SessionReplayReadService, SessionReplayReadService.make).pipe(
-							Layer.provide(ReplayBlobStore.layer),
+							Layer.provide(
+								replayBucket === undefined
+									? ReplayBlobStore.layer
+									: ReplayBlobStore.layer.pipe(
+											Layer.provide(Layer.succeed(ReplayBlobBucket, replayBucket)),
+										),
+							),
 						),
 					),
 				),
@@ -1707,6 +1715,65 @@ describe("v2 replay migration parity", () => {
 			)
 			expect(transcript.status).toBe(200)
 			expect(transcript.body.data[0]).toMatchObject({ type: "custom", attributes: event.attributes })
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("paginates replay event chunks from the index before byte-budget checks and R2 hydration", async () => {
+		const gzip = async (text: string) => {
+			const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))
+			return new Uint8Array(await new Response(stream).arrayBuffer())
+		}
+		const sessionId = Schema.decodeSync(SessionId)("sess_pagination_test")
+		const publicSessionId = Schema.encodeSync(SessionReplayPublicId)(sessionId)
+		const chunkRow = (chunkSeq: number, byteSize: number) => ({
+			chunkSeq,
+			timestamp: "2026-07-15 12:00:00.000",
+			durationMs: 1_000,
+			eventCount: 1,
+			byteSize,
+			events: "",
+			isCheckpoint: chunkSeq === 0 ? 1 : 0,
+			retentionDays: 30,
+		})
+		// Three index rows for `limit=2`: page has chunks 0 + 1 (total 6_000_000 bytes, within budget),
+		// lookahead chunk 2 adds 2_000_000 bytes (would exceed 6 MB if checked before slicing).
+		const rows = [chunkRow(0, 3_000_000), chunkRow(1, 3_000_000), chunkRow(2, 2_000_000)]
+		const fetchedKeys: string[] = []
+		const chunk0Payload = '[{"type":2,"timestamp":1}]'
+		const objects = new Map<string, Uint8Array>([
+			// Chunk 1 is intentionally absent from R2; chunk 2 must never be fetched on page 1.
+			[replayObjectKey(30, ORG, sessionId, 0), await gzip(chunk0Payload)],
+			[replayObjectKey(30, ORG, sessionId, 2), await gzip('[{"type":3,"timestamp":2}]')],
+		])
+		const bucket: ObjectStore = {
+			getBytes: (key) =>
+				Effect.sync(() => {
+					fetchedKeys.push(key)
+					return Option.fromNullishOr(objects.get(key))
+				}),
+		}
+		const warehouse = makeWarehouseServiceStub({
+			compiledQueryBounded: (_tenant, compiled) =>
+				compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie),
+		})
+		const harness = makeHarness(warehouse, queryEngineStub, bucket)
+		try {
+			const key = await harness.bootstrapKey(["session_replays:read"])
+			const response = await harness.request(
+				"GET",
+				`/v2/session_replays/${publicSessionId}/events?limit=2`,
+				key.secret,
+			)
+			// Must NOT 413 from lookahead chunk 2, and missing chunk 1 must NOT erase has_more.
+			expect(response.status).toBe(200)
+			expect(response.body.has_more).toBe(true)
+			expect(response.body.next_cursor).toBeTruthy()
+			expect(response.body.data).toHaveLength(1)
+			expect(response.body.data[0]).toMatchObject({ chunk_seq: 0, events: chunk0Payload })
+			// Lookahead chunk 2 must not be hydrated.
+			expect(fetchedKeys).not.toContain(replayObjectKey(30, ORG, sessionId, 2))
 		} finally {
 			await harness.dispose()
 		}

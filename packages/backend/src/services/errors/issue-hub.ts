@@ -17,7 +17,7 @@ import {
 import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
 import { applyIssueReopen } from "./issue-reopen"
 import { SYSTEM_ALERTS_AGENT_NAME } from "@maple/domain/system-agents"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 
 /**
  * Issue-hub glue: alert incidents create/refresh `error_issues` rows
@@ -303,7 +303,7 @@ export const upsertAlertIssue: (
 		return { issueId, action, triage }
 	},
 	(effect, input) =>
-		Effect.catchCause(effect, (cause) =>
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
 			Effect.gen(function* () {
 				yield* Effect.logError("Alert issue upsert failed").pipe(
 					Effect.annotateLogs({
@@ -336,7 +336,7 @@ export const escalateAlertIssue = Effect.fn("IssueHub.escalateAlertIssue")(
 		)
 	},
 	(effect, input) =>
-		Effect.catchCause(effect, (cause) =>
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
 			Effect.logError("Alert issue escalation failed").pipe(
 				Effect.annotateLogs({
 					orgId: input.orgId,

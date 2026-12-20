@@ -407,7 +407,12 @@ export const isRetryableUpstream = (
 	if (status === null) return true // network-level failure (reset/refused) — cheap to retry
 	// Gateway/proxy codes that are typically transient. 500/501 are excluded:
 	// ClickHouse returns 500 for genuine SQL/DDL errors; 408 is our own timeout.
-	return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 529)
+	return (
+		status === 502 ||
+		status === 503 ||
+		status === 504 ||
+		Num.between({ minimum: 520, maximum: 529 })(status)
+	)
 }
 
 /**
@@ -437,7 +442,7 @@ const describeUpstream5xx = (status: number, message: string): string => {
 	// A 52x with the literal `error code: 5xx` body is Cloudflare's synthetic
 	// timeout/origin-error page: Maple's Worker fetch to ClickHouse exceeded
 	// Cloudflare's ~100s edge timeout because the endpoint didn't respond.
-	if (status >= 520 && status <= 529) {
+	if (Num.between({ minimum: 520, maximum: 529 })(status)) {
 		return (
 			`ClickHouse did not respond in time (Cloudflare ${status}). The cluster is unreachable ` +
 			`or too slow from Maple's network — check the endpoint's firewall / IP allowlist ` +
@@ -741,11 +746,11 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			const dbName = keepsStoredDatabase
 				? Str.trim(payload.database)
 				: yield* validateClickHouseDatabase(payload.database)
-			const sameEndpoint =
+			const sameDestination =
 				Option.isSome(existingRow) &&
 				existingRow.value.chUrl === url &&
-				existingRow.value.chUser === user &&
 				existingRow.value.chDatabase === dbName
+			const sameEndpoint = sameDestination && existingRow.value.chUser === user
 
 			let plainPassword = Str.trim(payload.password ?? "")
 			if (plainPassword.length === 0 && Option.isSome(existingRow)) {
@@ -793,7 +798,6 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 			const accessHeaders = resolveClickHouseAccessHeaders(
 				hasAccessCredentials ? { accessClientId, accessClientSecret: plainAccessSecret } : {},
-				env,
 				url,
 			)
 
@@ -834,8 +838,9 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				syncStatus: "connected",
 				lastSyncAt: now,
 				lastSyncError: null,
-				// Preserve schemaVersion across credential re-saves.
-				schemaVersion: Option.isSome(existingRow) ? existingRow.value.schemaVersion : null,
+				// Preserve schemaVersion across credential rotations; clear when switching cluster or database.
+				schemaVersion:
+					Option.isSome(existingRow) && sameDestination ? existingRow.value.schemaVersion : null,
 				createdAt: Option.isSome(existingRow) ? existingRow.value.createdAt : now,
 				updatedAt: now,
 				createdBy: Option.isSome(existingRow) ? existingRow.value.createdBy : userId,
@@ -867,7 +872,6 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials)
 				const accessHeaders = resolveClickHouseAccessHeaders(
 					hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
-					env,
 					row.chUrl,
 				)
 				return {

@@ -1,4 +1,4 @@
-import { Cause, Formatter, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Cause, Formatter, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 
 const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 
@@ -47,4 +47,17 @@ export const summarizeCause = (cause: Cause.Cause<unknown>): string => {
 			"; ",
 		),
 	)
+}
+
+/**
+ * Cause filter for `Effect.catchCauseFilter`: catches every failure and defect
+ * while letting interrupt-only causes propagate, narrowing the error channel to `never`.
+ */
+export const nonInterruptCause = <E>(
+	cause: Cause.Cause<E>,
+): Result.Result<Cause.Cause<E>, Cause.Cause<never>> => {
+	const fail = Cause.findFail(cause)
+	return Result.isFailure(fail) && Cause.hasInterruptsOnly(fail.failure)
+		? Result.fail(fail.failure)
+		: Result.succeed(cause)
 }

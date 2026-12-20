@@ -1129,4 +1129,99 @@ describe("ExternalDataSourceService", () => {
 			}
 		}),
 	)
+
+	it.effect("maps Postgres 23505 unique-name races on create and update to DataSourceValidationError", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const hold = yield* makeHold
+					world.holdTest = hold
+					const racing = yield* Effect.forkChild(service.create(ORG, USER, shopProd))
+					yield* Deferred.await(hold.entered)
+
+					world.holdTest = null
+					yield* service.create(ORG, USER, shopProd)
+					yield* Deferred.succeed(hold.release, undefined)
+
+					const error = yield* Fiber.join(racing).pipe(Effect.flip)
+					expect(error).toMatchObject({
+						_tag: "@maple/data-sources/Validation",
+						field: "name",
+						message: 'A data source named "shop-prod" already exists',
+					})
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const service = yield* ExternalDataSourceService
+					const first = yield* service.create(ORG, USER, { ...shopProd, name: "shop-a" })
+					const second = yield* service.create(ORG, USER, { ...shopProd, name: "shop-b" })
+					const hold = yield* makeHold
+					world.holdTest = hold
+					const racingRename = yield* Effect.forkChild(
+						service.update(ORG, USER, second.id, {
+							name: "shop-c",
+							connection: shopProd.connection,
+						}),
+					)
+					yield* Deferred.await(hold.entered)
+
+					world.holdTest = null
+					yield* service.update(ORG, USER, first.id, { name: "shop-c" })
+					yield* Deferred.succeed(hold.release, undefined)
+
+					const error = yield* Fiber.join(racingRename).pipe(Effect.flip)
+					expect(error).toMatchObject({
+						_tag: "@maple/data-sources/Validation",
+						field: "name",
+						message: 'A data source named "shop-c" already exists',
+					})
+				}).pipe(Effect.provide(makeLayer(world)))
+			}
+		}),
+	)
+
+	it.effect("clears a source cooldown when reconnecting its connection", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			const service = yield* ExternalDataSourceService
+			const created = yield* service.create(ORG, USER, {
+				name: "clerk-prod",
+				description: "Production user accounts",
+				environment: "production",
+				connection: { _tag: "clerk", secretKey: SECRET },
+			})
+			const query = () =>
+				service.query(
+					ORG,
+					"clerk-prod",
+					{ _tag: "resource", resource: "users", measure: { fn: "count" } },
+					window,
+					{ agent: false },
+					ENGINEER,
+				)
+
+			world.apiThrottled = true
+			expect(yield* query().pipe(Effect.flip)).toMatchObject({
+				_tag: "@maple/data-sources/RateLimited",
+				retryAfterSeconds: 30,
+			})
+
+			// Upstream recovered, but local cooldown still blocks queries.
+			world.apiThrottled = false
+			expect(yield* query().pipe(Effect.flip)).toMatchObject({
+				_tag: "@maple/data-sources/RateLimited",
+				limitedBy: "maple",
+			})
+
+			// Reconnecting clears the cooldown so queries succeed immediately.
+			yield* service.update(ORG, USER, created.id, {
+				connection: { _tag: "clerk", secretKey: "sk_test_reconnected_secret_1234" },
+			})
+			yield* query()
+		}).pipe(Effect.provide(makeLayer(world)))
+	})
 })

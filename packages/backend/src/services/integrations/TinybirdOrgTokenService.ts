@@ -11,6 +11,7 @@ import {
 	Redacted,
 	String as Str,
 } from "effect"
+import { effectiveRetentionHorizon } from "@maple/backend/services/warehouse/data-scope"
 import {
 	datasourcesMentionedIn,
 	listOrgScopedDatasourceNames,
@@ -121,8 +122,9 @@ export class TinybirdOrgTokenService extends Context.Service<
 			yield* Effect.annotateCurrentSpan("maple.tinybird.jwt.scopes", datasourceNames.length)
 			const nowMs = yield* Clock.currentTimeMillis
 			// Served from its own cache, and it never fails: a policy that cannot be read
-			// falls back there, so the read itself goes on.
-			const horizon = yield* retention.readHorizon(orgId)
+			// falls back there, so the read itself goes on. When a cache miss already resolved
+			// this org's horizon for its cache key, honor that pinned horizon so the token matches.
+			const horizon = yield* effectiveRetentionHorizon(orgId, retention.readHorizon)
 			// Tokens differ by use (their name), by the datasources they list, by the read horizon
 			// (a changed policy mints a new token instead of waiting out the old one) and by the rows
 			// a limited caller is kept to: an unlimited token is never the answer for a limited one.

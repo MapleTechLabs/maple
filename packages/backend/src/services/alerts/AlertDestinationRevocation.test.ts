@@ -1,20 +1,39 @@
 import { vi } from "vitest"
 import { describe, expect, it } from "@effect/vitest"
-import { OrgId, UserId } from "@maple/domain/http"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Order, Schema } from "effect"
+import {
+	AlertDestinationId,
+	EmailAlertDestinationConfig,
+	OrgId,
+	UserId,
+	WebhookAlertDestinationConfig,
+} from "@maple/domain/http"
+import {
+	Array as Arr,
+	ConfigProvider,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
+import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { openSecret, parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
 import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { emailPublicConfig, emailSecretConfig, type EmailDestinationMember } from "./AlertDestinationConfig"
 import { SecretConfigFromJson } from "./AlertDestinationHydration"
+import { AlertDestinationsService } from "./AlertDestinationsService"
 import {
 	AlertDestinationRevocation,
 	AlertDestinationRevocationError,
 	CREATOR_LEFT_REASON,
 	LAST_RECIPIENT_LEFT_REASON,
 } from "./AlertDestinationRevocation"
+import { adminGrants, makeLayer as makeAlertsLayer, makeWarehouseStub } from "./alerts-service-test-support"
 
 const freshDb = useFreshTestDb()
 
@@ -485,6 +504,129 @@ describe("AlertDestinationRevocation", () => {
 				const transaction = ["begin", "lock", "update", "commit"]
 				expect(steps).toEqual([...transaction, ...transaction])
 			}).pipe(Effect.provide(makeLayer(db)))
+		},
+	)
+
+	it.effect(
+		"updateDestination locks FOR UPDATE and retries instead of reverting concurrent revocation",
+		() => {
+			const db = freshDb()
+			const emailDestId = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000051")
+			const webhookDestId = Schema.decodeSync(AlertDestinationId)(
+				"00000000-0000-4000-8000-000000000052",
+			)
+			const nowMs = Date.parse("2026-08-11T12:00:00.000Z")
+			return Effect.gen(function* () {
+				const hook = yield* Ref.make<Effect.Effect<void>>(Effect.void)
+				const armed = yield* Ref.make(false)
+				const nowHook = Ref.getAndSet(armed, false).pipe(
+					Effect.flatMap((shouldFire) =>
+						shouldFire ? Effect.flatten(Ref.get(hook)) : Effect.void,
+					),
+					Effect.as(nowMs),
+				)
+				let uuidCounter = 0
+				const alertsLayer = makeAlertsLayer(
+					db,
+					makeWarehouseStub({ tracesAggregateRows: [] }),
+					{
+						now: nowHook,
+						makeUuid: () => {
+							uuidCounter += 1
+							return `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(uuidCounter))}`
+						},
+					},
+					undefined,
+					undefined,
+					[
+						{ userId: leaverId, email: "leaver@example.com", name: "Leaver", imageUrl: null },
+						{ userId: stayerId, email: "stayer@example.com", name: "Stayer", imageUrl: null },
+					],
+				)
+				const sharedBase = Layer.mergeAll(db.layer, EnvTestLive)
+				const combinedLayer = Layer.mergeAll(
+					alertsLayer,
+					sharedBase,
+					AlertDestinationRevocation.layer.pipe(Layer.provide(sharedBase)),
+				)
+
+				yield* Effect.gen(function* () {
+					const destinations = yield* AlertDestinationsService
+					const revocation = yield* AlertDestinationRevocation
+					const database = yield* Database
+
+					// Case 1: Email destination rename races with `stripFromEmailDestinations`.
+					const createdEmail = yield* destinations.createDestination(
+						orgId,
+						stayerId,
+						adminGrants,
+						new EmailAlertDestinationConfig({
+							type: "email",
+							name: "Oncall email",
+							enabled: true,
+							memberUserIds: [leaverId, stayerId],
+						}),
+					)
+					yield* Ref.set(
+						hook,
+						revocation
+							.stripFromEmailDestinations(orgId, leaverId)
+							.pipe(Effect.orDie, Effect.asVoid),
+					)
+					yield* Ref.set(armed, true)
+
+					const renamedEmail = yield* destinations.updateDestination(
+						orgId,
+						stayerId,
+						adminGrants,
+						createdEmail.id,
+						{ type: "email", name: "Oncall email v2" },
+					)
+					expect(renamedEmail.name).toBe("Oncall email v2")
+					const storedEmail = yield* Effect.promise(() =>
+						queryFirstRow<{ config_json: { memberUserIds: Array<string> } }>(
+							db,
+							"select config_json from alert_destinations where id = $1 and org_id = $2",
+							[createdEmail.id, orgId],
+						),
+					)
+					expect(storedEmail?.config_json.memberUserIds).toEqual([stayerId])
+
+					// Case 2: Webhook destination rename races with `disableCreatedBy`.
+					const createdWebhook = yield* destinations.createDestination(
+						orgId,
+						leaverId,
+						adminGrants,
+						new WebhookAlertDestinationConfig({
+							type: "webhook",
+							name: "Leaver webhook",
+							enabled: true,
+							url: "https://example.com/hook",
+							signingSecret: "secret-123",
+						}),
+					)
+					yield* Ref.set(
+						hook,
+						database
+							.execute((orm) => revocation.disableCreatedBy(orm, orgId, leaverId, nowMs + 10))
+							.pipe(Effect.orDie, Effect.asVoid),
+					)
+					yield* Ref.set(armed, true)
+
+					const renamedWebhook = yield* destinations.updateDestination(
+						orgId,
+						stayerId,
+						adminGrants,
+						createdWebhook.id,
+						{ type: "webhook", name: "Leaver webhook v2" },
+					)
+					expect(renamedWebhook.name).toBe("Leaver webhook v2")
+					expect(renamedWebhook.enabled).toBe(false)
+					expect(renamedWebhook.disabledReason).toBe(CREATOR_LEFT_REASON)
+					// Unused branded ids kept typed for parity with earlier fixtures.
+					expect(emailDestId).not.toBe(webhookDestId)
+				}).pipe(Effect.provide(combinedLayer))
+			})
 		},
 	)
 })
