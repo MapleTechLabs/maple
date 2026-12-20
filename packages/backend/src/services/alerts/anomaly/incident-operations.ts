@@ -20,7 +20,7 @@ import {
 	ErrorIssues,
 } from "@maple/db/tables"
 import { CH, parseWarehouseDateTime, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, DateTime, Effect, Schema, Number as Num } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Option, Schema, Number as Num } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { isMissingRequestRollup } from "@maple/backend/services/warehouse/missing-table"
@@ -439,18 +439,20 @@ export const makeIncidentOperations = (
 						? "milliseconds"
 						: "per_minute"
 			const window = reachesNow
-				? yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs, history.source)
-				: undefined
+				? yield* Effect.asSome(fetchGoldenWindow(tenant, nowMs, currentHourStartMs, history.source))
+				: Option.none()
 			// The live point fell back to entry points: plot the history on that definition too.
-			const rows =
-				window === undefined || window.source === history.source
-					? history.rows
-					: (yield* entryHistory).rows
+			const rows = Option.exists(window, (w) => w.source !== history.source)
+				? (yield* entryHistory).rows
+				: history.rows
 			// No minutely row means no traffic in the window: zero, as the detector sees it.
-			const live: GoldenHour | undefined =
-				window === undefined
-					? undefined
-					: (window.rows.get(seriesKey(row)) ?? { requestCount: 0, errorCount: 0, p95Ms: 0 })
+			const live = Option.getOrUndefined(
+				Option.map(
+					window,
+					(w): GoldenHour =>
+						w.rows.get(seriesKey(row)) ?? { requestCount: 0, errorCount: 0, p95Ms: 0 },
+				),
+			)
 			const points: ReadonlyArray<readonly [number, GoldenHour]> = [
 				...Arr.map(sealedHours(rows), (r): readonly [number, GoldenHour] => [
 					DateTime.toEpochMillis(r.hour),
