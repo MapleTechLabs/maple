@@ -105,24 +105,23 @@ describe("configKeysEnv", () => {
 })
 
 /**
- * The alert rule this pins lives in the Maple database, not in this repo, so
- * these assertions are the only thing standing between a stack change and a
- * rule that silently stops matching production.
+ * Pins the lockstep prod revision services fed into `declareSelfMonitoring`
+ * (`packages/infra/src/cloudflare/self-monitoring.ts`).
  */
 describe("the prd revision lockstep the skew alert depends on", () => {
-	it("covers exactly the services that deploy together and stamp a revision", () => {
-		// If this fails you changed which services ship in one `alchemy deploy
-		// --stage prd`. Edit the SQL of the "Prod revision skew — a Worker missed
-		// the deploy" rule (2a6e9529-5f73-4478-9fa0-432904ff15c8) to match, THEN
-		// update this list. Out of sync, the rule either pages forever on a
-		// service that no longer ships with the rest, or stops covering one
-		// that does.
+	it("covers every lockstep Worker that deploys together and stamps a revision", () => {
 		expect([...PRD_LOCKSTEP_REVISION_SERVICES]).toStrictEqual([
 			"alerting",
-			"maple-ai",
+			"audit-archive",
 			"electric-sync",
+			"maple-ai",
 			"maple-api",
+			"maple-chat-bot",
+			"maple-security-audit",
 			"maple-web",
+			"org-eraser",
+			"pollers",
+			"status",
 		])
 	})
 })

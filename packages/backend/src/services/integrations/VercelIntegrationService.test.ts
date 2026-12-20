@@ -1,11 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
 
-import { ConfigProvider, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Deferred, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId, VercelConnectRequest, VercelSettingsRequest } from "@maple/domain/http"
 import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
 import { SourceId } from "@maple/primitives"
@@ -1054,4 +1054,229 @@ describe("VercelIntegrationService", () => {
 			}
 		}),
 	)
+
+	it.effect("a failing first connect does not wipe a concurrently saved connection", () => {
+		const testDb = freshDb()
+		const fake = makeFake()
+		fake.teams = [
+			{ id: "team_1", slug: "acme", name: "Acme" },
+			{ id: "team_2", slug: "beta", name: "Beta" },
+		]
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				const team1DrainStarted = yield* Deferred.make<void>()
+				const releaseTeam1Drain = yield* Deferred.make<void>()
+				const runForked = Effect.runPromiseWith(yield* Effect.context())
+				fake.respond = (call) => {
+					if (call.method === "POST" && call.path === "/v1/drains" && call.teamId === "team_1") {
+						return runForked(
+							Deferred.succeed(team1DrainStarted, undefined).pipe(
+								Effect.andThen(Deferred.await(releaseTeam1Drain)),
+								Effect.as(vercelError(403, "Pro plan required")),
+							),
+						)
+					}
+					return undefined
+				}
+
+				const firstConnect = yield* Effect.forkChild(
+					Effect.flip(connect({ token: "vc_token_1", teamId: "team_1" })),
+					{ startImmediately: true },
+				)
+				yield* Deferred.await(team1DrainStarted)
+
+				// A second connect to team_2 commits while team_1's first connect is in flight.
+				const second = yield* connect({ token: "vc_token_2", teamId: "team_2" })
+				assert.isTrue(second.connected)
+				assert.strictEqual(second.team?.id, "team_2")
+
+				// Now team_1's first connect fails and rolls back; team_2's connection must survive.
+				yield* Deferred.succeed(releaseTeam1Drain, undefined)
+				const firstError = yield* Fiber.join(firstConnect)
+				assert.strictEqual(firstError._tag, "@maple/http/errors/IntegrationsValidationError")
+
+				const after = yield* status()
+				assert.isTrue(after.connected)
+				assert.strictEqual(after.team?.id, "team_2")
+				assert.isAbove(after.projects.length, 0)
+			}),
+		)
+	})
+
+	it.effect("a failing first connect does not wipe a concurrent same-team reconnect", () => {
+		const testDb = freshDb()
+		const fake = makeFake()
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				const firstDrainStarted = yield* Deferred.make<void>()
+				const releaseFirstDrain = yield* Deferred.make<void>()
+				const runForked = Effect.runPromiseWith(yield* Effect.context())
+				fake.respond = (call) => {
+					if (
+						call.method === "GET" &&
+						call.path === "/v1/drains" &&
+						call.authorization === "Bearer vc_token_1"
+					) {
+						return runForked(
+							Deferred.succeed(firstDrainStarted, undefined).pipe(
+								Effect.andThen(Deferred.await(releaseFirstDrain)),
+								Effect.as(vercelError(403, "Pro plan required")),
+							),
+						)
+					}
+					return undefined
+				}
+
+				const firstConnect = yield* Effect.forkChild(
+					Effect.flip(connect({ token: "vc_token_1", teamId: "team_1" })),
+					{ startImmediately: true },
+				)
+				yield* Deferred.await(firstDrainStarted)
+
+				// A second connect to the SAME team with a new token commits while the first is in flight,
+				// reusing the connection id and teamId.
+				const second = yield* connect({ token: "vc_token_2", teamId: "team_1" })
+				assert.isTrue(second.connected)
+				assert.strictEqual(second.team?.id, "team_1")
+				const secondRow = yield* Effect.promise(() =>
+					queryFirstRow<{ id: string; token_ciphertext: string }>(
+						testDb,
+						"SELECT id, token_ciphertext FROM vercel_connections WHERE org_id = $1",
+						[orgId],
+					),
+				)
+
+				// Now the first connect fails and attempts rollback; tokenCiphertext fencing preserves the reconnect.
+				yield* Deferred.succeed(releaseFirstDrain, undefined)
+				const firstError = yield* Fiber.join(firstConnect)
+				assert.strictEqual(firstError._tag, "@maple/http/errors/IntegrationsValidationError")
+
+				const after = yield* status()
+				assert.isTrue(after.connected)
+				assert.strictEqual(after.team?.id, "team_1")
+				assert.isAbove(after.projects.length, 0)
+				const afterRow = yield* Effect.promise(() =>
+					queryFirstRow<{ id: string; token_ciphertext: string }>(
+						testDb,
+						"SELECT id, token_ciphertext FROM vercel_connections WHERE org_id = $1",
+						[orgId],
+					),
+				)
+				assert.strictEqual(afterRow?.id, secondRow?.id)
+				assert.strictEqual(afterRow?.token_ciphertext, secondRow?.token_ciphertext)
+			}),
+		)
+	})
+
+	it.effect(
+		"a saveOutcomes failure after creating drains cleans them up before rolling back, or keeps the connection when removal fails",
+		() =>
+			Effect.gen(function* () {
+				const dropRejectUpdate = (testDb: TestDb) =>
+					Effect.promise(async () => {
+						await executeSql(
+							testDb,
+							"DROP TRIGGER IF EXISTS reject_vercel_update ON vercel_connections",
+						)
+						await executeSql(testDb, "DROP FUNCTION IF EXISTS reject_vercel_update()")
+					})
+				const installRejectUpdate = (testDb: TestDb) =>
+					Effect.promise(async () => {
+						await executeSql(
+							testDb,
+							`CREATE OR REPLACE FUNCTION reject_vercel_update() RETURNS trigger LANGUAGE plpgsql AS $$
+							 BEGIN RAISE EXCEPTION 'saveOutcomes rejected'; END $$`,
+						)
+						await executeSql(
+							testDb,
+							"DROP TRIGGER IF EXISTS reject_vercel_update ON vercel_connections",
+						)
+						await executeSql(
+							testDb,
+							`CREATE TRIGGER reject_vercel_update BEFORE UPDATE ON vercel_connections
+							 FOR EACH ROW EXECUTE FUNCTION reject_vercel_update()`,
+						)
+					})
+
+				{
+					// Drain cleanup succeeds -> upstream drains are removed and connection is rolled back.
+					const testDb = freshDb()
+					const fake = makeFake()
+					yield* run(
+						testDb,
+						fake,
+						Effect.gen(function* () {
+							yield* installRejectUpdate(testDb)
+							const error = yield* Effect.flip(connect())
+							assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsPersistenceError")
+							assert.strictEqual(callsTo(fake, "POST", "/v1/drains").length, 3)
+							assert.strictEqual(fake.drains.size, 0)
+							assert.isFalse((yield* status()).connected)
+						}).pipe(Effect.ensuring(dropRejectUpdate(testDb))),
+					)
+				}
+				{
+					// Drain cleanup fails -> connection row is kept so pollAllOrgs can repair the upstream drains.
+					const testDb = freshDb()
+					const fake = makeFake()
+					fake.respond = (call) =>
+						call.method === "DELETE" && Str.startsWith("/v1/drains/")(call.path)
+							? vercelError(500, "internal")
+							: undefined
+					yield* run(
+						testDb,
+						fake,
+						Effect.gen(function* () {
+							yield* installRejectUpdate(testDb)
+							const error = yield* VendorFake.elapsing(Effect.flip(connect()))
+							assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsPersistenceError")
+							assert.strictEqual(fake.drains.size, 3)
+							assert.isTrue((yield* status()).connected)
+
+							// Once the DB recovers, pollAllOrgs adopts the existing drains cleanly.
+							yield* dropRejectUpdate(testDb)
+							fake.respond = () => undefined
+							yield* poll()
+							const repaired = yield* status()
+							assert.strictEqual(repaired.drains.logs?.id, "drn_1")
+							assert.strictEqual(repaired.drains.traces?.id, "drn_2")
+							assert.strictEqual(repaired.drains.aiGateway?.id, "drn_3")
+						}).pipe(Effect.ensuring(dropRejectUpdate(testDb))),
+					)
+				}
+			}),
+	)
+
+	it.effect("reconnecting clears a stale holdUntil so polling resumes immediately", () => {
+		const testDb = freshDb()
+		const fake = makeFake()
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				yield* connect()
+				fake.respond = (call) =>
+					call.path === "/v7/deployments" ? vercelError(429, "Too many requests") : undefined
+				assert.strictEqual((yield* poll()).skipped, "rate_limited")
+				fake.respond = () => undefined
+				assert.strictEqual((yield* poll()).skipped, "held")
+
+				// Reconnecting clears holdUntil so the connection is pollable immediately.
+				yield* connect({ token: "vc_token_fresh" })
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ hold_until: Date | null }>(
+						testDb,
+						"SELECT hold_until FROM vercel_connections WHERE org_id = $1",
+						[orgId],
+					),
+				)
+				assert.isNull(row!.hold_until)
+				assert.isNull((yield* poll()).skipped)
+			}),
+		)
+	})
 })

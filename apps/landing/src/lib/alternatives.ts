@@ -76,7 +76,7 @@ const pricingSource = (slug: string): Source[] => {
 const checkedNow = (label: string, url: string): Source => ({ label, url, checked: PRICES_CHECKED })
 
 /** Maple's own prices and retention, held to the same citation rule as everyone else's. */
-const MAPLE_SOURCE = checkedNow("Maple pricing and retention", "https://maple.dev/pricing")
+const MAPLE_SOURCE = checkedNow("Maple pricing and retention", "https://maple.dev/pricing/")
 
 const dash0: AlternativesPage = {
 	slug: "dash0",
@@ -391,7 +391,7 @@ const datadog: AlternativesPage = {
 		{
 			team: "Small or mid-size team moving to OpenTelemetry",
 			pick: "Maple",
-			why: "One per-GB plan with no host or seat fee, covering traces, logs, metrics, uptime checks, on-call and session replay; browser sessions are the one extra meter.",
+			why: "You pay for telemetry volume and retention, with no host or seat fee. Browser sessions and product events have separate allowances.",
 		},
 		{
 			team: "Must self-host, and needs alerting and dashboards there",
@@ -435,7 +435,7 @@ const datadog: AlternativesPage = {
 			summary:
 				"Maple ingests OpenTelemetry directly, so the OpenTelemetry Collector and SDKs take the place of the Datadog Agent and tracing libraries. Telemetry pricing depends on volume and retention. At the same usage, a hundred containers on one host cost the same as one process on a hundred hosts, at equal volume. Traces, logs, metrics, errors grouped into issues, uptime checks, on-call schedules, SLOs and session replay share one plan. Browser sessions are metered separately, with 5,000 a month included and $0.002 each after that.",
 			pros: [
-				"No per-host or per-seat fee; browser sessions are the one extra meter",
+				"No per-host or per-seat fee",
 				"Source on GitHub; self-hosts as one container",
 				"Session replay linked to the backend trace behind each click",
 				"A hosted MCP server, and investigations that write up what broke when an alert fires",
@@ -1394,15 +1394,15 @@ const OPENOBSERVE_SELF_HOST_SOURCES = [
 	),
 ]
 
-const MAPLE_SELF_HOST_SOURCE = checkedNow("Maple self-hosting docs", "https://maple.dev/docs/self-hosting")
+const MAPLE_SELF_HOST_SOURCE = checkedNow("Maple self-hosting docs", "https://maple.dev/docs/self-hosting/")
 
 /** Maple's own feature pages, for the features these two roundups weigh against the vendor. */
 const MAPLE_FEATURE_SOURCES = [
-	checkedNow("Maple alerts, on-call schedules and escalation", "https://maple.dev/features/alerts"),
-	checkedNow("Maple uptime monitoring", "https://maple.dev/features/uptime-monitoring"),
-	checkedNow("Maple browser sessions (replay)", "https://maple.dev/features/browser-sessions"),
-	checkedNow("Maple metrics, dashboards and PromQL", "https://maple.dev/features/metrics-dashboards"),
-	checkedNow("Maple MCP server", "https://maple.dev/features/ai-mcp-integration"),
+	checkedNow("Maple alerts, on-call schedules and escalation", "https://maple.dev/features/alerts/"),
+	checkedNow("Maple uptime monitoring", "https://maple.dev/features/uptime-monitoring/"),
+	checkedNow("Maple browser sessions (replay)", "https://maple.dev/features/browser-sessions/"),
+	checkedNow("Maple metrics, dashboards and PromQL", "https://maple.dev/features/metrics-dashboards/"),
+	checkedNow("Maple MCP server", "https://maple.dev/features/ai-mcp-integration/"),
 ]
 
 const UPTRACE_ALERTING_SOURCE = checkedNow(

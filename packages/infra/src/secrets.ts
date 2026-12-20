@@ -21,7 +21,7 @@ export class MaplePgUrl extends Secret<MaplePgUrl>()("MAPLE_PG_URL", {
 // ingest gets only the append token its deploy reads with this one (`maple_ingest_append`).
 export class TinybirdToken extends Secret<TinybirdToken>()("TINYBIRD_TOKEN", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "deploy"],
 	derivedFor: ["ingest"],
 }) {}
 
@@ -175,11 +175,11 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 	sharesProdValueWith: ["dev", "preview"],
 }) {}
 
-// Uploads the dashboard's source maps into Maple's own org at deploy (`source_maps:write` only). Prd
-// alone: dev and preview builds upload nothing.
+// Uploads web and Worker source maps into Maple's own org at deploy (`source_maps:write` only).
+// Prd alone: dev and preview builds upload nothing.
 export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPLE_SOURCEMAPS_API_KEY", {
 	issuer: "maple",
-	consumers: ["web"],
+	consumers: ["deploy"],
 	environments: PRD_ONLY,
 }) {}
 
@@ -187,7 +187,15 @@ export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPL
 // at deploy time, like the source maps key; dev and preview deploys record nothing.
 export class MapleDeploymentsApiKey extends Secret<MapleDeploymentsApiKey>()("MAPLE_DEPLOYMENTS_API_KEY", {
 	issuer: "maple",
-	consumers: ["web"],
+	consumers: ["deploy"],
+	environments: PRD_ONLY,
+}) {}
+
+// Reconciles Maple's own prod alert rules and uptime monitors via `@maple-dev/alchemy`
+// (`alerts:write`, `uptime_monitors:write`, `source_maps:write`). Optional; prd only.
+export class MapleOpsApiKey extends Secret<MapleOpsApiKey>()("MAPLE_OPS_API_KEY", {
+	issuer: "maple",
+	consumers: ["deploy"],
 	environments: PRD_ONLY,
 }) {}
 

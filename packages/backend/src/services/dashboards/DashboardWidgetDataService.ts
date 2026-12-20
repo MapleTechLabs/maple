@@ -59,7 +59,6 @@ import { makeExecuteRawSql } from "@maple/query-engine/runtime"
 import type { WarehouseExecutionError } from "@maple/query-engine/execution"
 import type { RawSqlValidationError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { dataSourceRawSql } from "@maple/widgets/dashboard"
 import { Number as Num, Context, Effect, Layer, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -68,9 +67,10 @@ import type { RouteEndpointContext } from "./route-endpoint-plans"
 import { resolveShareVariables } from "./share-variables"
 import { resolveShareWindow } from "./share-window"
 import {
+	readPathFamilies,
 	sourceReadFamilies,
 	type TelemetryReadFamily,
-	widgetReadFamilies,
+	type WidgetReadPath,
 	widgetReadPath,
 } from "./widget-read-families"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -168,12 +168,11 @@ const requestDataSource = (document: DashboardDocument, request: WidgetDataReque
 			request.source === "sparkline" ? widget.display?.sparkline?.dataSource : widget.dataSource,
 	})
 
-/** The families a request reads that the caller may not, empty when it may read them all. */
+/** The families a read path requires that the caller may not read, empty when it may read them all. */
 const unreadableFamilies = (
-	dataSource: ReturnType<typeof requestDataSource>,
+	path: WidgetReadPath,
 	canRead: (family: TelemetryReadFamily) => boolean,
-): ReadonlyArray<TelemetryReadFamily> =>
-	Arr.filter(widgetReadFamilies(dataSource), (family) => !canRead(family))
+): ReadonlyArray<TelemetryReadFamily> => Arr.filter(readPathFamilies(path), (family) => !canRead(family))
 
 const scopeNotAllowedMessage = (missing: ReadonlyArray<TelemetryReadFamily>) =>
 	`This widget requires the ${Arr.join(
@@ -659,13 +658,14 @@ export class DashboardWidgetDataService extends Context.Service<
 						return Effect.succeed(failed(request.widgetId, "not_found", WIDGET_NOT_ON_DASHBOARD))
 					}
 					const dataSource = requestDataSource(document, request)
-					const missing = unreadableFamilies(dataSource, input.canRead)
+					const path = widgetReadPath(dataSource)
+					const missing = unreadableFamilies(path, input.canRead)
 					if (missing.length > 0) {
 						return Effect.succeed(
 							failed(request.widgetId, "unsupported", scopeNotAllowedMessage(missing)),
 						)
 					}
-					if (!input.canRunRawSql && dataSourceRawSql(dataSource) !== null) {
+					if (!input.canRunRawSql && path._tag === "RawSql") {
 						return Effect.succeed(
 							failed(request.widgetId, "unsupported", Policy.denialFor("query:sql").message),
 						)

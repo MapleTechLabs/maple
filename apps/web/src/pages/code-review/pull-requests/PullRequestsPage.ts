@@ -230,7 +230,6 @@ export const pullRequestsImpl: Impl = {
 			h,
 			{
 				active: "pull-requests",
-				search,
 				notice: context.aiCardGate === null ? undefined : AiCardNotice(h, context.aiCardGate),
 				toolbar: filters.actions,
 				filters: [

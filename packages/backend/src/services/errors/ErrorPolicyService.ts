@@ -343,7 +343,6 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 		"ErrorPolicyService.upsertEscalationPolicy",
 	)(function* (orgId, userId, request) {
 		yield* Effect.annotateCurrentSpan({ orgId })
-		const existing = yield* loadEscalationPolicyRow(orgId)
 		const timestamp = yield* Clock.currentTimeMillis
 
 		if (request.rules !== undefined) {
@@ -357,53 +356,77 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 					details: [duplicate.value.severity],
 				})
 			}
-
-			// Reject destination IDs that don't belong to this org at write time.
-			// Dispatch re-filters by org anyway (no cross-org leak), but a typo'd
-			// or foreign ID would otherwise only surface much later as a silently
-			// "skipped" escalation with reason no_enabled_destinations.
-			const referencedIds = Arr.dedupe(Arr.flatMap(request.rules, (rule) => rule.destinationIds))
-			const [firstReferenced, ...restReferenced] = referencedIds
-			if (firstReferenced !== undefined) {
-				const ownedRows = yield* dbExecute((db) =>
-					db.run(
-						PG.from(AlertDestinations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(firstReferenced, ...restReferenced)]),
-					),
-				)
-				const owned = HashSet.fromIterable(Arr.map(ownedRows, (row) => row.id))
-				const unknown = Arr.filter(referencedIds, (id) => !HashSet.has(owned, id))
-				if (unknown.length > 0) {
-					return yield* new ErrorValidationError({
-						message: "Escalation policy references unknown destinations",
-						details: unknown,
-					})
-				}
-			}
 		}
 
-		const merged: IssueEscalationPolicyRow = {
-			orgId,
-			enabled: request.enabled !== undefined ? request.enabled : (existing?.enabled ?? false),
-			rulesJson: request.rules !== undefined ? request.rules : (existing?.rulesJson ?? []),
-			updatedAt: timestamp,
-			updatedBy: userId,
-		}
+		// One transaction under the per-org lock destination deletes also take: a concurrent
+		// write cannot drop this one's fields, and a validated destination cannot vanish mid-write.
+		const merged = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					yield* db.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}))`)
 
-		yield* dbExecute((db) =>
-			db.run(
-				PG.insertInto(IssueEscalationPolicies)
-					.values(merged)
-					.onConflictDoUpdate({
-						target: ["orgId"],
-						set: {
-							enabled: merged.enabled,
-							rulesJson: merged.rulesJson,
-							updatedAt: merged.updatedAt,
-							updatedBy: merged.updatedBy,
-						},
-					}),
+					if (request.rules !== undefined) {
+						// Reject destination IDs that don't belong to this org at write time.
+						// Dispatch re-filters by org anyway (no cross-org leak), but a typo'd
+						// or foreign ID would otherwise only surface much later as a silently
+						// "skipped" escalation with reason no_enabled_destinations.
+						const referencedIds = Arr.dedupe(
+							Arr.flatMap(request.rules, (rule) => rule.destinationIds),
+						)
+						const [firstReferenced, ...restReferenced] = referencedIds
+						if (firstReferenced !== undefined) {
+							const ownedRows = yield* db.run(
+								PG.from(AlertDestinations)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.in_(firstReferenced, ...restReferenced),
+									]),
+							)
+							const owned = HashSet.fromIterable(Arr.map(ownedRows, (row) => row.id))
+							const unknown = Arr.filter(referencedIds, (id) => !HashSet.has(owned, id))
+							if (unknown.length > 0) {
+								return yield* new ErrorValidationError({
+									message: "Escalation policy references unknown destinations",
+									details: unknown,
+								})
+							}
+						}
+					}
+
+					const existingRows = yield* db.run(
+						PG.from(IssueEscalationPolicies)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					)
+					const existing = existingRows[0] ?? null
+
+					const next: IssueEscalationPolicyRow = {
+						orgId,
+						enabled:
+							request.enabled !== undefined ? request.enabled : (existing?.enabled ?? false),
+						rulesJson: request.rules !== undefined ? request.rules : (existing?.rulesJson ?? []),
+						updatedAt: timestamp,
+						updatedBy: userId,
+					}
+
+					yield* db.run(
+						PG.insertInto(IssueEscalationPolicies)
+							.values(next)
+							.onConflictDoUpdate({
+								target: ["orgId"],
+								set: {
+									enabled: next.enabled,
+									rulesJson: next.rulesJson,
+									updatedAt: next.updatedAt,
+									updatedBy: next.updatedBy,
+								},
+							}),
+					)
+
+					return next
+				}),
 			),
 		)
 

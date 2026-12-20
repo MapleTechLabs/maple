@@ -54,6 +54,7 @@ import { reconcileAwsCostSources } from "../cost/aws-cost-sources"
 import { AwsApiError, checkRole } from "./aws/api"
 import { type AwsOidcSigner, makeAwsOidcSigner } from "./aws/oidc"
 import { renderAwsCleanupScript, renderAwsSetup } from "./aws/setup"
+import { clearAwsSecurity } from "../cloud-security/CloudSecurityStore"
 import { awsEventsKey, awsEventsPath, mintAwsEventsKeySalt } from "../cloud-security/events-key"
 
 export interface AwsConnection {
@@ -535,6 +536,14 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				const [row] = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							const [current] = yield* db.run(
+								PG.from(AwsConnections)
+									.select(($) => ({ modules: $.modules }))
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(connectionId)])
+									.limit(1)
+									.forUpdate(),
+							)
+							if (current === undefined) return []
 							const rows = yield* db.run(
 								PG.update(AwsConnections)
 									.set({ ...changes, updatedAt })
@@ -543,6 +552,20 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 							)
 							// Cost turned on or off shows on the Cost page at once, not at the next sync tick.
 							if (modules !== undefined) yield* reconcileAwsCostSources(db, updatedAt, orgId)
+							// Security switched off: clear its findings and feed states in the same
+							// transaction under the connection row lock, keeping CloudTrail while audit stays on.
+							if (
+								modules !== undefined &&
+								Arr.contains(current.modules, "security") &&
+								!Arr.contains(modules, "security")
+							) {
+								yield* clearAwsSecurity(
+									db,
+									orgId,
+									connectionId,
+									Arr.contains(modules, "audit"),
+								)
+							}
 							return rows
 						}),
 					),

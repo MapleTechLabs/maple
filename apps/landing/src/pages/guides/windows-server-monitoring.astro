@@ -240,7 +240,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/windows-server-monitoring`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 

@@ -3,9 +3,18 @@ import * as RemovalPolicy from "alchemy/RemovalPolicy"
 import { ConfigError } from "effect/Config"
 import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
-import { ecsSecrets } from "@maple/infra/aws"
-import { resolveDeploymentEnvironment, type MapleStackContext } from "@maple/infra/cloudflare"
-import { commitShaEnv, optionalPlain, requiredPlain } from "@maple/infra/env"
+import {
+	denyInsecureTransportStatement,
+	ecsSecrets,
+	resolveAwsRegion,
+	S3_PUBLIC_ACCESS_BLOCK,
+} from "@maple/infra/aws"
+import {
+	resolveDeploymentEnvironment,
+	resolveWorkerName,
+	type MapleStackContext,
+} from "@maple/infra/cloudflare"
+import { optionalPlain, requiredPlain } from "@maple/infra/env"
 
 const invalid = (message: string) =>
 	Effect.fail(new ConfigError(new SourceError({ message, cause: message })))
@@ -24,15 +33,17 @@ export const createShadowWorker = (
 		if (phase !== "bootstrap" && phase !== "run") return yield* invalid("Invalid shadow phase")
 		const account = yield* requiredPlain("AWS_ACCOUNT_ID")
 		if (!/^\d{12}$/.test(account)) return yield* invalid("Invalid shadow AWS account")
-		const tags = { Service: "maple-smart-alerts", Region: "us" }
+		const name = (base: string) => resolveWorkerName(base, stage, region)
+		const awsRegion = resolveAwsRegion(region)
+		const tags = { Service: "maple-smart-alerts", Region: region }
 		const registry = yield* AWS.ECR.Repository("shadow-images", {
-			repositoryName: "maple-smart-alerts",
+			repositoryName: name("smart-alerts"),
 			imageTagMutability: "IMMUTABLE",
 			scanOnPush: true,
 			tags,
 		}).pipe(RemovalPolicy.retain())
 		yield* AWS.IAM.Role("shadow-publish", {
-			roleName: "maple-shadow-publish",
+			roleName: name("shadow-publish"),
 			tags,
 			assumeRolePolicyDocument: {
 				Version: "2012-10-17",
@@ -78,20 +89,15 @@ export const createShadowWorker = (
 		if (phase === "bootstrap") return
 		const digest = yield* requiredPlain("MAPLE_SHADOW_DIGEST")
 		if (!token) return yield* invalid("Missing shadow service identity")
-		const key = yield* ecsSecrets("maple-shadow", tags)("shadow-internal-token", token)
+		const key = yield* ecsSecrets("shadow", name("shadow"), tags)("shadow-internal-token", token)
 		if (!/^sha256:[a-f0-9]{64}$/.test(digest)) {
 			return yield* invalid("Invalid shadow image digest")
 		}
-		const bucketName = `maple-shadow-us-${account}`
+		const bucketName = `maple-shadow-${region}-${account}`
 		const arn = `arn:aws:s3:::${bucketName}`
 		const bucket = yield* AWS.S3.Bucket("shadow-state", {
 			bucketName,
-			publicAccessBlock: {
-				blockPublicAcls: true,
-				blockPublicPolicy: true,
-				ignorePublicAcls: true,
-				restrictPublicBuckets: true,
-			},
+			publicAccessBlock: S3_PUBLIC_ACCESS_BLOCK,
 			encryption: { sseAlgorithm: "AES256" },
 			lifecycleRules: [
 				{
@@ -101,20 +107,11 @@ export const createShadowWorker = (
 					Expiration: { Days: 8 },
 				},
 			],
-			policy: [
-				{
-					Sid: "DenyInsecureTransport",
-					Effect: "Deny",
-					Principal: "*",
-					Action: ["s3:*"],
-					Resource: [arn, `${arn}/*`],
-					Condition: { Bool: { "aws:SecureTransport": "false" } },
-				},
-			],
+			policy: [denyInsecureTransportStatement(arn)],
 			tags,
 		}).pipe(RemovalPolicy.retain())
 		const access = yield* AWS.IAM.Policy("shadow-access", {
-			policyName: "maple-shadow-state",
+			policyName: name("shadow-state"),
 			policyDocument: {
 				Version: "2012-10-17",
 				Statement: [
@@ -130,16 +127,16 @@ export const createShadowWorker = (
 			tags,
 		})
 		const sg = yield* AWS.EC2.SecurityGroup("shadow-task-sg", {
-			groupName: "maple-shadow-task",
+			groupName: name("shadow-task"),
 			description: "Maple shadow scoring - outbound only",
 			ingress: [],
 			vpcId: network.vpcId,
 		})
-		const cluster = yield* AWS.ECS.Cluster("shadow-cluster", { clusterName: "maple-shadow", tags })
+		const cluster = yield* AWS.ECS.Cluster("shadow-cluster", { clusterName: name("shadow"), tags })
 		yield* AWS.ECS.Service("shadow-worker", {
 			cluster,
-			serviceName: "maple-shadow",
-			image: `${account}.dkr.ecr.us-east-1.amazonaws.com/maple-smart-alerts@${digest}`,
+			serviceName: name("shadow"),
+			image: `${account}.dkr.ecr.${awsRegion}.amazonaws.com/${name("smart-alerts")}@${digest}`,
 			mirror: false,
 			runtimePlatform: { cpuArchitecture: "X86_64", operatingSystemFamily: "LINUX" },
 			command: ["--managed", "--environment", "production"],
@@ -155,7 +152,10 @@ export const createShadowWorker = (
 			env: {
 				MAPLE_ENVIRONMENT: resolveDeploymentEnvironment(stage),
 				OTEL_RESOURCE_ATTRIBUTES: `maple.region=${region},cloud.provider=aws`,
-				...(yield* commitShaEnv()),
+				// Stamp the pinned image digest (or explicit SHADOW_COMMIT_SHA) instead of the
+				// repo-wide commit SHA so unrelated merges do not restart this singleton.
+				...(yield* optionalPlain("SHADOW_COMMIT_SHA")),
+				MAPLE_SHADOW_DIGEST: digest,
 				CHECKPOINT_BUCKET: bucket.bucketName,
 				OPENBLAS_NUM_THREADS: "1",
 			},

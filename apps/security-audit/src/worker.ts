@@ -6,6 +6,7 @@
 import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { isolateContext } from "@maple/infra/worker-http"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
@@ -38,7 +39,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("security-audit", stack),
 		workersDev: false,
-		build: { output: { strictExecutionOrder: false } },
+		build: mapleWorkerBuild({ strictExecutionOrder: false }),
 		// A security-audit Workflow step is one agent run that parses up to 20 minutes of streamed
 		// model output; the paid-plan ceiling keeps it inside one step's CPU budget. One Workflow
 		// invocation runs many agents, and the default 10,000 outbound requests cut a run short.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DashboardDocument, IsoDateTimeString, OrgId } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
 import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
@@ -222,6 +223,36 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 
 		expect(results).toEqual([
 			{ widgetId: "w-sql", ok: false, reason: "unsupported", message: ALL_SCOPES_MESSAGE },
+		])
+		expect(rawSql).toHaveLength(0)
+		await runtime.dispose()
+	})
+
+	it.each([
+		["route-shaped", { kind: "route", endpoint: "raw_sql_chart", params: { sql: RAW_SQL } }],
+		["explicit", { kind: "raw_sql", sql: RAW_SQL }],
+	])("refuses %s raw SQL when canRunRawSql is false without running it", async (_label, dataSource) => {
+		const { runtime, rawSql } = makeHarness(timeseries)
+
+		const { results } = await runtime.runPromise(
+			DashboardWidgetDataService.use((service) =>
+				service.resolveBatch(ORG, document([widget("w-sql", dataSource)]), {
+					requests: [{ widgetId: "w-sql", source: "primary" }],
+					window: BATCH_WINDOW,
+					variableValues: {},
+					canRead: () => true,
+					canRunRawSql: false,
+				}),
+			),
+		)
+
+		expect(results).toEqual([
+			{
+				widgetId: "w-sql",
+				ok: false,
+				reason: "unsupported",
+				message: Policy.denialFor("query:sql").message,
+			},
 		])
 		expect(rawSql).toHaveLength(0)
 		await runtime.dispose()

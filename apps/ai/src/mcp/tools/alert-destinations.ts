@@ -6,7 +6,7 @@
  * token) and those stay in Alerts > Destinations, so no secret passes through a model. A stored
  * credential is kept by an update here and never read back.
  */
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Option, Schema, Array as Arr } from "effect"
 import {
 	type AlertDestinationDocument,
 	AlertDestinationUpdateRequest,
@@ -16,7 +16,10 @@ import {
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import type { AlertDestinationRow } from "@maple/domain/mcp-outputs"
 import { UserId } from "@maple/primitives"
+import { Env } from "@maple/backend/platform/Env"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
+import { ChatConnectorRegistry } from "@maple/backend/services/integrations/chat-outbound"
+import { LinearOAuthClientSecret } from "@maple/infra/secrets"
 import { McpInvalidInputError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
@@ -350,6 +353,45 @@ export function registerAlertDestinationTools(server: McpToolRegistrar) {
 						message: `"${current.name}" is an email destination, which this tool cannot send to. Send its test from Alerts > Destinations.`,
 						capability: "email_delivery",
 					})
+				}
+				// Guard destinations whose outbound secrets are not bound to this deployment (e.g.
+				// maple-ai) before calling `testDestination` so `last_test_error` is never corrupted.
+				if (current.type === "linear") {
+					const env = yield* Effect.serviceOption(Env)
+					const linearSecret = yield* Effect.serviceOption(LinearOAuthClientSecret)
+					const linearConfigured =
+						Option.isSome(env) &&
+						Option.isSome(env.value.LINEAR_OAUTH_CLIENT_ID) &&
+						Option.isSome(Option.flatten(linearSecret))
+					if (!linearConfigured) {
+						return yield* new McpUnavailableError({
+							message: `"${current.name}" is a Linear destination, which this tool cannot test from this deployment. Send its test from Alerts > Destinations.`,
+							capability: "linear_delivery",
+						})
+					}
+				}
+				if (current.type === "chat" && current.chatConnector !== undefined) {
+					const connectors = yield* ChatConnectorRegistry
+					const connector = Arr.findFirst(
+						connectors,
+						(candidate) => candidate.id === current.chatConnector,
+					)
+					if (Option.isSome(connector) && connector.value.outbound.requiredConfig.length > 0) {
+						const env = yield* Effect.serviceOption(Env)
+						const outboundConfig = Option.isSome(env)
+							? env.value.CHAT_CONNECTOR_OUTBOUND_CONFIG
+							: new Map<string, string>()
+						const missing = Arr.filter(
+							connector.value.outbound.requiredConfig,
+							(key) => !outboundConfig.has(key.name),
+						)
+						if (missing.length > 0) {
+							return yield* new McpUnavailableError({
+								message: `"${current.name}" delivers through ${connector.value.manifest.name}, which this tool cannot test from this deployment. Send its test from Alerts > Destinations.`,
+								capability: "chat_delivery",
+							})
+						}
+					}
 				}
 				yield* Effect.annotateCurrentSpan({
 					orgId: tenant.orgId,

@@ -17,7 +17,12 @@ import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSess
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { ENROLL_LOOKBACK_MS, SESSION_IDLE_MS, SessionCheckScoresService } from "./SessionCheckScoresService"
+import {
+	ENROLL_LOOKBACK_MS,
+	SESSION_IDLE_MS,
+	SESSIONS_PER_TICK,
+	SessionCheckScoresService,
+} from "./SessionCheckScoresService"
 
 const freshDb = useFreshTestDb()
 
@@ -128,13 +133,28 @@ const warehouse = (
 	statements: Array<{ readonly context: string; readonly sql: string }>,
 	spansFail: boolean,
 	crowded: boolean,
+	tiedCount = 0,
 ) => {
 	// Full pages of sessions the cursor already passed: scored, but listed again by the lookback.
 	const old = Arr.makeBy(100, (index) => `wrun_old_${index}`)
 	const oldEnd = NOW - 2 * 3_600_000 + 5_000
+	const tiedEnd = NOW - 30 * minute
+	const tied = Arr.makeBy(tiedCount, (index) => `wrun_tied_${index}`)
 	const rowsFor = (context: string, sql: string): ReadonlyArray<Record<string, unknown>> => {
 		reads.push(context)
 		statements.push({ context, sql })
+		if (tiedCount > 0 && (context === "aiSessionsRank" || context === "aiSessionsPage")) {
+			const offsetMatch = /OFFSET\s+(\d+)/i.exec(sql)
+			const offset = offsetMatch === null ? 0 : Number(offsetMatch[1])
+			const pageIds = tied.slice(offset, offset + 100)
+			return context === "aiSessionsRank"
+				? Arr.map(pageIds, (sessionId) => ({
+						sessionId,
+						agentStart: at(tiedEnd - 5_000),
+						agentEnd: at(tiedEnd),
+					}))
+				: Arr.map(pageIds, (sessionId) => listRow(sessionId, tiedEnd))
+		}
 		if (crowded && context === "aiSessionsRank")
 			return Arr.map(old, (sessionId) => ({
 				sessionId,
@@ -231,6 +251,7 @@ const makeWorld = (
 		readonly ingestStatus?: number
 		readonly spansFail?: boolean
 		readonly crowded?: boolean
+		readonly tiedCount?: number
 	} = {},
 ) => {
 	const testDb = freshDb()
@@ -256,7 +277,13 @@ const makeWorld = (
 				Layer.provide(
 					Layer.succeed(
 						WarehouseQueryService,
-						warehouse(reads, statements, opts.spansFail ?? false, opts.crowded ?? false),
+						warehouse(
+							reads,
+							statements,
+							opts.spansFail ?? false,
+							opts.crowded ?? false,
+							opts.tiedCount ?? 0,
+						),
 					),
 				),
 			),
@@ -335,6 +362,54 @@ describe("SessionCheckScoresService", () => {
 			const [row] = yield* runRow
 			assert.strictEqual(row?.cursorAt, NOW - SESSION_IDLE_MS)
 			assert.ok(Str.includes("402")(row?.lastError ?? ""))
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("advances past a millisecond tie group larger than SESSIONS_PER_TICK without stalling", () => {
+		const world = makeWorld({ tiedCount: SESSIONS_PER_TICK + 5 })
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const scores = yield* SessionCheckScoresService
+			yield* scores.enroll(ORG)
+			const tiedEnd = NOW - 30 * minute
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AiEvaluationRuns)
+						.set({ cursorAt: tiedEnd - 1 })
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+
+			yield* scores.runTick()
+
+			const [row] = yield* runRow
+			assert.strictEqual(row?.cursorAt, tiedEnd)
+			assert.ok(Str.includes("shared the same millisecond")(row?.lastError ?? ""))
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("keeps cursorAt monotonic when an older overlapping tick finishes after a newer one", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const scores = yield* SessionCheckScoresService
+			yield* scores.enroll(ORG)
+			const newerCursor = NOW - SESSION_IDLE_MS + 5 * minute
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AiEvaluationRuns)
+						.set({ cursorAt: newerCursor })
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+
+			// Simulate a slower overlapping tick that had read an older cursor before the newer tick committed.
+			yield* scores.scoreOrg(ORG, NOW - ENROLL_LOOKBACK_MS)
+
+			const [row] = yield* runRow
+			assert.strictEqual(row?.cursorAt, newerCursor)
 		}).pipe(Effect.provide(world.layer))
 	})
 })

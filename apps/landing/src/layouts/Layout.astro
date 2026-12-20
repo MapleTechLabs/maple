@@ -183,13 +183,15 @@ const absoluteImage = image.startsWith("http")
             (function() {
                 if (/^\/(ja|ko)(\/|$)/.test(window.location.pathname)) return;
                 if (sessionStorage.getItem('locale-redirected')) return;
-                var supported = ['ja', 'ko'];
+                // Only visit real translations. English-only fallbacks redirect straight back here.
                 var langs = navigator.languages || [navigator.language];
                 for (var i = 0; i < langs.length; i++) {
                     var lang = langs[i].split('-')[0].toLowerCase();
-                    if (supported.indexOf(lang) !== -1) {
+                    if (lang !== 'ja' && lang !== 'ko') continue;
+                    var translation = document.querySelector('link[rel="alternate"][hreflang="' + lang + '"]');
+                    if (translation) {
                         sessionStorage.setItem('locale-redirected', '1');
-                        window.location.replace('/' + lang + window.location.pathname + window.location.search + window.location.hash);
+                        window.location.replace(new URL(translation.href).pathname + window.location.search + window.location.hash);
                         return;
                     }
                 }

@@ -123,9 +123,9 @@ const omitRouter = (
 const isInitializeMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && message.tag === "initialize"
 
-const isDiscoverMessage = (message: FromClientEncoded): boolean =>
+/** How a 2026-07-28+ client opens: no `initialize`, a stateless `server/discover`. */
+const isDiscoverMessage = (message: FromClientEncoded): message is RequestEncoded =>
 	message._tag === "Request" && message.tag === "server/discover"
-
 const isToolMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && Str.startsWith("tools/")(message.tag)
 
@@ -315,6 +315,23 @@ const validateStatelessRequest = (
 			? meta[PROTOCOL_VERSION_META_KEY]
 			: undefined
 	const hasClaim = meta !== undefined && PROTOCOL_VERSION_META_KEY in meta
+	// A future-revision `server/discover` probe (with or without `Mcp-Method` / `clientCapabilities`)
+	// steps down only on a plain JSON-RPC `-32022` naming the revisions we speak (no `_tag`).
+	if (
+		isDiscoverMessage(message) &&
+		metaVersion !== undefined &&
+		(statelessVersion === undefined || metaVersion !== statelessVersion)
+	) {
+		return jsonRpcError(
+			id,
+			MCP_UNSUPPORTED_PROTOCOL_VERSION,
+			`Unsupported protocol version '${metaVersion}'; supported versions: ${Arr.join(supportedVersions, ", ")}`,
+			{
+				status: 400,
+				data: { supported: supportedVersions, requested: metaVersion },
+			},
+		)
+	}
 	if (!isCancellation && (meta === undefined || metaVersion === undefined)) {
 		return jsonRpcError(id, JSONRPC_INVALID_PARAMS, "Required request metadata is missing", {
 			status: 400,
@@ -328,14 +345,6 @@ const validateStatelessRequest = (
 			{ status: 400 },
 		)
 	}
-	if (!isCancellation && (meta === undefined || !Predicate.isObject(meta[CLIENT_CAPABILITIES_META_KEY]))) {
-		return jsonRpcError(
-			id,
-			JSONRPC_INVALID_PARAMS,
-			`${CLIENT_CAPABILITIES_META_KEY} request metadata is required`,
-			{ status: 400 },
-		)
-	}
 	if (statelessVersion === undefined || protocolVersion !== statelessVersion) {
 		return jsonRpcError(
 			id,
@@ -345,6 +354,14 @@ const validateStatelessRequest = (
 				status: 400,
 				data: { supported: supportedVersions, requested: protocolVersion },
 			},
+		)
+	}
+	if (!isCancellation && (meta === undefined || !Predicate.isObject(meta[CLIENT_CAPABILITIES_META_KEY]))) {
+		return jsonRpcError(
+			id,
+			JSONRPC_INVALID_PARAMS,
+			`${CLIENT_CAPABILITIES_META_KEY} request metadata is required`,
+			{ status: 400 },
 		)
 	}
 	if (request.headers["mcp-method"] !== message.tag) {
@@ -566,9 +583,22 @@ export const layerStatelessMcpHttp = (options: {
 					const protocolHeader = request.headers["mcp-protocol-version"]
 					const isStatelessRequest =
 						Arr.some(messages, hasMetaProtocolVersion) ||
-						(statelessProtocol !== undefined &&
-							protocolHeader === statelessProtocol.protocolVersion) ||
-						request.headers["mcp-method"] !== undefined
+						request.headers["mcp-method"] !== undefined ||
+						Arr.some(messages, isDiscoverMessage)
+
+					const statefulVersion =
+						protocolHeader !== undefined && statefulVersions.has(protocolHeader)
+							? protocolHeader
+							: options.defaultStatefulProtocol.protocolVersion
+					// A legacy client may keep sending a non-stateful header (e.g. `2026-07-28`) on
+					// `initialize` and follow-up calls without `Mcp-Method` or `_meta`; rewrite the
+					// forwarded header so the stateful adapter's version check matches the synthetic
+					// handshake.
+					const effectiveRequestHeaders = isStatelessRequest
+						? requestHeaders
+						: Arr.map(requestHeaders, ([name, value]): [string, string] =>
+								name === "mcp-protocol-version" ? [name, statefulVersion] : [name, value],
+							)
 
 					if (messages.length > 1 && (isStatelessRequest || !acceptsBatches)) {
 						return isStatelessRequest
@@ -654,10 +684,6 @@ export const layerStatelessMcpHttp = (options: {
 					// handshake when the POST does not carry `initialize`. Stateless `2026-07-28`
 					// carries its profile inline in `params._meta` and never initializes.
 					if (!isStatelessRequest && !Arr.some(messages, isInitializeMessage)) {
-						const statefulVersion =
-							protocolHeader !== undefined && statefulVersions.has(protocolHeader)
-								? protocolHeader
-								: options.defaultStatefulProtocol.protocolVersion
 						const initializeJson = yield* encodeJson(
 							syntheticInitialize(statefulVersion),
 							// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
@@ -676,8 +702,10 @@ export const layerStatelessMcpHttp = (options: {
 								if (message._tag === "Request") {
 									requestIds.push(RequestId(message.id))
 									;(
-										message as RequestEncoded & { headers: typeof requestHeaders }
-									).headers = requestHeaders.concat(message.headers)
+										message as RequestEncoded & {
+											headers: typeof effectiveRequestHeaders
+										}
+									).headers = effectiveRequestHeaders.concat(message.headers)
 								}
 								return write(message)
 							}),

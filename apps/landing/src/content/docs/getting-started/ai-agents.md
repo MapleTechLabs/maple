@@ -12,7 +12,7 @@ There are three ways agents fit in:
 
 - **Query and operate Maple** through the MCP server. This page covers it.
 - **Instrument your code** with the `maple-onboard` and `maple-audit` skills. See [Instrument with a coding agent](#instrument-with-a-coding-agent).
-- **Monitor your own AI agents** in [Agent Sessions](/docs/agent-sessions/overview).
+- **Monitor your own AI agents**. [Inspect model and tool calls](/features/agent-sessions) or [set up Agent Sessions](/docs/agent-sessions/overview).
 
 ## Connect your agent
 

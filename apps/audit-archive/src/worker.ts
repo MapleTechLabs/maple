@@ -13,6 +13,7 @@ import {
 } from "@maple/infra/cloudflare"
 import { selfObservabilityEnv } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -41,6 +42,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("audit-archive", stack),
 		env,
+		build: mapleWorkerBuild(),
 		workersDev: false,
 	}
 })

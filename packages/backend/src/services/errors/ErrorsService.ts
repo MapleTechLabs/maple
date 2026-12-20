@@ -10,6 +10,8 @@ import {
 	type OrgId,
 	type WorkflowState,
 	CLOSED_WORKFLOW_STATES,
+	MACHINE_OWNED_WORKFLOW_STATES,
+	WORKFLOW_TRANSITIONS,
 	canReachInReview,
 	ErrorIssuePullRequestInvalidError,
 	fixProposalRoute,
@@ -18,7 +20,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Number as Num, Clock, Context, Effect, Layer } from "effect"
+import { Array as Arr, Number as Num, Clock, Context, Effect, Layer } from "effect"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
@@ -197,6 +199,27 @@ const make: Effect.Effect<
 				}
 			}
 
+			// Validate transition legality before taking a lease so illegal moves (e.g.
+			// `cancelled`/`wontfix` → `in_progress`) never acquire a lease or write a `claim` event.
+			if (
+				current.workflowState !== toState &&
+				!WORKFLOW_TRANSITIONS[current.workflowState].includes(toState)
+			) {
+				const offered = Arr.filter(
+					WORKFLOW_TRANSITIONS[current.workflowState],
+					(target) => !MACHINE_OWNED_WORKFLOW_STATES.has(target),
+				)
+				return yield* new ErrorIssueTransitionError({
+					message:
+						offered.length === 0
+							? `Cannot move an issue out of '${current.workflowState}'.`
+							: `Cannot move an issue from '${current.workflowState}' to '${toState}'. From '${current.workflowState}' it can go to: ${Arr.join(offered, ", ")}.`,
+					issueId,
+					fromState: current.workflowState,
+					toState,
+				})
+			}
+
 			// Moving an issue to `in_progress` IS claiming it, so take the lease.
 			// This is the path the agents in the internal org actually used — walk
 			// `triage → in_progress` by hand, then `→ in_review` — and it left every
@@ -310,7 +333,7 @@ const make: Effect.Effect<
 			})
 
 			const current = yield* requireIssue(orgId, issueId)
-			if (CLOSED_WORKFLOW_STATES.has(current.workflowState)) {
+			if (CLOSED_WORKFLOW_STATES.has(current.workflowState) || current.workflowState === "wontfix") {
 				return yield* new ErrorIssueTransitionError({
 					message: `Cannot claim an issue in state '${current.workflowState}'`,
 					issueId,

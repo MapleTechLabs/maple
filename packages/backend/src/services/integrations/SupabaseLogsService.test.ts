@@ -16,7 +16,13 @@ import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { OrgId, UserId } from "@maple/domain/http"
 import { SourceId, SupabaseProjectRef } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
 import {
@@ -107,13 +113,21 @@ const makeWorld = () => {
 	const bodies: Array<typeof IngestBody.Type> = []
 	const authorizations: Array<string | null> = []
 	/** `failRequest` answers that request (1-based, counted across ticks) with a 503, once. */
-	const ingest = { status: 200, bodies, authorizations, requests: 0, failRequest: 0 }
+	const ingest = {
+		status: 200,
+		bodies,
+		authorizations,
+		requests: 0,
+		failRequest: 0,
+		onRequest: undefined as (() => Promise<void> | void) | undefined,
+	}
 	const api = VendorFake.make({
 		routes: [
 			{
-				respond: (request) => {
+				respond: async (request) => {
 					if (request.url.host !== "ingest.example.com") return undefined
 					ingest.requests += 1
+					await ingest.onRequest?.()
 					if (ingest.requests === ingest.failRequest) return VendorFake.text("unavailable", 503)
 					if (ingest.status >= 300) return VendorFake.text("unavailable", ingest.status)
 					ingest.bodies.push(decodeIngestBody(request.body))
@@ -304,5 +318,88 @@ describe("SupabaseLogsService", () => {
 				}),
 			)
 		},
+	)
+
+	it.effect("stops iterating immediately when lease.write returns false (lease lost mid-poll)", () =>
+		Effect.gen(function* () {
+			{
+				// Case 1: lease lost between ingest chunks within a single page.
+				const testDb = createTestDb(trackedDbs)
+				const world = makeWorld()
+				// 300 rows splits into 2 ingest chunks (INGEST_CHUNK = 250) on page 1.
+				const windowStart = NOW - 130 * minute
+				world.supabase.state.logs = Array.from({ length: 300 }, (_, index) =>
+					row(`chunk_log_${Str.padStart(4, "0")(String(index))}`, windowStart + (index + 1) * 100),
+				)
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connectWithLogs(world)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								"UPDATE supabase_projects SET logs_watermark_at = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+								[windowStart, REF_A],
+							),
+						)
+						world.ingest.onRequest = async () => {
+							if (world.ingest.requests === 1) {
+								await executeSql(
+									testDb,
+									"UPDATE supabase_projects SET logs_lease_until = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+									[NOW + 30 * minute, REF_A],
+								)
+							}
+						}
+
+						const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
+						// Stopped immediately after chunk 1's failed lease.write: no chunk 2, no page 2.
+						assert.strictEqual(world.ingest.requests, 1)
+						assert.strictEqual(logsCalls(world).length, 1)
+						assert.strictEqual(summary.rows, 250)
+					}),
+				)
+			}
+			{
+				// Case 2: lease lost at page completion before stepping to the next window.
+				const testDb = createTestDb(trackedDbs)
+				const world = makeWorld()
+				const windowStart = NOW - 130 * minute
+				world.supabase.state.logs = [
+					row("page1_log", windowStart + minute),
+					row("page2_log", NOW - 10 * minute),
+				]
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connectWithLogs(world)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								"UPDATE supabase_projects SET logs_watermark_at = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+								[windowStart, REF_A],
+							),
+						)
+						world.ingest.onRequest = async () => {
+							if (world.ingest.requests === 1) {
+								await executeSql(
+									testDb,
+									"UPDATE supabase_projects SET logs_lease_until = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+									[NOW + 30 * minute, REF_A],
+								)
+							}
+						}
+
+						const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
+						// Stopped after page 1's failed lease.write: page 2 is never queried.
+						assert.strictEqual(world.ingest.requests, 1)
+						assert.strictEqual(logsCalls(world).length, 1)
+						assert.strictEqual(summary.rows, 1)
+					}),
+				)
+			}
+		}),
 	)
 })

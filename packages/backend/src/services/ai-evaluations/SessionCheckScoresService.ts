@@ -1,3 +1,4 @@
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	buildSessionChecks,
@@ -237,12 +238,40 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 				// A list cut before the cursor means the lookback alone overflowed it: holding the cursor
 				// would list the same rows forever, so the tick moves on and says what it skipped.
 				const overflowed = listCutMs <= cursorMs
+				const batchNextRow = Arr.get(finished, SESSIONS_PER_TICK)
+				const batchNextEndMs = Option.map(batchNextRow, (row) => parseWarehouseDateTime(row.endTime))
+				const batchCutMs = Option.match(batchNextEndMs, {
+					onNone: () => upperMs,
+					onSome: (endMs) => Num.decrement(endMs),
+				})
+				const firstBatchEndMs = Option.map(Arr.head(batch), (row) =>
+					parseWarehouseDateTime(row.endTime),
+				)
+				// More than `SESSIONS_PER_TICK` sessions sharing one millisecond cannot be split by a
+				// millisecond cursor: holding `nextCursorMs` at `T - 1` would re-score the same slice
+				// forever, so advance past `T` and record that the overflow was skipped.
+				const batchTieOverflow =
+					Option.isSome(batchNextEndMs) &&
+					(batchCutMs <= cursorMs ||
+						(Option.isSome(firstBatchEndMs) && firstBatchEndMs.value === batchNextEndMs.value))
+				const effectiveBatchCutMs =
+					batchTieOverflow && Option.isSome(batchNextEndMs) ? batchNextEndMs.value : batchCutMs
+				if (batchTieOverflow) {
+					yield* Effect.logWarning(
+						"[SessionCheckScores] advancing cursor past millisecond tie overflow",
+					).pipe(
+						Effect.annotateLogs({
+							orgId,
+							cursorMs,
+							nextCursorMs: effectiveBatchCutMs,
+							finished: finished.length,
+							limit: SESSIONS_PER_TICK,
+						}),
+					)
+				}
 				const nextCursorMs = Num.ReducerMin.combineAll([
 					upperMs,
-					Option.match(Arr.get(finished, SESSIONS_PER_TICK), {
-						onNone: () => upperMs,
-						onSome: (row) => Num.decrement(parseWarehouseDateTime(row.endTime)),
-					}),
+					effectiveBatchCutMs,
 					overflowed ? upperMs : listCutMs,
 				])
 				const ingestKey = (yield* ingestKeys.getOrCreate(orgId, SYSTEM_USER_ID)).publicKey
@@ -271,26 +300,55 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 					"maple.evals.sessions_capped": capped,
 					"maple.evals.list_complete": listed.complete,
 					"maple.evals.list_overflowed": overflowed,
+					"maple.evals.batch_tie_overflow": batchTieOverflow,
 				})
 				const firstFailure = Option.flatMap(Arr.head(failed), (outcome) =>
 					outcome._tag === "Failure" ? Option.some(outcome.failure) : Option.none(),
 				)
 				// A failed send keeps the cursor, so the next tick tries the window again.
+				// Serialize cursor writes per org and advance monotonically so an overlapping
+				// slower tick can never regress `cursorAt` backwards or overwrite a newer tick's state.
 				yield* dbExecute((db) =>
-					db.run(
-						PG.update(AiEvaluationRuns)
-							.set({
-								...(retryable.length === 0 ? { cursorAt: nextCursorMs } : undefined),
-								lastRunAt: nowMs,
-								lastError: Option.match(firstFailure, {
-									onNone: () =>
-										overflowed
-											? `More than ${LIST_MAX_ROWS} sessions in the window; the rest were not scored.`
-											: null,
-									onSome: (error) => error.message,
-								}),
-							})
-							.where(($) => [$.orgId.eq(orgId), $.scorer.eq(SCORER)]),
+					db.transaction(
+						Effect.gen(function* () {
+							yield* db.execute(
+								Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext('ai_eval_session_checks'))`,
+							)
+							const [current] = yield* db.run(
+								PG.from(AiEvaluationRuns)
+									.select("cursorAt", "lastRunAt")
+									.where(($) => [$.orgId.eq(orgId), $.scorer.eq(SCORER)])
+									.limit(1),
+							)
+							if (current === undefined) return
+							const staleTick =
+								current.cursorAt > storedCursorMs &&
+								(retryable.length > 0 || nextCursorMs <= current.cursorAt)
+							if (staleTick) return
+							yield* db.run(
+								PG.update(AiEvaluationRuns)
+									.set({
+										cursorAt:
+											retryable.length === 0
+												? Num.ReducerMax.combine(current.cursorAt, nextCursorMs)
+												: current.cursorAt,
+										lastRunAt:
+											current.lastRunAt === null
+												? nowMs
+												: Num.ReducerMax.combine(current.lastRunAt, nowMs),
+										lastError: Option.match(firstFailure, {
+											onNone: () =>
+												overflowed
+													? `More than ${LIST_MAX_ROWS} sessions in the window; the rest were not scored.`
+													: batchTieOverflow
+														? `More than ${SESSIONS_PER_TICK} sessions shared the same millisecond; the rest were not scored.`
+														: null,
+											onSome: (error) => error.message,
+										}),
+									})
+									.where(($) => [$.orgId.eq(orgId), $.scorer.eq(SCORER)]),
+							)
+						}),
 					),
 				)
 				return {

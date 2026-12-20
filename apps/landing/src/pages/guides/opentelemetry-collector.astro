@@ -389,7 +389,7 @@ const faqs = [
     <section id="maple" class="scroll-mt-24">
         <h2>Send it to Maple</h2>
         <p>
-            Maple ingests OTLP directly, so the config above works unchanged: set <code>OTLP_ENDPOINT=https://ingest.maple.dev</code> and <code>OTLP_API_KEY</code> to the private ingest key from <strong>Settings → Ingestion</strong>. For gRPC, use the <code>otlp_grpc</code> exporter with <code>endpoint: ingest.maple.dev:443</code>; the port is 443, not 4317. The <a href="/docs/reference/ingest">ingest reference</a> lists the limits and status codes, and <a href="/opentelemetry">OpenTelemetry with Maple</a> covers the SDK side.
+            Maple ingests OTLP directly, so the config above works unchanged: set <code>OTLP_ENDPOINT=https://ingest.maple.dev</code> and <code>OTLP_API_KEY</code> to the private ingest key from <strong>Settings → Ingestion</strong>. For gRPC, use the <code>otlp_grpc</code> exporter with <code>endpoint: ingest.maple.dev:443</code>; the port is 443, not 4317. The <a href="/docs/reference/ingest">ingest reference</a> lists the limits and status codes, and <a href="/opentelemetry">OpenTelemetry with Maple</a> covers the SDK side. Once your first batch arrives, <a href="/features">explore Maple’s telemetry views</a> to see how a trace connects to logs and metrics.
         </p>
         <div class="guide-maple">
             <p class="guide-kicker">Next step</p>

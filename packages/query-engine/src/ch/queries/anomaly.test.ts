@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
+	anomalyEntrySignalsQuery,
+	anomalyEntrySignalsWindowQuery,
+	anomalyEntrySignalTimeseriesQuery,
 	anomalyErrorSpikeBaselineQuery,
 	anomalyErrorSpikeCurrentQuery,
 	anomalyErrorSpikeTimeseriesQuery,
@@ -18,15 +21,23 @@ const baseParams = {
 	endTime: "2024-01-08 00:00:00",
 }
 
+// Requests only: a root Client span (a browser tab, a CLI's exports) or a root
+// Internal span (background work) must not set a service's traffic baseline.
+// Tested per operation on its sums, so the answer does not depend on which parts have merged.
+const SERVER_OPERATIONS = (table: string) =>
+	`HAVING sum(${table}.ServerSpanCount) * 2 > sum(${table}.ClassifiedSpanCount)`
+
 describe("anomalyTraceSignalsQuery", () => {
-	it("reads the hourly entry-point rollup on the requested hours of day", () => {
+	it("reads Server and Consumer operations from the hourly rollup on the requested hours of day", () => {
 		const q = anomalyTraceSignalsQuery({ hoursOfDay: [12, 13, 14, 15] })
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("FROM service_overview_hourly")
-		expect(sql).toContain("toHour(service_overview_hourly.Hour) IN (12, 13, 14, 15)")
-		expect(sql).toContain("quantilesTDigestMerge(0.5, 0.95, 0.99)(DurationQuantiles), 2)")
+		expect(sql).toContain("FROM service_operations_hourly")
+		expect(sql).toContain(SERVER_OPERATIONS("service_operations_hourly"))
+		expect(sql).toContain("toHour(service_operations_hourly.Hour) IN (12, 13, 14, 15)")
+		expect(sql).toContain("quantilesTDigestMerge(0.5, 0.95)(durationState), 2)")
 		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("GROUP BY serviceName, deploymentEnv, hour")
+		expect(sql).toContain("GROUP BY serviceName, deploymentEnv, hour, spanName")
+		expect(sql).toMatch(/\) AS operations\s+GROUP BY serviceName, deploymentEnv, hour\s/)
 		expect(sql).toContain("LIMIT 25000")
 	})
 })
@@ -34,11 +45,24 @@ describe("anomalyTraceSignalsQuery", () => {
 describe("anomalyTraceSignalsWindowQuery", () => {
 	it("reads the minutely twin over a half-open window, one row per series", () => {
 		const { sql } = compileUnsafe(anomalyTraceSignalsWindowQuery(), baseParams)
-		expect(sql).toContain("FROM service_overview_minutely")
+		expect(sql).toContain("FROM service_operations_minutely")
+		expect(sql).toContain(SERVER_OPERATIONS("service_operations_minutely"))
 		expect(sql).toMatch(/Minute >= .*2024-01-01 00:00:00/)
 		expect(sql).toMatch(/Minute < .*2024-01-08 00:00:00/)
 		expect(sql).toContain("GROUP BY serviceName, deploymentEnv")
 		expect(sql).toContain("OrgId = 'org_1'")
+	})
+})
+
+describe("anomalyEntrySignalsQuery", () => {
+	it("reads the entry-point rollups for a cluster without the operations rollups", () => {
+		const hourly = compileUnsafe(anomalyEntrySignalsQuery({ hoursOfDay: [12] }), baseParams).sql
+		expect(hourly).toContain("FROM service_overview_hourly")
+		expect(hourly).toContain("toHour(service_overview_hourly.Hour) IN (12)")
+		expect(hourly).toContain("quantilesTDigestMerge(0.5, 0.95, 0.99)(DurationQuantiles), 2)")
+		const minutely = compileUnsafe(anomalyEntrySignalsWindowQuery(), baseParams).sql
+		expect(minutely).toContain("FROM service_overview_minutely")
+		expect(minutely).toMatch(/Minute < .*2024-01-08 00:00:00/)
 	})
 })
 
@@ -98,7 +122,8 @@ describe("anomalyTraceSignalTimeseriesQuery", () => {
 		const q = anomalyTraceSignalTimeseriesQuery()
 		const { sql } = compileUnsafe(q, seriesParams)
 		// The rollup the detector reads, so the chart plots the series it judged.
-		expect(sql).toContain("FROM service_overview_hourly")
+		expect(sql).toContain("FROM service_operations_hourly")
+		expect(sql).toContain(SERVER_OPERATIONS("service_operations_hourly"))
 		expect(sql).toContain("ServiceName = 'checkout'")
 		expect(sql).toContain("DeploymentEnv = 'prod'")
 		expect(sql).toContain("OrgId = 'org_1'")
@@ -107,6 +132,15 @@ describe("anomalyTraceSignalTimeseriesQuery", () => {
 		expect(sql).toContain("GROUP BY hour")
 		expect(sql).toContain("ORDER BY hour ASC")
 		expect(sql).toContain("LIMIT 200")
+	})
+})
+
+describe("anomalyEntrySignalTimeseriesQuery", () => {
+	it("charts the entry-point series the fallback detector judged", () => {
+		const { sql } = compileUnsafe(anomalyEntrySignalTimeseriesQuery(), seriesParams)
+		expect(sql).toContain("FROM service_overview_hourly")
+		expect(sql).toContain("ServiceName = 'checkout'")
+		expect(sql).toContain("GROUP BY hour")
 	})
 })
 

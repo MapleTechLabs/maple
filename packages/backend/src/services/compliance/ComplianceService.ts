@@ -40,13 +40,25 @@ import {
 	OrgSsoConnections,
 	SecurityAuditFindings,
 	SecurityAuditTargets,
+	VcsInstallations,
+	VcsRepositories,
 } from "@maple/db/tables"
 import { type RuntimeProduct, runtimePosture, runtimeProductOf } from "@maple/domain/runtime-posture"
 import { catchAllServices } from "@maple/backend/services/security/findings/rows"
 import type { OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
 import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
@@ -90,6 +102,17 @@ interface SourceRead {
 }
 
 const EMPTY: SourceRead = { findings: [], failures: [], passedChecks: [], coverage: [] }
+
+const DEFAULT_CODE_FINDING_TITLE = "Security audit finding"
+
+const decodeFindingTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
+
+/** Leniently reads a stored finding record's title so legacy JSONB shapes never fail the code source. */
+const findingTitleOf = (record: unknown): string =>
+	Option.match(decodeFindingTitle(record), {
+		onNone: () => DEFAULT_CODE_FINDING_TITLE,
+		onSome: ({ title }) => (Str.trim(title).length > 0 ? title : DEFAULT_CODE_FINDING_TITLE),
+	})
 
 /** A count per severity, for a source whose rules match every type. */
 const countOf = (
@@ -258,13 +281,33 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 
 			const readDependencies = (orgId: OrgId) =>
 				Effect.gen(function* () {
+					const activeRepos = yield* database.execute((db) =>
+						db.run(
+							PG.from(VcsRepositories)
+								.innerJoin(VcsInstallations, "installation", (repo, installation) =>
+									PG.and(
+										repo.installationId.eq(installation.id),
+										installation.orgId.eq(orgId),
+										installation.status.eq("active"),
+									),
+								)
+								.select(($) => ({ id: $.id }))
+								.where(($) => [$.orgId.eq(orgId), $.status.eq("active")]),
+						),
+					)
+					const activeRepoIds = Arr.map(activeRepos, (row) => row.id)
+					if (!Arr.isReadonlyArrayNonEmpty(activeRepoIds)) return EMPTY
 					const [counts, rows, scanned] = yield* Effect.all(
 						[
 							database.execute((db) =>
 								db.run(
 									PG.from(DependencyFindings)
 										.select(($) => ({ severity: $.severity, count: PG.count() }))
-										.where(($) => [$.orgId.eq(orgId), $.status.eq("open")])
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.status.eq("open"),
+											PG.inList($.repositoryId, activeRepoIds),
+										])
 										.groupBy("severity"),
 								),
 							),
@@ -279,7 +322,11 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 											summary: $.summary,
 											severity: $.severity,
 										}))
-										.where(($) => [$.orgId.eq(orgId), $.status.eq("open")])
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.status.eq("open"),
+											PG.inList($.repositoryId, activeRepoIds),
+										])
 										.orderBy(($) => [[$.updatedAt, "desc"]])
 										.limit(SOURCE_ROWS_LIMIT),
 								),
@@ -289,7 +336,11 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 									db.run(
 										PG.from(DependencyScans)
 											.select(($) => ({ id: $.id }))
-											.where(($) => [$.orgId.eq(orgId), $.status.eq("completed")])
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.status.eq("completed"),
+												PG.inList($.repositoryId, activeRepoIds),
+											])
 											.limit(1),
 									),
 								),
@@ -425,7 +476,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 											id: $.id,
 											targetId: $.targetId,
 											fingerprint: $.fingerprint,
-											record: $.record,
+											record: PG.undecoded($.record),
 											overallSeverity: $.overallSeverity,
 											estimatedSeverity: $.estimatedSeverity,
 										}))
@@ -465,7 +516,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 								id: row.id,
 								targetId: row.targetId,
 								fingerprint: row.fingerprint,
-								title: row.record.title,
+								title: findingTitleOf(row.record),
 								severity: row.overallSeverity ?? row.estimatedSeverity,
 							}),
 						),

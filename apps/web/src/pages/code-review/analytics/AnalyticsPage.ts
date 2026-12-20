@@ -265,19 +265,15 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 			onReload: Msg.ClickedReload(),
 		})
 		return h.div.class("contents").children(
-			CodeReviewLayout(
-				h,
-				{ active: "analytics", search, toolbar: filters.actions, filters: filters.filters },
-				[
-					// `contents`: the card and the content stay the page's own items, spaced by its gap.
-					h.div
-						.class("contents")
-						.children(
-							Opportunity(h, model, queries, context.aiCardGate),
-							Content(h, model, search, queries, context.timeZone),
-						),
-				],
-			),
+			CodeReviewLayout(h, { active: "analytics", toolbar: filters.actions, filters: filters.filters }, [
+				// `contents`: the card and the content stay the page's own items, spaced by its gap.
+				h.div
+					.class("contents")
+					.children(
+						Opportunity(h, model, queries, context.aiCardGate),
+						Content(h, model, search, queries, context.timeZone),
+					),
+			]),
 		)
 	},
 }

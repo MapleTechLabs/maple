@@ -12,6 +12,7 @@ import {
 	isSensitivePath,
 	type PullRequestEventJob,
 	type PullRequestApprovalOutcome,
+	type PullRequestHead,
 	type PullRequestReviewPublication,
 	type PullRequestReviewThread,
 	type VcsSyncJob,
@@ -34,7 +35,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviewMergeSteps, PrReviews } from "@maple/db/tables"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Effect, Layer, Option, Schema, Array as Arr, String as Str, Stream } from "effect"
+import { Clock, Effect, Layer, Option, Schema, Array as Arr, String as Str, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -159,6 +160,8 @@ const layerFor = (
 		readonly permission?: string
 		/** Present: each request to hide earlier comments is recorded as `<number>:<keep marker>`. */
 		readonly hidden?: Array<string>
+		/** Present: returned by `fetchPullRequestHead` when hydrating deferred reviews. */
+		readonly prHead?: PullRequestHead
 	} = {},
 ) => {
 	// Only the one write is reached; every read dies so a test that strays says so loudly.
@@ -215,7 +218,8 @@ const layerFor = (
 				return 0
 			}),
 		fetchChangesSince: () => Effect.succeed({ paths: ["b.ts", "c.ts"], rewritten: false }),
-		fetchPullRequestHead: unused,
+		fetchPullRequestHead: () =>
+			options.prHead !== undefined ? Effect.succeed(options.prHead) : unused(),
 		postPullRequestReply: (_installation, _repo, input) =>
 			options.replies === undefined
 				? Effect.die("not used by the review service")
@@ -2126,6 +2130,25 @@ it("buildPublication", () => {
 		assert.isTrue(Str.startsWith("😀")(astral))
 		assert.isAtMost(new TextEncoder().encode(astral).byteLength, 65_535)
 	}
+	{
+		// truncation keeps complete lines so a byte boundary cannot split an unread-path code span
+		// between hostile image markdown and its closing backtick
+		const hostileEntry = "- `![x](https://evil.example/pixel.png)`"
+		const paddingLine = Str.repeat(100)("a")
+		const prefixLines = Arr.makeBy(642, () => paddingLine)
+		const fillerLine = Str.repeat(68)("b")
+		const raw = `${Arr.join(prefixLines, "\n")}\n${fillerLine}\n${hostileEntry}\n${Str.repeat(200)("z")}`
+		// Verify the byte budget falls inside the hostile entry before its closing backtick.
+		const beforeHostile = `${Arr.join(prefixLines, "\n")}\n${fillerLine}\n`
+		const beforeHostileBytes = new TextEncoder().encode(beforeHostile).byteLength
+		assert.isAbove(beforeHostileBytes, 64_900)
+		assert.isBelow(beforeHostileBytes, 64_933)
+		assert.isAbove(new TextEncoder().encode(`${beforeHostile}${hostileEntry}`).byteLength, 64_933)
+		assert.isAbove(new TextEncoder().encode(raw).byteLength, 65_000)
+		const clamped = clampSummary(raw)
+		assert.isFalse(Str.includes("![x](https://evil.example/pixel.png)")(clamped))
+		assert.include(clamped, "cut at GitHub's limit")
+	}
 })
 
 describe("buildReviewKickoff", () => {
@@ -3182,4 +3205,206 @@ describe("PrReviewService before-merge steps across pushes", () => {
 			assert.include(replies[0], "`BILLING_TOKEN`")
 		}).pipe(Effect.provide(layerFor(testDb, { prFiles: [secretFile("BILLING_TOKEN")], replies })))
 	})
+})
+
+describe("PrReviewService deferred hydration, post-merge dedup, and dailyLimit", () => {
+	it.effect("hydrates redacted deferred PR body from the provider on wakeup", () => {
+		const testDb = freshDb()
+		const begun: Array<Begun> = []
+		const queued: Array<{ readonly job: VcsSyncJob; readonly delaySeconds: number | undefined }> = []
+		const prHead: PullRequestHead = {
+			number: 1,
+			title: "Hydrated PR title",
+			url: "https://github.com/acme/shop/pull/1",
+			body: "Fixes checkout race condition when retrying payment.",
+			authorLogin: "alice",
+			state: "open",
+			draft: false,
+			headSha: Schema.decodeSync(GitCommitSha)(Str.repeat(40)("a")),
+			baseSha: Schema.decodeSync(GitCommitSha)(Str.repeat(40)("b")),
+			headRef: "feat/pay",
+			baseRef: "main",
+			headRepoFullName: "acme/shop",
+		}
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const push = job({
+				action: "synchronize",
+				headSha: prHead.headSha,
+				title: "Original title",
+				body: "Original body",
+				authorLogin: "alice",
+			})
+			const deferred = yield* reviews.onPullRequestEvent(orgId, push)
+			assert.strictEqual(deferred.outcome, "deferred")
+
+			// Simulate ApiClusterWake redaction: title/body/authorLogin stripped to null.
+			const started = yield* reviews.onPullRequestEvent(orgId, {
+				...push,
+				title: null,
+				body: null,
+				authorLogin: null,
+				deferredReview: true,
+			})
+			assert.strictEqual(started.outcome, "started")
+			assert.lengthOf(begun, 1)
+			assert.include(at(begun, 0).text, "Fixes checkout race condition when retrying payment.")
+			assert.include(at(begun, 0).text, "Original title")
+		}).pipe(Effect.provide(layerFor(testDb, { begun, queued, prHead })))
+	})
+
+	it.effect(
+		"never schedules duplicate post-merge evaluations across multiple completed reviews of one PR",
+		() => {
+			const testDb = freshDb()
+			return Effect.gen(function* () {
+				yield* seed(true)
+				const reviews = yield* PrReviewService
+				const sha1 = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("1"))
+				const sha2 = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("2"))
+
+				const first = yield* reviews.onPullRequestEvent(orgId, job({ headSha: sha1 }))
+				yield* reviews.submitReview(
+					orgId,
+					first.reviewId!,
+					new SubmitPrReviewRequest({ report: report([]) }),
+				)
+
+				const second = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ action: "synchronize", headSha: sha2 }),
+				)
+				assert.strictEqual(second.outcome, "started")
+
+				const merged = job({
+					action: "closed",
+					merged: true,
+					mergeCommitSha: "ccc",
+					mergedAtMs: 1_000,
+				})
+				// Merge lands while the second review is still running: schedules post-merge on the first review.
+				yield* Effect.all(
+					[reviews.onPullRequestEvent(orgId, merged), reviews.onPullRequestEvent(orgId, merged)],
+					{ concurrency: 2 },
+				)
+				// Second review completes after the merge: must NOT schedule a second post-merge evaluation.
+				yield* reviews.submitReview(
+					orgId,
+					second.reviewId!,
+					new SubmitPrReviewRequest({ report: report([]) }),
+				)
+
+				const db = yield* Database
+				const scheduled = yield* db.execute((client) =>
+					client.run(
+						PG.from(PrReviews)
+							.select("id", "postMergeStatus")
+							.where(($) => [$.orgId.eq(orgId), $.postMergeStatus.isNotNull()]),
+					),
+				)
+				assert.lengthOf(scheduled, 1)
+				assert.strictEqual(scheduled[0]?.id, first.reviewId)
+				assert.strictEqual(scheduled[0]?.postMergeStatus, "waiting")
+			}).pipe(Effect.provide(layerFor(testDb, { telemetry: breakingTelemetry })))
+		},
+	)
+
+	it.effect(
+		"dailyLimit counts started superseded rows, excludes never-started ones, and gates requested restarts",
+		() => {
+			const testDb = freshDb()
+			const begun: Array<Begun> = []
+			return Effect.gen(function* () {
+				const repositoryId = yield* seed(true)
+				const repo = yield* VcsRepository
+				yield* repo.setPrReviewConfig(
+					orgId,
+					repositoryId,
+					new PrReviewRepositoryConfig({ dailyLimit: 1 }),
+				)
+				const reviews = yield* PrReviewService
+				const sha1 = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("1"))
+				const sha2 = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("2"))
+				const sha3 = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("3"))
+				const sha4 = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("4"))
+
+				// Seed a never-started (`queued`, `startedAt = null`) review that was superseded (`skipped`).
+				const db = yield* Database
+				const neverStartedId = Schema.decodeSync(PrReviewId)("00000000-0000-4000-8000-000000000099")
+				const nowMs = yield* Clock.currentTimeMillis
+				yield* db.execute((client) =>
+					client.run(
+						PG.insertInto(PrReviews).values({
+							id: neverStartedId,
+							orgId,
+							repositoryId,
+							number: 17,
+							headSha: sha1,
+							url: "https://github.com/acme/web/pull/17",
+							status: "skipped",
+							skipReason: "superseded",
+							startedAt: null,
+							createdAt: nowMs,
+							updatedAt: nowMs,
+						}),
+					),
+				)
+
+				// Never-started superseded row does NOT consume dailyLimit: sha2 is admitted.
+				const second = yield* reviews.onPullRequestEvent(orgId, job({ headSha: sha2 }))
+				assert.strictEqual(second.outcome, "started")
+
+				// Redelivery of sha2 is classified as duplicate, NOT quota, even though dailyLimit (1) is now full.
+				const redelivered = yield* reviews.onPullRequestEvent(orgId, job({ headSha: sha2 }))
+				assert.strictEqual(redelivered.outcome, "skipped")
+				assert.strictEqual(redelivered.skipReason, "duplicate")
+
+				// A brand-new head (sha3) hits dailyLimit.
+				const third = yield* reviews.onPullRequestEvent(orgId, job({ headSha: sha3 }))
+				assert.strictEqual(third.outcome, "skipped")
+				assert.strictEqual(third.skipReason, "quota")
+
+				// If sha2 failed, retrying sha2 reclaims the existing row instead of hitting dailyLimit.
+				yield* db.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status: "failed", error: "transient" })
+							.where(($) => [$.id.eq(second.reviewId!)]),
+					),
+				)
+				const retried = yield* reviews.onPullRequestEvent(orgId, job({ headSha: sha2 }))
+				assert.strictEqual(retried.outcome, "started")
+				assert.strictEqual(retried.reviewId, second.reviewId)
+
+				// Once sha2 completes, `@maple review` (`reviewNow`) on sha2 is blocked by dailyLimit.
+				yield* db.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status: "completed", finishedAt: nowMs })
+							.where(($) => [$.id.eq(second.reviewId!)]),
+					),
+				)
+				const requestedRestart = yield* reviews.reviewNow(orgId, job({ headSha: sha2 }))
+				assert.strictEqual(requestedRestart.outcome, "skipped")
+				assert.strictEqual(requestedRestart.skipReason, "quota")
+
+				// Even if an already-started (`startedAt` set) review is superseded (`skipped`), it STILL
+				// counts toward dailyLimit so rapid pushes cannot bypass the cap.
+				yield* db.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status: "skipped", skipReason: "superseded" })
+							.where(($) => [$.id.eq(second.reviewId!)]),
+					),
+				)
+				const afterSupersededRunning = yield* reviews.onPullRequestEvent(
+					orgId,
+					job({ headSha: sha4 }),
+				)
+				assert.strictEqual(afterSupersededRunning.outcome, "skipped")
+				assert.strictEqual(afterSupersededRunning.skipReason, "quota")
+			}).pipe(Effect.provide(layerFor(testDb, { begun })))
+		},
+	)
 })

@@ -411,6 +411,62 @@ describe("PlanetScaleService", () => {
 			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
 		)
 	})
+
+	it.effect(
+		"an in-flight inventory refresh that finishes after disconnect writes zero database rows",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const baseStub = stubApi({
+				databases: [{ id: "db_1", name: "main-db" }],
+				branchesByDatabase: { "main-db": [{ id: "br_1", name: "main", production: true }] },
+			})
+			const branchesArrived = makeGate()
+			const releaseBranches = makeGate()
+			let holdBranches = false
+			const stub = (async (input: string | URL | Request, init?: RequestInit) => {
+				const url =
+					typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+				if (holdBranches && Str.includes("/branches")(url)) {
+					holdBranches = false
+					branchesArrived.resolve()
+					await releaseBranches.promise
+				}
+				return baseStub(input, init)
+			}) as typeof fetch
+			globalThis.fetch = stub
+
+			return Effect.gen(function* () {
+				yield* connect("org_1")
+				const service = yield* PlanetScaleService
+				const connections = yield* PlanetScaleConnectionService
+				holdBranches = true
+
+				const poll = yield* Effect.forkChild(service.pollAllOrgs)
+				yield* Effect.promise(() => branchesArrived.promise)
+
+				// Disconnect commits while refreshInventory is waiting on its upstream branch listing.
+				const disconnected = yield* connections.disconnect(asOrgId("org_1"))
+				assert.isTrue(disconnected.disconnected)
+
+				releaseBranches.resolve()
+				const summary = yield* Fiber.join(poll)
+				assert.strictEqual(summary.refreshed, 0)
+				assert.strictEqual(summary.skipped, 1)
+
+				const count = yield* Effect.promise(() =>
+					queryFirstRow<{ n: number }>(
+						testDb,
+						"SELECT count(*)::int AS n FROM planetscale_databases WHERE org_id = $1",
+						["org_1"],
+					),
+				)
+				assert.strictEqual(count?.n, 0)
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, stub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+			)
+		},
+	)
 })
 
 describe("PlanetScaleService.listEvents", () => {

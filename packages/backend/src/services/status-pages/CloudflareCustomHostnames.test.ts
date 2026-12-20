@@ -190,6 +190,38 @@ describe("CloudflareCustomHostnames", () => {
 						)
 					}),
 			)
+
+			// refuses to overwrite an existing route that belongs to another stage's Worker
+			yield* withClient(
+				(request) =>
+					request.method === "POST"
+						? json(
+								{
+									success: false,
+									errors: [{ code: 10020, message: "route already exists" }],
+								},
+								409,
+							)
+						: json({
+								success: true,
+								errors: [],
+								result: [
+									{ id: "route-prd", pattern: "status.acme.com/*", script: "maple-status" },
+								],
+							}),
+				(client, requests) =>
+					Effect.gen(function* () {
+						const error = yield* Effect.flip(client.createRoute("status.acme.com"))
+						assert.strictEqual(
+							error._tag,
+							"@maple/backend/status-pages/CustomHostnameConflictError",
+						)
+						assert.deepStrictEqual(
+							Arr.map(requests, (request) => request.method),
+							["POST", "GET"],
+						)
+					}),
+			)
 		}),
 	)
 })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+	addsRawSql,
 	dataSourceEndpoint,
 	dataSourceQuerySet,
 	dataSourceRawSql,
@@ -96,16 +97,29 @@ it("dataSourceRawSql", () => {
 			}),
 		)
 		.toEqual(expected)
+	expect
+		.soft(
+			dataSourceRawSql({
+				kind: "route",
+				endpoint: "raw_sql_chart",
+				params: { sql: "SELECT 1", displayType: "line", granularitySeconds: 60 },
+			}),
+		)
+		.toEqual(expected)
 
 	// returns an empty string for a widget saved before any SQL was written
 	// Representable and meaningful — callers warn about it. Null would make it
 	// indistinguishable from "this isn't a raw-SQL widget".
 	expect.soft(dataSourceRawSql({ endpoint: "raw_sql_chart", params: {} })?.sql).toBe("")
 	expect.soft(dataSourceRawSql({ kind: "raw_sql" })?.sql).toBe("")
+	expect.soft(dataSourceRawSql({ kind: "route", endpoint: "raw_sql_chart" })?.sql).toBe("")
 
 	// returns null for anything that is not raw SQL
 	expect.soft(dataSourceRawSql({ endpoint: "custom_query_builder_timeseries" })).toBeNull()
 	expect.soft(dataSourceRawSql({ kind: "query", resultShape: "timeseries", queries: [] })).toBeNull()
+	expect
+		.soft(dataSourceRawSql({ kind: "route", endpoint: "service_overview", params: { sql: "SELECT 1" } }))
+		.toBeNull()
 })
 
 it("dataSourceEndpoint", () => {
@@ -167,9 +181,23 @@ describe("isQueryDataSource", () => {
 
 describe("holdsRawSql", () => {
 	const sql = { kind: "raw_sql", sql: "SELECT 1" }
+	const routeSql = { kind: "route", endpoint: "raw_sql_chart", params: { sql: "SELECT 1" } }
 	it("finds raw SQL in a tile and in a stat's sparkline", () => {
 		expect(holdsRawSql([{ dataSource: sql }])).toBe(true)
+		expect(holdsRawSql([{ dataSource: routeSql }])).toBe(true)
 		expect(holdsRawSql([{ dataSource: {}, display: { sparkline: { dataSource: sql } } }])).toBe(true)
+		expect(holdsRawSql([{ dataSource: {}, display: { sparkline: { dataSource: routeSql } } }])).toBe(true)
 		expect(holdsRawSql([{ dataSource: {} }, { display: {} }])).toBe(false)
+	})
+
+	it("detects new or changed route-shaped raw_sql_chart in addsRawSql", () => {
+		expect(addsRawSql([], [{ dataSource: routeSql }])).toBe(true)
+		expect(addsRawSql([{ dataSource: routeSql }], [{ dataSource: routeSql }])).toBe(false)
+		expect(
+			addsRawSql(
+				[{ dataSource: routeSql }],
+				[{ dataSource: { kind: "route", endpoint: "raw_sql_chart", params: { sql: "SELECT 2" } } }],
+			),
+		).toBe(true)
 	})
 })

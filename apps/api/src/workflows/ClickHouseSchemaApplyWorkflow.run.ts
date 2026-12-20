@@ -400,18 +400,8 @@ const loadConfig = (
 		yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials).pipe(
 			Effect.mapError((error) => new SchemaApplyConfigError({ message: error.message })),
 		)
-		const envAccessClientId = yield* Config.option(Config.String("CLICKHOUSE_ACCESS_CLIENT_ID")).pipe(
-			Effect.orElseSucceed(() => Option.none<string>()),
-		)
-		const envAccessClientSecret = yield* Config.option(
-			Config.Redacted("CLICKHOUSE_ACCESS_CLIENT_SECRET"),
-		).pipe(Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()))
 		const headers = resolveClickHouseAccessHeaders(
 			hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
-			{
-				CLICKHOUSE_ACCESS_CLIENT_ID: envAccessClientId,
-				CLICKHOUSE_ACCESS_CLIENT_SECRET: envAccessClientSecret,
-			},
 			row.chUrl,
 		)
 		return {

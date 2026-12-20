@@ -9,10 +9,10 @@ export const deploymentsPageSpec: NativePageSpec<"Deployments", typeof Deploymen
 	key: () => "deployments",
 	propsSchema: DeploymentsProps,
 	props: (route, envelope) => ({ ...envelope, search: route.search }),
-	breadcrumbs: [{ label: "Deployments", isPageHeading: true }],
+	breadcrumbs: [{ label: "Review & CI", href: "/code-review" }, { label: "Deployments" }],
 	// The nav link warms the list; a viewer without the grant answers it with a 403.
 	preload: (_route, envelope) => [preloadQuery(ListDeployments, { orgId: envelope.context.orgId })],
 }
 
-/** `/deployments`: deploys recorded from CI, for roles that record them. */
+/** `/code-review/deployments`: deploys recorded from CI, for roles that record them. */
 export const page = defineNativePage("Deployments", DeploymentsPage, deploymentsPageSpec)

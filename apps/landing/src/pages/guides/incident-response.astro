@@ -161,7 +161,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/incident-response`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -211,7 +211,7 @@ const articleJsonLd = {
                         <strong>Incident response</strong> is the process a team follows from the moment a production problem is detected until service is restored and the cause is fixed. It runs as a cycle, so what you learn from each incident makes the next one less likely or shorter.
                     </p>
                     <p>
-                        This guide is written for small teams with one or two engineers on call. It covers how to prepare, the response steps, a worked incident timeline with the metrics that measure it, and how to run a postmortem.
+                        This guide is written for small teams with one or two engineers on call. It covers how to prepare, the response steps, a worked incident timeline with the metrics that measure it, and how to run a postmortem. For a drill, choose a <a href="/use-cases">failure to investigate</a> and ask the on-call engineer which signal they would check first.
                     </p>
                     <div class="guide-takeaways">
                         <p class="guide-kicker">Key takeaways</p>

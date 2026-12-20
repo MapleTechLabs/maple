@@ -43,11 +43,17 @@ const MAPLE_MCP_SERVER_IDENTITY = {
 } as const
 
 /**
- * The MCP protocol revisions this server implements: stateless `2026-07-28` (required by the
- * SEP-3415 Events extension) alongside legacy stateful `2025-11-25` and `2025-06-18`.
+ * The MCP protocol revisions this server implements, newest first: stateless `2026-07-28`
+ * (required by the SEP-3415 Events extension) alongside stateful `2025-11-25` and `2025-06-18`.
+ *
+ * `initialize` answers a registered stateful revision the client asks for and falls back to the
+ * newest stateful revision (`2025-11-25`) for any other. A client built on Effect (and gateways
+ * on it, such as Executor's remote MCP proxy) speaks `2026-07-28` and `2025-11-25` and refuses a
+ * server that answers an older revision than it asked for.
  */
 const MCP_PROTOCOLS = [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18] as const
 
+/** The stateful revision a legacy client naming none of the registered stateful revisions is served. */
 const DEFAULT_STATEFUL_PROTOCOL = McpProtocol.v2025_11_25
 
 /** Legacy stateful revision advertised back to clients that offer an unknown version header. */
@@ -64,6 +70,12 @@ const SUPPORTED_PROTOCOL_VERSIONS: ReadonlySet<string> = new Set(
  *
  * Stateless `2026-07-28`+ requests (identified by `Mcp-Method`) are left untouched so the
  * transport can return the spec `-32022` `UnsupportedProtocolVersionError` directly.
+ *
+ * For legacy stateful clients, McpServer rejects any header value outside its registry before it
+ * parses the body, and rejects a mismatch again on every post-initialize request because both
+ * stateful revisions set `requiresVersionHeader`. A header coerced here names a registered
+ * stateful revision, which the transport then speaks for that request (see `layerStatelessMcpHttp`);
+ * a client that sends a version we implement is untouched.
  */
 const negotiateProtocolVersion = (request: HttpServerRequest.HttpServerRequest) => {
 	const offered = request.headers[MCP_PROTOCOL_VERSION_HEADER]

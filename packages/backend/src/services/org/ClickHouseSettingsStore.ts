@@ -64,6 +64,8 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 			})
 
 			// Credential changes never replace a concurrent workflow's schema version or the original creator.
+			// Switching destination (URL or database) atomically clears schemaVersion so an unmigrated target
+			// is never marked ready until schema apply confirms it.
 			const save = ({
 				orgId,
 				createdAt,
@@ -75,7 +77,24 @@ export class ClickHouseSettingsStore extends Context.Service<ClickHouseSettingsS
 					db.run(
 						PG.insertInto(OrgClickHouseSettings)
 							.values({ orgId, createdAt, createdBy, schemaVersion, ...changes })
-							.onConflictDoUpdate({ target: ["orgId"], set: changes }),
+							.onConflictDoUpdate({
+								target: ["orgId"],
+								set: (existing, excluded) => ({
+									...changes,
+									schemaVersion: PG.caseWhen(
+										[
+											[
+												PG.and(
+													existing.chUrl.eq(excluded.chUrl),
+													existing.chDatabase.eq(excluded.chDatabase),
+												),
+												existing.schemaVersion,
+											],
+										],
+										PG.typedValue(PG.nullable(PG.text), null),
+									),
+								}),
+							}),
 					),
 				)
 			const remove = (orgId: OrgId) =>

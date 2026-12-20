@@ -2,12 +2,18 @@
 //
 // The built-in anomaly detector computes seasonal-naive baselines per series
 // in TypeScript from rollup rows. Every query here reads pre-aggregated
-// tables only (service_overview_hourly/_minutely, logs_aggregates_hourly,
+// tables only (service_operations_*, service_overview_*, logs_aggregates_hourly,
 // error_events_by_time) and returns at most a few thousand rows per org —
 // never a raw traces/logs scan.
 //
 // Baselines read the sealed hourly rows on the hours of day the detector's
 // windows straddle; the current observation is a rolling 60-minute window.
+//
+// Golden signals count requests: operations whose spans are mostly Server or
+// Consumer. Root Client spans (a browser tab, a CLI's exports, a CI job) and
+// root Internal spans (background work) are not requests, and counting them let
+// one idle tab set a service's traffic baseline. The `Entry` queries keep the
+// older entry-point definition for clusters without the operations rollups.
 
 import * as CH from "@maple-dev/effect-orm/expr"
 import { param } from "@maple-dev/effect-orm/clickhouse"
@@ -15,6 +21,7 @@ import { from, fromQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import * as T from "@maple-dev/effect-orm/clickhouse"
+import { Option } from "effect"
 
 export interface AnomalyTraceSignalsOpts {
 	/** Hour-of-day values (0–23) to include; omitted reads every hour in the time range. */
@@ -26,12 +33,103 @@ const SERVICE_OVERVIEW_P95_MS = CH.rawExpr(
 	T.float64,
 )
 
+const OPERATION_DURATION_STATE = CH.rawExpr(
+	"quantilesTDigestMergeState(0.5, 0.95)(DurationQuantiles)",
+	T.string,
+)
+
+const REQUEST_P95_MS = CH.rawExpr(
+	"arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationState), 2) / 1000000",
+	T.float64,
+)
+
 /**
- * Hourly entry-point signals per series. Reads `service_overview_hourly`, the twin
+ * Hourly request signals per series from `service_operations_hourly`, the twin
  * of the minutely table the current window comes from, so both sides share one
- * entry-point definition and one (unweighted) latency digest.
+ * request definition and one (unweighted) latency digest.
  */
 export function anomalyTraceSignalsQuery(opts: AnomalyTraceSignalsOpts) {
+	const operations = from(Datasources.serviceOperationsHourly)
+		.select(($) => ({
+			serviceName: $.ServiceName,
+			deploymentEnv: $.DeploymentEnv,
+			hour: $.Hour,
+			spanName: $.SpanName,
+			requestCount: CH.sum($.EstimatedSpanCount),
+			errorCount: CH.sum($.EstimatedErrorCount),
+			durationState: OPERATION_DURATION_STATE,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(utcSecondsParam("startTime")),
+			$.Hour.lte(utcSecondsParam("endTime")),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.hoursOfDay), (hours) =>
+					CH.toHour($.Hour).in_(...hours),
+				),
+			),
+		])
+		.groupBy("serviceName", "deploymentEnv", "hour", "spanName")
+		.having(($) => [isRequestOperation($)])
+	return fromQuery(operations, "operations")
+		.select(($) => ({
+			serviceName: $.serviceName,
+			deploymentEnv: $.deploymentEnv,
+			hour: $.hour,
+			requestCount: CH.sum($.requestCount),
+			errorCount: CH.sum($.errorCount),
+			p95Ms: REQUEST_P95_MS,
+		}))
+		.groupBy("serviceName", "deploymentEnv", "hour")
+		.limit(25000)
+		.format("JSON")
+}
+
+/**
+ * Request traffic: most of the operation's spans are Server or Consumer. Tested on the
+ * operation's sums, since unmerged parts would otherwise answer per part.
+ */
+const isRequestOperation = ($: {
+	readonly ServerSpanCount: CH.Expr<number>
+	readonly ClassifiedSpanCount: CH.Expr<number>
+}) => CH.sum($.ServerSpanCount).mul(2).gt(CH.sum($.ClassifiedSpanCount))
+
+/** Request signals per series over `[startTime, endTime)`: the detector's rolling current window. */
+export function anomalyTraceSignalsWindowQuery() {
+	const operations = from(Datasources.serviceOperationsMinutely)
+		.select(($) => ({
+			serviceName: $.ServiceName,
+			deploymentEnv: $.DeploymentEnv,
+			spanName: $.SpanName,
+			requestCount: CH.sum($.EstimatedSpanCount),
+			errorCount: CH.sum($.EstimatedErrorCount),
+			durationState: OPERATION_DURATION_STATE,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Minute.gte(utcSecondsParam("startTime")),
+			$.Minute.lt(utcSecondsParam("endTime")),
+		])
+		.groupBy("serviceName", "deploymentEnv", "spanName")
+		.having(($) => [isRequestOperation($)])
+	return fromQuery(operations, "operations")
+		.select(($) => ({
+			serviceName: $.serviceName,
+			deploymentEnv: $.deploymentEnv,
+			requestCount: CH.sum($.requestCount),
+			errorCount: CH.sum($.errorCount),
+			p95Ms: REQUEST_P95_MS,
+		}))
+		.groupBy("serviceName", "deploymentEnv")
+		.limit(25000)
+		.format("JSON")
+}
+
+/**
+ * Hourly entry-point signals per series from `service_overview_hourly` (Server,
+ * Consumer and every root span), for clusters without the operations rollups.
+ */
+export function anomalyEntrySignalsQuery(opts: AnomalyTraceSignalsOpts) {
 	return from(Datasources.serviceOverviewHourly)
 		.select(($) => ({
 			serviceName: $.ServiceName,
@@ -45,15 +143,19 @@ export function anomalyTraceSignalsQuery(opts: AnomalyTraceSignalsOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.Hour.gte(utcSecondsParam("startTime")),
 			$.Hour.lte(utcSecondsParam("endTime")),
-			opts.hoursOfDay === undefined ? undefined : CH.toHour($.Hour).in_(...opts.hoursOfDay),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.hoursOfDay), (hours) =>
+					CH.toHour($.Hour).in_(...hours),
+				),
+			),
 		])
 		.groupBy("serviceName", "deploymentEnv", "hour")
 		.limit(25000)
 		.format("JSON")
 }
 
-/** Entry-point signals per series over `[startTime, endTime)`: the detector's rolling current window. */
-export function anomalyTraceSignalsWindowQuery() {
+/** Entry-point signals per series over `[startTime, endTime)`, for clusters without the operations rollups. */
+export function anomalyEntrySignalsWindowQuery() {
 	return from(Datasources.serviceOverviewMinutely)
 		.select(($) => ({
 			serviceName: $.ServiceName,
@@ -88,7 +190,11 @@ export function anomalyLogVolumeQuery(opts: AnomalyTraceSignalsOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.Hour.gte(utcSecondsParam("startTime")),
 			$.Hour.lte(utcSecondsParam("endTime")),
-			opts.hoursOfDay === undefined ? undefined : CH.toHour($.Hour).in_(...opts.hoursOfDay),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.hoursOfDay), (hours) =>
+					CH.toHour($.Hour).in_(...hours),
+				),
+			),
 		])
 		.groupBy("serviceName", "deploymentEnv", "hour")
 		.limit(25000)
@@ -149,7 +255,39 @@ export function anomalyErrorSpikeBaselineQuery(opts: { limit?: number }) {
 
 /** Hourly golden-signal buckets for one (service, env) — covers error_rate, latency_p95, throughput. */
 export function anomalyTraceSignalTimeseriesQuery() {
-	// Must match the detector's series definition: the same entry-point rollup.
+	// Must match the detector's series definition: the same request rollup.
+	const operations = from(Datasources.serviceOperationsHourly)
+		.select(($) => ({
+			hour: $.Hour,
+			spanName: $.SpanName,
+			requestCount: CH.sum($.EstimatedSpanCount),
+			errorCount: CH.sum($.EstimatedErrorCount),
+			durationState: OPERATION_DURATION_STATE,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.ServiceName.eq(param.string("serviceName")),
+			$.DeploymentEnv.eq(param.string("deploymentEnv")),
+			$.Hour.gte(utcSecondsParam("startTime")),
+			$.Hour.lte(utcSecondsParam("endTime")),
+		])
+		.groupBy("hour", "spanName")
+		.having(($) => [isRequestOperation($)])
+	return fromQuery(operations, "operations")
+		.select(($) => ({
+			hour: $.hour,
+			requestCount: CH.sum($.requestCount),
+			errorCount: CH.sum($.errorCount),
+			p95Ms: REQUEST_P95_MS,
+		}))
+		.groupBy("hour")
+		.orderBy(["hour", "asc"])
+		.limit(200)
+		.format("JSON")
+}
+
+/** {@link anomalyTraceSignalTimeseriesQuery} over the entry-point rollup, for clusters without the operations rollups. */
+export function anomalyEntrySignalTimeseriesQuery() {
 	return from(Datasources.serviceOverviewHourly)
 		.select(($) => ({
 			hour: $.Hour,
