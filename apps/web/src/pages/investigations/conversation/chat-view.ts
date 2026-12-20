@@ -251,18 +251,23 @@ const SuggestionPills = <M>(
 export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOptions<M>) => {
 	const loading = isLoading(model)
 	const gate = options.aiCardGate
+	const canReply = model.readOnly === null && options.canReply !== false
 	return VStack(h, { className: "h-full min-h-0" }).children(
 		Transcript(h, transcriptHostOf(h, model, options), model.messages, () =>
 			emptyStateOf(h, model, options),
 		),
 		model.historyError !== null && (model.messages.length > 0 || options.fallback !== undefined)
 			? FailureNotice(h, {
-					text: [HISTORY_FAILURE.title],
-					actionLabel: "Try again",
+					text: [
+						canReply && gate === undefined
+							? "Couldn't load the latest messages. Refresh this conversation to reply."
+							: "Couldn't load the latest messages.",
+					],
+					actionLabel: "Refresh",
 					onAction: options.onChat(ChatMessage.ClickedRetryHistory()),
 				})
 			: null,
-		model.readOnly !== null || options.canReply === false
+		!canReply
 			? null
 			: h.div
 					.class(
