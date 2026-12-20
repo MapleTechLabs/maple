@@ -344,13 +344,13 @@ describe("MCP HTTP authorization", () => {
 		}
 	})
 
-	it("negotiates a newer client protocol version down instead of rejecting it", async () => {
-		// Regression: some MCP clients advertise `2025-11-25` in the
+	it("negotiates an unknown future client protocol version down instead of rejecting it", async () => {
+		// Regression: MCP clients advertise their preferred version in the
 		// `Mcp-Protocol-Version` header on the very first `initialize` request —
 		// where per the MCP spec that header is only the client's preference and
-		// negotiation belongs in the body. McpServer rejected it with a bare 400
-		// before parsing the body, and a client that reads 400 as "wrong transport"
-		// retries over SSE and gets 405 from a POST-only route, so it never connects.
+		// negotiation belongs in the body. McpServer rejected unknown headers with
+		// a bare 400 before parsing the body, and a client that reads 400 as "wrong
+		// transport" retries over SSE and gets 405 from a POST-only route.
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
@@ -374,26 +374,26 @@ describe("MCP HTTP authorization", () => {
 		)
 		const routes = McpLive.pipe(Layer.provideMerge(services))
 		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
-		const headers = (extra: Record<string, string> = {}) => ({
+		const headers = (version: string, extra: Record<string, string> = {}) => ({
 			authorization: `Bearer ${key.secret}`,
 			accept: "application/json, text/event-stream",
 			"content-type": "application/json",
 			host: "api.example.com",
 			"x-forwarded-proto": "https",
-			"mcp-protocol-version": "2025-11-25",
+			"mcp-protocol-version": version,
 			...extra,
 		})
 		try {
 			const initialized = await handler(
 				new Request("https://api.example.com/mcp", {
 					method: "POST",
-					headers: headers(),
+					headers: headers("2099-01-01"),
 					body: JSON.stringify({
 						jsonrpc: "2.0",
 						id: 1,
 						method: "initialize",
 						params: {
-							protocolVersion: "2025-11-25",
+							protocolVersion: "2099-01-01",
 							capabilities: {},
 							clientInfo: { name: "test", version: "1.0.0" },
 						},
@@ -407,7 +407,7 @@ describe("MCP HTTP authorization", () => {
 				protocolVersion: initializedBody.result?.protocolVersion,
 			}).toEqual({
 				status: 200,
-				protocolVersion: "2025-06-18",
+				protocolVersion: "2025-11-25",
 			})
 
 			// The client keeps sending its own version on follow-ups, and the
@@ -415,7 +415,7 @@ describe("MCP HTTP authorization", () => {
 			const called = await handler(
 				new Request("https://api.example.com/mcp", {
 					method: "POST",
-					headers: headers(),
+					headers: headers("2099-01-01"),
 					body: JSON.stringify({
 						jsonrpc: "2.0",
 						id: 2,

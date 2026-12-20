@@ -125,6 +125,13 @@ export const mcpServerSpan = (
 			if (uri !== undefined) attributes.set("mcp.resource.uri", uri)
 			break
 		}
+		case "events/poll":
+		case "events/subscribe":
+		case "events/stream": {
+			target = stringField(payload, "name")
+			if (target !== undefined) attributes.set("maple.mcp.event.name", target)
+			break
+		}
 	}
 	return { name: target === undefined ? method : `${method} ${target}`, attributes }
 }

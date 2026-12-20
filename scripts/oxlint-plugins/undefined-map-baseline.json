@@ -160,7 +160,6 @@
 	"apps/ai/src/mcp/tools/update-maintenance-window.ts": 5,
 	"apps/ai/src/mcp/tools/update-oncall-schedule.ts": 4,
 	"apps/ai/src/mcp/tools/uptime-monitors.ts": 13,
-	"apps/ai/src/mcp/transport/stateless-http.ts": 1,
 	"apps/ai/src/routes/internal/triage.http.test.ts": 1,
 	"apps/ai/src/runtime/mcp-http-graph.test.ts": 1,
 	"apps/ai/src/triage/incident-classifier.ts": 1,
