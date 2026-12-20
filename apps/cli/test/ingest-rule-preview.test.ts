@@ -12,23 +12,17 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, DateTime, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
-import { describeWithChdb } from "./libchdb-test-support"
+import { describeWithChdb, recentChdbDay } from "./libchdb-test-support"
 
 const ORG = "org_rules"
 const OTHER_ORG = "org_other"
 /** Holds the regex-semantics rows, so the counts above stay as they are. */
 const TEXT_ORG = "org_text"
-// Use one recent UTC day. chDB drops expired raw records on insert even when rollups survive.
-const today = DateTime.nowUnsafe()
-const day = DateTime.formatIsoDate(DateTime.subtract(today, { days: 1 }))
+const { day, startTime, endTime } = recentChdbDay()
 const AT = `${day} 10:00:00.000000000`
-const params = {
-	orgId: Schema.decodeSync(OrgId)(ORG),
-	startTime: `${day} 00:00:00`,
-	endTime: `${DateTime.formatIsoDate(today)} 00:00:00`,
-}
+const params = { orgId: Schema.decodeSync(OrgId)(ORG), startTime, endTime }
 
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`

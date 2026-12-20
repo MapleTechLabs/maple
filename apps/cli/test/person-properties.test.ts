@@ -16,15 +16,16 @@ import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import { LOCAL_STORE_STEPS } from "@maple/local-server/local-store-migrations/steps"
 import { compileBackfillChunk, isBackfill, migrations } from "@maple/domain/clickhouse"
 import { OrgId } from "@maple/domain"
-import { describeWithChdb } from "./libchdb-test-support"
+import { describeWithChdb, recentChdbDay } from "./libchdb-test-support"
 import { run } from "./funnel-scenarios-support"
 
 const ORG = "org_props"
+const { day, startTime, endTime } = recentChdbDay()
 const decodeStates = decodeJsonEachRow(CH.personPropertyStateRowSchema)
 
 // Every literal below is plain text without quotes or backslashes.
 const quote = (value: string) => `'${value}'`
-const at = (minute: number) => `2026-11-20 10:${Str.padStart(2, "0")(String(minute))}:00.000000000`
+const at = (minute: number) => `${day} 10:${Str.padStart(2, "0")(String(minute))}:00.000000000`
 const mapLiteral = (entries: Readonly<Record<string, string>>) =>
 	`map(${Arr.join(
 		Arr.flatMap(Rec.toEntries(entries), ([key, value]) => [quote(key), quote(value)]),
@@ -295,9 +296,7 @@ describeWithChdb("person properties", () => {
 		)
 		const backfills = Arr.filter(migration?.statements ?? [], isBackfill)
 		expect(Arr.map(backfills, (spec) => spec.target)).toEqual(["person_properties", "identity_links"])
-		Arr.forEach(backfills, (spec) =>
-			db.exec(compileBackfillChunk(spec, "default", "2026-11-20 00:00:00", "2026-11-21 00:00:00")),
-		)
+		Arr.forEach(backfills, (spec) => db.exec(compileBackfillChunk(spec, "default", startTime, endTime)))
 		// The migration backfills browser traits only: event and span writes start with its views.
 		expect(props(db, "user", ["u7"])).toEqual(["u7 plan=pro"])
 		expect(props(db, "group", ["initech"])).toEqual(["initech name=Initech"])
@@ -309,7 +308,7 @@ describeWithChdb("person properties", () => {
 // plan; a and b in account acme (gold), c in globex (silver). a browsed anonymously on device dev-a
 // before signing in, and the $identify that set a's plan also linked the device.
 const Q_ORG = "org_props_reads"
-const WINDOW = { orgId: OrgId.make(Q_ORG), startTime: "2026-11-20 00:00:00", endTime: "2026-11-21 00:00:00" }
+const WINDOW = { orgId: OrgId.make(Q_ORG), startTime, endTime }
 const decodeUserIds = decodeJsonEachRow(Schema.Struct({ userId: Schema.String }))
 const decodeNamed = decodeJsonEachRow(Schema.Struct({ name: Schema.String, value: CH.CHNumber }))
 const decodeSteps = decodeJsonEachRow(CH.productEventsFunnelRowSchema)
@@ -638,7 +637,7 @@ describeWithChdb("reads by person and group property", () => {
 		])
 		const note = Arr.findFirst(rows, (row) => row.key === "note")
 		expect(Option.map(note, (row) => row.writtenAtMs)).toEqual(
-			Option.some(Date.parse("2026-11-20T10:04:00Z")),
+			Option.some(Date.parse(`${day}T10:04:00Z`)),
 		)
 	})
 })
