@@ -1,5 +1,5 @@
 /** Pure text helpers for the pages: numbers, dates, relative times and the tier copy. */
-import { Array as Arr, DateTime, Number as Num, Option } from "effect"
+import { DateTime, Number as Num, Option } from "effect"
 import type { FeatureArea, FeatureSource, Tier, WindowDays } from "../model"
 
 const NUMBER = new Intl.NumberFormat("en-US")
