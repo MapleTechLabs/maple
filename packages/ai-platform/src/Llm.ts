@@ -16,7 +16,7 @@ import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/
 import { PR_REVIEW_MODELS, type PrReviewModel } from "@maple/domain/http"
 import { EU_DEFAULT_OPENROUTER_MODEL } from "@maple/domain/organization-regions"
 import { DEFAULT_AUDIT_MODELS, securityAuditModelOption } from "@maple/domain/security-audit"
-import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend/services/pr-review/FindingEmbedder"
+import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend-pr-review/FindingEmbedder"
 import {
 	Number as Num,
 	Config,

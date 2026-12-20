@@ -8,7 +8,10 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
-		"@maple/backend": "workspace:*",
+		"@maple/backend-alerting": "workspace:*",
+		"@maple/backend-integrations": "workspace:*",
+		"@maple/backend-notifications": "workspace:*",
+		"@maple/backend-platform": "workspace:*",
 		"@maple/chat-platform": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",

@@ -13,11 +13,11 @@ import {
 	type V2IngestRule,
 } from "@maple/domain/http/v2"
 import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
-import { timestampMs } from "@maple/backend/platform/time"
+import { timestampMs } from "@maple/backend-platform/time"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
-import { IngestRulePreviewService } from "@maple/backend/services/org/IngestRulePreviewService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { IngestRuleService } from "@maple/backend-core/org/IngestRuleService"
+import { IngestRulePreviewService } from "@maple/backend-core/org/IngestRulePreviewService"
 import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)

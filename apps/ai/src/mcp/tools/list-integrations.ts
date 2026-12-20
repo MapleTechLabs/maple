@@ -6,7 +6,7 @@ import { INTEGRATION_PROVIDERS, type IntegrationInventory } from "@maple/domain/
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
 
 const TOOL = "list_integrations"
 

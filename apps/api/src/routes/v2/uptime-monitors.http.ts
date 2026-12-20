@@ -16,12 +16,12 @@ import { UPTIME_REDACTED_HEADER_VALUE } from "@maple/domain/uptime"
 import { redactUrlCredentials } from "@maple/domain/url-redaction"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import {
 	type UptimeMonitorRecord,
 	UptimeMonitorsService,
-} from "@maple/backend/services/uptime/UptimeMonitorsService"
+} from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 
 // Writes need uptime_monitors:manage: a monitor makes Maple's infrastructure request an operator-chosen
 // host on a schedule, and `test` does so on demand. Reads stay on `uptime_monitors:read`.

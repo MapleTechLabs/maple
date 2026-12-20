@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { Effect, Schema, Number as Num } from "effect"
-import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
+import { InvestigationService } from "@maple/backend-errors/InvestigationService"
 import { InvestigationCreateRequest, type TenantContext } from "@maple/domain/http"
 import { InvestigationProbe } from "@maple/domain/http/probes"
 import { AGENTS, probeFollowUpAgent } from "../../chat/agents"

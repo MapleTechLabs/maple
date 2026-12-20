@@ -12,7 +12,7 @@ import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "
 import { ChatSession, MAX_TURN_RESUMES, TURN_STALE_MS, chatSessionRpc } from "./ChatSession"
 import type { RunChatSessionTurnInput } from "./turn-runner"
 import { interruptOnAbort, makeTurnObservability } from "./turn-outcome"
-import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
+import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
 import { makeFakeDurableObjectState } from "../../test/chat/fake-do-state"
 
 // Encoded, because that is what actually crosses the Durable Object boundary: RPC serializes with

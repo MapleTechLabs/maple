@@ -1,11 +1,11 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { Number as Num, Effect, Option, Result } from "effect"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { AwsEventsRateLimiter } from "@maple/backend/services/cloud-security/AwsEventsRateLimiter"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { AwsEventsRateLimiter } from "@maple/backend-security/cloud-security/AwsEventsRateLimiter"
 import {
 	AWS_EVENTS_KEY_HEADER,
 	CloudSecurityEventsService,
-} from "@maple/backend/services/cloud-security/CloudSecurityEventsService"
+} from "@maple/backend-security/cloud-security/CloudSecurityEventsService"
 import { textResponse } from "./responses"
 
 // Public receiver for the finding events EventBridge delivers through the API destination the AWS

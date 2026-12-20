@@ -1,11 +1,11 @@
-import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
-import type { SandboxError } from "@maple/backend/services/sandbox/contract"
-import { RepoSandboxService, type RepositoryTarget } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
+import type { SandboxError } from "@maple/backend-security/sandbox/contract"
+import { RepoSandboxService, type RepositoryTarget } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import type { DataSourcePersistenceError, ExternalDataSourceDocument } from "@maple/domain/data-sources"
-import { withoutInvocationContext } from "@maple/backend/platform/invocation-context"
-import { provideRequestTenant, withoutRequestTenant } from "@maple/backend/services/auth/request-tenant"
+import { withoutInvocationContext } from "@maple/backend-platform/invocation-context"
+import { provideRequestTenant, withoutRequestTenant } from "@maple/backend-core/auth/request-tenant"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 
 // BOUNDARY: This module owns unparsed external values and narrows them before domain use.
@@ -29,7 +29,7 @@ import { executeRegisteredTool, type McpToolLookup } from "./tools/registry-core
 import { canonicalToolCall, enumSpelling } from "./tools/tool-name-aliases"
 import { McpToolFamilyActions } from "@maple/domain/mcp-outputs"
 import { makeModuleToolLookup, mcpToolTitle } from "./tools/tool-lookup"
-import { recordMcpToolAudit } from "@maple/backend/services/audit/audit-access"
+import { recordMcpToolAudit } from "@maple/backend-core/audit/audit-access"
 import type { TenantContext } from "@maple/domain/http"
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 

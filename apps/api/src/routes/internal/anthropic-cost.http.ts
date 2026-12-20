@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { AnthropicCostConnectionService } from "@maple/backend/services/cost/AnthropicCostConnectionService"
+import { AnthropicCostConnectionService } from "@maple/backend-cost/AnthropicCostConnectionService"
 import { removeCostConnection, saveCostConnection } from "./cost-connection-handlers"
 
 export const HttpAnthropicCostLive = HttpApiBuilder.group(MapleInternalApi, "anthropicCost", (handlers) =>

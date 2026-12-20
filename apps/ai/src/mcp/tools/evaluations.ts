@@ -3,7 +3,7 @@ import { GetAiEvaluatorRequest, ListAiEvaluatorsRequest } from "@maple/domain/ht
 import { AI_EVALUATOR_NAME_MAX_UNITS } from "@maple/domain/http"
 import type { AiEvaluationMeasures, AiEvaluationScore } from "@maple/domain/http"
 import { GetEvaluationScoresOutput, ListEvaluationsOutput } from "@maple/domain/mcp-outputs"
-import { AiEvaluationReadService } from "@maple/backend/services/ai-evaluations/AiEvaluationReadService"
+import { AiEvaluationReadService } from "@maple/backend-observability/ai-evaluations/AiEvaluationReadService"
 import { type McpToolRegistrar, McpUnavailableError } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, truncate } from "../lib/format"

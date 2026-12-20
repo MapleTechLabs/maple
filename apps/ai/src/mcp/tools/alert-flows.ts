@@ -1,7 +1,7 @@
 import { stringifyJsonPretty } from "../lib/json"
-import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
-import { AlertFlowsService, MAX_RUNS_PER_PAGE } from "@maple/backend/services/alerts/AlertFlowsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { AlertFlowBacktestService } from "@maple/backend-alerting/AlertFlowBacktestService"
+import { AlertFlowsService, MAX_RUNS_PER_PAGE } from "@maple/backend-alerting/AlertFlowsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import {
 	AlertFlowGraph,
 	AlertFlowPatchRequest,

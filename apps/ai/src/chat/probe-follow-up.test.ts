@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Clock, Effect, Exit, Fiber, Layer, Logger, Schema } from "effect"
 import { AuthorizationUnavailableError } from "@maple/domain/http"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { probeFollowUpExecute } from "./turn-actor"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/primitives"

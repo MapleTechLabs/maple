@@ -9,13 +9,13 @@ import {
 	type V2DeploymentDetail,
 } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Option } from "effect"
-import { timestampMs } from "@maple/backend/platform/time"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { timestampMs } from "@maple/backend-platform/time"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	type DeploymentSummary,
 	type RecordedDeployment,
 	DeploymentsService,
-} from "@maple/backend/services/deployments/DeploymentsService"
+} from "@maple/backend-observability/deployments/DeploymentsService"
 
 const toV2Deployment = (row: DeploymentSummary | RecordedDeployment["row"]): V2Deployment => ({
 	object: "deployment",

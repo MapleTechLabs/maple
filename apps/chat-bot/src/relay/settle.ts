@@ -9,7 +9,7 @@ import { driveChatTurn } from "@maple/chat-platform"
 import { CHAT_EVENTS_PAGE_LIMIT, type ChatEvent, ChatSessionId } from "@maple/domain/chat-session"
 import { ChatConnectorId } from "@maple/primitives"
 import { Number as Num, Clock, Effect, Option, Schema, Stream, Array as Arr } from "effect"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { sessionUnreachable } from "./events.ts"
 import type { RelayPorts } from "./turn.ts"
 

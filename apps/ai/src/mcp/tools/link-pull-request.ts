@@ -5,7 +5,7 @@ import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { issueIdParam, issueNotFound, persistenceFailed } from "./error-issue-shared"
-import { IssueFixVerificationService } from "@maple/backend/services/errors/IssueFixVerificationService"
+import { IssueFixVerificationService } from "@maple/backend-errors/IssueFixVerificationService"
 
 export function registerLinkPullRequestTool(server: McpToolRegistrar) {
 	server.define({

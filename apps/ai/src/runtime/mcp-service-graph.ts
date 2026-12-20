@@ -1,17 +1,18 @@
 import { Layer } from "effect"
-import { AiCredits } from "@maple/backend/services/billing/AiCredits"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { AiCredits } from "@maple/backend-core/billing/AiCredits"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import { McpServicesLive } from "./mcp-tool-graph"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { Env } from "@maple/backend/platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { Env } from "@maple/backend-platform/Env"
 import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ProbeService } from "@maple/backend/services/org/ProbeService"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
-import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
-import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
-import { PrReviewService } from "@maple/backend/services/pr-review/PrReviewService"
-import { PrReviewConversationService } from "@maple/backend/services/pr-review/PrReviewConversationService"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
+import { InvestigationService } from "@maple/backend-errors/InvestigationService"
+import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
+import { PrReviewService } from "@maple/backend-pr-review/PrReviewService"
+import { PrReviewConversationService } from "@maple/backend-pr-review/PrReviewConversationService"
 
 /**
  * What applying a proposal somebody approved from a chat platform needs, and nothing else.
@@ -43,7 +44,7 @@ export const InvestigationServicesLive = Layer.mergeAll(
 	// user under their current roles, or as the connector's agent when nobody is linked.
 	ErrorActorsService.layer,
 	OrgMembershipService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
-	InvestigationService.layer.pipe(Layer.provide(Env.layer)),
+	InvestigationService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, InvestigationAlertHooksLive))),
 	// The review reads production telemetry through the warehouse, which caches at the edge.
 	PrReviewService.layer.pipe(
 		Layer.provide(Layer.mergeAll(Env.layer, GithubAppSecretsLive, EdgeCacheServiceLive)),

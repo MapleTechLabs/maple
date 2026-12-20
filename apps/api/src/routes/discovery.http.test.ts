@@ -2,13 +2,13 @@ import { afterAll, expect, it } from "@effect/vitest"
 import { MAPLE_MCP_SERVER_NAME } from "@maple/domain/mcp-manifest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Record as Rec } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 import { DiscoveryRouter, NotFoundRouter } from "./discovery.http"
 
 const API_ORIGIN = "https://api.maple.test"
 
 const envLive = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				TINYBIRD_HOST: "https://api.tinybird.co",

@@ -7,13 +7,13 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import { Array as Arr, Effect } from "effect"
-import type { OrgMember } from "@maple/backend/services/org/OrgMembersService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+import type { OrgMember } from "@maple/backend-core/org/OrgMembersService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import {
 	type SavedView,
 	type SavedViewCaller,
 	SavedViewsService,
-} from "@maple/backend/services/saved-views/SavedViewsService"
+} from "@/services/saved-views/SavedViewsService"
 import { orgMemberDirectory } from "../org-member-directory"
 
 const callerOf = (tenant: TenantContext): SavedViewCaller => ({

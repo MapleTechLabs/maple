@@ -3,9 +3,9 @@ import { CurrentTenant } from "@maple/domain/http"
 import { MapleApiV2, isoTimestamp, paginateArray } from "@maple/domain/http/v2"
 import type { V2McpConnection } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import { McpConnectionsService, type McpConnection } from "@maple/backend/services/auth/McpConnectionsService"
+import { McpConnectionsService, type McpConnection } from "@maple/backend-core/auth/McpConnectionsService"
 import { requirePerson } from "./require-person"
 
 const toV2McpConnection = (connection: McpConnection): V2McpConnection => ({

@@ -11,7 +11,7 @@ import {
 import { Context, Effect, Layer, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 import { HttpAiModelsInternalLive } from "./ai-models.http"
 
 class AiModelsOnlyApi extends HttpApi.make("MapleInternalApi")

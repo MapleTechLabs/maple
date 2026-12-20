@@ -1,8 +1,8 @@
 import { afterEach, assert, it } from "@effect/vitest"
 import { Effect, Layer, Schema } from "effect"
 import { OrgId, UserId } from "@maple/primitives"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { resolveActor } from "./resolve-actor"
 import type { TenantContext } from "@maple/domain/http"
 

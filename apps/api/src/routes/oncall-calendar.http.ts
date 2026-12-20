@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto"
 import { Effect, Option, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
-import { ShareRateLimiter } from "@maple/backend/services/auth/ShareRateLimiter"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
+import { ShareRateLimiter } from "@maple/backend-core/auth/ShareRateLimiter"
 
 /**
  * `GET /calendar/oncall/{token}.ics`: a schedule's shifts as an iCalendar feed, for a calendar app

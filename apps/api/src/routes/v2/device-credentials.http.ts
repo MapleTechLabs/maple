@@ -4,15 +4,15 @@ import { CurrentTenant, DeviceCredentialSessionRequiredError } from "@maple/doma
 import { MapleApiV2, isoTimestamp, V2RateLimited } from "@maple/domain/http/v2"
 import type { DeviceCredentialRow } from "@maple/db/tables"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	API_V2_RATE_LIMIT_PERIOD_SECONDS,
 	ApiV2RateLimiter,
 	deviceRateLimitKey,
 	deviceTokenIpRateLimitKey,
-} from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
-import { DeviceCredentialsService } from "@maple/backend/services/auth/DeviceCredentialsService"
+} from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
+import { DeviceCredentialsService } from "@maple/backend-core/auth/DeviceCredentialsService"
 import { isSignedInPerson } from "./require-person"
 
 const toWire = (row: DeviceCredentialRow) => ({

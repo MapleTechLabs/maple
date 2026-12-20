@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, Layer, Ref, Schema } from "effect"
-import { AfterResponse, runAfterResponse } from "@maple/backend/platform/after-response"
+import { AfterResponse, runAfterResponse } from "@maple/backend-platform/after-response"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import type { McpToolExecutor, McpToolExecutorApi } from "./dispatcher"
 import type { McpServicesLive } from "../runtime/mcp-tool-graph"

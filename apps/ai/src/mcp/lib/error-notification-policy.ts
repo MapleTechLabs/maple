@@ -6,11 +6,11 @@ import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import type { AlertDestinationId, ErrorNotificationPolicyDocument, OrgId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import type { ErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 import {
 	EarlyPromotionsPerDay,
 	PROMOTION_MIN_OCCURRENCES,
-} from "@maple/backend/services/errors/error-tick-persistence"
+} from "@maple/backend-errors/error-tick-persistence"
 import { doc, type ToolDoc } from "./tool-doc"
 
 type PolicyOutput = typeof ErrorNotificationPolicyOutput.Type

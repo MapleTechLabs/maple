@@ -10,11 +10,11 @@ import {
 } from "@maple/domain/http"
 import { SourceId } from "@maple/primitives"
 import type { ScrapeTargetRow } from "@maple/db/tables"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
-import { PlanetScaleDiscoveryService } from "@maple/backend/services/integrations/PlanetScaleDiscoveryService"
-import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
+import { publicSourceId } from "@maple/backend-core/org/integration-sources"
+import { PlanetScaleDiscoveryService } from "@maple/backend-integrations/PlanetScaleDiscoveryService"
+import { ScrapeTargetRuntimeService } from "@maple/backend-integrations/ScrapeTargetRuntimeService"
 import { ScraperInternalRouter } from "./scraper-internal.http"
 
 const die = () => Effect.die(new Error("not used by the scraper target list"))

@@ -19,9 +19,9 @@ import {
 } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { TestClock } from "effect/testing"
-import { MapleDbConnection } from "@maple/backend/platform/bindings"
+import { MapleDbConnection } from "@maple/backend-platform/bindings"
 
-import { API_CORS_RESPONSE_HEADERS, API_TIMING_ALLOW_ORIGIN } from "@maple/backend/http/api-cors"
+import { API_CORS_RESPONSE_HEADERS, API_TIMING_ALLOW_ORIGIN } from "@maple/backend-platform/http/api-cors"
 import { makeFetch } from "./http"
 
 /** A stubbed fetch body as text: the client sends the JSON as bytes. */

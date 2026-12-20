@@ -42,6 +42,7 @@ export const ServiceMapMessage = UiSchema.TaggedEnum({
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
 	PickedEnvironment: { value: Schema.String },
 	ClickedView: { view: MapView },
+	ChangedWiringOpen: { open: Schema.Boolean },
 	/** The service panel's Service / Infrastructure tabs. */
 	PickedServiceTab: { value: Schema.String },
 	/** An arrow key moved focus in the 3D perspective toggle. */

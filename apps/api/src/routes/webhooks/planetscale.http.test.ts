@@ -6,20 +6,20 @@ import { PlanetscaleConnections, PlanetscaleDatabases } from "@maple/db/tables"
 import { SourceId } from "@maple/primitives"
 import { DateTime, ConfigProvider, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
-import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
-import { planetScaleDatabaseWebhookSecretSlot } from "@maple/backend/platform/secret-slots"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { useFreshTestDb, insertTestSource, type TestDb } from "@maple/backend/testing/test-pglite"
+import { parseSecretKeyring, sealSecret } from "@maple/backend-platform/SecretBox"
+import { planetScaleDatabaseWebhookSecretSlot } from "@maple/backend-platform/secret-slots"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, insertTestSource, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES,
 	PlanetScaleWebhookQueue,
 	PlanetScaleWebhookQueueError,
 	PlanetScaleWebhookJob,
-} from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
-import { PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from "@maple/backend/services/integrations/planetscale/webhook-events"
-import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
-import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
+} from "@maple/backend-integrations/planetscale/PlanetScaleWebhookQueue"
+import { PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from "@maple/backend-integrations/planetscale/webhook-events"
+import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
+import { PlanetScaleWebhookService } from "@maple/backend-integrations/PlanetScaleWebhookService"
 import { PlanetScaleWebhookRouter } from "./planetscale.http"
 
 const freshDb = useFreshTestDb()

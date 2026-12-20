@@ -3,17 +3,17 @@
  * and remaining periodic batch ticks. Kept apart from `./worker.ts` so the backend graph loads
  * lazily on the first wake/fire rather than at Worker startup or deploy plan time.
  */
-import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
-import { DigestService } from "@maple/backend/services/digest/DigestService"
-import { FirstDataSweepService } from "@maple/backend/services/org/FirstDataSweepService"
-import { SecurityFindingOverdueService } from "@maple/backend/services/security/SecurityFindingOverdueService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { SessionCheckScoresService } from "@maple/backend/services/ai-evaluations/SessionCheckScoresService"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { WebAnalyticsDigestService } from "@maple/backend/services/digest/WebAnalyticsDigestService"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { Env } from "@maple/backend/platform/Env"
+import { CloudflareAnalyticsService } from "@maple/backend-integrations/CloudflareAnalyticsService"
+import { DigestService } from "@maple/backend-observability/digest/DigestService"
+import { FirstDataSweepService } from "@maple/backend-core/org/FirstDataSweepService"
+import { SecurityFindingOverdueService } from "@maple/backend-security/security/SecurityFindingOverdueService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { SessionCheckScoresService } from "@maple/backend-observability/ai-evaluations/SessionCheckScoresService"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
+import { WebAnalyticsDigestService } from "@maple/backend-observability/digest/WebAnalyticsDigestService"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	CloudflareOAuthClientSecret,
 	GcpServiceAccountKey,
@@ -26,39 +26,39 @@ import {
 	SearchConsoleClientSecret,
 	SupabaseOAuthClientSecret,
 } from "@maple/infra/secrets"
-import { GcpMetricsService } from "@maple/backend/services/integrations/GcpMetricsService"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { PlanetScaleMetricsService } from "@maple/backend/services/integrations/PlanetScaleMetricsService"
-import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
-import type { PostMergeWake } from "@maple/backend/services/pr-review/post-merge-workflow"
+import { GcpMetricsService } from "@maple/backend-integrations/GcpMetricsService"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { PlanetScaleMetricsService } from "@maple/backend-integrations/PlanetScaleMetricsService"
+import { PlanetScaleService } from "@maple/backend-integrations/PlanetScaleService"
+import type { PostMergeWake } from "@maple/backend-pr-review/post-merge-workflow"
 import {
 	PrReviewPostMergeService,
 	type PrReviewPostMergeServiceApi,
-} from "@maple/backend/services/pr-review/PrReviewPostMergeService"
-import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
-import { SearchConsoleImportService } from "@maple/backend/services/integrations/SearchConsoleImportService"
-import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
-import { CostSyncService } from "@maple/backend/services/cost/CostSyncService"
-import { AwsSecurityFindingsService } from "@maple/backend/services/cloud-security/AwsSecurityFindingsService"
-import { GcpSecurityFindingsService } from "@maple/backend/services/cloud-security/GcpSecurityFindingsService"
-import { FleetAuditService } from "@maple/backend/services/integrations/FleetAuditService"
-import { FleetFindingsService } from "@maple/backend/services/integrations/FleetFindingsService"
-import { SecretResealService } from "@maple/backend/services/secrets/SecretResealService"
-import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
-import { SupabaseInsightsService } from "@maple/backend/services/integrations/SupabaseInsightsService"
-import { SupabaseLogsService } from "@maple/backend/services/integrations/SupabaseLogsService"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
-import {
-	INTEGRATION_POLLER_CADENCE_MS,
-	listIntegrationSeedTriggers,
-} from "@maple/backend/services/integrations/poller-cluster"
-import type { IntegrationPollerTarget, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
-import { envPorts } from "@maple/backend/platform/env-ports"
+} from "@maple/backend-pr-review/PrReviewPostMergeService"
+import { RailwayMetricsService } from "@maple/backend-integrations/RailwayMetricsService"
+import { SearchConsoleImportService } from "@maple/backend-integrations/SearchConsoleImportService"
+import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
+import { CostSyncService } from "@maple/backend-cost/CostSyncService"
+import { AwsSecurityFindingsService } from "@maple/backend-security/cloud-security/AwsSecurityFindingsService"
+import { GcpSecurityFindingsService } from "@maple/backend-security/cloud-security/GcpSecurityFindingsService"
+import { FleetAuditService } from "@maple/backend-security/device-security/FleetAuditService"
+import { FleetFindingsService } from "@maple/backend-security/device-security/FleetFindingsService"
+import { SecretResealService } from "./services/secrets/SecretResealService"
+import { SupabaseConnectionService } from "@maple/backend-integrations/SupabaseConnectionService"
+import { SupabaseInsightsService } from "@maple/backend-integrations/SupabaseInsightsService"
+import { SupabaseLogsService } from "@maple/backend-integrations/SupabaseLogsService"
+import { VercelIntegrationService } from "@maple/backend-integrations/VercelIntegrationService"
+import { INTEGRATION_POLLER_CADENCE_MS, listIntegrationSeedTriggers } from "./poller-cluster"
+import type { IntegrationPollerTarget, PollersClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
+import { makeScheduledTicks } from "@maple/backend-platform/scheduled-tick"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
+import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend-platform/bindings"
+import { IntegrationCostLifecycleLive } from "@maple/backend-cost/IntegrationCostLifecycleLive"
+import { IntegrationSecurityLifecycleLive } from "@maple/backend-security/cloud-security/IntegrationSecurityLifecycleLive"
+import { DetectedIssueWriterLive } from "@maple/backend-errors/DetectedIssueWriterLive"
+import { envPorts } from "@maple/backend-platform/env-ports"
 import type { CostSourceId, OrgId, SearchConsoleSiteId } from "@maple/primitives"
 import {
 	Array as Arr,
@@ -88,9 +88,15 @@ const ProductEventsLive = ProductEventsService.layerFor("maple-pollers").pipe(
 
 const baseLayer = (env: PollersWorkerEnv, email: Option.Option<EmailSenderClient> = Option.none()) => {
 	const dbConnection = layerMapleDbConnection(env)
-	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
-		Layer.provideMerge(Layer.mergeAll(dbConnection, envPorts(env), Layer.succeed(EmailSender, email))),
-	)
+	const base = Layer.mergeAll(
+		Env.layer,
+		DatabasePgLive,
+		EdgeCacheServiceLive,
+		FetchHttpClient.layer,
+		IntegrationCostLifecycleLive,
+		IntegrationSecurityLifecycleLive,
+		DetectedIssueWriterLive,
+	).pipe(Layer.provideMerge(Layer.mergeAll(dbConnection, envPorts(env), Layer.succeed(EmailSender, email))))
 	return { dbConnection, base }
 }
 

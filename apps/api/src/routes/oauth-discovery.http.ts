@@ -1,13 +1,13 @@
 import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { Env } from "@maple/backend/platform/Env"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	MCP_OAUTH_SCOPE,
 	McpOAuthProtocolError,
 	McpOAuthRateLimitError,
 	McpOAuthService,
-} from "@maple/backend/services/auth/McpOAuthService"
+} from "@maple/backend-core/auth/McpOAuthService"
 import { clientIpFromRequest } from "../http/client-ip"
 
 const RegistrationRequest = Schema.Struct({

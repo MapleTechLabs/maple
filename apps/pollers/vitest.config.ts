@@ -11,5 +11,8 @@ export default defineConfig({
 		environment: "node",
 		include: ["src/**/*.test.ts"],
 		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
+		globalSetup: ["../../packages/backend-testing/test/global-setup.ts"],
+		testTimeout: 60_000,
+		hookTimeout: 60_000,
 	},
 })

@@ -16,9 +16,10 @@ import {
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import type { AlertDestinationRow } from "@maple/domain/mcp-outputs"
 import { UserId } from "@maple/primitives"
-import { Env } from "@maple/backend/platform/Env"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { ChatConnectorRegistry } from "@maple/backend/services/integrations/chat-outbound"
+import { Env } from "@maple/backend-platform/Env"
+import { readLinearOAuthClientId } from "@maple/backend-integrations/linear/config"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { ChatConnectorRegistry } from "@maple/backend-integrations/chat-outbound"
 import { LinearOAuthClientSecret } from "@maple/infra/secrets"
 import { McpInvalidInputError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
@@ -357,12 +358,10 @@ export function registerAlertDestinationTools(server: McpToolRegistrar) {
 				// Guard destinations whose outbound secrets are not bound to this deployment (e.g.
 				// maple-ai) before calling `testDestination` so `last_test_error` is never corrupted.
 				if (current.type === "linear") {
-					const env = yield* Effect.serviceOption(Env)
+					const linearClientId = yield* readLinearOAuthClientId
 					const linearSecret = yield* Effect.serviceOption(LinearOAuthClientSecret)
 					const linearConfigured =
-						Option.isSome(env) &&
-						Option.isSome(env.value.LINEAR_OAUTH_CLIENT_ID) &&
-						Option.isSome(Option.flatten(linearSecret))
+						Option.isSome(linearClientId) && Option.isSome(Option.flatten(linearSecret))
 					if (!linearConfigured) {
 						return yield* new McpUnavailableError({
 							message: `"${current.name}" is a Linear destination, which this tool cannot test from this deployment. Send its test from Alerts > Destinations.`,

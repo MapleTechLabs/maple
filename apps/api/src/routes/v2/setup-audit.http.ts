@@ -4,7 +4,7 @@ import { MapleApiV2, PublicIdPrefixes, encodePublicId } from "@maple/domain/http
 import type { PublicIdPrefix, V2SetupAudit, V2SetupAuditAffectedEntity } from "@maple/domain/http/v2"
 import type { AuditAffectedEntity, AuditCheckResult, SetupAuditReport } from "@maple/domain/setup-audit"
 import { DateTime, Effect, Array as Arr } from "effect"
-import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
+import { SetupAuditService } from "@maple/backend-lifecycle/SetupAuditService"
 
 /**
  * Affected-entity kinds that map onto a v2 public ID. Repositories and integrations are deliberately

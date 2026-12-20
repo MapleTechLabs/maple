@@ -13,10 +13,10 @@ import {
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
-import { SavedViewsService } from "@maple/backend/services/saved-views/SavedViewsService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
+import { SavedViewsService } from "@/services/saved-views/SavedViewsService"
 import { HttpSavedViewsLive } from "./saved-views.http"
 
 const createdDbs: TestDb[] = []

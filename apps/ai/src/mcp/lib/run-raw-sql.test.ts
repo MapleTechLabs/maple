@@ -6,9 +6,9 @@ import { runRawSql } from "./run-raw-sql"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+} from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 
 const tenant = { orgId: "org_test" } as TenantContext
 

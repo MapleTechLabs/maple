@@ -1,0 +1,33 @@
+import { configDefaults, defineConfig } from "vitest/config"
+
+const isolated = ["**/*.e2e.test.ts"]
+
+export default defineConfig({
+	test: {
+		environment: "node",
+		exclude: [
+			...configDefaults.exclude,
+			...(process.env.CLICKHOUSE_E2E === "1" ? [] : ["**/*.clickhouse.e2e.test.ts"]),
+			...(process.env.TINYBIRD_LOCAL_E2E === "1" ? [] : ["**/*.tinybird.e2e.test.ts"]),
+			"**/.claude/**",
+			"**/.context/**",
+			"**/worktrees/**",
+		],
+		pool: "forks",
+		projects: [
+			{
+				extends: true,
+				test: {
+					name: "backend-testing",
+					isolate: false,
+					include: ["src/**/*.test.ts"],
+					exclude: isolated,
+				},
+			},
+			{ extends: true, test: { name: "backend-testing-isolated", include: isolated } },
+		],
+		globalSetup: ["./test/global-setup.ts"],
+		testTimeout: 60_000,
+		hookTimeout: 60_000,
+	},
+})

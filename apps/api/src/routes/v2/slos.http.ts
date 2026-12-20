@@ -12,9 +12,9 @@ import type { V2Slo, V2SloAlertingParams, V2SloStatus } from "@maple/domain/http
 import { Effect, Array as Arr } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import { type SloRecord, type SloStatus, SlosService } from "@maple/backend/services/slos/SlosService"
+import { type SloRecord, type SloStatus, SlosService } from "@maple/backend-alerting/slos/SlosService"
 
 // An SLO owns a burn-rate alert rule, so writes need the same permission as alert rules.
 

@@ -5,11 +5,12 @@ import type { EffectiveGraph } from "../../service-map/map/graph"
 import { drawableEdges, miniMapNodes, nodeData, particleTracks } from "../../service-map/map/layers"
 import { Message, type Positions, positionOf } from "../../service-map/map/service-map"
 import type { ColorMode } from "../../service-map/map/state"
+import { DRAG_LAYOUT_ATTRIBUTE } from "../../service-map/xyflow/attach"
 import type { MeasuredNode } from "../../service-map/xyflow/geometry"
 import { EdgesLayer, FlowEdge, FlowNode, NodesLayer } from "../flow/FlowCanvas"
-import { ServiceMapEdge, ServiceMapEdgeLabel } from "./MapEdge"
+import { ServiceMapEdge, ServiceMapEdgeLabel, wiringStatus } from "./MapEdge"
 import { NamespaceBoxes } from "./MapNamespaceGroup"
-import { ServiceMapNode } from "./MapNodes"
+import { type ServiceCardAction, ServiceMapNode } from "./MapNodes"
 import { MiniMapRects } from "./MapPanels"
 import { ParticleCanvas } from "./MapParticles"
 
@@ -27,12 +28,14 @@ export const MapNodesLayer = <M>(
 	colorMode: ColorMode,
 	toMessage: (message: Message) => M,
 	draggingId: string | null,
+	serviceAction?: ServiceCardAction<M>,
 ) => {
 	// A service and a database may share the scale but use different units.
 	const busiest = Arr.reduce(graph.nodes, graph.nodes[0], (current, node) =>
 		!current || node.data.throughput > current.data.throughput ? node : current,
 	)
-	return NodesLayer(h).children(
+	const layer = NodesLayer(h).attr(DRAG_LAYOUT_ATTRIBUTE, graph.signature)
+	return layer.children(
 		...NamespaceBoxes(h, graph, positions, measured, (namespace) =>
 			toMessage(Message.ClickedCollapseNamespace({ namespace })),
 		),
@@ -45,7 +48,13 @@ export const MapNodesLayer = <M>(
 				measured: measured[node.id] !== undefined,
 				onClick: toMessage(Message.ClickedNode({ nodeId: node.id })),
 			}).children(
-				ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode), busiest?.data),
+				ServiceMapNode(
+					h,
+					node.id,
+					nodeData(graph, node, selectedId, colorMode),
+					busiest?.data,
+					serviceAction,
+				),
 			),
 		),
 	)
@@ -63,10 +72,17 @@ export const MapEdgesLayer = <M>(
 		Arr.map(links, (link) => {
 			// A rate can be visually hidden to avoid overlaps. Keep it on the focusable edge.
 			const data = link.edge.data
+			const wiring = data?.wiring
+			const pair = `Edge from ${link.sourceLabel} to ${link.targetLabel}`
+			const status = wiring
+				? `, ${wiringStatus[wiring.status]}${wiring.declaration ? ` · Declared binding ${wiring.declaration.binding}` : ""}`
+				: ""
 			const ariaLabel =
 				data === undefined || data.relation !== undefined
 					? undefined
-					: `Edge from ${link.sourceLabel} to ${link.targetLabel}, ${data.hasSampling ? "estimated " : ""}${formatRate(link.rate)} calls per second`
+					: wiring?.status === "declaredOnly"
+						? `${pair}${status}`
+						: `${pair}, ${data.hasSampling ? "estimated " : ""}${formatRate(link.rate)} calls per second${status}`
 			return FlowEdge(
 				h,
 				{

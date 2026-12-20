@@ -25,7 +25,7 @@ import { ZONE_DIMENSIONS, ZONE_SECTIONS, inspectProvider, isProviderEntityKind }
 import { formatDurationFromMs, formatNumber, formatPercent } from "../lib/format"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { OrgId, VercelDeploymentSummary } from "@maple/domain/http"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
+import { VercelIntegrationService } from "@maple/backend-integrations/VercelIntegrationService"
 import {
 	ENTITY_KIND,
 	KIND_METRICS,

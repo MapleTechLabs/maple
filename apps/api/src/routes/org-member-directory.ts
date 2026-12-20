@@ -1,5 +1,5 @@
-import type { OrgMember, OrgMembersServiceApi } from "@maple/backend/services/org/OrgMembersService"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import type { OrgMember, OrgMembersServiceApi } from "@maple/backend-core/org/OrgMembersService"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import type { OrgId } from "@maple/primitives"
 import { Cause, Effect, Array as Arr } from "effect"
 

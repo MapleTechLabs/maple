@@ -1,5 +1,5 @@
-import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
-import { Env } from "@maple/backend/platform/Env"
+import { secretsEqual } from "@maple/backend-core/auth/secret-equal"
+import { Env } from "@maple/backend-platform/Env"
 import { INTERNAL_SERVICE_BEARER_PREFIX } from "@maple/domain/http"
 import { Effect, Option, Redacted, String as Str } from "effect"
 

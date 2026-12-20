@@ -269,11 +269,9 @@ export const ciImpl: Impl = {
 		return h.div
 			.class("contents")
 			.children(
-				CodeReviewLayout(
-					h,
-					{ active: "ci", search, toolbar: filters.actions, filters: filters.filters },
-					[Content(h, model, h.props, queries)],
-				),
+				CodeReviewLayout(h, { active: "ci", toolbar: filters.actions, filters: filters.filters }, [
+					Content(h, model, h.props, queries),
+				]),
 			)
 	},
 }

@@ -5,7 +5,7 @@ import { resolveActor } from "../lib/resolve-actor"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { issueIdParam, issueNotFound, persistenceFailed } from "./error-issue-shared"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 import { IssueSeverity } from "@maple/domain/http"
 
 export function registerSetIssueSeverityTool(server: McpToolRegistrar) {

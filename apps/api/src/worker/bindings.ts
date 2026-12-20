@@ -6,7 +6,7 @@
  * depends on (`apiPorts`).
  *
  */
-import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
+import { StatusPageStore } from "@maple/backend-alerting/status-pages/StatusPageStore"
 import { StatusSnapshotsBucket, StatusSnapshotsKv } from "@maple/infra/cloudflare"
 import { AuditIntakeQueue, MapleDb, ReplayBlobs, SourceMapsBucket } from "@maple/infra/cloudflare"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -34,41 +34,41 @@ import {
 	WorkflowStartError,
 	type WorkflowStarter,
 	sourceMapBucketLayer,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import {
-	bindDataSourceRateLimits,
 	rateLimiterAdapter,
 	readOnlyObjectStoreAdapter,
 	writableObjectStoreAdapter,
-} from "@maple/backend/platform/cloudflare-adapters"
-import { bindChatSessions, layerChatSessions } from "@maple/backend/platform/chat-sessions"
+} from "@maple/backend-platform/cloudflare-adapters"
+import { bindDataSourceRateLimits } from "@maple/backend-integrations/data-sources/cloudflare-rate-limits"
+import { bindChatSessions, layerChatSessions } from "@maple/backend-platform/chat-sessions"
 import {
 	ApiClusterWake,
 	type ApiClusterWakeApi,
 	layerAlertingClusterWakeFromEnv,
 	layerOrgEraserClusterWakeFromEnv,
 	layerPollersClusterWakeFromEnv,
-} from "@maple/backend/platform/cluster-wake"
-import { bindEmailSender } from "@maple/backend/platform/email-sender"
-import { envPorts } from "@maple/backend/platform/env-ports"
-import { queueProducer } from "@maple/backend/platform/queue-producer"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
+} from "@maple/backend-platform/cluster-wake"
+import { bindEmailSender } from "@maple/backend-platform/email-sender"
+import { envPorts } from "@maple/backend-platform/env-ports"
+import { queueProducer } from "@maple/backend-platform/queue-producer"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import {
 	API_V2_RATE_LIMIT_PERIOD_SECONDS,
 	API_V2_RATE_LIMIT_REQUESTS,
-} from "@maple/backend/services/auth/ApiV2RateLimiter"
+} from "@maple/backend-core/auth/ApiV2RateLimiter"
 import {
 	AWS_EVENTS_RATE_LIMIT_PERIOD_SECONDS,
 	AWS_EVENTS_RATE_LIMIT_REQUESTS,
-} from "@maple/backend/services/cloud-security/AwsEventsRateLimiter"
+} from "@maple/backend-security/cloud-security/AwsEventsRateLimiter"
 import {
 	SHARE_LINK_RATE_LIMIT_PERIOD_SECONDS,
 	SHARE_LINK_RATE_LIMIT_REQUESTS,
-} from "@maple/backend/services/auth/ShareRateLimiter"
+} from "@maple/backend-core/auth/ShareRateLimiter"
 import {
 	SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS,
 	SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS,
-} from "@maple/backend/services/auth/SelfHostedLoginRateLimiter"
+} from "@maple/backend-core/auth/SelfHostedLoginRateLimiter"
 import {
 	CancellationReviewsQueue,
 	PlanetScaleWebhookQueue,

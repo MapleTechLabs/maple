@@ -1,4 +1,4 @@
-import { provideAfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend-platform/after-response"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
@@ -25,7 +25,7 @@ import {
 	API_CORS_RESPONSE_HEADERS,
 	API_TIMING_ALLOW_ORIGIN,
 	apiCorsPreflightResponse,
-} from "@maple/backend/http/api-cors"
+} from "@maple/backend-platform/http/api-cors"
 import {
 	aiUnavailableResponse,
 	forwardsToAi,
@@ -41,10 +41,10 @@ import {
 	AiWorkerFetcher,
 	type MapleDbConnection,
 	SecurityAuditWorkerFetcher,
-} from "@maple/backend/platform/bindings"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
+} from "@maple/backend-platform/bindings"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { recordRenderedFailure } from "@maple/backend-platform/http/rendered-failure"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import type { ApiPortsLayer } from "./bindings"
 import { VCS_SYNC_BATCH_PATH } from "./vcs-sync-dispatch"
 

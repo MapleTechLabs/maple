@@ -317,7 +317,7 @@ export const costFixtureData = (answers: CostAnswers) => {
 		// The chart host never loads in a fixture: the chart draws its loading state.
 		LoadChartRuntime.toLayer(() => Effect.never),
 		ReadThemeColors.toLayer(() => Stream.never),
-		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment()])),
+		ReadTopology.toLayer(() => Effect.succeed({ deployments: [fleetDeployment()], hasMore: false })),
 		ListRecentServiceNames.toLayer(() => Effect.succeed(LAB_TRACED_SERVICES)),
 		ListGithubCostInstallations.toLayer(() =>
 			answer(

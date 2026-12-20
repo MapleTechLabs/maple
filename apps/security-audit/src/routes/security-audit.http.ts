@@ -25,22 +25,22 @@ import {
 } from "@maple/domain/security-audit"
 import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import { Clock, DateTime, Effect, Layer, Option, Schema } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { SecurityAuditWorkflowStarter } from "@maple/backend/platform/bindings"
-import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
-import { AiCredits } from "@maple/backend/services/billing/AiCredits"
-import { SecurityAuditRepositorySize } from "@maple/backend/services/security-audit/SecurityAuditRepositorySize"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { SecurityAuditWorkflowStarter } from "@maple/backend-platform/bindings"
+import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
+import { AiCredits } from "@maple/backend-core/billing/AiCredits"
+import { SecurityAuditRepositorySize } from "@maple/backend-security/security-audit/SecurityAuditRepositorySize"
 import { hostedSizeViolations, refusalReason } from "../security-audit/repo-size"
 import { loadLlmSettings, securityAuditModelIds } from "@maple/ai-platform/llm"
 import {
 	type SecurityAuditOrgStore,
 	securityAuditRunView,
 	securityAuditTargetView,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
+} from "@maple/backend-security/security-audit/SecurityAuditStore"
 import {
 	orUnavailable,
 	SecurityAuditAccess,
-} from "@maple/backend/services/security-audit/SecurityAuditAccess"
+} from "@maple/backend-security/security-audit/SecurityAuditAccess"
 
 /** Verification on the hunter's model shares the hunter's blind spots: refused as the caller's to fix. */
 const requireDistinctModels = (discovery: string, validation: string) =>

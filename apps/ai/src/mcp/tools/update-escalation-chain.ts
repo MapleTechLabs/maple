@@ -1,7 +1,7 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
 import { Effect, Schema, String as Str } from "effect"
 import { EscalationChainUpdateRequest } from "@maple/domain/http"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { CurrentMcpTenant } from "../tenant"
 import {
 	chainBlocks,

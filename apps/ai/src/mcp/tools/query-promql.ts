@@ -7,7 +7,7 @@ import { renderPromqlOutput } from "../lib/promql-render"
 import * as P from "../lib/params"
 import { Number as Num, Effect, Schema } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { MAX_STEPS, PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { MAX_STEPS, PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 
 const WINDOW = P.timeWindow({ defaultHours: 1, maxHours: Num.multiply(7, 24) })
 

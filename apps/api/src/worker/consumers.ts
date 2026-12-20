@@ -6,7 +6,7 @@
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Layer, Stream } from "effect"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import { AuditEventsDlq, AuditEventsQueue } from "@maple/infra/cloudflare"
 import {
 	CancellationReviewsQueue,
@@ -16,7 +16,7 @@ import {
 	VcsSyncQueue,
 } from "../resources/queues"
 import type { ApiPortsLayer } from "./bindings"
-import type { VcsSyncIsolateCaches } from "@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches"
+import type { VcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import { runEvent } from "./events"
 import { auditEventsModule, cancellationReviewModule, planetScaleWebhookModule } from "./modules"
 import { consumeVcsSyncBatch } from "./vcs-sync"

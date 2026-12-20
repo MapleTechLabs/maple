@@ -17,7 +17,7 @@ import {
 } from "./tools/types"
 import type { McpToolModule } from "./tools/registry-core"
 import { MCP_TOOL_MODULES } from "./tool-modules.generated"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import type { McpToolDescriptor } from "@maple/domain/mcp-tool-contract"
 import { enumSpelling } from "./tools/tool-name-aliases"
 

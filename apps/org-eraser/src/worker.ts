@@ -21,14 +21,14 @@ import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { OrgEraserClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { OrgEraserClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { bindChatSessions } from "@maple/backend-platform/chat-sessions"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import {
 	dispatchOrgErasureTrigger,
 	makeOrgErasureEntityLayer,
 	OrgErasureEntity,
-} from "@maple/backend/services/org/org-erasure-workflow"
+} from "@maple/backend-lifecycle/org-erasure-workflow"
 import type { OrgId } from "@maple/primitives"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"

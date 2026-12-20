@@ -5,9 +5,9 @@
  * Maple's ClickHouse schema to a customer's BYO cluster, chunking heavy
  * backfills across durable steps so they never hit the Worker request budget.
  */
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import { MapleDb } from "@maple/infra/cloudflare"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { eventTelemetry } from "@maple/infra/worker-telemetry"

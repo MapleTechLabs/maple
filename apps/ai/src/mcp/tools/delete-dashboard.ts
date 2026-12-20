@@ -1,7 +1,7 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { Effect, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
 import { CurrentMcpTenant } from "../tenant"
 import { dashboardNotFound, loadDashboard, toMcpDashboardError } from "../lib/dashboard-mutations"
 import * as P from "../lib/params"

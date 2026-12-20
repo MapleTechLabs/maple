@@ -12,10 +12,7 @@ import { MAX_RAW_SQL_RESULT_ROWS, maskLiteralsAndComments } from "@maple/domain/
 import { rawSqlErrorText } from "../lib/raw-sql-error-text"
 import { withTraceIndexSeek } from "../lib/trace-seek"
 import { doc, type NextCall } from "../lib/tool-doc"
-import {
-	listWarehouseTables,
-	suggestWarehouseTables,
-} from "@maple/backend/services/warehouse/warehouse-catalog"
+import { listWarehouseTables, suggestWarehouseTables } from "@maple/backend-core/warehouse/warehouse-catalog"
 import {
 	identifierText,
 	type IdentifierRewrite,

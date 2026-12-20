@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DigestService } from "@maple/backend/services/digest/DigestService"
-import { SecretResealService } from "@maple/backend/services/secrets/SecretResealService"
+import { DigestService } from "@maple/backend-observability/digest/DigestService"
+import { SecretResealService } from "@/services/secrets/SecretResealService"
 import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"

@@ -17,8 +17,8 @@ import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { ComplianceService } from "@maple/backend/services/compliance/ComplianceService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { ComplianceService } from "@maple/backend-security/compliance/ComplianceService"
 import { HttpComplianceLive } from "./compliance.http"
 
 class ComplianceOnlyApi extends HttpApi.make("MapleInternalApi")

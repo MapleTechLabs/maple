@@ -69,6 +69,8 @@ export interface PlanetScaleNodeMetrics {
 }
 
 export interface ServiceNodeData {
+	/** An endpoint known only through a recorded binding, with no measured health. */
+	declaredOnly?: boolean
 	label: string
 	kind: ServiceNodeKind
 	throughput: number
@@ -152,10 +154,18 @@ export function getHealthColor(errorRate: number): string {
 export function getServiceMapNodeColor(
 	data: Pick<
 		ServiceNodeData,
-		"label" | "kind" | "errorRate" | "platform" | "dbSystem" | "dbNamespace" | "planetscale"
+		| "label"
+		| "kind"
+		| "declaredOnly"
+		| "errorRate"
+		| "platform"
+		| "dbSystem"
+		| "dbNamespace"
+		| "planetscale"
 	>,
 	mode: ServiceMapColorMode,
 ): string {
+	if (data.declaredOnly) return "var(--muted-foreground)"
 	if (data.kind === "database") {
 		return data.planetscale ? PLANETSCALE_COLOR : getDbNodeColor(data.dbSystem, data.dbNamespace ?? "")
 	}
@@ -176,7 +186,19 @@ export function getServiceMapNodeColor(
 	}
 }
 
+export type EdgeWiring = {
+	readonly status: "observedOnly" | "unverified" | "confirmed" | "declaredOnly"
+	/** Only exact service pairs can point to an individual declaration. */
+	readonly declaration?: {
+		readonly binding: string
+		readonly deployment: string
+		readonly outcome: "succeeded" | "failed"
+		readonly href: string
+	}
+}
+
 export interface ServiceEdgeData {
+	wiring?: EdgeWiring | undefined
 	callCount: number
 	callsPerSecond: number
 	estimatedCallsPerSecond: number
@@ -913,7 +935,7 @@ function computeLayers(
  * callers memoize the (expensive) layout on this key — metric refreshes that
  * leave the shape unchanged don't trigger a re-layout.
  */
-export function topologyKey(nodes: Node[], edges: Edge[]): string {
+export function topologyKey(nodes: ReadonlyArray<Node>, edges: ReadonlyArray<Edge>): string {
 	const nodeIds = Arr.map(nodes, (n) => n.id).sort()
 	const edgePairs = Arr.map(edges, (e) => `${e.source}->${e.target}`).sort()
 	return `${nodeIds.length}:${edgePairs.length}|${Arr.join(nodeIds, ",")}|${Arr.join(edgePairs, ",")}`

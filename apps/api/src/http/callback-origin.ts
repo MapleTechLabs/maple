@@ -1,5 +1,5 @@
 import { Array as Arr, Option, String as Str } from "effect"
-import { isProductAppOrigin } from "@maple/backend/platform/app-origins"
+import { isProductAppOrigin } from "@maple/backend-platform/app-origins"
 import type { Products } from "@maple/domain/product"
 
 const parseUrl = (url: string): Option.Option<URL> => Option.liftThrowable(() => new URL(url))()

@@ -1,6 +1,6 @@
 import type { McpToolFamilyBuilder } from "./types"
 import { Effect, Schema } from "effect"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { CurrentMcpTenant } from "../tenant"
 import { silenceFields, endSilenceErrors, toAlertSilenceRow } from "../lib/alert-silences"
 import * as P from "../lib/params"

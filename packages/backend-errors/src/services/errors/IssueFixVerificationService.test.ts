@@ -1,0 +1,694 @@
+import { randomUUID } from "node:crypto"
+import { assert, describe, expect, it } from "@effect/vitest"
+import {
+	DateTime,
+	Cause,
+	ConfigProvider,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Predicate,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Clock,
+} from "effect"
+import {
+	ErrorIssuePullRequestInvalidError,
+	OrgId,
+	type PullRequestSummary,
+	type WorkflowState,
+} from "@maple/domain/http"
+import { ErrorIssueId } from "@maple/primitives"
+import * as Orm from "@maple-dev/effect-orm/database"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
+import { ErrorIssueEvents, ErrorIssues, ErrorIssueVerifications } from "@maple/db/tables"
+import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ErrorActorsService } from "./ErrorActorsService"
+import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
+import { PullRequestLookup } from "./PullRequestLookup"
+import {
+	hasPostMergeVersion,
+	IssueFixVerificationService,
+	type PullRequestEventInput,
+} from "./IssueFixVerificationService"
+
+const APP_BASE_URL = "https://app.maple.test"
+const ORG = Schema.decodeSync(OrgId)("org_verification")
+const OTHER_ORG = Schema.decodeSync(OrgId)("org_verification_other")
+const REPO = "MapleTechLabs/maple"
+const PR_URL = `https://github.com/${REPO}/pull/612`
+
+const HOUR = 60 * 60_000
+
+const freshDb = useFreshTestDb()
+
+const testConfig = () =>
+	ConfigProvider.layer(
+		ConfigProvider.fromUnknown({
+			PORT: "3478",
+			MCP_PORT: "3479",
+			TINYBIRD_HOST: "https://api.tinybird.co",
+			TINYBIRD_TOKEN: "test-token",
+			MAPLE_AUTH_MODE: "self_hosted",
+			MAPLE_ROOT_PASSWORD: "test-root-password",
+			MAPLE_DEFAULT_ORG_ID: "default",
+			MAPLE_APP_BASE_URL: APP_BASE_URL,
+			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+			INTERNAL_SERVICE_TOKEN: "test-internal-token",
+		}),
+	)
+
+/**
+ * `lookup` stands in for the provider. Omitted, it answers "nothing known" and
+ * "no repositories connected" — exactly what a deployment with no VCS
+ * integration does — so every test written before hydration existed keeps
+ * exercising the unenriched path.
+ */
+const makeLayer = (
+	lookup?: {
+		readonly pullRequest?: () => PullRequestSummary | undefined
+		readonly repositories?: ReadonlyArray<string>
+	},
+	// Overridable so a test can build two service instances over one database —
+	// one healthy, one with a sabotaged client — and observe the same rows.
+	databaseLive: Layer.Layer<Database> = freshDb().layer,
+) => {
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const actorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
+	const workflowLive = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
+		Layer.provide(AuditLogService.layerMemory),
+		Layer.provide(databaseLive),
+		Layer.provide(actorsLive),
+	)
+	const lookupLive =
+		lookup === undefined
+			? PullRequestLookup.none
+			: Layer.succeed(PullRequestLookup, {
+					fetch: () =>
+						Effect.sync(() => {
+							const pr = lookup.pullRequest?.()
+							return pr === undefined ? Option.none() : Option.some(pr)
+						}),
+					listRepositories: () => Effect.succeed(lookup.repositories ?? []),
+				})
+	const verificationLive = Layer.effect(IssueFixVerificationService, IssueFixVerificationService.make).pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, envLive, actorsLive, workflowLive, lookupLive)),
+	)
+	return Layer.mergeAll(verificationLive, workflowLive, actorsLive, databaseLive)
+}
+
+interface SeedIssueOptions {
+	readonly workflowState?: WorkflowState
+	readonly severity?: "critical" | "high" | "medium" | "low" | null
+	readonly seenVersions?: ReadonlyArray<string>
+	readonly occurrenceCount?: number
+	readonly spanMs?: number
+}
+
+const seedIssue = (options: SeedIssueOptions = {}) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const id = Schema.decodeSync(ErrorIssueId)(randomUUID())
+		const now = yield* Clock.currentTimeMillis
+		const spanMs = options.spanMs ?? 10 * HOUR
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(ErrorIssues).values({
+					id,
+					orgId: ORG,
+					kind: "error",
+					fingerprintHash: `fp-${Str.slice(0, 8)(id)}`,
+					serviceName: "checkout",
+					exceptionType: "TypeError",
+					exceptionMessage: "undefined is not a function",
+					errorLabel: "",
+					topFrame: "src/checkout.ts:42",
+					workflowState: options.workflowState ?? "in_review",
+					severity: options.severity === undefined ? "low" : options.severity,
+					firstSeenAt: now - spanMs,
+					lastSeenAt: now,
+					occurrenceCount: options.occurrenceCount ?? 200,
+					seenVersionsJson: options.seenVersions ?? ["v1", "v2"],
+					createdAt: now,
+					updatedAt: now,
+				}),
+			),
+		)
+		return id
+	})
+
+const readIssueState = (issueId: ErrorIssueId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const rows = yield* database.execute((db) =>
+			db.run(
+				PG.from(ErrorIssues)
+					.select()
+					.where(($) => [$.id.eq(issueId)])
+					.limit(1),
+			),
+		)
+		return rows[0]
+	})
+
+const readVerification = (issueId: ErrorIssueId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const rows = yield* database.execute((db) =>
+			db.run(
+				PG.from(ErrorIssueVerifications)
+					.select()
+					.where(($) => [$.issueId.eq(issueId)])
+					.limit(1),
+			),
+		)
+		return rows[0]
+	})
+
+/** The issue's verification row, failing the test when there is none. */
+const requireVerification = (issueId: ErrorIssueId) =>
+	Effect.map(readVerification(issueId), (row) => {
+		assert.isDefined(row)
+		return row
+	})
+
+const readAllVerifications = (issueId: ErrorIssueId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		return yield* database.execute((db) =>
+			db.run(
+				PG.from(ErrorIssueVerifications)
+					.select()
+					.where(($) => [$.issueId.eq(issueId)]),
+			),
+		)
+	})
+
+const readEventTypes = (issueId: ErrorIssueId) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const rows = yield* database.execute((db) =>
+			db.run(
+				PG.from(ErrorIssueEvents)
+					.select("type")
+					.where(($) => [$.issueId.eq(issueId)]),
+			),
+		)
+		return Arr.map(rows, (row) => row.type)
+	})
+
+const mergeEvent = (overrides: Partial<PullRequestEventInput> = {}): PullRequestEventInput => ({
+	orgId: ORG,
+	provider: "github",
+	externalRepoId: "999",
+	repoFullName: REPO,
+	number: 612,
+	action: "closed",
+	url: PR_URL,
+	title: "Fix the checkout crash",
+	body: null,
+	authorLogin: "octocat",
+	merged: true,
+	mergeCommitSha: "abc123",
+	mergedAtMs: DateTime.nowUnsafe().epochMilliseconds,
+	...overrides,
+})
+
+describe("hasPostMergeVersion", () => {
+	it("treats an absent build signal as no evidence, unlike the regression rule", () => {
+		// `isRegression` errs toward reopening on empty version data. Verification
+		// must NOT: doing so would refute every fix from a service that does not
+		// report `service.version`.
+		expect(hasPostMergeVersion(["v1"], [])).toBe(false)
+		expect(hasPostMergeVersion(["v1"], ["", ""])).toBe(false)
+		expect(hasPostMergeVersion([], [])).toBe(false)
+	})
+})
+
+describe("linkPullRequest", () => {
+	it.effect("normalizes a review-tab URL and is idempotent on repeat links", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				const first = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				const second = yield* service.linkPullRequest(ORG, null, issueId, `${PR_URL}/files`, "agent")
+				// Same row, not a duplicate — three independent paths create this link.
+				expect(second.id).toBe(first.id)
+				const listed = yield* service.listPullRequests(ORG, issueId)
+				expect(listed.pullRequests).toHaveLength(1)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("rejects a URL that is not a pull request", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				const exit = yield* service
+					.linkPullRequest(ORG, null, issueId, "https://github.com/o/r/issues/7", "user")
+					.pipe(Effect.exit)
+				// Asserted by tag, not just "it failed": this endpoint fails three ways,
+				// and a bare Failure check passes just as happily when the issue lookup
+				// or persistence broke instead — which is a 5xx wearing a 400's clothes.
+				assert(Exit.isFailure(exit))
+				const error = Cause.findErrorOption(exit.cause)
+				assert(Option.isSome(error))
+				assert.instanceOf(error.value, ErrorIssuePullRequestInvalidError)
+				expect(error.value.rawUrl).toBe("https://github.com/o/r/issues/7")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("refuses to link a pull request onto another org's issue", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				// Same issue id, wrong tenant. A dropped `orgId` predicate here is a
+				// cross-tenant write, and both externally-driven callers (the MCP tool
+				// and POST /issues/:issueId/pull-requests) reach this path.
+				const exit = yield* service
+					.linkPullRequest(OTHER_ORG, null, issueId, PR_URL, "user")
+					.pipe(Effect.exit)
+				assert(Exit.isFailure(exit))
+				const error = Cause.findErrorOption(exit.cause)
+				assert(Option.isSome(error))
+				expect(error.value._tag).toBe("@maple/http/errors/ErrorIssueNotFoundError")
+				expect(yield* readAllVerifications(issueId)).toHaveLength(0)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+const summary = (overrides: Partial<PullRequestSummary> = {}): PullRequestSummary => ({
+	number: 612,
+	title: "Guard the null customer id",
+	url: PR_URL,
+	authorLogin: "octocat",
+	state: "open",
+	headRef: "fix/null-customer",
+	baseRef: "main",
+	isDraft: false,
+	updatedAtMs: DateTime.nowUnsafe().epochMilliseconds,
+	mergedAtMs: null,
+	mergeCommitSha: null,
+	...overrides,
+})
+
+describe("linkPullRequest hydration", () => {
+	it.effect("fills in the title, author and state the provider reports", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer({ pullRequest: () => summary({ state: "closed" }) })
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				const doc = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				expect(doc.title).toBe("Guard the null customer id")
+				expect(doc.authorLogin).toBe("octocat")
+				expect(doc.state).toBe("closed")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("opens a verification window for a pull request that already merged", () =>
+		// The regression this exists to prevent: GitHub never redelivers a past
+		// `closed` event, so without opening the window here the issue would wait
+		// in `in_review` for a webhook that is never coming.
+		Effect.gen(function* () {
+			const mergedAtMs = (yield* Clock.currentTimeMillis) - HOUR
+			const layer = makeLayer({
+				pullRequest: () =>
+					summary({ state: "merged", mergedAtMs, mergeCommitSha: Str.repeat(40)("a") }),
+			})
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				const doc = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				expect(doc.state).toBe("merged")
+
+				const verification = yield* requireVerification(issueId)
+				expect(verification).toBeDefined()
+				expect(verification?.status).toBe("waiting")
+				expect((yield* readIssueState(issueId))?.workflowState).toBe("verifying")
+				expect(yield* readEventTypes(issueId)).toContain("pr_merged")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+describe("suggestRepository", () => {
+	it.effect("falls back to where this org's fixes have most recently landed", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer({ repositories: ["octo/one", "octo/two"] })
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const earlier = yield* seedIssue()
+				yield* service.linkPullRequest(
+					ORG,
+					null,
+					earlier,
+					"https://github.com/octo/two/pull/7",
+					"user",
+				)
+				// A different issue, no link of its own, and a service name that matches
+				// neither repo — only the org-wide history is left to go on.
+				const listed = yield* service.listPullRequests(ORG, yield* seedIssue())
+				expect(listed.suggestedRepository).toBe("octo/two")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+describe("unlinkPullRequest", () => {
+	it.effect("refuses to unlink through another org", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				const link = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				const exit = yield* service
+					.unlinkPullRequest(OTHER_ORG, null, issueId, link.id)
+					.pipe(Effect.exit)
+				assert(Exit.isFailure(exit))
+				// The link must survive: deleting it would be a cross-tenant write.
+				const listed = yield* service.listPullRequests(ORG, issueId)
+				expect(listed.pullRequests).toHaveLength(1)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("removes the link and abandons any verification riding on it", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				const link = yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "user")
+				yield* service.onPullRequestEvent(mergeEvent())
+				expect((yield* readVerification(issueId))?.status).toBe("waiting")
+
+				const remaining = yield* service.unlinkPullRequest(ORG, null, issueId, link.id)
+				expect(remaining.pullRequests).toHaveLength(0)
+				// Without this the issue stays pinned in `verifying` with no PR to verify.
+				expect((yield* readVerification(issueId))?.status).toBe("abandoned")
+				expect(yield* readEventTypes(issueId)).toContain("pr_unlinked")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+describe("onPullRequestEvent — merge", () => {
+	// Queue deliveries are unordered: a pre-merge event (opened/edited/synchronize)
+	// can land after the merged one. A GitHub merge is irreversible, so it must
+	// never regress the link's state or null the merge metadata the verification
+	// window was opened from.
+	it.effect("a stale non-merged event cannot regress a merged link", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue()
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				yield* service.onPullRequestEvent(mergeEvent())
+				// The out-of-order "edited" from before the merge arrives late.
+				yield* service.onPullRequestEvent(
+					mergeEvent({ action: "edited", merged: false, mergedAtMs: null, mergeCommitSha: null }),
+				)
+				const links = yield* service.listPullRequests(ORG, issueId)
+				expect(links.pullRequests[0]?.state).toBe("merged")
+				expect(links.pullRequests[0]?.mergeCommitSha).toBe("abc123")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+describe("onPullRequestEvent — auto-linking", () => {
+	it.effect("ignores a well-formed issue id belonging to another org", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				// A PR body is attacker-influenced text. An id that exists in some other
+				// tenant must not produce a cross-org link.
+				const foreignId = randomUUID()
+				const outcome = yield* service.onPullRequestEvent(
+					mergeEvent({
+						action: "opened",
+						merged: false,
+						mergedAtMs: null,
+						body: `${APP_BASE_URL}/errors/issues/${foreignId}`,
+					}),
+				)
+				expect(outcome.linksAutoCreated).toBe(0)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+describe("refuteOnPostMergeOccurrence", () => {
+	it.effect("cannot inspect or refute another org's verification window", () =>
+		Effect.gen(function* () {
+			const service = yield* IssueFixVerificationService
+			const issueId = yield* seedIssue({ seenVersions: ["v1"] })
+			yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+			yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
+			const result = yield* Effect.flip(service.listVerifications(OTHER_ORG, issueId))
+			expect(result._tag).toBe("@maple/http/errors/ErrorIssueNotFoundError")
+			const refuted = yield* service.refuteOnPostMergeOccurrence(
+				OTHER_ORG,
+				issueId,
+				{ serviceVersions: ["v2"], firstSeenMs: yield* Clock.currentTimeMillis },
+				yield* Clock.currentTimeMillis,
+			)
+			expect(refuted).toBe(false)
+			const { verifications } = yield* service.listVerifications(ORG, issueId)
+			expect(Arr.map(verifications, (verification) => verification.status)).toEqual(["waiting"])
+			expect(yield* readEventTypes(issueId)).not.toContain("verification_verdict")
+		}).pipe(Effect.provide(makeLayer())),
+	)
+})
+
+describe("applyVerdict", () => {
+	it.effect("hands the issue back after the second inconclusive verdict", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue({ workflowState: "in_progress" })
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				yield* service.onPullRequestEvent(mergeEvent())
+
+				const first = yield* requireVerification(issueId)
+				yield* service.applyVerdict(
+					first,
+					"inconclusive",
+					"Too quiet.",
+					yield* Clock.currentTimeMillis,
+				)
+				const second = yield* requireVerification(issueId)
+				yield* service.applyVerdict(
+					second,
+					"inconclusive",
+					"Still too quiet.",
+					yield* Clock.currentTimeMillis,
+				)
+
+				const final = yield* requireVerification(issueId)
+				expect(final?.status).toBe("inconclusive")
+				expect((yield* readIssueState(issueId))?.workflowState).toBe("in_review")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+/** An effect-orm insert into `table`, read off the builder's runtime shape. */
+const isInsertInto = (query: unknown, table: string): boolean =>
+	Predicate.hasProperty(query, "_tag") &&
+	query._tag === "CHInsert" &&
+	Predicate.hasProperty(query, "_state") &&
+	Predicate.hasProperty(query._state, "table") &&
+	Predicate.hasProperty(query._state.table, "name") &&
+	query._state.table.name === table
+
+/**
+ * The client with one table's inserts sabotaged, inside and outside
+ * transactions: a stand-in for the connection dying mid-write, which
+ * `applyVerdict` must survive without settling a row it did not fully record.
+ * It is a driver error, so `Database.execute` absorbs it as it would a real one.
+ */
+const failInsertOf = (db: MapleDb, failTable: string): MapleDb => {
+	const orm: MapleDb = {
+		...db,
+		run: (query, params) =>
+			isInsertInto(query, failTable)
+				? Effect.fail(
+						new Orm.DatabaseError({
+							message: "injected insert failure",
+							sql: `insert into ${failTable} (sabotaged)`,
+							reason: "ConnectionError",
+							cause: new Error("injected insert failure"),
+						}),
+					)
+				: db.run(query, params),
+	}
+	return orm
+}
+
+const failingEventInsertLayer = (base: Layer.Layer<Database>) =>
+	Layer.effect(
+		Database,
+		Effect.gen(function* () {
+			const real = yield* Database
+			return {
+				execute: (fn) => real.execute((db) => fn(failInsertOf(db, "error_issue_events"))),
+			} satisfies DatabaseApi
+		}),
+	).pipe(Layer.provide(base))
+
+describe("applyVerdict — race and failure discipline", () => {
+	it.effect("a stale verified verdict cannot overwrite a decisive refutation", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue({ severity: "low", seenVersions: ["v1", "v2"] })
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
+
+				// The tick read the row while it was still waiting…
+				const stale = yield* requireVerification(issueId)
+				assert.isDefined(stale)
+				// …and the error tick refuted it before the tick's verdict landed.
+				expect(
+					yield* service.refuteOnPostMergeOccurrence(
+						ORG,
+						issueId,
+						{ serviceVersions: ["v3"], firstSeenMs: yield* Clock.currentTimeMillis },
+						yield* Clock.currentTimeMillis,
+					),
+				).toBe(true)
+
+				yield* service.applyVerdict(
+					stale,
+					"verified",
+					"computed from a stale window",
+					yield* Clock.currentTimeMillis,
+				)
+
+				// The refutation must stand: no overwrite, no auto-close.
+				expect((yield* readVerification(issueId))?.status).toBe("not_fixed")
+				expect((yield* readIssueState(issueId))?.workflowState).toBe("in_progress")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("markRunning cannot resurrect a refuted verification", () =>
+		Effect.gen(function* () {
+			const layer = makeLayer()
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const issueId = yield* seedIssue({ seenVersions: ["v1", "v2"] })
+				yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+				yield* service.onPullRequestEvent(mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }))
+
+				const stale = yield* requireVerification(issueId)
+				assert.isDefined(stale)
+				expect(
+					yield* service.refuteOnPostMergeOccurrence(
+						ORG,
+						issueId,
+						{ serviceVersions: ["v3"], firstSeenMs: yield* Clock.currentTimeMillis },
+						yield* Clock.currentTimeMillis,
+					),
+				).toBe(true)
+
+				yield* service.markRunning(stale, null, yield* Clock.currentTimeMillis)
+				expect((yield* readVerification(issueId))?.status).toBe("not_fixed")
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect(
+		"not_fixed refutation still lands when the verification concurrently moved from waiting to running on the same attempt",
+		() =>
+			Effect.gen(function* () {
+				const layer = makeLayer()
+				yield* Effect.gen(function* () {
+					const service = yield* IssueFixVerificationService
+					const issueId = yield* seedIssue({ severity: "low", seenVersions: ["v1"] })
+					yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+					yield* service.onPullRequestEvent(
+						mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }),
+					)
+
+					// Refutation read the row while `waiting`…
+					const staleWaiting = yield* requireVerification(issueId)
+					assert.isDefined(staleWaiting)
+					// …meanwhile the verification tick moved the same attempt to `running`.
+					const claimed = yield* service.markRunning(
+						staleWaiting,
+						null,
+						yield* Clock.currentTimeMillis,
+					)
+					expect(claimed).toBe(true)
+
+					// Refutation from the `waiting` snapshot still succeeds against `running` on attempt 0.
+					yield* service.applyVerdict(
+						staleWaiting,
+						"not_fixed",
+						"post-merge occurrence arrived during claim",
+						yield* Clock.currentTimeMillis,
+					)
+					expect((yield* readVerification(issueId))?.status).toBe("not_fixed")
+					expect((yield* readIssueState(issueId))?.workflowState).toBe("in_progress")
+				}).pipe(Effect.provide(layer))
+			}),
+	)
+
+	it.effect("keeps the row due when its verdict event cannot commit", () =>
+		Effect.gen(function* () {
+			const base = freshDb().layer
+			const healthy = makeLayer(undefined, base)
+			const faulty = makeLayer(undefined, failingEventInsertLayer(base))
+
+			const issueId = yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const id = yield* seedIssue({ severity: "low" })
+				yield* service.linkPullRequest(ORG, null, id, PR_URL, "agent")
+				yield* service.onPullRequestEvent(mergeEvent())
+				return id
+			}).pipe(Effect.provide(healthy))
+
+			yield* Effect.gen(function* () {
+				const service = yield* IssueFixVerificationService
+				const row = yield* requireVerification(issueId)
+				assert.isDefined(row)
+				const failure = yield* Effect.flip(
+					service.applyVerdict(row, "verified", "No occurrences.", yield* Clock.currentTimeMillis),
+				)
+				assert.strictEqual(failure._tag, "@maple/http/errors/ErrorPersistenceError")
+			}).pipe(Effect.provide(faulty))
+
+			// The terminal status must not commit without its event: settled alone,
+			// the row leaves `waiting`/`running` for good while the issue stays in
+			// `verifying`, and no later tick can ever pick it back up.
+			yield* Effect.gen(function* () {
+				expect((yield* readVerification(issueId))?.status).toBe("waiting")
+				expect((yield* readIssueState(issueId))?.workflowState).toBe("verifying")
+			}).pipe(Effect.provide(healthy))
+		}),
+	)
+})

@@ -19,7 +19,7 @@ import {
 	type SloSli,
 } from "@maple/domain/slo"
 import type { SloNotFoundError, SloPersistenceError, SloValidationError } from "@maple/domain/http"
-import { SlosService, type SloRecord, type SloStatus } from "@maple/backend/services/slos/SlosService"
+import { SlosService, type SloRecord, type SloStatus } from "@maple/backend-alerting/slos/SlosService"
 import { McpInvalidInputError } from "../tools/types"
 import { toMcpHttpError } from "./map-http-error"
 import { doc, type NextCall } from "./tool-doc"

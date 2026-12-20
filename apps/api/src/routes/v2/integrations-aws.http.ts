@@ -8,13 +8,10 @@ import {
 	V2InsufficientPermissions,
 } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import {
-	AwsConnectionService,
-	type AwsConnection,
-} from "@maple/backend/services/integrations/AwsConnectionService"
-import { AwsIngestService } from "@maple/backend/services/integrations/AwsIngestService"
+import { AwsConnectionService, type AwsConnection } from "@maple/backend-integrations/AwsConnectionService"
+import { AwsIngestService } from "@maple/backend-integrations/AwsIngestService"
 
 // The reads (status, ingest) are open to every member. Everything else needs integrations:manage: a connection
 // decides what Maple may read in the org's AWS account.

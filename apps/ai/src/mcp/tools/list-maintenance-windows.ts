@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Effect, Schema } from "effect"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { maintenanceWindowTableRow, toMaintenanceWindowRow } from "../lib/maintenance-windows"

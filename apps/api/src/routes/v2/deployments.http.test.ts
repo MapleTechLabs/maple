@@ -14,16 +14,16 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { LIST_LIMIT_MAX, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
 import {
 	DEPLOYMENTS_KEPT_PER_STAGE,
 	DeploymentsService,
-} from "@maple/backend/services/deployments/DeploymentsService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+} from "@maple/backend-observability/deployments/DeploymentsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {
 	DISABLED_ORGANIZATION_FEATURE_FLAGS,
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
@@ -31,9 +31,9 @@ import {
 } from "@maple/domain/organization-feature-flags"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Deployments } from "@maple/db/tables"
-import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { DEPLOYMENT_MAX_SNAPSHOT_BYTES, snapshotFromAlchemyState } from "@maple/domain/deployments"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2DeploymentsLive } from "./deployments.http"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
@@ -64,7 +64,9 @@ const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEAT
 		ApiKeysService.layer,
 		AuthService.layer,
 		DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.fixed(flags))),
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), freshDb().layer)))
+	).pipe(
+		Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig)), freshDb().layer)),
+	)
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.deployments)).pipe(
 		Layer.provide(HttpV2DeploymentsLive),
 		Layer.provide(V2TransportErrorBoundaryLive),

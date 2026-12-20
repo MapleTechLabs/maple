@@ -11,18 +11,15 @@ import { mapleToolCatalog, mapleToolCatalogFor, toInputSchema } from "./tools/re
 import type { McpToolRuntimeRequirements } from "./tools/runtime-services"
 
 import type { TenantContext } from "@maple/domain/http"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { CurrentDataScope, effectiveDataScope } from "@maple/backend-core/warehouse/data-scope"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 
-import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import {
-	type ConnectedSourceRepository,
-	VcsSourceService,
-} from "@maple/backend/services/integrations/vcs/VcsSourceService"
+import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { type ConnectedSourceRepository, VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 
 const TENANT: TenantContext = {
 	orgId: "org_test" as TenantContext["orgId"],

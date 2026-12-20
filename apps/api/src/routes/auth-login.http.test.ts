@@ -4,16 +4,16 @@ import { ApiSchemaErrors, ApiUnexpectedErrors, AuthPublicApiGroup } from "@maple
 import { ConfigProvider, Context, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { Env } from "@maple/backend/platform/Env"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { CliDeviceAuthService } from "@maple/backend/services/auth/CliDeviceAuthService"
-import { PreviewSignInService } from "@maple/backend/services/auth/PreviewSignInService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { Env } from "@maple/backend-platform/Env"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { CliDeviceAuthService } from "@maple/backend-core/auth/CliDeviceAuthService"
+import { PreviewSignInService } from "@maple/backend-core/auth/PreviewSignInService"
 import {
 	SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS,
 	SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS,
 	SelfHostedLoginRateLimiter,
-} from "@maple/backend/services/auth/SelfHostedLoginRateLimiter"
+} from "@maple/backend-core/auth/SelfHostedLoginRateLimiter"
 import { PreviewSignInInvalidKeyError } from "@maple/domain/http"
 import { Effect } from "effect"
 import { HttpAuthPublicLive } from "./auth.http"

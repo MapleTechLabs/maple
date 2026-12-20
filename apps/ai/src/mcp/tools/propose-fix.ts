@@ -12,7 +12,7 @@ import {
 	transitionRefused,
 } from "./error-issue-shared"
 import { MAX_BATCH_ISSUES, decodeIssueIds, runIssueBatch } from "./error-issue-batch"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 
 export function registerProposeFixTool(server: McpToolRegistrar) {
 	server.define({

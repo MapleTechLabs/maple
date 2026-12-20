@@ -84,12 +84,18 @@ const Host = Html.component({
 		},
 	},
 	view: (h, model) =>
-		h.div
-			.attr("id", "frame")
-			.children(
-				h.button.attr("id", "pan").on("click", HostMessage.ClickedPan()).children("pan"),
-				ServiceMapView(recording(h), { model: model.map, onMessage: toMap }),
-			),
+		h.div.attr("id", "frame").children(
+			h.button.attr("id", "pan").on("click", HostMessage.ClickedPan()).children("pan"),
+			h.button
+				.attr("id", "filter")
+				.on("click", toMap(ServiceMap.Message.PickedTrafficThreshold({ value: "100" })))
+				.children("filter"),
+			h.button
+				.attr("id", "resort")
+				.on("click", toMap(ServiceMap.Message.ClickedResort()))
+				.children("resort"),
+			ServiceMapView(recording(h), { model: model.map, onMessage: toMap }),
+		),
 })
 
 const launched: Array<Fiber.Fiber<unknown, unknown>> = []
@@ -238,6 +244,38 @@ describe("service map in the browser", () => {
 		}
 		expect(document.querySelector("canvas[data-tracks]")).toBeNull()
 		expect(document.querySelector(".react-flow__edge-path + path")).not.toBeNull()
+	})
+
+	test("a pan cannot move the next layout after a filter change", async () => {
+		start()
+		await vi.waitFor(() =>
+			expect(document.querySelectorAll(".react-flow__edge").length).toBeGreaterThan(0),
+		)
+		await settled(100)
+		const pane = Option.getOrThrow(Option.fromNullishOr(document.querySelector(".react-flow__pane")))
+		const move = (target: EventTarget, type: string, clientX: number) =>
+			target.dispatchEvent(new MouseEvent(type, { view: window, bubbles: true, clientX, clientY: 100 }))
+		const before = camera()
+		const edges = () => document.querySelectorAll(".react-flow__edge").length
+		const count = edges()
+		move(pane, "mousedown", 100)
+		let handoff = before
+		try {
+			move(window, "mousemove", 140)
+			await vi.waitFor(() => expect(camera()).not.toBe(before))
+			document.getElementById("filter")?.click()
+			await vi.waitFor(() => expect(edges()).toBeLessThan(count))
+			handoff = camera()
+			document.getElementById("resort")?.click()
+			await vi.waitFor(() => expect(document.querySelector("[data-camera-animation]")).not.toBeNull())
+			move(window, "mousemove", 200)
+			await settled(100)
+			expect(camera()).toBe(handoff)
+		} finally {
+			move(window, "mouseup", 200)
+		}
+		// The requested fit still runs once the old pan has ended.
+		await vi.waitFor(() => expect(camera()).not.toBe(handoff))
 	})
 
 	test("a pan step moves the camera and reuses the node, edge and minimap layers", async () => {

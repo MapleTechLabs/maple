@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Layer, Option, String as Str } from "effect"
 import { WarehouseDriverError, WarehouseResponseLimitError } from "@maple/query-engine/execution"
-import { WarehouseSqlClientFactory } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { WarehouseSqlClientFactory } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { makeLargeTraceSpans, makeTraceLogs } from "./fixtures"
 import { FIXTURES } from "./utils"
 

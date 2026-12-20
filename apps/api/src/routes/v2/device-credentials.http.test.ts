@@ -19,22 +19,22 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { ApiV2RateLimiter } from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { DeviceCredentialsService } from "@maple/backend/services/auth/DeviceCredentialsService"
-import { AppAttestTrustAnchor } from "@maple/backend/services/auth/device/app-attest"
-import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { makeSyntheticAttestation } from "@maple/backend/testing/app-attest-fixture"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { ApiV2RateLimiter } from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { DeviceCredentialsService } from "@maple/backend-core/auth/DeviceCredentialsService"
+import { AppAttestTrustAnchor } from "@maple/backend-core/auth/device/app-attest"
+import { MembershipRevocationService } from "@maple/backend-lifecycle/MembershipRevocationService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import { makeSyntheticAttestation } from "@maple/backend-testing/app-attest-fixture"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -43,7 +43,7 @@ import {
 	TelemetryServiceStubsLayer,
 	MobilePushServiceUnusedLayer,
 } from "./v2-test-support"
-import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
+import { TelemetryReadService } from "@maple/backend-core/warehouse/TelemetryReadService"
 import { HttpV2DeviceCredentialsLive, HttpV2DeviceTokensLive } from "./device-credentials.http"
 import { HttpV2WidgetSummaryLive } from "./widget-summary.http"
 import { HttpV2ServicesLive } from "./telemetry.http"
@@ -194,7 +194,7 @@ const makeHarness = (
 	regions?: Layer.Layer<OrganizationRegionService>,
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const base = Layer.mergeAll(envLive, testDb.layer, edgeCacheStub, AuditLogService.layerMemory)
 	const devices = DeviceCredentialsService.layer.pipe(
 		trustAnchor === undefined

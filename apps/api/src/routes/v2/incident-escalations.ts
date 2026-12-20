@@ -8,8 +8,8 @@ import { Effect, Array as Arr } from "effect"
 import type {
 	AlertIncidentNextStepPeople,
 	AlertIncidentPagesServiceApi,
-} from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import type { AlertReadModelsServiceApi } from "@maple/backend/services/alerts/AlertReadModelsService"
+} from "@maple/backend-alerting/AlertIncidentPagesService"
+import type { AlertReadModelsServiceApi } from "@maple/backend-alerting/AlertReadModelsService"
 
 /** Each incident's latest escalation run, and who its next step would page. */
 export interface IncidentEscalations {

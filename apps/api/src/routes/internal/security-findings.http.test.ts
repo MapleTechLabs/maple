@@ -1,4 +1,4 @@
-import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "vitest"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
@@ -18,30 +18,30 @@ import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-f
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, Order, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
-import { SecurityFindingTrackingStore } from "@maple/backend/services/security/SecurityFindingTrackingStore"
-import { SecurityFindingTicketService } from "@maple/backend/services/security/SecurityFindingTicketService"
-import { LinearIssueService } from "@maple/backend/services/integrations/linear/LinearIssues"
-import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
-import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
-import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
+import { SecurityFindingTrackingStore } from "@maple/backend-security/security/SecurityFindingTrackingStore"
+import { SecurityFindingTicketService } from "@maple/backend-security/security/SecurityFindingTicketService"
+import { LinearIssueService } from "@maple/backend-integrations/linear/LinearIssues"
+import { LinearOAuthService } from "@maple/backend-integrations/oauth/LinearOAuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { CloudSecurityStore } from "@maple/backend-security/cloud-security/CloudSecurityStore"
+import { DependencyScanReader } from "@maple/backend-security/dependency-scan/DependencyScanService"
+import { DeviceSecurityService } from "@maple/backend-security/device-security/DeviceSecurityService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend-security/security/SecurityProductAccess"
 import {
 	type SecurityAuditOrgStore,
 	SecurityAuditStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
-import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
-import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
-import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+} from "@maple/backend-security/security-audit/SecurityAuditStore"
+import { RuntimeAdvisoryCatalog } from "@maple/backend-security/security/RuntimeAdvisoryCatalog"
+import { RuntimeReleaseCatalog } from "@maple/backend-security/security/RuntimeReleaseCatalog"
+import { SecurityFindingsService } from "@maple/backend-security/security/SecurityFindingsService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { HttpSecurityFindingsLive } from "./security-findings.http"
 
 class SecurityFindingsOnlyApi extends HttpApi.make("MapleInternalApi")
@@ -177,7 +177,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 					),
 					Layer.mock(LinearOAuthService)({ getStatus: () => Effect.succeed({ connected: false }) }),
 					Env.layer.pipe(
-						Layer.provide(
+						Layer.provideMerge(
 							ConfigProvider.layer(
 								ConfigProvider.fromUnknown({
 									TINYBIRD_HOST: "https://api.tinybird.co",

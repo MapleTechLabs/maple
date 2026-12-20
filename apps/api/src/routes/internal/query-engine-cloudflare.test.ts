@@ -2,12 +2,12 @@ import { expect, it } from "@effect/vitest"
 import { CloudflareInfraWorkersRequest, CurrentTenant } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, String as Str } from "effect"
-import { systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import {
 	compiledQueryAnswering,
 	makeWarehouseServiceStub,
-} from "@maple/backend/testing/warehouse-test-support"
-import { makeQueryRunners } from "@maple/backend/queries/query-runner"
+} from "@maple/backend-core/warehouse/warehouse-test-support"
+import { makeQueryRunners } from "@maple/backend-core/queries/query-runner"
 import { makeCloudflareHandlers } from "./query-engine-cloudflare"
 
 it.effect("warms the tenant once and joins same-named Workers by account through the registry cache", () =>

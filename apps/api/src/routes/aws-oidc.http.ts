@@ -1,12 +1,8 @@
 import { awsOidcIssuer } from "@maple/domain/aws"
 import { Effect, Option } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
-import {
-	type AwsOidcSigner,
-	awsOidcDiscovery,
-	makeAwsOidcSigner,
-} from "@maple/backend/services/integrations/aws/oidc"
+import { readAwsOidcConfig } from "@maple/backend-integrations/aws/config"
+import { type AwsOidcSigner, awsOidcDiscovery, makeAwsOidcSigner } from "@maple/backend-integrations/aws/oidc"
 
 /**
  * Maple's OIDC issuer for AWS, `{MAPLE_API_BASE_URL}/oidc/aws`: AWS reads the discovery document
@@ -17,10 +13,10 @@ const PUBLIC_CACHE = { "cache-control": "public, max-age=300" }
 
 export const AwsOidcRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
-		const env = yield* Env
-		const issuer = awsOidcIssuer(env.MAPLE_API_BASE_URL)
+		const awsConfig = yield* readAwsOidcConfig
+		const issuer = awsOidcIssuer(awsConfig.MAPLE_API_BASE_URL)
 		// No key, or one that does not load: the issuer is absent, as AWS sees it.
-		const signer = yield* Option.match(env.MAPLE_AWS_OIDC_SIGNING_KEY, {
+		const signer = yield* Option.match(awsConfig.MAPLE_AWS_OIDC_SIGNING_KEY, {
 			onNone: () => Effect.succeedNone,
 			onSome: (key) =>
 				makeAwsOidcSigner(issuer, key).pipe(

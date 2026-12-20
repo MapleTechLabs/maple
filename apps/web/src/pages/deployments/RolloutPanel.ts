@@ -19,7 +19,7 @@ import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
 import { AppRoute, hrefOf } from "../../route"
 import { DeploymentsMessage as Msg } from "./messages"
 import { rolloutRows, rolloutTargets, type rolloutWindow } from "./rollout"
-import { releaseLabel } from "./view"
+import { releaseLabel } from "../../kit/deployment-links"
 
 type H = Html.H<Msg>
 type Window = ReturnType<typeof rolloutWindow>

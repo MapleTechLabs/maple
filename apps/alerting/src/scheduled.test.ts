@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
-import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
-import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
+import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
+import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { CostBudgetSource } from "@maple/backend-alerting/cost-budget-port"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
+import { ServiceMapRollupService } from "@maple/backend-observability/service-map/ServiceMapRollupService"
 import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
@@ -41,13 +43,20 @@ describe("alerting Effect root", () => {
 		Effect.gen(function* () {
 			yield* Effect.forEach(ALL_LANES, buildLane, { discard: true })
 
-			// partitions core alert lane from unrelated lanes
+			// partitions core alert lane from unrelated lanes and pins optional cross-domain ports
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const ctx = yield* Layer.build(layerTick("alert", workerEnv))
 					expect(Option.isSome(Context.getOption(ctx, AlertsService))).toBe(true)
+					expect(Option.isSome(Context.getOption(ctx, CostBudgetSource))).toBe(true)
 					expect(Option.isNone(Context.getOption(ctx, ErrorsService))).toBe(true)
 					expect(Option.isNone(Context.getOption(ctx, ServiceMapRollupService))).toBe(true)
+
+					const longQueryCtx = yield* Layer.build(layerTick("alert_long_query", workerEnv))
+					expect(Option.isSome(Context.getOption(longQueryCtx, CostBudgetSource))).toBe(true)
+
+					const errorCtx = yield* Layer.build(layerTick("error", workerEnv))
+					expect(Option.isSome(Context.getOption(errorCtx, InvestigationAlertHooks))).toBe(true)
 				}),
 			)
 

@@ -20,16 +20,17 @@ import {
 	DataSourceProductionCallLimit,
 	DataSourceSqlQueryLimit,
 	McpToolsRateLimit,
-} from "@maple/backend/platform/bindings"
-import { bindDataSourceRateLimits, rateLimiterAdapter } from "@maple/backend/platform/cloudflare-adapters"
-import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend/platform/chat-sessions"
-import { envPorts } from "@maple/backend/platform/env-ports"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { queueProducer } from "@maple/backend/platform/queue-producer"
+} from "@maple/backend-platform/bindings"
+import { rateLimiterAdapter } from "@maple/backend-platform/cloudflare-adapters"
+import { bindDataSourceRateLimits } from "@maple/backend-integrations/data-sources/cloudflare-rate-limits"
+import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend-platform/chat-sessions"
+import { envPorts } from "@maple/backend-platform/env-ports"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
+import { queueProducer } from "@maple/backend-platform/queue-producer"
 import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
-} from "@maple/backend/services/auth/McpToolRateLimiter"
+} from "@maple/backend-core/auth/McpToolRateLimiter"
 
 const bindClients = Effect.gen(function* () {
 	// `MAPLE_DB` in the stage's flavor. The agents read and write the same

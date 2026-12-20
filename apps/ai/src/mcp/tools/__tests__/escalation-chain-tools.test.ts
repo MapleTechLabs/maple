@@ -21,9 +21,9 @@ import {
 } from "@maple/domain/http"
 import { encodePublicId } from "@maple/domain/http/v2"
 
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 import type { McpToolResult } from "../types"

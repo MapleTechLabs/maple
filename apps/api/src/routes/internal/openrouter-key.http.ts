@@ -2,8 +2,8 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi, OpenRouterKeyForbiddenError } from "@maple/domain/http"
 import { Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
 
 const requireKeyAdmin = (permissions: CurrentTenant.TenantSchema["permissions"]) =>
 	Policy.check(

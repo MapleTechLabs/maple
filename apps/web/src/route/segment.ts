@@ -11,6 +11,7 @@ import {
 } from "effect"
 import {
 	literal,
+	PARAM_TEMPLATE,
 	RouteParseError,
 	schemaSegment,
 	slash,
@@ -59,6 +60,7 @@ export const restSegments = <K extends string>(name: K): TerminalParser<Record<K
 					try: (): ParseResult<Record<K, string>> => [
 						Record.singleton(name, Arr.join(Arr.map(segments, decodeURIComponent), "/")),
 						[],
+						[PARAM_TEMPLATE],
 					],
 					catch: () => new RouteParseError({ message: `Malformed percent-encoding in ${name}` }),
 				})
@@ -97,10 +99,11 @@ export const optionalLiteralSegment = <V extends string>(
 			Option.match(
 				Arr.findFirst(values, (value) => value === segments[0]),
 				{
-					onNone: (): ParseResult<{ readonly segment?: V }> => [{}, segments],
+					onNone: (): ParseResult<{ readonly segment?: V }> => [{}, segments, []],
 					onSome: (segment): ParseResult<{ readonly segment?: V }> => [
 						{ segment },
 						segments.slice(1),
+						[segment],
 					],
 				},
 			),
@@ -112,6 +115,10 @@ export const optionalLiteralSegment = <V extends string>(
 /** `parser` read and printed through `to` and `from`, for a route whose value is not the URL's shape. */
 export const mapBiparser = <A, B>(parser: Biparser<A>, to: (a: A) => B, from: (b: B) => A): Biparser<B> => ({
 	parse: (segments, search) =>
-		Effect.map(parser.parse(segments, search), ([value, rest]): ParseResult<B> => [to(value), rest]),
+		Effect.map(parser.parse(segments, search), ([value, rest, template]): ParseResult<B> => [
+			to(value),
+			rest,
+			template,
+		]),
 	print: (value, state) => parser.print(from(value), state),
 })

@@ -1,7 +1,7 @@
 /** Offline probe of maple-ai's real request graphs. Every external call fails instead of running. */
 import { Context, Effect, Layer } from "effect"
 import { WorkerPlatformLive } from "@maple/infra/worker-http"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import { buildApp, buildMcpApp } from "../../src/worker/http"
 import { offlinePorts } from "../../test/offline-http-ports"
 

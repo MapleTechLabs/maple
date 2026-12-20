@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { ServiceMapWorldService } from "@maple/backend/services/service-map/ServiceMapWorldService"
+import { ServiceMapWorldService } from "@maple/backend-observability/service-map/ServiceMapWorldService"
 
 // Any org member may build the shared world; there is no admin gate.
 export const HttpServiceMapWorldLive = HttpApiBuilder.group(MapleInternalApi, "serviceMapWorld", (handlers) =>

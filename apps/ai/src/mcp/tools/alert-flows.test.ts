@@ -15,13 +15,13 @@ import {
 	UpsertAlertFlowOutput,
 	ValidateAlertFlowOutput,
 } from "@maple/domain/mcp-outputs"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { Database } from "@maple/backend-platform/DatabaseLive"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlowRunSteps } from "@maple/db/tables"
 import { AlertFlowId, AlertFlowRunId } from "@maple/primitives"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { Env } from "@maple/backend/platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	adminGrants,
 	alertServices,
@@ -32,7 +32,7 @@ import {
 	DEFAULT_CLOCK_EPOCH_MS,
 	makeLayer,
 	makeWarehouseStubByContext,
-} from "@maple/backend/services/alerts/alerts-service-test-support"
+} from "@maple/backend-alerting/alerts-service-test-support"
 import { CurrentMcpTenant } from "../tenant"
 import { renderToolDoc } from "../lib/tool-doc"
 import type { McpToolRequirements } from "./runtime-services"

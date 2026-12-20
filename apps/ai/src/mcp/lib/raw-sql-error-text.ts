@@ -1,4 +1,4 @@
-import { listWarehouseTables } from "@maple/backend/services/warehouse/warehouse-catalog"
+import { listWarehouseTables } from "@maple/backend-core/warehouse/warehouse-catalog"
 import { Array as Arr, Option, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 

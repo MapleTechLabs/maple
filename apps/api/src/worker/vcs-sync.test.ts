@@ -1,10 +1,7 @@
 import type { Message } from "@cloudflare/workers-types"
 import { assert, describe, it } from "@effect/vitest"
 import { VcsRateLimitedError } from "@maple/domain/http"
-import {
-	VcsSyncService,
-	type VcsSyncServiceApi,
-} from "@maple/backend/services/integrations/vcs/VcsSyncService"
+import { VcsSyncService, type VcsSyncServiceApi } from "@maple/backend-vcs/VcsSyncService"
 import { DateTime, Effect, Layer, Schema, String as Str } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { processBatch, processPlacedBatch, recordExhaustedBatch } from "../vcs-sync-runtime"

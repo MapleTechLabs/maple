@@ -19,20 +19,20 @@ import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } fr
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { AuditDetectionsService } from "@maple/backend/services/audit-trail/AuditDetectionsService"
-import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { AuditDetectionsService } from "@maple/backend-alerting/AuditDetectionsService"
+import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	type AuditTrailListFilters,
 	type AuditTrailPage,
 	AuditTrailService,
-} from "@maple/backend/services/audit-trail/AuditTrailService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+} from "@maple/backend-core/audit-trail/AuditTrailService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import {
 	IntegrationInventoryService,
 	IntegrationInventoryUnavailableError,
-} from "@maple/backend/services/integrations/IntegrationInventoryService"
+} from "@maple/backend-integrations/IntegrationInventoryService"
 import { HttpAuditTrailLive } from "./audit-trail.http"
 
 class AuditTrailOnlyApi extends HttpApi.make("MapleInternalApi")

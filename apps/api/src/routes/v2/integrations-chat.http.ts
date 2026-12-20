@@ -9,18 +9,18 @@ import {
 	V2InsufficientPermissions,
 } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Record as Rec } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 import type {
 	ChatConnectorStatus,
 	ChatWorkspaceSummary,
-} from "@maple/backend/services/integrations/ChatWorkspaceService"
+} from "@maple/backend-integrations/ChatWorkspaceService"
 import {
 	chatCallbackPath,
 	chatIdentityCallbackPath,
 	ChatWorkspaceService,
-} from "@maple/backend/services/integrations/ChatWorkspaceService"
+} from "@maple/backend-integrations/ChatWorkspaceService"
 import { isTrustedCallbackOrigin, resolveRequestOrigin, startedFromDashboard } from "./integrations.http"
 import { requirePerson } from "./require-person"
 import { toCamelKeys } from "./wire-keys"

@@ -16,8 +16,8 @@ export {
 	clipSpanContent,
 	loadAiSessionSpans as loadAgentSessionSpans,
 	type SessionWindow,
-} from "@maple/backend/services/ai-sessions/load-session-spans"
-import { clipText, type SessionWindow } from "@maple/backend/services/ai-sessions/load-session-spans"
+} from "@maple/backend-observability/ai-sessions/load-session-spans"
+import { clipText, type SessionWindow } from "@maple/backend-observability/ai-sessions/load-session-spans"
 
 /** The window pair, both bounds or neither: with it the read is a seek on both
  *  levels, without it the session's bounds cost a resolve round trip first. */

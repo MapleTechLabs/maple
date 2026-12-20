@@ -4,7 +4,6 @@ import { parseWarehouseDateTime } from "@maple/query-client"
 import type { DeploymentDiff } from "@maple/domain/deployments"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import type { Html } from "effect/ui/html"
-import { shortId } from "@maple/ui/lib/ids"
 import { formatLatency } from "@maple/ui/lib/format"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Badge } from "@maple/views/kit/Display"
@@ -18,7 +17,7 @@ import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { runtimeEdges, WIRING_KIND_LABEL, wiringLabel } from "../../kit/deployment-wiring"
 import { denialReason } from "../../kit/session-grants"
-import { AppRoute, hrefOf } from "../../route"
+import { deploymentHref, releaseLabel } from "../../kit/deployment-links"
 import { CodeBlock } from "../../kit/CodeBlock"
 import { unboundResources } from "../../kit/deployment-topology"
 import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
@@ -31,13 +30,7 @@ import type { DeploymentsMessage } from "./messages"
 
 type H = Html.H<DeploymentsMessage>
 
-/** A commit as the short sha; any other release string as written. */
-export const releaseLabel = (release: string | null): string =>
-	release === null ? "no release" : /^[0-9a-f]{12,64}$/.test(release) ? shortId(release, "sha") : release
-
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
-
-export const deploymentHref = (id: string) => hrefOf(AppRoute.Deployments({ search: { id } }))
 
 /** The outcome icon, with its word for screen readers (colour and shape alone say nothing). */
 const OutcomeDot = (h: H, outcome: V2Deployment["outcome"]) =>

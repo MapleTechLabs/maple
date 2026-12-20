@@ -2,7 +2,7 @@ import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import type { OrgId } from "@maple/domain/http"
 import type { DataSourceListing } from "@maple/domain/mcp-outputs"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import * as P from "../lib/params"
 import { doc, type ToolDoc } from "../lib/tool-doc"
 import {

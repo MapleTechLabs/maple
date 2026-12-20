@@ -1,21 +1,21 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { OrgId } from "@maple/domain/http"
 import { Number as Num, Clock, Effect, Option, Result, Schema } from "effect"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
-import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
+import { PlanetScaleWebhookService } from "@maple/backend-integrations/PlanetScaleWebhookService"
 import {
 	checkPlanetScaleWebhookTimestamp,
 	classifyPlanetScaleEvent,
 	decodePlanetScaleWebhookPayload,
 	projectPlanetScaleWebhookEvent,
 	verifyPlanetScaleSignature,
-} from "@maple/backend/services/integrations/planetscale/webhook-events"
+} from "@maple/backend-integrations/planetscale/webhook-events"
 import {
 	MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES,
 	PlanetScaleWebhookQueue,
 	preparePlanetScaleWebhookJob,
-} from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
+} from "@maple/backend-integrations/planetscale/PlanetScaleWebhookQueue"
 import { textResponse } from "./responses"
 
 // Public PlanetScale webhook receiver. NOT behind auth — authenticity comes

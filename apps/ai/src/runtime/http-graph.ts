@@ -37,9 +37,9 @@ import { HttpMcpToolsLive } from "../routes/internal/mcp-tools.http"
 import { layerDecisionModelFromConfig } from "@maple/ai-platform/llm"
 import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { ChatSessionsRouter } from "../routes/chat-sessions.http"
-import { API_CORS_OPTIONS } from "@maple/backend/http/api-cors"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { rawRoutes } from "@maple/backend/http/raw-routes"
+import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { rawRoutes } from "@maple/backend-platform/http/raw-routes"
 import type { AiPortsLayer } from "../worker/bindings"
 
 const RawRoutes = rawRoutes<Layer.Success<AiPortsLayer>>()(ChatSessionsRouter)

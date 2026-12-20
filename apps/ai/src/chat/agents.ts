@@ -31,7 +31,7 @@ import {
 } from "@maple/domain/chat-session"
 import { PrReviewId, PrReviewReplyId } from "@maple/domain/http"
 import { InvestigationId } from "@maple/primitives"
-import type { AiUsageSource } from "@maple/backend/services/billing/autumn-tracker"
+import type { AiUsageSource } from "@maple/backend-core/billing/autumn-tracker"
 import {
 	type AgentBudget,
 	CHAT_BUDGET,

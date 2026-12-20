@@ -6,8 +6,8 @@ import { SOURCE_HEALTH_STATUSES } from "@maple/domain/source-health"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { SourcesService } from "@maple/backend/services/org/SourcesService"
-import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
+import { SourcesService } from "@maple/backend-core/org/SourcesService"
+import { publicSourceId } from "@maple/backend-core/org/integration-sources"
 
 const TOOL = "list_ingest_sources"
 

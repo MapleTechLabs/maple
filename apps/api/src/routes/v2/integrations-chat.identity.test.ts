@@ -5,8 +5,8 @@
  */
 import { assert, it } from "@effect/vitest"
 import { Effect } from "effect"
-import type { AuditActorInfo } from "@maple/backend/services/auth/audit-actor"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import type { AuditActorInfo } from "@maple/backend-core/auth/audit-actor"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import { requirePerson } from "./require-person"
 
 const asActor = (info: AuditActorInfo | undefined) =>

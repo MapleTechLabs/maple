@@ -1,7 +1,7 @@
 import type { McpToolFamilyBuilder } from "./types"
 import { Effect, Schema } from "effect"
 import { EscalationChainCreateRequest } from "@maple/domain/http"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { CurrentMcpTenant } from "../tenant"
 import {
 	chainBlocks,

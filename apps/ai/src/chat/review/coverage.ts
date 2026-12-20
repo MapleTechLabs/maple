@@ -5,7 +5,7 @@
  * tool answer the run dispatches, including the ones its `review_files` children dispatch through
  * the same handlers. `submit_review` consults it once before recording.
  */
-import { followUpScope, ignoredPathsInKickoff, pathIgnored } from "@maple/backend/services/pr-review/findings"
+import { followUpScope, ignoredPathsInKickoff, pathIgnored } from "@maple/backend-pr-review/findings"
 import { pathsInDiffAnswer, reviewablePathsInListing } from "../../mcp/tools/pull-request"
 import { Number as Num, Array as Arr } from "effect"
 

@@ -13,6 +13,7 @@ import { MapEdgesLayer, MapMiniMapRects, MapNodesLayer, MapParticleLayer } from 
 import { ServiceMapLegend } from "./MapLegend"
 import { ServiceMapLoading } from "./MapLoading"
 import { ServiceMapBackground, ServiceMapControls, ServiceMapMiniMap } from "./MapPanels"
+import type { ServiceCardAction } from "./MapNodes"
 import { ServiceMapToolbar } from "./MapToolbar"
 import { miniMapNodes } from "../../service-map/map/layers"
 import type { ColorMode } from "../../service-map/map/state"
@@ -23,6 +24,8 @@ import type { ColorMode } from "../../service-map/map/state"
 export type ServiceMapViewOptions<M, R = never> = Readonly<{
 	model: Model
 	onMessage: (message: Message) => M
+	/** Keep the same function across camera moves so the node layer stays cached. */
+	serviceAction?: ServiceCardAction<M> | undefined
 	/** The side panel for the selected node. */
 	detailPanel?: ((selectedId: string) => View.Content<M, R>) | undefined
 	/** Shown when the graph has no nodes at all. */
@@ -39,7 +42,14 @@ const particleLayer = <M>(h: Html.H<M>, _key: "particles", ...args: [...LayerArg
 const nodesLayer = <M>(
 	h: Html.H<M>,
 	_key: "nodes",
-	...args: [...LayerArgs, Model["selectedId"], ColorMode, (message: Message) => M, string | null]
+	...args: [
+		...LayerArgs,
+		Model["selectedId"],
+		ColorMode,
+		(message: Message) => M,
+		string | null,
+		ServiceCardAction<M> | undefined,
+	]
 ) => MapNodesLayer(h, ...args)
 const miniMapLayer = <M>(
 	h: Html.H<M>,
@@ -97,7 +107,8 @@ const miniMapNodesOf = (() => {
  * and selection, never on the camera, so they are `h.lazy`: a pan step rebuilds only the camera's
  * transform, background and minimap viewport. Each layer's first argument is its own key.
  */
-const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message) => M) => {
+const canvasArea = <M, R>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => {
+	const { model, onMessage: toMessage, serviceAction } = options
 	const toCanvas = (message: CanvasMessage) => toMessage(Message.GotCanvasMessage({ message }))
 	const { graph, selectedId, colorMode, positions } = model
 	const measured = model.canvas.measured
@@ -117,6 +128,7 @@ const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 				colorMode,
 				toMessage,
 				draggingId,
+				serviceAction,
 			),
 		],
 		onPaneClick: toMessage(Message.ClickedPane()),
@@ -152,7 +164,7 @@ const mapColumn = <M, R>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => 
 		}),
 		// The canvas's node, edge and minimap layers are each built with h.lazy, so a host re-render
 		// (a reload's busy flag) and a pan step reuse them.
-		FillRegion(h, {}).children(scene === undefined ? canvasArea(h, model, toMessage) : scene()),
+		FillRegion(h, {}).children(scene === undefined ? canvasArea(h, options) : scene()),
 		scene === undefined
 			? ServiceMapLegend(h, {
 					colorMode: model.colorMode,

@@ -19,7 +19,7 @@ import { modifyFields } from "../../data/struct"
 import { defineMessageUnion, defineTaggedUnion } from "../../data/tagged-union"
 import * as Resizable from "../../kit/resizable.helpers"
 import * as Canvas from "../xyflow/canvas"
-import { Point } from "../xyflow/geometry"
+import { Point, Viewport } from "../xyflow/geometry"
 import {
 	declutterGraph,
 	type EffectiveGraph,
@@ -89,6 +89,7 @@ export const Model = Schema.Struct({
 	),
 	/** Debounces camera writes (`VIEWPORT_PERSIST_DEBOUNCE_MS`). */
 	cameraWrite: Schema.Number,
+	pendingViewport: Schema.NullOr(Viewport),
 	/** The legend's "+N more" popover; its owner keeps `open`. */
 	isLegendOpen: Schema.Boolean,
 	split: Resizable.Model,
@@ -289,14 +290,34 @@ const withSelection = (model: Model, selectedId: Option.Option<string>): Model =
 	return { ...model, selectedId, split: { ...model.split, layout } }
 }
 
+/** Store a camera against the layout that owns it before switching signatures. */
+const flushCamera = (model: Model, viewport = model.pendingViewport): Model => {
+	if (viewport === null) return model
+	return {
+		...model,
+		pendingViewport: null,
+		snapshots: upsert(model.snapshots, model.graph.signature, (snapshot) => ({ ...snapshot, viewport })),
+	}
+}
+
 /**
  * A new effective graph. Same signature: metrics or dimming changed, positions stay. New signature:
  * keep every known node where it is and place new ones by the anchored fallback while ELK runs
  * (the bridge), restoring that signature's saved camera if it has one.
  */
-const applyGraph = (model: Model, graph: EffectiveGraph): Return => {
-	if (graph.signature === model.graph.signature) return { model: withPositions({ ...model, graph }) }
-	const savedCamera = savedCameraOf(model.snapshots, graph.signature)
+const applyGraph = (current: Model, graph: EffectiveGraph, keepCamera: boolean): Return => {
+	if (graph.signature === current.graph.signature) return { model: withPositions({ ...current, graph }) }
+	// A wiring change can interrupt a pan before move-end has queued its write.
+	const model = flushCamera(current, keepCamera ? current.canvas.viewport : current.pendingViewport)
+	// An overlay can change the layout while the user is looking at the same trace graph.
+	// Carry the live camera into that layout and suppress its automatic fit.
+	const snapshots = keepCamera
+		? upsert(model.snapshots, graph.signature, (snapshot) => ({
+				...snapshot,
+				viewport: model.canvas.viewport,
+			}))
+		: model.snapshots
+	const savedCamera = savedCameraOf(snapshots, graph.signature)
 	const anchor = model.layout.positions
 	// One synchronous layout per signature: the bridge places
 	// new nodes by it, and it is the layout shown if ELK fails or is late.
@@ -305,6 +326,8 @@ const applyGraph = (model: Model, graph: EffectiveGraph): Return => {
 	const next = withPositions({
 		...model,
 		graph,
+		snapshots,
+		drag: Option.none(),
 		layout: { status: "pending", positions },
 		fallback: { signature: graph.signature, positions: fallback },
 		hasSavedCamera: Option.isSome(savedCamera),
@@ -339,10 +362,10 @@ const applyGraph = (model: Model, graph: EffectiveGraph): Return => {
  * Declutter again after an input changed. A focus target that left the graph clears, and a
  * selected node that collapse or focus-hide removed is deselected.
  */
-const redeclutter = (model: Model): Return => {
+const redeclutter = (model: Model, keepCamera = false): Return => {
 	const first = graphOf(model)
 	const unfocused =
-		first.declutter.focusMissing && Option.isSome(model.focus)
+		first.declutter.focusMissing && !model.source.isPartial && Option.isSome(model.focus)
 			? { ...model, focus: Option.none() }
 			: model
 	const graph = unfocused === model ? first : graphOf(unfocused)
@@ -350,9 +373,9 @@ const redeclutter = (model: Model): Return => {
 		onNone: () => false,
 		onSome: (id) => !Arr.some(graph.nodes, (node) => node.id === id),
 	})
-	if (!isSelectionGone) return applyGraph(unfocused, graph)
+	if (!isSelectionGone) return applyGraph(unfocused, graph, keepCamera)
 	const deselected = withSelection(unfocused, Option.none())
-	return applyGraph(deselected, graphOf(deselected))
+	return applyGraph(deselected, graphOf(deselected), keepCamera)
 }
 
 export interface MapConfig {
@@ -398,12 +421,15 @@ export const init = (source: SourceGraph, config: MapConfig): Return => {
 		bridge: Option.none(),
 		heldLayout: Option.none(),
 		cameraWrite: 0,
+		pendingViewport: null,
 		isLegendOpen: false,
 		split: Resizable.init("service-map-split", "horizontal", [100]),
 	}
 	// A focus target missing from the first graph clears like any later one.
 	const settled =
-		graph.declutter.focusMissing && Option.isSome(prefs.focus) ? redeclutter(model).model : model
+		graph.declutter.focusMissing && !source.isPartial && Option.isSome(prefs.focus)
+			? redeclutter(model).model
+			: model
 	return {
 		model: withPositions(settled),
 		effects: [
@@ -422,7 +448,13 @@ export const setFocus = (model: Model, focus: Option.Option<Focus>): Return =>
 	sameFocus(model.focus, focus) ? { model } : redeclutter({ ...model, focus })
 
 /** New rows from a refresh or an overlay landing: same nodes refine in place, new topology relayouts. */
-export const setSource = (model: Model, source: SourceGraph): Return => redeclutter({ ...model, source })
+export const setSource = (model: Model, source: SourceGraph): Return =>
+	redeclutter(
+		{ ...model, source },
+		model.revealed &&
+			source.baseLayoutKey !== undefined &&
+			source.baseLayoutKey === model.source.baseLayoutKey,
+	)
 
 const toggleSelection = (model: Model, nodeId: string): Return =>
 	redeclutter(
@@ -448,22 +480,32 @@ const pickedNode = (model: Model, nodeId: string | null): Return => {
 
 const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 	Canvas.Message.match<Return>(message, {
-		DraggedNode: ({ id, position }) => ({
-			model: withPositions({ ...model, drag: Option.some({ id, position }) }),
+		// The window listener can outlive the layout where the pointer went down.
+		DraggedNode: ({ id, position, layout }) => ({
+			model:
+				layout !== undefined && layout !== model.graph.signature
+					? model
+					: withPositions({ ...model, drag: Option.some({ id, position }) }),
 		}),
-		// Finished drags persist, keyed by node id, under the live signature.
-		EndedNodeDrag: ({ id, position }) => ({
+		EndedNodeDrag: ({ id, position, layout }) => ({
 			model: withPositions({
 				...model,
 				drag: Option.none(),
-				snapshots: upsert(model.snapshots, model.graph.signature, (snapshot) => ({
+				snapshots: upsert(model.snapshots, layout ?? model.graph.signature, (snapshot) => ({
 					...snapshot,
 					positions: { ...snapshot.positions, [id]: position },
 				})),
 			}),
 		}),
-		EndedViewportMove: () => scheduleCameraWrite({ model }),
-		ChangedViewport: () => passToCanvas(model, message),
+		// Freeze the handoff camera. Late frames and move-end belong to the previous layout.
+		EndedViewportMove: ({ layout }) =>
+			layout !== undefined && layout !== model.graph.signature
+				? { model }
+				: scheduleCameraWrite({ model }),
+		ChangedViewport: ({ layout }) =>
+			layout !== undefined && layout !== model.graph.signature
+				? { model }
+				: passToCanvas(model, message),
 		ResizedPane: () => passToCanvas(model, message),
 		MeasuredNodes: () => {
 			const measured = passToCanvas(model, message)
@@ -473,8 +515,9 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 				effects: [...(measured.effects ?? []), ...(waiting.effects ?? [])],
 			}
 		},
-		ClickedZoomIn: () => passToCanvas(model, message),
-		ClickedZoomOut: () => passToCanvas(model, message),
+		// Zoom buttons update the viewport directly, without a move-end event.
+		ClickedZoomIn: () => scheduleCameraWrite(passToCanvas(model, message)),
+		ClickedZoomOut: () => scheduleCameraWrite(passToCanvas(model, message)),
 		ClickedFitView: () => ({ model: requestMapFit(model, false) }),
 		// The map's handles are not connectable.
 		MovedConnection: () => ({ model }),
@@ -504,7 +547,7 @@ const passToCanvas = (model: Model, message: Canvas.Message): Return => ({
 const scheduleCameraWrite = (result: Return): Return => {
 	const version = Num.increment(result.model.cameraWrite)
 	return {
-		model: { ...result.model, cameraWrite: version },
+		model: { ...result.model, cameraWrite: version, pendingViewport: result.model.canvas.viewport },
 		effects: [...(result.effects ?? []), MapEffect.WaitCameraWrite({ version })],
 	}
 }
@@ -569,6 +612,7 @@ const step = (model: Model, message: Message): Return =>
 			const reset = withPositions({
 				...model,
 				hasSavedCamera: false,
+				pendingViewport: null,
 				snapshots: Arr.filter(model.snapshots, (s) => s.signature !== model.graph.signature),
 			})
 			return { model: requestMapFit(reset, true) }
@@ -597,18 +641,9 @@ const step = (model: Model, message: Message): Return =>
 				model,
 				Option.map(model.selectedId, (serviceId) => ({ serviceId, hops: 1, mode: "dim" })),
 			),
-		ElapsedCameraWrite: ({ version }) =>
-			version !== model.cameraWrite
-				? { model }
-				: {
-						model: {
-							...model,
-							snapshots: upsert(model.snapshots, model.graph.signature, (snapshot) => ({
-								...snapshot,
-								viewport: model.canvas.viewport,
-							})),
-						},
-					},
+		ElapsedCameraWrite: ({ version }) => ({
+			model: version === model.cameraWrite ? flushCamera(model) : model,
+		}),
 		PickedFocusService: ({ serviceId }) =>
 			serviceId.length === 0
 				? { model }

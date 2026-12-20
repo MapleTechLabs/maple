@@ -2,11 +2,11 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
 import { HttpServerRequest } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
-import { productOfRequestOrigin } from "@maple/backend/platform/app-origins"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrganizationDeletionService } from "@maple/backend/services/org/OrganizationDeletionService"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import { Env } from "@maple/backend-platform/Env"
+import { productOfRequestOrigin } from "@maple/backend-platform/app-origins"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrganizationDeletionService } from "@maple/backend-lifecycle/OrganizationDeletionService"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
 
 export const HttpOrganizationsLive = HttpApiBuilder.group(MapleInternalApi, "organizations", (handlers) =>
 	Effect.gen(function* () {

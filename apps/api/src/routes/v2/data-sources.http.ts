@@ -4,9 +4,9 @@ import { MapleApiV2, paginateArray, V2InsufficientPermissions } from "@maple/dom
 import type { V2DataSourceTestResult, V2DataSourceUpdateParams } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {
 	mapCurationErrors,
 	mapListErrors,
@@ -170,7 +170,12 @@ export const HttpV2DataSourcesLive = HttpApiBuilder.group(MapleApiV2, "dataSourc
 				Effect.gen(function* () {
 					const tenant = yield* requireManage
 					const entry = yield* mapCurationErrors(
-						service.updateCatalogEntry(tenant.orgId, params.id, params.entry, toCamelKeys(payload)),
+						service.updateCatalogEntry(
+							tenant.orgId,
+							params.id,
+							params.entry,
+							toCamelKeys(payload),
+						),
 					)
 					yield* recordHttpAudit("data_source.catalog_curated", {
 						resourceId: params.id,

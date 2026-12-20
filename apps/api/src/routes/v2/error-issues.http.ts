@@ -28,11 +28,11 @@ import type {
 	ErrorValidationError,
 } from "@maple/domain/http"
 import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
+import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toV2Actor = (actor: ActorDocument): V2ErrorIssueActor => toSnakeKeys(actor)
@@ -235,7 +235,12 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("release", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const { orgId, actorId } = yield* callerActor
-					const issue = yield* workflow.releaseIssue(orgId, actorId, params.id, toCamelKeys(payload))
+					const issue = yield* workflow.releaseIssue(
+						orgId,
+						actorId,
+						params.id,
+						toCamelKeys(payload),
+					)
 					return toV2Issue(issue)
 				}).pipe(
 					Effect.catchTags({

@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { OpenAiCostConnectionService } from "@maple/backend/services/cost/OpenAiCostConnectionService"
+import { OpenAiCostConnectionService } from "@maple/backend-cost/OpenAiCostConnectionService"
 import { removeCostConnection, saveCostConnection } from "./cost-connection-handlers"
 
 export const HttpOpenAiCostLive = HttpApiBuilder.group(MapleInternalApi, "openaiCost", (handlers) =>

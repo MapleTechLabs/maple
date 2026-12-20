@@ -14,7 +14,7 @@ export default defineConfig({
 		environment: "node",
 		include: ["src/evals/playground/*.playground.ts"],
 		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
-		globalSetup: ["../../packages/backend/test/global-setup.ts"],
+		globalSetup: ["../../packages/backend-testing/test/global-setup.ts"],
 		testTimeout: 60_000,
 		hookTimeout: 60_000,
 	},

@@ -3,21 +3,21 @@ import { OrgId, PortableDashboardDocument, UserId } from "@maple/domain/http"
 import { makeMaplePgliteDb } from "@maple/db/pglite"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { MapleDbConnection, SandboxFetcher } from "@maple/backend/platform/bindings"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { Env } from "@maple/backend/platform/Env"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { MapleDbConnection, SandboxFetcher } from "@maple/backend-platform/bindings"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { Env } from "@maple/backend-platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	makePgConnectionScope,
 	type PgConnectionScopeApi,
 	withPgConnectionScopeOf,
-} from "@maple/backend/platform/pg-connection-scope"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { McpToolRateLimiter } from "@maple/backend/services/auth/McpToolRateLimiter"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+} from "@maple/backend-platform/pg-connection-scope"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { McpToolRateLimiter } from "@maple/backend-core/auth/McpToolRateLimiter"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { buildIsolateHandler } from "../worker/http"
 import { McpToolExecutorLoader } from "./executor-loader"
 import { McpLive } from "./app"
@@ -82,7 +82,7 @@ const isolate = async () => {
 		}).pipe(
 			Effect.provide(
 				Layer.mergeAll(ApiKeysService.layer, DashboardPersistenceService.layer).pipe(
-					Layer.provide(Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provide(testConfig)))),
+					Layer.provide(Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig)))),
 				),
 			),
 		),
@@ -93,7 +93,7 @@ const isolate = async () => {
 			MapleDbConnection,
 			Option.some({ connectionString: "postgres://unused.invalid/maple", attributes: {} }),
 		),
-		Env.layer.pipe(Layer.provide(testConfig)),
+		Env.layer.pipe(Layer.provideMerge(testConfig)),
 		SandboxFetcher.none,
 	)
 	const routes = McpLive.pipe(

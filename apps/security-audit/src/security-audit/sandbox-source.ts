@@ -7,7 +7,7 @@ import type {
 	RepoSandboxServiceApi,
 	RepositoryTarget,
 	SandboxCommandResult,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import { Effect, String as Str } from "effect"
 import { SourceReadError, type SourceOutput, type SourceReaderApi } from "./source"
 

@@ -18,7 +18,7 @@ import {
 import { PROVIDER_OF, listProviderKind } from "../lib/infra-providers"
 import { RESOURCE_TYPES, cloudOfMisplacedTab, isCloudKind } from "../lib/infra-cloud"
 import { resourceFilterOf, tracesCall } from "../lib/infra-pivots"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
 import {
 	CLOUD_SOURCE,
 	ENTITY_KIND,

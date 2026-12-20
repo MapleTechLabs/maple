@@ -1,15 +1,17 @@
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
 import { Number as Num, Effect, Schema } from "effect"
-import type { DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import type { QueueBatch } from "@maple/backend/platform/queue-batch"
+import type { DatabaseError } from "@maple/backend-platform/DatabaseLive"
+import type { QueueBatch } from "@maple/backend-platform/queue-batch"
+import { detectedIssueWriter } from "@maple/backend-errors/DetectedIssueWriterLive"
+import { DetectedIssueWriter } from "@maple/backend-integrations/planetscale/detected-issue-port"
 import {
 	classifyPlanetScaleEvent,
 	deployRequestNumber,
 	PlanetScaleWebhookEvents,
 	planetScaleBranchName,
 	planetScaleWebhookPayloadFromEvent,
-} from "@maple/backend/services/integrations/planetscale/webhook-events"
-import { PlanetScaleWebhookQueueMessage } from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
+} from "@maple/backend-integrations/planetscale/webhook-events"
+import { PlanetScaleWebhookQueueMessage } from "@maple/backend-integrations/planetscale/PlanetScaleWebhookQueue"
 
 /**
  * Deliberately not `maple-api`: background work sharing the request-facing
@@ -75,7 +77,9 @@ export const processPlanetScaleWebhookBatch = (batch: QueueBatch) =>
 									: job.receivedAt
 
 							const spec = classified.timeline
-							const events = yield* PlanetScaleWebhookEvents.make
+							const events = yield* PlanetScaleWebhookEvents.make.pipe(
+								Effect.provideService(DetectedIssueWriter, detectedIssueWriter),
+							)
 							const timeline = events
 								.append({
 									orgId: job.orgId,

@@ -1,4 +1,4 @@
-import type { RepoSandboxServiceApi } from "@maple/backend/services/sandbox/RepoSandboxService"
+import type { RepoSandboxServiceApi } from "@maple/backend-security/sandbox/RepoSandboxService"
 import { OrgId } from "@maple/domain/http"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { expect, it } from "vitest"

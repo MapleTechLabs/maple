@@ -23,7 +23,7 @@ export default defineConfig({
 			{ extends: true, test: { name: "ai-isolated", include: isolated } },
 		],
 		// Backend and worker tests share the same migrated PGlite snapshot.
-		globalSetup: ["../../packages/backend/test/global-setup.ts"],
+		globalSetup: ["../../packages/backend-testing/test/global-setup.ts"],
 		// Same headroom as apps/api, and for the same reasons: PGlite-per-test, real
 		// exponential backoff in the retry suites, and CPU starvation under a
 		// parallel `turbo test` stretching both past the 5s default.

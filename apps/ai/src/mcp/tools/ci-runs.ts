@@ -2,7 +2,7 @@ import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } 
 import { CiRunsOutput } from "@maple/domain/mcp-outputs"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import { isMissingCiTables } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingCiTables } from "@maple/backend-core/warehouse/missing-table"
 import { McpUnavailableError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"

@@ -41,7 +41,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { McpProtocol, McpServer } from "effect/ai"
+import { McpProtocol, McpSchema, McpServer } from "effect/ai"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import {
@@ -119,6 +119,17 @@ const omitRouter = (
 
 const isInitializeMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && message.tag === "initialize"
+
+/** How a 2026-07-28 client opens: no `initialize`, a stateless `server/discover`. */
+const isDiscoverMessage = (message: FromClientEncoded): message is RequestEncoded =>
+	message._tag === "Request" && message.tag === "server/discover"
+
+/** The revision a `server/discover` claims in its `_meta`; the header no longer says, it was coerced. */
+const discoverRequestedVersion = (message: RequestEncoded): string | undefined => {
+	const meta = Predicate.isObject(message.payload) ? message.payload._meta : undefined
+	const requested = Predicate.isObject(meta) ? meta["io.modelcontextprotocol/protocolVersion"] : undefined
+	return Predicate.isString(requested) ? requested : undefined
+}
 
 const isToolMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && Str.startsWith("tools/")(message.tag)
@@ -233,9 +244,13 @@ const isAllowedOrigin = (
  */
 export const layerStatelessMcpHttp = (options: {
 	readonly path: HttpRouter.PathInput
-	/** The revision served; its version seeds the synthetic handshake and its
+	/** The revision served to a request that names none of `protocols`; its
 	 * transport says whether JSON-RPC batches are accepted at all. */
 	readonly protocol: McpProtocol.ProtocolAdapter
+	/** Every revision the server answers. A request that names one in its
+	 * `mcp-protocol-version` header is spoken to in that one, so its synthetic
+	 * handshake and the server's own header check agree. Defaults to `protocol` alone. */
+	readonly protocols?: ReadonlyArray<McpProtocol.ProtocolAdapter> | undefined
 	readonly allowedOrigins?: ReadonlyArray<string> | undefined
 	/** Registers the server's tools. Runs before any `tools/*` request, not up front: most
 	 * requests never touch a tool. */
@@ -376,8 +391,44 @@ export const layerStatelessMcpHttp = (options: {
 						return jsonRpcError(null, -32700, "Parse error")
 					}
 					const messages = decoded.value
-					if (messages.length > 1 && !options.protocol.runtime.transport.jsonRpc.acceptsBatches) {
+					// The revision this request speaks: the one it names (the auth middleware
+					// has already coerced an unsupported name onto a registered one), else
+					// the default. Every request is its own exchange, so this is also the
+					// revision its synthetic handshake claims.
+					const protocol = Arr.findFirst(
+						options.protocols ?? [options.protocol],
+						(candidate) => candidate.protocolVersion === request.headers["mcp-protocol-version"],
+					).pipe(Option.getOrElse(() => options.protocol))
+					if (messages.length > 1 && !protocol.runtime.transport.jsonRpc.acceptsBatches) {
 						return HttpServerResponse.empty({ status: 400 })
+					}
+
+					// A 2026-07-28 client opens with `server/discover`, a revision this server does not
+					// implement. Answer with that revision's own fallback signal, the standard
+					// "unsupported protocol version" error naming what we do speak, in the shape every
+					// client decodes. Routed into the negotiated revision instead, it is an unknown method,
+					// and the RpcServer's error envelope carries a `_tag` that strict decoders such as
+					// Effect's own McpClient refuse as a malformed message — which reads as a broken server
+					// rather than a revision to step down from, so such a client never falls back.
+					const discover = Arr.findFirst(messages, isDiscoverMessage)
+					if (Option.isSome(discover)) {
+						const supported = Arr.map(
+							options.protocols ?? [options.protocol],
+							(candidate) => candidate.protocolVersion,
+						)
+						const requested = discoverRequestedVersion(discover.value)
+						return HttpServerResponse.jsonUnsafe(
+							{
+								jsonrpc: "2.0",
+								id: discover.value.id,
+								error: {
+									code: McpSchema.UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
+									message: `Unsupported protocol version: this server speaks ${Arr.join(supported, ", ")}.`,
+									data: requested === undefined ? { supported } : { supported, requested },
+								},
+							},
+							{ contentType: serialization.contentType },
+						)
 					}
 
 					const registered = Arr.some(messages, isToolMessage)
@@ -406,7 +457,7 @@ export const layerStatelessMcpHttp = (options: {
 					// profile for this exchange.
 					if (!Arr.some(messages, isInitializeMessage)) {
 						const initializeJson = yield* encodeJson(
-							syntheticInitialize(options.protocol.protocolVersion),
+							syntheticInitialize(protocol.protocolVersion),
 							// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 						).pipe(Effect.orDie)
 						const synthetic = parser.decode(initializeJson) as ReadonlyArray<FromClientEncoded>

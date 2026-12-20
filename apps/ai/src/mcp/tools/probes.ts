@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/http/probes"
 import { decisionBlocker } from "./probe-decision"
 import { compareCaptures } from "./probe-comparison"
-import { ProbeService } from "@maple/backend/services/org/ProbeService"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { doc, type ToolDoc } from "../lib/tool-doc"

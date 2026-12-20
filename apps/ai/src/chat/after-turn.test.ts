@@ -1,4 +1,4 @@
-import { runAfterResponse } from "@maple/backend/platform/after-response"
+import { runAfterResponse } from "@maple/backend-platform/after-response"
 import { Deferred, Effect, Layer } from "effect"
 import { assert, describe, it } from "vitest"
 import { AfterTurnLive } from "./after-turn"

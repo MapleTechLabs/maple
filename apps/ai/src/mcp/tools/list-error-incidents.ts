@@ -6,7 +6,7 @@ import { doc } from "../lib/tool-doc"
 import { issueIdParam, issueNotFound, persistenceFailed } from "./error-issue-shared"
 
 const decodeIssueId = Schema.decodeUnknownEffect(issueIdParam())
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 
 const TOOL = "list_error_incidents"
 const MAX_LIMIT = 500

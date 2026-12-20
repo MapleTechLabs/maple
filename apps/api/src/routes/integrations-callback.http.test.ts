@@ -2,9 +2,9 @@ import { describe, expect, it } from "@effect/vitest"
 import { decodeOAuthReturnHash, OrgId, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
 import { HttpRouter } from "effect/http"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { useFreshTestDb, queryFirstRow } from "@maple/backend/testing/test-pglite"
-import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, queryFirstRow } from "@maple/backend-testing/test-pglite"
+import { CloudflareOAuthService } from "@maple/backend-integrations/oauth/CloudflareOAuthService"
 
 import { ChatCallbackRouter } from "./chat-integration.http"
 import {
@@ -41,7 +41,7 @@ const testConfig = () =>
 
 const makeHarness = () => {
 	const db = freshDb()
-	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provide(testConfig())))
+	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provideMerge(testConfig())))
 	const service = CloudflareOAuthService.layer.pipe(Layer.provideMerge(base))
 	const routes = Layer.mergeAll(IntegrationsCallbackRouter, ChatCallbackRouter).pipe(
 		Layer.provideMerge(base),

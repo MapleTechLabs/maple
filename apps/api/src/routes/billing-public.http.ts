@@ -2,13 +2,13 @@ import { HttpApiBuilder } from "effect/http-api"
 import { HttpServerRequest } from "effect/http"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { CatalogPlan, CatalogPlansResponse, MapleApi } from "@maple/domain/http"
-import { decodeUpstream, ensureOk } from "@maple/backend/services/billing/autumn-client"
-import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { decodeUpstream, ensureOk } from "@maple/backend-core/billing/autumn-client"
+import { AutumnClient } from "@maple/backend-core/billing/autumn-http"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import { TRIAL_PLAN_ID } from "@maple/domain/billing"
 import { MAPLE_PRODUCT_ID, type Products, productOfPlan } from "@maple/domain/product"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 
 /** Tags each plan a configured product sells with that product, so a dashboard lists its own. */
 export const withPlanProducts = (

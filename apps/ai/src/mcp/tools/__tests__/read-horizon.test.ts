@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 import type { RetentionOverrides } from "@maple/domain/retention"
-import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import { RetentionService } from "@maple/backend-core/retention/RetentionService"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import { FIXTURES } from "../../__evals__/utils"

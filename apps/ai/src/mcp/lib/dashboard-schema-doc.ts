@@ -10,7 +10,7 @@ import {
 import { AGGREGATIONS_BY_SOURCE, GROUP_BY_TOKENS } from "@maple/query-engine/query-builder"
 import { QUERY_BUILDER_METRIC_TYPES, QUERY_BUILDER_SIGNAL_SOURCES } from "@maple/query-model"
 import { TRACES_NUMERIC_AGGREGATIONS } from "@maple/query-engine/query-builder"
-import { makeQueryDraft } from "@maple/backend/dashboard-templates/helpers"
+import { makeQueryDraft } from "@maple/dashboard-templates/helpers"
 import { stringifyJsonPretty } from "./json"
 import { Number as Num, Array as Arr } from "effect"
 

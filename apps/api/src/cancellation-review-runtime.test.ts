@@ -5,7 +5,7 @@ import {
 	CancellationReviewError,
 	CancellationReviewService,
 	type CancellationToReview,
-} from "@maple/backend/services/cancellation-review/CancellationReviewService"
+} from "@/services/cancellation-review/CancellationReviewService"
 import { processCancellationReviewBatch } from "./cancellation-review-runtime"
 
 const job: CancellationToReview = {

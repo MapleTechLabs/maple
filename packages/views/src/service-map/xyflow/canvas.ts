@@ -90,7 +90,7 @@ export const init = (config: {
 })
 
 export const Message = defineMessageUnion({
-	ChangedViewport: { viewport: Viewport },
+	ChangedViewport: { viewport: Viewport, layout: Schema.optionalKey(Schema.String) },
 	/**
 	 * `width`/`height` are the pane's offset size (React Flow's store, what fits frame); `extent` is
 	 * its fractional box, the zoom extent XYPanZoom caches and zooms around.
@@ -105,10 +105,10 @@ export const Message = defineMessageUnion({
 	ClickedZoomOut: {},
 	ClickedFitView: {},
 	/** A node drag moved (`XYDrag`); the parent owns positions. */
-	DraggedNode: { id: Schema.String, position: Point },
-	EndedNodeDrag: { id: Schema.String, position: Point },
+	DraggedNode: { id: Schema.String, position: Point, layout: Schema.optionalKey(Schema.String) },
+	EndedNodeDrag: { id: Schema.String, position: Point, layout: Schema.optionalKey(Schema.String) },
 	/** A pan or zoom gesture ended (`onMoveEnd`). */
-	EndedViewportMove: {},
+	EndedViewportMove: { layout: Schema.optionalKey(Schema.String) },
 	/** A drag from a connectable handle moved (`updateConnection`); `to` follows the pointer. */
 	MovedConnection: { connection: ConnectionLine },
 	/** The handle drag ended, connected or not. */

@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi, type TenantContext } from "@maple/domain/http"
 import { Effect } from "effect"
-import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
+import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 
 /** The users pages' reads (`/users`, `/users/$userId`), scoped by `CurrentTenant`, through `UsersReadService`. */
 const withTenant =

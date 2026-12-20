@@ -2,7 +2,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant } from "@maple/domain/http"
 import { isoTimestampOrNull, MapleApiV2 } from "@maple/domain/http/v2"
 import { Effect } from "effect"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
 
 export const HttpV2OrganizationLive = HttpApiBuilder.group(MapleApiV2, "organization", (handlers) =>
 	Effect.gen(function* () {

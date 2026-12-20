@@ -112,9 +112,10 @@
 				"$TURBO_ROOT$/apps/chat-bot/src/**",
 				"$TURBO_ROOT$/apps/api/src/routes/**",
 				"$TURBO_ROOT$/apps/web/src/page/integrations/**",
-				"$TURBO_ROOT$/packages/backend/src/services/alerts/**",
-				"$TURBO_ROOT$/packages/backend/src/services/auth/MembershipRevocationService.ts",
-				"$TURBO_ROOT$/packages/backend/src/services/integrations/**",
+				"$TURBO_ROOT$/packages/backend-alerting/src/services/alerts/**",
+				"$TURBO_ROOT$/packages/backend-notifications/src/services/notifications/**",
+				"$TURBO_ROOT$/packages/backend-lifecycle/src/services/lifecycle/MembershipRevocationService.ts",
+				"$TURBO_ROOT$/packages/backend-integrations/src/services/integrations/**",
 				"$TURBO_ROOT$/packages/db/src/tables/chat-*.ts",
 				"$TURBO_ROOT$/packages/domain/src/http/v2/integrations-chat.ts"
 			]

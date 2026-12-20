@@ -3,15 +3,15 @@ import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { ProbePersistenceError, ProbeVerification } from "@maple/domain/http/probes"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend/platform/Env"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { Env } from "@maple/backend-platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	cleanupTestDbs,
 	createTestDb,
 	makeSwitchableDatabase,
 	type TestDb,
-} from "@maple/backend/testing/test-pglite"
-import { ProbeService } from "@maple/backend/services/org/ProbeService"
+} from "@maple/backend-testing/test-pglite"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { fakeableWarehouseLayer, installFakeWarehouse, restoreWarehouse } from "../__evals__/fake-warehouse"
 import { reconcileProbeApproval } from "../../chat/apply-proposal"
 import { CurrentMcpTenant } from "../tenant"

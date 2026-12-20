@@ -15,19 +15,19 @@ import {
 	String as Str,
 } from "effect"
 import { HttpRouter } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import type { RateLimiterApi } from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { McpToolRateLimiter } from "@maple/backend/services/auth/McpToolRateLimiter"
+import { Env } from "@maple/backend-platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { CurrentDataScope, effectiveDataScope } from "@maple/backend-core/warehouse/data-scope"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import type { RateLimiterApi } from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { McpToolRateLimiter } from "@maple/backend-core/auth/McpToolRateLimiter"
 import type { McpToolExecutorApi } from "./dispatcher"
 import { McpToolExecutorLoader } from "./executor-loader"
 import { McpLive, mcpLiveWithFeatureFlags } from "./app"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {
 	DISABLED_ORGANIZATION_FEATURE_FLAGS,
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
@@ -100,12 +100,22 @@ const testConfig = () =>
 		}),
 	)
 
+const DiscoverRejectionBody = Schema.Struct({
+	id: Schema.Number,
+	error: Schema.Struct({
+		code: Schema.Number,
+		message: Schema.String,
+		data: Schema.optional(Schema.Unknown),
+		_tag: Schema.optional(Schema.String),
+	}),
+})
+
 describe("MCP HTTP authorization", () => {
 	it("challenges unauthenticated clients before MCP initialization", async () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -160,7 +170,7 @@ describe("MCP HTTP authorization", () => {
 			const db = freshDb()
 			const base = Layer.mergeAll(
 				db.layer,
-				Env.layer.pipe(Layer.provide(testConfig())),
+				Env.layer.pipe(Layer.provideMerge(testConfig())),
 				EdgeCacheServiceLive,
 			)
 			const services = Layer.mergeAll(
@@ -230,7 +240,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		let executedOrgId: string | undefined
@@ -344,17 +354,22 @@ describe("MCP HTTP authorization", () => {
 		}
 	})
 
-	it("negotiates a newer client protocol version down instead of rejecting it", async () => {
-		// Regression: some MCP clients advertise `2025-11-25` in the
-		// `Mcp-Protocol-Version` header on the very first `initialize` request —
-		// where per the MCP spec that header is only the client's preference and
-		// negotiation belongs in the body. McpServer rejected it with a bare 400
-		// before parsing the body, and a client that reads 400 as "wrong transport"
-		// retries over SSE and gets 405 from a POST-only route, so it never connects.
+	it("answers a newer client in the newest revision it implements, never with a 400", async () => {
+		// Regression: some MCP clients advertise a newer `Mcp-Protocol-Version`
+		// header on the very first `initialize` request — where per the MCP spec
+		// that header is only the client's preference and negotiation belongs in
+		// the body. McpServer rejected it with a bare 400 before parsing the
+		// body, and a client that reads 400 as "wrong transport" retries over SSE
+		// and gets 405 from a POST-only route, so it never connects.
+		//
+		// A revision we implement is answered as itself: Effect's client, and
+		// gateways built on it such as Executor's remote MCP proxy, refuses a
+		// server that answers an older revision than the one it asked for.
+		// Anything newer is negotiated down to the newest one we implement.
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -374,62 +389,106 @@ describe("MCP HTTP authorization", () => {
 		)
 		const routes = McpLive.pipe(Layer.provideMerge(services))
 		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
-		const headers = (extra: Record<string, string> = {}) => ({
-			authorization: `Bearer ${key.secret}`,
-			accept: "application/json, text/event-stream",
-			"content-type": "application/json",
-			host: "api.example.com",
-			"x-forwarded-proto": "https",
-			"mcp-protocol-version": "2025-11-25",
-			...extra,
-		})
 		try {
-			const initialized = await handler(
+			for (const asked of ["2025-11-25", "2026-07-28"]) {
+				const headers = (extra: Record<string, string> = {}) => ({
+					authorization: `Bearer ${key.secret}`,
+					accept: "application/json, text/event-stream",
+					"content-type": "application/json",
+					host: "api.example.com",
+					"x-forwarded-proto": "https",
+					"mcp-protocol-version": asked,
+					...extra,
+				})
+				const initialized = await handler(
+					new Request("https://api.example.com/mcp", {
+						method: "POST",
+						headers: headers(),
+						body: JSON.stringify({
+							jsonrpc: "2.0",
+							id: 1,
+							method: "initialize",
+							params: {
+								protocolVersion: asked,
+								capabilities: {},
+								clientInfo: { name: "test", version: "1.0.0" },
+							},
+						}),
+					}),
+					Context.empty(),
+				)
+				const initializedBody = await readBody(initialized)
+				expect({
+					asked,
+					status: initialized.status,
+					protocolVersion: initializedBody.result?.protocolVersion,
+				}).toEqual({
+					asked,
+					status: 200,
+					protocolVersion: "2025-11-25",
+				})
+
+				// The client keeps sending its own version on follow-ups, and the
+				// transport issues no session id to send back with it.
+				const called = await handler(
+					new Request("https://api.example.com/mcp", {
+						method: "POST",
+						headers: headers(),
+						body: JSON.stringify({
+							jsonrpc: "2.0",
+							id: 2,
+							method: "tools/call",
+							params: { name: "inspect_trace", arguments: {} },
+						}),
+					}),
+					Context.empty(),
+				)
+				expect({ asked, status: called.status }).toEqual({ asked, status: 200 })
+			}
+
+			// A 2026-07-28 client opens with `server/discover` and steps down to `initialize` only on
+			// the standard -32022. Routed into the negotiated revision it is an unknown method, and the
+			// RpcServer's error envelope (an excess `_tag`) reads to Effect's McpClient as a broken server.
+			const discovered = await handler(
 				new Request("https://api.example.com/mcp", {
 					method: "POST",
-					headers: headers(),
+					headers: {
+						authorization: `Bearer ${key.secret}`,
+						accept: "application/json, text/event-stream",
+						"content-type": "application/json",
+						host: "api.example.com",
+						"x-forwarded-proto": "https",
+						"mcp-protocol-version": "2026-07-28",
+					},
 					body: JSON.stringify({
 						jsonrpc: "2.0",
 						id: 1,
-						method: "initialize",
-						params: {
-							protocolVersion: "2025-11-25",
-							capabilities: {},
-							clientInfo: { name: "test", version: "1.0.0" },
-						},
+						method: "server/discover",
+						params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
 					}),
 				}),
 				Context.empty(),
 			)
-			const initializedBody = await readBody(initialized)
+			const body = Schema.decodeUnknownSync(DiscoverRejectionBody)(await discovered.json())
 			expect({
-				status: initialized.status,
-				protocolVersion: initializedBody.result?.protocolVersion,
+				status: discovered.status,
+				id: body.id,
+				code: body.error?.code,
+				excessTag: body.error?._tag,
+				data: body.error?.data,
 			}).toEqual({
 				status: 200,
-				protocolVersion: "2025-06-18",
+				id: 1,
+				code: -32022,
+				excessTag: undefined,
+				data: { supported: ["2025-11-25", "2025-06-18"], requested: "2026-07-28" },
 			})
-
-			// The client keeps sending its own version on follow-ups, and the
-			// transport issues no session id to send back with it.
-			const called = await handler(
-				new Request("https://api.example.com/mcp", {
-					method: "POST",
-					headers: headers(),
-					body: JSON.stringify({
-						jsonrpc: "2.0",
-						id: 2,
-						method: "tools/call",
-						params: { name: "inspect_trace", arguments: {} },
-					}),
-				}),
-				Context.empty(),
-			)
-			expect(called.status).toBe(200)
+			expect(body.error.message).toContain("2025-11-25")
 		} finally {
 			await dispose()
 		}
 	})
+
 	it("serves every request without prior session state", async () => {
 		// Regression: Effect's HTTP transport pins each negotiated session to a map
 		// created per layer build — per isolate on Workers — and answers a session id
@@ -440,7 +499,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -565,7 +624,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const limitedKeys: string[] = []
@@ -642,7 +701,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -701,7 +760,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -822,7 +881,7 @@ describe("MCP tools/list per credential", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -956,7 +1015,7 @@ describe("MCP retired tool names", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1035,7 +1094,7 @@ describe("MCP data sources per org", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1136,7 +1195,7 @@ describe("MCP tool call deadline", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1237,7 +1296,7 @@ describe("MCP server spans", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1385,7 +1444,7 @@ describe("MCP server spans", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		let seenTenantNamespaces: ReadonlyArray<string> | undefined

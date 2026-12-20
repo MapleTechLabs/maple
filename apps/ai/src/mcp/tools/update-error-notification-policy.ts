@@ -4,13 +4,13 @@ import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { policyOutput, renderPolicy } from "../lib/error-notification-policy"
 import { persistenceFailed } from "./error-issue-shared"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
 import { AlertSeverity, ErrorNotificationPolicyUpsertRequest } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
 	EarlyPromotionsPerDay,
 	PROMOTION_MIN_OCCURRENCES,
-} from "@maple/backend/services/errors/error-tick-persistence"
+} from "@maple/backend-errors/error-tick-persistence"
 
 const EARLY = EarlyPromotionsPerDay.defaultValue()
 const THRESHOLD = PROMOTION_MIN_OCCURRENCES

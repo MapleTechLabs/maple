@@ -2,14 +2,14 @@ import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect"
 import { HttpRouter } from "effect/http"
 import { GoogleAdsConversionsPassword } from "@maple/infra/secrets"
-import { Env } from "@maple/backend/platform/Env"
-import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
+import { Env } from "@maple/backend-platform/Env"
+import { AdConversionsService } from "@maple/backend-core/ad-conversions/AdConversionsService"
 import {
 	SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS,
 	SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS,
 	SelfHostedLoginRateLimiter,
-} from "@maple/backend/services/auth/SelfHostedLoginRateLimiter"
-import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
+} from "@maple/backend-core/auth/SelfHostedLoginRateLimiter"
+import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import { GOOGLE_ADS_CONVERSIONS_PATH, GoogleAdsConversionsRoute } from "./google-ads-conversions.http"
 
 const PASSWORD = "s3cret-for-google"
@@ -22,7 +22,7 @@ const conversions = Layer.mock(AdConversionsService)({
 })
 
 const envLayer = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				TINYBIRD_HOST: "https://api.tinybird.co",

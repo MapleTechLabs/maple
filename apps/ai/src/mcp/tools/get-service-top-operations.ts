@@ -8,11 +8,11 @@ import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { topOperations } from "@maple/query-engine/observability"
 import { TracesMetric } from "@maple/domain/query-engine"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
 	isMissingServiceOperationsRollup,
 	missingWarehouseTable,
-} from "@maple/backend/services/warehouse/missing-table"
+} from "@maple/backend-core/warehouse/missing-table"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 

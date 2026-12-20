@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { CurrentTenant } from "@maple/domain/http"
 import { probeReportScope } from "@maple/domain/policy"
 import { MapleApiV2, V2InsufficientPermissions } from "@maple/domain/http/v2"
-import { ProbeService } from "@maple/backend/services/org/ProbeService"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
 
 export const HttpV2ProbesLive = HttpApiBuilder.group(MapleApiV2, "probes", (handlers) =>
 	Effect.gen(function* () {

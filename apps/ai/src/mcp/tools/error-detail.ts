@@ -17,8 +17,8 @@ import { ErrorDetailOutput } from "@maple/domain/mcp-outputs"
 import { ErrorIssueId } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { errorDetail } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 import { persistenceFailed } from "./error-issue-shared"
 
 const WINDOW = P.timeWindow({ defaultHours: 6 })

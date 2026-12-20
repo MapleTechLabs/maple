@@ -21,9 +21,9 @@
  * answer (`./settle.ts`). Everything else — the transcript, the claim on a running turn — is the
  * chat session's.
  */
-import { BoundChatSessions, type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
+import { BoundChatSessions, type ChatSessionNamespace } from "@maple/backend-platform/chat-sessions"
 import type { ChatConversation, InboundEvent } from "@maple/chat-platform"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import * as Alchemy from "alchemy"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Number as Num, DateTime, Array as Arr, Clock, Context, Effect, Result, Schema } from "effect"

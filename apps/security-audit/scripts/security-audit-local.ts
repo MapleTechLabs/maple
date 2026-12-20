@@ -43,8 +43,8 @@ import {
 	String as Str,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
-import { type ExecutorTransport, SandboxClientError } from "@maple/backend/services/sandbox/client"
-import { makeExecutor } from "@maple/backend/services/sandbox/ExecutorService"
+import { type ExecutorTransport, SandboxClientError } from "@maple/backend-security/sandbox/client"
+import { makeExecutor } from "@maple/backend-security/sandbox/ExecutorService"
 import {
 	EXECUTOR_DESTROY_PATH,
 	EXECUTOR_PREPARE_PATH,

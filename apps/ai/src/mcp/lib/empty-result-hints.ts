@@ -1,5 +1,5 @@
 import { Effect, Schema, Array as Arr } from "effect"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { exploreAttributeKeys } from "@maple/query-engine/observability"
 import { QueryEngineExecuteRequest, QuerySpec } from "@maple/domain/query-engine"
 import { queryWarehouse, withTenantExecutor } from "./query-warehouse"

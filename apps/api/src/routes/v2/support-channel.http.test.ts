@@ -4,18 +4,15 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import {
-	SupportChannelService,
-	type ActiveSupportChannel,
-} from "@maple/backend/services/support/SupportChannelService"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { Env } from "@maple/backend-platform/Env"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { SupportChannelService, type ActiveSupportChannel } from "@/services/support/SupportChannelService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { HttpV2SupportChannelLive } from "./support-channel.http"
@@ -55,7 +52,7 @@ const makeHarness = () => {
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig())), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig())), testDb.layer)))
 
 	const supportLayer = Layer.succeed(SupportChannelService, {
 		retrieve: () => Effect.succeed(activeChannel),
@@ -140,21 +137,13 @@ describe("v2 support channel", () => {
 			expect(readByKey.body.channel_name).toBe("maple-acme")
 
 			// Inviting sends a Slack Connect invite to tenant.userId's email, so API keys are refused.
-			const inviteByKey = await harness.request(
-				"POST",
-				"/v2/support/slack_channel/invite",
-				key.secret,
-			)
+			const inviteByKey = await harness.request("POST", "/v2/support/slack_channel/invite", key.secret)
 			expect(inviteByKey.status).toBe(403)
 			expect(inviteByKey.body.error._tag).toBe("@maple/http/v2/InsufficientPermissionsError")
 			expect(harness.invites).toEqual([])
 
 			// A signed-in dashboard session succeeds.
-			const inviteByPerson = await harness.request(
-				"POST",
-				"/v2/support/slack_channel/invite",
-				session,
-			)
+			const inviteByPerson = await harness.request("POST", "/v2/support/slack_channel/invite", session)
 			expect(inviteByPerson.status).toBe(200)
 			expect(inviteByPerson.body.invited_email).toContain("@acme.test")
 			expect(harness.invites).toHaveLength(1)

@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { DependencyScanService } from "@maple/backend/services/dependency-scan/DependencyScanService"
+import { DependencyScanService } from "@maple/backend-security/dependency-scan/DependencyScanService"
 import { securityTenant } from "./security-tenant"
 
 export const HttpDependencyScanLive = HttpApiBuilder.group(MapleInternalApi, "dependencyScan", (handlers) =>

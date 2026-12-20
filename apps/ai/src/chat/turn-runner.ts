@@ -23,11 +23,11 @@ import {
 	type ChatTurnTenantEncoded,
 } from "@maple/domain/chat-session"
 import type { BillingCustomerId, PrReviewFailureReason, PrReviewId, TenantContext } from "@maple/domain/http"
-import type { PrReviewServiceApi } from "@maple/backend/services/pr-review/PrReviewService"
+import type { PrReviewServiceApi } from "@maple/backend-pr-review/PrReviewService"
 import type { OrgId } from "@maple/primitives"
-import { CodeLoader, MapleDbConnection } from "@maple/backend/platform/bindings"
-import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
+import { CodeLoader, MapleDbConnection } from "@maple/backend-platform/bindings"
+import { forkRequestScoped } from "@maple/backend-platform/fork-request-scoped"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import {
 	Number as Num,
 	Clock,
@@ -85,12 +85,12 @@ import { runChatTurn } from "./run"
 import { probeFollowUpExecute, probeFollowUpTenant, toTenantContext, turnTenant } from "./turn-actor"
 import { dataSourcesPromptSection } from "../mcp/lib/data-sources"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
-import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
+import { mayQueryDataSources, queryCallerOf } from "@maple/backend-integrations/data-sources/query-caller"
 import { creditRefusalError, creditRefusalNotice, turnCreditRefusal } from "./turn-credits"
-import type { AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits"
+import type { AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
 import { AfterTurnLive } from "./after-turn"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { trackAiCredits, trackTokenUsage } from "@maple/backend/services/billing/autumn-tracker"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { trackAiCredits, trackTokenUsage } from "@maple/backend-core/billing/autumn-tracker"
 
 export interface RunChatSessionTurnInput extends ChatRuntimeInput {
 	/** Supplied only by the durable session after applying a specific approval. */
@@ -318,11 +318,11 @@ export const runChatSessionTurn = (
 			{ BillingCustomerResolver },
 		] = yield* loadModules(() =>
 			Promise.all([
-				import("@maple/backend/services/errors/InvestigationService"),
-				import("@maple/backend/services/pr-review/PrReviewService"),
-				import("@maple/backend/services/pr-review/PrReviewConversationService"),
-				import("@maple/backend/services/org/OrgOpenRouterKeyService"),
-				import("@maple/backend/services/billing/BillingCustomerResolver"),
+				import("@maple/backend-errors/InvestigationService"),
+				import("@maple/backend-pr-review/PrReviewService"),
+				import("@maple/backend-pr-review/PrReviewConversationService"),
+				import("@maple/backend-core/org/OrgOpenRouterKeyService"),
+				import("@maple/backend-core/billing/BillingCustomerResolver"),
 			]),
 		)
 

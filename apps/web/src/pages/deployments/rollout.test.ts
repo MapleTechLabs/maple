@@ -1,3 +1,4 @@
+import { DeploymentId } from "@maple/primitives"
 import { Array as Arr } from "effect"
 import { assert, expect, it } from "vitest"
 import { deploymentDetail, deploymentsList, fleetDeployment } from "../../lab/deployments-fixture"
@@ -129,10 +130,30 @@ it("rollout evidence", () => {
 	}
 	expect(compareTopology([source, other], [call], []).both).toEqual([])
 	expect(compareTopology([legacy, target], [call], []).both).toEqual([])
-	expect(compareTopology([source, other, target], [call], []).both).toEqual([call])
-	expect(compareTopology([source, target], [call], []).both).toEqual([call])
+	const confirmed = { ...call, deployment: source, bindings: new Set(["Service binding"]) }
+	expect(compareTopology([source, other, target], [call], []).both).toEqual([confirmed])
+	expect(compareTopology([source, target], [call], []).both).toEqual([confirmed])
 	expect(compareTopology([source, { ...target, environment: "staging" }], [call], []).both).toEqual([])
 	expect(compareTopology([source, target, { ...target, stack: "other" }], [call], []).both).toEqual([])
+
+	// Both stacks declare web → api. Only the newest declaration owns the link and its bindings.
+	const older = {
+		...fleetDeployment(Date.UTC(2026, 9, 23, 15)),
+		id: DeploymentId.make("00000006-0000-4000-8000-000000000000"),
+		stack: "old-frontend",
+		snapshot: {
+			...source.snapshot,
+			resources: Arr.map(source.snapshot.resources, (r) => ({
+				...r,
+				ids: { ...r.ids, workerName: "old-front" },
+			})),
+			edges: Arr.map(source.snapshot.edges, (edge) => ({ ...edge, via: "OLD_API" })),
+		},
+	}
+	expect(compareTopology([older, target], [call], []).both).toEqual([
+		{ ...call, deployment: older, bindings: new Set(["OLD_API"]) },
+	])
+	expect(compareTopology([source, target, older], [call], []).both).toEqual([confirmed])
 
 	// separates direct calls from wiring, avoids guessing shared ownership and surfaces unbound storage
 	const { edges, overview } = MAP_RUNTIMES_BUNDLE
@@ -144,8 +165,22 @@ it("rollout evidence", () => {
 			Arr.map(overview, (s) => s.serviceName),
 		),
 	).toEqual({
-		both: [{ sourceService: "fleet-web", targetService: "fleet-gateway" }],
-		idle: [{ sourceService: "fleet-gateway", targetService: "fleet-search" }],
+		both: [
+			{
+				sourceService: "fleet-web",
+				targetService: "fleet-gateway",
+				deployment: d,
+				bindings: new Set(["GATEWAY"]),
+			},
+		],
+		idle: [
+			{
+				sourceService: "fleet-gateway",
+				targetService: "fleet-search",
+				deployment: d,
+				bindings: new Set(["SEARCH"]),
+			},
+		],
 		observedOnly: [
 			{ sourceService: "fleet-web", targetService: "fleet-api" },
 			{ sourceService: "fleet-worker", targetService: "fleet-api" },

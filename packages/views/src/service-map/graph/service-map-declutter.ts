@@ -77,6 +77,8 @@ function mergeEdgeData(a: ServiceEdgeData, b: ServiceEdgeData): ServiceEdgeData 
 	}
 	// Two structural edges merged stay structural; traffic merged in makes it traffic.
 	if (a.relation !== undefined && a.relation === b.relation) merged.relation = a.relation
+	if (a.wiring?.status === "declaredOnly" && b.wiring?.status === "declaredOnly")
+		merged.wiring = { status: "declaredOnly" }
 	return merged
 }
 
@@ -181,7 +183,12 @@ function collapseNamespaces(
 		if (existing?.data) {
 			existing.data = mergeEdgeData(existing.data, data)
 		} else {
-			merged.set(id, { ...edge, id, source, target, data: { ...data } })
+			// An aggregate cannot speak for an individual service's binding.
+			const remapped = { ...data }
+			if (data.wiring)
+				remapped.wiring =
+					data.wiring.status === "declaredOnly" ? { status: "declaredOnly" } : undefined
+			merged.set(id, { ...edge, id, source, target, data: remapped })
 		}
 	}
 	// Remapped ids always contain a synthetic `nsagg:` endpoint, which never
@@ -310,12 +317,14 @@ export function applyDeclutter(
 			hadEdges.add(e.target)
 		}
 
-		// Structural relation edges (e.g. Hyperdrive → its origin database) carry no
-		// traffic by definition, so the traffic threshold never applies to them —
-		// keeping one also keeps its endpoints connected below, never dangling.
+		// Hyperdrive origins and declared bindings have no measured rate to filter.
+		// Keeping the structural edge also preserves both of its endpoints.
 		const keptEdges = Arr.filter(
 			outEdges,
-			(e) => e.data?.relation !== undefined || edgeRate(e.data) >= threshold,
+			(e) =>
+				e.data?.relation !== undefined ||
+				e.data?.wiring?.status === "declaredOnly" ||
+				edgeRate(e.data) >= threshold,
 		)
 		hiddenEdgeCount = Num.subtract(outEdges.length, keptEdges.length)
 

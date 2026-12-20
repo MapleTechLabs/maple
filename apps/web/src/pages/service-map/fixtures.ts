@@ -67,7 +67,9 @@ const mapData = (answers: MapAnswers) =>
 			Effect.succeed({ window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }),
 		),
 		GetServiceMapFacets.toLayer(() => answered(answers.facets, (facets) => facets)),
-		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment(MAP_NOW)])),
+		ReadTopology.toLayer(() =>
+			Effect.succeed({ deployments: [fleetDeployment(MAP_NOW)], hasMore: false }),
+		),
 		GetServiceMapBundle.toLayer(({ input }) =>
 			answered(answers.bundle, (bundle) => new MapBundleBox(bundle, input)),
 		),

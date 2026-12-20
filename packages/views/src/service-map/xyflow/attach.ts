@@ -10,6 +10,9 @@ export const VIEWPORT_ATTRIBUTE = "data-viewport"
 /** Bumped by the Model (`Canvas.remeasure`) to re-measure every node. */
 export const MEASURE_EPOCH_ATTRIBUTE = "data-measure-epoch"
 
+/** Optional layout owning a node drag, captured before the first move. */
+export const DRAG_LAYOUT_ATTRIBUTE = "data-drag-layout"
+
 export const viewportAttribute = (viewport: Viewport): string =>
 	`${viewport.x},${viewport.y},${viewport.zoom}`
 
@@ -210,6 +213,12 @@ const attachPanZoom = (
 					[gestures.translateExtent[0][0], gestures.translateExtent[0][1]],
 					[gestures.translateExtent[1][0], gestures.translateExtent[1][1]],
 				]
+	// A layout can change during a gesture without remounting the zoom controller.
+	const layoutOf = () =>
+		renderer.querySelector(".react-flow__nodes")?.getAttribute(DRAG_LAYOUT_ATTRIBUTE) ?? undefined
+	const gesture = { layout: layoutOf(), pointerLayout: layoutOf(), pointerActive: false }
+	let deferredFit: (() => void) | undefined
+	const origin = () => (gesture.layout === undefined ? {} : { layout: gesture.layout })
 	const panZoom = system.XYPanZoom({
 		domNode: renderer,
 		minZoom: limits.minZoom,
@@ -217,7 +226,20 @@ const attachPanZoom = (
 		translateExtent: extentOf(limits.gestures),
 		viewport: readViewport(renderer) ?? { x: 0, y: 0, zoom: 1 },
 		onDraggingChange: () => {},
-		onPanZoomEnd: () => emit(Message.EndedViewportMove()),
+		// syncViewport also emits a synthetic start and a delayed end. Neither owns a gesture.
+		onPanZoomStart: (event) => {
+			if (event && "sync" in event && event.sync === true) return
+			gesture.pointerActive = event?.type === "mousemove" || event?.type === "touchmove"
+			gesture.layout = gesture.pointerActive ? gesture.pointerLayout : layoutOf()
+		},
+		onPanZoomEnd: (event) => {
+			if (event && "sync" in event && event.sync === true) return
+			emit(Message.EndedViewportMove(origin()))
+			gesture.pointerActive = false
+			const fit = deferredFit
+			deferredFit = undefined
+			fit?.()
+		},
 	})
 	const updateGestures = (gestures: FlowGestures) =>
 		panZoom.update({
@@ -236,7 +258,8 @@ const attachPanZoom = (
 			lib: "react",
 			connectionInProgress: false,
 			paneDragThreshold: 1,
-			onTransformChange: ([x, y, zoom]) => emit(Message.ChangedViewport({ viewport: { x, y, zoom } })),
+			onTransformChange: ([x, y, zoom]) =>
+				emit(Message.ChangedViewport({ viewport: { x, y, zoom }, ...origin() })),
 		})
 	updateGestures(limits.gestures)
 	// React Flow re-applies these props on every change; follow the renderer's attribute.
@@ -250,7 +273,8 @@ const attachPanZoom = (
 	})
 	limitChanges.observe(renderer, { attributes: true, attributeFilter: [LIMITS_ATTRIBUTE] })
 	// The Model moves the camera too (fit, zoom buttons); hand d3 the rendered camera before it reads its own.
-	const sync = () => {
+	const sync = (event?: Event) => {
+		if (event?.type === "mousedown" || event?.type === "touchstart") gesture.pointerLayout = layoutOf()
 		const viewport = readViewport(renderer)
 		if (viewport !== undefined) panZoom.syncViewport(viewport)
 	}
@@ -274,11 +298,21 @@ const attachPanZoom = (
 		)
 			return
 		started.seq = seq
-		sync()
-		void panZoom.setViewport({ x, y, zoom }, { duration })
+		// D3 shares a controller between pointer pans and fits. Starting a new layout's
+		// fit now would attribute the old pointer's remaining moves to that layout.
+		const layout = layoutOf()
+		const fit = () => {
+			if (layout !== layoutOf()) return
+			gesture.layout = layout
+			sync()
+			void panZoom.setViewport({ x, y, zoom }, { duration })
+		}
+		if (gesture.pointerActive && gesture.layout !== layout) deferredFit = fit
+		else fit()
 	})
 	animations.observe(renderer, { attributes: true, subtree: true, attributeFilter: [ANIMATION_ATTRIBUTE] })
 	return () => {
+		deferredFit = undefined
 		animations.disconnect()
 		limitChanges.disconnect()
 		Arr.forEach(gestureEvents, (type) => renderer.removeEventListener(type, sync, { capture: true }))
@@ -346,6 +380,8 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 		const node = event.target.closest<HTMLElement>(".react-flow__node.draggable")
 		const id = node?.getAttribute("data-id")
 		if (node === null || node === undefined || id === null || id === undefined) return
+		const layout = node.parentElement?.getAttribute(DRAG_LAYOUT_ATTRIBUTE)
+		const gesture = layout == null ? { id } : { id, layout }
 		const origin = nodeOrigin(node)
 		const state = {
 			moved: false,
@@ -378,11 +414,11 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 				x: Num.subtract(pointer.x, state.grab.x),
 				y: Num.subtract(pointer.y, state.grab.y),
 			}
-			emit(Message.DraggedNode({ id, position: state.position }))
+			emit(Message.DraggedNode({ ...gesture, position: state.position }))
 		}
 		const up = () => {
 			drag.stop()
-			if (state.dragging) emit(Message.EndedNodeDrag({ id, position: state.position }))
+			if (state.dragging) emit(Message.EndedNodeDrag({ ...gesture, position: state.position }))
 			if (!state.moved) return
 			window.addEventListener("click", swallowClick, { capture: true, once: true })
 			// @effect-diagnostics-next-line globalTimers:off -- DOM pointer handler; drops the listener after this click

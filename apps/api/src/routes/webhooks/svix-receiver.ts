@@ -1,11 +1,11 @@
 import { Number as Num, Clock, Effect, Option, Redacted, Result } from "effect"
 import { HttpServerResponse, type HttpServerRequest } from "effect/http"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
 import {
 	checkSvixHeaders,
 	readSvixHeaders,
 	verifySvixSignature,
-} from "@maple/backend/services/product-events/svix"
+} from "@maple/backend-core/product-events/svix"
 import { textResponse } from "./responses"
 
 /**

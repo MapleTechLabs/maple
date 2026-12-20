@@ -1,4 +1,4 @@
-import { ClickHouseSettingsStore } from "@maple/backend/services/org/ClickHouseSettingsStore"
+import { ClickHouseSettingsStore } from "@maple/backend-core/org/ClickHouseSettingsStore"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -12,10 +12,10 @@ import {
 	executeSql,
 	queryFirstRow,
 	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+} from "@maple/backend-testing/test-pglite"
 
-import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
-import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
+import { parseSecretKeyring, sealSecret } from "@maple/backend-platform/SecretBox"
+import { clickHousePasswordSlot } from "@maple/backend-platform/secret-slots"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import {
 	expandMigrationToSteps,

@@ -19,7 +19,7 @@ import {
 	type PrReviewVerdict,
 	SubmitPrReviewRequest,
 } from "@maple/domain/http"
-import { mergeSavedFindings } from "@maple/backend/services/pr-review/findings"
+import { mergeSavedFindings } from "@maple/backend-pr-review/findings"
 import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { MapleToolFailure, summarizeToolFailure } from "../../mcp/tools/llm-tools"

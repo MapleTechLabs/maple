@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi, type TenantContext } from "@maple/domain/http"
 import { Effect } from "effect"
-import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
+import { McpReadService } from "@maple/backend-observability/mcp/McpReadService"
 
 /** The MCP hub's reads (`/mcp-servers`), scoped by `CurrentTenant`, through `McpReadService`. */
 const withTenant =

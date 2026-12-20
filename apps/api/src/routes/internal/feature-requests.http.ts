@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, FeatureRequestCreated, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { FeatureRequestService } from "@maple/backend/services/feature-requests/FeatureRequestService"
+import { FeatureRequestService } from "@/services/feature-requests/FeatureRequestService"
 
 export const HttpFeatureRequestsLive = HttpApiBuilder.group(MapleInternalApi, "featureRequests", (handlers) =>
 	Effect.gen(function* () {
