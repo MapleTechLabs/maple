@@ -335,7 +335,14 @@ export const makeHistorySync = (
 		// Surface the pushed branch in the picker even if it's not the tracked one
 		// (so a user can switch to a freshly-pushed branch without waiting for the
 		// next installation-sync). Commit ingestion is gated on the tracked branch.
-		yield* repo.getOrCreateBranch(repository, job.branch)
+		const branch = yield* repo.getOrCreateBranch(repository, job.branch)
+		if (Option.isNone(branch)) {
+			yield* Effect.annotateCurrentSpan({
+				"vcs.push.outcome": "skipped",
+				"vcs.push.reason": "repository_purged",
+			})
+			return
+		}
 		if (job.branch !== tracked) {
 			// Push landed on an untracked branch — surfaced in the picker, no commit ingestion.
 			yield* Effect.annotateCurrentSpan({
@@ -466,10 +473,10 @@ export const makeHistorySync = (
 			"vcs.branch_event.branch": job.branch,
 		})
 		if (job.action === "created") {
-			yield* repo.getOrCreateBranch(repository, job.branch)
+			const branch = yield* repo.getOrCreateBranch(repository, job.branch)
 			yield* Effect.annotateCurrentSpan({
-				"vcs.branch_event.outcome": "handled",
-				"vcs.branch_event.reason": "branch_upserted",
+				"vcs.branch_event.outcome": Option.isSome(branch) ? "handled" : "skipped",
+				"vcs.branch_event.reason": Option.isSome(branch) ? "branch_upserted" : "repository_purged",
 			})
 			return
 		}

@@ -1734,6 +1734,76 @@ describe("SecurityAuditStore org spend limit", () => {
 			),
 	)
 
+	it.effect(
+		"reconciles unpriced agent costs on cancelRun, folds late recordAgentCost idempotently into finished runs, and rolls up usage on stale abandonment",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+
+					// 1) cancelRun reconciles unpriced reservations from Agent events so orgSpendUsd agrees with run.costUsd.
+					const { targetId, runId: cancelledRunId } = yield* seedRun(store, orgA, "cancel-sha")
+					yield* a.reserveOrgInvocation(cancelledRunId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.reserveOrgInvocation(cancelledRunId, "hunter-2", NO_SPEND_LIMIT)
+					// hunter-1 answered and wrote an Agent event, but recordAgentCost never landed before cancel.
+					yield* a.recordEvent(cancelledRunId, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-1",
+						outcome: "ok",
+						usage: { inputTokens: 120, outputTokens: 30, costUsd: 1.5 },
+					})
+					const cancelled = yield* a.cancelRun(cancelledRunId, user)
+					assert.isTrue(Option.isSome(cancelled))
+					if (Option.isSome(cancelled)) {
+						assert.strictEqual(cancelled.value.invocationsSpent, 2)
+						assert.closeTo(cancelled.value.costUsd ?? 0, 1.5, 1e-6)
+					}
+					assert.closeTo(yield* a.orgSpendUsd(0), aiCreditsUsd(1.5), 1e-6)
+
+					// 2) Late recordAgentCost after cancelRun folds delta into finished run idempotently,
+					// and replaying an already-reconciled agent cost does not double-count.
+					yield* a.recordAgentCost(cancelledRunId, "hunter-1", 1.5)
+					yield* a.recordAgentCost(cancelledRunId, "hunter-2", 0.75)
+					yield* a.recordAgentCost(cancelledRunId, "hunter-2", 0.75)
+					const afterLate = Option.getOrThrow(yield* a.getRun(cancelledRunId))
+					assert.closeTo(afterLate.costUsd ?? 0, 2.25, 1e-6)
+					assert.closeTo(yield* a.orgSpendUsd(0), aiCreditsUsd(2.25), 1e-6)
+
+					// 3) Stale run abandonment reconciles unpriced reservations and persists rolled-up usage/cost.
+					const staleRun = yield* a.startRun({
+						targetId,
+						kind: "manual",
+						sourceRef: "stale-sha",
+					})
+					yield* a.reserveOrgInvocation(staleRun.id, "recon-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(staleRun.id, "recon-1:fail:attempt-1", 0.4)
+					yield* a.recordEvent(staleRun.id, {
+						_tag: "Agent",
+						role: "recon",
+						agentId: "recon-1",
+						outcome: "ok",
+						usage: { inputTokens: 200, outputTokens: 50, costUsd: 0.6 },
+					})
+					yield* TestClock.adjust("49 hours")
+					const next = yield* a.startRun({
+						targetId,
+						kind: "manual",
+						sourceRef: "fresh-sha",
+					})
+					assert.strictEqual(next.status, "in_progress")
+					const abandoned = Option.getOrThrow(yield* a.getRun(staleRun.id))
+					assert.strictEqual(abandoned.status, "failed")
+					assert.strictEqual(abandoned.invocationsSpent, 1)
+					assert.strictEqual(abandoned.inputTokens, 200)
+					assert.strictEqual(abandoned.outputTokens, 50)
+					assert.closeTo(abandoned.costUsd ?? 0, 1.0, 1e-6)
+					// Total org spend: 2.25 (cancelled) + 0.40 (failed attempt) + 0.60 (reconciled recon-1) = 3.25
+					assert.closeTo(yield* a.orgSpendUsd(0), aiCreditsUsd(3.25), 1e-6)
+				}),
+			),
+	)
+
 	it.effect("saves an org's settings over its earlier ones, and never shows them to another org", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

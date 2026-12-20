@@ -822,6 +822,8 @@ export const RuleSuiteScanJob = Schema.Struct({
 	provider: VcsProviderId,
 	externalInstallationId: Schema.String,
 	afterRepositoryId: Schema.optionalKey(VcsRepositoryId),
+	/** How many times this batch was retried after a provider rate limit. */
+	attempt: Schema.optionalKey(Schema.Number),
 })
 export type RuleSuiteScanJob = typeof RuleSuiteScanJob.Type
 

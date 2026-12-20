@@ -56,6 +56,7 @@ export const makePrReviewStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 	})
 
 	// Counts one pull request opened on the repository, on the UTC day of `atMs`.
+	// Gated on the share-locked repo row so a stale worker cannot recreate activity for a purged repo.
 	const recordPullRequestOpened = Effect.fn("VcsRepository.recordPullRequestOpened")(function* (
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
@@ -63,13 +64,24 @@ export const makePrReviewStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 	) {
 		const day = startOfUtcDay(atMs)
 		yield* dbExecute((db) =>
-			db.run(
-				PG.insertInto(VcsRepositoryPrActivity)
-					.values({ orgId, repositoryId, day, opened: 1 })
-					.onConflictDoUpdate({
-						target: ["repositoryId", "day"],
-						set: ($) => ({ opened: $.opened.add(1) }),
-					}),
+			db.transaction(
+				Effect.gen(function* () {
+					const parent = yield* db.run(
+						PG.from(VcsRepositories)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(repositoryId)])
+							.forShare(),
+					)
+					if (parent.length === 0) return
+					yield* db.run(
+						PG.insertInto(VcsRepositoryPrActivity)
+							.values({ orgId, repositoryId, day, opened: 1 })
+							.onConflictDoUpdate({
+								target: ["repositoryId", "day"],
+								set: ($) => ({ opened: $.opened.add(1) }),
+							}),
+					)
+				}),
 			),
 		)
 	})

@@ -7,6 +7,7 @@ import { AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService, type AwsModuleInfo } from "./AwsConnectionService"
+import { CloudSecurityStore } from "../cloud-security/CloudSecurityStore"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws, OTHER_TEST_OIDC_KEY, type FakeAws } from "./aws/fake-aws"
 
 const freshDb = useFreshTestDb()
@@ -545,6 +546,94 @@ describe("AwsConnectionService", () => {
 					assert.deepStrictEqual(sweep, { due: 101, checked: 101, failures: 101 })
 					assert.deepStrictEqual(yield* service.checkDue, { due: 0, checked: 0, failures: 0 })
 				}).pipe(Effect.provide(makeLayer(testDb, aws)))
+			}
+			{
+				// disabling security clears findings and security states, keeping cloudtrail only if audit stays on
+				const testDb = freshDb()
+				const aws = makeFakeAws()
+				const usEast = Schema.decodeSync(AwsRegion)("us-east-1")
+				yield* Effect.gen(function* () {
+					const service = yield* AwsConnectionService
+					const store = yield* CloudSecurityStore
+					const withAudit = yield* service.create(orgId, userId, {
+						accountId: account,
+						modules: ["security", "audit"],
+					})
+					const withoutAudit = yield* service.create(orgId, userId, {
+						accountId: Schema.decodeSync(AwsAccountId)("222222222222"),
+						modules: ["security", "audit"],
+					})
+					for (const conn of [withAudit, withoutAudit]) {
+						yield* store.upsertFindings(
+							[
+								{
+									orgId,
+									provider: "aws",
+									connectionId: conn.id,
+									accountId: conn.accountId,
+									region: usEast,
+									source: "guardduty",
+									findingId: `f-${conn.accountId}`,
+									type: "UnauthorizedAccess:EC2/SSHBruteForce",
+									title: "SSH brute force",
+									description: null,
+									severity: "high",
+									status: "active",
+									resourceType: "Instance",
+									resourceId: "i-1",
+									resourceName: null,
+									occurrences: 1,
+									firstSeenAt: 1,
+									lastSeenAt: 1,
+									providerUpdatedAt: 1,
+									detail: null,
+								},
+							],
+							1,
+						)
+						yield* store.recordServiceState({
+							orgId,
+							provider: "aws",
+							connectionId: conn.id,
+							region: usEast,
+							source: "guardduty",
+							state: "enabled",
+							cursorAt: null,
+							windowMs: null,
+							lastError: null,
+							checkedAt: 1,
+						})
+						yield* store.recordServiceState({
+							orgId,
+							provider: "aws",
+							connectionId: conn.id,
+							region: usEast,
+							source: "cloudtrail",
+							state: "enabled",
+							cursorAt: 10,
+							windowMs: null,
+							lastError: null,
+							checkedAt: 1,
+						})
+					}
+					yield* service.update(orgId, withAudit.id, { modules: ["audit"] })
+					yield* service.update(orgId, withoutAudit.id, { modules: [] })
+					assert.deepStrictEqual(
+						Arr.map(yield* store.serviceStates(orgId, withAudit.id), (row) => row.source),
+						["cloudtrail"],
+					)
+					assert.deepStrictEqual(yield* store.serviceStates(orgId, withoutAudit.id), [])
+					assert.deepStrictEqual(
+						(yield* store.listFindings(orgId, { status: "active" }, { limit: 10, offset: 0 }))
+							.rows,
+						[],
+					)
+				}).pipe(
+					Effect.provide([
+						makeLayer(testDb, aws),
+						CloudSecurityStore.layer.pipe(Layer.provide(testDb.layer)),
+					]),
+				)
 			}
 		}),
 	)

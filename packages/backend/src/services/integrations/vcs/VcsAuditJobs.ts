@@ -28,6 +28,10 @@ const RULE_SUITE_SCAN_BATCH = 50
 const RULE_SUITE_FIRST_READ_MS = Duration.toMillis(Duration.hours(1))
 /** How long a force push waits on GitHub for its branch's pull requests before it is kept unattributed. */
 const FORCE_PUSH_LOOKUP_BUDGET = Duration.seconds(20)
+/** Maximum rate-limit self-requeues per batch before yielding to the next scheduled scan. */
+const MAX_RATE_LIMIT_RETRIES = 2
+/** Scheduled scan cadence: a retry delay at or past this would collide with the next cron tick. */
+const RULE_SUITE_SCAN_INTERVAL_SECONDS = Duration.toSeconds(Duration.minutes(15))
 
 /** A repository a refused-push scan reads, and how far it was read. */
 interface RuleSuiteScanTarget {
@@ -286,6 +290,12 @@ export class VcsAuditJobs extends Context.Service<VcsAuditJobs>()(
 					N.max(max, outcome.retryAfterSeconds ?? 0),
 				)
 				const rateLimited = count("rate_limited") > 0
+				const attempt = job.attempt ?? 0
+				const delaySeconds = N.max(retryAfter, 60)
+				const requeueRateLimited =
+					rateLimited &&
+					attempt < MAX_RATE_LIMIT_RETRIES &&
+					delaySeconds < RULE_SUITE_SCAN_INTERVAL_SECONDS
 				const last = Arr.last(targets)
 				const more = targets.length === RULE_SUITE_SCAN_BATCH && Option.isSome(last)
 				yield* Effect.annotateCurrentSpan({
@@ -293,13 +303,17 @@ export class VcsAuditJobs extends Context.Service<VcsAuditJobs>()(
 					"vcs.rule_suites.unavailable": count("unavailable"),
 					"vcs.rule_suites.failed": count("failed"),
 					"vcs.rule_suites.rate_limited": rateLimited,
+					"vcs.rule_suites.rate_limit_attempt": attempt,
 					"vcs.rule_suites.refused": Arr.reduce(outcomes, 0, (sum, outcome) =>
 						N.sum(sum, outcome.refused),
 					),
-					"vcs.rule_suites.continued": more || rateLimited,
+					"vcs.rule_suites.continued": more || requeueRateLimited,
 				})
-				if (rateLimited) yield* queue.send(job, { delaySeconds: N.max(retryAfter, 60) })
-				else if (more)
+				if (rateLimited) {
+					if (requeueRateLimited) {
+						yield* queue.send({ ...job, attempt: N.increment(attempt) }, { delaySeconds })
+					}
+				} else if (more)
 					yield* queue.send({
 						kind: "rule-suite-scan",
 						provider: job.provider,

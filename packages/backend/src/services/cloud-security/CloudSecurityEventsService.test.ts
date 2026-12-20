@@ -506,6 +506,8 @@ describe("CloudSecurityEventsService", () => {
 					const off = yield* refusal(connection.id, before, guardDutyEvent())
 					assert.strictEqual(off, "bad_key")
 					yield* connections.update(orgId, connection.id, { modules: ["security"] })
+					// Disabling security cleared stale region states; the poller re-discovers the region.
+					yield* verify(world, connection.id)
 					const after = yield* setupKey(connection.id)
 					assert.notStrictEqual(after, before)
 					const stale = yield* refusal(connection.id, before, guardDutyEvent())
