@@ -18,6 +18,7 @@ import { alertingConfiguredEnv } from "../../apps/alerting/src/resources/env.ts"
 import { pollersConfiguredEnv } from "../../apps/pollers/src/resources/env.ts"
 import { securityAuditConfiguredEnv } from "../../apps/security-audit/src/resources/env.ts"
 import { orgEraserConfiguredEnv } from "../../apps/org-eraser/src/resources/env.ts"
+import { internalConfiguredEnv, internalReadJwtInputs } from "../../apps/internal/src/resources/env.ts"
 import { apiConfiguredEnv } from "../../apps/api/src/resources/env.ts"
 import { chatBotConfiguredEnv } from "../../apps/chat-bot/src/resources/env.ts"
 import { electricSecrets } from "../../apps/electric/alchemy/secrets.ts"
@@ -104,6 +105,7 @@ const DEPLOYABLES = {
 		onEveryStage((stage) => securityAuditConfiguredEnv({ stage, region: "us", domains: {}, sandbox })),
 	),
 	"org-eraser": onEveryStage((stage) => orgEraserConfiguredEnv(stage, "us")),
+	internal: onEveryStage((stage) => internalConfiguredEnv(stage, "us")),
 	"chat-bot": onEveryStage((stage) =>
 		chatBotConfiguredEnv({ stage, region: "us", webOrigin: "https://app.maple.dev" }),
 	),
@@ -136,7 +138,11 @@ test.each(Rec.toEntries(DEPLOYABLES))(
 
 /** What a deployable derives its own values from, read only through `resolveDerived`. */
 const derivedFrom = (consumer: SecretConsumer): ReadonlyArray<Config.Config<unknown>> =>
-	consumer === "ingest" ? [ingestSlotKeyMasters, ingestWarehouseAdminToken] : []
+	consumer === "ingest"
+		? [ingestSlotKeyMasters, ingestWarehouseAdminToken]
+		: consumer === "internal"
+			? [internalReadJwtInputs]
+			: []
 
 // Only the reads are under test: every key answers "1", so the derivation itself stops here.
 const readDerived = (consumer: SecretConsumer, config: Config.Config<unknown>) =>
@@ -163,6 +169,12 @@ test("ingest is refused the master keys it derives its slot keys from", () => {
 test("ingest is refused the warehouse admin token it reads its append token with", () => {
 	expect(() => secretsRead("ingest", ingestWarehouseAdminToken)).toThrow(
 		"ingest may receive only a value derived from TINYBIRD_TOKEN",
+	)
+})
+
+test("internal is refused the signing key it signs its read JWT with", () => {
+	expect(() => secretsRead("internal", internalReadJwtInputs)).toThrow(
+		"internal may receive only a value derived from TINYBIRD_SIGNING_KEY",
 	)
 })
 

@@ -1,11 +1,25 @@
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import {
+	AlertFlows,
+	AlertRules,
+	ApiKeys,
 	AwsConnections,
+	ChatWorkspaces,
 	CookielessSalts,
 	CookielessVisits,
 	CloudflareLogpushConnectors,
+	CostSources,
+	DashboardShares,
+	Dashboards,
+	ErrorIssuePullRequests,
+	EscalationChains,
 	GcpConnectors,
 	IngestStorageLedger,
+	Investigations,
+	IssueEscalations,
+	McpOAuthRefreshTokens,
+	MobileDevices,
+	OnCallSchedules,
 	OrgBillingLinks,
 	OrgClickHouseSettings,
 	OrgIngestAttributeMappings,
@@ -15,7 +29,13 @@ import {
 	OrgIngestRules,
 	OrgIngestSamplingPolicies,
 	OrgRetentionPolicies,
+	PrReviews,
+	ScrapeTargets,
+	SecurityAuditTargets,
+	Slos,
 	Sources,
+	StatusPages,
+	UptimeMonitors,
 	VercelProjects,
 } from "./tables"
 
@@ -99,21 +119,65 @@ export const INGEST_GATEWAY_GRANTS: ReadonlyArray<IngestGatewayTableGrant> = [
 	{ table: CookielessVisits, privileges: ["SELECT", "INSERT", "UPDATE", "DELETE"] },
 ]
 
+/**
+ * The internal dashboard collector's group role, created by the `internal_stats_role` migration.
+ * Its login (`db-internal-role`) inherits no built-in role and is granted this one by the deploy.
+ */
+export const INTERNAL_STATS_ROLE = "maple_internal_stats"
+
+/** The only columns the collector reads, on every table it counts. */
+export const INTERNAL_STATS_COLUMNS = ["org_id", "created_at"] as const
+
+/**
+ * The tables the collector counts rows in (`pg(...)` bindings, apps/internal/src/collector/catalog.ts).
+ * The role holds column-level `SELECT (org_id, created_at)` on each and nothing on any other table.
+ */
+export const INTERNAL_STATS_TABLES: ReadonlyArray<{ readonly name: string }> = [
+	Dashboards,
+	AlertRules,
+	Investigations,
+	PrReviews,
+	McpOAuthRefreshTokens,
+	ApiKeys,
+	UptimeMonitors,
+	StatusPages,
+	IssueEscalations,
+	SecurityAuditTargets,
+	ScrapeTargets,
+	MobileDevices,
+	ChatWorkspaces,
+	DashboardShares,
+	OrgIngestRules,
+	OrgIngestSamplingPolicies,
+	OrgClickHouseSettings,
+	ErrorIssuePullRequests,
+	Slos,
+	OnCallSchedules,
+	EscalationChains,
+	AlertFlows,
+	CostSources,
+]
+
+export const INTERNAL_STATS_TABLE_NAMES: ReadonlyArray<string> = Arr.map(
+	INTERNAL_STATS_TABLES,
+	(table) => table.name,
+)
+
 const sqlLiteral = (value: string) => `'${Str.replaceAll("'", "''")(value)}'`
 
 /**
- * Run by the deploy as a short-lived admin login, after `login` exists and before the gateway
+ * Run by the deploy as a short-lived admin login, after `login` exists and before its consumer
  * uses it. `login` is the connection username; a hosted branch may suffix it (`<role>.<branch>`),
  * so the role is looked up in the catalog. Membership needs `postgres`'s ADMIN OPTION on the
  * group role, which a member does not inherit, hence the SET ROLE. Fails when the login still
  * reaches every table.
  */
-export const ingestRoleMembershipSql = (login: string): string => `DO $$
+const roleMembershipSql = (groupRole: string, migration: string, login: string): string => `DO $$
 DECLARE
 	target text;
 BEGIN
-	IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${INGEST_GATEWAY_ROLE}') THEN
-		RAISE EXCEPTION 'role ${INGEST_GATEWAY_ROLE} is missing: the ingest_gateway_role migration has not run';
+	IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${groupRole}') THEN
+		RAISE EXCEPTION 'role ${groupRole} is missing: the ${migration} migration has not run';
 	END IF;
 	SELECT rolname INTO target FROM pg_roles
 	WHERE rolname IN (${sqlLiteral(login)}, split_part(${sqlLiteral(login)}, '.', 1))
@@ -129,6 +193,12 @@ BEGIN
 		AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
 		SET ROLE postgres;
 	END IF;
-	EXECUTE format('GRANT %I TO %I', '${INGEST_GATEWAY_ROLE}', target);
+	EXECUTE format('GRANT %I TO %I', '${groupRole}', target);
 	RESET ROLE;
 END $$`
+
+export const ingestRoleMembershipSql = (login: string): string =>
+	roleMembershipSql(INGEST_GATEWAY_ROLE, "ingest_gateway_role", login)
+
+export const internalStatsRoleMembershipSql = (login: string): string =>
+	roleMembershipSql(INTERNAL_STATS_ROLE, "internal_stats_role", login)

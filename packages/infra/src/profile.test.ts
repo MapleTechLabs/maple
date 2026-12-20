@@ -19,6 +19,11 @@ it("resolveMapleProfile", () => {
 			"dev-alice-eu": "none",
 		})
 
+	// runs the staff-only internal dashboard on US prd alone
+	expect
+		.soft(Rec.fromEntries(Arr.map(DEPLOYMENTS, (raw) => [raw, profile(raw).deploys.internal])))
+		.toEqual({ prd: true, "prd-eu": false, "pr-12": false, "dev-alice": false, "dev-alice-eu": false })
+
 	// forces the collector for one deploy only where the gateway runs
 	const pr = parseMapleDeployment("pr-12")
 	expect.soft(resolveMapleProfile(pr, { forceCollector: true }).deploys.collector).toBe(true)
@@ -33,5 +38,19 @@ describe("deployedDomains", () => {
 			const domains = resolveMapleDomains(deployment)
 			expect(deployedDomains(domains, resolveMapleProfile(deployment))).toEqual(domains)
 		}
+	})
+
+	it("gives internal.maple.dev to US prd and no other deployment", () => {
+		const internalOf = (raw: string) => {
+			const deployment = parseMapleDeployment(raw)
+			return deployedDomains(resolveMapleDomains(deployment), resolveMapleProfile(deployment)).internal
+		}
+		expect(Rec.fromEntries(Arr.map(DEPLOYMENTS, (raw) => [raw, internalOf(raw) ?? null]))).toEqual({
+			prd: "internal.maple.dev",
+			"prd-eu": null,
+			"pr-12": null,
+			"dev-alice": null,
+			"dev-alice-eu": null,
+		})
 	})
 })

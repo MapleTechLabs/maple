@@ -1,7 +1,7 @@
 // Deploy-side derivation of SecretBox slot subkeys (docs/secret-encryption.md), so a deployable
 // that opens one slot gets that slot's keys and never the master keys they come from.
 // Mirrors `packages/backend/src/platform/SecretBox.ts`; a backend test pins the two together.
-import { hkdfSync } from "node:crypto"
+import { createHmac, hkdfSync } from "node:crypto"
 import { Array as Arr, Effect, Option, Redacted, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 
@@ -157,3 +157,34 @@ export const warehouseTokenByName = (host: string, adminToken: Redacted.Redacted
 				),
 		}),
 	)
+
+/** One `DATASOURCES:READ` grant of a Tinybird JWT; `filter` is ANDed onto every scan of `resource`. */
+export interface TinybirdReadScope {
+	readonly type: "DATASOURCES:READ"
+	readonly resource: string
+	readonly filter: string
+}
+
+export interface TinybirdReadJwtPayload {
+	readonly workspace_id: string
+	readonly name: string
+	/** Unix seconds. */
+	readonly exp: number
+	readonly scopes: ReadonlyArray<TinybirdReadScope>
+}
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+const b64url = (value: string | Buffer) => Buffer.from(value).toString("base64url")
+
+/**
+ * A Tinybird read JWT, HS256-signed with the workspace admin token (the signing key) at deploy
+ * time. The Worker receives the JWT; the admin token stays in the deploy.
+ */
+export const tinybirdReadJwt = (
+	signingKey: Redacted.Redacted,
+	payload: TinybirdReadJwtPayload,
+): DerivedSecret => {
+	const input = `${b64url(encodeJson({ alg: "HS256", typ: "JWT" }))}.${b64url(encodeJson(payload))}`
+	const signature = createHmac("sha256", Redacted.value(signingKey)).update(input).digest()
+	return new Derived(Redacted.make(`${input}.${b64url(signature)}`, { label: payload.name }))
+}

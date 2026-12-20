@@ -56,6 +56,8 @@ export interface MapleDomains {
 	chat?: string
 	/** The status Worker serving customer pages at `/s/<org key>/<slug>`. Not `status.maple.dev`: that is Maple's own status page. */
 	status?: string
+	/** The staff-only feature usage dashboard, behind Cloudflare Access. US prd only. */
+	internal?: string
 }
 
 /**
@@ -77,6 +79,7 @@ export const PRD_DOMAINS = {
 	local: "local.maple.dev",
 	chat: "chat.maple.dev",
 	status: "status-pages.maple.dev",
+	internal: "internal.maple.dev",
 } satisfies MapleDomains
 
 /** An app's US prd origin (`https://ingest.maple.dev`). */

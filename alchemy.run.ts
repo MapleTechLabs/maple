@@ -44,7 +44,13 @@ import {
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
-import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
+import {
+	DB_ACCESS_ROLES,
+	INGEST_GATEWAY_ROLE,
+	INTERNAL_STATS_ROLE,
+	ingestRoleMembershipSql,
+	internalStatsRoleMembershipSql,
+} from "@maple/db/roles"
 import { IngestRoleMembership, mapleDbProviders } from "@maple/infra/ingest-role-membership"
 import { deployedDomains, type MapleProfile, resolveMapleProfile } from "@maple/infra/profile"
 import * as Acm from "@maple/infra/acm"
@@ -63,6 +69,7 @@ import Alerting from "./apps/alerting/src/worker.ts"
 import Pollers from "./apps/pollers/src/worker.ts"
 import SecurityAudit from "./apps/security-audit/src/worker.ts"
 import OrgEraser from "./apps/org-eraser/src/worker.ts"
+import Internal from "./apps/internal/src/worker.ts"
 import ChatBotLive, { ChatBot } from "./apps/chat-bot/src/worker.ts"
 import MapleApi from "./apps/api/src/worker.ts"
 import MapleSandbox from "./apps/sandbox/alchemy.run.ts"
@@ -185,10 +192,43 @@ const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch)
 			branch: schema.name,
 			loginId: login.id,
 			login: login.username,
+			groupRole: INGEST_GATEWAY_ROLE,
 			url: login.connectionUrlPooled,
 		})
 		// The URL comes back from the grant, so a failed grant never reaches the task secret.
 		return { id: membership.loginId, url: membership.url }
+	})
+
+/**
+ * The internal dashboard collector's login with no built-in role, granted `maple_internal_stats`
+ * (`org_id` and `created_at` of the tables it counts) before its Hyperdrive config is written.
+ */
+const internalDbConnection = (
+	{ stage, region }: MapleDeployment,
+	database: string,
+	schema: Planetscale.PostgresBranch,
+) =>
+	Effect.gen(function* () {
+		const role = yield* Planetscale.PostgresRole("db-internal-role", {
+			database,
+			branch: schema,
+			inheritedRoles: [],
+		})
+		const membership = yield* IngestRoleMembership("db-internal-membership", {
+			database,
+			branch: schema.name,
+			loginId: role.id,
+			login: role.username,
+			groupRole: INTERNAL_STATS_ROLE,
+			url: role.connectionUrl,
+		})
+		return yield* Cloudflare.Hyperdrive.Connection("db-internal", {
+			name: resolveWorkerName("db-internal", stage, region),
+			// Read through the grant's echo, so Hyperdrive is configured only after it.
+			origin: Output.map(Output.all(membership.loginId, role.origin), ([, origin]) => origin),
+			// Read-only and hourly, so cached reads are fine. 5 is Hyperdrive's floor.
+			originConnectionLimit: 5,
+		})
 	})
 
 /**
@@ -228,10 +268,16 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 					withReplication: true,
 				})
 			: undefined
+		// The internal dashboard's own login and small pool, beside the configs above in every
+		// database mode; it never binds the read-write `MAPLE_DB`.
+		const internal = profile.deploys.internal
+			? yield* internalDbConnection({ stage, region }, database, schema)
+			: undefined
 		const resources = {
 			branch: schema.name,
 			ingest,
 			electric: electricRole && { id: electricRole.id, url: electricRole.connectionUrl },
+			internal,
 		}
 		if (profile.database === "ref")
 			return { ...resources, hyperdrives: refMapleDbHyperdrives(stage) } satisfies MapleDbResources
@@ -351,14 +397,14 @@ const providers =
 		Layer.provideMerge(Cloudflare.providers()),
 		Layer.provideMerge(AWS.providers()),
 		// Its credential lookup runs when the layer is built, and `bun dev` never yields the branch.
-		// The ingest login's membership grant reuses the hosted database's credentials.
+		// The scoped logins' membership grants reuse the hosted database's credentials.
 		Layer.provideMerge(
 			isDevServer
 				? Layer.empty
-				: mapleDbProviders({
-						groupRole: INGEST_GATEWAY_ROLE,
-						grantSql: ingestRoleMembershipSql,
-					}).pipe(Layer.provideMerge(Planetscale.providers())),
+				: mapleDbProviders([
+						{ groupRole: INGEST_GATEWAY_ROLE, grantSql: ingestRoleMembershipSql },
+						{ groupRole: INTERNAL_STATS_ROLE, grantSql: internalStatsRoleMembershipSql },
+					]).pipe(Layer.provideMerge(Planetscale.providers())),
 		),
 		// Previews only; prd and dev deploys carry no NEON_API_KEY.
 		Layer.provideMerge(!isDevServer && process.env.NEON_API_KEY ? Neon.providers() : Layer.empty),
@@ -445,6 +491,9 @@ export default Alchemy.Stack(
 
 		// Erases deleted orgs' data via Effect Cluster; never served publicly, it alone holds the warehouse delete token.
 		const orgEraser = yield* OrgEraser
+
+		// Staff-only feature usage dashboard behind Cloudflare Access, US prd only (docs/internal-dashboard.md).
+		const internal = profile.deploys.internal && !isDevServer ? yield* Internal : undefined
 
 		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
 		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe(
@@ -573,6 +622,7 @@ export default Alchemy.Stack(
 			pollersWorker: pollers.workerName,
 			securityAuditWorker: securityAudit.workerName,
 			orgEraserWorker: orgEraser.workerName,
+			internalWorker: internal?.workerName,
 			chatBotWorker: chatBot.workerName,
 		}
 	}).pipe(

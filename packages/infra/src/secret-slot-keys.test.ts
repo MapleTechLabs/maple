@@ -1,7 +1,13 @@
-import { Array as Arr, Effect, Exit, Layer, Option, Redacted } from "effect"
+import { Array as Arr, Effect, Exit, Layer, Option, Redacted, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { assert, describe, expect, it } from "vitest"
-import { clickHousePasswordSlotKeys, warehouseTokenByName } from "./secret-slot-keys.ts"
+import { createHmac } from "node:crypto"
+import {
+	clickHousePasswordSlotKeys,
+	isDerivedSecret,
+	tinybirdReadJwt,
+	warehouseTokenByName,
+} from "./secret-slot-keys.ts"
 
 const master = (fill: number) => Redacted.make(Buffer.alloc(32, fill).toString("base64"))
 
@@ -81,5 +87,32 @@ describe("warehouseTokenByName", () => {
 				Option.some("ingest_append"),
 			)
 		}
+	})
+})
+
+describe("tinybirdReadJwt", () => {
+	const payload = {
+		workspace_id: "ws_1",
+		name: "maple-internal-dashboard",
+		exp: 1_900_000_000,
+		scopes: [{ type: "DATASOURCES:READ" as const, resource: "traces", filter: "OrgId = 'org_x'" }],
+	}
+
+	it("signs HS256 with the signing key and carries the payload", () => {
+		const derived = tinybirdReadJwt(Redacted.make("admin-secret"), payload)
+		expect(isDerivedSecret(derived)).toBe(true)
+		const token = Redacted.value(derived.value)
+		const [header, body, signature] = Str.split(".")(token)
+		expect(JSON.parse(Buffer.from(header ?? "", "base64url").toString())).toEqual({
+			alg: "HS256",
+			typ: "JWT",
+		})
+		expect(JSON.parse(Buffer.from(body ?? "", "base64url").toString())).toEqual(payload)
+		const expected = createHmac("sha256", "admin-secret").update(`${header}.${body}`).digest("base64url")
+		expect(signature).toBe(expected)
+	})
+
+	it("hands the token over redacted", () => {
+		expect(Redacted.isRedacted(tinybirdReadJwt(Redacted.make("admin-secret"), payload).value)).toBe(true)
 	})
 })

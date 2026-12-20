@@ -2,21 +2,37 @@ import { Effect, Option, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { buildTinybirdProjectManifest } from "../tinybird/project-manifest"
-import { emitCreateTable, emitJsonPathSpec, emitProjectDdl, extractColumnDefinition } from "./ddl-emitter"
+import {
+	emitCreateTable,
+	emitJsonPathSpec,
+	emitProjectDdl,
+	extractColumnDefinition,
+	isSelfManagedDatasource,
+	isSelfManagedPipe,
+} from "./ddl-emitter"
 
 it("ClickHouse DDL emitter", async () => {
 	{
 		// emits a CREATE TABLE for every datasource and a CREATE MATERIALIZED VIEW for every pipe
 		const manifest = Effect.runSync(buildTinybirdProjectManifest)
 		const stmts = emitProjectDdl(manifest)
+		const datasources = Arr.filter(manifest.datasources, isSelfManagedDatasource)
+		const pipes = Arr.filter(manifest.pipes, isSelfManagedPipe)
 
-		expect(stmts.length).toBe(manifest.datasources.length + manifest.pipes.length)
-		expect(Arr.filter(stmts, (s) => Str.startsWith("CREATE TABLE")(s)).length).toBe(
-			manifest.datasources.length,
-		)
+		expect(stmts.length).toBe(datasources.length + pipes.length)
+		expect(Arr.filter(stmts, (s) => Str.startsWith("CREATE TABLE")(s)).length).toBe(datasources.length)
 		expect(Arr.filter(stmts, (s) => Str.startsWith("CREATE MATERIALIZED VIEW")(s)).length).toBe(
-			manifest.pipes.length,
+			pipes.length,
 		)
+		// Tinybird-only datasources and the views into them stay out of self-managed copies
+		expect(Arr.some(stmts, (s) => Str.includes("org_feature_usage_daily")(s))).toBe(false)
+		expect(
+			Arr.map(
+				Arr.filter(manifest.datasources, (ds) => !isSelfManagedDatasource(ds)),
+				(ds) => ds.name,
+			),
+		).toEqual(["org_feature_usage_daily"])
+		expect(manifest.pipes.length - pipes.length).toBe(11)
 	}
 	{
 		// strips Tinybird `json:$.path` annotations from column definitions

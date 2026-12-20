@@ -1,6 +1,6 @@
-// Grants the ingest gateway's login its group role on a hosted Postgres branch, at deploy time.
-// The hosted roles API only lets a login inherit built-in roles, so membership in `maple_ingest`
-// (created by a migration) is a GRANT run as a short-lived admin login, the way migrations run.
+// Grants a scoped login its group role on a hosted Postgres branch, at deploy time (the ingest
+// gateway's `maple_ingest`, the internal dashboard's `maple_internal_stats`). The hosted roles API only
+// lets a login inherit built-in roles, so membership is a GRANT run as a short-lived admin login.
 import { type SqlExecutor, withPgExecutor } from "@alchemy.run/sql/Migrations"
 import { stripSslQueryParams } from "@alchemy.run/sql/PostgresDriver"
 import * as planetscale from "@distilled.cloud/planetscale"
@@ -8,13 +8,15 @@ import { Credentials } from "@distilled.cloud/planetscale/Credentials"
 import { isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
+import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 
-/** The membership grant failed: the deploy stops before the gateway switches logins. */
+/** The membership grant failed: the deploy stops before the login's consumer switches to it. */
 export class IngestRoleGrantError extends Schema.TaggedError<IngestRoleGrantError>()(
 	"@maple/infra/IngestRoleGrantError",
 	{ message: Schema.String, login: Schema.String, cause: Schema.Defect() },
@@ -32,7 +34,9 @@ export interface IngestRoleMembershipProps {
 	loginId: string
 	/** The login's Postgres role name. */
 	login: string
-	/** The login's connection URL; echoed so the gateway's secret is written only after the grant. */
+	/** The migrated group role to grant; one of the provider's configured memberships. */
+	groupRole: string
+	/** The login's connection URL; echoed so its consumer is configured only after the grant. */
 	url: Redacted.Redacted
 }
 
@@ -102,36 +106,44 @@ export interface IngestRoleMembershipConfig {
 	readonly grantSql: (login: string) => string
 }
 
-const grant = (props: IngestRoleMembershipProps, config: IngestRoleMembershipConfig) =>
-	Effect.gen(function* () {
-		const { organization } = yield* yield* Credentials
-		yield* withAdminSession(
-			{ organization, database: props.database, branch: props.branch },
-			(executor) => executor.query(config.grantSql(props.login)),
-		)
-		return {
-			loginId: props.loginId,
-			login: props.login,
-			groupRole: config.groupRole,
-			url: props.url,
-		}
-	}).pipe(
-		Effect.mapError(
-			(cause) =>
-				new IngestRoleGrantError({
-					message: `could not grant ${config.groupRole} to the ingest login`,
-					login: props.login,
-					cause,
-				}),
-		),
+const grantError = (props: IngestRoleMembershipProps) => (cause: unknown) =>
+	new IngestRoleGrantError({
+		message: `could not grant ${props.groupRole} to ${props.login}`,
+		login: props.login,
+		cause,
+	})
+
+const grant = (props: IngestRoleMembershipProps, configs: ReadonlyArray<IngestRoleMembershipConfig>) =>
+	Option.match(
+		Arr.findFirst(configs, (config) => config.groupRole === props.groupRole),
+		{
+			onNone: () =>
+				Effect.fail(grantError(props)(`no membership is configured for ${props.groupRole}`)),
+			onSome: (config) =>
+				Effect.gen(function* () {
+					const { organization } = yield* yield* Credentials
+					yield* withAdminSession(
+						{ organization, database: props.database, branch: props.branch },
+						(executor) => executor.query(config.grantSql(props.login)),
+					)
+					return {
+						loginId: props.loginId,
+						login: props.login,
+						groupRole: config.groupRole,
+						url: props.url,
+					}
+				}).pipe(Effect.mapError(grantError(props))),
+		},
 	)
 
-export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig) =>
+export const IngestRoleMembershipProvider = (configs: ReadonlyArray<IngestRoleMembershipConfig>) =>
 	Provider.succeed(IngestRoleMembership, {
-		diff: Effect.fn(function* ({ news, olds }) {
+		diff: Effect.fn(function* ({ news, olds, output }) {
 			if (!isResolved(news)) return undefined
 			const same =
 				news.login === olds.login &&
+				// State from before `groupRole` was a prop carries it only in the output.
+				news.groupRole === (olds.groupRole ?? output?.groupRole) &&
 				news.loginId === olds.loginId &&
 				news.branch === olds.branch &&
 				news.database === olds.database &&
@@ -144,7 +156,7 @@ export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig)
 			return output
 		}),
 		reconcile: Effect.fn(function* ({ news }) {
-			return yield* grant(news, config)
+			return yield* grant(news, configs)
 		}),
 		// The login goes with its own role resource; nothing to revoke from a deleted login.
 		delete: () => Effect.void,
@@ -153,7 +165,7 @@ export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig)
 export class MapleDbProviders extends Provider.ProviderCollection<MapleDbProviders>()("MapleDb") {}
 
 /** Needs the hosted database's credentials and HTTP client, which its own providers layer exports. */
-export const mapleDbProviders = (config: IngestRoleMembershipConfig) =>
+export const mapleDbProviders = (configs: ReadonlyArray<IngestRoleMembershipConfig>) =>
 	Layer.effect(MapleDbProviders, Provider.collection([IngestRoleMembership])).pipe(
-		Layer.provide(IngestRoleMembershipProvider(config)),
+		Layer.provide(IngestRoleMembershipProvider(configs)),
 	)

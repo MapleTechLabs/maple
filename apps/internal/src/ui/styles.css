@@ -1,0 +1,27 @@
+/* The internal app's one stylesheet, compiled by scripts/build-css.ts into styles.generated.ts.
+   Only the files listed below are scanned, so the inlined CSS stays small. */
+@import "tailwindcss" source(none);
+@import "@maple/ui/styles/tokens.css";
+
+/* No script toggles a class here: the dark variant and tokens follow the system setting. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@source "./";
+@source "../../../../packages/views/src/kit/empty.styles.ts";
+@source "../../../../packages/views/src/kit/typography.helpers.ts";
+@source "../../../../packages/views/src/kit/delta.styles.ts";
+@source "../../../../packages/views/src/kit/badge.styles.ts";
+@source "../../../../packages/views/src/kit/tone-box.ts";
+@source "../../../../packages/ui/src/lib/tone.ts";
+
+@layer base {
+	html {
+		color-scheme: light;
+		-webkit-text-size-adjust: 100%;
+	}
+	@media (prefers-color-scheme: dark) {
+		html {
+			color-scheme: dark;
+		}
+	}
+}

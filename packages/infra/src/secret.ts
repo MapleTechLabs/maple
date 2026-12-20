@@ -15,6 +15,7 @@ export type SecretConsumer =
 	| "pollers"
 	| "security-audit"
 	| "org-eraser"
+	| "internal"
 	| "chat-bot"
 	| "electric-sync"
 	| "sandbox"

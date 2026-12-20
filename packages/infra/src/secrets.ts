@@ -33,9 +33,11 @@ export class WarehouseDeleteToken extends Secret<WarehouseDeleteToken>()("TINYBI
 	environments: PRD_ONLY,
 }) {}
 
+// The internal dashboard gets only a read JWT the deploy signs with it (`tinybirdReadJwt`).
 export class TinybirdSigningKey extends Secret<TinybirdSigningKey>()("TINYBIRD_SIGNING_KEY", {
 	issuer: "tinybird",
 	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	derivedFor: ["internal"],
 }) {}
 
 export class ClickhousePassword extends Secret<ClickhousePassword>()("CLICKHOUSE_PASSWORD", {
@@ -163,6 +165,7 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 		"pollers",
 		"security-audit",
 		"org-eraser",
+		"internal",
 		"chat-bot",
 		"electric-sync",
 		"status",
