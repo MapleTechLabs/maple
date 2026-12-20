@@ -57,7 +57,7 @@ export type SearchEntry = typeof SearchEntry.Type
 export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 	"/alerts/flows",
 	"/alerts/smart",
-	"/deployments",
+	"/code-review/deployments",
 	"/product-analytics",
 	"/security",
 	"/status-pages",

@@ -281,7 +281,6 @@ export const settingsView = (h: H, model: SettingsModel, queries: Queries, aiCar
 		h,
 		{
 			active: "settings",
-			search: {},
 			notice: aiCardGate === null ? undefined : AiCardNotice(h, aiCardGate),
 			overlay: RepoDialog(h, model, queries),
 		},

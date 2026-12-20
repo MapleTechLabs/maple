@@ -62,9 +62,15 @@ const routers = {
 	),
 	Mcp: pipe(path("mcp"), Route.mapTo(AppRoute.Mcp)),
 	Deployments: pipe(
-		path("deployments"),
+		path("code-review", "deployments"),
 		search(Search.DeploymentsSearch),
 		Route.mapTo(AppRoute.Deployments),
+	),
+	// Deployments before they moved under Review & CI; `routeRedirect` sends old links on.
+	DeploymentsLegacy: pipe(
+		path("deployments"),
+		search(Search.DeploymentsSearch),
+		Route.mapTo(AppRoute.DeploymentsLegacy),
 	),
 	McpAuthorize: pipe(
 		path("mcp-authorize"),

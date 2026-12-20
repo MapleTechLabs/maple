@@ -168,7 +168,6 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 			h,
 			{
 				active: "team",
-				search,
 				toolbar: filters.actions,
 				// The repository alone: the team is everyone, never one author.
 				filters: filters.filters.slice(0, 1),
