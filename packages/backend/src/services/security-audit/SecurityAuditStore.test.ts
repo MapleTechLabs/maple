@@ -1800,6 +1800,23 @@ describe("SecurityAuditStore org spend limit", () => {
 					assert.closeTo(abandoned.costUsd ?? 0, 1.0, 1e-6)
 					// Total org spend: 2.25 (cancelled) + 0.40 (failed attempt) + 0.60 (reconciled recon-1) = 3.25
 					assert.closeTo(yield* a.orgSpendUsd(0), aiCreditsUsd(3.25), 1e-6)
+
+					// 4) Replaying an already-priced reservation onto a finished run whose costUsd is still null
+					// initializes costUsd via rollupRunUsage instead of overwriting null with 0.
+					yield* a.finishRun(next.id, { status: "complete" })
+					const replayRun = yield* a.startRun({
+						targetId,
+						kind: "manual",
+						sourceRef: "replay-sha",
+					})
+					yield* a.reserveOrgInvocation(replayRun.id, "report-1", NO_SPEND_LIMIT)
+					yield* a.recordAgentCost(replayRun.id, "report-1", 2.5)
+					yield* a.finishRun(replayRun.id, { status: "complete" })
+					const beforeReplay = Option.getOrThrow(yield* a.getRun(replayRun.id))
+					assert.isNull(beforeReplay.costUsd)
+					yield* a.recordAgentCost(replayRun.id, "report-1", 2.5)
+					const afterReplay = Option.getOrThrow(yield* a.getRun(replayRun.id))
+					assert.closeTo(afterReplay.costUsd ?? 0, 2.5, 1e-6)
 				}),
 			),
 	)

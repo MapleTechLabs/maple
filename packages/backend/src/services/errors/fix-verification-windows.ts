@@ -479,12 +479,19 @@ export const makeFixVerificationWindows = (
 		// Every status write CASes on the state and attempt the caller read. Two
 		// writers travel these rows — the error tick's refutation and this path —
 		// so a stale snapshot must become a no-op, never a `verified` written over
-		// a decisive `not_fixed`. The verdict event commits in the same
-		// transaction: a status that settled without its event is invisible to
-		// the timeline AND to the next tick, so nothing could ever repair it.
+		// a decisive `not_fixed`. For `not_fixed` from a live state (`waiting` or
+		// `running`), accept either live state on the same attempt so an in-flight
+		// refutation still lands if the row concurrently moved `waiting` → `running`,
+		// while never overwriting terminal states or newer attempts. The verdict
+		// event commits in the same transaction: a status that settled without its
+		// event is invisible to the timeline AND to the next tick, so nothing could
+		// ever repair it.
 		const guard = ($: PG.ColumnAccessor<typeof ErrorIssueVerifications.columns>) => [
+			$.orgId.eq(row.orgId),
 			$.id.eq(row.id),
-			$.status.eq(row.status),
+			verdict === "not_fixed" && (row.status === "waiting" || row.status === "running")
+				? $.status.in_("waiting", "running")
+				: $.status.eq(row.status),
 			$.attempt.eq(row.attempt),
 		]
 		const lostRace = Effect.logInfo("[FixVerification] verdict lost a race and was not applied").pipe(

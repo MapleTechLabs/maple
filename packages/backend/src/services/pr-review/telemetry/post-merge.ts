@@ -185,7 +185,10 @@ export const renderPostMergeComment = (
 	repository: { readonly isPrivate: boolean; readonly htmlUrl?: string | undefined },
 ): string => {
 	const inline = (value: string) => sanitizePrInline(value, { repositoryUrl: repository.htmlUrl })
-	const code = (value: string) => `\`${Str.replace(/`/g, "'")(inline(Str.replace(/`/g, "'")(value)))}\``
+	// Identifiers render literally in one code span: backticks cannot break out, newlines and
+	// control characters cannot break markdown structure, and domain-shaped names survive intact.
+	const code = (value: string) =>
+		`\`${Str.replace(/\p{Cc}+/gu, "")(Str.replace(/[\r\n\t]+/g, " ")(Str.replace(/`/g, "'")(value)))}\``
 	const { deploy } = postMerge
 	const withText = repository.isPrivate
 	const when = Str.replace("T", " ")(Str.slice(0, 16)(DateTime.formatIso(deploy.firstSeen)))

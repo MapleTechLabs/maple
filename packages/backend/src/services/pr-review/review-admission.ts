@@ -853,11 +853,14 @@ export const makeReviewAdmission = (options: {
 				})
 
 			// Check for an existing row for this head before enforcing `dailyLimit` on new admissions:
-			// a redelivery should classify as duplicate (or retry a failed row in place), not quota.
+			// a genuine duplicate (`queued`/`running`, or non-requested `completed`/`skipped`) or a
+			// `failed` in-place retry bypasses `dailyLimit`. Explicitly requested restarts of a
+			// `completed` or `skipped` head must pass `dailyLimit` first so repeated `@maple review`
+			// commands cannot bypass the repository's daily cap.
 			const existingForHead = yield* dbExecute((db) =>
 				db.run(
 					PG.from(PrReviews)
-						.select("id")
+						.select("id", "status")
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.repositoryId.eq(repo.id),
@@ -867,7 +870,12 @@ export const makeReviewAdmission = (options: {
 						.limit(1),
 				),
 			)
-			if (existingForHead.length > 0) {
+			const existingRow = existingForHead[0]
+			const isRequestedRestart =
+				existingRow !== undefined &&
+				requested &&
+				(existingRow.status === "completed" || existingRow.status === "skipped")
+			if (existingRow !== undefined && !isRequestedRestart) {
 				return yield* handleExistingRow()
 			}
 
@@ -879,7 +887,10 @@ export const makeReviewAdmission = (options: {
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.repositoryId.eq(repo.id),
-								$.status.neq("skipped"),
+								// Never-started superseded rows (`skipped` with `startedAt IS NULL`)
+								// do not spend quota; once a review actually started (`startedAt` set),
+								// superseding it mid-run still counts toward the daily cap.
+								PG.or($.status.neq("skipped"), $.startedAt.isNotNull()),
 								$.createdAt.gte(utcDayStart(nowMs)),
 							]),
 					),
@@ -891,6 +902,10 @@ export const makeReviewAdmission = (options: {
 					})
 					return skip("quota")
 				}
+			}
+
+			if (isRequestedRestart) {
+				return yield* handleExistingRow()
 			}
 
 			const superseded = yield* supersede(orgId, repo, job.number, headSha, nowMs)

@@ -13,7 +13,6 @@ import { MobileDeviceId, type OrgId, type UserId } from "@maple/primitives"
 import { Array as Arr, Clock, Context, Effect, Layer, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import { endLiveActivitiesForDevice } from "./device-rows"
 
 /**
  * Registration and lookup for push-notification devices.
@@ -39,6 +38,7 @@ export interface MobileDevice {
 	readonly enabled: boolean
 	readonly lastSeenAtMs: number
 	readonly createdAtMs: number
+	readonly updatedAtMs: number
 }
 
 export interface RegisterMobileDeviceInput {
@@ -85,6 +85,12 @@ export interface MobileDevicesServiceApi {
 		orgId: OrgId,
 		id: MobileDeviceId,
 		reason: string,
+		expected?: {
+			readonly token: string
+			readonly environment: MobilePushEnvironment
+			readonly bundleId: string
+			readonly updatedAt: number
+		},
 	) => Effect.Effect<void, MobileDevicePersistenceError>
 	readonly markPushed: (
 		orgId: OrgId,
@@ -116,6 +122,7 @@ const toDevice = (row: MobileDeviceRow): MobileDevice => ({
 	enabled: row.disabledAt === null,
 	lastSeenAtMs: row.lastSeenAt,
 	createdAtMs: row.createdAt,
+	updatedAtMs: row.updatedAt,
 })
 
 const mergePreferences = (
@@ -215,21 +222,13 @@ export class MobileDevicesService extends Context.Service<MobileDevicesService, 
 							// Preferences merge over what is stored so a settings toggle can
 							// send just the key it changed; the row keeps sparse storage so a
 							// future default applies to devices that never expressed a choice.
-							// When a shared phone changes user, reset prior preferences and end
-							// active Live Activities so the prior user's state does not leak.
+							// When a shared phone changes user, reset prior preferences so the
+							// prior user's toggles do not leak. Active Live Activities stay
+							// open so incident resolution can still dismiss them via APNs.
 							const preferences = mergePreferences(
 								handedOver ? {} : existing.preferences,
 								input.preferences,
 							)
-							if (handedOver) {
-								yield* endLiveActivitiesForDevice(
-									db,
-									orgId,
-									existing.id,
-									"device_reassigned",
-									now,
-								)
-							}
 							const [updated] = yield* db.run(
 								PG.update(MobileDevices)
 									.set({
@@ -331,13 +330,30 @@ export class MobileDevicesService extends Context.Service<MobileDevicesService, 
 				orgId: OrgId,
 				id: MobileDeviceId,
 				reason: string,
+				expected?: {
+					readonly token: string
+					readonly environment: MobilePushEnvironment
+					readonly bundleId: string
+					readonly updatedAt: number
+				},
 			) {
 				const now = yield* Clock.currentTimeMillis
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(MobileDevices)
 							.set({ disabledAt: now, disabledReason: reason, updatedAt: now })
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(id),
+								...(expected === undefined
+									? []
+									: [
+											$.token.eq(expected.token),
+											$.environment.eq(expected.environment),
+											$.bundleId.eq(expected.bundleId),
+											$.updatedAt.eq(expected.updatedAt),
+										]),
+							]),
 					),
 				)
 			})

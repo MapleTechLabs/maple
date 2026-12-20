@@ -32,6 +32,8 @@ const DRAIN_MISSING = "The log drain was removed in Supabase. Turn it off and on
 const DRAIN_SOURCE_DELETED =
 	"The Maple source this log drain sends as was deleted. Turn it off and on again to recreate it."
 const DRAIN_CONCURRENCY = 3
+/** A pending enable (`logDrainEnabled=true, logDrainId=null`) older than this is treated as abandoned. */
+const PENDING_ENABLE_LEASE_MS = Num.multiply(2, 60_000)
 /**
  * Marks the drains one Maple org on one deployment creates, so a drain it lost track of is never
  * taken for a hand-made one, and another org's or deployment's drain is never taken for its own.
@@ -222,13 +224,20 @@ export const makeSupabaseDrains = ({
 		) {
 			yield* teardownDrain(orgId, project, now)
 		}
+		const claimStamp = Num.ReducerMax.combine(now, Num.increment(project.updatedAt))
+		const staleCutoff = Num.subtract(now, PENDING_ENABLE_LEASE_MS)
 		// Mark the drain pending: a concurrent enable loses this CAS, and a disable that lands
 		// before the final write clears the mark so the final write fails its condition and undoes.
+		// A pending claim older than PENDING_ENABLE_LEASE_MS is treated as abandoned and reclaimable.
 		const claimed = yield* dbExecute((db) =>
 			db.run(
 				PG.update(SupabaseProjects)
-					.set({ logDrainEnabled: true, logDrainError: null, updatedAt: now })
-					.where(($) => [$.id.eq(project.id), $.logDrainEnabled.eq(false), $.logDrainId.isNull()])
+					.set({ logDrainEnabled: true, logDrainError: null, updatedAt: claimStamp })
+					.where(($) => [
+						$.id.eq(project.id),
+						$.logDrainId.isNull(),
+						PG.or($.logDrainEnabled.eq(false), $.updatedAt.lt(staleCutoff)),
+					])
 					.returning("id"),
 			),
 		)
@@ -237,8 +246,8 @@ export const makeSupabaseDrains = ({
 		const releasePending = dbExecute((db) =>
 			db.run(
 				PG.update(SupabaseProjects)
-					.set({ logDrainEnabled: false, updatedAt: now })
-					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()]),
+					.set({ logDrainEnabled: false, updatedAt: claimStamp })
+					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull(), $.updatedAt.eq(claimStamp)]),
 			),
 		).pipe(bestEffort("pending drain release", orgId, ref))
 		yield* deleteOrphanDrains(
@@ -337,9 +346,14 @@ export const makeSupabaseDrains = ({
 						logDrainsCheckedAt: now,
 						logsEnabled: false,
 						logsError: null,
-						updatedAt: now,
+						updatedAt: claimStamp,
 					})
-					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull(), $.logDrainEnabled.eq(true)])
+					.where(($) => [
+						$.id.eq(project.id),
+						$.logDrainId.isNull(),
+						$.logDrainEnabled.eq(true),
+						$.updatedAt.eq(claimStamp),
+					])
 					.returning("id"),
 			),
 		).pipe(Effect.onError(() => Effect.andThen(undo, releasePending)))
@@ -380,6 +394,8 @@ export const makeSupabaseDrains = ({
 									? null
 									: DRAIN_MISSING
 					// Skipped if an enable or disable landed since the read: its write is newer.
+					// Leave updatedAt alone on a pending enable so its claim stamp and lease age stay intact.
+					const pending = row.logDrainEnabled && row.logDrainId === null
 					yield* dbExecute((db) =>
 						db.run(
 							PG.update(SupabaseProjects)
@@ -387,7 +403,7 @@ export const makeSupabaseDrains = ({
 									logDrainsJson: drains,
 									logDrainsCheckedAt: now,
 									logDrainError: drainError,
-									updatedAt: now,
+									...(pending ? undefined : { updatedAt: now }),
 								})
 								.where(($) => [
 									$.id.eq(row.id),

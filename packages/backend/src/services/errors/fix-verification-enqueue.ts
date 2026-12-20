@@ -8,7 +8,12 @@ import {
 } from "@maple/domain/http"
 import { InvestigationId, IsoDateTimeString } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssues, Investigations, type ErrorIssueVerificationRow } from "@maple/db/tables"
+import {
+	ErrorIssues,
+	ErrorIssueVerifications,
+	Investigations,
+	type ErrorIssueVerificationRow,
+} from "@maple/db/tables"
 import { DateTime, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -29,7 +34,7 @@ export type EnqueueFixVerificationResult =
 	| { readonly enqueued: true; readonly investigationId: InvestigationId }
 	| {
 			readonly enqueued: false
-			readonly reason: "daily_cap" | "no_binding" | "error"
+			readonly reason: "daily_cap" | "no_binding" | "error" | "already_claimed"
 			readonly investigationId?: InvestigationId
 	  }
 
@@ -130,6 +135,9 @@ export const enqueueFixVerification: (
 	})
 
 	// Judged as an ordinary start: a verification carries no incident severity of its own.
+	// Claim the verification row atomically inside the admission transaction before spending
+	// quota or inserting into `Investigations`, so concurrent ticks never double-spend and a
+	// refused/failed admission leaves the row cleanly `waiting` rather than stuck `running / null`.
 	const investigationId = decodeInvestigationId(randomUUID())
 	const admission = yield* starter.admit({
 		orgId,
@@ -137,30 +145,74 @@ export const enqueueFixVerification: (
 		severity: null,
 		annotations: { "maple.verification.id": verification.id },
 		spend: (db) =>
-			db.run(
-				PG.insertInto(Investigations)
-					.values({
-						id: investigationId,
-						orgId,
-						status: "investigating",
-						seededBy: "system",
-						subjectJson: subject,
-						snapshotJson: snapshot,
-						// No incidentKind/incidentId: a verification is not an incident, and
-						// leaving them null keeps it out of the one-per-incident dedup index.
-						issueId: verification.issueId,
-						severity: issue.severity ?? null,
-						startedAt: nowMs,
-						autonomousTurns: 1,
-						createdAt: nowMs,
-						updatedAt: nowMs,
-					})
-					.onConflictDoNothing()
-					.returning("id"),
-			),
+			Effect.gen(function* () {
+				const claimed = yield* db.run(
+					PG.update(ErrorIssueVerifications)
+						.set({
+							status: "running",
+							investigationId,
+							updatedAt: nowMs,
+						})
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.id.eq(verification.id),
+							$.status.eq("waiting"),
+							$.attempt.eq(verification.attempt),
+						])
+						.returning("id"),
+				)
+				if (claimed.length === 0) return { claimed: false as const }
+				const inserted = yield* db.run(
+					PG.insertInto(Investigations)
+						.values({
+							id: investigationId,
+							orgId,
+							status: "investigating",
+							seededBy: "system",
+							subjectJson: subject,
+							snapshotJson: snapshot,
+							// No incidentKind/incidentId: a verification is not an incident, and
+							// leaving them null keeps it out of the one-per-incident dedup index.
+							issueId: verification.issueId,
+							severity: issue.severity ?? null,
+							startedAt: nowMs,
+							autonomousTurns: 1,
+							createdAt: nowMs,
+							updatedAt: nowMs,
+						})
+						.onConflictDoNothing()
+						.returning("id"),
+				)
+				if (inserted.length === 0) {
+					yield* db.run(
+						PG.update(ErrorIssueVerifications)
+							.set({
+								status: "waiting",
+								investigationId: null,
+								updatedAt: nowMs,
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(verification.id),
+								$.status.eq("running"),
+								$.investigationId.eq(investigationId),
+								$.attempt.eq(verification.attempt),
+							]),
+					)
+					return { claimed: true as const, inserted: false as const }
+				}
+				return { claimed: true as const, inserted: true as const }
+			}),
 	})
 	if (!admission.admitted) return { enqueued: false, reason: "daily_cap" as const }
-	if (admission.value.length === 0) {
+	if (!admission.value.claimed) {
+		yield* Effect.annotateCurrentSpan({
+			orgId,
+			"maple.investigation.start_result": "already_claimed",
+		})
+		return { enqueued: false, reason: "already_claimed" as const }
+	}
+	if (!admission.value.inserted) {
 		yield* Effect.annotateCurrentSpan({
 			orgId,
 			"maple.investigation.start_result": "insert_conflict",
@@ -183,6 +235,9 @@ export const enqueueFixVerification: (
 		annotations: { "maple.verification.id": verification.id },
 	})
 	if (!started.started) {
+		if (started.reason === "busy") {
+			return { enqueued: true, investigationId }
+		}
 		return {
 			enqueued: false,
 			investigationId,

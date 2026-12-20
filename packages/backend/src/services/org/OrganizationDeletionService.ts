@@ -173,9 +173,11 @@ export class OrganizationDeletionService extends Context.Service<
 					}),
 				),
 			).pipe(Effect.ignore)
-			// Before row purge: a failure or interruption in SSO removal, vendor teardown, or
-			// billing unlink releases our reservation with all rows intact for a clean retry.
-			const { incompleteTeardowns, link, monitorCount } = yield* Effect.gen(function* () {
+			// A failure or interruption anywhere in the reserved deletion (SSO removal, vendor
+			// teardown, billing unlink, usage tracking, row purge, Clerk delete, or region cleanup)
+			// releases our timestamp-scoped reservation so an immediate retry is not blocked for the
+			// reservation TTL. If `purgeOrgScopedRows` already deleted the row, this matches 0 rows.
+			return yield* Effect.gen(function* () {
 				yield* sso.removeForDeletedOrganization(orgId).pipe(
 					Effect.mapError(
 						(error) =>
@@ -197,28 +199,27 @@ export class OrganizationDeletionService extends Context.Service<
 				const { link, monitorCount } = yield* dbExecute((db) =>
 					db.transaction(unlinkForOrgDeletion(db, orgId)),
 				)
-				return { incompleteTeardowns, link, monitorCount }
+				// Before the purge: a failed purge retried finds no link and could not give the count back.
+				if (link !== undefined && monitorCount > 0) {
+					yield* trackFeatureUsage({
+						customerId: ownBillingCustomer(link.billingOrgId),
+						featureId: UPTIME_MONITORS_FEATURE_ID,
+						value: -monitorCount,
+						idempotencyKey: `org_delete:${orgId}:uptime_monitors`,
+					}).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
+				}
+				yield* purgeOrgScopedRows(orgId)
+				yield* deleteClerkOrganization(orgId)
+				// A cached "served here" would outlive the organization by up to an hour.
+				yield* regions.forget(orgId)
+				return new DeleteOrganizationResponse({
+					deleted: true,
+					...(incompleteTeardowns.length === 0 ? undefined : { incompleteTeardowns }),
+				})
 			}).pipe(
 				Effect.tapError(() => releaseReservation),
 				Effect.onInterrupt(() => releaseReservation),
 			)
-			// Before the purge: a failed purge retried finds no link and could not give the count back.
-			if (link !== undefined && monitorCount > 0) {
-				yield* trackFeatureUsage({
-					customerId: ownBillingCustomer(link.billingOrgId),
-					featureId: UPTIME_MONITORS_FEATURE_ID,
-					value: -monitorCount,
-					idempotencyKey: `org_delete:${orgId}:uptime_monitors`,
-				}).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
-			}
-			yield* purgeOrgScopedRows(orgId)
-			yield* deleteClerkOrganization(orgId)
-			// A cached "served here" would outlive the organization by up to an hour.
-			yield* regions.forget(orgId)
-			return new DeleteOrganizationResponse({
-				deleted: true,
-				...(incompleteTeardowns.length === 0 ? undefined : { incompleteTeardowns }),
-			})
 		})
 
 		return { delete: deleteOrganization } satisfies OrganizationDeletionServiceApi

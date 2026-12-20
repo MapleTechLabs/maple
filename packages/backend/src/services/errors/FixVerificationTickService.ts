@@ -31,7 +31,10 @@ import { InvestigationStarter } from "@maple/backend/services/errors/Investigati
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { enqueueFixVerification } from "@maple/backend/services/errors/fix-verification-enqueue"
+import {
+	enqueueFixVerification,
+	type EnqueueFixVerificationResult,
+} from "@maple/backend/services/errors/fix-verification-enqueue"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { makeErrorDatabaseExecute } from "./error-persistence"
@@ -383,35 +386,8 @@ const make: Effect.Effect<
 				return applied ? ("verdict" as const) : ("failed" as const)
 			}
 
-			// Claim the verification row (`waiting` → `running`, `investigationId = null`) BEFORE
-			// admitting/starting an investigation so concurrent ticks or a transient `markRunning`
-			// failure after enqueue cannot spawn duplicate verification investigations.
-			const claimed = yield* verification.markRunning(row, null, nowMs).pipe(
-				Effect.asSome,
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("[FixVerification] could not claim verification row").pipe(
-								Effect.annotateLogs({
-									orgId: row.orgId,
-									verificationId: row.id,
-									error: summarizeCause(cause),
-								}),
-								Effect.as(Option.none<boolean>()),
-							),
-				),
-			)
-			if (Option.isNone(claimed)) return "failed" as const
-			if (!claimed.value) return "skipped" as const
-
-			const claimedRow: ErrorIssueVerificationRow = {
-				...row,
-				status: "running",
-				investigationId: null,
-			}
-
 			const enqueued = yield* enqueueFixVerification({
-				verification: claimedRow,
+				verification: row,
 				pullRequestUrl: subject.url,
 				postMergeOccurrences: split.value.postMerge,
 				staleClientOccurrences: split.value.staleClients,
@@ -427,42 +403,37 @@ const make: Effect.Effect<
 									verificationId: row.id,
 									error: summarizeCause(cause),
 								}),
-								Effect.as({ enqueued: false, reason: "error" } as const),
+								Effect.as<EnqueueFixVerificationResult>({ enqueued: false, reason: "error" }),
 							),
 				),
 			)
 
 			if (enqueued.enqueued) {
-				const linked = yield* verification
-					.markRunning(claimedRow, enqueued.investigationId, nowMs)
-					.pipe(
-						Effect.as(true),
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logError(
-										"[FixVerification] could not attach verification investigation",
-									).pipe(
-										Effect.annotateLogs({
-											orgId: row.orgId,
-											verificationId: row.id,
-											investigationId: enqueued.investigationId,
-											error: summarizeCause(cause),
-										}),
-										Effect.as(false),
-									),
-						),
-					)
-				return linked ? ("started" as const) : ("failed" as const)
+				return "started" as const
+			}
+			if (enqueued.reason === "already_claimed") {
+				return "skipped" as const
 			}
 
+			// If admission never claimed the row (e.g. `daily_cap`), keep the `waiting` CAS so a
+			// concurrent refutation wins; if admission committed `running` + `investigationId` and
+			// `startTurn` then marked the investigation `failed`, target that claimed row (and if
+			// this write fails, `settledRuns` still recovers it from the failed investigation).
+			const fallbackRow: ErrorIssueVerificationRow =
+				enqueued.investigationId === undefined
+					? row
+					: {
+							...row,
+							status: "running",
+							investigationId: enqueued.investigationId,
+						}
 			const fallbackVerdict: VerificationVerdict =
 				Num.increment(row.attempt) >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
 					? "verified"
 					: "inconclusive"
 			const applied = yield* verification
 				.applyVerdict(
-					claimedRow,
+					fallbackRow,
 					fallbackVerdict,
 					fallbackVerdict === "verified"
 						? `No occurrences from post-merge builds across the verification window. (Verified from the occurrence data; no agent pass ran: ${enqueued.reason}.)`

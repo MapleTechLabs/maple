@@ -520,15 +520,16 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 	}
 	const unreviewed = report.unreviewed ?? []
 	if (unreviewed.length > 0) {
+		// Names render literally in one code span: backticks cannot break out, newlines and
+		// control characters cannot break markdown structure, and `src/www.config.ts` stays intact.
+		const codeSpan = (value: string) =>
+			`\`${Str.replace(/\p{Cc}+/gu, "")(Str.replace(/[\r\n\t]+/g, " ")(Str.replace(/`/g, "'")(value)))}\``
 		lines.push(
 			`<details><summary>Files not reviewed (${unreviewed.length})</summary>`,
 			"",
 			"The review ended before it read these diffs, so nothing above vouches for them.",
 			"",
-			...Arr.map(
-				unreviewed.slice(0, LISTED_UNREVIEWED),
-				(path) => `- \`${Str.replace(/`/g, "'")(inline(Str.replace(/`/g, "'")(path)))}\``,
-			),
+			...Arr.map(unreviewed.slice(0, LISTED_UNREVIEWED), (path) => `- ${codeSpan(path)}`),
 			...(unreviewed.length > LISTED_UNREVIEWED
 				? [`- and ${Num.subtract(unreviewed.length, LISTED_UNREVIEWED)} more`]
 				: []),

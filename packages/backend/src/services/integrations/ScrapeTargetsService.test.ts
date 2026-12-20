@@ -912,7 +912,44 @@ describe("ScrapeTargetsService", () => {
 				reportedAt: t2,
 			})
 
-			// Persisted via recordScrapeResults: newer timestamp wins even when followed by an older entry in the same batch.
+			// Order-independence: [failure@t2, success@t1] preserves lastScrapeAt: t1 alongside the newer error,
+			// matching [success@t1, failure@t2].
+			const summaryFailThenOk = summarizeScrapeResults([
+				{ targetId: target.id, scrapedAt: t2, error: "HTTP 502" },
+				{ targetId: target.id, scrapedAt: t1, error: null },
+			]).get(target.id)
+			const summaryOkThenFail = summarizeScrapeResults([
+				{ targetId: target.id, scrapedAt: t1, error: null },
+				{ targetId: target.id, scrapedAt: t2, error: "HTTP 502" },
+			]).get(target.id)
+			assert.deepStrictEqual(summaryFailThenOk, {
+				lastScrapeAt: t1,
+				lastScrapeError: "HTTP 502",
+				updatedAt: t2,
+				reportedAt: t2,
+			})
+			assert.deepStrictEqual(summaryFailThenOk, summaryOkThenFail)
+
+			// Persisted via recordScrapeResults: [failure@t2, success@t1] retains lastScrapeAt: t1,
+			// lastScrapeError: "HTTP 502", and updated_at: t2.
+			const failThenOkTarget = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Out-of-Order Failure Then Success Target",
+					url: "https://ooo-fail-ok.example.com/metrics",
+				}),
+			)
+			yield* runtime.recordScrapeResults([
+				{ targetId: failThenOkTarget.id, scrapedAt: t2, error: "HTTP 502" },
+				{ targetId: failThenOkTarget.id, scrapedAt: t1, error: null },
+			])
+			const failThenOkStored = yield* service.get(orgId, failThenOkTarget.id)
+			assert.strictEqual(failThenOkStored.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t1)))
+			assert.strictEqual(failThenOkStored.lastScrapeError, "HTTP 502")
+			assert.strictEqual(failThenOkStored.updatedAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
+
+			// Persisted via recordScrapeResults: newer timestamp wins even when followed by an older entry in the same batch,
+			// and a later batch with [failure@t3, success@t1] never rewinds an existing last_scrape_at = t2.
 			yield* runtime.recordScrapeResults([
 				{ targetId: target.id, scrapedAt: t2, error: null },
 				{ targetId: target.id, scrapedAt: t1, error: "stale timeout" },
@@ -920,6 +957,16 @@ describe("ScrapeTargetsService", () => {
 			const stored = yield* service.get(orgId, target.id)
 			assert.strictEqual(stored.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
 			assert.isNull(stored.lastScrapeError)
+
+			const t3 = 1750000300000
+			yield* runtime.recordScrapeResults([
+				{ targetId: target.id, scrapedAt: t3, error: "HTTP 502" },
+				{ targetId: target.id, scrapedAt: t1, error: null },
+			])
+			const afterNewerFail = yield* service.get(orgId, target.id)
+			assert.strictEqual(afterNewerFail.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
+			assert.strictEqual(afterNewerFail.lastScrapeError, "HTTP 502")
+			assert.strictEqual(afterNewerFail.updatedAt, DateTime.formatIso(DateTime.makeUnsafe(t3)))
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 })

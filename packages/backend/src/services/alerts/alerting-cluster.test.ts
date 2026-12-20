@@ -16,7 +16,7 @@ import {
 } from "@maple/primitives"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { Array as Arr, Clock, Effect, Layer, Number as Num, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Layer, Number as Num, Schema, String as Str } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
 import {
@@ -402,6 +402,65 @@ describe("alerting-cluster entities", () => {
 					Arr.map(domainTriggers, (trigger) => trigger.hostname),
 					["never.example.com", "fresh-due.example.com", "older-due.example.com"],
 				)
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
+
+	it.effect(
+		"listOverdueAiAlertingTriggers still emits due waiting verifications when >=50 older running rows exist",
+		() => {
+			const testDb = freshDb()
+			const nowMs = Date.parse("2026-08-11T12:00:00.000Z")
+			const asIssueId = Schema.decodeSync(ErrorIssueId)
+			const asPrId = Schema.decodeSync(ErrorIssuePullRequestId)
+			const asVerStatus = Schema.decodeSync(VerificationStatus)
+			const verWaitingDue = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000009999")
+
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const runningRows = Arr.makeBy(55, (i) => {
+					const suffix = Str.padStart(4, "0")(String(Num.sum(i, 1)))
+					return {
+						id: ErrorIssueVerificationId.make(`00000000-0000-4000-8000-00000001${suffix}`),
+						orgId: ORG_1,
+						issueId: asIssueId(`00000000-0000-4000-8000-00000002${suffix}`),
+						pullRequestId: asPrId(`00000000-0000-4000-8000-00000003${suffix}`),
+						status: asVerStatus("running"),
+						mergedAt: Num.subtract(nowMs, 1_200_000),
+						verifyAfter: Num.subtract(nowMs, Num.subtract(600_000, Num.multiply(i, 1_000))),
+						attempt: 0,
+						createdAt: Num.subtract(nowMs, 1_200_000),
+						updatedAt: Num.subtract(nowMs, 600_000),
+					}
+				})
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueVerifications).values([
+							...runningRows,
+							{
+								id: verWaitingDue,
+								orgId: ORG_1,
+								issueId: asIssueId("00000000-0000-4000-8000-000000029999"),
+								pullRequestId: asPrId("00000000-0000-4000-8000-000000039999"),
+								status: asVerStatus("waiting"),
+								mergedAt: Num.subtract(nowMs, 60_000),
+								verifyAfter: Num.subtract(nowMs, 1_000),
+								attempt: 0,
+								createdAt: Num.subtract(nowMs, 60_000),
+								updatedAt: Num.subtract(nowMs, 60_000),
+							},
+						]),
+					),
+				)
+
+				const triggers = yield* database.execute((db) => listOverdueAiAlertingTriggers(db, nowMs))
+				const verificationIds = Arr.map(
+					Arr.filter(triggers, (trigger) => trigger._tag === "FixVerification"),
+					(trigger) => trigger.verificationId,
+				)
+
+				assert.include(verificationIds, verWaitingDue)
+				assert.lengthOf(verificationIds, 51)
 			}).pipe(Effect.provide(testDb.layer))
 		},
 	)

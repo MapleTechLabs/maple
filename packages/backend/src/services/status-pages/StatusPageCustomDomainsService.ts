@@ -31,6 +31,7 @@ import {
 	type CustomHostnameState,
 	type CustomHostnamesError,
 } from "./CloudflareCustomHostnames"
+import { isCleanupDeleting } from "./cleanup-delete-lease"
 import {
 	customDomainOwnershipRecord,
 	fitsOwnershipRecord,
@@ -349,7 +350,7 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						const [queued] = yield* db.run(
+						const queuedRows = yield* db.run(
 							PG.from(StatusPageCleanups)
 								.select(($) => ({
 									id: $.id,
@@ -361,20 +362,29 @@ export class StatusPageCustomDomainsService extends Context.Service<
 									$.hostname.eq(row.hostname),
 									$.cloudflareHostnameId.isNotNull(),
 								])
-								.limit(1)
 								.forUpdate(),
 						)
-						if (queued === undefined) return row
+						const queued = Arr.findFirst(
+							queuedRows,
+							(candidate) => !isCleanupDeleting(candidate.cloudflareHostnameId),
+						)
+						if (Option.isNone(queued)) return row
+						const adoptRouteId = isCleanupDeleting(queued.value.cloudflareRouteId)
+							? null
+							: queued.value.cloudflareRouteId
 						yield* db.run(
 							PG.update(StatusPageCleanups)
-								.set({ cloudflareHostnameId: null, cloudflareRouteId: null })
-								.where(($) => [$.id.eq(queued.id)]),
+								.set({
+									cloudflareHostnameId: null,
+									...(adoptRouteId === null ? undefined : { cloudflareRouteId: null }),
+								})
+								.where(($) => [$.id.eq(queued.value.id)]),
 						)
 						const [adopted] = yield* db.run(
 							PG.update(StatusPageCustomDomains)
 								.set({
-									cloudflareHostnameId: queued.cloudflareHostnameId,
-									cloudflareRouteId: queued.cloudflareRouteId,
+									cloudflareHostnameId: queued.value.cloudflareHostnameId,
+									cloudflareRouteId: adoptRouteId,
 								})
 								.where(($) => [$.pageId.eq(row.pageId), $.hostname.eq(row.hostname)])
 								.returning(),
@@ -668,7 +678,7 @@ export class StatusPageCustomDomainsService extends Context.Service<
 							// Adopt this organization's own still-queued Cloudflare teardown inside the claim
 							// transaction so the new domain row is never visible with NULL Cloudflare IDs while
 							// an adoptable cleanup exists for the publisher to race against.
-							const [queued] = yield* db.run(
+							const queuedRows = yield* db.run(
 								PG.from(StatusPageCleanups)
 									.select(($) => ({
 										id: $.id,
@@ -680,14 +690,29 @@ export class StatusPageCustomDomainsService extends Context.Service<
 										$.hostname.eq(hostname),
 										$.cloudflareHostnameId.isNotNull(),
 									])
-									.limit(1)
 									.forUpdate(),
 							)
-							if (queued !== undefined) {
+							const queued = Arr.findFirst(
+								queuedRows,
+								(candidate) => !isCleanupDeleting(candidate.cloudflareHostnameId),
+							)
+							const adoptedHostnameId = Option.isSome(queued)
+								? queued.value.cloudflareHostnameId
+								: null
+							const adoptedRouteId =
+								Option.isSome(queued) && !isCleanupDeleting(queued.value.cloudflareRouteId)
+									? queued.value.cloudflareRouteId
+									: null
+							if (Option.isSome(queued)) {
 								yield* db.run(
 									PG.update(StatusPageCleanups)
-										.set({ cloudflareHostnameId: null, cloudflareRouteId: null })
-										.where(($) => [$.id.eq(queued.id)]),
+										.set({
+											cloudflareHostnameId: null,
+											...(adoptedRouteId === null
+												? undefined
+												: { cloudflareRouteId: null }),
+										})
+										.where(($) => [$.id.eq(queued.value.id)]),
 								)
 							}
 							const [row] = yield* db.run(
@@ -697,8 +722,8 @@ export class StatusPageCustomDomainsService extends Context.Service<
 										orgId,
 										hostname,
 										status: "pending_dns",
-										cloudflareHostnameId: queued?.cloudflareHostnameId ?? null,
-										cloudflareRouteId: queued?.cloudflareRouteId ?? null,
+										cloudflareHostnameId: adoptedHostnameId,
+										cloudflareRouteId: adoptedRouteId,
 										dnsRecords: [routingRecord(hostname, cnameTarget), ownership],
 										lastError: null,
 										lastCheckedAt: null,

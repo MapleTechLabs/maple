@@ -1522,6 +1522,130 @@ describe("ErrorsService.runTick", () => {
 	)
 
 	it.effect(
+		"refutes a verifying issue when a pre-merge alias observation coexists with a post-merge primary observation",
+		() => {
+			const aliasHash = "9999999999999999998"
+			const mergedAt = TICK_MS - 30_000
+			// Alias was observed BEFORE the merge (old build); primary was observed AFTER the merge (new build).
+			// Merging both into min(firstSeenMs) would hide the post-merge refutation.
+			const rows = [
+				scanRow({
+					fingerprintHash: aliasHash,
+					serviceVersions: ["1.0.0"],
+					firstSeen: formatWarehouseDateTime(mergedAt - 20_000),
+					lastSeen: formatWarehouseDateTime(mergedAt - 10_000),
+				}),
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					serviceVersions: ["2.0.0"],
+					firstSeen: formatWarehouseDateTime(mergedAt + 10_000),
+					lastSeen: formatWarehouseDateTime(mergedAt + 20_000),
+				}),
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				const issueId = asIssueId(randomUUID())
+				yield* seedIssue(issueId, {
+					fingerprintHash: SCAN_FINGERPRINT,
+					workflowState: "verifying",
+					seenVersionsJson: ["1.0.0"],
+				})
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueFingerprints).values({
+							orgId: ORG,
+							fingerprintHash: aliasHash,
+							issueId,
+							source: "merge",
+							originIssueId: null,
+							createdAt: mergedAt - 60_000,
+						}),
+					),
+				)
+				const prId = Schema.decodeSync(ErrorIssuePullRequestId)(randomUUID())
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssuePullRequests).values({
+							id: prId,
+							orgId: ORG,
+							issueId,
+							provider: "github",
+							repoFullName: "MapleTechLabs/maple",
+							number: 778,
+							url: "https://github.com/MapleTechLabs/maple/pull/778",
+							state: "merged",
+							mergedAt,
+							mergeCommitSha: "def456",
+							linkSource: "agent",
+							createdAt: mergedAt - 60_000,
+							updatedAt: mergedAt,
+						}),
+					),
+				)
+				const verificationId = Schema.decodeSync(ErrorIssueVerificationId)(randomUUID())
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueVerifications).values({
+							id: verificationId,
+							orgId: ORG,
+							issueId,
+							pullRequestId: prId,
+							status: "waiting",
+							mergedAt,
+							verifyAfter: TICK_MS + 60 * 60_000,
+							baselineVersionsJson: ["1.0.0"],
+							baselineOccurrenceCount: 10,
+							baselineRatePerHour: 2,
+							attempt: 0,
+							createdAt: mergedAt,
+							updatedAt: mergedAt,
+						}),
+					),
+				)
+
+				yield* errors.runTick
+
+				const [verification] = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssueVerifications)
+							.select("status", "verdict")
+							.where(($) => [$.orgId.eq(ORG), $.id.eq(verificationId)]),
+					),
+				)
+				assert.strictEqual(verification?.status, "not_fixed")
+				assert.strictEqual(verification?.verdict, "not_fixed")
+				assert.strictEqual((yield* loadIssueById(issueId)).workflowState, "in_progress")
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(
+						() => rows,
+						undefined,
+						undefined,
+						undefined,
+						undefined,
+						undefined,
+						() => ({
+							number: 778,
+							title: "Fix",
+							url: "https://github.com/MapleTechLabs/maple/pull/778",
+							authorLogin: "octocat",
+							state: "merged",
+							headRef: "fix",
+							baseRef: "main",
+							isDraft: false,
+							updatedAtMs: mergedAt,
+							mergedAtMs: mergedAt,
+							mergeCommitSha: "def456",
+						}),
+					),
+				),
+			)
+		},
+	)
+
+	it.effect(
 		"retention purge deletes eligible archived issues atomically with child tables and keeps restored ones",
 		() => {
 			const restoredHash = "8888888888888888888"

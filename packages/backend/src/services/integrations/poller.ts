@@ -119,7 +119,7 @@ export const withLease = <Row, Set, E, A, E2, R>(
 	body: (lease: Lease<Row, Set, E>) => Effect.Effect<A, E2, R>,
 ): Effect.Effect<Option.Option<A>, E | E2, R> =>
 	Effect.uninterruptibleMask((restore) =>
-		Effect.flatMap(spec.claim(Num.sum(now, spec.leaseMs), now), (row) => {
+		Effect.flatMap(restore(spec.claim(Num.sum(now, spec.leaseMs), now)), (row) => {
 			if (row === null) return Effect.succeedNone
 			return Effect.flatMap(Ref.make<number | null>(null), (holdRef) => {
 				const hold = (untilMs: number | null) =>

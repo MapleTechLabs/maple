@@ -614,6 +614,43 @@ describe("OrganizationDeletionService.delete", () => {
 	})
 
 	it.effect(
+		"releases the deletion reservation when an early purge step fails before org_deletion_reservations is deleted",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const rename = (from: string, to: string) =>
+				Effect.promise(() => executeSql(testDb, `alter table "${from}" rename to "${to}"`))
+
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TEST_NOW_MS)
+				yield* seedBothOrgs(testDb)
+				const organizations = yield* OrganizationDeletionService
+
+				// Fail `queueOrgErasures` at the start of `purgeOrgScopedRows`, before any
+				// table delete (including `org_deletion_reservations`) has run.
+				yield* rename("org_erasures", "org_erasures_away")
+				const exit = yield* Effect.exit(
+					organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+				)
+				assert.instanceOf(
+					Option.getOrUndefined(Exit.findErrorOption(exit)),
+					OrganizationPersistenceError,
+				)
+				assert.strictEqual(
+					yield* countOrgRows(testDb, "org_deletion_reservations", "org_id", ORG_A),
+					0,
+				)
+
+				// Immediate retry must succeed rather than failing with "already being deleted".
+				yield* rename("org_erasures_away", "org_erasures")
+				const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+				assert.isTrue(deleted.deleted)
+				assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+				assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
+	)
+
+	it.effect(
 		"purges planetscale_databases rows holding encrypted webhook secrets only for the deleted org",
 		() => {
 			const testDb = createTestDb(trackedDbs)

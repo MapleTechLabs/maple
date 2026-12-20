@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
-import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { strict as assert } from "node:assert"
 import { OrgId, UserId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
@@ -15,7 +15,7 @@ import {
 	type RetentionServiceApi,
 } from "../retention/RetentionService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
-import { CurrentDataScope } from "./data-scope"
+import { CurrentDataScope, CurrentRetentionHorizon, effectiveRetentionHorizon } from "./data-scope"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import {
 	EdgeCacheService,
@@ -653,5 +653,116 @@ describe("QueryEngineService caches partition by org retention read horizon", ()
 			assert.equal(v3, 3, "changing horizon again must miss qe-direct")
 			assert.equal(edge.touched("qe-direct"), true)
 		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), undefined, () => currentHorizon)))
+	})
+
+	for (const { path, request } of [
+		{ path: "bucket cache", request: timeseriesRequest() },
+		{ path: "blob cache", request: breakdown },
+	]) {
+		it.live(`pins the cache-key retention horizon across ${path} miss execution`, () => {
+			const edge = makeObservedEdgeCache()
+			let currentHorizon: RetentionReadHorizon = horizon(7)
+			const observedHorizons: Array<RetentionReadHorizon> = []
+			const counter = { n: 0 }
+
+			const retentionStub: RetentionServiceApi = {
+				get: () => Effect.die(new Error("get not expected")),
+				readHorizon: () =>
+					Effect.sync(() => {
+						const h = currentHorizon
+						// Flip the org's policy immediately after the cache key reads it,
+						// simulating a retention update landing mid-miss.
+						if (h.days.traces === 7) currentHorizon = horizon(30)
+						return h
+					}),
+				setOrganization: () => Effect.die(new Error("setOrganization not expected")),
+				updateOrganization: () => Effect.die(new Error("updateOrganization not expected")),
+				updateSource: () => Effect.die(new Error("updateSource not expected")),
+				setSource: () => Effect.die(new Error("setSource not expected")),
+			}
+
+			const baseStub = makeStub(counter)
+			const recordHorizon = effectiveRetentionHorizon(tenant.orgId, retentionStub.readHorizon).pipe(
+				Effect.tap((h) => Effect.sync(() => void observedHorizons.push(h))),
+			)
+			const warehouse: WarehouseQueryServiceApi = {
+				...baseStub,
+				compiledQuery: fakeCompiledQuery((t, compiled, options) =>
+					recordHorizon.pipe(Effect.andThen(baseStub.compiledQuery(t, compiled, options))),
+				),
+				compiledQueryWithCapabilities: (t, compile, options) =>
+					recordHorizon.pipe(
+						Effect.andThen(baseStub.compiledQueryWithCapabilities(t, compile, options)),
+					),
+			}
+
+			const layer = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+				Layer.provide(Layer.succeed(WarehouseQueryService, warehouse)),
+				Layer.provide(edge.layer),
+				Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edge.layer))),
+				Layer.provide(makeConfig()),
+				Layer.provide(Layer.succeed(RetentionService, retentionStub)),
+			)
+
+			return Effect.gen(function* () {
+				const qe = yield* QueryEngineService
+				yield* qe.execute(tenant, request)
+				// Cache key was built with 7d; warehouse miss must also run with 7d even though
+				// live RetentionService.readHorizon already moved to 30d.
+				assert.deepEqual(
+					Arr.map(observedHorizons, (h) => h.days.traces),
+					[7],
+				)
+				assert.equal(counter.n, 1)
+
+				// A subsequent request sees the live 30d horizon, misses the 7d entry, and runs at 30d.
+				yield* qe.execute(tenant, request)
+				assert.deepEqual(
+					Arr.map(observedHorizons, (h) => h.days.traces),
+					[7, 30],
+				)
+				assert.equal(counter.n, 2)
+			}).pipe(Effect.provide(layer))
+		})
+	}
+
+	it.live("pins even an unbounded default retention horizon across cachedDirect miss execution", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		let currentHorizon: RetentionReadHorizon = DEFAULT_READ_HORIZON
+		const readHorizon = () => {
+			const h = currentHorizon
+			if (h.configured.length === 0) currentHorizon = horizon(7)
+			return h
+		}
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const seen = yield* qe.cachedDirect(
+				tenant,
+				"route",
+				{ a: 1 },
+				Effect.gen(function* () {
+					counter.n += 1
+					const pinned = yield* CurrentRetentionHorizon
+					return Option.isSome(pinned) ? pinned.value.horizon.configured.length : -1
+				}),
+			)
+			assert.equal(seen, 0, "default unbounded horizon must stay pinned through the miss")
+			assert.equal(counter.n, 1)
+
+			// Next call reads the updated 7d horizon and misses the unbounded entry.
+			const next = yield* qe.cachedDirect(
+				tenant,
+				"route",
+				{ a: 1 },
+				Effect.gen(function* () {
+					counter.n += 1
+					const pinned = yield* CurrentRetentionHorizon
+					return Option.isSome(pinned) ? pinned.value.horizon.days.traces : -1
+				}),
+			)
+			assert.equal(next, 7)
+			assert.equal(counter.n, 2)
+		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), undefined, readHorizon)))
 	})
 })

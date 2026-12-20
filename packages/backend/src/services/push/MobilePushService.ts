@@ -645,6 +645,21 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 			const activities = yield* LiveActivitiesService
 			const memberships = yield* OrgMembershipService
 
+			const disableDeadDevice = (orgId: OrgId, device: MobileDevice, reason: string) =>
+				devices
+					.disable(orgId, device.id, reason, {
+						token: device.token,
+						environment: device.environment,
+						bundleId: device.bundleId,
+						updatedAt: device.updatedAtMs,
+					})
+					.pipe(
+						ignoreLogged("Mobile push: could not disable a dead device", {
+							orgId,
+							deviceId: device.id,
+						}),
+					)
+
 			/**
 			 * The devices whose owner still reads telemetry: a push carries rule names and values. A
 			 * demotion deletes the devices outright; this covers the time before it runs (a delayed Clerk
@@ -814,13 +829,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 				// A token Apple calls dead is switched off, as an incident push does.
 				yield* Effect.forEach(
 					withOutcome("unregistered"),
-					({ device, reason }) =>
-						devices.disable(orgId, device.id, reason).pipe(
-							ignoreLogged("Mobile push: could not disable a dead device", {
-								orgId,
-								deviceId: device.id,
-							}),
-						),
+					({ device, reason }) => disableDeadDevice(orgId, device, reason),
 					{ discard: true },
 				)
 				const pushed = Arr.map(withOutcome("sent"), ({ device }) => device.id)
@@ -1053,14 +1062,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 										appVersion: device.appVersion ?? "",
 										reason: result.reason,
 									}),
-									Effect.andThen(
-										devices.disable(event.orgId, device.id, result.reason).pipe(
-											ignoreLogged("Mobile push: could not disable a dead device", {
-												orgId: event.orgId,
-												deviceId: device.id,
-											}),
-										),
-									),
+									Effect.andThen(disableDeadDevice(event.orgId, device, result.reason)),
 								)
 							case "failed":
 								return Effect.logWarning("Mobile push: APNs rejected the send").pipe(
@@ -1214,12 +1216,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 					results,
 					({ device, result }) =>
 						result.outcome === "unregistered"
-							? devices.disable(orgId, device.id, result.reason).pipe(
-									ignoreLogged("Mobile push: could not disable a dead device", {
-										orgId,
-										deviceId: device.id,
-									}),
-								)
+							? disableDeadDevice(orgId, device, result.reason)
 							: Effect.void,
 					{ discard: true },
 				)
@@ -1479,14 +1476,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 										appVersion: device.appVersion ?? "",
 										reason: result.reason,
 									}),
-									Effect.andThen(
-										devices.disable(event.orgId, device.id, result.reason).pipe(
-											ignoreLogged("Mobile push: could not disable a dead device", {
-												orgId: event.orgId,
-												deviceId: device.id,
-											}),
-										),
-									),
+									Effect.andThen(disableDeadDevice(event.orgId, device, result.reason)),
 								)
 							case "failed":
 								return Effect.logWarning("Mobile push: APNs rejected the send").pipe(

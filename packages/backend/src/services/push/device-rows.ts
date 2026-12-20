@@ -22,17 +22,3 @@ export const deleteMobileDevices = Effect.fnUntraced(function* (
 	}
 	return deleted.length
 })
-
-/** Ends every active Live Activity on a device (e.g., when a shared phone moves to another user). */
-export const endLiveActivitiesForDevice = (
-	db: MapleDb,
-	orgId: OrgId,
-	deviceId: string,
-	reason: string,
-	now: number,
-) =>
-	db.run(
-		PG.update(LiveActivities)
-			.set({ endedAt: now, endedReason: reason, updatedAt: now })
-			.where(($) => [$.orgId.eq(orgId), $.deviceId.eq(deviceId), $.endedAt.isNull()]),
-	)

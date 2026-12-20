@@ -120,7 +120,6 @@ const REQUEST_TIMEOUT_RETRIES = 2
 const isUpstreamTimeout = (error: { readonly _tag: string; readonly status?: number }) =>
 	error._tag === "@maple/http/errors/IntegrationsUpstreamError" &&
 	error.status === PLANETSCALE_TIMEOUT_STATUS
-const INVENTORY_WRITE_CONCURRENCY = 4
 /** Pagination caps — a runaway org can't make a tick unbounded. */
 const PAGE_SIZE = 100
 const MAX_PAGES = 10
@@ -530,76 +529,96 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				)
 
 				const now = yield* Clock.currentTimeMillis
-				const existingRows = yield* dbExecute((db) =>
-					db.run(
-						PG.from(PlanetscaleDatabases)
-							.select()
-							.where(($) => [$.orgId.eq(connection.orgId)]),
-					),
-				)
-				const existingByDatabaseId = new Map(Arr.map(existingRows, (row) => [row.databaseId, row]))
-				const upstreamIds = new Set(Arr.map(withBranches, ({ db }) => db.id))
+				const written = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							// Lock the connection FOR SHARE first (same lock order as disconnect/rebind)
+							// so an in-flight inventory refresh cannot write rows after disconnect or org rebind.
+							const [stillConnected] = yield* db.run(
+								PG.from(PlanetscaleConnections)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(connection.orgId),
+										$.id.eq(connection.id),
+										$.psOrganization.eq(organization),
+									])
+									.limit(1)
+									.forShare(),
+							)
+							if (stillConnected === undefined) return false
 
-				yield* Effect.forEach(
-					withBranches,
-					({ db, branches }) => {
-						const values = {
-							name: db.name,
-							kind: normalizeKind(db.kind),
-							state: db.state ?? null,
-							region: db.region?.slug ?? db.region?.display_name ?? null,
-							plan: db.plan ?? null,
-							branchesJson: branches,
-							deletedAt: null,
-							updatedAt: now,
-						}
-						const existing = existingByDatabaseId.get(db.id)
-						return existing !== undefined
-							? dbExecute((client) =>
-									client.run(
+							const existingRows = yield* db.run(
+								PG.from(PlanetscaleDatabases)
+									.select()
+									.where(($) => [$.orgId.eq(connection.orgId)]),
+							)
+							const existingByDatabaseId = new Map(
+								Arr.map(existingRows, (row) => [row.databaseId, row]),
+							)
+							const upstreamIds = new Set(
+								Arr.map(withBranches, ({ db: upstream }) => upstream.id),
+							)
+
+							yield* Effect.forEach(
+								withBranches,
+								({ db: upstream, branches }) => {
+									const values = {
+										name: upstream.name,
+										kind: normalizeKind(upstream.kind),
+										state: upstream.state ?? null,
+										region:
+											upstream.region?.slug ?? upstream.region?.display_name ?? null,
+										plan: upstream.plan ?? null,
+										branchesJson: branches,
+										deletedAt: null,
+										updatedAt: now,
+									}
+									const existing = existingByDatabaseId.get(upstream.id)
+									return existing !== undefined
+										? db.run(
+												PG.update(PlanetscaleDatabases)
+													.set(values)
+													.where(($) => [$.id.eq(existing.id)]),
+											)
+										: db.run(
+												PG.insertInto(PlanetscaleDatabases).values({
+													id: randomUUID(),
+													orgId: connection.orgId,
+													databaseId: upstream.id,
+													createdAt: now,
+													...values,
+												}),
+											)
+								},
+								{ discard: true },
+							)
+
+							// Soft-delete rows whose database disappeared upstream, so identity is
+							// kept if it re-appears. Never off a truncated listing — a database
+							// beyond the pagination ceiling is unseen, not deleted.
+							yield* Effect.forEach(
+								Arr.filter(
+									existingRows,
+									(row) =>
+										inventoryComplete &&
+										!upstreamIds.has(row.databaseId) &&
+										Predicate.isNull(row.deletedAt),
+								),
+								(row) =>
+									db.run(
 										PG.update(PlanetscaleDatabases)
-											.set(values)
-											.where(($) => [$.id.eq(existing.id)]),
+											.set({ deletedAt: now, updatedAt: now })
+											.where(($) => [$.id.eq(row.id)]),
 									),
-								)
-							: dbExecute((client) =>
-									client.run(
-										PG.insertInto(PlanetscaleDatabases).values({
-											id: randomUUID(),
-											orgId: connection.orgId,
-											databaseId: db.id,
-											createdAt: now,
-											...values,
-										}),
-									),
-								)
-					},
-					{ concurrency: INVENTORY_WRITE_CONCURRENCY, discard: true },
-				)
+								{ discard: true },
+							)
 
-				// Soft-delete rows whose database disappeared upstream, so identity is
-				// kept if it re-appears. Never off a truncated listing — a database
-				// beyond the pagination ceiling is unseen, not deleted.
-				yield* Effect.forEach(
-					Arr.filter(
-						existingRows,
-						(row) =>
-							inventoryComplete &&
-							!upstreamIds.has(row.databaseId) &&
-							Predicate.isNull(row.deletedAt),
+							return true
+						}),
 					),
-					(row) =>
-						dbExecute((client) =>
-							client.run(
-								PG.update(PlanetscaleDatabases)
-									.set({ deletedAt: now, updatedAt: now })
-									.where(($) => [$.id.eq(row.id)]),
-							),
-						),
-					{ concurrency: INVENTORY_WRITE_CONCURRENCY, discard: true },
 				)
 
-				return withBranches.length
+				return written ? withBranches.length : null
 			})
 
 			/**
@@ -841,6 +860,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
 				)
 				if (result.ok) {
+					if (result.count === null) return "skipped" as const
 					yield* recordInventoryResult(lease, connection.id, null)
 					yield* reportInventoryPoll(connection, { _tag: "Ok" })
 					yield* Effect.logInfo("PlanetScale inventory refreshed").pipe(

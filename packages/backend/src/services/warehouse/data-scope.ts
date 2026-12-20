@@ -1,6 +1,8 @@
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
+import type { OrgId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Context, Effect, Option, Record as Rec, String as Str } from "effect"
+import type { RetentionReadHorizon } from "../retention/RetentionService"
 
 // How a namespace-limited role's reads are kept to its namespaces in the warehouse
 // (`docs/custom-roles.md`). A datasource that is not listed here cannot be read by one at all.
@@ -13,6 +15,48 @@ export class CurrentDataScope extends Context.Reference<Policy.DataScope>(
 	"@maple/backend/services/warehouse/CurrentDataScope",
 	{ defaultValue: () => Policy.ALL_DATA },
 ) {}
+
+/** A retention read horizon pinned to one organization for the computation in progress. */
+export interface PinnedRetentionHorizon {
+	readonly orgId: OrgId
+	readonly horizon: RetentionReadHorizon
+}
+
+/**
+ * The retention read horizon resolved when a cache key is built (`QueryEngineService`). Route
+ * resolution and org read-token minting honor it for the matching org so a mid-miss retention
+ * update cannot compute rows under a newer horizon and store them under the older horizon's key.
+ */
+export class CurrentRetentionHorizon extends Context.Reference<Option.Option<PinnedRetentionHorizon>>(
+	"@maple/backend/services/warehouse/CurrentRetentionHorizon",
+	{ defaultValue: () => Option.none() },
+) {}
+
+/** Returns the pinned retention horizon when one is in scope for `orgId`; otherwise loads it. */
+export const effectiveRetentionHorizon = (
+	orgId: OrgId,
+	load: (orgId: OrgId) => Effect.Effect<RetentionReadHorizon>,
+): Effect.Effect<RetentionReadHorizon> =>
+	Effect.flatMap(CurrentRetentionHorizon, (pinned) =>
+		Option.isSome(pinned) && pinned.value.orgId === orgId
+			? Effect.succeed(pinned.value.horizon)
+			: load(orgId),
+	)
+
+/**
+ * A resolved cache partition key together with the pinned retention horizon (if any) that built it.
+ * Wrap cache-miss work with {@link providePinnedRetentionHorizon} so warehouse reads use the same
+ * horizon as the cache key.
+ */
+export interface ResolvedCacheScope {
+	readonly key: string
+	readonly retention: Option.Option<PinnedRetentionHorizon>
+}
+
+export const providePinnedRetentionHorizon =
+	(retention: Option.Option<PinnedRetentionHorizon>) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+		Option.isSome(retention) ? Effect.provideService(effect, CurrentRetentionHorizon, retention) : effect
 
 /** What a tenant holds, as far as its data scope goes. */
 export interface DataScopeTenant {
@@ -37,6 +81,10 @@ export const effectiveDataScope = Effect.fnUntraced(function* (tenant: DataScope
 /** {@link effectiveDataScope} as a cache key part: entries share it only when they read the same rows. */
 export const effectiveDataScopeKey = (tenant: DataScopeTenant) =>
 	Effect.map(effectiveDataScope(tenant), Policy.dataScopeKey)
+
+/** Default {@link ResolvedCacheScope} without a retention horizon, for callers without `RetentionService`. */
+export const defaultCacheScopeFor = (tenant: DataScopeTenant): Effect.Effect<ResolvedCacheScope> =>
+	Effect.map(effectiveDataScopeKey(tenant), (key) => ({ key, retention: Option.none() }))
 
 // How a datasource is kept to a namespace: by its own `ServiceNamespace` column, by the
 // `service.namespace` of the row's resource attributes, or not at all for a `locator`, which says

@@ -2,6 +2,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
 import {
 	ConfigProvider,
+	DateTime,
 	Deferred,
 	Effect,
 	Fiber,
@@ -1050,6 +1051,70 @@ describe("SupabaseConnectionService log drains", () => {
 			)
 			assert.isTrue(finishedProject.logDrainEnabled)
 			assert.isNull(finishedProject.logDrainError)
+		}).pipe(Effect.provide(makeLayer(testDb, fake)))
+	})
+
+	it.effect("recovers an abandoned stale pending enable while excluding a live pending enable", () => {
+		const testDb = createTestDb(trackedDbs)
+		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
+		return Effect.gen(function* () {
+			const service = yield* SupabaseConnectionService
+			const now = Date.parse("2026-11-17T12:00:00Z")
+			yield* TestClock.setTime(now)
+			yield* connect(fake)
+
+			// Seed REF_A as an abandoned pending enable (3 minutes old -> past 2 min lease).
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE supabase_projects
+					 SET log_drain_enabled = true, log_drain_id = NULL, log_drain_source_id = NULL, log_drain_error = NULL,
+					     updated_at = $1
+					 WHERE project_ref = $2`,
+					[DateTime.formatIso(DateTime.makeUnsafe(now - 3 * 60_000)), REF_A],
+				),
+			)
+			// Seed REF_B as a live pending enable (10 seconds old -> within 2 min lease).
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE supabase_projects
+					 SET log_drain_enabled = true, log_drain_id = NULL, log_drain_source_id = NULL, log_drain_error = NULL,
+					     updated_at = $1
+					 WHERE project_ref = $2`,
+					[DateTime.formatIso(DateTime.makeUnsafe(now - 10_000)), REF_B],
+				),
+			)
+
+			// Live pending enable on REF_B is still excluded: no drain created.
+			yield* service.updateProject(
+				ORG,
+				USER,
+				asRef(REF_B),
+				new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
+			)
+			assert.strictEqual(drainCalls(fake, "POST").length, 0)
+			const liveRow = yield* drainRow(testDb, REF_B)
+			assert.isTrue(liveRow?.log_drain_enabled ?? false)
+			assert.isNull(liveRow?.log_drain_id)
+
+			// Stale pending enable on REF_A is reclaimed and creates the drain cleanly.
+			const recovered = yield* service.updateProject(
+				ORG,
+				USER,
+				asRef(REF_A),
+				new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
+			)
+			const projectA = Option.getOrThrow(
+				Arr.findFirst(recovered.projects, (item) => item.ref === REF_A),
+			)
+			assert.isTrue(projectA.logDrainEnabled)
+			assert.isNull(projectA.logDrainError)
+			assert.strictEqual(drainCalls(fake, "POST").length, 1)
+			const staleRow = yield* drainRow(testDb, REF_A)
+			assert.isTrue(staleRow?.log_drain_enabled ?? false)
+			assert.isNotNull(staleRow?.log_drain_id)
+			assert.isNotNull(staleRow?.log_drain_source_id)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 })

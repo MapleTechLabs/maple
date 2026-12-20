@@ -137,7 +137,7 @@ describe("MobileDevicesService.register", () => {
 	)
 
 	it.effect(
-		"resets prior preferences and ends active Live Activities when a shared device changes user",
+		"resets prior preferences while keeping active Live Activities open when a shared device changes user",
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(REGISTERED_MS)
@@ -177,9 +177,10 @@ describe("MobileDevicesService.register", () => {
 				assert.strictEqual(handedOver.preferences.newErrorIssues, false)
 				assert.strictEqual(handedOver.preferences.resolvedIncidents, true)
 
-				// Active Live Activities belonging to the prior user on this device are ended.
+				// Active Live Activities remain open so incident resolution can dismiss them via APNs.
 				const active = yield* activities.listActive(ORG, "inc-1")
-				assert.deepStrictEqual(active, [])
+				assert.strictEqual(active.length, 1)
+				assert.strictEqual(active[0]?.deviceId, userOneDevice.id)
 				const rows = yield* database.execute((db) =>
 					db.run(
 						PG.from(LiveActivities)
@@ -187,7 +188,55 @@ describe("MobileDevicesService.register", () => {
 							.where(($) => [$.deviceId.eq(userOneDevice.id)]),
 					),
 				)
-				assert.deepStrictEqual(rows, [{ endedAt: PUSHED_MS, endedReason: "device_reassigned" }])
+				assert.deepStrictEqual(rows, [{ endedAt: null, endedReason: null }])
 			}).pipe(Effect.provide(makeLayer())),
+	)
+})
+
+describe("MobileDevicesService.disable", () => {
+	it.effect("ignores a stale disable when the registration was updated mid-send", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(REGISTERED_MS)
+			const devices = yield* MobileDevicesService
+			const initial = yield* devices.register(ORG, USER, {
+				platform: "ios",
+				token: "rotated-env-token",
+				environment: "sandbox",
+				bundleId: "com.maple.mobile.dev",
+			})
+
+			// The app re-registers with a newer timestamp and environment while the stale send is in flight.
+			yield* TestClock.setTime(PUSHED_MS)
+			const refreshed = yield* devices.register(ORG, USER, {
+				platform: "ios",
+				token: "rotated-env-token",
+				environment: "production",
+				bundleId: "com.maple.mobile",
+			})
+			assert.strictEqual(refreshed.id, initial.id)
+			assert.strictEqual(refreshed.updatedAtMs, PUSHED_MS)
+
+			// Stale APNs `unregistered` response carries the pre-update snapshot and must not disable it.
+			yield* devices.disable(ORG, initial.id, "BadDeviceToken", {
+				token: initial.token,
+				environment: initial.environment,
+				bundleId: initial.bundleId,
+				updatedAt: initial.updatedAtMs,
+			})
+			const afterStale = yield* devices.find(ORG, "ios", "rotated-env-token")
+			assert.isNotNull(afterStale)
+			assert.isTrue(afterStale?.enabled)
+
+			// A disable matching the current snapshot disables the device.
+			yield* devices.disable(ORG, refreshed.id, "Unregistered", {
+				token: refreshed.token,
+				environment: refreshed.environment,
+				bundleId: refreshed.bundleId,
+				updatedAt: refreshed.updatedAtMs,
+			})
+			const afterMatch = yield* devices.find(ORG, "ios", "rotated-env-token")
+			assert.isNotNull(afterMatch)
+			assert.isFalse(afterMatch?.enabled)
+		}).pipe(Effect.provide(makeLayer())),
 	)
 })

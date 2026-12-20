@@ -307,7 +307,7 @@ export class VcsAuditJobs extends Context.Service<VcsAuditJobs>()(
 					"vcs.rule_suites.refused": Arr.reduce(outcomes, 0, (sum, outcome) =>
 						N.sum(sum, outcome.refused),
 					),
-					"vcs.rule_suites.continued": more || requeueRateLimited,
+					"vcs.rule_suites.continued": rateLimited ? requeueRateLimited : more,
 				})
 				if (rateLimited) {
 					if (requeueRateLimited) {

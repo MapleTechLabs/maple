@@ -323,6 +323,8 @@ export class VercelIntegrationService extends Context.Service<
 									$.orgId.eq(connection.orgId),
 									$.id.eq(connection.id),
 									$.teamId.eq(connection.teamId),
+									$.tokenCiphertext.eq(connection.tokenCiphertext),
+									$.updatedAt.eq(connection.updatedAt),
 								])
 								.returning("id", "sourceId"),
 						)
@@ -736,6 +738,9 @@ export class VercelIntegrationService extends Context.Service<
 					message: "Failed to save the Vercel connection",
 				})
 			}
+			let drainsMayExist = false
+			let drainsRemoved = false
+			let removeAttempted = false
 			yield* Effect.gen(function* () {
 				yield* storeProjects(orgId, team.id, projects, now)
 				const ingestKey = yield* drainKey(connection, userId)
@@ -743,26 +748,33 @@ export class VercelIntegrationService extends Context.Service<
 					reconcileDrains(connection, token, forwarding, ingestKey, true),
 				)
 				if (Result.isSuccess(reconciled)) {
+					drainsMayExist = true
 					if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
 						// Disconnected or moved team while this ran: take back what it may have created.
-						yield* removeDrains(connection, token)
+						removeAttempted = true
+						drainsRemoved = yield* removeDrains(connection, token)
 					}
 				}
 				const failure = Result.isFailure(reconciled)
 					? reconciled.failure
 					: firstError(reconciled.success)
 				if (failure !== null) {
-					// A first connect Vercel refuses leaves nothing behind; an existing one keeps its row.
-					if (isFirstConnect) {
-						yield* removeDrains(connection, token)
-					}
 					return yield* toDrainError(connection.teamName, ingestUrl)(failure)
 				}
 			}).pipe(
 				Effect.tapError(() =>
-					isFirstConnect
-						? rollbackFirstConnect(connection).pipe(Effect.ignore({ log: "Warn" }))
-						: Effect.void,
+					Effect.gen(function* () {
+						if (!isFirstConnect) return
+						// Clean up any drains reconcileDrains may have created before dropping the row.
+						// If upstream removal fails, keep the connection row so pollAllOrgs can repair it.
+						if (drainsMayExist && !removeAttempted) {
+							removeAttempted = true
+							drainsRemoved = yield* removeDrains(connection, token)
+						}
+						if (!drainsMayExist || drainsRemoved) {
+							yield* rollbackFirstConnect(connection).pipe(Effect.ignore({ log: "Warn" }))
+						}
+					}),
 				),
 			)
 			yield* pollNow(orgId)

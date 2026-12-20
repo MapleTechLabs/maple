@@ -5,6 +5,7 @@ import { OrgId, type StatusPageId } from "@maple/primitives"
 import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudflareCustomHostnames, type CloudflareCustomHostnamesApi } from "./CloudflareCustomHostnames"
+import { encodeCleanupDeleteLease } from "./cleanup-delete-lease"
 import { customDomainOwnershipRecord } from "./custom-domain-ownership"
 import { StatusPageCustomDomainsService } from "./StatusPageCustomDomainsService"
 import { StatusPagesService } from "./StatusPagesService"
@@ -379,6 +380,45 @@ describe("StatusPageCustomDomainsService", () => {
 							}),
 					}),
 				},
+			)
+
+			// never adopts queued Cloudflare IDs that already carry a deleting lease
+			yield* withDomains(({ testDb, cloudflare, dns, domains }) =>
+				Effect.gen(function* () {
+					const pageId = newPageId()
+					yield* seedPage(testDb, { id: pageId, slug: "acme" })
+					yield* publishOwnership(dns, pageId, "status.acme.com")
+					yield* domains.set(ORG, pageId, "status.acme.com")
+					const id = yield* onlyHostnameId(cloudflare)
+					yield* domains.remove(ORG, pageId)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`UPDATE status_page_cleanups
+							 SET cloudflare_hostname_id = $1, cloudflare_route_id = $2
+							 WHERE hostname = $3`,
+							[
+								encodeCleanupDeleteLease(id, 0),
+								encodeCleanupDeleteLease("route-in-flight", 0),
+								"status.acme.com",
+							],
+						),
+					)
+
+					// Remove ownership so set() creates a pending_dns row without calling Cloudflare createHostname.
+					const readded = yield* domains.set(ORG, pageId, "status.acme.com")
+					assert.notStrictEqual(
+						readded.domain?.cloudflareHostnameId,
+						encodeCleanupDeleteLease(id, 0),
+					)
+					assert.deepStrictEqual(
+						Arr.map(yield* queuedCloudflareRemovals(testDb), (row) => [
+							row.cloudflare_hostname_id,
+							row.cloudflare_route_id,
+						]),
+						[[encodeCleanupDeleteLease(id, 0), encodeCleanupDeleteLease("route-in-flight", 0)]],
+					)
+				}),
 			)
 		}),
 	)

@@ -810,28 +810,41 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 							const observedRow = observationsByFingerprint.get(hash)
 							return observedRow === undefined ? [] : [observedRow]
 						})
-						if (!Arr.isReadonlyArrayNonEmpty(matched)) return Effect.void
-						const observed = {
-							firstSeenMs: Arr.reduce(matched, matched[0].firstSeenMs, (min, row) =>
-								Num.ReducerMin.combine(min, row.firstSeenMs),
-							),
-							serviceVersions: Arr.dedupe(Arr.flatMap(matched, (row) => row.serviceVersions)),
-						}
-						return fixVerification
-							.refuteOnPostMergeOccurrence(orgId, issue.id, observed, nowMs)
-							.pipe(
-								Effect.catch((error) =>
-									Effect.logWarning(
-										"[FixVerification] post-merge refutation check failed",
-									).pipe(
-										Effect.annotateLogs({
-											orgId,
-											issueId: issue.id,
-											error: error.message,
-										}),
+						// Check each matching fingerprint independently so a pre-merge alias
+						// observation cannot pull `firstSeenMs` before `mergedAt` and hide a
+						// post-merge primary observation in the same tick window.
+						const checkMatched = (index: number): Effect.Effect<void> => {
+							const observedRow = matched[index]
+							if (observedRow === undefined) return Effect.void
+							return fixVerification
+								.refuteOnPostMergeOccurrence(
+									orgId,
+									issue.id,
+									{
+										firstSeenMs: observedRow.firstSeenMs,
+										serviceVersions: observedRow.serviceVersions,
+									},
+									nowMs,
+								)
+								.pipe(
+									Effect.catch((error) =>
+										Effect.logWarning(
+											"[FixVerification] post-merge refutation check failed",
+										).pipe(
+											Effect.annotateLogs({
+												orgId,
+												issueId: issue.id,
+												error: error.message,
+											}),
+											Effect.as(false),
+										),
 									),
-								),
-							)
+									Effect.flatMap((refuted) =>
+										refuted ? Effect.void : checkMatched(Num.increment(index)),
+									),
+								)
+						}
+						return checkMatched(0)
 					},
 					{ discard: true },
 				)

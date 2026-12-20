@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { DataSourceRateLimitedError, ExternalDataSourceId } from "@maple/domain/data-sources"
-import { Effect, Layer, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { DataSourceCallBudget } from "./DataSourceDrivers"
@@ -95,6 +95,60 @@ it.effect("clearCooldown lifts the wait for one source without affecting another
 		expect(yield* Effect.flip(call(sourceB, (context) => context.spend(1)))).toMatchObject({
 			limitedBy: "maple",
 			retryAfterSeconds: 120,
+		})
+	}).pipe(Effect.provide(Layer.merge(DataSourceCallBudget.unlimited, FetchHttpClient.layer))),
+)
+
+it.effect("clearCooldown prevents an in-flight 429 from reinstating the cooldown", () =>
+	Effect.gen(function* () {
+		const call = makeSourceCaller(yield* HttpClient.HttpClient, yield* DataSourceCallBudget)
+		const source = {
+			id: Schema.decodeSync(ExternalDataSourceId)("20000000-0000-4000-8000-000000000006"),
+			config: { _tag: "clerk", instance: "development" },
+		} as const
+		const started = yield* Deferred.make<void>()
+		const release = yield* Deferred.make<void>()
+
+		// Start an old-connection call and pause it mid-flight before it returns 429.
+		const inflight = yield* Effect.forkChild(
+			Effect.flip(
+				call(source, (context) =>
+					context.spend(1).pipe(
+						Effect.andThen(Deferred.succeed(started, undefined)),
+						Effect.andThen(Deferred.await(release)),
+						Effect.andThen(
+							Effect.fail(
+								new DataSourceRateLimitedError({
+									message: "429",
+									retryAfterSeconds: 120,
+								}),
+							),
+						),
+					),
+				),
+			),
+		)
+		yield* Deferred.await(started)
+
+		// Source is reconnected/cleared while the old request is still in flight.
+		call.clearCooldown(source.id)
+
+		// The stale in-flight call finishes with 429; it must NOT reinstate the cooldown.
+		yield* Deferred.succeed(release, undefined)
+		yield* Fiber.join(inflight)
+
+		// A fresh call on the replacement connection proceeds immediately.
+		yield* call(source, (context) => context.spend(1))
+
+		// A new 429 started after clearCooldown still installs a cooldown normally.
+		yield* Effect.flip(
+			call(source, () =>
+				Effect.fail(new DataSourceRateLimitedError({ message: "429", retryAfterSeconds: 45 })),
+			),
+		)
+		expect(yield* Effect.flip(call(source, (context) => context.spend(1)))).toMatchObject({
+			limitedBy: "maple",
+			retryAfterSeconds: 45,
 		})
 	}).pipe(Effect.provide(Layer.merge(DataSourceCallBudget.unlimited, FetchHttpClient.layer))),
 )

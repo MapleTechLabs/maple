@@ -1375,10 +1375,17 @@ const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute
 							.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.agentId.eq(agentId)]),
 					)
 					const delta = Num.subtract(costUsd, existing.costUsd ?? 0)
-					if (run.finishedAt !== null && (delta !== 0 || run.costUsd === null)) {
+					if (run.finishedAt !== null && (run.costUsd === null || delta !== 0)) {
+						let nextCostUsd: number
+						if (run.costUsd === null) {
+							const usage = yield* rollupRunUsage(db, orgId, runId)
+							nextCostUsd = usage.costUsd ?? costUsd
+						} else {
+							nextCostUsd = Num.sum(run.costUsd, delta)
+						}
 						yield* db.run(
 							PG.update(SecurityAuditRuns)
-								.set({ costUsd: Num.sum(run.costUsd ?? 0, delta) })
+								.set({ costUsd: nextCostUsd })
 								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 						)
 					}

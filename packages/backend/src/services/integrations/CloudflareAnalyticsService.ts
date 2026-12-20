@@ -273,6 +273,72 @@ export interface CloudflareAnalyticsServiceApi {
 	>
 }
 
+/** One connection's (org × account) poll summary — merged into the org summary. */
+interface PollConnectionSummary {
+	readonly accountId: string
+	readonly skipped: string | null
+	readonly callsMade: number
+	readonly rowsIngested: number
+	readonly failures: ReadonlyArray<DatasetPollFailure>
+
+	/** Cloudflare's rate limiter refused this account this tick; the org's cap halves. */
+	readonly rateLimited: boolean
+
+	/** Why the account could not be read at all; `revoked` means the grant is gone. */
+	readonly issue: { readonly message: string; readonly revoked: boolean } | null
+}
+
+/** A connection sitting out its backoff: traced like a poll so the outcome is countable, no upstream call. */
+const skipBackedOffConnection = Effect.fn("CloudflareAnalyticsService.pollConnection")(function* (
+	orgId: OrgId,
+	accountId: string,
+	backoff: ConnectionBackoff,
+	now: number,
+) {
+	yield* Effect.annotateCurrentSpan({
+		orgId,
+		"maple.cloudflare.account_id": accountId,
+		"maple.cloudflare.skip_reason": "backoff",
+		"maple.cloudflare.poll_outcome": "backoff",
+		"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "",
+		"maple.cloudflare.backoff_streak": backoff.backoffStreak,
+		"maple.cloudflare.backoff_remaining_ms": Num.subtract(backoff.backoffUntil ?? now, now),
+		"maple.cloudflare.calls": 0,
+		"maple.cloudflare.rows_ingested": 0,
+	})
+	return {
+		accountId,
+		skipped: `backoff: ${backoff.backoffReason ?? "unknown"}`,
+		callsMade: 0,
+		rowsIngested: 0,
+		failures: [],
+		rateLimited: false,
+		issue: null,
+	} satisfies PollConnectionSummary
+})
+
+/**
+ * What a tick tells the grant's source; null when no account read anything (lease held,
+ * backoff), so a skipped tick leaves the source's last report standing.
+ */
+const sourcePollOutcome = (
+	summaries: ReadonlyArray<PollConnectionSummary>,
+	refusal: string | null,
+	resources: SourceResourceCount | undefined,
+): SourcePollOutcome | null => {
+	if (Arr.some(summaries, (summary) => summary.issue?.revoked === true)) {
+		return { _tag: "Disconnected", reason: GRANT_REVOKED_REASON }
+	}
+	const failures = Arr.flatMap(summaries, (summary) => summary.failures)
+	const error =
+		refusal ??
+		Option.getOrUndefined(Arr.findFirst(summaries, (summary) => summary.issue !== null))?.issue
+			?.message ??
+		failures[0]?.message
+	if (error !== undefined) return { _tag: "Failed", error, resources }
+	return Arr.some(summaries, (summary) => summary.skipped === null) ? { _tag: "Ok", resources } : null
+}
+
 export class CloudflareAnalyticsService extends Context.Service<
 	CloudflareAnalyticsService,
 	CloudflareAnalyticsServiceApi
@@ -403,21 +469,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 		const getOrgIngestKey = (orgId: OrgId) =>
 			ingestKeys.getOrCreate(orgId, SYSTEM_USER_ID).pipe(Effect.map((keys) => keys.publicKey))
 
-		/** One connection's (org × account) poll summary — merged into the org summary. */
-		interface PollConnectionSummary {
-			readonly accountId: string
-			readonly skipped: string | null
-			readonly callsMade: number
-			readonly rowsIngested: number
-			readonly failures: ReadonlyArray<DatasetPollFailure>
-
-			/** Cloudflare's rate limiter refused this account this tick; the org's cap halves. */
-			readonly rateLimited: boolean
-
-			/** Why the account could not be read at all; `revoked` means the grant is gone. */
-			readonly issue: { readonly message: string; readonly revoked: boolean } | null
-		}
-
 		const pollConnection = Effect.fn("CloudflareAnalyticsService.pollConnection")(function* (
 			orgId: OrgId,
 			accountId: string,
@@ -474,14 +525,17 @@ export class CloudflareAnalyticsService extends Context.Service<
 				return yield* skip("not connected")
 			}
 
-			// Claim the tick lease uninterruptibly so `releaseLease` is guaranteed to attach
-			// once the claim commits; the anchor row is created lazily on first poll.
+			// Keep the claim DB queries interruptible so caller timeouts settle, while the window
+			// after the claim returns stays uninterruptible until `releaseLease` attaches;
+			// the anchor row is created lazily on first poll.
 			return yield* Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
-					const anchor = yield* claimLease(orgId, accountId, now).pipe(
-						Effect.filterOrElse(Predicate.isNotNull, () =>
-							ensureAccountRows(orgId, accountId, now).pipe(
-								Effect.andThen(claimLease(orgId, accountId, now)),
+					const anchor = yield* restore(
+						claimLease(orgId, accountId, now).pipe(
+							Effect.filterOrElse(Predicate.isNotNull, () =>
+								ensureAccountRows(orgId, accountId, now).pipe(
+									Effect.andThen(claimLease(orgId, accountId, now)),
+								),
 							),
 						),
 					)
@@ -780,35 +834,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 			)
 		})
 
-		/** A connection sitting out its backoff: traced like a poll so the outcome is countable, no upstream call. */
-		const skipBackedOffConnection = Effect.fn("CloudflareAnalyticsService.pollConnection")(function* (
-			orgId: OrgId,
-			accountId: string,
-			backoff: ConnectionBackoff,
-			now: number,
-		) {
-			yield* Effect.annotateCurrentSpan({
-				orgId,
-				"maple.cloudflare.account_id": accountId,
-				"maple.cloudflare.skip_reason": "backoff",
-				"maple.cloudflare.poll_outcome": "backoff",
-				"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "",
-				"maple.cloudflare.backoff_streak": backoff.backoffStreak,
-				"maple.cloudflare.backoff_remaining_ms": Num.subtract(backoff.backoffUntil ?? now, now),
-				"maple.cloudflare.calls": 0,
-				"maple.cloudflare.rows_ingested": 0,
-			})
-			return {
-				accountId,
-				skipped: `backoff: ${backoff.backoffReason ?? "unknown"}`,
-				callsMade: 0,
-				rowsIngested: 0,
-				failures: [],
-				rateLimited: false,
-				issue: null,
-			} satisfies PollConnectionSummary
-		})
-
 		// The grant's source; null while the connection is not linked yet.
 		const loadSourceId = (orgId: OrgId) =>
 			dbExecute((db) =>
@@ -830,30 +855,6 @@ export class CloudflareAnalyticsService extends Context.Service<
 						.where(($) => [$.orgId.eq(orgId), $.watermarkAt.lt(horizon)]),
 				),
 			)
-		}
-
-		/**
-		 * What a tick tells the grant's source; null when no account read anything (lease held,
-		 * backoff), so a skipped tick leaves the source's last report standing.
-		 */
-		const sourcePollOutcome = (
-			summaries: ReadonlyArray<PollConnectionSummary>,
-			refusal: string | null,
-			resources: SourceResourceCount | undefined,
-		): SourcePollOutcome | null => {
-			if (Arr.some(summaries, (summary) => summary.issue?.revoked === true)) {
-				return { _tag: "Disconnected", reason: GRANT_REVOKED_REASON }
-			}
-			const failures = Arr.flatMap(summaries, (summary) => summary.failures)
-			const error =
-				refusal ??
-				Option.getOrUndefined(Arr.findFirst(summaries, (summary) => summary.issue !== null))?.issue
-					?.message ??
-				failures[0]?.message
-			if (error !== undefined) return { _tag: "Failed", error, resources }
-			return Arr.some(summaries, (summary) => summary.skipped === null)
-				? { _tag: "Ok", resources }
-				: null
 		}
 
 		/** The polled accounts' enabled datasets, and how many failed or fell behind, as the inventory counts them. */
