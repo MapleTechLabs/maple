@@ -259,12 +259,15 @@ export const parseUrlWithFallback =
 			Effect.runSync,
 		)
 
-/** `pathname` as a path template (`/services/:id`), or `None` when no route reads it. */
+/**
+ * `pathname` as a path template (`/services/:id`), or `None` when no route reads it. `search` only
+ * lets routes with required query fields match; no query value reaches the template.
+ */
 export const pathTemplateOf =
 	<A>(parser: Parser<A>) =>
-	(pathname: string): Option.Option<string> =>
+	(pathname: string, search?: string): Option.Option<string> =>
 		pipe(
-			parser.parse(pathToSegments(pathname)),
+			parser.parse(pathToSegments(pathname), search),
 			Effect.flatMap(complete),
 			Effect.map(([, , template]) => `/${Arr.join(template, "/")}`),
 			Effect.option,

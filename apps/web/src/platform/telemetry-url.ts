@@ -16,6 +16,8 @@ const firstSegmentOnly = (pathname: string): string => {
 export const sanitizeSelfTelemetryUrl = (url: string): string => {
 	if (!URL.canParse(url)) return "[url]"
 	const parsed = new URL(url)
-	const path = Option.getOrElse(pathTemplateOf(parsed.pathname), () => firstSegmentOnly(parsed.pathname))
+	const path = Option.getOrElse(pathTemplateOf(parsed.pathname, parsed.search), () =>
+		firstSegmentOnly(parsed.pathname),
+	)
 	return `${parsed.origin}${path}`
 }

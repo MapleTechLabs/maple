@@ -35,6 +35,12 @@ describe("sanitizeSelfTelemetryUrl", () => {
 		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/")).toBe("https://app.maple.dev/")
 	})
 
+	it("matches routes with required query fields, without keeping the query", () => {
+		expect(
+			sanitizeSelfTelemetryUrl("https://app.maple.dev/infra/railway/svc-api?environmentId=env-prod"),
+		).toBe("https://app.maple.dev/infra/railway/:id")
+	})
+
 	it("keeps only the first segment of a path no route reads", () => {
 		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/nope/customer-secret")).toBe(
 			"https://app.maple.dev/nope/:path",

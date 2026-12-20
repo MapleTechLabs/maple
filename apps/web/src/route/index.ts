@@ -8,4 +8,4 @@ export {
 	securityRouteRedirect,
 	smartAlertsRouteRedirect,
 } from "./redirect"
-export { hrefOf, pathTemplateOf, urlToAppRoute } from "./routers"
+export { hrefOf, urlToAppRoute } from "./routers"
