@@ -12,9 +12,13 @@ try {
 	const otel = Object.entries(pkg.devDependencies)
 		.filter(([name]) => name.startsWith("@opentelemetry/"))
 		.map(([name, version]) => name + "@" + version)
-	const tarball = execFileSync("npm", ["pack", "--ignore-scripts", "--silent", "--pack-destination", dir], {
-		encoding: "utf8",
-	}).trim()
+	const pack = (cwd) =>
+		execFileSync("npm", ["pack", "--ignore-scripts", "--silent", "--pack-destination", dir], {
+			encoding: "utf8",
+			cwd,
+		}).trim()
+	const tarball = pack(new URL("../", import.meta.url))
+	const effectSdk = pack(new URL("../../effect-sdk/", import.meta.url))
 	for (const [manager, runtime, args] of [
 		["npm", process.execPath, ["install", "--no-audit", "--no-fund"]],
 		["bun", "bun", ["add"]],
@@ -50,6 +54,27 @@ try {
 			[0, 1, 0],
 		)
 		assert.equal(rows[1].events[0].attributes["maple.probe.arg.provider"], "stripe")
+		// Add the optional peer only after the standalone OpenTelemetry trial.
+		execFileSync(manager, [...args, "--ignore-scripts", "../" + effectSdk, "effect@4.2.1"], {
+			cwd,
+			stdio: "inherit",
+			timeout: 90000,
+		})
+		for (const file of ["effect-app.ts", "effect-register.ts", "effect-run.ts", "effect-export.mjs"]) {
+			const source = readFileSync(new URL(file, import.meta.url), "utf8")
+			writeFileSync(join(cwd, file), source.replace("../src/effect.ts", pkg.name + "/effect"))
+		}
+		for (const file of ["effect-run.ts", "effect-export.mjs"]) {
+			execFileSync(
+				runtime,
+				[manager === "npm" ? "--import" : "--preload", "./effect-register.ts", file],
+				{
+					cwd,
+					timeout: 15000,
+					stdio: "inherit",
+				},
+			)
+		}
 		console.log(`Packed SDK passed discovery, capture and stop in an isolated ${manager} project.`)
 	}
 } finally {

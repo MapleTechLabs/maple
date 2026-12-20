@@ -67,16 +67,28 @@ function scalar(value: unknown): string | number | boolean | undefined {
 	return undefined
 }
 
+export type SpanReader = (expectedName?: string) =>
+	| {
+			addEvent(name: string, attributes: Record<string, string | number | boolean>): void
+	  }
+	| undefined
+
 function recordingSpan(expectedName?: string): Span | undefined {
-	try {
-		const span = trace.getActiveSpan()
-		if (!span?.isRecording()) return
-		if (expectedName !== undefined && (!("name" in span) || span.name !== expectedName)) return
-		return span
-	} catch {
-		// A broken context manager must not prevent the application call.
-		return undefined
-	}
+	const span = trace.getActiveSpan()
+	if (!span?.isRecording()) return
+	if (expectedName !== undefined && (!("name" in span) || span.name !== expectedName)) return
+	return span
+}
+
+export interface CaptureOptions {
+	readonly readSpan?: SpanReader
+	readonly allowValue?:
+		| ((candidate: {
+				readonly target: string
+				readonly parameter: string
+				readonly value: string | number | boolean
+		  }) => boolean)
+		| undefined
 }
 
 export interface Binding {
@@ -85,7 +97,11 @@ export interface Binding {
 	readonly parameters: readonly string[]
 }
 
-export function controller(bindings: ReadonlyMap<string, Binding>, bound: ReadonlySet<number>) {
+export function controller(
+	bindings: ReadonlyMap<string, Binding>,
+	bound: ReadonlySet<number>,
+	{ readSpan = recordingSpan, allowValue }: CaptureOptions = {},
+) {
 	let revision = -1
 	let observedRevision: number | undefined
 	let current: number | undefined
@@ -136,7 +152,15 @@ export function controller(bindings: ReadonlyMap<string, Binding>, bound: Readon
 			if (!valid() || budget === 0) return
 			const value = scalar(args[index])
 			if (value === undefined) return
-			const span = recordingSpan(binding.spanName)
+			let span
+			try {
+				span = readSpan(binding.spanName)
+				if (span && allowValue !== undefined && allowValue({ target, parameter, value }) !== true)
+					return
+			} catch {
+				// A faulty tracer or policy must never break the application call.
+				return
+			}
 			if (!span) return
 			budget--
 			if (budget === 0) hooks[binding.slot] = undefined

@@ -1063,7 +1063,7 @@
     },
     "packages/probes": {
       "name": "@maple-dev/probes",
-      "version": "0.1.0-pilot.5",
+      "version": "0.1.0-pilot.6",
       "dependencies": {
         "@opentelemetry/api": "1.9.0",
         "@opentelemetry/core": "2.12.0",
@@ -1077,9 +1077,16 @@
         "@opentelemetry/sdk-trace": "2.12.0",
         "@types/bun": "^1.4.5",
         "@types/node": "catalog:tooling",
+        "effect": "catalog:effect",
         "typescript": "catalog:tooling",
         "vitest": "catalog:",
       },
+      "peerDependencies": {
+        "effect": "^4.2.1",
+      },
+      "optionalPeers": [
+        "effect",
+      ],
     },
     "packages/query-client": {
       "name": "@maple/query-client",

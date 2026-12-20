@@ -1,6 +1,6 @@
 # Maple Probes
 
-Private pilot for Bun 1.4.5 and Node.js 24 ESM services using OpenTelemetry. The preload binds selected functions at startup. After that, an operator can briefly observe one approved argument on existing recording spans without restarting the service. Start with one staging process and synthetic traffic.
+Private pilot for Bun 1.4.5 and Node.js 24 ESM services using OpenTelemetry or Effect 4.2.1. The preload binds selected functions at startup. After that, an operator can briefly observe one approved argument on existing recording spans without restarting the service. Start with one staging process and synthetic traffic.
 
 ## Install the pilot
 
@@ -8,10 +8,10 @@ Maple supplies a private tarball. Install it in the service directory with your 
 
 ```sh
 # Bun
-bun add ./maple-dev-probes-0.1.0-pilot.5.tgz
+bun add ./maple-dev-probes-0.1.0-pilot.6.tgz
 
 # Node.js
-npm install ./maple-dev-probes-0.1.0-pilot.5.tgz
+npm install ./maple-dev-probes-0.1.0-pilot.6.tgz
 ```
 
 Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. Keep target modules out of bundles that change function or parameter names.
@@ -31,6 +31,85 @@ bun run --cwd packages/probes bench
 
 The packed test installs the tarball and OpenTelemetry dependencies in isolated Bun and npm projects and runs the same loopback demo. Build a distribution with `cd packages/probes && npm pack`. The demo starts a controller and one checkout service. The controller waits for a report that the approved target is bound before enabling the probe. The service calls the same `charge(provider, orderId)` function three times. Look for an empty event list, a single `maple.probe` event on the second request's trace, then an empty list. The event includes the provider and duration in milliseconds. The order ID stays in the app.
 
+## Dynamic probes for Effect
+
+The private pilot can capture one approved argument from a named `Effect.fn` on Bun 1.4.5 or Node.js 24 with Effect 4.2.1. You choose the modules and the capture policy once. Later, an operator can request a brief sample through MCP or approve a suggestion in an investigation. The event goes on the function's existing Effect span.
+
+For example, suppose a slow checkout has a `Pricing.quote` span. You want to check whether the slow requests use the same plan. Leave the business function unchanged.
+
+```ts
+// pricing.ts
+import { Effect } from "effect"
+
+export const quote = Effect.fn("Pricing.quote")(function* (plan: string, orderId: string) {
+	return yield* lookupPrice(plan, orderId)
+})
+```
+
+Install the private tarball supplied by Maple alongside `@maple-dev/effect-sdk` and `effect`. Start in staging with synthetic requests. The following preload discovers named functions in the selected file. It allows only the `plan` parameter on pricing operations and drops any value outside the two known plans.
+
+```ts
+// register.ts
+import { installEffectProbes } from "@maple-dev/probes/effect"
+
+export const probes = installEffectProbes({
+	modules: [new URL("./pricing.ts", import.meta.url)],
+	allow: ({ spanName, parameter }) => spanName.startsWith("Pricing.") && parameter === "plan",
+	allowValue: ({ value }) => value === "free" || value === "pro",
+})
+```
+
+Merge the polling layer into your long-running application once. Use a separate server-side API key with `probes:read` and `probe_reports~checkout~staging:write`. Keep your ingest key in `MAPLE_INGEST_KEY`. The two layers must use the same service and environment.
+
+```ts
+// server.ts
+import { Maple } from "@maple-dev/effect-sdk/server"
+import { Effect, Layer } from "effect"
+import { probes } from "./register.ts"
+import { server } from "./app.ts"
+
+const service = "checkout"
+const environment = "staging"
+const telemetry = Layer.merge(
+	Maple.layer({ serviceName: service, environment }),
+	probes.layer({
+		service,
+		environment,
+		apiUrl: process.env.MAPLE_API_URL ?? "",
+		apiKey: process.env.MAPLE_PROBE_SDK_KEY ?? "",
+		reportTargets: true,
+	}),
+)
+
+await Effect.runPromise(server.pipe(Effect.provide(telemetry)))
+```
+
+Set `MAPLE_API_URL` to your regional Maple API origin and preload the registration before any application imports.
+
+```sh
+bun --preload ./register.ts ./server.ts
+# or
+node --import ./register.ts ./server.ts
+```
+
+In an authorized MCP client, try this request.
+
+> List probe targets for checkout in staging. If Pricing.quote is bound and no capture is running, ask me before capturing plan for 60 seconds with a maximum of five events per process. Verify delivery, inspect the stored span, and stop that revision even if verification fails.
+
+Run a few synthetic checkouts after approval. Look for `maple.probe.arg.plan` on a `maple.probe` event. A matching plan is evidence about the sampled calls. It cannot establish why a checkout was slow.
+
+The pilot scans unbundled ESM files for unique literal operation names and simple named parameters. It skips destructuring, defaults, dynamic names and modules that reference `eval`. Review the selected files before adding new operations. The same policy applies to future matching functions. Only enable values that are safe to store in traces and share with the model.
+
+A saved Effect checks for an active probe each time it runs. The SDK follows the fiber through asynchronous work, failure and interruption. Sampling still applies. Closing the application scope stops polling and disarms the probes. Existing telemetry stays subject to your normal retention policy.
+
+The `/effect` entry point is optional. Regular OpenTelemetry users do not need to install Effect. The loader recognizes `import { Effect } from "effect"` (including aliases) and `import * as Effect from "effect/Effect"`. Use unique span names that fit the probe target ID format across your selected files. Duplicate names reject registration. For a service directory, you can build the list locally with `globSync` from `node:fs`.
+
+```ts
+const modules = globSync("src/pricing/**/*.ts").map((file) => pathToFileURL(file))
+```
+
+Use `pathToFileURL` from `node:url` and run from the project root. Keep the list narrow. The SDK reads these files at registration, then checks the argument positions again when each module loads. It binds up to 128 targets with 32 approved parameters each. `allow` must return `true` for each eligible parameter. The optional synchronous `allowValue` receives only the selected scalar, target ID and parameter name. A rejection or exception skips the event without consuming the budget.
+
 ## Connect to Maple
 
 The API and AI services must share the database with the probe revisions and probe reports migrations applied. Each revision records a configuration change and the actor who made it. Reports hold the latest inventory per SDK process. Captured values travel through your existing OpenTelemetry exporter.
@@ -44,7 +123,7 @@ bun --preload ./register.ts ./server.ts
 node --import ./register.ts ./server.ts
 ```
 
-Bun uses a runtime plugin on exact local file paths. Use unbundled modules with plain file URLs and no other load plugin for the same path. Closing probes disables the transform and all active captures. Bun retains the file handler until process exit. Node uses synchronous module hooks. Both runtimes require a recording OpenTelemetry span and an active context manager.
+Bun uses a runtime plugin on exact local file paths. Use unbundled modules with plain file URLs and no other load plugin for the same path. Closing probes disables the transform and all active captures. Bun retains the file handler until process exit. Node uses synchronous module hooks. The plain OpenTelemetry entry point requires a recording span and an active context manager on both runtimes.
 
 Use a preload like this when the active OpenTelemetry span at the start of `charge` is named `payments.charge`.
 
@@ -160,10 +239,10 @@ Verification checks one event for the target, revision, duration and argument ke
 
 ## Boundaries
 
-- The loader rewrites only the selected ESM files in memory. It resolves symlinks at installation. Register targets before import, including after closing an earlier installation. Modules already loaded stay cached. It supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
+- The loader rewrites only the selected ESM files in memory. It resolves symlinks at installation. Register targets before import, including after closing an earlier installation. Modules already loaded stay cached. The plain OpenTelemetry entry point supports named function declarations with simple named parameters, including async functions. It skips generators, arrow functions, methods, function bodies with directives or direct nested function declarations, and missing parameters. It does not remap stack columns.
 - The loader skips modules that reference `eval` because those calls can observe injected bindings. A TypeScript `this` declaration is never eligible for capture.
 - Timing starts after parameter initialization and ends on body exit, including throws and time spent in explicit `await` expressions. A returned promise that the function does not await may finish later. The probe leaves promise identity and return semantics alone.
-- Only a recording OpenTelemetry span active at entry can receive an event. Sampling, span limits, early span completion and downstream filtering still apply. The prototype does not install an exporter or integrate with the Effect SDK's own tracer.
+- The plain OpenTelemetry entry point requires a recording span active at function entry. Sampling, span limits, early span completion and downstream filtering still apply. Use the dedicated `/effect` entry point for the Effect SDK's fiber-local tracer.
 - One active target per installation, one parameter per revision, up to 100 admissions per revision per process and at most ten minutes. Only booleans, finite numbers and strings of up to 128 UTF-16 code units are captured. A short string can still be sensitive. Only allow fields safe to export.
 - The SDK filters common credential and personal data names such as `accessToken`, `api_key`, `password` and `customerEmail` from instrumentation and discovery. It skips a target if no parameters remain. This check cannot detect sensitive values under other names. Review each parameter before enabling it.
 - Keep process clocks synchronized with the API. The SDK stops at the reported expiry or ten minutes after accepting the revision, whichever comes first. Polling the same revision cannot extend it.

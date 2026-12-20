@@ -38,6 +38,77 @@ The server layer always exports. There is no disable switch. A missing ingest ke
 
 A keyless app cannot send to Maple Cloud ingest: every request is rejected with `401`, and the SDK logs a one-time warning. For local development that exports nothing without a key, point `MAPLE_ENDPOINT` at a sink you control, or import `MapleFlush` from `@maple-dev/effect-sdk/server` and call `MapleFlush.make(...)` (which buffers in memory and exports nothing when no key is set). See [Configuration reference](/docs/sdks/effect#configuration-reference) for every option.
 
+## Dynamic probes for Effect
+
+The private pilot can capture one approved argument from a named `Effect.fn` on Bun 1.4.5 or Node.js 24 with Effect 4.2.1. You choose the modules and the capture policy once. Later, an operator can request a brief sample through MCP or approve a suggestion in an investigation. The event goes on the function's existing Effect span.
+
+For example, suppose a slow checkout has a `Pricing.quote` span. You want to check whether the slow requests use the same plan. Leave the business function unchanged.
+
+```ts
+// pricing.ts
+import { Effect } from "effect"
+
+export const quote = Effect.fn("Pricing.quote")(function* (plan: string, orderId: string) {
+	return yield* lookupPrice(plan, orderId)
+})
+```
+
+Install the private tarball supplied by Maple alongside `@maple-dev/effect-sdk` and `effect`. Start in staging with synthetic requests. The following preload discovers named functions in the selected file. It allows only the `plan` parameter on pricing operations and drops any value outside the two known plans.
+
+```ts
+// register.ts
+import { installEffectProbes } from "@maple-dev/probes/effect"
+
+export const probes = installEffectProbes({
+	modules: [new URL("./pricing.ts", import.meta.url)],
+	allow: ({ spanName, parameter }) => spanName.startsWith("Pricing.") && parameter === "plan",
+	allowValue: ({ value }) => value === "free" || value === "pro",
+})
+```
+
+Merge the polling layer into your long-running application once. Use a separate server-side API key with `probes:read` and `probe_reports~checkout~staging:write`. Keep your ingest key in `MAPLE_INGEST_KEY`. The two layers must use the same service and environment.
+
+```ts
+// server.ts
+import { Maple } from "@maple-dev/effect-sdk/server"
+import { Effect, Layer } from "effect"
+import { probes } from "./register.ts"
+import { server } from "./app.ts"
+
+const service = "checkout"
+const environment = "staging"
+const telemetry = Layer.merge(
+	Maple.layer({ serviceName: service, environment }),
+	probes.layer({
+		service,
+		environment,
+		apiUrl: process.env.MAPLE_API_URL ?? "",
+		apiKey: process.env.MAPLE_PROBE_SDK_KEY ?? "",
+		reportTargets: true,
+	}),
+)
+
+await Effect.runPromise(server.pipe(Effect.provide(telemetry)))
+```
+
+Set `MAPLE_API_URL` to your regional Maple API origin and preload the registration before any application imports.
+
+```sh
+bun --preload ./register.ts ./server.ts
+# or
+node --import ./register.ts ./server.ts
+```
+
+In an authorized [MCP client](/docs/reference/mcp#dynamic-probes), try this request.
+
+> List probe targets for checkout in staging. If Pricing.quote is bound and no capture is running, ask me before capturing plan for 60 seconds with a maximum of five events per process. Verify delivery, inspect the stored span, and stop that revision even if verification fails.
+
+Run a few synthetic checkouts after approval. Look for `maple.probe.arg.plan` on a `maple.probe` event. A matching plan is evidence about the sampled calls. It cannot establish why a checkout was slow.
+
+The pilot scans unbundled ESM files for unique literal operation names and simple named parameters. It skips destructuring, defaults, dynamic names and modules that reference `eval`. Review the selected files before adding new operations. The same policy applies to future matching functions. Only enable values that are safe to store in traces and share with the model.
+
+A saved Effect checks for an active probe each time it runs. The SDK follows the fiber through asynchronous work, failure and interruption. Sampling still applies. Closing the application scope stops polling and disarms the probes. Existing telemetry stays subject to your normal retention policy.
+
 ## Environment variables
 
 The server layer reads these variables when the matching config option is not set:

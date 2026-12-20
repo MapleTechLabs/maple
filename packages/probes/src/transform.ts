@@ -9,11 +9,9 @@ export interface Site {
 
 // Only local policy and parsed identifiers participate in source generation.
 // The control channel cannot supply code, paths or even property lookups.
-export function instrument(filename: string, source: string, sites: readonly Site[]) {
+export function parseModule(filename: string, source: string) {
 	const parsed = parseSync(filename, source, { sourceType: "module" })
 	if (parsed.errors.length > 0) return
-	const output = new MagicString(source)
-	const bound: number[] = []
 	const identifiers = new Set<string>()
 	new Visitor({
 		Identifier(node) {
@@ -27,6 +25,15 @@ export function instrument(filename: string, source: string, sites: readonly Sit
 		if (match.length >= prefix.length) prefix = match + "_"
 	}
 	while (identifiers.has(prefix + "Hooks") || identifiers.has(prefix + "End")) prefix += "_"
+	return { program: parsed.program, prefix }
+}
+
+export function instrument(filename: string, source: string, sites: readonly Site[]) {
+	const parsed = parseModule(filename, source)
+	if (!parsed) return
+	const { prefix } = parsed
+	const output = new MagicString(source)
+	const bound: number[] = []
 	for (const item of parsed.program.body) {
 		const fn =
 			item.type === "ExportNamedDeclaration" || item.type === "ExportDefaultDeclaration"
