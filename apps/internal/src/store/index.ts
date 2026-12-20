@@ -19,7 +19,7 @@ import { StoreError, d1Batch, decodeRows, rowsAt, statement } from "./d1.ts"
 import { dayToMs, fullWeekStarts } from "./days.ts"
 
 export { StoreError } from "./d1.ts"
-export { rebuildSummary, RETENTION_DAYS } from "./summary.ts"
+export { rebuildSummary } from "./summary.ts"
 
 /** Hidden key: orgs that sent any data, the denominator for tiers. Not a catalog feature. */
 export const ANY_DATA = "_any_data"

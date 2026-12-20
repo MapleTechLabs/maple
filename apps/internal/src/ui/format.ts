@@ -69,13 +69,4 @@ export const TIERS: ReadonlyArray<TierMeta> = [
 	{ tier: "cut", label: "Cut candidates", rule: "3 orgs or fewer" },
 ]
 
-export const tierLabel = (tier: Tier): string =>
-	Option.getOrElse(
-		Option.map(
-			Arr.findFirst(TIERS, (meta) => meta.tier === tier),
-			(meta) => meta.label,
-		),
-		() => tier,
-	)
-
 export const windowLabel = (window: WindowDays): string => `${window}d`
