@@ -216,7 +216,8 @@ const attachPanZoom = (
 	// A layout can change during a gesture without remounting the zoom controller.
 	const layoutOf = () =>
 		renderer.querySelector(".react-flow__nodes")?.getAttribute(DRAG_LAYOUT_ATTRIBUTE) ?? undefined
-	const gesture = { layout: layoutOf(), pointerLayout: layoutOf() }
+	const gesture = { layout: layoutOf(), pointerLayout: layoutOf(), pointerActive: false }
+	let deferredFit: (() => void) | undefined
 	const origin = () => (gesture.layout === undefined ? {} : { layout: gesture.layout })
 	const panZoom = system.XYPanZoom({
 		domNode: renderer,
@@ -225,13 +226,20 @@ const attachPanZoom = (
 		translateExtent: extentOf(limits.gestures),
 		viewport: readViewport(renderer) ?? { x: 0, y: 0, zoom: 1 },
 		onDraggingChange: () => {},
+		// syncViewport also emits a synthetic start and a delayed end. Neither owns a gesture.
 		onPanZoomStart: (event) => {
-			gesture.layout =
-				event?.type === "mousemove" || event?.type === "touchmove"
-					? gesture.pointerLayout
-					: layoutOf()
+			if (event && "sync" in event && event.sync === true) return
+			gesture.pointerActive = event?.type === "mousemove" || event?.type === "touchmove"
+			gesture.layout = gesture.pointerActive ? gesture.pointerLayout : layoutOf()
 		},
-		onPanZoomEnd: () => emit(Message.EndedViewportMove(origin())),
+		onPanZoomEnd: (event) => {
+			if (event && "sync" in event && event.sync === true) return
+			emit(Message.EndedViewportMove(origin()))
+			gesture.pointerActive = false
+			const fit = deferredFit
+			deferredFit = undefined
+			fit?.()
+		},
 	})
 	const updateGestures = (gestures: FlowGestures) =>
 		panZoom.update({
@@ -290,12 +298,21 @@ const attachPanZoom = (
 		)
 			return
 		started.seq = seq
-		gesture.layout = layoutOf()
-		sync()
-		void panZoom.setViewport({ x, y, zoom }, { duration })
+		// D3 shares a controller between pointer pans and fits. Starting a new layout's
+		// fit now would attribute the old pointer's remaining moves to that layout.
+		const layout = layoutOf()
+		const fit = () => {
+			if (layout !== layoutOf()) return
+			gesture.layout = layout
+			sync()
+			void panZoom.setViewport({ x, y, zoom }, { duration })
+		}
+		if (gesture.pointerActive && gesture.layout !== layout) deferredFit = fit
+		else fit()
 	})
 	animations.observe(renderer, { attributes: true, subtree: true, attributeFilter: [ANIMATION_ATTRIBUTE] })
 	return () => {
+		deferredFit = undefined
 		animations.disconnect()
 		limitChanges.disconnect()
 		Arr.forEach(gestureEvents, (type) => renderer.removeEventListener(type, sync, { capture: true }))

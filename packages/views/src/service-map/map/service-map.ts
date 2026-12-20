@@ -290,10 +290,8 @@ const withSelection = (model: Model, selectedId: Option.Option<string>): Model =
 	return { ...model, selectedId, split: { ...model.split, layout } }
 }
 
-/** A delayed save belongs to the layout on which the move ended. Flush it before
- * switching signatures so the next layout can restore its own camera independently. */
-const flushCamera = (model: Model): Model => {
-	const viewport = model.pendingViewport
+/** Store a camera against the layout that owns it before switching signatures. */
+const flushCamera = (model: Model, viewport = model.pendingViewport): Model => {
 	if (viewport === null) return model
 	return {
 		...model,
@@ -309,7 +307,8 @@ const flushCamera = (model: Model): Model => {
  */
 const applyGraph = (current: Model, graph: EffectiveGraph, keepCamera: boolean): Return => {
 	if (graph.signature === current.graph.signature) return { model: withPositions({ ...current, graph }) }
-	const model = flushCamera(current)
+	// A wiring change can interrupt a pan before move-end has queued its write.
+	const model = flushCamera(current, keepCamera ? current.canvas.viewport : current.pendingViewport)
 	// An overlay can change the layout while the user is looking at the same trace graph.
 	// Carry the live camera into that layout and suppress its automatic fit.
 	const snapshots = keepCamera

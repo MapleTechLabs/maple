@@ -439,6 +439,13 @@ it("ignores late pan events after a wiring handoff", () => {
 	expect(ended.canvas.viewport).toEqual(viewport)
 	expect(ended.pendingViewport).toBeNull()
 	expect(ended.cameraWrite).toBe(failed.cameraWrite)
+	// Reopen independently so the incoming layout cannot carry the camera back.
+	const reopened = ServiceMap.init(wired, {
+		minTrafficPct: 0,
+		focus: Option.none(),
+		snapshots: ended.snapshots,
+	})
+	expect(reopened.model.canvas.viewport).toEqual(viewport)
 })
 
 it("qualifies unmatched calls when more deployment snapshots exist", () => {
