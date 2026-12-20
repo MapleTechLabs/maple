@@ -80,7 +80,7 @@ const makeLayer = (
 	// one healthy, one with a sabotaged client — and observe the same rows.
 	databaseLive: Layer.Layer<Database> = freshDb().layer,
 ) => {
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const actorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const workflowLive = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
 		Layer.provide(AuditLogService.layerMemory),

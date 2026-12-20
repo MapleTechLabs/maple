@@ -177,7 +177,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 					),
 					Layer.mock(LinearOAuthService)({ getStatus: () => Effect.succeed({ connected: false }) }),
 					Env.layer.pipe(
-						Layer.provide(
+						Layer.provideMerge(
 							ConfigProvider.layer(
 								ConfigProvider.fromUnknown({
 									TINYBIRD_HOST: "https://api.tinybird.co",

@@ -24,6 +24,7 @@ import {
 } from "@maple/backend-integrations/GcpConnectorService"
 import { GooglePushTokens, PushTokenRejected } from "@maple/backend-integrations/gcp/security-push"
 import { CloudSecurityStore } from "./CloudSecurityStore"
+import { IntegrationSecurityLifecycleLive } from "./IntegrationSecurityLifecycleLive"
 import { GcpSecurityEventsService } from "./GcpSecurityEventsService"
 import { GcpSecurityFindingsService, sccFeedDue } from "./GcpSecurityFindingsService"
 import { readSccFinding, sccTitle } from "./scc-findings"
@@ -164,11 +165,12 @@ const world = (testDb: TestDb, fetch: typeof globalThis.fetch) =>
 		Layer.effect(GcpSecurityEventsService, GcpSecurityEventsService.make),
 	).pipe(
 		Layer.provideMerge(CloudSecurityStore.layer),
+		Layer.provideMerge(IntegrationSecurityLifecycleLive),
 		Layer.provideMerge(Layer.mergeAll(fakeTokens, FetchHttpClient.layer)),
 		Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
 		Layer.provideMerge(testDb.layer),
 		Layer.provideMerge(EnvTestLive),
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					PORT: "3472",

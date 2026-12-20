@@ -83,7 +83,7 @@ const authorizationStub = Layer.succeed(
 
 const makeHarness = (verifiedEmail: string | null) => {
 	const db = createTestDb(createdDbs)
-	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provide(testConfig())))
+	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig())))
 	const deps = Layer.mergeAll(
 		Layer.succeed(EmailService, { isConfigured: false, send: () => Effect.void }),
 		Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub()),

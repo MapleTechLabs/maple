@@ -92,7 +92,7 @@ const makeHarness = () => {
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig())), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig())), testDb.layer)))
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(MapleApiV2.groups.mcpConnections, MapleApiV2.groups.auditLog),
 	).pipe(

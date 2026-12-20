@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect"
+import { Context, Effect, Option } from "effect"
 import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "./cost-budget-port"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
@@ -26,7 +26,10 @@ const make = Effect.gen(function* () {
 	const uptimeAlerts = yield* UptimeAlertSource
 	const sloAlerts = yield* SloAlertSource
 	const auditTrail = yield* AuditTrailService
-	const costBudgets = yield* CostBudgetSource
+	const costBudgetsOption = yield* Effect.serviceOption(CostBudgetSource)
+	const costBudgets = Option.getOrElse(costBudgetsOption, () => ({
+		progress: () => Effect.succeed([]),
+	}))
 	const anomalyAlerts = yield* AnomalyAlertSource
 	const orgChSettings = yield* OrgClickHouseRuntimeConfig
 	// Starts the investigation for issues created from freshly opened incidents.

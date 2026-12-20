@@ -5,7 +5,7 @@ import { Env } from "./Env"
 const buildEnv = (overrides: Record<string, string>) =>
 	Layer.build(
 		Env.layer.pipe(
-			Layer.provide(
+			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						TINYBIRD_HOST: "https://api.tinybird.co",

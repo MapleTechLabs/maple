@@ -41,7 +41,7 @@ const testConfig = () =>
 
 const makeHarness = () => {
 	const db = freshDb()
-	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provide(testConfig())))
+	const base = Layer.mergeAll(db.layer, EnvTestLive.pipe(Layer.provideMerge(testConfig())))
 	const service = CloudflareOAuthService.layer.pipe(Layer.provideMerge(base))
 	const routes = Layer.mergeAll(IntegrationsCallbackRouter, ChatCallbackRouter).pipe(
 		Layer.provideMerge(base),

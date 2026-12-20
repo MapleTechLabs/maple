@@ -836,7 +836,7 @@
 					{
 						"paths": [
 							{
-								"name": "@maple/backend/services/alerts/AlertsService",
+								"name": "@maple/backend-alerting/AlertsService",
 								"message": "Read handlers go through AlertReadModelsService / AlertDestinationsService. AlertsService pulls in the whole evaluation and dispatch graph."
 							}
 						]
@@ -1005,7 +1005,7 @@
 					{
 						"paths": [
 							{
-								"name": "@maple/backend/services/alerts/AlertsService",
+								"name": "@maple/backend-alerting/AlertsService",
 								"message": "Read handlers go through AlertReadModelsService / AlertDestinationsService. AlertsService pulls in the whole evaluation and dispatch graph."
 							}
 						],

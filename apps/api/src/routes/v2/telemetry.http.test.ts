@@ -391,7 +391,7 @@ const makeHarness = (
 	replayBucket?: ObjectStore,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

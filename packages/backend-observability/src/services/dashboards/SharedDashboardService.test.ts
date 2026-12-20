@@ -88,7 +88,7 @@ const makeRuntime = (
 		}
 	}
 	const envLive = Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					...baseConfig,

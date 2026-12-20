@@ -22,7 +22,7 @@ const conversions = Layer.mock(AdConversionsService)({
 })
 
 const envLayer = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				TINYBIRD_HOST: "https://api.tinybird.co",

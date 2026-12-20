@@ -194,7 +194,7 @@ const makeHarness = (
 	regions?: Layer.Layer<OrganizationRegionService>,
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const base = Layer.mergeAll(envLive, testDb.layer, edgeCacheStub, AuditLogService.layerMemory)
 	const devices = DeviceCredentialsService.layer.pipe(
 		trustAnchor === undefined

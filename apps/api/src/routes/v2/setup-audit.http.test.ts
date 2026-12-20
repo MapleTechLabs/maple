@@ -99,7 +99,7 @@ const unavailableWarehouse: WarehouseQueryServiceApi = {
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouse)
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,

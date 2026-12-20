@@ -131,7 +131,7 @@ const planetscaleServiceLayer = (fakes: PlanetScaleFakes) =>
 const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

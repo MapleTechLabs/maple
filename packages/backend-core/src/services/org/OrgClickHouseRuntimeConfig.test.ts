@@ -74,7 +74,7 @@ describe("OrgClickHouseRuntimeConfig", () => {
 		backend: EdgeCacheBackend,
 		extraConfig: Record<string, string> = {},
 	): Layer.Layer<OrgClickHouseRuntimeConfig, unknown> => {
-		const envLive = Env.layer.pipe(Layer.provide(makeConfig(extraConfig)))
+		const envLive = Env.layer.pipe(Layer.provideMerge(makeConfig(extraConfig)))
 		const edgeCacheLive = Layer.succeed(EdgeCacheService)(makeEdgeCacheService(backend))
 		return OrgClickHouseRuntimeConfig.layer.pipe(
 			Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
@@ -191,7 +191,7 @@ describe("OrgClickHouseRuntimeConfig", () => {
 		const { backend, invalidatedKeys } = makeTrackingCache()
 		const orgId = asOrgId("org_runtime_admin_invalidation")
 		const userId = asUserId("user_admin")
-		const envLive = Env.layer.pipe(Layer.provide(makeConfig()))
+		const envLive = Env.layer.pipe(Layer.provideMerge(makeConfig()))
 		const edgeCacheLive = Layer.succeed(EdgeCacheService)(makeEdgeCacheService(backend))
 		const layer = Layer.mergeAll(
 			OrgClickHouseRuntimeConfig.layer,

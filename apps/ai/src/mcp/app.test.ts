@@ -105,7 +105,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -160,7 +160,7 @@ describe("MCP HTTP authorization", () => {
 			const db = freshDb()
 			const base = Layer.mergeAll(
 				db.layer,
-				Env.layer.pipe(Layer.provide(testConfig())),
+				Env.layer.pipe(Layer.provideMerge(testConfig())),
 				EdgeCacheServiceLive,
 			)
 			const services = Layer.mergeAll(
@@ -230,7 +230,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		let executedOrgId: string | undefined
@@ -354,7 +354,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -440,7 +440,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -565,7 +565,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const limitedKeys: string[] = []
@@ -642,7 +642,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -701,7 +701,7 @@ describe("MCP HTTP authorization", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -822,7 +822,7 @@ describe("MCP tools/list per credential", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -956,7 +956,7 @@ describe("MCP retired tool names", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1035,7 +1035,7 @@ describe("MCP data sources per org", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1136,7 +1136,7 @@ describe("MCP tool call deadline", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1237,7 +1237,7 @@ describe("MCP server spans", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		const services = Layer.mergeAll(
@@ -1385,7 +1385,7 @@ describe("MCP server spans", () => {
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
+			Env.layer.pipe(Layer.provideMerge(testConfig())),
 			EdgeCacheServiceLive,
 		)
 		let seenTenantNamespaces: ReadonlyArray<string> | undefined

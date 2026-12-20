@@ -22,7 +22,10 @@ import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effe
 import { run } from "./pr-review-local"
 
 const CORPUS_DIR = fileURLToPath(
-	new URL("../../../packages/backend/src/services/pr-review/__fixtures__/review-signal/", import.meta.url),
+	new URL(
+		"../../../packages/backend-pr-review/src/services/pr-review/__fixtures__/review-signal/",
+		import.meta.url,
+	),
 )
 const encodeCase = Schema.encodeSync(Schema.fromJsonString(ReviewSignalCase))
 

@@ -54,7 +54,7 @@ const ingestKeysStub = Layer.succeed(OrgIngestKeysService, {
 const makeHarness = () => {
 	const testDb = freshDb()
 	const envLive = EnvTestLive.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					PORT: "3472",

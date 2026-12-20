@@ -61,7 +61,7 @@ const testConfig = (metricsAvailable: boolean) =>
 const makeHarness = (options: { readonly metricsAvailable: boolean } = { metricsAvailable: true }) => {
 	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.metricsAvailable)))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig(options.metricsAvailable)))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

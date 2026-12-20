@@ -62,7 +62,7 @@ describe("ApnsClient.dispatch", () => {
 			Layer.provide(Layer.succeed(ApnsPrivateKey, Option.some(Redacted.make(PRIVATE_KEY_PEM)))),
 			Layer.provide(
 				Env.layer.pipe(
-					Layer.provide(
+					Layer.provideMerge(
 						ConfigProvider.layer(
 							ConfigProvider.fromUnknown({
 								TINYBIRD_HOST: "https://api.tinybird.co",

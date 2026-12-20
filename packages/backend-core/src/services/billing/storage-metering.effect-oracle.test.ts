@@ -304,8 +304,8 @@ Oracle.testLayer(
 			"storage-metering.ts module JSDoc (each completed day billed once per org and signal, a refused day billed again under its own idempotency key, a 409 counted as accepted); autumn-tracker.ts (Idempotency-Key on every track call; trackFeatureUsageOrFail fails unless the provider accepted); storage-metering.ts keptOn (a row counts on days day..day+retention-1).",
 		limits: "No billing-org links; every owed day inside the 7-day backfill; ledger fixed before the first tick; no provider timeouts.",
 		owns: [
-			"packages/backend/src/services/billing/storage-metering.ts#meterStorage",
-			"packages/backend/src/services/billing/autumn-tracker.ts#trackFeatureUsageOrFail",
+			"packages/backend-core/src/services/billing/storage-metering.ts#meterStorage",
+			"packages/backend-core/src/services/billing/autumn-tracker.ts#trackFeatureUsageOrFail",
 		],
 		histories: {
 			arbitrary,

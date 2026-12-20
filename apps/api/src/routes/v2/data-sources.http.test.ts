@@ -129,7 +129,7 @@ const makeHarness = (
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig)), testDb.layer)))
 
 	// Only ClickHouse is served, so Clerk sources take the path a driver-less deploy has.
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.dataSources)).pipe(

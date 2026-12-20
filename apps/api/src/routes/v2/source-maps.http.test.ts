@@ -42,7 +42,7 @@ const makeHarness = () => {
 	const servicesLive = Layer.mergeAll(ApiKeysService.layer, AuthService.layer, SourceMapService.layer).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
-				Env.layer.pipe(Layer.provide(testConfig)),
+				Env.layer.pipe(Layer.provideMerge(testConfig)),
 				freshDb().layer,
 				sourceMapBucketLayer(inMemoryObjectStore(objects)),
 			),

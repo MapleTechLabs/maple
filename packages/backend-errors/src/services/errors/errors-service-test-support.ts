@@ -185,7 +185,7 @@ export const makeErrorsLayer = (
 	pullRequest?: () => PullRequestSummary,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const databaseLive = testDb.layer
 	const errorActorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const errorIssueWorkflowLive = Layer.effect(
@@ -274,7 +274,7 @@ export const makeTickLayerOver = (
 		readonly readProvider?: string
 	} = {},
 ) => {
-	const envLive = Env.layer.pipe(Layer.provide(testConfig(extras.readProvider)))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig(extras.readProvider)))
 	const databaseLive = testDb.layer
 	const errorActorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const errorIssueWorkflowLive = Layer.effect(

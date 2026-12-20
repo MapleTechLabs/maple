@@ -64,7 +64,9 @@ const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEAT
 		ApiKeysService.layer,
 		AuthService.layer,
 		DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.fixed(flags))),
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), freshDb().layer)))
+	).pipe(
+		Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig)), freshDb().layer)),
+	)
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.deployments)).pipe(
 		Layer.provide(HttpV2DeploymentsLive),
 		Layer.provide(V2TransportErrorBoundaryLive),

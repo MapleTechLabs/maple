@@ -67,7 +67,7 @@ const clerkOrganization = (publicMetadata: Record<string, unknown>) =>
 	)
 
 const clerkEnv = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				TINYBIRD_HOST: "https://api.tinybird.co",

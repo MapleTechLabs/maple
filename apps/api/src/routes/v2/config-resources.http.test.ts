@@ -111,7 +111,7 @@ const planetScaleStubs = Layer.mergeAll(
 const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: ScrapeTargetId) => void }) => {
 	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
 	const scrapeTargetsLive = ScrapeTargetsService.layer
 	const scrapeTargetRuntimeLive = Layer.effect(

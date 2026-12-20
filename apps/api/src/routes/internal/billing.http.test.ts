@@ -89,7 +89,7 @@ const lapsedPlanResponse = {
 const autumnClientLayer = AutumnClient.layer.pipe(
 	Layer.provide(
 		Env.layer.pipe(
-			Layer.provide(
+			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						TINYBIRD_HOST: "https://api.tinybird.co",
@@ -673,7 +673,7 @@ describe("billing writes over HTTP", () => {
 		})
 
 	const billingEnvLayer = Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					TINYBIRD_HOST: "https://api.tinybird.co",

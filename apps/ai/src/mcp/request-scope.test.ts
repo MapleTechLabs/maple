@@ -82,7 +82,7 @@ const isolate = async () => {
 		}).pipe(
 			Effect.provide(
 				Layer.mergeAll(ApiKeysService.layer, DashboardPersistenceService.layer).pipe(
-					Layer.provide(Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provide(testConfig)))),
+					Layer.provide(Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig)))),
 				),
 			),
 		),
@@ -93,7 +93,7 @@ const isolate = async () => {
 			MapleDbConnection,
 			Option.some({ connectionString: "postgres://unused.invalid/maple", attributes: {} }),
 		),
-		Env.layer.pipe(Layer.provide(testConfig)),
+		Env.layer.pipe(Layer.provideMerge(testConfig)),
 		SandboxFetcher.none,
 	)
 	const routes = McpLive.pipe(

@@ -399,8 +399,8 @@ Oracle.testLayer(
 			"apps/landing docs: alerting/rule-evaluation.md (Windows and checks, Skipped checks and no data, Minimum samples, Check interval) and alerting/incidents.md (Lifecycle, Flapping); AlertComparator JSDoc for the range comparators.",
 		limits: "One ungrouped error-rate rule, 5-minute window checked each minute, one warning tier, no Out of the last, renotify a day, one row per check.",
 		owns: [
-			"packages/backend/src/services/alerts/alert-rule-evaluator.ts#evaluateRule",
-			"packages/backend/src/services/alerts/alert-evaluation-processor.ts",
+			"packages/backend-alerting/src/services/alerts/alert-rule-evaluator.ts#evaluateRule",
+			"packages/backend-alerting/src/services/alerts/alert-evaluation-processor.ts",
 		],
 		histories: {
 			arbitrary,

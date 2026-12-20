@@ -8,7 +8,7 @@ import { DiscoveryRouter, NotFoundRouter } from "./discovery.http"
 const API_ORIGIN = "https://api.maple.test"
 
 const envLive = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				TINYBIRD_HOST: "https://api.tinybird.co",

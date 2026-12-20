@@ -43,7 +43,7 @@ const binding = (allowed: number) => {
 }
 
 const envLayer = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				MAPLE_ENVIRONMENT: "test",

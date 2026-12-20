@@ -165,7 +165,7 @@ const makeTickLayer = (database: string) => {
 	const testDb = createTestDb(createdDbs)
 	const databaseLive = testDb.layer
 	const envLive = Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					PORT: "3472",

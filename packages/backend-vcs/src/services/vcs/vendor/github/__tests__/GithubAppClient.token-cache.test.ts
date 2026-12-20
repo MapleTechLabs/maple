@@ -16,7 +16,7 @@ const privateKey = generateKeyPairSync("rsa", {
 }).privateKey
 
 const env = EnvTestLive.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				PORT: "3482",

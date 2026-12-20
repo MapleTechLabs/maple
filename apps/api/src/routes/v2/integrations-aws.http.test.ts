@@ -81,7 +81,7 @@ const makeHarness = (
 	const testDb = freshDb()
 	const warehouse = makeWarehouse(options.warehouseRows ?? [])
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.awsAvailable)))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig(options.awsAvailable)))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

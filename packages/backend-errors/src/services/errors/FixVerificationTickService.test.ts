@@ -147,7 +147,7 @@ const makeTickLayer = (
 		Layer.provide(
 			Layer.mergeAll(
 				databaseLive,
-				Env.layer.pipe(Layer.provide(testConfig())),
+				Env.layer.pipe(Layer.provideMerge(testConfig())),
 				actorsLive,
 				workflowLive,
 				PullRequestLookup.none,

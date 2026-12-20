@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import {
+	ConfigProvider,
 	DateTime,
 	Context,
 	Effect,
@@ -436,10 +437,17 @@ const layer = (seen: Seen) =>
 			? []
 			: [
 					Layer.succeed(Env, {
-						LINEAR_OAUTH_CLIENT_ID: seen.env.LINEAR_OAUTH_CLIENT_ID ?? Option.none(),
 						CHAT_CONNECTOR_OUTBOUND_CONFIG:
 							seen.env.CHAT_CONNECTOR_OUTBOUND_CONFIG ?? new Map<string, string>(),
 					} as never),
+					ConfigProvider.layer(
+						ConfigProvider.fromUnknown(
+							Option.match(seen.env.LINEAR_OAUTH_CLIENT_ID ?? Option.none(), {
+								onNone: () => ({}),
+								onSome: (id) => ({ LINEAR_OAUTH_CLIENT_ID: id }),
+							}),
+						),
+					),
 				]),
 		...(seen.linearSecret === undefined
 			? []

@@ -18,7 +18,7 @@ const nonMemberSession = async () => ({
 
 const envWith = (extra: Record<string, string>) =>
 	Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					TINYBIRD_HOST: "https://api.tinybird.co",

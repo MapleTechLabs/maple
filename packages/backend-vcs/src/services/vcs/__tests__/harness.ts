@@ -75,7 +75,8 @@ const baseConfigValues = {
 const testConfig = (extra?: Record<string, unknown>) =>
 	ConfigProvider.layer(ConfigProvider.fromUnknown({ ...baseConfigValues, ...extra }))
 
-export const testEnv = (extra?: Record<string, unknown>) => EnvTestLive.pipe(Layer.provide(testConfig(extra)))
+export const testEnv = (extra?: Record<string, unknown>) =>
+	EnvTestLive.pipe(Layer.provideMerge(testConfig(extra)))
 
 export const testRepoLayer = (testDb: TestDb, extra?: Record<string, unknown>) =>
 	VcsRepository.layer.pipe(Layer.provide(testDb.layer), Layer.provide(testEnv(extra)))

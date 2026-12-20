@@ -20,7 +20,7 @@ const handlerFor = (config: Record<string, string>) =>
 	HttpRouter.toWebHandler(
 		AwsOidcRouter.pipe(
 			Layer.provide(
-				Env.layer.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config)))),
+				Env.layer.pipe(Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(config)))),
 			),
 		),
 		{ disableLogger: true },

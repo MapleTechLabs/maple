@@ -31,7 +31,7 @@ const testConfig = () =>
 
 const makeHarness = () => {
 	const db = freshDb()
-	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provide(testConfig())))
+	const base = Layer.mergeAll(db.layer, Env.layer.pipe(Layer.provideMerge(testConfig())))
 	// `provideMerge`, so the router can read the same `Env` the service was built
 	// with — its canonical origin now comes from configuration.
 	const service = McpOAuthService.layer.pipe(Layer.provideMerge(base))

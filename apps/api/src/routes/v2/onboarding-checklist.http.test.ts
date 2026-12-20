@@ -68,7 +68,7 @@ const report = (status: OnboardingChecklistEvaluation["status"]): OnboardingChec
 
 const makeHarness = (status: OnboardingChecklistEvaluation["status"]) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub({}))
 	const claims: Array<string> = []
 

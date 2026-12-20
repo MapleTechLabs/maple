@@ -67,7 +67,7 @@ const makeHarness = (
 	// One instance shared by the router and the test, so a test can read what a request recorded.
 	const audit = makeMemoryAuditLog()
 	const auditLive = Layer.succeed(AuditLogService, audit)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const apiKeysLayer =
 		options.decorateApiKeys === undefined
 			? ApiKeysService.layer

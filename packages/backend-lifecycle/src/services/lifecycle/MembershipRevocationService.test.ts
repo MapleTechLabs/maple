@@ -1410,7 +1410,7 @@ describe("MembershipRevocationService", () => {
 				Layer.mergeAll(
 					db.layer,
 					Env.layer.pipe(
-						Layer.provide(
+						Layer.provideMerge(
 							ConfigProvider.layer(
 								ConfigProvider.fromUnknown({
 									TINYBIRD_HOST: "https://api.tinybird.co",

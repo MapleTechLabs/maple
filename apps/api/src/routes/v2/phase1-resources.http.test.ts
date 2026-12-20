@@ -446,7 +446,7 @@ const makeHarness = (
 	organization: { readonly smartAlertsShadow?: boolean } = {},
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 
 	// Functional stubs for the groups under test — provided first so they win
 	// over the inert stubs in Phase1ResourceStubsLayer.

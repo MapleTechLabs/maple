@@ -25,7 +25,7 @@ interface Captured {
 /** Everything `Env` needs to build, plus the billing keys under test. */
 const testEnv = (autumn: Record<string, string>) =>
 	Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					TINYBIRD_HOST: "https://api.tinybird.co",

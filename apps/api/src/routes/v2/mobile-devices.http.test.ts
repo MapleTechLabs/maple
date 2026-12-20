@@ -102,7 +102,7 @@ interface TestPages {
 
 const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

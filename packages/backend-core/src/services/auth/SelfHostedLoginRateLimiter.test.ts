@@ -15,7 +15,7 @@ import {
 } from "./SelfHostedLoginRateLimiter"
 
 const envLayer = Env.layer.pipe(
-	Layer.provide(
+	Layer.provideMerge(
 		ConfigProvider.layer(
 			ConfigProvider.fromUnknown({
 				TINYBIRD_HOST: "https://api.tinybird.co",

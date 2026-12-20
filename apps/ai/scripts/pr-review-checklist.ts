@@ -39,7 +39,7 @@ import { fetchPullRequest, nameAtBase, run } from "./pr-review-local"
 
 const CORPUS_DIR = fileURLToPath(
 	new URL(
-		"../../../packages/backend/src/services/pr-review/__fixtures__/merge-checklist/",
+		"../../../packages/backend-pr-review/src/services/pr-review/__fixtures__/merge-checklist/",
 		import.meta.url,
 	),
 )

@@ -886,7 +886,7 @@ describe("resolveRuntimeConfig caching", () => {
 				Layer.provide(
 					Layer.mergeAll(
 						Env.layer.pipe(
-							Layer.provide(
+							Layer.provideMerge(
 								ConfigProvider.layer(
 									ConfigProvider.fromUnknown({
 										PORT: "3472",

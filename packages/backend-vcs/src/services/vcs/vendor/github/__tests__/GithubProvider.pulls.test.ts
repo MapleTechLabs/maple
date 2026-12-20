@@ -28,7 +28,7 @@ const privateKey = generateKeyPairSync("rsa", {
 
 const envWith = (extra: Record<string, string> = {}) =>
 	EnvTestLive.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					...extra,

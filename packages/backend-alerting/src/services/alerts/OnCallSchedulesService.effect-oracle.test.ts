@@ -341,7 +341,7 @@ Oracle.testLayer(
 		authority:
 			'oncall.ts onCallAt JSDoc ("the real handoffs around it"); OnCallAtResponse; OnCallSchedulesService decidingOverrides (every override holding the instant, and every newer one that cuts it, uncapped); who_is_on_call reads the next shift from endsAt.',
 		limits: "One Berlin layer of three, nobody gone; instants from T0 to 60 days after; overrides end after T0.",
-		owns: ["packages/backend/src/services/alerts/OnCallSchedulesService.ts#decidingOverrides"],
+		owns: ["packages/backend-alerting/src/services/alerts/OnCallSchedulesService.ts#decidingOverrides"],
 		histories: {
 			arbitrary,
 			runs: 12,

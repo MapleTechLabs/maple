@@ -108,7 +108,7 @@ const SharePublicLive = HttpV2SharePublicLive.pipe(
 /** `viewer` stands in for a signed-in Clerk session holding those permissions; a self-hosted one holds all. */
 const makeHarness = (viewer?: Policy.Grants) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	// Passthrough unless a test arms a failure: the real store cannot fail a read
 	// on demand, nor keep a share live once its dashboard row is gone.
 	const dashboardGetFailure = Ref.makeUnsafe(Option.none<DashboardGetFailure>())

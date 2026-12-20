@@ -166,7 +166,7 @@ const makeHarness = (role: string) => {
 		WarehouseServiceStubLayer,
 		TelemetryServiceStubsLayer,
 		EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive)),
-		Env.layer.pipe(Layer.provide(testConfig)),
+		Env.layer.pipe(Layer.provideMerge(testConfig)),
 		AuditLogService.layerMemory,
 	)
 	const routes = HttpApiBuilder.layer(IntegrationsOnlyApi).pipe(

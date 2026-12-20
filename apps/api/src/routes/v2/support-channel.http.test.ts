@@ -52,7 +52,7 @@ const makeHarness = () => {
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig())), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig())), testDb.layer)))
 
 	const supportLayer = Layer.succeed(SupportChannelService, {
 		retrieve: () => Effect.succeed(activeChannel),

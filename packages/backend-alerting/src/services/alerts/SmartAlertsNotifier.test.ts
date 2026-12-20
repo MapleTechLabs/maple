@@ -117,7 +117,7 @@ const makeHarness = () => {
 				}
 			}),
 	})
-	const base = Layer.mergeAll(freshDb().layer, Env.layer.pipe(Layer.provide(testConfig())))
+	const base = Layer.mergeAll(freshDb().layer, Env.layer.pipe(Layer.provideMerge(testConfig())))
 	const services = SmartAlertsShadowService.layer.pipe(Layer.provideMerge(base))
 	const layer = Layer.effect(SmartAlertsNotifier, SmartAlertsNotifier.make).pipe(
 		Layer.provide(dispatcher),

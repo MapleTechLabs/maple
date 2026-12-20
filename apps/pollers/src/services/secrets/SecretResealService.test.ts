@@ -36,7 +36,7 @@ const layer = (testDb: TestDb, primary: number, decryptOnly: ReadonlyArray<numbe
 		Layer.provide(testDb.layer),
 		Layer.provide(
 			Env.layer.pipe(
-				Layer.provide(
+				Layer.provideMerge(
 					ConfigProvider.layer(
 						ConfigProvider.fromUnknown({
 							PORT: "3472",

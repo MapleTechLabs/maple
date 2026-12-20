@@ -76,5 +76,5 @@ export const testEnvConfig = (overrides: Readonly<Record<string, unknown>> = {})
 /** `EnvTestLive` backed by `testEnvConfig(overrides)`. */
 export const testEnvLayer = (overrides: Readonly<Record<string, unknown>> = {}) =>
 	EnvTestLive.pipe(
-		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(testEnvConfig(overrides)))),
+		Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown(testEnvConfig(overrides)))),
 	)

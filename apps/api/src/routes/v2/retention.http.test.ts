@@ -72,7 +72,7 @@ const makeHarness = (ownWarehouse = false, selfManaged = false) => {
 		),
 	).pipe(
 		Layer.provideMerge(
-			Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig(selfManaged))), testDb.layer),
+			Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig(selfManaged))), testDb.layer),
 		),
 	)
 
