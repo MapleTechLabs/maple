@@ -276,19 +276,11 @@ const Content = (h: H, model: SettingsModel, queries: Queries, aiCardGate: AiCar
 	)
 }
 
-export const settingsView = (
-	h: H,
-	model: SettingsModel,
-	queries: Queries,
-	aiCardGate: AiCardGate | null,
-	hasDeployments: boolean,
-) =>
+export const settingsView = (h: H, model: SettingsModel, queries: Queries, aiCardGate: AiCardGate | null) =>
 	CodeReviewLayout(
 		h,
 		{
 			active: "settings",
-			search: {},
-			hasDeployments,
 			notice: aiCardGate === null ? undefined : AiCardNotice(h, aiCardGate),
 			overlay: RepoDialog(h, model, queries),
 		},

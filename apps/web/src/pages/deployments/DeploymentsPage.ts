@@ -145,7 +145,7 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 		const column = {
 			width: "wide",
 			gap: "lg",
-			...codeReviewHeader(h, "deployments", {}, h.props.context.canReadDeployments === true),
+			...codeReviewHeader("deployments"),
 		} as const
 		const loading = () =>
 			DashboardPage(h, { ...column, rails }, [Skeleton(h, { className: "h-40 w-full" })])

@@ -247,7 +247,8 @@ export const canReadSmartAlerts = (clerk: Pick<ShellClerk, "maybeOrganization" |
 
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
- * `alertFlows` rollout; self-hosted shows both. Smart Alerts follows `canReadSmartAlerts`.
+ * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
+ * shows all three. Smart Alerts follows `canReadSmartAlerts`.
  */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
@@ -263,6 +264,7 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 			security: canReadSecurity,
 			alertFlows: hasAlertFlows,
 			smartAlertsShadow: canReadSmartAlerts(clerk),
+			deployments: canReadDeployments(clerk),
 		},
 		shellAudience(clerk),
 	)

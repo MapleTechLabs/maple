@@ -276,8 +276,6 @@ export const issuesImpl: Impl = {
 			h,
 			{
 				active: "issues",
-				search,
-				hasDeployments: context.canReadDeployments === true,
 				toolbar: filters.actions,
 				filters: [
 					SearchBox(h, {
