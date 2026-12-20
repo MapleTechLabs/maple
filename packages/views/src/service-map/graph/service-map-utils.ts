@@ -935,7 +935,7 @@ function computeLayers(
  * callers memoize the (expensive) layout on this key — metric refreshes that
  * leave the shape unchanged don't trigger a re-layout.
  */
-export function topologyKey(nodes: Node[], edges: Edge[]): string {
+export function topologyKey(nodes: ReadonlyArray<Node>, edges: ReadonlyArray<Edge>): string {
 	const nodeIds = Arr.map(nodes, (n) => n.id).sort()
 	const edgePairs = Arr.map(edges, (e) => `${e.source}->${e.target}`).sort()
 	return `${nodeIds.length}:${edgePairs.length}|${Arr.join(nodeIds, ",")}|${Arr.join(edgePairs, ",")}`

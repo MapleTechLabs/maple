@@ -38,7 +38,7 @@ import {
 import { dbSummaryInput, heldOf, inputsOf, selectedDatabase, sourceKeyOf, windowsOf } from "./reads"
 import { init, searchHref, type StepContext, ServiceMapModel, update } from "./update"
 import { wiringState } from "./DeclaredBindings"
-import { withWiring } from "./wiring"
+import { sourceForView } from "./wiring"
 import { ServiceMapView } from "./View"
 
 export const ServiceMapProps = nativePageProps({ search: ServiceMapSearch })
@@ -217,20 +217,34 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 		const windows = windowsOf($.queries.windows)
 		const reads = $.queries
 		const stored = heldOf(reads.stored)
-		const rows = scopedRows(inputsOf(reads).bundle, $.props.context.pinnedNamespace)
-		const wiring = ($.props.search.view ?? "2d") === "2d" ? wiringState($.props, reads) : null
-		const isReady = windows !== null && rows !== null && Option.isSome(stored)
+		const pinnedNamespace = $.props.context.pinnedNamespace
+		const bundle = Option.getOrNull(heldOf(reads.bundle))
+		const rows = scopedRows(bundle?.value ?? null, pinnedNamespace)
+		const wiring = wiringState($.props, reads)
+		const view = $.props.search.view ?? "2d"
+		const environment = environmentOf($.props, reads.facets)
+		const focusService = view === "2d" ? undefined : $.props.search.focusService
+		const isReady = windows !== null && bundle !== null && rows !== null && Option.isSome(stored)
 		return [
 			Subscription.make("service-map-route", searchHref($.props.search), (href) =>
 				Stream.make(Msg.ReadRoute({ href })),
 			),
 			Subscription.make(
 				"service-map-source",
-				isReady ? sourceKeyOf(reads, windows.window, $.props.context.pinnedNamespace, wiring) : "",
+				isReady
+					? `${view}|${focusService ?? ""}|${environment}|${sourceKeyOf(reads, windows.window, pinnedNamespace, wiring)}`
+					: "",
 				(key) => {
 					if (key === "" || !isReady) return Stream.empty
 					const graph = sourceGraphOf(inputsOf(reads), rows, windows.window)
-					const source = wiring === null ? graph : withWiring(graph, wiring)
+					const source = sourceForView(graph, wiring, {
+						view,
+						focusService,
+						input: bundle.input,
+						environment,
+						pinnedNamespace,
+						window: windows.window,
+					})
 					return Stream.make(Msg.ReadSource({ source, stored: stored.value }))
 				},
 			),

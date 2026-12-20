@@ -20,7 +20,7 @@ import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
 import { deploymentHref } from "../../kit/deployment-links"
 import { init, readSource, searchHref, update } from "./update"
 import { ServiceMapMessage as Msg } from "./messages"
-import { indexWiring, withWiring } from "./wiring"
+import { indexWiring, sourceForView, withWiring } from "./wiring"
 
 const fleet = fleetDeployment(MAP_NOW)
 
@@ -297,4 +297,86 @@ it("saves a pending camera move against its original layout when declarations ar
 	).model
 	expect(saved.canvas.viewport).toEqual(previous)
 	expect(ServiceMap.setSource(saved, graph).model.canvas.viewport).toEqual(viewport)
+})
+
+const scope = {
+	input: { ...MAP_WINDOW, deploymentEnv: "production" },
+	window: MAP_WINDOW,
+	environment: "production",
+	pinnedNamespace: null,
+	view: "2d" as const,
+}
+const canvasStep = (model: ServiceMap.Model, message: Canvas.Message) =>
+	ServiceMap.update(model, ServiceMap.Message.GotCanvasMessage({ message })).model
+
+it.each(["3d", "tiles"] as const)("preserves declaration-only focus across a visit to %s", (view) => {
+	const search = { focusService: "fleet-search", focusMode: "hide" as const }
+	const context = { orgId: "org_acme", search }
+	const wiring = indexWiring([fleet], MAP_RUNTIMES_BUNDLE)
+	const wired = sourceForView(fleetMap(), wiring, scope)
+	const traced = sourceForView(fleetMap(), wiring, { ...scope, view, focusService: search.focusService })
+	const initial = readSource(init(search), wired, FIXTURE_STORED, context).model
+	const away = readSource(initial, traced, FIXTURE_STORED, { ...context, search: { ...search, view } })
+	const map = Option.getOrThrow(away.model.map)
+	expect(map.source.services).not.toContain("fleet-search")
+	expect(map.focus).toEqual(Option.getOrThrow(initial.map).focus)
+	const back = readSource(away.model, wired, FIXTURE_STORED, context)
+	expect(Option.getOrThrow(back.model.map).graph.declutter.focusMissing).toBe(false)
+	expect(Option.getOrThrow(back.model.map).focus).toMatchObject(Option.some({ serviceId: "fleet-search" }))
+})
+
+it("keeps the displayed camera through wiring loss and recovery, but restores it on navigation", () => {
+	const wiring = indexWiring([fleet], MAP_RUNTIMES_BUNDLE)
+	const wired = sourceForView(fleetMap(), wiring, scope)
+	const partial = sourceForView(fleetMap(), "unavailable", scope)
+	const prefs = { minTrafficPct: 0, focus: Option.none() }
+	const base = ServiceMap.init(partial, prefs).model.graph.signature
+	const old = { x: 45, y: 35, zoom: 1.2 }
+	const initial = ServiceMap.init(wired, {
+		...prefs,
+		snapshots: [{ signature: base, positions: {}, viewport: old }],
+	}).model
+	const revealed = ServiceMap.update(
+		initial,
+		ServiceMap.Message.ElapsedLayoutGrace({ signature: initial.graph.signature }),
+	).model
+	const pan = (model: ServiceMap.Model, viewport: typeof old) =>
+		canvasStep(
+			canvasStep(model, Canvas.Message.ChangedViewport({ viewport })),
+			Canvas.Message.EndedViewportMove(),
+		)
+	const first = { x: 123, y: 20, zoom: 0.9 }
+	const moved = pan(revealed, first)
+	const failed = ServiceMap.setSource(moved, partial).model
+	expect(failed.canvas.viewport).toEqual(first)
+	expect(failed.snapshots).toContainEqual({ signature: base, positions: {}, viewport: first })
+	const second = { x: 32, y: 40, zoom: 1.5 }
+	const recovered = ServiceMap.setSource(pan(failed, second), wired).model
+	expect(recovered.canvas.viewport).toEqual(second)
+	expect(recovered.hasSavedCamera).toBe(true)
+	for (const change of [
+		{ environment: "staging" },
+		{ window: MAP_FACETS_WINDOW },
+		{ pinnedNamespace: "fleet" },
+	]) {
+		const other = sourceForView(fleetMap(), "unavailable", { ...scope, ...change })
+		expect(ServiceMap.setSource(moved, other).model.canvas.viewport).toEqual(old)
+	}
+})
+
+it("saves a drag to its starting layout when wiring changes before release", () => {
+	const graph = fleetMap()
+	const wired = withWiring(graph, indexWiring([fleet], MAP_RUNTIMES_BUNDLE))
+	const initial = ServiceMap.init(graph, { minTrafficPct: 0, focus: Option.none() }).model
+	const drag = { id: "fleet-web", position: { x: 45, y: 20 }, layout: initial.graph.signature }
+	const moved = canvasStep(initial, Canvas.Message.DraggedNode(drag))
+	const changed = ServiceMap.setSource(moved, wired).model
+	expect(changed.drag).toEqual(Option.none())
+	const last = { ...drag, position: { x: 75, y: 20 } }
+	const released = canvasStep(
+		canvasStep(changed, Canvas.Message.DraggedNode(last)),
+		Canvas.Message.EndedNodeDrag(last),
+	)
+	expect(released.positions[drag.id]).not.toEqual(last.position)
+	expect(ServiceMap.setSource(released, graph).model.positions[drag.id]).toEqual(last.position)
 })

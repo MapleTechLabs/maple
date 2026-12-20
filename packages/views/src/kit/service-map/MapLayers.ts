@@ -5,6 +5,7 @@ import type { EffectiveGraph } from "../../service-map/map/graph"
 import { drawableEdges, miniMapNodes, nodeData, particleTracks } from "../../service-map/map/layers"
 import { Message, type Positions, positionOf } from "../../service-map/map/service-map"
 import type { ColorMode } from "../../service-map/map/state"
+import { DRAG_LAYOUT_ATTRIBUTE } from "../../service-map/xyflow/attach"
 import type { MeasuredNode } from "../../service-map/xyflow/geometry"
 import { EdgesLayer, FlowEdge, FlowNode, NodesLayer } from "../flow/FlowCanvas"
 import { ServiceMapEdge, ServiceMapEdgeLabel, wiringStatus } from "./MapEdge"
@@ -33,7 +34,8 @@ export const MapNodesLayer = <M>(
 	const busiest = Arr.reduce(graph.nodes, graph.nodes[0], (current, node) =>
 		!current || node.data.throughput > current.data.throughput ? node : current,
 	)
-	return NodesLayer(h).children(
+	const layer = NodesLayer(h).attr(DRAG_LAYOUT_ATTRIBUTE, graph.signature)
+	return layer.children(
 		...NamespaceBoxes(h, graph, positions, measured, (namespace) =>
 			toMessage(Message.ClickedCollapseNamespace({ namespace })),
 		),

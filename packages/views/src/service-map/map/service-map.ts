@@ -307,10 +307,18 @@ const flushCamera = (model: Model): Model => {
  * keep every known node where it is and place new ones by the anchored fallback while ELK runs
  * (the bridge), restoring that signature's saved camera if it has one.
  */
-const applyGraph = (current: Model, graph: EffectiveGraph): Return => {
+const applyGraph = (current: Model, graph: EffectiveGraph, keepCamera: boolean): Return => {
 	if (graph.signature === current.graph.signature) return { model: withPositions({ ...current, graph }) }
 	const model = flushCamera(current)
-	const savedCamera = savedCameraOf(model.snapshots, graph.signature)
+	// An overlay can change the layout while the user is looking at the same trace graph.
+	// Carry the live camera into that layout and suppress its automatic fit.
+	const snapshots = keepCamera
+		? upsert(model.snapshots, graph.signature, (snapshot) => ({
+				...snapshot,
+				viewport: model.canvas.viewport,
+			}))
+		: model.snapshots
+	const savedCamera = savedCameraOf(snapshots, graph.signature)
 	const anchor = model.layout.positions
 	// One synchronous layout per signature: the bridge places
 	// new nodes by it, and it is the layout shown if ELK fails or is late.
@@ -319,6 +327,8 @@ const applyGraph = (current: Model, graph: EffectiveGraph): Return => {
 	const next = withPositions({
 		...model,
 		graph,
+		snapshots,
+		drag: Option.none(),
 		layout: { status: "pending", positions },
 		fallback: { signature: graph.signature, positions: fallback },
 		hasSavedCamera: Option.isSome(savedCamera),
@@ -353,7 +363,7 @@ const applyGraph = (current: Model, graph: EffectiveGraph): Return => {
  * Declutter again after an input changed. A focus target that left the graph clears, and a
  * selected node that collapse or focus-hide removed is deselected.
  */
-const redeclutter = (model: Model): Return => {
+const redeclutter = (model: Model, keepCamera = false): Return => {
 	const first = graphOf(model)
 	const unfocused =
 		first.declutter.focusMissing && !model.source.isPartial && Option.isSome(model.focus)
@@ -364,9 +374,9 @@ const redeclutter = (model: Model): Return => {
 		onNone: () => false,
 		onSome: (id) => !Arr.some(graph.nodes, (node) => node.id === id),
 	})
-	if (!isSelectionGone) return applyGraph(unfocused, graph)
+	if (!isSelectionGone) return applyGraph(unfocused, graph, keepCamera)
 	const deselected = withSelection(unfocused, Option.none())
-	return applyGraph(deselected, graphOf(deselected))
+	return applyGraph(deselected, graphOf(deselected), keepCamera)
 }
 
 export interface MapConfig {
@@ -439,7 +449,13 @@ export const setFocus = (model: Model, focus: Option.Option<Focus>): Return =>
 	sameFocus(model.focus, focus) ? { model } : redeclutter({ ...model, focus })
 
 /** New rows from a refresh or an overlay landing: same nodes refine in place, new topology relayouts. */
-export const setSource = (model: Model, source: SourceGraph): Return => redeclutter({ ...model, source })
+export const setSource = (model: Model, source: SourceGraph): Return =>
+	redeclutter(
+		{ ...model, source },
+		model.revealed &&
+			source.baseLayoutKey !== undefined &&
+			source.baseLayoutKey === model.source.baseLayoutKey,
+	)
 
 const toggleSelection = (model: Model, nodeId: string): Return =>
 	redeclutter(
@@ -465,15 +481,18 @@ const pickedNode = (model: Model, nodeId: string | null): Return => {
 
 const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 	Canvas.Message.match<Return>(message, {
-		DraggedNode: ({ id, position }) => ({
-			model: withPositions({ ...model, drag: Option.some({ id, position }) }),
+		// The window listener can outlive the layout where the pointer went down.
+		DraggedNode: ({ id, position, layout }) => ({
+			model:
+				layout !== undefined && layout !== model.graph.signature
+					? model
+					: withPositions({ ...model, drag: Option.some({ id, position }) }),
 		}),
-		// Finished drags persist, keyed by node id, under the live signature.
-		EndedNodeDrag: ({ id, position }) => ({
+		EndedNodeDrag: ({ id, position, layout }) => ({
 			model: withPositions({
 				...model,
 				drag: Option.none(),
-				snapshots: upsert(model.snapshots, model.graph.signature, (snapshot) => ({
+				snapshots: upsert(model.snapshots, layout ?? model.graph.signature, (snapshot) => ({
 					...snapshot,
 					positions: { ...snapshot.positions, [id]: position },
 				})),

@@ -10,6 +10,9 @@ export const VIEWPORT_ATTRIBUTE = "data-viewport"
 /** Bumped by the Model (`Canvas.remeasure`) to re-measure every node. */
 export const MEASURE_EPOCH_ATTRIBUTE = "data-measure-epoch"
 
+/** Optional layout owning a node drag, captured before the first move. */
+export const DRAG_LAYOUT_ATTRIBUTE = "data-drag-layout"
+
 export const viewportAttribute = (viewport: Viewport): string =>
 	`${viewport.x},${viewport.y},${viewport.zoom}`
 
@@ -346,6 +349,8 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 		const node = event.target.closest<HTMLElement>(".react-flow__node.draggable")
 		const id = node?.getAttribute("data-id")
 		if (node === null || node === undefined || id === null || id === undefined) return
+		const layout = node.parentElement?.getAttribute(DRAG_LAYOUT_ATTRIBUTE)
+		const gesture = layout == null ? { id } : { id, layout }
 		const origin = nodeOrigin(node)
 		const state = {
 			moved: false,
@@ -378,11 +383,11 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 				x: Num.subtract(pointer.x, state.grab.x),
 				y: Num.subtract(pointer.y, state.grab.y),
 			}
-			emit(Message.DraggedNode({ id, position: state.position }))
+			emit(Message.DraggedNode({ ...gesture, position: state.position }))
 		}
 		const up = () => {
 			drag.stop()
-			if (state.dragging) emit(Message.EndedNodeDrag({ id, position: state.position }))
+			if (state.dragging) emit(Message.EndedNodeDrag({ ...gesture, position: state.position }))
 			if (!state.moved) return
 			window.addEventListener("click", swallowClick, { capture: true, once: true })
 			// @effect-diagnostics-next-line globalTimers:off -- DOM pointer handler; drops the listener after this click

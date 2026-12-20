@@ -105,8 +105,8 @@ export const Message = defineMessageUnion({
 	ClickedZoomOut: {},
 	ClickedFitView: {},
 	/** A node drag moved (`XYDrag`); the parent owns positions. */
-	DraggedNode: { id: Schema.String, position: Point },
-	EndedNodeDrag: { id: Schema.String, position: Point },
+	DraggedNode: { id: Schema.String, position: Point, layout: Schema.optionalKey(Schema.String) },
+	EndedNodeDrag: { id: Schema.String, position: Point, layout: Schema.optionalKey(Schema.String) },
 	/** A pan or zoom gesture ended (`onMoveEnd`). */
 	EndedViewportMove: {},
 	/** A drag from a connectable handle moved (`updateConnection`); `to` follows the pointer. */

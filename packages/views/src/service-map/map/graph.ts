@@ -27,6 +27,8 @@ export class SourceGraph {
 		readonly services: ReadonlyArray<string>,
 		/** A missing focus target may still arrive with an optional graph source. */
 		readonly isPartial = false,
+		/** Same underlying layout and navigation context, regardless of optional overlays. */
+		readonly baseLayoutKey?: string,
 	) {}
 }
 export const SourceGraphSchema = Schema.instanceOf(SourceGraph)
@@ -67,14 +69,17 @@ export const declutterGraph = (
 	exemptIds: ReadonlySet<string>,
 ): EffectiveGraph => {
 	const declutter = applyDeclutter([...source.rawNodes], [...source.flowEdges], state, exemptIds)
+	return new EffectiveGraph(declutter, layoutKey(declutter.nodes, declutter.edges))
+}
+
+export const layoutKey = (nodes: ReadonlyArray<FlowNode>, edges: ReadonlyArray<FlowEdge>) => {
 	const nsKey = Arr.join(
-		Arr.flatMap(declutter.nodes, (node) =>
+		Arr.flatMap(nodes, (node) =>
 			node.data.namespace ? [`${node.id}=${node.data.namespace}`] : [],
 		).sort(),
 		",",
 	)
-	const signature = `${topologyKey(declutter.nodes, declutter.edges)}|${nsKey}|${LAYOUT_CONFIG_KEY}|elk3`
-	return new EffectiveGraph(declutter, signature)
+	return `${topologyKey(nodes, edges)}|${nsKey}|${LAYOUT_CONFIG_KEY}|elk3`
 }
 
 export type { FlowEdge, FlowNode }

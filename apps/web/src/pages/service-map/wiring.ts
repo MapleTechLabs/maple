@@ -1,6 +1,6 @@
 import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import type { V2DeploymentDetail } from "@maple/domain/http/v2"
-import { SourceGraph, type FlowNode, type FlowEdge } from "@maple/views/service-map/map/graph"
+import { layoutKey, SourceGraph, type FlowNode, type FlowEdge } from "@maple/views/service-map/map/graph"
 import {
 	DB_NODE_PREFIX,
 	edgeIdFor,
@@ -10,6 +10,10 @@ import {
 import { deploymentHref, releaseLabel } from "../../kit/deployment-links"
 import { Array as Arr, Number as Num, String as Str } from "effect"
 import { type Call, compareTopology } from "../../kit/deployment-topology"
+import { deploymentEnvOf } from "./derive"
+import type { MapInput } from "../../queries/service-map"
+import type { TimeWindow } from "../../data/time-range"
+import type { MapView } from "./messages"
 import type { MapBundle } from "./data"
 
 /** ReadTopology gives us the newest snapshot per stack, newest first. Only an explicit
@@ -146,4 +150,42 @@ export const withWiring = (graph: SourceGraph, wiring: Wiring | "unavailable"): 
 		},
 	}))
 	return new SourceGraph([...graph.rawNodes, ...placeholders], edges, [...graph.services, ...quiet].sort())
+}
+
+/** Only 2D draws declarations. Other views must not discard a focus that 2D can resolve. */
+export const sourceForView = (
+	graph: SourceGraph,
+	wiring: Wiring | "unavailable" | null,
+	scope: {
+		view: typeof MapView.Type
+		focusService?: string | undefined
+		input: MapInput
+		window: TimeWindow
+		environment: string
+		pinnedNamespace: string | null
+	},
+) => {
+	const { view, focusService, input, window, environment, pinnedNamespace } = scope
+	const checkFocus = view !== "2d" && focusService !== undefined && !graph.services.includes(focusService)
+	const wired = wiring !== null && (view === "2d" || checkFocus) ? withWiring(graph, wiring) : graph
+	const source = view === "2d" ? wired : graph
+	const partial = wiring === "unavailable" || (checkFocus && wired.services.includes(focusService))
+	// A retained bundle belongs to the previous route. Never carry its camera into a new scope.
+	const current =
+		input.startTime === window.startTime &&
+		input.endTime === window.endTime &&
+		input.deploymentEnv === deploymentEnvOf(environment)
+	const key = current
+		? Arr.join(
+				[
+					window.startTime,
+					window.endTime,
+					environment,
+					pinnedNamespace ?? "",
+					layoutKey(graph.rawNodes, graph.flowEdges),
+				],
+				"|",
+			)
+		: undefined
+	return new SourceGraph(source.rawNodes, source.flowEdges, source.services, partial, key)
 }
