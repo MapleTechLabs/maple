@@ -77,6 +77,8 @@ function mergeEdgeData(a: ServiceEdgeData, b: ServiceEdgeData): ServiceEdgeData 
 	}
 	// Two structural edges merged stay structural; traffic merged in makes it traffic.
 	if (a.relation !== undefined && a.relation === b.relation) merged.relation = a.relation
+	if (a.wiring?.status === "declaredOnly" && b.wiring?.status === "declaredOnly")
+		merged.wiring = { status: "declaredOnly" }
 	return merged
 }
 
@@ -181,7 +183,12 @@ function collapseNamespaces(
 		if (existing?.data) {
 			existing.data = mergeEdgeData(existing.data, data)
 		} else {
-			merged.set(id, { ...edge, id, source, target, data: { ...data } })
+			// An aggregate cannot speak for an individual service's binding.
+			const remapped = { ...data }
+			if (data.wiring)
+				remapped.wiring =
+					data.wiring.status === "declaredOnly" ? { status: "declaredOnly" } : undefined
+			merged.set(id, { ...edge, id, source, target, data: remapped })
 		}
 	}
 	// Remapped ids always contain a synthetic `nsagg:` endpoint, which never

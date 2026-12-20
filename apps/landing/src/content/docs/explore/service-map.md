@@ -6,7 +6,7 @@ order: 5
 navLabel: "Service map"
 ---
 
-The **Service map** draws your services and the databases they call as a graph. Maple builds it from your traces: an edge appears when one service calls another with trace context propagated, or when a service calls a database. Each node shows throughput, error rate and latency. Each edge shows call volume and errors. Click a node to see its details.
+The **Service map** draws your services and the databases they call as a graph. Maple builds it from your traces: an edge appears when one service calls another with trace context propagated, or when a service calls a database. Traced nodes show throughput, error rate and latency. Traffic edges show call volume and errors. In 2D, recorded deployments can also show connections without traced calls. Click a node to see its details.
 
 ## What creates nodes and edges
 
@@ -66,6 +66,18 @@ The map shows at most 200 edges.
 | **Zoom In**, **Zoom Out**, **Fit View** | Canvas zoom. You can also scroll to zoom and drag nodes to arrange them.                                                                                                       |
 
 The focused service, hop count and hide mode are kept in the URL, so you can share a focused view.
+
+## Deployment wiring
+
+In **2D**, select one environment to see deployment links on service cards. When a recorded snapshot maps a resource to a service, the card links to the newest matching deployment as of the end of the time range. A failed deployment can leave a partial snapshot.
+
+Hover over the release or focus it with the keyboard to see the deployment outcome and connection counts. The map compares direct service and Durable Object bindings with traced calls between mapped services.
+
+- **Confirmed** edges show a check beside the binding name and the traced call rate.
+- **Declared only** edges use a dashed arrow without a traffic rate. A connected service with no spans appears as a dashed card.
+- **Observed only** means traces show a call between mapped services with no matching binding in the snapshots.
+
+Select a binding name to open the deployment that declared it. When space is tight, the map prioritizes traffic rates. Open **Deployment wiring** for the full list, including connections between services with no spans.
 
 ## Node details
 

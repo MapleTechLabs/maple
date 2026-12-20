@@ -216,16 +216,32 @@ const routeEdges = (
 		// Reserve the meter, gap, unit and the actual number of monospaced digits.
 		const width = Num.sum(40, Num.multiply(7, rateText(rate, data?.hasSampling ?? false).length))
 		const height = errorRateLevel(data?.errorRate ?? 0) === "neutral" ? 20 : 34
+		// Prefer a binding plus the rate, but keep the rate alone in tight lanes.
+		const idle = data?.wiring?.status === "declaredOnly"
+		const visible = !data?.dimmed && data?.relation === undefined
+		const full =
+			visible && data?.wiring
+				? space.place(
+						geometry.bends,
+						Num.ReducerMax.combine(width, 96),
+						idle ? 34 : Num.sum(height, 16),
+					)
+				: undefined
+		// Adjacent ports can leave room for a single line between their runs.
+		const inline =
+			!full && visible && data?.wiring && !idle && height === 20
+				? space.place(geometry.bends, Num.sum(width, data.wiring.declaration ? 76 : 56), height)
+				: undefined
 		const label =
-			data?.dimmed === true || data?.relation !== undefined
-				? undefined
-				: space.place(geometry.bends, width, height)
+			full ?? inline ?? (visible && !idle ? space.place(geometry.bends, width, height) : undefined)
 		const source = endpoints.get(item.edge.source)
 		return {
 			...item,
 			path: geometry.path,
 			rate,
 			label,
+			showWiring: full !== undefined || inline !== undefined,
+			inline: inline !== undefined,
 			sourceColor: source?.color ?? "var(--muted-foreground)",
 			sourceLabel: source?.label ?? item.edge.source,
 			targetLabel: endpoints.get(item.edge.target)?.label ?? item.edge.target,

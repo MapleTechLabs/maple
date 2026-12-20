@@ -129,8 +129,12 @@ it("rollout evidence", () => {
 	}
 	expect(compareTopology([source, other], [call], []).both).toEqual([])
 	expect(compareTopology([legacy, target], [call], []).both).toEqual([])
-	expect(compareTopology([source, other, target], [call], []).both).toEqual([call])
-	expect(compareTopology([source, target], [call], []).both).toEqual([call])
+	expect(compareTopology([source, other, target], [call], []).both).toMatchObject([
+		{ ...call, deployment: source },
+	])
+	expect(compareTopology([source, target], [call], []).both).toMatchObject([
+		{ ...call, deployment: source },
+	])
 	expect(compareTopology([source, { ...target, environment: "staging" }], [call], []).both).toEqual([])
 	expect(compareTopology([source, target, { ...target, stack: "other" }], [call], []).both).toEqual([])
 
@@ -144,8 +148,22 @@ it("rollout evidence", () => {
 			Arr.map(overview, (s) => s.serviceName),
 		),
 	).toEqual({
-		both: [{ sourceService: "fleet-web", targetService: "fleet-gateway" }],
-		idle: [{ sourceService: "fleet-gateway", targetService: "fleet-search" }],
+		both: [
+			{
+				sourceService: "fleet-web",
+				targetService: "fleet-gateway",
+				deployment: d,
+				bindings: new Set(["GATEWAY"]),
+			},
+		],
+		idle: [
+			{
+				sourceService: "fleet-gateway",
+				targetService: "fleet-search",
+				deployment: d,
+				bindings: new Set(["SEARCH"]),
+			},
+		],
 		observedOnly: [
 			{ sourceService: "fleet-web", targetService: "fleet-api" },
 			{ sourceService: "fleet-worker", targetService: "fleet-api" },

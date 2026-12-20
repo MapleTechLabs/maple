@@ -37,6 +37,8 @@ import {
 } from "./messages"
 import { dbSummaryInput, heldOf, inputsOf, selectedDatabase, sourceKeyOf, windowsOf } from "./reads"
 import { init, searchHref, type StepContext, ServiceMapModel, update } from "./update"
+import { currentWiring } from "./DeclaredBindings"
+import { withWiring } from "./wiring"
 import { ServiceMapView } from "./View"
 
 export const ServiceMapProps = nativePageProps({ search: ServiceMapSearch })
@@ -209,6 +211,7 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 		const reads = $.queries
 		const stored = heldOf(reads.stored)
 		const rows = scopedRows(inputsOf(reads).bundle, $.props.context.pinnedNamespace)
+		const wiring = ($.props.search.view ?? "2d") === "2d" ? currentWiring($.props, reads) : null
 		const isReady = windows !== null && rows !== null && Option.isSome(stored)
 		return [
 			Subscription.make("service-map-route", searchHref($.props.search), (href) =>
@@ -216,16 +219,13 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 			),
 			Subscription.make(
 				"service-map-source",
-				isReady ? sourceKeyOf(reads, windows.window, $.props.context.pinnedNamespace) : "",
-				(key) =>
-					key === "" || !isReady
-						? Stream.empty
-						: Stream.make(
-								Msg.ReadSource({
-									source: sourceGraphOf(inputsOf(reads), rows, windows.window),
-									stored: stored.value,
-								}),
-							),
+				isReady ? sourceKeyOf(reads, windows.window, $.props.context.pinnedNamespace, wiring) : "",
+				(key) => {
+					if (key === "" || !isReady) return Stream.empty
+					const graph = sourceGraphOf(inputsOf(reads), rows, windows.window)
+					const source = wiring ? withWiring(graph, wiring) : graph
+					return Stream.make(Msg.ReadSource({ source, stored: stored.value }))
+				},
 			),
 			// Starts once the map exists, so its first emit reaches the map it gates.
 			Subscription.make("service-map-motion", Option.isSome($.model.map), (hasMap) =>

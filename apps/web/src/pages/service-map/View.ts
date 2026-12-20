@@ -2,6 +2,9 @@ import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { PageTitle } from "@maple/views/kit/PageLayout"
+import { RefreshButton } from "@maple/views/kit/RefreshButton"
+import { ScrollRegion } from "@maple/views/kit/ScrollRegion"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Select, SelectView } from "@maple/views/kit/Select"
 import { ServiceMapLoading } from "@maple/views/kit/service-map/MapLoading"
@@ -21,7 +24,7 @@ import { environmentEntries } from "../../kit/EnvironmentSwitcher"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { asData } from "../overview/derive"
-import { DeclaredBindings } from "./DeclaredBindings"
+import { currentWiring, DeclaredBindings, WiringFailure } from "./DeclaredBindings"
 import { DatabasePanel } from "./DbPanel"
 import {
 	ALL_ENVIRONMENTS,
@@ -54,8 +57,15 @@ const VIEW_OPTIONS = [
 
 const toMap = (message: ServiceMap.Message) => Msg.GotMapMessage({ message })
 
-/** The header: view switch, environment and time controls; wraps, the select takes its own row when narrow. */
-const headerActions = (h: H, model: ServiceMapModel, props: ServiceMapProps, queries: ServiceMapQueries) => {
+type MapWiring = ReturnType<typeof currentWiring>
+
+const mapHeader = (
+	h: H,
+	model: ServiceMapModel,
+	props: ServiceMapProps,
+	queries: ServiceMapQueries,
+	wiring: MapWiring,
+) => {
 	const search = props.search
 	const windows = windowsOf(queries.windows)
 	const controls = TimeControls(h, {
@@ -65,12 +75,26 @@ const headerActions = (h: H, model: ServiceMapModel, props: ServiceMapProps, que
 		onReset: Msg.ClickedResetTimeRange(),
 		onReload: Msg.ClickedReload(),
 		isReloading: model.isReloading,
+		reloadControls: RefreshButton(h, {
+			onRefresh: Msg.ClickedReload(),
+			isPending: model.isReloading,
+			isIconOnly: true,
+			label: "Reload",
+		}),
 		trigger: (label) =>
 			TimeRangePicker(h, {
 				key: "service-map-time-range",
 				props: {
 					id: "service-map-time-range",
-					label,
+					label:
+						props.media.isBelowSm &&
+						search.startTime !== undefined &&
+						search.timePreset === undefined
+							? "Custom range"
+							: label,
+					startTime: search.startTime,
+					endTime: search.endTime,
+					timeZone: props.context.timeZone,
 					selectedPreset:
 						search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
 					presets: LONG_RANGE_PRESET_VALUES,
@@ -83,7 +107,7 @@ const headerActions = (h: H, model: ServiceMapModel, props: ServiceMapProps, que
 			}),
 	})
 	const views = SegmentedSelect<"2d" | "3d" | "tiles", Msg>(h, {
-		size: "sm",
+		size: props.media.isBelowSm ? "xs" : "sm",
 		ariaLabel: "Service map view",
 		options: VIEW_OPTIONS,
 		value: search.view ?? "2d",
@@ -98,16 +122,22 @@ const headerActions = (h: H, model: ServiceMapModel, props: ServiceMapProps, que
 		props: { id: "service-map-environment", value, entries },
 		onEmit: { ChangedValue: ({ value: picked }) => Msg.PickedEnvironment({ value: picked }) },
 		view: (select) =>
-			HStack(h, { gap: "2", wrap: true }).children(
-				views,
-				...SelectView(h, select, {
-					entries,
-					size: "sm",
-					// Sized to its value like the Overview select; full width only on its own narrow row.
-					className: "w-full min-w-0 @2xl/page:w-auto",
-					renderValue: (current) => [labelOf(current)],
-				}),
-				controls,
+			HStack(h, { gap: "3", justify: "between", wrap: true, className: "-mb-2" }).children(
+				HStack(h, { gap: "3", wrap: true }).children(
+					PageTitle(h, { leading: "row" }).children("Service map"),
+					views,
+				),
+				HStack(h, { gap: "2", wrap: true, shrink: true }).children(
+					DeclaredBindings(h, wiring, queries, model.isWiringOpen),
+					...SelectView(h, select, {
+						entries,
+						size: "sm",
+						ariaLabel: "Environment",
+						className: "min-w-0 max-w-48",
+						renderValue: (current) => [labelOf(current)],
+					}),
+					controls,
+				),
 			),
 	})
 }
@@ -227,7 +257,12 @@ const dbEdgesTimedOutNotice = (h: H, queries: ServiceMapQueries) =>
 		onNone: () => null,
 		onSome: (bundle) =>
 			bundle.value.dbEdgesTimedOut
-				? Alert(h, { variant: "warn", size: "sm", role: "status", className: "mb-3" }).children(
+				? Alert(h, {
+						variant: "warn",
+						size: "sm",
+						role: "status",
+						className: "mx-4 my-1 w-auto",
+					}).children(
 						AlertDescription(h).children(
 							"Databases took too long to load for this time range and are not shown. A shorter range loads them.",
 						),
@@ -236,7 +271,13 @@ const dbEdgesTimedOutNotice = (h: H, queries: ServiceMapQueries) =>
 	})
 
 /** The bundle's loading skeleton, its error, or the map. */
-const mapArea = (h: H, model: ServiceMapModel, props: ServiceMapProps, queries: ServiceMapQueries) =>
+const mapArea = (
+	h: H,
+	model: ServiceMapModel,
+	props: ServiceMapProps,
+	queries: ServiceMapQueries,
+	wiring: MapWiring,
+) =>
 	AsyncData.matchData(asData(queries.bundle), {
 		onEmpty: () => ServiceMapLoading(h),
 		onFailure: (failure) =>
@@ -257,6 +298,7 @@ const mapArea = (h: H, model: ServiceMapModel, props: ServiceMapProps, queries: 
 			return MapView(h, {
 				model: state.map,
 				onMessage: toMap,
+				serviceAction: wiring?.serviceAction,
 				renderScene,
 				emptyState: ServiceMapEmptyState(h, {
 					presence: asData(queries.presence),
@@ -268,42 +310,29 @@ const mapArea = (h: H, model: ServiceMapModel, props: ServiceMapProps, queries: 
 		},
 	})
 
-const MAP_DESCRIPTION = "Your services and the calls between them, built from traces."
-
 export const ServiceMapView = (
 	h: H,
 	model: ServiceMapModel,
 	props: ServiceMapProps,
 	queries: ServiceMapQueries,
-) =>
-	h.div.class("contents").children(
-		DashboardPage(
-			h,
-			{
-				title: "Service map",
-				description: MAP_DESCRIPTION,
-				width: "full",
-				actions: headerActions(h, model, props, queries),
-			},
-			[
-				Option.match(AsyncData.getError(asData(queries.facets)), {
-					onSome: (failure) =>
-						ErrorState(h, {
-							failure,
-							title: "Couldn't load the service map",
-							onRetry: Msg.ClickedRetryFacets(),
-						}),
-					onNone: () =>
-						h.div
-							.class("contents")
-							.children(
-								dbEdgesTimedOutNotice(h, queries),
-								DeclaredBindings(h, props, queries),
-								h.div
-									.class("-mx-4 -mb-4 h-[calc(100dvh-9rem)]")
-									.children(mapArea(h, model, props, queries)),
-							),
+) => {
+	const wiring = currentWiring(props, queries)
+	return DashboardPage(h, { fill: true, header: mapHeader(h, model, props, queries, wiring) }, [
+		Option.match(AsyncData.getError(asData(queries.facets)), {
+			onSome: (failure) =>
+				ErrorState(h, {
+					failure,
+					title: "Couldn't load the service map",
+					onRetry: Msg.ClickedRetryFacets(),
 				}),
-			],
-		),
-	)
+			onNone: () =>
+				h.div
+					.class("contents")
+					.children(
+						dbEdgesTimedOutNotice(h, queries),
+						WiringFailure(h, queries),
+						ScrollRegion(h).children(mapArea(h, model, props, queries, wiring)),
+					),
+		}),
+	])
+}
