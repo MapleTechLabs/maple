@@ -120,6 +120,41 @@ describe("searchLogs", () => {
 		}),
 	)
 
+	it.effect("clamps total to the returned page floor when logs_count lags behind list_logs", () =>
+		Effect.gen(function* () {
+			const row = {
+				timestamp: "2026-04-01 10:00:00",
+				exactTimestamp: "2026-04-01 10:00:00.000000000",
+				severityText: "INFO",
+				severityNumber: 9,
+				serviceName: "api",
+				body: "fresh log",
+				traceId: "t1",
+				spanId: "s1",
+				recordIdentity: "r1",
+				logAttributes: "{}",
+				resourceAttributes: "{}",
+			}
+			const page: ReadonlyArray<unknown> = [row, { ...row, recordIdentity: "r2" }]
+			const laggingCount: WarehouseExecutorApi = {
+				...makeMockExecutor({ pipeCalls: [] }),
+				query: (pipe: string) =>
+					Effect.succeed({
+						data: (pipe === "logs_count" ? [{ total: 0 }] : page) as ReadonlyArray<never>,
+					}),
+			}
+
+			const result = yield* searchLogs({ timeRange, service: "api", limit: 2, offset: 0 }).pipe(
+				Effect.provide(makeLayer(laggingCount)),
+			)
+
+			assert.lengthOf(result.logs, 2)
+			assert.strictEqual(result.total, 2)
+			assert.isTrue(result.totalIsLowerBound)
+			assert.isTrue(result.pagination.hasMore)
+		}),
+	)
+
 	it.effect("names an event by its event name and leaves an ordinary log without one", () =>
 		Effect.gen(function* () {
 			const base = {
