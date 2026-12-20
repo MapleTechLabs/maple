@@ -140,11 +140,10 @@ single `Alchemy.Stack("maple", …)` whose program yields one module per app:
 
 Stage grammar is `prd` / `pr-<number>` / dev names, resolved via
 `@maple/infra/cloudflare` (`parseMapleStage`, `resolveMapleDomains`, `resolveWorkerName`,
-`resolveHyperdriveRefId`, `resolveMapleProfile`). prd binds the
-dashboard-managed Hyperdrive by config ID (`resolveHyperdriveRefId`) — origin credentials
-never touch a deploy. `MAPLE_PG_URL` is only needed for dev stages, whose Hyperdrive alchemy
-manages itself. PR previews get their own Neon branch, migrated by the deploy and deleted on
-teardown (`docs/pr-previews.md`).
+`resolveMapleProfile`). prd declares per-consumer PlanetScale roles and Cloudflare Hyperdrive
+configs from `profile.dbPools` (`MapleDbResources.hyperdrives`). `MAPLE_PG_URL` is only needed
+for dev stages, whose Hyperdrive alchemy manages itself. PR previews get their own Neon branch,
+migrated by the deploy and deleted on teardown (`docs/pr-previews.md`).
 
 Run locally:
 

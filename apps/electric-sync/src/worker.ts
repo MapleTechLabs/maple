@@ -2,9 +2,10 @@
  * The electric-sync Worker: an ElectricSQL shape proxy, deliberately DB-free. It
  * authenticates the session bearer, pins each shape's org scope and forwards.
  */
-import { MapleStack, mapleWorkerProps } from "@maple/infra/cloudflare"
+import { MapleStack, mapleWorkerProps, optionalDomain } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Layer, Scope } from "effect"
@@ -21,8 +22,9 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("electric-sync", stack),
 		workersDev: true,
+		build: mapleWorkerBuild(),
 		// Custom domain, not a zone route: routes create no DNS, so pr hosts would NXDOMAIN.
-		...(domains.sync === undefined ? undefined : { domain: domains.sync }),
+		...optionalDomain(domains.sync),
 		env: yield* resolveWorkerEnv("electric-sync", electricSyncConfiguredEnv(stage, region, domains)),
 	}
 })

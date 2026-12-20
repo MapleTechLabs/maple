@@ -145,6 +145,7 @@
 		"./tinybird/org-erasure-plan": "./src/tinybird/org-erasure-plan.ts",
 		"./tinybird/http-endpoint-sql": "./src/tinybird/http-endpoint-sql.ts",
 		"./tinybird/product-event-attributes": "./src/tinybird/product-event-attributes.ts",
+		"./tinybird/project-manifest": "./src/tinybird/project-manifest.ts",
 		"./tinybird/gen-ai-columns": "./src/tinybird/gen-ai-columns.ts",
 		"./tinybird/semconv-renames": "./src/tinybird/semconv-renames.ts",
 		"./tinybird/span-display-name": "./src/tinybird/span-display-name.ts",

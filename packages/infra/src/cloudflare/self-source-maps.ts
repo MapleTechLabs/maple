@@ -6,21 +6,30 @@ import { Effect, Layer, Option, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { commitSha } from "../env.ts"
 import { resolveAs } from "../secret-guard.ts"
-import { MapleSourceMapsApiKey } from "../secrets.ts"
+import { MapleOpsApiKey, MapleSourceMapsApiKey } from "../secrets.ts"
 
 /** The deploy's read of the upload key: absent outside prd, where nothing uploads. */
 export const webSourceMapsApiKey = MapleSourceMapsApiKey.optionalValue
 
+/** Optional broader-scoped ops key (`alerts:write`, `uptime_monitors:write`, `source_maps:write`). */
+export const opsApiKey = MapleOpsApiKey.optionalValue
+
+const resolveSelfMapleApiKey = Effect.gen(function* () {
+	const ops = yield* resolveAs("deploy", opsApiKey)
+	if (Option.isSome(ops)) return ops
+	return yield* resolveAs("deploy", webSourceMapsApiKey)
+})
+
 /**
- * Maple's providers on the upload key. Without one the key is empty and no `Maple.*` resource is
- * declared, so the client is never called.
+ * Maple's providers on the ops key (when set) or the source-maps key. Without either, the key is
+ * empty and no `Maple.*` resource is declared, so the client is never called.
  */
 export const selfMapleProviders = Maple.providersWithDependencies().pipe(
 	Layer.provide(FetchHttpClient.layer),
 	Layer.provide(
 		Layer.effect(
 			Maple.MapleEnvironment,
-			Effect.map(resolveAs("web", webSourceMapsApiKey), (key) => ({
+			Effect.map(resolveSelfMapleApiKey, (key) => ({
 				baseUrl: Maple.DEFAULT_BASE_URL,
 				apiKey: Option.getOrElse(key, () => Redacted.make("")),
 			})),
@@ -32,7 +41,7 @@ export const selfMapleProviders = Maple.providersWithDependencies().pipe(
 /**
  * Uploads maps from `dir` under the service and the release its telemetry reports
  * (`service.version` is the commit SHA). Our telemetry sends no debug ids, so each release keeps
- * its own id-less maps. A no-op without the key, which only prd holds.
+ * its own id-less maps. A no-op without a key, which only prd holds.
  */
 const uploadSelfSourceMaps = (input: {
 	readonly id: string
@@ -41,7 +50,7 @@ const uploadSelfSourceMaps = (input: {
 	readonly after: unknown
 }) =>
 	Effect.gen(function* () {
-		const key = yield* resolveAs("web", webSourceMapsApiKey)
+		const key = yield* resolveSelfMapleApiKey
 		if (Option.isNone(key)) return
 		const release = yield* commitSha("VITE_COMMIT_SHA")
 		yield* Maple.SourceMaps(input.id, {

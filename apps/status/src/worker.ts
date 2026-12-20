@@ -8,11 +8,13 @@
 import {
 	MapleStack,
 	mapleWorkerProps,
+	optionalDomain,
 	StatusSnapshotsBucket,
 	StatusSnapshotsKv,
 } from "@maple/infra/cloudflare"
 import { selfObservabilityEnv } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -37,7 +39,8 @@ const props = Effect.gen(function* () {
 			...(stack.domains.status === undefined ? undefined : { MAPLE_STATUS_HOST: stack.domains.status }),
 		},
 		// Pages are served at `/s/<org key>/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
-		...(stack.domains.status === undefined ? undefined : { domain: stack.domains.status }),
+		...optionalDomain(stack.domains.status),
+		build: mapleWorkerBuild(),
 		workersDev: true,
 		// The link preview's fonts, as Data modules: this Worker has no static assets.
 		rules: [{ globs: ["**/*.ttf"] }],
