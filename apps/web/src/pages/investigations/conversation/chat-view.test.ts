@@ -47,6 +47,7 @@ test("a failed refresh keeps the transcript and explains how to resume sending",
 
 test("viewers can refresh without being prompted to reply", async () => {
 	const html = await render({ ...failed, messages }, false)
+	expect(html).toMatch(/<div class="mx-auto w-full max-w-3xl shrink-0 px-4"><div[^<]*role="alert"/)
 	expect(html).toContain("load the latest messages.")
 	expect(html).toContain(">Refresh</button>")
 	expect(html).not.toContain("to reply")
