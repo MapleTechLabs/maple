@@ -23,7 +23,9 @@ const baseParams = {
 
 // Requests only: a root Client span (a browser tab, a CLI's exports) or a root
 // Internal span (background work) must not set a service's traffic baseline.
-const SERVER_OPERATIONS = (table: string) => `${table}.ServerSpanCount * 2 > ${table}.ClassifiedSpanCount`
+// Tested per operation on its sums, so the answer does not depend on which parts have merged.
+const SERVER_OPERATIONS = (table: string) =>
+	`HAVING sum(${table}.ServerSpanCount) * 2 > sum(${table}.ClassifiedSpanCount)`
 
 describe("anomalyTraceSignalsQuery", () => {
 	it("reads Server and Consumer operations from the hourly rollup on the requested hours of day", () => {
@@ -32,9 +34,10 @@ describe("anomalyTraceSignalsQuery", () => {
 		expect(sql).toContain("FROM service_operations_hourly")
 		expect(sql).toContain(SERVER_OPERATIONS("service_operations_hourly"))
 		expect(sql).toContain("toHour(service_operations_hourly.Hour) IN (12, 13, 14, 15)")
-		expect(sql).toContain("quantilesTDigestMerge(0.5, 0.95)(DurationQuantiles), 2)")
+		expect(sql).toContain("quantilesTDigestMerge(0.5, 0.95)(durationState), 2)")
 		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("GROUP BY serviceName, deploymentEnv, hour")
+		expect(sql).toContain("GROUP BY serviceName, deploymentEnv, hour, spanName")
+		expect(sql).toMatch(/\) AS operations\s+GROUP BY serviceName, deploymentEnv, hour\s/)
 		expect(sql).toContain("LIMIT 25000")
 	})
 })

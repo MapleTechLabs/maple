@@ -33,8 +33,13 @@ const SERVICE_OVERVIEW_P95_MS = CH.rawExpr(
 	T.float64,
 )
 
-const SERVICE_OPERATIONS_P95_MS = CH.rawExpr(
-	"arrayElement(quantilesTDigestMerge(0.5, 0.95)(DurationQuantiles), 2) / 1000000",
+const OPERATION_DURATION_STATE = CH.rawExpr(
+	"quantilesTDigestMergeState(0.5, 0.95)(DurationQuantiles)",
+	T.string,
+)
+
+const REQUEST_P95_MS = CH.rawExpr(
+	"arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationState), 2) / 1000000",
 	T.float64,
 )
 
@@ -44,14 +49,15 @@ const SERVICE_OPERATIONS_P95_MS = CH.rawExpr(
  * request definition and one (unweighted) latency digest.
  */
 export function anomalyTraceSignalsQuery(opts: AnomalyTraceSignalsOpts) {
-	return from(Datasources.serviceOperationsHourly)
+	const operations = from(Datasources.serviceOperationsHourly)
 		.select(($) => ({
 			serviceName: $.ServiceName,
 			deploymentEnv: $.DeploymentEnv,
 			hour: $.Hour,
+			spanName: $.SpanName,
 			requestCount: CH.sum($.EstimatedSpanCount),
 			errorCount: CH.sum($.EstimatedErrorCount),
-			p95Ms: SERVICE_OPERATIONS_P95_MS,
+			durationState: OPERATION_DURATION_STATE,
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -62,31 +68,58 @@ export function anomalyTraceSignalsQuery(opts: AnomalyTraceSignalsOpts) {
 					CH.toHour($.Hour).in_(...hours),
 				),
 			),
-			// Request traffic: most of the operation's spans are Server or Consumer.
-			$.ServerSpanCount.mul(2).gt($.ClassifiedSpanCount),
 		])
+		.groupBy("serviceName", "deploymentEnv", "hour", "spanName")
+		.having(($) => [isRequestOperation($)])
+	return fromQuery(operations, "operations")
+		.select(($) => ({
+			serviceName: $.serviceName,
+			deploymentEnv: $.deploymentEnv,
+			hour: $.hour,
+			requestCount: CH.sum($.requestCount),
+			errorCount: CH.sum($.errorCount),
+			p95Ms: REQUEST_P95_MS,
+		}))
 		.groupBy("serviceName", "deploymentEnv", "hour")
 		.limit(25000)
 		.format("JSON")
 }
 
+/**
+ * Request traffic: most of the operation's spans are Server or Consumer. Tested on the
+ * operation's sums, since unmerged parts would otherwise answer per part.
+ */
+const isRequestOperation = ($: {
+	readonly ServerSpanCount: CH.Expr<number>
+	readonly ClassifiedSpanCount: CH.Expr<number>
+}) => CH.sum($.ServerSpanCount).mul(2).gt(CH.sum($.ClassifiedSpanCount))
+
 /** Request signals per series over `[startTime, endTime)`: the detector's rolling current window. */
 export function anomalyTraceSignalsWindowQuery() {
-	return from(Datasources.serviceOperationsMinutely)
+	const operations = from(Datasources.serviceOperationsMinutely)
 		.select(($) => ({
 			serviceName: $.ServiceName,
 			deploymentEnv: $.DeploymentEnv,
+			spanName: $.SpanName,
 			requestCount: CH.sum($.EstimatedSpanCount),
 			errorCount: CH.sum($.EstimatedErrorCount),
-			p95Ms: SERVICE_OPERATIONS_P95_MS,
+			durationState: OPERATION_DURATION_STATE,
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			$.Minute.gte(utcSecondsParam("startTime")),
 			$.Minute.lt(utcSecondsParam("endTime")),
-			// Request traffic: most of the operation's spans are Server or Consumer.
-			$.ServerSpanCount.mul(2).gt($.ClassifiedSpanCount),
 		])
+		.groupBy("serviceName", "deploymentEnv", "spanName")
+		.having(($) => [isRequestOperation($)])
+	return fromQuery(operations, "operations")
+		.select(($) => ({
+			serviceName: $.serviceName,
+			deploymentEnv: $.deploymentEnv,
+			requestCount: CH.sum($.requestCount),
+			errorCount: CH.sum($.errorCount),
+			p95Ms: REQUEST_P95_MS,
+		}))
 		.groupBy("serviceName", "deploymentEnv")
 		.limit(25000)
 		.format("JSON")
@@ -223,12 +256,13 @@ export function anomalyErrorSpikeBaselineQuery(opts: { limit?: number }) {
 /** Hourly golden-signal buckets for one (service, env) — covers error_rate, latency_p95, throughput. */
 export function anomalyTraceSignalTimeseriesQuery() {
 	// Must match the detector's series definition: the same request rollup.
-	return from(Datasources.serviceOperationsHourly)
+	const operations = from(Datasources.serviceOperationsHourly)
 		.select(($) => ({
 			hour: $.Hour,
+			spanName: $.SpanName,
 			requestCount: CH.sum($.EstimatedSpanCount),
 			errorCount: CH.sum($.EstimatedErrorCount),
-			p95Ms: SERVICE_OPERATIONS_P95_MS,
+			durationState: OPERATION_DURATION_STATE,
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -236,8 +270,16 @@ export function anomalyTraceSignalTimeseriesQuery() {
 			$.DeploymentEnv.eq(param.string("deploymentEnv")),
 			$.Hour.gte(utcSecondsParam("startTime")),
 			$.Hour.lte(utcSecondsParam("endTime")),
-			$.ServerSpanCount.mul(2).gt($.ClassifiedSpanCount),
 		])
+		.groupBy("hour", "spanName")
+		.having(($) => [isRequestOperation($)])
+	return fromQuery(operations, "operations")
+		.select(($) => ({
+			hour: $.hour,
+			requestCount: CH.sum($.requestCount),
+			errorCount: CH.sum($.errorCount),
+			p95Ms: REQUEST_P95_MS,
+		}))
 		.groupBy("hour")
 		.orderBy(["hour", "asc"])
 		.limit(200)

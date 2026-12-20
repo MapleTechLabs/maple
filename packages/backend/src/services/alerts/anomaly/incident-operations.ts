@@ -23,7 +23,7 @@ import { CH, parseWarehouseDateTime, formatWarehouseDateTime } from "@maple/quer
 import { Array as Arr, Clock, DateTime, Effect, Schema, Number as Num } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { isMissingServiceOperationsRollup } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingRequestRollup } from "@maple/backend/services/warehouse/missing-table"
 import { CURRENT_WINDOW_MINUTES, logWindowFromHours, type GoldenHour } from "./detection"
 import { rollingCountBuckets } from "./rolling-counts"
 import {
@@ -422,7 +422,7 @@ export const makeIncidentOperations = (
 					context: "anomalyTraceSignalTimeseries",
 				})
 				.pipe(
-					Effect.catchIf(isMissingServiceOperationsRollup, () =>
+					Effect.catchIf(isMissingRequestRollup, () =>
 						warehouse.compiledQuery(
 							tenant,
 							CH.compile(CH.anomalyEntrySignalTimeseriesQuery(), seriesParams),

@@ -40,7 +40,7 @@ import {
 	type LogVolumeSeries,
 } from "./detection"
 import {
-	isMissingServiceOperationsRollup,
+	isMissingRequestRollup,
 	isMissingServiceOverviewMinutely,
 } from "@maple/backend/services/warehouse/missing-table"
 import { selectBaselineExclusions } from "../alert-maintenance-window-store"
@@ -79,6 +79,8 @@ const BASELINE_CACHE_READ_TIMEOUT_MS = 250
 // v2: blobs hold the hours the blended windows read (h-2..h+1, 7d+3h back); v1 blobs lack them.
 // v3: golden blobs count requests (Server/Consumer operations); v2 counted every root span.
 const GOLDEN_BASELINE_CACHE_BUCKET = "anomaly-v3-goldenbase"
+// Entry-point golden blobs, for clusters without the request rollup; never mixed with v3.
+const GOLDEN_ENTRY_BASELINE_CACHE_BUCKET = "anomaly-v3-goldenbase-entry"
 const LOG_BASELINE_CACHE_BUCKET = "anomaly-v2-logbase"
 const BASELINE_CACHE_TTL_S = 3_600
 
@@ -267,7 +269,7 @@ export const makeDetectorInputs = (
 			)
 		})
 		return yield* fromRequests.pipe(
-			Effect.catchIf(isMissingServiceOperationsRollup, () =>
+			Effect.catchIf(isMissingRequestRollup, () =>
 				fromMinutes.pipe(Effect.catchIf(isMissingServiceOverviewMinutely, () => fromHours)),
 			),
 			Effect.mapError(makePersistenceError),
@@ -315,7 +317,7 @@ export const makeDetectorInputs = (
 					),
 				),
 			)
-		// A cluster without the operations rollups reads entry points, uncached, so the
+		// A cluster without the operations rollups reads entry points, cached apart, so the
 		// first tick after it applies them reads requests on both sides.
 		const baselineRows = yield* baselineOrCompute(
 			GOLDEN_BASELINE_CACHE_BUCKET,
@@ -333,15 +335,29 @@ export const makeDetectorInputs = (
 				),
 			),
 		).pipe(
-			Effect.catchIf(isMissingServiceOperationsRollup, () =>
-				sealedBaseline(
-					withOutboundPermit(
-						warehouse.compiledQuery(
-							tenant,
-							CH.compile(CH.anomalyEntrySignalsQuery({ hoursOfDay }), baselineParams),
-							{ profile: "list", context: "anomalyEntrySignalsBaseline" },
+			Effect.catchIf(isMissingRequestRollup, () =>
+				Effect.flatMap(
+					readBaseline<GoldenBaselineRow>(GOLDEN_ENTRY_BASELINE_CACHE_BUCKET, cached.key),
+					(entryCached) =>
+						baselineOrCompute(
+							GOLDEN_ENTRY_BASELINE_CACHE_BUCKET,
+							cached.key,
+							entryCached,
+							Effect.suspend(() =>
+								sealedBaseline(
+									withOutboundPermit(
+										warehouse.compiledQuery(
+											tenant,
+											CH.compile(
+												CH.anomalyEntrySignalsQuery({ hoursOfDay }),
+												baselineParams,
+											),
+											{ profile: "list", context: "anomalyEntrySignalsBaseline" },
+										),
+									),
+								),
+							),
 						),
-					),
 				),
 			),
 			Effect.mapError(makePersistenceError),

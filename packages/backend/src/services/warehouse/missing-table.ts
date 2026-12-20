@@ -67,6 +67,13 @@ export const isMissingServiceOperationsRollup = isMissingWarehouseTable(
 	Datasources.serviceOperationsHourly,
 )
 
+/** The operations rollups predate migration 0023's span-kind counters: schema drift naming one. */
+const isMissingServiceOperationsKindCounts = namesDriftedColumn(/\b(?:ServerSpanCount|ClassifiedSpanCount)\b/)
+
+/** The anomaly golden signals cannot read requests: an operations rollup or its span-kind counters are missing. */
+export const isMissingRequestRollup = (error: unknown): boolean =>
+	isMissingServiceOperationsRollup(error) || isMissingServiceOperationsKindCounts(error)
+
 /** `service_overview_minutely` ships with `requiredForIngest: false`; the anomaly detector's current window then reads hourly rows. */
 export const isMissingServiceOverviewMinutely = isMissingWarehouseTable(Datasources.serviceOverviewMinutely)
 

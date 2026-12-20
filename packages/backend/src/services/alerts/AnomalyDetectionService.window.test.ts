@@ -6,6 +6,7 @@ import {
 	OrgId,
 	UserId,
 	WarehouseConfigError,
+	WarehouseSchemaDriftError,
 } from "@maple/domain/http"
 import {
 	Number as Num,
@@ -68,10 +69,12 @@ const row = (deploymentEnv: string, hourMs: number, requestCount: number, errorC
 interface Scenario {
 	readonly includedEnvironments: ReadonlyArray<string>
 	/**
-	 * The rollups the cluster has: `operations` is every table; `overview` lacks the
-	 * `service_operations_*` rollups; `hourly` also lacks `service_overview_minutely`.
+	 * The rollups the cluster has: `operations` is every table; `counters` has operations rollups
+	 * without span-kind counters; `overview` lacks them; `hourly` also lacks `service_overview_minutely`.
 	 */
-	readonly rollups: "operations" | "overview" | "hourly"
+	readonly rollups: "operations" | "counters" | "overview" | "hourly"
+	/** Scheduled ticks to run in the same hour; defaults to one. */
+	readonly ticks?: number
 	/** Save `includedEnvironments` through `updateSettings` instead of seeding the row. */
 	readonly viaSettingsUpdate?: boolean
 }
@@ -125,6 +128,18 @@ const run = (scenario: Scenario) =>
 							clickhouseType: "UNKNOWN_TABLE",
 						}),
 					)
+				if (
+					scenario.rollups === "counters" &&
+					(context === "anomalyTraceSignalsBaseline" || context === "anomalyTraceSignalsCurrent")
+				) {
+					return Effect.fail(
+						new WarehouseSchemaDriftError({
+							message: "Unknown expression identifier `ClassifiedSpanCount`",
+							pipeName: context,
+							clickhouseType: "UNKNOWN_IDENTIFIER",
+						}),
+					)
+				}
 				if (scenario.rollups !== "operations" && context === "anomalyTraceSignalsBaseline") {
 					return missing("service_operations_hourly")
 				}
@@ -177,7 +192,22 @@ const run = (scenario: Scenario) =>
 								}),
 							)
 						: yield* service.getSettings(ORG)
-				yield* service.runTick
+				// Each tick releases the org lock, as a later tick past its TTL would find it.
+				yield* Effect.forEach(
+					Arr.range(1, scenario.ticks ?? 1),
+					() =>
+						service.runTick.pipe(
+							Effect.andThen(
+								Effect.promise(() =>
+									executeSql(
+										testDb,
+										"UPDATE anomaly_detector_settings SET last_tick_at = NULL",
+									),
+								),
+							),
+						),
+					{ discard: true },
+				)
 				return settings.includedEnvironments
 			}),
 		).pipe(Effect.provide(layer))
@@ -215,6 +245,23 @@ describe("AnomalyDetectionService current window and environments", () => {
 			expect(contexts).toContain("anomalyEntrySignalsBaseline")
 			expect(contexts).toContain("anomalyEntrySignalsCurrent")
 			expect(statusByEnv).toEqual({ production: "breached" })
+		}),
+	)
+
+	it.live("reads entry points when the operations rollups predate the span-kind counters", () =>
+		Effect.gen(function* () {
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "counters" })
+			expect(contexts).toContain("anomalyEntrySignalsBaseline")
+			expect(contexts).toContain("anomalyEntrySignalsCurrent")
+			expect(statusByEnv).toEqual({ production: "breached" })
+		}),
+	)
+
+	it.live("caches the entry-point baseline for the rest of the hour", () =>
+		Effect.gen(function* () {
+			const { contexts } = yield* run({ includedEnvironments: [], rollups: "overview", ticks: 2 })
+			expect(Arr.filter(contexts, (c) => c === "anomalyEntrySignalsCurrent")).toHaveLength(2)
+			expect(Arr.filter(contexts, (c) => c === "anomalyEntrySignalsBaseline")).toHaveLength(1)
 		}),
 	)
 
