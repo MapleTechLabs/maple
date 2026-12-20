@@ -67,8 +67,13 @@ export const isMissingServiceOperationsRollup = isMissingWarehouseTable(
 	Datasources.serviceOperationsHourly,
 )
 
-/** The operations rollups predate migration 0023's span-kind counters: schema drift naming one. */
-const isMissingServiceOperationsKindCounts = namesDriftedColumn(/\b(?:ServerSpanCount|ClassifiedSpanCount)\b/)
+/**
+ * The operations rollups predate migration 0023's span-kind counters: drift that reports one of them
+ * missing. ClickHouse echoes the query, which names both, so only the reported identifier counts.
+ */
+const isMissingServiceOperationsKindCounts = namesDriftedColumn(
+	/(?:identifier|Missing columns:|[Nn]o (?:such )?column)\s+[`'"]?(?:ServerSpanCount|ClassifiedSpanCount)\b/,
+)
 
 /** The anomaly golden signals cannot read requests: an operations rollup or its span-kind counters are missing. */
 export const isMissingRequestRollup = (error: unknown): boolean =>

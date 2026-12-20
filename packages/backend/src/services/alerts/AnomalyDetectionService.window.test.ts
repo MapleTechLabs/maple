@@ -342,6 +342,66 @@ describe("AnomalyDetectionService incident chart", () => {
 		}),
 	)
 
+	it.effect("plots entry-point history when the live window falls back to entry points", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(createdDbs)
+			yield* TestClock.setTime(Date.parse("2026-11-16T10:30:00Z"))
+			const hourStart = Date.parse("2026-11-16T10:00:00Z")
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-000000000074")
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO anomaly_incidents
+					   (id, org_id, detector_key, signal_type, service_name, deployment_env, status, severity,
+					    opened_value, baseline_median, baseline_sigma, threshold_value, last_observed_value,
+					    last_sample_count, first_triggered_at, last_triggered_at, triage_status, dedupe_key,
+					    fingerprints_json, reopen_count, created_at, updated_at)
+					 VALUES ($1, $2, 'throughput:production:payments', 'throughput', 'payments', 'production',
+					         'open', 'warning', 1, 100, 10, 5, 1, 60, to_timestamp($3 / 1000.0),
+					         to_timestamp($3 / 1000.0), 'none', $1, '[]'::jsonb, 0, now(), now())`,
+					[incidentId, ORG, hourStart - HOUR_MS],
+				),
+			)
+			const warehouse = makeWarehouseServiceStub({
+				compiledQuery: stubCompiledQuery((options) => {
+					const context = options?.context ?? ""
+					// Only the minutely request rollup is missing.
+					if (context === "anomalyTraceSignalsCurrent") {
+						return Effect.fail(
+							new WarehouseConfigError({
+								message: "Table default.service_operations_minutely does not exist",
+								pipeName: context,
+								clickhouseType: "UNKNOWN_TABLE",
+							}),
+						)
+					}
+					const hourly = (requestCount: number) => [
+						{
+							hour: formatWarehouseDateTime(hourStart - HOUR_MS),
+							requestCount,
+							errorCount: 0,
+							p95Ms: 100,
+						},
+					]
+					return Effect.succeed(
+						context === "anomalyTraceSignalTimeseries"
+							? hourly(6000)
+							: context === "anomalyEntrySignalTimeseries"
+								? hourly(3000)
+								: [],
+					)
+				}),
+			})
+			const series = yield* AnomalyDetectionService.use((service) =>
+				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),
+			).pipe(Effect.provide(makeLayer(testDb, warehouse)))
+			expect(Arr.map(series.buckets, (b) => [b.bucket, b.value, b.sampleCount])).toEqual([
+				["2026-11-16T09:00:00.000Z", 50, 3000],
+				["2026-11-16T10:00:00.000Z", 0, 0],
+			])
+		}),
+	)
+
 	it.effect("draws the live error-log point from the previous hour when this hour has no logs yet", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(createdDbs)

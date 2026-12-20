@@ -416,6 +416,12 @@ export const makeIncidentOperations = (
 				deploymentEnv: row.deploymentEnv,
 			}
 			// The detector's own series: requests, or entry points on a cluster without the request rollup.
+			const entryHistory = warehouse
+				.compiledQuery(tenant, CH.compile(CH.anomalyEntrySignalTimeseriesQuery(), seriesParams), {
+					profile: "list",
+					context: "anomalyEntrySignalTimeseries",
+				})
+				.pipe(Effect.map(sourced("entry")))
 			const history = yield* warehouse
 				.compiledQuery(tenant, CH.compile(CH.anomalyTraceSignalTimeseriesQuery(), seriesParams), {
 					profile: "list",
@@ -423,20 +429,8 @@ export const makeIncidentOperations = (
 				})
 				.pipe(
 					Effect.map(sourced("requests")),
-					Effect.catchIf(isMissingRequestRollup, () =>
-						warehouse
-							.compiledQuery(
-								tenant,
-								CH.compile(CH.anomalyEntrySignalTimeseriesQuery(), seriesParams),
-								{
-									profile: "list",
-									context: "anomalyEntrySignalTimeseries",
-								},
-							)
-							.pipe(Effect.map(sourced("entry"))),
-					),
+					Effect.catchIf(isMissingRequestRollup, () => entryHistory),
 				)
-			const rows = history.rows
 			const signalType = row.signalType
 			unit =
 				signalType === "error_rate"
@@ -444,16 +438,19 @@ export const makeIncidentOperations = (
 					: signalType === "latency_p95"
 						? "milliseconds"
 						: "per_minute"
-			// No minutely row means no traffic in the window: zero, as the detector sees it.
-			const live: GoldenHour | undefined = reachesNow
-				? ((yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs, history.source)).rows.get(
-						seriesKey(row),
-					) ?? {
-						requestCount: 0,
-						errorCount: 0,
-						p95Ms: 0,
-					})
+			const window = reachesNow
+				? yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs, history.source)
 				: undefined
+			// The live point fell back to entry points: plot the history on that definition too.
+			const rows =
+				window === undefined || window.source === history.source
+					? history.rows
+					: (yield* entryHistory).rows
+			// No minutely row means no traffic in the window: zero, as the detector sees it.
+			const live: GoldenHour | undefined =
+				window === undefined
+					? undefined
+					: (window.rows.get(seriesKey(row)) ?? { requestCount: 0, errorCount: 0, p95Ms: 0 })
 			const points: ReadonlyArray<readonly [number, GoldenHour]> = [
 				...Arr.map(sealedHours(rows), (r): readonly [number, GoldenHour] => [
 					DateTime.toEpochMillis(r.hour),
