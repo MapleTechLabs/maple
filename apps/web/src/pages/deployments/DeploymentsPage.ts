@@ -1,4 +1,4 @@
-/** `/deployments` (Effect UI): deploys recorded from CI, and one deploy's changes and runtime wiring. */
+/** `/code-review/deployments` (Effect UI): deploys recorded from CI, and one deploy's changes and runtime wiring. */
 import type { V2Deployment } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { DeploymentId } from "@maple/primitives"
@@ -13,6 +13,7 @@ import { appRequestsLayer, CloseRailSheet } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"
 import { nativePageProps } from "../../context"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { breadcrumbsOf, codeReviewHeader } from "../code-review/kit/Layout"
 import { RolloutPanel } from "./RolloutPanel"
 import { rolloutTargets, rolloutWindow } from "./rollout"
 import { ListDeployments, ReadDeployment, ReadRollout } from "../../queries/deployments"
@@ -129,8 +130,6 @@ function selectedIdOf(props: DeploymentsProps, list: ListResult): Option.Option<
 	return Option.isSome(fromUrl) ? fromUrl : Option.map(Arr.head(rowsOf(list)), (d) => d.id)
 }
 
-const column = { width: "wide", gap: "lg", title: "Deployments" } as const
-
 export const DeploymentsPageNoDeps = DeploymentsDef.make({
 	init: ($) => $.set({ nowMs: null }).run(ReadClock.make({})),
 	update: {
@@ -138,11 +137,13 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 		ClickedRetry: ($) => $.run(ReadClock.make({}), RetryDeployments.make({})),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: () => [reportBreadcrumbs([{ label: "Deployments", isPageHeading: true }])],
+	subscriptions: () => [reportBreadcrumbs(breadcrumbsOf("deployments"))],
 	view: (h, model) => {
 		const nowMs = model.nowMs ?? 0
 		const timeZone = h.props.context.timeZone
 		const rails = railSheetsOf(h.props, Msg.ClosedRailSheet())
+		// A Review & CI tab; the reader is here, so the Deployments tab is theirs.
+		const column = { width: "wide", gap: "lg", ...codeReviewHeader(h, "deployments", {}, true) } as const
 		const loading = () =>
 			DashboardPage(h, { ...column, rails }, [Skeleton(h, { className: "h-40 w-full" })])
 		const failed = (failure: LoadFailure) =>

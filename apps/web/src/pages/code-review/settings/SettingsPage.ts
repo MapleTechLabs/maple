@@ -16,7 +16,14 @@ export const settingsImpl: Parameters<typeof SettingsDef.make>[0] = {
 	init: ($) => $.set(ENTRY_MODEL),
 	update: settingsUpdate,
 	subscriptions: () => [reportBreadcrumbs(breadcrumbsOf("settings"))],
-	view: (h, model) => settingsView(h, model, h.queries, h.props.context.aiCardGate),
+	view: (h, model) =>
+		settingsView(
+			h,
+			model,
+			h.queries,
+			h.props.context.aiCardGate,
+			h.props.context.canReadDeployments === true,
+		),
 }
 
 export const SettingsPageNoDeps = SettingsDef.make(settingsImpl)

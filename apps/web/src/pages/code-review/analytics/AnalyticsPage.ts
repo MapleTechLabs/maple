@@ -267,7 +267,13 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 		return h.div.class("contents").children(
 			CodeReviewLayout(
 				h,
-				{ active: "analytics", search, toolbar: filters.actions, filters: filters.filters },
+				{
+					active: "analytics",
+					search,
+					hasDeployments: context.canReadDeployments === true,
+					toolbar: filters.actions,
+					filters: filters.filters,
+				},
 				[
 					// `contents`: the card and the content stay the page's own items, spaced by its gap.
 					h.div

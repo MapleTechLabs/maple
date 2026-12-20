@@ -57,7 +57,6 @@ export type SearchEntry = typeof SearchEntry.Type
 export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 	"/alerts/flows",
 	"/alerts/smart",
-	"/deployments",
 	"/product-analytics",
 	"/security",
 	"/status-pages",
@@ -67,7 +66,7 @@ export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 const icon = (name: IconName): Glyph => ({ _tag: "Icon", name })
 const href = (url: string): Target => ({ _tag: "Href", href: url })
 
-const EVERY_FLAG = { security: true, alertFlows: true, smartAlertsShadow: true, deployments: true }
+const EVERY_FLAG = { security: true, alertFlows: true, smartAlertsShadow: true }
 
 /** A page's palette row under each title the nav gives it: the section, its children, their views. */
 const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>

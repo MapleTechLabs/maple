@@ -266,15 +266,19 @@ export const ciImpl: Impl = {
 			onResetWindow: Msg.ClickedResetTimeRange(),
 			onReload: Msg.ClickedReload(),
 		})
-		return h.div
-			.class("contents")
-			.children(
-				CodeReviewLayout(
-					h,
-					{ active: "ci", search, toolbar: filters.actions, filters: filters.filters },
-					[Content(h, model, h.props, queries)],
-				),
-			)
+		return h.div.class("contents").children(
+			CodeReviewLayout(
+				h,
+				{
+					active: "ci",
+					search,
+					hasDeployments: h.props.context.canReadDeployments === true,
+					toolbar: filters.actions,
+					filters: filters.filters,
+				},
+				[Content(h, model, h.props, queries)],
+			),
+		)
 	},
 }
 

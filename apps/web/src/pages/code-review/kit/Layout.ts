@@ -10,12 +10,20 @@ import { LinkTabStrip } from "../../../kit/LinkTabStrip"
 import { ListToolbar } from "../../../kit/ListToolbar"
 import type { LinkScope } from "./links"
 
-export type CodeReviewTab = "analytics" | "pull-requests" | "ci" | "team" | "issues" | "settings"
+export type CodeReviewTab =
+	| "analytics"
+	| "pull-requests"
+	| "ci"
+	| "deployments"
+	| "team"
+	| "issues"
+	| "settings"
 
 const TABS: ReadonlyArray<{ tab: CodeReviewTab; label: string; icon: IconName }> = [
 	{ tab: "analytics", label: "Analytics", icon: "ChartBarIcon" },
 	{ tab: "pull-requests", label: "Pull requests", icon: "PullRequestIcon" },
 	{ tab: "ci", label: "CI", icon: "PlayRotateClockwiseIcon" },
+	{ tab: "deployments", label: "Deployments", icon: "RocketIcon" },
 	{ tab: "team", label: "Team", icon: "UsersIcon" },
 	{ tab: "issues", label: "Issues", icon: "CircleWarningIcon" },
 	{ tab: "settings", label: "Settings", icon: "GearIcon" },
@@ -28,7 +36,7 @@ export const tabLabel = (tab: CodeReviewTab): string =>
 	)
 
 export const breadcrumbsOf = (tab: CodeReviewTab): ReadonlyArray<BreadcrumbEntry> => [
-	{ label: "Review & CI", href: "/code-review" },
+	{ label: TITLE, href: "/code-review" },
 	{ label: tabLabel(tab) },
 ]
 
@@ -48,6 +56,8 @@ const hrefFor = (tab: CodeReviewTab, search: Readonly<Record<string, string | un
 			return hrefOf(AppRoute.CodeReviewPullRequests({ search }))
 		case "ci":
 			return hrefOf(AppRoute.CodeReviewCi({ search }))
+		case "deployments":
+			return hrefOf(AppRoute.Deployments({ search: {} }))
 		case "team":
 			return hrefOf(AppRoute.CodeReviewTeam({ search }))
 		case "issues":
@@ -57,8 +67,8 @@ const hrefFor = (tab: CodeReviewTab, search: Readonly<Record<string, string | un
 	}
 }
 
-/** The tab links; each carries the window, repository and author to the next tab (Settings takes none). */
-const Tabs = <M>(h: Html.H<M>, active: CodeReviewTab, search: LinkScope) => {
+/** The tab links; each carries the window, repository and author to the next tab (Settings and Deployments take none). */
+const Tabs = <M>(h: Html.H<M>, active: CodeReviewTab, search: LinkScope, hasDeployments: boolean) => {
 	const carried = {
 		startTime: search.startTime,
 		endTime: search.endTime,
@@ -69,20 +79,25 @@ const Tabs = <M>(h: Html.H<M>, active: CodeReviewTab, search: LinkScope) => {
 	return LinkTabStrip(
 		h,
 		"Review & CI views",
-		Arr.map(TABS, (entry) => ({
-			key: entry.tab,
-			href: hrefFor(entry.tab, defined(entry.tab === "settings" ? {} : carried)),
-			label: entry.label,
-			icon: entry.icon,
-			isCurrent: entry.tab === active,
-			isRouteActive: entry.tab === active,
-		})),
+		Arr.map(
+			Arr.filter(TABS, (entry) => entry.tab !== "deployments" || hasDeployments),
+			(entry) => ({
+				key: entry.tab,
+				href: hrefFor(entry.tab, defined(entry.tab === "settings" ? {} : carried)),
+				label: entry.label,
+				icon: entry.icon,
+				isCurrent: entry.tab === active,
+				isRouteActive: entry.tab === active,
+			}),
+		),
 	)
 }
 
 export type LayoutOptions<M, R = never> = Readonly<{
 	active: CodeReviewTab
 	search: LinkScope
+	/** The org is in the deployments rollout and the reader may read them (`canReadDeployments`). */
+	hasDeployments: boolean
 	/** Header actions: the window, reload and create. */
 	toolbar?: View.Content<M> | undefined
 	/** Every filter of the tab, on one row under the tabs. */
@@ -93,6 +108,17 @@ export type LayoutOptions<M, R = never> = Readonly<{
 	overlay?: View.Content<M, R> | undefined
 }>
 
+const TITLE = "Review & CI"
+const DESCRIPTION = "AI reviews of your pull requests, the CI runs behind them, and what shipped."
+
+/** The title, description and tab links, for a tab that draws its own `DashboardPage` (Deployments, with its rail). */
+export const codeReviewHeader = <M>(
+	h: Html.H<M>,
+	active: CodeReviewTab,
+	search: LinkScope,
+	hasDeployments: boolean,
+) => ({ title: TITLE, description: DESCRIPTION, tabs: Tabs(h, active, search, hasDeployments) })
+
 export const CodeReviewLayout = <M, R = never>(
 	h: Html.H<M>,
 	options: LayoutOptions<M, R>,
@@ -102,10 +128,8 @@ export const CodeReviewLayout = <M, R = never>(
 	const page = DashboardPage(
 		h,
 		{
-			title: "Review & CI",
-			description: "AI reviews of your pull requests, and the CI runs behind them.",
+			...codeReviewHeader(h, options.active, options.search, options.hasDeployments),
 			actions: options.toolbar,
-			tabs: Tabs(h, options.active, options.search),
 			gap: "lg",
 			scrollClassName: "pb-8",
 		},
