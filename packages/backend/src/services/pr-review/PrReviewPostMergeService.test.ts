@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews } from "@maple/db/tables"
-import { DateTime, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import { PostMergeWorkflow, postMergeWorkflowLayer } from "./post-merge-workflow"
@@ -316,5 +316,34 @@ describe("post-merge workflow wakes", () => {
 			assert.lengthOf(posted, 1)
 			assert.equal((yield* rowState)?.status, "reported")
 		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
+	})
+
+	it.effect("propagates fiber interruption in runTick instead of swallowing it as a failure", () => {
+		const testDb = freshDb()
+		const posted: Array<string> = []
+		return Effect.gen(function* () {
+			const entered = yield* Deferred.make<void>()
+			const fake = telemetryFake({ failOperations: false })
+			const telemetry: PrReviewTelemetryServiceApi = {
+				...fake,
+				deploymentsSince: () =>
+					Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+			}
+			yield* Effect.gen(function* () {
+				yield* seedDueReview
+				const service = yield* PrReviewPostMergeService
+				yield* TestClock.setTime(DEPLOYED_AT + 65 * 60_000)
+				const fiber = yield* Effect.forkChild(service.runTick)
+				yield* Deferred.await(entered)
+				yield* Fiber.interrupt(fiber)
+				const exit = yield* Fiber.await(fiber)
+				if (!Exit.isFailure(exit)) {
+					assert.fail("Expected runTick fiber to be interrupted")
+				}
+				assert.isTrue(Cause.hasInterruptsOnly(exit.cause))
+				assert.equal((yield* rowState)?.status, "waiting")
+				assert.lengthOf(posted, 0)
+			}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false }, telemetry)))
+		})
 	})
 })

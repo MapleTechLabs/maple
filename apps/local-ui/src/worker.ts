@@ -7,11 +7,12 @@ import {
 	assetWorkerObservability,
 	MapleStack,
 	mapleSiteProps,
+	optionalDomain,
 	WorkersObservabilityDestinations,
 } from "@maple/infra/cloudflare"
 import { siteBuildMemo } from "@maple/infra/worker-build"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Option } from "effect"
+import { Effect } from "effect"
 
 const props = Effect.gen(function* () {
 	const stack = yield* MapleStack
@@ -25,10 +26,7 @@ const props = Effect.gen(function* () {
 		memo: siteBuildMemo(),
 		observability: assetWorkerObservability(destinations),
 		workersDev: true,
-		...Option.match(Option.fromUndefinedOr(stack.domains.local), {
-			onNone: () => undefined,
-			onSome: (local) => ({ domain: local }),
-		}),
+		...optionalDomain(stack.domains.local),
 	}
 }).pipe(
 	// oxlint-disable-next-line maple/no-effect-or-die -- staticSite requires `never` errors; a failure here is unreadable stack config.

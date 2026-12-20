@@ -1,11 +1,13 @@
-import { assert, describe, expect, it } from "@effect/vitest"
+import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 
 import { encodePublicId } from "@maple/domain/http/v2"
 import { MobileDevicePersistenceError } from "@maple/domain/http"
 import { MobileDeviceId, OrgId, UserId } from "@maple/primitives"
 import { AuthorizationUnavailableError, RoleName } from "@maple/domain/http"
 import { Effect, Layer, Order, Schema, Array as Arr } from "effect"
+import { TestClock } from "effect/testing"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	ApnsClient,
 	type ApnsBackgroundPush,
@@ -49,6 +51,7 @@ const device = (n: number, overrides: Partial<MobileDevice> = {}): MobileDevice 
 	enabled: true,
 	lastSeenAtMs: 0,
 	createdAtMs: 0,
+	updatedAtMs: 0,
 	...overrides,
 })
 
@@ -810,3 +813,177 @@ it.effect("MobilePushService widget refresh", () =>
 		}
 	}),
 )
+
+describe("MobilePushService transient DB error & digest device bookkeeping", () => {
+	it.effect("does not close active Live Activities when listForOrg fails in notifyIncident", () => {
+		const live: LiveActivityRecorder = { pushes: [], ended: [] }
+		const sent: Array<ApnsPush> = []
+		return Effect.gen(function* () {
+			const push = yield* MobilePushService
+			const summary = yield* push.notifyIncident(event({ eventType: "renotify" }))
+			assert.deepStrictEqual(summary, { sent: 0, failed: 0, unregistered: 0, skipped: 0 })
+			assert.deepStrictEqual(live.ended, [])
+			assert.deepStrictEqual(live.pushes, [])
+			assert.deepStrictEqual(sent, [])
+		}).pipe(
+			Effect.provide(
+				makeLayer(null, () => ({ outcome: "sent", apnsId: null }), sent, [], true, live, [
+					activity(1),
+				]),
+			),
+		)
+	})
+
+	it.effect("notifyIncidentDigest disables unregistered devices and marks sent devices pushed", () => {
+		const sent: Array<ApnsPush> = []
+		const deviceWrites: Array<string> = []
+		return Effect.gen(function* () {
+			const push = yield* MobilePushService
+			const summary = yield* push.notifyIncidentDigest({
+				orgId: ORG,
+				ruleId: "rule-1",
+				ruleName: "Checkout error rate",
+				severity: "critical",
+				suppressed: 3,
+				linkUrl: "https://app.maple.dev/alerts",
+			})
+			assert.deepStrictEqual(summary, { sent: 1, failed: 1, unregistered: 1, skipped: 0 })
+			assert.deepStrictEqual(deviceWrites, [
+				`disable:${ORG}:${deviceId(2)}:Unregistered`,
+				`pushed:${ORG}:${deviceId(1)}`,
+			])
+		}).pipe(
+			Effect.provide(
+				makeLayer(
+					[device(1), device(2), device(3)],
+					(push) => {
+						if (push.deviceToken === "token-2") {
+							return { outcome: "unregistered", status: 410, reason: "Unregistered" }
+						}
+						if (push.deviceToken === "token-3") {
+							return {
+								outcome: "failed",
+								status: 500,
+								reason: "InternalServerError",
+								retryable: true,
+							}
+						}
+						return { outcome: "sent", apnsId: "apns-1" }
+					},
+					sent,
+					deviceWrites,
+				),
+			),
+		)
+	})
+})
+
+describe("MobilePushService conditional disable on mid-send re-registration", () => {
+	const createdDbs: TestDb[] = []
+	afterEach(() => cleanupTestDbs(createdDbs))
+
+	const T0 = Date.UTC(2026, 6, 6, 9, 0, 0)
+
+	it.effect("does not disable a device that re-registered while an APNs send was in flight", () => {
+		const testDb = createTestDb(createdDbs)
+		const devicesLayer = MobileDevicesService.layer.pipe(Layer.provide(testDb.layer))
+		const reregisterMidSend = (token: string, nextTimeMs: number) =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(nextTimeMs)
+				const devices = yield* MobileDevicesService
+				yield* devices.register(ORG, USER, {
+					platform: "ios",
+					token,
+					environment: "production",
+					bundleId: "com.maple.mobile",
+				})
+			}).pipe(Effect.provide(devicesLayer), Effect.orDie)
+
+		let step = 1
+		const layer = Layer.mergeAll(
+			MobilePushService.make.pipe(
+				(make) => Layer.effect(MobilePushService, make),
+				Layer.provide(
+					Layer.mergeAll(
+						noDirectory,
+						devicesLayer,
+						LiveActivitiesService.layer.pipe(Layer.provide(testDb.layer)),
+						Layer.succeed(ApnsClient, {
+							isConfigured: true,
+							send: (push) =>
+								reregisterMidSend(push.deviceToken, T0 + step++ * 100).pipe(
+									Effect.as({
+										outcome: "unregistered" as const,
+										status: 400,
+										reason: "BadDeviceToken",
+									}),
+								),
+							sendLiveActivity: () =>
+								Effect.succeed({ outcome: "sent" as const, apnsId: null }),
+							sendBackground: (push) =>
+								reregisterMidSend(push.deviceToken, T0 + step++ * 100).pipe(
+									Effect.as({
+										outcome: "unregistered" as const,
+										status: 400,
+										reason: "BadDeviceToken",
+									}),
+								),
+						}),
+					),
+				),
+			),
+			devicesLayer,
+		)
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const devices = yield* MobileDevicesService
+			const push = yield* MobilePushService
+
+			yield* devices.register(ORG, USER, {
+				platform: "ios",
+				token: "rereg-token",
+				environment: "sandbox",
+				bundleId: "com.maple.mobile.dev",
+			})
+
+			// 1) notifyIncidentDigest
+			const digest = yield* push.notifyIncidentDigest({
+				orgId: ORG,
+				ruleId: "rule-1",
+				ruleName: "Checkout error rate",
+				severity: "critical",
+				suppressed: 2,
+				linkUrl: "https://app.maple.dev/alerts",
+			})
+			assert.strictEqual(digest.unregistered, 1)
+			assert.isTrue((yield* devices.find(ORG, "ios", "rereg-token"))?.enabled)
+
+			// 2) notifyIncident
+			const incident = yield* push.notifyIncident(event())
+			assert.strictEqual(incident.unregistered, 1)
+			assert.isTrue((yield* devices.find(ORG, "ios", "rereg-token"))?.enabled)
+
+			// 3) pageMember (deliverToMember)
+			const paged = yield* push.pageMember({
+				orgId: ORG,
+				userId: USER,
+				incidentId: "inc-1",
+				ruleId: "rule-1",
+				title: "Page",
+				body: "Checkout breached",
+				linkUrl: "https://app.maple.dev/alerts",
+				collapseId: "page-1",
+				severity: "critical",
+				openForMs: 0,
+			})
+			assert.strictEqual(paged.unregistered, 1)
+			assert.isTrue((yield* devices.find(ORG, "ios", "rereg-token"))?.enabled)
+
+			// 4) refreshWidgets
+			const widgets = yield* push.refreshWidgets(ORG, "manual")
+			assert.strictEqual(widgets.unregistered, 1)
+			assert.isTrue((yield* devices.find(ORG, "ios", "rereg-token"))?.enabled)
+		}).pipe(Effect.provide(layer))
+	})
+})

@@ -91,8 +91,10 @@ export interface CloudflareCustomHostnamesApi {
 	) => Effect.Effect<Option.Option<CustomHostnameState>, CustomHostnamesError>
 	/** Gone already is success. */
 	readonly deleteHostname: (id: string) => Effect.Effect<void, CustomHostnamesError>
-	/** Routes `<hostname>/*` to the status Worker; an existing route for the pattern is taken over. Answers its id. */
-	readonly createRoute: (hostname: string) => Effect.Effect<string, CustomHostnamesError>
+	/** Routes `<hostname>/*` to the status Worker; an existing route for the pattern is taken over unless another stage's Worker owns it. Answers its id. */
+	readonly createRoute: (
+		hostname: string,
+	) => Effect.Effect<string, CustomHostnamesError | CustomHostnameConflictError>
 	/** Gone already is success. */
 	readonly deleteRoute: (id: string) => Effect.Effect<void, CustomHostnamesError>
 }
@@ -343,6 +345,13 @@ export class CloudflareCustomHostnames extends Context.Service<
 			const listed = yield* listRoutes
 			const existing = Arr.findFirst(listed.decoded.result ?? [], (route) => route.pattern === pattern)
 			if (Option.isNone(existing)) return yield* created.refused(created.decoded.errors)
+			// Previews share the zone with prd: never overwrite a route that belongs to another stage's Worker.
+			if (existing.value.script !== undefined && existing.value.script !== config.workerName) {
+				return yield* new CustomHostnameConflictError({
+					hostname,
+					message: `Cloudflare route for ${hostname} is already routed to another worker (${existing.value.script})`,
+				})
+			}
 			const updated = yield* call(
 				"updateRoute",
 				"PUT",

@@ -2,14 +2,15 @@
 import { nth } from "@maple/backend/testing/nth"
 import { assert, describe, it } from "@effect/vitest"
 import {
-	Cause,
 	ConfigProvider,
 	Effect,
 	Exit,
 	Layer,
+	Option,
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Cause,
 } from "effect"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Schema } from "effect"
@@ -20,6 +21,7 @@ import type { Database } from "@maple/backend/platform/DatabaseLive"
 import { mintOrgReadJwt } from "@maple/backend/services/auth/tinybird-jwt"
 import { READ_HORIZON_TTL_MS, RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { DEFAULT_RETENTION_DAYS, type RetentionSignal } from "@maple/domain/retention"
+import { CurrentRetentionHorizon } from "@maple/backend/services/warehouse/data-scope"
 import { listOrgScopedDatasourceNames } from "@maple/backend/services/warehouse/warehouse-catalog"
 import {
 	useFreshTestDb,
@@ -469,5 +471,47 @@ describe("TinybirdOrgTokenService retention read horizon", () => {
 				}).pipe(Effect.provide(tokenLayer(testConfig(), database.layer)))
 			}
 		}),
+	)
+
+	it.effect(
+		"honors CurrentRetentionHorizon for the matching org when live retention changes mid-miss",
+		() =>
+			withPolicies(() =>
+				Effect.gen(function* () {
+					const tokens = yield* TinybirdOrgTokenService
+					const retention = yield* RetentionService
+					yield* retention.setOrganization(ORG_A, ANA, { traces: 7 })
+					yield* retention.setOrganization(ORG_B, ANA, { traces: 60 })
+
+					// Simulate a cache key resolved at 7d, followed by a live policy change to 30d.
+					const pinned = yield* retention.readHorizon(ORG_A)
+					yield* retention.setOrganization(ORG_A, ANA, { traces: 30 })
+
+					const pinnedToken = yield* tokens
+						.getOrgReadToken(ORG_A, "trusted-read")
+						.pipe(
+							Effect.provideService(
+								CurrentRetentionHorizon,
+								Option.some({ orgId: ORG_A, horizon: pinned }),
+							),
+						)
+					assert.strictEqual(filtersOf(pinnedToken)["traces"], since(ORG_A, "Timestamp", 7))
+
+					// A different org ignores ORG_A's pinned horizon and reads its own live policy.
+					const otherOrgToken = yield* tokens
+						.getOrgReadToken(ORG_B, "trusted-read")
+						.pipe(
+							Effect.provideService(
+								CurrentRetentionHorizon,
+								Option.some({ orgId: ORG_A, horizon: pinned }),
+							),
+						)
+					assert.strictEqual(filtersOf(otherOrgToken)["traces"], since(ORG_B, "Timestamp", 60))
+
+					// Outside the pinned scope, ORG_A picks up its live 30d policy.
+					const liveToken = yield* tokens.getOrgReadToken(ORG_A, "trusted-read")
+					assert.strictEqual(filtersOf(liveToken)["traces"], since(ORG_A, "Timestamp", 30))
+				}),
+			),
 	)
 })

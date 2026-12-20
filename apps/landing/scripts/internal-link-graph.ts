@@ -119,7 +119,7 @@ for (const [path, page] of pages) {
 	for (const [, json] of html.matchAll(
 		/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
 	)) {
-		const data: unknown = JSON.parse(json, (key, value: unknown) => {
+		const data: unknown = JSON.parse(json, (key: string, value: unknown) => {
 			if (
 				["url", "item", "mainEntityOfPage", "@id"].includes(key) &&
 				typeof value === "string" &&
@@ -136,7 +136,7 @@ for (const [path, page] of pages) {
 			fail("article URL differs from canonical")
 		if (data["@type"] === "BreadcrumbList") {
 			if (!Array.isArray(data.itemListElement)) {
-				fail("missing breadcrumb list")
+				fail("breadcrumb list has no itemListElement array")
 				continue
 			}
 			const crumbs: readonly unknown[] = data.itemListElement

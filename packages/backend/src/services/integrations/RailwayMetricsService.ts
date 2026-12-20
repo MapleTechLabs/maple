@@ -235,15 +235,6 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 					),
 				)
 
-			const updateConnection = (connectionId: string, set: PG.UpdateSetOf<typeof RailwayConnections>) =>
-				dbExecute((db) =>
-					db.run(
-						PG.update(RailwayConnections)
-							.set(set)
-							.where(($) => [$.id.eq(connectionId)]),
-					),
-				)
-
 			const updateEnvironment = (rowId: string, set: PG.UpdateSetOf<typeof RailwayEnvironments>) =>
 				dbExecute((db) =>
 					db.run(
@@ -287,64 +278,100 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 				connection: RailwayConnectionRow,
 				discovery: RailwayDiscovery,
 				now: number,
+				options?: { readonly requireLease?: boolean },
 			) {
-				const existing = yield* loadEnvironments(connection.orgId)
-				const discoveredIds = new Set(
-					Arr.map(discovery.environments, (environment) => environment.environmentId),
-				)
-				yield* Effect.forEach(
-					discovery.environments,
-					(environment) =>
-						dbExecute((db) =>
-							db.run(
-								PG.insertInto(RailwayEnvironments)
-									.values({
-										id: randomUUID(),
-										orgId: connection.orgId,
-										connectionId: connection.id,
-										projectId: environment.projectId,
-										projectName: environment.projectName,
-										environmentId: environment.environmentId,
-										environmentName: environment.environmentName,
-										servicesJson: encodeServices(environment.services),
-										enabled: true,
-										createdAt: now,
+				return yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							// Lock the connection row first (same order as connect/disconnect) and verify
+							// it still holds this token (and lease when polling) before mutating environments.
+							const [locked] = yield* db.run(
+								PG.from(RailwayConnections)
+									.select("id")
+									.where(($) => [
+										$.id.eq(connection.id),
+										$.tokenCiphertext.eq(connection.tokenCiphertext),
+										options?.requireLease
+											? leaseStillOurs($.leaseUntil, connection.leaseUntil)
+											: undefined,
+									])
+									.limit(1)
+									.forUpdate(),
+							)
+							if (locked === undefined) return false
+
+							const existing = yield* db.run(
+								PG.from(RailwayEnvironments)
+									.select()
+									.where(($) => [$.orgId.eq(connection.orgId)]),
+							)
+							const discoveredIds = new Set(
+								Arr.map(discovery.environments, (environment) => environment.environmentId),
+							)
+							yield* Effect.forEach(
+								discovery.environments,
+								(environment) =>
+									db.run(
+										PG.insertInto(RailwayEnvironments)
+											.values({
+												id: randomUUID(),
+												orgId: connection.orgId,
+												connectionId: connection.id,
+												projectId: environment.projectId,
+												projectName: environment.projectName,
+												environmentId: environment.environmentId,
+												environmentName: environment.environmentName,
+												servicesJson: encodeServices(environment.services),
+												enabled: true,
+												createdAt: now,
+												updatedAt: now,
+											})
+											.onConflictDoUpdate({
+												target: ["orgId", "environmentId"],
+												set: () => ({
+													connectionId: connection.id,
+													projectId: environment.projectId,
+													projectName: environment.projectName,
+													environmentName: environment.environmentName,
+													servicesJson: encodeServices(environment.services),
+													enabled: true,
+													updatedAt: now,
+												}),
+											}),
+									),
+								{ discard: true },
+							)
+							// A project whose environment page came back full may have more; leave its unseen rows on.
+							const truncated = new Set(discovery.truncatedProjectIds)
+							yield* Effect.forEach(
+								Arr.filter(
+									existing,
+									(row) =>
+										row.enabled &&
+										!discoveredIds.has(row.environmentId) &&
+										!truncated.has(row.projectId),
+								),
+								(row) =>
+									db.run(
+										PG.update(RailwayEnvironments)
+											.set({ enabled: false, updatedAt: now })
+											.where(($) => [$.id.eq(row.id)]),
+									),
+								{ discard: true },
+							)
+							yield* db.run(
+								PG.update(RailwayConnections)
+									.set({
+										discoveredAt: now,
+										workspaceNames: Arr.join(discovery.workspaceNames, ", ") || null,
 										updatedAt: now,
 									})
-									.onConflictDoUpdate({
-										target: ["orgId", "environmentId"],
-										set: () => ({
-											connectionId: connection.id,
-											projectId: environment.projectId,
-											projectName: environment.projectName,
-											environmentName: environment.environmentName,
-											servicesJson: encodeServices(environment.services),
-											enabled: true,
-											updatedAt: now,
-										}),
-									}),
-							),
-						),
-					{ discard: true },
-				)
-				// A project whose environment page came back full may have more; leave its unseen rows on.
-				const truncated = new Set(discovery.truncatedProjectIds)
-				yield* Effect.forEach(
-					Arr.filter(
-						existing,
-						(row) =>
-							row.enabled &&
-							!discoveredIds.has(row.environmentId) &&
-							!truncated.has(row.projectId),
+									.where(($) => [$.id.eq(connection.id)]),
+							)
+							return true
+						}),
 					),
-					(row) => updateEnvironment(row.id, { enabled: false, updatedAt: now }),
-					{ discard: true },
 				)
-				yield* updateConnection(connection.id, {
-					discoveredAt: now,
-					workspaceNames: Arr.join(discovery.workspaceNames, ", ") || null,
-					updatedAt: now,
-				})
 			})
 
 			const getStatus = Effect.fn("RailwayMetricsService.getStatus")(function* (orgId: OrgId) {
@@ -470,6 +497,7 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 													tokenTag: encrypted.tag,
 													connectedByUserId: userId,
 													authFailedAt: null,
+													holdUntil: null,
 													lastError: null,
 													lastErrorAt: null,
 													updatedAt: now,
@@ -497,13 +525,14 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 				const deleted = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
-							yield* db.run(
-								PG.deleteFrom(RailwayEnvironments).where(($) => [$.orgId.eq(orgId)]),
-							)
+							// The connection row goes first: same lock order as connect and reconcile.
 							const rows = yield* db.run(
 								PG.deleteFrom(RailwayConnections)
 									.where(($) => [$.orgId.eq(orgId)])
 									.returning("id", "sourceId"),
+							)
+							yield* db.run(
+								PG.deleteFrom(RailwayEnvironments).where(($) => [$.orgId.eq(orgId)]),
 							)
 							yield* deleteSourcesOf(db, orgId, rows)
 							return rows
@@ -699,7 +728,12 @@ export class RailwayMetricsService extends Context.Service<RailwayMetricsService
 						)
 					: undefined
 				if (discovery?._tag === "Success") {
-					yield* reconcileEnvironments(claimed, discovery.success, now)
+					const stillOurs = yield* reconcileEnvironments(claimed, discovery.success, now, {
+						requireLease: true,
+					})
+					if (!stillOurs) {
+						return { ...skip("lease lost"), callsMade: discoveryCalls }
+					}
 				} else if (discovery?.failure.kind === "unauthorized") {
 					yield* markAuthFailed(discovery.failure.message)
 					return { ...skip("token rejected"), callsMade: discoveryCalls }

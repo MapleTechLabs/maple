@@ -11,7 +11,7 @@ import { StatusSnapshotsBucket, StatusSnapshotsKv } from "@maple/infra/cloudflar
 import { AuditIntakeQueue, MapleDb, ReplayBlobs, SourceMapsBucket } from "@maple/infra/cloudflare"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
-import { Array as Arr, Effect, Layer, Option } from "effect"
+import { Effect, Layer } from "effect"
 import {
 	ApiV2RateLimit,
 	AuditEventsQueueProducer,
@@ -23,11 +23,7 @@ import {
 	DataSourceSqlQueryLimit,
 	EmailSender,
 	McpOAuthRateLimit,
-	type ObjectStore,
-	ObjectStoreError,
 	PlanetScaleWebhookQueueProducer,
-	RateLimitBindingError,
-	type RateLimiter,
 	ReplayBlobBucket,
 	SchemaApplyWorkflow,
 	SelfHostedLoginRateLimit,
@@ -38,8 +34,13 @@ import {
 	WorkflowStartError,
 	type WorkflowStarter,
 	sourceMapBucketLayer,
-	type WritableObjectStore,
 } from "@maple/backend/platform/bindings"
+import {
+	bindDataSourceRateLimits,
+	rateLimiterAdapter,
+	readOnlyObjectStoreAdapter,
+	writableObjectStoreAdapter,
+} from "@maple/backend/platform/cloudflare-adapters"
 import { bindChatSessions, layerChatSessions } from "@maple/backend/platform/chat-sessions"
 import {
 	ApiClusterWake,
@@ -52,10 +53,6 @@ import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { queueProducer } from "@maple/backend/platform/queue-producer"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import {
-	DATA_SOURCE_CALL_LIMITS,
-	DATA_SOURCE_SQL_QUERY_LIMIT,
-} from "@maple/backend/services/data-sources/DataSourceCallBudgetLive"
 import {
 	API_V2_RATE_LIMIT_PERIOD_SECONDS,
 	API_V2_RATE_LIMIT_REQUESTS,
@@ -129,21 +126,8 @@ export const bindApiClients = Effect.gen(function* () {
 			namespaceId: 2026111701,
 			simple: { limit: AWS_EVENTS_RATE_LIMIT_REQUESTS, period: AWS_EVENTS_RATE_LIMIT_PERIOD_SECONDS },
 		}),
-		// Maple's share of each connected Clerk instance's API limit, keyed by data source id.
-		// Shared by every worker that queries sources, so the namespace ids must match across them.
-		dataSourceProductionCallLimit: yield* Cloudflare.RateLimit("DATA_SOURCE_PRODUCTION_CALL_LIMITER", {
-			namespaceId: 2026110801,
-			simple: DATA_SOURCE_CALL_LIMITS.production,
-		}),
-		dataSourceDevelopmentCallLimit: yield* Cloudflare.RateLimit("DATA_SOURCE_DEVELOPMENT_CALL_LIMITER", {
-			namespaceId: 2026110802,
-			simple: DATA_SOURCE_CALL_LIMITS.development,
-		}),
-		// Queries Maple sends one connected ClickHouse, keyed by data source id. Shared the same way.
-		dataSourceSqlQueryLimit: yield* Cloudflare.RateLimit("DATA_SOURCE_SQL_QUERY_LIMITER", {
-			namespaceId: 2026111801,
-			simple: DATA_SOURCE_SQL_QUERY_LIMIT,
-		}),
+		// Shared data-source rate limiters (identical namespaceIds across api and ai).
+		...(yield* bindDataSourceRateLimits),
 		// `send_email`, prd only.
 		email: yield* bindEmailSender,
 		// maple-ai's chat Durable Object, cross-script.
@@ -164,63 +148,9 @@ export const ApiBindingsLive = Layer.mergeAll(
 	Cloudflare.Email.SendBinding,
 )
 
-const limiter = (client: Cloudflare.Workers.RateLimitClient): RateLimiter => ({
-	limit: (key) =>
-		dischargeRuntimeContext(client.limit({ key })).pipe(
-			Effect.mapError(
-				(error) =>
-					new RateLimitBindingError({
-						message: "Cloudflare rate-limit binding call failed",
-						cause: error.cause,
-					}),
-			),
-		),
-})
-
-const objectStore = (client: Cloudflare.R2.ReadBucketClient): ObjectStore => ({
-	getBytes: (key) =>
-		dischargeRuntimeContext(client.get(key)).pipe(
-			Effect.flatMap((object) =>
-				object === null ? Effect.succeed(Option.none<Uint8Array>()) : Effect.asSome(object.bytes()),
-			),
-			Effect.mapError((error) => new ObjectStoreError({ message: error.message, cause: error.cause })),
-		),
-})
-
-const objectStoreError = (error: { readonly message: string; readonly cause: unknown }) =>
-	new ObjectStoreError({ message: error.message, cause: error.cause })
-
-const writableObjectStore = (client: Cloudflare.R2.ReadWriteBucketClient): WritableObjectStore => ({
-	...objectStore(client),
-	list: ({ prefix, startAfter, limit }) =>
-		dischargeRuntimeContext(
-			client.list({ prefix, limit, ...(startAfter === undefined ? undefined : { startAfter }) }),
-		).pipe(
-			Effect.mapBoth({
-				onSuccess: (page) => ({
-					objects: Arr.map(page.objects, (object) => ({
-						key: object.key,
-						uploadedAt: object.uploaded.getTime(),
-					})),
-					truncated: page.truncated,
-				}),
-				onFailure: objectStoreError,
-			}),
-		),
-	put: (key, bytes, contentType) =>
-		dischargeRuntimeContext(client.put(key, bytes, { httpMetadata: { contentType } })).pipe(
-			Effect.asVoid,
-			Effect.mapError((error) => new ObjectStoreError({ message: error.message, cause: error.cause })),
-		),
-	delete: (keys) =>
-		keys.length === 0
-			? Effect.void
-			: dischargeRuntimeContext(client.delete([...keys])).pipe(
-					Effect.mapError(
-						(error) => new ObjectStoreError({ message: error.message, cause: error.cause }),
-					),
-				),
-})
+const limiter = rateLimiterAdapter
+const objectStore = readOnlyObjectStoreAdapter
+const writableObjectStore = writableObjectStoreAdapter
 
 /**
  * Alchemy's `create` dies when the binding rejects; recovered here into the

@@ -35,7 +35,7 @@ import {
 	storedProgressJson,
 	sweepAbandonedInvestigations,
 } from "@maple/backend/services/errors/investigation-stale"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 
 const decodeInvestigationId = Schema.decodeUnknownSync(InvestigationId)
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -578,7 +578,7 @@ export const maybeEnqueueTriage: (
 		return { enqueued: true, investigationId }
 	},
 	(effect, input) =>
-		Effect.catchCause(effect, (cause) =>
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
 			Effect.logError("Investigation enqueue failed").pipe(
 				Effect.annotateLogs({
 					orgId: input.orgId,

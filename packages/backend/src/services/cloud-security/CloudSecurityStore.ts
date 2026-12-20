@@ -10,6 +10,7 @@ import type {
 } from "@maple/domain/cloud-security"
 import { IntegrationsPersistenceError } from "@maple/domain/http"
 import {
+	AwsConnections,
 	type CloudSecurityFindingRow,
 	CloudSecurityFindings,
 	type CloudSecurityServiceStateRow,
@@ -355,6 +356,31 @@ const decodeStoredCompliance = Schema.decodeUnknownOption(
 export const COMPLIANCE_BACKFILL_BATCH = 500
 export const COMPLIANCE_BACKFILL_BATCHES = 4
 
+/** Run under the connection row lock in the transaction that turns its security module off.
+ * A separate Database.execute would let cleanup commit independently of the module change. */
+export const clearAwsSecurity = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	connectionId: AwsConnectionId,
+	keepCloudtrail: boolean,
+) {
+	yield* db.run(
+		PG.deleteFrom(CloudSecurityFindings).where(($) => [
+			$.orgId.eq(orgId),
+			$.provider.eq("aws"),
+			$.connectionId.eq(connectionId),
+		]),
+	)
+	yield* db.run(
+		PG.deleteFrom(CloudSecurityServiceStates).where(($) => [
+			$.orgId.eq(orgId),
+			$.provider.eq("aws"),
+			$.connectionId.eq(connectionId),
+			...(keepCloudtrail ? [$.source.neq("cloudtrail")] : []),
+		]),
+	)
+})
+
 /** Run under the connector row lock in the transaction that advances its security generation.
  * A separate Database.execute would let cleanup commit independently of the flag change. */
 export const clearGcpSecurity = Effect.fnUntraced(function* (
@@ -443,13 +469,46 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				)
 			}
 
-			// Disabling security locks the connector before clearing findings and feed states.
-			// Check the generation under that same lock so a later re-enable cannot revive old work.
+			// Disabling security locks the connection/connector before clearing findings and feed states.
+			// Check enablement under that same lock so in-flight polls cannot repopulate cleared rows,
+			// and for GCP check the generation so a later re-enable cannot revive old work.
 			const writeForConnection = <A>(
 				owner: CloudFeedRef | CloudServiceStateWrite,
 				write: (db: MapleDb) => Effect.Effect<A, MapleDbError>,
-			) => {
-				if (owner.provider === "aws") return dbExecute(write)
+			): Effect.Effect<A | null, IntegrationsPersistenceError> => {
+				if (owner.provider === "aws") {
+					const requiredModule = owner.source === "cloudtrail" ? "audit" : "security"
+					return dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								const [connection] = yield* db.run(
+									PG.from(AwsConnections)
+										.select(($) => ({ orgId: $.orgId, modules: $.modules }))
+										.where(($) => [$.id.eq(owner.connectionId)])
+										.limit(1)
+										.forShare(),
+								)
+								if (connection === undefined) return { _tag: "skipped" as const }
+								if (connection.orgId !== owner.orgId) return { _tag: "wrong_org" as const }
+								if (!Arr.contains(connection.modules, requiredModule)) {
+									return { _tag: "skipped" as const }
+								}
+								return { _tag: "written" as const, value: yield* write(db) }
+							}),
+						),
+					).pipe(
+						Effect.flatMap((outcome) => {
+							if (outcome._tag === "wrong_org") {
+								return Effect.fail(
+									new IntegrationsPersistenceError({
+										message: "Cloud security connection belongs to another organization",
+									}),
+								)
+							}
+							return Effect.succeed(outcome._tag === "written" ? outcome.value : null)
+						}),
+					)
+				}
 				return dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
@@ -556,10 +615,10 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				)
 				if (Arr.some(accepted, (result) => result === null)) return false
 				if (kept.length === unique.length) return true
-				// A first-seen closed finding can leave its generation with no INSERT to guard.
+				// A first-seen closed finding can leave its connection with no INSERT to guard.
 				const unchecked = new Map<string, CloudFindingWrite>()
 				Arr.forEach(unique, (row) => {
-					if (row.provider === "gcp") unchecked.set(connectionKey(row), row)
+					unchecked.set(connectionKey(row), row)
 				})
 				Arr.forEach(kept, (row) => unchecked.delete(connectionKey(row)))
 				const checks = yield* Effect.forEach(unchecked.values(), (row) =>
@@ -690,7 +749,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 						) =>
 							db.run(
 								PG.update(CloudSecurityFindings)
-									.set({ status: "resolved", syncedAt: at, ...set })
+									.set({ status: "resolved", complianceStatus: null, syncedAt: at, ...set })
 									.where(($) => [
 										$.orgId.eq(feed.orgId),
 										$.connectionId.eq(feed.connectionId),

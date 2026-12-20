@@ -28,7 +28,7 @@ import {
 	Array as Arr,
 } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
@@ -336,9 +336,13 @@ export class PrReviewPostMergeService extends Context.Service<
 					{ number: row.number, body: body(repo) },
 				)
 			}).pipe(
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("[PrReviewPostMerge] could not post the follow-up").pipe(
-						Effect.annotateLogs({ orgId, reviewId: row.id, cause: summarizeCause(cause) }),
+						Effect.annotateLogs({
+							orgId,
+							reviewId: row.id,
+							cause: summarizeCause(cause),
+						}),
 					),
 				),
 			)
@@ -366,7 +370,7 @@ export class PrReviewPostMergeService extends Context.Service<
 					Effect.catchTag("@maple/backend/TransitionConflictError", () =>
 						Effect.succeed("skipped" as const),
 					),
-					Effect.catchCause((cause) => {
+					Effect.catchCauseFilter(nonInterruptCause, (cause) => {
 						const mergedAt = row.mergedAt === null ? now : DateTime.makeUnsafe(row.mergedAt)
 						const giveUp = elapsed(mergedAt, now, POST_MERGE_GIVE_UP)
 						return Effect.logWarning(
@@ -381,7 +385,12 @@ export class PrReviewPostMergeService extends Context.Service<
 								(giveUp
 									? settle(row, leaseUntil, "failed", null, now)
 									: later(row, leaseUntil, DateTime.addDuration(now, POST_MERGE_RETRY), now)
-								).pipe(Effect.ignore),
+								).pipe(
+									Effect.ignore({
+										log: "Warn",
+										message: "Failed to persist post-merge review retry state",
+									}),
+								),
 							),
 							Effect.as("failed" as const),
 						)
@@ -481,7 +490,7 @@ export class PrReviewPostMergeService extends Context.Service<
 			}
 		}).pipe(
 			Effect.withSpan("PrReviewPostMergeService.runTick"),
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("[PrReviewPostMerge] tick failed").pipe(
 					Effect.annotateLogs({ cause: summarizeCause(cause) }),
 					Effect.as({ examined: 0, reported: 0, waiting: 0, gaveUp: 0, failedRows: 1 }),

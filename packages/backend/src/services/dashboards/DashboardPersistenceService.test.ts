@@ -368,6 +368,31 @@ describe("DashboardPersistenceService", () => {
 	const UNBOUNDED_SQL = "SELECT count() AS value FROM logs WHERE $__orgFilter"
 	const BOUNDED_SQL = "SELECT count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 
+	it.effect("rejects route-shaped raw_sql_chart widgets without $__timeFilter", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const persistence = yield* DashboardPersistenceService
+			const routeWidget = {
+				id: "w-route-sql",
+				title: "Route SQL",
+				visualization: "stat" as const,
+				dataSource: {
+					kind: "route" as const,
+					endpoint: "raw_sql_chart",
+					params: { sql: UNBOUNDED_SQL },
+				},
+				display: {},
+				layout: { x: 0, y: 0, w: 4, h: 4 },
+			}
+			const error = yield* Effect.flip(
+				persistence.create(org, user, makePortableDashboard({ widgets: [routeWidget] })),
+			)
+			assert.instanceOf(error, DashboardValidationError)
+			assert.include(error.message, "w-route-sql")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("restores a version whose raw SQL predates the time-bound rule", () => {
 		const testDb = createTestDb(trackedDbs)
 

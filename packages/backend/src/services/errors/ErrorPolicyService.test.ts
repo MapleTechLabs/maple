@@ -328,6 +328,43 @@ describe("ErrorPolicyService", () => {
 		}).pipe(Effect.provide(makeLayer())),
 	)
 
+	it.effect("serializes concurrent escalation policy partial upserts without dropping fields", () =>
+		Effect.gen(function* () {
+			const policies = yield* ErrorPolicyService
+			const destId = asDestinationId(randomUUID())
+			yield* insertDestination(destId, ORG)
+
+			yield* Effect.all(
+				[
+					policies.upsertEscalationPolicy(
+						ORG,
+						USER,
+						new IssueEscalationPolicyUpsertRequest({ enabled: true }),
+					),
+					policies.upsertEscalationPolicy(
+						ORG,
+						USER,
+						new IssueEscalationPolicyUpsertRequest({
+							rules: [
+								new IssueEscalationPolicyRule({
+									severity: "high",
+									destinationIds: [destId],
+								}),
+							],
+						}),
+					),
+				],
+				{ concurrency: 2 },
+			)
+
+			const stored = yield* policies.getEscalationPolicy(ORG)
+			assert.strictEqual(stored.enabled, true)
+			assert.strictEqual(stored.rules.length, 1)
+			assert.strictEqual(stored.rules[0]?.severity, "high")
+			assert.deepStrictEqual(stored.rules[0]?.destinationIds, [destId])
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
 	it.effect("lists issue and recent escalation attempts with org scoping and limits", () =>
 		Effect.gen(function* () {
 			const policies = yield* ErrorPolicyService

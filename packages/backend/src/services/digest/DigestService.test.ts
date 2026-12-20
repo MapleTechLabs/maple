@@ -946,4 +946,114 @@ describe("DigestService.reconcileSubscriptions", () => {
 			)
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("upsertSubscription keeps an opted-out ops digest disabled when enabled is omitted", () => {
+		const { layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const digest = yield* DigestService
+			const userId = UserId.make("user-opted-out")
+
+			yield* digest.upsertSubscription(ORG_ID, userId, {
+				email: "optout@example.com",
+				enabled: false,
+				webAnalyticsEnabled: true,
+			})
+			const [before] = Arr.filter(yield* subsOf(ORG_ID), (row) => row.userId === userId)
+			assert.strictEqual(before?.enabled, false)
+			assert.strictEqual(before?.optedOutAt, TICK_MS)
+
+			yield* TestClock.setTime(TICK_MS + 60_000)
+			// Updating another setting without `enabled` must not re-enable ops digest or clear optedOutAt.
+			yield* digest.upsertSubscription(ORG_ID, userId, {
+				email: "optout@example.com",
+				webAnalyticsEnabled: false,
+				dayOfWeek: 3,
+			})
+
+			const [after] = Arr.filter(yield* subsOf(ORG_ID), (row) => row.userId === userId)
+			assert.strictEqual(after?.enabled, false)
+			assert.strictEqual(after?.optedOutAt, TICK_MS)
+			assert.strictEqual(after?.webAnalyticsEnabled, false)
+			assert.strictEqual(after?.dayOfWeek, 3)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("runDigestTick claim re-checks enabled and lastSentAt before sending", () => {
+		const sends: string[] = []
+		const emailStub = Layer.succeed(EmailService, {
+			isConfigured: true,
+			send: (to) => Effect.sync(() => void sends.push(to)),
+		})
+		const testDb = freshDb()
+		const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
+		let optedOutId = ""
+		let alreadySentId = ""
+		let mutated = false
+		const racingDirectory = Layer.mock(OrgMembershipService)({
+			directory: "clerk",
+			orgGrants: () =>
+				Effect.gen(function* () {
+					if (!mutated) {
+						mutated = true
+						// Simulate concurrent opt-out and concurrent send landing between selectEnabled and claim.
+						const database = yield* Database
+						yield* database.execute((db) =>
+							db.run(
+								PG.update(DigestSubscriptions)
+									.set({ enabled: false, optedOutAt: TICK_MS })
+									.where(($) => [$.id.eq(optedOutId)]),
+							),
+						)
+						yield* database.execute((db) =>
+							db.run(
+								PG.update(DigestSubscriptions)
+									.set({ lastSentAt: TICK_MS })
+									.where(($) => [$.id.eq(alreadySentId)]),
+							),
+						)
+					}
+					return new Map([
+						[UserId.make("user-opted-out-race"), Policy.grantsOf(["org:admin"])],
+						[UserId.make("user-sent-race"), Policy.grantsOf(["org:admin"])],
+						[UserId.make("user-eligible-race"), Policy.grantsOf(["org:admin"])],
+					])
+				}).pipe(Effect.provide(testDb.layer), Effect.orDie),
+		})
+		const layer = Layer.effect(DigestService, DigestService.make).pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					emailStub,
+					OrgProductService.layer,
+					makeWarehouseStub(),
+					Layer.succeed(EdgeCacheService, makeEdgeCacheService(makeMemoryBackend())),
+					SecureRandom.layerWebCrypto,
+					racingDirectory,
+				),
+			),
+			Layer.provideMerge(base),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			optedOutId = yield* seedSub({
+				email: "opted-out@example.com",
+				userId: "user-opted-out-race",
+			})
+			alreadySentId = yield* seedSub({
+				email: "already-sent@example.com",
+				userId: "user-sent-race",
+			})
+			yield* seedSub({
+				email: "eligible@example.com",
+				userId: "user-eligible-race",
+			})
+
+			const digest = yield* DigestService
+			const result = yield* digest.runDigestTick()
+			assert.deepStrictEqual(sends, ["eligible@example.com"])
+			assert.strictEqual(result.sentCount, 1)
+			assert.isNull((yield* getSub(optedOutId)).lastAttemptedAt)
+			assert.isNull((yield* getSub(alreadySentId)).lastAttemptedAt)
+		}).pipe(Effect.provide(layer))
+	})
 })

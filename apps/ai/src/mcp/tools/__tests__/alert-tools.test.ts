@@ -4,9 +4,22 @@
  */
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { DateTime, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import {
+	DateTime,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Redacted,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import {
 	AlertChecksListResponse,
+	AlertDestinationDocument,
+	AlertDestinationTestResponse,
 	AlertDestinationsListResponse,
 	AlertIncidentNotFoundError,
 	AlertIncidentResolvedError,
@@ -41,6 +54,8 @@ import {
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
+import { Env } from "@maple/backend/platform/Env"
+import { LinearOAuthClientSecret } from "@maple/infra/secrets"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
@@ -192,6 +207,15 @@ interface Seen {
 	routingReads?: Array<string>
 	/** A raw-SQL preview whose range was too heavy to chart: no series. */
 	seriesFailure?: "query_too_slow" | "query_too_much_memory"
+	/** Custom destinations returned by `listDestinations`, plus ids passed to `testDestination`. */
+	destinations?: ReadonlyArray<AlertDestinationDocument>
+	testedDestinationIds?: Array<string>
+	/** Optional deployment config overrides for testing Linear / chat outbound guards. */
+	env?: {
+		readonly LINEAR_OAUTH_CLIENT_ID?: Option.Option<string>
+		readonly CHAT_CONNECTOR_OUTBOUND_CONFIG?: ReadonlyMap<string, string>
+	}
+	linearSecret?: Option.Option<Redacted.Redacted>
 }
 
 const errorIncident = Schema.decodeSync(ErrorIncidentDocument)({
@@ -376,25 +400,50 @@ const layer = (seen: Seen) =>
 		Layer.succeed(AlertDestinationsService, {
 			listDestinations: () =>
 				Effect.succeed(
-					Schema.decodeSync(AlertDestinationsListResponse)({
-						destinations: [
-							{
-								id: DEST_ID,
-								name: "On-call",
-								type: "pagerduty",
-								enabled: true,
-								summary: "PagerDuty service",
-								channelLabel: null,
-								memberUserIds: null,
-								lastTestedAt: null,
-								lastTestError: null,
-								createdAt: NOW,
-								updatedAt: NOW,
-							},
-						],
-					}),
+					seen.destinations !== undefined
+						? new AlertDestinationsListResponse({ destinations: [...seen.destinations] })
+						: Schema.decodeSync(AlertDestinationsListResponse)({
+								destinations: [
+									{
+										id: DEST_ID,
+										name: "On-call",
+										type: "pagerduty",
+										enabled: true,
+										summary: "PagerDuty service",
+										channelLabel: null,
+										memberUserIds: null,
+										lastTestedAt: null,
+										lastTestError: null,
+										createdAt: NOW,
+										updatedAt: NOW,
+									},
+								],
+							}),
 				),
+			testDestination: (
+				_org: unknown,
+				_user: unknown,
+				_permissions: unknown,
+				destinationId: string,
+			) => {
+				seen.testedDestinationIds?.push(destinationId)
+				return Effect.succeed(
+					new AlertDestinationTestResponse({ success: true, message: "Test notification sent" }),
+				)
+			},
 		} as never),
+		...(seen.env === undefined
+			? []
+			: [
+					Layer.succeed(Env, {
+						LINEAR_OAUTH_CLIENT_ID: seen.env.LINEAR_OAUTH_CLIENT_ID ?? Option.none(),
+						CHAT_CONNECTOR_OUTBOUND_CONFIG:
+							seen.env.CHAT_CONNECTOR_OUTBOUND_CONFIG ?? new Map<string, string>(),
+					} as never),
+				]),
+		...(seen.linearSecret === undefined
+			? []
+			: [Layer.succeed(LinearOAuthClientSecret, seen.linearSecret)]),
 		Layer.mock(AlertIncidentPagesService)({
 			listPages: (_org, incidentIds) =>
 				Effect.succeed(
@@ -1364,5 +1413,125 @@ describe("alert tools", () => {
 			consecutiveBreachesRequired: 31,
 			breachesOutOf: null,
 		})
+	})
+
+	it("manage_alert_destination action=test refuses Linear/Discord/Hazel when deployment secrets are absent without calling testDestination", async () => {
+		const LINEAR_ID = "1a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const DISCORD_ID = "2a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const HAZEL_ID = "3a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const SLACK_ID = "4a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const destinations = Arr.map(
+			[
+				{
+					id: LINEAR_ID,
+					name: "Linear Eng",
+					type: "linear",
+					enabled: true,
+					summary: "Linear team ENG",
+					channelLabel: "ENG",
+					memberUserIds: null,
+					linearTeamId: "team-1",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+				{
+					id: DISCORD_ID,
+					name: "Discord Alerts",
+					type: "chat",
+					enabled: true,
+					summary: "Discord #alerts",
+					channelLabel: "#alerts",
+					memberUserIds: null,
+					chatConnector: "discord",
+					chatWorkspaceId: "11111111-1111-4111-8111-111111111111",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+				{
+					id: HAZEL_ID,
+					name: "Hazel Alerts",
+					type: "chat",
+					enabled: true,
+					summary: "Hazel #alerts",
+					channelLabel: "#alerts",
+					memberUserIds: null,
+					chatConnector: "hazel",
+					chatWorkspaceId: "22222222-2222-4222-8222-222222222222",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+				{
+					id: SLACK_ID,
+					name: "Slack Alerts",
+					type: "chat",
+					enabled: true,
+					summary: "Slack #alerts",
+					channelLabel: "#alerts",
+					memberUserIds: null,
+					chatConnector: "slack",
+					chatWorkspaceId: "33333333-3333-4333-8333-333333333333",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+			],
+			(row) => Schema.decodeUnknownSync(AlertDestinationDocument)(row),
+		)
+
+		// Unbound deployment (like maple-ai): Linear, Discord, and Hazel fail with McpUnavailableError
+		// before `testDestination` runs (so `last_test_error` is never corrupted), while Slack runs.
+		const unboundSeen: Seen = {
+			destinations,
+			testedDestinationIds: [],
+			env: {
+				LINEAR_OAUTH_CLIENT_ID: Option.none(),
+				CHAT_CONNECTOR_OUTBOUND_CONFIG: new Map(),
+			},
+			linearSecret: Option.none(),
+		}
+		for (const [id, capability] of [
+			[LINEAR_ID, "linear_delivery"],
+			[DISCORD_ID, "chat_delivery"],
+			[HAZEL_ID, "chat_delivery"],
+		] as const) {
+			const res = await run(
+				"manage_alert_destination",
+				{ action: "test", destination: id },
+				unboundSeen,
+			)
+			expect(res._tag).toBe("Failure")
+			if (res._tag === "Failure") {
+				expect(res.failure._tag).toBe("@maple/mcp/errors/McpUnavailableError")
+				if (res.failure._tag === "@maple/mcp/errors/McpUnavailableError") {
+					expect(res.failure.capability).toBe(capability)
+				}
+			}
+		}
+		expect(unboundSeen.testedDestinationIds).toEqual([])
+
+		// Slack uses per-workspace OAuth tokens (no deployment outbound config required), so it still runs.
+		await ok("manage_alert_destination", { action: "test", destination: SLACK_ID }, unboundSeen)
+		expect(unboundSeen.testedDestinationIds).toEqual([SLACK_ID])
+
+		// When Linear & Discord deployment secrets ARE bound, both proceed to `testDestination`.
+		const boundSeen: Seen = {
+			destinations,
+			testedDestinationIds: [],
+			env: {
+				LINEAR_OAUTH_CLIENT_ID: Option.some("lin-client-id"),
+				CHAT_CONNECTOR_OUTBOUND_CONFIG: new Map([["MAPLE_DISCORD_BOT_TOKEN", "bot-tok"]]),
+			},
+			linearSecret: Option.some(Redacted.make("lin-secret")),
+		}
+		await ok("manage_alert_destination", { action: "test", destination: LINEAR_ID }, boundSeen)
+		await ok("manage_alert_destination", { action: "test", destination: DISCORD_ID }, boundSeen)
+		expect(boundSeen.testedDestinationIds).toEqual([LINEAR_ID, DISCORD_ID])
 	})
 })

@@ -1,5 +1,6 @@
 import { resolve } from "node:path"
 import * as AWS from "@alchemy.run/aws"
+import * as Command from "alchemy/Command"
 import * as Effect from "effect/Effect"
 import { ecsSecrets } from "@maple/infra/aws"
 import {
@@ -12,13 +13,8 @@ import { commitShaEnv, plainWithDefault } from "@maple/infra/env"
 import { resolveAs } from "@maple/infra/secret-guard"
 import { scraperSecrets } from "./alchemy/secrets.ts"
 
-/**
- * `bun run --cwd apps/scraper bundle` writes the single-file bundle here before the deploy
- * (`alchemy:build-deps`), so the image context is one file, not the repo.
- */
-const BUNDLE_CONTEXT = "apps/scraper/dist"
 /** Absolute on purpose: alchemy has changed how a relative `dockerfile` resolves (docs/infra.md). */
-const BUNDLE_DOCKERFILE = resolve("apps/scraper/Dockerfile.prebuilt")
+const BUNDLE_DOCKERFILE = resolve(import.meta.dirname, "Dockerfile.prebuilt")
 
 /** Port of the `/health` endpoint (`PORT` in `apps/scraper/src/Env.ts`). */
 const SCRAPER_PORT = 3475
@@ -61,10 +57,22 @@ export const createMapleScraper = ({
 			tags,
 		})
 
-		const secret = ecsSecrets(name("scraper"), tags)
+		const secret = ecsSecrets("scraper", name("scraper"), tags)
 		const secrets = yield* resolveAs("scraper", scraperSecrets)
 		const internalToken = yield* secret("internal-token", secrets.internalToken)
 		const otelIngestKey = yield* secret("otel-ingest-key", secrets.otelIngestKey)
+
+		// Bundle into `apps/scraper/dist` inside the Alchemy graph so deploys build on demand
+		// and skip the bundle when scraper sources and lockfile are unchanged (and on destroy).
+		const bundle = yield* Command.Build("scraper-bundle", {
+			command: "bun run bundle",
+			cwd: import.meta.dirname,
+			outdir: "dist",
+			memo: {
+				include: ["src/**", "package.json", "../../packages/*/src/**", "../../lib/*/src/**"],
+				lockfile: true,
+			},
+		})
 
 		// Its own telemetry goes to the internal org's ingest, like the Workers' (US even for EU).
 		const { MAPLE_ENDPOINT: telemetryEndpoint } = yield* plainWithDefault(
@@ -76,7 +84,7 @@ export const createMapleScraper = ({
 			cluster,
 			serviceName: name("scraper"),
 
-			context: BUNDLE_CONTEXT,
+			context: bundle.outdir,
 			dockerfile: BUNDLE_DOCKERFILE,
 			runtimePlatform: { cpuArchitecture: "ARM64", operatingSystemFamily: "LINUX" },
 			cpu: profile.scraper.taskSize.cpu,
@@ -128,7 +136,9 @@ export const createMapleScraper = ({
 				MAPLE_ENDPOINT: telemetryEndpoint,
 				MAPLE_ENVIRONMENT: resolveDeploymentEnvironment(stage),
 				OTEL_RESOURCE_ATTRIBUTES: `maple.region=${region},cloud.provider=aws`,
-				...(yield* commitShaEnv()),
+				// `SCRAPER_COMMIT_SHA` (prd) is the scraper's own revision so unrelated commits
+				// do not force a 0%/100% singleton restart and scrape gap.
+				...(yield* commitShaEnv("SCRAPER_COMMIT_SHA")),
 			},
 
 			tags,

@@ -37,7 +37,6 @@ import {
 } from "@maple/db/tables"
 import {
 	Number as Num,
-	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -55,7 +54,7 @@ import { sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/Secret
 import { vercelTokenSlot } from "@maple/backend/platform/secret-slots"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { Env } from "@maple/backend/platform/Env"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import {
@@ -311,6 +310,57 @@ export class VercelIntegrationService extends Context.Service<
 			).pipe(Effect.map((rows) => rows.length > 0))
 
 		const { storeProjects, storeDeployments } = makeVercelInventory(dbExecute)
+
+		/** Rolls back a failed first connect only if the row still belongs to that connect. */
+		const isCurrentFirstConnect = (connection: VercelConnectionRow) =>
+			dbExecute((db) =>
+				db.run(
+					PG.from(VercelConnections)
+						.select("id")
+						.where(($) => [
+							$.orgId.eq(connection.orgId),
+							$.id.eq(connection.id),
+							$.teamId.eq(connection.teamId),
+							$.tokenCiphertext.eq(connection.tokenCiphertext),
+							$.updatedAt.eq(connection.updatedAt),
+						])
+						.limit(1),
+				),
+			).pipe(Effect.map((rows) => rows.length > 0))
+
+		const rollbackFirstConnect = (connection: VercelConnectionRow) =>
+			dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const rows = yield* db.run(
+							PG.deleteFrom(VercelConnections)
+								.where(($) => [
+									$.orgId.eq(connection.orgId),
+									$.id.eq(connection.id),
+									$.teamId.eq(connection.teamId),
+									$.tokenCiphertext.eq(connection.tokenCiphertext),
+									$.updatedAt.eq(connection.updatedAt),
+								])
+								.returning("id", "sourceId"),
+						)
+						if (rows.length === 0) return
+						yield* deleteSourcesOf(db, connection.orgId, rows)
+						yield* removeVercelCostSources(db, connection.orgId)
+						yield* db.run(
+							PG.deleteFrom(VercelDeployments).where(($) => [
+								$.orgId.eq(connection.orgId),
+								$.connectionId.eq(connection.id),
+							]),
+						)
+						yield* db.run(
+							PG.deleteFrom(VercelProjects).where(($) => [
+								$.orgId.eq(connection.orgId),
+								$.connectionId.eq(connection.id),
+							]),
+						)
+					}),
+				),
+			)
 
 		const deleteRows = (orgId: OrgId) =>
 			dbExecute((db) =>
@@ -638,13 +688,14 @@ export class VercelIntegrationService extends Context.Service<
 				connectedByUserId: userId,
 				...forwarding,
 				authFailedAt: null,
+				holdUntil: null,
 				discoveredAt: now,
 				lastError: null,
 				lastErrorAt: null,
 				updatedAt: now,
 			}
 			// A reconnect keeps the connection id and so its source.
-			const connection = yield* dbExecute((db) =>
+			const { connection, isFirstConnect } = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
 						// Held until the upsert, so a concurrent disconnect cannot delete the reused source.
@@ -656,6 +707,7 @@ export class VercelIntegrationService extends Context.Service<
 								.limit(1)
 								.forUpdate(),
 						)
+						const isFirstConnect = locked === undefined
 						const keepsTeam = locked !== undefined && locked.teamId === team.id
 						const saved = yield* upsertWithSource(
 							db,
@@ -692,7 +744,7 @@ export class VercelIntegrationService extends Context.Service<
 						yield* keepsTeam
 							? Effect.asVoid(releaseVercelCostSources(db, orgId, now))
 							: Effect.asVoid(removeVercelCostSources(db, orgId))
-						return saved
+						return { connection: saved, isFirstConnect }
 					}),
 				),
 			)
@@ -701,26 +753,64 @@ export class VercelIntegrationService extends Context.Service<
 					message: "Failed to save the Vercel connection",
 				})
 			}
-			yield* storeProjects(orgId, team.id, projects, now)
-			const ingestKey = yield* drainKey(connection, userId)
-			const reconciled = yield* Effect.result(
-				reconcileDrains(connection, token, forwarding, ingestKey, true),
+			let drainsMayExist = false
+			let drainsRemoved = false
+			let removeAttempted = false
+			yield* Effect.gen(function* () {
+				yield* storeProjects(orgId, team.id, projects, now)
+				const ingestKey = yield* drainKey(connection, userId)
+				const reconciled = yield* Effect.result(
+					reconcileDrains(connection, token, forwarding, ingestKey, true),
+				)
+				if (Result.isSuccess(reconciled)) {
+					drainsMayExist = true
+					if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
+						// Disconnected or moved team while this ran: take back what it may have created.
+						removeAttempted = true
+						drainsRemoved = yield* removeDrains(connection, token)
+					}
+				}
+				const failure = Result.isFailure(reconciled)
+					? reconciled.failure
+					: firstError(reconciled.success)
+				if (failure !== null) {
+					return yield* toDrainError(connection.teamName, ingestUrl)(failure)
+				}
+			}).pipe(
+				Effect.onError(() =>
+					Effect.gen(function* () {
+						if (!isFirstConnect) return
+						// Confirm this connect still owns the row before deleting upstream drains:
+						// a concurrent same-team reconnect adopts the drains and must not lose them.
+						const stillOwned = yield* isCurrentFirstConnect(connection).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning(
+									"Failed to verify Vercel first-connect ownership before rollback",
+									{
+										orgId,
+										error: error.message,
+									},
+								).pipe(Effect.as(false)),
+							),
+						)
+						if (!stillOwned) return
+						// Clean up any drains reconcileDrains may have created before dropping the row.
+						// If upstream removal fails, keep the connection row so pollAllOrgs can repair it.
+						if (drainsMayExist && !removeAttempted) {
+							removeAttempted = true
+							drainsRemoved = yield* removeDrains(connection, token)
+						}
+						if (!drainsMayExist || drainsRemoved) {
+							yield* rollbackFirstConnect(connection).pipe(
+								Effect.ignore({
+									log: "Warn",
+									message: "Failed to roll back Vercel first-connect row",
+								}),
+							)
+						}
+					}),
+				),
 			)
-			if (Result.isSuccess(reconciled)) {
-				if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
-					// Disconnected or moved team while this ran: take back what it may have created.
-					yield* removeDrains(connection, token)
-				}
-			}
-			const failure = Result.isFailure(reconciled) ? reconciled.failure : firstError(reconciled.success)
-			if (failure !== null) {
-				// A first connect Vercel refuses leaves nothing behind; an existing one keeps its row.
-				if (existing === null) {
-					yield* removeDrains(connection, token)
-					yield* deleteRows(orgId)
-				}
-				return yield* toDrainError(connection.teamName, ingestUrl)(failure)
-			}
 			yield* pollNow(orgId)
 			const status = yield* getStatus(orgId)
 			return previousTeamCleared || existing === null
@@ -1009,21 +1099,19 @@ export class VercelIntegrationService extends Context.Service<
 				connections,
 				(row) =>
 					pollOrg(row.orgId).pipe(
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning("vercel org poll failed", {
-										orgId: row.orgId,
-										error: summarizeCause(cause),
-									}).pipe(
-										Effect.as<VercelPollOrgSummary>({
-											orgId: row.orgId,
-											skipped: "org poll failed",
-											deploymentsUpserted: 0,
-											drainsRepaired: 0,
-											failures: 1,
-										}),
-									),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning("vercel org poll failed", {
+								orgId: row.orgId,
+								error: summarizeCause(cause),
+							}).pipe(
+								Effect.as<VercelPollOrgSummary>({
+									orgId: row.orgId,
+									skipped: "org poll failed",
+									deploymentsUpserted: 0,
+									drainsRepaired: 0,
+									failures: 1,
+								}),
+							),
 						),
 					),
 				{ concurrency: ORG_CONCURRENCY },
@@ -1043,13 +1131,11 @@ export class VercelIntegrationService extends Context.Service<
 		const pollNow = (orgId: OrgId) =>
 			pollOrg(orgId).pipe(
 				Effect.timeoutOption(SYNC_NOW_TIMEOUT),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("vercel on-demand poll failed", {
-								orgId,
-								error: summarizeCause(cause),
-							}),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("vercel on-demand poll failed", {
+						orgId,
+						error: summarizeCause(cause),
+					}),
 				),
 				Effect.asVoid,
 			)

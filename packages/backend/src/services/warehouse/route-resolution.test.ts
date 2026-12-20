@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Redacted } from "effect"
-import { WarehouseConfigError, WarehouseDataScopeError } from "@maple/domain/http"
-import { CurrentDataScope } from "./data-scope"
+import { Effect, Option, Redacted, Schema } from "effect"
+import { OrgId, WarehouseConfigError, WarehouseDataScopeError } from "@maple/domain/http"
+import { DEFAULT_READ_HORIZON } from "@maple/backend/services/retention/RetentionService"
+import { CurrentDataScope, CurrentRetentionHorizon } from "./data-scope"
 import { resolveManagedConfig } from "./managed-config"
 import type { RouteCredentials } from "./route-credentials"
 import { makeResolveRoute } from "./route-resolution"
@@ -132,6 +133,41 @@ describe("route selection", () => {
 			)
 			assert.instanceOf(error, WarehouseDataScopeError)
 			assert.include(error.message, "session_replays")
+		}),
+	)
+
+	it.effect("honors CurrentRetentionHorizon on warmRoute for the matching org only", () =>
+		Effect.gen(function* () {
+			let retentionCalls = 0
+			const route = makeResolveRoute({
+				...credentials,
+				retention: {
+					readHorizon: () =>
+						Effect.sync(() => {
+							retentionCalls += 1
+							return DEFAULT_READ_HORIZON
+						}),
+				},
+			})
+
+			// Pinned for this org: warmRoute skips re-reading retention.readHorizon.
+			yield* route(tenant, "read", "warmRoute").pipe(
+				Effect.provideService(
+					CurrentRetentionHorizon,
+					Option.some({ orgId: tenant.orgId, horizon: DEFAULT_READ_HORIZON }),
+				),
+			)
+			assert.strictEqual(retentionCalls, 0)
+
+			// Pinned for a different org: warmRoute still reads retention.readHorizon for this org.
+			const otherTenant = { ...tenant, orgId: Schema.decodeSync(OrgId)("org_other") }
+			yield* route(otherTenant, "read", "warmRoute").pipe(
+				Effect.provideService(
+					CurrentRetentionHorizon,
+					Option.some({ orgId: tenant.orgId, horizon: DEFAULT_READ_HORIZON }),
+				),
+			)
+			assert.strictEqual(retentionCalls, 1)
 		}),
 	)
 })

@@ -520,12 +520,16 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 	}
 	const unreviewed = report.unreviewed ?? []
 	if (unreviewed.length > 0) {
+		// Names render literally in one code span: backticks cannot break out, newlines and
+		// control characters cannot break markdown structure, and `src/www.config.ts` stays intact.
+		const codeSpan = (value: string) =>
+			`\`${Str.replace(/\p{Cc}+/gu, "")(Str.replace(/[\r\n\t]+/g, " ")(Str.replace(/`/g, "'")(value)))}\``
 		lines.push(
 			`<details><summary>Files not reviewed (${unreviewed.length})</summary>`,
 			"",
 			"The review ended before it read these diffs, so nothing above vouches for them.",
 			"",
-			...Arr.map(unreviewed.slice(0, LISTED_UNREVIEWED), (path) => `- \`${path}\``),
+			...Arr.map(unreviewed.slice(0, LISTED_UNREVIEWED), (path) => `- ${codeSpan(path)}`),
 			...(unreviewed.length > LISTED_UNREVIEWED
 				? [`- and ${Num.subtract(unreviewed.length, LISTED_UNREVIEWED)} more`]
 				: []),
@@ -575,6 +579,23 @@ export const clampSummary = (summary: string): string => {
 	const encoder = new TextEncoder()
 	if (encoder.encode(summary).byteLength <= CHECK_SUMMARY_MAX_BYTES) return summary
 	const budget = Num.subtract(CHECK_SUMMARY_MAX_BYTES, encoder.encode(SUMMARY_CUT_NOTICE).byteLength)
+	const lines = Str.split("\n")(summary)
+	if (lines.length > 1) {
+		// Retain only complete lines so truncation never splits an inline code span (such as an
+		// unread hostile filename) between image markup and its closing backtick.
+		const keptLines: Array<string> = []
+		let bytes = 0
+		for (const line of lines) {
+			const separatorBytes = keptLines.length === 0 ? 0 : 1
+			const lineBytes = encoder.encode(line).byteLength
+			if (Num.sum(Num.sum(bytes, separatorBytes), lineBytes) > budget) break
+			keptLines.push(line)
+			bytes = Num.sum(Num.sum(bytes, separatorBytes), lineBytes)
+		}
+		if (keptLines.length > 0) {
+			return `${Arr.join(keptLines, "\n")}${SUMMARY_CUT_NOTICE}`
+		}
+	}
 	let kept = ""
 	let bytes = 0
 	for (const char of summary) {

@@ -6,6 +6,8 @@ import {
 	MAX_REPLAY_RANGE_PAYLOAD_BYTES,
 	LIST_LIMIT_DEFAULT,
 	MapleApiV2,
+	decodeOffsetPage,
+	pageFromLookahead,
 	paginateOffsetQuery,
 	timestamp,
 	V2ParameterInvalid,
@@ -81,7 +83,13 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 			.handle("search", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const { start_time, end_time, limit: requestedLimit, cursor: rawCursor, ...filters } = payload
+					const {
+						start_time,
+						end_time,
+						limit: requestedLimit,
+						cursor: rawCursor,
+						...filters
+					} = payload
 					const startTime = yield* toUtc(start_time, "start_time")
 					const endTime = yield* toUtc(end_time, "end_time")
 					// Keyset, not offset. This list is newest-first over a table the
@@ -294,53 +302,58 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 							MAX_REPLAY_CHUNKS_PER_REQUEST,
 						),
 					}
+					const page = yield* decodeOffsetPage(pageQuery)
 					const window = {
 						...(windowStart === undefined ? undefined : { startTime: windowStart }),
 						...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
 					}
-					const page = yield* paginateOffsetQuery(pageQuery, ({ limit, offset }) =>
-						replays
-							.eventChunks(tenant, params.id, window, {
-								...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
-								...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
-								limit: Num.ReducerMin.combine(
-									limit,
-									Num.increment(MAX_REPLAY_CHUNKS_PER_REQUEST),
-								),
-								offset,
-							})
-							.pipe(
-								// Two ceilings, because there are two places the payload can come
-								// from. The warehouse response limit guards pre-cutover rows, which
-								// carry `events` inline; `assertRangeFitsBudget` bounds hydration of
-								// blob-backed rows using sizes the index already knows.
-								Effect.catchTag(
-									"@maple/query-engine/execution/WarehouseResponseLimitError",
-									() =>
-										Effect.fail(
-											V2SessionReplayRangeTooLarge.make(undefined, {
-												param: "to_chunk_seq",
-											}),
-										),
-								),
-								Effect.flatMap(orNotFound),
-								Effect.tap(assertRangeFitsBudget),
-								Effect.flatMap((rows) => replays.hydrateChunks(tenant, params.id, rows)),
-								Effect.map((rows): ReadonlyArray<V2SessionReplayChunk> =>
-									Arr.map(rows, (row) => ({
-										object: "session_replay.event_chunk" as const,
-										chunk_seq: row.chunkSeq,
-										timestamp: isoOf(row.timestamp),
-										duration_ms: row.durationMs,
-										event_count: row.eventCount,
-										byte_size: row.byteSize,
-										is_checkpoint: row.isCheckpoint !== 0,
-										events: row.events,
-									})),
+					const indexRows = yield* replays
+						.eventChunks(tenant, params.id, window, {
+							...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
+							...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
+							limit: Num.ReducerMin.combine(
+								Num.increment(page.limit),
+								Num.increment(MAX_REPLAY_CHUNKS_PER_REQUEST),
+							),
+							offset: page.offset,
+						})
+						.pipe(
+							// Two ceilings, because there are two places the payload can come
+							// from. The warehouse response limit guards pre-cutover rows, which
+							// carry `events` inline; `assertRangeFitsBudget` bounds hydration of
+							// blob-backed rows using sizes the index already knows.
+							Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", () =>
+								Effect.fail(
+									V2SessionReplayRangeTooLarge.make(undefined, {
+										param: "to_chunk_seq",
+									}),
 								),
 							),
-					)
-					return { object: "list" as const, ...page }
+							Effect.flatMap(orNotFound),
+						)
+					// Slice and compute `has_more` / `next_cursor` from the index BEFORE
+					// checking the byte budget or hydrating from R2: the lookahead row must
+					// neither trigger a 413 nor be hydrated, and a missing blob on this page
+					// must not drop `has_more` and truncate later pages.
+					const paged = pageFromLookahead(indexRows, page)
+					yield* assertRangeFitsBudget(paged.data)
+					const hydrated = yield* replays.hydrateChunks(tenant, params.id, paged.data)
+					const data: ReadonlyArray<V2SessionReplayChunk> = Arr.map(hydrated, (row) => ({
+						object: "session_replay.event_chunk" as const,
+						chunk_seq: row.chunkSeq,
+						timestamp: isoOf(row.timestamp),
+						duration_ms: row.durationMs,
+						event_count: row.eventCount,
+						byte_size: row.byteSize,
+						is_checkpoint: row.isCheckpoint !== 0,
+						events: row.events,
+					}))
+					return {
+						object: "list" as const,
+						data,
+						has_more: paged.has_more,
+						next_cursor: paged.next_cursor,
+					}
 				}),
 			)
 			.handle("transcript", ({ params, query }) =>

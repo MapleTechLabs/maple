@@ -9,8 +9,15 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Num from "effect/Number"
 import * as Option from "effect/Option"
+import type * as Redacted from "effect/Redacted"
 import { FetchHttpClient } from "effect/http"
-import { ecsSecrets, pgUrlRequireSsl, resolveAwsRegion } from "@maple/infra/aws"
+import {
+	denyInsecureTransportStatement,
+	ecsSecrets,
+	pgUrlRequireSsl,
+	resolveAwsRegion,
+	S3_PUBLIC_ACCESS_BLOCK,
+} from "@maple/infra/aws"
 import { cloudflareIpv4Ranges, issueRegionalCertificate, publishProxiedCname } from "@maple/infra/acm"
 import type { MapleDbLogin, MapleRegion, MapleStackContext, MapleStage } from "@maple/infra/cloudflare"
 import {
@@ -82,6 +89,11 @@ export interface CreateMapleIngestOptions extends Pick<MapleStackContext, "stage
 	hostname: string
 	/** The declared database's gateway login. */
 	dbLogin: MapleDbLogin
+	/**
+	 * Scoped append-only warehouse token (`maple_ingest_append`) from `TinybirdDeployment`.
+	 * When omitted, falls back to plan-time lookup via `resolveDerived`.
+	 */
+	tinybirdAppendToken?: Output.Output<Redacted.Redacted>
 }
 
 /**
@@ -92,17 +104,17 @@ export interface CreateMapleIngestOptions extends Pick<MapleStackContext, "stage
 const replayBlobWriterCredentials = (stage: MapleStage, region: MapleRegion, enabled: boolean) =>
 	Effect.gen(function* () {
 		if (!enabled) return undefined
-		// Yielded so the token is ordered behind the bucket.
-		yield* ReplayBlobs
-		const bucket = resolveWorkerName("replay-blobs", stage, region)
+		// Pass `bucket.bucketName` as an Output so alchemy orders the API token behind bucket creation.
+		const bucket = yield* ReplayBlobs
+		const physicalBucketName = resolveWorkerName("replay-blobs", stage, region)
 		const credentials = yield* r2BucketCredentials({
 			id: "replay-blobs-writer",
-			tokenName: `${bucket}-writer`,
-			bucketName: bucket,
+			tokenName: `${physicalBucketName}-writer`,
+			bucketName: bucket.bucketName,
 			jurisdiction: REGION_INFRA[region].storageJurisdiction,
 			permissions: ["Workers R2 Storage Bucket Item Write"],
 		})
-		return { ...credentials, bucket }
+		return { ...credentials, bucket: bucket.bucketName }
 	})
 
 /**
@@ -110,7 +122,14 @@ const replayBlobWriterCredentials = (stage: MapleStage, region: MapleRegion, ena
  * ARM64 EC2 hosts with the WAL on local NVMe, behind a public ALB, plus an OTel
  * collector for the gateway's own telemetry (`./alchemy/collector.ts`).
  */
-export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }: CreateMapleIngestOptions) =>
+export const createMapleIngest = ({
+	stage,
+	region,
+	hostname,
+	profile,
+	dbLogin,
+	tinybirdAppendToken,
+}: CreateMapleIngestOptions) =>
 	Effect.gen(function* () {
 		const replayBlobs = yield* replayBlobWriterCredentials(stage, region, profile.deploys.replayBlobs)
 		const { desiredCount, scaling, instanceType, taskSize, collectorTaskSize, selfTraceSampleRatio } =
@@ -128,6 +147,8 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			tags,
 		})
 
+		const cloudflareRanges = yield* cloudflareIpv4Ranges
+
 		// The ALB terminates TLS on 443 behind Cloudflare's proxy and admits only Cloudflare's
 		// edge: that is what makes `Cf-IPCountry` trustworthy. The group's `description` must not
 		// change: AWS treats it as immutable (a replace).
@@ -135,16 +156,16 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			vpcId: network.vpcId,
 			groupName: name("ingest-alb"),
 			description: "Maple OTLP ingest - public HTTPS to the load balancer",
-			ingress: (yield* cloudflareIpv4Ranges).map((cidr) => ({
+			ingress: cloudflareRanges.map((cidr) => ({
 				ipProtocol: "tcp",
 				fromPort: 443,
 				toPort: 443,
 				cidrIpv4: cidr,
 				description: "OTLP over HTTPS from Cloudflare",
 			})),
-			// Stage 1 of ALB egress tightening: standalone rules below install explicit HTTP/gRPC
-			// egress to `instanceSecurityGroup` first without revoking the default egress rule
-			// mid-apply; once live, a follow-up apply sets `egress: []` to drop the broad rule.
+			// Stage 2 of ALB egress tightening: standalone rules below allow only HTTP/gRPC egress
+			// to `instanceSecurityGroup`; empty inline egress drops AWS's default allow-all rule.
+			egress: [],
 		})
 
 		// Host networking: an awsvpc task on EC2 cannot take a public IP, and without
@@ -287,28 +308,32 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			tags,
 		})
 
-		const secret = ecsSecrets(name("ingest"), tags)
+		const secret = ecsSecrets("ingest", name("ingest"), tags)
 
 		const secrets = yield* resolveAs("ingest", ingestSecrets)
 		// Append-only on the datasources the gateway and collector write (`withIngestAppendToken`).
+		// Prefer the `TinybirdDeployment` Output (orders ingest behind warehouse deploys at apply
+		// time); fall back to plan-time lookup when invoked standalone.
 		const tinybirdHost = yield* requiredPlain("TINYBIRD_HOST")
-		const tinybirdToken = yield* resolveDerived("ingest", ingestWarehouseAdminToken, (admin) =>
-			warehouseTokenByName(tinybirdHost, admin, INGEST_APPEND_TOKEN),
-		).pipe(
-			// @effect-diagnostics-next-line strictEffectProvide:off -- one plan-time lookup, its own client
-			Effect.provide(FetchHttpClient.layer),
-			// No such token means the warehouse project was not deployed first: fail the deploy as config.
-			Effect.catchTag("@maple/infra/ScopedTokenLookupError", (error) =>
-				Effect.fail(
-					new Config.ConfigError(
-						new ConfigProvider.SourceError({
-							message: `${error.tokenName}: ${error.message}. Deploy the warehouse project before ingest.`,
-						}),
+		const tinybirdToken = yield* tinybirdAppendToken !== undefined
+			? secret("tinybird-ingest-append-token", tinybirdAppendToken)
+			: resolveDerived("ingest", ingestWarehouseAdminToken, (admin) =>
+					warehouseTokenByName(tinybirdHost, admin, INGEST_APPEND_TOKEN),
+				).pipe(
+					// @effect-diagnostics-next-line strictEffectProvide:off -- one plan-time lookup, its own client
+					Effect.provide(FetchHttpClient.layer),
+					// No such token means the warehouse project was not deployed first: fail the deploy as config.
+					Effect.catchTag("@maple/infra/ScopedTokenLookupError", (error) =>
+						Effect.fail(
+							new Config.ConfigError(
+								new ConfigProvider.SourceError({
+									message: `${error.tokenName}: ${error.message}. Deploy the warehouse project before ingest.`,
+								}),
+							),
+						),
 					),
-				),
-			),
-			Effect.flatMap((derived) => secret("tinybird-ingest-append-token", derived.value)),
-		)
+					Effect.flatMap((derived) => secret("tinybird-ingest-append-token", derived.value)),
+				)
 		// NOT `MAPLE_PG_URL`: that is the migration admin's URL. The gateway reads
 		// ingest keys through the pooler as its own role.
 		const pgUrl = yield* secret("maple-pg-url", pgUrlRequireSsl(dbLogin.url))
@@ -331,13 +356,8 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			? yield* secret("autumn-secret-key", secrets.autumnSecretKey.value)
 			: undefined
 
-		// The access key id is not secret, but it only exists once the token does and
-		// `env` takes plan-time strings only.
 		const replayR2Secret = replayBlobs
 			? yield* secret("replay-r2-secret-access-key", replayBlobs.secretAccessKey)
-			: undefined
-		const replayR2AccessKeyId = replayBlobs
-			? yield* secret("replay-r2-access-key-id", replayBlobs.accessKeyId)
 			: undefined
 
 		// prd only, or one preview that forces it (`profile.deploys.collector`).
@@ -439,19 +459,12 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			container: {
 				// The shutdown drain (`INGEST_SHUTDOWN_DRAIN_SECS`, default 90) must fit inside this.
 				stopTimeout: 120,
-				// Existing EC2 hosts carry root-owned `shard-*` lane directories under `/mnt/wal` from
-				// earlier root tasks. Start as uid 0 with only the minimal handover capabilities so
-				// `docker/entrypoint.sh` can chown `/var/lib/maple-ingest/wal` to uid 10001 and `exec`
-				// `setpriv` into 10001:10001 with all capabilities cleared (`--inh-caps=-all
-				// --bounding-set=-all --no-new-privs`). Once every host has cycled through
-				// `ec2-user-data.ts` (which chowns `/mnt/wal`), drop `user` and `capabilities.add` so
-				// ECS uses the image's `USER 10001:10001` default directly.
-				user: "0:0",
+				// Runs directly as the image's `USER 10001:10001` with all Linux capabilities dropped:
+				// `ec2-user-data.ts` chowns `/mnt/wal` to 10001 on boot, so root handover is retired.
 				readonlyRootFilesystem: true,
 				linuxParameters: {
 					capabilities: {
 						drop: ["ALL"],
-						add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "SETPCAP"],
 					},
 				},
 				dockerSecurityOptions: ["no-new-privileges"],
@@ -523,10 +536,9 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 				[CH_PASSWORD_SLOT_KEYS_ENV]: chPasswordSlotKeys.secretArn,
 				MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: keyLookupHmacKey.secretArn,
 				...(autumnSecret ? { AUTUMN_SECRET_KEY: autumnSecret.secretArn } : undefined),
-				...(replayR2Secret && replayR2AccessKeyId
+				...(replayR2Secret
 					? {
 							INGEST_REPLAY_R2_SECRET_ACCESS_KEY: replayR2Secret.secretArn,
-							INGEST_REPLAY_R2_ACCESS_KEY_ID: replayR2AccessKeyId.secretArn,
 						}
 					: undefined),
 			},
@@ -562,6 +574,8 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 					? {
 							INGEST_REPLAY_R2_ENDPOINT: replayBlobs.endpoint,
 							INGEST_REPLAY_R2_BUCKET: replayBlobs.bucket,
+							// The R2 access key id is public (not secret) and flows directly as an Output.
+							INGEST_REPLAY_R2_ACCESS_KEY_ID: replayBlobs.accessKeyId,
 							...(yield* optionalPlain("INGEST_REPLAY_R2_REGION", "auto")),
 						}
 					: undefined),
@@ -625,22 +639,8 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 					AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
 				},
 			],
-			publicAccessBlock: {
-				blockPublicAcls: true,
-				blockPublicPolicy: true,
-				ignorePublicAcls: true,
-				restrictPublicBuckets: true,
-			},
-			policy: [
-				{
-					Sid: "DenyInsecureTransport",
-					Effect: "Deny",
-					Principal: "*",
-					Action: ["s3:*"],
-					Resource: [walBucketArn, `${walBucketArn}/*`],
-					Condition: { Bool: { "aws:SecureTransport": "false" } },
-				},
-			],
+			publicAccessBlock: S3_PUBLIC_ACCESS_BLOCK,
+			policy: [denyInsecureTransportStatement(walBucketArn)],
 			// Objects written before the switch keep the encryption S3 recorded on each of them.
 			encryption: {
 				sseAlgorithm: "aws:kms",
@@ -663,6 +663,8 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			// Shared with `apps/electric`: two `AWS.EC2.Network`s in one stack fight
 			// over the internet gateway.
 			network,
+			// Shared with `apps/electric` so Cloudflare IPv4 edge ranges are fetched once per deploy.
+			cloudflareRanges,
 			// Resolvable only inside the VPC; surfaced so a preview's logs say where the gateway points.
 			collectorEndpoint,
 		}

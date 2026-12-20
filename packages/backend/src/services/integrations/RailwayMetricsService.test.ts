@@ -598,4 +598,158 @@ describe("RailwayMetricsService", () => {
 			)
 		})
 	})
+
+	it.effect(
+		"poll discovery guards reconcileEnvironments against concurrent disconnect and reconnect",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const calls: StubCalls = { railway: [], ingest: [] }
+			return Effect.gen(function* () {
+				yield* run(
+					testDb,
+					stubFetch(calls),
+					RailwayMetricsService.use((railway) => railway.connect(orgId, userId, "rw_token_123")),
+				)
+				// Force discovery on next poll and simulate a reconnect to a new token mid-discovery.
+				yield* Effect.promise(() =>
+					testDb.pglite.query("UPDATE railway_connections SET discovered_at = NULL"),
+				)
+				const reconnectMidDiscovery = stubFetch(calls, {
+					projectPages: [
+						[
+							{
+								...SHOP,
+								environments: [{ id: "env_old", name: "old", isEphemeral: false }],
+							},
+						],
+					],
+					beforeRailway: async () => {
+						await testDb.pglite.query(
+							"UPDATE railway_connections SET token_ciphertext = 'reconnected-token', workspace_names = 'New Workspace'",
+						)
+						await testDb.pglite.query(
+							`INSERT INTO railway_environments
+							 (id, org_id, connection_id, project_id, project_name, environment_id, environment_name, services_json, enabled, created_at, updated_at)
+							 SELECT 'row_new', org_id, id, 'proj_new', 'new-proj', 'env_new', 'production', '{}', true, now(), now()
+							 FROM railway_connections WHERE org_id = $1
+							 ON CONFLICT (org_id, environment_id) DO NOTHING`,
+							[orgId],
+						)
+					},
+				})
+				const summary = yield* run(
+					testDb,
+					reconnectMidDiscovery,
+					RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
+				)
+				assert.strictEqual(summary.skipped, "lease lost")
+				const connAfterReconnect = yield* Effect.promise(() =>
+					queryFirstRow<{ workspace_names: string | null }>(
+						testDb,
+						"SELECT workspace_names FROM railway_connections WHERE org_id = $1",
+						[orgId],
+					),
+				)
+				assert.strictEqual(connAfterReconnect?.workspace_names, "New Workspace")
+				const envOld = yield* Effect.promise(() =>
+					queryFirstRow<{ id: string }>(
+						testDb,
+						"SELECT id FROM railway_environments WHERE org_id = $1 AND environment_id = 'env_old'",
+						[orgId],
+					),
+				)
+				assert.isUndefined(envOld)
+				const envNew = yield* Effect.promise(() =>
+					queryFirstRow<{ enabled: boolean }>(
+						testDb,
+						"SELECT enabled FROM railway_environments WHERE org_id = $1 AND environment_id = 'env_new'",
+						[orgId],
+					),
+				)
+				assert.isTrue(envNew?.enabled)
+
+				// Now reconnect cleanly and simulate a disconnect mid-discovery: no orphan environments inserted.
+				yield* run(
+					testDb,
+					stubFetch(calls),
+					RailwayMetricsService.use((railway) => railway.connect(orgId, userId, "rw_token_456")),
+				)
+				yield* Effect.promise(() =>
+					testDb.pglite.query("UPDATE railway_connections SET discovered_at = NULL"),
+				)
+				const disconnectMidDiscovery = stubFetch(calls, {
+					beforeRailway: async () => {
+						await testDb.pglite.query("DELETE FROM railway_connections WHERE org_id = $1", [
+							orgId,
+						])
+						await testDb.pglite.query("DELETE FROM railway_environments WHERE org_id = $1", [
+							orgId,
+						])
+					},
+				})
+				const afterDisconnect = yield* run(
+					testDb,
+					disconnectMidDiscovery,
+					RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
+				)
+				assert.strictEqual(afterDisconnect.skipped, "lease lost")
+				const envCount = yield* Effect.promise(() =>
+					queryFirstRow<{ count: number }>(
+						testDb,
+						"SELECT count(*)::int AS count FROM railway_environments WHERE org_id = $1",
+						[orgId],
+					),
+				)
+				assert.strictEqual(envCount?.count, 0)
+			})
+		},
+	)
+
+	it.effect("reconnecting clears a stale holdUntil so polling resumes immediately", () => {
+		const testDb = createTestDb(trackedDbs)
+		const calls: StubCalls = { railway: [], ingest: [] }
+		return Effect.gen(function* () {
+			yield* run(
+				testDb,
+				stubFetch(calls),
+				RailwayMetricsService.use((railway) => railway.connect(orgId, userId, "rw_token_123")),
+			)
+			// Trigger a rate-limit hold (15 minutes).
+			yield* resetWatermarks(testDb)
+			const rateLimited = yield* run(
+				testDb,
+				stubFetch(calls, { railway: "rate_limited" }),
+				RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
+			)
+			assert.isAbove(rateLimited.failures, 0)
+			const held = yield* run(
+				testDb,
+				stubFetch(calls),
+				RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
+			)
+			assert.strictEqual(held.skipped, "lease held")
+
+			// Reconnect clears holdUntil so polling runs immediately.
+			yield* run(
+				testDb,
+				stubFetch(calls),
+				RailwayMetricsService.use((railway) => railway.connect(orgId, userId, "rw_token_fresh")),
+			)
+			const row = yield* Effect.promise(() =>
+				queryFirstRow<{ hold_until: Date | null }>(
+					testDb,
+					"SELECT hold_until FROM railway_connections WHERE org_id = $1",
+					[orgId],
+				),
+			)
+			assert.isNull(row!.hold_until)
+			yield* resetWatermarks(testDb)
+			const resumed = yield* run(
+				testDb,
+				stubFetch(calls),
+				RailwayMetricsService.use((railway) => railway.pollOrg(orgId)),
+			)
+			assert.isNull(resumed.skipped)
+		})
+	})
 })

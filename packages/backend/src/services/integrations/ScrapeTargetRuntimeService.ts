@@ -91,16 +91,27 @@ const applyScrapeResult = (
 	previous: ScrapeTargetSummary | undefined,
 	result: ScrapeResult,
 ): ScrapeTargetSummary => {
+	const scrapedAt = result.scrapedAt
+	const lastScrapeAt =
+		result.error === null
+			? previous?.lastScrapeAt != null
+				? Num.ReducerMax.combine(previous.lastScrapeAt, scrapedAt)
+				: scrapedAt
+			: (previous?.lastScrapeAt ?? null)
+	// Stale out-of-order results within the same batch must not rewind updatedAt or overwrite a newer error,
+	// while a successful scrape still advances lastScrapeAt independently.
+	if (previous !== undefined && scrapedAt < previous.updatedAt) {
+		return { ...previous, lastScrapeAt }
+	}
 	// Discovered sub-targets roll up: any branch failure surfaces branch-prefixed.
 	// Per-branch health stays visible in check history via the per-branch `instance`.
 	const error =
 		result.error !== null && result.subTargetKey
 			? `[branch:${result.subTargetKey}] ${result.error}`
 			: result.error
-	const scrapedAt = result.scrapedAt
 	return {
 		// Failure keeps lastScrapeAt at the last good scrape so data gaps stay visible.
-		lastScrapeAt: error === null ? scrapedAt : (previous?.lastScrapeAt ?? null),
+		lastScrapeAt,
 		lastScrapeError: error,
 		updatedAt: scrapedAt,
 		reportedAt:
@@ -386,7 +397,11 @@ export class ScrapeTargetRuntimeService extends Context.Service<
 						// a failing batch never moves `last_scrape_at`. Equal timestamps still apply.
 						yield* db.execute(Orm.sql`
 							UPDATE scrape_targets AS t SET
-								last_scrape_at = CASE WHEN v.set_scrape_at THEN v.last_scrape_at ELSE t.last_scrape_at END,
+								last_scrape_at = CASE
+									WHEN NOT v.set_scrape_at THEN t.last_scrape_at
+									WHEN t.last_scrape_at IS NULL THEN v.last_scrape_at
+									ELSE GREATEST(t.last_scrape_at, v.last_scrape_at)
+								END,
 								last_scrape_error = v.last_scrape_error,
 								updated_at = v.updated_at
 							FROM (VALUES ${values}) AS v(id, last_scrape_at, set_scrape_at, last_scrape_error, updated_at, reported_at)

@@ -7,12 +7,17 @@ import {
 	DependencyScans,
 	DevicePolicyFindings,
 	OrgSsoConnections,
+	SecurityAuditTargets,
+	Sources,
+	VcsInstallations,
+	VcsRepositories,
 } from "@maple/db/tables"
 import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { WarehouseQueryError, type TenantContext } from "@maple/domain/http"
-import { AlertDestinationId, AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
+import { AlertDestinationId, AwsAccountId, AwsRegion, OrgId, SourceId, UserId } from "@maple/primitives"
+import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { DependencyFindingId, DependencyScanId } from "@maple/domain/dependency-scan"
-import { GitCommitSha, VcsRepositoryId } from "@maple/domain/vcs"
+import { GitCommitSha, VcsInstallationId, VcsRepositoryId } from "@maple/domain/vcs"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
@@ -24,7 +29,7 @@ import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/Org
 import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { executeSql, useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { ComplianceService } from "./ComplianceService"
 
@@ -156,12 +161,74 @@ const seedCloud = Effect.gen(function* () {
 	return connection
 })
 
+const sourceId = Schema.decodeSync(SourceId)("3a2b1c0d-4e5f-4a6b-8c7d-9e0f1a2b3c4d")
+const installationId = Schema.decodeSync(VcsInstallationId)("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e")
 const repositoryId = Schema.decodeSync(VcsRepositoryId)("0b6f4f0e-2c1a-4c3e-9a51-5b7e1d2f3a40")
 const scanId = Schema.decodeSync(DependencyScanId)("7d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a")
 const sha = Schema.decodeSync(GitCommitSha)(Str.repeat(40)("a"))
 
+const seedVcsRepo = (options?: {
+	readonly installationStatus?: "active" | "suspended" | "disconnected"
+	readonly repoStatus?: "active" | "removed"
+}) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(Sources).values({
+					id: sourceId,
+					orgId,
+					name: "GitHub",
+					platform: "github",
+					kind: "integration",
+					createdAt: 1,
+					updatedAt: 1,
+					createdBy: userId,
+				}),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(VcsInstallations).values({
+					id: installationId,
+					orgId,
+					sourceId,
+					provider: "github",
+					externalInstallationId: "42",
+					accountLogin: "acme",
+					accountType: "organization",
+					externalAccountId: "100",
+					accountAvatarUrl: null,
+					status: options?.installationStatus ?? "active",
+					installedByUserId: userId,
+					createdAt: 1,
+					updatedAt: 1,
+				}),
+			),
+		)
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(VcsRepositories).values({
+					id: repositoryId,
+					orgId,
+					provider: "github",
+					installationId,
+					externalRepoId: "7",
+					owner: "acme",
+					name: "api",
+					fullName: "acme/api",
+					htmlUrl: "https://github.com/acme/api",
+					status: options?.repoStatus ?? "active",
+					createdAt: 1,
+					updatedAt: 1,
+				}),
+			),
+		)
+	})
+
 const seedMaple = Effect.gen(function* () {
 	const database = yield* Database
+	yield* seedVcsRepo()
 	yield* database.execute((db) =>
 		db.run(
 			PG.insertInto(DependencyScans).values({
@@ -333,6 +400,125 @@ it.effect("ComplianceService", () =>
 				// SSO into Maple alone passes no identity control of the organization's own systems.
 				assert.strictEqual(statusOf(iso.controls, "A.5.16"), "no_evidence")
 				assert.strictEqual(statusOf(iso.controls, "A.8.1"), "failing")
+			}).pipe(Effect.provide(world.layer))
+		}
+		{
+			// ignores orphaned dependency findings and scans from removed repositories or disconnected installations
+			for (const scenario of [
+				{ installationStatus: "active" as const, repoStatus: "removed" as const },
+				{ installationStatus: "disconnected" as const, repoStatus: "active" as const },
+			]) {
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const database = yield* Database
+					yield* seedVcsRepo(scenario)
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(DependencyScans).values({
+								id: scanId,
+								orgId,
+								repositoryId,
+								commitSha: sha,
+								ref: "main",
+								trigger: "push",
+								defaultBranchHead: true,
+								status: "completed",
+								lockfiles: [],
+								startedAt: 1,
+								finishedAt: 2,
+							}),
+						),
+					)
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(DependencyFindings).values({
+								id: Schema.decodeSync(DependencyFindingId)(
+									"0123456789abcdef0123456789abcdef",
+								),
+								orgId,
+								repositoryId,
+								lockfilePath: "bun.lock",
+								ecosystem: "npm",
+								packageName: "lodash",
+								advisoryId: "GHSA-35jh-r3h4-6jhm",
+								aliases: ["CVE-2021-23337"],
+								severity: "high",
+								summary: "Command injection in lodash",
+								versions: ["4.17.20"],
+								fixedIn: "4.17.21",
+								relation: "direct",
+								firstSeenScanId: scanId,
+								lastSeenScanId: scanId,
+								firstSeenSha: sha,
+								lastSeenSha: sha,
+								createdAt: 1,
+								updatedAt: 1,
+							}),
+						),
+					)
+					const compliance = yield* ComplianceService
+					const soc2 = yield* compliance.controls(tenant, "soc2")
+					const cc71 = find(soc2.controls, "CC7.1")
+					assert.notStrictEqual(cc71?.status, "failing")
+					assert.deepStrictEqual(cc71?.failing ?? [], [])
+					assert.isFalse(
+						Arr.some(
+							cc71?.coverage ?? [],
+							(entry) => entry.key === "dependency_scanning" && entry.present,
+						),
+					)
+				}).pipe(Effect.provide(world.layer))
+			}
+		}
+		{
+			// tolerates legacy JSONB records in security_audit_findings without failing the code source
+			const world = makeWorld()
+			yield* Effect.gen(function* () {
+				const database = yield* Database
+				const targetId = Schema.decodeSync(SecurityAuditTargetId)(
+					"2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+				)
+				const runId = Schema.decodeSync(SecurityAuditRunId)("3d4e5f6a-7b8c-4d9e-af01-2b3c4d5e6f7a")
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(SecurityAuditTargets).values({
+							id: targetId,
+							orgId,
+							repository: "acme/api",
+							branch: "main",
+							enabled: true,
+							profile: "deep",
+							scopePaths: [],
+							budgetPerRun: 5,
+							createdBy: userId,
+							createdAt: 1,
+							updatedAt: 1,
+						}),
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						world.testDb,
+						`INSERT INTO security_audit_findings
+							(id, org_id, target_id, fingerprint, verdict, overall_severity, record, status,
+							 first_seen_run_id, last_seen_run_id, first_seen_ref, last_seen_ref, created_at, updated_at)
+						 VALUES
+							($1, $2, $3, 'fp-titled', 'confirmed', 'high', '{"legacy":true,"title":"Legacy SQL injection"}'::jsonb, 'open',
+							 $4, $4, 'main', 'main', now(), now()),
+							($5, $2, $3, 'fp-untitled', 'confirmed', 'critical', '{"legacy":true}'::jsonb, 'open',
+							 $4, $4, 'main', 'main', now(), now())`,
+						["legacy-1", orgId, targetId, runId, "legacy-2"],
+					),
+				)
+				const compliance = yield* ComplianceService
+				const soc2 = yield* compliance.controls(tenant, "soc2")
+				assert.isFalse(soc2.unavailable.includes("code"))
+				const codeFindings = Arr.flatMap(soc2.controls, (control) =>
+					Arr.filter(control.failing, (finding) => finding.source === "code_audit"),
+				)
+				const titles = new Set(Arr.map(codeFindings, (finding) => finding.title))
+				assert.isTrue(titles.has("Legacy SQL injection"))
+				assert.isTrue(titles.has("Security audit finding"))
 			}).pipe(Effect.provide(world.layer))
 		}
 		{

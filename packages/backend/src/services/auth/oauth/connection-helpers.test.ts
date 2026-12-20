@@ -17,7 +17,7 @@ import { OAuthAuthStates } from "@maple/db/tables"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Database, DatabaseError, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	makeOAuthConnectionHelpers,
 	OAuthTokenResponseSchema,
@@ -328,6 +328,195 @@ describe("cross-isolate refresh race", () => {
 			assert.strictEqual(token.accessToken, "fresh-access-token")
 		}).pipe(Effect.provide(provideBase(testDb, fetch)))
 	})
+
+	it.live("does not overwrite a reconnected account when an in-flight token refresh finishes late", () => {
+		const testDb = freshDb()
+		let signalPostStarted: () => void = () => undefined
+		const postStarted = new Promise<void>((resolve) => {
+			signalPostStarted = resolve
+		})
+		let releasePost: () => void = () => undefined
+		const postCanFinish = new Promise<void>((resolve) => {
+			releasePost = resolve
+		})
+		const fetch = Layer.succeed(FetchHttpClient.Fetch, async (input) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+			if (!Str.startsWith(TOKEN_URL)(url)) return jsonResponse({ error: "not_found" }, 404)
+			signalPostStarted()
+			await postCanFinish
+			return jsonResponse({
+				access_token: "stale-refreshed-access-token",
+				refresh_token: "stale-refreshed-refresh-token",
+				expires_in: 3600,
+			})
+		})
+		return Effect.gen(function* () {
+			const isolateA = yield* makeHelpers()
+			const isolateB = yield* makeHelpers()
+			yield* seedExpiredConnection(isolateA)
+
+			// Isolate A starts refreshing the expired old account; its token POST pauses in flight.
+			const refreshFiber = yield* isolateA
+				.getValidConnectionToken(tokenConfig, ORG)
+				.pipe(Effect.forkChild)
+			yield* Effect.promise(() => postStarted)
+
+			// While A's refresh is in flight, the user reconnects a brand new account on Isolate B.
+			const newAccessEnc = yield* isolateB.sealAccessToken(ORG, "reconnected-access-token")
+			const newRefreshEnc = yield* isolateB.sealRefreshToken(ORG, "reconnected-refresh-token")
+			const now = yield* Clock.currentTimeMillis
+			yield* isolateB.upsertConnection(ORG, now + 5_000, {
+				externalUserId: "ext-user-reconnected",
+				connectedByUserId: USER,
+				accessTokenCiphertext: newAccessEnc.ciphertext,
+				accessTokenIv: newAccessEnc.iv,
+				accessTokenTag: newAccessEnc.tag,
+				refreshTokenCiphertext: newRefreshEnc.ciphertext,
+				refreshTokenIv: newRefreshEnc.iv,
+				refreshTokenTag: newRefreshEnc.tag,
+				expiresAt: now + 3_600_000,
+			})
+
+			// Now let A's slow refresh finish; its CAS update must match 0 rows and return the newer token.
+			releasePost()
+			const resolved = yield* Fiber.join(refreshFiber)
+			assert.strictEqual(resolved.accessToken, "reconnected-access-token")
+			assert.strictEqual(resolved.row.externalUserId, "ext-user-reconnected")
+
+			// The stored row must still belong to the reconnected account, untouched by A's stale refresh.
+			const stored = yield* isolateB.requireConnection(ORG)
+			assert.strictEqual(stored.externalUserId, "ext-user-reconnected")
+			const decrypted = yield* isolateB.getValidConnectionToken(tokenConfig, ORG, {
+				failIfRevoked: true,
+			})
+			assert.strictEqual(decrypted.accessToken, "reconnected-access-token")
+			assert.isNotNull(stored.refreshTokenCiphertext)
+			assert.isNotNull(stored.refreshTokenIv)
+			assert.isNotNull(stored.refreshTokenTag)
+			if (
+				stored.refreshTokenCiphertext !== null &&
+				stored.refreshTokenIv !== null &&
+				stored.refreshTokenTag !== null
+			) {
+				assert.strictEqual(
+					yield* isolateB.openRefreshToken(ORG, {
+						ciphertext: stored.refreshTokenCiphertext,
+						iv: stored.refreshTokenIv,
+						tag: stored.refreshTokenTag,
+					}),
+					"reconnected-refresh-token",
+				)
+			}
+		}).pipe(Effect.provide(provideBase(testDb, fetch)))
+	})
+
+	it.live("lost-CAS refresh refuses to return a revoked or expired replacement row unchecked", () => {
+		const testDb = freshDb()
+		const fetch = fetchLayer(() => jsonResponse({ error: "unused" }, 500))
+		return Effect.gen(function* () {
+			const helpers = yield* makeHelpers()
+			yield* seedExpiredConnection(helpers)
+			const originalRow = yield* helpers.requireConnection(ORG)
+			const refreshed = yield* Schema.decodeEffect(OAuthTokenResponseSchema)({
+				access_token: "fresh-access-token",
+				refresh_token: "fresh-refresh-token",
+				expires_in: 3600,
+			})
+
+			// Case 1: another writer bumped `updated_at` and stamped `revoked_at` on the row.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE oauth_connections
+					 SET updated_at = updated_at + INTERVAL '5 seconds',
+					     revoked_at = updated_at + INTERVAL '5 seconds'
+					 WHERE org_id = $1 AND provider = $2`,
+					[ORG, "test-provider"],
+				),
+			)
+			const revokedErr = yield* helpers.persistRefreshedTokens(originalRow, refreshed).pipe(Effect.flip)
+			assert.strictEqual(revokedErr._tag, "@maple/http/errors/IntegrationsRevokedError")
+
+			// Case 2: a non-token metadata update bumped `updated_at` while credentials stayed expired
+			// and unrevoked — retry CAS once so fresh rotated tokens still land rather than returning expired.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE oauth_connections
+					 SET revoked_at = NULL,
+					     updated_at = updated_at + INTERVAL '5 seconds'
+					 WHERE org_id = $1 AND provider = $2`,
+					[ORG, "test-provider"],
+				),
+			)
+			const recoveredToken = yield* helpers.persistRefreshedTokens(originalRow, refreshed)
+			assert.strictEqual(recoveredToken, "fresh-access-token")
+		}).pipe(Effect.provide(provideBase(testDb, fetch)))
+	})
+
+	it.live(
+		"does not stamp a newly reconnected row revoked when an expired refreshless row races with reconnect",
+		() => {
+			const testDb = freshDb()
+			const fetch = fetchLayer(() => freshTokens())
+			return Effect.gen(function* () {
+				const isolateB = yield* makeHelpers()
+				const now = yield* Clock.currentTimeMillis
+				const oldAccessEnc = yield* isolateB.sealAccessToken(ORG, "expired-no-refresh")
+				// Seed an expired connection with NO refresh token.
+				yield* isolateB.upsertConnection(ORG, now - 10_000, {
+					externalUserId: "ext-user-old",
+					connectedByUserId: USER,
+					accessTokenCiphertext: oldAccessEnc.ciphertext,
+					accessTokenIv: oldAccessEnc.iv,
+					accessTokenTag: oldAccessEnc.tag,
+					refreshTokenCiphertext: null,
+					refreshTokenIv: null,
+					refreshTokenTag: null,
+					expiresAt: now - 60_000,
+				})
+
+				// Intercept Isolate A right before its revoke UPDATE lands (the 3rd execute: outer read,
+				// single-flight re-read, then markConnectionRevoked UPDATE), and reconnect on Isolate B first.
+				let statements = 0
+				const reconnect = Effect.gen(function* () {
+					const newAccessEnc = yield* isolateB.sealAccessToken(ORG, "reconnected-access")
+					const newRefreshEnc = yield* isolateB.sealRefreshToken(ORG, "reconnected-refresh")
+					yield* isolateB.upsertConnection(ORG, now + 5_000, {
+						externalUserId: "ext-user-new",
+						connectedByUserId: USER,
+						accessTokenCiphertext: newAccessEnc.ciphertext,
+						accessTokenIv: newAccessEnc.iv,
+						accessTokenTag: newAccessEnc.tag,
+						refreshTokenCiphertext: newRefreshEnc.ciphertext,
+						refreshTokenIv: newRefreshEnc.iv,
+						refreshTokenTag: newRefreshEnc.tag,
+						expiresAt: now + 3_600_000,
+					})
+				})
+				const interleaved = (database: DatabaseApi): DatabaseApi => ({
+					execute: (fn) =>
+						Effect.suspend(() => {
+							statements += 1
+							return statements === 3
+								? reconnect.pipe(Effect.orDie, Effect.andThen(database.execute(fn)))
+								: database.execute(fn)
+						}),
+				})
+				const isolateA = yield* makeHelpers(interleaved)
+
+				const err = yield* isolateA.getValidConnectionToken(tokenConfig, ORG).pipe(Effect.flip)
+				assert.strictEqual(err._tag, "@maple/http/errors/IntegrationsRevokedError")
+				assert.strictEqual(statements, 3)
+				// The reconnected row has a newer updatedAt, so Isolate A's revoke stamp must NOT land on it.
+				assert.isNull(yield* revokedAtOf(testDb))
+				const active = yield* isolateB.getValidConnectionToken(tokenConfig, ORG, {
+					failIfRevoked: true,
+				})
+				assert.strictEqual(active.accessToken, "reconnected-access")
+			}).pipe(Effect.provide(provideBase(testDb, fetch)))
+		},
+	)
 })
 
 describe("refresh interruption", () => {

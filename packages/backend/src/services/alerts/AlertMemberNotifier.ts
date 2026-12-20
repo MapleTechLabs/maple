@@ -40,7 +40,7 @@ import {
 	String as Str,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import {
@@ -697,7 +697,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							Effect.flatMap(runtime.now, (time) =>
 								time >= deadline ? Effect.succeed("lost" as const) : deliverOne(row, members),
 							).pipe(
-								Effect.catchCause((cause) =>
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 									Effect.logError("Escalation page crashed").pipe(
 										Effect.annotateLogs({
 											notificationId: row.id,

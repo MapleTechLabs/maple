@@ -26,7 +26,7 @@ import {
 	AlertRuleStates,
 	EscalationChains,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Number as Num, Option, Result, Schema } from "effect"
 import type { MapleDb } from "@maple/db/client"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -403,6 +403,12 @@ export const makeAlertRulePersistence = (options: {
 										$.id.eq(existingId),
 									]),
 								)
+					if (existingId != null && previousRow === undefined) {
+						return yield* new AlertRuleNotFoundError({
+							message: "Alert rule not found",
+							ruleId: existingId,
+						})
+					}
 					const previous =
 						previousRow === undefined ? Option.none() : yield* storedRuleCondition(previousRow)
 					const conditionChanged = Option.match(previous, {
@@ -426,7 +432,11 @@ export const makeAlertRulePersistence = (options: {
 									),
 								)
 
-					const timestamp = yield* runtime.now
+					const nowMs = yield* runtime.now
+					const timestamp =
+						previousRow === undefined
+							? nowMs
+							: Num.ReducerMax.combine(nowMs, Num.increment(previousRow.updatedAt))
 					const rows = yield* existingId == null
 						? db.run(
 								PG.insertInto(AlertRules)
@@ -552,7 +562,11 @@ export const makeAlertRulePersistence = (options: {
 		request: AlertRuleUpsertRequest,
 	) {
 		yield* requireRulePermissions(permissions, request.signalType)
-		const { normalized, timestamp, txid } = yield* writeRuleRow(orgId, userId, null, request)
+		const { normalized, timestamp, txid } = yield* writeRuleRow(orgId, userId, null, request).pipe(
+			Effect.catchTag("@maple/http/errors/AlertRuleNotFoundError", (error) =>
+				Effect.fail(new AlertPersistenceError({ message: error.message })),
+			),
+		)
 		return normalizedRuleToDocument(normalized, {
 			notes: normalizeOptionalString(request.notes),
 			userId,

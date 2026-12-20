@@ -1,8 +1,8 @@
 import { describe, it } from "@effect/vitest"
 import { expect } from "vitest"
-import { Effect, Layer, Option, Array as Arr } from "effect"
+import { Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { type ObjectStore, ReplayBlobBucket } from "@maple/backend/platform/bindings"
-import { ReplayBlobStore, replayObjectKey } from "./ReplayBlobStore"
+import { MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES, ReplayBlobStore, replayObjectKey } from "./ReplayBlobStore"
 
 const gzip = (text: string): Effect.Effect<Uint8Array> =>
 	Effect.promise(async () => {
@@ -69,6 +69,29 @@ describe("ReplayBlobStore.hydrate", () => {
 			expect(Arr.map(result, (chunk) => chunk.events)).toEqual(
 				Array.from({ length: 20 }, (_, seq) => `[${seq}]`),
 			)
+		}),
+	)
+
+	it.live("hydrates chunks up to the 15 MiB ingest ceiling and drops only chunks exceeding it", () =>
+		Effect.gen(function* () {
+			const largeValid = Str.repeat(7_000_000)(" ")
+			const oversized = Str.repeat(MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES + 1)(" ")
+			const bucket = fakeBucket({
+				"v1/org_1/sess_1/00000000.json.gz": yield* gzip(oversized),
+				"v1/org_1/sess_1/00000001.json.gz": yield* gzip(largeValid),
+				"v1/org_1/sess_1/00000002.json.gz": yield* gzip(events),
+			})
+			const result = yield* runWithBucket(bucket, (store) =>
+				store.hydrate("org_1", "sess_1", [
+					{ chunkSeq: 0, events: "" },
+					{ chunkSeq: 1, events: "" },
+					{ chunkSeq: 2, events: "" },
+				]),
+			)
+			expect(result).toEqual([
+				{ chunkSeq: 1, events: largeValid },
+				{ chunkSeq: 2, events },
+			])
 		}),
 	)
 

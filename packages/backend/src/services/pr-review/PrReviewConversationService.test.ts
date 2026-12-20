@@ -24,7 +24,7 @@ import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { Deferred, Effect, Layer, Option, Schema, Array as Arr, Stream } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { PrReviewFindings, PrReviewReplies, PrReviews } from "@maple/db/tables"
+import { PrReviewEdits, PrReviewFindings, PrReviewReplies, PrReviews } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -1003,4 +1003,47 @@ describe("PrReviewConversationService summary refresh on settlement", () => {
 			)
 		},
 	)
+
+	it.effect("serializes concurrent stageEdit calls and assigns contiguous seq numbers", () => {
+		const testDb = freshDb()
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const conversations = yield* PrReviewConversationService
+			const started = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ commentId: "990", body: "@maple fix this bug" }),
+			)
+			assert.equal(started.outcome, "started")
+			const replyId = started.replyId!
+
+			const replies = yield* Effect.forEach(
+				[0, 1, 2, 3],
+				(i) =>
+					conversations.stageEdit(orgId, replyId, {
+						path: `src/file_${i}.ts`,
+						oldText: `old_${i}`,
+						newText: `new_${i}`,
+					}),
+				{ concurrency: 4 },
+			)
+			for (const reply of replies) {
+				assert.include(reply, "Staged edit ")
+			}
+
+			const db = yield* Database
+			const staged = yield* db.execute((client) =>
+				client.run(
+					PG.from(PrReviewEdits)
+						.select("seq", "path")
+						.where(($) => [$.orgId.eq(orgId), $.replyId.eq(replyId)])
+						.orderBy(["seq", "asc"]),
+				),
+			)
+			assert.deepStrictEqual(
+				Arr.map(staged, (row) => row.seq),
+				[0, 1, 2, 3],
+			)
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { permission: "write" })))
+	})
 })

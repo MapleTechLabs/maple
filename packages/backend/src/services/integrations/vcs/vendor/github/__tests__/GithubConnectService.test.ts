@@ -1383,6 +1383,29 @@ describe("GithubConnectService", () => {
 					nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
 					"release",
 				)
+
+				// A removed repository is rejected without wiping its stored commits or enqueuing backfill.
+				const REMOVED_SHA = Str.repeat(40)("b")
+				yield* upsertCommitsFor(repo, orgId, "7", [
+					{
+						sha: REMOVED_SHA,
+						message: "kept on removed repo",
+						authorName: null,
+						authorEmail: null,
+						authorLogin: null,
+						authorAvatarUrl: null,
+						authoredAt: null,
+						committedAt: 2,
+						htmlUrl: `https://github.com/octo/repo/commit/${REMOVED_SHA}`,
+					},
+				])
+				yield* markRemovedFor(repo, orgId, "7")
+				sent.length = 0
+				const removedErr = yield* svc.setTrackedBranch(orgId, r.id, "main").pipe(Effect.exit)
+				assert.ok(Schema.is(IntegrationsValidationError)(findError(removedErr)))
+				assert.strictEqual((yield* repoFor(repo, orgId, "7")).trackedBranch, "release")
+				assert.ok(Option.isSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(REMOVED_SHA))))
+				assert.strictEqual(Arr.filter(sent, (j) => j.kind === "sync-commits").length, 0)
 			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 		},
 	)
