@@ -37,6 +37,8 @@ import {
 } from "./messages"
 import { dbSummaryInput, heldOf, inputsOf, selectedDatabase, sourceKeyOf, windowsOf } from "./reads"
 import { init, searchHref, type StepContext, ServiceMapModel, update } from "./update"
+import { wiringState } from "./DeclaredBindings"
+import { sourceForView } from "./wiring"
 import { ServiceMapView } from "./View"
 
 export const ServiceMapProps = nativePageProps({ search: ServiceMapSearch })
@@ -78,6 +80,8 @@ export const ServiceMapDef = Html.component({
 		},
 		bundle: {
 			query: GetServiceMapBundle,
+			onChange: (result) =>
+				AsyncResult.isFailure(result) ? Msg.ChangedWiringOpen({ open: false }) : undefined,
 			args: ({ props, queries }) => {
 				const windows = windowsOf(queries.windows)
 				return windows === null
@@ -94,6 +98,12 @@ export const ServiceMapDef = Html.component({
 		},
 		topology: {
 			query: ReadTopology,
+			// The dialog unmounts without wiring. A later successful retry must not reopen it.
+			onChange: (result) =>
+				AsyncResult.isFailure(result) ||
+				(AsyncResult.isSuccess(result) && result.value.deployments.length === 0)
+					? Msg.ChangedWiringOpen({ open: false })
+					: undefined,
 			dropPrevious: true,
 			args: ({ props, queries }) => {
 				const windows = windowsOf(queries.windows)
@@ -208,24 +218,34 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 		const windows = windowsOf($.queries.windows)
 		const reads = $.queries
 		const stored = heldOf(reads.stored)
-		const rows = scopedRows(inputsOf(reads).bundle, $.props.context.pinnedNamespace)
-		const isReady = windows !== null && rows !== null && Option.isSome(stored)
+		const pinnedNamespace = $.props.context.pinnedNamespace
+		const bundle = Option.getOrNull(heldOf(reads.bundle))
+		const rows = scopedRows(bundle?.value ?? null, pinnedNamespace)
+		const wiring = wiringState($.props, reads)
+		const view = $.props.search.view ?? "2d"
+		const environment = environmentOf($.props, reads.facets)
+		const isReady = windows !== null && bundle !== null && rows !== null && Option.isSome(stored)
 		return [
 			Subscription.make("service-map-route", searchHref($.props.search), (href) =>
 				Stream.make(Msg.ReadRoute({ href })),
 			),
 			Subscription.make(
 				"service-map-source",
-				isReady ? sourceKeyOf(reads, windows.window, $.props.context.pinnedNamespace) : "",
-				(key) =>
-					key === "" || !isReady
-						? Stream.empty
-						: Stream.make(
-								Msg.ReadSource({
-									source: sourceGraphOf(inputsOf(reads), rows, windows.window),
-									stored: stored.value,
-								}),
-							),
+				isReady
+					? `${view}|${environment}|${sourceKeyOf(reads, windows.window, pinnedNamespace, wiring)}`
+					: "",
+				(key) => {
+					if (key === "" || !isReady) return Stream.empty
+					const graph = sourceGraphOf(inputsOf(reads), rows, windows.window)
+					const source = sourceForView(graph, wiring, {
+						view,
+						input: bundle.input,
+						environment,
+						pinnedNamespace,
+						window: windows.window,
+					})
+					return Stream.make(Msg.ReadSource({ source, stored: stored.value }))
+				},
 			),
 			// Starts once the map exists, so its first emit reaches the map it gates.
 			Subscription.make("service-map-motion", Option.isSome($.model.map), (hasMap) =>

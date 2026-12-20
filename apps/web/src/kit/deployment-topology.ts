@@ -1,7 +1,14 @@
 import type { V2DeploymentDetail } from "@maple/domain/http/v2"
+import { WIRING_KIND_LABEL } from "./deployment-wiring"
 import { Array as Arr, String as Str } from "effect"
 
-type Call = { readonly sourceService: string; readonly targetService: string }
+// Match deployment bindings to service calls and resolve resource ownership.
+export type Call = { readonly sourceService: string; readonly targetService: string }
+
+type DeclaredCall = Call & {
+	readonly deployment: V2DeploymentDetail
+	readonly bindings: Set<string>
+}
 
 /** A direct service call or a durable object owned by another service can be verified against
  * service-level trace edges. Queue, storage and other bindings carry different semantics. */
@@ -23,7 +30,7 @@ export function compareTopology(
 		}
 	}
 	const mapped = new Set<string>()
-	const declared = new Map<string, Call>()
+	const declared = new Map<string, DeclaredCall>()
 	const key = (from: string, to: string) => `${from}\0${to}`
 	for (const d of deployments) {
 		if (!d.snapshot) continue
@@ -44,15 +51,27 @@ export function compareTopology(
 					workerKey(d, source.ids.accountId, Str.slice(prefix.length)(target)),
 				)
 			} else targetService = resources.get(target)?.service
-			if (targetService && sourceService !== targetService)
-				declared.set(key(sourceService, targetService), { sourceService, targetService })
+			if (!targetService || sourceService === targetService) continue
+			// ReadTopology is newest first. Link to the snapshot that declared this pair,
+			// which may differ from the most recent snapshot mentioning either service.
+			const id = key(sourceService, targetService)
+			const pair = declared.get(id) ?? {
+				sourceService,
+				targetService,
+				deployment: d,
+				bindings: new Set<string>(),
+			}
+			if (pair.deployment === d) {
+				pair.bindings.add(edge.via ?? WIRING_KIND_LABEL[edge.kind])
+				declared.set(id, pair)
+			}
 		}
 	}
 	const observed = new Set<string>()
 	for (const c of calls) observed.add(key(c.sourceService, c.targetService))
 	const traffic = new Set(services)
-	const both: Call[] = []
-	const idle: Call[] = []
+	const both: DeclaredCall[] = []
+	const idle: DeclaredCall[] = []
 	for (const [id, pair] of declared) (observed.has(id) ? both : idle).push(pair)
 	return {
 		both,

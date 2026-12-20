@@ -5,6 +5,7 @@ import type { Stored } from "@maple/views/service-map/map/state"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../data/time-range"
+import type { Wiring } from "./wiring"
 import type { MapWindows } from "../../queries/service-map"
 import type {
 	CloudflareStatsBox,
@@ -50,6 +51,7 @@ export const inputsOf = (reads: SourceReads): MapInputs => ({
 
 /** An answer the graph reads, as a query holds it. */
 type SourceAnswer =
+	| Wiring
 	| MapBundleBox
 	| CloudflareStatsBox
 	| PlanetScaleStatsBox
@@ -75,6 +77,7 @@ export const sourceKeyOf = (
 	reads: SourceReads,
 	window: TimeWindow,
 	pinnedNamespace: string | null,
+	wiring: Wiring | "unavailable" | null,
 ): string => {
 	const held = <A extends SourceAnswer>(result: AsyncResult.AsyncResult<A, unknown>): A | null =>
 		Option.getOrNull(heldOf(result))
@@ -83,6 +86,7 @@ export const sourceKeyOf = (
 			window.startTime,
 			window.endTime,
 			pinnedNamespace ?? "",
+			wiring === "unavailable" ? wiring : String(idOf(wiring)),
 			...Arr.map(
 				[
 					held(reads.bundle),

@@ -2,10 +2,12 @@
 // default, Reload, the map's focus and the URL, the view switch.
 import { Command } from "effect/ui"
 import { Story } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { assert, expect, it } from "vitest"
 
+import { fleetDeployment } from "../../lab/deployments-fixture"
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { DbSummaryInput, MapInput } from "../../queries/service-map"
 import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
@@ -17,19 +19,18 @@ import { ServiceMapMessage as Msg } from "./messages"
 import { ServiceMapPageNoDeps } from "./ServiceMapPage"
 import { DB_NODE, MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
 
-type Search = Parameters<typeof serviceMapFixtureProps>[1]
-
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const WINDOWS = { window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }
 
-/** `/service-map` on `search`, its windows resolved; every other read is left to the test. */
-const entered = (search: Search = {}, pinnedNamespace: string | null = null) =>
+/** `/service-map` with its windows resolved; every other read is left to the test. */
+const entered = ({ canReadDeployments = false } = {}) =>
 	Effect.gen(function* () {
-		const s = yield* Story.make(
-			ServiceMapPageNoDeps,
-			serviceMapFixtureProps("org_acme", search, pinnedNamespace),
-		)
+		const props = serviceMapFixtureProps("org_acme", {})
+		const s = yield* Story.make(ServiceMapPageNoDeps, {
+			...props,
+			context: { ...props.context, canReadDeployments },
+		})
 		s.loaded("windows", WINDOWS)
 		Arr.forEach(
 			[
@@ -96,6 +97,32 @@ const argsOf = <A>(s: Steps, name: string, schema: Schema.Decoder<A>): A | undef
 
 const BundleArgs = Schema.Struct({ orgId: Schema.String, input: MapInput })
 const DbArgs = Schema.Struct({ orgId: Schema.String, input: DbSummaryInput })
+
+it.each(["topology", "bundle", "empty topology"] as const)(
+	"keeps the wiring dialog closed after recovery from %s",
+	(reason) =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({ canReadDeployments: true })
+				const topology = { deployments: [fleetDeployment(MAP_NOW)], hasMore: false }
+				const bundle = new MapBundleBox(MAP_RUNTIMES_BUNDLE, {
+					...MAP_WINDOW,
+					deploymentEnv: "production",
+				})
+				s.loaded("facets", ["production"])
+					.loaded("bundle", bundle)
+					.loaded("topology", topology)
+					.send(Msg.ChangedWiringOpen({ open: true }))
+					.loaded("topology", topology, { waiting: true })
+				assert.isTrue(s.model.isWiringOpen)
+				if (reason === "empty topology") s.loaded("topology", { deployments: [], hasMore: false })
+				else s.loadFailed(reason, toLoadFailure(new Error("wiring unavailable")))
+				assert.isFalse(s.model.isWiringOpen)
+				s.loaded("bundle", bundle).loaded("topology", topology)
+				assert.isFalse(s.model.isWiringOpen)
+			}),
+		),
+)
 
 it("service map reads", async () => {
 	// a no-production org widens the bundle to every environment; a confirmed production keeps it

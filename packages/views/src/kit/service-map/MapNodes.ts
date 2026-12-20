@@ -182,7 +182,15 @@ const planetscaleRow = <M>(
 
 const cardClass = "w-56 cursor-pointer overflow-hidden rounded-xl border bg-card px-3 py-2.5 shadow-raised"
 
-const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefined) => {
+/** Optional inline action supplied by the host for a service, kept out of the layout graph. */
+export type ServiceCardAction<M> = (h: Html.H<M>, service: string) => View.Content<M> | null
+
+const card = <M>(
+	h: Html.H<M>,
+	data: ServiceNodeData,
+	peak: Throughput | undefined,
+	serviceAction?: ServiceCardAction<M>,
+) => {
 	const {
 		errorRate,
 		avgLatencyMs,
@@ -193,9 +201,24 @@ const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefin
 		p95LatencyMs,
 		maxLatencyMs,
 	} = data
+	if (data.declaredOnly) {
+		return VStack(h, {
+			gap: "1.5",
+			className: cn(cardClass, "border-dashed", selected ? "border-primary" : "border-border-strong"),
+		}).children(
+			HStack(h, { gap: "1.5", className: "text-xs font-medium" }).children(
+				Icon(h, "ConnectionIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
+				MiddleTruncate(h, { text: data.label, tail: 12 }),
+			),
+			HStack(h, { gap: "2", className: "text-2xs text-muted-foreground" }).children(
+				"No spans in this window",
+				serviceAction?.(h, data.label) ?? null,
+			),
+		)
+	}
 	const health = StatusDot(h, { tone: HEALTH_TONE[errorRateLevel(errorRate)] })
 	const rate = throughputRow(h, data, peak)
-	const metrics = (extra?: View.Content<M> | null) =>
+	const metrics = (...extra: ReadonlyArray<View.Content<M> | null>) =>
 		HStack(h, { gap: "2.5", wrap: true, className: "whitespace-nowrap" }).children(
 			ErrCell(h, errorRate),
 			data.kind !== "service"
@@ -296,6 +319,7 @@ const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefin
 						.attr("title", "Pods")
 						.children(Icon(h, "CubeIcon", { size: 11 }), String(data.infra.podCount))
 				: null,
+			serviceAction?.(h, data.label) ?? null,
 		),
 	)
 }
@@ -306,7 +330,8 @@ export const ServiceMapNode = <M>(
 	id: string,
 	data: ServiceNodeData,
 	peak: Throughput | undefined,
+	serviceAction?: ServiceCardAction<M>,
 ) =>
 	h.div
 		.class(cn("transition-opacity duration-200", data.dimmed && "opacity-25"))
-		.children(...handles(h, id), card(h, data, peak))
+		.children(...handles(h, id), card(h, data, peak, serviceAction))

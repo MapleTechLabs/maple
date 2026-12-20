@@ -1,6 +1,6 @@
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import { edgeRate, getServiceMapNodeColor } from "../graph/service-map-utils"
-import { Number as Num, Option, Schema, Array as Arr } from "effect"
+import { Iterable, Number as Num, Option, Schema, Array as Arr } from "effect"
 import { type HandleBounds, handlePoint, type MeasuredNode, type Rect } from "../xyflow/geometry"
 import { arrowBase, edgeGeometry, routingColumns, verticalLanes, labelPoint, markBend } from "./edge"
 import type { EffectiveGraph, FlowNode } from "./graph"
@@ -117,10 +117,11 @@ const spreadPorts = (edges: ReadonlyArray<MeasuredEdge>, side: "source" | "targe
 /** Index nearby cards and labels in flow coordinates. Test actual bounds within each
  * bucket so panning, grid alignment and fractional ELK positions never hide a label. */
 const labelSpace = (cards: ReadonlyArray<Rect>) => {
-	const occupied = new Map<string, Array<Rect>>()
-	const reserve = (rect: Rect, obstacle: boolean) => {
+	type Reservation = { rect: Rect; cells: Array<Set<Rect>> }
+	const occupied = new Map<string, Set<Rect>>()
+	const reserve = (rect: Rect, obstacle: boolean, replace?: Reservation) => {
 		const { x, y, width, height } = rect
-		const cells: Array<Array<Rect>> = []
+		const cells: Array<Set<Rect>> = []
 		for (
 			let i = Math.floor(Num.divideUnsafe(x, 128));
 			i <= Math.floor(Num.divideUnsafe(Num.sum(x, width), 128));
@@ -132,46 +133,53 @@ const labelSpace = (cards: ReadonlyArray<Rect>) => {
 				j = Num.increment(j)
 			) {
 				const key = `${i}:${j}`
-				const cell = occupied.get(key) ?? []
+				const cell = occupied.get(key) ?? new Set<Rect>()
 				if (
 					!obstacle &&
-					Arr.some(
+					Iterable.some(
 						cell,
 						(r) =>
+							r !== replace?.rect &&
 							x < Num.sum(r.x, r.width) &&
 							Num.sum(x, width) > r.x &&
 							y < Num.sum(r.y, r.height) &&
 							Num.sum(y, height) > r.y,
 					)
 				)
-					return false
-				if (cell.length === 0) occupied.set(key, cell)
+					return undefined
+				if (cell.size === 0) occupied.set(key, cell)
 				cells.push(cell)
 			}
 		}
-		for (const cell of cells) cell.push(rect)
-		return true
+		// Commit an upgrade only when it fits without displacing another edge.
+		if (replace) for (const cell of replace.cells) cell.delete(replace.rect)
+		for (const cell of cells) cell.add(rect)
+		return { rect, cells }
 	}
 	for (const card of cards) reserve(card, true)
 	return {
 		mark: (rect: Rect) => reserve(rect, true),
-		place: (bends: ReturnType<typeof edgeGeometry>["bends"], width: number, height: number) => {
+		place: (
+			bends: ReturnType<typeof edgeGeometry>["bends"],
+			width: number,
+			height: number,
+			replace?: Reservation,
+		) => {
 			for (const bend of bends) {
 				if (Num.subtract(bend.to.x, bend.from.x) < 90) continue
 				for (const flip of [false, true]) {
 					const point = labelPoint(bend, flip, height)
-					if (
-						reserve(
-							{
-								x: Num.subtract(point.x, Num.divideUnsafe(width, 2)),
-								y: Num.subtract(point.y, Num.divideUnsafe(height, 2)),
-								width,
-								height,
-							},
-							false,
-						)
+					const reservation = reserve(
+						{
+							x: Num.subtract(point.x, Num.divideUnsafe(width, 2)),
+							y: Num.subtract(point.y, Num.divideUnsafe(height, 2)),
+							width,
+							height,
+						},
+						false,
+						replace,
 					)
-						return point
+					if (reservation) return { point, reservation }
 				}
 			}
 			return undefined
@@ -211,21 +219,47 @@ const routeEdges = (
 	const peak = Arr.reduce(links, 0, (max, { item, rate }) =>
 		item.edge.data?.dimmed === true ? max : Num.ReducerMax.combine(max, rate),
 	)
-	return Arr.map(links, ({ item, geometry, rate }) => {
+	// Reserve measured rates across the whole graph before adding any wiring.
+	const rates = Arr.map(links, ({ item, geometry, rate }) => {
 		const data = item.edge.data
 		// Reserve the meter, gap, unit and the actual number of monospaced digits.
 		const width = Num.sum(40, Num.multiply(7, rateText(rate, data?.hasSampling ?? false).length))
 		const height = errorRateLevel(data?.errorRate ?? 0) === "neutral" ? 20 : 34
-		const label =
-			data?.dimmed === true || data?.relation !== undefined
-				? undefined
-				: space.place(geometry.bends, width, height)
+		const idle = data?.wiring?.status === "declaredOnly"
+		const visible = !data?.dimmed && data?.relation === undefined
+		const base = visible && !idle ? space.place(geometry.bends, width, height) : undefined
+		return { item, geometry, rate, width, height, idle, base, wiring: visible ? data?.wiring : undefined }
+	})
+	return Arr.map(rates, ({ item, geometry, rate, width, height, idle, base, wiring }) => {
+		// The check belongs to the measured service pair, separate from the binding link.
+		const rateWidth = wiring?.status === "confirmed" ? Num.sum(width, 17) : width
+		const full = wiring
+			? space.place(
+					geometry.bends,
+					Num.ReducerMax.combine(rateWidth, 96),
+					idle ? 34 : Num.sum(height, 16),
+					base?.reservation,
+				)
+			: undefined
+		// Adjacent ports can leave room for a single line between their runs.
+		const inline =
+			!full && wiring && !idle && height === 20
+				? space.place(
+						geometry.bends,
+						Num.sum(rateWidth, wiring.declaration ? 76 : 56),
+						height,
+						base?.reservation,
+					)
+				: undefined
+		const label = (full ?? inline ?? base)?.point
 		const source = endpoints.get(item.edge.source)
 		return {
 			...item,
 			path: geometry.path,
 			rate,
 			label,
+			showWiring: full !== undefined || inline !== undefined,
+			inline: inline !== undefined,
 			sourceColor: source?.color ?? "var(--muted-foreground)",
 			sourceLabel: source?.label ?? item.edge.source,
 			targetLabel: endpoints.get(item.edge.target)?.label ?? item.edge.target,

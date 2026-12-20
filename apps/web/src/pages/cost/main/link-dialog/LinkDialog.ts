@@ -272,7 +272,7 @@ export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 		const link = target?.link ?? null
 		const owner =
 			target && !link && AsyncResult.isSuccess(h.queries.topology)
-				? costOwner(h.queries.topology.value, target.value)
+				? costOwner(h.queries.topology.value.deployments, target.value)
 				: undefined
 		return FormDialog(h, {
 			id: LINK_DIALOG_ID,

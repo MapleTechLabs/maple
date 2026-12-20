@@ -25,6 +25,12 @@ export class SourceGraph {
 		readonly flowEdges: ReadonlyArray<FlowEdge>,
 		/** Focusable, legend-listed service ids (no db nodes), sorted. */
 		readonly services: ReadonlyArray<string>,
+		/** A missing focus target may still arrive with an optional graph source. */
+		readonly isPartial = false,
+		/** Same underlying layout and navigation context, regardless of optional overlays. */
+		readonly baseLayoutKey?: string,
+		/** Known services without spans, even when the current view omits their cards. */
+		readonly quietServices: ReadonlyArray<string> = [],
 	) {}
 }
 export const SourceGraphSchema = Schema.instanceOf(SourceGraph)
@@ -65,14 +71,20 @@ export const declutterGraph = (
 	exemptIds: ReadonlySet<string>,
 ): EffectiveGraph => {
 	const declutter = applyDeclutter([...source.rawNodes], [...source.flowEdges], state, exemptIds)
+	// A display limit or a trace-only view can hide a valid URL target.
+	if (declutter.focusMissing && state.focus && source.quietServices.includes(state.focus.serviceId))
+		declutter.focusMissing = false
+	return new EffectiveGraph(declutter, layoutKey(declutter.nodes, declutter.edges))
+}
+
+export const layoutKey = (nodes: ReadonlyArray<FlowNode>, edges: ReadonlyArray<FlowEdge>) => {
 	const nsKey = Arr.join(
-		Arr.flatMap(declutter.nodes, (node) =>
+		Arr.flatMap(nodes, (node) =>
 			node.data.namespace ? [`${node.id}=${node.data.namespace}`] : [],
 		).sort(),
 		",",
 	)
-	const signature = `${topologyKey(declutter.nodes, declutter.edges)}|${nsKey}|${LAYOUT_CONFIG_KEY}|elk3`
-	return new EffectiveGraph(declutter, signature)
+	return `${topologyKey(nodes, edges)}|${nsKey}|${LAYOUT_CONFIG_KEY}|elk3`
 }
 
 export type { FlowEdge, FlowNode }

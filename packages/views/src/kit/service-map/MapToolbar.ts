@@ -8,7 +8,6 @@ import { FOCUS_COMBOBOX_ID, TRAFFIC_FILTER_STEPS } from "../../service-map/map/t
 import { Button } from "../Button"
 import { Combobox } from "../Combobox"
 import { ComboboxView } from "../ComboboxView"
-import { Separator } from "../Display"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
 import { Select, type SelectEntry, SelectView } from "../Select"
@@ -71,6 +70,7 @@ const focusCombobox = <M>(h: Html.H<M>, inputs: MapToolbarInputs<M>) =>
 		view: (combobox) => {
 			const { field, rest } = ComboboxView(h, combobox, {
 				items: inputs.services,
+				ariaLabel: "Focus a service",
 				placeholder: "Focus a service…",
 				emptyText: "No services match",
 				size: "sm",
@@ -176,11 +176,8 @@ const presentationControls = <M>(h: Html.H<M>, inputs: MapToolbarInputs<M>, tool
 					.trigger(
 						Button(
 							h,
-							{ variant: "outline", size: "sm", className: "max-sm:size-8 max-sm:px-0" },
-							[
-								Icon(h, "ArrowRotateAnticlockwiseIcon"),
-								h.span.class("max-sm:sr-only").children("Re-sort"),
-							],
+							{ variant: "ghost-muted", size: "sm", className: "max-sm:size-8 max-sm:px-0" },
+							[Icon(h, "SitemapIcon"), h.span.class("max-sm:sr-only").children("Re-sort")],
 						),
 						TIP_RESORT,
 					)
@@ -211,13 +208,12 @@ const bar = <M>(h: Html.H<M>, inputs: MapToolbarInputs<M>, tooltip: TooltipParts
 		gap: "2",
 		align: "center",
 		wrap: true,
-		className: "shrink-0 border-b bg-surface-sunken px-3 py-2",
+		className: "shrink-0 border-b px-4 pt-2 pb-3",
 	}).children(
 		Option.match(inputs.focus, {
 			onNone: () => [focusCombobox(h, inputs)],
 			onSome: (focus) => focusControls(h, inputs, focus, tooltip),
 		}),
-		Separator(h, "vertical", "hidden h-5 sm:block"),
 		trafficSelect(h, inputs),
 		inputs.hiddenNodeCount > 0 || inputs.hiddenEdgeCount > 0 ? hiddenButton(h, inputs, tooltip) : null,
 		inputs.showPresentationControls ? presentationControls(h, inputs, tooltip) : null,

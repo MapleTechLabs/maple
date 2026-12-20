@@ -503,6 +503,12 @@ export const MetricsSparklinesQuery = Schema.Struct({
 export type MetricsSparklinesQuery = typeof MetricsSparklinesQuery.Type
 
 /**
+ * Rows each edge read returns at most, busiest first. A read that returns this many may have
+ * dropped quieter edges, and nothing in its rows says so.
+ */
+export const SERVICE_EDGE_ROW_LIMIT = 200
+
+/**
  * The deepest offset the trace list reads. The client pages by rows consumed (noise
  * traces are dropped after the read), so it must stop on this, not on rows shown.
  * Stage 1 only reads the three light sort columns, so a deep offset stays cheap.

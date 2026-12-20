@@ -6,6 +6,7 @@
 // asserted — see `serviceMapEdgeJoinQuery` for why that distinction earned its
 // own paragraph.
 
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import { finiteOrZero } from "./format"
 import { utcHourCeil, utcHourFloor } from "./query-helpers"
 import {
@@ -286,11 +287,7 @@ export function serviceDependenciesSQL(
 // Output shape matches `ServiceDependenciesOutput` so callers can reuse the
 // same row-transform code.
 
-/**
- * Rows each edge read returns at most, busiest first. A read that returns this many may have
- * dropped quieter edges, and nothing in its rows says so.
- */
-export const SERVICE_EDGE_ROW_LIMIT = 200
+export { SERVICE_EDGE_ROW_LIMIT }
 
 export interface ServiceDependenciesForServiceOpts {
 	serviceName: string
