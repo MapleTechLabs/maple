@@ -48,9 +48,9 @@ Service nodes show requests per second (**req/s** or **calls/s**), error percent
 
 Node color follows error rate. The legend shows **Healthy**, **Degraded** (above 1%) and **Error** (above 5%).
 
-Each edge shows its call count and, when above zero, its error percentage. When your SDK samples traces, Maple estimates call counts from span weights and prefixes them with `~`. See [Sampling and throughput](/docs/concepts/sampling-throughput).
+Each traffic edge shows its call rate and, when above zero, its error percentage. When your SDK samples traces, Maple estimates call counts from span weights and prefixes them with `~`. See [Sampling and throughput](/docs/concepts/sampling-throughput).
 
-The map shows at most 200 edges.
+The map shows up to 200 traced service pairs, ranked by call count. Database connections and declared-only connections have separate limits.
 
 ## Controls
 
@@ -73,12 +73,14 @@ In **2D**, select one environment to see deployment links on service cards. When
 
 Hover over the release or focus it with the keyboard to see the deployment outcome and connection counts. The map compares direct service and Durable Object bindings with traced calls between mapped services.
 
-- **Confirmed** edges show a check beside the binding name and the traced call rate.
+- **Confirmed** edges show a check beside the call rate. Traces confirm that one service called the other. They do not identify which binding or deployment carried the call.
 - **Declared only** edges use a dashed arrow without a traffic rate. A connected service with no spans appears as a dashed card. Traffic thresholds leave these connections visible.
 - **Unverified** appears in the wiring dialog when the map reaches its limit of 200 traced service pairs. Quieter calls may be missing, so Maple skips dashed arrows for unmatched bindings.
 - **Observed only** means traces show a call between mapped services with no matching binding in the snapshots.
 
-Select a binding name to open the deployment that declared it. When space is tight, the map prioritizes traffic rates. Open **Deployment wiring** for the full list, including connections between services with no spans.
+Select a binding name to open the latest snapshot that declared the connection. When space is tight, the map prioritizes traffic rates.
+
+The 2D map draws up to 200 declared-only connections with at least one traced endpoint. Open **Deployment wiring** to see all pairs in the comparison, including those beyond this limit and those between two services with no spans.
 
 ## Node details
 

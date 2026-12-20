@@ -42,7 +42,7 @@ const signal = <M>(h: Html.H<M>, relativeRate: number, color: string) => {
 }
 
 export const wiringStatus = {
-	confirmed: "Confirmed",
+	confirmed: "Confirmed call",
 	declaredOnly: "Declared only",
 	observedOnly: "Observed only",
 } as const
@@ -64,14 +64,18 @@ const bindingLabel = <M>(h: Html.H<M>, link: DrawableEdge) => {
 		className: "nopan nodrag max-w-[88px] leading-4",
 	})
 		.attrs({
-			"aria-label": `${wiringStatus[status]} · ${pair} · ${declaration.binding} · View deployment ${declaration.deployment}, ${declaration.outcome}`,
+			"aria-label": `${wiringStatus[status]} · ${pair} · Declared binding ${declaration.binding} · View deployment ${declaration.deployment}, ${declaration.outcome}`,
 			...tooltipTrigger("View deployment", {
 				title: pair,
 				icon: "ConnectionIcon",
 				rows: [
-					{ label: "Wiring", value: wiringStatus[status], tone: confirmed ? "ok" : "neutral" },
-					{ label: "Binding", value: declaration.binding },
-					{ label: "Deployment", value: declaration.deployment },
+					{
+						label: "Service pair",
+						value: wiringStatus[status],
+						tone: confirmed ? "ok" : "neutral",
+					},
+					{ label: "Declared binding", value: declaration.binding },
+					{ label: "Snapshot", value: declaration.deployment },
 					{
 						label: "Outcome",
 						value: declaration.outcome === "failed" ? "Failed" : "Succeeded",
@@ -83,9 +87,9 @@ const bindingLabel = <M>(h: Html.H<M>, link: DrawableEdge) => {
 		})
 		.on("click", () => undefined)
 		.children(
-			Icon(h, confirmed ? "CircleCheckIcon" : "LinkIcon", {
+			Icon(h, "LinkIcon", {
 				size: 11,
-				className: confirmed ? "shrink-0 text-success" : "shrink-0",
+				className: "shrink-0",
 				style: { position: "static" },
 			}),
 			h.span.class("truncate font-mono").children(declaration.binding),
@@ -115,14 +119,19 @@ export const ServiceMapEdgeLabel = <M>(h: Html.H<M>, link: DrawableEdge, label: 
 		.children(
 			idle
 				? h.span.class("text-muted-foreground").children("Declared only")
-				: h.span
-						.class("flex items-center justify-center gap-1.5")
-						.children(
-							link.inline ? null : signal(h, link.relativeRate, link.sourceColor),
-							h.span
-								.class("font-mono tracking-tight")
-								.children(rateLabel, h.span.class("text-muted-foreground").children("/s")),
-						),
+				: h.span.class("flex items-center justify-center gap-1.5").children(
+						wiring?.status === "confirmed" && link.showWiring
+							? Icon(h, "CircleCheckIcon", {
+									size: 11,
+									className: "shrink-0 text-success",
+									style: { position: "static" },
+								})
+							: null,
+						link.inline ? null : signal(h, link.relativeRate, link.sourceColor),
+						h.span
+							.class("font-mono tracking-tight")
+							.children(rateLabel, h.span.class("text-muted-foreground").children("/s")),
+					),
 			idle || errorRateLevel(errorRate) === "neutral"
 				? null
 				: h.span.class(`block text-center text-3xs ${errorRateClass(errorRate)}`).children(errors),

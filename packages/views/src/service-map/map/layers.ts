@@ -231,10 +231,12 @@ const routeEdges = (
 		return { item, geometry, rate, width, height, idle, base, wiring: visible ? data?.wiring : undefined }
 	})
 	return Arr.map(rates, ({ item, geometry, rate, width, height, idle, base, wiring }) => {
+		// The check belongs to the measured service pair, separate from the binding link.
+		const rateWidth = wiring?.status === "confirmed" ? Num.sum(width, 17) : width
 		const full = wiring
 			? space.place(
 					geometry.bends,
-					Num.ReducerMax.combine(width, 96),
+					Num.ReducerMax.combine(rateWidth, 96),
 					idle ? 34 : Num.sum(height, 16),
 					base?.reservation,
 				)
@@ -244,7 +246,7 @@ const routeEdges = (
 			!full && wiring && !idle && height === 20
 				? space.place(
 						geometry.bends,
-						Num.sum(width, wiring.declaration ? 76 : 56),
+						Num.sum(rateWidth, wiring.declaration ? 76 : 56),
 						height,
 						base?.reservation,
 					)

@@ -1,18 +1,20 @@
 import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import { AsyncResult } from "effect/reactivity"
-import { declutterGraph } from "@maple/views/service-map/map/graph"
+import * as ServiceMap from "@maple/views/service-map/map/service-map"
+import * as Canvas from "@maple/views/service-map/xyflow/canvas"
+import { type SourceGraph, declutterGraph } from "@maple/views/service-map/map/graph"
 import { edgeRate } from "@maple/views/service-map/graph/service-map-utils"
-import { Array as Arr, Number as Num } from "effect"
+import { Array as Arr, Number as Num, Option } from "effect"
 import { assert, expect, it } from "vitest"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { MapBundleBox } from "./data"
-import { currentWiring } from "./DeclaredBindings"
-import { serviceMapFixtureProps } from "./fixtures"
+import { currentWiring, wiringState } from "./DeclaredBindings"
+import { FIXTURE_STORED, serviceMapFixtureProps } from "./fixtures"
 import { MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
 import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
 import { deploymentHref } from "../../kit/deployment-links"
-import { init, searchHref, update } from "./update"
+import { init, readSource, searchHref, update } from "./update"
 import { ServiceMapMessage as Msg } from "./messages"
 import { indexWiring, withWiring } from "./wiring"
 
@@ -62,6 +64,8 @@ it("reuses the card action while panning and drops it when the retained traffic 
 		windows: AsyncResult.success({ window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }),
 		facets: AsyncResult.success(["production", "staging"]),
 	}
+	expect(wiringState(props, { ...queries, topology: AsyncResult.initial() })).toBe("unavailable")
+	expect(wiringState(props, { ...queries, topology: AsyncResult.success([]) })).toBeNull()
 	const current = currentWiring(props, queries)
 	expect(current).not.toBeNull()
 	expect(currentWiring(fixture, queries)).toBeNull()
@@ -182,4 +186,51 @@ it("closes deployment wiring on environment selection and browser navigation", (
 	expect(
 		update(open, Msg.ReadRoute({ href: searchHref(search) }), { ...context, search }).model.isWiringOpen,
 	).toBe(false)
+})
+
+it("retains a shared focus across partial graphs until the wiring result settles", () => {
+	const search = { focusService: "fleet-search", focusMode: "hide" as const }
+	const context = { orgId: "org_acme", search }
+	const graph = fleetMap()
+	const partial = withWiring(graph, "unavailable")
+	const wired = withWiring(graph, indexWiring([fleet], MAP_RUNTIMES_BUNDLE))
+	const read = (model: ReturnType<typeof init>, source: SourceGraph) =>
+		readSource(model, source, FIXTURE_STORED, context).model
+	const first = read(init(search), partial)
+	const focused = read(first, wired)
+	const retry = read(focused, partial)
+	const recovered = read(retry, wired)
+	for (const state of [first, focused, retry, recovered]) {
+		expect(Option.getOrThrow(state.map).focus).toMatchObject(
+			Option.some({ serviceId: "fleet-search", mode: "hide" }),
+		)
+	}
+	expect(Option.getOrThrow(recovered.map).graph.declutter.focusMissing).toBe(false)
+	expect(Option.getOrThrow(read(retry, graph).map).focus).toEqual(Option.none())
+})
+
+it("saves a pending camera move against its original layout when declarations arrive", () => {
+	const graph = fleetMap()
+	const wired = withWiring(graph, indexWiring([fleet], MAP_RUNTIMES_BUNDLE))
+	const prefs = { minTrafficPct: 0, focus: Option.none() }
+	const signature = ServiceMap.init(wired, prefs).model.graph.signature
+	const previous = { x: 45, y: 35, zoom: 1.2 }
+	const viewport = { x: 12, y: 34, zoom: 0.75 }
+	const initial = ServiceMap.init(graph, {
+		...prefs,
+		snapshots: [{ signature, positions: {}, viewport: previous }],
+	}).model
+	const canvas = (model: ServiceMap.Model, message: Canvas.Message) =>
+		ServiceMap.update(model, ServiceMap.Message.GotCanvasMessage({ message })).model
+	const moved = canvas(
+		canvas(initial, Canvas.Message.ChangedViewport({ viewport })),
+		Canvas.Message.EndedViewportMove(),
+	)
+	const switched = ServiceMap.setSource(moved, wired).model
+	const saved = ServiceMap.update(
+		switched,
+		ServiceMap.Message.ElapsedCameraWrite({ version: moved.cameraWrite }),
+	).model
+	expect(saved.canvas.viewport).toEqual(previous)
+	expect(ServiceMap.setSource(saved, graph).model.canvas.viewport).toEqual(viewport)
 })

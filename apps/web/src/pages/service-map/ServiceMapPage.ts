@@ -37,7 +37,7 @@ import {
 } from "./messages"
 import { dbSummaryInput, heldOf, inputsOf, selectedDatabase, sourceKeyOf, windowsOf } from "./reads"
 import { init, searchHref, type StepContext, ServiceMapModel, update } from "./update"
-import { currentWiring } from "./DeclaredBindings"
+import { wiringState } from "./DeclaredBindings"
 import { withWiring } from "./wiring"
 import { ServiceMapView } from "./View"
 
@@ -211,7 +211,7 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 		const reads = $.queries
 		const stored = heldOf(reads.stored)
 		const rows = scopedRows(inputsOf(reads).bundle, $.props.context.pinnedNamespace)
-		const wiring = ($.props.search.view ?? "2d") === "2d" ? currentWiring($.props, reads) : null
+		const wiring = ($.props.search.view ?? "2d") === "2d" ? wiringState($.props, reads) : null
 		const isReady = windows !== null && rows !== null && Option.isSome(stored)
 		return [
 			Subscription.make("service-map-route", searchHref($.props.search), (href) =>

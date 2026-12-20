@@ -73,7 +73,7 @@ export const MapEdgesLayer = <M>(
 			const wiring = data?.wiring
 			const pair = `Edge from ${link.sourceLabel} to ${link.targetLabel}`
 			const status = wiring
-				? `, ${wiringStatus[wiring.status]}${wiring.declaration ? ` · ${wiring.declaration.binding}` : ""}`
+				? `, ${wiringStatus[wiring.status]}${wiring.declaration ? ` · Declared binding ${wiring.declaration.binding}` : ""}`
 				: ""
 			const ariaLabel =
 				data === undefined || data.relation !== undefined

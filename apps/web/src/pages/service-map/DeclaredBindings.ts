@@ -19,7 +19,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { deploymentHref, releaseLabel } from "../../kit/deployment-links"
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
-import { indexWiring, type Wiring } from "./wiring"
+import { indexWiring, MAX_IDLE_EDGES, type Wiring } from "./wiring"
 import type { MapBundle } from "./data"
 import { deploymentEnvOf, selectedEnvironment } from "./derive"
 import { heldOf, windowsOf } from "./reads"
@@ -81,30 +81,40 @@ type MapWiring = Wiring & { readonly serviceAction: ReturnType<typeof cardLink> 
 // Keep the lazy node layer stable across pans and reload animations.
 const byBundle = new WeakMap<MapBundle, MapWiring>()
 
-/** A retained traffic bundle must not acquire links from another environment or time window. */
-export const currentWiring = (
+type WiringQueries = Pick<ServiceMapQueries, "topology" | "bundle" | "windows" | "facets">
+
+/** Distinguish an unavailable read from a complete graph without declarations.
+ * A retained bundle must never acquire links from another environment or window. */
+export const wiringState = (
 	props: ServiceMapProps,
-	queries: Pick<ServiceMapQueries, "topology" | "bundle" | "windows" | "facets">,
-) => {
+	queries: WiringQueries,
+): MapWiring | "unavailable" | null => {
 	if (props.context.pinnedNamespace !== null || !props.context.canReadDeployments) return null
-	if (!AsyncResult.isSuccess(queries.topology) || !AsyncResult.isSuccess(queries.bundle)) return null
+	const environment = deploymentEnvOf(selectedEnvironment(props.search, heldOf(queries.facets)))
+	if (!environment) return null
+	if (!AsyncResult.isSuccess(queries.topology) || !AsyncResult.isSuccess(queries.bundle))
+		return "unavailable"
 	const { input, value: data } = queries.bundle.value
 	const window = windowsOf(queries.windows)?.window
 	const deployments = queries.topology.value
 	if (
-		deployments.length === 0 ||
-		input.deploymentEnv === undefined ||
+		input.deploymentEnv !== environment ||
 		input.startTime !== window?.startTime ||
-		input.endTime !== window.endTime ||
-		input.deploymentEnv !== deploymentEnvOf(selectedEnvironment(props.search, heldOf(queries.facets)))
+		input.endTime !== window.endTime
 	)
-		return null
+		return "unavailable"
+	if (deployments.length === 0) return null
 	const previous = byBundle.get(data)
 	if (previous?.deployments === deployments) return previous
 	const index = indexWiring(deployments, data)
 	const wiring = { ...index, serviceAction: cardLink(index.services) }
 	byBundle.set(data, wiring)
 	return wiring
+}
+
+export const currentWiring = (props: ServiceMapProps, queries: WiringQueries) => {
+	const state = wiringState(props, queries)
+	return state === "unavailable" ? null : state
 }
 
 const wiringPanel = (h: Html.H<ServiceMapMessage>, { deployments, comparison }: Wiring) => {
@@ -134,6 +144,11 @@ const wiringPanel = (h: Html.H<ServiceMapMessage>, { deployments, comparison }: 
 		unverified.length > 0
 			? Typography(h, { as: "div", tone: "muted" }).children(
 					"The map reached its connection limit. Unverified bindings may have calls outside the busiest pairs shown.",
+				)
+			: null,
+		idle.length > MAX_IDLE_EDGES
+			? Typography(h, { as: "div", tone: "muted" }).children(
+					`The 2D map shows up to ${MAX_IDLE_EDGES} declared-only connections with at least one traced service. This list includes all ${idle.length} declared-only pairs.`,
 				)
 			: null,
 		quiet.length > 0
@@ -226,7 +241,7 @@ export function DeclaredBindings(
 					DialogHeader(h, "dialog").children(
 						DialogTitle(h, "dialog", ID).children("Deployment wiring"),
 						DialogDescription(h, "dialog", ID).children(
-							"Compare direct calls in traces with the latest deployment snapshots for this environment. Confirmed calls appear in both.",
+							"A confirmed call matches a declared service pair in this environment. Traces do not identify which binding carried the call.",
 							refreshing ? " Refreshing…" : null,
 						),
 					),

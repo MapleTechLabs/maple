@@ -19,7 +19,7 @@ import { modifyFields } from "../../data/struct"
 import { defineMessageUnion, defineTaggedUnion } from "../../data/tagged-union"
 import * as Resizable from "../../kit/resizable.helpers"
 import * as Canvas from "../xyflow/canvas"
-import { Point } from "../xyflow/geometry"
+import { Point, Viewport } from "../xyflow/geometry"
 import {
 	declutterGraph,
 	type EffectiveGraph,
@@ -89,6 +89,7 @@ export const Model = Schema.Struct({
 	),
 	/** Debounces camera writes (`VIEWPORT_PERSIST_DEBOUNCE_MS`). */
 	cameraWrite: Schema.Number,
+	pendingViewport: Schema.NullOr(Viewport),
 	/** The legend's "+N more" popover; its owner keeps `open`. */
 	isLegendOpen: Schema.Boolean,
 	split: Resizable.Model,
@@ -289,13 +290,26 @@ const withSelection = (model: Model, selectedId: Option.Option<string>): Model =
 	return { ...model, selectedId, split: { ...model.split, layout } }
 }
 
+/** A delayed save belongs to the layout on which the move ended. Flush it before
+ * switching signatures so the next layout can restore its own camera independently. */
+const flushCamera = (model: Model): Model => {
+	const viewport = model.pendingViewport
+	if (viewport === null) return model
+	return {
+		...model,
+		pendingViewport: null,
+		snapshots: upsert(model.snapshots, model.graph.signature, (snapshot) => ({ ...snapshot, viewport })),
+	}
+}
+
 /**
  * A new effective graph. Same signature: metrics or dimming changed, positions stay. New signature:
  * keep every known node where it is and place new ones by the anchored fallback while ELK runs
  * (the bridge), restoring that signature's saved camera if it has one.
  */
-const applyGraph = (model: Model, graph: EffectiveGraph): Return => {
-	if (graph.signature === model.graph.signature) return { model: withPositions({ ...model, graph }) }
+const applyGraph = (current: Model, graph: EffectiveGraph): Return => {
+	if (graph.signature === current.graph.signature) return { model: withPositions({ ...current, graph }) }
+	const model = flushCamera(current)
 	const savedCamera = savedCameraOf(model.snapshots, graph.signature)
 	const anchor = model.layout.positions
 	// One synchronous layout per signature: the bridge places
@@ -342,7 +356,7 @@ const applyGraph = (model: Model, graph: EffectiveGraph): Return => {
 const redeclutter = (model: Model): Return => {
 	const first = graphOf(model)
 	const unfocused =
-		first.declutter.focusMissing && Option.isSome(model.focus)
+		first.declutter.focusMissing && !model.source.isPartial && Option.isSome(model.focus)
 			? { ...model, focus: Option.none() }
 			: model
 	const graph = unfocused === model ? first : graphOf(unfocused)
@@ -398,12 +412,15 @@ export const init = (source: SourceGraph, config: MapConfig): Return => {
 		bridge: Option.none(),
 		heldLayout: Option.none(),
 		cameraWrite: 0,
+		pendingViewport: null,
 		isLegendOpen: false,
 		split: Resizable.init("service-map-split", "horizontal", [100]),
 	}
 	// A focus target missing from the first graph clears like any later one.
 	const settled =
-		graph.declutter.focusMissing && Option.isSome(prefs.focus) ? redeclutter(model).model : model
+		graph.declutter.focusMissing && !source.isPartial && Option.isSome(prefs.focus)
+			? redeclutter(model).model
+			: model
 	return {
 		model: withPositions(settled),
 		effects: [
@@ -504,7 +521,7 @@ const passToCanvas = (model: Model, message: Canvas.Message): Return => ({
 const scheduleCameraWrite = (result: Return): Return => {
 	const version = Num.increment(result.model.cameraWrite)
 	return {
-		model: { ...result.model, cameraWrite: version },
+		model: { ...result.model, cameraWrite: version, pendingViewport: result.model.canvas.viewport },
 		effects: [...(result.effects ?? []), MapEffect.WaitCameraWrite({ version })],
 	}
 }
@@ -569,6 +586,7 @@ const step = (model: Model, message: Message): Return =>
 			const reset = withPositions({
 				...model,
 				hasSavedCamera: false,
+				pendingViewport: null,
 				snapshots: Arr.filter(model.snapshots, (s) => s.signature !== model.graph.signature),
 			})
 			return { model: requestMapFit(reset, true) }
@@ -597,18 +615,9 @@ const step = (model: Model, message: Message): Return =>
 				model,
 				Option.map(model.selectedId, (serviceId) => ({ serviceId, hops: 1, mode: "dim" })),
 			),
-		ElapsedCameraWrite: ({ version }) =>
-			version !== model.cameraWrite
-				? { model }
-				: {
-						model: {
-							...model,
-							snapshots: upsert(model.snapshots, model.graph.signature, (snapshot) => ({
-								...snapshot,
-								viewport: model.canvas.viewport,
-							})),
-						},
-					},
+		ElapsedCameraWrite: ({ version }) => ({
+			model: version === model.cameraWrite ? flushCamera(model) : model,
+		}),
 		PickedFocusService: ({ serviceId }) =>
 			serviceId.length === 0
 				? { model }

@@ -25,6 +25,8 @@ export class SourceGraph {
 		readonly flowEdges: ReadonlyArray<FlowEdge>,
 		/** Focusable, legend-listed service ids (no db nodes), sorted. */
 		readonly services: ReadonlyArray<string>,
+		/** A missing focus target may still arrive with an optional graph source. */
+		readonly isPartial = false,
 	) {}
 }
 export const SourceGraphSchema = Schema.instanceOf(SourceGraph)

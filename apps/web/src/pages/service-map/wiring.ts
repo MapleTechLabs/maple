@@ -72,11 +72,13 @@ export type Wiring = ReturnType<typeof indexWiring>
 
 // Keep the canvas bounded even when a snapshot describes thousands of unused bindings.
 // The wiring dialog always has the complete comparison.
-const MAX_IDLE_EDGES = 200
+export const MAX_IDLE_EDGES = 200
 
 /** Add direct declarations one hop from traced services. Never infer a namespace for
  * a service with no spans, or introduce a disconnected island of deployment resources. */
-export const withWiring = (graph: SourceGraph, wiring: Wiring): SourceGraph => {
+export const withWiring = (graph: SourceGraph, wiring: Wiring | "unavailable"): SourceGraph => {
+	if (wiring === "unavailable")
+		return new SourceGraph(graph.rawNodes, graph.flowEdges, graph.services, true)
 	const { both, idle, observedOnly } = wiring.comparison
 	const declared = ({ deployment, bindings }: (typeof both)[number]) => ({
 		binding: Arr.join([...bindings], ", "),

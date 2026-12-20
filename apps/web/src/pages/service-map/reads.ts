@@ -77,7 +77,7 @@ export const sourceKeyOf = (
 	reads: SourceReads,
 	window: TimeWindow,
 	pinnedNamespace: string | null,
-	wiring: Wiring | null,
+	wiring: Wiring | "unavailable" | null,
 ): string => {
 	const held = <A extends SourceAnswer>(result: AsyncResult.AsyncResult<A, unknown>): A | null =>
 		Option.getOrNull(heldOf(result))
@@ -86,9 +86,9 @@ export const sourceKeyOf = (
 			window.startTime,
 			window.endTime,
 			pinnedNamespace ?? "",
+			wiring === "unavailable" ? wiring : String(idOf(wiring)),
 			...Arr.map(
 				[
-					wiring,
 					held(reads.bundle),
 					held(reads.cloudflare),
 					held(reads.planetscaleStats),
