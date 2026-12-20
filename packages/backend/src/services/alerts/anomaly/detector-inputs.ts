@@ -39,7 +39,10 @@ import {
 	type GoldenSignalSeries,
 	type LogVolumeSeries,
 } from "./detection"
-import { isMissingServiceOverviewMinutely } from "@maple/backend/services/warehouse/missing-table"
+import {
+	isMissingServiceOperationsRollup,
+	isMissingServiceOverviewMinutely,
+} from "@maple/backend/services/warehouse/missing-table"
 import { selectBaselineExclusions } from "../alert-maintenance-window-store"
 import { hysteresisConfigFor } from "./hysteresis-config"
 import { foldObservation } from "@maple/alerting-core/hysteresis"
@@ -74,7 +77,8 @@ const BASELINE_CACHE_READ_TIMEOUT_MS = 250
 
 /** Edge-cache buckets for the cached 7-day matched-hours baselines (golden + logs). */
 // v2: blobs hold the hours the blended windows read (h-2..h+1, 7d+3h back); v1 blobs lack them.
-const GOLDEN_BASELINE_CACHE_BUCKET = "anomaly-v2-goldenbase"
+// v3: golden blobs count requests (Server/Consumer operations); v2 counted every root span.
+const GOLDEN_BASELINE_CACHE_BUCKET = "anomaly-v3-goldenbase"
 const LOG_BASELINE_CACHE_BUCKET = "anomaly-v2-logbase"
 const BASELINE_CACHE_TTL_S = 3_600
 
@@ -204,39 +208,51 @@ export const makeDetectorInputs = (
 	}
 
 	/**
-	 * Entry-point signals over the last 60 minutes. A cluster that has not applied
-	 * `service_overview_minutely` yet falls back to the hourly rollup: the in-progress
-	 * hour plus the covered share of the previous one.
+	 * Request signals over the last 60 minutes. A cluster without the operations
+	 * rollups reads the entry-point rollups instead, as its baseline does; one that
+	 * has not applied `service_overview_minutely` either falls back to the hourly
+	 * rollup: the in-progress hour plus the covered share of the previous one.
 	 */
 	const fetchGoldenWindow = Effect.fn("AnomalyDetectionService.fetchGoldenWindow")(function* (
 		tenant: TenantContext,
 		nowMs: number,
 		currentHourStartMs: number,
 	) {
-		const fromMinutes = withOutboundPermit(
-			warehouse.compiledQuery(
-				tenant,
-				CH.compile(CH.anomalyTraceSignalsWindowQuery(), {
-					orgId: tenant.orgId,
-					startTime: formatWarehouseDateTime(
-						Num.subtract(nowMs, Num.multiply(CURRENT_WINDOW_MINUTES, 60_000)),
-					),
-					endTime: formatWarehouseDateTime(nowMs),
-				}),
-				{ profile: "list", context: "anomalyTraceSignalsCurrent" },
+		const windowParams = {
+			orgId: tenant.orgId,
+			startTime: formatWarehouseDateTime(
+				Num.subtract(nowMs, Num.multiply(CURRENT_WINDOW_MINUTES, 60_000)),
 			),
+			endTime: formatWarehouseDateTime(nowMs),
+		}
+		const fromRequests = withOutboundPermit(
+			warehouse.compiledQuery(tenant, CH.compile(CH.anomalyTraceSignalsWindowQuery(), windowParams), {
+				profile: "list",
+				context: "anomalyTraceSignalsCurrent",
+			}),
 		).pipe(Effect.map((rows) => new Map(Arr.map(rows, (r): [string, GoldenHour] => [seriesKey(r), r]))))
+		const fromMinutes = Effect.suspend(() =>
+			withOutboundPermit(
+				warehouse.compiledQuery(
+					tenant,
+					CH.compile(CH.anomalyEntrySignalsWindowQuery(), windowParams),
+					{ profile: "list", context: "anomalyEntrySignalsCurrent" },
+				),
+			).pipe(
+				Effect.map((rows) => new Map(Arr.map(rows, (r): [string, GoldenHour] => [seriesKey(r), r]))),
+			),
+		)
 		const fromHours = Effect.gen(function* () {
 			yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
 			const rows = yield* withOutboundPermit(
 				warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.anomalyTraceSignalsQuery({}), {
+					CH.compile(CH.anomalyEntrySignalsQuery({}), {
 						orgId: tenant.orgId,
 						startTime: formatWarehouseDateTime(Num.subtract(currentHourStartMs, HOUR_MS)),
 						endTime: formatWarehouseDateTime(nowMs),
 					}),
-					{ profile: "list", context: "anomalyTraceSignalsCurrentHourly" },
+					{ profile: "list", context: "anomalyEntrySignalsCurrentHourly" },
 				),
 			)
 			const twoHours = lastTwoHours(
@@ -250,8 +266,10 @@ export const makeDetectorInputs = (
 				]),
 			)
 		})
-		return yield* fromMinutes.pipe(
-			Effect.catchIf(isMissingServiceOverviewMinutely, () => fromHours),
+		return yield* fromRequests.pipe(
+			Effect.catchIf(isMissingServiceOperationsRollup, () =>
+				fromMinutes.pipe(Effect.catchIf(isMissingServiceOverviewMinutely, () => fromHours)),
+			),
 			Effect.mapError(makePersistenceError),
 		)
 	})
@@ -267,39 +285,66 @@ export const makeDetectorInputs = (
 		// The 7-day baseline only changes when the hour rolls over, so compute it
 		// once per org per hour and share the blob from the edge cache. Only the
 		// current window is fetched fresh each tick.
+		const baselineParams = {
+			orgId: tenant.orgId,
+			startTime: formatWarehouseDateTime(Num.subtract(nowMs, BASELINE_LOOKBACK_MS)),
+			endTime: formatWarehouseDateTime(currentHourStartMs),
+		}
+		const hoursOfDay = baselineHoursOfDay(nowMs)
+		const sealedBaseline = <E, R>(
+			rows: Effect.Effect<
+				ReadonlyArray<Omit<GoldenBaselineRow, "hourMs"> & { readonly hour: DateTime.Utc }>,
+				E,
+				R
+			>,
+		) =>
+			rows.pipe(
+				// `Hour <= currentHourStart` includes the in-progress hour; drop it so
+				// the cached blob is purely sealed baseline.
+				Effect.map((rows) =>
+					Arr.filter(
+						Arr.map(rows, (r): GoldenBaselineRow => ({
+							hourMs: DateTime.toEpochMillis(r.hour),
+							serviceName: r.serviceName,
+							deploymentEnv: r.deploymentEnv,
+							requestCount: r.requestCount,
+							errorCount: r.errorCount,
+							p95Ms: r.p95Ms,
+						})),
+						(r) => r.hourMs < currentHourStartMs,
+					),
+				),
+			)
+		// A cluster without the operations rollups reads entry points, uncached, so the
+		// first tick after it applies them reads requests on both sides.
 		const baselineRows = yield* baselineOrCompute(
 			GOLDEN_BASELINE_CACHE_BUCKET,
 			cached.key,
 			cached.golden,
-			Effect.gen(function* () {
-				const compiled = CH.compile(
-					CH.anomalyTraceSignalsQuery({ hoursOfDay: baselineHoursOfDay(nowMs) }),
-					{
-						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(Num.subtract(nowMs, BASELINE_LOOKBACK_MS)),
-						endTime: formatWarehouseDateTime(currentHourStartMs),
-					},
-				)
-				const rows = yield* withOutboundPermit(
-					warehouse.compiledQuery(tenant, compiled, {
-						profile: "list",
-						context: "anomalyTraceSignalsBaseline",
-					}),
-				).pipe(Effect.mapError(makePersistenceError))
-				// `Hour <= currentHourStart` includes the in-progress hour; drop it so
-				// the cached blob is purely sealed baseline.
-				return Arr.filter(
-					Arr.map(rows, (r) => ({
-						hourMs: DateTime.toEpochMillis(r.hour),
-						serviceName: r.serviceName,
-						deploymentEnv: r.deploymentEnv,
-						requestCount: r.requestCount,
-						errorCount: r.errorCount,
-						p95Ms: r.p95Ms,
-					})),
-					(r) => r.hourMs < currentHourStartMs,
-				)
-			}),
+			Effect.suspend(() =>
+				sealedBaseline(
+					withOutboundPermit(
+						warehouse.compiledQuery(
+							tenant,
+							CH.compile(CH.anomalyTraceSignalsQuery({ hoursOfDay }), baselineParams),
+							{ profile: "list", context: "anomalyTraceSignalsBaseline" },
+						),
+					),
+				),
+			),
+		).pipe(
+			Effect.catchIf(isMissingServiceOperationsRollup, () =>
+				sealedBaseline(
+					withOutboundPermit(
+						warehouse.compiledQuery(
+							tenant,
+							CH.compile(CH.anomalyEntrySignalsQuery({ hoursOfDay }), baselineParams),
+							{ profile: "list", context: "anomalyEntrySignalsBaseline" },
+						),
+					),
+				),
+			),
+			Effect.mapError(makePersistenceError),
 		)
 		const current = yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs)
 

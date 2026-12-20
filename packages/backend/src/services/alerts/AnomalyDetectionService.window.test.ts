@@ -67,8 +67,11 @@ const row = (deploymentEnv: string, hourMs: number, requestCount: number, errorC
 
 interface Scenario {
 	readonly includedEnvironments: ReadonlyArray<string>
-	/** The cluster has not applied `service_overview_minutely`. */
-	readonly withoutMinutely: boolean
+	/**
+	 * The rollups the cluster has: `operations` is every table; `overview` lacks the
+	 * `service_operations_*` rollups; `hourly` also lacks `service_overview_minutely`.
+	 */
+	readonly rollups: "operations" | "overview" | "hourly"
 	/** Save `includedEnvironments` through `updateSettings` instead of seeding the row. */
 	readonly viaSettingsUpdate?: boolean
 }
@@ -114,21 +117,29 @@ const run = (scenario: Scenario) =>
 			compiledQuery: stubCompiledQuery((options) => {
 				const context = options?.context ?? ""
 				contexts.push(context)
-				if (context === "anomalyTraceSignalsCurrent" && scenario.withoutMinutely) {
-					return Effect.fail(
+				const missing = (table: string) =>
+					Effect.fail(
 						new WarehouseConfigError({
-							message: "Table default.service_overview_minutely does not exist",
+							message: `Table default.${table} does not exist`,
 							pipeName: context,
 							clickhouseType: "UNKNOWN_TABLE",
 						}),
 					)
+				if (scenario.rollups !== "operations" && context === "anomalyTraceSignalsBaseline") {
+					return missing("service_operations_hourly")
+				}
+				if (scenario.rollups !== "operations" && context === "anomalyTraceSignalsCurrent") {
+					return missing("service_operations_minutely")
+				}
+				if (scenario.rollups === "hourly" && context === "anomalyEntrySignalsCurrent") {
+					return missing("service_overview_minutely")
 				}
 				const rows =
-					context === "anomalyTraceSignalsBaseline"
+					context === "anomalyTraceSignalsBaseline" || context === "anomalyEntrySignalsBaseline"
 						? baseline
-						: context === "anomalyTraceSignalsCurrent"
+						: context === "anomalyTraceSignalsCurrent" || context === "anomalyEntrySignalsCurrent"
 							? Arr.map(ENVS, (env) => row(env, hourStart, 1000, 200))
-							: context === "anomalyTraceSignalsCurrentHourly"
+							: context === "anomalyEntrySignalsCurrentHourly"
 								? Arr.flatMap(ENVS, (env) => [
 										row(env, hourStart - HOUR_MS, 1000, 200),
 										row(
@@ -189,15 +200,28 @@ const run = (scenario: Scenario) =>
 describe("AnomalyDetectionService current window and environments", () => {
 	it.live("evaluates a non-production environment the org lists", () =>
 		Effect.gen(function* () {
-			const { statusByEnv } = yield* run({ includedEnvironments: ["staging"], withoutMinutely: false })
+			const { contexts, statusByEnv } = yield* run({
+				includedEnvironments: ["staging"],
+				rollups: "operations",
+			})
 			expect(statusByEnv).toEqual({ production: "breached", staging: "breached" })
+			expect(contexts).not.toContain("anomalyEntrySignalsCurrent")
+		}),
+	)
+
+	it.live("reads entry points on both sides on a cluster without the operations rollups", () =>
+		Effect.gen(function* () {
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "overview" })
+			expect(contexts).toContain("anomalyEntrySignalsBaseline")
+			expect(contexts).toContain("anomalyEntrySignalsCurrent")
+			expect(statusByEnv).toEqual({ production: "breached" })
 		}),
 	)
 
 	it.live("reads the current window from hourly rows on a cluster without the minutely table", () =>
 		Effect.gen(function* () {
-			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], withoutMinutely: true })
-			expect(contexts).toContain("anomalyTraceSignalsCurrentHourly")
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "hourly" })
+			expect(contexts).toContain("anomalyEntrySignalsCurrentHourly")
 			expect(statusByEnv).toEqual({ production: "breached" })
 		}),
 	)
