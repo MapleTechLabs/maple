@@ -131,14 +131,15 @@ for (const [path, page] of pages) {
 		if (!(parsed instanceof Object)) continue
 		if ("mainEntityOfPage" in parsed && parsed.mainEntityOfPage !== canonical)
 			fail("article URL differs from canonical")
-		if ("@type" in parsed && parsed["@type"] === "BreadcrumbList" && "itemListElement" in parsed) {
-			const crumbs: ReadonlyArray<unknown> = Array.isArray(parsed.itemListElement)
-				? parsed.itemListElement
-				: []
-			const trail = crumbs.map((crumb) =>
-				crumb instanceof Object && "item" in crumb ? crumb.item : undefined,
-			)
-			if (new Set(trail).size !== trail.length) fail("duplicate breadcrumb URL")
+		if ("@type" in parsed && parsed["@type"] === "BreadcrumbList") {
+			const crumbs: unknown = "itemListElement" in parsed ? parsed.itemListElement : undefined
+			if (!Array.isArray(crumbs)) fail("breadcrumb list has no itemListElement array")
+			else {
+				const trail = crumbs.map((crumb: unknown) =>
+					crumb instanceof Object && "item" in crumb ? crumb.item : undefined,
+				)
+				if (new Set(trail).size !== trail.length) fail("duplicate breadcrumb URL")
+			}
 		}
 	}
 }
