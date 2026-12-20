@@ -362,10 +362,11 @@ describe("MCP HTTP authorization", () => {
 		// body, and a client that reads 400 as "wrong transport" retries over SSE
 		// and gets 405 from a POST-only route, so it never connects.
 		//
-		// A revision we implement is answered as itself: Effect's client, and
-		// gateways built on it such as Executor's remote MCP proxy, refuses a
+		// A stateful revision we implement is answered as itself: Effect's client,
+		// and gateways built on it such as Executor's remote MCP proxy, refuses a
 		// server that answers an older revision than the one it asked for.
-		// Anything newer is negotiated down to the newest one we implement.
+		// Anything newer on `initialize` is negotiated down to the newest stateful
+		// revision we implement (`2025-11-25`).
 		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
@@ -390,7 +391,7 @@ describe("MCP HTTP authorization", () => {
 		const routes = McpLive.pipe(Layer.provideMerge(services))
 		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
 		try {
-			for (const asked of ["2025-11-25", "2026-07-28"]) {
+			for (const asked of ["2025-11-25", "2026-07-28", "2099-01-01"]) {
 				const headers = (extra: Record<string, string> = {}) => ({
 					authorization: `Bearer ${key.secret}`,
 					accept: "application/json, text/event-stream",
@@ -446,9 +447,8 @@ describe("MCP HTTP authorization", () => {
 				expect({ asked, status: called.status }).toEqual({ asked, status: 200 })
 			}
 
-			// A 2026-07-28 client opens with `server/discover` and steps down to `initialize` only on
-			// the standard -32022. Routed into the negotiated revision it is an unknown method, and the
-			// RpcServer's error envelope (an excess `_tag`) reads to Effect's McpClient as a broken server.
+			// A future stateless client opening with `server/discover` for an unsupported revision
+			// steps down only on a plain JSON-RPC -32022 naming the revisions we speak (no excess `_tag`).
 			const discovered = await handler(
 				new Request("https://api.example.com/mcp", {
 					method: "POST",
@@ -458,13 +458,13 @@ describe("MCP HTTP authorization", () => {
 						"content-type": "application/json",
 						host: "api.example.com",
 						"x-forwarded-proto": "https",
-						"mcp-protocol-version": "2026-07-28",
+						"mcp-protocol-version": "2099-01-01",
 					},
 					body: JSON.stringify({
 						jsonrpc: "2.0",
 						id: 1,
 						method: "server/discover",
-						params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+						params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2099-01-01" } },
 					}),
 				}),
 				Context.empty(),
@@ -477,13 +477,13 @@ describe("MCP HTTP authorization", () => {
 				excessTag: body.error?._tag,
 				data: body.error?.data,
 			}).toEqual({
-				status: 200,
+				status: 400,
 				id: 1,
 				code: -32022,
 				excessTag: undefined,
-				data: { supported: ["2025-11-25", "2025-06-18"], requested: "2026-07-28" },
+				data: { supported: ["2026-07-28", "2025-11-25", "2025-06-18"], requested: "2099-01-01" },
 			})
-			expect(body.error.message).toContain("2025-11-25")
+			expect(body.error.message).toContain("2026-07-28")
 		} finally {
 			await dispose()
 		}

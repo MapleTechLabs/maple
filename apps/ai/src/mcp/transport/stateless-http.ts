@@ -39,9 +39,10 @@ import {
 	Schema,
 	Scope,
 	Array as Arr,
+	Record as Rec,
 	String as Str,
 } from "effect"
-import { McpProtocol, McpSchema, McpServer } from "effect/ai"
+import { McpProtocol, McpServer } from "effect/ai"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import {
@@ -59,8 +60,10 @@ import {
 import { McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpRequestTenant } from "../tenant"
 import type { TenantContext } from "@maple/domain/http"
-import { mcpCaller, mcpMessageTracer, withMetaTraceContext } from "./span-conventions"
+import { mcpCaller, mcpMessageTracer, mcpServerSpan, withMetaTraceContext } from "./span-conventions"
 import { canonicalToolCall, retiredOutputKey } from "../tools/tool-name-aliases"
+import { isMcpEventsMethod, type McpEventsHandlerApi, type McpEventsServerInfo } from "../events/handler"
+import { MCP_EVENTS_CAPABILITY, MCP_EVENTS_EXTENSION_ID } from "../events/protocol"
 
 /**
  * JSON-RPC id for the `initialize` this transport synthesises. Namespaced so it
@@ -120,22 +123,47 @@ const omitRouter = (
 const isInitializeMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && message.tag === "initialize"
 
-/** How a 2026-07-28 client opens: no `initialize`, a stateless `server/discover`. */
+/** How a 2026-07-28+ client opens: no `initialize`, a stateless `server/discover`. */
 const isDiscoverMessage = (message: FromClientEncoded): message is RequestEncoded =>
 	message._tag === "Request" && message.tag === "server/discover"
-
-/** The revision a `server/discover` claims in its `_meta`; the header no longer says, it was coerced. */
-const discoverRequestedVersion = (message: RequestEncoded): string | undefined => {
-	const meta = Predicate.isObject(message.payload) ? message.payload._meta : undefined
-	const requested = Predicate.isObject(meta) ? meta["io.modelcontextprotocol/protocolVersion"] : undefined
-	return Predicate.isString(requested) ? requested : undefined
-}
-
 const isToolMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && Str.startsWith("tools/")(message.tag)
 
 const isToolCallMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && message.tag === "tools/call"
+
+const PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion"
+const CLIENT_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities"
+const JSONRPC_INVALID_REQUEST = -32600
+const JSONRPC_INVALID_PARAMS = -32602
+const MCP_HEADER_MISMATCH = -32020
+const MCP_UNSUPPORTED_PROTOCOL_VERSION = -32022
+
+const requestMetaOf = (message: FromClientEncoded): Record<string, unknown> | undefined => {
+	if (message._tag !== "Request" || !Predicate.isObject(message.payload)) return undefined
+	const meta = message.payload._meta
+	return Predicate.isObject(meta) ? meta : undefined
+}
+
+const hasMetaProtocolVersion = (message: FromClientEncoded): boolean => {
+	const meta = requestMetaOf(message)
+	return meta !== undefined && PROTOCOL_VERSION_META_KEY in meta
+}
+
+const routingNameParamKey = (method: string): "name" | "uri" | undefined => {
+	switch (method) {
+		case "tools/call":
+		case "prompts/get":
+		case "events/poll":
+		case "events/subscribe":
+		case "events/stream":
+			return "name"
+		case "resources/read":
+			return "uri"
+		default:
+			return undefined
+	}
+}
 
 const toolsUnavailable = () =>
 	HttpServerResponse.jsonUnsafe(
@@ -147,26 +175,54 @@ const toolsUnavailable = () =>
 	)
 
 /**
- * The server advertises `tools` in its `initialize` reply only once a tool is registered.
- * Registration is deferred to the first `tools/*` request, so the reply to a client's own
- * `initialize` states the capability here. Every other field is the server's.
+ * The server advertises `tools` in its `initialize` / `server/discover` reply only once a tool is
+ * registered. Registration is deferred to the first `tools/*` request, so the reply to a client's
+ * own handshake or discovery states the capability here. For `server/discover`, this also declares
+ * the SEP-3415 `io.modelcontextprotocol/events` extension when an events handler is mounted.
  */
-const withToolsCapability =
-	(initializeIds: ReadonlySet<string | number>, instructions: string | undefined) =>
+const withCapabilities =
+	(
+		initializeIds: ReadonlySet<string | number>,
+		discoverIds: ReadonlySet<string | number>,
+		instructions: string | undefined,
+		hasEvents: boolean,
+	) =>
 	(response: FromServerEncoded): FromServerEncoded => {
 		if (response._tag !== "Exit" || response.exit._tag !== "Success") return response
-		if (!initializeIds.has(response.requestId)) return response
+		const isInit = initializeIds.has(response.requestId)
+		const isDiscover = discoverIds.has(response.requestId)
+		if (!isInit && !isDiscover) return response
 		const result = response.exit.value
 		if (!Predicate.isObject(result) || !Predicate.isObject(result.capabilities)) return response
+		const existingExtensions = Predicate.isObject(result.capabilities.extensions)
+			? result.capabilities.extensions
+			: undefined
+		const capabilities = isDiscover
+			? {
+					tools: { listChanged: false },
+					...result.capabilities,
+					...(hasEvents
+						? {
+								extensions: {
+									...existingExtensions,
+									[MCP_EVENTS_EXTENSION_ID]: MCP_EVENTS_CAPABILITY,
+								},
+							}
+						: undefined),
+				}
+			: { tools: { listChanged: true }, ...result.capabilities }
 		return {
 			...response,
 			exit: {
 				_tag: "Success",
 				value: {
 					...result,
-					capabilities: { tools: { listChanged: true }, ...result.capabilities },
+					capabilities,
 					// The server's own instructions are the same for everyone; these are this caller's.
-					...(instructions === undefined ? undefined : { instructions }),
+					...Option.match(Option.fromUndefinedOr(instructions), {
+						onNone: () => undefined,
+						onSome: (instructions) => ({ instructions }),
+					}),
 				},
 			},
 		}
@@ -216,8 +272,124 @@ const withCanonicalToolCall = (message: FromClientEncoded): FromClientEncoded =>
 		: { ...message, payload: { ...message.payload, name: call.name, arguments: call.input } }
 }
 
-const jsonRpcError = (id: string | number | null, code: number, message: string) =>
-	HttpServerResponse.jsonUnsafe({ jsonrpc: "2.0", id, error: { code, message } })
+const jsonRpcError = (
+	id: string | number | null,
+	code: number,
+	message: string,
+	options?: { readonly status?: number | undefined; readonly data?: unknown },
+) =>
+	HttpServerResponse.jsonUnsafe(
+		{
+			jsonrpc: "2.0",
+			id,
+			error: {
+				code,
+				message,
+				...Option.match(Option.fromUndefinedOr(options?.data), {
+					onNone: () => undefined,
+					onSome: (data) => ({ data }),
+				}),
+			},
+		},
+		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(options?.status), (status) => ({ status }))),
+	)
+
+/** Validates MCP 2026-07-28 HTTP routing headers and required `_meta` fields before dispatch. */
+const validateStatelessRequest = (
+	request: HttpServerRequest.HttpServerRequest,
+	message: RequestEncoded,
+	statelessVersion: string | undefined,
+	supportedVersions: ReadonlyArray<string>,
+): HttpServerResponse.HttpServerResponse | undefined => {
+	const id = message.id
+	const protocolVersion = request.headers["mcp-protocol-version"]
+	if (protocolVersion === undefined) {
+		return jsonRpcError(id, MCP_HEADER_MISMATCH, "MCP-Protocol-Version header is required", {
+			status: 400,
+		})
+	}
+	const isCancellation = message.tag === "notifications/cancelled"
+	const meta = requestMetaOf(message)
+	const metaVersion =
+		meta !== undefined && Predicate.isString(meta[PROTOCOL_VERSION_META_KEY])
+			? meta[PROTOCOL_VERSION_META_KEY]
+			: undefined
+	const hasClaim = meta !== undefined && PROTOCOL_VERSION_META_KEY in meta
+	// A future-revision `server/discover` probe (with or without `Mcp-Method` / `clientCapabilities`)
+	// steps down only on a plain JSON-RPC `-32022` naming the revisions we speak (no `_tag`).
+	if (
+		isDiscoverMessage(message) &&
+		metaVersion !== undefined &&
+		(statelessVersion === undefined || metaVersion !== statelessVersion)
+	) {
+		return jsonRpcError(
+			id,
+			MCP_UNSUPPORTED_PROTOCOL_VERSION,
+			`Unsupported protocol version '${metaVersion}'; supported versions: ${Arr.join(supportedVersions, ", ")}`,
+			{
+				status: 400,
+				data: { supported: supportedVersions, requested: metaVersion },
+			},
+		)
+	}
+	if (!isCancellation && (meta === undefined || metaVersion === undefined)) {
+		return jsonRpcError(id, JSONRPC_INVALID_PARAMS, "Required request metadata is missing", {
+			status: 400,
+		})
+	}
+	if ((!isCancellation || hasClaim) && metaVersion !== protocolVersion) {
+		return jsonRpcError(
+			id,
+			MCP_HEADER_MISMATCH,
+			"MCP-Protocol-Version header does not match request metadata",
+			{ status: 400 },
+		)
+	}
+	if (statelessVersion === undefined || protocolVersion !== statelessVersion) {
+		return jsonRpcError(
+			id,
+			MCP_UNSUPPORTED_PROTOCOL_VERSION,
+			`Unsupported protocol version '${protocolVersion}'; supported versions: ${Arr.join(supportedVersions, ", ")}`,
+			{
+				status: 400,
+				data: { supported: supportedVersions, requested: protocolVersion },
+			},
+		)
+	}
+	if (!isCancellation && (meta === undefined || !Predicate.isObject(meta[CLIENT_CAPABILITIES_META_KEY]))) {
+		return jsonRpcError(
+			id,
+			JSONRPC_INVALID_PARAMS,
+			`${CLIENT_CAPABILITIES_META_KEY} request metadata is required`,
+			{ status: 400 },
+		)
+	}
+	if (request.headers["mcp-method"] !== message.tag) {
+		return jsonRpcError(id, MCP_HEADER_MISMATCH, "Mcp-Method header does not match request method", {
+			status: 400,
+		})
+	}
+	const nameKey = routingNameParamKey(message.tag)
+	if (nameKey !== undefined) {
+		const rawName = Predicate.isObject(message.payload) ? message.payload[nameKey] : undefined
+		const header = request.headers["mcp-name"]
+		if (
+			!Predicate.isString(rawName) ||
+			header === undefined ||
+			McpServer.decodeNameHeader(header) !== rawName
+		) {
+			return jsonRpcError(
+				id,
+				MCP_HEADER_MISMATCH,
+				"Mcp-Name header does not match request parameters",
+				{
+					status: 400,
+				},
+			)
+		}
+	}
+	return undefined
+}
 
 /** Media types a `content-type` / `accept` header offers, parameters stripped. */
 const mediaTypes = (header: string | undefined): ReadonlyArray<string> =>
@@ -244,13 +416,15 @@ const isAllowedOrigin = (
  */
 export const layerStatelessMcpHttp = (options: {
 	readonly path: HttpRouter.PathInput
-	/** The revision served to a request that names none of `protocols`; its
-	 * transport says whether JSON-RPC batches are accepted at all. */
-	readonly protocol: McpProtocol.ProtocolAdapter
-	/** Every revision the server answers. A request that names one in its
-	 * `mcp-protocol-version` header is spoken to in that one, so its synthetic
-	 * handshake and the server's own header check agree. Defaults to `protocol` alone. */
-	readonly protocols?: ReadonlyArray<McpProtocol.ProtocolAdapter> | undefined
+	/** All protocol revisions served by the mounted `McpServer`. */
+	readonly protocols: readonly [McpProtocol.ProtocolAdapter, ...Array<McpProtocol.ProtocolAdapter>]
+	/** Fallback stateful revision used to seed synthetic `initialize` for pre-2026-07-28 clients. */
+	readonly defaultStatefulProtocol: McpProtocol.ProtocolAdapter<
+		McpProtocol.StatefulProtocolVersion,
+		McpProtocol.StatefulRuntimeDescriptor
+	>
+	/** Server identity echoed in `_meta["io.modelcontextprotocol/serverInfo"]` for extension methods. */
+	readonly serverInfo: McpEventsServerInfo
 	readonly allowedOrigins?: ReadonlyArray<string> | undefined
 	/** Registers the server's tools. Runs before any `tools/*` request, not up front: most
 	 * requests never touch a tool. */
@@ -261,14 +435,29 @@ export const layerStatelessMcpHttp = (options: {
 	/** Starts that build in the background on a request with no `tools/call`, so the isolate's
 	 * first call finds it built. */
 	readonly prewarmToolExecutor: Effect.Effect<void>
-	/** The instructions a caller's own `initialize` is answered with, in place of the server's. */
+	/** The instructions a caller's own `initialize` or `server/discover` is answered with. */
 	readonly instructionsFor?: ((tenant: TenantContext) => Effect.Effect<string>) | undefined
+	/** SEP-3415 (`io.modelcontextprotocol/events`) handler for stateless `events/*` methods. */
+	readonly events?: McpEventsHandlerApi | undefined
 }): Layer.Layer<RpcServer.Protocol, never, RpcSerialization.RpcSerialization | HttpRouter.HttpRouter> =>
 	Layer.effect(RpcServer.Protocol)(
 		Effect.gen(function* () {
 			const serialization = yield* RpcSerialization.RpcSerialization
 			const router = yield* HttpRouter.HttpRouter
 			const { deadline, interruptGrace } = yield* McpToolCallDeadline
+			const supportedVersions = Arr.map(options.protocols, (protocol) => protocol.protocolVersion)
+			const statelessProtocol = Option.getOrUndefined(
+				Arr.findFirst(options.protocols, (protocol) => protocol.runtime._tag === "Stateless"),
+			)
+			const statefulVersions = new Set<string>(
+				Arr.flatMap(options.protocols, (protocol) =>
+					protocol.runtime._tag === "Stateful" ? [protocol.protocolVersion] : [],
+				),
+			)
+			const acceptsBatches = Arr.some(
+				options.protocols,
+				(protocol) => protocol.runtime.transport.jsonRpc.acceptsBatches,
+			)
 			const deadlineError = (tool: string) =>
 				new McpQueryBudgetError({
 					message: `${tool} ran past the server's ${Duration.toSeconds(deadline)}s deadline and was stopped. Narrow the time window or add filters, then retry.`,
@@ -391,44 +580,82 @@ export const layerStatelessMcpHttp = (options: {
 						return jsonRpcError(null, -32700, "Parse error")
 					}
 					const messages = decoded.value
-					// The revision this request speaks: the one it names (the auth middleware
-					// has already coerced an unsupported name onto a registered one), else
-					// the default. Every request is its own exchange, so this is also the
-					// revision its synthetic handshake claims.
-					const protocol = Arr.findFirst(
-						options.protocols ?? [options.protocol],
-						(candidate) => candidate.protocolVersion === request.headers["mcp-protocol-version"],
-					).pipe(Option.getOrElse(() => options.protocol))
-					if (messages.length > 1 && !protocol.runtime.transport.jsonRpc.acceptsBatches) {
-						return HttpServerResponse.empty({ status: 400 })
+					const protocolHeader = request.headers["mcp-protocol-version"]
+					const isStatelessRequest =
+						Arr.some(messages, hasMetaProtocolVersion) ||
+						request.headers["mcp-method"] !== undefined ||
+						Arr.some(messages, isDiscoverMessage)
+
+					const statefulVersion =
+						protocolHeader !== undefined && statefulVersions.has(protocolHeader)
+							? protocolHeader
+							: options.defaultStatefulProtocol.protocolVersion
+					// A legacy client may keep sending a non-stateful header (e.g. `2026-07-28`) on
+					// `initialize` and follow-up calls without `Mcp-Method` or `_meta`; rewrite the
+					// forwarded header so the stateful adapter's version check matches the synthetic
+					// handshake.
+					const effectiveRequestHeaders = isStatelessRequest
+						? requestHeaders
+						: Arr.map(requestHeaders, ([name, value]): [string, string] =>
+								name === "mcp-protocol-version" ? [name, statefulVersion] : [name, value],
+							)
+
+					if (messages.length > 1 && (isStatelessRequest || !acceptsBatches)) {
+						return isStatelessRequest
+							? jsonRpcError(
+									null,
+									JSONRPC_INVALID_REQUEST,
+									"JSON-RPC batches are not supported; send each message in its own POST request",
+									{ status: 400 },
+								)
+							: HttpServerResponse.empty({ status: 400 })
 					}
 
-					// A 2026-07-28 client opens with `server/discover`, a revision this server does not
-					// implement. Answer with that revision's own fallback signal, the standard
-					// "unsupported protocol version" error naming what we do speak, in the shape every
-					// client decodes. Routed into the negotiated revision instead, it is an unknown method,
-					// and the RpcServer's error envelope carries a `_tag` that strict decoders such as
-					// Effect's own McpClient refuse as a malformed message — which reads as a broken server
-					// rather than a revision to step down from, so such a client never falls back.
-					const discover = Arr.findFirst(messages, isDiscoverMessage)
-					if (Option.isSome(discover)) {
-						const supported = Arr.map(
-							options.protocols ?? [options.protocol],
-							(candidate) => candidate.protocolVersion,
-						)
-						const requested = discoverRequestedVersion(discover.value)
-						return HttpServerResponse.jsonUnsafe(
-							{
-								jsonrpc: "2.0",
-								id: discover.value.id,
-								error: {
-									code: McpSchema.UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
-									message: `Unsupported protocol version: this server speaks ${Arr.join(supported, ", ")}.`,
-									data: requested === undefined ? { supported } : { supported, requested },
-								},
-							},
-							{ contentType: serialization.contentType },
-						)
+					if (isStatelessRequest) {
+						const single = messages[0]
+						if (single?._tag === "Request") {
+							const rejected = validateStatelessRequest(
+								request,
+								single,
+								statelessProtocol?.protocolVersion,
+								supportedVersions,
+							)
+							if (rejected !== undefined) return rejected
+
+							if (options.events !== undefined && isMcpEventsMethod(single.tag)) {
+								if (tenant === undefined) {
+									return jsonRpcError(
+										single.id,
+										JSONRPC_INVALID_REQUEST,
+										"The authenticated MCP tenant is unavailable.",
+									)
+								}
+								const span = mcpServerSpan(single, protocolHeader, caller)
+								const outcome = yield* options.events
+									.handle({
+										method: single.tag,
+										params: single.payload,
+										tenant,
+										serverInfo: options.serverInfo,
+									})
+									.pipe(
+										Effect.withSpan(span.name, {
+											kind: "server",
+											attributes: Rec.fromEntries(span.attributes),
+										}),
+									)
+								return outcome._tag === "Result"
+									? HttpServerResponse.jsonUnsafe({
+											jsonrpc: "2.0",
+											id: single.id,
+											result: outcome.value,
+										})
+									: jsonRpcError(single.id, outcome.code, outcome.message, {
+											status: outcome.status,
+											data: outcome.data,
+										})
+							}
+						}
 					}
 
 					const registered = Arr.some(messages, isToolMessage)
@@ -453,11 +680,12 @@ export const layerStatelessMcpHttp = (options: {
 					}
 					if (builtInline) yield* Effect.annotateCurrentSpan("maple.mcp.tools_built", true)
 
-					// The handshake the client did not send, so the server has a negotiated
-					// profile for this exchange.
-					if (!Arr.some(messages, isInitializeMessage)) {
+					// Legacy stateful protocols (`2025-11-25`, `2025-06-18`) need a synthetic
+					// handshake when the POST does not carry `initialize`. Stateless `2026-07-28`
+					// carries its profile inline in `params._meta` and never initializes.
+					if (!isStatelessRequest && !Arr.some(messages, isInitializeMessage)) {
 						const initializeJson = yield* encodeJson(
-							syntheticInitialize(protocol.protocolVersion),
+							syntheticInitialize(statefulVersion),
 							// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 						).pipe(Effect.orDie)
 						const synthetic = parser.decode(initializeJson) as ReadonlyArray<FromClientEncoded>
@@ -474,8 +702,10 @@ export const layerStatelessMcpHttp = (options: {
 								if (message._tag === "Request") {
 									requestIds.push(RequestId(message.id))
 									;(
-										message as RequestEncoded & { headers: typeof requestHeaders }
-									).headers = requestHeaders.concat(message.headers)
+										message as RequestEncoded & {
+											headers: typeof effectiveRequestHeaders
+										}
+									).headers = effectiveRequestHeaders.concat(message.headers)
 								}
 								return write(message)
 							}),
@@ -532,12 +762,18 @@ export const layerStatelessMcpHttp = (options: {
 							message._tag === "Request" && isInitializeMessage(message) ? [message.id] : [],
 						),
 					)
+					const discoverIds = new Set(
+						Arr.flatMap(messages, (message) =>
+							message._tag === "Request" && isDiscoverMessage(message) ? [message.id] : [],
+						),
+					)
 					const instructions =
-						initializeIds.size === 0 ||
+						(initializeIds.size === 0 && discoverIds.size === 0) ||
 						tenant === undefined ||
 						options.instructionsFor === undefined
 							? undefined
 							: yield* options.instructionsFor(tenant)
+					const hasEvents = options.events !== undefined
 					const visible = Arr.appendAll(
 						Arr.map(
 							Arr.filter(
@@ -551,7 +787,12 @@ export const layerStatelessMcpHttp = (options: {
 							),
 							(response) =>
 								withRetiredOutput(toolCalls)(
-									withToolsCapability(initializeIds, instructions)(response),
+									withCapabilities(
+										initializeIds,
+										discoverIds,
+										instructions,
+										hasEvents,
+									)(response),
 								),
 						),
 						Arr.map([...overdue], ([requestId, error]): FromServerEncoded => ({

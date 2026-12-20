@@ -30,56 +30,64 @@ import {
 	McpToolRateLimiter,
 } from "@maple/backend/services/auth/McpToolRateLimiter"
 import { Env } from "@maple/backend/platform/Env"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { McpEventsHandler } from "./events/handler"
 
 const MCP_PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
+const MCP_METHOD_HEADER = "mcp-method"
+
+const MAPLE_MCP_SERVER_IDENTITY = {
+	name: "maple-observability",
+	// Kept equal to the public `server.json` manifest (`@maple/domain/mcp-manifest`).
+	version: MAPLE_MCP_SERVER_VERSION,
+} as const
 
 /**
- * The MCP protocol revisions this server implements, newest first: `initialize`
- * answers a registered revision the client asks for and falls back to the first
- * for any other. A client built on Effect (and gateways on it, such as
- * Executor's remote MCP proxy) speaks `2025-11-25` and `2026-07-28` and
- * refuses a server that answers an older revision, so a server on
- * `2025-06-18` alone is unreachable for it.
+ * The MCP protocol revisions this server implements, newest first: stateless `2026-07-28`
+ * (required by the SEP-3415 Events extension) alongside stateful `2025-11-25` and `2025-06-18`.
+ *
+ * `initialize` answers a registered stateful revision the client asks for and falls back to the
+ * newest stateful revision (`2025-11-25`) for any other. A client built on Effect (and gateways
+ * on it, such as Executor's remote MCP proxy) speaks `2026-07-28` and `2025-11-25` and refuses a
+ * server that answers an older revision than it asked for.
  */
-const MCP_PROTOCOLS = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18] as const
+const MCP_PROTOCOLS = [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18] as const
 
-/** The revision a client naming none of the above is served: the newest. */
-const NEGOTIATED_PROTOCOL = McpProtocol.v2025_11_25
+/** The stateful revision a legacy client naming none of the registered stateful revisions is served. */
+const DEFAULT_STATEFUL_PROTOCOL = McpProtocol.v2025_11_25
 
-/** Revision advertised back to clients during negotiation. */
-const NEGOTIATED_PROTOCOL_VERSION = NEGOTIATED_PROTOCOL.protocolVersion
+/** Legacy stateful revision advertised back to clients that offer an unknown version header. */
+const DEFAULT_STATEFUL_PROTOCOL_VERSION = DEFAULT_STATEFUL_PROTOCOL.protocolVersion
 
 const SUPPORTED_PROTOCOL_VERSIONS: ReadonlySet<string> = new Set(
 	Arr.map(MCP_PROTOCOLS, (protocol) => protocol.protocolVersion),
 )
 
 /**
- * Coerces an unsupported `mcp-protocol-version` header onto the revision we
- * implement, so version negotiation can happen in the JSON-RPC body instead of
- * being pre-empted by a bare 400.
+ * Coerces an unsupported `mcp-protocol-version` header on legacy stateful requests onto our
+ * default stateful revision, so version negotiation happens in the JSON-RPC `initialize` body
+ * instead of being pre-empted by a bare 400.
  *
- * McpServer rejects any header value outside its registry before it parses the
- * body, and rejects a mismatch again on every post-initialize request because
- * both revisions set `requiresVersionHeader`. Body-level negotiation is already
- * tolerant — `initialize` falls back to the first registered protocol — so the
- * header check is the only thing turning a newer client into a hard failure.
+ * Stateless `2026-07-28`+ requests (identified by `Mcp-Method`) are left untouched so the
+ * transport can return the spec `-32022` `UnsupportedProtocolVersionError` directly.
  *
- * That failure is invisible in two ways, which is why this went unnoticed: a
- * 4xx on a SERVER span is `Ok` by our semconv, and MCP clients such as
- * `@ai-sdk/mcp`, which defaults to `2025-11-25`, treat 400 as "wrong
- * transport" and retry over SSE, where a POST-only route
- * answers 405. The caller sees an opaque connection error, never a version
- * mismatch.
- *
- * A header coerced here names a registered revision, which the transport then
- * speaks for that request (see `layerStatelessMcpHttp`); a client that sends a
- * version we implement is untouched.
+ * For legacy stateful clients, McpServer rejects any header value outside its registry before it
+ * parses the body, and rejects a mismatch again on every post-initialize request because both
+ * stateful revisions set `requiresVersionHeader`. A header coerced here names a registered
+ * stateful revision, which the transport then speaks for that request (see `layerStatelessMcpHttp`);
+ * a client that sends a version we implement is untouched.
  */
 const negotiateProtocolVersion = (request: HttpServerRequest.HttpServerRequest) => {
 	const offered = request.headers[MCP_PROTOCOL_VERSION_HEADER]
-	if (offered === undefined || SUPPORTED_PROTOCOL_VERSIONS.has(offered)) return request
+	if (
+		offered === undefined ||
+		SUPPORTED_PROTOCOL_VERSIONS.has(offered) ||
+		request.headers[MCP_METHOD_HEADER] !== undefined
+	) {
+		return request
+	}
 	return request.modify({
-		headers: Headers.set(request.headers, MCP_PROTOCOL_VERSION_HEADER, NEGOTIATED_PROTOCOL_VERSION),
+		headers: Headers.set(request.headers, MCP_PROTOCOL_VERSION_HEADER, DEFAULT_STATEFUL_PROTOCOL_VERSION),
 	})
 }
 
@@ -214,10 +222,13 @@ const McpTransportLive = Layer.unwrap(
 	Effect.gen(function* () {
 		const tools = yield* McpToolRegistration
 		const featureFlags = yield* OrganizationFeatureFlagsService
+		const events = yield* McpEventsHandler
 		return layerStatelessMcpHttp({
 			path: "/mcp",
-			protocol: NEGOTIATED_PROTOCOL,
 			protocols: MCP_PROTOCOLS,
+			defaultStatefulProtocol: DEFAULT_STATEFUL_PROTOCOL,
+			serverInfo: MAPLE_MCP_SERVER_IDENTITY,
+			events,
 			registerTools: tools.ensureRegistered,
 			loadToolExecutor: tools.ensureExecutor,
 			prewarmToolExecutor: tools.prewarmExecutor,
@@ -231,9 +242,8 @@ const McpTransportLive = Layer.unwrap(
 ).pipe(Layer.provide(RpcSerialization.layerJsonRpc()), Layer.provide(McpAuthorizationMiddleware.layer))
 
 const McpHttpLive = layerStatelessMcpServer({
-	name: "maple-observability",
-	// Kept equal to the public `server.json` manifest (`@maple/domain/mcp-manifest`).
-	version: MAPLE_MCP_SERVER_VERSION,
+	name: MAPLE_MCP_SERVER_IDENTITY.name,
+	version: MAPLE_MCP_SERVER_IDENTITY.version,
 	instructions: MAPLE_MCP_SERVER_INSTRUCTIONS,
 	protocols: MCP_PROTOCOLS,
 }).pipe(Layer.provide(McpTransportLive))
@@ -242,6 +252,7 @@ type McpLiveLayer = Layer.Layer<
 	never,
 	Cause.IllegalArgumentError,
 	| HttpRouter.HttpRouter
+	| Database
 	| ApiKeysService
 	| AuthService
 	| OrganizationFeatureFlagsRequirements
@@ -263,6 +274,7 @@ export const mcpLiveWithFeatureFlags = (
 		MapleAppResource,
 		DataSourcesResource,
 	).pipe(
+		Layer.provide(McpEventsHandler.layer),
 		Layer.provide(McpToolRegistration.layer),
 		Layer.provide(McpServer.McpServer.layer),
 		Layer.provide(featureFlags),
