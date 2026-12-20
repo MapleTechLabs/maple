@@ -405,12 +405,15 @@ describe("StatusPageCustomDomainsService", () => {
 						),
 					)
 
-					// Remove ownership so set() creates a pending_dns row without calling Cloudflare createHostname.
+					// Ownership remains published so set() reaches refresh -> createHostname -> findHostname;
+					// neither direct adoption nor provider rediscovery may reuse the deletion target `id`.
 					const readded = yield* domains.set(ORG, pageId, "status.acme.com")
+					assert.notStrictEqual(readded.domain?.cloudflareHostnameId, id)
 					assert.notStrictEqual(
 						readded.domain?.cloudflareHostnameId,
 						encodeCleanupDeleteLease(id, 0),
 					)
+					assert.isNull(readded.domain?.cloudflareHostnameId)
 					assert.deepStrictEqual(
 						Arr.map(yield* queuedCloudflareRemovals(testDb), (row) => [
 							row.cloudflare_hostname_id,

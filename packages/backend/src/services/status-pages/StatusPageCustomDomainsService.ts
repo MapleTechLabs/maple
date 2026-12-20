@@ -31,7 +31,7 @@ import {
 	type CustomHostnameState,
 	type CustomHostnamesError,
 } from "./CloudflareCustomHostnames"
-import { isCleanupDeleting } from "./cleanup-delete-lease"
+import { isCleanupDeleting, parseCleanupCloudflareId } from "./cleanup-delete-lease"
 import {
 	customDomainOwnershipRecord,
 	fitsOwnershipRecord,
@@ -476,22 +476,45 @@ export class StatusPageCustomDomainsService extends Context.Service<
 					} else state = read.value
 				}
 				if (state === null) {
-					state = yield* cloudflare.createHostname(current.hostname).pipe(
+					const createdOrFound = yield* cloudflare.createHostname(current.hostname).pipe(
 						// The zone has it already: a concurrent check, or an earlier one that never
-						// recorded its id, created it. Ours unless another stage routes it.
+						// recorded its id, created it. Ours unless another stage routes it or a
+						// teardown sweep is actively deleting that exact hostname id.
 						Effect.catchTag(
 							"@maple/backend/status-pages/CustomHostnameConflictError",
 							(conflict) =>
-								cloudflare.findHostname(current.hostname).pipe(
-									Effect.flatMap(
-										Option.match({
-											onNone: () => Effect.fail(conflict),
-											onSome: Effect.succeed,
-										}),
-									),
-								),
+								Effect.gen(function* () {
+									const found = yield* cloudflare.findHostname(current.hostname)
+									if (Option.isNone(found)) return yield* conflict
+									const cleanups = yield* dbExecute((db) =>
+										db.run(
+											PG.from(StatusPageCleanups)
+												.select("cloudflareHostnameId")
+												.where(($) => [
+													$.hostname.eq(current.hostname),
+													$.cloudflareHostnameId.isNotNull(),
+												]),
+										),
+									)
+									const deletingFound = Arr.some(cleanups, (row) => {
+										if (row.cloudflareHostnameId === null) return false
+										const parsed = parseCleanupCloudflareId(row.cloudflareHostnameId)
+										return parsed._tag === "deleting" && parsed.id === found.value.id
+									})
+									return deletingFound ? null : found.value
+								}),
 						),
 					)
+					if (createdOrFound === null) {
+						return {
+							hostnameId: null,
+							routeId: current.cloudflareRouteId,
+							status: current.status,
+							dnsRecords: current.dnsRecords,
+							error: "Previous Cloudflare custom hostname teardown is still in progress; retrying shortly.",
+						}
+					}
+					state = createdOrFound
 					hostnameId = state.id
 				}
 				if (routeId === null) routeId = yield* cloudflare.createRoute(current.hostname)

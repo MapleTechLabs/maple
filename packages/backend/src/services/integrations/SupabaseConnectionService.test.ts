@@ -1032,7 +1032,9 @@ describe("SupabaseConnectionService log drains", () => {
 			)
 			yield* Deferred.await(firstCreated)
 
-			// Discovery runs while the row is pending (logDrainEnabled=true, logDrainId=null, logDrainSourceId=null).
+			// Advance the clock and run discovery while the row is pending so discovery updates
+			// `updated_at` on `supabase_projects`; the drain-enable claim must survive and persist its IDs.
+			yield* TestClock.adjust("5 seconds")
 			yield* service.discoverOrg(ORG)
 
 			const duringPending = yield* service.getStatus(ORG)
@@ -1051,6 +1053,9 @@ describe("SupabaseConnectionService log drains", () => {
 			)
 			assert.isTrue(finishedProject.logDrainEnabled)
 			assert.isNull(finishedProject.logDrainError)
+			const storedRow = yield* drainRow(testDb, REF_A)
+			assert.isNotNull(storedRow?.log_drain_id)
+			assert.isNotNull(storedRow?.log_drain_source_id)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
@@ -1063,15 +1068,20 @@ describe("SupabaseConnectionService log drains", () => {
 			yield* TestClock.setTime(now)
 			yield* connect(fake)
 
-			// Seed REF_A as an abandoned pending enable (3 minutes old -> past 2 min lease).
+			// Seed REF_A as an abandoned pending enable (3 minutes old -> past 2 min lease), even with
+			// a fresh updated_at from an unrelated discovery/metrics write.
 			yield* Effect.promise(() =>
 				executeSql(
 					testDb,
 					`UPDATE supabase_projects
 					 SET log_drain_enabled = true, log_drain_id = NULL, log_drain_source_id = NULL, log_drain_error = NULL,
-					     updated_at = $1
-					 WHERE project_ref = $2`,
-					[DateTime.formatIso(DateTime.makeUnsafe(now - 3 * 60_000)), REF_A],
+					     log_drains_checked_at = $1, updated_at = $2
+					 WHERE project_ref = $3`,
+					[
+						DateTime.formatIso(DateTime.makeUnsafe(now - 3 * 60_000)),
+						DateTime.formatIso(DateTime.makeUnsafe(now)),
+						REF_A,
+					],
 				),
 			)
 			// Seed REF_B as a live pending enable (10 seconds old -> within 2 min lease).
@@ -1080,7 +1090,7 @@ describe("SupabaseConnectionService log drains", () => {
 					testDb,
 					`UPDATE supabase_projects
 					 SET log_drain_enabled = true, log_drain_id = NULL, log_drain_source_id = NULL, log_drain_error = NULL,
-					     updated_at = $1
+					     log_drains_checked_at = $1, updated_at = $1
 					 WHERE project_ref = $2`,
 					[DateTime.formatIso(DateTime.makeUnsafe(now - 10_000)), REF_B],
 				),

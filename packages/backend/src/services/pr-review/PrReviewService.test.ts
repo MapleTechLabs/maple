@@ -2130,6 +2130,25 @@ it("buildPublication", () => {
 		assert.isTrue(Str.startsWith("😀")(astral))
 		assert.isAtMost(new TextEncoder().encode(astral).byteLength, 65_535)
 	}
+	{
+		// truncation keeps complete lines so a byte boundary cannot split an unread-path code span
+		// between hostile image markdown and its closing backtick
+		const hostileEntry = "- `![x](https://evil.example/pixel.png)`"
+		const paddingLine = Str.repeat(100)("a")
+		const prefixLines = Arr.makeBy(642, () => paddingLine)
+		const fillerLine = Str.repeat(68)("b")
+		const raw = `${Arr.join(prefixLines, "\n")}\n${fillerLine}\n${hostileEntry}\n${Str.repeat(200)("z")}`
+		// Verify the byte budget falls inside the hostile entry before its closing backtick.
+		const beforeHostile = `${Arr.join(prefixLines, "\n")}\n${fillerLine}\n`
+		const beforeHostileBytes = new TextEncoder().encode(beforeHostile).byteLength
+		assert.isAbove(beforeHostileBytes, 64_900)
+		assert.isBelow(beforeHostileBytes, 64_933)
+		assert.isAbove(new TextEncoder().encode(`${beforeHostile}${hostileEntry}`).byteLength, 64_933)
+		assert.isAbove(new TextEncoder().encode(raw).byteLength, 65_000)
+		const clamped = clampSummary(raw)
+		assert.isFalse(Str.includes("![x](https://evil.example/pixel.png)")(clamped))
+		assert.include(clamped, "cut at GitHub's limit")
+	}
 })
 
 describe("buildReviewKickoff", () => {

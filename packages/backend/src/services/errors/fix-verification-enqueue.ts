@@ -16,6 +16,7 @@ import {
 } from "@maple/db/tables"
 import { DateTime, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 
 const decodeInvestigationId = Schema.decodeUnknownSync(InvestigationId)
@@ -220,20 +221,37 @@ export const enqueueFixVerification: (
 		return { enqueued: false, reason: "error" as const }
 	}
 
-	const started = yield* starter.startTurn({
-		orgId,
-		investigationId,
-		subject,
-		snapshot,
-		// Raised by the verification tick for a merged fix: no person chose its prompt.
-		startedBy: { kind: "producer", producer: "fix_verification" },
-		nowMs,
-		// The tick reads this outcome back and can answer `no_binding` with a
-		// terminal `verified` verdict that auto-closes the issue. Without the id,
-		// the trace of that close says nothing about which verification it closed,
-		// or that no agent ever ran.
-		annotations: { "maple.verification.id": verification.id },
-	})
+	// Admission already committed `running` + `investigationId`; if `startTurn` throws (e.g. a
+	// transient DB error while marking a no-binding failure), preserve `investigationId` in the
+	// returned result so the caller never loses track of the committed claim.
+	const started = yield* starter
+		.startTurn({
+			orgId,
+			investigationId,
+			subject,
+			snapshot,
+			// Raised by the verification tick for a merged fix: no person chose its prompt.
+			startedBy: { kind: "producer", producer: "fix_verification" },
+			nowMs,
+			// The tick reads this outcome back and can answer `no_binding` with a
+			// terminal `verified` verdict that auto-closes the issue. Without the id,
+			// the trace of that close says nothing about which verification it closed,
+			// or that no agent ever ran.
+			annotations: { "maple.verification.id": verification.id },
+		})
+		.pipe(
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+				Effect.logWarning("[FixVerification] investigation startTurn failed after admission").pipe(
+					Effect.annotateLogs({
+						orgId,
+						verificationId: verification.id,
+						investigationId,
+						error: summarizeCause(cause),
+					}),
+					Effect.as({ started: false as const, reason: "error" as const }),
+				),
+			),
+		)
 	if (!started.started) {
 		if (started.reason === "busy") {
 			return { enqueued: true, investigationId }

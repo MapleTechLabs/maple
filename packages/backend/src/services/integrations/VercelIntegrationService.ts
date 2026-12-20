@@ -312,6 +312,22 @@ export class VercelIntegrationService extends Context.Service<
 		const { storeProjects, storeDeployments } = makeVercelInventory(dbExecute)
 
 		/** Rolls back a failed first connect only if the row still belongs to that connect. */
+		const isCurrentFirstConnect = (connection: VercelConnectionRow) =>
+			dbExecute((db) =>
+				db.run(
+					PG.from(VercelConnections)
+						.select("id")
+						.where(($) => [
+							$.orgId.eq(connection.orgId),
+							$.id.eq(connection.id),
+							$.teamId.eq(connection.teamId),
+							$.tokenCiphertext.eq(connection.tokenCiphertext),
+							$.updatedAt.eq(connection.updatedAt),
+						])
+						.limit(1),
+				),
+			).pipe(Effect.map((rows) => rows.length > 0))
+
 		const rollbackFirstConnect = (connection: VercelConnectionRow) =>
 			dbExecute((db) =>
 				db.transaction(
@@ -764,6 +780,20 @@ export class VercelIntegrationService extends Context.Service<
 				Effect.onError(() =>
 					Effect.gen(function* () {
 						if (!isFirstConnect) return
+						// Confirm this connect still owns the row before deleting upstream drains:
+						// a concurrent same-team reconnect adopts the drains and must not lose them.
+						const stillOwned = yield* isCurrentFirstConnect(connection).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning(
+									"Failed to verify Vercel first-connect ownership before rollback",
+									{
+										orgId,
+										error: error.message,
+									},
+								).pipe(Effect.as(false)),
+							),
+						)
+						if (!stillOwned) return
 						// Clean up any drains reconcileDrains may have created before dropping the row.
 						// If upstream removal fails, keep the connection row so pollAllOrgs can repair it.
 						if (drainsMayExist && !removeAttempted) {

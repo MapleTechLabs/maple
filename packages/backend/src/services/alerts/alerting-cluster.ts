@@ -382,10 +382,13 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 		const flowLeaseCutoff = Num.subtract(nowMs, PG_WORKFLOW_LEASE_MS)
 		const escalationLeaseCutoff = Num.subtract(nowMs, ESCALATION_CLAIM_LEASE_MS)
 		const smartAlertsCutoff = Num.subtract(nowMs, Num.multiply(15, 60_000))
-		const domainFreshCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_FRESH_FOR_MS)
+		const domainFreshCutoff = Num.subtract(
+			nowMs,
+			Num.sum(CUSTOM_DOMAIN_FRESH_FOR_MS, CUSTOM_DOMAIN_PENDING_INTERVAL_MS),
+		)
 		const domainFreshDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_FRESH_INTERVAL_MS)
 		const domainPendingDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_PENDING_INTERVAL_MS)
-		const [flowRuns, escalations, smartAlerts, waitingVerifications, runningVerifications, domains] =
+		const [flowRuns, escalations, smartAlerts, waitingVerifications, runningVerifications, rawDomains] =
 			yield* Effect.all([
 				db.run(
 					PG.from(AlertFlowRuns)
@@ -448,7 +451,7 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 				),
 				db.run(
 					PG.from(StatusPageCustomDomains)
-						.select("orgId", "pageId", "hostname")
+						.select("orgId", "pageId", "hostname", "createdAt", "lastCheckedAt")
 						.where(($) => [
 							$.status.in_("pending_dns", "pending_ssl"),
 							PG.or(
@@ -468,6 +471,16 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 						.limit(50),
 				),
 			])
+		// Match `nextDomainCheckAt(domain, lastCheckedAt)`: freshness is judged at `lastCheckedAt`,
+		// not `nowMs`, so a missed wake right after the 1-hour boundary still recovers on the 1m cadence.
+		const domains = Arr.filter(
+			rawDomains,
+			(row) =>
+				row.lastCheckedAt === null ||
+				row.lastCheckedAt <= domainPendingDueCutoff ||
+				(Num.subtract(row.lastCheckedAt, row.createdAt) < CUSTOM_DOMAIN_FRESH_FOR_MS &&
+					row.lastCheckedAt <= domainFreshDueCutoff),
+		)
 		const toFixVerificationTrigger = (
 			row: (typeof waitingVerifications)[number],
 		): AlertingClusterTrigger => ({

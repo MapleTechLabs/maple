@@ -659,6 +659,7 @@ const makeHarness = (
 			hydrateIssue: die,
 			recordEvent: die,
 			buildEvent: dieSync,
+			applyTransitionInTx: die,
 			applyTransition: die,
 			heartbeatIssue: die,
 			releaseIssue: (_org, actorId, issueId, opts) =>

@@ -157,7 +157,7 @@ export interface IssueFixVerificationServiceApi {
 		verdict: VerificationVerdict,
 		note: string,
 		nowMs: number,
-	) => Effect.Effect<void, ErrorPersistenceError>
+	) => Effect.Effect<boolean, ErrorPersistenceError>
 }
 
 /**

@@ -788,11 +788,15 @@ export const makeReviewAdmission = (options: {
 					return skip("automatic_limit")
 				}
 			}
-			const handleExistingRow = (existingSuperseded?: number) =>
+			const handleExistingRow = (
+				existingSuperseded?: number,
+				options?: { readonly allowRestart?: boolean },
+			) =>
 				Effect.gen(function* () {
 					// A row already exists for this head. A failed one is retried in place, which is what
 					// its own error message promises; anything else is a genuine duplicate.
 					// Asked for by name, a head already reviewed is reviewed again.
+					const allowRestart = options?.allowRestart ?? requested
 					const reclaimed = yield* reclaimFailed(
 						orgId,
 						repo.id,
@@ -800,7 +804,7 @@ export const makeReviewAdmission = (options: {
 						headSha,
 						job.baseSha ?? null,
 						nowMs,
-						requested ? ["failed", "completed", "skipped"] : ["failed"],
+						allowRestart ? ["failed", "completed", "skipped"] : ["failed"],
 					)
 					if (reclaimed === undefined) {
 						// Asked for while this head's review is queued (the push debounce) or running: that
@@ -867,7 +871,12 @@ export const makeReviewAdmission = (options: {
 				requested &&
 				(existingRow.status === "completed" || existingRow.status === "skipped")
 			if (existingRow !== undefined && !isRequestedRestart) {
-				return yield* handleExistingRow()
+				// Never reclaim `completed`/`skipped` before the daily-limit check: if a `running`
+				// row finished concurrently, fall through to `dailyLimit` for requested restarts.
+				const outcome = yield* handleExistingRow(undefined, { allowRestart: false })
+				if (!(requested && outcome.outcome === "skipped" && outcome.skipReason === "duplicate")) {
+					return outcome
+				}
 			}
 
 			if (config.dailyLimit !== undefined) {
@@ -895,8 +904,8 @@ export const makeReviewAdmission = (options: {
 				}
 			}
 
-			if (isRequestedRestart) {
-				return yield* handleExistingRow()
+			if (existingRow !== undefined) {
+				return yield* handleExistingRow(undefined, { allowRestart: requested })
 			}
 
 			const superseded = yield* supersede(orgId, repo, job.number, headSha, nowMs)

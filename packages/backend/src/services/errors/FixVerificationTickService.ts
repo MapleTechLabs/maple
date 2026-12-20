@@ -392,10 +392,30 @@ const make: Effect.Effect<
 				return "skipped" as const
 			}
 
+			// If admission failed with an error and returned no investigationId, re-read the row
+			// before falling back: if the row already moved to `running`, preserve that in-flight
+			// claim and let `settledRuns` / the next wake settle it.
+			if (enqueued.reason === "error" && enqueued.investigationId === undefined) {
+				const currentRow = yield* dbExecute((db) =>
+					db.run(
+						PG.from(ErrorIssueVerifications)
+							.select("status")
+							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.id)])
+							.limit(1),
+					),
+				).pipe(
+					Effect.map((rows) => rows[0]),
+					Effect.catchCauseFilter(nonInterruptCause, () => Effect.undefined),
+				)
+				if (currentRow?.status === "running") {
+					return "skipped" as const
+				}
+			}
+
 			// If admission never claimed the row (e.g. `daily_cap`), keep the `waiting` CAS so a
 			// concurrent refutation wins; if admission committed `running` + `investigationId` and
-			// `startTurn` then marked the investigation `failed`, target that claimed row (and if
-			// this write fails, `settledRuns` still recovers it from the failed investigation).
+			// `startTurn` then failed, target that claimed row (and if this write fails,
+			// `settledRuns` still recovers it from the failed investigation).
 			const fallbackRow: ErrorIssueVerificationRow =
 				enqueued.investigationId === undefined
 					? row
@@ -408,7 +428,7 @@ const make: Effect.Effect<
 				Num.increment(row.attempt) >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
 					? "verified"
 					: "inconclusive"
-			const applied = yield* verification
+			const outcome = yield* verification
 				.applyVerdict(
 					fallbackRow,
 					fallbackVerdict,
@@ -418,7 +438,7 @@ const make: Effect.Effect<
 					nowMs,
 				)
 				.pipe(
-					Effect.as(true),
+					Effect.map((landed) => (landed ? ("verdict" as const) : ("skipped" as const))),
 					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logError("[FixVerification] could not apply a verdict").pipe(
 							Effect.annotateLogs({
@@ -427,11 +447,11 @@ const make: Effect.Effect<
 								verdict: fallbackVerdict,
 								error: summarizeCause(cause),
 							}),
-							Effect.as(false),
+							Effect.as("failed" as const),
 						),
 					),
 				)
-			return applied ? ("verdict" as const) : ("failed" as const)
+			return outcome
 		})
 
 	// Not annotated with the public signature: this one can fail on persistence.
@@ -447,7 +467,11 @@ const make: Effect.Effect<
 						onSome: ({ verdict, note }) =>
 							verification
 								.applyVerdict(run.verification, verdict, note, nowMs)
-								.pipe(Effect.as("applied" as const)),
+								.pipe(
+									Effect.map((landed) =>
+										landed ? ("applied" as const) : ("skipped" as const),
+									),
+								),
 					}),
 				),
 				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
@@ -521,7 +545,7 @@ const make: Effect.Effect<
 		),
 	)
 
-	const nextAfterRow = (orgId: OrgId, verificationId: ErrorIssueVerificationId) =>
+	const nextAfterRow = (orgId: OrgId, verificationId: ErrorIssueVerificationId, nowMs: number) =>
 		dbExecute((db) =>
 			db.run(
 				PG.from(ErrorIssueVerifications)
@@ -531,9 +555,13 @@ const make: Effect.Effect<
 			),
 		).pipe(
 			Effect.map(([after]) =>
-				after !== undefined && after.status === "waiting"
-					? { nextAtMs: after.verifyAfter }
-					: { nextAtMs: null },
+				after === undefined
+					? { nextAtMs: null }
+					: after.status === "waiting"
+						? { nextAtMs: after.verifyAfter }
+						: after.status === "running"
+							? { nextAtMs: Num.sum(nowMs, 60_000) }
+							: { nextAtMs: null },
 			),
 		)
 
@@ -579,7 +607,7 @@ const make: Effect.Effect<
 					return { nextAtMs: Num.sum(nowMs, 60_000) }
 				}
 				yield* verification.applyVerdict(row, resolved.value.verdict, resolved.value.note, nowMs)
-				return yield* nextAfterRow(orgId, verificationId)
+				return yield* nextAfterRow(orgId, verificationId, nowMs)
 			}
 			if (row.status !== "waiting") return { nextAtMs: null }
 			if (row.verifyAfter > nowMs) return { nextAtMs: row.verifyAfter }
@@ -587,7 +615,7 @@ const make: Effect.Effect<
 			if (outcome === "started" || outcome === "skipped" || outcome === "failed") {
 				return { nextAtMs: Num.sum(nowMs, 60_000) }
 			}
-			return yield* nextAfterRow(orgId, verificationId)
+			return yield* nextAfterRow(orgId, verificationId, nowMs)
 		},
 		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 			Effect.logWarning("[FixVerification] single-row verification failed").pipe(

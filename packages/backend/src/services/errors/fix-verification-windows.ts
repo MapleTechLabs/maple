@@ -85,7 +85,12 @@ export const makeFixVerificationWindows = (
 	actors: Pick<ErrorActorsServiceApi, "ensureSystemActor">,
 	workflow: Pick<
 		ErrorIssueWorkflowServiceApi,
-		"requireIssue" | "buildEvent" | "recordEvent" | "applyTransition"
+		| "requireIssue"
+		| "buildEvent"
+		| "recordEvent"
+		| "recordEventAudit"
+		| "applyTransitionInTx"
+		| "applyTransition"
 	>,
 ) => {
 	const newVerificationId = () => decodeVerificationIdSync(randomUUID())
@@ -548,7 +553,7 @@ export const makeFixVerificationWindows = (
 				),
 			)
 			if (!landed) yield* lostRace
-			return
+			return landed
 		}
 
 		const status =
@@ -585,7 +590,22 @@ export const makeFixVerificationWindows = (
 			}),
 		)
 
-		const landed = yield* dbExecute((db) =>
+		// `verified` on a high/critical issue deliberately transitions nothing: the
+		// verdict and its evidence are on the timeline, and a human closes it. See
+		// `verificationVerdictAutoCloses`.
+		const target =
+			verdict === "not_fixed"
+				? "in_progress"
+				: autoCloses
+					? "done"
+					: verdict === "inconclusive"
+						? "in_review"
+						: null
+
+		// Commit the verdict, its timeline event, and the issue workflow transition in a single
+		// transaction so a transient persistence failure rolls both back and the next tick retries
+		// cleanly instead of stranding the issue in `verifying` behind a terminal verification.
+		const outcome = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {
 					const updated = yield* db.run(
@@ -599,51 +619,45 @@ export const makeFixVerificationWindows = (
 							.where(guard)
 							.returning("id"),
 					)
-					if (updated.length === 0) return false
+					if (updated.length === 0) return { landed: false, transitioned: false }
 					if (Option.isSome(verdictEvent))
 						yield* db.run(PG.insertInto(ErrorIssueEvents).values(verdictEvent.value))
-					return true
+					if (Option.isNone(issue) || target === null) {
+						return { landed: true, transitioned: false }
+					}
+					const transitioned = yield* workflow
+						.applyTransitionInTx(db, row.orgId, systemActor.id, issue.value, target, {
+							payload: { viaVerification: row.id, verdict },
+							timestamp: nowMs,
+						})
+						.pipe(
+							Effect.catchTag("@maple/http/errors/ErrorIssueTransitionError", (error) =>
+								Effect.logInfo("[FixVerification] verdict could not move the issue").pipe(
+									Effect.annotateLogs({
+										issueId: row.issueId,
+										from: issue.value.workflowState,
+										to: target,
+										reason: error.message,
+									}),
+									Effect.as(false),
+								),
+							),
+						)
+					return { landed: true, transitioned }
 				}),
 			),
 		)
-		if (!landed) {
+		if (!outcome.landed) {
 			yield* lostRace
-			return
+			return false
 		}
-		if (Option.isNone(issue)) return
-
-		// `verified` on a high/critical issue deliberately transitions nothing: the
-		// verdict and its evidence are on the timeline, and a human closes it. See
-		// `verificationVerdictAutoCloses`.
-		const target =
-			verdict === "not_fixed"
-				? "in_progress"
-				: autoCloses
-					? "done"
-					: verdict === "inconclusive"
-						? "in_review"
-						: null
-		if (target === null) return
-
-		yield* workflow
-			.applyTransition(row.orgId, systemActor.id, issue.value, target, {
-				payload: { viaVerification: row.id, verdict },
-				timestamp: nowMs,
+		if (outcome.transitioned && Option.isSome(issue) && target !== null) {
+			yield* workflow.recordEventAudit(row.orgId, row.issueId, systemActor.id, "state_change", {
+				fromState: issue.value.workflowState,
+				toState: target,
 			})
-			.pipe(
-				Effect.catchTags({
-					"@maple/http/errors/ErrorIssueTransitionError": (error) =>
-						Effect.logInfo("[FixVerification] verdict could not move the issue").pipe(
-							Effect.annotateLogs({
-								issueId: row.issueId,
-								from: issue.value.workflowState,
-								to: target,
-								reason: error.message,
-							}),
-						),
-					"@maple/http/errors/ErrorIssueNotFoundError": () => Effect.void,
-				}),
-			)
+		}
+		return true
 	})
 
 	return {

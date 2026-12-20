@@ -101,6 +101,7 @@ export const Phase1ResourceStubsLayer = Layer.mergeAll(
 		buildEvent: dieSync,
 		recordEventAudit: die,
 		fingerprintHashesOf: die,
+		applyTransitionInTx: die,
 		applyTransition: die,
 		heartbeatIssue: die,
 		releaseIssue: die,
