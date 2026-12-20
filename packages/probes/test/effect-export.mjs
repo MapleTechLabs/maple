@@ -10,33 +10,38 @@ import { quote } from "./effect-app.ts"
 const scope = { service: "checkout", environment: "staging" }
 const reported = Promise.withResolvers()
 const spans = []
-const server = createServer(async (req, res) => {
+const server = createServer((req, res) => {
 	let body = ""
-	for await (const chunk of req) body += chunk
-	if (req.url.startsWith("/v2/")) {
-		assert.equal(req.headers.authorization, "Bearer probe-test")
-		if (req.method === "GET") {
-			return res.end(
-				JSON.stringify({
-					...scope,
-					snapshot: {
-						revision: 1,
-						target: "Pricing.quote",
-						span_name: "Pricing.quote",
-						parameter: "plan",
-						expires_at_ms: Effect.runSync(Clock.currentTimeMillis) + 30000,
-						max_events: 1,
-					},
-				}),
-			)
+	req.setEncoding("utf8")
+	req.on("data", (chunk) => {
+		body += chunk
+	})
+	req.on("end", () => {
+		if (req.url.startsWith("/v2/")) {
+			assert.equal(req.headers.authorization, "Bearer probe-test")
+			if (req.method === "GET") {
+				return res.end(
+					JSON.stringify({
+						...scope,
+						snapshot: {
+							revision: 1,
+							target: "Pricing.quote",
+							span_name: "Pricing.quote",
+							parameter: "plan",
+							expires_at_ms: Effect.runSync(Clock.currentTimeMillis) + 30000,
+							max_events: 1,
+						},
+					}),
+				)
+			}
+			assert.equal(req.url, "/v2/probe_reports")
+			reported.resolve(JSON.parse(body))
+		} else if (req.url === "/v1/traces") {
+			for (const resource of JSON.parse(body).resourceSpans)
+				for (const scope of resource.scopeSpans) spans.push(...scope.spans)
 		}
-		assert.equal(req.url, "/v2/probe_reports")
-		reported.resolve(JSON.parse(body))
-	} else if (req.url === "/v1/traces") {
-		for (const resource of JSON.parse(body).resourceSpans)
-			for (const scope of resource.scopeSpans) spans.push(...scope.spans)
-	}
-	res.end()
+		res.end()
+	})
 })
 server.listen(0, "127.0.0.1")
 await once(server, "listening")

@@ -165,8 +165,15 @@
 			"entry": ["src/Local.ts"]
 		},
 		"packages/probes": {
-			// The AI checkout harness forks the service by file URL with a preload.
-			"entry": ["bench/checkout/service.ts"]
+			// The private SDK publishes compiled entry points. The loader injects the Effect hook
+			// by URL, and the checkout and packed-consumer harnesses execute files by path.
+			"entry": [
+				"src/index.ts",
+				"src/effect.ts",
+				"src/effect-hook.ts",
+				"bench/checkout/service.ts",
+				"test/effect-export.mjs"
+			]
 		},
 		"packages/query-client": {
 			"entry": ["src/**/*.test-d.ts"]
