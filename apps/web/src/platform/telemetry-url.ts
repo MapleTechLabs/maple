@@ -36,25 +36,40 @@ const alreadyTemplate = (pathname: string): Option.Option<string> => {
 }
 
 // Every network row, replay meta event and span URL is sanitized, and a route scan takes ~10 ms,
-// so it runs once per path. Keyed by a hash, so the cache holds no path or query text; a collision
-// only gives another route's template, which carries no customer data either.
+// so it runs once per path. Keyed by a hash, so the cache holds no path text. A hash can collide,
+// so a cached template is used only when it fits the path's own segments.
 const MAX_CACHED_PATHS = 500
-const templates = new Map<number, string>()
+const templates = new Map<number, Option.Option<string>>()
 
-const appPathOf = (pathname: string, search: string): string => {
-	// Already a fallback (`/services/:path`): a route could read `:path` as a name, so it stays as is.
-	if (Arr.contains(Str.split("/")(pathname), REST_TEMPLATE)) return firstSegmentOnly(pathname)
-	const key = Hash.string(`${pathname}?${search}`)
-	const cached = templates.get(key)
-	if (cached !== undefined) return cached
-	const path = Option.getOrElse(
-		Option.orElse(pathTemplateOf(pathname, search), () => alreadyTemplate(pathname)),
-		() => firstSegmentOnly(pathname),
+/** `template` could be `pathname`'s: same literals in the same places, `:id` where an id stands. */
+const fits = (template: string, pathname: string): boolean => {
+	const templateSegments = Str.split("/")(template)
+	const pathSegments = Str.split("/")(pathname)
+	return (
+		templateSegments.length === pathSegments.length &&
+		Arr.every(Arr.zip(templateSegments, pathSegments), ([t, p]) => t === PARAM_TEMPLATE || t === p)
 	)
-	if (templates.size >= MAX_CACHED_PATHS) templates.clear()
-	templates.set(key, path)
-	return path
 }
+
+const templateOf = (pathname: string): Option.Option<string> => {
+	const key = Hash.string(pathname)
+	const cached = templates.get(key)
+	if (
+		cached !== undefined &&
+		Option.match(cached, { onNone: () => true, onSome: (template) => fits(template, pathname) })
+	)
+		return cached
+	const template = Option.orElse(pathTemplateOf(pathname), () => alreadyTemplate(pathname))
+	if (templates.size >= MAX_CACHED_PATHS) templates.clear()
+	templates.set(key, template)
+	return template
+}
+
+const appPathOf = (pathname: string): string =>
+	// Already a fallback (`/services/:path`): a route could read `:path` as a name, so it stays as is.
+	Arr.contains(Str.split("/")(pathname), REST_TEMPLATE)
+		? firstSegmentOnly(pathname)
+		: Option.getOrElse(templateOf(pathname), () => firstSegmentOnly(pathname))
 
 /**
  * A URL as Maple's own telemetry keeps it: origin and the route's path template, so sub-pages stay
@@ -68,8 +83,6 @@ export const makeSelfTelemetryUrlSanitizer =
 		if (!URL.canParse(url)) return "[url]"
 		const parsed = new URL(url)
 		const path =
-			parsed.origin === appOrigin
-				? appPathOf(parsed.pathname, parsed.search)
-				: firstSegmentOnly(parsed.pathname)
+			parsed.origin === appOrigin ? appPathOf(parsed.pathname) : firstSegmentOnly(parsed.pathname)
 		return `${parsed.origin}${path}`
 	}

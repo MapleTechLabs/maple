@@ -72,6 +72,16 @@ describe("sanitizeSelfTelemetryUrl", () => {
 		)
 	})
 
+	it("never takes another path's cached template when two paths share a cache key", () => {
+		// The two paths hash alike (Hash.string); the second must still read as its own route.
+		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/services/a176921")).toBe(
+			"https://app.maple.dev/services/:id",
+		)
+		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/dashboards/b10405")).toBe(
+			"https://app.maple.dev/dashboards/:id",
+		)
+	})
+
 	it("keeps only the first segment of another origin's path", () => {
 		expect(sanitizeSelfTelemetryUrl("https://api.maple.dev/services/demo-api?x=1")).toBe(
 			"https://api.maple.dev/services/:path",

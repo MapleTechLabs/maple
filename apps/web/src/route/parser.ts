@@ -275,17 +275,17 @@ const hasPathTemplate = (
 	error.pathTemplate !== undefined
 
 /**
- * `pathname` as its route's path template (`/services/:id`), or `None` when no route reads it. A route
- * whose path matched but whose required query fields are missing still gives its template, so a URL
- * this already sanitized (query dropped) reads the same again. No query value reaches the template.
+ * `pathname` as its route's path template (`/services/:id`), or `None` when no route reads it. The
+ * query is not read: a route whose path matches gives its template even when its required query
+ * fields are missing, so the template depends on the path alone.
  */
 export const pathTemplateOf =
 	({ parsers }: OneOf<unknown>) =>
-	(pathname: string, search?: string): Option.Option<string> => {
+	(pathname: string): Option.Option<string> => {
 		const segments = pathToSegments(pathname)
 		const templateOf = (parser: Parser<unknown>) =>
 			pipe(
-				parser.parse(segments, search),
+				parser.parse(segments),
 				Effect.flatMap(complete),
 				Effect.map(([, , template]) => template),
 				Effect.catchIf(hasPathTemplate, (error) => Effect.succeed(error.pathTemplate)),
