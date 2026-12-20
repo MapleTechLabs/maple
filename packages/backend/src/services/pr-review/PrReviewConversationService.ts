@@ -715,43 +715,76 @@ export class PrReviewConversationService extends Context.Service<
 		const stageEdit: PrReviewConversationServiceApi["stageEdit"] = Effect.fn(
 			"PrReviewConversationService.stageEdit",
 		)(function* (orgId, replyId, edit) {
-			const row = yield* getReply(orgId, replyId)
-			if (row.command !== "fix")
-				return "Not staged: edits are only made when someone asks with `@maple fix`. Answer in prose."
-			if (!ACTIVE.includes(row.status)) return "Not staged: this reply is already settled."
 			const refused = editablePath(edit.path)
-			if (refused !== undefined) return `Not staged: ${refused}.`
-			if (edit.newText.length > MAX_EDIT_CHARS || edit.oldText.length > MAX_EDIT_CHARS)
-				return "Not staged: the edit is too large. Make smaller, exact edits."
-			const staged = yield* dbExecute((db) =>
-				db.run(
-					PG.from(PrReviewEdits)
-						.select(() => ({ total: PG.count() }))
-						.where(($) => [$.replyId.eq(replyId)]),
-				),
-			)
-			const seq = staged[0]?.total ?? 0
-			if (seq >= MAX_EDITS) return `Not staged: at most ${MAX_EDITS} edits per fix.`
 			const nowMs = yield* Clock.currentTimeMillis
-			yield* dbExecute((db) =>
-				db.run(
-					PG.insertInto(PrReviewEdits).values({
-						id: randomUUID(),
-						orgId,
-						replyId,
-						seq,
-						path: Str.replace(/^\.\//, "")(Str.trim(edit.path)),
-						oldText: edit.oldText,
-						newText: edit.newText,
-						createdAt: nowMs,
+			// Lock the parent reply row while allocating the next sequence number so parallel
+			// `propose_edit` calls serialize cleanly and never collide on `(reply_id, seq)`.
+			const outcome = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const [row] = yield* db.run(
+							PG.from(PrReviewReplies)
+								.select("command", "status")
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(replyId)])
+								.limit(1)
+								.forUpdate(),
+						)
+						if (row === undefined) return { kind: "not_found" as const }
+						if (row.command !== "fix")
+							return {
+								kind: "refused" as const,
+								message:
+									"Not staged: edits are only made when someone asks with `@maple fix`. Answer in prose.",
+							}
+						if (!ACTIVE.includes(row.status))
+							return {
+								kind: "refused" as const,
+								message: "Not staged: this reply is already settled.",
+							}
+						if (refused !== undefined)
+							return { kind: "refused" as const, message: `Not staged: ${refused}.` }
+						if (edit.newText.length > MAX_EDIT_CHARS || edit.oldText.length > MAX_EDIT_CHARS)
+							return {
+								kind: "refused" as const,
+								message: "Not staged: the edit is too large. Make smaller, exact edits.",
+							}
+						const staged = yield* db.run(
+							PG.from(PrReviewEdits)
+								.select(($) => ({ total: PG.count(), maxSeq: PG.max($.seq) }))
+								.where(($) => [$.orgId.eq(orgId), $.replyId.eq(replyId)]),
+						)
+						const total = staged[0]?.total ?? 0
+						if (total >= MAX_EDITS)
+							return {
+								kind: "refused" as const,
+								message: `Not staged: at most ${MAX_EDITS} edits per fix.`,
+							}
+						const maxSeq = staged[0]?.maxSeq
+						const seq = maxSeq === null || maxSeq === undefined ? 0 : Num.increment(maxSeq)
+						yield* db.run(
+							PG.insertInto(PrReviewEdits).values({
+								id: randomUUID(),
+								orgId,
+								replyId,
+								seq,
+								path: Str.replace(/^\.\//, "")(Str.trim(edit.path)),
+								oldText: edit.oldText,
+								newText: edit.newText,
+								createdAt: nowMs,
+							}),
+						)
+						return { kind: "staged" as const, seq, total: Num.increment(total) }
 					}),
 				),
 			)
+			if (outcome.kind === "not_found")
+				return yield* new PrReviewReplyNotFoundError({ message: "No such reply", replyId })
+			if (outcome.kind === "refused") return outcome.message
 			yield* Effect.annotateCurrentSpan({
 				"maple.pr_reply.id": replyId,
-				"maple.pr_reply.edits": Num.increment(seq),
+				"maple.pr_reply.edits": outcome.total,
 			})
-			return `Staged edit ${Num.increment(seq)} to ${edit.path}. It is checked against the file and committed when you submit.`
+			return `Staged edit ${Num.increment(outcome.seq)} to ${edit.path}. It is checked against the file and committed when you submit.`
 		})
 
 		/** Commit a fix's staged edits; answers what to tell the person, success or not. */

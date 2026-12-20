@@ -65,6 +65,7 @@ import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
 import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
+import { issueFingerprintHashes } from "./issue-fingerprints"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
 
@@ -797,12 +798,25 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				),
 			)
 			if (verifyingIssues.length > 0) {
+				const ownedByIssue = yield* dbExecute((db) =>
+					issueFingerprintHashes(db, orgId, verifyingIssues),
+				)
 				const observationsByFingerprint = new Map(Arr.map(rows, (row) => [row.fingerprintHash, row]))
 				yield* Effect.forEach(
 					verifyingIssues,
 					(issue) => {
-						const observed = observationsByFingerprint.get(issue.fingerprintHash)
-						if (observed === undefined) return Effect.void
+						const hashes = ownedByIssue.get(issue.id) ?? [issue.fingerprintHash]
+						const matched = Arr.flatMap(hashes, (hash) => {
+							const observedRow = observationsByFingerprint.get(hash)
+							return observedRow === undefined ? [] : [observedRow]
+						})
+						if (!Arr.isReadonlyArrayNonEmpty(matched)) return Effect.void
+						const observed = {
+							firstSeenMs: Arr.reduce(matched, matched[0].firstSeenMs, (min, row) =>
+								Num.ReducerMin.combine(min, row.firstSeenMs),
+							),
+							serviceVersions: Arr.dedupe(Arr.flatMap(matched, (row) => row.serviceVersions)),
+						}
 						return fixVerification
 							.refuteOnPostMergeOccurrence(orgId, issue.id, observed, nowMs)
 							.pipe(
@@ -953,105 +967,119 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.limit(500),
 				),
 			)
-			if (toDelete.length > 0) {
-				const ids = Arr.map(toDelete, (r) => r.id)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIncidents).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueStates).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueEvents).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				// Rows that only mean something next to their issue. No FK cascades exist,
-				// so each is deleted here. Investigations are left: each keys a chat session
-				// whose storage only the AI worker can release.
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueVerifications).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssuePullRequests).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) => deleteIssueEscalations(db, orgId, ids))
-				// The issues merged into a purged one get back what they brought, as an unmerge
-				// hands it back: their own hash is their primary again, the rest their aliases.
-				const freed = yield* dbExecute((db) =>
-					db.run(
-						PG.from(ErrorIssues)
-							.select("id", "fingerprintHash")
-							.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
-					),
-				)
-				yield* Effect.forEach(
-					freed,
-					(issue) =>
-						dbExecute((db) =>
-							Effect.andThen(
-								db.run(
+			const deletedCounts = yield* Effect.forEach(
+				Arr.chunksOf(
+					Arr.map(toDelete, (r) => r.id),
+					100,
+				),
+				(chunk) =>
+					dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								const locked = yield* db.run(
+									PG.from(ErrorIssues)
+										.select("id")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.in_(...chunk),
+											$.archivedAt.isNotNull(),
+											$.archivedAt.lt(archivedCutoff),
+											$.lastSeenAt.lt(archivedCutoff),
+										])
+										.orderBy(["id", "asc"])
+										.forUpdate({ skipLocked: true }),
+								)
+								if (locked.length === 0) return 0
+								const ids = Arr.map(locked, (r) => r.id)
+								yield* db.run(
+									PG.deleteFrom(ErrorIncidents).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* db.run(
+									PG.deleteFrom(ErrorIssueStates).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* db.run(
+									PG.deleteFrom(ErrorIssueEvents).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								// Rows that only mean something next to their issue. No FK cascades exist,
+								// so each is deleted here. Investigations are left: each keys a chat session
+								// whose storage only the AI worker can release.
+								yield* db.run(
+									PG.deleteFrom(ErrorIssueVerifications).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* db.run(
+									PG.deleteFrom(ErrorIssuePullRequests).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* deleteIssueEscalations(db, orgId, ids)
+								// The issues merged into a purged one get back what they brought, as an unmerge
+								// hands it back: their own hash is their primary again, the rest their aliases.
+								const freed = yield* db.run(
+									PG.from(ErrorIssues)
+										.select("id", "fingerprintHash")
+										.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
+								)
+								yield* Effect.forEach(
+									freed,
+									(issue) =>
+										Effect.andThen(
+											db.run(
+												PG.deleteFrom(ErrorIssueFingerprints).where(($) => [
+													$.orgId.eq(orgId),
+													$.originIssueId.eq(issue.id),
+													$.fingerprintHash.eq(issue.fingerprintHash),
+												]),
+											),
+											db.run(
+												PG.update(ErrorIssueFingerprints)
+													.set({ issueId: issue.id, originIssueId: null })
+													.where(($) => [
+														$.orgId.eq(orgId),
+														$.originIssueId.eq(issue.id),
+													]),
+											),
+										),
+									{ discard: true },
+								)
+								// Whatever the purged issues still own stops landing anywhere.
+								yield* db.run(
 									PG.deleteFrom(ErrorIssueFingerprints).where(($) => [
 										$.orgId.eq(orgId),
-										$.originIssueId.eq(issue.id),
-										$.fingerprintHash.eq(issue.fingerprintHash),
+										$.issueId.in_(...ids),
 									]),
-								),
-								db.run(
-									PG.update(ErrorIssueFingerprints)
-										.set({ issueId: issue.id, originIssueId: null })
-										.where(($) => [$.orgId.eq(orgId), $.originIssueId.eq(issue.id)]),
-								),
-							),
+								)
+								yield* db.run(
+									PG.update(ErrorIssues)
+										.set({ mergedIntoIssueId: null, updatedAt: nowMs })
+										.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
+								)
+								const deleted = yield* db.run(
+									PG.deleteFrom(ErrorIssues)
+										.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)])
+										.returning("id"),
+								)
+								return deleted.length
+							}),
 						),
-					{ discard: true },
-				)
-				// Whatever the purged issues still own stops landing anywhere.
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueFingerprints).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
 					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.update(ErrorIssues)
-							.set({ mergedIntoIssueId: null, updatedAt: nowMs })
-							.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(PG.deleteFrom(ErrorIssues).where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)])),
-				)
-			}
+			)
+			const issuesDeleted = Arr.reduce(deletedCounts, 0, (acc, count) => Num.sum(acc, count))
 			return {
 				issuesArchived: Num.sum(archivedRows.length, staleFingerprintRows.length),
-				issuesDeleted: toDelete.length,
+				issuesDeleted,
 			}
 		})
 		const { issuesArchived, issuesDeleted } = runRetention

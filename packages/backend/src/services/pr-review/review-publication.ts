@@ -525,7 +525,10 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			"",
 			"The review ended before it read these diffs, so nothing above vouches for them.",
 			"",
-			...Arr.map(unreviewed.slice(0, LISTED_UNREVIEWED), (path) => `- \`${path}\``),
+			...Arr.map(
+				unreviewed.slice(0, LISTED_UNREVIEWED),
+				(path) => `- \`${Str.replace(/`/g, "'")(inline(Str.replace(/`/g, "'")(path)))}\``,
+			),
 			...(unreviewed.length > LISTED_UNREVIEWED
 				? [`- and ${Num.subtract(unreviewed.length, LISTED_UNREVIEWED)} more`]
 				: []),

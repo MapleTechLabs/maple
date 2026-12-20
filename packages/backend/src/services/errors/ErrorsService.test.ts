@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations, ErrorIssueEvents, IssueEscalations } from "@maple/db/tables"
+import { AlertDestinations, ErrorIssueEvents, ErrorIssues, IssueEscalations } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
@@ -283,6 +283,63 @@ describe("ErrorsService.claimIssue audit events", () => {
 			}).pipe(Effect.provide(makeErrorsLayer())),
 		)
 	}
+
+	it.effect(
+		"rejects invalid transitions to in_progress and wontfix claims before writing a lease or claim event",
+		() =>
+			Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const actorService = yield* ErrorActorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				const actor = yield* actorService.ensureUserActor(ORG, USER)
+
+				for (const state of ["cancelled", "wontfix"] as const) {
+					const issueId = asIssueId(randomUUID())
+					yield* seedIssue(issueId, { workflowState: state })
+
+					const transitionFailure = yield* Effect.flip(
+						errors.transitionIssue(ORG, actor.id, issueId, "in_progress"),
+					)
+					assert.strictEqual(transitionFailure._tag, "@maple/http/errors/ErrorIssueTransitionError")
+
+					const [afterTransition] = yield* database.execute((db) =>
+						db.run(
+							PG.from(ErrorIssues)
+								.select("workflowState", "leaseHolderActorId", "leaseExpiresAt")
+								.where(($) => [$.orgId.eq(ORG), $.id.eq(issueId)]),
+						),
+					)
+					assert.strictEqual(afterTransition?.workflowState, state)
+					assert.isNull(afterTransition?.leaseHolderActorId)
+					assert.isNull(afterTransition?.leaseExpiresAt)
+
+					const events = yield* loadEventsForIssue(issueId)
+					assert.lengthOf(
+						Arr.filter(events, (event) => event.type === "claim"),
+						0,
+					)
+				}
+
+				const wontfixId = asIssueId(randomUUID())
+				yield* seedIssue(wontfixId, { workflowState: "wontfix" })
+				const claimFailure = yield* Effect.flip(errors.claimIssue(ORG, actor.id, wontfixId))
+				assert.strictEqual(claimFailure._tag, "@maple/http/errors/ErrorIssueTransitionError")
+				const [afterClaim] = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssues)
+							.select("leaseHolderActorId", "leaseExpiresAt")
+							.where(($) => [$.orgId.eq(ORG), $.id.eq(wontfixId)]),
+					),
+				)
+				assert.isNull(afterClaim?.leaseHolderActorId)
+				assert.isNull(afterClaim?.leaseExpiresAt)
+				assert.lengthOf(
+					Arr.filter(yield* loadEventsForIssue(wontfixId), (event) => event.type === "claim"),
+					0,
+				)
+			}).pipe(Effect.provide(makeErrorsLayer())),
+	)
 })
 
 it.effect("ErrorsService.proposeFix claims the issue", () =>

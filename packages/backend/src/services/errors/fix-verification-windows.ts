@@ -423,10 +423,8 @@ export const makeFixVerificationWindows = (
 	)(function* (row, investigationId, nowMs) {
 		// CAS on the state the tick selected the row in: the error tick can refute
 		// this row while the agent is being enqueued, and resurrecting a terminal
-		// `not_fixed` back to `running` would overwrite that decisive verdict. The
-		// orphaned agent run is the cheaper casualty — with no investigationId
-		// linked, `settledRuns` never picks it up.
-		yield* dbExecute((db) =>
+		// `not_fixed` back to `running` would overwrite that decisive verdict.
+		const updated = yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssueVerifications)
 					.set({
@@ -434,9 +432,19 @@ export const makeFixVerificationWindows = (
 						investigationId,
 						updatedAt: nowMs,
 					})
-					.where(($) => [$.id.eq(row.id), $.status.eq(row.status), $.attempt.eq(row.attempt)]),
+					.where(($) => [
+						$.orgId.eq(row.orgId),
+						$.id.eq(row.id),
+						$.status.eq(row.status),
+						$.attempt.eq(row.attempt),
+						row.status === "running" && row.investigationId === null
+							? $.investigationId.isNull()
+							: undefined,
+					])
+					.returning("id"),
 			),
 		)
+		return updated.length > 0
 	})
 
 	const abandonVerification: IssueFixVerificationServiceApi["abandonVerification"] = Effect.fn(

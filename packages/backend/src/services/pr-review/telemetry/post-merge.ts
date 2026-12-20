@@ -185,9 +185,12 @@ export const renderPostMergeComment = (
 	repository: { readonly isPrivate: boolean; readonly htmlUrl?: string | undefined },
 ): string => {
 	const inline = (value: string) => sanitizePrInline(value, { repositoryUrl: repository.htmlUrl })
+	const code = (value: string) => `\`${Str.replace(/`/g, "'")(inline(Str.replace(/`/g, "'")(value)))}\``
 	const { deploy } = postMerge
 	const withText = repository.isPrivate
 	const when = Str.replace("T", " ")(Str.slice(0, 16)(DateTime.formatIso(deploy.firstSeen)))
+	const service = code(deploy.service)
+	const environment = deploy.environment ? inline(deploy.environment) : ""
 	const lines = [
 		postMergeMarker(reviewId),
 		"## Maple: after this shipped",
@@ -196,13 +199,13 @@ export const renderPostMergeComment = (
 			? "✅ **Shipped clean.** Nothing this change touches got worse in the hour after it deployed."
 			: "⚠️ **Something changed after this shipped.** Details below.",
 		"",
-		`Deployed${withText ? ` to \`${deploy.service}\`${deploy.environment ? ` (${deploy.environment})` : ""}` : ""} at ${when} UTC as \`${Str.slice(0, 7)(deploy.commitSha)}\`${deploy.exact ? "" : ", the first version after the merge (the merge commit itself never reported)"}. Compared the ${postMerge.windowMinutes} minutes before and after.`,
+		`Deployed${withText ? ` to ${service}${environment ? ` (${environment})` : ""}` : ""} at ${when} UTC as ${code(Str.slice(0, 7)(deploy.commitSha))}${deploy.exact ? "" : ", the first version after the merge (the merge commit itself never reported)"}. Compared the ${postMerge.windowMinutes} minutes before and after.`,
 		"",
 	]
 	if (postMerge.missing.length > 0) {
 		lines.push(
 			"**Stopped arriving** (alerts read these):",
-			...Arr.map(postMerge.missing, (name) => `- \`${name}\``),
+			...Arr.map(postMerge.missing, (name) => `- ${code(name)}`),
 			"",
 		)
 	}
@@ -257,7 +260,7 @@ export const renderPostMergeComment = (
 			...Arr.map(
 				postMerge.operations,
 				(operation) =>
-					`| ${operation.regressed ? "⚠️ " : ""}\`${Str.replace(/`/g, "'")(escapeCell(operation.spanName))}\` | ${formatCount(operation.before.perHour)} → ${formatCount(operation.after.perHour)} | ${pct(operation.before.errorRate)} → ${pct(operation.after.errorRate)} | ${operation.before.p95Ms} → ${operation.after.p95Ms} ms |`,
+					`| ${operation.regressed ? "⚠️ " : ""}${escapeCell(code(operation.spanName))} | ${formatCount(operation.before.perHour)} → ${formatCount(operation.after.perHour)} | ${pct(operation.before.errorRate)} → ${pct(operation.after.errorRate)} | ${operation.before.p95Ms} → ${operation.after.p95Ms} ms |`,
 			),
 			"",
 		)

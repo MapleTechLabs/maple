@@ -9,11 +9,17 @@ import {
 import { ErrorIssueId, InvestigationId } from "@maple/primitives"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssuePullRequests, ErrorIssues, ErrorIssueVerifications, Investigations } from "@maple/db/tables"
+import {
+	ErrorIssuePullRequests,
+	ErrorIssues,
+	ErrorIssueVerifications,
+	Investigations,
+} from "@maple/db/tables"
 import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
+import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -116,7 +122,12 @@ const failingWarehouse: WarehouseQueryServiceApi = makeWarehouseServiceStub({
 	},
 })
 
-const makeTickLayer = (warehouse: WarehouseQueryServiceApi = failingWarehouse) => {
+const makeTickLayer = (
+	warehouse: WarehouseQueryServiceApi = failingWarehouse,
+	options?: {
+		readonly begunSessions?: Array<string>
+	},
+) => {
 	const databaseLive = createTestDb(createdDbs).layer
 	const actorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const workflowLive = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
@@ -135,14 +146,29 @@ const makeTickLayer = (warehouse: WarehouseQueryServiceApi = failingWarehouse) =
 			),
 		),
 	)
+	const chatSessionsLayer =
+		options?.begunSessions === undefined
+			? Layer.empty
+			: fakeChatSessionsLayer((sessionId) => ({
+					beginTurn: async (input) => {
+						options.begunSessions!.push(sessionId)
+						return {
+							cursor: 1,
+							messageId: input.messageId,
+							turnMessageId: `turn_${input.messageId}`,
+						}
+					},
+				}))
+	const starterLayer = InvestigationStarter.layer.pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, chatSessionsLayer)),
+	)
 	const tickLive = Layer.effect(FixVerificationTickService, FixVerificationTickService.make).pipe(
 		Layer.provide(
 			Layer.mergeAll(
 				databaseLive,
 				verificationLive,
 				Layer.succeed(WarehouseQueryService, warehouse),
-				// No row here reaches an investigation; without `ChatSessions` a start would record `no_binding`.
-				InvestigationStarter.layer.pipe(Layer.provide(databaseLive)),
+				starterLayer,
 			),
 		),
 	)
@@ -241,6 +267,55 @@ describe("FixVerificationTickService.runTick", () => {
 			// The other org's own row is untouched by it: its occurrences could not be read, so it waits.
 			assert.strictEqual((yield* verificationOf(otherIssueId))?.status, "waiting")
 		}).pipe(Effect.provide(makeTickLayer())),
+	)
+
+	it.effect("re-checks post-merge occurrences before settling a running verification in runTick", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const tick = yield* FixVerificationTickService
+			const { issueId } = yield* seedRunningVerification({ investigationStatus: "inconclusive" })
+
+			const result = yield* tick.runTick
+			assert.strictEqual(result.verdictsApplied, 1)
+			assert.strictEqual((yield* verificationOf(issueId))?.status, "not_fixed")
+		}).pipe(Effect.provide(makeTickLayer(warehouseReturning([{ serviceVersion: "v2", count: 4 }])))),
+	)
+
+	it.effect(
+		"claims a waiting verification before enqueuing so concurrent ticks start at most one investigation",
+		() => {
+			const begunSessions: Array<string> = []
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(NOW)
+				const tick = yield* FixVerificationTickService
+				const database = yield* Database
+				const issueId = yield* seedOverdueVerification
+				const [row] = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssueVerifications)
+							.select("id")
+							.where(($) => [$.orgId.eq(ORG), $.issueId.eq(issueId)])
+							.limit(1),
+					),
+				)
+				assert.isDefined(row)
+
+				yield* Effect.all([tick.runTick, tick.verifyOne(ORG, row.id), tick.runTick], {
+					concurrency: 3,
+				})
+
+				const investigations = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("id")
+							.where(($) => [$.orgId.eq(ORG), $.issueId.eq(issueId)]),
+					),
+				)
+				assert.lengthOf(investigations, 1)
+				assert.lengthOf(begunSessions, 1)
+				assert.strictEqual((yield* verificationOf(issueId))?.status, "running")
+			}).pipe(Effect.provide(makeTickLayer(warehouseReturning([]), { begunSessions })))
+		},
 	)
 })
 
@@ -342,9 +417,7 @@ describe("FixVerificationTickService.verifyOne", () => {
 			const next = yield* tick.verifyOne(ORG, verificationId)
 			assert.deepStrictEqual(next, { nextAtMs: null })
 			assert.strictEqual((yield* verificationOf(issueId))?.status, "not_fixed")
-		}).pipe(
-			Effect.provide(makeTickLayer(warehouseReturning([{ serviceVersion: "v2", count: 3 }]))),
-		),
+		}).pipe(Effect.provide(makeTickLayer(warehouseReturning([{ serviceVersion: "v2", count: 3 }])))),
 	)
 
 	it.effect("holds a running verification inconclusive when unattributed occurrences arrived", () =>
@@ -356,20 +429,20 @@ describe("FixVerificationTickService.verifyOne", () => {
 			const next = yield* tick.verifyOne(ORG, verificationId)
 			assert.strictEqual((yield* verificationOf(issueId))?.status, "waiting")
 			assert.isNotNull(next.nextAtMs)
-		}).pipe(
-			Effect.provide(makeTickLayer(warehouseReturning([{ serviceVersion: "", count: 5 }]))),
-		),
+		}).pipe(Effect.provide(makeTickLayer(warehouseReturning([{ serviceVersion: "", count: 5 }])))),
 	)
 
-	it.effect("holds a running verification inconclusive when baseline rate is zero and no stale clients exist", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(NOW)
-			const tick = yield* FixVerificationTickService
-			const { issueId, verificationId } = yield* seedRunningVerification({ baselineRatePerHour: 0 })
+	it.effect(
+		"holds a running verification inconclusive when baseline rate is zero and no stale clients exist",
+		() =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(NOW)
+				const tick = yield* FixVerificationTickService
+				const { issueId, verificationId } = yield* seedRunningVerification({ baselineRatePerHour: 0 })
 
-			const next = yield* tick.verifyOne(ORG, verificationId)
-			assert.strictEqual((yield* verificationOf(issueId))?.status, "waiting")
-			assert.isNotNull(next.nextAtMs)
-		}).pipe(Effect.provide(makeTickLayer(warehouseReturning([])))),
+				const next = yield* tick.verifyOne(ORG, verificationId)
+				assert.strictEqual((yield* verificationOf(issueId))?.status, "waiting")
+				assert.isNotNull(next.nextAtMs)
+			}).pipe(Effect.provide(makeTickLayer(warehouseReturning([])))),
 	)
 })

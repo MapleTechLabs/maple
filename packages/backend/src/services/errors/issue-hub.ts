@@ -3,7 +3,7 @@ import type { AlertSeverity, OrgId } from "@maple/domain/http"
 import { ActorId, type AlertIncidentId, type AlertRuleId, ErrorIssueId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, ErrorIssues, type ErrorIssueRow } from "@maple/db/tables"
-import { Clock, Effect, Option, Schema } from "effect"
+import { Cause, Clock, Effect, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import type { MaybeEnqueueTriageInput } from "./ai-triage-enqueue"
 import { issueSeverityFromAlert } from "./severity-map"
@@ -304,17 +304,19 @@ export const upsertAlertIssue: (
 	},
 	(effect, input) =>
 		Effect.catchCause(effect, (cause) =>
-			Effect.gen(function* () {
-				yield* Effect.logError("Alert issue upsert failed").pipe(
-					Effect.annotateLogs({
-						orgId: input.orgId,
-						ruleId: input.ruleId,
-						incidentId: input.incidentId,
-						error: summarizeCause(cause),
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.gen(function* () {
+						yield* Effect.logError("Alert issue upsert failed").pipe(
+							Effect.annotateLogs({
+								orgId: input.orgId,
+								ruleId: input.ruleId,
+								incidentId: input.incidentId,
+								error: summarizeCause(cause),
+							}),
+						)
+						return { issueId: null, action: "error" as const, triage: null }
 					}),
-				)
-				return { issueId: null, action: "error" as const, triage: null }
-			}),
 		),
 )
 
@@ -337,13 +339,15 @@ export const escalateAlertIssue = Effect.fn("IssueHub.escalateAlertIssue")(
 	},
 	(effect, input) =>
 		Effect.catchCause(effect, (cause) =>
-			Effect.logError("Alert issue escalation failed").pipe(
-				Effect.annotateLogs({
-					orgId: input.orgId,
-					ruleId: input.ruleId,
-					error: summarizeCause(cause),
-				}),
-			),
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.logError("Alert issue escalation failed").pipe(
+						Effect.annotateLogs({
+							orgId: input.orgId,
+							ruleId: input.ruleId,
+							error: summarizeCause(cause),
+						}),
+					),
 		),
 )
 

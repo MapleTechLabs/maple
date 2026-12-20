@@ -35,11 +35,13 @@ import {
 	type VcsRepo,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewMergeSteps, PrReviews, type PrReviewRow } from "@maple/db/tables"
 import {
 	Number as Num,
 	Array as Arr,
+	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -300,61 +302,83 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				Effect.gen(function* () {
 					const config = yield* repositories.getEffectivePrReviewConfig(orgId, repositoryId)
 					if (config.postMergeCheck === false) return
-					const latest = yield* database.execute((db) =>
-						db.run(
-							PG.from(PrReviews)
-								.select("id", "postMergeStatus", "commentAttempt")
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.repositoryId.eq(repositoryId),
-									$.number.eq(merge.number),
-									$.status.eq("completed"),
-									$.telemetryJson.isNotNull(),
-								])
-								.orderBy(($) => [[$.finishedAt, "desc"]])
-								.limit(1),
-						),
-					)
-					const row = latest[0]
-					if (row === undefined || row.postMergeStatus !== null) return
 					const dueAt = Num.sum(merge.mergedAtMs, Duration.toMillis(POST_MERGE_FIRST_LOOK))
+					// Serialize per PR so concurrent merge webhooks and late review submissions
+					// never schedule two post-merge evaluations (or post duplicate comments).
 					const scheduled = yield* database.execute((db) =>
-						db.run(
-							PG.update(PrReviews)
-								.set({
-									mergeCommitSha: merge.mergeCommitSha,
-									postMergeStatus: "waiting",
-									postMergeAfter: dueAt,
-									updatedAt: nowMs,
-								})
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(row.id),
-									$.commentAttempt.eq(row.commentAttempt),
-									$.postMergeStatus.isNull(),
-								])
-								.returning("id"),
+						db.transaction(
+							Effect.gen(function* () {
+								yield* db.execute(
+									Orm.sql`select pg_advisory_xact_lock(hashtext(${`${orgId}:${repositoryId}:${merge.number}`}), hashtext('pr_review_post_merge'))`,
+								)
+								const alreadyScheduled = yield* db.run(
+									PG.from(PrReviews)
+										.select("id")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.repositoryId.eq(repositoryId),
+											$.number.eq(merge.number),
+											$.postMergeStatus.isNotNull(),
+										])
+										.limit(1),
+								)
+								if (alreadyScheduled.length > 0) return undefined
+								const latest = yield* db.run(
+									PG.from(PrReviews)
+										.select("id", "commentAttempt")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.repositoryId.eq(repositoryId),
+											$.number.eq(merge.number),
+											$.status.eq("completed"),
+											$.telemetryJson.isNotNull(),
+										])
+										.orderBy(($) => [[$.finishedAt, "desc"]])
+										.limit(1),
+								)
+								const row = latest[0]
+								if (row === undefined) return undefined
+								const updated = yield* db.run(
+									PG.update(PrReviews)
+										.set({
+											mergeCommitSha: merge.mergeCommitSha,
+											postMergeStatus: "waiting",
+											postMergeAfter: dueAt,
+											updatedAt: nowMs,
+										})
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(row.id),
+											$.commentAttempt.eq(row.commentAttempt),
+											$.postMergeStatus.isNull(),
+										])
+										.returning("id"),
+								)
+								return updated.length === 0 ? undefined : row
+							}),
 						),
 					)
-					if (scheduled.length === 0) return
+					if (scheduled === undefined) return
 					const pollersWake = yield* Effect.serviceOption(PollersClusterWake)
 					if (Option.isSome(pollersWake)) {
 						yield* pollersWake.value
 							.trigger({
 								_tag: "PostMergeReview",
 								orgId,
-								reviewId: row.id,
-								commentAttempt: row.commentAttempt,
+								reviewId: scheduled.id,
+								commentAttempt: scheduled.commentAttempt,
 								dueAt,
 							})
 							.pipe(Effect.timeout("5 seconds"))
 					}
-					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", row.id)
+					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", scheduled.id)
 				}).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logWarning("[PrReview] could not schedule the post-merge look").pipe(
-							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not schedule the post-merge look").pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+								),
 					),
 				)
 
@@ -418,7 +442,9 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 									? [{ name: item.name, path: item.path, line: item.line }]
 									: [],
 							),
-							Effect.catchCause(() => Effect.succeed([])),
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed([]),
+							),
 						),
 					{ concurrency: 4 },
 				)
@@ -831,9 +857,15 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					})
 				}).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logWarning("[PrReview] could not record ticked before-merge steps").pipe(
-							Effect.annotateLogs({ orgId, number: job.number, cause: summarizeCause(cause) }),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not record ticked before-merge steps").pipe(
+									Effect.annotateLogs({
+										orgId,
+										number: job.number,
+										cause: summarizeCause(cause),
+									}),
+								),
 					),
 					Effect.withSpan("PrReviewService.onMergeStepsTicked"),
 				)
@@ -897,9 +929,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 				}).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logWarning("[PrReview] could not post the open before-merge steps").pipe(
-							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not post the open before-merge steps").pipe(
+									Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
+								),
 					),
 				)
 

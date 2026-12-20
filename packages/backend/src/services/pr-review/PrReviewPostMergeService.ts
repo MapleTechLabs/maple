@@ -18,6 +18,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews, type PrReviewRow } from "@maple/db/tables"
 import {
 	Number as Num,
+	Cause,
 	Context,
 	DateTime,
 	Duration,
@@ -337,9 +338,15 @@ export class PrReviewPostMergeService extends Context.Service<
 				)
 			}).pipe(
 				Effect.catchCause((cause) =>
-					Effect.logWarning("[PrReviewPostMerge] could not post the follow-up").pipe(
-						Effect.annotateLogs({ orgId, reviewId: row.id, cause: summarizeCause(cause) }),
-					),
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("[PrReviewPostMerge] could not post the follow-up").pipe(
+								Effect.annotateLogs({
+									orgId,
+									reviewId: row.id,
+									cause: summarizeCause(cause),
+								}),
+							),
 				),
 			)
 
@@ -367,6 +374,7 @@ export class PrReviewPostMergeService extends Context.Service<
 						Effect.succeed("skipped" as const),
 					),
 					Effect.catchCause((cause) => {
+						if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
 						const mergedAt = row.mergedAt === null ? now : DateTime.makeUnsafe(row.mergedAt)
 						const giveUp = elapsed(mergedAt, now, POST_MERGE_GIVE_UP)
 						return Effect.logWarning(
@@ -482,10 +490,12 @@ export class PrReviewPostMergeService extends Context.Service<
 		}).pipe(
 			Effect.withSpan("PrReviewPostMergeService.runTick"),
 			Effect.catchCause((cause) =>
-				Effect.logWarning("[PrReviewPostMerge] tick failed").pipe(
-					Effect.annotateLogs({ cause: summarizeCause(cause) }),
-					Effect.as({ examined: 0, reported: 0, waiting: 0, gaveUp: 0, failedRows: 1 }),
-				),
+				Cause.hasInterruptsOnly(cause)
+					? Effect.interrupt
+					: Effect.logWarning("[PrReviewPostMerge] tick failed").pipe(
+							Effect.annotateLogs({ cause: summarizeCause(cause) }),
+							Effect.as({ examined: 0, reported: 0, waiting: 0, gaveUp: 0, failedRows: 1 }),
+						),
 			),
 		)
 

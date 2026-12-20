@@ -8,12 +8,16 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	ErrorFingerprintCandidates,
 	ErrorIssueFingerprints,
+	ErrorIssuePullRequests,
+	ErrorIssueVerifications,
 	ErrorNotificationDeliveries,
 	ErrorIssues,
 	ErrorIssueStates,
 	ErrorNotificationPolicies,
 	ErrorTickStates,
 } from "@maple/db/tables"
+import { ErrorIssuePullRequestId, ErrorIssueVerificationId } from "@maple/domain/http"
+import { Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorsService } from "./ErrorsService"
@@ -1400,4 +1404,197 @@ describe("ErrorsService.runTick", () => {
 			assert.isNull(issue.archivedAt)
 		}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
 	})
+
+	it.effect(
+		"refutes a verifying issue immediately when a post-merge occurrence arrives on an aliased fingerprint",
+		() => {
+			const aliasHash = "9999999999999999999"
+			const mergedAt = TICK_MS - 30 * 60_000
+			const rows = [
+				scanRow({
+					fingerprintHash: aliasHash,
+					serviceVersions: ["2.0.0"],
+					firstSeen: formatWarehouseDateTime(TICK_MS - 60_000),
+					lastSeen: formatWarehouseDateTime(TICK_MS - 30_000),
+				}),
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				const issueId = asIssueId(randomUUID())
+				yield* seedIssue(issueId, {
+					fingerprintHash: SCAN_FINGERPRINT,
+					workflowState: "verifying",
+					seenVersionsJson: ["1.0.0"],
+				})
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueFingerprints).values({
+							orgId: ORG,
+							fingerprintHash: aliasHash,
+							issueId,
+							source: "merge",
+							originIssueId: null,
+							createdAt: mergedAt - 60_000,
+						}),
+					),
+				)
+				const prId = Schema.decodeSync(ErrorIssuePullRequestId)(randomUUID())
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssuePullRequests).values({
+							id: prId,
+							orgId: ORG,
+							issueId,
+							provider: "github",
+							repoFullName: "MapleTechLabs/maple",
+							number: 777,
+							url: "https://github.com/MapleTechLabs/maple/pull/777",
+							state: "merged",
+							mergedAt,
+							mergeCommitSha: "abc123",
+							linkSource: "agent",
+							createdAt: mergedAt - 60_000,
+							updatedAt: mergedAt,
+						}),
+					),
+				)
+				const verificationId = Schema.decodeSync(ErrorIssueVerificationId)(randomUUID())
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueVerifications).values({
+							id: verificationId,
+							orgId: ORG,
+							issueId,
+							pullRequestId: prId,
+							status: "waiting",
+							mergedAt,
+							verifyAfter: TICK_MS + 60 * 60_000,
+							baselineVersionsJson: ["1.0.0"],
+							baselineOccurrenceCount: 10,
+							baselineRatePerHour: 2,
+							attempt: 0,
+							createdAt: mergedAt,
+							updatedAt: mergedAt,
+						}),
+					),
+				)
+
+				yield* errors.runTick
+
+				const [verification] = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssueVerifications)
+							.select("status", "verdict")
+							.where(($) => [$.orgId.eq(ORG), $.id.eq(verificationId)]),
+					),
+				)
+				assert.strictEqual(verification?.status, "not_fixed")
+				assert.strictEqual(verification?.verdict, "not_fixed")
+				assert.strictEqual((yield* loadIssueById(issueId)).workflowState, "in_progress")
+			}).pipe(
+				Effect.provide(
+					makeErrorsLayer(
+						() => rows,
+						undefined,
+						undefined,
+						undefined,
+						undefined,
+						undefined,
+						() => ({
+							number: 777,
+							title: "Fix",
+							url: "https://github.com/MapleTechLabs/maple/pull/777",
+							authorLogin: "octocat",
+							state: "merged",
+							headRef: "fix",
+							baseRef: "main",
+							isDraft: false,
+							updatedAtMs: mergedAt,
+							mergedAtMs: mergedAt,
+							mergeCommitSha: "abc123",
+						}),
+					),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"retention purge deletes eligible archived issues atomically with child tables and keeps restored ones",
+		() => {
+			const restoredHash = "8888888888888888888"
+			// An occurrence for `restoredHash` arrives in the same tick that retention runs:
+			// the tick reopens it (clearing `archivedAt` and bumping `lastSeenAt`) before purge.
+			const rows = [
+				scanRow({
+					fingerprintHash: restoredHash,
+					serviceVersions: ["2.0.0"],
+					firstSeen: formatWarehouseDateTime(RETENTION_TICK_MS - 30_000),
+					lastSeen: formatWarehouseDateTime(RETENTION_TICK_MS - 10_000),
+				}),
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(RETENTION_TICK_MS)
+				const longAgo = RETENTION_TICK_MS - 120 * DAY_MS
+				const purgedId = asIssueId(randomUUID())
+				const restoredId = asIssueId(randomUUID())
+
+				yield* seedIssue(purgedId, {
+					fingerprintHash: "7777777777777777777",
+					workflowState: "done",
+					resolvedAt: longAgo,
+					archivedAt: RETENTION_TICK_MS - 91 * DAY_MS,
+					lastSeenAt: longAgo,
+				})
+				yield* seedIssue(restoredId, {
+					fingerprintHash: restoredHash,
+					workflowState: "done",
+					resolvedAt: longAgo,
+					resolvedVersionsJson: ["1.0.0"],
+					archivedAt: RETENTION_TICK_MS - 91 * DAY_MS,
+					lastSeenAt: longAgo,
+				})
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueStates).values([
+							{ orgId: ORG, issueId: purgedId, openIncidentId: null, updatedAt: longAgo },
+							{ orgId: ORG, issueId: restoredId, openIncidentId: null, updatedAt: longAgo },
+						]),
+					),
+				)
+
+				const result = yield* errors.runTick
+				assert.isTrue(result.retentionRan)
+				assert.strictEqual(result.issuesDeleted, 1)
+
+				const remainingIssues = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssues)
+							.select("id", "archivedAt", "workflowState")
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				)
+				assert.lengthOf(remainingIssues, 1)
+				assert.strictEqual(remainingIssues[0]?.id, restoredId)
+				assert.isNull(remainingIssues[0]?.archivedAt)
+				assert.strictEqual(remainingIssues[0]?.workflowState, "regressed")
+
+				const remainingStates = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssueStates)
+							.select("issueId")
+							.where(($) => [$.orgId.eq(ORG)]),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(remainingStates, (s) => s.issueId),
+					[restoredId],
+				)
+			}).pipe(Effect.provide(makeErrorsLayer(() => rows)))
+		},
+	)
 })

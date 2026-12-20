@@ -135,7 +135,7 @@ export interface IssueFixVerificationServiceApi {
 		row: ErrorIssueVerificationRow,
 		investigationId: InvestigationId | null,
 		nowMs: number,
-	) => Effect.Effect<void, ErrorPersistenceError>
+	) => Effect.Effect<boolean, ErrorPersistenceError>
 	/**
 	 * Settle a live row whose issue or pull request link no longer exists. There is
 	 * nothing left to judge, and left `waiting` it would be re-examined every tick.

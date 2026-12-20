@@ -30,7 +30,18 @@ import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event
 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Investigations, type InvestigationRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Cause,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { setAnomalyTriageStatus } from "@maple/backend/services/alerts/anomaly/triage-status"
 import {
 	recordDiagnosisReady,
@@ -833,9 +844,12 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": runIds.length }),
 						),
 						Effect.catchCause((cause) =>
-							Effect.logWarning("Failed to wake alert flow runs for diagnosis", cause).pipe(
-								Effect.as<ReadonlyArray<AlertFlowRunId>>([]),
-							),
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logWarning(
+										"Failed to wake alert flow runs for diagnosis",
+										cause,
+									).pipe(Effect.as<ReadonlyArray<AlertFlowRunId>>([])),
 						),
 					)
 					yield* wakeFlowRunsAfterCommit(orgId, wokenRunIds)
