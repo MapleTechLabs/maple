@@ -25,10 +25,13 @@ const MAX_EVENTS = 100
 const credential =
 	/password|passwd|passphrase|passcode|pwd|token|secret|credential|apikey|accesskey|privatekey|authorization|cookie|sessionid|bearer|jwt/
 const personal =
-	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|ssn|creditcard|cardnumber|cvv|iban/
+	/email|phone|firstname|lastname|fullname|address|dateofbirth|socialsecurity|creditcard|cardnumber|cvv|iban/
 export function sensitiveParameter(name: string) {
 	const key = name.replace(/[_$]/g, "").toLowerCase()
-	return credential.test(key) || personal.test(key)
+	if (credential.test(key) || personal.test(key)) return true
+	// Preserve word boundaries so the end of "class" and start of "Number" cannot form "ssn".
+	const words = name.replace(/([a-z])([A-Z])/g, "$1_$2").split(/[_$0-9]+/)
+	return words.some((word) => /^ssn|ssn$/i.test(word)) || key === "ssn"
 }
 
 // BOUNDARY: untrusted JSON read from the configuration endpoint.
@@ -81,14 +84,12 @@ function recordingSpan(expectedName?: string): Span | undefined {
 }
 
 export interface CaptureOptions {
-	readonly readSpan?: SpanReader
-	readonly allowValue?:
-		| ((candidate: {
-				readonly target: string
-				readonly parameter: string
-				readonly value: string | number | boolean
-		  }) => boolean)
-		| undefined
+	/** Only an explicit true permits this scalar to be exported to a retained trace. */
+	readonly allowValue: (candidate: {
+		readonly target: string
+		readonly parameter: string
+		readonly value: string | number | boolean
+	}) => boolean
 }
 
 export interface Binding {
@@ -100,8 +101,10 @@ export interface Binding {
 export function controller(
 	bindings: ReadonlyMap<string, Binding>,
 	bound: ReadonlySet<number>,
-	{ readSpan = recordingSpan, allowValue }: CaptureOptions = {},
+	options: CaptureOptions,
+	readSpan: SpanReader = recordingSpan,
 ) {
+	const allowValue = options?.allowValue
 	let revision = -1
 	let observedRevision: number | undefined
 	let current: number | undefined
@@ -131,6 +134,7 @@ export function controller(
 		const binding = bindings.get(target)
 		const index = binding?.parameters.indexOf(parameter) ?? -1
 		if (
+			typeof allowValue !== "function" ||
 			!binding ||
 			index < 0 ||
 			sensitiveParameter(parameter) ||
@@ -155,13 +159,11 @@ export function controller(
 			let span
 			try {
 				span = readSpan(binding.spanName)
-				if (span && allowValue !== undefined && allowValue({ target, parameter, value }) !== true)
-					return
+				if (!span || allowValue({ target, parameter, value }) !== true) return
 			} catch {
 				// A faulty tracer or policy must never break the application call.
 				return
 			}
-			if (!span) return
 			budget--
 			if (budget === 0) hooks[binding.slot] = undefined
 			const start = performance.now()

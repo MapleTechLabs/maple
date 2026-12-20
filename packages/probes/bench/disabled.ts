@@ -12,6 +12,7 @@ const probes = installProbes(
 		name,
 		parameters: ["quantity"],
 	})),
+	{ allowValue: () => false },
 )
 const instrumented = await import("./workload.ts")
 assert.deepEqual(probes.boundTargets().sort(), ["checkout", "total"])

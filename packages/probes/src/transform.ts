@@ -1,6 +1,18 @@
 import MagicString from "magic-string"
 import { parseSync, Visitor } from "oxc-parser"
 
+// Several installations can transform the same file. Parser errors can include source text.
+const warnedPaths = new Set<string>()
+export function warnTransformFailure(path: string) {
+	if (warnedPaths.has(path)) return
+	warnedPaths.add(path)
+	try {
+		console.warn("Maple probe transform failed for", JSON.stringify(path))
+	} catch {
+		// A custom console must not prevent the application module from loading.
+	}
+}
+
 export interface Site {
 	readonly name: string
 	readonly parameters: readonly string[]
@@ -11,7 +23,10 @@ export interface Site {
 // The control channel cannot supply code, paths or even property lookups.
 export function parseModule(filename: string, source: string) {
 	const parsed = parseSync(filename, source, { sourceType: "module" })
-	if (parsed.errors.length > 0) return
+	if (parsed.errors.length > 0) {
+		warnTransformFailure(filename)
+		return
+	}
 	const identifiers = new Set<string>()
 	new Visitor({
 		Identifier(node) {

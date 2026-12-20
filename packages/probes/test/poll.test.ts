@@ -8,6 +8,7 @@ import { expect, it, vi } from "vitest"
 import { installProbes, poll } from "../src/index.ts"
 import { pollFailureReason } from "../src/poll.ts"
 
+const policy = { allowValue: () => false }
 const source = { service: "checkout", environment: "test", apiKey: "test-only" }
 
 it("keeps unexpected exceptions out of the polling diagnostic", () => {
@@ -15,14 +16,14 @@ it("keeps unexpected exceptions out of the polling diagnostic", () => {
 })
 
 it("rejects cleartext requests outside loopback before sending a credential", async () => {
-	const probes = installProbes([])
+	const probes = installProbes([], policy)
 	const updates = poll(probes, { ...source, apiUrl: "http://maple.invalid" }, AbortSignal.timeout(1000))
 	await expect(updates.next()).rejects.toThrow("HTTPS")
 	probes.close()
 })
 
 it("refuses other scopes and redirects without advancing the accepted revision", async () => {
-	const probes = installProbes([])
+	const probes = installProbes([], policy)
 	let step = 0
 	const server = createServer((_request, response) => {
 		step++
@@ -58,20 +59,23 @@ it("refuses other scopes and redirects without advancing the accepted revision",
 })
 
 it("reports only names and binding state, suppresses repeats and still applies stops after a report failure", async () => {
-	const probes = installProbes([
-		{
-			id: "checkout.pay",
-			module: new URL("./private.ts", import.meta.url),
-			name: "charge",
-			parameters: ["this", "email", "ssnNumber", "provider", "accessToken", "ssnLast4"],
-		},
-		{
-			id: "checkout.login",
-			module: new URL("./private.ts", import.meta.url),
-			name: "login",
-			parameters: ["password"],
-		},
-	])
+	const probes = installProbes(
+		[
+			{
+				id: "checkout.pay",
+				module: new URL("./private.ts", import.meta.url),
+				name: "charge",
+				parameters: ["this", "email", "ssnNumber", "provider", "accessToken", "ssnLast4"],
+			},
+			{
+				id: "checkout.login",
+				module: new URL("./private.ts", import.meta.url),
+				name: "login",
+				parameters: ["password"],
+			},
+		],
+		policy,
+	)
 	let revision = 1
 	const reports: unknown[] = []
 	const server = createServer((req, res) => {
@@ -142,7 +146,7 @@ it("reports only names and binding state, suppresses repeats and still applies s
 })
 
 it("surfaces report transport failures separately from configuration polling", async () => {
-	const probes = installProbes([])
+	const probes = installProbes([], policy)
 	const server = createServer((request, response) => {
 		if (request.method === "POST") return request.socket.destroy()
 		return response.end(
@@ -175,7 +179,7 @@ it("surfaces report transport failures separately from configuration polling", a
 })
 
 it("ends failed requests without inheriting application context or exporting private input", async () => {
-	const probes = installProbes([])
+	const probes = installProbes([], policy)
 	const exporter = new InMemorySpanExporter()
 	const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
 	context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
@@ -248,7 +252,7 @@ it("ends failed requests without inheriting application context or exporting pri
 })
 
 it("still applies a stop if the application tracer throws", async () => {
-	const probes = installProbes([])
+	const probes = installProbes([], policy)
 	const tracer = vi.spyOn(trace, "getTracer").mockImplementation(() => {
 		throw new Error("tracer unavailable")
 	})
@@ -277,14 +281,17 @@ it("still applies a stop if the application tracer throws", async () => {
 })
 
 it("continues discovery without acknowledging an expired activation", async () => {
-	const probes = installProbes([
-		{
-			id: "charge",
-			module: new URL("./private.ts", import.meta.url),
-			name: "charge",
-			parameters: ["provider"],
-		},
-	])
+	const probes = installProbes(
+		[
+			{
+				id: "charge",
+				module: new URL("./private.ts", import.meta.url),
+				name: "charge",
+				parameters: ["provider"],
+			},
+		],
+		policy,
+	)
 	const expired = {
 		revision: 1,
 		target: "charge",

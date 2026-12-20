@@ -11,7 +11,7 @@ import { DateTime, Effect, Array as Arr, Option, String as Str } from "effect"
 import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "@maple/domain/chat-session"
 import { ChatSession, MAX_TURN_RESUMES, TURN_STALE_MS, chatSessionRpc } from "./ChatSession"
 import type { RunChatSessionTurnInput } from "./turn-runner"
-import { interruptOnAbort, makeTurnObservability } from "./turn-outcome"
+import { annotateConversationExit, interruptOnAbort, makeTurnObservability } from "./turn-outcome"
 import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
 import { makeFakeDurableObjectState } from "../../test/chat/fake-do-state"
 
@@ -489,6 +489,27 @@ describe("ChatSession eviction recovery", () => {
 })
 
 describe("ChatSession abort interrupts the running turn", () => {
+	it.each([
+		{ phase: "collecting probe evidence", recordedTerminal: false, compactions: undefined },
+		{ phase: "assessing probe evidence", recordedTerminal: false, compactions: 1 },
+		{ phase: "after the terminal event", recordedTerminal: true, compactions: 1 },
+	])("records the outcome when the claim is released $phase", async ({ recordedTerminal, compactions }) => {
+		const { spans, tracer } = makeRecordingTracer()
+		const observation = makeTurnObservability()
+		if (recordedTerminal) observation.outcome = "stop"
+		if (compactions !== undefined) observation.compactions = compactions
+		await Effect.runPromise(
+			annotateConversationExit(observation, AbortSignal.abort("user"), {
+				recordedTerminal,
+				holdsTurn: () => false,
+			}).pipe(Effect.withSpan("chat.turn"), Effect.withTracer(tracer)),
+		)
+		const attributes = spans[0]?.attributes
+		assert.strictEqual(attributes?.get("maple.chat.outcome"), recordedTerminal ? "stop" : "aborted")
+		assert.strictEqual(attributes?.get("maple.chat.abort_reason"), recordedTerminal ? undefined : "user")
+		assert.strictEqual(attributes?.get("maple.chat.compactions"), compactions)
+	})
+
 	const recording = (state = makeFakeDurableObjectState()) => {
 		const runs: Array<RunChatSessionTurnInput> = []
 		const session = new ChatSession(state, {}, undefined, (input) =>

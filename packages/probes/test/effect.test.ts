@@ -44,7 +44,7 @@ it("detects aliases and keeps generated imports distinct from user bindings", ()
 
 it("requires a positive local decision and filters sensitive names before approval", () => {
 	const allow = vi.fn(() => false)
-	const probes = installEffectProbes({ modules: [module], allow })
+	const probes = installEffectProbes({ allowValue: () => false, modules: [module], allow })
 	try {
 		expect(probes.manifest().targets).toEqual([])
 		expect(allow).not.toHaveBeenCalledWith({ spanName: "Payment.charge", parameter: "apiKey" })
@@ -54,10 +54,20 @@ it("requires a positive local decision and filters sensitive names before approv
 	}
 })
 
+it("does not advertise Effect targets without a value policy", () => {
+	// @ts-expect-error Exercise a JavaScript preload written before allowValue was required.
+	const probes = installEffectProbes({ modules: [module], allow: () => true })
+	try {
+		expect(probes.manifest().targets).toEqual([])
+	} finally {
+		probes.close()
+	}
+})
+
 it("refuses ambiguous span names across the module list", () => {
-	expect(() => installEffectProbes({ modules: [module, module], allow: () => true })).toThrow(
-		"Ambiguous Effect probe span",
-	)
+	expect(() =>
+		installEffectProbes({ allowValue: () => false, modules: [module, module], allow: () => true }),
+	).toThrow("Ambiguous Effect probe span")
 })
 
 it.each([
@@ -67,7 +77,7 @@ it.each([
 	[{ service: "" }, "Missing probe service"],
 	[{ environment: " " }, "Missing probe environment"],
 ] as const)("logs a safe polling configuration warning for %j", async (invalid, reason) => {
-	const probes = installEffectProbes({ modules: [], allow: () => false })
+	const probes = installEffectProbes({ allowValue: () => false, modules: [], allow: () => false })
 	const warning = Promise.withResolvers<unknown>()
 	const logger = Logger.layer([
 		Logger.make(({ message, logLevel }) => {
@@ -92,7 +102,11 @@ it.each([
 })
 
 it("aborts pending HTTP requests and disarms the controller on scope release", async () => {
-	const probes = installEffectProbes({ modules: [module], allow: ({ parameter }) => parameter === "plan" })
+	const probes = installEffectProbes({
+		allowValue: () => false,
+		modules: [module],
+		allow: ({ parameter }) => parameter === "plan",
+	})
 	const started = Promise.withResolvers<AbortSignal>()
 	const pending = vi.spyOn(globalThis, "fetch").mockImplementation(
 		(_input, init) =>

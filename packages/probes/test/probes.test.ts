@@ -44,6 +44,38 @@ it.each(runtimes)(
 
 const site = { name: "charge", parameters: ["provider"], slot: 0 }
 const target: Target = { ...site, id: "checkout.charge", module: new URL("./checkout.ts", import.meta.url) }
+
+it("keeps an older JavaScript preload without a value policy disarmed", () => {
+	// @ts-expect-error The current TypeScript API requires a value policy.
+	const probes = installProbes([target])
+	try {
+		expect(probes.manifest().targets).toEqual([])
+		expect(
+			probes.apply({
+				target: target.id,
+				revision: 1,
+				parameter: "provider",
+				maxEvents: 1,
+				expiresAt: Date.now() + 10000,
+			}),
+		).toBe("unavailable")
+	} finally {
+		probes.close()
+	}
+})
+
+it("warns once for parser diagnostics without logging the rejected source or ordinary skips", () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+	try {
+		expect(instrument("skip.ts", "function unrelated() {}", [site])).toBeUndefined()
+		expect(warn).not.toHaveBeenCalled()
+		for (let i = 0; i < 2; i++)
+			expect(instrument("broken.ts", "function charge(privateText) {", [site])).toBeUndefined()
+		expect(warn.mock.calls).toEqual([["Maple probe transform failed for", '"broken.ts"']])
+	} finally {
+		warn.mockRestore()
+	}
+})
 const invalidTargets: Array<[string, Target[]]> = [
 	["non-file module", [{ ...target, module: new URL("https://example.test/checkout.ts") }]],
 	["invalid ID", [{ ...target, id: "-charge" }]],
@@ -61,12 +93,14 @@ const invalidTargets: Array<[string, Target[]]> = [
 ]
 it.each(invalidTargets)("rejects %s before reserving any hooks", (_, targets) => {
 	const before = hooks.length
-	expect(() => installProbes(targets)).toThrow("Invalid or duplicate probe target")
+	expect(() => installProbes(targets, { allowValue: () => false })).toThrow(
+		"Invalid or duplicate probe target",
+	)
 	expect(hooks).toHaveLength(before)
 })
 
 it("limits the number of local targets", () => {
-	expect(() => installProbes(Array(129).fill(target))).toThrow("at most 128")
+	expect(() => installProbes(Array(129).fill(target), { allowValue: () => false })).toThrow("at most 128")
 })
 
 it("keeps injected names out of source literals", () => {
@@ -94,7 +128,6 @@ it.each([
 	"function charge(renamed) {}",
 	"function charge(provider) { 'use strict'; return 1 }",
 	"function charge(provider) { function inner() {} }",
-	"function charge(provider) {",
 	"const charge = (provider) => provider",
 ])("skips an unsupported site in %s", (source) => {
 	expect(instrument("payment.ts", source, [site])).toBeUndefined()
@@ -104,6 +137,7 @@ function harness(spanName?: string, parameter = "provider") {
 	const runtime = controller(
 		new Map([["charge", { ...site, parameters: [parameter], ...(spanName ? { spanName } : undefined) }]]),
 		new Set([0]),
+		{ allowValue: () => true },
 	)
 	const snapshot = {
 		target: "charge",
@@ -238,6 +272,17 @@ it.each([600_001, 900_000])("caps a skewed %i ms lifetime at ten minutes even on
 	runtime.close()
 })
 
+it.each(["classNumber", "passNumber", "class_number", "pass$Number"])(
+	"allows a safe %s argument",
+	async (name) => {
+		const { runtime, snapshot, enter, finish } = harness(undefined, name)
+		expect(runtime.apply(snapshot)).toBe("active")
+		enter(3)?.()
+		expect(await finish()).toHaveLength(1)
+		runtime.close()
+	},
+)
+
 it.each([
 	"email",
 	"customerEmail",
@@ -251,6 +296,9 @@ it.each([
 	"phoneNumber",
 	"ssnNumber",
 	"ssnLast4",
+	"customerSSNLast4",
+	"customerSsn",
+	"SSN4",
 	"customer_SSN_last_4",
 ])("never arms an explicitly allowlisted %s parameter", async (name) => {
 	const { runtime, snapshot, enter, finish } = harness(undefined, name)
@@ -300,7 +348,7 @@ it.each(runtimes)(
 )
 
 it("distinguishes a requested probe from a loaded target", () => {
-	const runtime = controller(new Map([["charge", site]]), new Set())
+	const runtime = controller(new Map([["charge", site]]), new Set(), { allowValue: () => false })
 	expect(
 		runtime.apply({
 			revision: 1,

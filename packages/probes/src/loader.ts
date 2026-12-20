@@ -2,8 +2,15 @@ import Module from "node:module"
 import { readFileSync, realpathSync } from "node:fs"
 import { extname } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { controller, hooks, sensitiveParameter, type Binding, type CaptureOptions } from "./runtime.ts"
-import type { instrument, Site } from "./transform.ts"
+import {
+	controller,
+	hooks,
+	sensitiveParameter,
+	type Binding,
+	type CaptureOptions,
+	type SpanReader,
+} from "./runtime.ts"
+import { warnTransformFailure, type instrument, type Site } from "./transform.ts"
 
 export interface Target {
 	readonly id: string
@@ -28,24 +35,18 @@ function resolvedModule(module: URL) {
 	}
 }
 
-// Several installations can transform the same file. Parser errors can include source text.
-const warnedPaths = new Set<string>()
-function warnTransformFailure(path: string) {
-	if (warnedPaths.has(path)) return
-	warnedPaths.add(path)
-	try {
-		console.warn("Maple probe transform failed for", JSON.stringify(path))
-	} catch {
-		// A custom console must not prevent the application module from loading.
-	}
-}
-
 /** Install before importing any target modules. The allowlist is local to this process. */
-export function install(targets: readonly Target[], transform: typeof instrument, options?: CaptureOptions) {
+export function install(
+	targets: readonly Target[],
+	transform: typeof instrument,
+	options: CaptureOptions,
+	readSpan?: SpanReader,
+) {
 	if (targets.length > 128) throw new Error("Expected at most 128 probe targets")
 	const modules = new Map<string, Site[]>()
 	const bindings = new Map<string, Binding>()
-	for (const target of targets) {
+	// Older JavaScript preloads may omit the policy. Never advertise or bind those targets.
+	for (const target of typeof options?.allowValue === "function" ? targets : []) {
 		const url = resolvedModule(target.module)
 		const sites = modules.get(url) ?? []
 		if (
@@ -108,7 +109,7 @@ export function install(targets: readonly Target[], transform: typeof instrument
 						}
 					},
 				})
-	const runtime = controller(bindings, bound, options)
+	const runtime = controller(bindings, bound, options, readSpan)
 	return {
 		apply: runtime.apply,
 		manifest: () => ({

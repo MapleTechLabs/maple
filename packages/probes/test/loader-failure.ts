@@ -13,8 +13,8 @@ const fail = () => {
 	attempts++
 	throw new Error("private source excerpt")
 }
-const first = install([target], fail)
-const second = install([target], fail)
+const first = install([target], fail, { allowValue: () => false })
+const second = install([target], fail, { allowValue: () => false })
 try {
 	writeFileSync(file, "export function charge(provider) { return provider }")
 	const app = await import(file.href)

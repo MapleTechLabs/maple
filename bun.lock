@@ -1459,7 +1459,7 @@
     },
     "packages/probes": {
       "name": "@maple-dev/probes",
-      "version": "0.1.0-pilot.6",
+      "version": "0.1.0-pilot.7",
       "dependencies": {
         "@opentelemetry/api": "1.9.0",
         "@opentelemetry/core": "2.12.0",

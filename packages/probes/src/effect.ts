@@ -7,13 +7,11 @@ import { install, type Target } from "./loader.ts"
 import { poll, pollFailureReason, type ProbeSource } from "./poll.ts"
 import { sensitiveParameter, type CaptureOptions } from "./runtime.ts"
 
-export interface EffectProbePolicy {
+export interface EffectProbePolicy extends CaptureOptions {
 	/** Exact local ESM files, registered before their first import. */
 	readonly modules: readonly URL[]
 	/** Only explicitly approved scalar arguments can appear in discovery or capture. */
 	readonly allow: (candidate: { readonly spanName: string; readonly parameter: string }) => boolean
-	/** Optional stricter local check on the selected scalar before any budget is spent. */
-	readonly allowValue?: CaptureOptions["allowValue"]
 }
 
 export function installEffectProbes(policy: EffectProbePolicy) {
@@ -36,10 +34,7 @@ export function installEffectProbes(policy: EffectProbePolicy) {
 				targets.push({ module, id: spanName, name: spanName, spanName, parameters })
 		}
 	}
-	const probes = install(targets, instrumentEffects, {
-		readSpan: effectSpan,
-		allowValue: policy.allowValue,
-	})
+	const probes = install(targets, instrumentEffects, policy, effectSpan)
 	return {
 		...probes,
 		/** Provide once at the application root. Closing that scope also disarms in-flight captures. */

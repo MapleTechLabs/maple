@@ -6,12 +6,14 @@ Private pilot for Bun 1.4.5 and Node.js 24 ESM services using OpenTelemetry or E
 
 Maple supplies a private tarball. Install it in the service directory with your package manager.
 
+Upgrading to pilot.7 requires a synchronous `allowValue` callback for both OpenTelemetry and Effect. An older JavaScript preload without this callback keeps the application running with no probe targets. Update the preload and restart the service once. Return `true` only for known values that are safe to retain and share with the model.
+
 ```sh
 # Bun
-bun add ./maple-dev-probes-0.1.0-pilot.6.tgz
+bun add ./maple-dev-probes-0.1.0-pilot.7.tgz
 
 # Node.js
-npm install ./maple-dev-probes-0.1.0-pilot.6.tgz
+npm install ./maple-dev-probes-0.1.0-pilot.7.tgz
 ```
 
 Use a machine with a supported native OXC parser build and keep optional dependencies enabled. The SDK ships compiled ESM. The examples below run TypeScript directly on Bun 1.4.5 or Node 24.14.1. A JavaScript service can use an ESM preload and the exact URL of its emitted JavaScript module instead. Keep target modules out of bundles that change function or parameter names.
@@ -108,7 +110,7 @@ The `/effect` entry point is optional. Regular OpenTelemetry users do not need t
 const modules = globSync("src/pricing/**/*.ts").map((file) => pathToFileURL(file))
 ```
 
-Use `pathToFileURL` from `node:url` and run from the project root. Keep the list narrow. The SDK reads these files at registration, then checks the argument positions again when each module loads. It binds up to 128 targets with 32 approved parameters each. `allow` must return `true` for each eligible parameter. The optional synchronous `allowValue` receives only the selected scalar, target ID and parameter name. A rejection or exception skips the event without consuming the budget.
+Use `pathToFileURL` from `node:url` and run from the project root. Keep the list narrow. The SDK reads these files at registration, then checks the argument positions again when each module loads. It binds up to 128 targets with 32 approved parameters each. `allow` must return `true` for each eligible parameter. The required synchronous `allowValue` receives only the selected scalar, target ID and parameter name. A rejection or exception skips the event without consuming the budget.
 
 ## Connect to Maple
 
@@ -130,15 +132,18 @@ Use a preload like this when the active OpenTelemetry span at the start of `char
 ```ts
 import { installProbes, poll } from "@maple-dev/probes"
 
-const probes = installProbes([
-	{
-		id: "checkout.charge",
-		spanName: "payments.charge",
-		module: new URL("./checkout.ts", import.meta.url),
-		name: "charge",
-		parameters: ["provider"],
-	},
-])
+const probes = installProbes(
+	[
+		{
+			id: "checkout.charge",
+			spanName: "payments.charge",
+			module: new URL("./checkout.ts", import.meta.url),
+			name: "charge",
+			parameters: ["provider"],
+		},
+	],
+	{ allowValue: ({ value }) => value === "stripe" || value === "adyen" },
+)
 const source = {
 	apiUrl: process.env.MAPLE_API_URL ?? "",
 	apiKey: process.env.MAPLE_PROBE_SDK_KEY ?? "",

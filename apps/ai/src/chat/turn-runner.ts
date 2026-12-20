@@ -74,7 +74,12 @@ import {
 import { makeRunUsage, reportedCostMicrousd, type RunUsage } from "./usage"
 import type { MakeCompletion } from "./completion"
 
-import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./turn-outcome"
+import {
+	annotateConversationExit,
+	interruptOnAbort,
+	makeTurnObservability,
+	turnSpanAttributes,
+} from "./turn-outcome"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "./autonomous-phases"
 import { makeUnfinishedSettler, runAutonomousTurn, settleAbandonedTurn, settleRow } from "./autonomous-settle"
@@ -906,6 +911,8 @@ export const runChatSessionTurn = (
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)
 				// Whether a conversation turn's run wrote its own ending (non-autonomous only).
 				let recordedTerminal = false
+				const finishConversation = () =>
+					annotateConversationExit(observability, input.signal, { recordedTerminal, holdsTurn })
 				const run = (turn: PhaseTurn) =>
 					runChatTurn({
 						sessionId: input.sessionId,
@@ -962,7 +969,7 @@ export const runChatSessionTurn = (
 						input.probe,
 						probeCleanup.onCleanup,
 					)
-					if (!holdsTurn()) return
+					if (!holdsTurn()) return yield* finishConversation()
 					if (
 						evidence.failure_reason === "access_denied" ||
 						evidence.failure_reason === "unavailable"
@@ -991,14 +998,13 @@ export const runChatSessionTurn = (
 						),
 						agent: probeFollowUpAgent(agent),
 					})).compactions
-					yield* annotateTurn()
+					yield* finishConversation()
 					return
 				}
 				const rowCompletion = row === undefined ? undefined : AGENTS[row.kind].completion
 				if (!autonomous || rowCompletion === undefined) {
 					observability.compactions = (yield* run({ text, history: prior })).compactions
-					if (!recordedTerminal && !holdsTurn()) observability.outcome = "aborted"
-					yield* annotateTurn()
+					yield* finishConversation()
 					return
 				}
 

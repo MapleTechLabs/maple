@@ -16,6 +16,7 @@ const probes = installProbes(
 		name: index === 0 ? "missing" : "charge",
 		parameters: ["provider"],
 	})),
+	{ allowValue: () => false },
 )
 try {
 	const load = async (index: number) => {

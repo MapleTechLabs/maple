@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url"
 import { context } from "@opentelemetry/api"
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace"
-import { installProbes } from "../src/index.ts"
+import { installProbes, type CaptureOptions } from "../src/index.ts"
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "maple-links-")))
 const exporter = new InMemorySpanExporter()
@@ -17,6 +17,16 @@ const file = pathToFileURL(join(dir, "payments.mjs"))
 const link = pathToFileURL(join(dir, "alias.mjs"))
 const charge = { id: "charge", name: "charge", parameters: ["provider"], module: file }
 const refund = { ...charge, name: "refund", id: "refund" }
+const policy: CaptureOptions = {
+	allowValue: ({ target, parameter, value }) => {
+		if (value === "throw") throw new Error("broken policy")
+		return (
+			parameter === "provider" &&
+			((target === "charge" && (value === "a" || value === "b")) ||
+				(target === "refund" && value === "c"))
+		)
+	},
+}
 const installs: ReturnType<typeof installProbes>[] = []
 try {
 	writeFileSync(
@@ -24,12 +34,15 @@ try {
 		"export function charge(provider){return provider} export function refund(provider){return provider}",
 	)
 	symlinkSync(file, link)
-	assert.throws(() => installProbes([charge, { ...charge, id: "alias", module: link }]), /duplicate/)
+	assert.throws(
+		() => installProbes([charge, { ...charge, id: "alias", module: link }], policy),
+		/duplicate/,
+	)
 	// Bun keeps the first onLoad registered even after its controller closes.
-	const closed = installProbes([{ ...charge, module: link }])
+	const closed = installProbes([{ ...charge, module: link }], policy)
 	closed.close()
-	const first = installProbes([{ ...charge, module: link }])
-	const second = installProbes([{ ...refund, module: link }])
+	const first = installProbes([{ ...charge, module: link }], policy)
+	const second = installProbes([{ ...refund, module: link }], policy)
 	installs.push(first, second)
 	const app = await import(link.href)
 	assert.deepEqual(closed.boundTargets(), [])
@@ -51,6 +64,9 @@ try {
 		)
 	}
 	tracer.startActiveSpan("payment", (span) => {
+		assert.equal(app.charge("private@example.test"), "private@example.test")
+		assert.equal(app.charge("unapproved"), "unapproved")
+		assert.equal(app.charge("throw"), "throw")
 		assert.equal(app.charge("a"), "a")
 		first.close()
 		assert.equal(app.charge("b"), "b")

@@ -105,6 +105,8 @@ In an authorized [MCP client](/docs/reference/mcp#dynamic-probes), try this requ
 
 Run a few synthetic checkouts after approval. Look for `maple.probe.arg.plan` on a `maple.probe` event. A matching plan is evidence about the sampled calls. It cannot establish why a checkout was slow.
 
+Both callbacks are required. `allow` selects eligible parameters at startup. `allowValue` checks each value before export. Only an explicit `true` spends an event from the capture budget. Without a value policy, the SDK exposes no probe targets.
+
 The pilot scans unbundled ESM files for unique literal operation names and simple named parameters. It skips destructuring, defaults, dynamic names and modules that reference `eval`. Review the selected files before adding new operations. The same policy applies to future matching functions. Only enable values that are safe to store in traces and share with the model.
 
 A saved Effect checks for an active probe each time it runs. The SDK follows the fiber through asynchronous work, failure and interruption. Sampling still applies. Closing the application scope stops polling and disarms the probes. Existing telemetry stays subject to your normal retention policy.
