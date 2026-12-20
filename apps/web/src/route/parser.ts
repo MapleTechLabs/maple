@@ -3,7 +3,17 @@
  * a value and printing the value back, so one definition per route gives both `urlToAppRoute` and
  * `hrefOf`. The same model Foldkit's route module had, which this replaces.
  */
-import { Array as Arr, Effect, flow, Option, pipe, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	flow,
+	Option,
+	pipe,
+	Record as Rec,
+	Schema,
+	SchemaAST,
+	String as Str,
+} from "effect"
 import type { Url } from "./url"
 
 /** A URL that does not match, or a value that does not print. Never leaves the parser. */
@@ -11,7 +21,14 @@ export class RouteParseError extends Schema.TaggedError<RouteParseError>()("@map
 	message: Schema.String,
 }) {}
 
-export type ParseResult<A> = readonly [A, ReadonlyArray<string>]
+/**
+ * The value, the segments left, and the template of the segments read: literals as they are, an
+ * id or name param as `:id` (`/services/:id`), so telemetry keeps the page without customer data.
+ */
+export type ParseResult<A> = readonly [A, ReadonlyArray<string>, ReadonlyArray<string>]
+
+/** What a param segment reads as in a path template. */
+export const PARAM_TEMPLATE = ":id"
 
 export type PrintState = Readonly<{
 	segments: ReadonlyArray<string>
@@ -58,18 +75,25 @@ export const literal = (segment: string): Biparser<{}> => ({
 		Arr.matchLeft(segments, {
 			onEmpty: () => fail(`Expected '${segment}'`),
 			onNonEmpty: (head, tail): Effect.Effect<ParseResult<{}>, RouteParseError> =>
-				head === segment ? Effect.succeed([{}, tail]) : fail(`Expected '${segment}'`),
+				head === segment ? Effect.succeed([{}, tail, [segment]]) : fail(`Expected '${segment}'`),
 		}),
 	print: (_, state) => Effect.succeed({ ...state, segments: [...state.segments, segment] }),
 })
 
-/** One segment decoded with `schema` into `name`, encoded back when printing. */
+const isLiteralAst = (ast: SchemaAST.AST): boolean =>
+	SchemaAST.isLiteral(ast) || (SchemaAST.isUnion(ast) && Arr.every(ast.types, SchemaAST.isLiteral))
+
+/**
+ * One segment decoded with `schema` into `name`, encoded back when printing. A literal schema (a
+ * hub section) keeps its value in the path template; any other param reads as `:id`.
+ */
 export const schemaSegment = <K extends string, A, I extends string>(
 	name: K,
 	schema: Schema.Codec<A, I>,
 ): Biparser<Record<K, A>> => {
 	const decode = Schema.decodeUnknownEffect(schema)
 	const encode = Schema.encodeEffect(schema)
+	const isNamedPage = isLiteralAst(SchemaAST.toType(schema.ast))
 	return {
 		parse: (segments) =>
 			Arr.matchLeft(segments, {
@@ -78,7 +102,11 @@ export const schemaSegment = <K extends string, A, I extends string>(
 					Effect.mapBoth(decode(head), {
 						onFailure: (error) =>
 							new RouteParseError({ message: `Invalid ${name}: ${error.message}` }),
-						onSuccess: (value): ParseResult<Record<K, A>> => [Rec.singleton(name, value), tail],
+						onSuccess: (value): ParseResult<Record<K, A>> => [
+							Rec.singleton(name, value),
+							tail,
+							[isNamedPage ? head : PARAM_TEMPLATE],
+						],
 					}),
 			}),
 		print: (value, state) =>
@@ -93,7 +121,7 @@ export const schemaSegment = <K extends string, A, I extends string>(
 /** The bare `/`. */
 export const root: Biparser<{}> = {
 	parse: (segments) =>
-		Arr.isReadonlyArrayEmpty(segments) ? Effect.succeed([{}, []]) : fail("Expected root path"),
+		Arr.isReadonlyArrayEmpty(segments) ? Effect.succeed([{}, [], []]) : fail("Expected root path"),
 	print: (_, state) => Effect.succeed(state),
 }
 
@@ -109,11 +137,15 @@ export function slash<A extends Record<string, unknown>, B extends Record<string
 ) {
 	return (parserA: Biparser<B>) => ({
 		parse: (segments: ReadonlyArray<string>, search?: string) =>
-			Effect.flatMap(parserA.parse(segments, search), ([valueA, remainingA]) =>
-				Effect.map(parserB.parse(remainingA, search), ([valueB, remainingB]): ParseResult<B & A> => [
-					{ ...valueA, ...valueB },
-					remainingB,
-				]),
+			Effect.flatMap(parserA.parse(segments, search), ([valueA, remainingA, templateA]) =>
+				Effect.map(
+					parserB.parse(remainingA, search),
+					([valueB, remainingB, templateB]): ParseResult<B & A> => [
+						{ ...valueA, ...valueB },
+						remainingB,
+						Arr.appendAll(templateA, templateB),
+					],
+				),
 			),
 		print: (value: B & A, state: PrintState) =>
 			Effect.flatMap(parserA.print(value, state), (next) => parserB.print(value, next)),
@@ -129,7 +161,7 @@ export const query =
 		return {
 			__terminal: true,
 			parse: (segments, search) =>
-				Effect.flatMap(parser.parse(segments, search), ([pathValue, remaining]) =>
+				Effect.flatMap(parser.parse(segments, search), ([pathValue, remaining, template]) =>
 					Effect.mapBoth(decode(Rec.fromEntries(new URLSearchParams(search ?? "").entries())), {
 						onFailure: (error) =>
 							new RouteParseError({
@@ -138,6 +170,7 @@ export const query =
 						onSuccess: (queryValue): ParseResult<B & A> => [
 							{ ...pathValue, ...queryValue },
 							remaining,
+							template,
 						],
 					}),
 				),
@@ -159,10 +192,10 @@ export const query =
 	}
 
 /** A parse that used every segment; anything left over is no match. */
-const complete = <A>([value, remaining]: ParseResult<A>): Effect.Effect<ParseResult<A>, RouteParseError> =>
-	Arr.isReadonlyArrayEmpty(remaining)
-		? Effect.succeed([value, remaining])
-		: fail(`Unexpected remaining segments: ${Arr.join(remaining, "/")}`)
+const complete = <A>(result: ParseResult<A>): Effect.Effect<ParseResult<A>, RouteParseError> =>
+	Arr.isReadonlyArrayEmpty(result[1])
+		? Effect.succeed(result)
+		: fail(`Unexpected remaining segments: ${Arr.join(result[1], "/")}`)
 
 type InferParsed<P> = P extends Parser<infer A> ? A : never
 
@@ -204,9 +237,10 @@ export function mapTo<A, T>(constructor: { make: (data: A) => T }) {
 		const build = buildUrl(parser)
 		return Object.assign(build, {
 			parse: (segments: ReadonlyArray<string>, search?: string) =>
-				Effect.map(parser.parse(segments, search), ([value, remaining]): ParseResult<T> => [
+				Effect.map(parser.parse(segments, search), ([value, remaining, template]): ParseResult<T> => [
 					constructor.make(value),
 					remaining,
+					template,
 				]),
 			build,
 		})
@@ -222,5 +256,17 @@ export const parseUrlWithFallback =
 			Effect.flatMap(complete),
 			Effect.map(([value]): A | B => value),
 			Effect.orElseSucceed(() => notFound.make({ path: url.pathname })),
+			Effect.runSync,
+		)
+
+/** `pathname` as a path template (`/services/:id`), or `None` when no route reads it. */
+export const pathTemplateOf =
+	<A>(parser: Parser<A>) =>
+	(pathname: string): Option.Option<string> =>
+		pipe(
+			parser.parse(pathToSegments(pathname)),
+			Effect.flatMap(complete),
+			Effect.map(([, , template]) => `/${Arr.join(template, "/")}`),
+			Effect.option,
 			Effect.runSync,
 		)
