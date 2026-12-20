@@ -7,4 +7,4 @@ import { absolute } from "./page-markdown"
 
 /** The claim plus a link to pricing, for the `.md` twins. */
 export const enterpriseOfferMarkdown = (site: URL | undefined): string =>
-	`**${m.enterprise_offer_label()}:** ${m.enterprise_offer()} [${m.enterprise_offer_link()}](${absolute(site, "/pricing")})`
+	`**${m.enterprise_offer_label()}:** ${m.enterprise_offer()} [${m.enterprise_offer_link()}](${absolute(site, "/pricing/")})`
