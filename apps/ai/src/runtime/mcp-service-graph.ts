@@ -7,6 +7,7 @@ import { Env } from "@maple/backend-platform/Env"
 import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
 import { InvestigationService } from "@maple/backend-errors/InvestigationService"
 import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
 import { PrReviewService } from "@maple/backend-pr-review/PrReviewService"
@@ -43,7 +44,7 @@ export const InvestigationServicesLive = Layer.mergeAll(
 	// user under their current roles, or as the connector's agent when nobody is linked.
 	ErrorActorsService.layer,
 	OrgMembershipService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
-	InvestigationService.layer.pipe(Layer.provide(Env.layer)),
+	InvestigationService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, InvestigationAlertHooksLive))),
 	// The review reads production telemetry through the warehouse, which caches at the edge.
 	PrReviewService.layer.pipe(
 		Layer.provide(Layer.mergeAll(Env.layer, GithubAppSecretsLive, EdgeCacheServiceLive)),

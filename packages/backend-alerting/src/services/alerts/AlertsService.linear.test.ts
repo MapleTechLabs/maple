@@ -164,8 +164,7 @@ const linearLayers = (testDb: TestDb, fetch: typeof globalThis.fetch) =>
 		),
 	).pipe(
 		Layer.provide(testDb.layer),
-		Layer.provide(EnvTestLive),
-		Layer.provide(oauthConfig),
+		Layer.provide(EnvTestLive.pipe(Layer.provideMerge(oauthConfig))),
 		Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetch)),
 	)
 

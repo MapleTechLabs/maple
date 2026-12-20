@@ -359,7 +359,7 @@ export const makeLayer = (
 					refreshWidgets: () => Effect.succeed(noPushes),
 				})
 	const configLive = makeConfig()
-	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(configLive))
 	const databaseLive = testDb.layer
 	// Held only so the service can hand an autonomous investigation turn its `submit_diagnosis`
 	// tool; no test here starts one. The real layer is cheap — it depends on nothing beyond Env
