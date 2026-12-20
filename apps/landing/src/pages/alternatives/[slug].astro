@@ -17,6 +17,7 @@ import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import SeoHead from "../../components/SeoHead.astro";
 import CrossLinks from "../../components/page/CrossLinks.astro";
+import CostGuideLinks from "../../components/CostGuideLinks.astro";
 import PageCta from "../../components/page/PageCta.astro";
 import PageHero from "../../components/page/PageHero.astro";
 import ProductBand from "../../components/marketing/ProductBand.astro";
@@ -310,6 +311,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 
 	<CrossLinks eyebrow={m.cmp_related_eyebrow()} title="Every comparison in full" links={crossLinks} />
 
+	<CostGuideLinks slug={page.slug} />
 	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="/art/maple-compare-panorama.webp" artworkAlt="Engraving of a long Roman aqueduct crossing a valley" />
 
 	<Footer />

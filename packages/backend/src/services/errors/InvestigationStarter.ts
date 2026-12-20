@@ -7,6 +7,7 @@
  * or restart. Admission takes a per-org Postgres lock around the quota read and the write that
  * spends it, so producers in different isolates cannot all read the same usage and overshoot.
  */
+import { investigationSessionId } from "./investigation-rows"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
@@ -37,9 +38,7 @@ import {
 /** Identity an autonomous investigation turn runs as: the same one the internal MCP RPC uses. */
 export const internalServiceUserId = Schema.decodeSync(UserId)("internal-service")
 
-/** The chat session an investigation's transcript lives in. */
-export const investigationSessionId = (orgId: OrgId, investigationId: InvestigationId): string =>
-	`${orgId}:inv-${investigationId}`
+export { investigationSessionId } from "./investigation-rows"
 
 export const AGENT_UNAVAILABLE_ERROR = "agent_unavailable: the investigation agent is not configured; retry"
 export const START_FAILED_ERROR = "start_failed: the investigation agent could not start a turn; retry"

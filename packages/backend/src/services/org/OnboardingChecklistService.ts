@@ -33,7 +33,7 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { readOrgCreatedAt } from "@maple/backend/services/org/org-created-at"
 import { SignalPresenceService } from "@maple/backend/services/org/SignalPresenceService"
-import { SupportChannelService } from "@maple/backend/services/support/SupportChannelService"
+import { SupportChannelReads } from "@maple/backend/services/support/SupportChannelReads"
 
 export type OnboardingChecklistReport = OnboardingChecklistEvaluation
 
@@ -93,7 +93,7 @@ class OnboardingStepReads extends Context.Service<OnboardingStepReads>()(
 			const members = yield* OrgMembersService
 			const apiKeys = yield* ApiKeysService
 			const autumn = yield* AutumnClient
-			const supportChannel = yield* SupportChannelService
+			const supportChannel = yield* SupportChannelReads
 
 			/**
 			 * A step's read failing must leave the step undone, never done: the reward has a
@@ -420,7 +420,7 @@ export class OnboardingChecklistService extends Context.Service<
 				OrgMembersService.layer,
 				ApiKeysService.layer,
 				AutumnClient.layer,
-				SupportChannelService.layer,
+				SupportChannelReads.layer,
 			),
 		),
 	)

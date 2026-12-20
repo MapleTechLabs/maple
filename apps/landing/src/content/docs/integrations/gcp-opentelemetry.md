@@ -156,7 +156,7 @@ CMD ["node", "--import", "./tracing.mjs", "server.mjs"]
 Set these on the service:
 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: `https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization.
-- `OTEL_EXPORTER_OTLP_HEADERS`: `Authorization=Bearer YOUR_INGEST_KEY`.
+- `OTEL_EXPORTER_OTLP_HEADERS`: `Authorization=Bearer%20YOUR_INGEST_KEY`.
 
 Emit a log record inside a request and it carries the active trace and span ID:
 

@@ -117,13 +117,17 @@ const metricOf = (evidence: SmartAlertsEvidence, value: number): string =>
 export const evidenceSentence = (evidence: SmartAlertsEvidence): string => {
 	const target = evidence.target === undefined ? "" : ` on ${evidence.target}`
 	const window = evidence.windowMinutes === undefined ? "" : ` over ${formatWindow(evidence.windowMinutes)}`
+	const samples =
+		evidence.sampleCount === undefined
+			? ""
+			: ` across ${evidence.sampleCount} ${evidence.sampleCount === 1 ? "sample" : "samples"}`
 	const baseline =
 		evidence.baseline === undefined
 			? ""
 			: evidence.baseline > 0
 				? `, ${Num.round(Num.divideUnsafe(evidence.value, evidence.baseline), 1)}x its ${metricOf(evidence, evidence.baseline)} baseline`
 				: `, against a ${metricOf(evidence, evidence.baseline)} baseline`
-	return `${Str.capitalize(evidence.metric)} was ${metricOf(evidence, evidence.value)}${target}${window}${baseline}.`
+	return `${Str.capitalize(evidence.metric)} was ${metricOf(evidence, evidence.value)}${target}${window}${samples}${baseline}.`
 }
 
 /**

@@ -47,7 +47,15 @@ describe("OrgProductService.links", () => {
 						fromName: "Acme Security",
 						emailMarkUrl: undefined,
 					})
-					yield* service.links(org)
+					const delivery = yield* service.deliveryLinks(org)
+					assert.strictEqual(
+						delivery.rebase("https://app.maple.test/alerts?view=open#row"),
+						"https://app.acme.test/alerts?view=open#row",
+					)
+					assert.strictEqual(
+						delivery.rebase("https://app.maple.test.other/"),
+						"https://app.maple.test.other/",
+					)
 					assert.strictEqual(reads.count, 1)
 				}).pipe(Effect.provide(layer))
 			}

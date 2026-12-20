@@ -10,6 +10,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
+	AlertDeliverySends,
 	type AlertDeliveryEventRow,
 	AlertDestinations,
 	type AlertDestinationRow,
@@ -725,6 +726,12 @@ export const makeAlertDeliveryWorker = (options: {
 					.innerJoin(AlertDestinations, "d", (p, d) =>
 						p.destinationId.eq(d.id).and(p.orgId.eq(d.orgId)),
 					)
+					.leftJoin(AlertDeliverySends, "s", (p, s) =>
+						s.orgId
+							.eq(p.orgId)
+							.and(s.destinationId.eq(p.destinationId))
+							.and(s.deliveryKey.eq(p.deliveryKey)),
+					)
 					.select(($) => ({
 						orgId: $.orgId,
 						incidentId: $.incidentId,
@@ -757,6 +764,10 @@ export const makeAlertDeliveryWorker = (options: {
 						return [
 							$.status.eq("success"),
 							$.eventType.in_("trigger", "renotify"),
+							PG.or(
+								$.providerMessage.isNull(),
+								PG.not($.providerMessage.startsWith(SKIPPED_POST_PREFIX)),
+							),
 							$.scheduledAt.gte(windowStart),
 							$.updatedAt.gte(windowStart),
 							$.updatedAt.lte(settledBefore),
@@ -766,8 +777,13 @@ export const makeAlertDeliveryWorker = (options: {
 								// instead of ordering the landing by the displayed close time.
 								PG.and(
 									$.i.status.neq("open"),
-									// A ticket filed after the resolve was filed resolved and needs no all-clear.
-									PG.or($.d.type.neq("linear"), $.i.resolvedAt.gte($.attemptedAt)),
+									// Linear can file a ticket as already resolved. Trust the sender's
+									// decision across clock changes. Only infer it if the ledger write failed.
+									PG.or(
+										$.d.type.neq("linear"),
+										$.s.resolveIfLate.eq(true),
+										PG.and($.s.deliveryKey.isNull(), $.i.resolvedAt.gte($.attemptedAt)),
+									),
 									PG.not(answered("resolve")),
 								),
 								// An ack commits with its own pager acks, so any time works: one after the
@@ -1129,7 +1145,7 @@ export const makeAlertDeliveryWorker = (options: {
 			at: { readonly attemptedAt: number; readonly landedAt: number; readonly resolveIfLate: boolean },
 		) {
 			// The page landed whatever happens to its claim or its own row, so this runs first.
-			if (at.resolveIfLate) {
+			if (at.resolveIfLate && !Str.startsWith(SKIPPED_POST_PREFIX)(result.providerMessage)) {
 				yield* resolveLatePage(row, at.landedAt).pipe(
 					Effect.retry({ times: 2 }),
 					isolate("A page that landed after its incident resolved could not be resolved", {

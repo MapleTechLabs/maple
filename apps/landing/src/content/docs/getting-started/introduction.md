@@ -50,7 +50,7 @@ Maple is an observability platform built on OpenTelemetry. Your applications sen
 
 For a copy-paste walkthrough, including a curl command that sends a test span without an SDK, follow the [Quickstart](/docs/getting-started/quickstart). The short version:
 
-1. Sign up at [app.maple.dev](https://app.maple.dev). During onboarding you pick the region your organization lives in (US or EU).
+1. Sign up at [app.maple.dev](https://app.maple.dev/sign-up). During onboarding you pick the region your organization lives in (US or EU).
 2. Open **Settings → Ingestion** and copy an ingest key. Use the private key (`maple_sk_…`) for server applications and the public key (`maple_pk_…`) for browser and mobile code (so you can rotate the public key without redeploying servers).
 3. Point an OpenTelemetry SDK at the ingest endpoint for your region:
 

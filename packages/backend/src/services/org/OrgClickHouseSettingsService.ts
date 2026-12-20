@@ -8,7 +8,6 @@ import {
 	loadClickHouseSchema,
 	resolveClickHouseAccessHeaders,
 	toOrgClickHouseEncryptionError,
-	toOrgClickHousePersistenceError,
 	validateClickHouseCredentialTransport,
 } from "./OrgClickHouseRuntimeConfig"
 import { BRING_YOUR_OWN_CLOUD_FEATURE_ID, customerHasFlag } from "@maple/domain/billing"
@@ -33,9 +32,8 @@ import {
 } from "@maple/domain/http"
 import type { ActualTable, DesiredTable, TableDiffEntry } from "@maple/domain/clickhouse"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
-import * as PG from "@maple-dev/effect-orm/postgres"
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
-import { OrgClickHouseSettings, type OrgClickHouseSettingsRow } from "@maple/db/tables"
+import type { OrgClickHouseSettingsRow } from "@maple/db/tables"
 import {
 	Array as Arr,
 	Clock,
@@ -54,8 +52,7 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { SchemaApplyWorkflow } from "@maple/backend/platform/bindings"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { ClickHouseSettingsStore } from "./ClickHouseSettingsStore"
 import { Env } from "@maple/backend/platform/Env"
 import { sealSecret, secretKeyringFromEnv, type SecretKeyring } from "@maple/backend/platform/SecretBox"
 import {
@@ -610,12 +607,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 	OrgClickHouseSettingsServiceApi
 >()("@maple/backend/services/OrgClickHouseSettingsService", {
 	make: Effect.gen(function* () {
-		const database = yield* Database
-		const dbExecute = makeDbExecute(
-			database,
-			"OrgClickHouseSettingsService",
-			toOrgClickHousePersistenceError,
-		)
+		const store = yield* ClickHouseSettingsStore.make
 		const env = yield* Env
 		const httpClient = yield* HttpClient.HttpClient
 		const autumn = yield* AutumnClient
@@ -676,19 +668,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				}),
 			)
 
-		const selectActiveRow = Effect.fn("OrgClickHouseSettingsService.selectActiveRow")(function* (
-			orgId: OrgId,
-		) {
-			const rows = yield* dbExecute((db) =>
-				db.run(
-					PG.from(OrgClickHouseSettings)
-						.select()
-						.where(($) => [$.orgId.eq(orgId)])
-						.limit(1),
-				),
-			)
-			return Option.fromNullishOr(rows[0])
-		})
+		const { selectActiveRow } = store
 
 		const requireActiveRow = Effect.fn("OrgClickHouseSettingsService.requireActiveRow")(function* (
 			orgId: OrgId,
@@ -839,55 +819,28 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				: null
 
 			const now = yield* Clock.currentTimeMillis
-			yield* dbExecute((db) =>
-				db.run(
-					PG.insertInto(OrgClickHouseSettings)
-						.values({
-							orgId,
-							chUrl: url,
-							chUser: user,
-							chPasswordCiphertext: encryptedPassword?.ciphertext ?? null,
-							chPasswordIv: encryptedPassword?.iv ?? null,
-							chPasswordTag: encryptedPassword?.tag ?? null,
-							chDatabase: dbName,
-							accessClientId: hasAccessCredentials ? accessClientId : null,
-							accessClientSecretCiphertext: encryptedAccessSecret?.ciphertext ?? null,
-							accessClientSecretIv: encryptedAccessSecret?.iv ?? null,
-							accessClientSecretTag: encryptedAccessSecret?.tag ?? null,
-							syncStatus: "connected",
-							lastSyncAt: now,
-							lastSyncError: null,
-							// Preserve schemaVersion across credential re-saves.
-							schemaVersion: Option.isSome(existingRow)
-								? existingRow.value.schemaVersion
-								: null,
-							createdAt: Option.isSome(existingRow) ? existingRow.value.createdAt : now,
-							updatedAt: now,
-							createdBy: Option.isSome(existingRow) ? existingRow.value.createdBy : userId,
-							updatedBy: userId,
-						})
-						.onConflictDoUpdate({
-							target: ["orgId"],
-							set: {
-								chUrl: url,
-								chUser: user,
-								chPasswordCiphertext: encryptedPassword?.ciphertext ?? null,
-								chPasswordIv: encryptedPassword?.iv ?? null,
-								chPasswordTag: encryptedPassword?.tag ?? null,
-								chDatabase: dbName,
-								accessClientId: hasAccessCredentials ? accessClientId : null,
-								accessClientSecretCiphertext: encryptedAccessSecret?.ciphertext ?? null,
-								accessClientSecretIv: encryptedAccessSecret?.iv ?? null,
-								accessClientSecretTag: encryptedAccessSecret?.tag ?? null,
-								syncStatus: "connected",
-								lastSyncAt: now,
-								lastSyncError: null,
-								updatedAt: now,
-								updatedBy: userId,
-							},
-						}),
-				),
-			)
+			yield* store.save({
+				orgId,
+				chUrl: url,
+				chUser: user,
+				chPasswordCiphertext: encryptedPassword?.ciphertext ?? null,
+				chPasswordIv: encryptedPassword?.iv ?? null,
+				chPasswordTag: encryptedPassword?.tag ?? null,
+				chDatabase: dbName,
+				accessClientId: hasAccessCredentials ? accessClientId : null,
+				accessClientSecretCiphertext: encryptedAccessSecret?.ciphertext ?? null,
+				accessClientSecretIv: encryptedAccessSecret?.iv ?? null,
+				accessClientSecretTag: encryptedAccessSecret?.tag ?? null,
+				syncStatus: "connected",
+				lastSyncAt: now,
+				lastSyncError: null,
+				// Preserve schemaVersion across credential re-saves.
+				schemaVersion: Option.isSome(existingRow) ? existingRow.value.schemaVersion : null,
+				createdAt: Option.isSome(existingRow) ? existingRow.value.createdAt : now,
+				updatedAt: now,
+				createdBy: Option.isSome(existingRow) ? existingRow.value.createdBy : userId,
+				updatedBy: userId,
+			})
 
 			yield* runtimeConfig.invalidateRuntimeConfig(orgId)
 			const refreshed = yield* selectActiveRow(orgId)
@@ -900,9 +853,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
 			yield* requireAdmin(permissions)
-			yield* dbExecute((db) =>
-				db.run(PG.deleteFrom(OrgClickHouseSettings).where(($) => [$.orgId.eq(orgId)])),
-			)
+			yield* store.remove(orgId)
 			yield* runtimeConfig.invalidateRuntimeConfig(orgId)
 			return new OrgClickHouseSettingsDeleteResponse({ configured: false })
 		})
@@ -952,19 +903,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			let appliedSchemaVersion = row.schemaVersion ?? null
 			if (shouldHealSchemaVersion(entries, row.schemaVersion ?? null, clickHouseSchemaVersion)) {
 				const now = yield* Clock.currentTimeMillis
-				yield* dbExecute((db) =>
-					db.run(
-						PG.update(OrgClickHouseSettings)
-							.set({
-								schemaVersion: clickHouseSchemaVersion,
-								syncStatus: "connected",
-								lastSyncAt: now,
-								lastSyncError: null,
-								updatedAt: now,
-							})
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
+				yield* store.recordSchemaVersion(orgId, clickHouseSchemaVersion, now)
 				yield* runtimeConfig.invalidateRuntimeConfig(orgId)
 				appliedSchemaVersion = clickHouseSchemaVersion
 				yield* Effect.annotateCurrentSpan("maple.clickhouse.schema_version_healed", true)
@@ -985,8 +924,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		})
 
 		const { applySchema, applySchemaStatus } = makeSchemaApplication({
-			database,
-			dbExecute,
+			store,
 			requireAdmin,
 			requireActiveRow,
 			schemaApplyWorkflow,

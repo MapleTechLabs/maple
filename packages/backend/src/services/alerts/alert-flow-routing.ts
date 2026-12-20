@@ -6,11 +6,12 @@
 import { signalNodesForRule, startTokens, type FlowRunContext } from "@maple/alerting-core/flows"
 import type { AlertFlowGraph, AlertFlowMode } from "@maple/domain/alert-flows"
 import type { AlertFlowId, AlertFlowRunId, AlertRuleId, AlertSeverity, OrgId } from "@maple/domain/http"
+import type { InvestigationId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlows, AlertRuleStates } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import { Array as Arr, Effect, Exit, Option, Order } from "effect"
-import { TriggerEndedDeferred } from "./alert-flow-workflow"
+import { diagnosisReadyDeferred, TriggerEndedDeferred } from "./alert-flow-workflow"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { completeDeferredForActiveRuns, lockFlowGroupSlot } from "./pg-workflow-engine"
 
@@ -228,6 +229,36 @@ export const wakeFlowRunsAfterCommit = (orgId: OrgId, runIds: ReadonlyArray<Aler
 					{ concurrency: 4, discard: true },
 				)
 			})
+
+/** Record the wake durably so an in-flight tick cannot replace it with its poll ceiling. */
+export const recordDiagnosisReady = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	investigationId: InvestigationId,
+	nowMs: number,
+) {
+	const woken = yield* db.run(
+		PG.update(AlertFlowRuns)
+			.set({ nextWakeAt: nowMs, updatedAt: nowMs })
+			.where(($) => [
+				$.orgId.eq(orgId),
+				$.investigationId.eq(investigationId),
+				$.status.in_("running", "incident_open"),
+			])
+			.returning("id"),
+	)
+	const runIds = Arr.map(woken, (row) => row.id)
+	if (Arr.isReadonlyArrayNonEmpty(runIds)) {
+		yield* completeDeferredForActiveRuns(db, {
+			orgId,
+			runIds,
+			deferred: diagnosisReadyDeferred(investigationId),
+			exit: Exit.succeed({ submittedAtMs: nowMs }),
+			nowMs,
+		})
+	}
+	return runIds
+})
 
 export const setSignalSeverity = (db: MapleDb, episode: SignalEpisode) =>
 	db.run(

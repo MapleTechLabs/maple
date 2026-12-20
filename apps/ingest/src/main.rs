@@ -2130,9 +2130,9 @@ fn cors_layer() -> CorsLayer {
             HeaderName::from_static("tracestate"),
             HeaderName::from_static("baggage"),
         ])
-        // A browser hides `Retry-After` from the page unless it is exposed, so an SDK
-        // there could not honour the delay a throttle or a shed asks for.
-        .expose_headers([RETRY_AFTER])
+        // Expose both signals so a browser SDK can honor a retry delay and
+        // distinguish an exhausted replay session from one oversized request.
+        .expose_headers([RETRY_AFTER, REPLAY_EXHAUSTED])
 }
 
 /// Header every Maple SDK stamps on every ingest request: `<sdk-name>/<version>`,
@@ -3561,6 +3561,15 @@ fn gunzip_replay_text(body: &[u8], max_decoded: usize) -> Result<String, GunzipE
     })
 }
 
+// A 413 alone can also mean that only this request exceeded a wire or decode limit.
+const REPLAY_EXHAUSTED: HeaderName = HeaderName::from_static("x-maple-replay-exhausted");
+
+#[derive(Debug)]
+enum ReplayBlobOutcome {
+    Accepted,
+    SessionExhausted,
+}
+
 async fn handle_replay_blob(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -3600,28 +3609,37 @@ async fn handle_replay_blob(
     );
     record_client_identity(&span, &headers);
     let span_handle = span.clone();
-    match handle_replay_blob_inner(&state, &headers, body)
+    let (error, exhausted) = match handle_replay_blob_inner(&state, &headers, body)
         .instrument(span)
         .await
     {
-        Ok(()) => {
+        Ok(ReplayBlobOutcome::Accepted) => {
             span_handle.record("http.response.status_code", 200u16);
             span_handle.record("otel.status_code", "Ok");
-            StatusCode::OK.into_response()
+            return StatusCode::OK.into_response();
         }
-        Err(error) => {
-            let status = error.status.as_u16();
-            span_handle.record("http.response.status_code", status);
-            span_handle.record("error.type", error.error_kind());
-            record_rejection_reason(
-                &span_handle,
-                status,
-                error.error_kind(),
-                error.reason().as_str(),
-            );
-            error.into_response()
-        }
+        Ok(ReplayBlobOutcome::SessionExhausted) => (
+            ApiError::payload_too_large("session replay exceeded its maximum recorded size"),
+            true,
+        ),
+        Err(error) => (error, false),
+    };
+    let status = error.status.as_u16();
+    span_handle.record("http.response.status_code", status);
+    span_handle.record("error.type", error.error_kind());
+    record_rejection_reason(
+        &span_handle,
+        status,
+        error.error_kind(),
+        error.reason().as_str(),
+    );
+    let mut response = error.into_response();
+    if exhausted {
+        response
+            .headers_mut()
+            .insert(REPLAY_EXHAUSTED, HeaderValue::from_static("1"));
     }
+    response
 }
 
 #[expect(
@@ -3633,10 +3651,10 @@ async fn handle_replay_blob_inner(
     state: &AppState,
     headers: &HeaderMap,
     body: impl Into<axum::body::Body>,
-) -> Result<(), ApiError> {
+) -> Result<ReplayBlobOutcome, ApiError> {
     let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Sessions]).await?
     else {
-        return Ok(());
+        return Ok(ReplayBlobOutcome::Accepted);
     };
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
     let org_id = resolved_key.org_id.clone();
@@ -3694,9 +3712,7 @@ async fn handle_replay_blob_inner(
         .await
     {
         metrics::replay_session_chunk_dropped(&org_id);
-        return Err(ApiError::payload_too_large(
-            "session replay exceeded its maximum recorded size",
-        ));
+        return Ok(ReplayBlobOutcome::SessionExhausted);
     }
 
     // The SDK gzips the rrweb event array (native CompressionStream).
@@ -3941,7 +3957,7 @@ async fn handle_replay_blob_inner(
             api_error_from_pipeline(&e)
         })?;
     state.resolver.note_source_use(&resolved_key, false);
-    Ok(())
+    Ok(ReplayBlobOutcome::Accepted)
 }
 
 #[derive(Serialize)]
@@ -11418,6 +11434,36 @@ mod tests {
             queue_dir_bytes(&queue_dir) > before,
             "the inline path must still enqueue a row carrying the payload"
         );
+
+        drop(std::fs::remove_dir_all(&queue_dir));
+    }
+
+    #[tokio::test]
+    async fn replay_blob_marks_only_exhausted_sessions() {
+        let (raw_key, org_id) = ("maple_sk_test_replay_limit", "org_replay_limit");
+        let queue_dir = unique_main_test_dir("replay-blob-limit");
+        let mut state = replay_blob_test_state(raw_key, org_id, queue_dir.clone()).await;
+        state.config.max_decoded_body_bytes = 128;
+        state.replay_session_budget = ReplaySessionBudget::new(1);
+        let state = Arc::new(state);
+        let post = |seq, body: Bytes| {
+            handle_replay_blob(
+                State(state.clone()),
+                replay_blob_headers(raw_key, "sess_limit", seq),
+                body.into(),
+            )
+        };
+
+        let large = post(0, gzip_bytes(&"a".repeat(256))).await;
+        assert_eq!(large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(!large.headers().contains_key(REPLAY_EXHAUSTED));
+
+        // The small chunk fits, crosses the session budget, and ends the recording.
+        let small = gzip_bytes(r#"[{"type":2,"timestamp":1}]"#);
+        assert_eq!(post(1, small.clone()).await.status(), StatusCode::OK);
+        let exhausted = post(2, small).await;
+        assert_eq!(exhausted.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(exhausted.headers()[REPLAY_EXHAUSTED], "1");
 
         drop(std::fs::remove_dir_all(&queue_dir));
     }
@@ -21754,6 +21800,9 @@ mod tests {
                 .unwrap()
                 .to_ascii_lowercase();
             assert!(exposed.split(',').any(|name| name.trim() == "retry-after"));
+            assert!(exposed
+                .split(',')
+                .any(|name| name.trim() == REPLAY_EXHAUSTED.as_str()));
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }

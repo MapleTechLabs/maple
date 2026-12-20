@@ -80,6 +80,34 @@ const table = HtmlLocator.role("table", { name: "Smart Alerts decisions" })
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
+it("shows the signal, hold reason and evidence together", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const row = {
+					...Option.getOrThrow(Arr.head(ROWS)),
+					decision: "held" as const,
+					reason: "daily_limit",
+					evidence: {
+						signal: "errors",
+						metric: "error rate",
+						unit: "ratio" as const,
+						value: 1,
+						baseline: 0,
+						sample_count: 3,
+						window_minutes: 1,
+						target: "GET /cart",
+					},
+				}
+				given(s, shadowScoring([row]), [row])
+				s.expect(Locator.text("Errors · daily limit")).toExist()
+				s.expect(Locator.text("Error rate 100% · baseline 0% · GET /cart · 1m · 3 samples")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
 it("smart alerts", async () => {
 	// says why nothing is stored while the worker waits, warms up or scores a quiet org
 	await expect(

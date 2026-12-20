@@ -217,7 +217,7 @@ export interface Recorder {
 // unloading document is torn down before it resolves, so the chunk waits in
 // sessionStorage (this tab, this origin, like the session record) for the next
 // recorder start of its session: the next page load, or this page shown again.
-// A keepalive flush holds under FLUSH_BYTES of events, which bounds what is stored.
+// The capture buffer bounds what is stored, including a keepalive-only checkpoint.
 //
 // An earlier page's chunk is sent only to its own session and only this young:
 // consent withdrawn by a reload is never seen as a revoke, and must not be
@@ -315,7 +315,7 @@ function sendPendingChunk(config: IngestConfig, sessionId: string): void {
  */
 type UploadOutcome = BlobPostOutcome | "dropped" | "handed-off"
 
-/** A 413 belongs to the session, even when the recorder that sent the chunk has stopped. */
+/** Budget exhaustion belongs to the session, even if the recorder that sent the chunk stopped. */
 async function postChunk(
 	config: IngestConfig,
 	meta: ChunkMeta,
@@ -455,8 +455,8 @@ const NOOP_RECORDER: Recorder = {
 type StreamState = "Recording" | "AwaitingSnapshot"
 
 /**
- * Where a streaming recorder stands. `AwaitingSnapshot` keeps nothing until the
- * next snapshot's Meta; `BackingOff` holds uploads until `until`, then resumes
+ * Where a streaming recorder stands. `AwaitingSnapshot` may retain one checkpoint
+ * for keepalive until the next Meta. `BackingOff` holds uploads until `until`, then resumes
  * `resume`. `Halted` (ingest refused, or an unrecordable DOM) and `Stopped`
  * (consent revoke) are terminal.
  */
@@ -474,7 +474,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	// flushing is a cheap `join` instead of re-stringifying the whole buffer
 	// (which stalls the main thread for hundreds of ms on full snapshots).
 	let buffer = emptyBuffer()
-	// Halted once ingest answers 413 or the DOM proved too large to snapshot: every
+	// Halted once ingest reports budget exhaustion or the DOM proved too large to snapshot: every
 	// further chunk is wasted, while the lifecycle (heartbeats, the `ended` row,
 	// distilled events) carries on. Without it one long session posted a rejected
 	// chunk every 5s for the rest of the page's life.
@@ -548,7 +548,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	 * it has one; otherwise drop it and take a fresh snapshot.
 	 */
 	const onChunkLost = (): void => {
-		if (isTerminal()) return
+		if (streamState() !== "Recording") return
 		const metaAt = buffer.types.lastIndexOf(META)
 		if (metaAt >= 0) buffer = sliceBuffer(buffer, metaAt)
 		else dropAndResnapshot()
@@ -557,7 +557,15 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	const upload = async (keepalive: boolean): Promise<void> => {
 		// A stopped recorder must not upload, ever: `stop()` is the consent-revoke
 		// path, which discards rather than sends. A page going away overrides a backoff.
-		if (isTerminal() || (!keepalive && current()._tag === "BackingOff")) return
+		if (isTerminal() || (!keepalive && current()._tag !== "Recording")) return
+		// Repeated hides can leave one large upload pending. The final flush
+		// can still take the last checkpoint because producers are detached.
+		if (
+			finishingAt === undefined &&
+			inflightBytes > MAX_INFLIGHT_BYTES &&
+			streamState() === "AwaitingSnapshot"
+		)
+			return
 		// A final flush can wait behind a previous upload across a consent change.
 		if (finishingAt !== undefined && consentRevokedAt() >= finishingAt) return
 		if (isReplayHalted(sessionId)) return haltCapture()
@@ -667,18 +675,21 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 
 			// After a gap, incremental events are useless until the next snapshot,
 			// which rrweb always opens with a Meta event.
-			if (streamState() === "AwaitingSnapshot" && event.type !== META) return
+			if (streamState() === "AwaitingSnapshot") {
+				if (event.type !== META) return
+				buffer = emptyBuffer()
+			}
 			setStream("Recording")
 
 			// A snapshot must fit on its own with its Meta and the JSON array framing.
 			// Retrying a larger DOM immediately would hit the same upload cap forever.
 			const metaBytes = buffer.types.at(-1) === META ? (buffer.parts.at(-1)?.length ?? 0) + 1 : 0
 			const oversized = event.type === FULL_SNAPSHOT && metaBytes + json.length + 2 > MAX_INFLIGHT_BYTES
-			if (oversized || buffer.bytes + json.length > MAX_BUFFER_BYTES) {
-				warnBufferDropped(
-					buffer.bytes + json.length,
-					oversized ? MAX_INFLIGHT_BYTES : MAX_BUFFER_BYTES,
-				)
+			// A keepalive can compress or store a checkpoint too large for streaming.
+			// Keep just this checkout in the same bounded buffer until the next Meta.
+			if (oversized) buffer = metaBytes > 0 ? sliceBuffer(buffer, -1) : emptyBuffer()
+			if (buffer.bytes + json.length > MAX_BUFFER_BYTES) {
+				warnBufferDropped(buffer.bytes + json.length, MAX_BUFFER_BYTES)
 				if (event.type !== FULL_SNAPSHOT) {
 					dropAndResnapshot()
 					return
@@ -700,7 +711,10 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 			buffer.types.push(event.type)
 			buffer.timestamps.push(event.timestamp)
 			buffer.bytes += json.length
-			if (buffer.bytes >= FLUSH_BYTES && event.type !== META) void flush()
+			if (oversized) {
+				setStream("AwaitingSnapshot")
+				cancelResnapshot()
+			} else if (buffer.bytes >= FLUSH_BYTES && event.type !== META) void flush()
 		},
 		...recordOptions(config),
 		checkoutEveryNms: CHECKOUT_EVERY_MS,
@@ -752,12 +766,16 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	return {
 		stop,
 		flushAndStop: onceTeardown(async (_, keepalive) => {
-			if (isTerminal()) return
-			finishingAt = Date.now()
-			detach()
+			// A halt can detach capture while earlier uploads are still pending.
+			const pending = [...keepalives]
+			if (inFlight) pending.push(inFlight)
+			if (!isTerminal()) {
+				finishingAt = Date.now()
+				detach()
+				pending.push(flush(keepalive))
+			}
 			try {
-				// Start the final POST immediately and join earlier uploads, even for an empty buffer.
-				const uploads = await Promise.allSettled([inFlight, ...keepalives, flush(keepalive)])
+				const uploads = await Promise.allSettled(pending)
 				for (const result of uploads) if (result.status === "rejected") throw result.reason
 			} finally {
 				stop()

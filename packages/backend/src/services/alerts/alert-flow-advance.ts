@@ -37,6 +37,7 @@ import {
 	noteReadFailure,
 } from "./alert-flow-run-inputs"
 import type { FlowCompletion } from "./alert-flow-completion"
+import { insertFlowInvestigation } from "@maple/backend/services/errors/investigation-rows"
 
 /**
  * Converts transient DB/RPC failures in `AlertFlowPorts` to defects so `PgWorkflowEngine`
@@ -190,23 +191,13 @@ export const makeFlowAdvance = (
 											.forUpdate(),
 									)
 									if (held.length === 0) return false
-									yield* db.run(
-										PG.insertInto(Investigations).values({
-											id: investigationId,
-											orgId: p.orgId,
-											status: "investigating",
-											seededBy: "system",
-											subjectJson: subject,
-											snapshotJson: snapshot,
-											incidentKind: null,
-											incidentId: null,
-											issueId: null,
-											startedAt: atMs,
-											autonomousTurns: 1,
-											createdAt: atMs,
-											updatedAt: atMs,
-										}),
-									)
+									yield* insertFlowInvestigation(db, {
+										orgId: p.orgId,
+										investigationId,
+										subject,
+										snapshot,
+										atMs,
+									})
 									yield* db.run(
 										PG.update(AlertFlowRuns)
 											.set({ investigationId })

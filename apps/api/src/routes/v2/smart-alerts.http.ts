@@ -8,7 +8,7 @@ import type {
 	V2SmartAlertsShadowStatus,
 } from "@maple/domain/http/v2"
 import { SMART_ALERTS_SHADOW_WARMUP_MINUTES } from "@maple/domain/smart-alerts-shadow"
-import { Array as Arr, Clock, Duration, Effect, Number as Num } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Number as Num, Option } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import {
 	SmartAlertsShadowService,
@@ -44,12 +44,33 @@ export const toV2SmartAlertsShadow = (
 	decision_counts: counts,
 })
 
+const toV2Evidence = ({
+	windowMinutes,
+	sampleCount,
+	...fields
+}: NonNullable<SmartAlertsShadowDecision["evidence"]>) => ({
+	...fields,
+	...Option.match(Option.fromUndefinedOr(windowMinutes), {
+		onNone: () => undefined,
+		onSome: (value) => ({ window_minutes: value }),
+	}),
+	...Option.match(Option.fromUndefinedOr(sampleCount), {
+		onNone: () => undefined,
+		onSome: (value) => ({ sample_count: value }),
+	}),
+})
+
 const toV2Decision = (decision: SmartAlertsShadowDecision): V2SmartAlertsShadowDecision => ({
 	object: "smart_alerts_shadow.decision",
 	minute: isoTimestamp(decision.minuteMs),
 	decision: decision.decision,
 	service_name: decision.service,
 	reason: decision.reason,
+	version: decision.version,
+	...Option.match(Option.fromNullishOr(decision.evidence), {
+		onNone: () => undefined,
+		onSome: (value) => ({ evidence: toV2Evidence(value) }),
+	}),
 	recorded_at: isoTimestamp(decision.recordedAtMs),
 	notified_at: decision.notifiedAtMs === null ? null : isoTimestamp(decision.notifiedAtMs),
 })

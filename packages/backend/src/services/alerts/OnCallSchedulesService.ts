@@ -49,7 +49,6 @@ import {
 import type { MapleDb } from "@maple/db/client"
 import {
 	MAX_ONCALL_RENDER_RANGE_MS,
-	ONCALL_LOOKAROUND_MS,
 	absentParticipants,
 	onCallAt as resolveOnCallAt,
 	renderOnCall,
@@ -78,6 +77,7 @@ import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import * as Policy from "@maple/domain/policy"
 import { lockOrgAlertRules, makePersistenceError, validationError } from "./alert-persistence"
+import { decidingOverrides, overlappingOverrides, overridesForOverview } from "./oncall-override-reads"
 import { AlertRuntime } from "./AlertRuntime"
 
 type MemberLookupError = AlertMemberDirectoryNotConfiguredError | AlertMemberDirectoryUnavailableError
@@ -460,102 +460,10 @@ export class OnCallSchedulesService extends Context.Service<
 					),
 				)
 
-		/** Overrides of the org (or one schedule) that overlap [fromMs, toMs); null `toMs` is open-ended. */
-		const overlappingOverrides = (
-			db: MapleDb,
-			orgId: OrgId,
-			fromMs: number,
-			toMs: number | null,
-			scheduleId?: OnCallScheduleId,
-		) =>
-			db.run(
-				PG.from(OnCallOverrides)
-					.select()
-					.where(($) => [
-						$.orgId.eq(orgId),
-						...(scheduleId === undefined ? [] : [$.scheduleId.eq(scheduleId)]),
-						$.endsAt.gt(fromMs),
-						...(toMs === null ? [] : [$.startsAt.lt(toMs)]),
-					])
-					.orderBy(["startsAt", "asc"])
-					.limit(Num.multiply(MAX_ONCALL_FUTURE_OVERRIDES, 2)),
-			)
-
-		const nowWindow = (nowMs: number) =>
-			[Num.subtract(nowMs, ONCALL_LOOKAROUND_MS), Num.sum(nowMs, ONCALL_LOOKAROUND_MS)] as const
-		/**
-		 * One schedule's overrides that decide who is on call at `atMs`: the nearest that ended before
-		 * it and the nearest that start after it (capped, each read from the instant outward, so older
-		 * or later rows never crowd out the ones bounding its shift), every one holding it, and every
-		 * override made since the earliest of those that overlaps one, since only a newer one can cut
-		 * it. The last two are uncapped.
-		 */
-		const decidingOverrides = (db: MapleDb, orgId: OrgId, scheduleId: OnCallScheduleId, atMs: number) =>
-			Effect.gen(function* () {
-				const [from, to] = nowWindow(atMs)
-				const [before, after, active] = yield* Effect.all([
-					db.run(
-						PG.from(OnCallOverrides)
-							.select()
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.scheduleId.eq(scheduleId),
-								$.endsAt.gt(from),
-								$.endsAt.lte(atMs),
-							])
-							.orderBy(["endsAt", "desc"])
-							.limit(MAX_ONCALL_FUTURE_OVERRIDES),
-					),
-					db.run(
-						PG.from(OnCallOverrides)
-							.select()
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.scheduleId.eq(scheduleId),
-								$.startsAt.gt(atMs),
-								$.startsAt.lt(to),
-							])
-							.orderBy(["startsAt", "asc"])
-							.limit(MAX_ONCALL_FUTURE_OVERRIDES),
-					),
-					db.run(
-						PG.from(OnCallOverrides)
-							.select()
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.scheduleId.eq(scheduleId),
-								$.startsAt.lte(atMs),
-								$.endsAt.gt(atMs),
-							]),
-					),
-				])
-				const cutters = Arr.isReadonlyArrayNonEmpty(active)
-					? yield* db.run(
-							PG.from(OnCallOverrides)
-								.select()
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.scheduleId.eq(scheduleId),
-									$.startsAt.lt(
-										Num.ReducerMax.combineAll(Arr.map(active, (o) => o.endsAt)),
-									),
-									$.endsAt.gt(
-										Num.ReducerMin.combineAll(Arr.map(active, (o) => o.startsAt)),
-									),
-									$.createdAt.gte(
-										Num.ReducerMin.combineAll(Arr.map(active, (o) => o.createdAt)),
-									),
-								]),
-						)
-					: []
-				return Arr.dedupeWith([...active, ...cutters, ...before, ...after], (a, b) => a.id === b.id)
-			})
-
 		const list = Effect.fn("OnCallSchedulesService.list")(function* (orgId: OrgId) {
 			const nowMs = yield* runtime.now
 			const members = yield* memberIdsOf(orgId)
-			const [from, to] = nowWindow(nowMs)
-			const [rows, nearby, active, chains] = yield* dbExecute((db) =>
+			const [rows, overrides, chains] = yield* dbExecute((db) =>
 				Effect.all(
 					[
 						db.run(
@@ -565,21 +473,12 @@ export class OnCallSchedulesService extends Context.Service<
 								.orderBy(["name", "asc"])
 								.limit(MAX_ONCALL_SCHEDULES_PER_ORG),
 						),
-						overlappingOverrides(db, orgId, from, to),
-						// The org-wide window above is capped, so the overrides that decide who is on
-						// call now are read on their own: at most the upcoming cap per schedule.
-						db.run(
-							PG.from(OnCallOverrides)
-								.select()
-								.where(($) => [$.orgId.eq(orgId), $.startsAt.lte(nowMs), $.endsAt.gt(nowMs)]),
-						),
+						overridesForOverview(db, orgId, nowMs),
 						chainIdsBySchedule(db, orgId),
 					],
-					// Four independent reads, so they share the pool instead of queueing.
 					{ concurrency: "unbounded" },
 				),
 			)
-			const overrides = Arr.dedupeWith([...active, ...nearby], (a, b) => a.id === b.id)
 			yield* Effect.annotateCurrentSpan("result.rowCount", rows.length)
 			return new OnCallSchedulesListResponse({
 				schedules: Arr.map(rows, (row) =>
@@ -602,7 +501,7 @@ export class OnCallSchedulesService extends Context.Service<
 			const directory = yield* directoryOf(orgId)
 			const scheduleHorizonMs = Num.sum(nowMs, ONCALL_OVERVIEW_SCHEDULE_MS)
 			const myHorizonMs = Num.sum(nowMs, ONCALL_OVERVIEW_MY_SHIFTS_MS)
-			const [rows, ahead, active] = yield* dbExecute((db) =>
+			const [rows, overrides] = yield* dbExecute((db) =>
 				Effect.all(
 					[
 						db.run(
@@ -612,24 +511,11 @@ export class OnCallSchedulesService extends Context.Service<
 								.orderBy(["name", "asc"])
 								.limit(MAX_ONCALL_SCHEDULES_PER_ORG),
 						),
-						overlappingOverrides(
-							db,
-							orgId,
-							Num.subtract(nowMs, ONCALL_LOOKAROUND_MS),
-							myHorizonMs,
-						),
-						// As in `list`: the window read is capped, and the overrides that decide who
-						// is on call now must never be the ones the cap drops.
-						db.run(
-							PG.from(OnCallOverrides)
-								.select()
-								.where(($) => [$.orgId.eq(orgId), $.startsAt.lte(nowMs), $.endsAt.gt(nowMs)]),
-						),
+						overridesForOverview(db, orgId, nowMs, myHorizonMs),
 					],
 					{ concurrency: "unbounded" },
 				),
 			)
-			const overrides = Arr.dedupeWith([...active, ...ahead], (a, b) => a.id === b.id)
 			const presence = presenceOf(directory.ids)
 			const rendered = Arr.map(rows, (row) => {
 				const config = configOf(row)

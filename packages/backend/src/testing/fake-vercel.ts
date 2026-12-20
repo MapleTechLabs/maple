@@ -12,7 +12,7 @@ import { vercelTokenSlot } from "@maple/backend/platform/secret-slots"
 import { createIntegrationSource } from "@maple/backend/services/integrations/integration-sources"
 import type { TestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
-import { CostProviderError } from "../../CostProvider"
+import { CostProviderError } from "@maple/backend/services/cost/CostProvider"
 
 export interface FakeVercel {
 	/** Status of `GET /v1/billing/charges`. */

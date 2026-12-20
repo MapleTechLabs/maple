@@ -37,6 +37,8 @@ const lanes: { key: StatusKey; kicker: string; blurb: string }[] = [
 	{ key: "exploring", kicker: "Later", blurb: "On the radar, still being scoped." },
 ]
 
+const activeLanes = lanes.filter((lane) => counts[lane.key] > 0)
+
 // Shipped ledger, newest shipments first.
 const shippedItems = sorted
 	.filter((i) => i.data.status === "shipped")
@@ -80,8 +82,8 @@ const shippedItems = sorted
 				</div>
 
 				<!-- Stat readouts -->
-				<div class="mt-5 grid grid-cols-2 md:grid-cols-4 gap-px bg-border border border-border">
-					{meterOrder.map((k) => (
+				<div class="mt-5 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-px bg-border border border-border">
+					{meterOrder.filter((k) => counts[k] > 0).map((k) => (
 						<div class="bg-bg-elevated px-4 py-3.5">
 							<div class="flex items-center gap-2 mb-2">
 								<div class={`w-2 h-2 rounded-full ${STATUS[k].dot}`} />
@@ -96,15 +98,16 @@ const shippedItems = sorted
 			</div>
 		</div>
 
+		{activeLanes.length > 0 && <>
 		<!-- ── Now / Next / Later ───────────────────────────────────── -->
 		<div class="mb-6 flex items-baseline gap-4">
 			<h2 class="font-display text-xl md:text-2xl font-semibold tracking-tight text-fg">In flight</h2>
 			<div class="flex-1 border-t border-border"></div>
-			<span class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">now · next · later</span>
+			<span class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">{activeLanes.map((lane) => lane.kicker).join(" · ")}</span>
 		</div>
 
-		<div class="grid grid-cols-1 md:grid-cols-3 gap-px bg-border border border-border mb-16 md:mb-20">
-			{lanes.map((lane, laneIdx) => {
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-px bg-border border border-border mb-16 md:mb-20">
+			{activeLanes.map((lane, laneIdx) => {
 				const items = sorted.filter((i) => i.data.status === lane.key)
 				const s = STATUS[lane.key]
 				const isNow = lane.key === "in-progress"
@@ -135,14 +138,13 @@ const shippedItems = sorted
 									<p class="text-[13px] text-fg-muted leading-relaxed">{item.data.description}</p>
 								</article>
 							))}
-							{items.length === 0 && (
-								<div class="border border-dashed border-border p-4 text-[12px] text-fg-muted/60">Nothing here yet.</div>
-							)}
 						</div>
 					</div>
 				)
 			})}
 		</div>
+
+		</>}
 
 		<!-- ── Shipped ledger ───────────────────────────────────────── -->
 		<div class="mb-6 flex items-baseline gap-4">

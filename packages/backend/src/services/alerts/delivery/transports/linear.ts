@@ -173,6 +173,13 @@ const closedAtMs = (issue: IssueState): number | null => {
 	return Number.isNaN(ms) ? null : ms
 }
 
+const CommentCreateSchema = Schema.Struct({
+	commentCreate: Schema.Struct({ success: Schema.Literal(true) }),
+})
+
+const isLateTrigger = ({ context }: Input) =>
+	context.eventType === "trigger" && context.incidentId !== null && context.incidentStatus === "resolved"
+
 /** A comment whose id is derived from the delivery key, so a retry cannot post it twice. */
 const comment = (port: LinearDeliveryPort, input: Input, issueId: string, body: string) =>
 	port.request(
@@ -195,8 +202,9 @@ const comment = (port: LinearDeliveryPort, input: Input, issueId: string, body: 
 				},
 			},
 		},
-		Schema.Unknown,
-		{ duplicateIsSuccess: true, missingIsNull: true },
+		CommentCreateSchema,
+		// A new late ticket needs a confirmed note. Only a duplicate counts as success there.
+		{ duplicateIsSuccess: true, missingIsNull: !isLateTrigger(input) },
 	)
 
 /**
@@ -215,7 +223,6 @@ const issueIdFor = (input: Input, replacing: string | null) =>
 const createIssue = Effect.fn("LinearTransport.createIssue")(function* (
 	port: LinearDeliveryPort,
 	input: Input,
-	threadKey: string,
 	replacing: string | null,
 	canFallBack = true,
 ): Effect.fn.Return<LinearIssueRef, AlertDeliveryFailure> {
@@ -256,7 +263,7 @@ const createIssue = Effect.fn("LinearTransport.createIssue")(function* (
 										raced !== null
 											? Effect.succeed(raced)
 											: canFallBack
-												? createIssue(port, input, threadKey, issueId, false)
+												? createIssue(port, input, issueId, false)
 												: Effect.fail(
 														makeDeliveryError(
 															"Linear did not return the created issue",
@@ -270,6 +277,17 @@ const createIssue = Effect.fn("LinearTransport.createIssue")(function* (
 								),
 				),
 			))
+	return issue
+})
+
+const openIssue = Effect.fn("LinearTransport.openIssue")(function* (
+	port: LinearDeliveryPort,
+	input: Input,
+	threadKey: string,
+	replacing: string | null,
+) {
+	const { context } = input
+	const issue = yield* createIssue(port, input, replacing)
 	// Linear treats the URL as the attachment's key on an issue, so a retry updates it in place.
 	yield* port.request(
 		context.destination.orgId,
@@ -289,6 +307,9 @@ const createIssue = Effect.fn("LinearTransport.createIssue")(function* (
 		},
 		Schema.Unknown,
 	)
+	// A same-team mapping suppresses late triggers. Publish it only after the note
+	// succeeds so a retry can recover the same issue and replay the same comment id.
+	if (isLateTrigger(input)) yield* comment(port, input, issue.id, RESOLVED_BEFORE_OPEN)
 	yield* port.saveThread({
 		orgId: context.destination.orgId,
 		destinationId: context.destination.id,
@@ -347,11 +368,10 @@ const trigger = Effect.fn("LinearTransport.trigger")(function* (
 	const threadKey = linearThreadKey(input)
 	const thread = yield* port.findThread(context.destination.orgId, context.destination.id, threadKey)
 	const issue = thread === null ? null : yield* fetchIssue(port, input, thread.linearIssueId)
-	const resolved = context.incidentId !== null && context.incidentStatus === "resolved"
 	// Opened for this destination's current team; an issue a person moved since still counts.
 	const sameTeam = thread !== null && thread.linearTeamId === input.config.teamId
 	// The resolve already reached this thread; a trigger arriving late must not reopen or revive it.
-	if (resolved && sameTeam) {
+	if (isLateTrigger(input) && sameTeam) {
 		return {
 			providerMessage: "Skipped: the incident resolved before this trigger reached Linear",
 			providerReference: thread.linearUrl,
@@ -370,11 +390,7 @@ const trigger = Effect.fn("LinearTransport.trigger")(function* (
 			(closedAt === null || Num.subtract(nowMs, closedAt) > LINEAR_REOPEN_WINDOW_MS))
 	if (replace) {
 		if (!features.openIssuesEnabled) return switchedOff("Opening issues")
-		const opened = yield* createIssue(port, input, threadKey, thread?.linearIssueId ?? null)
-		// Delivered after its incident resolved: still on record, and marked resolved so nothing dangles.
-		if (resolved) {
-			yield* comment(port, input, opened.id, RESOLVED_BEFORE_OPEN)
-		}
+		const opened = yield* openIssue(port, input, threadKey, thread?.linearIssueId ?? null)
 		return {
 			providerMessage: `Opened Linear issue ${opened.identifier}`,
 			providerReference: opened.url,
@@ -439,7 +455,6 @@ const resolve = Effect.fn("LinearTransport.resolve")(function* (port: LinearDeli
 	if (thread === null) {
 		return { providerMessage: "No Linear issue to update", providerReference: null, responseCode: null }
 	}
-	if (saved === null) yield* port.saveThread(thread)
 	const posted = yield* comment(port, input, thread.linearIssueId, linearCommentBody(input, thread))
 	// Null is either a retried comment or an issue that is gone; only the second needs saying.
 	if (posted === null && (yield* fetchIssue(port, input, thread.linearIssueId)) === null) {
@@ -449,6 +464,7 @@ const resolve = Effect.fn("LinearTransport.resolve")(function* (port: LinearDeli
 			responseCode: null,
 		} satisfies DispatchResult
 	}
+	if (saved === null) yield* port.saveThread(thread)
 	return {
 		providerMessage: `Commented on Linear issue ${thread.linearIdentifier}`,
 		providerReference: thread.linearUrl,

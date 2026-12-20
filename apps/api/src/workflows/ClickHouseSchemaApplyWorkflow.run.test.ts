@@ -1,8 +1,8 @@
+import { ClickHouseSettingsStore } from "@maple/backend/services/org/ClickHouseSettingsStore"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { Database } from "@maple/backend/platform/DatabaseLive"
 import { OrgId } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
 
@@ -159,9 +159,9 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 
 	const readSyncStatus = (testDb: TestDb, orgId: string) =>
 		Effect.promise(() =>
-			queryFirstRow<{ sync_status: string }>(
+			queryFirstRow<{ sync_status: string; last_sync_error: string | null }>(
 				testDb,
-				"SELECT sync_status FROM org_clickhouse_settings WHERE org_id = $1",
+				"SELECT sync_status, last_sync_error FROM org_clickhouse_settings WHERE org_id = $1",
 				[orgId],
 			),
 		)
@@ -203,6 +203,29 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			assert.strictEqual(row?.status, "queued")
 			assert.strictEqual(row?.error_message, null)
 			assert.strictEqual((yield* readSyncStatus(testDb, "org_wf_stale_fail"))?.sync_status, "connected")
+		}),
+	)
+
+	it.effect("records the org's sync error even if the run status update rolls back", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"ALTER TABLE org_clickhouse_schema_apply_runs ADD CONSTRAINT reject_failure CHECK (status <> 'failed')",
+				),
+			)
+			for (const status of ["queued", "running"]) {
+				const orgId = `org_wf_rollback_${status}`
+				yield* seedQueuedRun(testDb, orgId, "run-1", status)
+				yield* seedSettings(testDb, orgId)
+				const exit = yield* runFor(testDb, {}, orgId)
+				assert.include(failureMessage(exit), "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+				assert.strictEqual((yield* readRun(testDb, orgId))?.status, status)
+				const settings = yield* readSyncStatus(testDb, orgId)
+				assert.strictEqual(settings?.sync_status, "error")
+				assert.include(settings?.last_sync_error ?? "", "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+			}
 		}),
 	)
 
@@ -378,7 +401,8 @@ describe("withRunHeartbeat", () => {
 					[ORG],
 				),
 			)
-			const fence = { database: yield* Database, orgId: ORG, runId: "run-1" }
+			const store = yield* ClickHouseSettingsStore.make
+			const fence = store.forRun(ORG, "run-1")
 			// A backfill chunk that outlasts the staleness window.
 			const fiber = yield* withRunHeartbeat(fence, Effect.never).pipe(Effect.forkChild)
 

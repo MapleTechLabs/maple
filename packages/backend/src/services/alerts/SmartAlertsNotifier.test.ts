@@ -318,6 +318,7 @@ describe("SmartAlertsNotifier", () => {
 			const evidence: SmartAlertsEvidence = {
 				metric: "p95 latency",
 				value: 1840,
+				sampleCount: 120,
 				unit: "ms",
 				baseline: 560,
 				windowMinutes: 5,
@@ -332,7 +333,7 @@ describe("SmartAlertsNotifier", () => {
 			const base = "https://app.maple.test"
 			assert.strictEqual(
 				smartAlertsNotification(ORG, row, "warn", row.minute, base).detail,
-				"P95 latency was 1,840ms on GET /sync over 5m, 3.3x its 560ms baseline.",
+				"P95 latency was 1,840ms on GET /sync over 5m across 120 samples, 3.3x its 560ms baseline.",
 			)
 			assert.strictEqual(
 				evidenceSentence({ metric: "error rate", value: 0.042, unit: "ratio", baseline: 0 }),

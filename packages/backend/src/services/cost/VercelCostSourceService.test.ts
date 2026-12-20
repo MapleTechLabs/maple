@@ -10,7 +10,7 @@ import {
 	type FakeVercel,
 	fakeVercelDeps,
 	makeFakeVercel,
-} from "./providers/vercel/fake-vercel"
+} from "@maple/backend/testing/fake-vercel"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { VercelCostProvider } from "./providers/vercel/VercelCostProvider"
 import { VercelCostSourceService } from "./VercelCostSourceService"

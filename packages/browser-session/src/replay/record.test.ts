@@ -94,6 +94,11 @@ const snapshot = (timestamp: number) => {
 	emitRef!(fullSnapshot(timestamp + 1), true)
 }
 
+const largeSnapshot = (timestamp: number, sizeMiB: number) => {
+	emitRef!(meta(timestamp), true)
+	emitRef!({ type: FULL_SNAPSHOT, timestamp, data: { blob: "m".repeat(sizeMiB * 1024 * 1024) } }, true)
+}
+
 describe("startRecording", () => {
 	beforeEach(() => {
 		posted.length = 0
@@ -180,6 +185,8 @@ describe("startRecording", () => {
 		})
 
 		afterEach(() => {
+			vi.mocked(gzip).mockReset()
+			vi.mocked(nextChunkSeq).mockReset()
 			vi.unstubAllGlobals()
 		})
 
@@ -225,6 +232,25 @@ describe("startRecording", () => {
 			expect(posted).toEqual([])
 			expect(stored()).toBeDefined()
 		}
+
+		it("stores a large checkpoint during backoff so a new recorder can recover it once", async () => {
+			const recorder = startRecording(CONFIG, "session-1")
+			snapshot(1_000)
+			outcomes.push("failed")
+			await recorder.flush()
+			largeSnapshot(2_000, 3)
+			vi.mocked(nextChunkSeq).mockReturnValueOnce(7)
+			const finish = hangGzip()
+			const stopped = recorder.flushAndStop(true)
+			expect(stored()).toBeDefined()
+			await nextStart()
+			finish()
+			await stopped
+			expect(stored()).toBeUndefined()
+			expect(postedSeqs()).toEqual([1, 7])
+			expect(posted[1]?.meta).toMatchObject({ isCheckpoint: true, eventCount: 2 })
+			expect(posted[1]?.body).toContain('"timestamp":2000')
+		})
 
 		it("waiting for keepalive room, is discarded by a consent revoke", async () => {
 			await fullBudgetFlush()
@@ -382,6 +408,7 @@ describe("startRecording stream integrity", () => {
 	afterEach(() => {
 		vi.useRealTimers()
 		vi.unstubAllGlobals()
+		vi.mocked(postSessionBlob).mockReset()
 		vi.mocked(session.markActivity).mockReset()
 		vi.mocked(session.isReplayHalted).mockReturnValue(false)
 	})
@@ -497,6 +524,68 @@ describe("startRecording stream integrity", () => {
 		},
 	)
 
+	it.each([false, true])("joins an upload after a session halt, priorKeepalive=%s", async (keepalive) => {
+		const recorder = startRecording(CONFIG, "session-1")
+		const finish = delayFirstUpload()
+		snapshot(1_000)
+		const pending = recorder.flush(keepalive)
+		await vi.advanceTimersByTimeAsync(0)
+		emitRef!(incremental(2_000))
+		outcomes.push("exhausted")
+		await recorder.flush(true)
+		expect(stopFn).toHaveBeenCalledTimes(1)
+		const settled = vi.fn()
+		const finalized = recorder.flushAndStop(true)
+		void finalized.then(settled)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(settled).not.toHaveBeenCalled()
+		finish()
+		await Promise.all([pending, finalized])
+		expect(settled).toHaveBeenCalledTimes(1)
+		expect(stopFn).toHaveBeenCalledTimes(1)
+		expect(posted).toHaveLength(1)
+	})
+
+	it("sends the latest large checkpoint on pagehide while an ordinary upload is pending", async () => {
+		const recorder = startRecording(CONFIG, "session-1")
+		const finish = delayFirstUpload()
+		snapshot(1_000)
+		const pending = recorder.flush()
+		await vi.advanceTimersByTimeAsync(0)
+		largeSnapshot(2_000, 3)
+		emitRef!(incremental(2_100))
+		largeSnapshot(3_000, 3)
+		await vi.advanceTimersByTimeAsync(30_000)
+		expect(posted).toEqual([])
+		const stopped = recorder.flushAndStop(true)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(posted).toHaveLength(1)
+		expect(posted[0]?.keepalive).toBe(true)
+		expect(posted[0]?.body).toContain('"timestamp":3000')
+		expect(types(posted[0])).toEqual([META, FULL_SNAPSHOT])
+		finish()
+		await Promise.all([pending, stopped])
+		expect(posted).toHaveLength(1)
+	})
+
+	it("holds a second large checkout across repeated hides but still sends it on teardown", async () => {
+		const recorder = startRecording(CONFIG, "session-1")
+		const finish = delayFirstUpload()
+		largeSnapshot(1_000, 3)
+		const pending = recorder.flush(true)
+		await vi.advanceTimersByTimeAsync(0)
+		largeSnapshot(2_000, 3)
+		await recorder.flush(true)
+		await recorder.flush()
+		expect(posted).toEqual([])
+		const stopped = recorder.flushAndStop(true)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(posted).toHaveLength(1)
+		expect(posted[0]?.body).toContain('"timestamp":2000')
+		finish()
+		await Promise.all([pending, stopped])
+	})
+
 	it("detaches immediately but drains the final events behind an in-flight upload", async () => {
 		const recorder = startRecording(CONFIG, "session-1")
 		const finish = delayFirstUpload()
@@ -535,7 +624,7 @@ describe("startRecording stream integrity", () => {
 		expect(posted).toEqual([])
 	})
 
-	it("observes a buffered drain's 413 in the streaming recorder started before it answered", async () => {
+	it("observes budget exhaustion from a buffered drain in an already running recorder", async () => {
 		const buffered = startBufferedRecording(CONFIG, "session-1")
 		snapshot(1_000)
 		outcomes.push("exhausted")
@@ -551,7 +640,7 @@ describe("startRecording stream integrity", () => {
 		expect(stopFn).toHaveBeenCalledTimes(2)
 	})
 
-	it("checks the session limit again if a 413 arrived during compression", async () => {
+	it("checks the session limit again if the budget ran out during compression", async () => {
 		const recorder = startRecording(CONFIG, "session-1")
 		let finish = () => {}
 		vi.mocked(gzip).mockImplementationOnce(
@@ -566,7 +655,7 @@ describe("startRecording stream integrity", () => {
 		expect(stopFn).toHaveBeenCalledTimes(1)
 	})
 
-	it("persists a final 413 even when the recorder stopped before the answer", async () => {
+	it("persists budget exhaustion even when the recorder stopped before the answer", async () => {
 		const recorder = startRecording(CONFIG, "session-1")
 		snapshot(1_000)
 		outcomes.push("exhausted")
@@ -577,10 +666,21 @@ describe("startRecording stream integrity", () => {
 		expect(stopFn).toHaveBeenCalledTimes(1)
 	})
 
-	const largeSnapshot = (timestamp: number, sizeMiB: number) => {
-		emitRef!(meta(timestamp), true)
-		emitRef!({ type: FULL_SNAPSHOT, timestamp, data: { blob: "m".repeat(sizeMiB * 1024 * 1024) } }, true)
-	}
+	it("recovers from a rejected large keepalive at the next smaller checkout", async () => {
+		const recorder = startRecording(CONFIG, "session-1")
+		largeSnapshot(1_000, 3)
+		outcomes.push("rejected")
+		await recorder.flush(true)
+		await vi.advanceTimersByTimeAsync(30_000)
+		expect(session.markReplayHalted).not.toHaveBeenCalled()
+		expect(takeFullSnapshot).not.toHaveBeenCalled()
+		expect(posted).toHaveLength(1)
+		snapshot(2_000)
+		await recorder.flushAndStop(false)
+		expect(posted).toHaveLength(2)
+		expect(posted[1]?.body).toContain('"timestamp":2000')
+		expect(posted[1]?.keepalive).toBe(false)
+	})
 
 	it("waits for a smaller checkout after repeated local upload-limit misses", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -650,7 +750,7 @@ describe("startRecording stream integrity", () => {
 		}
 	})
 
-	it("keeps an ingest size refusal terminal even after the DOM shrinks", async () => {
+	it("keeps an exhausted ingest budget terminal even after the DOM shrinks", async () => {
 		const recorder = startRecording(CONFIG, "session-1")
 		outcomes.push("exhausted")
 		snapshot(1_000)

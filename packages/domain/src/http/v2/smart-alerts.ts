@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
-import { SmartAlertsShadowDecisionKind } from "../../smart-alerts-shadow"
+import { SmartAlertsEvidence, SmartAlertsShadowDecisionKind } from "../../smart-alerts-shadow"
 import { SmartAlertsShadowPersistenceError } from "../smart-alerts-shadow"
 import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
@@ -100,6 +100,24 @@ export const V2SmartAlertsShadowDecision = Schema.Struct({
 	}),
 	service_name: Schema.String.annotate({ description: "The service the decision is about." }),
 	reason: Schema.String.annotate({ description: "Why, as the model reported it. May be empty." }),
+	version: Schema.optionalKey(Schema.String).annotate({
+		description: "Worker release that recorded this decision.",
+	}),
+	evidence: Schema.optionalKey(
+		Schema.Struct({
+			metric: SmartAlertsEvidence.fields.metric,
+			value: SmartAlertsEvidence.fields.value,
+			unit: SmartAlertsEvidence.fields.unit,
+			baseline: SmartAlertsEvidence.fields.baseline,
+			target: SmartAlertsEvidence.fields.target,
+			signal: SmartAlertsEvidence.fields.signal,
+			window_minutes: SmartAlertsEvidence.fields.windowMinutes,
+			sample_count: SmartAlertsEvidence.fields.sampleCount,
+		}),
+	).annotate({
+		description:
+			"Observed signal and comparison when supplied by the worker. A held decision keeps its original signal here.",
+	}),
 	recorded_at: Timestamp.annotate({ description: "When the decision was stored." }),
 	notified_at: Schema.NullOr(Timestamp).annotate({
 		description:

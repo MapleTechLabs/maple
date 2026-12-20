@@ -59,7 +59,7 @@ npm install @google/adk@^2.1 zod @opentelemetry/sdk-node \
 ```bash
 export OTEL_SERVICE_NAME=support-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 # Put prompts, replies and tool calls on span attributes, in the format Maple reads
 export OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
 export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY
@@ -77,7 +77,7 @@ These settings store every prompt and tool result in Maple. To keep structure an
 ```bash
 export OTEL_SERVICE_NAME="support-agent"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
 
 EU organizations use `https://ingest.eu.maple.dev`. The exporter appends `/v1/traces` itself.

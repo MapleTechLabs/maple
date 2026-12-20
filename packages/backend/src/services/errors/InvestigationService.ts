@@ -29,21 +29,13 @@ import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/doma
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertFlowRuns, AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
+import { Investigations, type InvestigationRow } from "@maple/db/tables"
+import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { setAnomalyTriageStatus } from "@maple/backend/services/alerts/anomaly/triage-status"
 import {
-	DateTime,
-	Array as Arr,
-	Clock,
-	Context,
-	Effect,
-	Exit,
-	Layer,
-	Option,
-	Schema,
-	String as Str,
-} from "effect"
-import { diagnosisReadyDeferred } from "@maple/backend/services/alerts/alert-flow-workflow"
-import { completeDeferredForActiveRuns } from "@maple/backend/services/alerts/pg-workflow-engine"
+	recordDiagnosisReady,
+	wakeFlowRunsAfterCommit,
+} from "@maple/backend/services/alerts/alert-flow-routing"
 import {
 	applyDiagnosisWrites,
 	applyInconclusiveWrites,
@@ -56,7 +48,6 @@ import {
 	sweepAbandonedInvestigations,
 } from "@maple/backend/services/errors/investigation-stale"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 
@@ -403,20 +394,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					),
 				)
 				if (first === undefined) return Effect.void
-				// Settling only moves a triage not yet settled (a diagnosis can beat the detector's
-				// `pending`), so a late or manual change cannot overwrite one. A restart re-arms it.
 				return dbExecute((db) =>
-					db.run(
-						PG.update(AnomalyIncidents)
-							.set({ triageStatus, updatedAt: nowMs })
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.in_(first, ...rest),
-								triageStatus === "pending"
-									? undefined
-									: $.triageStatus.in_("none", "pending"),
-							]),
-					),
+					setAnomalyTriageStatus(db, orgId, [first, ...rest], triageStatus, nowMs),
 				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
 			}
 
@@ -849,33 +828,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						request.partial === true ? "inconclusive" : "diagnosed",
 						nowMs,
 					)
-					// Wake any active alert flow run waiting on this investigation without waiting for its poll,
-					// and record a durable deferred completion so an in-flight tick suspending right now
-					// detects the unseen wake instead of overwriting `nextWakeAt` with its poll ceiling.
 					const wokenRunIds = yield* dbExecute((db) =>
-						Effect.gen(function* () {
-							const woken = yield* db.run(
-								PG.update(AlertFlowRuns)
-									.set({ nextWakeAt: nowMs, updatedAt: nowMs })
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.investigationId.eq(id),
-										$.status.in_("running", "incident_open"),
-									])
-									.returning("id"),
-							)
-							const runIds = Arr.map(woken, (row) => row.id)
-							if (Arr.isReadonlyArrayNonEmpty(runIds)) {
-								yield* completeDeferredForActiveRuns(db, {
-									orgId,
-									runIds,
-									deferred: diagnosisReadyDeferred(id),
-									exit: Exit.succeed({ submittedAtMs: nowMs }),
-									nowMs,
-								})
-							}
-							return runIds
-						}),
+						recordDiagnosisReady(db, orgId, id, nowMs),
 					).pipe(
 						Effect.tap((runIds) =>
 							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": runIds.length }),
@@ -886,29 +840,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							),
 						),
 					)
-					if (Arr.isReadonlyArrayNonEmpty(wokenRunIds)) {
-						const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
-						if (Option.isSome(alertingCluster)) {
-							yield* Effect.forEach(
-								wokenRunIds,
-								(runId) =>
-									alertingCluster.value
-										.trigger({
-											_tag: "AlertFlowRun",
-											orgId,
-											runId,
-											immediate: true,
-										})
-										.pipe(
-											Effect.ignore({
-												log: "Warn",
-												message: "Failed to wake AlertFlowRunEntity for diagnosis",
-											}),
-										),
-								{ concurrency: 4, discard: true },
-							)
-						}
-					}
+					yield* wakeFlowRunsAfterCommit(orgId, wokenRunIds)
 				}
 
 				// Deliberately does NOT meter. `request.inputTokens`/`outputTokens` are persisted onto

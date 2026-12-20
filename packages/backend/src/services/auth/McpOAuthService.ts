@@ -29,6 +29,11 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
+import {
+	insertDelegatedKey,
+	revokeActiveKeys,
+	revokeOAuthKeys,
+} from "@maple/backend/services/org/api-key-rows"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
@@ -720,28 +725,26 @@ export class McpOAuthService extends Context.Service<
 									.returning("requestIdHash"),
 							)
 							if (claimed.length === 0) return false
-							yield* db.run(
-								PG.insertInto(ApiKeys).values({
-									id: values.accessKeyId,
-									orgId: approvedOrgId,
-									name: row.clientName,
-									description: "OAuth access token for the Maple MCP server",
-									keyHash: hashApiKey(values.accessToken, apiKeyHmacKey),
-									keyPrefix: Str.slice(0, 12)(values.accessToken) + "...",
-									kind: "mcp",
-									scopes: row.scopes,
-									metadataJson: oauthKeyMetadata(
-										approvedRoles,
-										approvedPermissions,
-										row.clientId,
-										row.resource,
-									),
-									expiresAt: Num.sum(now, ACCESS_TOKEN_TTL_MS),
-									createdAt: now,
-									createdBy: approvedUserId,
-									createdByEmail: row.approvedUserEmail,
-								}),
-							)
+							yield* insertDelegatedKey(db, {
+								id: values.accessKeyId,
+								orgId: approvedOrgId,
+								name: row.clientName,
+								description: "OAuth access token for the Maple MCP server",
+								keyHash: hashApiKey(values.accessToken, apiKeyHmacKey),
+								keyPrefix: Str.slice(0, 12)(values.accessToken) + "...",
+								kind: "mcp",
+								scopes: row.scopes,
+								metadataJson: oauthKeyMetadata(
+									approvedRoles,
+									approvedPermissions,
+									row.clientId,
+									row.resource,
+								),
+								expiresAt: Num.sum(now, ACCESS_TOKEN_TTL_MS),
+								createdAt: now,
+								createdBy: approvedUserId,
+								createdByEmail: row.approvedUserEmail,
+							})
 							yield* db.run(
 								PG.insertInto(McpOAuthRefreshTokens).values({
 									id: values.refreshId,
@@ -876,39 +879,32 @@ export class McpOAuthService extends Context.Service<
 								yield* revokeRefreshFamily(db, row.familyId, now)
 								return "reused" as const
 							}
-							const retiredAccessKey = yield* db.run(
-								PG.update(ApiKeys)
-									.set({ revoked: true, revokedAt: now })
-									.where(($) => [$.id.eq(row.accessKeyId), $.revoked.eq(false)])
-									.returning("id"),
-							)
+							const retiredAccessKey = yield* revokeActiveKeys(db, [row.accessKeyId], now)
 							if (retiredAccessKey.length === 0) {
 								yield* revokeRefreshFamily(db, row.familyId, now)
 								return "revoked" as const
 							}
-							yield* db.run(
-								PG.insertInto(ApiKeys).values({
-									id: values.accessKeyId,
-									orgId: row.orgId,
-									// The client name the member approved, so the key stays recognisable.
-									name: accessKeyRow.name,
-									description: "OAuth access token for the Maple MCP server",
-									keyHash: hashApiKey(values.accessToken, apiKeyHmacKey),
-									keyPrefix: Str.slice(0, 12)(values.accessToken) + "...",
-									kind: "mcp",
-									scopes: requestedScopes,
-									metadataJson: oauthKeyMetadata(
-										row.roles,
-										row.permissions,
-										row.clientId,
-										row.resource,
-									),
-									expiresAt: Num.sum(now, ACCESS_TOKEN_TTL_MS),
-									createdAt: now,
-									createdBy: row.userId,
-									createdByEmail: row.userEmail,
-								}),
-							)
+							yield* insertDelegatedKey(db, {
+								id: values.accessKeyId,
+								orgId: row.orgId,
+								// The client name the member approved, so the key stays recognisable.
+								name: accessKeyRow.name,
+								description: "OAuth access token for the Maple MCP server",
+								keyHash: hashApiKey(values.accessToken, apiKeyHmacKey),
+								keyPrefix: Str.slice(0, 12)(values.accessToken) + "...",
+								kind: "mcp",
+								scopes: requestedScopes,
+								metadataJson: oauthKeyMetadata(
+									row.roles,
+									row.permissions,
+									row.clientId,
+									row.resource,
+								),
+								expiresAt: Num.sum(now, ACCESS_TOKEN_TTL_MS),
+								createdAt: now,
+								createdBy: row.userId,
+								createdByEmail: row.userEmail,
+							})
 							yield* db.run(
 								PG.insertInto(McpOAuthRefreshTokens).values({
 									id: values.refreshId,
@@ -1018,11 +1014,7 @@ export class McpOAuthService extends Context.Service<
 								yield* revokeRefreshFamily(db, refreshRows[0].familyId, now)
 								return
 							}
-							yield* db.run(
-								PG.update(ApiKeys)
-									.set({ revoked: true, revokedAt: now })
-									.where(($) => [$.id.eq(row.id)]),
-							)
+							yield* revokeOAuthKeys(db, [row.id], now)
 						}),
 					),
 				)

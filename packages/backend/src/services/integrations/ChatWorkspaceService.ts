@@ -53,7 +53,7 @@ import {
 	type ChatIdentityLink,
 } from "@maple/backend/services/integrations/chat-identity-rows"
 import {
-	resolveChatWorkspace,
+	ChatWorkspaceRows,
 	type ChatWorkspaceResolution,
 } from "@maple/backend/services/integrations/chat-workspace-rows"
 import { chatAppRevokeDecision } from "@maple/backend/services/integrations/chat-app-ownership"
@@ -289,6 +289,7 @@ const make: Effect.Effect<
 	Database | Env | OAuthStateRepository | HttpClient.HttpClient
 > = Effect.gen(function* () {
 	const database = yield* Database
+	const workspaces = yield* ChatWorkspaceRows.make
 	const env = yield* Env
 	const states = yield* OAuthStateRepository
 	const httpClient = yield* HttpClient.HttpClient
@@ -923,7 +924,7 @@ const make: Effect.Effect<
 			),
 			Effect.orElseSucceed(() => null),
 		)
-		const resolved = yield* resolveChatWorkspace(database, connectorId, externalWorkspaceId, keyring)
+		const resolved = yield* workspaces.resolve(connectorId, externalWorkspaceId, keyring)
 		// The one cross-tenant lookup here — the resolved org belongs on the span.
 		if (Option.isSome(resolved)) yield* Effect.annotateCurrentSpan({ orgId: resolved.value.orgId })
 		return resolved

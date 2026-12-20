@@ -8,12 +8,7 @@ import {
 } from "@maple/domain/http"
 import type { SourceId, SupabaseConnectionId, SupabaseProjectRef } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import {
-	Sources,
-	SupabaseProjects,
-	type SupabaseConnectionRow,
-	type SupabaseProjectRow,
-} from "@maple/db/tables"
+import { SupabaseProjects, type SupabaseConnectionRow, type SupabaseProjectRow } from "@maple/db/tables"
 import { Cause, Effect, Number as Num, Option, Redacted, Ref, String as Str, Array as Arr } from "effect"
 import type { HttpClient } from "effect/http"
 import type { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -31,6 +26,7 @@ import {
 	type SupabaseLogDrain,
 } from "./api"
 import { SUPABASE_LOG_PROJECT_REF_ATTRIBUTE, SUPABASE_SERVICE_NAME } from "@maple/query-engine-integrations"
+import { deleteTokenSources } from "@maple/backend/services/org/source-mutations"
 
 const DRAIN_MISSING = "The log drain was removed in Supabase. Turn it off and on again to recreate it."
 const DRAIN_SOURCE_DELETED =
@@ -79,15 +75,7 @@ export const makeSupabaseDrains = ({
 
 	/** Drain token sources are `token` kind, so the integration source sweep never reaches them. */
 	const deleteDrainSource = (orgId: OrgId, sourceId: SourceId) =>
-		dbExecute((db) =>
-			db.run(
-				PG.deleteFrom(Sources).where(($) => [
-					$.orgId.eq(orgId),
-					$.id.eq(sourceId),
-					$.kind.eq("token"),
-				]),
-			),
-		).pipe(Effect.asVoid)
+		dbExecute((db) => deleteTokenSources(db, orgId, [sourceId]))
 
 	/** Cleanup on a path that already failed or is best effort: log, never fail. */
 	const bestEffort = (what: string, orgId: OrgId, ref: string) =>

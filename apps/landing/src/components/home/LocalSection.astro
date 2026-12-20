@@ -3,9 +3,7 @@
  * Ownership: the claim that the data, the instrumentation and the bill stay yours, and the piece
  * of the product that proves it hardest, the whole thing running on a laptop.
  *
- * Commands are the real ones from the repo. The left cell is the copyable install and nothing
- * else; `maple start` and what it prints belong to the terminal on the right, so neither says the
- * same thing twice.
+ * Commands are the real ones from the repo. The left cell is the install and start command. The terminal on the right shows the server output.
  */
 import { getRelativeLocaleUrl } from "astro:i18n";
 import * as m from "../../paraglide/messages.js";
@@ -37,10 +35,10 @@ const stars = await getGitHubStars();
 				<p class="mt-4 max-w-[52ch] text-[15px] text-fg-muted">{m.local_body()}</p>
 
 				<div class="ledger-install mt-8">
-					<pre><code><span class="select-none text-fg-muted">$ </span>brew install Makisuo/tap/maple</code></pre>
+					<pre><code><span class="select-none text-fg-muted">$ </span>brew install Makisuo/tap/maple &amp;&amp; maple start</code></pre>
 					<p>
 						{m.local_install_alt()}
-						<code class="ml-1">curl -fsSL https://maple.dev/cli/install | sh</code>
+						<code class="ml-1">curl -fsSL https://maple.dev/cli/install | sh &amp;&amp; maple start</code>
 					</p>
 				</div>
 

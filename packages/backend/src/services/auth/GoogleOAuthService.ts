@@ -8,18 +8,8 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { SearchConsoleSites } from "@maple/db/tables"
-import {
-	Array as Arr,
-	Context,
-	Effect,
-	Layer,
-	Option,
-	type Redacted,
-	Schema,
-	String as Str,
-} from "effect"
+import { resetSearchConsoleSites } from "@maple/backend/services/integrations/oauth-grant-state"
+import { Array as Arr, Context, Effect, Layer, Option, type Redacted, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env, type EnvConfig } from "@maple/backend/platform/Env"
 import { SearchConsoleClientSecret } from "@maple/infra/secrets"
@@ -162,22 +152,8 @@ export class GoogleOAuthService extends Context.Service<GoogleOAuthService, Goog
 				providerLabel: "Google",
 				database,
 				env,
-				// Another Google account sees other properties: the old picks would only fail to import.
-				// The same account's picks start over: their errors and backoff belong to the old grant.
 				onUpsert: (db, orgId, currentTime, change) =>
-					change.previousExternalUserId === null ||
-					change.previousExternalUserId === change.externalUserId
-						? db.run(
-								PG.update(SearchConsoleSites)
-									.set({
-										lastError: null,
-										nextAttemptAt: null,
-										consecutiveFailures: 0,
-										updatedAt: currentTime,
-									})
-									.where(($) => [$.orgId.eq(orgId)]),
-							)
-						: db.run(PG.deleteFrom(SearchConsoleSites).where(($) => [$.orgId.eq(orgId)])),
+					resetSearchConsoleSites(db, orgId, currentTime, change),
 			})
 
 			const startConnect = Effect.fn("GoogleOAuthService.startConnect")(function* (

@@ -1,9 +1,10 @@
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
-import { ApiKeys, McpOAuthRefreshTokens } from "@maple/db/tables"
+import { McpOAuthRefreshTokens } from "@maple/db/tables"
 import type { ApiKeyId, OrgId, UserId } from "@maple/domain/http"
 import { Number as Num, Effect, Order, Array as Arr } from "effect"
+import { revokeOAuthKeys } from "@maple/backend/services/org/api-key-rows"
 
 /**
  * Refresh-family revocation, shared rather than private to `McpOAuthService`.
@@ -84,11 +85,7 @@ export const revokeRefreshFamily = (
 		)
 		const [first, ...rest] = Arr.map(family, (item) => item.accessKeyId)
 		if (first !== undefined) {
-			yield* orm.run(
-				PG.update(ApiKeys)
-					.set({ revoked: true, revokedAt: now })
-					.where(($) => [$.id.in_(first, ...rest)]),
-			)
+			yield* revokeOAuthKeys(orm, [first, ...rest], now)
 		}
 	})
 

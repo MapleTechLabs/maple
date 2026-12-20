@@ -1,14 +1,13 @@
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
 import { Number as Num, Effect, Schema } from "effect"
-import type { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import type { DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import type { QueueBatch } from "@maple/backend/platform/queue-batch"
 import {
 	classifyPlanetScaleEvent,
 	deployRequestNumber,
-	insertPlanetScaleEvent,
+	PlanetScaleWebhookEvents,
 	planetScaleBranchName,
 	planetScaleWebhookPayloadFromEvent,
-	upsertPlanetScaleIssue,
 } from "@maple/backend/services/integrations/planetscale/webhook-events"
 import { PlanetScaleWebhookQueueMessage } from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
 
@@ -76,42 +75,48 @@ export const processPlanetScaleWebhookBatch = (batch: QueueBatch) =>
 									: job.receivedAt
 
 							const spec = classified.timeline
-							const timeline = insertPlanetScaleEvent({
-								orgId: job.orgId,
-								databaseName: payload.database ?? "unknown",
-								branchName:
-									spec.category === "deploy_request" ? "" : planetScaleBranchName(payload),
-								category: spec.category,
-								eventType: payload.event,
-								state: spec.state,
-								externalId:
-									spec.category === "deploy_request" ? deployRequestNumber(payload) : "",
-								title: spec.title(payload),
-								source: "webhook",
-								payload: payload.resource ?? null,
-								occurredAtMs: timestamp,
-								createdAtMs: job.receivedAt,
-							}).pipe(
-								Effect.withSpan("PlanetScaleWebhookQueue.persistTimelineEvent", {
-									attributes: {
-										orgId: job.orgId,
-										"maple.planetscale.webhook.event": payload.event,
-									},
-								}),
-							)
+							const events = yield* PlanetScaleWebhookEvents.make
+							const timeline = events
+								.append({
+									orgId: job.orgId,
+									databaseName: payload.database ?? "unknown",
+									branchName:
+										spec.category === "deploy_request"
+											? ""
+											: planetScaleBranchName(payload),
+									category: spec.category,
+									eventType: payload.event,
+									state: spec.state,
+									externalId:
+										spec.category === "deploy_request"
+											? deployRequestNumber(payload)
+											: "",
+									title: spec.title(payload),
+									source: "webhook",
+									payload: payload.resource ?? null,
+									occurredAtMs: timestamp,
+									createdAtMs: job.receivedAt,
+								})
+								.pipe(
+									Effect.withSpan("PlanetScaleWebhookQueue.persistTimelineEvent", {
+										attributes: {
+											orgId: job.orgId,
+											"maple.planetscale.webhook.event": payload.event,
+										},
+									}),
+								)
 
 							// Timeline first: a retry after a failed issue upsert then re-runs
 							// an idempotent insert rather than duplicating a chart marker.
 							const persist: Effect.Effect<
 								{ readonly issueId: string | null; readonly action: string },
-								DatabaseError,
-								Database
+								DatabaseError
 							> =
 								classified.action === "timeline"
 									? timeline.pipe(Effect.as({ issueId: null, action: "timeline" }))
 									: timeline.pipe(
 											Effect.flatMap(() =>
-												upsertPlanetScaleIssue({
+												events.upsertIssue({
 													orgId: job.orgId,
 													eventId: event.id,
 													payload,

@@ -12,7 +12,11 @@ import {
 	OrganizationProviderError,
 	type OrgId,
 } from "@maple/domain/http"
-import * as Orm from "@maple-dev/effect-orm/database"
+import {
+	lockBillingLinks,
+	lockBillingForOrgDeletion,
+	unlinkForOrgDeletion,
+} from "@maple/backend/services/billing/billing-link-rows"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import * as Tables from "@maple/db/tables"
 import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
@@ -134,21 +138,7 @@ export class OrganizationDeletionService extends Context.Service<
 			const ownsReservation = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						yield* db.execute(
-							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
-						)
-						const members = yield* db.run(
-							PG.from(Tables.OrgBillingLinks)
-								.select(($) => ({ orgId: $.orgId }))
-								.where(($) => [$.billingOrgId.eq(orgId)])
-								.limit(1),
-						)
-						if (members.length > 0) {
-							return yield* new OrganizationForbiddenError({
-								message:
-									"Other organizations are billed through this one. Unlink them in billing settings before deleting it.",
-							})
-						}
+						yield* lockBillingForOrgDeletion(db, orgId)
 						const inserted = yield* db.run(
 							PG.insertInto(Tables.OrgDeletionReservations)
 								.values({ orgId, createdAt: reservedAt })
@@ -164,9 +154,7 @@ export class OrganizationDeletionService extends Context.Service<
 				: dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {
-								yield* db.execute(
-									Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
-								)
+								yield* lockBillingLinks(db)
 								yield* db.run(
 									PG.deleteFrom(Tables.OrgDeletionReservations).where(($) => [
 										$.orgId.eq(orgId),
@@ -199,40 +187,7 @@ export class OrganizationDeletionService extends Context.Service<
 			// check, the monitor count and the link's removal see one state. Once the link is gone,
 			// monitors made before the purge bill to the org itself.
 			const { link, monitorCount } = yield* dbExecute((db) =>
-				db.transaction(
-					Effect.gen(function* () {
-						yield* db.execute(
-							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
-						)
-						const members = yield* db.run(
-							PG.from(Tables.OrgBillingLinks)
-								.select(($) => ({ orgId: $.orgId }))
-								.where(($) => [$.billingOrgId.eq(orgId)])
-								.limit(1),
-						)
-						if (members.length > 0) {
-							return yield* new OrganizationForbiddenError({
-								message:
-									"Other organizations are billed through this one. Unlink them in billing settings before deleting it.",
-							})
-						}
-						// A member's monitors count against its billing org; purging them must give the count back.
-						const [current] = yield* db.run(
-							PG.from(Tables.OrgBillingLinks)
-								.select(($) => ({ billingOrgId: $.billingOrgId }))
-								.where(($) => [$.orgId.eq(orgId)])
-								.limit(1),
-						)
-						if (current === undefined) return { link: current, monitorCount: 0 }
-						const [counted] = yield* db.run(
-							PG.from(Tables.UptimeMonitors)
-								.select(() => ({ count: PG.count() }))
-								.where(($) => [$.orgId.eq(orgId)]),
-						)
-						yield* db.run(PG.deleteFrom(Tables.OrgBillingLinks).where(($) => [$.orgId.eq(orgId)]))
-						return { link: current, monitorCount: Number(counted?.count ?? 0) }
-					}),
-				),
+				db.transaction(unlinkForOrgDeletion(db, orgId)),
 			)
 			// Before the purge: a failed purge retried finds no link and could not give the count back.
 			if (link !== undefined && monitorCount > 0) {

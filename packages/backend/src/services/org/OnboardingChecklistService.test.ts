@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { RoleName } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Layer, Option, Redacted, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import { ONBOARDING_REWARD_WINDOW_MS } from "@maple/domain/onboarding-checklist"
@@ -19,7 +19,8 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { readOrgCreatedAt } from "@maple/backend/services/org/org-created-at"
 import { SignalPresenceService } from "@maple/backend/services/org/SignalPresenceService"
-import { SupportChannelService } from "@maple/backend/services/support/SupportChannelService"
+import { SupportSlackBotToken } from "@maple/infra/secrets"
+import { SupportChannelReads } from "@maple/backend/services/support/SupportChannelReads"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
 
 const asRole = Schema.decodeSync(RoleName)
@@ -59,12 +60,12 @@ interface World {
 	/** Autumn's customer subscriptions, already camelized as the client returns them. */
 	subscriptions: Array<{ planId: string; status: string; addOn?: boolean }>
 	orgLookups: number
-	supportChannel: "unavailable" | "not_created" | "active"
+	supportConfigured: boolean
 	redeems: Array<{ customerId: string; planId: string; rewardId: string }>
 }
 
 const freshWorld = (): World => ({
-	supportChannel: "unavailable",
+	supportConfigured: false,
 	// The test clock starts at 0, so "created now" is 0 and the window closes a day later.
 	orgCreatedAtMs: 0,
 	orgLookupFails: false,
@@ -89,16 +90,14 @@ const ok = (response: unknown = {}): AutumnResult => ({ statusCode: 200, respons
 
 const stubs = (world: World) =>
 	Layer.mergeAll(
-		Layer.succeed(SupportChannelService, {
-			retrieve: () =>
-				Effect.sync(() =>
-					world.supportChannel === "active"
-						? { status: "active", channelId: "C1", channelName: "maple-acme", createdAtMs: 0 }
-						: { status: world.supportChannel },
+		SupportChannelReads.layer.pipe(
+			Layer.provide(
+				Layer.succeed(
+					SupportSlackBotToken,
+					world.supportConfigured ? Option.some(Redacted.make("test")) : Option.none(),
 				),
-			ensureForCaller: die,
-			sendInvite: die,
-		}),
+			),
+		),
 		Layer.mock(OrganizationService)({
 			retrieve: (orgId) =>
 				Effect.suspend(() => {
@@ -341,7 +340,7 @@ describe("OnboardingChecklistService.read", () => {
 				}).pipe(Effect.provide(makeLayer(world, testDb)))
 			}
 			{
-				// adds the optional Slack step only where channels exist, done once the org has one
+				// A deploy without a configured bot omits the Slack step.
 				const world = freshWorld()
 				const testDb = freshDb()
 				yield* Effect.gen(function* () {
@@ -349,19 +348,45 @@ describe("OnboardingChecklistService.read", () => {
 					assert.isFalse(
 						Arr.some((yield* service.read(tenant)).steps, (s) => s.id === "join_slack_channel"),
 					)
-					world.supportChannel = "not_created"
-					const offered = (yield* service.read(tenant)).steps.at(-1)
-					assert.deepStrictEqual(offered, {
-						id: "join_slack_channel",
-						completed: false,
-						optional: true,
-					})
-					world.supportChannel = "active"
-					assert.isTrue((yield* service.read(tenant)).steps.at(-1)?.completed)
 				}).pipe(Effect.provide(makeLayer(world, testDb)))
 			}
 		}),
 	)
+
+	it.effect("only completes the Slack step for this org's finalized channel", () => {
+		const world = freshWorld()
+		world.supportConfigured = true
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			const service = yield* OnboardingChecklistService
+			const offered = { id: "join_slack_channel", completed: false, optional: true }
+			assert.deepStrictEqual((yield* service.read(tenant)).steps.at(-1), offered)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO org_support_channels (org_id, slack_channel_id, slack_channel_name, created_by_user_id, created_at, updated_at)
+				 VALUES ('org_other', 'C2', 'maple-other', 'user_other', now(), now()),
+				        ($1, null, null, $2, now(), now())`,
+					[ORG, USER],
+				),
+			)
+			assert.deepStrictEqual((yield* service.read(tenant)).steps.at(-1), offered)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE org_support_channels SET slack_channel_id = 'C1', slack_channel_name = 'maple-acme' WHERE org_id = $1`,
+					[ORG],
+				),
+			)
+			assert.deepStrictEqual((yield* service.read(tenant)).steps.at(-1), {
+				...offered,
+				completed: true,
+			})
+			yield* useMcpKey
+			yield* connectGithub(testDb)
+			assert.isTrue((yield* service.claim(tenant)).newlyClaimed)
+		}).pipe(Effect.provide(makeLayer(world, testDb)))
+	})
 
 	it.effect("expires an org outside the window without asking any collaborator", () => {
 		const world = freshWorld()
@@ -490,6 +515,7 @@ describe("first-data stamping on an org without onboarding state", () => {
 describe("OnboardingChecklistService.claim", () => {
 	it.effect("rolls the reservation back when Autumn refuses outright, so the org can retry", () => {
 		const world = freshWorld()
+		world.supportConfigured = true
 		world.redeemStatus = 400
 		const testDb = freshDb()
 		return Effect.gen(function* () {

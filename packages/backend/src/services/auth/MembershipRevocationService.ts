@@ -1,17 +1,6 @@
 import { EdgeCacheService } from "@maple/cache"
-import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import {
-	ApiKeys,
-	ChatIdentities,
-	CliDeviceAuthorizations,
-	DashboardShares,
-	DeviceCredentials,
-	DigestSubscriptions,
-	LiveActivities,
-	McpOAuthAuthorizations,
-	MobileDevices,
-} from "@maple/db/tables"
+import { ApiKeys, CliDeviceAuthorizations, DeviceCredentials, McpOAuthAuthorizations } from "@maple/db/tables"
 import { RoleName, type OrgId, type UserId } from "@maple/domain/http"
 import {
 	Clock,
@@ -26,6 +15,15 @@ import {
 	Array as Arr,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { disableDigests } from "@maple/backend/services/digest/subscription-rows"
+import { deleteMobileDevices } from "@maple/backend/services/push/device-rows"
+import { revokeShares } from "@maple/backend/services/dashboards/share-rows"
+import { deleteMemberIdentities } from "@maple/backend/services/integrations/chat-identity-rows"
+import {
+	revokeMemberKeys,
+	revokeActiveKeys,
+	updateActiveKeyMetadata,
+} from "@maple/backend/services/org/api-key-rows"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import {
@@ -165,47 +163,6 @@ const namespacesExceed = (
 	return Arr.some(held, (namespace) => !allowed.has(namespace))
 }
 
-// Shared by removal and demotion. `orgId` null is every org (`user.deleted`).
-
-/** Disabled the way the daily Clerk reconcile disables a departed member: opt-out stamps stay. */
-const disableDigests = (db: MapleDb, orgId: OrgId | null, userId: UserId, now: number) =>
-	db.run(
-		PG.update(DigestSubscriptions)
-			.set({ enabled: false, webAnalyticsEnabled: false, updatedAt: now })
-			.where(($) => [orgId === null ? undefined : $.orgId.eq(orgId), $.userId.eq(userId)])
-			.returning("id"),
-	)
-
-/** A phone is pushed alert names, values and Live Activity series; its activities go with it. */
-const deleteMobileDevices = Effect.fnUntraced(function* (db: MapleDb, orgId: OrgId | null, userId: UserId) {
-	const deleted = yield* db.run(
-		PG.deleteFrom(MobileDevices)
-			.where(($) => [orgId === null ? undefined : $.orgId.eq(orgId), $.userId.eq(userId)])
-			.returning("id"),
-	)
-	const [first, ...rest] = Arr.map(deleted, (row) => row.id)
-	if (first !== undefined) {
-		yield* db.run(PG.deleteFrom(LiveActivities).where(($) => [$.deviceId.in_(first, ...rest)]))
-	}
-	return deleted.length
-})
-
-/**
- * A share link serves the board to whoever holds it, with no membership check. Revoked, not
- * deleted: the row is the audit record of the link.
- */
-const revokeShares = (db: MapleDb, orgId: OrgId | null, userId: UserId, now: number) =>
-	db.run(
-		PG.update(DashboardShares)
-			.set({ revokedAt: now, updatedAt: now })
-			.where(($) => [
-				orgId === null ? undefined : $.orgId.eq(orgId),
-				$.createdBy.eq(userId),
-				$.revokedAt.isNull(),
-			])
-			.returning("id", "orgId"),
-	)
-
 const make = Effect.gen(function* () {
 	const database = yield* Database
 	const edgeCache = yield* EdgeCacheService
@@ -260,16 +217,7 @@ const make = Effect.gen(function* () {
 					const mcpFamiliesRevoked = yield* revokeRefreshFamiliesForMember(db, orgId, userId, now)
 					// After the families, so an MCP access key retired above is already
 					// `revoked` and is simply not claimed twice.
-					const revokedKeys = yield* db.run(
-						PG.update(ApiKeys)
-							.set({ revoked: true, revokedAt: now })
-							.where(($) => [
-								orgId === null ? undefined : $.orgId.eq(orgId),
-								$.createdBy.eq(userId),
-								$.revoked.eq(false),
-							])
-							.returning("id"),
-					)
+					const revokedKeys = yield* revokeMemberKeys(db, orgId, userId, now)
 					// Device-bound (DPoP) widget keys: every token issued for one re-reads it, so
 					// revoking the row ends the device's access on its next request.
 					const revokedDeviceCredentials = yield* db.run(
@@ -303,14 +251,7 @@ const make = Effect.gen(function* () {
 					// reads the row on every button click and runs the tool under whatever roles the
 					// user holds. Membership ending has to end that too, or the next click from their
 					// chat account still acts for a member who is gone.
-					const identitiesDeleted = yield* db.run(
-						PG.deleteFrom(ChatIdentities)
-							.where(($) => [
-								orgId === null ? undefined : $.orgId.eq(orgId),
-								$.userId.eq(userId),
-							])
-							.returning("id"),
-					)
+					const identitiesDeleted = yield* deleteMemberIdentities(db, orgId, userId)
 					// A member who rejoins is re-enabled by the daily reconcile.
 					const digestsDisabled = yield* disableDigests(db, orgId, userId, now)
 					const sharesRevoked = yield* revokeShares(db, orgId, userId, now)
@@ -548,20 +489,14 @@ const make = Effect.gen(function* () {
 								Policy.isScoped(held) && nextScope._tag === "Namespaces"
 									? [...nextScope.namespaces]
 									: undefined
-							return db.run(
-								PG.update(ApiKeys)
-									.set({
-										metadataJson: {
-											...baseMetadata,
-											roles: [Policy.CUSTOM_ROLE_CLERK_KEY],
-											permissions: Policy.encodePermissions(held),
-											...(nextNamespaces === undefined
-												? undefined
-												: { namespaces: nextNamespaces }),
-										},
-									})
-									.where(($) => [$.id.eq(id), $.revoked.eq(false)]),
-							)
+							return updateActiveKeyMetadata(db, id, {
+								...baseMetadata,
+								roles: [Policy.CUSTOM_ROLE_CLERK_KEY],
+								permissions: Policy.encodePermissions(held),
+								...(nextNamespaces === undefined
+									? undefined
+									: { namespaces: nextNamespaces }),
+							})
 						},
 						{ discard: true },
 					)
@@ -575,12 +510,7 @@ const make = Effect.gen(function* () {
 							deviceCredentialsRevoked,
 						}
 
-					const revoked = yield* db.run(
-						PG.update(ApiKeys)
-							.set({ revoked: true, revokedAt: now })
-							.where(($) => [$.id.in_(first, ...rest), $.revoked.eq(false)])
-							.returning("id"),
-					)
+					const revoked = yield* revokeActiveKeys(db, [first, ...rest], now)
 					const mcpFamiliesRevoked = yield* revokeFamiliesForAccessKeys(db, stale, now)
 					return {
 						...retired,

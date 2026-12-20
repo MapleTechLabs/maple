@@ -1,6 +1,6 @@
 ---
 /**
- * The calculator chapter: your volume, priced by Maple and by one other
+ * The optional comparison: your volume, priced by Maple and by one other
  * vendor, side by side. Each vendor gets its own sliders because none of them
  * meter the same thing; the Maple column is always the Startup formula.
  *
@@ -37,7 +37,7 @@ const compareSub = competitor
     : m.pricing_calc_sub();
 ---
 
-<section id="calculator" class="scroll-mt-20 border-t border-border py-16 md:py-32">
+<section id={competitor ? "calculator" : "compare-prices"} class="scroll-mt-20 border-t border-border py-16 md:py-32">
     <div class="mx-auto max-w-5xl px-6">
         <div>
             <p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
