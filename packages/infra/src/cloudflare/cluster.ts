@@ -2,8 +2,8 @@
  * Shared Cloudflare Effect Cluster helpers: region storage jurisdiction resolution and
  * authenticated Worker-to-Worker trigger dispatch over private Cloudflare Service Bindings.
  */
-import { Config, Effect, Schema } from "effect"
-import { HttpClientRequest } from "effect/http"
+import { Array as Arr, Config, Effect, Option, Schema } from "effect"
+import { HttpClientRequest, HttpServerResponse } from "effect/http"
 import { MapleRegion, REGION_INFRA } from "../region.ts"
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody, SelfHopRefused } from "./self-hop.ts"
 import { workerEnvLayer } from "./worker-runtime.ts"
@@ -172,4 +172,54 @@ export const authorizeClusterTrigger = <A, I>(
 					}),
 			),
 		)
+	})
+
+const isTruthyEnvFlag = (value: Option.Option<string>): boolean =>
+	Option.contains(value, "1") || Option.contains(value, "true")
+
+/**
+ * Gates background Cluster work and crons to `MAPLE_ENVIRONMENT=production` (or any explicit
+ * non-prod override flag). Shared across `alerting`, `pollers`, and `org-eraser`.
+ */
+export const productionGateFor = (
+	env: Record<string, unknown>,
+	allowNonProdEnvKeys: ReadonlyArray<string> = [],
+) =>
+	Config.all({
+		environment: Config.option(Config.String("MAPLE_ENVIRONMENT")),
+		overrides: Config.all(Arr.map(allowNonProdEnvKeys, (key) => Config.option(Config.String(key)))),
+	}).pipe(
+		Effect.map(({ environment, overrides }) => ({
+			environment,
+			enabled: Option.contains(environment, "production") || Arr.some(overrides, isTruthyEnvFlag),
+		})),
+		Effect.orElseSucceed(() => ({ environment: Option.none<string>(), enabled: false })),
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Worker config boundary
+		Effect.provide(workerEnvLayer(env)),
+	)
+
+/**
+ * Shared handler for `POST /internal/cluster/trigger` on Cluster host Workers.
+ * Returns `202` when accepted (or gated off on non-prod) and `503` when dispatch fails.
+ */
+export const handleClusterTriggerRequest = <A, I, E, R>(options: {
+	readonly request: Request
+	readonly env: Record<string, unknown>
+	readonly secretName: string
+	readonly schema: Schema.Codec<A, I>
+	readonly enabled: Effect.Effect<boolean>
+	readonly onTrigger: (trigger: A) => Effect.Effect<boolean, E, R>
+}): Effect.Effect<HttpServerResponse.HttpServerResponse, ClusterTriggerRefused | E, R> =>
+	Effect.gen(function* () {
+		const trigger = yield* authorizeClusterTrigger(
+			options.request,
+			options.env,
+			options.secretName,
+			options.schema,
+		)
+		if (yield* options.enabled) {
+			const accepted = yield* options.onTrigger(trigger)
+			if (!accepted) return HttpServerResponse.empty({ status: 503 })
+		}
+		return HttpServerResponse.empty({ status: 202 })
 	})

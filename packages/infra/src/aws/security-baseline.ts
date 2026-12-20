@@ -11,6 +11,7 @@ import { requiredPlain } from "../env.ts"
 import type { AwsSecurityBaseline } from "../profile.ts"
 import type { MapleRegion } from "../region.ts"
 import { type MapleStage, resolveWorkerName } from "../cloudflare/stage.ts"
+import { denyInsecureTransportStatement, S3_PUBLIC_ACCESS_BLOCK } from "./s3.ts"
 import { type AwsRegionName, resolveAwsRegion } from "./stage.ts"
 
 export interface AwsSecurityBaselineOptions {
@@ -28,23 +29,6 @@ const UNRECORDED_TYPES = ["AWS::EC2::NetworkInterface"]
 /** Recorded once, by the us-east-1 recorder. */
 const GLOBAL_IAM_TYPES = ["AWS::IAM::User", "AWS::IAM::Group", "AWS::IAM::Role", "AWS::IAM::Policy"]
 
-const publicAccessBlock = {
-	blockPublicAcls: true,
-	blockPublicPolicy: true,
-	ignorePublicAcls: true,
-	restrictPublicBuckets: true,
-}
-
-/** Refuses plain-HTTP access to an audit bucket. */
-const denyInsecureTransport = (bucketArn: string): AWS.IAM.PolicyStatement => ({
-	Sid: "DenyInsecureTransport",
-	Effect: "Deny",
-	Principal: "*",
-	Action: ["s3:*"],
-	Resource: [bucketArn, `${bucketArn}/*`],
-	Condition: { Bool: { "aws:SecureTransport": "false" } },
-})
-
 /**
  * A versioned, encrypted, private bucket for audit logs. Retained: a stack teardown must never
  * delete audit evidence. Named with the account id because bucket names are global.
@@ -59,8 +43,8 @@ const auditBucket = (
 		bucketName,
 		versioning: "Enabled",
 		encryption: { sseAlgorithm: "AES256" },
-		publicAccessBlock,
-		policy: [denyInsecureTransport(`arn:aws:s3:::${bucketName}`), ...policy],
+		publicAccessBlock: S3_PUBLIC_ACCESS_BLOCK,
+		policy: [denyInsecureTransportStatement(`arn:aws:s3:::${bucketName}`), ...policy],
 		tags,
 	}).pipe(RemovalPolicy.retain())
 

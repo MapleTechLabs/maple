@@ -6,18 +6,6 @@
  * Never add or change `locationHint` or `jurisdiction`: either replaces the
  * name-pinned bucket, which GC then deletes. Colocation needs a new bucket.
  */
-import { REGION_INFRA } from "../region.ts"
-import { stageProps } from "./stack.ts"
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import * as RemovalPolicy from "alchemy/RemovalPolicy"
+import { mapleR2Bucket } from "./r2.ts"
 
-export const SourceMapsBucket = Cloudflare.R2.Bucket(
-	"source-maps",
-	stageProps<Cloudflare.R2.BucketProps>("source-maps", (name, { region }) => ({
-		name,
-		...(REGION_INFRA[region].storageJurisdiction === undefined
-			? undefined
-			: { jurisdiction: REGION_INFRA[region].storageJurisdiction }),
-	})),
-	// Customer uploads: `retain` never physically deletes a replaced generation.
-).pipe(RemovalPolicy.retain())
+export const SourceMapsBucket = mapleR2Bucket("source-maps", "source-maps")
