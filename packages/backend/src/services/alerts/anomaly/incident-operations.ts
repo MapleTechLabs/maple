@@ -38,7 +38,7 @@ import {
 	BASELINE_WINDOW_MS,
 	TICK_CADENCE_MS,
 } from "./incident-model"
-import type { makeDetectorInputs } from "./detector-inputs"
+import { sourced, type makeDetectorInputs } from "./detector-inputs"
 import type { AnomalyDetectionServiceApi } from "../AnomalyDetectionService"
 
 const decodeIssueIdSync = Schema.decodeUnknownSync(ErrorIssueIdSchema)
@@ -415,21 +415,28 @@ export const makeIncidentOperations = (
 				serviceName: row.serviceName,
 				deploymentEnv: row.deploymentEnv,
 			}
-			// The detector's own series: requests, or entry points on a cluster without the operations rollups.
-			const rows = yield* warehouse
+			// The detector's own series: requests, or entry points on a cluster without the request rollup.
+			const history = yield* warehouse
 				.compiledQuery(tenant, CH.compile(CH.anomalyTraceSignalTimeseriesQuery(), seriesParams), {
 					profile: "list",
 					context: "anomalyTraceSignalTimeseries",
 				})
 				.pipe(
+					Effect.map(sourced("requests")),
 					Effect.catchIf(isMissingRequestRollup, () =>
-						warehouse.compiledQuery(
-							tenant,
-							CH.compile(CH.anomalyEntrySignalTimeseriesQuery(), seriesParams),
-							{ profile: "list", context: "anomalyEntrySignalTimeseries" },
-						),
+						warehouse
+							.compiledQuery(
+								tenant,
+								CH.compile(CH.anomalyEntrySignalTimeseriesQuery(), seriesParams),
+								{
+									profile: "list",
+									context: "anomalyEntrySignalTimeseries",
+								},
+							)
+							.pipe(Effect.map(sourced("entry"))),
 					),
 				)
+			const rows = history.rows
 			const signalType = row.signalType
 			unit =
 				signalType === "error_rate"
@@ -439,7 +446,9 @@ export const makeIncidentOperations = (
 						: "per_minute"
 			// No minutely row means no traffic in the window: zero, as the detector sees it.
 			const live: GoldenHour | undefined = reachesNow
-				? ((yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs)).get(seriesKey(row)) ?? {
+				? ((yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs, history.source)).rows.get(
+						seriesKey(row),
+					) ?? {
 						requestCount: 0,
 						errorCount: 0,
 						p95Ms: 0,

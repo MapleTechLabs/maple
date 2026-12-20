@@ -69,10 +69,11 @@ const row = (deploymentEnv: string, hourMs: number, requestCount: number, errorC
 interface Scenario {
 	readonly includedEnvironments: ReadonlyArray<string>
 	/**
-	 * The rollups the cluster has: `operations` is every table; `counters` has operations rollups
-	 * without span-kind counters; `overview` lacks them; `hourly` also lacks `service_overview_minutely`.
+	 * The rollups the cluster has: `operations` is every table; `minutely` lacks
+	 * `service_operations_minutely` only; `counters` has operations rollups without span-kind
+	 * counters; `overview` lacks them; `hourly` also lacks `service_overview_minutely`.
 	 */
-	readonly rollups: "operations" | "counters" | "overview" | "hourly"
+	readonly rollups: "operations" | "minutely" | "counters" | "overview" | "hourly"
 	/** Scheduled ticks to run in the same hour; defaults to one. */
 	readonly ticks?: number
 	/** Save `includedEnvironments` through `updateSettings` instead of seeding the row. */
@@ -140,7 +141,11 @@ const run = (scenario: Scenario) =>
 						}),
 					)
 				}
-				if (scenario.rollups !== "operations" && context === "anomalyTraceSignalsBaseline") {
+				if (
+					scenario.rollups !== "operations" &&
+					scenario.rollups !== "minutely" &&
+					context === "anomalyTraceSignalsBaseline"
+				) {
 					return missing("service_operations_hourly")
 				}
 				if (scenario.rollups !== "operations" && context === "anomalyTraceSignalsCurrent") {
@@ -253,6 +258,16 @@ describe("AnomalyDetectionService current window and environments", () => {
 			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "counters" })
 			expect(contexts).toContain("anomalyEntrySignalsBaseline")
 			expect(contexts).toContain("anomalyEntrySignalsCurrent")
+			expect(statusByEnv).toEqual({ production: "breached" })
+		}),
+	)
+
+	it.live("compares entry points on both sides when only the minutely request rollup is missing", () =>
+		Effect.gen(function* () {
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "minutely" })
+			expect(contexts).toContain("anomalyTraceSignalsBaseline")
+			expect(contexts).toContain("anomalyEntrySignalsCurrent")
+			expect(contexts).toContain("anomalyEntrySignalsBaseline")
 			expect(statusByEnv).toEqual({ production: "breached" })
 		}),
 	)

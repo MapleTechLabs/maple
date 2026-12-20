@@ -81,6 +81,14 @@ const BASELINE_CACHE_READ_TIMEOUT_MS = 250
 const GOLDEN_BASELINE_CACHE_BUCKET = "anomaly-v3-goldenbase"
 // Entry-point golden blobs, for clusters without the request rollup; never mixed with v3.
 const GOLDEN_ENTRY_BASELINE_CACHE_BUCKET = "anomaly-v3-goldenbase-entry"
+
+/** Where golden signals come from: requests, or entry points on a cluster without the request rollup. */
+export type GoldenSource = "requests" | "entry"
+
+/** Tags rows with the source they were read from. */
+export const sourced =
+	(source: GoldenSource) =>
+	<A>(rows: A) => ({ source, rows })
 const LOG_BASELINE_CACHE_BUCKET = "anomaly-v2-logbase"
 const BASELINE_CACHE_TTL_S = 3_600
 
@@ -215,10 +223,15 @@ export const makeDetectorInputs = (
 	 * has not applied `service_overview_minutely` either falls back to the hourly
 	 * rollup: the in-progress hour plus the covered share of the previous one.
 	 */
+	/**
+	 * The current window, read from `source` when it can be: requests fall back to entry points
+	 * on a cluster without the request rollup. Returns the source it read.
+	 */
 	const fetchGoldenWindow = Effect.fn("AnomalyDetectionService.fetchGoldenWindow")(function* (
 		tenant: TenantContext,
 		nowMs: number,
 		currentHourStartMs: number,
+		source: GoldenSource,
 	) {
 		const windowParams = {
 			orgId: tenant.orgId,
@@ -268,12 +281,18 @@ export const makeDetectorInputs = (
 				]),
 			)
 		})
-		return yield* fromRequests.pipe(
-			Effect.catchIf(isMissingRequestRollup, () =>
-				fromMinutes.pipe(Effect.catchIf(isMissingServiceOverviewMinutely, () => fromHours)),
-			),
-			Effect.mapError(makePersistenceError),
+		const fromEntry = fromMinutes.pipe(
+			Effect.catchIf(isMissingServiceOverviewMinutely, () => fromHours),
+			Effect.map(sourced("entry")),
 		)
+		return yield* (
+			source === "entry"
+				? fromEntry
+				: fromRequests.pipe(
+						Effect.map(sourced("requests")),
+						Effect.catchIf(isMissingRequestRollup, () => fromEntry),
+					)
+		).pipe(Effect.mapError(makePersistenceError))
 	})
 
 	const fetchGoldenSeries = Effect.fn("AnomalyDetectionService.fetchGoldenSeries")(function* (
@@ -317,9 +336,29 @@ export const makeDetectorInputs = (
 					),
 				),
 			)
-		// A cluster without the operations rollups reads entry points, cached apart, so the
+		// A cluster without the request rollup reads entry points, cached apart, so the
 		// first tick after it applies them reads requests on both sides.
-		const baselineRows = yield* baselineOrCompute(
+		const entryBaseline = Effect.flatMap(
+			readBaseline<GoldenBaselineRow>(GOLDEN_ENTRY_BASELINE_CACHE_BUCKET, cached.key),
+			(entryCached) =>
+				baselineOrCompute(
+					GOLDEN_ENTRY_BASELINE_CACHE_BUCKET,
+					cached.key,
+					entryCached,
+					Effect.suspend(() =>
+						sealedBaseline(
+							withOutboundPermit(
+								warehouse.compiledQuery(
+									tenant,
+									CH.compile(CH.anomalyEntrySignalsQuery({ hoursOfDay }), baselineParams),
+									{ profile: "list", context: "anomalyEntrySignalsBaseline" },
+								),
+							),
+						),
+					),
+				),
+		)
+		const baseline = yield* baselineOrCompute(
 			GOLDEN_BASELINE_CACHE_BUCKET,
 			cached.key,
 			cached.golden,
@@ -335,34 +374,17 @@ export const makeDetectorInputs = (
 				),
 			),
 		).pipe(
-			Effect.catchIf(isMissingRequestRollup, () =>
-				Effect.flatMap(
-					readBaseline<GoldenBaselineRow>(GOLDEN_ENTRY_BASELINE_CACHE_BUCKET, cached.key),
-					(entryCached) =>
-						baselineOrCompute(
-							GOLDEN_ENTRY_BASELINE_CACHE_BUCKET,
-							cached.key,
-							entryCached,
-							Effect.suspend(() =>
-								sealedBaseline(
-									withOutboundPermit(
-										warehouse.compiledQuery(
-											tenant,
-											CH.compile(
-												CH.anomalyEntrySignalsQuery({ hoursOfDay }),
-												baselineParams,
-											),
-											{ profile: "list", context: "anomalyEntrySignalsBaseline" },
-										),
-									),
-								),
-							),
-						),
-				),
-			),
+			Effect.map(sourced("requests")),
+			Effect.catchIf(isMissingRequestRollup, () => Effect.map(entryBaseline, sourced("entry"))),
 			Effect.mapError(makePersistenceError),
 		)
-		const current = yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs)
+		const window = yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs, baseline.source)
+		const current = window.rows
+		// Both sides compare one definition: a missing minutely request rollup moves the baseline too.
+		const baselineRows =
+			window.source === baseline.source
+				? baseline.rows
+				: yield* entryBaseline.pipe(Effect.mapError(makePersistenceError))
 
 		// Hours a maintenance window covered are left out, so planned spikes do not widen the baseline.
 		const hours = hoursBySeries(excludeMaintenanceHours(baselineRows, exclusions))
