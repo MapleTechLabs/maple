@@ -156,18 +156,16 @@ const laneLayerFactories = (
 	return {
 		alert: () =>
 			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-				Layer.provide(
-					Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer, CostBudgetSourceLive),
-				),
+				Layer.provideMerge(CostBudgetSourceLive),
+				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 				Layer.provide(base),
 				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
 		alert_long_query: () =>
 			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-				Layer.provide(
-					Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer, CostBudgetSourceLive),
-				),
+				Layer.provideMerge(CostBudgetSourceLive),
+				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 				Layer.provide(base),
 				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
@@ -175,9 +173,8 @@ const laneLayerFactories = (
 		error: () =>
 			Layer.mergeAll(
 				ErrorsService.layer.pipe(
-					Layer.provide(
-						Layer.mergeAll(stackSymbolicatorIfBound(symbolicator), InvestigationAlertHooksLive),
-					),
+					Layer.provideMerge(InvestigationAlertHooksLive),
+					Layer.provide(stackSymbolicatorIfBound(symbolicator)),
 				),
 				IncidentClassifier.layer,
 			).pipe(
