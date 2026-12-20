@@ -1,6 +1,10 @@
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { sanitizeSelfTelemetryUrl } from "./telemetry-url"
+import { makeSelfTelemetryUrlSanitizer } from "./telemetry-url"
+
+const sanitizeSelfTelemetryUrl = makeSelfTelemetryUrlSanitizer("https://app.maple.dev")
+
+const UUID = "0b9a4c1e-6f1d-4d6b-9a77-6f0a2f3c8d11"
 
 describe("sanitizeSelfTelemetryUrl", () => {
 	it("keeps named sub-pages literal, so navigation events record the real page", () => {
@@ -47,16 +51,38 @@ describe("sanitizeSelfTelemetryUrl", () => {
 			"https://app.maple.dev/infra/railway/svc-api?environmentId=env-prod",
 			"https://app.maple.dev/services/demo-api?environments=%5B%22production%22%5D",
 			"https://app.maple.dev/settings/billing",
-			"https://app.maple.dev/nope/customer-secret",
+			`https://app.maple.dev/alerts/rules/${UUID}`,
+			`https://app.maple.dev/alerts/${UUID}`,
+			`https://app.maple.dev/anomalies/${UUID}`,
+			`https://app.maple.dev/errors/issues/${UUID}`,
+			`https://app.maple.dev/security/findings/${UUID}/fp-1`,
+			`https://app.maple.dev/security/code/findings/${UUID}/fp-1`,
+			`https://app.maple.dev/dashboards/${UUID}`,
 		]
 		Arr.forEach(urls, (url) => {
 			const once = sanitizeSelfTelemetryUrl(url)
+			expect(once).not.toContain(":path")
 			expect(sanitizeSelfTelemetryUrl(once)).toBe(once)
 		})
 	})
 
+	it("keeps only an id's place, never a path that only looks like a template", () => {
+		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/alerts/rules/:id/customer-secret")).toBe(
+			"https://app.maple.dev/alerts/:path",
+		)
+	})
+
+	it("keeps only the first segment of another origin's path", () => {
+		expect(sanitizeSelfTelemetryUrl("https://api.maple.dev/services/demo-api?x=1")).toBe(
+			"https://api.maple.dev/services/:path",
+		)
+	})
+
 	it("keeps only the first segment of a path no route reads", () => {
 		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/nope/customer-secret")).toBe(
+			"https://app.maple.dev/nope/:path",
+		)
+		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/nope/:path")).toBe(
 			"https://app.maple.dev/nope/:path",
 		)
 		expect(sanitizeSelfTelemetryUrl("not a url")).toBe("[url]")

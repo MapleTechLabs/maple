@@ -5,7 +5,7 @@ import { WEB_SERVICE_NAME } from "./service-identity"
 import { Layer, Option } from "effect"
 import { fromString } from "@/route/url"
 import { urlToAppRoute } from "../route"
-import { sanitizeSelfTelemetryUrl } from "./telemetry-url"
+import { makeSelfTelemetryUrlSanitizer } from "./telemetry-url"
 
 /** `navigate ServiceDetail`, not one span name per service, trace or dashboard id. */
 const routeName = (pathname: string): string =>
@@ -52,7 +52,7 @@ const sharedConfig = {
 	},
 	privacy: {
 		// Page, network and replay URLs carry filters and ids from customer telemetry.
-		sanitizeUrl: sanitizeSelfTelemetryUrl,
+		sanitizeUrl: makeSelfTelemetryUrlSanitizer(globalThis.location.origin),
 		...(import.meta.env.VITE_MAPLE_COOKIE_DOMAIN
 			? { cookieDomain: import.meta.env.VITE_MAPLE_COOKIE_DOMAIN }
 			: undefined),
