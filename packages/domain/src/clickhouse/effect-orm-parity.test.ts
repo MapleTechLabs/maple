@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { latestSnapshotStatements } from "../generated/clickhouse-schema"
 import { clickHouseOnlyColumns } from "./clickhouse-only-columns"
 import * as Datasources from "../tinybird/datasources"
+import { TINYBIRD_ONLY_DATASOURCES } from "../tinybird/tinybird-only"
 import * as Materializations from "../tinybird/materializations"
 
 // The DDL effect-orm renders from the same definitions must match what the emitter ships,
@@ -128,11 +129,25 @@ const asOnePeriod = (sql: string): string | undefined =>
 	)
 
 describe("effect-orm DDL parity", () => {
+	// The emitter leaves Tinybird-only datasources and the views into them out of self-managed copies.
+	const selfManaged = (sql: string): boolean =>
+		!TINYBIRD_ONLY_DATASOURCES.has(nameOf(sql)) &&
+		!TINYBIRD_ONLY_DATASOURCES.has(
+			Option.getOrElse(
+				Option.flatMap(Str.match(/^CREATE MATERIALIZED VIEW \S+ TO (\w+)/)(sql), (m) =>
+					Option.fromNullishOr(m[1]),
+				),
+				() => "",
+			),
+		)
 	const renderedAsIs = new Map(
-		Arr.map(S.renderSchema(Effect.runSync(S.entitiesOf(objects))), (sql) => [
-			nameOf(sql),
-			normalize(sql),
-		]),
+		Arr.map(
+			Arr.filter(
+				Arr.map(S.renderSchema(Effect.runSync(S.entitiesOf(objects))), normalize),
+				selfManaged,
+			),
+			(sql) => [nameOf(sql), sql],
+		),
 	)
 	const onePeriod = new Set(
 		Arr.map(

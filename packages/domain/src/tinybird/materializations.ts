@@ -97,6 +97,8 @@ import {
 	productEvents,
 	identityLinks,
 	personProperties,
+	orgFeatureUsageDaily,
+	type OrgFeatureUsageFeature,
 } from "./datasources"
 import {
 	DB_NAMESPACE_ATTR_SQL,
@@ -3243,4 +3245,122 @@ export const identityLinksMv = defineMaterializedView("identity_links_mv", {
       `,
 		}),
 	],
+})
+
+/**
+ * One view per `org_feature_usage_daily` feature: rows written per org and UTC day, from the
+ * datasource behind it. `day` is the SQL for the row's day; `where` narrows the rows counted.
+ */
+const startOfDay = (column: string): string => `toStartOfDay(toDateTime(${column}))`
+
+const featureUsageMv = (spec: {
+	readonly feature: OrgFeatureUsageFeature
+	readonly from: string
+	readonly day: string
+	readonly where?: string
+}) =>
+	defineMaterializedView(`org_feature_usage_${spec.feature}_mv`, {
+		description: `Counts ${spec.from} rows per org and UTC day into org_feature_usage_daily as feature '${spec.feature}'.`,
+		datasource: orgFeatureUsageDaily,
+		nodes: [
+			node({
+				name: `org_feature_usage_${spec.feature}_mv_node`,
+				sql: `
+        SELECT
+          OrgId,
+          '${spec.feature}' AS Feature,
+          ${spec.day} AS Day,
+          count() AS Events
+        FROM ${spec.from}
+        WHERE ${spec.where ?? "OrgId != ''"}
+        GROUP BY OrgId, Feature, Day
+      `,
+			}),
+		],
+	})
+
+export const orgFeatureUsageSessionReplayMv = featureUsageMv({
+	feature: "session_replay",
+	from: "session_replays",
+	day: startOfDay("StartTime"),
+})
+// Every org, Maple's own included: the collector drops the internal org when it reads.
+export const orgFeatureUsageProductAnalyticsMv = featureUsageMv({
+	feature: "product_analytics",
+	from: "product_events",
+	day: startOfDay("Timestamp"),
+})
+export const orgFeatureUsagePersonPropertiesMv = featureUsageMv({
+	feature: "person_properties",
+	from: "person_properties",
+	day: startOfDay("LastSeen"),
+})
+export const orgFeatureUsageLlmObservabilityMv = featureUsageMv({
+	feature: "llm_observability",
+	from: "ai_trace_index",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND IsLlmCall",
+})
+export const orgFeatureUsageLlmEvalsMv = featureUsageMv({
+	feature: "llm_evals",
+	from: "ai_evaluations",
+	day: startOfDay("Timestamp"),
+})
+export const orgFeatureUsageCiVisibilityMv = featureUsageMv({
+	feature: "ci_visibility",
+	from: "ci_runs",
+	day: startOfDay("Timestamp"),
+})
+// Imports land rows for past dates, so the import time is the day counted.
+export const orgFeatureUsageCostDataMv = featureUsageMv({
+	feature: "cost_data",
+	from: "cost_daily",
+	day: startOfDay("IngestedAt"),
+})
+export const orgFeatureUsageSearchConsoleMv = featureUsageMv({
+	feature: "search_console",
+	from: "search_console_daily",
+	day: startOfDay("IngestedAt"),
+})
+export const orgFeatureUsageAwsMetricsMv = featureUsageMv({
+	feature: "aws_metrics",
+	from: "aws_metrics_hourly",
+	day: startOfDay("Hour"),
+})
+export const orgFeatureUsageInfraMetricsMv = featureUsageMv({
+	feature: "infra_metrics",
+	from: "infra_metrics_hourly",
+	day: startOfDay("Hour"),
+})
+export const orgFeatureUsageEndUserActivityMv = featureUsageMv({
+	feature: "end_user_activity",
+	from: "user_activity_daily",
+	// Already a UTC day, and wrapping it under its own alias would read as a cyclic alias.
+	day: "Day",
+})
+// Alert evaluations per signal type. alert_checks itself carries error text, so it stays off the token.
+export const orgFeatureUsageSmartAlertsMv = featureUsageMv({
+	feature: "smart_alerts",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType = 'anomaly'",
+})
+export const orgFeatureUsageCustomAlertRulesMv = featureUsageMv({
+	feature: "custom_alert_rules",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	// The rule types a customer writes; the managed ones (uptime, SLO, audit, cost budget) are not theirs.
+	where: "OrgId != '' AND SignalType IN ('error_rate', 'p95_latency', 'p99_latency', 'apdex', 'throughput', 'builder_query', 'raw_query')",
+})
+export const orgFeatureUsageUptimeChecksMv = featureUsageMv({
+	feature: "uptime_checks",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType = 'uptime'",
+})
+export const orgFeatureUsageSlosMv = featureUsageMv({
+	feature: "slos",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType = 'slo_burn_rate'",
 })

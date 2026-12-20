@@ -1,0 +1,34 @@
+{
+	"name": "@maple/internal",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "vitest run",
+		"typecheck": "tsrs --noEmit",
+		"build:css": "bun scripts/build-css.ts",
+		"collect:local": "bun scripts/collect-local.ts",
+		"render:fixtures": "bun scripts/render-fixtures.ts"
+	},
+	"dependencies": {
+		"@alchemy.run/cloudflare": "catalog:alchemy",
+		"@maple-dev/effect-orm": "1.3.1",
+		"@maple/backend": "workspace:*",
+		"@maple/domain": "workspace:*",
+		"@maple/infra": "workspace:*",
+		"@maple/ui": "workspace:*",
+		"@maple/views": "workspace:*",
+		"alchemy": "catalog:alchemy",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "catalog:alchemy",
+		"@electric-sql/pglite": "^0.6.3",
+		"@maple/db": "workspace:*",
+		"@tailwindcss/vite": "catalog:tailwind",
+		"@types/node": "catalog:tooling",
+		"tailwindcss": "catalog:tailwind",
+		"typescript": "catalog:tooling",
+		"vite": "catalog:",
+		"vitest": "catalog:"
+	}
+}

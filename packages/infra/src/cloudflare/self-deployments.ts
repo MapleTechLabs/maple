@@ -62,6 +62,7 @@ export const selfRecordDeploys = <R>(
 					"electric-sync": "electric-sync",
 					"security-audit": "maple-security-audit",
 					"org-eraser": "org-eraser",
+					internal: "maple-internal",
 					"chat-bot": "maple-chat-bot",
 				},
 				...(ingest === "" ? undefined : { releases: { "ingest-ec2": ingest } }),

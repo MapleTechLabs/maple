@@ -54,6 +54,8 @@ export interface MapleProfile {
 		readonly replayBlobs: boolean
 		/** prd only: previews and dev share the AWS account and must not own its audit controls. */
 		readonly awsSecurityBaseline: AwsSecurityBaseline
+		/** The staff-only usage dashboard (`apps/internal`): one instance, on US prd, where its data is. */
+		readonly internal: boolean
 	}
 	readonly ingest: {
 		/** The per-org replay byte budget is process-local, so it scales with this. */
@@ -109,6 +111,7 @@ const US_PRD: MapleProfile = {
 		sandbox: true,
 		replayBlobs: true,
 		awsSecurityBaseline: "account",
+		internal: true,
 	},
 	ingest: {
 		desiredCount: 2,
@@ -132,7 +135,7 @@ const US_PRD: MapleProfile = {
 const EU_PRD: MapleProfile = {
 	...US_PRD,
 	database: "declared",
-	deploys: { ...US_PRD.deploys, sharedApps: false, awsSecurityBaseline: "regional" },
+	deploys: { ...US_PRD.deploys, sharedApps: false, awsSecurityBaseline: "regional", internal: false },
 	ingest: {
 		desiredCount: 1,
 		scaling: scaling(1, 3),
@@ -168,6 +171,7 @@ const PR: MapleProfile = {
 		sandbox: false,
 		replayBlobs: false,
 		awsSecurityBaseline: "none",
+		internal: false,
 	},
 	ingest: SMALL_INGEST,
 	electric: { taskSize: { cpu: 256, memory: 512 }, dbPoolSize: undefined },
@@ -221,12 +225,13 @@ export function resolveMapleProfile(
 
 /** The hostnames of what this profile deploys; one for a service it skips would resolve nowhere. */
 export const deployedDomains = (domains: MapleDomains, { deploys }: MapleProfile): MapleDomains => {
-	const { ingest, electric, landing, local, ...rest } = domains
+	const { ingest, electric, landing, local, internal, ...rest } = domains
 	return {
 		...rest,
 		...(deploys.ingest && ingest !== undefined && { ingest }),
 		...(deploys.electric && electric !== undefined && { electric }),
 		...(deploys.sharedApps && landing !== undefined && { landing }),
 		...(deploys.sharedApps && local !== undefined && { local }),
+		...(deploys.internal && internal !== undefined && { internal }),
 	}
 }

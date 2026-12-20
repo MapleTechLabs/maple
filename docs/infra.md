@@ -614,6 +614,10 @@ migration, an `INGEST_GATEWAY_GRANTS` entry and a new statement in `roles.test.t
 fixtures; the test checks the grants and runs those fixed statements, not the gateway's own queries. The US prd Hyperdrive configs are dashboard-managed, so their
 credentials are outside the deploy.
 
+The internal dashboard (`apps/internal`, US prd only) reads Postgres the same way: a login that
+inherits no built-in role is granted `maple_internal_stats` (`internal_stats_role` migration), which
+may read only `org_id` and `created_at` on `INTERNAL_STATS_TABLES`. See `docs/internal-dashboard.md`.
+
 ## Hyperdrive: why api and alerting have separate configs
 
 `alerting` issues the large majority of Postgres queries, and sharing one config meant

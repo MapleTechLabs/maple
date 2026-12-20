@@ -18,6 +18,7 @@
  * and we append the ClickHouse-only columns from `clickhouse-only-columns.ts`.
  */
 
+import { TINYBIRD_ONLY_DATASOURCES } from "../tinybird/tinybird-only"
 import { clickHouseOnlyColumns } from "./clickhouse-only-columns"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
@@ -633,6 +634,12 @@ export const extractColumnDefinition = (sql: string, columnName: string): string
 	return null
 }
 
+/** A self-managed copy skips `TINYBIRD_ONLY_DATASOURCES` and every view that writes one. */
+export const isSelfManagedDatasource = (ds: ResourceContent): boolean =>
+	!TINYBIRD_ONLY_DATASOURCES.has(ds.name)
+export const isSelfManagedPipe = (pipe: ResourceContent): boolean =>
+	!TINYBIRD_ONLY_DATASOURCES.has(parsePipe(pipe.content).target)
+
 /** Datasources first, then MVs: ClickHouse creates an MV only after its source and target exist. */
 export const emitProjectDdl = (
 	manifest: {
@@ -642,12 +649,14 @@ export const emitProjectDdl = (
 	options?: EmitterOptions,
 ): ReadonlyArray<string> => {
 	const datasourceStatements = Arr.map(
-		[...manifest.datasources].sort((a, b) => Str.localeCompare(b.name)(a.name)),
+		Arr.filter(manifest.datasources, isSelfManagedDatasource).sort((a, b) =>
+			Str.localeCompare(b.name)(a.name),
+		),
 		(ds) => emitCreateTable(ds, options),
 	)
 
 	const mvStatements = Arr.map(
-		[...manifest.pipes].sort((a, b) => Str.localeCompare(b.name)(a.name)),
+		Arr.filter(manifest.pipes, isSelfManagedPipe).sort((a, b) => Str.localeCompare(b.name)(a.name)),
 		(pipe) => emitCreateMaterializedView(pipe, options),
 	)
 

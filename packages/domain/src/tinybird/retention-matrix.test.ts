@@ -97,6 +97,8 @@ const RETENTION_DAYS = {
 	identity_links: 365,
 	// A year past a property's last write. Browser traits refresh it every session; no email or name.
 	person_properties: 365,
+	// Row counts per org, feature and day only: a year of the internal dashboard and a month more.
+	org_feature_usage_daily: 400,
 } as const
 
 const ZERO_RETENTION_DATASOURCES = ["service_map_edges_hourly_ingest"] as const

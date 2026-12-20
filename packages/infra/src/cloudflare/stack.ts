@@ -38,6 +38,8 @@ export interface MapleDbResources {
 	readonly ingest: MapleDbLogin
 	/** Electric's direct replication login, where the profile deploys Electric. */
 	readonly electric: MapleDbLogin | undefined
+	/** The internal dashboard's read-only (`pg_read_all_data`) config, where it deploys. */
+	readonly internal?: Cloudflare.Hyperdrive.Connection | undefined
 }
 
 /** Inter-app public origins as plan-time strings (custom domains, portless routes, or env). */

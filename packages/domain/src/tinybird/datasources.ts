@@ -3725,3 +3725,51 @@ export const profiles = defineDatasource("profiles", {
 })
 
 export type ProfilesRow = InferRow<typeof profiles>
+
+/**
+ * The features `org_feature_usage_daily` counts, each written by one materialized view. Keys match
+ * the internal dashboard's catalog (`apps/internal/src/model.ts`).
+ */
+export const ORG_FEATURE_USAGE_FEATURES = [
+	"session_replay",
+	"product_analytics",
+	"person_properties",
+	"llm_observability",
+	"llm_evals",
+	"ci_visibility",
+	"cost_data",
+	"search_console",
+	"aws_metrics",
+	"infra_metrics",
+	"end_user_activity",
+	"smart_alerts",
+	"custom_alert_rules",
+	"uptime_checks",
+	"slos",
+] as const
+
+export type OrgFeatureUsageFeature = (typeof ORG_FEATURE_USAGE_FEATURES)[number]
+
+/**
+ * Rows written per org, feature and UTC day, and nothing else: no ids, names or content. Read by
+ * the internal dashboard's collector, whose token reads this instead of the raw datasources.
+ */
+export const orgFeatureUsageDaily = defineDatasource("org_feature_usage_daily", {
+	tenantColumn: "OrgId",
+	description:
+		"Rows written per org, feature and UTC day into the datasources behind each product feature (session replays, product events, AI traces, CI runs, cost and Search Console imports, AWS and infra rollups, end-user activity). Counts only. Uses SummingMergeTree, populated by materialized views; keeps 400 days.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Feature: t.string().lowCardinality(),
+		Day: utcDateTime(),
+		Events: t.uint64(),
+	},
+	engine: engine.summingMergeTree({
+		partitionKey: "toYYYYMM(Day)",
+		sortingKey: ["OrgId", "Feature", "Day"],
+		ttl: "toDate(Day) + INTERVAL 400 DAY",
+	}),
+})
+
+export type OrgFeatureUsageDailyRow = InferRow<typeof orgFeatureUsageDaily>

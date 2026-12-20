@@ -9,7 +9,11 @@ import {
 	type DbAccess,
 	INGEST_GATEWAY_GRANTS,
 	INGEST_GATEWAY_ROLE,
+	INTERNAL_STATS_COLUMNS,
+	INTERNAL_STATS_ROLE,
+	INTERNAL_STATS_TABLE_NAMES,
 	ingestRoleMembershipSql,
+	internalStatsRoleMembershipSql,
 } from "./roles"
 
 // The real schema, migrated as the owner; each check runs as a login holding only the given roles.
@@ -30,6 +34,9 @@ beforeAll(async () => {
 	// The gateway's login: no built-in role, then the deploy's membership grant.
 	await pg.exec("CREATE ROLE login_ingest NOLOGIN")
 	await pg.exec(ingestRoleMembershipSql("login_ingest"))
+	// The internal dashboard collector's login, the same way.
+	await pg.exec("CREATE ROLE login_internal NOLOGIN")
+	await pg.exec(internalStatsRoleMembershipSql("login_internal"))
 }, 120_000)
 
 afterAll(() => pg.close())
@@ -221,6 +228,90 @@ it("ingest gateway role", async () => {
 
 	// refuses to grant the role to a login that still reads every table
 	await expect(pg.exec(ingestRoleMembershipSql(loginFor.readWrite))).rejects.toThrow(
+		"still inherits pg_read_all_data or pg_write_all_data",
+	)
+})
+
+// The statement shapes the collector (apps/internal/src/collector/postgres-source.ts) runs.
+const collectorStatements = (table: string) => [
+	`SELECT org_id AS org, floor(extract(epoch from created_at) / 86400)::int AS day, count(*)::int AS events FROM "${table}" WHERE created_at >= to_timestamp(0::double precision) AND created_at < to_timestamp(1::double precision) AND org_id <> 'internal'::text GROUP BY 1, 2`,
+	`SELECT count(*)::int AS orgs, (count(*) FILTER (WHERE first_at >= to_timestamp(0::double precision)))::int AS "first30d" FROM (SELECT org_id, min(created_at) AS first_at FROM "${table}" WHERE org_id <> 'internal'::text GROUP BY org_id) s`,
+]
+
+const outsideTheCollector = [
+	"SELECT * FROM api_keys",
+	"SELECT key_hash FROM api_keys",
+	"SELECT token_hash FROM mcp_oauth_refresh_tokens",
+	"SELECT ch_password_ciphertext FROM org_clickhouse_settings",
+	"SELECT name FROM dashboards",
+	"SELECT count(*) FROM sources",
+	"SELECT count(*) FROM org_ingest_keys",
+	"UPDATE dashboards SET org_id = org_id WHERE false",
+	"INSERT INTO api_keys SELECT * FROM api_keys WHERE false",
+	"DELETE FROM dashboards WHERE false",
+	"CREATE TABLE public.injected (id int)",
+]
+
+it("internal stats role", async () => {
+	{
+		// holds column-level SELECT on exactly org_id and created_at of the listed tables
+		const result = await pg.query<{ grant: string }>(
+			`SELECT c.relname || '.' || a.attname AS grant
+			 FROM pg_class c
+			 JOIN pg_namespace n ON n.oid = c.relnamespace
+			 JOIN pg_attribute a ON a.attrelid = c.oid
+			 WHERE n.nspname = 'public'
+			   AND c.relkind IN ('r', 'v', 'm', 'p')
+			   AND a.attnum > 0
+			   AND NOT a.attisdropped
+			   AND has_column_privilege($1, c.oid, a.attnum, 'SELECT')
+			 ORDER BY 1`,
+			[INTERNAL_STATS_ROLE],
+		)
+		const expected = Arr.sort(
+			Arr.flatMap(INTERNAL_STATS_TABLE_NAMES, (table) =>
+				Arr.map(INTERNAL_STATS_COLUMNS, (column) => `${table}.${column}`),
+			),
+			Order.String,
+		)
+		expect(Arr.map(result.rows, (row) => row.grant)).toEqual(expected)
+	}
+	{
+		// holds no table-wide privilege and no column privilege but SELECT, anywhere in the schema
+		const result = await pg.query<{ grant: string }>(
+			`SELECT t.tablename || ' ' || p.privilege AS grant
+			 FROM pg_tables t CROSS JOIN unnest($1::text[]) AS p(privilege)
+			 WHERE t.schemaname = 'public'
+			   AND (has_table_privilege($2, format('public.%I', t.tablename), p.privilege)
+			     OR (p.privilege IN ('INSERT', 'UPDATE', 'REFERENCES')
+			       AND has_any_column_privilege($2, format('public.%I', t.tablename), p.privilege)))
+			 ORDER BY 1`,
+			[PRIVILEGES, INTERNAL_STATS_ROLE],
+		)
+		expect(result.rows).toEqual([])
+	}
+
+	// information_schema shows the login only the columns it may read, which is all the collector asks for
+	await pg.exec("BEGIN; SET LOCAL ROLE login_internal")
+	const visible = await pg.query<{ column: string }>(
+		`SELECT table_name || '.' || column_name AS column FROM information_schema.columns
+		 WHERE table_schema = 'public' AND table_name = 'api_keys' ORDER BY 1`,
+	)
+	await pg.exec("ROLLBACK")
+	expect(Arr.map(visible.rows, (row) => row.column)).toEqual(["api_keys.created_at", "api_keys.org_id"])
+
+	// allows the collector's statements on every listed table
+	for (const statement of Arr.flatMap(INTERNAL_STATS_TABLE_NAMES, collectorStatements)) {
+		expect(await runAs("login_internal", statement), statement).toBe("ok")
+	}
+
+	// denies other columns, other tables and every write
+	for (const statement of outsideTheCollector) {
+		expect(await runAs("login_internal", statement), statement).toBe("denied")
+	}
+
+	// refuses to grant the role to a login that still reads every table
+	await expect(pg.exec(internalStatsRoleMembershipSql(loginFor.read))).rejects.toThrow(
 		"still inherits pg_read_all_data or pg_write_all_data",
 	)
 })
