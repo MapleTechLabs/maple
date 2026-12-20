@@ -165,6 +165,7 @@ export const readRoute = (model: Model, href: string, context: StepContext): Ste
 	const entered: Model = {
 		...model,
 		routeHref: href,
+		isWiringOpen: false,
 		view,
 		scene3d: view === "3d" && model.view !== "3d" ? Scene3d.reenter(model.scene3d) : model.scene3d,
 	}
@@ -289,7 +290,9 @@ export const update = (model: Model, message: Msg, context: StepContext): Step =
 				]),
 			// "All environments" stays in the URL as `__all__`, so it sticks.
 			PickedEnvironment: ({ value }) =>
-				step(model, [navigateTo({ ...context.search, environment: value })]),
+				step({ ...model, isWiringOpen: false }, [
+					navigateTo({ ...context.search, environment: value }),
+				]),
 			ClickedView: ({ view }) => step(model, [navigateTo({ ...context.search, view })]),
 			ChangedWiringOpen: ({ open }) => step({ ...model, isWiringOpen: open }),
 			PickedServiceTab: ({ value }) => step({ ...model, serviceTab: value }),

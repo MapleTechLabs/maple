@@ -1,3 +1,4 @@
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import type { V2DeploymentDetail } from "@maple/domain/http/v2"
 import { SourceGraph, type FlowNode, type FlowEdge } from "@maple/views/service-map/map/graph"
 import {
@@ -14,28 +15,45 @@ import type { MapBundle } from "./data"
 /** ReadTopology gives us the newest snapshot per stack, newest first. Only an explicit
  * resource mapping can link a card, even when a provider name matches a service. */
 export const indexWiring = (deployments: readonly V2DeploymentDetail[], data: MapBundle) => {
-	const comparison = compareTopology(
+	const result = compareTopology(
 		deployments,
 		data.edges,
 		Arr.map(data.overview, (r) => r.serviceName),
 	)
+	// At the query limit, an absent pair may simply be quieter than the returned pairs.
+	const atLimit = data.edges.length >= SERVICE_EDGE_ROW_LIMIT
+	const comparison = {
+		...result,
+		idle: atLimit ? [] : result.idle,
+		unverified: atLimit ? result.idle : [],
+	}
 	const services = new Map<
 		string,
 		{
 			deployment: V2DeploymentDetail
 			confirmed: number
 			declaredOnly: number
+			unverified: number
 			observedOnly: number
 		}
 	>()
 	for (const deployment of deployments) {
 		for (const { service } of deployment.snapshot?.resources ?? []) {
 			if (!service || services.has(service)) continue
-			services.set(service, { deployment, confirmed: 0, declaredOnly: 0, observedOnly: 0 })
+			services.set(service, {
+				deployment,
+				confirmed: 0,
+				declaredOnly: 0,
+				unverified: 0,
+				observedOnly: 0,
+			})
 		}
 	}
 	// The same connection appears on both endpoints, once per card.
-	const count = (pairs: readonly Call[], field: "confirmed" | "declaredOnly" | "observedOnly") => {
+	const count = (
+		pairs: readonly Call[],
+		field: "confirmed" | "declaredOnly" | "unverified" | "observedOnly",
+	) => {
 		for (const { sourceService, targetService } of pairs) {
 			const source = services.get(sourceService)
 			const target = services.get(targetService)
@@ -45,6 +63,7 @@ export const indexWiring = (deployments: readonly V2DeploymentDetail[], data: Ma
 	}
 	count(comparison.both, "confirmed")
 	count(comparison.idle, "declaredOnly")
+	count(comparison.unverified, "unverified")
 	count(comparison.observedOnly, "observedOnly")
 	return { deployments, comparison, services }
 }

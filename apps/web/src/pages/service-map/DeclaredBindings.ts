@@ -31,7 +31,7 @@ const ID = "service-map-wiring"
 const cardLink = (services: Wiring["services"]) => (h: Html.H<ServiceMapMessage>, service: string) => {
 	const match = services.get(service)
 	if (!match) return null
-	const { deployment, confirmed, declaredOnly, observedOnly } = match
+	const { deployment, confirmed, declaredOnly, unverified, observedOnly } = match
 	const stack = `${deployment.stack}/${deployment.stage}`
 	const release = deployment.release ? releaseLabel(deployment.release) : null
 	const title = release ? `${stack} · ${release}` : stack
@@ -59,7 +59,9 @@ const cardLink = (services: Wiring["services"]) => (h: Html.H<ServiceMapMessage>
 							tone: failed ? "crit" : "ok",
 						},
 						{ label: "Confirmed", value: String(confirmed) },
-						{ label: "Declared only", value: String(declaredOnly) },
+						unverified > 0
+							? { label: "Unverified", value: String(unverified) }
+							: { label: "Declared only", value: String(declaredOnly) },
 						{ label: "Observed only", value: String(observedOnly) },
 					],
 					footer: "View deployment",
@@ -106,7 +108,7 @@ export const currentWiring = (
 }
 
 const wiringPanel = (h: Html.H<ServiceMapMessage>, { deployments, comparison }: Wiring) => {
-	const { both, idle, observedOnly, quiet } = comparison
+	const { both, idle, unverified, observedOnly, quiet } = comparison
 	const group = (label: string, pairs: typeof observedOnly) =>
 		h.div.class("min-w-0 space-y-1.5").children(
 			HStack(h, { gap: "1.5" }).children(
@@ -126,9 +128,14 @@ const wiringPanel = (h: Html.H<ServiceMapMessage>, { deployments, comparison }: 
 			.class("grid gap-4 sm:grid-cols-3")
 			.children(
 				group("Confirmed", both),
-				group("Declared only", idle),
+				unverified.length > 0 ? group("Unverified", unverified) : group("Declared only", idle),
 				group("Observed only", observedOnly),
 			),
+		unverified.length > 0
+			? Typography(h, { as: "div", tone: "muted" }).children(
+					"The map reached its connection limit. Unverified bindings may have calls outside the busiest pairs shown.",
+				)
+			: null,
 		quiet.length > 0
 			? HStack(h, { gap: "1.5", wrap: true }).children(
 					"No spans in this window",

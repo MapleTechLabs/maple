@@ -317,12 +317,14 @@ export function applyDeclutter(
 			hadEdges.add(e.target)
 		}
 
-		// Structural relation edges (e.g. Hyperdrive → its origin database) carry no
-		// traffic by definition, so the traffic threshold never applies to them —
-		// keeping one also keeps its endpoints connected below, never dangling.
+		// Hyperdrive origins and declared bindings have no measured rate to filter.
+		// Keeping the structural edge also preserves both of its endpoints.
 		const keptEdges = Arr.filter(
 			outEdges,
-			(e) => e.data?.relation !== undefined || edgeRate(e.data) >= threshold,
+			(e) =>
+				e.data?.relation !== undefined ||
+				e.data?.wiring?.status === "declaredOnly" ||
+				edgeRate(e.data) >= threshold,
 		)
 		hiddenEdgeCount = Num.subtract(outEdges.length, keptEdges.length)
 

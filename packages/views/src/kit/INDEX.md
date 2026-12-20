@@ -286,7 +286,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/scroll-area.helpers.ts` `applyScrollOverflow`, `trackScrollbar`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/select-view.helpers.ts` `optionsOf`, `selectLabelId`, `selectedIndexOf`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/service-map/MapCommands.ts` `RunElkLayout`, `WaitLayoutGrace`, `WaitBridgePaint`, `WaitCameraWrite`, `mapCommands`: The service map's Commands (Effect UI): ELK in its worker, the layout grace, the bridge's paint and the camera write.
-- `packages/views/src/kit/service-map/MapEdge.ts` `ServiceMapEdgeLabel`, `ServiceMapEdge`: Service map connections with directional arrows and per-second traffic labels.
+- `packages/views/src/kit/service-map/MapEdge.ts` `wiringStatus`, `ServiceMapEdgeLabel`, `ServiceMapEdge`: Service map connections with directional arrows and per-second traffic labels.
 - `packages/views/src/kit/service-map/MapLayers.ts` `MapNodesLayer`, `MapEdgesLayer`, `MapMiniMapRects`, `MapParticleLayer`: The node, edge, minimap and particle layers (Effect UI), as `service-map/map/layers`, which keeps what they draw.
 - `packages/views/src/kit/service-map/MapLegend.ts` `ServiceMapLegend`: The service map legend (Effect UI), as `service-map/map/legend`, with the "+N more" popover listing every service.
 - `packages/views/src/kit/service-map/MapLoading.ts` `ServiceMapLoading`: Keep the placeholder's five connections consistent with the live routes.
@@ -505,8 +505,9 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/dashboard-page.ts` `UNPINNED_BODY`, `PAGE_WIDTH`, `PAGE_GAP`: A dashboard page's width and gap presets, and the body class that unpins it below `md`.
 - `apps/web/src/kit/data-table.ts` `NUMERIC_CELL`, `ROW_LINK_CLASS`, `headSort`: A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
 - `apps/web/src/kit/day-label.ts` `dayKey`, `dayLabel`: Calendar days in a time zone, for lists grouped by day ("Today", "Yesterday", "Mon 2 Nov").
+- `apps/web/src/kit/deployment-links.ts` `releaseLabel`, `deploymentHref`: A commit as the short sha; any other release string as written.
 - `apps/web/src/kit/deployment-resources.ts` `resourceKind`, `resourceName`, `latestSnapshots`, `serviceKey`, `serviceKinds`: Match service names and environments to provider resources in recorded deployment graphs.
-- `apps/web/src/kit/deployment-topology.ts` `compareTopology`, `unboundResources`, `costOwner`: A direct service call or a durable object owned by another service can be verified against service-level trace edges.
+- `apps/web/src/kit/deployment-topology.ts` `compareTopology`, `unboundResources`, `costOwner`: Match deployment bindings to service calls and resolve resource ownership.
 - `apps/web/src/kit/deployment-wiring.ts` `WIRING_WIDTH`, `WIRING_KIND_LABEL`, `wiringLabel`, `LABEL_GAP`, `labelChars`, `fitLabel`, `runtimeEdges`, `wiringLayout`: The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers, and queues that feed a consumer), what is bound on the right.
 - `apps/web/src/kit/destination-dialog/DestinationDialog.ts` `destinationDialogImpl`, `DestinationDialogNoDeps`, `DestinationDialog`: The "Add destination" / "Edit destination" dialog (Effect UI), as `page/alerts/destination`: pick a provider (or a linked chat workspace, or link one in a popup), fill its conne...
 - `apps/web/src/kit/destination-dialog/chat.ts` `IDLE`, `CHANNEL_COMBOBOX_ID`, `channelsOf`, `labelOf`, `selectedLabel`, `ChatFields`: A `chat` destination's channel picker (Effect UI), as `page/alerts/destination/chat-fields-view`.

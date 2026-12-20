@@ -74,7 +74,8 @@ In **2D**, select one environment to see deployment links on service cards. When
 Hover over the release or focus it with the keyboard to see the deployment outcome and connection counts. The map compares direct service and Durable Object bindings with traced calls between mapped services.
 
 - **Confirmed** edges show a check beside the binding name and the traced call rate.
-- **Declared only** edges use a dashed arrow without a traffic rate. A connected service with no spans appears as a dashed card.
+- **Declared only** edges use a dashed arrow without a traffic rate. A connected service with no spans appears as a dashed card. Traffic thresholds leave these connections visible.
+- **Unverified** appears in the wiring dialog when the map reaches its limit of 200 traced service pairs. Quieter calls may be missing, so Maple skips dashed arrows for unmatched bindings.
 - **Observed only** means traces show a call between mapped services with no matching binding in the snapshots.
 
 Select a binding name to open the deployment that declared it. When space is tight, the map prioritizes traffic rates. Open **Deployment wiring** for the full list, including connections between services with no spans.

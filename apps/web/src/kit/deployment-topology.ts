@@ -2,6 +2,7 @@ import type { V2DeploymentDetail } from "@maple/domain/http/v2"
 import { WIRING_KIND_LABEL } from "./deployment-wiring"
 import { Array as Arr, String as Str } from "effect"
 
+// Match deployment bindings to service calls and resolve resource ownership.
 export type Call = { readonly sourceService: string; readonly targetService: string }
 
 type DeclaredCall = Call & {

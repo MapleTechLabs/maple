@@ -1,7 +1,8 @@
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import { AsyncResult } from "effect/reactivity"
 import { declutterGraph } from "@maple/views/service-map/map/graph"
 import { edgeRate } from "@maple/views/service-map/graph/service-map-utils"
-import { Array as Arr } from "effect"
+import { Array as Arr, Number as Num } from "effect"
 import { assert, expect, it } from "vitest"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
@@ -11,6 +12,8 @@ import { serviceMapFixtureProps } from "./fixtures"
 import { MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
 import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
 import { deploymentHref } from "../../kit/deployment-links"
+import { init, searchHref, update } from "./update"
+import { ServiceMapMessage as Msg } from "./messages"
 import { indexWiring, withWiring } from "./wiring"
 
 const fleet = fleetDeployment(MAP_NOW)
@@ -21,18 +24,21 @@ it("attributes both ends of each wiring comparison to explicitly mapped services
 		deployment: fleet,
 		confirmed: 1,
 		declaredOnly: 0,
+		unverified: 0,
 		observedOnly: 1,
 	})
 	expect(services.get("fleet-gateway")).toEqual({
 		deployment: fleet,
 		confirmed: 1,
 		declaredOnly: 1,
+		unverified: 0,
 		observedOnly: 0,
 	})
 	expect(services.get("fleet-api")).toEqual({
 		deployment: fleet,
 		confirmed: 0,
 		declaredOnly: 0,
+		unverified: 0,
 		observedOnly: 2,
 	})
 	expect(services.has("example-site")).toBe(false)
@@ -77,10 +83,10 @@ it("reuses the card action while panning and drops it when the retained traffic 
 	expect(currentWiring(props, { ...queries, topology: AsyncResult.success([]) })).toBeNull()
 })
 
-const fleetMap = () => {
-	const rows = scopedRows(MAP_RUNTIMES_BUNDLE, null)
+const fleetMap = (bundle = MAP_RUNTIMES_BUNDLE) => {
+	const rows = scopedRows(bundle, null)
 	assert.isNotNull(rows)
-	return sourceGraphOf({ ...NO_INPUTS, bundle: MAP_RUNTIMES_BUNDLE }, rows, MAP_WINDOW)
+	return sourceGraphOf({ ...NO_INPUTS, bundle }, rows, MAP_WINDOW)
 }
 
 it("keeps measured rates and links only the snapshot declaring that direction of the call", () => {
@@ -113,14 +119,24 @@ it("keeps measured rates and links only the snapshot declaring that direction of
 	expect(graph.services).not.toContain("fleet-search")
 })
 
-it("keeps idle links out of traffic filters and avoids binding links on collapsed namespaces", () => {
-	const graph = withWiring(fleetMap(), indexWiring([fleet], MAP_RUNTIMES_BUNDLE))
+it("keeps structural wiring and isolated traced services while filtering quiet traffic", () => {
+	// Removing the gateway call leaves the traced gateway with only declared edges.
+	const bundle = { ...MAP_RUNTIMES_BUNDLE, edges: Arr.drop(MAP_RUNTIMES_BUNDLE.edges, 1) }
+	const graph = withWiring(fleetMap(bundle), indexWiring([fleet], bundle))
 	const filtered = declutterGraph(
 		graph,
-		{ minTrafficPct: 1, focus: null, collapsedNamespaces: [] },
+		{ minTrafficPct: 50, focus: null, collapsedNamespaces: [] },
 		new Set(),
 	)
-	expect(Arr.some(filtered.nodes, (n) => n.id === "fleet-search")).toBe(false)
+	const ids = Arr.map(filtered.nodes, (n) => n.id)
+	expect(ids).toContain("fleet-gateway")
+	expect(ids).toContain("fleet-search")
+	expect(ids).not.toContain("fleet-worker")
+	expect(Arr.some(filtered.edges, (e) => e.target === "fleet-search")).toBe(true)
+})
+
+it("avoids binding links on collapsed namespaces", () => {
+	const graph = withWiring(fleetMap(), indexWiring([fleet], MAP_RUNTIMES_BUNDLE))
 	const collapsed = declutterGraph(
 		graph,
 		{ minTrafficPct: 0, focus: null, collapsedNamespaces: ["fleet"] },
@@ -130,4 +146,40 @@ it("keeps idle links out of traffic filters and avoids binding links on collapse
 		value: { data: { wiring: { status: "declaredOnly" } } },
 	})
 	expect(Arr.some(collapsed.edges, (e) => e.data?.wiring?.declaration !== undefined)).toBe(false)
+})
+
+it("keeps unmatched bindings unverified when quieter traced pairs may be missing", () => {
+	const busiest = MAP_RUNTIMES_BUNDLE.edges[0]
+	assert.isDefined(busiest)
+	const extra = Arr.makeBy(Num.subtract(SERVICE_EDGE_ROW_LIMIT, MAP_RUNTIMES_BUNDLE.edges.length), (i) => ({
+		...busiest,
+		targetService: `other-${i}`,
+	}))
+	const bundle = { ...MAP_RUNTIMES_BUNDLE, edges: [...MAP_RUNTIMES_BUNDLE.edges, ...extra] }
+	const atLimit = indexWiring([fleet], bundle)
+	expect(atLimit.comparison.idle).toHaveLength(0)
+	expect(atLimit.comparison.unverified).toMatchObject([
+		{ sourceService: "fleet-gateway", targetService: "fleet-search" },
+	])
+	expect(atLimit.services.get("fleet-gateway")).toMatchObject({
+		confirmed: 1,
+		declaredOnly: 0,
+		unverified: 1,
+	})
+	expect(withWiring(fleetMap(bundle), atLimit).services).not.toContain("fleet-search")
+	const below = indexWiring([fleet], { ...bundle, edges: Arr.dropRight(bundle.edges, 1) })
+	expect(below.comparison.idle).toHaveLength(1)
+	expect(below.comparison.unverified).toHaveLength(0)
+})
+
+it("closes deployment wiring on environment selection and browser navigation", () => {
+	const context = { orgId: "org_acme", search: { environment: "production" } }
+	const open = update(init(context.search), Msg.ChangedWiringOpen({ open: true }), context).model
+	const search = { environment: "staging" }
+	expect(
+		update(open, Msg.PickedEnvironment({ value: search.environment }), context).model.isWiringOpen,
+	).toBe(false)
+	expect(
+		update(open, Msg.ReadRoute({ href: searchHref(search) }), { ...context, search }).model.isWiringOpen,
+	).toBe(false)
 })
