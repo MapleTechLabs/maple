@@ -23,7 +23,11 @@ export const lab = deploymentLinks(
 				...deploymentsPageSpec,
 				props: (route, envelope) => ({
 					...envelope,
-					context: { ...envelope.context, requiresSession: true },
+					context: {
+						...envelope.context,
+						requiresSession: true,
+						canReadDeployments: item !== "no-access",
+					},
 					// The state's deploy opens first; picking another one in the list follows the route.
 					search: { id: route.search.id ?? state.id },
 				}),

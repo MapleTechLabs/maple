@@ -142,8 +142,11 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 		const nowMs = model.nowMs ?? 0
 		const timeZone = h.props.context.timeZone
 		const rails = railSheetsOf(h.props, Msg.ClosedRailSheet())
-		// A Review & CI tab; the reader is here, so the Deployments tab is theirs.
-		const column = { width: "wide", gap: "lg", ...codeReviewHeader(h, "deployments", {}, true) } as const
+		const column = {
+			width: "wide",
+			gap: "lg",
+			...codeReviewHeader(h, "deployments", {}, h.props.context.canReadDeployments === true),
+		} as const
 		const loading = () =>
 			DashboardPage(h, { ...column, rails }, [Skeleton(h, { className: "h-40 w-full" })])
 		const failed = (failure: LoadFailure) =>
