@@ -17,16 +17,13 @@ const ENTRY = fileURLToPath(new URL("../src/ui/styles.css", import.meta.url))
 export const GENERATED_PATH = fileURLToPath(new URL("../src/ui/styles.generated.ts", import.meta.url))
 
 /** The shared tokens swap themes on a `.dark` class; with no script, the system setting swaps them. */
-const DARK_RULE = /\.dark\{([^{}]*)\}/
+const DARK_RULES = /\.dark\{([^{}]*)\}/g
 
+/** Every `.dark{...}` rule (the shared kit emits several) becomes a system dark-mode `:root` rule. */
 const darkBySystem = (css: string): Effect.Effect<string, CssBuildError> =>
-	Option.match(Option.fromNullishOr(DARK_RULE.exec(css)), {
-		onNone: () => Effect.fail(new CssBuildError({ message: "No .dark token rule in the compiled CSS" })),
-		onSome: (match) =>
-			Effect.succeed(
-				Str.replace(DARK_RULE, `@media (prefers-color-scheme:dark){:root{${match[1] ?? ""}}}`)(css),
-			),
-	})
+	Str.includes(".dark{")(css)
+		? Effect.succeed(Str.replace(DARK_RULES, "@media (prefers-color-scheme:dark){:root{$1}}")(css))
+		: Effect.fail(new CssBuildError({ message: "No .dark token rule in the compiled CSS" }))
 
 const isAsset = (item: Rolldown.OutputAsset | Rolldown.OutputChunk): item is Rolldown.OutputAsset =>
 	item.type === "asset"

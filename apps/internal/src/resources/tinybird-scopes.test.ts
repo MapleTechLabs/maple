@@ -36,7 +36,6 @@ describe("internalReadJwtPayload", () => {
 		expect(filters).toEqual({
 			org_feature_usage_daily: "OrgId != ''",
 			service_usage: "OrgId != ''",
-			alert_checks: "OrgId != ''",
 			product_events: "OrgId = 'org_maple'",
 			traces: "OrgId = 'org_maple'",
 		})

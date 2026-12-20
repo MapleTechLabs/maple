@@ -29,13 +29,15 @@ export class PgReader extends Context.Service<PgReader, PgReaderApi>()("@maple/i
 /** A `PgReader` over one connection scope, released when the layer's scope closes. */
 export const pgReaderLayer = (
 	connectionString: string,
+	/** The client spans' target (`db.namespace`, `server.address`), from the Hyperdrive binding. */
+	target: Record<string, string | number> = {},
 	queryTimeout: Duration.Input = PG_QUERY_TIMEOUT,
 ): Layer.Layer<PgReader> =>
 	Layer.effect(
 		PgReader,
 		Effect.acquireRelease(
 			Effect.sync(() =>
-				makePgConnectionScope(connectionString, { "maple.internal.reader": "collector" }),
+				makePgConnectionScope(connectionString, { ...target, "maple.internal.reader": "collector" }),
 			),
 			(scope) => scope.close,
 		).pipe(

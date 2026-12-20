@@ -26,7 +26,6 @@ export const INTERNAL_READ_DATASOURCES = {
 	org_feature_usage_daily: "all",
 	// Hourly usage counts per org and service.
 	service_usage: "all",
-	alert_checks: "all",
 	// Maple's own app navigations (pages) and its API, MCP and chat spans: never a customer's rows.
 	product_events: "internal",
 	traces: "internal",

@@ -96,7 +96,7 @@ describe("catalog", () => {
 
 	it("binds each feature to a source of the catalog's kind", () => {
 		const kinds = {
-			warehouse: ["service_usage", "feature_usage", "alert_checks"],
+			warehouse: ["service_usage", "feature_usage"],
 			page: ["page"],
 			api: ["api"],
 			ai: ["ai"],

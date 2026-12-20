@@ -101,6 +101,10 @@ export const tinybirdQuery = (
 		Effect.tap((rows) => Effect.annotateCurrentSpan({ "maple.internal.rows": rows.length })),
 		Effect.withSpan("internal.tinybird.query", {
 			kind: "client",
-			attributes: { "db.system": "clickhouse", ...options?.attributes },
+			attributes: {
+				"db.system.name": "clickhouse",
+				"server.address": Str.replace(/^https?:\/\//, "")(trimHost(target.host)),
+				...options?.attributes,
+			},
 		}),
 	)

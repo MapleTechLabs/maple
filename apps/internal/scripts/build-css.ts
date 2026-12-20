@@ -11,4 +11,5 @@ const program = compileCss.pipe(
 	Effect.tap((css) => Console.log(`Wrote ${GENERATED_PATH} (${css.length} bytes of CSS)`)),
 )
 
-Effect.runFork(program)
+// runPromise rejects on failure, so a broken build exits non-zero.
+void Effect.runPromise(program)

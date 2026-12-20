@@ -84,7 +84,7 @@ export const writeStep = (
 		),
 		Effect.withSpan("internal.collector.write_step", {
 			attributes: {
-				"db.system": "sqlite",
+				"db.system.name": "sqlite",
 				"maple.internal.source": source,
 				"maple.internal.range.start": range.start,
 				"maple.internal.range.end": range.end,

@@ -45,4 +45,5 @@ const program = Option.match(Arr.get(process.argv, 2), {
 		),
 })
 
-Effect.runFork(program)
+// runPromise rejects on failure, so a broken build exits non-zero.
+void Effect.runPromise(program)

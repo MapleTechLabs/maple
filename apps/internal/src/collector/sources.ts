@@ -187,29 +187,6 @@ HAVING events > 0`
 	}
 }
 
-const alertChecks = (): TinybirdSource => {
-	const items = Arr.map(bindingsOf("alert_checks"), ([key, b]) => [key, b.when] as const)
-	return {
-		name: "tb:alert_checks",
-		features: Arr.map(items, ([key]) => key),
-		grain: "hour",
-		stepSeconds: CHEAP_STEP,
-		backfillDays: CHEAP_BACKFILL_DAYS,
-		sql: (range, internalOrgId) =>
-			unpivotSql({
-				table: "alert_checks",
-				org: "OrgId",
-				time: "Timestamp",
-				grain: "hour",
-				where: [`OrgId != ${quote(internalOrgId)}`],
-				items,
-				internalOrgId,
-				range,
-			}),
-		toRows: decodeUsage,
-	}
-}
-
 /** The org on an AI span: `orgId`, else `maple.org_id`. */
 const AI_ORG = "if(SpanAttributes['orgId'] != '', SpanAttributes['orgId'], SpanAttributes['maple.org_id'])"
 
@@ -343,7 +320,6 @@ GROUP BY org, day, method, route`
 export const TINYBIRD_SOURCES: ReadonlyArray<TinybirdSource> = [
 	serviceUsage(),
 	featureUsageSource(),
-	alertChecks(),
 	pageSource(),
 	apiSource(),
 	aiSource(),

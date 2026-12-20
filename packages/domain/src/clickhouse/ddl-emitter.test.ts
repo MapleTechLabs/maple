@@ -1,6 +1,7 @@
 import { Effect, Option, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 
+import { ORG_FEATURE_USAGE_FEATURES } from "../tinybird/datasources"
 import { buildTinybirdProjectManifest } from "../tinybird/project-manifest"
 import {
 	emitCreateTable,
@@ -32,7 +33,8 @@ it("ClickHouse DDL emitter", async () => {
 				(ds) => ds.name,
 			),
 		).toEqual(["org_feature_usage_daily"])
-		expect(manifest.pipes.length - pipes.length).toBe(11)
+		// One view per feature, each writing only to org_feature_usage_daily.
+		expect(manifest.pipes.length - pipes.length).toBe(ORG_FEATURE_USAGE_FEATURES.length)
 	}
 	{
 		// strips Tinybird `json:$.path` annotations from column definitions

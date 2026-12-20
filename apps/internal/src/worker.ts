@@ -90,11 +90,11 @@ export default class Internal extends Cloudflare.Worker<Internal>()(
 						"Internal collector is missing a binding or env value",
 					).pipe(Effect.annotateLogs({ "maple.internal.env.missing": resolved.failure.key }))
 				}
-				const { db, pgConnectionString, config } = resolved.success
+				const { db, pg, config } = resolved.success
 				const { runCollector, pgReaderLayer, ADMIN_TUNING } = yield* collector
 				yield* runCollector(db, config, source === "admin" ? ADMIN_TUNING : undefined).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the fire's own connection, from this fire's env
-					Effect.provide(pgReaderLayer(pgConnectionString)),
+					Effect.provide(pgReaderLayer(pg.connectionString, pg.attributes)),
 				)
 			}).pipe(
 				Effect.provideService(HttpClient.HttpClient, httpClient),

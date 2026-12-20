@@ -3338,3 +3338,28 @@ export const orgFeatureUsageEndUserActivityMv = featureUsageMv({
 	// Already a UTC day, and wrapping it under its own alias would read as a cyclic alias.
 	day: "Day",
 })
+// Alert evaluations per signal type. alert_checks itself carries error text, so it stays off the token.
+export const orgFeatureUsageSmartAlertsMv = featureUsageMv({
+	feature: "smart_alerts",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType = 'anomaly'",
+})
+export const orgFeatureUsageCustomAlertRulesMv = featureUsageMv({
+	feature: "custom_alert_rules",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType NOT IN ('anomaly', 'uptime')",
+})
+export const orgFeatureUsageUptimeChecksMv = featureUsageMv({
+	feature: "uptime_checks",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType = 'uptime'",
+})
+export const orgFeatureUsageSlosMv = featureUsageMv({
+	feature: "slos",
+	from: "alert_checks",
+	day: startOfDay("Timestamp"),
+	where: "OrgId != '' AND SignalType = 'slo_burn_rate'",
+})

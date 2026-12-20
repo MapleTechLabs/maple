@@ -68,7 +68,9 @@ export const inspectTables = (
 			),
 		)
 	}).pipe(
-		Effect.withSpan("internal.postgres.inspect_tables", { attributes: { "db.system": "postgresql" } }),
+		Effect.withSpan("internal.postgres.inspect_tables", {
+			attributes: { "db.system.name": "postgresql" },
+		}),
 	)
 
 const bound = (kind: CreatedAtKind, param: string): string =>
@@ -103,9 +105,8 @@ export const fetchCreated = (
 		return Arr.map(rows, (row) => ({ feature: table.source.feature, ...row }))
 	}).pipe(
 		Effect.withSpan("internal.postgres.query", {
-			kind: "client",
 			attributes: {
-				"db.system": "postgresql",
+				"db.system.name": "postgresql",
 				"maple.internal.source": table.source.name,
 				"maple.internal.feature": table.source.feature,
 				"db.collection.name": table.source.table,
@@ -144,9 +145,8 @@ export const fetchEver = (
 		return { feature: table.source.feature, ...row }
 	}).pipe(
 		Effect.withSpan("internal.postgres.ever", {
-			kind: "client",
 			attributes: {
-				"db.system": "postgresql",
+				"db.system.name": "postgresql",
 				"maple.internal.feature": table.source.feature,
 				"db.collection.name": table.source.table,
 			},

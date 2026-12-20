@@ -34,18 +34,36 @@ const isD1 = (value: unknown): value is D1Database =>
 	Predicate.hasProperty(value, "batch") &&
 	Predicate.isFunction(value.batch)
 
-/** The read-only Hyperdrive config: only its connection string is used. */
-const HyperdriveBinding = Schema.Struct({ connectionString: Schema.NonEmptyString })
+/** The read-only Hyperdrive config: its connection string, and where it points for the spans. */
+const HyperdriveBinding = Schema.Struct({
+	connectionString: Schema.NonEmptyString,
+	host: Schema.String,
+	port: Schema.Number,
+	database: Schema.String,
+})
+
+/** How the collector reaches Postgres: the connection string and the client spans' target. */
+export interface PgTarget {
+	readonly connectionString: string
+	readonly attributes: Record<string, string | number>
+}
 
 export const readD1 = (env: Record<string, unknown>): Effect.Effect<D1Database, MissingEnv> =>
 	Effect.fromOption(Option.liftPredicate(env[INTERNAL_D1_BINDING], isD1)).pipe(
 		Effect.mapError(() => new MissingEnv({ key: INTERNAL_D1_BINDING })),
 	)
 
-export const readPgConnectionString = (env: Record<string, unknown>): Effect.Effect<string, MissingEnv> =>
+export const readPgTarget = (env: Record<string, unknown>): Effect.Effect<PgTarget, MissingEnv> =>
 	Schema.decodeUnknownEffect(HyperdriveBinding)(env[INTERNAL_PG_BINDING]).pipe(
 		Effect.mapBoth({
-			onSuccess: (binding) => binding.connectionString,
+			onSuccess: (binding) => ({
+				connectionString: binding.connectionString,
+				attributes: {
+					"db.namespace": binding.database,
+					"server.address": binding.host,
+					"server.port": binding.port,
+				},
+			}),
 			onFailure: () => new MissingEnv({ key: INTERNAL_PG_BINDING }),
 		}),
 	)
@@ -64,14 +82,14 @@ export const isProduction = (env: Record<string, unknown>): Effect.Effect<boolea
 
 export interface CollectorEnv {
 	readonly db: D1Database
-	readonly pgConnectionString: string
+	readonly pg: PgTarget
 	readonly config: CollectorConfig
 }
 
 export const readCollectorEnv = (env: Record<string, unknown>): Effect.Effect<CollectorEnv, MissingEnv> =>
 	Effect.gen(function* () {
 		const db = yield* readD1(env)
-		const pgConnectionString = yield* readPgConnectionString(env)
+		const pg = yield* readPgTarget(env)
 		const config = yield* fromEnv(
 			env,
 			Effect.all({
@@ -80,5 +98,5 @@ export const readCollectorEnv = (env: Record<string, unknown>): Effect.Effect<Co
 				internalOrgId: required("MAPLE_INTERNAL_ORG_ID"),
 			}),
 		)
-		return { db, pgConnectionString, config }
+		return { db, pg, config }
 	})

@@ -14,8 +14,6 @@ export type Binding =
 	 * behind it, counted by its materialized view (`packages/domain/src/tinybird/materializations.ts`).
 	 */
 	| { readonly kind: "feature_usage"; readonly feature: OrgFeatureUsageFeature }
-	/** A `countIf` condition over `alert_checks`. */
-	| { readonly kind: "alert_checks"; readonly when: string }
 	/** The first path segment of an app.maple.dev navigation. */
 	| { readonly kind: "page"; readonly segment: string }
 	/** A write route on maple-api; the tenant org comes from another span of the same trace. */
@@ -27,7 +25,6 @@ export type Binding =
 
 const usage = (when: string): Binding => ({ kind: "service_usage", when })
 const featureUsage = (feature: OrgFeatureUsageFeature): Binding => ({ kind: "feature_usage", feature })
-const alert = (when: string): Binding => ({ kind: "alert_checks", when })
 const page = (segment: string): Binding => ({ kind: "page", segment })
 const pg = (name: string): Binding => ({ kind: "postgres", table: name })
 
@@ -63,10 +60,10 @@ export const BINDINGS = {
 	infra_metrics: featureUsage("infra_metrics"),
 	end_user_activity: featureUsage("end_user_activity"),
 
-	smart_alerts: alert("SignalType = 'anomaly'"),
-	custom_alert_rules: alert("SignalType NOT IN ('anomaly', 'uptime')"),
-	uptime_checks: alert("SignalType = 'uptime'"),
-	slos: alert("SignalType = 'slo_burn_rate'"),
+	smart_alerts: featureUsage("smart_alerts"),
+	custom_alert_rules: featureUsage("custom_alert_rules"),
+	uptime_checks: featureUsage("uptime_checks"),
+	slos: featureUsage("slos"),
 
 	mcp: { kind: "ai", when: MCP_CALL },
 	mcp_run_sql: { kind: "ai", when: `${MCP_CALL} AND SpanName = 'tools/call run_sql'` },

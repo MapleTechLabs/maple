@@ -74,7 +74,6 @@ The token reads counts for every org, and rows with content only for Maple's own
 | ------------------------- | -------------------- | -------------------------------------------------------- |
 | `org_feature_usage_daily` | every org            | rows written per org, feature and UTC day, nothing else  |
 | `service_usage`           | every org            | hourly span, log, metric and profile counts per service  |
-| `alert_checks`            | every org            | alert evaluations (smart alerts, rules, uptime, SLOs)    |
 | `product_events`          | Maple's own org only | app.maple.dev navigations, for the page features         |
 | `traces`                  | Maple's own org only | maple-api, maple-ai and maple-chat spans, for API and AI |
 

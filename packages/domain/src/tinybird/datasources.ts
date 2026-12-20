@@ -3742,6 +3742,10 @@ export const ORG_FEATURE_USAGE_FEATURES = [
 	"aws_metrics",
 	"infra_metrics",
 	"end_user_activity",
+	"smart_alerts",
+	"custom_alert_rules",
+	"uptime_checks",
+	"slos",
 ] as const
 
 export type OrgFeatureUsageFeature = (typeof ORG_FEATURE_USAGE_FEATURES)[number]
