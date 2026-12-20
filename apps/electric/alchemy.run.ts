@@ -27,6 +27,8 @@ export interface CreateMapleElectricOptions extends Pick<MapleStackContext, "sta
 	network: Pick<AWS.EC2.Network, "vpcId" | "publicSubnetIds">
 	/** A direct login with REPLICATION on the declared branch, minted by the root. */
 	dbLogin: MapleDbLogin
+	/** Pre-fetched Cloudflare IPv4 edge ranges from ingest so we only query Cloudflare once per deploy. */
+	cloudflareRanges?: ReadonlyArray<string>
 }
 
 /**
@@ -41,11 +43,13 @@ export const createMapleElectric = ({
 	profile,
 	network,
 	dbLogin,
+	cloudflareRanges,
 }: CreateMapleElectricOptions) =>
 	Effect.gen(function* () {
 		const { taskSize, dbPoolSize } = profile.electric
 		const name = (base: string) => resolveWorkerName(base, stage, region)
 		const tags = { Service: "maple-electric", Region: region }
+		const cfRanges = cloudflareRanges ?? (yield* cloudflareIpv4Ranges)
 
 		// Alchemy keys state by logical id: renaming these ids replaces live groups, and a
 		// new group must also get a new `groupName` or it collides with the old one.
@@ -57,7 +61,7 @@ export const createMapleElectric = ({
 			description: "Maple ElectricSQL - public HTTPS to the load balancer",
 			// Every request comes through the proxied hostname, so only Cloudflare's edge may connect;
 			// the ranges are read at each deploy, so a rotation lands with the next one.
-			ingress: (yield* cloudflareIpv4Ranges).map((cidr) => ({
+			ingress: cfRanges.map((cidr) => ({
 				ipProtocol: "tcp",
 				fromPort: 443,
 				toPort: 443,
@@ -86,7 +90,7 @@ export const createMapleElectric = ({
 			tags,
 		})
 
-		const secret = ecsSecrets(name("electric"), tags)
+		const secret = ecsSecrets("electric", name("electric"), tags)
 
 		// Direct connection (5432), never a pooler: logical replication needs it. The role
 		// must carry the REPLICATION attribute itself (membership does not grant it).
@@ -140,7 +144,15 @@ export const createMapleElectric = ({
 
 			// Public: the caller is a Worker with no route into the VPC; ELECTRIC_SECRET guards it.
 			// `port` is the container port; the listener goes to 443 once `certificateArn` is set.
-			loadBalancer: true,
+			// Hardened to match ingest's ALB: TLS 1.3 policy, strict header parsing, prod delete lock.
+			loadBalancer: {
+				public: true,
+				sslPolicy: "ELBSecurityPolicy-TLS13-1-2-2021-06",
+				attributes: {
+					"routing.http.drop_invalid_header_fields.enabled": "true",
+					...(stage.kind === "prd" && { "deletion_protection.enabled": "true" }),
+				},
+			},
 			port: ELECTRIC_PORT,
 			healthCheckPath: "/v1/health",
 			certificateArn: issuedCertificateArn,

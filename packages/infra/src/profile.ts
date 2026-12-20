@@ -2,11 +2,21 @@ import { DEFAULT_MAPLE_REGION } from "./region.ts"
 import type { MapleDeployment, MapleDomains } from "./cloudflare/stage.ts"
 
 /**
- * How a deployment reaches the app database: `ref` (dashboard Hyperdrive by id, US prd),
- * `declared` (deploy-declared roles and configs, EU prd), `managed` (from `MAPLE_PG_URL`, dev),
- * `preview` (a Neon branch per PR, migrated by its deploy). See docs/infra.md.
+ * How a deployment reaches the app database: `declared` (deploy-declared PlanetScale roles and
+ * Hyperdrive configs on prd), `managed` (from `MAPLE_PG_URL`, dev), or `preview` (a Neon branch
+ * per PR, migrated by its deploy). See docs/infra.md.
  */
-export type MapleDatabaseMode = "ref" | "declared" | "managed" | "preview"
+export type MapleDatabaseMode = "declared" | "managed" | "preview"
+
+/** Per-Hyperdrive connection budgets for declared prd databases (`originConnectionLimit`). */
+export interface MapleDbPoolBudgets {
+	readonly api: number
+	/** When set, `ai` gets its own Hyperdrive pool instead of sharing `api`'s. */
+	readonly ai: number | undefined
+	readonly alerting: number
+	/** When set, `pollers` gets its own Hyperdrive pool instead of sharing `alerting`'s. */
+	readonly pollers: number | undefined
+}
 
 /**
  * The AWS account security baseline (`@maple/infra/security-baseline`). `regional` is AWS Config
@@ -86,6 +96,8 @@ export interface MapleProfile {
 		/** `ELECTRIC_DB_POOL_SIZE`, or `undefined` for Electric's default of 20. */
 		readonly dbPoolSize: number | undefined
 	}
+	/** Hyperdrive origin connection limits per pool on `declared` prd stages. */
+	readonly dbPools: MapleDbPoolBudgets | undefined
 }
 
 const scaling = (min: number, max: number): IngestScaling => ({
@@ -98,7 +110,7 @@ const scaling = (min: number, max: number): IngestScaling => ({
 
 /** US prd: sized from ~1,300 req/s per vCPU, with AZ redundancy. */
 const US_PRD: MapleProfile = {
-	database: "ref",
+	database: "declared",
 	migratesDatabase: true,
 	deploys: {
 		sharedApps: true,
@@ -123,6 +135,8 @@ const US_PRD: MapleProfile = {
 	electric: { taskSize: { cpu: 512, memory: 1024 }, dbPoolSize: undefined },
 	scraper: { taskSize: { cpu: 512, memory: 1024 } },
 	sandbox: { instanceType: "standard-2", maxInstances: 40, executorMaxInstances: 10 },
+	// Dedicated Hyperdrive pools for api, ai, alerting, and pollers (sum = 44, alongside Electric + ingest).
+	dbPools: { api: 16, ai: 8, alerting: 12, pollers: 8 },
 }
 
 /**
@@ -142,6 +156,8 @@ const EU_PRD: MapleProfile = {
 		selfTraceSampleRatio: "0.05",
 	},
 	electric: { taskSize: { cpu: 512, memory: 1024 }, dbPoolSize: 4 },
+	// EU cluster max_connections=25: two 8-conn Hyperdrive pools (api+ai+chat+audit, alerting+pollers).
+	dbPools: { api: 8, ai: undefined, alerting: 8, pollers: undefined },
 }
 
 /** Non-prd sizing; a preview or dev stage never bursts, so a burstable host with a small WAL. */
@@ -173,6 +189,7 @@ const PR: MapleProfile = {
 	electric: { taskSize: { cpu: 256, memory: 512 }, dbPoolSize: undefined },
 	scraper: { taskSize: { cpu: 256, memory: 512 } },
 	sandbox: { instanceType: "standard-1", maxInstances: 5, executorMaxInstances: 2 },
+	dbPools: undefined,
 }
 
 /** `preview:web` PRs: the Workers on their own Neon and Tinybird branches; on AWS, only an IAM user. */

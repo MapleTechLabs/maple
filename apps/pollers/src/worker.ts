@@ -6,21 +6,21 @@
  * the backend graph off startup.
  */
 import {
-	authorizeClusterTrigger,
 	CLUSTER_TRIGGER_PATH,
 	clusterJurisdictionFor,
 	createMapleAwsOidcKey,
+	handleClusterTriggerRequest,
 	MapleDb,
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
 	POLLERS_CLUSTER_SECRET,
+	productionGateFor,
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
-import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { integrationPollerTargetId, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -41,7 +41,7 @@ import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCl
 import { seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Effect, Layer, Number as Num, Option, Ref } from "effect"
+import { Cause, Clock, Effect, Layer, Number as Num, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { pollersConfiguredEnv } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
@@ -68,7 +68,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("pollers", stack),
 		workersDev: false,
-		build: { pure: WORKER_PURE_OPTIONS, output: WORKER_SOURCE_MAP_OUTPUT },
+		build: mapleWorkerBuild({ pure: true }),
 		// Ticks run in the fetch handler (`./tick-dispatch.ts`), which gets 30 s CPU by default.
 		limits: { cpuMs: 300_000 },
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
@@ -92,29 +92,8 @@ const props = Effect.gen(function* () {
  * Non-prod stages share live org data, so their crons and cluster wakes would poll real customer
  * integrations with stage-local credentials (duplicate digests, cursor races). Off unless overridden.
  */
-const CronGate = Config.all({
-	environment: Config.option(Config.String("MAPLE_ENVIRONMENT")),
-	allowPollersNonProd: Config.option(Config.String("MAPLE_POLLERS_ALLOW_NONPROD")),
-	allowAlertingNonProd: Config.option(Config.String("MAPLE_ALERTING_ALLOW_NONPROD")),
-})
-
-const isTruthyFlag = (value: Option.Option<string>) =>
-	Option.contains(value, "1") || Option.contains(value, "true")
-
 const cronGateFor = (env: Record<string, unknown>) =>
-	CronGate.pipe(
-		Effect.map(({ environment, allowPollersNonProd, allowAlertingNonProd }) => ({
-			environment,
-			enabled:
-				Option.contains(environment, "production") ||
-				isTruthyFlag(allowPollersNonProd) ||
-				isTruthyFlag(allowAlertingNonProd),
-		})),
-		Effect.orElseSucceed(() => ({ environment: Option.none<string>(), enabled: false })),
-		// The fire's env is the boundary this config belongs to.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(workerEnvLayer(env)),
-	)
+	productionGateFor(env, ["MAPLE_POLLERS_ALLOW_NONPROD", "MAPLE_ALERTING_ALLOW_NONPROD"])
 
 const logWakeFailure = (wake: PostMergeWake, retrying: boolean, cause?: string) =>
 	Effect.logWarning(
@@ -385,21 +364,19 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			const request = yield* Cloudflare.Request
 			const env = yield* Cloudflare.WorkerEnvironment
 			if (new URL(request.url).pathname === CLUSTER_TRIGGER_PATH) {
-				const trigger = yield* authorizeClusterTrigger(
+				return yield* handleClusterTriggerRequest({
 					request,
 					env,
-					POLLERS_CLUSTER_SECRET,
-					PollersClusterTrigger,
-				)
-				if ((yield* cronGateFor(env)).enabled) {
-					const accepted = yield* cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
-						Effect.withSpan("pollers.cluster.trigger", {
-							attributes: { "maple.cluster.trigger_tag": trigger._tag },
-						}),
-					)
-					if (!accepted) return HttpServerResponse.empty({ status: 503 })
-				}
-				return HttpServerResponse.empty({ status: 202 })
+					secretName: POLLERS_CLUSTER_SECRET,
+					schema: PollersClusterTrigger,
+					enabled: Effect.map(cronGateFor(env), (gate) => gate.enabled),
+					onTrigger: (trigger) =>
+						cluster.provide(dispatchPollersClusterTrigger(trigger)).pipe(
+							Effect.withSpan("pollers.cluster.trigger", {
+								attributes: { "maple.cluster.trigger_tag": trigger._tag },
+							}),
+						),
+				})
 			}
 			const tick = yield* authorizePollerTickRequest(request, env)
 			const colo = yield* isolateColo

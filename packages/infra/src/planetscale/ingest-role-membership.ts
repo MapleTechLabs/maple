@@ -126,8 +126,28 @@ const grant = (props: IngestRoleMembershipProps, config: IngestRoleMembershipCon
 		),
 	)
 
+const verifyMembership = (
+	olds: IngestRoleMembershipProps,
+	output: IngestRoleMembershipAttributes,
+	config: IngestRoleMembershipConfig,
+) =>
+	Effect.gen(function* () {
+		const { organization } = yield* yield* Credentials
+		const rows = yield* withAdminSession(
+			{ organization, database: olds.database, branch: olds.branch },
+			(executor) =>
+				executor.query(`SELECT pg_has_role($1, $2, 'MEMBER') AS is_member`, [
+					output.login,
+					config.groupRole,
+				]),
+		)
+		return rows[0]?.["is_member"] === true ? output : undefined
+	}).pipe(Effect.orElseSucceed(() => undefined))
+
 export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig) =>
 	Provider.succeed(IngestRoleMembership, {
+		// Nothing to delete on nuke; the login goes with its own role resource.
+		nuke: { skip: true },
 		diff: Effect.fn(function* ({ news, olds }) {
 			if (!isResolved(news)) return undefined
 			const same =
@@ -140,8 +160,9 @@ export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig)
 				Redacted.value(news.url) === Redacted.value(olds.url)
 			return same ? undefined : ({ action: "update" } as const)
 		}),
-		read: Effect.fn(function* ({ output }) {
-			return output
+		read: Effect.fn(function* ({ olds, output }) {
+			if (output === undefined || olds === undefined) return undefined
+			return yield* verifyMembership(olds, output, config)
 		}),
 		reconcile: Effect.fn(function* ({ news }) {
 			return yield* grant(news, config)

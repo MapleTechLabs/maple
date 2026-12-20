@@ -5,21 +5,21 @@
  * workers.dev URL, internet requests refused with 404).
  */
 import {
-	authorizeClusterTrigger,
 	CLUSTER_TRIGGER_PATH,
 	clusterJurisdictionFor,
+	handleClusterTriggerRequest,
 	MapleDb,
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
 	ORG_ERASER_CLUSTER_SECRET,
+	productionGateFor,
 	ReplayBlobs,
 	SourceMapsBucket,
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
-import { workerEnvLayer } from "@maple/infra/worker-runtime"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { OrgEraserClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
@@ -33,7 +33,7 @@ import type { OrgId } from "@maple/primitives"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Effect, Number as Num, Option } from "effect"
+import { Cause, Clock, Effect, Number as Num } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { orgEraserConfiguredEnv } from "./resources/env.ts"
 
@@ -49,7 +49,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("org-eraser", stack),
 		workersDev: false,
-		build: { pure: WORKER_PURE_OPTIONS },
+		build: mapleWorkerBuild({ pure: true }),
 		env: {
 			// alerting's pool: both are background consumers, and this one is small.
 			...mapleDbEnv(db, "alerting"),
@@ -63,13 +63,7 @@ const props = Effect.gen(function* () {
 
 /** Production only: other stages share live org data, and erasing it is not theirs to do. */
 const isProduction = (env: Record<string, unknown>) =>
-	Config.option(Config.String("MAPLE_ENVIRONMENT")).pipe(
-		Effect.map((environment) => Option.contains(environment, "production")),
-		Effect.orElseSucceed(() => false),
-		// The fire's env is the boundary this config belongs to.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(workerEnvLayer(env)),
-	)
+	Effect.map(productionGateFor(env), (gate) => gate.enabled)
 
 const telemetryOptions = { serviceName: "org-eraser" }
 const wakeTelemetry = eventTelemetry(telemetryOptions)
@@ -164,17 +158,14 @@ export default class OrgEraser extends Cloudflare.Worker<OrgEraser>()(
 			const request = yield* Cloudflare.Request
 			const env = yield* Cloudflare.WorkerEnvironment
 			if (new URL(request.url).pathname === CLUSTER_TRIGGER_PATH) {
-				const trigger = yield* authorizeClusterTrigger(
+				return yield* handleClusterTriggerRequest({
 					request,
 					env,
-					ORG_ERASER_CLUSTER_SECRET,
-					OrgEraserClusterTrigger,
-				)
-				if (yield* isProduction(env)) {
-					const accepted = yield* enqueueOrgErasure(trigger.orgId, "trigger")
-					if (!accepted) return HttpServerResponse.empty({ status: 503 })
-				}
-				return HttpServerResponse.empty({ status: 202 })
+					secretName: ORG_ERASER_CLUSTER_SECRET,
+					schema: OrgEraserClusterTrigger,
+					enabled: isProduction(env),
+					onTrigger: (trigger) => enqueueOrgErasure(trigger.orgId, "trigger"),
+				})
 			}
 			return HttpServerResponse.empty({ status: 404 })
 		}).pipe(

@@ -208,17 +208,23 @@ export const selfObservabilityEnv = (
 	)
 
 /**
- * prd services deployed together that must report the same revision. Not ingest: it reports
- * the last commit that touched `apps/ingest` (`INGEST_COMMIT_SHA`). The "Prod revision skew"
- * alert rule (id `2a6e9529-5f73-4478-9fa0-432904ff15c8`) lives in the Maple database, not this
- * repo: if you change this list, you MUST edit that rule's SQL to match.
+ * prd services deployed together that must report the same revision. Not ingest or scraper:
+ * each reports the last commit that touched its own directory (`INGEST_COMMIT_SHA`,
+ * `SCRAPER_COMMIT_SHA`). Fed directly into `declareSelfMonitoring` (`@maple/infra/self-monitoring`)
+ * to generate the "Prod revision skew" alert rule SQL in Alchemy.
  */
 export const PRD_LOCKSTEP_REVISION_SERVICES = [
 	"alerting",
-	"maple-ai",
+	"audit-archive",
 	"electric-sync",
+	"maple-ai",
 	"maple-api",
+	"maple-chat-bot",
+	"maple-security-audit",
 	"maple-web",
+	"org-eraser",
+	"pollers",
+	"status",
 ] as const
 
 /** Each declared config key as an optional plain value or secret; unset means unavailable. */

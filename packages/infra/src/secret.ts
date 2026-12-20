@@ -27,6 +27,7 @@ export type SecretConsumer =
 	| "electric"
 	| "workers-observability"
 	| "managed-db"
+	| "deploy"
 
 /** The Infisical environments deploys load config from: local dev, PR previews, each prd instance. */
 export type SecretEnvironment = "dev" | "preview" | "prod" | "prod-eu"

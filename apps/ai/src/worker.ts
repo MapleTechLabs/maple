@@ -9,6 +9,7 @@ import { aiZoneRoutes } from "@maple/infra/ai-routes"
 import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { isolateContext } from "@maple/infra/worker-http"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
@@ -48,7 +49,7 @@ const props = Effect.gen(function* () {
 		workersDev: false,
 		...(stack.domains.api !== undefined && { routes: aiZoneRoutes(stack.domains.api) }),
 		// Same as api: keeps DB graph init off the first Postgres dial (docs/infra.md).
-		build: { output: { strictExecutionOrder: false } },
+		build: mapleWorkerBuild({ strictExecutionOrder: false }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "ai"),

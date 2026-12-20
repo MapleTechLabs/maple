@@ -15,6 +15,7 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	optionalDomain,
 	ORG_ERASER_CLUSTER_BINDING,
 	ORG_ERASER_CLUSTER_SECRET,
 	OrgEraserWorker,
@@ -24,7 +25,7 @@ import {
 	SandboxWorker,
 	SecurityAuditWorker,
 } from "@maple/infra/cloudflare"
-import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { isolateContext } from "@maple/infra/worker-http"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
@@ -84,8 +85,8 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("api", stack),
 		workersDev: true,
-		build: { output: { strictExecutionOrder: false }, pure: WORKER_PURE_OPTIONS },
-		...(domains.api === undefined ? undefined : { domain: domains.api }),
+		build: mapleWorkerBuild({ pure: true, strictExecutionOrder: false }),
+		...optionalDomain(domains.api),
 		env: {
 			...mapleDbEnv(db, "api"),
 			AI_WORKER: ai,
@@ -271,7 +272,9 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
 						? Effect.interrupt
-						: Effect.logWarning("[ApiCluster] Failed to settle exhausted deferred PR review").pipe(
+						: Effect.logWarning(
+								"[ApiCluster] Failed to settle exhausted deferred PR review",
+							).pipe(
 								Effect.annotateLogs({
 									orgId: input.orgId,
 									repositoryId: input.repositoryId,

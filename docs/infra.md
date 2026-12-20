@@ -28,10 +28,10 @@ Two things a future change here needs to know:
 
 ## Layout
 
-Alchemy is pinned to `2.0.0-beta.85` across the workspace. Providers now come from
+Alchemy is pinned to `2.0.0-beta.88` across the workspace. Providers now come from
 `@alchemy.run/cloudflare`, `@alchemy.run/aws`, `@alchemy.run/neon` and
 `@alchemy.run/planetscale`; core APIs still come from `alchemy`. Direct Distilled
-dependencies use rc.18 to share credential services with those providers. Test helpers
+dependencies share credential services with those providers. Test helpers
 (`Core`, `Vitest`) come from `@alchemy.run/test`.
 The split Cloudflare and AWS patches retain Maple's unchanged observability-destination
 resume path and CloudTrail/Config propagation retries. Check both Bun source imports and
@@ -124,12 +124,10 @@ because the EU Workers are bound to none. Plan and rationale: `docs/eu-region-pl
   environment, the stage and the AWS region from one `region` input, and the stack refuses
   an `AWS_REGION` that disagrees with the stage. The EU deploy is opt-in through the
   `MAPLE_DEPLOY_EU` repository variable until its accounts exist.
-- **The EU database is declared, not pasted.** The `database` in `resolveMapleProfile` is `"declared"` for the
-  EU prd. The deploy adopts `maple-eu`'s `main` branch, declares a `Planetscale.PostgresRole`
-  per consumer on it and a `Cloudflare.Hyperdrive.Connection` on each role's direct origin
-  (`declareMapleDb`), and the Workers bind theirs from their props (`mapleDbEnv`). The US
-  prd stays `"ref"`, on the dashboard configs it was measured on. Moving it is the same
-  switch plus new config ids for its Workers.
+- **Both prd databases are declared, not pasted.** `database` in `resolveMapleProfile` is `"declared"` for
+  both US and EU prd. The deploy adopts `main`, declares `Planetscale.PostgresRole` +
+  `Cloudflare.Hyperdrive.Connection` pools sized from `profile.dbPools` (`api`, `ai`, `alerting`,
+  `pollers` on US; `api`, `alerting` on EU), and the Workers bind theirs via `mapleDbEnv`.
 - **AI on the EU instance goes through OpenRouter's EU endpoint** (`eu.openrouter.ai`,
   `apps/ai/src/platform/Llm.ts`, #1052). Workers AI has no region pin, so
   `MAPLE_LLM_PROVIDER` stays unset there.
@@ -429,14 +427,13 @@ What each kind of Worker keeps beside the module:
   `env.ASSETS` and hands the web `Response` back through `HttpServerResponse.fromWeb`.
   landing's negotiation is a plain function in `src/handler.ts`, so a test can drive it
   without a runtime.
-- **The application database** (`api`, `ai`, `alerting`, `chat-bot`): on dev stages,
+- **The application database** (`api`, `ai`, `alerting`, `pollers`, `security-audit`, `chat-bot`): on dev stages,
   `yield* MapleDb` in the init binds `MAPLE_DB` with
   `Hyperdrive.Connect(ManagedMapleDb)`. Everywhere else the props bind it through
-  `mapleDbEnv`: on the US prd a `Hyperdrive.Connection.lookup` of the dashboard-managed
-  config by id (`refMapleDbHyperdrives`; a lookup has no state row, so destroy and nuke never
-  touch it), on the EU prd the declared config, and on previews one shared config on their
-  Neon branch. A lookup is never `Connect`ed: its binding would be named after the config id,
-  not `MAPLE_DB`. The api's Workflow yields it
+  `mapleDbEnv`: declared per-pool `Cloudflare.Hyperdrive.Connection` configs on US and EU prd,
+  and one shared config on the Neon branch for previews. Every Hyperdrive's `origin` references
+  the migrated branch (via `Planetscale.PostgresRole` or `Neon.Branch`), so Worker uploads
+  automatically wait for Drizzle migrations. The api's Workflow yields `MapleDb`
   too, from its outer phase. The root yields `ManagedMapleDb` first on dev stages so its
   `MAPLE_PG_URL` read happens outside any init, where alchemy's plan-time ConfigProvider
   would bind it as a secret. Every Postgres layer reads the `MapleDbConnection` port
@@ -542,8 +539,8 @@ one task per host in host networking, with the WAL on the local NVMe instance st
 previews run one t4g.small instead, with a 4 GiB WAL on the root volume (`WAL_STORAGE`). That is
 the only ingest path. The OTel collector and Electric (`apps/electric`) run as ECS Fargate
 services. The Prometheus and uptime scraper (`apps/scraper`, one per prd instance) is a Fargate singleton in the
-same VPC with no inbound traffic; its image is the single-file bundle `alchemy:build-deps`
-writes to `apps/scraper/dist`, and ECS replaces the task when its `/health` stops answering.
+same VPC with no inbound traffic; its single-file bundle is built inside Alchemy via
+`Command.Build("scraper-bundle")`, and ECS replaces the task when its `/health` stops answering.
 
 - **Tasks on a gateway host cannot reach the instance metadata service.** Host networking puts
   the task in the host's network namespace, where the IMDS hop limit does not apply. The boot
@@ -577,7 +574,8 @@ writes to `apps/scraper/dist`, and ECS replaces the task when its `/health` stop
   deploy. `apps/ingest/Dockerfile.prebuilt` copies the result.
 - Public hostnames (`ingest`, `electric`) are proxied Cloudflare CNAMEs to the ALB, created
   by `publishProxiedCname`; their ACM certificates are validated in-stack by
-  `issueCertificateViaCloudflare` (both in `@maple/infra/acm`).
+  `issueRegionalCertificate` (`@maple/infra/acm`) using alchemy's native `dnsValidation: "external"`,
+  `Cloudflare.DNS.RecordList`, and `AWS.ACM.CertificateValidation`.
 - **The ingest ALB admits only Cloudflare's edge** (`cloudflareIpv4Ranges`, read at plan time
   from Cloudflare's published list), so `Cf-IPCountry` cannot be forged and
   `MAPLE_INGEST_TRUST_PROXY_GEO` is safe. A range change lands on the next deploy. PR previews
@@ -586,10 +584,9 @@ writes to `apps/scraper/dist`, and ECS replaces the task when its `/health` stop
 ## Schema migrations run in the deploy
 
 The instance's PlanetScale `main` branch (`maple`, `maple-eu`) is a `Planetscale.PostgresBranch`
-yielded into `MapleStack` on prd (`db.schema`), with `migrations` at `packages/db/drizzle`.
-Alchemy orders resources only by the Outputs their props reference, and a Hyperdrive bound
-by id references nothing. So the api, ai, alerting and chat-bot Workers put the branch name
-in their env (`MAPLE_DB_BRANCH`, via `mapleDbEnv`) to upload after it. The ingest gateway's
+yielded into `MapleStack` on prd (`declarePrdDb`), with `migrations` at `packages/db/drizzle`.
+Every Worker Hyperdrive config's `origin` comes from a `Planetscale.PostgresRole` on that branch,
+so Alchemy orders Worker uploads after Drizzle migrations automatically. The ingest gateway's
 and Electric's Postgres credentials are `Planetscale.PostgresRole`s on the same branch. See
 `docs/persistence.md` for both.
 
@@ -741,5 +738,5 @@ Each has a comment at the site.
   `.dockerignore` and root-anchored gitignore rules, so the target dir would be hashed on
   every deploy.
 - **An unvalidated ACM certificate.** Feed the listener the ARN returned by
-  `issueCertificateViaCloudflare`, not the certificate's own, so it waits for `ISSUED`.
+  `issueRegionalCertificate`, not the raw certificate's own, so it waits for `ISSUED`.
 - **A missing `AWS_ACCOUNT_ID`** in a deploy workflow (#378 deadlock, see above).
