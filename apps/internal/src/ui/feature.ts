@@ -2,7 +2,7 @@
 import { Badge } from "@maple/views/kit/Display"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Number as Num, Order, String as Str } from "effect"
-import type { FeatureOrgRow, FeatureOrgsView } from "../model"
+import { type FeatureOrgRow, type FeatureOrgsView, WINDOWS } from "../model"
 import { type H, renderDocument } from "./document"
 import { AREA_LABEL, formatCount, formatDay, formatEvents, SOURCE_LABEL } from "./format"
 import { Dash, Shell, Stat, StatRow, Title, WindowToggle } from "./parts"
@@ -62,7 +62,11 @@ const NoOrgs = (h: H, window: number) =>
 			h.p.class("font-display text-base font-semibold").children("No orgs used this"),
 			h.p
 				.class("max-w-sm font-prose text-sm text-muted-foreground text-balance")
-				.children(`Nobody outside Maple used it in the last ${window} days. Try a longer window.`),
+				.children(
+					window < Arr.lastNonEmpty(WINDOWS)
+						? `Nobody outside Maple used it in the last ${window} days. Try a longer window.`
+						: `Nobody outside Maple used it in the last ${window} days, the widest window.`,
+				),
 		)
 
 export const renderFeaturePage = (view: FeatureOrgsView): Effect.Effect<string> => {

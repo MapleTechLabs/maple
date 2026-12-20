@@ -49,7 +49,7 @@ describe("inventory page", () => {
 
 	it("marks the current window and links the others", async () => {
 		const html = await render(renderInventoryPage(populatedInventory, { window: 7 }))
-		expect(html).toMatch(/aria-current="page"[^>]*>7d|>7d</)
+		expect(html).toMatch(/<a[^>]*aria-current="page"[^>]*>7d<\/a>/)
 		expect(html).toContain('href="/?window=90"')
 		expect(html).toContain('href="/feature/traces?window=7"')
 	})

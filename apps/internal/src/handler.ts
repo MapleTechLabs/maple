@@ -72,7 +72,11 @@ class PageFailed extends Schema.TaggedError<PageFailed>()("@maple/internal/PageF
 	cause: Schema.Defect(),
 }) {}
 
-/** The route's template for the span name and `http.route`: never the path, which holds a key. */
+/** The method for `http.request.method`: a known one, else OTel's `_OTHER`, so a client cannot mint values. */
+const methodOf = (method: string): string =>
+	method === "GET" || method === "HEAD" || method === "POST" ? method : "_OTHER"
+
+/** The route's template for `http.route`: never the path, which holds a key. */
 const templateOf = (route: Route): string => {
 	switch (route._tag) {
 		case "Inventory":
@@ -101,9 +105,9 @@ export const handleRequest =
 				Effect.annotateCurrentSpan("http.response.status_code", response.status),
 			),
 			Effect.tapError(() => Effect.annotateCurrentSpan("http.response.status_code", 500)),
-			Effect.withSpan(`${request.method} ${template}`, {
+			Effect.withSpan("internal.request", {
 				kind: "server",
-				attributes: { "http.request.method": request.method, "http.route": template },
+				attributes: { "http.request.method": methodOf(request.method), "http.route": template },
 			}),
 			Effect.catchTag("@maple/internal/PageFailed", (failure) =>
 				Effect.logError("Internal page failed").pipe(

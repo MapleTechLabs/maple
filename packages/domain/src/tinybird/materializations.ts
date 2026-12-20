@@ -3349,7 +3349,8 @@ export const orgFeatureUsageCustomAlertRulesMv = featureUsageMv({
 	feature: "custom_alert_rules",
 	from: "alert_checks",
 	day: startOfDay("Timestamp"),
-	where: "OrgId != '' AND SignalType NOT IN ('anomaly', 'uptime')",
+	// The rule types a customer writes; the managed ones (uptime, SLO, audit, cost budget) are not theirs.
+	where: "OrgId != '' AND SignalType IN ('error_rate', 'p95_latency', 'p99_latency', 'apdex', 'throughput', 'builder_query', 'raw_query')",
 })
 export const orgFeatureUsageUptimeChecksMv = featureUsageMv({
 	feature: "uptime_checks",

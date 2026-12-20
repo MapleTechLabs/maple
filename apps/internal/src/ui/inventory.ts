@@ -175,7 +175,7 @@ const isStale = (view: InventoryView): boolean =>
 	view.collector.newestThrough !== null &&
 	Num.subtract(view.generatedAt, view.collector.newestThrough) > STALE_AFTER_MS
 
-const NeverCollected = (h: H) =>
+const NeverCollected = (h: H, running: boolean) =>
 	h.div
 		.class("flex flex-col items-center gap-1 rounded-md border border-border px-6 py-16 text-center")
 		.children(
@@ -183,7 +183,9 @@ const NeverCollected = (h: H) =>
 			h.p
 				.class("max-w-sm font-prose text-sm text-muted-foreground text-balance")
 				.children(
-					"The first collect is running. Backfilling 90 days takes a few hours; this page fills in as it goes.",
+					running
+						? "The first collect is running. Backfilling 90 days takes a few hours; this page fills in as it goes."
+						: "Nothing has been collected yet. The collector runs every hour.",
 				),
 		)
 
@@ -235,7 +237,7 @@ export const InventoryBody = (h: H, view: InventoryView, window: WindowDays): Ch
 				],
 			}),
 		isEmpty
-			? NeverCollected(h)
+			? NeverCollected(h, run?.status === "running")
 			: h.div.class("flex flex-col gap-4").children(
 					StatRow(h, [
 						Stat(h, {
