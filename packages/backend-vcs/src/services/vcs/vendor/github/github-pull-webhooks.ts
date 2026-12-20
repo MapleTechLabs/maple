@@ -4,11 +4,43 @@ import {
 	PR_REVIEW_COMMENT_MARKER_PREFIX,
 	type VcsSyncJob,
 } from "@maple/domain/http"
-import { Effect, Option, Schema, String as Str, Array as Arr } from "effect"
+import { Number as N, Effect, Option, Schema, String as Str, Array as Arr } from "effect"
+import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend-vcs/VcsSyncQueue"
 import { timestampMs } from "@maple/backend-platform/time"
 import { GITHUB_PROVIDER as PROVIDER } from "./github-connection"
 import { decodeGitShaOption, finiteOrNull } from "./github-provider-values"
 import { parsePayload } from "./github-webhook-payload"
+
+// Reserve 32 KB under Cloudflare Queues' 128,000-byte single-message limit for the
+// job envelope and metadata so large PR descriptions or comments never fail enqueue.
+const PULL_BODY_MAX_BYTES = N.subtract(QUEUE_MESSAGE_LIMIT_BYTES, 32_000)
+const PULL_TITLE_MAX_BYTES = 8_000
+const encodeJsonSync = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/** Trim text so its JSON-encoded UTF-8 byte length fits `maxEncodedBytes` without splitting surrogate pairs. */
+const capQueueText = (text: string, maxEncodedBytes: number): string => {
+	// Worst-case JSON escape (\u00xx) is 6 bytes per code unit, plus 2 quotes.
+	if (N.sum(N.multiply(text.length, 6), 2) <= maxEncodedBytes) return text
+	if (Buffer.byteLength(encodeJsonSync(text)) <= maxEncodedBytes) return text
+	let low = 0
+	let high = text.length
+	while (low < high) {
+		const mid = Math.ceil(N.divideUnsafe(N.sum(low, high), 2))
+		const candidate = Str.slice(0, mid)(text)
+		if (Buffer.byteLength(encodeJsonSync(candidate)) <= maxEncodedBytes) {
+			low = mid
+		} else {
+			high = N.decrement(mid)
+		}
+	}
+	if (
+		low > 0 &&
+		Option.exists(Str.charCodeAt(N.decrement(low))(text), (code) => code >= 0xd800 && code <= 0xdbff)
+	) {
+		low = N.decrement(low)
+	}
+	return Str.slice(0, low)(text)
+}
 
 // `pull_request` events. Only the fields the issue link and the verification
 // window need: the PR's identity, its text (scanned for a Maple issue
@@ -167,8 +199,14 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				number: payload.number,
 				action: payload.action,
 				url: pr.html_url,
-				title: pr.title ?? null,
-				body: pr.body ?? null,
+				title:
+					pr.title === undefined || pr.title === null
+						? null
+						: capQueueText(pr.title, PULL_TITLE_MAX_BYTES),
+				body:
+					pr.body === undefined || pr.body === null
+						? null
+						: capQueueText(pr.body, PULL_BODY_MAX_BYTES),
 				authorLogin: pr.user?.login ?? null,
 				...Option.match(Option.fromUndefinedOr(pr.author_association), {
 					onNone: () => undefined,
@@ -279,7 +317,7 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				surface: "conversation",
 				authorLogin: payload.comment.user.login,
 				authorAssociation: payload.comment.author_association ?? "NONE",
-				body,
+				body: capQueueText(body, PULL_BODY_MAX_BYTES),
 				url: payload.comment.html_url,
 			}
 			return [job]
@@ -309,7 +347,7 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				threadRootId: String(payload.comment.in_reply_to_id ?? payload.comment.id),
 				authorLogin: payload.comment.user.login,
 				authorAssociation: payload.comment.author_association ?? "NONE",
-				body,
+				body: capQueueText(body, PULL_BODY_MAX_BYTES),
 				url: payload.comment.html_url,
 				...Option.match(Option.fromUndefinedOr(payload.comment.path), {
 					onNone: () => undefined,
