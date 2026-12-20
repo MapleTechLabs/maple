@@ -319,11 +319,16 @@ interface Collected {
 }
 
 /** One cron fire. */
+/** What a fire reports back: the errors its run recorded, empty when every stage worked. */
+export interface FireOutcome {
+	readonly errors: ReadonlyArray<string>
+}
+
 export const runCollector = (
 	db: D1Database,
 	config: CollectorConfig,
 	tuning?: CollectorTuning,
-): Effect.Effect<void, never, HttpClient.HttpClient | PgReader> =>
+): Effect.Effect<FireOutcome, never, HttpClient.HttpClient | PgReader> =>
 	Effect.gen(function* () {
 		const startedAt = yield* Clock.currentTimeMillis
 		const nowSeconds = Math.floor(Num.divideUnsafe(startedAt, 1000))
@@ -433,12 +438,14 @@ export const runCollector = (
 				"error.message": Option.getOrNull(Arr.head(all)),
 			}),
 		)
+		return { errors: all } satisfies FireOutcome
 	}).pipe(
 		Effect.catchCause((cause) =>
 			Cause.hasInterruptsOnly(cause)
-				? Effect.void
+				? Effect.succeed({ errors: [] } satisfies FireOutcome)
 				: Effect.logError("Feature usage collector fire failed").pipe(
 						Effect.annotateLogs({ "error.message": summarizeCause(cause) }),
+						Effect.as({ errors: [summarizeCause(cause)] } satisfies FireOutcome),
 					),
 		),
 		Effect.withSpan("internal.collector.run"),

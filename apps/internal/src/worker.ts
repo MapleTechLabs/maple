@@ -10,7 +10,7 @@ import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Cause, Config, ConfigProvider, Effect } from "effect"
+import { Array as Arr, Cause, Config, ConfigProvider, Effect, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { makeJwksCache } from "./access/index.ts"
 import { handleRequest } from "./handler.ts"
@@ -66,6 +66,12 @@ const props = Effect.gen(function* () {
 
 const telemetryOptions = { serviceName: "maple-internal" }
 
+/** A fire whose run recorded errors: it still finished, but its span reports the failure. */
+class CollectorFireFailed extends Schema.TaggedError<CollectorFireFailed>()(
+	"@maple/internal/CollectorFireFailed",
+	{ errors: Schema.Number, first: Schema.String },
+) {}
+
 export default class Internal extends Cloudflare.Worker<Internal>()(
 	"internal",
 	props,
@@ -86,19 +92,29 @@ export default class Internal extends Cloudflare.Worker<Internal>()(
 					)
 				const resolved = yield* Effect.result(readCollectorEnv(env))
 				if (resolved._tag === "Failure") {
-					return yield* Effect.logError(
-						"Internal collector is missing a binding or env value",
-					).pipe(Effect.annotateLogs({ "maple.internal.env.missing": resolved.failure.key }))
+					return yield* resolved.failure
 				}
 				const { db, pg, config } = resolved.success
 				const { runCollector, pgReaderLayer, ADMIN_TUNING } = yield* collector
-				yield* runCollector(db, config, source === "admin" ? ADMIN_TUNING : undefined).pipe(
+				const outcome = yield* runCollector(
+					db,
+					config,
+					source === "admin" ? ADMIN_TUNING : undefined,
+				).pipe(
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the fire's own connection, from this fire's env
 					Effect.provide(pgReaderLayer(pg.connectionString, pg.attributes)),
 				)
+				// The run is recorded either way; failing here marks the fire's span as an error.
+				if (Arr.isReadonlyArrayNonEmpty(outcome.errors)) {
+					return yield* new CollectorFireFailed({
+						errors: outcome.errors.length,
+						first: outcome.errors[0],
+					})
+				}
 			}).pipe(
 				Effect.provideService(HttpClient.HttpClient, httpClient),
 				Effect.withSpan("internal.collect", {
+					kind: "consumer",
 					attributes: { "maple.internal.collect.source": source },
 				}),
 				Effect.catchCause((cause) =>

@@ -4,6 +4,9 @@
  */
 import { Array as Arr, Effect, Option, Schema } from "effect"
 
+/** The D1 database's name, for the spans' `db.namespace` (alchemy names it per stage). */
+const INTERNAL_D1_DATABASE = "maple-internal"
+
 export class StoreError extends Schema.TaggedError<StoreError>()("@maple/internal/StoreError", {
 	operation: Schema.String,
 	message: Schema.String,
@@ -61,7 +64,11 @@ export const d1Batch = (
 				),
 				Effect.withSpan("internal.d1.batch", {
 					kind: "client",
-					attributes: { "db.system": "sqlite", "db.operation.name": operation },
+					attributes: {
+						"db.system.name": "sqlite",
+						"db.namespace": INTERNAL_D1_DATABASE,
+						"db.operation.name": operation,
+					},
 				}),
 			)
 		: Effect.succeed([])
