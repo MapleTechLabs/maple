@@ -3,7 +3,7 @@ import { MAPLE_MCP_SERVER_INSTRUCTIONS, mcpServerInstructions } from "./server-i
 import {
 	OrganizationFeatureFlagsService,
 	type OrganizationFeatureFlagsRequirements,
-} from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+} from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { McpProtocol, McpServer } from "effect/ai"
 import { RpcSerialization } from "effect/rpc"
 import { Cause, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
@@ -19,17 +19,17 @@ import { DataSourcesResource } from "./resources/data-sources"
 import type { McpToolExecutorLoader } from "./executor-loader"
 import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
 import { resolveHttpMcpTenant } from "./lib/resolve-tenant"
-import { type AuditActorInfo, CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
-import { provideRequestTenant } from "@maple/backend/services/auth/request-tenant"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
+import { type AuditActorInfo, CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
+import { provideRequestTenant } from "@maple/backend-core/auth/request-tenant"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
 import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
 	McpToolRateLimiter,
-} from "@maple/backend/services/auth/McpToolRateLimiter"
-import { Env } from "@maple/backend/platform/Env"
+} from "@maple/backend-core/auth/McpToolRateLimiter"
+import { Env } from "@maple/backend-platform/Env"
 
 const MCP_PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 

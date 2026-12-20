@@ -1,11 +1,11 @@
 import { HttpRouter, type HttpServerRequest } from "effect/http"
 import { Number as Num, Array as Arr, Effect, Result, Schema } from "effect"
-import type { DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
-import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
-import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
-import { VcsWebhookDedupeService } from "@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"
+import type { DatabaseError } from "@maple/backend-platform/DatabaseLive"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import type { VcsProviderClient } from "@maple/backend-vcs/VcsProviderClient"
+import { VcsProviderRegistry } from "@maple/backend-vcs/VcsProviderRegistry"
+import { VcsSyncQueue } from "@maple/backend-vcs/VcsSyncQueue"
+import { VcsWebhookDedupeService } from "@maple/backend-vcs/VcsWebhookDedupeService"
 import { textResponse } from "./responses"
 
 /**

@@ -9,8 +9,8 @@ import {
 } from "@maple/domain/http"
 import { Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { GithubCostSourceService } from "@maple/backend/services/cost/GithubCostSourceService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { GithubCostSourceService } from "@maple/backend-cost/GithubCostSourceService"
 
 // A cost source is a connection like any other: the role that manages integrations manages it.
 const requireIntegrationsManager = (permissions: CurrentTenant.TenantSchema["permissions"]) =>

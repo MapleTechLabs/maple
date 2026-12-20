@@ -15,8 +15,8 @@ import {
 import { makeEvalRuntime, runToolDirect, markdown, type EvalRuntime } from "./eval-runtime"
 import { installFakeWarehouse, restoreWarehouse } from "./fake-warehouse"
 import type { McpToolResult } from "../tools/types"
-import { DASHBOARD_TEMPLATES } from "@maple/backend/dashboard-templates"
-import { sharedExportDashboard } from "@maple/backend/services/dashboards/grafana-dashboard-import.fixtures"
+import { DASHBOARD_TEMPLATES } from "@maple/dashboard-templates"
+import { sharedExportDashboard } from "@maple/backend-observability/dashboards/grafana-dashboard-import.fixtures"
 
 let rt: EvalRuntime
 

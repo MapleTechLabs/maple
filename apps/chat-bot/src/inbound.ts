@@ -12,7 +12,7 @@
  * ingress is working, and a log line is the easiest place in the system to leak one.
  */
 import type { InboundEvent, InboundMessage } from "@maple/chat-platform"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { Context, Effect, Layer, String as Str } from "effect"
 import { connectorRelayName, type ConnectorRelayClient } from "./relay/stub.ts"
 

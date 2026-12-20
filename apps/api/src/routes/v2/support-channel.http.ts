@@ -3,21 +3,15 @@ import { CurrentTenant } from "@maple/domain/http"
 import { isoTimestamp, MapleApiV2 } from "@maple/domain/http/v2"
 import type { V2SupportChannel } from "@maple/domain/http/v2"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import {
-	SupportChannelService,
-	type SupportChannelView,
-} from "@maple/backend/services/support/SupportChannelService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { SupportChannelService, type SupportChannelView } from "@/services/support/SupportChannelService"
 import { requirePerson } from "./require-person"
 
 /** Slack resolves this to the channel in whichever workspace the viewer is signed into. */
 const slackUrl = (channelId: string) =>
 	`https://slack.com/app_redirect?channel=${encodeURIComponent(channelId)}`
 
-export const toV2SupportChannel = (
-	view: SupportChannelView,
-	invitedEmail: string | null,
-): V2SupportChannel =>
+export const toV2SupportChannel = (view: SupportChannelView, invitedEmail: string | null): V2SupportChannel =>
 	view.status === "active"
 		? {
 				object: "support_channel",

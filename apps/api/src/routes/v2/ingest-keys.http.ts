@@ -4,8 +4,8 @@ import { CurrentTenant } from "@maple/domain/http"
 import { MapleApiV2, V2InsufficientPermissions } from "@maple/domain/http/v2"
 import type { V2IngestKeys, V2PublicIngestKey } from "@maple/domain/http/v2"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import * as Policy from "@maple/domain/policy"
 
 const toV2IngestKeys = (keys: IngestKeysResponse): V2IngestKeys => ({

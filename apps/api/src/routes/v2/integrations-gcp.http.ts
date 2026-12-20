@@ -8,12 +8,9 @@ import {
 	V2InsufficientPermissions,
 } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import {
-	GcpConnectorService,
-	type GcpConnector,
-} from "@maple/backend/services/integrations/GcpConnectorService"
+import { GcpConnectorService, type GcpConnector } from "@maple/backend-integrations/GcpConnectorService"
 
 // Reading the status is open to every member. Everything else needs integrations:manage: a connector decides
 // what may write logs into the org and what Maple reads, and its setup script carries the push

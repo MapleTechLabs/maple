@@ -40,7 +40,7 @@ import type { DashboardShare, ShareWidgetDataOutcome } from "@maple/domain/http"
 import { DashboardId } from "@maple/primitives"
 import { Clock, DateTime, Effect, Option, Ref, Result, Schema, Array as Arr } from "effect"
 import { Base64Url } from "effect/encoding"
-import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
+import { recordRenderedFailure } from "@maple/backend-platform/http/rendered-failure"
 import { resolveTimeRangeWindow } from "@maple/query-engine"
 import { addsRawSql, holdsRawSql } from "@maple/widgets/dashboard"
 import * as Policy from "@maple/domain/policy"
@@ -49,20 +49,20 @@ import {
 	listTemplateMetadata,
 	unspellableTemplateParameters,
 	unspellableTemplateParametersMessage,
-} from "@maple/backend/dashboard-templates"
-import type { TemplateParameterValues } from "@maple/backend/dashboard-templates"
+} from "@maple/dashboard-templates"
+import type { TemplateParameterValues } from "@maple/dashboard-templates"
 import { auditDiff } from "@/routes/v2/audit-changes"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	DashboardPersistenceService,
 	type DashboardPageCursor,
 	type StoredDashboard,
-} from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { timestampMs } from "@maple/backend/platform/time"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
-import { convertPersesDashboardToPortable } from "@maple/backend/services/dashboards/perses-dashboard-import"
-import { convertGrafanaDashboardToPortable } from "@maple/backend/services/dashboards/grafana-dashboard-import"
+} from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { timestampMs } from "@maple/backend-platform/time"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
+import { convertPersesDashboardToPortable } from "@maple/backend-observability/dashboards/perses-dashboard-import"
+import { convertGrafanaDashboardToPortable } from "@maple/backend-observability/dashboards/grafana-dashboard-import"
 
 const canReadTelemetry = (scopes: ReadonlyArray<string> | undefined) =>
 	missingReadScopes(scopes, TELEMETRY_READ_FAMILIES).length === 0

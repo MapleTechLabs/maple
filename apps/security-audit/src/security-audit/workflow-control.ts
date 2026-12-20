@@ -6,7 +6,7 @@ import {
 	type SecurityAuditWorkflowControl,
 	WorkflowCancelError,
 	WorkflowStartError,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import { Cause, Effect, Predicate, Array as Arr, String as Str } from "effect"

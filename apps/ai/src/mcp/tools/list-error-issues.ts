@@ -9,11 +9,11 @@ import { doc, type NextCall } from "../lib/tool-doc"
 import { actorLabel } from "./error-issue-shared"
 import { emptyResultHints } from "../lib/empty-result-hints"
 import { resolveTimeRange } from "../lib/time"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 import { IssueKind, IssueListCursor, IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { isUnlabelledError, labelExceptionlessFingerprints } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { orFallback } from "../lib/fallback"
 
 type Output = typeof ListErrorIssuesOutput.Type

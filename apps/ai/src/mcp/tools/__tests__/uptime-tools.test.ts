@@ -9,7 +9,7 @@ import {
 import { UptimeMonitorLimitReachedError } from "@maple/domain/http"
 import { UptimeMonitorConfig } from "@maple/domain/uptime"
 import { RoleName } from "@maple/primitives"
-import { executeSql } from "@maple/backend/testing/test-pglite"
+import { executeSql } from "@maple/backend-testing/test-pglite"
 import type { McpToolResult } from "../types"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import {

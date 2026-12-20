@@ -20,26 +20,26 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { renderBeforeMerge } from "@maple/backend/services/pr-review/PrReviewService"
+import { renderBeforeMerge } from "@maple/backend-pr-review/PrReviewService"
 import {
 	buildChecklist,
 	detectMergeSteps,
 	type NameVerdict,
 	searchVerdict,
-} from "@maple/backend/services/pr-review/merge-checklist"
+} from "@maple/backend-pr-review/merge-checklist"
 import {
 	checklistKeys,
 	MergeChecklistCase,
 	MergeChecklistLabelFile,
 	minimizeFiles,
-} from "@maple/backend/services/pr-review/merge-checklist-corpus"
-import { privacyFindings } from "@maple/backend/services/pr-review/telemetry/privacy"
+} from "@maple/backend-pr-review/merge-checklist-corpus"
+import { privacyFindings } from "@maple/backend-pr-review/telemetry/privacy"
 import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { fetchPullRequest, nameAtBase, run } from "./pr-review-local"
 
 const CORPUS_DIR = fileURLToPath(
 	new URL(
-		"../../../packages/backend/src/services/pr-review/__fixtures__/merge-checklist/",
+		"../../../packages/backend-pr-review/src/services/pr-review/__fixtures__/merge-checklist/",
 		import.meta.url,
 	),
 )

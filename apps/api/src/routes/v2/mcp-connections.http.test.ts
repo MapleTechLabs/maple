@@ -5,17 +5,17 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
+import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { Env } from "@maple/backend-platform/Env"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, OrgMembersServiceStubLayer } from "./v2-test-support"
-import { McpConnectionsService } from "@maple/backend/services/auth/McpConnectionsService"
+import { McpConnectionsService } from "@maple/backend-core/auth/McpConnectionsService"
 import { HttpV2McpConnectionsLive } from "./mcp-connections.http"
 import { HttpV2AuditLogLive } from "./audit-log.http"
 
@@ -92,7 +92,7 @@ const makeHarness = () => {
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig())), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig())), testDb.layer)))
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(MapleApiV2.groups.mcpConnections, MapleApiV2.groups.auditLog),
 	).pipe(

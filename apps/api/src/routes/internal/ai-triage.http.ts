@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { AiTriageForbiddenError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { AiTriageService } from "@maple/backend/services/errors/AiTriageService"
+import { AiTriageService } from "@maple/backend-errors/AiTriageService"
 import * as Policy from "@maple/domain/policy"
 
 export const HttpAiTriageLive = HttpApiBuilder.group(MapleInternalApi, "aiTriage", (handlers) =>

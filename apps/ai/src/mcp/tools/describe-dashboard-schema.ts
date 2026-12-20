@@ -5,7 +5,7 @@ import {
 	renderDashboardSchemaIndex,
 	renderDashboardSchemaSection,
 } from "../lib/dashboard-schema-doc"
-import { DASHBOARD_TEMPLATES } from "@maple/backend/dashboard-templates"
+import { DASHBOARD_TEMPLATES } from "@maple/dashboard-templates"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 

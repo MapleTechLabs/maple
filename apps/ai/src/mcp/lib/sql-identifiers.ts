@@ -3,7 +3,7 @@ import {
 	describeWarehouseTable,
 	listWarehouseTables,
 	type TableInfo,
-} from "@maple/backend/services/warehouse/warehouse-catalog"
+} from "@maple/backend-core/warehouse/warehouse-catalog"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { matchAllIndexed, replaceWith } from "@maple/strings"
 

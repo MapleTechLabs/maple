@@ -10,8 +10,8 @@ import {
 } from "@maple/domain/http"
 import { Effect, Option, Array as Arr } from "effect"
 import { encodeChatTurnTenant, chatSessionKind, orgIdFromChatSessionId } from "@maple/domain/chat-session"
-import { ChatSessions } from "@maple/backend/platform/bindings"
-import { describeCause } from "@maple/backend/platform/describe-cause"
+import { ChatSessions } from "@maple/backend-platform/bindings"
+import { describeCause } from "@maple/backend-platform/describe-cause"
 import * as Policy from "@maple/domain/policy"
 import { approvalPermission } from "../../chat/approval-permission"
 

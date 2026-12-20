@@ -41,30 +41,35 @@ import { MapleApiV2 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { DashboardId } from "@maple/primitives"
 import { MAX_LIST_RANGE_SECONDS, MAX_QUERY_RANGE_SECONDS } from "@maple/query-engine"
-import { hashShareToken } from "@maple/backend/platform/credential-tokens"
+import { hashShareToken } from "@maple/backend-platform/credential-tokens"
 import {
 	shareOgId,
 	verifyAlertChartId,
 	verifyChatChartId,
 	verifyShareOgId,
-} from "@maple/backend/platform/signed-ids"
-import { ChatSessions } from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/signed-ids"
+import { ChatSessions } from "@maple/backend-platform/bindings"
 import { DashboardDocument, redactForShare, variablesForWidget } from "@maple/widgets/dashboard"
 import { Number as Num, Effect, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
-import { Env } from "@maple/backend/platform/Env"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { ApiV2RateLimiter, shareOgRateLimitKey } from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { ShareRateLimiter } from "@maple/backend/services/auth/ShareRateLimiter"
-import { readChartSeries } from "@maple/backend/services/alerts/alert-chart-series"
-import { chatChartFrom, chatChartSession } from "@maple/backend/services/chat/chat-chart"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ogDescription, ogSubtitle, ogTiles, ogTitle } from "@maple/backend/services/dashboards/share-og-card"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import { Env } from "@maple/backend-platform/Env"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { ApiV2RateLimiter, shareOgRateLimitKey } from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { ShareRateLimiter } from "@maple/backend-core/auth/ShareRateLimiter"
+import { readChartSeries } from "@maple/backend-alerting/alert-chart-series"
+import { chatChartFrom, chatChartSession } from "@maple/backend-notifications/chat/chat-chart"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import {
+	ogDescription,
+	ogSubtitle,
+	ogTiles,
+	ogTitle,
+} from "@maple/backend-observability/dashboards/share-og-card"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
 
 const decodeOrgId = Schema.decodeUnknownEffect(OrgId)
 const decodeAlertRuleId = Schema.decodeUnknownEffect(AlertRuleId)

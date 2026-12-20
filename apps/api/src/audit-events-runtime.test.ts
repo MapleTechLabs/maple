@@ -4,13 +4,13 @@ import { WarehouseUpstreamError } from "@maple/domain/http"
 import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { processAuditEventsBatch } from "./audit-events-runtime"
 import { makeWarehouseServiceStub } from "@/routes/v2/v2-test-support"
-import { AuditLogEvent, encodeAuditLogEventSync } from "@maple/backend/services/audit/audit-event"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
+import { AuditLogEvent, encodeAuditLogEventSync } from "@maple/backend-core/audit/audit-event"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
 import {
 	type ProductEventInput,
 	ProductEventsService,
-} from "@maple/backend/services/product-events/ProductEventsService"
+} from "@maple/backend-core/product-events/ProductEventsService"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const ORG = asOrgId("org_audit_consumer_test")

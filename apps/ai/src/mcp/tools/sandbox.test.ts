@@ -7,7 +7,7 @@ import {
 	SandboxImplementation,
 	SandboxSpawnError,
 	type SandboxError,
-} from "@maple/backend/services/sandbox/contract"
+} from "@maple/backend-security/sandbox/contract"
 import {
 	McpToolOutputs,
 	SandboxExecOutput,
@@ -18,7 +18,7 @@ import {
 import {
 	VcsSourceRefNotFoundError,
 	VcsSourceRepositoryNotFoundError,
-} from "@maple/backend/services/integrations/vcs/VcsSourceService"
+} from "@maple/backend-vcs/VcsSourceService"
 import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { renderToolDoc, UNTRUSTED_TELEMETRY_NOTICE } from "../lib/tool-doc"
@@ -27,7 +27,7 @@ import {
 	RepoSandboxService,
 	type RepoSandboxServiceApi,
 	type SandboxCommandResult,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import { registerSandboxTools } from "./sandbox"
 import type { McpToolError, McpToolRegistrar } from "./types"
 import { ignoreFamily } from "./types"

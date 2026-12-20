@@ -11,7 +11,7 @@ import {
 	persistenceFailed,
 	transitionRefused,
 } from "./error-issue-shared"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 
 const MIN_LEASE_SECONDS = 60
 const MAX_LEASE_SECONDS = 7200

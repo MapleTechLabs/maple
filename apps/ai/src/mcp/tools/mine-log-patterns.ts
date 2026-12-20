@@ -7,7 +7,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { mineLogPatterns } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { LOG_LEVEL_FIELDS, logFilterArgs, logFilterScope, resolveLogFilters } from "../lib/log-filters"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_LOG_PATTERN_MAX_HOURS })

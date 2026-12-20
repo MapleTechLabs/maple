@@ -34,7 +34,7 @@ import * as Policy from "@maple/domain/policy"
 import { addsRawSql, WIDGET_DATA_SOURCE_KINDS, type WidgetDataSources } from "@maple/widgets/dashboard"
 import { CurrentMcpTenant } from "../tenant"
 import { stringifyJson } from "./json"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
 import { McpAuthInvalidError, McpInvalidInputError, McpQueryError } from "../tools/types"
 
 const decodeDashboardId = Schema.decodeUnknownEffect(DashboardId)

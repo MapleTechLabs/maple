@@ -22,11 +22,11 @@ import {
 	CloudflareInfraWorkersResponse,
 } from "@maple/domain/http"
 import { Number as Num, Effect, Option, Array as Arr } from "effect"
-import { toCloudflareFilters } from "@maple/backend/queries/query-helpers"
-import { Queries } from "@maple/backend/queries/registry"
+import { toCloudflareFilters } from "@maple/backend-core/queries/query-helpers"
+import { Queries } from "@maple/backend-core/queries/registry"
 import * as Integrations from "@maple/query-engine-integrations"
 import { CLOUDFLARE_BREAKDOWN_OTHER_KEY } from "@maple/domain/cloud-platform"
-import type { makeQueryRunners, QueryRunnerDeps } from "@maple/backend/queries/query-runner"
+import type { makeQueryRunners, QueryRunnerDeps } from "@maple/backend-core/queries/query-runner"
 
 /**
  * Payload → query-engine filter opts. Every Cloudflare zone endpoint carries the same optional

@@ -10,11 +10,11 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
 	WarehouseQueryService,
 	provideWarehouseExecutorFromTenant,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
+} from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { productEventsFunnel } from "@maple/query-engine/observability"
 import { PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import { QueryEngineExecuteRequest, QuerySpec, type QueryEngineResult } from "@maple/domain/query-engine"
@@ -63,7 +63,7 @@ import {
 	QUERY_RESULT_ENDPOINTS,
 	RAW_SQL_ENDPOINT,
 } from "@maple/widgets/dashboard"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { collectVariableRefs, interpolateWidgetParams } from "@maple/query-engine"
 import { stringifyJson } from "./json"
 import type { DashboardVariable } from "@maple/widgets/dashboard"

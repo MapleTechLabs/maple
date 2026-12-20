@@ -1,6 +1,6 @@
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { Cause, Effect, Layer, Option } from "effect"
-import { EventBaseLive } from "@maple/backend/platform/DatabasePgLive"
+import { EventBaseLive } from "@maple/backend-platform/DatabasePgLive"
 import {
 	GithubAppClientSecret,
 	GithubAppPrivateKey,
@@ -8,33 +8,33 @@ import {
 	SandboxInternalServiceToken,
 } from "@maple/infra/secrets"
 
-import { VcsScheduledSyncService } from "@maple/backend/services/integrations/vcs/VcsScheduledSyncService"
+import { VcsScheduledSyncService } from "@maple/backend-vcs/VcsScheduledSyncService"
 import {
 	clampQueueDelaySeconds,
 	MESSAGING_SYSTEM,
 	vcsQueueFor,
 	VcsSyncQueue,
-} from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
-import { VcsSyncService } from "@maple/backend/services/integrations/vcs/VcsSyncService"
+} from "@maple/backend-vcs/VcsSyncQueue"
+import { VcsSyncService } from "@maple/backend-vcs/VcsSyncService"
 
-import { IssueFixVerificationService } from "@maple/backend/services/errors/IssueFixVerificationService"
-import { fixVerificationPullRequestHandler } from "@maple/backend/services/errors/pull-request-sink-live"
-import { pullRequestEventSinkFanout } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
-import { PrReviewService } from "@maple/backend/services/pr-review/PrReviewService"
-import { FindingEmbedder } from "@maple/backend/services/pr-review/FindingEmbedder"
-import { prReviewPullRequestHandler } from "@maple/backend/services/pr-review/pull-request-review-handler"
+import { IssueFixVerificationService } from "@maple/backend-errors/IssueFixVerificationService"
+import { fixVerificationPullRequestHandler } from "@maple/backend-errors/pull-request-sink-live"
+import { pullRequestEventSinkFanout } from "@maple/backend-vcs/PullRequestEventSink"
+import { PrReviewService } from "@maple/backend-pr-review/PrReviewService"
+import { FindingEmbedder } from "@maple/backend-pr-review/FindingEmbedder"
+import { prReviewPullRequestHandler } from "@maple/backend-pr-review/pull-request-review-handler"
 import {
 	PullRequestChecklistSinkLive,
 	PullRequestCiApprovalSinkLive,
 	PullRequestCommentSinkLive,
-} from "@maple/backend/services/pr-review/pull-request-comment-handler"
-import { CiTraceSinkLive } from "@maple/backend/services/integrations/ci-traces/CiTraceService"
-import { DependencyScanSinkLive } from "@maple/backend/services/dependency-scan/DependencyScanner"
-import { RepoScanSinkFromSandbox } from "@maple/backend/services/repo-scan/live"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { AuditTrailEventSinkLive } from "@maple/backend/services/audit-trail/AuditTrailService"
+} from "@maple/backend-pr-review/pull-request-comment-handler"
+import { CiTraceSinkLive } from "@maple/backend-vcs/ci-traces/CiTraceService"
+import { DependencyScanSinkLive } from "@maple/backend-security/dependency-scan/DependencyScanner"
+import { RepoScanSinkFromSandbox } from "@maple/backend-security/repo-scan/live"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { AuditTrailEventSinkLive } from "@maple/backend-core/audit-trail/AuditTrailService"
 import { AuditEventsLive } from "./audit-events-runtime"
-import type { QueueBatch } from "@maple/backend/platform/queue-batch"
+import type { QueueBatch } from "@maple/backend-platform/queue-batch"
 import type { Message } from "@cloudflare/workers-types"
 import {
 	applyOutcome,

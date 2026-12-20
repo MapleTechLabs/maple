@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url"
 import { configDefaults, defineConfig } from "vitest/config"
 
-const isolated = ["src/runtime/query-http-graph.custom-role.test.ts", "**/*.e2e.test.ts"]
+const isolated = [
+	"src/runtime/query-http-graph.custom-role.test.ts",
+	"src/services/roles/ClerkRolesGateway.test.ts",
+	"**/*.e2e.test.ts",
+]
 
 export default defineConfig({
 	resolve: {
@@ -37,7 +41,7 @@ export default defineConfig({
 		// Builds the post-migration PGlite data directory that createTestDb boots
 		// from. See test/pglite-snapshot.ts — without it every test pays a full
 		// initdb inside WASM.
-		globalSetup: ["../../packages/backend/test/global-setup.ts"],
+		globalSetup: ["../../packages/backend-testing/test/global-setup.ts"],
 		// Generous timeouts: the DB-backed suites boot a fresh PGlite (WASM) per
 		// test and some retry tests run real exponential backoff. Under CI's
 		// parallel `turbo test`, CPU starvation stretches these past the 5s

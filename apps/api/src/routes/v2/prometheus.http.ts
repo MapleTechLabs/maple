@@ -8,8 +8,8 @@ import { parse, print, type QueryResult } from "@maple/promql"
 import { CurrentTenant, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
 import { MapleApiV2, type PrometheusParams } from "@maple/domain/http/v2"
-import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
-import { PromqlBadQueryError, PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { recordRenderedFailure } from "@maple/backend-platform/http/rendered-failure"
+import { PromqlBadQueryError, PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import {
 	checkResultSize,
 	encodeExemplars,

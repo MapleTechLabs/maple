@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Schema, String as Str } from "effect"
 import { ScrapeResultReportList } from "@maple/domain/http"
 import { SourceId } from "@maple/primitives"
-import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
+import { isValidInternalBearer } from "@maple/backend-core/auth/internal-auth"
 import { toInternalScrapeTarget } from "./scraper-internal.http"
 
 describe("internal bearer auth", () => {

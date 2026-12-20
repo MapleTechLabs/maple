@@ -12,7 +12,7 @@ import {
 	type AuditSeverity,
 	type SetupAuditReport,
 } from "@maple/domain/setup-audit"
-import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
+import { SetupAuditService } from "@maple/backend-lifecycle/SetupAuditService"
 
 /** Fail-first, then by severity, so the table's top rows are the ones worth acting on. */
 const SEVERITY_RANK: Record<AuditSeverity, number> = { critical: 0, warn: 1, info: 2 } satisfies Record<

@@ -5,10 +5,10 @@ import { AgentFeedbackPublicId } from "@maple/domain/http/v2"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { auditAttribution } from "@maple/backend/services/audit/audit-access"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
-import { AgentFeedbackService } from "@maple/backend/services/feedback/AgentFeedbackService"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { auditAttribution } from "@maple/backend-core/audit/audit-access"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
+import { AgentFeedbackService } from "@maple/backend-observability/feedback/AgentFeedbackService"
 
 const encodePublicId = Schema.encodeSync(AgentFeedbackPublicId)
 

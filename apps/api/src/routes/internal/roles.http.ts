@@ -8,8 +8,8 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { RolesService } from "@maple/backend/services/roles/RolesService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { RolesService } from "@/services/roles/RolesService"
 import { diffAuditChanges } from "@/routes/v2/audit-changes"
 
 const requirePermission = (permission: Policy.Permission) =>

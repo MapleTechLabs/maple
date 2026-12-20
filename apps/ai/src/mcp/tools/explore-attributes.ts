@@ -19,7 +19,7 @@ import {
 } from "@maple/query-engine/observability"
 import { stringifyJson } from "../lib/json"
 import { MetricType } from "@maple/domain/query-engine"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_DISCOVERY_MAX_HOURS })
 /** Product events are sparse next to spans: a week is what finds a rarely fired event's props. */

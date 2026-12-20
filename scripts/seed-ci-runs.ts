@@ -20,7 +20,7 @@ import {
 	type OtlpTracesPayload,
 	workflowJobToOtlp,
 	workflowRunToOtlp,
-} from "../packages/backend/src/services/integrations/ci-traces/otlp"
+} from "../packages/backend-vcs/src/services/vcs/ci-traces/otlp"
 import {
 	Number as Num,
 	DateTime,

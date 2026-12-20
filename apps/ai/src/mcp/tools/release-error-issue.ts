@@ -13,7 +13,7 @@ import {
 	persistenceFailed,
 	transitionRefused,
 } from "./error-issue-shared"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 
 export function registerReleaseErrorIssueTool(server: McpToolRegistrar) {
 	server.define({

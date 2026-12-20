@@ -15,27 +15,27 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { OnboardingService } from "@maple/backend/services/org/OnboardingService"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
-import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
-import { SignalPresenceService } from "@maple/backend/services/org/SignalPresenceService"
+import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
+import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { OnboardingService } from "@maple/backend-core/org/OnboardingService"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
+import { SetupAuditService } from "@maple/backend-lifecycle/SetupAuditService"
+import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
+import { SignalPresenceService } from "@maple/backend-core/org/SignalPresenceService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 import { HttpV2InstrumentationAuditLive } from "./setup-audit.http"
 import { compiledQueryOf } from "@maple/query-engine/execution"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
 
 /**
  * End-to-end HTTP tests for `GET /v2/instrumentation/audit` over an embedded PGlite. The pure check
@@ -99,7 +99,7 @@ const unavailableWarehouse: WarehouseQueryServiceApi = {
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi = warehouseStub()) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouse)
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,

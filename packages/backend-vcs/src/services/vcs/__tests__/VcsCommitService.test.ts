@@ -1,0 +1,278 @@
+import { assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend-testing/nth"
+import { IntegrationsNotConnectedError, type OrgId } from "@maple/domain/http"
+import { Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import { useFreshTestDb, type TestDb, testEdgeCache } from "@maple/backend-testing/test-pglite"
+import { GithubAppClient } from "@maple/backend-vcs/vendor/github/GithubAppClient"
+import type { HttpClient } from "effect/http"
+import { GithubProvider } from "@maple/backend-vcs/vendor/github/GithubProvider"
+import { VcsCommitService } from "@maple/backend-vcs/VcsCommitService"
+import { VcsProviderRegistry } from "@maple/backend-vcs/VcsProviderRegistry"
+import { VcsRepository } from "@maple/backend-vcs/VcsRepository"
+import {
+	asOrgId,
+	asUserId,
+	expectSome,
+	findError,
+	GITHUB_APP_CONFIG,
+	fakeGithubHttp,
+	jsonResponse,
+	testEnv,
+	type VcsRepo,
+} from "./harness"
+import { decodeGitCommitSha } from "./fixtures"
+
+const freshDb = useFreshTestDb()
+
+const commitBody = (sha: string) => ({
+	sha,
+	html_url: `https://github.com/octo/repo/commit/${sha}`,
+	commit: {
+		message: "Fix the thing\n\nlonger body",
+		author: { name: "Octo Cat", email: "octo@example.com", date: "2026-06-01T00:00:00Z" },
+		committer: { name: "Octo Cat", email: "octo@example.com", date: "2026-06-02T00:00:00Z" },
+	},
+	author: { login: "octocat", avatar_url: "https://avatars/u/1" },
+})
+
+// HttpClient seam: access-token POSTs always succeed; commit GETs return the canned
+// body or 404 based on `resolvable`. Counts GETs so tests can verify the negative cache.
+const routedHttp = (resolvable: (repoName: string, sha: string) => boolean) => {
+	const calls = { commitGets: 0 }
+	const layer = fakeGithubHttp(({ url, method }) => {
+		if (Str.includes("/access_tokens")(url) && method === "POST") {
+			return jsonResponse({ token: "ghs_test", expires_at: "2999-01-01T00:00:00Z" })
+		}
+		const commitMatch = Str.match(/\/repos\/[^/]+\/([^/]+)\/commits\/([0-9a-fA-F]+)/)(url)
+		if (Option.isSome(commitMatch)) {
+			const match = commitMatch.value
+			calls.commitGets += 1
+			const repoName = nth(match, 1)
+			const sha = nth(match, 2)
+			return resolvable(repoName, Str.toLowerCase(sha))
+				? jsonResponse(commitBody(Str.toLowerCase(sha)))
+				: jsonResponse({ message: "No commit found for SHA" }, { status: 404 })
+		}
+		return jsonResponse({ message: `unexpected ${method} ${url}` }, { status: 500 })
+	})
+	return { layer, calls }
+}
+
+// Full layer stack over an in-memory PGlite + stubbed HttpClient. `data` appears in
+// both the service deps and the returned merge so Effect memoizes one shared repo
+// instance.
+const commitLayer = (testDb: TestDb, http: Layer.Layer<HttpClient.HttpClient>) => {
+	const env = testEnv(GITHUB_APP_CONFIG)
+	const data = VcsRepository.layer.pipe(Layer.provide(testDb.layer), Layer.provide(env))
+	const githubAppClient = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
+		Layer.provide(http),
+		Layer.provide(env),
+	)
+	const provider = Layer.effect(GithubProvider, GithubProvider.make).pipe(
+		Layer.provide(Layer.mergeAll(env, githubAppClient)),
+	)
+	const registry = Layer.effect(VcsProviderRegistry, VcsProviderRegistry.make).pipe(Layer.provide(provider))
+	const service = Layer.effect(VcsCommitService, VcsCommitService.make).pipe(
+		Layer.provide(Layer.mergeAll(data, registry, testEdgeCache(testDb))),
+	)
+	return Layer.mergeAll(service, data)
+}
+
+const seed = (repo: VcsRepo, orgId: OrgId, repos: ReadonlyArray<{ externalRepoId: string; name: string }>) =>
+	Effect.gen(function* () {
+		yield* repo.upsertInstallation({
+			orgId,
+			provider: "github",
+			externalInstallationId: "42",
+			accountLogin: "octo",
+			accountType: "organization",
+			externalAccountId: "100",
+			accountAvatarUrl: null,
+			repositorySelection: "all",
+			installedByUserId: asUserId("user_1"),
+		})
+		const inst = expectSome(yield* repo.resolveInstallation("github", "42"))
+		yield* repo.upsertRepositories(
+			inst,
+			Arr.map(repos, (r) => ({
+				externalRepoId: r.externalRepoId,
+				owner: "octo",
+				name: r.name,
+				fullName: `octo/${r.name}`,
+				defaultBranch: "main",
+				htmlUrl: `https://github.com/octo/${r.name}`,
+				isPrivate: false,
+				isArchived: false,
+			})),
+		)
+	})
+
+it.effect("VcsCommitService.resolveCommitDetail", () =>
+	Effect.gen(function* () {
+		{
+			// returns a stored commit without calling the provider
+			const testDb = freshDb()
+			const { layer, calls } = routedHttp(() => false)
+			const SHA = Str.repeat(40)("a")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const repo = yield* VcsRepository
+				const orgId = asOrgId("org_test")
+				yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
+				const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
+				yield* repo.upsertCommits(r, [
+					{
+						sha: SHA,
+						message: "stored message",
+						authorName: "Stored Author",
+						authorEmail: "s@example.com",
+						authorLogin: "storedlogin",
+						authorAvatarUrl: null,
+						authoredAt: 1000,
+						committedAt: 2000,
+						htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
+					},
+				])
+
+				const detail = yield* svc.resolveCommitDetail(orgId, SHA)
+				assert.strictEqual(detail.resolved, "stored")
+				assert.strictEqual(detail.sha, SHA)
+				assert.strictEqual(detail.message, "stored message")
+				assert.strictEqual(detail.repoFullName, "octo/repo")
+				assert.strictEqual(calls.commitGets, 0)
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+		{
+			// uppercase SHA resolves the same stored commit (normalized)
+			const testDb = freshDb()
+			const { layer } = routedHttp(() => false)
+			const SHA = Str.repeat(40)("a")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const repo = yield* VcsRepository
+				const orgId = asOrgId("org_test")
+				yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
+				const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
+				yield* repo.upsertCommits(r, [
+					{
+						sha: SHA,
+						message: "m",
+						authorName: null,
+						authorEmail: null,
+						authorLogin: null,
+						authorAvatarUrl: null,
+						authoredAt: null,
+						committedAt: 1,
+						htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
+					},
+				])
+				const detail = yield* svc.resolveCommitDetail(orgId, Str.repeat(40)("A"))
+				assert.strictEqual(detail.resolved, "stored")
+				assert.strictEqual(detail.sha, SHA)
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+		{
+			// fetches an unstored commit from the provider, persists it, then serves it from storage
+			const testDb = freshDb()
+			const { layer, calls } = routedHttp((name) => name === "repo")
+			const SHA = Str.repeat(40)("c")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const repo = yield* VcsRepository
+				const orgId = asOrgId("org_test")
+				// One repo 404s and one resolves: a 404 never ends the probe. Repos are asked
+				// concurrently and the first hit stops the rest, so the call count is not fixed.
+				yield* seed(repo, orgId, [
+					{ externalRepoId: "6", name: "other" },
+					{ externalRepoId: "7", name: "repo" },
+				])
+
+				const detail = yield* svc.resolveCommitDetail(orgId, SHA)
+				assert.strictEqual(detail.resolved, "fetched")
+				assert.strictEqual(detail.sha, SHA)
+				assert.strictEqual(detail.repoFullName, "octo/repo")
+				assert.strictEqual(detail.authorLogin, "octocat")
+				assert.strictEqual(Str.split("\n")(detail.message)[0], "Fix the thing")
+
+				// It was persisted: now stored, no further provider calls.
+				const before = calls.commitGets
+				const stored = expectSome(yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA)))
+				assert.strictEqual(
+					stored.repositoryId,
+					expectSome(yield* repo.resolveRepository(orgId, "github", "7")).id,
+				)
+				const second = yield* svc.resolveCommitDetail(orgId, SHA)
+				assert.strictEqual(second.resolved, "stored")
+				assert.strictEqual(calls.commitGets, before)
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+		{
+			// returns IntegrationsNotConnectedError when the org has no active installation
+			const testDb = freshDb()
+			const { layer } = routedHttp(() => true)
+			const SHA = Str.repeat(40)("e")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const orgId = asOrgId("org_test")
+				const exit = yield* svc.resolveCommitDetail(orgId, SHA).pipe(Effect.exit)
+				assert.ok(Schema.is(IntegrationsNotConnectedError)(findError(exit)))
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+	}),
+)
+
+describe("VcsCommitService.resolveCommitRanges", () => {
+	// Five commits on one repo, a..e, committed at 1000..5000.
+	const SHAS = Arr.map(["a", "b", "c", "d", "e"], (c) => Str.repeat(40)(c))
+	const seedHistory = (repo: VcsRepo, orgId: OrgId) =>
+		Effect.gen(function* () {
+			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
+			const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
+			yield* repo.upsertCommits(
+				r,
+				Arr.map(SHAS, (sha, index) => ({
+					sha,
+					message: `commit ${index}`,
+					authorName: null,
+					authorEmail: null,
+					authorLogin: null,
+					authorAvatarUrl: null,
+					authoredAt: null,
+					committedAt: (index + 1) * 1000,
+					htmlUrl: `https://github.com/octo/repo/commit/${sha}`,
+				})),
+			)
+		})
+
+	it.effect("lists what shipped after the base up to the head, newest first", () => {
+		const testDb = freshDb()
+		const { layer, calls } = routedHttp(() => false)
+		return Effect.gen(function* () {
+			const svc = yield* VcsCommitService
+			const repo = yield* VcsRepository
+			const orgId = asOrgId("org_test")
+			yield* seedHistory(repo, orgId)
+
+			const ranges = yield* svc.resolveCommitRanges(
+				orgId,
+				[
+					{ base: nth(SHAS, 0), head: nth(SHAS, 4) },
+					{ base: nth(SHAS, 2), head: nth(SHAS, 3) },
+				],
+				{ limit: 2 },
+			)
+			const wide = nth(ranges, 0)
+			const narrow = nth(ranges, 1)
+			assert.strictEqual(wide.status, "resolved")
+			assert.strictEqual(wide.totalCount, 4)
+			assert.deepStrictEqual(
+				Arr.map(wide.commits, (c) => c.sha),
+				[SHAS[4], SHAS[3]],
+			)
+			assert.strictEqual(wide.repoFullName, "octo/repo")
+			assert.strictEqual(narrow.totalCount, 1)
+			assert.strictEqual(nth(narrow.commits, 0).sha, nth(SHAS, 3))
+			assert.strictEqual(calls.commitGets, 0)
+		}).pipe(Effect.provide(commitLayer(testDb, layer)))
+	})
+})

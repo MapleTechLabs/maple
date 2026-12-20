@@ -13,17 +13,17 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
-import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
+import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorService"
 import { HttpV2GcpIntegrationsLive } from "./integrations-gcp.http"
 
 /**
@@ -61,7 +61,7 @@ const testConfig = (metricsAvailable: boolean) =>
 const makeHarness = (options: { readonly metricsAvailable: boolean } = { metricsAvailable: true }) => {
 	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.metricsAvailable)))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig(options.metricsAvailable)))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

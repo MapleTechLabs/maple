@@ -19,14 +19,14 @@ import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { DateTime, Number as Num, Effect, Array as Arr } from "effect"
 import { auditDiff, redactAuditUrl } from "@/routes/v2/audit-changes"
 import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { ScrapeTargetsService } from "@maple/backend-integrations/ScrapeTargetsService"
 import {
 	ScrapeTargetRuntimeService,
 	createAndProbeScrapeTarget,
-} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
+} from "@maple/backend-integrations/ScrapeTargetRuntimeService"
 import * as Policy from "@maple/domain/policy"
-import { timestampMs } from "@maple/backend/platform/time"
+import { timestampMs } from "@maple/backend-platform/time"
 
 // Every write needs scrape_targets:manage: a scrape target stores credentials and makes
 // Maple's infrastructure fetch an operator-chosen URL, so `probe` (which sends

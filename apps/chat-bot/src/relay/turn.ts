@@ -51,7 +51,7 @@ import {
 	String as Str,
 } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { settledMessageBlocks } from "./approval.ts"
 import {
 	chatTurnText,

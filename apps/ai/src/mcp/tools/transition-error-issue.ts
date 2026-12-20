@@ -13,8 +13,8 @@ import {
 	transitionRefused,
 	validationFailed,
 } from "./error-issue-shared"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import {
 	ErrorValidationError,

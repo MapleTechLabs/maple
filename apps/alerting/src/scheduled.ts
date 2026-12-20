@@ -3,27 +3,29 @@
  * and remaining periodic batch ticks. Kept apart from `./worker.ts` so the backend graph loads
  * lazily on the first wake/fire rather than at Worker startup or deploy plan time.
  */
-import { AlertsService, type AlertSchedulerLane } from "@maple/backend/services/alerts/AlertsService"
-import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
-import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
-import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
-import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
-import { SmartAlertsShadowService } from "@maple/backend/services/alerts/SmartAlertsShadowService"
+import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
+import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
+import { AlertsService, type AlertSchedulerLane } from "@maple/backend-alerting/AlertsService"
+import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
+import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
+import { AlertMemberNotifier } from "@maple/backend-alerting/AlertMemberNotifier"
+import { SmartAlertsNotifier } from "@maple/backend-alerting/SmartAlertsNotifier"
+import { SmartAlertsShadowService } from "@maple/backend-alerting/SmartAlertsShadowService"
 import {
 	listAlertingSeedTriggers,
 	listOverdueAiAlertingTriggers,
-} from "@maple/backend/services/alerts/alerting-cluster"
-import { withManagedReadCircuit } from "@maple/backend/services/warehouse/managed-read-circuit"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+} from "@maple/backend-alerting/alerting-cluster"
+import { withManagedReadCircuit } from "@maple/backend-core/warehouse/managed-read-circuit"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	AlertingClusterWake,
 	type AlertingClusterTrigger,
 	type AlertingClusterWakeApi,
-} from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { Env } from "@maple/backend/platform/Env"
+} from "@maple/backend-platform/cluster-wake"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	ApnsPrivateKey,
 	GithubAppClientSecret,
@@ -32,36 +34,36 @@ import {
 	LinearOAuthClientSecret,
 	StatusDomainsApiToken,
 } from "@maple/infra/secrets"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { EscalationService } from "@maple/backend/services/alerts/EscalationService"
-import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
-import { FixVerificationTickService } from "@maple/backend/services/errors/FixVerificationTickService"
-import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
-import { StatusPageCustomDomainsService } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
-import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
-import { StatusPageReconciler } from "@maple/backend/services/status-pages/StatusPageReconciler"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { EscalationService } from "@maple/backend-alerting/EscalationService"
+import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
+import { FixVerificationTickService } from "@maple/backend-errors/FixVerificationTickService"
+import { IncidentClassifier } from "@maple/backend-errors/IncidentClassifier"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { ServiceMapRollupService } from "@maple/backend-observability/service-map/ServiceMapRollupService"
+import { StatusPageCustomDomainsService } from "@maple/backend-alerting/status-pages/StatusPageCustomDomainsService"
+import { StatusPagePublisher } from "@maple/backend-alerting/status-pages/StatusPagePublisher"
+import { StatusPageReconciler } from "@maple/backend-alerting/status-pages/StatusPageReconciler"
 import {
 	type StatusPageBindings,
 	StatusPageStore,
-} from "@maple/backend/services/status-pages/StatusPageStore"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
+} from "@maple/backend-alerting/status-pages/StatusPageStore"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
+import { makeScheduledTicks } from "@maple/backend-platform/scheduled-tick"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import {
 	EmailSender,
 	type EmailSenderClient,
 	type MapleDbConnection,
 	type ObjectStore,
 	SourceMapReadBucket,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import {
 	StackSymbolicator,
 	type StackSymbolicatorApi,
-} from "@maple/backend/services/sourcemaps/StackSymbolicator"
-import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
-import { envPorts } from "@maple/backend/platform/env-ports"
+} from "@maple/backend-errors/sourcemaps/StackSymbolicator"
+import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend-platform/chat-sessions"
+import { envPorts } from "@maple/backend-platform/env-ports"
 import type {
 	AlertDestinationId,
 	AlertFlowRunId,
@@ -154,6 +156,7 @@ const laneLayerFactories = (
 	return {
 		alert: () =>
 			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+				Layer.provideMerge(CostBudgetSourceLive),
 				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 				Layer.provide(base),
 				Layer.provideMerge(wakeLayer),
@@ -161,6 +164,7 @@ const laneLayerFactories = (
 			),
 		alert_long_query: () =>
 			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+				Layer.provideMerge(CostBudgetSourceLive),
 				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
 				Layer.provide(base),
 				Layer.provideMerge(wakeLayer),
@@ -168,7 +172,10 @@ const laneLayerFactories = (
 			),
 		error: () =>
 			Layer.mergeAll(
-				ErrorsService.layer.pipe(Layer.provide(stackSymbolicatorIfBound(symbolicator))),
+				ErrorsService.layer.pipe(
+					Layer.provideMerge(InvestigationAlertHooksLive),
+					Layer.provide(stackSymbolicatorIfBound(symbolicator)),
+				),
 				IncidentClassifier.layer,
 			).pipe(
 				Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
@@ -560,7 +567,9 @@ export const runAlertDeliveryWake = (
 	runWake(
 		deps,
 		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-			Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+			Layer.provide(
+				Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer, CostBudgetSourceLive),
+			),
 		),
 		AlertsService.use((alerts) => alerts.drainDestination(orgId, destinationId)),
 	)

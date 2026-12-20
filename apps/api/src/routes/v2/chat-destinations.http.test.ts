@@ -16,20 +16,20 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ChatWorkspacePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import {
 	ChatWorkspaceService,
 	type ChatWorkspaceServiceApi,
 	type ChatWorkspaceUpdate,
-} from "@maple/backend/services/integrations/ChatWorkspaceService"
+} from "@maple/backend-integrations/ChatWorkspaceService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { HttpV2AlertDestinationsLive } from "./alert-destinations.http"
@@ -140,7 +140,7 @@ const makeHarness = (
 	beginInstall: ChatWorkspaceServiceApi["beginInstall"] = die,
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

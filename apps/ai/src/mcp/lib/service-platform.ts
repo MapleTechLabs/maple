@@ -4,7 +4,7 @@
  * only join these integrations share with traces.
  */
 import type { InfraKindSection } from "@maple/domain/mcp-outputs"
-import { isMissingServiceMapDbEdgesMinutely } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingServiceMapDbEdgesMinutely } from "@maple/backend-core/warehouse/missing-table"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { Effect, Array as Arr } from "effect"

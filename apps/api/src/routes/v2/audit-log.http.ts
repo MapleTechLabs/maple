@@ -13,15 +13,15 @@ import {
 	V2ParameterInvalid,
 } from "@maple/domain/http/v2"
 import type { V2AuditLogEntry } from "@maple/domain/http/v2"
-import type { AuditLogEntry } from "@maple/backend/services/audit/audit-event"
+import type { AuditLogEntry } from "@maple/backend-core/audit/audit-event"
 import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { Base64Url } from "effect/encoding"
 import { orgMemberDirectory } from "@/routes/org-member-directory"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import * as Policy from "@maple/domain/policy"
-import type { AuditLogListFilters } from "@maple/backend/services/audit/AuditLogService"
-import { timestampMs } from "@maple/backend/platform/time"
+import type { AuditLogListFilters } from "@maple/backend-core/audit/AuditLogService"
+import { timestampMs } from "@maple/backend-platform/time"
 
 const decodeApiKeyIdOption = Schema.decodeUnknownOption(ApiKeyId)
 const decodeActorIdOption = Schema.decodeUnknownOption(ActorId)

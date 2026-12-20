@@ -25,7 +25,7 @@ import {
 	type V2DataSourceCreateParams,
 	type V2DataSourceUpdateParams,
 } from "@maple/domain/http/v2"
-import type { ExternalDataSourceServiceError } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import type { ExternalDataSourceServiceError } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { Number as Num, Array as Arr, Effect, String as Str } from "effect"
 import { toCamelKeys } from "./wire-keys"
 

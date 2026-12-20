@@ -5,7 +5,7 @@ import { HttpRouter } from "effect/http"
 import {
 	GcpSecurityEventRejected,
 	GcpSecurityEventsService,
-} from "@maple/backend/services/cloud-security/GcpSecurityEventsService"
+} from "@maple/backend-security/cloud-security/GcpSecurityEventsService"
 import { GcpSecurityEventsRouter } from "./gcp-security.http"
 
 const CONNECTOR = "0d3c6f1e-6b8f-4e6b-9a1e-2f4c5d6e7f80"

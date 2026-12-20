@@ -1,7 +1,7 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
 import { Effect, Schema } from "effect"
 import { OnCallScheduleCreateRequest } from "@maple/domain/http"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
 import {
 	createScheduleErrors,

@@ -3,11 +3,11 @@ import { CurrentTenant } from "@maple/domain/http"
 import { isoTimestamp, MapleApiV2, paginateOffsetQuery } from "@maple/domain/http/v2"
 import type { V2AgentFeedback } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	AgentFeedbackService,
 	type AgentFeedback,
-} from "@maple/backend/services/feedback/AgentFeedbackService"
+} from "@maple/backend-observability/feedback/AgentFeedbackService"
 
 export const toV2AgentFeedback = (feedback: AgentFeedback): V2AgentFeedback => ({
 	id: feedback.id,

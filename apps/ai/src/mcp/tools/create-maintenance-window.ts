@@ -1,7 +1,7 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
 import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { AlertMaintenanceWindowCreateRequest, MAINTENANCE_WEEKDAYS } from "@maple/domain/http"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { CurrentMcpTenant } from "../tenant"
 import {

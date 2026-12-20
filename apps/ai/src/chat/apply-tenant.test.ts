@@ -25,9 +25,9 @@ import {
 	type ChatConnectorOrigin,
 } from "@maple/domain/chat-session"
 import { ActorId, OrgId, UserId } from "@maple/primitives"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
-import { auditAttribution } from "@maple/backend/services/audit/audit-access"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { auditAttribution } from "@maple/backend-core/audit/audit-access"
 import { resolveTenant } from "./apply-proposal"
 import { toTenantContext, turnTenant } from "./turn-actor"
 

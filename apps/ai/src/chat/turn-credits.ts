@@ -6,7 +6,7 @@ import {
 	AiCredits,
 	type AiCreditsExhausted,
 	AiCreditsUnavailable,
-} from "@maple/backend/services/billing/AiCredits"
+} from "@maple/backend-core/billing/AiCredits"
 import type { OrgId } from "@maple/primitives"
 import { Effect, Option } from "effect"
 

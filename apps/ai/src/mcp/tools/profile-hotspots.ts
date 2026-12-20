@@ -15,9 +15,9 @@ import {
 } from "@maple/domain/profiles"
 import { ProfileSampleTypesRequest, ProfileStacksRequest, type TenantContext } from "@maple/domain/http"
 import { CH, parseWarehouseDateTime, warehouseDateTime, type WarehouseDateTime } from "@maple/query-engine"
-import { makeProfileReads } from "@maple/backend/queries/profile-reads"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { makeProfileReads } from "@maple/backend-core/queries/profile-reads"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
 const TOOL = "profile_hotspots"
 

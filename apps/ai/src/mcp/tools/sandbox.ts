@@ -7,7 +7,7 @@ import {
 	SANDBOX_DEFAULT_TIMEOUT_SECONDS,
 	SANDBOX_MAX_OUTPUT_BYTES,
 	SANDBOX_MAX_TIMEOUT_SECONDS,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { fromSandboxError } from "../lib/source-errors"
 import * as P from "../lib/params"

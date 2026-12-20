@@ -2,7 +2,7 @@ import type { McpToolRegistrar } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import {
 	ALERT_SEVERITIES,
 	ALERT_SIGNAL_TYPES,

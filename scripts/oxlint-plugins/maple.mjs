@@ -493,7 +493,7 @@ const noRawToolLayer = {
 }
 
 const NO_DATE_PARSE_MESSAGE =
-	"Do not use `Date.parse`. A timestamp without a zone (`2026-10-07 10:00:00`, `2026-10-07T10:00:00`) is read in the HOST's timezone: right in production Workers by luck, hours off on a developer machine, silently. Warehouse strings: `parseWarehouseDateTime` from `@maple/query-engine`. Anything else (API responses, headers, requests): `timestampMs` from `@maple/backend/platform/time`, or decode to a `DateTime.Utc` with `Schema.DateTimeUtcFromString` / `DateTime.make`."
+	"Do not use `Date.parse`. A timestamp without a zone (`2026-10-07 10:00:00`, `2026-10-07T10:00:00`) is read in the HOST's timezone: right in production Workers by luck, hours off on a developer machine, silently. Warehouse strings: `parseWarehouseDateTime` from `@maple/query-engine`. Anything else (API responses, headers, requests): `timestampMs` from `@maple/backend-platform/time`, or decode to a `DateTime.Utc` with `Schema.DateTimeUtcFromString` / `DateTime.make`."
 
 /**
  * `Date.parse` in any position, the call and the value form alike. The two helpers the

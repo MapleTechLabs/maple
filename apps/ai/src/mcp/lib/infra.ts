@@ -4,7 +4,7 @@
  */
 import { Number as Num, Array as Arr, DateTime, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { OrgId } from "@maple/domain"
-import { isMissingInfraMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingInfraMetricsHourly } from "@maple/backend-core/warehouse/missing-table"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/domain/mcp-outputs"

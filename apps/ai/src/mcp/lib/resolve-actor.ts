@@ -1,6 +1,6 @@
 import { Effect, Option, String as Str } from "effect"
 import { isReservedAgentName } from "@maple/domain/system-agents"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { McpQueryError } from "../tools/types"
 import type { TenantContext } from "@maple/domain/http"
 

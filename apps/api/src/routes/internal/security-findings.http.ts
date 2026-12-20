@@ -1,9 +1,9 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi, SecurityFindingsForbiddenError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
-import { SecurityFindingTicketService } from "@maple/backend/services/security/SecurityFindingTicketService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { SecurityFindingsService } from "@maple/backend-security/security/SecurityFindingsService"
+import { SecurityFindingTicketService } from "@maple/backend-security/security/SecurityFindingTicketService"
 import { Effect } from "effect"
 
 /** The caller's tenant, once they hold `security:manage`, as every Security Center read requires. */

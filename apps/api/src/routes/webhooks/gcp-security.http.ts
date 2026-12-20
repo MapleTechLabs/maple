@@ -1,8 +1,8 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { Number as Num, Effect, Option, Result, String as Str } from "effect"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { GcpSecurityEventsService } from "@maple/backend/services/cloud-security/GcpSecurityEventsService"
-import { GCP_SECURITY_PUSH_ROUTE } from "@maple/backend/services/integrations/gcp/security-push"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { GcpSecurityEventsService } from "@maple/backend-security/cloud-security/GcpSecurityEventsService"
+import { GCP_SECURITY_PUSH_ROUTE } from "@maple/backend-integrations/gcp/security-push"
 import { textResponse } from "./responses"
 
 // Public receiver for Security Command Center notifications, pushed by the connector's Pub/Sub

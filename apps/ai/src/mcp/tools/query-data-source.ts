@@ -5,7 +5,7 @@ import { ResourceExternalQuery, type ExternalQuery } from "@maple/domain/data-so
 import {
 	ExternalDataSourceService,
 	queryCallerOf,
-} from "@maple/backend/services/data-sources/ExternalDataSourceService"
+} from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import {

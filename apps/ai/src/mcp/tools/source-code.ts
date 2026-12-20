@@ -1,6 +1,6 @@
 import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
+import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { fromVcsLookupError } from "../lib/source-errors"
 import * as P from "../lib/params"

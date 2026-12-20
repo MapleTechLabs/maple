@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { exploreAttributeKeys } from "@maple/query-engine/observability"
 import { CurrentMcpTenant } from "../tenant"
 import { withTenantExecutor } from "./query-warehouse"

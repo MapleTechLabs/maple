@@ -1,5 +1,5 @@
-import type { AuditActorInfo } from "@maple/backend/services/auth/audit-actor"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import type { AuditActorInfo } from "@maple/backend-core/auth/audit-actor"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import { V2InsufficientPermissions } from "@maple/domain/http/v2"
 import { Effect } from "effect"
 

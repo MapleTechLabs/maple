@@ -3,13 +3,13 @@ import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { AwsAccountId, AwsConnectionId, OrgId } from "@maple/primitives"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter } from "effect/http"
-import type { RateLimitOutcome } from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { AwsEventsRateLimiter } from "@maple/backend/services/cloud-security/AwsEventsRateLimiter"
+import type { RateLimitOutcome } from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { AwsEventsRateLimiter } from "@maple/backend-security/cloud-security/AwsEventsRateLimiter"
 import {
 	CloudSecurityEventRejected,
 	CloudSecurityEventsService,
 	type CloudSecurityEventSender,
-} from "@maple/backend/services/cloud-security/CloudSecurityEventsService"
+} from "@maple/backend-security/cloud-security/CloudSecurityEventsService"
 import { AwsEventsRouter } from "./aws-events.http"
 
 const orgId = Schema.decodeSync(OrgId)("org_sec")

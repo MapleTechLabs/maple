@@ -3,14 +3,14 @@ import * as Policy from "@maple/domain/policy"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
-import { Env } from "@maple/backend/platform/Env"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { Env } from "@maple/backend-platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import {
 	PromqlBadQueryError,
 	PromqlQueryService,
 	type PromqlQuery,
-} from "@maple/backend/services/promql/PromqlQueryService"
+} from "@maple/backend-core/promql/PromqlQueryService"
 import { CurrentMcpTenant } from "../tenant"
 import { renderToolDoc } from "../lib/tool-doc"
 import { capSeries, type PromqlResult } from "../lib/promql-result"

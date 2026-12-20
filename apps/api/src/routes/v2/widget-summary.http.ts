@@ -14,12 +14,12 @@ import {
 import { computeBucketSeconds, formatWarehouseDateTime } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, Record as Rec } from "effect"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
 	TelemetryReadService,
 	type ServiceBaselines,
-} from "@maple/backend/services/warehouse/TelemetryReadService"
+} from "@maple/backend-core/warehouse/TelemetryReadService"
 import { toService } from "./telemetry.http"
 
 /**

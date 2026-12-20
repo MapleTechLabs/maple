@@ -1,6 +1,6 @@
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	CloudflareDisconnectResponse,
 	CloudflareHyperdrivesResponse,
@@ -61,44 +61,48 @@ import {
 } from "@maple/domain/http"
 import { EdgeCacheService } from "@maple/cache"
 import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { Env } from "@maple/backend/platform/Env"
-import { graphqlQuery } from "@maple/backend/services/integrations/CloudflareApi"
-import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
-import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
-import { abrCount } from "@maple/backend/services/integrations/cloudflare-analytics/mapping"
+import { Env } from "@maple/backend-platform/Env"
+import { readCloudflareApiBaseUrl } from "@maple/backend-integrations/cloudflare/config"
+import { graphqlQuery } from "@maple/backend-integrations/CloudflareApi"
+import { CloudflareAnalyticsService } from "@maple/backend-integrations/CloudflareAnalyticsService"
+import { CloudflareOAuthService } from "@maple/backend-integrations/oauth/CloudflareOAuthService"
+import { abrCount } from "@maple/backend-integrations/cloudflare-analytics/mapping"
 import {
 	decodeTopTrafficResponse,
 	toGraphqlTime,
 	topTrafficFilterVariables,
 	topTrafficQuery,
 	type TopTrafficGroupDefinition,
-} from "@maple/backend/services/integrations/cloudflare-analytics/queries"
-import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
-import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
-import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
-import { makeQueryRunners } from "@maple/backend/queries/query-runner"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { FleetConnectionService } from "@maple/backend/services/integrations/FleetConnectionService"
-import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
-import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
-import { SupabaseInsightsService } from "@maple/backend/services/integrations/SupabaseInsightsService"
-import { SupabaseLogsService } from "@maple/backend/services/integrations/SupabaseLogsService"
+} from "@maple/backend-integrations/cloudflare-analytics/queries"
+import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
+import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorService"
+import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
+import { makeQueryRunners } from "@maple/backend-core/queries/query-runner"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { FleetConnectionService } from "@maple/backend-security/device-security/FleetConnectionService"
+import { RailwayMetricsService } from "@maple/backend-integrations/RailwayMetricsService"
+import { VercelIntegrationService } from "@maple/backend-integrations/VercelIntegrationService"
+import { SupabaseConnectionService } from "@maple/backend-integrations/SupabaseConnectionService"
+import { SupabaseInsightsService } from "@maple/backend-integrations/SupabaseInsightsService"
+import { SupabaseLogsService } from "@maple/backend-integrations/SupabaseLogsService"
 import {
 	SUPABASE_CALLBACK_PATH,
 	SupabaseOAuthService,
-} from "@maple/backend/services/auth/SupabaseOAuthService"
-import { GithubConnectService } from "@maple/backend/services/integrations/vcs/vendor/github/GithubConnectService"
-import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
-import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
-import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
-import { GOOGLE_CALLBACK_PATH, GoogleOAuthService } from "@maple/backend/services/auth/GoogleOAuthService"
+} from "@maple/backend-integrations/oauth/SupabaseOAuthService"
+import { GithubConnectService } from "@maple/backend-vcs/vendor/github/GithubConnectService"
+import { VcsCommitService } from "@maple/backend-vcs/VcsCommitService"
+import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
+import { LinearOAuthService } from "@maple/backend-integrations/oauth/LinearOAuthService"
+import {
+	GOOGLE_CALLBACK_PATH,
+	GoogleOAuthService,
+} from "@maple/backend-integrations/oauth/GoogleOAuthService"
 import {
 	SearchConsoleService,
 	type SearchConsoleStatus,
-} from "@maple/backend/services/integrations/SearchConsoleService"
-import { SearchConsoleImportService } from "@maple/backend/services/integrations/SearchConsoleImportService"
+} from "@maple/backend-integrations/SearchConsoleService"
+import { SearchConsoleImportService } from "@maple/backend-integrations/SearchConsoleImportService"
 import * as Policy from "@maple/domain/policy"
 import {
 	CLOUDFLARE_CALLBACK_PATH,
@@ -111,7 +115,7 @@ import {
 	startedFromDashboard,
 } from "@/routes/v2/integrations.http"
 import { makeOAuthCompleter } from "@/routes/oauth-complete"
-import { Queries } from "@maple/backend/queries/registry"
+import { Queries } from "@maple/backend-core/queries/registry"
 import { settleInfraSurfaces } from "./infra-surfaces"
 
 /**
@@ -201,6 +205,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 		})
 		const edgeCache = yield* EdgeCacheService
 		const env = yield* Env
+		const cloudflareApiBaseUrl = yield* readCloudflareApiBaseUrl
 		const completeOAuth = yield* makeOAuthCompleter
 
 		// The callback URL is replayed as `redirect_uri` and its origin comes from a
@@ -497,7 +502,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 										...filterVariables,
 									},
 								},
-								env.MAPLE_CLOUDFLARE_API_BASE_URL,
+								cloudflareApiBaseUrl,
 							)
 							// GraphQL-level errors here are plan/authz shaped ("dataset not available",
 							// window beyond retention) — soft-fail so the card shows an empty state

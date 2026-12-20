@@ -15,7 +15,7 @@ export default defineConfig({
 		include: ["src/**/*.eval.ts"],
 		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
 		// Execution evals use the same migrated database fixture as unit tests.
-		globalSetup: ["../../packages/backend/test/global-setup.ts"],
+		globalSetup: ["../../packages/backend-testing/test/global-setup.ts"],
 		// LLM round-trips are slow; give each eval generous headroom.
 		testTimeout: 60_000,
 		hookTimeout: 60_000,

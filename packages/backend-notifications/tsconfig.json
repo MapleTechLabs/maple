@@ -1,0 +1,42 @@
+{
+	"include": ["src/**/*.ts", "src/**/*.tsx"],
+	"compilerOptions": {
+		"noUncheckedIndexedAccess": true,
+		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
+		"noImplicitOverride": true,
+		"target": "ES2022",
+		"module": "ESNext",
+		"jsx": "react-jsx",
+		// ES2023 for `findLast`/`findLastIndex`/`toSorted`, used across the dependency graph.
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"types": ["node", "@cloudflare/workers-types"],
+		"moduleResolution": "bundler",
+		// No `baseUrl`: TS7 removed it (TS5102). `paths` below already resolves
+		// relative to this file, so `@/*` is unaffected.
+		"ignoreDeprecations": "6.0",
+		"customConditions": ["bun"],
+		"allowImportingTsExtensions": true,
+		"verbatimModuleSyntax": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"noFallthroughCasesInSwitch": true,
+		"noUncheckedSideEffectImports": true,
+		"plugins": [
+			{
+				"name": "@effect/language-service",
+				"ignoreEffectWarningsInTscExitCode": false,
+				"includeSuggestionsInTsc": false,
+				"diagnosticSeverity": {
+					// Directives also silence oxlint rules that tsrs never reports, so tsrs flags them all as unused.
+					"unusedDirective": "off",
+					"unstableApiUsage": "off",
+					"schemaNumber": "off",
+					"schemaClassMissingBrand": "off",
+					"schemaSync": "off"
+				}
+			}
+		]
+	}
+}

@@ -1,9 +1,9 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { CiAnalyticsService } from "@maple/backend/services/pr-review/CiAnalyticsService"
-import { CodeReviewTeamService } from "@maple/backend/services/pr-review/CodeReviewTeamService"
-import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
+import { CiAnalyticsService } from "@maple/backend-pr-review/CiAnalyticsService"
+import { CodeReviewTeamService } from "@maple/backend-pr-review/CodeReviewTeamService"
+import { PrReviewAnalyticsService } from "@maple/backend-pr-review/PrReviewAnalyticsService"
 
 export const HttpCodeReviewLive = HttpApiBuilder.group(MapleInternalApi, "codeReview", (handlers) =>
 	Effect.gen(function* () {

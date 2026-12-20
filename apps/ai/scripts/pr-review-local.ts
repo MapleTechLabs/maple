@@ -51,13 +51,9 @@ import {
 	buildReviewKickoff,
 	PR_REVIEW_RULE_FILES,
 	type RepositoryRuleFile,
-} from "@maple/backend/services/pr-review/PrReviewService"
-import {
-	buildChecklist,
-	detectMergeSteps,
-	type NameVerdict,
-} from "@maple/backend/services/pr-review/merge-checklist"
-import { privacyFindings, withoutReviewerOverlap } from "@maple/backend/services/pr-review/telemetry/privacy"
+} from "@maple/backend-pr-review/PrReviewService"
+import { buildChecklist, detectMergeSteps, type NameVerdict } from "@maple/backend-pr-review/merge-checklist"
+import { privacyFindings, withoutReviewerOverlap } from "@maple/backend-pr-review/telemetry/privacy"
 import {
 	Number as Num,
 	DateTime,

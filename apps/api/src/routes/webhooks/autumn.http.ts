@@ -1,18 +1,18 @@
 import { OrgId } from "@maple/domain/http"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
 import { HttpRouter, type HttpServerRequest } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
+import { readCancellationReviewConfig } from "@/services/cancellation-review/config"
 import { AutumnWebhookSecret } from "@maple/infra/secrets"
-import { CancellationReviewQueue } from "@maple/backend/services/cancellation-review/CancellationReviewQueue"
+import { CancellationReviewQueue } from "@/services/cancellation-review/CancellationReviewQueue"
 import {
 	AUTUMN_BILLING_UPDATED,
 	cancellationsFromBillingUpdated,
 	decodeAutumnBillingUpdated,
 	decodeAutumnEnvelope,
 	planEventsFromBillingUpdated,
-} from "@maple/backend/services/product-events/autumn-events"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
+} from "@maple/backend-core/product-events/autumn-events"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
 import { receiveSvixWebhook, webhookText } from "./svix-receiver"
 
 /**
@@ -34,7 +34,7 @@ const decodeOrgId = Schema.decodeUnknownOption(OrgId)
 
 export const AutumnWebhookRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
-		const env = yield* Env
+		const reviewConfig = yield* readCancellationReviewConfig
 		const webhookSecret = yield* AutumnWebhookSecret
 		const productEvents = yield* ProductEventsService
 		const cancellationReviews = yield* CancellationReviewQueue
@@ -103,8 +103,8 @@ export const AutumnWebhookRouter = HttpRouter.use((router) =>
 					const billedThroughAnother = linked.value
 					// A review ends in a Slack or Hazel post; without a channel there is nothing to do.
 					const cancellations =
-						(Option.isSome(env.MAPLE_CANCELLATION_SLACK_CHANNEL_ID) ||
-							Option.isSome(env.MAPLE_CANCELLATION_HAZEL_CHANNEL_ID)) &&
+						(Option.isSome(reviewConfig.MAPLE_CANCELLATION_SLACK_CHANNEL_ID) ||
+							Option.isSome(reviewConfig.MAPLE_CANCELLATION_HAZEL_CHANNEL_ID)) &&
 						!billedThroughAnother
 							? cancellationsFromBillingUpdated(data.value)
 							: []

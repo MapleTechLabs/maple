@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
-import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 import {
 	AiToolErrorsRequest,
 	AiToolsBreakdownsRequest,

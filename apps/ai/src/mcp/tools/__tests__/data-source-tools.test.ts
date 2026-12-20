@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { McpToolExecutor } from "../../dispatcher"
-import { MAX_CATALOG_ENTRIES } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import { MAX_CATALOG_ENTRIES } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import {
 	DataSourceConnectionError,
 	DataSourceLimitError,
@@ -26,7 +26,7 @@ import {
 	type EvalRuntime,
 } from "../../__evals__/eval-runtime"
 import { CONNECTOR_TENANT_USER_ID, type AutonomousTurnStarter } from "@maple/domain/chat-session"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { turnStarterOf } from "../../../chat/turn-actor"
 import {
 	fakeDataSources,

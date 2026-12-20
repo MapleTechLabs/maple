@@ -1,6 +1,6 @@
 import type { McpToolFamilyBuilder } from "./types"
 import { Effect, Schema } from "effect"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { CurrentMcpTenant } from "../tenant"
 import { deleteChainErrors, updateChainErrors } from "../lib/escalation-chains"
 import * as P from "../lib/params"

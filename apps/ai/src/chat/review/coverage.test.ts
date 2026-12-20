@@ -2,7 +2,7 @@
  * What a review pass has read. Fed the real renderers' answers, since the tracker reads them back.
  */
 import type { PullRequestFile } from "@maple/domain/http"
-import { renderFollowUp } from "@maple/backend/services/pr-review/findings"
+import { renderFollowUp } from "@maple/backend-pr-review/findings"
 import { assert, describe, it } from "vitest"
 import { renderChangedFiles } from "../../mcp/tools/pull-request"
 import { makeReviewCoverage } from "./coverage"

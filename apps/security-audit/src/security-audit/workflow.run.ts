@@ -6,14 +6,14 @@
  *
  * Clocks are read inside steps or the store only: the body replays.
  */
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId } from "@maple/domain/http"
 import {
 	type SandboxError,
 	SandboxOutputLimitError,
 	SandboxTimeoutError,
-} from "@maple/backend/services/sandbox/contract"
+} from "@maple/backend-security/sandbox/contract"
 import {
 	ORG_BUDGET_UNAVAILABLE,
 	ORG_NO_AI_CREDITS,
@@ -21,18 +21,18 @@ import {
 	securityAuditSpendWindow,
 	type SecurityAuditWorkflowPayload,
 } from "@maple/domain/security-audit"
-import { durableStep } from "@maple/backend/platform/durable-step"
-import { trackSecurityAuditCharge } from "@maple/backend/services/billing/autumn-tracker"
-import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
-import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService"
-import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
-import { AiCredits, type AiCreditsUnavailable } from "@maple/backend/services/billing/AiCredits"
+import { durableStep } from "@maple/backend-platform/durable-step"
+import { trackSecurityAuditCharge } from "@maple/backend-core/billing/autumn-tracker"
+import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
+import { ExecutorService } from "@maple/backend-security/sandbox/ExecutorService"
+import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
+import { AiCredits, type AiCreditsUnavailable } from "@maple/backend-core/billing/AiCredits"
 import {
 	failedAttemptAgentId,
 	type OrgReservation,
 	SecurityAuditStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
+} from "@maple/backend-security/security-audit/SecurityAuditStore"
 import {
 	type AgentAnswer,
 	type AgentInvocation,

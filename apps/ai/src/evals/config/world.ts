@@ -6,8 +6,8 @@
  */
 import { Effect, Option, Schema } from "effect"
 import { RoleName, WebhookAlertDestinationConfig } from "@maple/domain/http"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { SourcesService } from "@maple/backend/services/org/SourcesService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { SourcesService } from "@maple/backend-core/org/SourcesService"
 import { asCaller, runToolDirect, type EvalRuntime } from "../../mcp/__evals__/eval-runtime"
 
 /** An admin: the role every configuration change is allowed under. */

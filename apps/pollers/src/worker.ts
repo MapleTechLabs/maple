@@ -22,21 +22,18 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { integrationPollerTargetId, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { bindEmailSender } from "@maple/backend/platform/email-sender"
+import { integrationPollerTargetId, PollersClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { bindEmailSender } from "@maple/backend-platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
-import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
+import { isAnticipatedAlertingFailure } from "@maple/backend-notifications/expected-failures"
 import {
 	dispatchPollersClusterTrigger,
 	INTEGRATION_POLLER_CADENCE_MS,
 	makePollersClusterLayers,
 	POLLERS_CLUSTER_ENTITIES,
-} from "@maple/backend/services/integrations/poller-cluster"
-import {
-	postMergeWorkflowLayer,
-	type PostMergeWake,
-} from "@maple/backend/services/pr-review/post-merge-workflow"
+} from "./poller-cluster"
+import { postMergeWorkflowLayer, type PostMergeWake } from "@maple/backend-pr-review/post-merge-workflow"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import { seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"

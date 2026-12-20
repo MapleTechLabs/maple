@@ -23,12 +23,12 @@ import {
 	SEVERITY_FLOORS,
 	STATUS_FILTERS,
 	unreadRepository,
-} from "@maple/backend/services/security/findings/rows"
-import { cloudArea, devicesArea } from "@maple/backend/services/security/findings/rows-stored"
+} from "@maple/backend-security/security/findings/rows"
+import { cloudArea, devicesArea } from "@maple/backend-security/security/findings/rows-stored"
 import {
 	cloudStatusesOf,
 	SecurityFindingsService,
-} from "@maple/backend/services/security/SecurityFindingsService"
+} from "@maple/backend-security/security/SecurityFindingsService"
 import { attackChainReasons } from "@maple/domain/security-telemetry"
 import type { McpToolRegistrar } from "./types"
 

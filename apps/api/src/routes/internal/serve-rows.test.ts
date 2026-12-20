@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import { TinybirdDateTime } from "@maple/domain/query-engine"
 import { DateTime, Effect, Exit, Schema } from "effect"
-import { Queries } from "@maple/backend/queries/registry"
+import { Queries } from "@maple/backend-core/queries/registry"
 import { defineQuery } from "@maple/query-engine/registry"
 import { makeServeRows, serveData } from "./serve-rows"
 

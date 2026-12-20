@@ -3,9 +3,12 @@ import { CurrentTenant, MobileDeviceNotFoundError } from "@maple/domain/http"
 import type { V2MobileDevice } from "@maple/domain/http/v2"
 import { MapleApiV2, isoTimestamp } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService, type MobileDevice } from "@maple/backend/services/push/MobileDevicesService"
-import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import {
+	MobileDevicesService,
+	type MobileDevice,
+} from "@maple/backend-notifications/push/MobileDevicesService"
+import { MobilePushService } from "@maple/backend-notifications/push/MobilePushService"
 import { requirePerson } from "./require-person"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 

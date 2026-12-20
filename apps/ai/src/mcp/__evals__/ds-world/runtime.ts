@@ -12,8 +12,8 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	DataSourceCallBudget,
 	DataSourceDrivers,
-} from "@maple/backend/services/data-sources/DataSourceDrivers"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+} from "@maple/backend-integrations/data-sources/DataSourceDrivers"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { EVAL_TENANT } from "../utils"
 import { clerkDevUsers, clerkProdUsers } from "./clerk-users"
 import type { WorldTable } from "./tables"

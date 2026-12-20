@@ -1,6 +1,6 @@
 import type { DeploymentEdge } from "@maple/domain/deployments"
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
+import { DeploymentsService } from "@maple/backend-observability/deployments/DeploymentsService"
 import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
 import { scopeAllows, DeploymentPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

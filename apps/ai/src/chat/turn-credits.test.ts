@@ -4,7 +4,7 @@ import {
 	AiCreditsExhausted,
 	AiCreditsUnavailable,
 	type AiCreditsApi,
-} from "@maple/backend/services/billing/AiCredits"
+} from "@maple/backend-core/billing/AiCredits"
 import { OrgId } from "@maple/primitives"
 import { Effect, Option, Schema } from "effect"
 import { creditRefusalError, turnCreditRefusal } from "./turn-credits"

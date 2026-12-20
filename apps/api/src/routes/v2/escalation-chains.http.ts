@@ -17,8 +17,8 @@ import type {
 import { MapleApiV2, paginateArray, timestamp } from "@maple/domain/http/v2"
 import { Array as Arr, Effect } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { toCamelKeys } from "./wire-keys"
 
 const chainAuditDiff = auditDiff<keyof V2EscalationChainUpdateParams & keyof V2EscalationChain>({

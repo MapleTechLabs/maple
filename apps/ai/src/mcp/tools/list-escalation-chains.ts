@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
 import { Array as Arr, Effect, Schema } from "effect"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { chainBlocks, targetDirectory, toEscalationChainRow } from "../lib/escalation-chains"

@@ -1,8 +1,8 @@
 import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
-import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import { BillingOrgService } from "@maple/backend-core/billing/BillingOrgService"
+import { PrReviewAnalyticsService } from "@maple/backend-pr-review/PrReviewAnalyticsService"
 import { DateTime, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -12,7 +12,7 @@ import {
 	makeEdgeCacheService,
 	makeMemoryBackend,
 } from "@maple/cache"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	CUSTOMER_CACHE_BUCKET,
 	CUSTOMER_CACHE_TTL_SECONDS,
@@ -23,10 +23,10 @@ import {
 	responseHasActivePlan,
 	responseHasPlanHistory,
 	summariseSubscriptions,
-} from "@maple/backend/services/billing/autumn-client"
-import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
+} from "@maple/backend-core/billing/autumn-client"
+import { AutumnClient, type AutumnResult } from "@maple/backend-core/billing/autumn-http"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
 import {
 	BillingApiGroup,
 	BillingConflictError,
@@ -43,11 +43,11 @@ import {
 	UpdateBillingSpendLimit,
 	UpdateBillingUsageAlert,
 } from "@maple/domain/http"
-import { DailySpendService } from "@maple/backend/services/billing/DailySpendService"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { StripeClient, type StripeClientApi } from "@maple/backend/services/billing/stripe-http"
+import { DailySpendService } from "@maple/backend-core/billing/DailySpendService"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
+import { StripeClient, type StripeClientApi } from "@maple/backend-core/billing/stripe-http"
 import { decodeInvoices, HttpBillingLive, resolveCycleWindow, sumDailySpend } from "./billing.http"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 
 const ORG = "org_test_123"
 /** The org as the Autumn customer it bills to: itself, unlinked. */
@@ -89,7 +89,7 @@ const lapsedPlanResponse = {
 const autumnClientLayer = AutumnClient.layer.pipe(
 	Layer.provide(
 		Env.layer.pipe(
-			Layer.provide(
+			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						TINYBIRD_HOST: "https://api.tinybird.co",
@@ -673,7 +673,7 @@ describe("billing writes over HTTP", () => {
 		})
 
 	const billingEnvLayer = Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					TINYBIRD_HOST: "https://api.tinybird.co",

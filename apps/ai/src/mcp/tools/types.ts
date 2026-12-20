@@ -11,7 +11,7 @@ import type { McpToolRequirements } from "./runtime-services"
 import type { ToolDoc } from "../lib/tool-doc"
 import type { TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
+import { mayQueryDataSources, queryCallerOf } from "@maple/backend-integrations/data-sources/query-caller"
 
 export class McpAuthMissingError extends Schema.TaggedError<McpAuthMissingError>()(
 	"@maple/mcp/errors/McpAuthMissingError",

@@ -3,7 +3,7 @@ import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CreateDashboardOutput } from "@maple/domain/mcp-outputs"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import { CurrentMcpTenant } from "../tenant"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
 import {
 	DashboardTemplateParameterKey,
 	PortableDashboardDocument,
@@ -16,12 +16,12 @@ import {
 	getTemplate,
 	unspellableTemplateParameters,
 	unspellableTemplateParametersMessage,
-} from "@maple/backend/dashboard-templates"
+} from "@maple/dashboard-templates"
 import {
 	convertGrafanaDashboardToPortable,
 	isGrafanaDashboardJson,
-} from "@maple/backend/services/dashboards/grafana-dashboard-import"
-import { convertPersesDashboardToPortable } from "@maple/backend/services/dashboards/perses-dashboard-import"
+} from "@maple/backend-observability/dashboards/grafana-dashboard-import"
+import { convertPersesDashboardToPortable } from "@maple/backend-observability/dashboards/perses-dashboard-import"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { GROUP_BY_TOKENS } from "@maple/query-engine/query-builder"
 import {
@@ -34,8 +34,8 @@ import {
 	makeQueryBuilderBreakdownDataSource,
 	makeQueryBuilderTimeseriesDataSource,
 	makeQueryDraft,
-} from "@maple/backend/dashboard-templates/helpers"
-import type { TemplateParameterValues, WidgetDef } from "@maple/backend/dashboard-templates"
+} from "@maple/dashboard-templates/helpers"
+import type { TemplateParameterValues, WidgetDef } from "@maple/dashboard-templates"
 import { validateDashboardTimeRange } from "../lib/resolve-dashboard-time-range"
 import { MAX_LIST_RANGE_SECONDS, MAX_QUERY_RANGE_SECONDS, formatRangeSeconds } from "@maple/query-engine"
 import { makeRouteDataSource, sanitizeDashboardSections } from "@maple/widgets/dashboard"

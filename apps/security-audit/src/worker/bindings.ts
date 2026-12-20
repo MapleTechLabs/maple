@@ -6,11 +6,11 @@
 import { AuditIntakeQueue, MapleDb } from "@maple/infra/cloudflare"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Context, Effect, Layer } from "effect"
-import { AuditEventsQueueProducer, SecurityAuditWorkflowStarter } from "@maple/backend/platform/bindings"
+import { AuditEventsQueueProducer, SecurityAuditWorkflowStarter } from "@maple/backend-platform/bindings"
 import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
-import { envPorts } from "@maple/backend/platform/env-ports"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { queueProducer } from "@maple/backend/platform/queue-producer"
+import { envPorts } from "@maple/backend-platform/env-ports"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
+import { queueProducer } from "@maple/backend-platform/queue-producer"
 import { securityAuditWorkflowControl } from "../security-audit/workflow-control"
 
 const bindClients = Effect.gen(function* () {

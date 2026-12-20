@@ -9,13 +9,13 @@ import {
 	displayGroup,
 	formatSignalMetric,
 	formatThresholdSummary,
-} from "@maple/backend/services/alerts/alert-formatting"
-import { resolveSignalDisplay } from "@maple/backend/services/alerts/alert-signal-display"
-import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+} from "@maple/backend-notifications/alert-formatting"
+import { resolveSignalDisplay } from "@maple/backend-notifications/alert-signal-display"
+import { AlertIncidentAckService } from "@maple/backend-alerting/AlertIncidentAckService"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import { loadIncidentEscalations, type IncidentEscalations } from "./incident-escalations"
 
 /** How a person without a name in the directory reads on a widget row. */

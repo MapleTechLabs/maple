@@ -3,14 +3,14 @@ import { makeMaplePgClient } from "@maple/db/client"
 import * as Orm from "@maple-dev/effect-orm/database"
 import { Number as Num, DateTime, Effect, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
-import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
+import { forkRequestScoped } from "@maple/backend-platform/fork-request-scoped"
 import {
 	makePgConnectionScope,
 	MAX_CONNECTIONS,
 	PgConnectionScope,
 	withPgConnectionScopeOf,
-} from "@maple/backend/platform/pg-connection-scope"
-import { isPostgresConnectionError, postgresErrorType } from "@maple/backend/platform/postgres-errors"
+} from "@maple/backend-platform/pg-connection-scope"
+import { isPostgresConnectionError, postgresErrorType } from "@maple/backend-platform/postgres-errors"
 
 const Count = Schema.Struct({ n: Schema.Number })
 

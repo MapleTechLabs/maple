@@ -157,7 +157,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 } from "effect"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
 	isMissingAwsMetricsHourly,
 	isMissingInfraMetricsHourly,
@@ -169,11 +169,11 @@ import {
 	isMissingServiceMapDbEdgesMinutely,
 	isMissingSpanFidelityColumns,
 	isMissingSpanLinks,
-} from "@maple/backend/services/warehouse/missing-table"
+} from "@maple/backend-core/warehouse/missing-table"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
-import { makeRunAuditedRawSql } from "@maple/backend/services/warehouse/audited-raw-sql"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { makeRunAuditedRawSql } from "@maple/backend-core/warehouse/audited-raw-sql"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import {
 	alignServiceApiBucketSeconds,
 	CH,
@@ -191,8 +191,8 @@ import {
 	validateFunnelDefinition,
 	validatePathsDefinition,
 	workloadMetricSpec,
-} from "@maple/backend/queries/query-helpers"
-import { Queries } from "@maple/backend/queries/registry"
+} from "@maple/backend-core/queries/query-helpers"
+import { Queries } from "@maple/backend-core/queries/registry"
 import { isMapleService } from "@maple/domain/uptime"
 import { productEventsFunnelOpts, productEventsPathsOpts } from "@maple/query-engine/registry"
 import {
@@ -201,14 +201,14 @@ import {
 	mapExecError,
 	withinBudget,
 	withServiceApiFallback,
-} from "@maple/backend/queries/dashboard-reads"
-import { makeSearchConsoleReads } from "@maple/backend/queries/search-console-reads"
-import { CostReads } from "@maple/backend/queries/cost-reads"
-import { makeProfileReads } from "@maple/backend/queries/profile-reads"
-import { ServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
+} from "@maple/backend-core/queries/dashboard-reads"
+import { makeSearchConsoleReads } from "@maple/backend-integrations/google-search-console/search-console-reads"
+import { CostReads } from "@maple/backend-cost/cost-reads"
+import { makeProfileReads } from "@maple/backend-core/queries/profile-reads"
+import { ServiceMapCloudflareReads } from "@maple/backend-core/queries/service-map-cloudflare-reads"
 import { runQueryEngineBatch } from "@/routes/query-engine-batch"
-import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
-import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
+import { RuntimeAdvisoryCatalog } from "@maple/backend-security/security/RuntimeAdvisoryCatalog"
+import { RuntimeReleaseCatalog } from "@maple/backend-security/security/RuntimeReleaseCatalog"
 import { advisoryTargetOf } from "@maple/domain/runtime-advisories"
 import { attackStagesOf } from "@maple/domain/security-telemetry"
 import { type RuntimeProduct, runtimeProductOf } from "@maple/domain/runtime-posture"

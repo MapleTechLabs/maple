@@ -1,7 +1,7 @@
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { ListSecurityAuditRunsOutput } from "@maple/domain/mcp-outputs"
 import { securityAuditSpendWindow } from "@maple/domain/security-audit"
-import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
+import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"

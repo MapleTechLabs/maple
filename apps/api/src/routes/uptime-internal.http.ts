@@ -4,10 +4,10 @@ import { UserId } from "@maple/domain/http"
 import { UptimeIntervalSeconds } from "@maple/primitives"
 import { UptimeCheckReportList, UptimeProbeTarget } from "@maple/domain/uptime"
 import { ScraperInternalToken } from "@maple/infra/secrets"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
-import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { isValidInternalBearer } from "@maple/backend-core/auth/internal-auth"
+import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 
 /** Audit identity for lazily-created ingest keys (org_ingest_keys.created_by). */
 const UPTIME_SYSTEM_USER = Schema.decodeSync(UserId)("system-uptime-prober")

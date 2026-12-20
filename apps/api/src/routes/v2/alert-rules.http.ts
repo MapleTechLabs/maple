@@ -38,11 +38,11 @@ import { Number as Num, Array as Arr, DateTime, Effect, Option, Result, Schema, 
 import { Base64Url } from "effect/encoding"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { ruleReadFamilies } from "@/routes/v2/alert-rule-read-families"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { timestampMs } from "@maple/backend/platform/time"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { timestampMs } from "@maple/backend-platform/time"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const decodeIsoDateTime = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -159,9 +159,7 @@ const toUpsertRequest = (
 					: { queryBuilderDraft: yield* decodeDraft(query_builder_draft) }
 		return new AlertRuleUpsertRequest({
 			...toCamelKeys(rest),
-			...(thresholds !== undefined
-				? { thresholds: Arr.map(thresholds, fromV2Threshold) }
-				: undefined),
+			...(thresholds !== undefined ? { thresholds: Arr.map(thresholds, fromV2Threshold) } : undefined),
 			...draftField,
 		})
 	})

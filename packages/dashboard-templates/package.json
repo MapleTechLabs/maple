@@ -1,0 +1,26 @@
+{
+	"name": "@maple/dashboard-templates",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"typecheck": "tsrs --noEmit"
+	},
+	"dependencies": {
+		"@maple/domain": "workspace:*",
+		"@maple/query-model": "workspace:*",
+		"@maple/widgets": "workspace:*",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"@effect/vitest": "catalog:effect",
+		"@maple/query-engine": "workspace:*",
+		"@types/node": "catalog:tooling",
+		"typescript": "catalog:tooling",
+		"vitest": "catalog:"
+	}
+}

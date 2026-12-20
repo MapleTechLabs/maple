@@ -1,6 +1,6 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
 import { Effect, Schema } from "effect"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { CurrentMcpTenant } from "../tenant"
 import { deleteWindowErrors } from "../lib/maintenance-windows"
 import * as P from "../lib/params"

@@ -1,5 +1,5 @@
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 import {
 	AI_TOOL_ERROR_SESSION_MAX_CHARS,
 	AI_TOOLS_SELECTION_MAX_CHARS,

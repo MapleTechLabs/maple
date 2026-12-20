@@ -1,8 +1,8 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CostBudgetForbiddenError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { CostBudgetsService } from "@maple/backend/services/cost/CostBudgetsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { CostBudgetsService } from "@maple/backend-cost/CostBudgetsService"
 import { Effect } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 

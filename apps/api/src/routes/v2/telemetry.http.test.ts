@@ -15,39 +15,42 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Env } from "@maple/backend-platform/Env"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
+} from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
 import {
 	QueryEngineService,
 	type QueryEngineServiceApi,
-} from "@maple/backend/services/warehouse/QueryEngineService"
+} from "@maple/backend-core/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
+import { CacheBackendLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	fakeCompiledQuery,
 	type CompiledQueryFirstStub,
 	type CompiledQueryStub,
 	type WarehouseServiceStubOverrides,
-} from "@maple/backend/testing/warehouse-test-support"
-import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
-import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
-import { ReplayBlobStore, replayObjectKey } from "@maple/backend/services/session-replays/ReplayBlobStore"
-import { type ObjectStore, ReplayBlobBucket } from "@maple/backend/platform/bindings"
+} from "@maple/backend-core/warehouse/warehouse-test-support"
+import { TelemetryReadService } from "@maple/backend-core/warehouse/TelemetryReadService"
+import { SessionReplayReadService } from "@maple/backend-observability/session-replays/SessionReplayReadService"
+import {
+	ReplayBlobStore,
+	replayObjectKey,
+} from "@maple/backend-observability/session-replays/ReplayBlobStore"
+import { type ObjectStore, ReplayBlobBucket } from "@maple/backend-platform/bindings"
 import {
 	HttpV2EnvironmentsLive,
 	HttpV2LogsLive,
@@ -58,15 +61,15 @@ import {
 } from "./telemetry.http"
 import { HttpV2SessionReplaysLive } from "./session-replays.http"
 import { HttpV2DashboardsLive } from "./dashboards.http"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
-import { telemetryWorkload, timeTelemetryRead } from "@maple/backend/testing/telemetry-workload"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
+import { telemetryWorkload, timeTelemetryRead } from "@maple/backend-testing/telemetry-workload"
 import {
 	clickhouseE2eEnabled,
 	uniqueDatabase,
 	clickhouseExec,
 	applyRealMigrations,
-} from "@maple/backend/testing/clickhouse-e2e-support"
+} from "@maple/backend-testing/clickhouse-e2e-support"
 import { compiledQueryOf, normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 
 const ORG = "org_telemetry_e2e"
@@ -388,7 +391,7 @@ const makeHarness = (
 	replayBucket?: ObjectStore,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,

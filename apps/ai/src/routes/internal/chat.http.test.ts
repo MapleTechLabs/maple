@@ -9,14 +9,14 @@ import {
 	type ChatProposalSettlement,
 } from "@maple/domain/chat-session"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
+import { envPorts } from "@maple/backend-platform/env-ports"
 import { Array as Arr, Context, Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { HttpChatLive } from "./chat.http"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { checkEndpointAccess } from "@maple/backend/services/auth/endpoint-gate"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { checkEndpointAccess } from "@maple/backend-core/auth/endpoint-gate"
 
 class ChatOnlyApi extends HttpApi.make("MapleAiApi")
 	.add(ChatApiGroup)

@@ -1,29 +1,29 @@
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import type { Message } from "@cloudflare/workers-types"
 import type { OrgId } from "@maple/primitives"
 import { Cause, Clock, Effect, Layer, Array as Arr } from "effect"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { EventBaseLive } from "@maple/backend/platform/DatabasePgLive"
-import type { QueueBatch } from "@maple/backend/platform/queue-batch"
-import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
-import { AUDIT_LOG_DATASOURCE } from "@maple/backend/services/audit/AuditLogService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { EventBaseLive } from "@maple/backend-platform/DatabasePgLive"
+import type { QueueBatch } from "@maple/backend-platform/queue-batch"
+import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
+import { AUDIT_LOG_DATASOURCE } from "@maple/backend-core/audit/AuditLogService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
 	AuditTrailService,
 	type AuditTrailServiceApi,
-} from "@maple/backend/services/audit-trail/AuditTrailService"
-import { mapleAuditTrailEvents } from "@maple/backend/services/audit-trail/providers/maple"
-import { featureUsedEvents } from "@maple/backend/services/audit/audit-product-events"
+} from "@maple/backend-core/audit-trail/AuditTrailService"
+import { mapleAuditTrailEvents } from "@maple/backend-core/audit-trail/providers/maple"
+import { featureUsedEvents } from "@maple/backend-core/audit/audit-product-events"
 import {
 	type ProductEventsApi,
 	ProductEventsService,
-} from "@maple/backend/services/product-events/ProductEventsService"
+} from "@maple/backend-core/product-events/ProductEventsService"
 import { ProductEventsIngestKey } from "@maple/infra/secrets"
 import {
 	type AuditLogEvent,
 	auditEventToRow,
 	decodeAuditLogEvent,
-} from "@maple/backend/services/audit/audit-event"
+} from "@maple/backend-core/audit/audit-event"
 
 /**
  * The consumer writes through `WarehouseQueryService.ingest`, which pins every

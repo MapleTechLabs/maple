@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Schema } from "effect"
-import { telemetryWorkload, timeTelemetryRead } from "@maple/backend/testing/telemetry-workload"
+import { telemetryWorkload, timeTelemetryRead } from "@maple/backend-testing/telemetry-workload"
 import { QueryDataOutput } from "@maple/domain/mcp-outputs"
 import { markdown, runToolDirect } from "../../mcp/__evals__/eval-runtime"
 import { FIXTURES } from "../../mcp/__evals__/utils"

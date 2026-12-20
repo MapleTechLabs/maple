@@ -3,7 +3,7 @@ import { Number as Num, Array as Arr, Effect, Option, String as Str } from "effe
 import type { CatalogEntryView, ExternalDataSourceDocument } from "@maple/domain/data-sources"
 import type { OrgId } from "@maple/domain/http"
 import type { DataSourceCatalog } from "@maple/domain/mcp-outputs"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { doc, type DocBlock, type ToolDoc } from "../lib/tool-doc"
 import { closestMatches } from "../lib/filter-suggestions"
 import { AGENT_AUDIENCE, mapDataSourceError, queryLanguageLabel } from "../lib/data-sources"

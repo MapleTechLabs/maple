@@ -48,7 +48,7 @@ describe("plan", () => {
 	test("covers the real workspace inventory and its fivefold growth", async () => {
 		const files = await trackedFiles()
 		const suites = suitesOf(await discoverWorkspaces(files), files)
-		expect(suites.map((s) => s.name)).toContain("@maple/backend")
+		expect(suites.map((s) => s.name)).toContain("@maple/backend-core")
 		expect(suites.map((s) => s.name)).not.toContain("@maple/ingest")
 		const current = expectCoverage(suites)
 		const grown = expectCoverage(suites.map((s) => ({ ...s, files: s.files * 5 })))
@@ -178,7 +178,7 @@ describe("affectedWorkspaces", () => {
 
 	test("computes non-Vitest CI targets from the affected workspace set", () => {
 		expect(affectedTargets(undefined)).toEqual({ cli: true, workers: true })
-		expect(affectedTargets(new Set(["@maple/backend", "@maple/api"]))).toEqual({
+		expect(affectedTargets(new Set(["@maple/backend-core", "@maple/api"]))).toEqual({
 			cli: false,
 			workers: true,
 		})

@@ -15,10 +15,10 @@ import type {
 } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateArray, paginateOffsetQuery, timestamp } from "@maple/domain/http/v2"
 import { Array as Arr, Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
-import { AlertFlowsService } from "@maple/backend/services/alerts/AlertFlowsService"
-import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
+import { AlertFlowsService } from "@maple/backend-alerting/AlertFlowsService"
+import { AlertFlowBacktestService } from "@maple/backend-alerting/AlertFlowBacktestService"
 
 export const toV2AlertFlow = (doc: AlertFlowDocument): V2AlertFlow => ({
 	id: doc.id,

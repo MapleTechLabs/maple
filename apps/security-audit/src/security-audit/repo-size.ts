@@ -2,7 +2,7 @@
  * The size check at prepare: a repository over any limit is refused whole, never partially scanned
  * and reported as covered. One bounded command measures the pinned commit in the sandbox.
  */
-import type { SecurityAuditLimits } from "@maple/backend/services/security-audit/limits"
+import type { SecurityAuditLimits } from "@maple/backend-security/security-audit/limits"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 export interface RepoSize {

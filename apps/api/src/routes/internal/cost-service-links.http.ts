@@ -1,8 +1,8 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CostServiceLinkForbiddenError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { CostServiceLinksService } from "@maple/backend/services/cost/CostServiceLinksService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { CostServiceLinksService } from "@maple/backend-cost/CostServiceLinksService"
 import { Effect } from "effect"
 
 export const HttpCostServiceLinksLive = HttpApiBuilder.group(

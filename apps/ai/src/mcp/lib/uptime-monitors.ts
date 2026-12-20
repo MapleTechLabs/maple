@@ -13,7 +13,7 @@ import {
 	type UptimeRecentCheck,
 } from "@maple/domain/uptime"
 import { redactUrlSecrets } from "@maple/domain/url-redaction"
-import type { UptimeMonitorRecord } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import type { UptimeMonitorRecord } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError } from "../tools/types"
 
 export const DEFAULT_GRACE_SECONDS = 300

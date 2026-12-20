@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http"
 import { DateTime, Effect, Option, Array as Arr } from "effect"
 import { parseUtc } from "@maple/query-engine"
-import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
+import { SessionReplayReadService } from "@maple/backend-observability/session-replays/SessionReplayReadService"
 import { decodeTraceId } from "../warehouse-ids"
 
 /** An optional, already validated window bound as a `DateTime.Utc`. */

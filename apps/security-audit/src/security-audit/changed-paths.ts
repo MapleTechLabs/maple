@@ -4,12 +4,12 @@
  * fits, so a large change is still read in full rather than counted as everything changed.
  */
 import type { OrgId } from "@maple/domain/http"
-import type { SandboxError } from "@maple/backend/services/sandbox/contract"
+import type { SandboxError } from "@maple/backend-security/sandbox/contract"
 import type {
 	RepoSandboxServiceApi,
 	RepositoryTarget,
 	SandboxCommandResult,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import { EVERYTHING_CHANGED } from "@maple/security-audit"
 import { Number as Num, Effect, Ref, Schema, Array as Arr, String as Str } from "effect"
 

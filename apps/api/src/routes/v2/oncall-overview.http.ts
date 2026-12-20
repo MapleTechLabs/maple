@@ -6,7 +6,7 @@ import { Number as Num, Array as Arr, DateTime, Effect, String as Str } from "ef
 import {
 	OnCallSchedulesService,
 	type OnCallOverviewSchedule,
-} from "@maple/backend/services/alerts/OnCallSchedulesService"
+} from "@maple/backend-alerting/OnCallSchedulesService"
 
 type OnCallShift = OnCallOverviewSchedule["shifts"][number]
 

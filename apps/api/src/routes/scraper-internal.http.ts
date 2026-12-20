@@ -10,18 +10,18 @@ import {
 } from "@maple/domain/http"
 import type { SourceId } from "@maple/primitives"
 import { ScraperInternalToken } from "@maple/infra/secrets"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
-import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { isValidInternalBearer } from "@maple/backend-core/auth/internal-auth"
+import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
+import { publicSourceId } from "@maple/backend-core/org/integration-sources"
 import {
 	PlanetScaleDiscoveryService,
 	type PlanetScaleSubTarget,
-} from "@maple/backend/services/integrations/PlanetScaleDiscoveryService"
+} from "@maple/backend-integrations/PlanetScaleDiscoveryService"
 import {
 	type EnabledScrapeTarget,
 	ScrapeTargetRuntimeService,
-} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
+} from "@maple/backend-integrations/ScrapeTargetRuntimeService"
 
 const decodeTargetIdSync = Schema.decodeUnknownSync(ScrapeTargetId)
 const decodeScrapeIntervalSecondsSync = Schema.decodeUnknownSync(ScrapeIntervalSeconds)

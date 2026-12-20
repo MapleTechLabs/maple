@@ -7,8 +7,8 @@ import {
 	MapleInternalApi,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { GcpCostSourceService } from "@maple/backend/services/cost/GcpCostSourceService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { GcpCostSourceService } from "@maple/backend-cost/GcpCostSourceService"
 import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpGcpCostLive = HttpApiBuilder.group(MapleInternalApi, "gcpCost", (handlers) =>

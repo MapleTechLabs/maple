@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi, type TenantContext } from "@maple/domain/http"
 import { Effect } from "effect"
-import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 
 /**
  * Dashboard-only AI agent session reads.

@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http"
 import { ListAgentSessionsOutput } from "@maple/domain/mcp-outputs"
 import { formatCost } from "@maple/agent-sessions"
-import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 import { type McpToolRegistrar, McpUnavailableError } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"

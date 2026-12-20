@@ -66,7 +66,7 @@ import {
 	orgIdFromChatSessionId,
 } from "@maple/domain/chat-session"
 import { type ChatAbortReason, type ChatSessionRpc, isChatAbortReason } from "@maple/domain/chat-session-stub"
-import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend/platform/chat-sessions"
+import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend-platform/chat-sessions"
 import type { ChatTranscript } from "@maple/domain/chat-transcript"
 import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
 import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"

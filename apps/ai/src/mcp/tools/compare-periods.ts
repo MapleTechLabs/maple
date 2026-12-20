@@ -8,7 +8,7 @@ import {
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { MIN_RETENTION_DAYS } from "@maple/domain/retention"
-import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import { RetentionService } from "@maple/backend-core/retention/RetentionService"
 import { CurrentMcpTenant } from "../tenant"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { resolveComparisonWindows, type Period } from "../lib/deploys"

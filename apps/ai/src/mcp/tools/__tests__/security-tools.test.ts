@@ -9,8 +9,8 @@ import {
 } from "@maple/domain/mcp-outputs"
 import { OrgId, RoleName } from "@maple/primitives"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { SecurityAuditRunReader } from "@maple/backend/services/security-audit/SecurityAuditRunReader"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { SecurityAuditRunReader } from "@maple/backend-security/security-audit/SecurityAuditRunReader"
 import type { McpToolResult } from "../types"
 import { type FixtureRule, installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
@@ -25,7 +25,7 @@ import {
 	securityFixtureRules,
 	seedSecurityWorld,
 } from "../../__evals__/security-world"
-import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+import { SecurityFindingsService } from "@maple/backend-security/security/SecurityFindingsService"
 import type { SecurityFindingsListRequest } from "@maple/domain/http"
 
 const realFetch = globalThis.fetch

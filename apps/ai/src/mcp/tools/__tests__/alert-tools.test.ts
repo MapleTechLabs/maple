@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import {
+	ConfigProvider,
 	DateTime,
 	Context,
 	Effect,
@@ -51,20 +52,20 @@ import {
 	PreviewAlertRuleOutput,
 	UpdateAlertRuleOutput,
 } from "@maple/domain/mcp-outputs"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { Env } from "@maple/backend/platform/Env"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { Env } from "@maple/backend-platform/Env"
 import { LinearOAuthClientSecret } from "@maple/infra/secrets"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertIncidentResolver } from "@maple/backend-alerting/AlertIncidentResolver"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 import { ERROR_NOTIFICATION_POLICY_DEFAULTS } from "@maple/db/tables"
-import { SlosService } from "@maple/backend/services/slos/SlosService"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { SlosService } from "@maple/backend-alerting/slos/SlosService"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 import { buildUpdatedRequest } from "../update-alert-rule"
@@ -436,10 +437,17 @@ const layer = (seen: Seen) =>
 			? []
 			: [
 					Layer.succeed(Env, {
-						LINEAR_OAUTH_CLIENT_ID: seen.env.LINEAR_OAUTH_CLIENT_ID ?? Option.none(),
 						CHAT_CONNECTOR_OUTBOUND_CONFIG:
 							seen.env.CHAT_CONNECTOR_OUTBOUND_CONFIG ?? new Map<string, string>(),
 					} as never),
+					ConfigProvider.layer(
+						ConfigProvider.fromUnknown(
+							Option.match(seen.env.LINEAR_OAUTH_CLIENT_ID ?? Option.none(), {
+								onNone: () => ({}),
+								onSome: (id) => ({ LINEAR_OAUTH_CLIENT_ID: id }),
+							}),
+						),
+					),
 				]),
 		...(seen.linearSecret === undefined
 			? []
