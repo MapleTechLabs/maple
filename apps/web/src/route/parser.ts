@@ -16,9 +16,13 @@ import {
 } from "effect"
 import type { Url } from "./url"
 
-/** A URL that does not match, or a value that does not print. Never leaves the parser. */
+/**
+ * A URL that does not match, or a value that does not print. Never leaves the parser. `pathTemplate`
+ * is set when the whole path matched and only the query failed, so templates can still be read.
+ */
 export class RouteParseError extends Schema.TaggedError<RouteParseError>()("@maple/web/RouteParseError", {
 	message: Schema.String,
+	pathTemplate: Schema.optionalKey(Schema.Array(Schema.String)),
 }) {}
 
 /**
@@ -163,10 +167,12 @@ export const query =
 			parse: (segments, search) =>
 				Effect.flatMap(parser.parse(segments, search), ([pathValue, remaining, template]) =>
 					Effect.mapBoth(decode(Rec.fromEntries(new URLSearchParams(search ?? "").entries())), {
-						onFailure: (error) =>
-							new RouteParseError({
-								message: `Query parameter validation failed: ${error.message}`,
-							}),
+						onFailure: (error) => {
+							const message = `Query parameter validation failed: ${error.message}`
+							return Arr.isReadonlyArrayEmpty(remaining)
+								? new RouteParseError({ message, pathTemplate: template })
+								: new RouteParseError({ message })
+						},
 						onSuccess: (queryValue): ParseResult<B & A> => [
 							{ ...pathValue, ...queryValue },
 							remaining,
@@ -199,12 +205,16 @@ const complete = <A>(result: ParseResult<A>): Effect.Effect<ParseResult<A>, Rout
 
 type InferParsed<P> = P extends Parser<infer A> ? A : never
 
+/** A `oneOf` parser, with the routes it tries in order. */
+export type OneOf<A> = Parser<A> & { readonly parsers: ReadonlyArray<Parser<unknown>> }
+
 /** The first parser that matches the whole path, in order. */
 export function oneOf<Parsers extends ReadonlyArray<Parser<unknown>>>(
 	...parsers: Parsers
-): Parser<InferParsed<Parsers[number]>>
-export function oneOf(...parsers: ReadonlyArray<Parser<unknown>>): Parser<unknown> {
+): OneOf<InferParsed<Parsers[number]>>
+export function oneOf(...parsers: ReadonlyArray<Parser<unknown>>): OneOf<unknown> {
 	return {
+		parsers,
 		parse: (segments, search) =>
 			Arr.isReadonlyArrayNonEmpty(parsers)
 				? Effect.firstSuccessOf(
@@ -259,17 +269,33 @@ export const parseUrlWithFallback =
 			Effect.runSync,
 		)
 
+const hasPathTemplate = (
+	error: RouteParseError,
+): error is RouteParseError & { readonly pathTemplate: ReadonlyArray<string> } =>
+	error.pathTemplate !== undefined
+
 /**
- * `pathname` as a path template (`/services/:id`), or `None` when no route reads it. `search` only
- * lets routes with required query fields match; no query value reaches the template.
+ * `pathname` as its route's path template (`/services/:id`), or `None` when no route reads it. A route
+ * whose path matched but whose required query fields are missing still gives its template, so a URL
+ * this already sanitized (query dropped) reads the same again. No query value reaches the template.
  */
 export const pathTemplateOf =
-	<A>(parser: Parser<A>) =>
-	(pathname: string, search?: string): Option.Option<string> =>
-		pipe(
-			parser.parse(pathToSegments(pathname), search),
-			Effect.flatMap(complete),
-			Effect.map(([, , template]) => `/${Arr.join(template, "/")}`),
-			Effect.option,
-			Effect.runSync,
-		)
+	({ parsers }: OneOf<unknown>) =>
+	(pathname: string, search?: string): Option.Option<string> => {
+		const segments = pathToSegments(pathname)
+		const templateOf = (parser: Parser<unknown>) =>
+			pipe(
+				parser.parse(segments, search),
+				Effect.flatMap(complete),
+				Effect.map(([, , template]) => template),
+				Effect.catchIf(hasPathTemplate, (error) => Effect.succeed(error.pathTemplate)),
+			)
+		return Arr.isReadonlyArrayNonEmpty(parsers)
+			? pipe(
+					Effect.firstSuccessOf(Arr.map(parsers, templateOf)),
+					Effect.map((template) => `/${Arr.join(template, "/")}`),
+					Effect.option,
+					Effect.runSync,
+				)
+			: Option.none()
+	}

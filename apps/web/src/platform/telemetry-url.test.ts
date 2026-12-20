@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { sanitizeSelfTelemetryUrl } from "./telemetry-url"
 
@@ -39,6 +40,19 @@ describe("sanitizeSelfTelemetryUrl", () => {
 		expect(
 			sanitizeSelfTelemetryUrl("https://app.maple.dev/infra/railway/svc-api?environmentId=env-prod"),
 		).toBe("https://app.maple.dev/infra/railway/:id")
+	})
+
+	it("reads a URL it already sanitized the same again, as the session SDK sanitizes twice", () => {
+		const urls = [
+			"https://app.maple.dev/infra/railway/svc-api?environmentId=env-prod",
+			"https://app.maple.dev/services/demo-api?environments=%5B%22production%22%5D",
+			"https://app.maple.dev/settings/billing",
+			"https://app.maple.dev/nope/customer-secret",
+		]
+		Arr.forEach(urls, (url) => {
+			const once = sanitizeSelfTelemetryUrl(url)
+			expect(sanitizeSelfTelemetryUrl(once)).toBe(once)
+		})
 	})
 
 	it("keeps only the first segment of a path no route reads", () => {
