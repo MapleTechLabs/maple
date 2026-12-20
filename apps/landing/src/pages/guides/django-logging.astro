@@ -262,7 +262,7 @@ const duplicateOutput = String.raw`Not Found: /nope/
 
 const mapleEnv = String.raw`export OTEL_SERVICE_NAME="shop"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
 
 // One color per part of the logging tree, shared by the three diagrams.

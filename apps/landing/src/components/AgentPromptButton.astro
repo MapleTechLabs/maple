@@ -22,7 +22,7 @@ const COPY_PATHS = ["M19 21L9 21", "M5 15H5.0001", "M21 11L21 19", "M7 11L7 19",
 const LABELS = [
 	{ state: "idle", text: m.cta_agent() },
 	{ state: "copied", text: m.cta_agent_copied() },
-	{ state: "error", text: "Press ⌘C" },
+	{ state: "error", text: m.cta_agent_error() },
 ];
 
 const CHECK_PATHS = ["M9.99999 18H10.01", "M12 16H12.01", "M7.99999 16H8.00999", "M14 14H14.01", "M5.99999 14H6.00999", "M3.99999 12H4.00999", "M22 6H22.01", "M16 12H16.01", "M18 10H18.01", "M20 8H20.01"];
@@ -77,6 +77,7 @@ const CHECK_PATHS = ["M9.99999 18H10.01", "M12 16H12.01", "M7.99999 16H8.00999",
 		labelSelector: ".agent-prompt__status",
 		idleLabel: "",
 		copiedLabel: m.cta_agent_copied(),
+		errorLabel: m.cta_agent_error(),
 		track: { event: "agent_prompt_copied", key: "prompt" },
 	});
 </script>
@@ -232,4 +233,8 @@ const CHECK_PATHS = ["M9.99999 18H10.01", "M12 16H12.01", "M7.99999 16H8.00999",
 			animation: none;
 		}
 	}
+    @media (max-width: 460px) {
+        .agent-prompt { max-width: 100%; padding-inline: 12px; font-size: 14px; }
+        .agent-prompt__marks { display: none; }
+    }
 </style>

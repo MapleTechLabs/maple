@@ -21,7 +21,7 @@ const toc = [
 const envHttp = String.raw`export OTEL_SERVICE_NAME="checkout"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`;
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"`;
 
 const perSignal = String.raw`# Generic variable: a base URL. The SDK appends /v1/traces, /v1/metrics, /v1/logs.
 OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src=".github/assets/maple-hero.png" alt="Maple: open-source observability for traces, logs and metrics, built on OpenTelemetry" width="100%" />
+  <img src=".github/assets/maple-hero.png" alt="Maple: OpenTelemetry observability for traces, logs and metrics, built on OpenTelemetry" width="100%" />
 </p>
 
 <p align="center">
-  <strong>Open-source observability for traces, logs &amp; metrics, built on OpenTelemetry and ClickHouse.</strong>
+  <strong>Source-available observability for traces, logs &amp; metrics, built on OpenTelemetry and ClickHouse.</strong>
 </p>
 
 <p align="center">
@@ -13,6 +13,8 @@
   <a href="https://maple.dev/changelog">Changelog</a> ·
   <a href="https://maple.dev/brand">Brand</a>
 </p>
+
+The platform uses [FSL-1.1-ALv2](LICENSE). Each release converts to Apache 2.0 after two years. Check individual SDK packages for their own licenses.
 
 ## Why Maple
 
@@ -31,7 +33,7 @@
   </tr>
   <tr>
     <td width="50%"><img src="apps/landing/public/screenshots/strip-logs.webp" alt="Log explorer" /><br /><sub><b>Logs.</b> Search and facet logs, jump straight to the trace that emitted them.</sub></td>
-    <td width="50%"><img src="apps/landing/public/screenshots/flow-04-agent.webp" alt="Agent investigation over MCP" /><br /><sub><b>Agents.</b> Ask why a service is erroring; the agent reads traces, logs and code to answer.</sub></td>
+    <td width="50%"><img src="apps/landing/public/screenshots/surface-mcp.webp" alt="Maple MCP configuration" /><br /><sub><b>Agents.</b> Connect a coding agent to inspect traces and logs alongside your local checkout.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="apps/landing/public/screenshots/surface-errors.webp" alt="Errors" /><br /><sub><b>Errors.</b> Exceptions grouped into issues you can assign, resolve and alert on.</sub></td>
@@ -41,12 +43,15 @@
 
 ## Quickstart
 
-**Send telemetry to maple.dev.** Create an ingest key in Settings, then configure any OpenTelemetry SDK or collector:
+**Send telemetry to maple.dev.** [Create a Cloud account](https://app.maple.dev/sign-up) and an ingest key in Settings, then configure any OpenTelemetry SDK or collector:
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
+export OTEL_SERVICE_NAME="checkout-test"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev" # EU organizations use https://ingest.eu.maple.dev
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
+
+Restart your app, send a request and find `checkout-test` in [Services](https://app.maple.dev). [Follow the quickstart](https://maple.dev/docs/getting-started/quickstart) or [self-host with Docker](https://maple.dev/docs/self-hosting) for a single team.
 
 **Or try it on your machine.** One binary with OTLP ingest on `:4318`, an embedded ClickHouse and the dashboard:
 
@@ -60,7 +65,7 @@ No Homebrew? `curl -fsSL https://maple.dev/cli/install | sh`. See [docs/local-mo
 **Connect your coding agent** to the MCP server:
 
 ```bash
-claude mcp add --transport http maple https://api.maple.dev/mcp
+claude mcp add --transport http maple https://api.maple.dev/mcp # EU organizations use https://api.eu.maple.dev/mcp
 ```
 
 ## Repository layout

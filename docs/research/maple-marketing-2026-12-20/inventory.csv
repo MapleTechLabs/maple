@@ -1,0 +1,398 @@
+Canonical URL,Language,Section,Title,Other sitemap pages linking here,Direct signup link,Markdown alternate in HTML,Social image,Items to review
+https://maple.dev/about/,en,about,About Maple | Observability built on OpenTelemetry,241,yes,https://maple.dev/about.md,https://maple.dev/og-image.png,shared license card | copy consistency
+https://maple.dev/alternatives/dash0/,en,alternatives,Dash0 Alternatives (2026): 8 OpenTelemetry Tools Compared,241,yes,https://maple.dev/alternatives/dash0.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/alternatives/datadog/,en,alternatives,Datadog Alternatives (2026): 8 Tools Without Per-Host Pricing,241,yes,https://maple.dev/alternatives/datadog.md,https://maple.dev/og-image.png,shared license card | MCP transcript | pricing
+https://maple.dev/alternatives/grafana/,en,alternatives,Grafana Alternatives (2026): 7 Tools Instead of the LGTM Stack,241,yes,https://maple.dev/alternatives/grafana.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/alternatives/new-relic/,en,alternatives,New Relic Alternatives (2026): 7 Tools Compared on User Fees,241,yes,https://maple.dev/alternatives/new-relic.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/alternatives/openobserve/,en,alternatives,OpenObserve Alternatives (2026): 6 Tools on PromQL and Query Billing,241,yes,https://maple.dev/alternatives/openobserve.md,https://maple.dev/og-image.png,shared license card | MCP transcript | pricing
+https://maple.dev/alternatives/sentry/,en,alternatives,Sentry Alternatives (2026): 6 Error Tracking Options Compared,241,yes,https://maple.dev/alternatives/sentry.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/alternatives/uptrace/,en,alternatives,Uptrace Alternatives (2026): 6 OpenTelemetry Tools Compared,241,yes,https://maple.dev/alternatives/uptrace.md,https://maple.dev/og-image.png,shared license card | MCP transcript | pricing
+https://maple.dev/best-open-source-observability-tools/,en,best-open-source-observability-tools,Best Open-Source Observability Tools in 2026,241,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/blog/,en,blog,Blog — Maple,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/blog/authors/david-granzin/,en,blog,"David Granzin, Founder, Maple | Maple Blog",4,yes,,https://maple.dev/blog/authors/david-granzin.webp,
+https://maple.dev/blog/fix-your-posthog-bill/,en,blog,How to fix your $8k PostHog bill — Maple Blog,4,yes,,https://maple.dev/blog/fix-your-posthog-bill.png,signup via app root
+https://maple.dev/blog/frontend-performance-maple-effect-ui/,en,blog,How we use Maple and Effect UI to make our frontend fast — Maple Blog,4,yes,,https://maple.dev/blog/frontend-performance-maple-effect-ui.png,signup via app root
+https://maple.dev/blog/react-to-foldkit/,en,blog,"Porting 287,000 lines of React in 3 days. The hard part was proving nothing changed. — Maple Blog",4,yes,,https://maple.dev/blog/react-to-foldkit.png,
+https://maple.dev/brand/,en,brand,Brand | Maple,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/,en,changelog,Changelog | What shipped in Maple,242,yes,https://maple.dev/changelog.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-07-07-effect-sdk-session-replay/,en,changelog,Session replay built into the Effect SDK | Maple changelog,2,yes,https://maple.dev/changelog/2026-07-07-effect-sdk-session-replay.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-07-11-planetscale/,en,changelog,PlanetScale databases in Maple | Maple changelog,3,yes,https://maple.dev/changelog/2026-07-11-planetscale.md,https://maple.dev/changelog/2026-07-planetscale.webp,
+https://maple.dev/changelog/2026-07-21-public-api/,en,changelog,"The v2 API, an Alchemy provider and browser CLI login | Maple changelog",3,yes,https://maple.dev/changelog/2026-07-21-public-api.md,https://maple.dev/changelog/2026-07-api.webp,
+https://maple.dev/changelog/2026-07-28-explore/,en,changelog,"Traces, logs, metrics and replays move under Explore | Maple changelog",3,yes,https://maple.dev/changelog/2026-07-28-explore.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-07-28-maple-in-slack/,en,changelog,Maple in Slack: alerts and a bot you can ask | Maple changelog,3,yes,https://maple.dev/changelog/2026-07-28-maple-in-slack.md,https://maple.dev/changelog/2026-07-slack.webp,
+https://maple.dev/changelog/2026-07-30-spend-limits/,en,changelog,"Spend limits, and a billing page built around spend | Maple changelog",3,yes,https://maple.dev/changelog/2026-07-30-spend-limits.md,https://maple.dev/changelog/2026-07-billing.webp,
+https://maple.dev/changelog/2026-07-31-alerts-rebuilt/,en,changelog,Alerts rebuilt on one evaluation engine | Maple changelog,3,yes,https://maple.dev/changelog/2026-07-31-alerts-rebuilt.md,https://maple.dev/changelog/2026-07-alerts.webp,
+https://maple.dev/changelog/2026-07-31-dashboard-templates/,en,changelog,Dashboard templates sorted by what your data supports | Maple changelog,3,yes,https://maple.dev/changelog/2026-07-31-dashboard-templates.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-07-31-investigations/,en,changelog,"Issues, investigations and escalations in one workflow | Maple changelog",3,yes,https://maple.dev/changelog/2026-07-31-investigations.md,https://maple.dev/changelog/2026-07-investigations.webp,
+https://maple.dev/changelog/2026-07-31-performance-fixes/,en,changelog,"Fewer freezes, faster loads, and errors that recover | Maple changelog",3,yes,https://maple.dev/changelog/2026-07-31-performance-fixes.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-07-31-setup-audit-and-cloudflare/,en,changelog,"Setup audit, Cloudflare over OAuth, and a new Ingestion page | Maple changelog",3,yes,https://maple.dev/changelog/2026-07-31-setup-audit-and-cloudflare.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-13-dashboard-groups/,en,changelog,Collapsible groups and tabs on dashboards | Maple changelog,3,yes,https://maple.dev/changelog/2026-08-13-dashboard-groups.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-17-shared-dashboards/,en,changelog,"Share a dashboard by link, and keep it refreshing | Maple changelog",3,yes,https://maple.dev/changelog/2026-08-17-shared-dashboards.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-18-alert-notification-charts/,en,changelog,Alert notifications now include a chart of the metric | Maple changelog,3,yes,https://maple.dev/changelog/2026-08-18-alert-notification-charts.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-19-errors-triage-hub/,en,changelog,Errors and issues are now one triage list | Maple changelog,3,yes,https://maple.dev/changelog/2026-08-19-errors-triage-hub.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-20-telegram-alerts/,en,changelog,Send alerts to Telegram | Maple changelog,3,yes,https://maple.dev/changelog/2026-08-20-telegram-alerts.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-21-trace-list-grouped/,en,changelog,The trace list shows one row per trace | Maple changelog,3,yes,https://maple.dev/changelog/2026-08-21-trace-list-grouped.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-26-attach-pull-request/,en,changelog,"Pick the fix PR from a list, without leaving Maple | Maple changelog",3,yes,https://maple.dev/changelog/2026-08-26-attach-pull-request.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-08-31-logs-by-trace-id/,en,changelog,Filter logs by trace ID | Maple changelog,3,yes,https://maple.dev/changelog/2026-08-31-logs-by-trace-id.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-05-audit-log/,en,changelog,An audit log for your organization | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-05-audit-log.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-05-releases/,en,changelog,"Releases: what shipped, and whether it made things worse | Maple changelog",3,yes,https://maple.dev/changelog/2026-09-05-releases.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-10-timezone-selector/,en,changelog,Pick a timezone for every chart and timestamp | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-10-timezone-selector.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-13-product-events-dashboards/,en,changelog,"Product events on dashboards, with funnel drop-off and paths | Maple changelog",3,yes,https://maple.dev/changelog/2026-09-13-product-events-dashboards.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-14-agent-sessions/,en,changelog,Agent Sessions is available to every organization | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-14-agent-sessions.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-14-trace-peek/,en,changelog,Peek at a trace without leaving the list | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-14-trace-peek.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-17-embed-chart/,en,changelog,Embed any dashboard chart with an iframe | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-17-embed-chart.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-23-eu-region/,en,changelog,"An EU region, hosted in Frankfurt | Maple changelog",3,yes,https://maple.dev/changelog/2026-09-23-eu-region.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-24-claude-code-sessions/,en,changelog,"Claude Code sessions show tokens, tools and prompts | Maple changelog",3,yes,https://maple.dev/changelog/2026-09-24-claude-code-sessions.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-24-eu-ai-chat/,en,changelog,AI chat is available in the EU region | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-24-eu-ai-chat.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-09-25-replays-page-filter/,en,changelog,Filter replays by any page visited | Maple changelog,3,yes,https://maple.dev/changelog/2026-09-25-replays-page-filter.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-16-effect-sdk-span-options/,en,changelog,Drop noisy spans and expected errors from Maple.layer | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-16-effect-sdk-span-options.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-19-google-cloud/,en,changelog,Connect Google Cloud | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-19-google-cloud.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-23-aws-cloudwatch/,en,changelog,Connect AWS and stream CloudWatch metrics | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-23-aws-cloudwatch.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-24-service-api-tab/,en,changelog,A rebuilt API tab on service pages | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-24-service-api-tab.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-25-onboarding/,en,changelog,"A new onboarding, and one connect flow for every source | Maple changelog",3,yes,https://maple.dev/changelog/2026-10-25-onboarding.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-26-uptime-monitoring/,en,changelog,Uptime monitoring | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-26-uptime-monitoring.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-28-ingest-rules/,en,changelog,Ingest rules: drop and redact data before it is stored | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-28-ingest-rules.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-28-terraform-provider/,en,changelog,A Terraform provider for Maple | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-28-terraform-provider.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-10-30-otlp-grpc/,en,changelog,Send telemetry over OTLP/gRPC | Maple changelog,3,yes,https://maple.dev/changelog/2026-10-30-otlp-grpc.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-01-mcp-servers/,en,changelog,See how agents use your MCP server | Maple changelog,3,yes,https://maple.dev/changelog/2026-11-01-mcp-servers.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-03-error-grouping/,en,changelog,Merge duplicate issues and set error grouping yourself | Maple changelog,3,yes,https://maple.dev/changelog/2026-11-03-error-grouping.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-06-alert-destinations/,en,changelog,"Send alerts to Microsoft Teams, Google Chat, incident.io and Linear | Maple changelog",3,yes,https://maple.dev/changelog/2026-11-06-alert-destinations.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-06-metrics-group-by/,en,changelog,Group metrics by several labels at once | Maple changelog,3,yes,https://maple.dev/changelog/2026-11-06-metrics-group-by.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-06-slos/,en,changelog,SLOs with burn-rate alerts | Maple changelog,3,yes,https://maple.dev/changelog/2026-11-06-slos.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-07-end-users/,en,changelog,A Users page for the people using your product | Maple changelog,3,yes,https://maple.dev/changelog/2026-11-07-end-users.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-07-on-call/,en,changelog,"On-call in Maple: schedules, escalation, acknowledgements and silences | Maple changelog",6,yes,https://maple.dev/changelog/2026-11-07-on-call.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/2026-11-15-pulumi-provider/,en,changelog,A Pulumi provider for Maple | Maple changelog,2,yes,https://maple.dev/changelog/2026-11-15-pulumi-provider.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/page/2/,en,changelog,"Changelog, page 2 | Maple",5,yes,https://maple.dev/changelog.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/page/3/,en,changelog,"Changelog, page 3 | Maple",5,yes,https://maple.dev/changelog.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/page/4/,en,changelog,"Changelog, page 4 | Maple",5,yes,https://maple.dev/changelog.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/page/5/,en,changelog,"Changelog, page 5 | Maple",5,yes,https://maple.dev/changelog.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/changelog/page/6/,en,changelog,"Changelog, page 6 | Maple",5,yes,https://maple.dev/changelog.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/compare/,en,compare,"Maple vs Datadog, Grafana, New Relic, Dash0, SigNoz, Axiom, Better Stack and Honeycomb: observability compared",175,yes,https://maple.dev/compare.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/compare/axiom/,en,compare,"Maple vs Axiom: an event store with APL, or a platform you can self-host",175,yes,https://maple.dev/compare/axiom.md,https://maple.dev/og-image.png,shared license card | pricing
+https://maple.dev/compare/better-stack/,en,compare,"Maple vs Better Stack: Self-Hosting, Pricing and Where Each Wins",175,yes,https://maple.dev/compare/better-stack.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/compare/dash0/,en,compare,"Maple vs Dash0: Pricing, Self-Hosting and Where Each Wins",175,yes,https://maple.dev/compare/dash0.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/compare/datadog/,en,compare,"Maple vs Datadog: an OpenTelemetry-native Datadog alternative, compared",175,yes,https://maple.dev/compare/datadog.md,https://maple.dev/og-image.png,shared license card | MCP transcript | pricing
+https://maple.dev/compare/grafana/,en,compare,"Maple vs Grafana: one platform instead of Loki, Tempo and Mimir",175,yes,https://maple.dev/compare/grafana.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/compare/honeycomb/,en,compare,"Maple vs Honeycomb: a self-hostable Honeycomb alternative, compared",175,yes,https://maple.dev/compare/honeycomb.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/compare/new-relic/,en,compare,Maple vs New Relic: full-stack observability without per-user pricing,175,yes,https://maple.dev/compare/new-relic.md,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/compare/signoz/,en,compare,"Maple vs SigNoz: License, Self-Hosting and Pricing Compared",175,yes,https://maple.dev/compare/signoz.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/contact/,en,contact,"Contact Maple | Support, community, privacy and legal",241,yes,https://maple.dev/contact.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/customers/,en,customers,Customers | Maple,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/customers/superwall/,en,customers,How Superwall gave its engineers and its agents the same view of production | Maple Customers,76,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/docs/,en,docs,Maple Docs · OpenTelemetry Observability Documentation,396,no,https://maple.dev/docs.md,https://maple.dev/og-docs.png,
+https://maple.dev/docs/agent-sessions/overview/,en,docs,AI agent sessions · Maple Docs,105,no,https://maple.dev/docs/agent-sessions/overview.md,https://maple.dev/og/docs/agent-sessions/overview.jpg,
+https://maple.dev/docs/agent-tracing/,en,docs,Trace AI agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing.md,https://maple.dev/og/docs/agent-tracing.jpg,
+https://maple.dev/docs/agent-tracing/agno/,en,docs,Trace Agno agents and teams with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/agno.md,https://maple.dev/og/docs/agent-tracing/agno.jpg,
+https://maple.dev/docs/agent-tracing/claude-agent-sdk/,en,docs,Trace Claude Code & Agent SDK with OTel · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/claude-agent-sdk.md,https://maple.dev/og/docs/agent-tracing/claude-agent-sdk.jpg,
+https://maple.dev/docs/agent-tracing/claude-api/,en,docs,Trace Claude API & SDK with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/claude-api.md,https://maple.dev/og/docs/agent-tracing/claude-api.jpg,
+https://maple.dev/docs/agent-tracing/cloudflare-agents/,en,docs,Trace Cloudflare Agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/cloudflare-agents.md,https://maple.dev/og/docs/agent-tracing/cloudflare-agents.jpg,
+https://maple.dev/docs/agent-tracing/cloudflare-ai-gateway/,en,docs,Trace Cloudflare AI Gateway calls in Maple · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/cloudflare-ai-gateway.md,https://maple.dev/og/docs/agent-tracing/cloudflare-ai-gateway.jpg,
+https://maple.dev/docs/agent-tracing/crewai/,en,docs,Trace CrewAI crews and flows with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/crewai.md,https://maple.dev/og/docs/agent-tracing/crewai.jpg,
+https://maple.dev/docs/agent-tracing/dspy/,en,docs,Trace DSPy agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/dspy.md,https://maple.dev/og/docs/agent-tracing/dspy.jpg,
+https://maple.dev/docs/agent-tracing/eve/,en,docs,Trace eve agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/eve.md,https://maple.dev/og/docs/agent-tracing/eve.jpg,
+https://maple.dev/docs/agent-tracing/genkit/,en,docs,Trace Genkit agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/genkit.md,https://maple.dev/og/docs/agent-tracing/genkit.jpg,
+https://maple.dev/docs/agent-tracing/google-adk/,en,docs,Trace Google ADK agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/google-adk.md,https://maple.dev/og/docs/agent-tracing/google-adk.jpg,
+https://maple.dev/docs/agent-tracing/haystack/,en,docs,Trace Haystack agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/haystack.md,https://maple.dev/og/docs/agent-tracing/haystack.jpg,
+https://maple.dev/docs/agent-tracing/langchain/,en,docs,Trace LangChain & LangGraph with OpenTelemetry · Maple Docs,58,no,https://maple.dev/docs/agent-tracing/langchain.md,https://maple.dev/og/docs/agent-tracing/langchain.jpg,
+https://maple.dev/docs/agent-tracing/litellm/,en,docs,Trace LiteLLM SDK & Proxy with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/litellm.md,https://maple.dev/og/docs/agent-tracing/litellm.jpg,
+https://maple.dev/docs/agent-tracing/llamaindex/,en,docs,Trace LlamaIndex agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/llamaindex.md,https://maple.dev/og/docs/agent-tracing/llamaindex.jpg,
+https://maple.dev/docs/agent-tracing/mastra/,en,docs,Trace Mastra agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/mastra.md,https://maple.dev/og/docs/agent-tracing/mastra.jpg,
+https://maple.dev/docs/agent-tracing/microsoft-agent-framework/,en,docs,Trace Microsoft Agent Framework with OTel · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/microsoft-agent-framework.md,https://maple.dev/og/docs/agent-tracing/microsoft-agent-framework.jpg,
+https://maple.dev/docs/agent-tracing/openai-agents/,en,docs,Trace OpenAI Agents SDK runs with OpenTelemetry · Maple Docs,58,no,https://maple.dev/docs/agent-tracing/openai-agents.md,https://maple.dev/og/docs/agent-tracing/openai-agents.jpg,
+https://maple.dev/docs/agent-tracing/openrouter/,en,docs,Trace OpenRouter calls in Maple with Broadcast · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/openrouter.md,https://maple.dev/og/docs/agent-tracing/openrouter.jpg,
+https://maple.dev/docs/agent-tracing/opentelemetry/,en,docs,Trace custom AI agents with OpenTelemetry · Maple Docs,61,no,https://maple.dev/docs/agent-tracing/opentelemetry.md,https://maple.dev/og/docs/agent-tracing/opentelemetry.jpg,
+https://maple.dev/docs/agent-tracing/provider-sdks/,en,docs,"Trace OpenAI, Anthropic & Gemini with OTel · Maple Docs",60,no,https://maple.dev/docs/agent-tracing/provider-sdks.md,https://maple.dev/og/docs/agent-tracing/provider-sdks.jpg,
+https://maple.dev/docs/agent-tracing/pydantic-ai/,en,docs,Trace Pydantic AI agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/pydantic-ai.md,https://maple.dev/og/docs/agent-tracing/pydantic-ai.jpg,
+https://maple.dev/docs/agent-tracing/smolagents/,en,docs,Trace smolagents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/smolagents.md,https://maple.dev/og/docs/agent-tracing/smolagents.jpg,
+https://maple.dev/docs/agent-tracing/spring-ai/,en,docs,Trace Spring AI agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/spring-ai.md,https://maple.dev/og/docs/agent-tracing/spring-ai.jpg,
+https://maple.dev/docs/agent-tracing/strands/,en,docs,Trace Strands Agents with OpenTelemetry · Maple Docs,60,no,https://maple.dev/docs/agent-tracing/strands.md,https://maple.dev/og/docs/agent-tracing/strands.jpg,
+https://maple.dev/docs/agent-tracing/vercel-ai-sdk/,en,docs,Trace Vercel AI SDK agents with OpenTelemetry · Maple Docs,58,no,https://maple.dev/docs/agent-tracing/vercel-ai-sdk.md,https://maple.dev/og/docs/agent-tracing/vercel-ai-sdk.jpg,
+https://maple.dev/docs/alerting/alert-rules/,en,docs,"Alert rules: thresholds, SQL, and replays · Maple Docs",99,no,https://maple.dev/docs/alerting/alert-rules.md,https://maple.dev/og/docs/alerting/alert-rules.jpg,
+https://maple.dev/docs/alerting/anomalies/,en,docs,Anomaly detection · Maple Docs,75,no,https://maple.dev/docs/alerting/anomalies.md,https://maple.dev/og/docs/alerting/anomalies.jpg,
+https://maple.dev/docs/alerting/apdex-alerts/,en,docs,Apdex latency alerts · Maple Docs,73,no,https://maple.dev/docs/alerting/apdex-alerts.md,https://maple.dev/og/docs/alerting/apdex-alerts.jpg,
+https://maple.dev/docs/alerting/audit-log-detections/,en,docs,Audit log detections and security alerts · Maple Docs,72,no,https://maple.dev/docs/alerting/audit-log-detections.md,https://maple.dev/og/docs/alerting/audit-log-detections.jpg,
+https://maple.dev/docs/alerting/escalation-chains/,en,docs,Escalation chains for on-call paging · Maple Docs,72,no,https://maple.dev/docs/alerting/escalation-chains.md,https://maple.dev/og/docs/alerting/escalation-chains.jpg,
+https://maple.dev/docs/alerting/heartbeat-monitors/,en,docs,Heartbeat monitors for cron jobs · Maple Docs,75,no,https://maple.dev/docs/alerting/heartbeat-monitors.md,https://maple.dev/og/docs/alerting/heartbeat-monitors.jpg,
+https://maple.dev/docs/alerting/incidents/,en,docs,Alert incidents and lifecycle · Maple Docs,74,no,https://maple.dev/docs/alerting/incidents.md,https://maple.dev/og/docs/alerting/incidents.jpg,
+https://maple.dev/docs/alerting/mobile-app/,en,docs,Maple Companion iOS on-call app · Maple Docs,72,no,https://maple.dev/docs/alerting/mobile-app.md,https://maple.dev/og/docs/alerting/mobile-app.jpg,copy consistency
+https://maple.dev/docs/alerting/notification-destinations/,en,docs,Alert notification destinations · Maple Docs,83,no,https://maple.dev/docs/alerting/notification-destinations.md,https://maple.dev/og/docs/alerting/notification-destinations.jpg,
+https://maple.dev/docs/alerting/on-call-schedules/,en,docs,On-call schedules and rotations · Maple Docs,72,no,https://maple.dev/docs/alerting/on-call-schedules.md,https://maple.dev/og/docs/alerting/on-call-schedules.jpg,
+https://maple.dev/docs/alerting/rule-evaluation/,en,docs,How alert rules are evaluated · Maple Docs,74,no,https://maple.dev/docs/alerting/rule-evaluation.md,https://maple.dev/og/docs/alerting/rule-evaluation.jpg,
+https://maple.dev/docs/alerting/slos/,en,docs,Service level objectives (SLOs) · Maple Docs,72,no,https://maple.dev/docs/alerting/slos.md,https://maple.dev/og/docs/alerting/slos.jpg,
+https://maple.dev/docs/alerting/status-pages/,en,docs,Hosted status pages · Maple Docs,76,no,https://maple.dev/docs/alerting/status-pages.md,https://maple.dev/og/docs/alerting/status-pages.jpg,
+https://maple.dev/docs/alerting/uptime-checks/,en,docs,"Hosted uptime checks (HTTP, TCP, DNS) · Maple Docs",76,no,https://maple.dev/docs/alerting/uptime-checks.md,https://maple.dev/og/docs/alerting/uptime-checks.jpg,
+https://maple.dev/docs/alerting/uptime-monitoring/,en,docs,Uptime monitoring options in Maple · Maple Docs,76,no,https://maple.dev/docs/alerting/uptime-monitoring.md,https://maple.dev/og/docs/alerting/uptime-monitoring.jpg,
+https://maple.dev/docs/code-review/overview/,en,docs,GitHub pull request AI code review · Maple Docs,75,no,https://maple.dev/docs/code-review/overview.md,https://maple.dev/og/docs/code-review/overview.jpg,
+https://maple.dev/docs/concepts/missing-root-spans/,en,docs,Traces without a root span · Maple Docs,74,no,https://maple.dev/docs/concepts/missing-root-spans.md,https://maple.dev/og/docs/concepts/missing-root-spans.jpg,
+https://maple.dev/docs/concepts/otel-conventions/,en,docs,OpenTelemetry conventions · Maple Docs,99,no,https://maple.dev/docs/concepts/otel-conventions.md,https://maple.dev/og/docs/concepts/otel-conventions.jpg,
+https://maple.dev/docs/concepts/sampling-throughput/,en,docs,Sampling and throughput estimation · Maple Docs,90,no,https://maple.dev/docs/concepts/sampling-throughput.md,https://maple.dev/og/docs/concepts/sampling-throughput.jpg,
+https://maple.dev/docs/cost/overview/,en,docs,Cloud and AI cost tracking & budgets · Maple Docs,75,no,https://maple.dev/docs/cost/overview.md,https://maple.dev/og/docs/cost/overview.jpg,
+https://maple.dev/docs/dashboards/build-dashboards/,en,docs,Build dashboards with SQL and PromQL · Maple Docs,79,no,https://maple.dev/docs/dashboards/build-dashboards.md,https://maple.dev/og/docs/dashboards/build-dashboards.jpg,
+https://maple.dev/docs/dashboards/embed-charts/,en,docs,Embed dashboard charts in your own product · Maple Docs,74,no,https://maple.dev/docs/dashboards/embed-charts.md,https://maple.dev/og/docs/dashboards/embed-charts.jpg,
+https://maple.dev/docs/errors/grouping/,en,docs,Error fingerprinting and grouping rules · Maple Docs,72,no,https://maple.dev/docs/errors/grouping.md,https://maple.dev/og/docs/errors/grouping.jpg,
+https://maple.dev/docs/errors/overview/,en,docs,"Error tracking, issues, and fix verification · Maple Docs",112,no,https://maple.dev/docs/errors/overview.md,https://maple.dev/og/docs/errors/overview.jpg,
+https://maple.dev/docs/errors/source-maps/,en,docs,Upload JavaScript source maps for errors · Maple Docs,86,no,https://maple.dev/docs/errors/source-maps.md,https://maple.dev/og/docs/errors/source-maps.jpg,
+https://maple.dev/docs/explore/logs/,en,docs,Search and correlate OpenTelemetry logs · Maple Docs,83,no,https://maple.dev/docs/explore/logs.md,https://maple.dev/og/docs/explore/logs.jpg,
+https://maple.dev/docs/explore/metrics/,en,docs,Explore and chart OpenTelemetry metrics · Maple Docs,81,no,https://maple.dev/docs/explore/metrics.md,https://maple.dev/og/docs/explore/metrics.jpg,
+https://maple.dev/docs/explore/profiles/,en,docs,Continuous profiling and flame graphs · Maple Docs,75,no,https://maple.dev/docs/explore/profiles.md,https://maple.dev/og/docs/explore/profiles.jpg,
+https://maple.dev/docs/explore/service-map/,en,docs,Service map and dependency graph · Maple Docs,84,no,https://maple.dev/docs/explore/service-map.md,https://maple.dev/og/docs/explore/service-map.jpg,
+https://maple.dev/docs/explore/services/,en,docs,"Monitor service health, latency & deploys · Maple Docs",75,no,https://maple.dev/docs/explore/services.md,https://maple.dev/og/docs/explore/services.jpg,
+https://maple.dev/docs/explore/traces/,en,docs,Search and inspect OpenTelemetry traces · Maple Docs,99,no,https://maple.dev/docs/explore/traces.md,https://maple.dev/og/docs/explore/traces.jpg,
+https://maple.dev/docs/explore/users/,en,docs,"User tracking, profiles, and retention · Maple Docs",72,no,https://maple.dev/docs/explore/users.md,https://maple.dev/og/docs/explore/users.jpg,
+https://maple.dev/docs/frontend/,en,docs,Frontend tracing and browser RUM · Maple Docs,63,no,https://maple.dev/docs/frontend.md,https://maple.dev/og/docs/frontend.jpg,
+https://maple.dev/docs/frontend/angular/,en,docs,Frontend tracing for Angular · Maple Docs,61,no,https://maple.dev/docs/frontend/angular.md,https://maple.dev/og/docs/frontend/angular.jpg,
+https://maple.dev/docs/frontend/astro/,en,docs,Frontend tracing for Astro · Maple Docs,61,no,https://maple.dev/docs/frontend/astro.md,https://maple.dev/og/docs/frontend/astro.jpg,
+https://maple.dev/docs/frontend/nextjs/,en,docs,Frontend tracing for Next.js · Maple Docs,62,no,https://maple.dev/docs/frontend/nextjs.md,https://maple.dev/og/docs/frontend/nextjs.jpg,
+https://maple.dev/docs/frontend/other/,en,docs,Frontend tracing for other frameworks · Maple Docs,61,no,https://maple.dev/docs/frontend/other.md,https://maple.dev/og/docs/frontend/other.jpg,
+https://maple.dev/docs/frontend/react-router/,en,docs,Frontend tracing for React Router · Maple Docs,59,no,https://maple.dev/docs/frontend/react-router.md,https://maple.dev/og/docs/frontend/react-router.jpg,
+https://maple.dev/docs/frontend/sveltekit/,en,docs,Frontend tracing for SvelteKit · Maple Docs,61,no,https://maple.dev/docs/frontend/sveltekit.md,https://maple.dev/og/docs/frontend/sveltekit.jpg,
+https://maple.dev/docs/frontend/tanstack/,en,docs,TanStack Router & Start frontend tracing · Maple Docs,61,no,https://maple.dev/docs/frontend/tanstack.md,https://maple.dev/og/docs/frontend/tanstack.jpg,
+https://maple.dev/docs/frontend/vue/,en,docs,"Frontend tracing for Vue, Vue Router and Nuxt · Maple Docs",61,no,https://maple.dev/docs/frontend/vue.md,https://maple.dev/og/docs/frontend/vue.jpg,
+https://maple.dev/docs/getting-started/ai-agents/,en,docs,Connect AI coding agents to Maple via MCP · Maple Docs,72,no,https://maple.dev/docs/getting-started/ai-agents.md,https://maple.dev/og/docs/getting-started/ai-agents.jpg,
+https://maple.dev/docs/getting-started/introduction/,en,docs,Maple OpenTelemetry observability overview · Maple Docs,155,no,https://maple.dev/docs/getting-started/introduction.md,https://maple.dev/og/docs/getting-started/introduction.jpg,signup via app root
+https://maple.dev/docs/getting-started/quickstart/,en,docs,Quickstart: send your first OpenTelemetry trace · Maple Docs,84,no,https://maple.dev/docs/getting-started/quickstart.md,https://maple.dev/og/docs/getting-started/quickstart.jpg,signup via app root
+https://maple.dev/docs/guides/cloudflare-workers-alchemy/,en,docs,Cloudflare Workers: Alchemy & source maps · Maple Docs,59,no,https://maple.dev/docs/guides/cloudflare-workers-alchemy.md,https://maple.dev/og/docs/guides/cloudflare-workers-alchemy.jpg,
+https://maple.dev/docs/guides/cloudflare-workers-wrangler/,en,docs,Cloudflare Workers: Wrangler & source maps · Maple Docs,59,no,https://maple.dev/docs/guides/cloudflare-workers-wrangler.md,https://maple.dev/og/docs/guides/cloudflare-workers-wrangler.jpg,
+https://maple.dev/docs/guides/instrumentation-airflow/,en,docs,Apache Airflow 3 OpenTelemetry setup · Maple Docs,60,no,https://maple.dev/docs/guides/instrumentation-airflow.md,https://maple.dev/og/docs/guides/instrumentation-airflow.jpg,
+https://maple.dev/docs/guides/instrumentation-aws-lambda/,en,docs,AWS Lambda OpenTelemetry instrumentation · Maple Docs,60,no,https://maple.dev/docs/guides/instrumentation-aws-lambda.md,https://maple.dev/og/docs/guides/instrumentation-aws-lambda.jpg,
+https://maple.dev/docs/guides/instrumentation-cloudflare-workers/,en,docs,Cloudflare Workers native OTLP setup · Maple Docs,60,no,https://maple.dev/docs/guides/instrumentation-cloudflare-workers.md,https://maple.dev/og/docs/guides/instrumentation-cloudflare-workers.jpg,
+https://maple.dev/docs/guides/instrumentation-csharp/,en,docs,C# and .NET OpenTelemetry setup · Maple Docs,63,no,https://maple.dev/docs/guides/instrumentation-csharp.md,https://maple.dev/og/docs/guides/instrumentation-csharp.jpg,
+https://maple.dev/docs/guides/instrumentation-go/,en,docs,Go OpenTelemetry instrumentation · Maple Docs,63,no,https://maple.dev/docs/guides/instrumentation-go.md,https://maple.dev/og/docs/guides/instrumentation-go.jpg,
+https://maple.dev/docs/guides/instrumentation-java/,en,docs,Java & Spring Boot OpenTelemetry setup · Maple Docs,63,no,https://maple.dev/docs/guides/instrumentation-java.md,https://maple.dev/og/docs/guides/instrumentation-java.jpg,
+https://maple.dev/docs/guides/instrumentation-kotlin/,en,docs,Kotlin & Ktor OpenTelemetry setup · Maple Docs,64,no,https://maple.dev/docs/guides/instrumentation-kotlin.md,https://maple.dev/og/docs/guides/instrumentation-kotlin.jpg,
+https://maple.dev/docs/guides/instrumentation-laravel/,en,docs,Laravel OpenTelemetry instrumentation · Maple Docs,62,no,https://maple.dev/docs/guides/instrumentation-laravel.md,https://maple.dev/og/docs/guides/instrumentation-laravel.jpg,
+https://maple.dev/docs/guides/instrumentation-nextjs/,en,docs,Next.js OpenTelemetry instrumentation · Maple Docs,65,no,https://maple.dev/docs/guides/instrumentation-nextjs.md,https://maple.dev/og/docs/guides/instrumentation-nextjs.jpg,
+https://maple.dev/docs/guides/instrumentation-nodejs/,en,docs,Node.js OpenTelemetry instrumentation · Maple Docs,64,no,https://maple.dev/docs/guides/instrumentation-nodejs.md,https://maple.dev/og/docs/guides/instrumentation-nodejs.jpg,
+https://maple.dev/docs/guides/instrumentation-php/,en,docs,PHP OpenTelemetry instrumentation · Maple Docs,60,no,https://maple.dev/docs/guides/instrumentation-php.md,https://maple.dev/og/docs/guides/instrumentation-php.jpg,
+https://maple.dev/docs/guides/instrumentation-python/,en,docs,Python OpenTelemetry instrumentation · Maple Docs,66,no,https://maple.dev/docs/guides/instrumentation-python.md,https://maple.dev/og/docs/guides/instrumentation-python.jpg,
+https://maple.dev/docs/guides/instrumentation-ruby/,en,docs,Ruby OpenTelemetry instrumentation · Maple Docs,63,no,https://maple.dev/docs/guides/instrumentation-ruby.md,https://maple.dev/og/docs/guides/instrumentation-ruby.jpg,
+https://maple.dev/docs/guides/instrumentation-rust/,en,docs,Rust OpenTelemetry instrumentation · Maple Docs,61,no,https://maple.dev/docs/guides/instrumentation-rust.md,https://maple.dev/og/docs/guides/instrumentation-rust.jpg,
+https://maple.dev/docs/iac/alchemy/,en,docs,Maple Alchemy provider (IaC) · Maple Docs,77,no,https://maple.dev/docs/iac/alchemy.md,https://maple.dev/og/docs/iac/alchemy.jpg,
+https://maple.dev/docs/iac/alchemy-resources/,en,docs,Maple Alchemy provider resources · Maple Docs,72,no,https://maple.dev/docs/iac/alchemy-resources.md,https://maple.dev/og/docs/iac/alchemy-resources.jpg,
+https://maple.dev/docs/iac/pulumi/,en,docs,Maple Pulumi provider (TypeScript & Go) · Maple Docs,77,no,https://maple.dev/docs/iac/pulumi.md,https://maple.dev/og/docs/iac/pulumi.jpg,
+https://maple.dev/docs/iac/terraform/,en,docs,Maple Terraform provider (IaC) · Maple Docs,79,no,https://maple.dev/docs/iac/terraform.md,https://maple.dev/og/docs/iac/terraform.jpg,
+https://maple.dev/docs/iac/terraform-resources/,en,docs,Maple Terraform provider resources · Maple Docs,74,no,https://maple.dev/docs/iac/terraform-resources.md,https://maple.dev/og/docs/iac/terraform-resources.jpg,
+https://maple.dev/docs/infrastructure/docker/,en,docs,Docker container monitoring and logs · Maple Docs,76,no,https://maple.dev/docs/infrastructure/docker.md,https://maple.dev/og/docs/infrastructure/docker.jpg,
+https://maple.dev/docs/infrastructure/hosts/,en,docs,Host metrics monitoring (OpenTelemetry) · Maple Docs,79,no,https://maple.dev/docs/infrastructure/hosts.md,https://maple.dev/og/docs/infrastructure/hosts.jpg,
+https://maple.dev/docs/infrastructure/kubernetes/,en,docs,Kubernetes infrastructure monitoring · Maple Docs,79,no,https://maple.dev/docs/infrastructure/kubernetes.md,https://maple.dev/og/docs/infrastructure/kubernetes.jpg,
+https://maple.dev/docs/ingestion/ingest-rules/,en,docs,"Ingest rules: drop, redact, and parse OTLP · Maple Docs",73,no,https://maple.dev/docs/ingestion/ingest-rules.md,https://maple.dev/og/docs/ingestion/ingest-rules.jpg,
+https://maple.dev/docs/ingestion/redaction/,en,docs,Redaction and privacy · Maple Docs,72,no,https://maple.dev/docs/ingestion/redaction.md,https://maple.dev/og/docs/ingestion/redaction.jpg,
+https://maple.dev/docs/instrumentation/,en,docs,Instrument your application with OpenTelemetry · Maple Docs,166,no,https://maple.dev/docs/instrumentation.md,https://maple.dev/og/docs/instrumentation.jpg,
+https://maple.dev/docs/integrations/aws/,en,docs,AWS integration: CloudWatch & audit log · Maple Docs,81,no,https://maple.dev/docs/integrations/aws.md,https://maple.dev/og/docs/integrations/aws.jpg,
+https://maple.dev/docs/integrations/cloudflare/,en,docs,Cloudflare integration: edge & Workers · Maple Docs,81,no,https://maple.dev/docs/integrations/cloudflare.md,https://maple.dev/og/docs/integrations/cloudflare.jpg,
+https://maple.dev/docs/integrations/discord/,en,docs,Discord integration: AI bot & alerts · Maple Docs,75,no,https://maple.dev/docs/integrations/discord.md,https://maple.dev/og/docs/integrations/discord.jpg,
+https://maple.dev/docs/integrations/fleet/,en,docs,Fleet integration: audit log & devices · Maple Docs,75,no,https://maple.dev/docs/integrations/fleet.md,https://maple.dev/og/docs/integrations/fleet.jpg,
+https://maple.dev/docs/integrations/gcp/,en,docs,Google Cloud (GCP) logs & metrics · Maple Docs,79,no,https://maple.dev/docs/integrations/gcp.md,https://maple.dev/og/docs/integrations/gcp.jpg,
+https://maple.dev/docs/integrations/gcp-infrastructure-as-code/,en,docs,Google Cloud setup: Terraform & Alchemy · Maple Docs,72,no,https://maple.dev/docs/integrations/gcp-infrastructure-as-code.md,https://maple.dev/og/docs/integrations/gcp-infrastructure-as-code.jpg,
+https://maple.dev/docs/integrations/gcp-manual-setup/,en,docs,Google Cloud manual setup · Maple Docs,72,no,https://maple.dev/docs/integrations/gcp-manual-setup.md,https://maple.dev/og/docs/integrations/gcp-manual-setup.jpg,
+https://maple.dev/docs/integrations/gcp-opentelemetry/,en,docs,Google Cloud with OpenTelemetry · Maple Docs,72,no,https://maple.dev/docs/integrations/gcp-opentelemetry.md,https://maple.dev/og/docs/integrations/gcp-opentelemetry.jpg,
+https://maple.dev/docs/integrations/github/,en,docs,GitHub integration: Actions & audit log · Maple Docs,98,no,https://maple.dev/docs/integrations/github.md,https://maple.dev/og/docs/integrations/github.jpg,
+https://maple.dev/docs/integrations/planetscale/,en,docs,PlanetScale integration: DB metrics · Maple Docs,82,no,https://maple.dev/docs/integrations/planetscale.md,https://maple.dev/og/docs/integrations/planetscale.jpg,
+https://maple.dev/docs/integrations/prometheus/,en,docs,Prometheus scraping and remote write · Maple Docs,81,no,https://maple.dev/docs/integrations/prometheus.md,https://maple.dev/og/docs/integrations/prometheus.jpg,
+https://maple.dev/docs/integrations/railway/,en,docs,Railway metrics integration · Maple Docs,76,no,https://maple.dev/docs/integrations/railway.md,https://maple.dev/og/docs/integrations/railway.jpg,
+https://maple.dev/docs/integrations/slack/,en,docs,Slack integration: AI bot & alerts · Maple Docs,78,no,https://maple.dev/docs/integrations/slack.md,https://maple.dev/og/docs/integrations/slack.jpg,
+https://maple.dev/docs/integrations/supabase/,en,docs,Supabase integration: Postgres & logs · Maple Docs,75,no,https://maple.dev/docs/integrations/supabase.md,https://maple.dev/og/docs/integrations/supabase.jpg,
+https://maple.dev/docs/integrations/vercel/,en,docs,"Vercel integration: logs, traces & AI · Maple Docs",80,no,https://maple.dev/docs/integrations/vercel.md,https://maple.dev/og/docs/integrations/vercel.jpg,
+https://maple.dev/docs/integrations/warpstream/,en,docs,WarpStream integration: Kafka metrics · Maple Docs,76,no,https://maple.dev/docs/integrations/warpstream.md,https://maple.dev/og/docs/integrations/warpstream.jpg,
+https://maple.dev/docs/investigations/overview/,en,docs,AI investigations and root-cause analysis · Maple Docs,72,no,https://maple.dev/docs/investigations/overview.md,https://maple.dev/og/docs/investigations/overview.jpg,
+https://maple.dev/docs/local-mode/,en,docs,Maple Local: single-binary observability · Maple Docs,159,no,https://maple.dev/docs/local-mode.md,https://maple.dev/og/docs/local-mode.jpg,
+https://maple.dev/docs/local-mode/checkpoints-and-archives/,en,docs,Local checkpoints and Parquet archives · Maple Docs,4,no,https://maple.dev/docs/local-mode/checkpoints-and-archives.md,https://maple.dev/og/docs/local-mode/checkpoints-and-archives.jpg,
+https://maple.dev/docs/mcp-servers/overview/,en,docs,Monitor MCP servers with OpenTelemetry · Maple Docs,74,no,https://maple.dev/docs/mcp-servers/overview.md,https://maple.dev/og/docs/mcp-servers/overview.jpg,
+https://maple.dev/docs/product-events/api/,en,docs,Product events API · Maple Docs,81,no,https://maple.dev/docs/product-events/api.md,https://maple.dev/og/docs/product-events/api.jpg,
+https://maple.dev/docs/product-events/from-traces/,en,docs,Product events from traces · Maple Docs,76,no,https://maple.dev/docs/product-events/from-traces.md,https://maple.dev/og/docs/product-events/from-traces.jpg,
+https://maple.dev/docs/product-events/funnels/,en,docs,Conversion funnels and drop-off analysis · Maple Docs,75,no,https://maple.dev/docs/product-events/funnels.md,https://maple.dev/og/docs/product-events/funnels.jpg,
+https://maple.dev/docs/product-events/overview/,en,docs,Product events · Maple Docs,83,no,https://maple.dev/docs/product-events/overview.md,https://maple.dev/og/docs/product-events/overview.jpg,
+https://maple.dev/docs/product-events/web-analytics/,en,docs,Web analytics · Maple Docs,78,no,https://maple.dev/docs/product-events/web-analytics.md,https://maple.dev/og/docs/product-events/web-analytics.jpg,
+https://maple.dev/docs/reference/api/,en,docs,Maple REST API · Maple Docs,37,no,https://maple.dev/docs/reference/api.md,https://maple.dev/og/docs/reference/api.jpg,
+https://maple.dev/docs/reference/authentication/,en,docs,Authentication and API keys · Maple Docs,154,no,https://maple.dev/docs/reference/authentication.md,https://maple.dev/og/docs/reference/authentication.jpg,
+https://maple.dev/docs/reference/billing/,en,docs,"Billing, plans, and usage allowances · Maple Docs",16,no,https://maple.dev/docs/reference/billing.md,https://maple.dev/og/docs/reference/billing.jpg,pricing
+https://maple.dev/docs/reference/cli/,en,docs,Maple CLI reference · Maple Docs,26,no,https://maple.dev/docs/reference/cli.md,https://maple.dev/og/docs/reference/cli.jpg,
+https://maple.dev/docs/reference/collector-recipes/,en,docs,"Collector recipes for Zipkin, Jaeger, Loki, StatsD, syslog, Fluent and Datadog · Maple Docs",14,no,https://maple.dev/docs/reference/collector-recipes.md,https://maple.dev/og/docs/reference/collector-recipes.jpg,
+https://maple.dev/docs/reference/ingest/,en,docs,OTLP Ingest API · Maple Docs,46,no,https://maple.dev/docs/reference/ingest.md,https://maple.dev/og/docs/reference/ingest.jpg,
+https://maple.dev/docs/reference/limits/,en,docs,Service limits and quotas · Maple Docs,19,no,https://maple.dev/docs/reference/limits.md,https://maple.dev/og/docs/reference/limits.jpg,
+https://maple.dev/docs/reference/mcp/,en,docs,Maple MCP server · Maple Docs,49,no,https://maple.dev/docs/reference/mcp.md,https://maple.dev/og/docs/reference/mcp.jpg,
+https://maple.dev/docs/reference/prometheus/,en,docs,Prometheus API and Grafana · Maple Docs,17,no,https://maple.dev/docs/reference/prometheus.md,https://maple.dev/og/docs/reference/prometheus.jpg,
+https://maple.dev/docs/reference/regions/,en,docs,Data regions and residency (US and EU) · Maple Docs,29,no,https://maple.dev/docs/reference/regions.md,https://maple.dev/og/docs/reference/regions.jpg,
+https://maple.dev/docs/reference/retention/,en,docs,Data retention · Maple Docs,23,no,https://maple.dev/docs/reference/retention.md,https://maple.dev/og/docs/reference/retention.jpg,
+https://maple.dev/docs/reference/roles/,en,docs,Roles and permissions · Maple Docs,22,no,https://maple.dev/docs/reference/roles.md,https://maple.dev/og/docs/reference/roles.jpg,
+https://maple.dev/docs/reference/single-sign-on/,en,docs,Single sign-on and SCIM provisioning · Maple Docs,15,no,https://maple.dev/docs/reference/single-sign-on.md,https://maple.dev/og/docs/reference/single-sign-on.jpg,
+https://maple.dev/docs/reference/sql/,en,docs,ClickHouse SQL reference · Maple Docs,20,no,https://maple.dev/docs/reference/sql.md,https://maple.dev/og/docs/reference/sql.jpg,
+https://maple.dev/docs/reference/webhooks/,en,docs,Alert webhooks · Maple Docs,21,no,https://maple.dev/docs/reference/webhooks.md,https://maple.dev/og/docs/reference/webhooks.jpg,
+https://maple.dev/docs/sdks/effect/,en,docs,Maple Effect SDK for OpenTelemetry · Maple Docs,65,no,https://maple.dev/docs/sdks/effect.md,https://maple.dev/og/docs/sdks/effect.jpg,
+https://maple.dev/docs/sdks/effect-client/,en,docs,Effect SDK in the browser · Maple Docs,62,no,https://maple.dev/docs/sdks/effect-client.md,https://maple.dev/og/docs/sdks/effect-client.jpg,
+https://maple.dev/docs/sdks/effect-cloudflare/,en,docs,Effect SDK on Cloudflare Workers · Maple Docs,59,no,https://maple.dev/docs/sdks/effect-cloudflare.md,https://maple.dev/og/docs/sdks/effect-cloudflare.jpg,
+https://maple.dev/docs/sdks/effect-foldkit/,en,docs,Effect SDK for Foldkit · Maple Docs,57,no,https://maple.dev/docs/sdks/effect-foldkit.md,https://maple.dev/og/docs/sdks/effect-foldkit.jpg,
+https://maple.dev/docs/sdks/effect-server/,en,docs,Effect SDK on servers · Maple Docs,61,no,https://maple.dev/docs/sdks/effect-server.md,https://maple.dev/og/docs/sdks/effect-server.jpg,
+https://maple.dev/docs/sdks/effect-ui/,en,docs,Effect SDK for Effect UI · Maple Docs,58,no,https://maple.dev/docs/sdks/effect-ui.md,https://maple.dev/og/docs/sdks/effect-ui.jpg,
+https://maple.dev/docs/self-hosting/,en,docs,Self-hosting Maple with Docker · Maple Docs,156,no,https://maple.dev/docs/self-hosting.md,https://maple.dev/og/docs/self-hosting.jpg,
+https://maple.dev/docs/self-hosting/connect/,en,docs,Connect apps & CLI to self-hosted Maple · Maple Docs,6,no,https://maple.dev/docs/self-hosting/connect.md,https://maple.dev/og/docs/self-hosting/connect.jpg,
+https://maple.dev/docs/self-hosting/deploy/,en,docs,Deploy self-hosted Maple (Docker & TLS) · Maple Docs,6,no,https://maple.dev/docs/self-hosting/deploy.md,https://maple.dev/og/docs/self-hosting/deploy.jpg,
+https://maple.dev/docs/self-hosting/operations/,en,docs,Operate self-hosted Maple: backups · Maple Docs,6,no,https://maple.dev/docs/self-hosting/operations.md,https://maple.dev/og/docs/self-hosting/operations.jpg,
+https://maple.dev/docs/self-hosting/platforms/nixos/,en,docs,Self-host Maple on NixOS · Maple Docs,6,no,https://maple.dev/docs/self-hosting/platforms/nixos.md,https://maple.dev/og/docs/self-hosting/platforms/nixos.jpg,
+https://maple.dev/docs/self-hosting/platforms/railway/,en,docs,Self-host Maple on Railway · Maple Docs,7,no,https://maple.dev/docs/self-hosting/platforms/railway.md,https://maple.dev/og/docs/self-hosting/platforms/railway.jpg,
+https://maple.dev/docs/self-hosting/platforms/render/,en,docs,Self-host Maple on Render · Maple Docs,6,no,https://maple.dev/docs/self-hosting/platforms/render.md,https://maple.dev/og/docs/self-hosting/platforms/render.jpg,
+https://maple.dev/docs/session-replay/browser-sdk/,en,docs,"Browser SDK: RUM, tracing & replay · Maple Docs",97,no,https://maple.dev/docs/session-replay/browser-sdk.md,https://maple.dev/og/docs/session-replay/browser-sdk.jpg,
+https://maple.dev/docs/session-replay/privacy-and-consent/,en,docs,"Browser SDK privacy, consent & masking · Maple Docs",73,no,https://maple.dev/docs/session-replay/privacy-and-consent.md,https://maple.dev/og/docs/session-replay/privacy-and-consent.jpg,
+https://maple.dev/docs/session-replay/replays/,en,docs,Session replays and user timelines · Maple Docs,82,no,https://maple.dev/docs/session-replay/replays.md,https://maple.dev/og/docs/session-replay/replays.jpg,
+https://maple.dev/eu/,en,eu,EU hosting | Maple observability in Frankfurt,243,yes,https://maple.dev/eu.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/features/,en,features,"Features: tracing, logs, metrics, errors, replays and more | Maple",175,yes,https://maple.dev/features.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/features/agent-sessions/,en,features,AI Agent Sessions and GenAI Observability | Maple,175,yes,https://maple.dev/features/agent-sessions.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/ai-mcp-integration/,en,features,"MCP Server for Traces, Logs and Metrics | Maple",177,yes,https://maple.dev/features/ai-mcp-integration.md,https://maple.dev/og-image.png,shared license card | MCP transcript | plan promise
+https://maple.dev/features/alerts/,en,features,"Alerting on Traces, Logs and Metrics | Maple",177,yes,https://maple.dev/features/alerts.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/anomalies/,en,features,"Anomaly Detection for Services, No Rules to Write | Maple",175,yes,https://maple.dev/features/anomalies.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/browser-sessions/,en,features,Browser Session Replay Linked to Backend Traces | Maple,177,yes,https://maple.dev/features/browser-sessions.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/cost-explorer/,en,features,"Cloud and AI Cost Monitoring for AWS, Vercel, OpenAI | Maple",175,yes,https://maple.dev/features/cost-explorer.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/distributed-tracing/,en,features,Distributed Tracing for OpenTelemetry Apps | Maple,175,yes,https://maple.dev/features/distributed-tracing.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/error-tracking/,en,features,Error and Exception Tracking for OpenTelemetry | Maple,175,yes,https://maple.dev/features/error-tracking.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/github/,en,features,GitHub Code Review and CI Observability | Maple,175,yes,https://maple.dev/features/github.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/kubernetes-monitoring/,en,features,Kubernetes Monitoring with OpenTelemetry | Maple,177,yes,https://maple.dev/features/kubernetes-monitoring.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/log-management/,en,features,Log Management with Trace Correlation | Maple,175,yes,https://maple.dev/features/log-management.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/metrics-dashboards/,en,features,Metrics and Dashboards on OpenTelemetry Data | Maple,175,yes,https://maple.dev/features/metrics-dashboards.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/product-events/,en,features,Product Analytics and Funnels | Maple,175,yes,https://maple.dev/features/product-events.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/service-catalog/,en,features,Service Catalog and Service Map from Traces | Maple,175,yes,https://maple.dev/features/service-catalog.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/status-pages/,en,features,Status Pages Driven by Uptime Monitors | Maple,175,yes,https://maple.dev/features/status-pages.md,https://maple.dev/og-image.png,shared license card | plan promise
+https://maple.dev/features/uptime-monitoring/,en,features,"Uptime Monitoring for Sites, APIs and Cron Jobs | Maple",175,yes,https://maple.dev/features/uptime-monitoring.md,https://maple.dev/og-image.png,shared license card | plan promise | pricing
+https://maple.dev/glossary/,en,glossary,"Observability glossary: traces, spans, OTLP, SLOs | Maple",241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/cardinality/,en,glossary,What is cardinality in observability? High cardinality explained | Maple Glossary,7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/instrumentation/,en,glossary,Instrumentation vs auto-instrumentation in OpenTelemetry | Maple Glossary,7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/otlp/,en,glossary,"What is OTLP? The OpenTelemetry Protocol, defined | Maple Glossary",5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/percentiles/,en,glossary,"What is p99 latency? Percentiles p50, p95 and p99 explained | Maple Glossary",5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/semantic-conventions/,en,glossary,What are OpenTelemetry semantic conventions? | Maple Glossary,7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/slo/,en,glossary,"What is an SLO? SLOs, SLIs and error budgets explained | Maple Glossary",3,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/span/,en,glossary,"What is a span? Spans in tracing, defined | Maple Glossary",9,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/glossary/trace/,en,glossary,"What is a trace? Distributed tracing, defined | Maple Glossary",8,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/,en,guides,"Guides to APM, Observability & OpenTelemetry | Maple",241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/api-latency/,en,guides,API Latency: Debug p99 with OpenTelemetry | Maple,6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/aspnet-core-opentelemetry/,en,guides,"ASP.NET Core OpenTelemetry: traces, metrics and logs | Maple",6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/b2b-product-analytics/,en,guides,B2B Product Analytics: Account-Level Funnels and Properties | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/cloudflare-workers-tracing/,en,guides,Cloudflare Workers tracing with OpenTelemetry | Maple,6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/conversion-by-channel/,en,guides,Conversion Rate by Channel: UTM Tracking and Funnel Breakdowns | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/datadog-pricing/,en,guides,"Datadog Pricing: Per-Host Costs, Logs and Custom Metrics | Maple",1,yes,,https://maple.dev/og-image.png,shared license card | pricing | one inbound page
+https://maple.dev/guides/django-logging/,en,guides,"Django logging: settings.py, JSON logs and trace IDs | Maple",6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/dynatrace-pricing/,en,guides,Dynatrace pricing: DPS rate card and cost per host | Maple,2,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/effect-alchemy-cloudflare-workers-tracing/,en,guides,Effect + Alchemy Cloudflare Workers tracing | Maple,6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/event-tracking-plan/,en,guides,Event Tracking Plan: What to Track and How to Name Events | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/express-opentelemetry/,en,guides,OpenTelemetry Express: tracing for Express 4 and 5 | Maple,8,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/fastapi-opentelemetry/,en,guides,OpenTelemetry for FastAPI: tracing setup and fixes | Maple,8,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/funnel-analysis/,en,guides,Funnel Analysis: How to Find Where Signups Drop Off | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/go-slog/,en,guides,Go slog (log/slog): structured logging in Golang | Maple,3,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/grafana-cloud-pricing/,en,guides,"Grafana Cloud Pricing: Free Tier, Pro Rates and Worked Bills | Maple",1,yes,,https://maple.dev/og-image.png,shared license card | pricing | one inbound page
+https://maple.dev/guides/honeycomb-pricing/,en,guides,"Honeycomb Pricing: Event Tiers, Free Plan and Limits | Maple",1,yes,,https://maple.dev/og-image.png,shared license card | pricing | one inbound page
+https://maple.dev/guides/incident-response/,en,guides,"Incident response, step by step | Maple",3,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/log-parsing/,en,guides,"Log parsing explained: formats, regex and tools | Maple",4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/loguru/,en,guides,"Loguru for Python: setup, JSON and OpenTelemetry | Maple",7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/metric-cardinality/,en,guides,"Metric cardinality: what it is, why it costs, how to fix it | Maple",14,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/new-relic-pricing/,en,guides,"New Relic pricing: plans, free tier and costs | Maple",2,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/nextjs-opentelemetry/,en,guides,Next.js OpenTelemetry: instrumentation.ts and tracing | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/opentelemetry-collector/,en,guides,"OpenTelemetry Collector: config, pipelines, agent vs gateway | Maple",19,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/opentelemetry-context-propagation/,en,guides,"Context propagation: traceparent, baggage and trace IDs in logs | Maple",21,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/opentelemetry-sampling/,en,guides,"OpenTelemetry sampling: head vs tail, parent-based, tail sampling config | Maple",19,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/otlp/,en,guides,"OTLP explained: gRPC vs HTTP, ports 4317/4318 and export errors | Maple",20,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/pino-logger/,en,guides,"Pino logger for Node.js: setup, levels, trace IDs | Maple",7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/posthog-pricing/,en,guides,"PostHog Pricing: Free Tier, Per-Event and Replay Rates | Maple",1,yes,,https://maple.dev/og-image.png,shared license card | pricing | one inbound page
+https://maple.dev/guides/prometheus-metrics/,en,guides,Prometheus metrics explained: types and examples | Maple,7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/python-logging-levels/,en,guides,Python logging levels: how to set the log level | Maple,7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/rails-opentelemetry/,en,guides,"Rails OpenTelemetry: setup, Sidekiq, Puma and logs | Maple",5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/remote-server-monitoring/,en,guides,"Remote server monitoring: agents, signals, alerts | Maple",4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/sentry-pricing/,en,guides,Sentry Pricing: Free Plan Limits and Plan Costs | Maple,1,yes,,https://maple.dev/og-image.png,shared license card | one inbound page
+https://maple.dev/guides/spring-boot-opentelemetry/,en,guides,"Spring Boot OpenTelemetry: agent, starter, Micrometer | Maple",6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/uptime-monitoring/,en,guides,"Uptime monitoring with OpenTelemetry: hosted checks, trace alerts and Collector probes",7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/user-path-analysis/,en,guides,User Path Analysis: What People Do After Signup | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/what-is-apdex/,en,guides,What Is Apdex? The Apdex Score Formula and Thresholds Explained,7,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/what-is-apm/,en,guides,What Is APM? Application Performance Monitoring Explained,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/guides/windows-server-monitoring/,en,guides,Windows server monitoring tools and what to watch | Maple,4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/,en,home,"OpenTelemetry Observability Platform: Traces, Logs & More | Maple",330,yes,https://maple.dev/index.md,https://maple.dev/og-image.png,shared license card | MCP transcript | plan promise | incident screenshots | pricing
+https://maple.dev/integrations/,en,integrations,"Integrations: languages, AI agents, clouds and alerts | Maple",175,yes,https://maple.dev/integrations.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/cloudflare-workers/,en,integrations,Cloudflare Workers Tracing with OpenTelemetry | Maple,3,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/dotnet/,en,integrations,.NET and ASP.NET Core Tracing with OpenTelemetry | Maple,4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/go/,en,integrations,Go Tracing with OpenTelemetry | Maple,8,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/java/,en,integrations,Java and Spring Boot Tracing with OpenTelemetry | Maple,6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/langchain/,en,integrations,LangChain and LangGraph Tracing with OpenTelemetry | Maple,6,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/laravel/,en,integrations,Laravel Tracing with OpenTelemetry | Maple,4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/nextjs/,en,integrations,Next.js Observability with OpenTelemetry | Maple,175,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/nodejs/,en,integrations,Node.js Observability with OpenTelemetry | Maple,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/openai-agents/,en,integrations,OpenAI Agents SDK Tracing with OpenTelemetry | Maple,5,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/python/,en,integrations,Python Observability with OpenTelemetry | Maple,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/react/,en,integrations,React Frontend Tracing with OpenTelemetry | Maple,3,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/ruby/,en,integrations,Ruby on Rails Tracing with OpenTelemetry | Maple,4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/rust/,en,integrations,Rust Tracing with OpenTelemetry | Maple,4,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/integrations/vercel-ai-sdk/,en,integrations,Vercel AI SDK Tracing with OpenTelemetry | Maple,10,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/,ja,home,OpenTelemetryオブザーバビリティ基盤：トレース・ログ・メトリクス | Maple,35,yes,https://maple.dev/index.md,https://maple.dev/og-image.png,shared license card | MCP transcript | incident screenshots | translation gaps
+https://maple.dev/ja/compare/,ja,compare,Maple vs Datadog、Grafana、New Relic、Dash0、SigNoz、Axiom、Better Stack、Honeycomb：オブザーバビリティ比較,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/compare/axiom/,ja,compare,Maple vs Axiom：APLを備えたイベントストアか、セルフホストできるプラットフォームか,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/compare/better-stack/,ja,compare,Maple vs Better Stack：セルフホストできるテレメトリか、テレメトリ付きのインシデント基盤か,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ja/compare/dash0/,ja,compare,Maple vs Dash0：セルフホストできるオープンソースのDash0代替,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ja/compare/datadog/,ja,compare,Maple vs Datadog：OpenTelemetryネイティブのDatadog代替を比較,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ja/compare/grafana/,ja,compare,Maple vs Grafana：Loki、Tempo、Mimirの代わりに1つのプラットフォームを,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/compare/honeycomb/,ja,compare,Maple vs Honeycomb：セルフホストできるHoneycomb代替を比較,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/compare/new-relic/,ja,compare,Maple vs New Relic：ユーザー単位の課金がないフルスタックオブザーバビリティ,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ja/compare/signoz/,ja,compare,Maple vs SigNoz：OpenTelemetryネイティブでClickHouseを基盤とする2つのプラットフォームを比較,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/,ja,features,機能：トレーシング、ログ、メトリクス、エラー、リプレイほか | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/agent-sessions/,ja,features,AI Agent Sessions と GenAI オブザーバビリティ | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/ai-mcp-integration/,ja,features,AIとMCP連携 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ja/features/alerts/,ja,features,アラート | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/anomalies/,ja,features,異常検知 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/browser-sessions/,ja,features,ブラウザセッション | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/cost-explorer/,ja,features,AWS・Vercel・OpenAIのクラウドとAIのコスト監視 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/distributed-tracing/,ja,features,分散トレーシング | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/error-tracking/,ja,features,エラートラッキング | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/github/,ja,features,GitHubコードレビューとCIオブザーバビリティ | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/kubernetes-monitoring/,ja,features,Kubernetes監視 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/log-management/,ja,features,ログ管理 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/metrics-dashboards/,ja,features,メトリクスとダッシュボード | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/product-events/,ja,features,プロダクト分析とファネル | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/service-catalog/,ja,features,サービスカタログとマップ | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/status-pages/,ja,features,ステータスページ | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/features/uptime-monitoring/,ja,features,稼働監視 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/integrations/,ja,integrations,インテグレーション: 言語、AI エージェント、クラウド、アラート | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/integrations/nextjs/,ja,integrations,OpenTelemetryによるNext.jsオブザーバビリティ | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/opentelemetry/,ja,opentelemetry,OpenTelemetryオブザーバビリティプラットフォーム | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/pricing/,ja,pricing,料金 | Maple,35,yes,https://maple.dev/pricing.md,https://maple.dev/og-image.png,shared license card | translation gaps
+https://maple.dev/ja/use-cases/api-performance/,ja,use-cases,APIパフォーマンス監視 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/use-cases/ecommerce-observability/,ja,use-cases,Eコマースの可観測性 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ja/use-cases/microservices-debugging/,ja,use-cases,マイクロサービスのデバッグ | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/,ko,home,"OpenTelemetry 옵저버빌리티 플랫폼: 트레이스, 로그, 메트릭 | Maple",35,yes,https://maple.dev/index.md,https://maple.dev/og-image.png,shared license card | MCP transcript | incident screenshots | translation gaps
+https://maple.dev/ko/compare/,ko,compare,"Maple vs Datadog, Grafana, New Relic, Dash0, SigNoz, Axiom, Better Stack, Honeycomb: 옵저버빌리티 비교",35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/compare/axiom/,ko,compare,"Maple vs Axiom: APL을 갖춘 이벤트 스토어인가, 직접 호스팅하는 플랫폼인가",35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/compare/better-stack/,ko,compare,"Maple vs Better Stack: 직접 호스팅할 수 있는 텔레메트리, 또는 텔레메트리가 붙은 인시던트 플랫폼",35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ko/compare/dash0/,ko,compare,Maple vs Dash0: 셀프 호스팅할 수 있는 오픈소스 Dash0 대안,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ko/compare/datadog/,ko,compare,Maple vs Datadog: OpenTelemetry 네이티브 Datadog 대안 비교,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ko/compare/grafana/,ko,compare,"Maple vs Grafana: Loki, Tempo, Mimir 대신 하나의 플랫폼",35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/compare/honeycomb/,ko,compare,Maple vs Honeycomb: 셀프 호스팅 가능한 Honeycomb 대안 비교,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/compare/new-relic/,ko,compare,Maple vs New Relic: 사용자당 요금 없는 풀스택 옵저버빌리티,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ko/compare/signoz/,ko,compare,Maple vs SigNoz: OpenTelemetry 네이티브에 ClickHouse 기반인 두 플랫폼 비교,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/,ko,features,"기능: 트레이싱, 로그, 메트릭, 에러, 리플레이 등 | Maple",35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/agent-sessions/,ko,features,AI Agent Sessions 및 GenAI Observability | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/ai-mcp-integration/,ko,features,AI 및 MCP 연동 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card | MCP transcript
+https://maple.dev/ko/features/alerts/,ko,features,알림 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/anomalies/,ko,features,이상 탐지 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/browser-sessions/,ko,features,브라우저 세션 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/cost-explorer/,ko,features,"AWS, Vercel, OpenAI를 위한 클라우드·AI 비용 모니터링 | Maple",35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/distributed-tracing/,ko,features,분산 트레이싱 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/error-tracking/,ko,features,에러 트래킹 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/github/,ko,features,GitHub 코드 리뷰와 CI 관측성 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/kubernetes-monitoring/,ko,features,Kubernetes 모니터링 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/log-management/,ko,features,로그 관리 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/metrics-dashboards/,ko,features,메트릭 및 대시보드 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/product-events/,ko,features,프로덕트 분석과 퍼널 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/service-catalog/,ko,features,서비스 카탈로그 및 맵 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/status-pages/,ko,features,상태 페이지 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/features/uptime-monitoring/,ko,features,업타임 모니터링 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/integrations/,ko,integrations,"통합: 언어, AI 에이전트, 클라우드, 알림 | Maple",35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/integrations/nextjs/,ko,integrations,OpenTelemetry 기반 Next.js 옵저버빌리티 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/opentelemetry/,ko,opentelemetry,OpenTelemetry 옵저버빌리티 플랫폼 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/pricing/,ko,pricing,요금 | Maple,35,yes,https://maple.dev/pricing.md,https://maple.dev/og-image.png,shared license card | translation gaps
+https://maple.dev/ko/use-cases/api-performance/,ko,use-cases,API 성능 모니터링 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/use-cases/ecommerce-observability/,ko,use-cases,이커머스 옵저버빌리티 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/ko/use-cases/microservices-debugging/,ko,use-cases,마이크로서비스 디버깅 | Maple,35,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/local/,en,local,Maple Local | One-command observability stack for local development,241,yes,,https://maple.dev/og-image.png,shared license card | copy consistency
+https://maple.dev/observability/,en,observability,"What is observability? Traces, logs, and metrics explained | Maple",241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/opentelemetry/,en,opentelemetry,OpenTelemetry observability platform | Maple,175,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/pricing/,en,pricing,"Maple Pricing: $39/month, then $0.15 per GB",179,yes,https://maple.dev/pricing.md,https://maple.dev/og-image.png,shared license card | plan promise | pricing
+https://maple.dev/privacy/,en,privacy,Privacy Policy — Maple,241,yes,,https://maple.dev/og-image.png,shared license card
+https://maple.dev/roadmap/,en,roadmap,Roadmap | Maple,241,yes,https://maple.dev/roadmap.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/security/,en,security,Security and compliance | Maple,241,yes,https://maple.dev/security.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/terms/,en,terms,Terms of Service — Maple,241,yes,,https://maple.dev/og-image.png,shared license card | copy consistency
+https://maple.dev/use-cases/api-performance/,en,use-cases,API Performance Monitoring | Maple,175,yes,https://maple.dev/use-cases/api-performance.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/use-cases/ecommerce-observability/,en,use-cases,E-Commerce Observability | Maple,175,yes,https://maple.dev/use-cases/ecommerce-observability.md,https://maple.dev/og-image.png,shared license card
+https://maple.dev/use-cases/microservices-debugging/,en,use-cases,Microservices Debugging | Maple,175,yes,https://maple.dev/use-cases/microservices-debugging.md,https://maple.dev/og-image.png,shared license card

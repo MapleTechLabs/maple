@@ -27,6 +27,7 @@ interface StoryStep {
 }
 
 interface Props {
+	sampleOrder?: string;
 	title: string;
 	lede: string;
 	breadcrumb: { label: string; href?: string }[];
@@ -44,6 +45,7 @@ interface Props {
 }
 
 const {
+	sampleOrder,
 	title,
 	lede,
 	breadcrumb,
@@ -90,17 +92,16 @@ const INLINE_CROP = { x: 0.18, y: 0, zoom: 1.22 };
 				<div class="mt-8 flex flex-wrap items-center gap-3">
 					<HeroCta class={buttonVariants({ size: "xl" })} />
 					<a
-						href="https://github.com/MapleTechLabs/maple"
-						target="_blank"
-						rel="noopener noreferrer"
+						href={sampleOrder ? "/docs/explore/traces" : "https://github.com/MapleTechLabs/maple"}
 						class={buttonVariants({ variant: "outline", size: "xl" })}
 					>
-						{m.cta_github()}
+						{sampleOrder ? m.setup_guide() : m.cta_github()}
 					</a>
-				</div>
-			</div>
+                </div>
+                {sampleOrder && <p class="mt-4 text-sm text-fg-muted">{m.checkout_sample()} <code class="break-words">attr.order.id = "{sampleOrder}"</code></p>}
+            </div>
 
-			<!-- Pinned pane, `lg` up. No height of its own: the frame sizes the box. -->
+            <!-- Pinned pane, `lg` up. No height of its own: the frame sizes the box. -->
 			<div class="uc-pane hidden self-start lg:block">
 				<div class="story-frame">
 					<div class="story-frame__head">

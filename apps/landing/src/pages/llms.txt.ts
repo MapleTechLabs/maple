@@ -67,6 +67,9 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			enterpriseOfferMarkdown(site),
 			"",
 			...both("Pricing", "/pricing"),
+			...both("Superwall customer story", "/customers/superwall"),
+			...both("Next.js instrumentation", "/integrations/nextjs"),
+			`- [Single-service migration checklist and deployment comparison](${url("/migrate")})`,
 			"",
 
 			"## Data regions",

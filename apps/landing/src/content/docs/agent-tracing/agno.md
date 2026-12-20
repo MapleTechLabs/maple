@@ -39,7 +39,7 @@ pip install -U "agno>=3.0" "openinference-instrumentation-agno>=1.0.10" \
 export OTEL_SERVICE_NAME=support-agent
 export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 export AGNO_TELEMETRY=false
 ```

@@ -4,7 +4,7 @@ import Layout from "../../layouts/Layout.astro";
 import Nav from "../../components/Nav.astro";
 import PricingHero from "../../components/PricingHero.astro";
 import PricingTable from "../../components/PricingTable.astro";
-import PricingCalculatorSection from "../../components/PricingCalculatorSection.astro";
+import MonthlyEstimate from "../../components/MonthlyEstimate.astro";
 import SupportedStack from "../../components/SupportedStack.astro";
 import PricingPaths from "../../components/PricingPaths.astro";
 import FAQ from "../../components/FAQ.astro";
@@ -24,7 +24,7 @@ const faqItems = await pricingFaq();
     <Nav />
     <main class="pricing-page">
     <PricingHero />
-    <PricingCalculatorSection eager />
+    <MonthlyEstimate />
     <PricingTable class="pricing-offer" />
     <SupportedStack />
     <PricingPaths />

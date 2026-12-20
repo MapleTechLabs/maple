@@ -11,6 +11,7 @@ import Breadcrumb from "../Breadcrumb.astro";
 import HeroCta from "../HeroCta.astro";
 
 interface Props {
+	setupHref?: string;
 	title: string;
 	lede: string;
 	illustration?: string;
@@ -19,7 +20,7 @@ interface Props {
 	breadcrumb: { label: string; href?: string }[];
 }
 
-const { title, lede, breadcrumb, illustration, illustrationAlt } = Astro.props;
+const { setupHref, title, lede, breadcrumb, illustration, illustrationAlt } = Astro.props;
 
 // An optional right-hand column (the /compare logo pairing). Without it the
 // hero keeps its single-column measure; with it, the copy and the aside sit
@@ -65,12 +66,10 @@ const hasProduct = Astro.slots.has("product");
 			<div class:list={["flex flex-wrap items-center gap-3", hasProduct ? "mt-8" : "mt-10"]}>
 				<HeroCta class={buttonVariants({ size: "xl" })} />
 				<a
-					href="https://github.com/MapleTechLabs/maple"
-					target="_blank"
-					rel="noopener noreferrer"
+					href={setupHref ?? "https://github.com/MapleTechLabs/maple"}
 					class={buttonVariants({ variant: "outline", size: "xl" })}
 				>
-					{m.cta_github()}
+					{setupHref ? m.setup_guide() : m.cta_github()}
 				</a>
 			</div>
 		</div>

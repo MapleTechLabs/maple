@@ -84,6 +84,7 @@ const crossLinks = [
 	<Nav />
 
 	<UseCaseStory
+		sampleOrder={slug === "ecommerce-observability" ? useCase.constant : undefined}
 		title={useCase.heroTitle()}
 		lede={useCase.heroLede()}
 		signal={useCase.signal}

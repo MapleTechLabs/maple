@@ -50,7 +50,7 @@ export const aboutPage: CompanyPage = {
 		{
 			heading: "Built for AI agents as much as for people",
 			paragraphs: [
-				`Maple ships a hosted Model Context Protocol (MCP) server at \`${API_ORIGIN}${API_PATHS.mcp}\` and a documented, stability-committed REST API (\`${API_ORIGIN}/v2\`), so coding agents and automation can list services, search traces and logs, find and triage errors, build dashboards, and manage alert rules against production telemetry. The website itself serves a markdown twin of every page (append \`.md\`, or send \`Accept: text/markdown\`), indexed at [llms.txt](${SITE_PATHS.llmsTxt}).`,
+				`Maple ships a hosted Model Context Protocol (MCP) server at \`${API_ORIGIN}${API_PATHS.mcp}\` and a documented, stability-committed REST API (\`${API_ORIGIN}/v2\`), so coding agents and automation can list services, search traces and logs, find and triage errors, build dashboards, and manage alert rules against production telemetry. The website serves Markdown for the docs and selected product pages (append \`.md\`, or send \`Accept: text/markdown\`), indexed at [llms.txt](${SITE_PATHS.llmsTxt}).`,
 			],
 		},
 		{
@@ -75,9 +75,15 @@ export const contactPage: CompanyPage = {
 		"How to reach the Maple team: support and general inquiries by email, community on Discord and GitHub, and the dedicated addresses for privacy and legal matters.",
 	sections: [
 		{
+			heading: "Sales and migration planning",
+			paragraphs: [
+				"[Plan a migration](https://cal.com/david-granzin/30min?overlayCalendar=true) with Maple’s founder. Bring one service, daily volumes and retention. In 30 minutes we’ll check regional requirements, work through costs and agree on a pilot and rollback plan. [Forward the evaluation brief](/migrate#evaluation).",
+			],
+		},
+		{
 			heading: "Support and general inquiries",
 			paragraphs: [
-				`Email [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) for product support, billing, sales, press, and partnership questions. Include your organization name and, for a technical issue, a trace or session link so we can look at the same data you are looking at.`,
+				`Email [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) for product support, billing, press, and partnership questions. Include your organization name and, for a technical issue, a trace or session link so we can look at the same data you are looking at.`,
 			],
 		},
 		{

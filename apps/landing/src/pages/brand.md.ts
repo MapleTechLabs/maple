@@ -43,7 +43,8 @@ export const GET: APIRoute = ({ site }) => {
 			),
 
 			"## Brand kit",
-			`Everything below in one archive, SVG plus PNG at 256, 512, and 1024: ${url("/brand/maple-brand-kit.zip")}`,
+			`Download logos, icons, press copy and three captioned product stills from ${url("/brand/maple-brand-kit.zip")}`,
+			`[Description and captions](${url("/brand/press/README.md")}) · [Press contact](mailto:hello@maple.dev)`,
 
 			"## Assets",
 			table(

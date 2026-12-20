@@ -18,11 +18,100 @@ const mono = await dataUrl(
 const logo = await dataUrl("public/favicon.svg", "image/svg+xml")
 const cards = [
 	{
+		file: "og-pricing.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "MAPLE CLOUD",
+		title: "Estimate your<br>monthly bill.<br><em>Include storage<br>and retention.</em>",
+		footer: "Ingest \u00b7 Storage \u00b7 Replays \u00b7 Events",
+		url: "maple.dev/pricing",
+	},
+	{
+		file: "og-local.png",
+		art: "features/log-management.webp",
+		label: "MAPLE LOCAL",
+		title: "Run Maple<br>on localhost.<br><em>No account<br>required.</em>",
+		footer: "One binary \u00b7 Offline mode",
+		url: "maple.dev/local",
+	},
+	{
+		file: "og-superwall.png",
+		art: "features/distributed-tracing.webp",
+		label: "CUSTOMER STORY",
+		title: "How Superwall<br>investigates<br><em>production<br>with agents.</em>",
+		footer: "Engineering at Superwall",
+		url: "maple.dev/customers/superwall",
+	},
+	{
+		file: "og-migrate.png",
+		art: "maple-compare-panorama.webp",
+		label: "MIGRATION GUIDE",
+		title: "Try Maple<br>in parallel.<br><em>Start with<br>one service.</em>",
+		footer: "Check coverage, cost and rollback",
+		url: "maple.dev/migrate",
+	},
+	{
+		file: "og-posthog.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "SWITCHING FROM POSTHOG",
+		title: "5 million events.<br>20,000 replays.<br><em>One month<br>of usage.</em>",
+		footer: "Browser SDK migration",
+		url: "maple.dev/blog/fix-your-posthog-bill",
+	},
+	{
+		file: "og-guides.png",
+		art: "features/distributed-tracing.webp",
+		label: "ENGINEERING GUIDES",
+		title: "Instrument<br>your services.<br><em>Follow the<br>request.</em>",
+		footer: "OpenTelemetry \u00b7 Operations \u00b7 Costs",
+		url: "maple.dev/guides",
+	},
+	{
+		file: "og-datadog-pricing.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "PRICING GUIDE",
+		title: "Datadog<br>pricing.<br><em>Work through<br>the bill.</em>",
+		footer: "Usage and cost examples",
+		url: "maple.dev/guides/datadog-pricing",
+	},
+	{
+		file: "og-grafana-cloud-pricing.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "PRICING GUIDE",
+		title: "Grafana Cloud<br>pricing.<br><em>Work through<br>the bill.</em>",
+		footer: "Usage and cost examples",
+		url: "maple.dev/guides/grafana-cloud-pricing",
+	},
+	{
+		file: "og-honeycomb-pricing.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "PRICING GUIDE",
+		title: "Honeycomb<br>pricing.<br><em>Work through<br>the bill.</em>",
+		footer: "Usage and cost examples",
+		url: "maple.dev/guides/honeycomb-pricing",
+	},
+	{
+		file: "og-posthog-pricing.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "PRICING GUIDE",
+		title: "PostHog<br>pricing.<br><em>Work through<br>the bill.</em>",
+		footer: "Usage and cost examples",
+		url: "maple.dev/guides/posthog-pricing",
+	},
+	{
+		file: "og-sentry-pricing.png",
+		art: "maple-pricing-trade-route.webp",
+		label: "PRICING GUIDE",
+		title: "Sentry<br>pricing.<br><em>Work through<br>the bill.</em>",
+		footer: "Usage and cost examples",
+		url: "maple.dev/guides/sentry-pricing",
+	},
+
+	{
 		file: "og-image.png",
 		art: "maple-rome-balanced.webp",
-		label: "OPEN-SOURCE OBSERVABILITY",
-		title: "Built on<br>OpenTelemetry.<br><em>Your agent<br>reads it too.</em>",
-		footer: "Traces, logs & metrics",
+		label: "TRACES, LOGS AND METRICS",
+		title: "Find the span<br>that broke<br><em>checkout.</em>",
+		footer: "OpenTelemetry for engineers and their agents",
 		url: "maple.dev",
 	},
 	{
@@ -70,6 +159,7 @@ try {
 		// The application has the same generic social preview as the marketing site.
 		if (card.file === "og-image.png") {
 			await writeFile(new URL("../web/public/og-image.png", landing), png)
+			await writeFile(new URL("../../.github/assets/maple-hero.png", landing), png)
 		}
 		console.log(`Generated ${card.file} (1200 × 630)`)
 	}
