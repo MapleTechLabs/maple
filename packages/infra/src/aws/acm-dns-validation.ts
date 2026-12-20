@@ -1,7 +1,7 @@
 /**
  * DNS validation for ACM certificates whose zone is on Cloudflare, using alchemy's native
- * `AWS.ACM.Certificate` (`dnsValidation: "external"`), `Cloudflare.DNS.RecordList`, and
- * `AWS.ACM.CertificateValidation`.
+ * `AWS.ACM.Certificate` (`dnsValidation: "external"`), `AWS.ACM.validationRecordsOf`,
+ * `Cloudflare.DNS.Record`, and `AWS.ACM.CertificateValidation`.
  *
  * Legacy tombstone providers (`Maple.ACM.ValidationRecord`, `Maple.ACM.CertificateIssued`) stay
  * registered with no-op deletes until every stage deploys past the custom-provider migration.
@@ -13,9 +13,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Output from "alchemy/Output"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
-import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
-import * as Schema from "effect/Schema"
+import { Effect, Layer, Schema, String as Str } from "effect"
 import { requiredPlain } from "../env.ts"
 import type { AwsRegionName } from "./stage.ts"
 
@@ -108,13 +106,39 @@ export const publishProxiedCname = Effect.fn(function* ({
 	}).pipe(adopt(true))
 })
 
+/** ACM returns validation record names fully qualified with a trailing dot; Cloudflare DNS Record wants it stripped. */
+const stripTrailingDot = (name: string): string => Str.replace(/\.$/, "")(name)
+
+/**
+ * Extract the single DNS validation CNAME for a single-hostname regional certificate via
+ * `AWS.ACM.validationRecordsOf`, preserving the trailing-dot normalization expected by
+ * `Cloudflare.DNS.Record`.
+ */
+export const singleValidationRecord = (
+	domainValidationOptions: Parameters<typeof AWS.ACM.validationRecordsOf>[0],
+): { readonly name: string; readonly content: string } => {
+	const records = AWS.ACM.validationRecordsOf(domainValidationOptions)
+	const [first] = records
+	if (records.length !== 1 || first === undefined) {
+		throw new AcmValidationError({
+			message: `certificate needs ${records.length} distinct validation records; issueRegionalCertificate publishes one`,
+		})
+	}
+	return {
+		name: stripTrailingDot(first.name),
+		content: first.value,
+	}
+}
+
 /**
  * A certificate for an ALB in `region` (an ALB only takes one from its own region), validated
- * through Cloudflare via alchemy's native `dnsValidation: "external"`, `Cloudflare.DNS.RecordList`,
+ * through Cloudflare via alchemy's native `dnsValidation: "external"`, `Cloudflare.DNS.Record`,
  * and `AWS.ACM.CertificateValidation`. Returns the ISSUED ARN for the listener.
  *
  * `id` is the certificate's logical id (kept unchanged across the migration) and the prefix of the
- * validation resources (`${id}-validation-records`, `${id}-certificate-validation`).
+ * validation resources (`${id}-validation-record`, `${id}-certificate-validation`). Keeping the
+ * `${id}-validation-record` `Cloudflare.DNS.Record` logical id ensures upgrading existing stages
+ * never orphans and deletes the physical CNAME ACM needs for renewal.
  */
 export const issueRegionalCertificate = Effect.fn(function* ({
 	id,
@@ -135,14 +159,18 @@ export const issueRegionalCertificate = Effect.fn(function* ({
 		region,
 		tags,
 	})
-	const validationRecords = yield* Cloudflare.DNS.RecordList(`${id}-validation-records`, {
-		zone: zoneId,
-		records: Output.map(certificate.domainValidationOptions, AWS.ACM.validationRecordsOf),
+	const validationRecord = Output.map(certificate.domainValidationOptions, singleValidationRecord)
+	// Never proxied: the proxy would hide the CNAME target from ACM's validator.
+	const record = yield* Cloudflare.DNS.Record(`${id}-validation-record`, {
+		zoneId,
+		type: "CNAME",
+		name: Output.map(validationRecord, (r) => r.name),
+		content: Output.map(validationRecord, (r) => r.content),
+		proxied: false,
+		ttl: 60,
 	})
-	// Tie CertificateValidation to the published records so issuance polling starts only after DNS lands.
-	const validatedArn = Output.all(certificate.certificateArn, validationRecords.records).pipe(
-		Output.map(([arn]) => arn),
-	)
+	// Tie CertificateValidation to the published record so issuance polling starts only after DNS lands.
+	const validatedArn = Output.all(certificate.certificateArn, record.name).pipe(Output.map(([arn]) => arn))
 	const issued = yield* AWS.ACM.CertificateValidation(`${id}-certificate-validation`, {
 		certificateArn: validatedArn,
 	})

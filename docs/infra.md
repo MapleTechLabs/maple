@@ -575,7 +575,7 @@ same VPC with no inbound traffic; its single-file bundle is built inside Alchemy
 - Public hostnames (`ingest`, `electric`) are proxied Cloudflare CNAMEs to the ALB, created
   by `publishProxiedCname`; their ACM certificates are validated in-stack by
   `issueRegionalCertificate` (`@maple/infra/acm`) using alchemy's native `dnsValidation: "external"`,
-  `Cloudflare.DNS.RecordList`, and `AWS.ACM.CertificateValidation`.
+  `Cloudflare.DNS.Record`, and `AWS.ACM.CertificateValidation`.
 - **The ingest ALB admits only Cloudflare's edge** (`cloudflareIpv4Ranges`, read at plan time
   from Cloudflare's published list), so `Cf-IPCountry` cannot be forged and
   `MAPLE_INGEST_TRUST_PROXY_GEO` is safe. A range change lands on the next deploy. PR previews
@@ -590,7 +590,7 @@ so Alchemy orders Worker uploads after Drizzle migrations automatically. The ing
 and Electric's Postgres credentials are `Planetscale.PostgresRole`s on the same branch. See
 `docs/persistence.md` for both.
 
-Runtime roles (ingest gateway, the EU Hyperdrive roles) inherit `DB_ACCESS_ROLES.readWrite`
+Runtime roles (ingest gateway, the prd Hyperdrive roles) inherit `DB_ACCESS_ROLES.readWrite`
 (`@maple/db/roles`: `pg_read_all_data` + `pg_write_all_data`): DML on every table, current and
 future, and no DDL, TRUNCATE or ownership. Only migrations, which alchemy runs on a temporary
 `postgres` role, change the schema. Electric stays on `postgres` because PlanetScale grants
@@ -608,8 +608,7 @@ environment variable `MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`, `no`, `off`, c
 for the region restores the all-tables login on the next prd deploy. A table the gateway starts
 using needs a grant
 migration, an `INGEST_GATEWAY_GRANTS` entry and a new statement in `roles.test.ts`'s gateway
-fixtures; the test checks the grants and runs those fixed statements, not the gateway's own queries. The US prd Hyperdrive configs are dashboard-managed, so their
-credentials are outside the deploy.
+fixtures; the test checks the grants and runs those fixed statements, not the gateway's own queries.
 
 ## Hyperdrive: why api and alerting have separate configs
 
@@ -622,15 +621,13 @@ per-config `origin_connection_limit`s sum against the branch's `max_connections`
 Hyperdrive does not coordinate between them, so over-provisioning one starves the other at
 the database rather than at the pool.
 
-`prd` is the only stage `resolveHyperdriveRefId` answers for, and `parseMapleStage` rejects
-`stg`. A new shared stage needs its own PlanetScale branch and per-consumer configs before
-it gets a `MAPLE_DB` binding at all.
+`parseMapleStage` rejects `stg`; a new shared stage needs its own PlanetScale branch and
+`profile.dbPools` sizing before it gets a `MAPLE_DB` binding.
 
-Binding a dashboard-managed config by id is a `Hyperdrive.Connection.lookup` read at plan time
-and bound from the Worker's props (`refMapleDbHyperdrives` and `mapleDbEnv`,
-`packages/infra/src/cloudflare/maple-db.ts`); no cloud resource is created and the origin
-credentials stay in the dashboard. A config id that no longer exists
-fails the plan.
+Each prd region's `profile.dbPools` (`packages/infra/src/profile.ts`) declares per-consumer
+`Planetscale.PostgresRole` logins and `Cloudflare.Hyperdrive.Connection` configs
+(`MapleDbResources.hyperdrives` in `alchemy.run.ts`), adopting pre-existing Hyperdrive configs by
+name so origin connection limits and credentials are tracked in code without recreating live configs.
 
 ## Products besides Maple
 

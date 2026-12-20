@@ -238,7 +238,7 @@ export const TinybirdDeploymentProvider = Provider.effect(
 			// Never destroy the warehouse workspace on teardown or nuke.
 			nuke: { skip: true },
 			delete: () => Effect.void,
-			diff: Effect.fn(function* ({ olds, news }) {
+			diff: Effect.fn(function* ({ olds, news, output }) {
 				if (!isResolved(news)) return undefined
 				const unchanged =
 					olds.host === news.host &&
@@ -246,20 +246,31 @@ export const TinybirdDeploymentProvider = Provider.effect(
 					olds.deploySchema === news.deploySchema &&
 					(olds.allowDestructive ?? false) === (news.allowDestructive ?? false) &&
 					olds.appendTokenName === news.appendTokenName
-				return unchanged ? undefined : ({ action: "update" } as const)
+				if (!unchanged) return { action: "update" } as const
+				if (output === undefined) return undefined
+				// Alchemy does not call `read` on a converged resource during normal deploys, so
+				// verify the live scoped append token here so rotations propagate to ingest even
+				// when schema props are unchanged.
+				const adminToken = yield* getAdminToken(news.host)
+				const liveToken = yield* getAppendToken(news.host, adminToken, news.appendTokenName)
+				return Redacted.value(liveToken) === Redacted.value(output.appendToken)
+					? undefined
+					: ({ action: "update" } as const)
 			}),
 			read: Effect.fn(function* ({ output }) {
 				if (output === undefined) return undefined
 				const adminToken = yield* getAdminToken(output.host)
 				return yield* getAppendToken(output.host, adminToken, output.appendTokenName).pipe(
 					Effect.map((appendToken) => ({ ...output, appendToken })),
-					Effect.orElseSucceed(() => undefined),
 				)
 			}),
 			reconcile: Effect.fn(function* ({ olds, news, output }) {
 				const adminToken = yield* getAdminToken(news.host)
 				const schemaChanged =
-					output === undefined || olds?.revision !== news.revision || olds?.host !== news.host
+					output === undefined ||
+					olds?.deploySchema !== true ||
+					olds.revision !== news.revision ||
+					olds.host !== news.host
 				if (news.deploySchema && schemaChanged) {
 					yield* cli.deploy({
 						host: news.host,

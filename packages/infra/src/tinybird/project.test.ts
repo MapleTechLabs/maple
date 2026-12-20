@@ -1,16 +1,27 @@
 import { expect, it } from "@effect/vitest"
+import { AdoptPolicy } from "alchemy/AdoptPolicy"
+import { AlchemyContextLive } from "alchemy/AlchemyContext"
+import { provideFreshArtifactStore } from "alchemy/Artifacts"
+import { AuthProviders } from "alchemy/Auth/AuthProvider"
+import { CredentialsStoreLive } from "alchemy/Auth/Credentials"
+import { ProfileStoreLive } from "alchemy/Auth/Profile"
+import * as Deploy from "alchemy/Deploy"
+import * as Interaction from "alchemy/Interaction"
+import * as Stack from "alchemy/Stack"
+import * as State from "alchemy/State"
+import { PlatformServices } from "alchemy/Util/PlatformServices"
 import { Effect, Layer, Redacted } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
-import { TinybirdAdminToken, TinybirdCli, TinybirdDeployment, TinybirdDeploymentProvider } from "./project.ts"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { TinybirdAdminToken, TinybirdCli, TinybirdDeployment, tinybirdProvidersWith } from "./project.ts"
 
-const mockHttpClient = (tokenValue: string) =>
+const mockHttpClient = (readToken: () => string) =>
 	Layer.succeed(
 		HttpClient.HttpClient,
 		HttpClient.make((request) =>
 			Effect.succeed(
 				HttpClientResponse.fromWeb(
 					request,
-					new Response(JSON.stringify({ token: tokenValue }), {
+					new Response(JSON.stringify({ token: readToken() }), {
 						status: 200,
 						headers: { "content-type": "application/json" },
 					}),
@@ -19,99 +30,82 @@ const mockHttpClient = (tokenValue: string) =>
 		),
 	)
 
-it.effect(
-	"reconciles schema deploy only when deploySchema is true and revision changed, then returns scoped append token",
+const testRuntime = (state: Layer.Layer<State.State>) =>
+	Layer.mergeAll(
+		state,
+		Interaction.layerNonInteractive(),
+		Layer.succeed(AuthProviders, {}),
+		Layer.succeed(AdoptPolicy, false),
+		AlchemyContextLive,
+		CredentialsStoreLive,
+		ProfileStoreLive,
+		FetchHttpClient.layer,
+	).pipe(Layer.provideMerge(PlatformServices))
+
+it.live(
+	"deploys schema on create, change, and deploySchema opt-in, and propagates rotated append tokens with unchanged props",
 	() =>
 		Effect.gen(function* () {
 			const calls: Array<{ host: string; allowDestructive: boolean }> = []
-			const mockCli = Layer.succeed(TinybirdCli, {
-				deploy: ({ host, allowDestructive }) =>
-					Effect.sync(() => {
-						calls.push({ host, allowDestructive })
+			let liveToken = "p.append-token-v1"
+			const providers = tinybirdProvidersWith(
+				Layer.mergeAll(
+					Layer.succeed(TinybirdCli, {
+						deploy: ({ host, allowDestructive }) =>
+							Effect.sync(() => {
+								calls.push({ host, allowDestructive })
+							}),
 					}),
-			})
-			const mockToken = Layer.succeed(
-				TinybirdAdminToken,
-				Effect.succeedSome(Redacted.make("p.admin-token")),
+					Layer.succeed(TinybirdAdminToken, Effect.succeedSome(Redacted.make("p.admin-token"))),
+					mockHttpClient(() => liveToken),
+				),
 			)
-			const deps = Layer.mergeAll(mockCli, mockToken, mockHttpClient("p.append-token"))
+			const state = State.inMemoryState()
+			const runtime = testRuntime(state)
 
-			const provider = yield* TinybirdDeployment.Provider.pipe(
-				Effect.provide(TinybirdDeploymentProvider.pipe(Layer.provide(deps))),
-			)
-			const baseProps = {
-				host: "https://api.us-east.aws.tinybird.co",
-				projectDir: "/repo",
-				revision: "rev-1",
-				deploySchema: true,
-				allowDestructive: false,
-				appendTokenName: "maple_ingest_append",
-			}
+			const deployOnce = (props: { revision: string; deploySchema: boolean }) =>
+				Deploy.deploy({
+					stage: "test",
+					stack: Stack.make({ name: "tinybird-test", providers, state })(
+						Effect.gen(function* () {
+							const warehouse = yield* TinybirdDeployment("warehouse", {
+								host: "https://api.us-east.aws.tinybird.co",
+								projectDir: "/repo",
+								revision: props.revision,
+								deploySchema: props.deploySchema,
+								allowDestructive: false,
+								appendTokenName: "maple_ingest_append",
+							})
+							return { appendToken: warehouse.appendToken }
+						}),
+					),
+				}).pipe(provideFreshArtifactStore, Effect.provide(runtime), Effect.scoped)
 
-			const baseMeta = {
-				id: "warehouse",
-				fqn: "warehouse",
-				instanceId: "inst-1",
-			}
-			const session = {
-				note: () => Effect.void,
-				emit: () => Effect.void,
-			}
+			// 1. Initial deploy with deploySchema: false skips CLI but resolves scoped append token.
+			const first = yield* deployOnce({ revision: "rev-1", deploySchema: false })
+			expect(calls).toEqual([])
+			expect(Redacted.value(first.appendToken)).toBe("p.append-token-v1")
 
-			// Initial create deploys schema and resolves scoped token.
-			const created = yield* provider.reconcile({
-				...baseMeta,
-				news: baseProps,
-				olds: undefined,
-				output: undefined,
-				bindings: [],
-				session,
-			})
-			expect(calls).toEqual([{ host: baseProps.host, allowDestructive: false }])
-			expect(Redacted.value(created.appendToken)).toBe("p.append-token")
+			// 2. Enabling deploySchema: true without changing revision MUST run `tb deploy`.
+			const optedIn = yield* deployOnce({ revision: "rev-1", deploySchema: true })
+			expect(calls).toEqual([{ host: "https://api.us-east.aws.tinybird.co", allowDestructive: false }])
+			expect(Redacted.value(optedIn.appendToken)).toBe("p.append-token-v1")
 
-			// Unchanged props diff as a no-op.
-			const noChange = yield* provider.diff!({
-				...baseMeta,
-				olds: baseProps,
-				news: baseProps,
-				output: created,
-				oldBindings: [],
-				newBindings: [],
-			})
-			expect(noChange).toBeUndefined()
+			// 3. Unchanged props and unchanged token are a no-op.
+			const noop = yield* deployOnce({ revision: "rev-1", deploySchema: true })
+			expect(calls).toHaveLength(1)
+			expect(Redacted.value(noop.appendToken)).toBe("p.append-token-v1")
 
-			// Changed revision plans an update and deploys again.
-			const rev2 = { ...baseProps, revision: "rev-2" }
-			const changed = yield* provider.diff!({
-				...baseMeta,
-				olds: baseProps,
-				news: rev2,
-				output: created,
-				oldBindings: [],
-				newBindings: [],
-			})
-			expect(changed).toEqual({ action: "update" })
+			// 4. Rotating the append token in Tinybird with unchanged props propagates the new token
+			//    without re-running `tb deploy`.
+			liveToken = "p.append-token-v2"
+			const rotated = yield* deployOnce({ revision: "rev-1", deploySchema: true })
+			expect(calls).toHaveLength(1)
+			expect(Redacted.value(rotated.appendToken)).toBe("p.append-token-v2")
 
-			yield* provider.reconcile({
-				...baseMeta,
-				news: rev2,
-				olds: baseProps,
-				output: created,
-				bindings: [],
-				session,
-			})
+			// 5. Changing revision re-runs `tb deploy`.
+			const rev2 = yield* deployOnce({ revision: "rev-2", deploySchema: true })
 			expect(calls).toHaveLength(2)
-
-			// With deploySchema: false, CLI is never invoked, only the scoped token is fetched.
-			yield* provider.reconcile({
-				...baseMeta,
-				news: { ...rev2, revision: "rev-3", deploySchema: false },
-				olds: rev2,
-				output: created,
-				bindings: [],
-				session,
-			})
-			expect(calls).toHaveLength(2)
+			expect(Redacted.value(rev2.appendToken)).toBe("p.append-token-v2")
 		}),
 )

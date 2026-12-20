@@ -30,7 +30,8 @@ export const buildProdRevisionSkewSql = (services: ReadonlyArray<string>, region
 		[
 			"SELECT uniqExact(ResourceAttributes['service.version']) AS value",
 			"FROM otel_traces",
-			"WHERE Timestamp >= now() - INTERVAL 15 MINUTE",
+			"WHERE $__orgFilter",
+			"  AND $__timeFilter(Timestamp)",
 			`  AND ServiceName IN (${serviceList})`,
 			`  AND ${DEPLOYMENT_ENV_SQL} = 'production'`,
 			`  AND ResourceAttributes['maple.region'] = ${sqlQuote(region)}`,
@@ -49,7 +50,8 @@ export const buildAuditDroppedSql = (region: MapleRegion): string =>
 		[
 			"SELECT count() AS value",
 			"FROM otel_traces",
-			"WHERE Timestamp >= now() - INTERVAL 15 MINUTE",
+			"WHERE $__orgFilter",
+			"  AND $__timeFilter(Timestamp)",
 			`  AND ${DEPLOYMENT_ENV_SQL} = 'production'`,
 			`  AND ResourceAttributes['maple.region'] = ${sqlQuote(region)}`,
 			"  AND toInt64OrZero(SpanAttributes['maple.audit.dropped']) > 0",
@@ -75,34 +77,39 @@ export const declareSelfMonitoring = (input: {
 		const regionLabel = Str.toUpperCase(input.region)
 		const suffix = input.region === "us" ? "" : ` (${regionLabel})`
 
-		yield* Maple.AlertRule("self-alert-prod-revision-skew", {
-			name: `Prod revision skew — a Worker missed the deploy${suffix}`,
-			severity: "critical",
-			signal_type: "raw_query",
-			raw_query_sql: buildProdRevisionSkewSql(PRD_LOCKSTEP_REVISION_SERVICES, input.region),
-			raw_query_reducer: "max",
-			comparator: "gt",
-			threshold: 1,
-			window_minutes: 15,
-			consecutive_breaches_required: 2,
-			destination_ids: destinationIds,
-			tags: ["self-ops", `region:${input.region}`],
-			notes: "Managed by alchemy.run.ts from PRD_LOCKSTEP_REVISION_SERVICES. Fires when lockstep prod Workers report more than one service.version.",
-		}).pipe(adopt(true))
+		// Raw-query alert rules require at least one destination (or escalation chain) on the v2 API.
+		// Leave alert rules unmanaged until MAPLE_OPS_ALERT_DESTINATION_IDS is configured, while still
+		// managing uptime monitors (which allow empty destinations).
+		if (destinationIds.length > 0) {
+			yield* Maple.AlertRule("self-alert-prod-revision-skew", {
+				name: `Prod revision skew — a Worker missed the deploy${suffix}`,
+				severity: "critical",
+				signal_type: "raw_query",
+				raw_query_sql: buildProdRevisionSkewSql(PRD_LOCKSTEP_REVISION_SERVICES, input.region),
+				raw_query_reducer: "max",
+				comparator: "gt",
+				threshold: 1,
+				window_minutes: 15,
+				consecutive_breaches_required: 2,
+				destination_ids: destinationIds,
+				tags: ["self-ops", `region:${input.region}`],
+				notes: "Managed by alchemy.run.ts from PRD_LOCKSTEP_REVISION_SERVICES. Fires when lockstep prod Workers report more than one service.version.",
+			}).pipe(adopt(true))
 
-		yield* Maple.AlertRule("self-alert-audit-dropped", {
-			name: `Audit entry dropped${suffix}`,
-			severity: "critical",
-			signal_type: "raw_query",
-			raw_query_sql: buildAuditDroppedSql(input.region),
-			raw_query_reducer: "sum",
-			comparator: "gt",
-			threshold: 0,
-			window_minutes: 15,
-			destination_ids: destinationIds,
-			tags: ["self-ops", "audit", `region:${input.region}`],
-			notes: "Managed by alchemy.run.ts. Fires on any non-zero maple.audit.dropped span attribute (docs/infra.md).",
-		}).pipe(adopt(true))
+			yield* Maple.AlertRule("self-alert-audit-dropped", {
+				name: `Audit entry dropped${suffix}`,
+				severity: "critical",
+				signal_type: "raw_query",
+				raw_query_sql: buildAuditDroppedSql(input.region),
+				raw_query_reducer: "sum",
+				comparator: "gt",
+				threshold: 0,
+				window_minutes: 15,
+				destination_ids: destinationIds,
+				tags: ["self-ops", "audit", `region:${input.region}`],
+				notes: "Managed by alchemy.run.ts. Fires on any non-zero maple.audit.dropped span attribute (docs/infra.md).",
+			}).pipe(adopt(true))
+		}
 
 		const monitors: ReadonlyArray<{
 			readonly id: string
@@ -131,7 +138,7 @@ export const declareSelfMonitoring = (input: {
 			{
 				id: "self-monitor-status",
 				name: `Maple Status Worker${suffix}`,
-				url: input.domains.status ? `https://${input.domains.status}/health` : undefined,
+				url: input.domains.status ? `https://${input.domains.status}/_health` : undefined,
 				serviceName: "status",
 			},
 		]

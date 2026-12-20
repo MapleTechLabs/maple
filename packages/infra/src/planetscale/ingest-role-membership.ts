@@ -102,53 +102,79 @@ export interface IngestRoleMembershipConfig {
 	readonly grantSql: (login: string) => string
 }
 
-const grant = (props: IngestRoleMembershipProps, config: IngestRoleMembershipConfig) =>
+export type AdminQueryRunner<E = never, R = never> = <A, E2>(
+	target: { readonly database: string; readonly branch: string },
+	use: (executor: SqlExecutor) => Effect.Effect<A, E2>,
+) => Effect.Effect<A, E | E2, R>
+
+type DefaultAdminSessionError = Effect.Error<ReturnType<typeof withAdminSession<void, never, never>>>
+type DefaultAdminSessionServices = Credentials | Effect.Services<ReturnType<typeof planetscale.createRole>>
+
+const defaultAdminQueryRunner: AdminQueryRunner<DefaultAdminSessionError, DefaultAdminSessionServices> = (
+	target,
+	use,
+) =>
 	Effect.gen(function* () {
 		const { organization } = yield* yield* Credentials
-		yield* withAdminSession(
-			{ organization, database: props.database, branch: props.branch },
-			(executor) => executor.query(config.grantSql(props.login)),
+		return yield* withAdminSession(
+			{ organization, database: target.database, branch: target.branch },
+			use,
 		)
-		return {
-			loginId: props.loginId,
-			login: props.login,
-			groupRole: config.groupRole,
-			url: props.url,
-		}
-	}).pipe(
-		Effect.mapError(
-			(cause) =>
+	})
+
+const grant = <E, R>(
+	props: IngestRoleMembershipProps,
+	config: IngestRoleMembershipConfig,
+	runAdminQuery: AdminQueryRunner<E, R>,
+) =>
+	runAdminQuery({ database: props.database, branch: props.branch }, (executor) =>
+		executor.query(config.grantSql(props.login)),
+	).pipe(
+		Effect.mapBoth({
+			onSuccess: () => ({
+				loginId: props.loginId,
+				login: props.login,
+				groupRole: config.groupRole,
+				url: props.url,
+			}),
+			onFailure: (cause) =>
 				new IngestRoleGrantError({
 					message: `could not grant ${config.groupRole} to the ingest login`,
 					login: props.login,
 					cause,
 				}),
-		),
+		}),
 	)
 
-const verifyMembership = (
+const checkMembership = <E, R>(
 	olds: IngestRoleMembershipProps,
 	output: IngestRoleMembershipAttributes,
 	config: IngestRoleMembershipConfig,
+	runAdminQuery: AdminQueryRunner<E, R>,
 ) =>
-	Effect.gen(function* () {
-		const { organization } = yield* yield* Credentials
-		const rows = yield* withAdminSession(
-			{ organization, database: olds.database, branch: olds.branch },
-			(executor) =>
-				executor.query(`SELECT pg_has_role($1, $2, 'MEMBER') AS is_member`, [
-					output.login,
-					config.groupRole,
-				]),
-		)
-		return rows[0]?.["is_member"] === true ? output : undefined
-	}).pipe(Effect.orElseSucceed(() => undefined))
+	runAdminQuery({ database: olds.database, branch: olds.branch }, (executor) =>
+		executor.query(`SELECT pg_has_role($1, $2, 'MEMBER') AS is_member`, [output.login, config.groupRole]),
+	).pipe(
+		Effect.mapBoth({
+			onSuccess: (rows) => rows[0]?.["is_member"] === true,
+			onFailure: (cause) =>
+				new IngestRoleGrantError({
+					message: `could not verify ${config.groupRole} membership for the ingest login`,
+					login: output.login,
+					cause,
+				}),
+		}),
+	)
 
-export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig) =>
+/** Provider factory with an injectable admin query runner (used directly by tests). */
+export const IngestRoleMembershipProviderWith = <E, R>(
+	config: IngestRoleMembershipConfig,
+	runAdminQuery: AdminQueryRunner<E, R>,
+) =>
 	Provider.succeed(IngestRoleMembership, {
 		// Nothing to delete on nuke; the login goes with its own role resource.
 		nuke: { skip: true },
-		diff: Effect.fn(function* ({ news, olds }) {
+		diff: Effect.fn(function* ({ news, olds, output }) {
 			if (!isResolved(news)) return undefined
 			const same =
 				news.login === olds.login &&
@@ -158,18 +184,28 @@ export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig)
 				// State from before the URL was echoed has none; that is an update, not a crash.
 				Redacted.isRedacted(olds.url) &&
 				Redacted.value(news.url) === Redacted.value(olds.url)
-			return same ? undefined : ({ action: "update" } as const)
+			if (!same) return { action: "update" } as const
+			if (output === undefined) return undefined
+			// Alchemy does not call `read` on a converged resource during normal deploys, so
+			// verify live membership here to repair out-of-band revocations. Operational errors
+			// propagate as IngestRoleGrantError instead of being misclassified as missing grants.
+			const isMember = yield* checkMembership(olds, output, config, runAdminQuery)
+			return isMember ? undefined : ({ action: "update" } as const)
 		}),
 		read: Effect.fn(function* ({ olds, output }) {
 			if (output === undefined || olds === undefined) return undefined
-			return yield* verifyMembership(olds, output, config)
+			const isMember = yield* checkMembership(olds, output, config, runAdminQuery)
+			return isMember ? output : undefined
 		}),
 		reconcile: Effect.fn(function* ({ news }) {
-			return yield* grant(news, config)
+			return yield* grant(news, config, runAdminQuery)
 		}),
 		// The login goes with its own role resource; nothing to revoke from a deleted login.
 		delete: () => Effect.void,
 	})
+
+export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig) =>
+	IngestRoleMembershipProviderWith(config, defaultAdminQueryRunner)
 
 export class MapleDbProviders extends Provider.ProviderCollection<MapleDbProviders>()("MapleDb") {}
 

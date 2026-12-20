@@ -69,7 +69,7 @@ export const createMapleScraper = ({
 			cwd: import.meta.dirname,
 			outdir: "dist",
 			memo: {
-				include: ["src/**", "package.json", "../../packages/domain/src/**"],
+				include: ["src/**", "package.json", "../../packages/*/src/**", "../../lib/*/src/**"],
 				lockfile: true,
 			},
 		})
