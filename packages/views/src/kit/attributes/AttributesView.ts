@@ -1,7 +1,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { REDACTED_KEYS_ATTRIBUTE, removedKeysOf } from "@maple/domain/attribute-redaction"
-import { splitGenAiAttributes } from "@maple/ui/lib/gen-ai"
+import { splitGenAiAttributes, type GenAiGroup } from "@maple/ui/lib/gen-ai"
 import { groupAttributesByNamespace } from "@maple/ui/lib/log-attributes"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { Badge } from "../Display"
@@ -190,12 +190,63 @@ const AttributesTable = (h: H, context: RowContext, options: TableOptions) => {
 		)
 }
 
+const filterGenAiGroups = (groups: ReadonlyArray<GenAiGroup>, query: string): ReadonlyArray<GenAiGroup> => {
+	if (query === "") return groups
+	const q = Str.toLowerCase(query)
+	return Arr.filter(
+		Arr.map(groups, (group) => ({
+			...group,
+			fields: Arr.filter(
+				group.fields,
+				(field) =>
+					Str.includes(q)(Str.toLowerCase(field.key)) ||
+					Str.includes(q)(Str.toLowerCase(field.label)) ||
+					Str.includes(q)(Str.toLowerCase(field.rawValue)) ||
+					Str.includes(q)(Str.toLowerCase(field.value)),
+			),
+		})),
+		(group) => group.fields.length > 0,
+	)
+}
+
+/** The `gen_ai.*` fields under plain-language labels, filtered by the panel search. */
+const GenAiSection = (h: H, context: RowContext, section: string, groups: ReadonlyArray<GenAiGroup>) => {
+	const rowContext = { ...context, idPrefix: `${section}-gen-ai` }
+	return (
+		groups.length > 0 &&
+		h.div.class("space-y-1.5").children(
+			Title4(h, "AI attributes"),
+			h.div.class("divide-y divide-border-subtle overflow-hidden rounded-md border").children(
+				Arr.map(groups, (group) =>
+					h.div.key(group.label).children(
+						h.div
+							.class("px-1.5 py-1.5 text-2xs font-semibold text-foreground-soft")
+							.children(group.label),
+						h.div
+							.class(
+								"divide-y divide-border-subtle border-t border-border-subtle bg-surface-faint",
+							)
+							.children(
+								Arr.map(group.fields, (field) =>
+									AttributeRow(h, rowContext, field.key, field.rawValue, field.label, {
+										displayValue: field.value,
+										plainKey: true,
+									}),
+								),
+							),
+					),
+				),
+			),
+		)
+	)
+}
+
 /**
- * The raw table with `maple_*` keys lifted into a collapsed "Maple internal" table.
- * TODO(gen-ai): no grouped section for `gen_ai.*` keys yet; those keys are dropped.
+ * The AI attributes block, the raw table, and `maple_*` keys lifted into a collapsed "Maple internal" table.
  */
 export const AttributesSection = (h: H, context: RowContext, options: TableOptions) => {
 	const { groups, rest } = splitGenAiAttributes({ ...options.attributes })
+	const matchedGenAi = filterGenAiGroups(groups, context.model.search)
 	// `maple.redacted.keys` is drawn as the rows it names, each key not sent with a value.
 	const removed = removedKeysOf(options.attributes)
 	const entries = [
@@ -209,8 +260,12 @@ export const AttributesSection = (h: H, context: RowContext, options: TableOptio
 	const standard = Rec.fromEntries(Arr.filter(entries, ([key]) => !Str.startsWith("maple_")(key)))
 	const internal = Rec.fromEntries(Arr.filter(entries, ([key]) => Str.startsWith("maple_")(key)))
 	const internalCount = Rec.keys(internal).length
-	const showRawTable = Rec.keys(standard).length > 0 || groups.length === 0
+	const hasStandard = Rec.keys(standard).length > 0
+	const showRawTable = hasStandard || groups.length === 0
+	const showGenAiNoMatches = !hasStandard && groups.length > 0 && matchedGenAi.length === 0
 	return h.div.class("space-y-2").children(
+		GenAiSection(h, removedContext, options.section, matchedGenAi),
+		showGenAiNoMatches && NoMatches(h, options.title, context.model.search),
 		showRawTable && AttributesTable(h, removedContext, { ...options, attributes: standard }),
 		internalCount > 0 &&
 			Collapsible(h, context.model, {

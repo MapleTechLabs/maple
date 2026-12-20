@@ -1257,7 +1257,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 							spanName: params.source === "traces" ? params.span_name : undefined,
 						},
 						{ startTime: st, endTime: et },
-						{ traceKeys: params.source === "traces" || params.source === "logs" },
+						{
+							traceKeys: params.source === "traces" || params.source === "logs",
+							source: params.source === "logs" ? "logs" : "traces",
+						},
 					)
 				: []
 			// A distinct count is empty for events that exist but carry no such identity.

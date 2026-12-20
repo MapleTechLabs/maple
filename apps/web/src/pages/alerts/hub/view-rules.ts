@@ -6,7 +6,12 @@ import { cn } from "@maple/ui/lib/utils"
 import type { AlertsOverviewReady } from "@maple/web-data/alerts/overview"
 import { ruleBucket, ruleRibbon } from "@maple/web-data/alerts/overview-derive"
 import { worstState } from "@maple/web-data/alerts/rule-status"
-import { groupByTag, type TagGroup, UNTAGGED_KEY } from "@maple/web-data/alerts/tag-grouping"
+import {
+	groupByTag,
+	type TagGroup,
+	UNTAGGED_KEY,
+	visibleAlertTags,
+} from "@maple/web-data/alerts/tag-grouping"
 import { HubMessage as Message, type RuleBucket } from "./messages"
 import { isRoutingUnknown } from "../model/flows/routed-by"
 import { RoutingUnknownLine } from "../flows/routed-by-view"
@@ -88,7 +93,7 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 		return (
 			Str.includes(query)(Str.toLowerCase(rule.name)) ||
 			Arr.some(rule.serviceNames, (s) => Str.includes(query)(Str.toLowerCase(s))) ||
-			Arr.some(rule.tags, (t) => Str.includes(query)(Str.toLowerCase(t)))
+			Arr.some(visibleAlertTags(rule.tags), (t) => Str.includes(query)(Str.toLowerCase(t)))
 		)
 	})
 	const groups = groupByTag(filtered, (rule) => rule.tags)

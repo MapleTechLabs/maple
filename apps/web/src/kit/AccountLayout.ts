@@ -48,8 +48,8 @@ const artCopy = <M>(h: Html.H<M>, brand: AccountBrand) =>
 				.class("account-art-copy")
 				.children(
 					h.p.class("account-eyebrow").children("Open-source observability"),
-					h.p.class("account-art-headline").children("Understand", h.br, "what's happening."),
-					h.p("Traces, logs, and metrics.", h.br, "One place to see the whole picture."),
+					h.p.class("account-art-headline").children("Understand ", h.br, "what's happening."),
+					h.p("Traces, logs, and metrics. ", h.br, "One place to see the whole picture."),
 				)
 		: h.div
 				.class("account-art-copy")

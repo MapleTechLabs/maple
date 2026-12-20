@@ -6,6 +6,7 @@ import {
 	isManagedSignalType,
 } from "@maple/domain/http"
 import { type AlertsOverviewReady, deriveOverview } from "@maple/web-data/alerts/overview"
+import { visibleAlertTags } from "@maple/web-data/alerts/tag-grouping"
 import {
 	type AlertDestinationRow,
 	type AlertIncidentRow,
@@ -197,7 +198,7 @@ const silenceSuggestionsFor = lastBy(
 				...(namespaces === null ? [] : Rec.keys(namespaces)),
 			]),
 			environments: sortedNames(Arr.flatMap(documents, (rule) => rule.environments)),
-			tags: sortedNames(Arr.flatMap(documents, (rule) => rule.tags)),
+			tags: sortedNames(Arr.flatMap(documents, (rule) => visibleAlertTags(rule.tags))),
 		}
 	},
 )

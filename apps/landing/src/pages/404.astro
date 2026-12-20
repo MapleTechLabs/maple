@@ -1,10 +1,16 @@
 ---
+import { getCollection } from "astro:content";
 import { getRelativeLocaleUrl } from "astro:i18n";
 import { buttonVariants } from "@maple/views/kit/button.styles";
 import Layout from "../layouts/Layout.astro";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
 import MapleLeaves from "../components/MapleLeaves.astro";
+import { competitors } from "../lib/competitors";
+import { features } from "../lib/features";
+import { allGuides } from "../lib/guides";
+import type { NotFoundCandidate } from "../lib/not-found-suggestions";
+import { useCases } from "../lib/use-cases";
 
 const locale = Astro.currentLocale ?? "en";
 const l = (path: string) => getRelativeLocaleUrl(locale, path);
@@ -15,6 +21,46 @@ const destinations = [
     { href: "/changelog", title: "Changelog", body: "What shipped recently." },
     { href: l("/local"), title: "Maple Local", body: "One binary, no account." },
 ];
+
+const docEntries = await getCollection("docs");
+const suggestionRoutes: ReadonlyArray<NotFoundCandidate> = [
+    ...docEntries.map((doc) => ({
+        href: `/docs/${doc.id}`,
+        title: doc.data.navLabel ?? doc.data.title,
+        section: doc.data.group,
+    })),
+    ...features.map((feature) => ({
+        href: l(`/features/${feature.slug}`),
+        title: feature.navLabel(),
+        section: "Features",
+    })),
+    ...allGuides.map((guide) => ({
+        href: guide.href,
+        title: guide.title,
+        section: "Guides",
+    })),
+    ...competitors.map((competitor) => ({
+        href: `/compare/${competitor.slug}`,
+        title: `Maple vs ${competitor.name}`,
+        section: "Compare",
+    })),
+    ...useCases.map((useCase) => ({
+        href: l(`/use-cases/${useCase.slug}`),
+        title: useCase.navLabel(),
+        section: "Use cases",
+    })),
+    { href: l("/pricing"), title: "Pricing", section: "Maple" },
+    { href: l("/local"), title: "Maple Local", section: "Maple" },
+    { href: "/changelog", title: "Changelog", section: "Maple" },
+    { href: "/security", title: "Security", section: "Maple" },
+    { href: "/eu", title: "EU Hosting", section: "Maple" },
+    { href: "/migrate", title: "Migrate to Maple", section: "Maple" },
+    { href: "/roadmap", title: "Roadmap", section: "Maple" },
+    { href: "/about", title: "About", section: "Maple" },
+    { href: "/contact", title: "Contact", section: "Maple" },
+    { href: "/brand", title: "Brand", section: "Maple" },
+];
+const suggestionPayload = JSON.stringify(suggestionRoutes).replace(/</g, "\\u003c");
 ---
 
 <Layout robots="noindex,follow" alternates={["en"]} title="Page not found | Maple" description="The page you're looking for doesn't exist or has been moved.">
@@ -40,6 +86,11 @@ const destinations = [
                 </div>
 
                 <div class="max-w-[880px]">
+                    <div class="mt-12 hidden" data-not-found-suggestions>
+                        <p class="text-xs font-medium text-fg-muted">Closest pages</p>
+                        <div class="mt-3 grid grid-cols-1 sm:grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-px overflow-hidden rounded-xl border border-border bg-border" data-not-found-list></div>
+                    </div>
+
                     <div class="mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-xl border border-border bg-border">
                         {destinations.map((d) => (
                             <a href={d.href} class="bg-bg p-4 hover:bg-bg-elevated">
@@ -81,7 +132,42 @@ const destinations = [
     }
 </style>
 
+<script type="application/json" data-not-found-routes set:html={suggestionPayload} />
+
 <script>
+    import { parseNotFoundCandidates, suggestNotFoundRoutes } from "../lib/not-found-suggestions";
+
     const path = document.querySelector("[data-missing-path]");
     if (path) path.textContent = window.location.pathname;
+
+    const routesEl = document.querySelector("[data-not-found-routes]");
+    const wrapper = document.querySelector("[data-not-found-suggestions]");
+    const list = document.querySelector("[data-not-found-list]");
+    if (routesEl?.textContent && wrapper && list) {
+        const candidates = parseNotFoundCandidates(routesEl.textContent);
+        const matches = suggestNotFoundRoutes(window.location.pathname, candidates);
+        if (matches.length > 0) {
+            for (const match of matches) {
+                const link = document.createElement("a");
+                link.href = match.href;
+                link.className = "bg-bg p-4 hover:bg-bg-elevated";
+
+                const section = document.createElement("span");
+                section.className = "block text-xs text-fg-muted";
+                section.textContent = match.section;
+
+                const title = document.createElement("span");
+                title.className = "mt-1 block text-sm font-medium text-fg";
+                title.textContent = match.title;
+
+                const href = document.createElement("span");
+                href.className = "mt-1 block font-mono text-xs text-primary truncate";
+                href.textContent = match.href;
+
+                link.append(section, title, href);
+                list.append(link);
+            }
+            wrapper.classList.remove("hidden");
+        }
+    }
 </script>

@@ -6,8 +6,10 @@ import { queryWarehouse, withTenantExecutor } from "./query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { missingFilterHints, type KnownValues, type RequestedFilters } from "./filter-suggestions"
 
-// services_facets caps each facet at 50 rows.
+// services_facets caps each facet at 50 rows; logs_facets caps services at 200 and environments at 100.
 const FACET_CAP = 50
+const LOGS_SERVICE_FACET_CAP = 200
+const LOGS_ENV_FACET_CAP = 100
 const decodeQuerySpec = Schema.decodeUnknownEffect(QuerySpec)
 
 interface Window {
@@ -19,6 +21,41 @@ interface FacetRow {
 	readonly facetType: string
 	readonly name: string
 }
+
+interface LogFacetRow {
+	readonly facetType: string
+	readonly serviceName: string
+	readonly deploymentEnv: string
+}
+
+const logFacets = (window: Window) =>
+	queryWarehouse<LogFacetRow>("logs_facets", {
+		start_time: window.startTime,
+		end_time: window.endTime,
+	}).pipe(
+		Effect.map(({ data }): KnownValues => {
+			const services = Arr.filter(
+				Arr.map(
+					Arr.filter(data, (r) => r.facetType === "service"),
+					(r) => r.serviceName,
+				),
+				(name) => name !== "",
+			)
+			const environments = Arr.filter(
+				Arr.map(
+					Arr.filter(data, (r) => r.facetType === "deploymentEnv"),
+					(r) => r.deploymentEnv,
+				),
+				(name) => name !== "",
+			)
+			return {
+				services,
+				servicesComplete: services.length < LOGS_SERVICE_FACET_CAP,
+				environments,
+				environmentsComplete: environments.length < LOGS_ENV_FACET_CAP,
+			}
+		}),
+	)
 
 const facets = (window: Window) =>
 	queryWarehouse<FacetRow>("services_facets", {
@@ -79,14 +116,15 @@ const spanNames = (window: Window, service: string | undefined) =>
 export const emptyResultHints = Effect.fn("McpTool.emptyResultHints")(function* (
 	requested: RequestedFilters,
 	window: Window,
-	options: { readonly traceKeys?: boolean } = {},
+	options: { readonly traceKeys?: boolean; readonly source?: "traces" | "logs" } = {},
 ) {
 	const soft = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 		effect.pipe(Effect.orElseSucceed((): KnownValues => ({})))
 	const needsFacets = requested.service !== undefined || (requested.environments?.length ?? 0) > 0
+	const facetsLookup = options.source === "logs" ? logFacets(window) : facets(window)
 	const lookups = Arr.filter(
 		[
-			needsFacets ? soft(facets(window)) : undefined,
+			needsFacets ? soft(facetsLookup) : undefined,
 			requested.attributeKey !== undefined && options.traceKeys !== false
 				? soft(attributeKeys(window, undefined))
 				: undefined,

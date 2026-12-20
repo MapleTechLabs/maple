@@ -110,6 +110,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 										: { environments: [params.environment] }),
 								},
 								{ startTime: st, endTime: et },
+								{ source: "logs" },
 							)),
 							...resolved.emptyHints,
 						]

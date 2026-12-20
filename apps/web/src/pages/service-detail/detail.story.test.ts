@@ -401,6 +401,26 @@ describe("service detail tabs", () => {
 			}),
 		))
 
+	it("the Operations tab drills down when pressing Enter or Space on a focused row", async () => {
+		for (const key of ["Enter", " "] as const) {
+			await ok(
+				Effect.gen(function* () {
+					const s = yield* drawn(
+						{ tab: "operations" },
+						{ operations: [operation("GET /charges", 0)] },
+					)
+					const row = Locator.and(Locator.tag("tr"), Locator.attr("tabindex", "0"))
+					s.keydown(row, key).expectDefaultPrevented()
+					const [opened] = navigated(s)
+					assert.isTrue(Str.startsWith("/traces?")(opened?.url ?? ""))
+					const params = new URLSearchParams(Str.slice("/traces?".length)(opened?.url ?? ""))
+					assert.strictEqual(params.get("spanNames"), '["GET /charges"]')
+					assert.strictEqual(params.get("rootOnly"), "false")
+				}),
+			)
+		}
+	})
+
 	const DEPENDENCY_EDGE = {
 		callCount: 10,
 		estimatedCallCount: 10,

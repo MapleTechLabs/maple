@@ -126,4 +126,45 @@ it("attributes panel", async () => {
 				.toHaveCount(2)
 		}),
 	)
+
+	// gen_ai.* attributes render in a grouped AI attributes section and respond to search
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(AttributesPanel, {
+				...PROPS,
+				logAttributes: {
+					"gen_ai.request.model": "claude-sonnet-4-6",
+					"gen_ai.usage.input_tokens": "1250",
+					"http.route": "/api/chat",
+				},
+			})
+			s.expect(text("AI attributes"))
+				.toExist()
+				.expect(text("claude-sonnet-4-6"))
+				.toExist()
+				.expect(text("1,250"))
+				.toExist()
+				.type(placeholder("Search attributes…"), "sonnet")
+				.expect(text("claude-sonnet-4-6"))
+				.toExist()
+				.expect(text("1,250"))
+				.toBeAbsent()
+		}),
+	)
+
+	// a log with only gen_ai.* attributes shows no-matches copy when search filters them all out
+	await expectSteps(
+		Effect.gen(function* () {
+			const s = yield* HtmlScene.make(AttributesPanel, {
+				...PROPS,
+				logAttributes: { "gen_ai.request.model": "claude-sonnet-4-6" },
+				resourceAttributes: {},
+			})
+			s.expect(text("claude-sonnet-4-6"))
+				.toExist()
+				.type(placeholder("Search attributes…"), "nomatch")
+				.expect(text(/No log attributes match "nomatch"/))
+				.toExist()
+		}),
+	)
 })
