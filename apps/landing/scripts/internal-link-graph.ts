@@ -6,7 +6,7 @@ const dist = join(import.meta.dirname, "../dist")
 const site = "https://maple.dev"
 const read = (file: string) => readFileSync(join(dist, file), "utf8")
 const locations = (xml: string) =>
-	Array.from(xml.matchAll(/<loc>(.*?)<\/loc>/g), (match) => new URL(match[1]!))
+	Array.from(xml.matchAll(/<loc>(.*?)<\/loc>/g), (match) => new URL(match[1]))
 
 const pages = new Map(
 	locations(read("sitemap-index.xml"))
@@ -20,7 +20,7 @@ const isAsset = (path: string) => statSync(join(dist, path), { throwIfNoEntry: f
 
 // llms.txt links directly to HTML, Markdown and downloads, including the extensionless CLI installer.
 for (const [, href] of read("llms.txt").matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) {
-	const url = new URL(href!)
+	const url = new URL(href)
 	if (url.origin === site && !pages.has(url.pathname) && !isAsset(url.pathname))
 		issues.push(`/llms.txt — missing or noncanonical link ${url.pathname}`)
 }
@@ -116,7 +116,7 @@ for (const [path, page] of pages) {
 	for (const [, json] of html.matchAll(
 		/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
 	)) {
-		const data = JSON.parse(json!, (key, value) => {
+		const parsed: unknown = JSON.parse(json, (key: string, value: unknown) => {
 			if (
 				["url", "item", "mainEntityOfPage", "@id"].includes(key) &&
 				typeof value === "string" &&
@@ -128,10 +128,16 @@ for (const [path, page] of pages) {
 			}
 			return value
 		})
-		if (data.mainEntityOfPage && data.mainEntityOfPage !== canonical)
+		if (!(parsed instanceof Object)) continue
+		if ("mainEntityOfPage" in parsed && parsed.mainEntityOfPage !== canonical)
 			fail("article URL differs from canonical")
-		if (data["@type"] === "BreadcrumbList") {
-			const trail = data.itemListElement.map((crumb: { item: string }) => crumb.item)
+		if ("@type" in parsed && parsed["@type"] === "BreadcrumbList" && "itemListElement" in parsed) {
+			const crumbs: ReadonlyArray<unknown> = Array.isArray(parsed.itemListElement)
+				? parsed.itemListElement
+				: []
+			const trail = crumbs.map((crumb) =>
+				crumb instanceof Object && "item" in crumb ? crumb.item : undefined,
+			)
 			if (new Set(trail).size !== trail.length) fail("duplicate breadcrumb URL")
 		}
 	}
@@ -167,4 +173,4 @@ if (process.argv.includes("--json")) {
 	)
 	for (const issue of issues) console.error(issue)
 }
-if (issues.length) process.exitCode = 1
+if (issues.length > 0) process.exitCode = 1
