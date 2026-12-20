@@ -80,6 +80,8 @@ export const ServiceMapDef = Html.component({
 		},
 		bundle: {
 			query: GetServiceMapBundle,
+			onChange: (result) =>
+				AsyncResult.isFailure(result) ? Msg.ChangedWiringOpen({ open: false }) : undefined,
 			args: ({ props, queries }) => {
 				const windows = windowsOf(queries.windows)
 				return windows === null
@@ -96,6 +98,11 @@ export const ServiceMapDef = Html.component({
 		},
 		topology: {
 			query: ReadTopology,
+			// The dialog unmounts without wiring. A later successful retry must not reopen it.
+			onChange: (result) =>
+				AsyncResult.isFailure(result) || (AsyncResult.isSuccess(result) && result.value.length === 0)
+					? Msg.ChangedWiringOpen({ open: false })
+					: undefined,
 			dropPrevious: true,
 			args: ({ props, queries }) => {
 				const windows = windowsOf(queries.windows)

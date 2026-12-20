@@ -4,7 +4,11 @@ import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { type SourceGraph, declutterGraph } from "@maple/views/service-map/map/graph"
 import { edgeRate } from "@maple/views/service-map/graph/service-map-utils"
-import { Array as Arr, Number as Num, Option } from "effect"
+import { MapEdgesLayer, MapNodesLayer } from "@maple/views/kit/service-map/MapLayers"
+import { Array as Arr, Number as Num, Option, Record as Rec, Schema } from "effect"
+import { Html } from "effect/ui/html"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { assert, expect, it } from "vitest"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
@@ -53,7 +57,7 @@ it("keeps the newest recorded snapshot even if a failed deployment only partiall
 	expect(services.get("fleet-web")?.deployment).toBe(partial)
 })
 
-it("reuses the card action while panning and drops it when the retained traffic no longer matches", () => {
+const wiringFixture = () => {
 	const fixture = serviceMapFixtureProps("org_acme", {})
 	const props = { ...fixture, context: { ...fixture.context, canReadDeployments: true } }
 	const queries = {
@@ -64,6 +68,11 @@ it("reuses the card action while panning and drops it when the retained traffic 
 		windows: AsyncResult.success({ window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }),
 		facets: AsyncResult.success(["production", "staging"]),
 	}
+	return { fixture, props, queries }
+}
+
+it("reuses the card action while panning and drops it when the retained traffic no longer matches", () => {
+	const { fixture, props, queries } = wiringFixture()
 	expect(wiringState(props, { ...queries, topology: AsyncResult.initial() })).toBe("unavailable")
 	expect(wiringState(props, { ...queries, topology: AsyncResult.success([]) })).toBeNull()
 	const current = currentWiring(props, queries)
@@ -92,6 +101,61 @@ const fleetMap = (bundle = MAP_RUNTIMES_BUNDLE) => {
 	assert.isNotNull(rows)
 	return sourceGraphOf({ ...NO_INPUTS, bundle }, rows, MAP_WINDOW)
 }
+
+it("links traced and declared cards and their binding labels to the deployment", () => {
+	const { props, queries } = wiringFixture()
+	const wiring = currentWiring(props, queries)
+	assert.isNotNull(wiring)
+	const graph = declutterGraph(
+		withWiring(fleetMap(), wiring),
+		{ minTrafficPct: 0, focus: null, collapsedNamespaces: [] },
+		new Set(),
+	)
+	const positions = {
+		"fleet-web": { x: 0, y: 0 },
+		"fleet-gateway": { x: 480, y: 0 },
+		"fleet-search": { x: 960, y: 0 },
+	}
+	const measured = Rec.map(positions, (_, id) => ({
+		id,
+		width: 220,
+		height: 80,
+		handles: [
+			{ type: "source", position: "right", x: 220, y: 40, width: 0, height: 0 },
+			{ type: "target", position: "left", x: 0, y: 40, width: 0, height: 0 },
+		] as const,
+	}))
+	const Layers = Html.component({ name: "WiringLayers", model: Schema.Struct({}), message: Msg }).make({
+		init: () => ({}),
+		update: ($) => $.model,
+		view: (h) =>
+			h.div.children(
+				MapNodesLayer(
+					h,
+					graph,
+					positions,
+					measured,
+					Option.none(),
+					"service",
+					(message) => Msg.GotMapMessage({ message }),
+					null,
+					wiring.serviceAction,
+				),
+				MapEdgesLayer(h, graph, positions, measured, "service"),
+			),
+	})
+	const s = HtmlScene.start(Layers, {})
+	for (const label of [
+		/^View deployment for fleet-web,/,
+		/^View deployment for fleet-search,/,
+		/^Confirmed call .*Declared binding GATEWAY /,
+		/^Declared only .*Declared binding SEARCH /,
+	]) {
+		expect(s.get(Locator.attr("aria-label", label)).attrs?.["href"]).toBe(deploymentHref(fleet.id))
+	}
+	s.expect(Locator.testId("rf__node-fleet-search")).toHaveText(/No spans in this window/)
+	s.expect(Locator.attr("stroke-dasharray", "7 5")).toHaveCount(1)
+})
 
 it("keeps measured rates and links only the snapshot declaring that direction of the call", () => {
 	assert.isDefined(fleet.snapshot)
