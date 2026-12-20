@@ -54,15 +54,17 @@ type Given = Readonly<{
 	/** `null` keeps the list pending. */
 	reviews?: CodeReviewListResponse | null
 	aiCardGate?: "trial" | "no_plan"
+	canReadDeployments?: boolean
 }>
 
 const loadedScene = (given: Given = {}) =>
 	Effect.gen(function* () {
 		const search = given.search ?? {}
-		const s = yield* HtmlScene.make(
-			PullRequestsPageNoDeps,
-			pullRequestsFixtureProps(ORG, { search, aiCardGate: given.aiCardGate }),
-		)
+		const props = pullRequestsFixtureProps(ORG, { search, aiCardGate: given.aiCardGate })
+		const s = yield* HtmlScene.make(PullRequestsPageNoDeps, {
+			...props,
+			context: { ...props.context, canReadDeployments: given.canReadDeployments === true },
+		})
 		s.given(entryModel(search), {})
 		s.loaded("window", { window: WINDOW, nowMs: NOW })
 		s.loaded("github", GITHUB)
@@ -182,6 +184,27 @@ describe("code review pull requests", () => {
 						.subscription("pull-requests-poll:true", Msg.TickedPoll())
 						.expectExact(RefreshPullRequests)
 					active.resolve(RefreshPullRequests, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("the Deployments tab shows only for a reader in the deployments rollout", async () => {
+		const deploymentsTab = HtmlLocator.role("link", { name: "Deployments" })
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* loadedScene({ canReadDeployments: true })
+					s.expect(deploymentsTab).toHaveAttribute("href", "/code-review/deployments")
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* loadedScene({ canReadDeployments: false })
+					s.expect(HtmlLocator.role("link", { name: "CI" })).toExist()
+					s.expect(deploymentsTab).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()
