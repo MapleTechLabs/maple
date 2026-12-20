@@ -250,10 +250,7 @@ const branchRows = <M>(
 	]
 }
 
-/**
- * Scraped health and the per-branch breakdown.
- * TODO(planetscale-insights): the Insights top queries (`topQueries` on the PlanetScale database page) are not ported; their heading shows alone.
- */
+/** Scraped health and the per-branch breakdown. */
 export const PlanetscaleSection = <M>(
 	h: Html.H<M>,
 	branchStatsData: AsyncData.AsyncData<BranchStats, LoadFailure>,
@@ -282,9 +279,6 @@ export const PlanetscaleSection = <M>(
 				: planetscaleStats(h, planetscale.stats),
 			Option.toArray(FailureAlert(h, branchStatsData)),
 			branchRows(h, branchStatsData, planetscale),
-			h.div
-				.class("space-y-2")
-				.children(Eyebrow(h, { as: "h5" }, ["Top queries (PlanetScale Insights)"])),
 		)
 
 type SummaryResponse = DbSummary
