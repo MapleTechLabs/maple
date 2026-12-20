@@ -460,6 +460,21 @@ describe("service detail tabs", () => {
 			}),
 		)
 
+		for (const key of ["Enter", " "] as const) {
+			await ok(
+				Effect.gen(function* () {
+					const s = yield* drawn({ tab: "dependencies" })
+					s.loaded("dependencies", DEPENDENCIES)
+					const row = Locator.and(Locator.tag("tr"), Locator.attr("tabindex", "0"))
+					s.keydown(row, key).expectDefaultPrevented()
+					const [asked] = navigated(s)
+					assert.include(asked?.url, '/traces?services=["payment-svc"]')
+					assert.include(asked?.url, "db.system.name")
+					assert.include(asked?.url, "postgresql")
+				}),
+			)
+		}
+
 		// the Rejecting filter hides endpoints that answered every request below 400
 		await ok(
 			Effect.gen(function* () {

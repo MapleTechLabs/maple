@@ -168,16 +168,22 @@ const dependencyRow = (
 	model: Detail,
 	row: DependencyRow,
 	maxima: Readonly<{ calls: number; p95: number }>,
-) =>
-	row.kind === "service"
-		? TableRow(h, ROW_CLASS)
-				.key(row.id)
-				.children(dependencyCells(h, row, maxima, dependencyServiceHref(row.name, model.search)))
-		: TableRow(h, cn(ROW_CLASS, ROW_FOCUS_CLASS))
-				.attr("tabindex", "0")
-				.key(row.id)
-				.on("click", Message.ClickedDependency({ whereClause: row.whereClause }))
-				.children(dependencyCells(h, row, maxima, undefined))
+) => {
+	if (row.kind === "service") {
+		return TableRow(h, ROW_CLASS)
+			.key(row.id)
+			.children(dependencyCells(h, row, maxima, dependencyServiceHref(row.name, model.search)))
+	}
+	const open = Message.ClickedDependency({ whereClause: row.whereClause })
+	return TableRow(h, cn(ROW_CLASS, ROW_FOCUS_CLASS))
+		.attr("tabindex", "0")
+		.key(row.id)
+		.on("click", open)
+		.on("keydown", ({ key }) => (key === "Enter" || key === " " ? open : undefined), {
+			preventDefault: true,
+		})
+		.children(dependencyCells(h, row, maxima, undefined))
+}
 
 /** The span attributes a dependency is read from, in the order a span is typed by them. */
 const NAMING_ATTRIBUTES = [
