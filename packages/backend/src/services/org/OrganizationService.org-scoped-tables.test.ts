@@ -99,13 +99,30 @@ it("org-scoped table registry", () => {
 			"McpOAuthAuthorizations",
 			"CliDeviceAuthorizations",
 			"MobileDevices",
-			// Public bearer token, encrypted inbound-webhook HMAC secret, and live
+			// Public bearer token, encrypted inbound-webhook HMAC secrets, and live
 			// APNs push tokens respectively — all resolvable after the org is gone.
 			"DashboardShares",
 			"PlanetscaleConnections",
+			"PlanetscaleDatabases",
 			"LiveActivities",
 		]) {
 			expect.soft(purged.has(name), `${name} must be purged on org deletion`).toBe(true)
 		}
+	}
+	{
+		// no table left unpurged holds secret, ciphertext, or encryption envelope columns
+		const byName = new Map(exportedTables())
+		const secretColumnPattern =
+			/(secret|ciphertext|password|private_key|api_key|signing_key|access_token|refresh_token|bearer_token|token_hash|auth_token|_iv$|_tag$)/i
+		const offenders = Arr.flatMap(ORG_DELETE_REGISTRY.unpurged, (name) => {
+			const table = byName.get(name)
+			if (table === undefined) return []
+			return Arr.flatMap(table.ddl.columns, (column) =>
+				secretColumnPattern.test(column.name) ? [`${name}.${column.name}`] : [],
+			)
+		})
+		expect
+			.soft(offenders, "UNPURGED_ORG_SCOPED_TABLES must never retain secret or ciphertext columns")
+			.toEqual([])
 	}
 })

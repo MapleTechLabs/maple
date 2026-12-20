@@ -3,7 +3,10 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { OrgBillingLinks, UptimeMonitors } from "@maple/db/tables"
 import { OrganizationForbiddenError, type OrgId } from "@maple/domain/http"
-import { Effect } from "effect"
+import { Effect, Number as Num } from "effect"
+
+/** How long an organization deletion reservation blocks new billing links and overlapping deletes. */
+export const DELETION_RESERVATION_TTL_MS = Num.multiply(15, 60_000)
 
 /** Link mutations and deletion reservations must take the same exclusive transaction lock. */
 export const lockBillingLinks = (db: MapleDb) =>

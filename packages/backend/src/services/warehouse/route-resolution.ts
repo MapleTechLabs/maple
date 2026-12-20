@@ -124,7 +124,7 @@ export const makeResolveRoute = (deps: RouteDependencies): WarehouseRouteResolve
 		if (Option.isSome(override)) {
 			yield* Effect.annotateCurrentSpan("clientSource", "org_override")
 			yield* Effect.annotateCurrentSpan("db.client", "clickhouse")
-			const accessHeaders = resolveClickHouseAccessHeaders(override.value, env, override.value.url)
+			const accessHeaders = resolveClickHouseAccessHeaders(override.value, override.value.url)
 			return {
 				source: "org-byo" as const,
 				config: {

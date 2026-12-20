@@ -18,7 +18,6 @@ import {
 	Layer,
 	Number as Num,
 	Option,
-	Redacted,
 	Schema,
 	String as Str,
 } from "effect"
@@ -311,15 +310,11 @@ export const decryptStoredClickHouseAccessSecret = (
 			)
 		: Effect.succeed("")
 
-/** Pick per-org Access headers first, falling back to env-level Access credentials over HTTPS. */
+/** Return per-org Access headers over HTTPS; never fall back to deployment-wide env Access credentials for BYO URLs. */
 export const resolveClickHouseAccessHeaders = (
 	orgAccess: {
 		readonly accessClientId?: string | null | undefined
 		readonly accessClientSecret?: string | null | undefined
-	},
-	envAccess: {
-		readonly CLICKHOUSE_ACCESS_CLIENT_ID: Option.Option<string>
-		readonly CLICKHOUSE_ACCESS_CLIENT_SECRET: Option.Option<Redacted.Redacted>
 	},
 	url: string,
 ): Readonly<Record<string, string>> | undefined => {
@@ -333,16 +328,7 @@ export const resolveClickHouseAccessHeaders = (
 			"CF-Access-Client-Secret": orgClientSecret,
 		}
 	}
-	return Option.match(
-		Option.all([envAccess.CLICKHOUSE_ACCESS_CLIENT_ID, envAccess.CLICKHOUSE_ACCESS_CLIENT_SECRET]),
-		{
-			onNone: () => undefined,
-			onSome: ([id, secret]) => ({
-				"CF-Access-Client-Id": id,
-				"CF-Access-Client-Secret": Redacted.value(secret),
-			}),
-		},
-	)
+	return undefined
 }
 
 export const validateClickHouseCredentialTransport = (

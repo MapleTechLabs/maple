@@ -741,11 +741,11 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			const dbName = keepsStoredDatabase
 				? Str.trim(payload.database)
 				: yield* validateClickHouseDatabase(payload.database)
-			const sameEndpoint =
+			const sameDestination =
 				Option.isSome(existingRow) &&
 				existingRow.value.chUrl === url &&
-				existingRow.value.chUser === user &&
 				existingRow.value.chDatabase === dbName
+			const sameEndpoint = sameDestination && existingRow.value.chUser === user
 
 			let plainPassword = Str.trim(payload.password ?? "")
 			if (plainPassword.length === 0 && Option.isSome(existingRow)) {
@@ -793,7 +793,6 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 			const accessHeaders = resolveClickHouseAccessHeaders(
 				hasAccessCredentials ? { accessClientId, accessClientSecret: plainAccessSecret } : {},
-				env,
 				url,
 			)
 
@@ -834,8 +833,9 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				syncStatus: "connected",
 				lastSyncAt: now,
 				lastSyncError: null,
-				// Preserve schemaVersion across credential re-saves.
-				schemaVersion: Option.isSome(existingRow) ? existingRow.value.schemaVersion : null,
+				// Preserve schemaVersion across credential rotations; clear when switching cluster or database.
+				schemaVersion:
+					Option.isSome(existingRow) && sameDestination ? existingRow.value.schemaVersion : null,
 				createdAt: Option.isSome(existingRow) ? existingRow.value.createdAt : now,
 				updatedAt: now,
 				createdBy: Option.isSome(existingRow) ? existingRow.value.createdBy : userId,
@@ -867,7 +867,6 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials)
 				const accessHeaders = resolveClickHouseAccessHeaders(
 					hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
-					env,
 					row.chUrl,
 				)
 				return {

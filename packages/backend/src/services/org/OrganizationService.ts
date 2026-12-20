@@ -150,6 +150,8 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	// Holds the encrypted per-connection webhook HMAC secret — standing
 	// authority to have inbound writes attributed to an org that is gone.
 	"PlanetscaleConnections",
+	// Holds encrypted per-database webhook HMAC secrets (`webhook_secret_*`).
+	"PlanetscaleDatabases",
 	// Text derived from the org's telemetry: diagnoses, notification payloads, database events.
 	// Their chat sessions are queued for erasure first (`queueOrgErasures`).
 	"Investigations",
@@ -260,7 +262,6 @@ export const UNPURGED_ORG_SCOPED_TABLES = [
 	"OrgIngestSamplingPolicies",
 	"OrgOnboardingState",
 	"OrgRecommendationIssues",
-	"PlanetscaleDatabases",
 	"PlanetscalePollState",
 	"ScrapeTargetChecks",
 	// Edge cleanups queued by the delete itself; the publisher removes each row once done.

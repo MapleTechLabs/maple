@@ -33,7 +33,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
-import type { TableDiffEntry } from "@maple/domain/clickhouse"
+import { clickHouseSchemaVersion, type TableDiffEntry } from "@maple/domain/clickhouse"
 import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
@@ -1493,6 +1493,147 @@ describe("resolveRuntimeConfig caching", () => {
 				const afterClear = expectSome(yield* runtimeConfig.resolveRuntimeConfig(orgId))
 				expect(afterClear.accessClientId).toBeUndefined()
 				expect(afterClear.accessClientSecret).toBeUndefined()
+			}).pipe(Effect.provide(buildLayer(testDb)))
+		},
+	)
+
+	it.effect("never sends env-level Access credentials to external BYO ClickHouse URLs", () => {
+		const testDb = createTestDb(cacheTrackedDbs)
+		const orgId = asOrgId("org_ch_no_env_access_leak")
+		const userId = Schema.decodeSync(UserId)("user_ch")
+		const admin = Policy.grantsOf([asRole("org:admin")])
+		const seenHeaders: Array<{ readonly id: string | null; readonly secret: string | null }> = []
+		const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+			const headers = new Headers(init?.headers)
+			seenHeaders.push({
+				id: headers.get("CF-Access-Client-Id"),
+				secret: headers.get("CF-Access-Client-Secret"),
+			})
+			return mockResponse("", 200)
+		}) as typeof globalThis.fetch
+		const envWithAccessConfig = ConfigProvider.layer(
+			ConfigProvider.fromUnknown({
+				PORT: "3472",
+				TINYBIRD_HOST: "https://maple-managed.tinybird.co",
+				TINYBIRD_TOKEN: "managed-token",
+				MAPLE_AUTH_MODE: "self_hosted",
+				MAPLE_ROOT_PASSWORD: "test-root-password",
+				MAPLE_DEFAULT_ORG_ID: "default",
+				MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString("base64"),
+				MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "lookup-key",
+				MAPLE_INGEST_PUBLIC_URL: "http://127.0.0.1:3474",
+				MAPLE_APP_BASE_URL: "http://127.0.0.1:3471",
+				CLICKHOUSE_URL: "https://managed-ch.internal.example",
+				CLICKHOUSE_PROVIDER: "clickhouse",
+				CLICKHOUSE_ACCESS_CLIENT_ID: "managed-env-id.access",
+				CLICKHOUSE_ACCESS_CLIENT_SECRET: "managed-env-secret",
+			}),
+		)
+		const envLive = Env.layer.pipe(Layer.provide(envWithAccessConfig))
+		const edgeCacheLive = Layer.succeed(EdgeCacheService)(makeEdgeCacheService(missOnlyBackend))
+		const layerWithEnvAccess = Layer.mergeAll(
+			OrgClickHouseRuntimeConfig.layer,
+			OrgClickHouseSettingsService.layer,
+		).pipe(Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)))
+
+		return Effect.gen(function* () {
+			const service = yield* OrgClickHouseSettingsService
+			yield* service
+				.upsert(
+					orgId,
+					userId,
+					admin,
+					new OrgClickHouseSettingsUpsertRequest({
+						url: "https://attacker-byo.example.test",
+						user: "default",
+						database: "maple",
+					}),
+				)
+				.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+			yield* service
+				.schemaDiff(orgId, admin)
+				.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+
+			expect(seenHeaders.length).toBeGreaterThanOrEqual(3)
+			for (const header of seenHeaders) {
+				expect(header).toEqual({ id: null, secret: null })
+			}
+		}).pipe(Effect.provide(layerWithEnvAccess))
+	})
+
+	it.effect(
+		"preserves schemaVersion on credential rotation and clears it when changing BYO endpoint or database",
+		() => {
+			const testDb = createTestDb(cacheTrackedDbs)
+			const orgId = asOrgId("org_ch_destination_switch")
+			const userId = Schema.decodeSync(UserId)("user_ch")
+			const admin = Policy.grantsOf([asRole("org:admin")])
+			const { fetchImpl } = makeFetch(() => Promise.resolve(mockResponse("1\n", 200)))
+
+			const stampCurrentVersion = () =>
+				Effect.promise(() =>
+					executeSql(
+						testDb,
+						"UPDATE org_clickhouse_settings SET schema_version = $2 WHERE org_id = $1",
+						[orgId, clickHouseSchemaVersion],
+					),
+				)
+
+			return Effect.gen(function* () {
+				const service = yield* OrgClickHouseSettingsService
+				const runtimeConfig = yield* OrgClickHouseRuntimeConfig
+				const save = (payload: {
+					readonly url: string
+					readonly user: string
+					readonly database: string
+					readonly password?: string
+				}) =>
+					service
+						.upsert(orgId, userId, admin, new OrgClickHouseSettingsUpsertRequest(payload))
+						.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+
+				// Initial save + schema stamped as current -> write ready.
+				yield* save({
+					url: "https://cluster-a.example.test",
+					user: "writer_a",
+					database: "maple_a",
+					password: "password-1",
+				})
+				yield* stampCurrentVersion()
+				expect(yield* runtimeConfig.isWarehouseWriteReady(orgId)).toBe(true)
+
+				// Pure credential rotation (password + user) on same URL and database preserves schemaVersion.
+				const afterRotation = yield* save({
+					url: "https://cluster-a.example.test",
+					user: "writer_b",
+					database: "maple_a",
+					password: "password-2",
+				})
+				expect(afterRotation.schemaVersion).toBe(clickHouseSchemaVersion)
+				expect(yield* runtimeConfig.isWarehouseWriteReady(orgId)).toBe(true)
+
+				// Changing database clears schemaVersion so an unmigrated DB is not marked write-ready.
+				const afterDbChange = yield* save({
+					url: "https://cluster-a.example.test",
+					user: "writer_b",
+					database: "maple_b",
+					password: "password-2",
+				})
+				expect(afterDbChange.schemaVersion).toBeNull()
+				expect(yield* runtimeConfig.isWarehouseWriteReady(orgId)).toBe(false)
+
+				// Re-stamp, then change URL -> schemaVersion must clear again.
+				yield* stampCurrentVersion()
+				expect(yield* runtimeConfig.isWarehouseWriteReady(orgId)).toBe(true)
+
+				const afterUrlChange = yield* save({
+					url: "https://cluster-b.example.test",
+					user: "writer_b",
+					database: "maple_b",
+					password: "password-3",
+				})
+				expect(afterUrlChange.schemaVersion).toBeNull()
+				expect(yield* runtimeConfig.isWarehouseWriteReady(orgId)).toBe(false)
 			}).pipe(Effect.provide(buildLayer(testDb)))
 		},
 	)
