@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { Effect } from "effect"
+import { Effect, Layer, Logger } from "effect"
 import { expect, it, vi } from "vitest"
 import { installEffectProbes } from "../src/effect.ts"
 import { effectFunctions, instrumentEffects } from "../src/effect-transform.ts"
@@ -58,6 +58,37 @@ it("refuses ambiguous span names across the module list", () => {
 	expect(() => installEffectProbes({ modules: [module, module], allow: () => true })).toThrow(
 		"Ambiguous Effect probe span",
 	)
+})
+
+it.each([
+	[{ apiUrl: "invalid-private-url" }, "Invalid probe API URL"],
+	[{ apiUrl: "http://example.test/?private" }, "Probe polling requires HTTPS outside loopback"],
+	[{ apiKey: " " }, "Missing probe API key"],
+	[{ service: "" }, "Missing probe service"],
+	[{ environment: " " }, "Missing probe environment"],
+] as const)("logs a safe polling configuration warning for %j", async (invalid, reason) => {
+	const probes = installEffectProbes({ modules: [], allow: () => false })
+	const warning = Promise.withResolvers<unknown>()
+	const logger = Logger.layer([
+		Logger.make(({ message, logLevel }) => {
+			if (logLevel === "Warn") warning.resolve(message)
+		}),
+	])
+	const source = {
+		apiUrl: "https://example.test",
+		apiKey: "private-key",
+		service: "checkout",
+		environment: "local",
+		...invalid,
+	}
+	const message = await Effect.runPromise(
+		Effect.promise(() => warning.promise).pipe(
+			Effect.provide(Layer.provide(probes.layer(source), logger)),
+			Effect.timeout("2 seconds"),
+		),
+	)
+	expect(message).toEqual(["Maple Effect probe polling stopped", reason])
+	expect(probes.apply({ target: null, revision: 1 })).toBe("invalid")
 })
 
 it("aborts pending HTTP requests and disarms the controller on scope release", async () => {

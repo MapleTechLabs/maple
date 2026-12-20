@@ -6,8 +6,13 @@ import { isTracingSuppressed } from "@opentelemetry/core"
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace"
 import { expect, it, vi } from "vitest"
 import { installProbes, poll } from "../src/index.ts"
+import { pollFailureReason } from "../src/poll.ts"
 
 const source = { service: "checkout", environment: "test", apiKey: "test-only" }
+
+it("keeps unexpected exceptions out of the polling diagnostic", () => {
+	expect(pollFailureReason(new Error("private URL or credential"))).toBe("Unexpected polling error")
+})
 
 it("rejects cleartext requests outside loopback before sending a credential", async () => {
 	const probes = installProbes([])

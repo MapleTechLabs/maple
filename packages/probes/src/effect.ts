@@ -4,7 +4,7 @@ import { Effect, Layer, Stream } from "effect"
 import { effectSpan } from "./effect-hook.ts"
 import { effectFunctions, instrumentEffects } from "./effect-transform.ts"
 import { install, type Target } from "./loader.ts"
-import { poll, type ProbeSource } from "./poll.ts"
+import { poll, pollFailureReason, type ProbeSource } from "./poll.ts"
 import { sensitiveParameter, type CaptureOptions } from "./runtime.ts"
 
 export interface EffectProbePolicy {
@@ -47,10 +47,7 @@ export function installEffectProbes(policy: EffectProbePolicy) {
 			return Layer.effectDiscard(
 				Effect.gen(function* () {
 					const signal = yield* Effect.abortSignal
-					const statuses = Stream.fromAsyncIterable(
-						poll(probes, source, signal),
-						() => "offline" as const,
-					)
+					const statuses = Stream.fromAsyncIterable(poll(probes, source, signal), pollFailureReason)
 					yield* statuses.pipe(
 						Stream.changes,
 						Stream.runForEach((status) =>
@@ -62,7 +59,9 @@ export function installEffectProbes(policy: EffectProbePolicy) {
 								? Effect.logWarning("Maple Effect probes", status)
 								: Effect.void,
 						),
-						Effect.catch(() => Effect.logWarning("Maple Effect probe polling stopped")),
+						Effect.catch((reason) =>
+							Effect.logWarning("Maple Effect probe polling stopped", reason),
+						),
 						Effect.forkScoped,
 					)
 					yield* Effect.addFinalizer(() => Effect.sync(() => probes.close()))

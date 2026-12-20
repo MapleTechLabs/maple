@@ -17,15 +17,33 @@ export interface ProbeSource {
 	readonly environment: string
 }
 
+const configurationErrors = {
+	url: "Invalid probe API URL",
+	https: "Probe polling requires HTTPS outside loopback",
+	apiKey: "Missing probe API key",
+	service: "Missing probe service",
+	environment: "Missing probe environment",
+}
+
+/** Only log static diagnostics. Platform errors can include the supplied credentials. */
+export function pollFailureReason(error: unknown) {
+	const message = error instanceof Error ? error.message : undefined
+	return (
+		Object.values(configurationErrors).find((reason) => reason === message) ?? "Unexpected polling error"
+	)
+}
+
 function endpoint(source: ProbeSource) {
-	const url = new URL("/v2/probes/config", source.apiUrl)
+	const url = URL.parse("/v2/probes/config", source.apiUrl)
+	if (!url) throw new Error(configurationErrors.url)
 	if (
 		url.protocol !== "https:" &&
 		!(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
 	)
-		throw new Error("Probe polling requires HTTPS outside loopback")
-	if (!source.apiKey.trim() || !source.service.trim() || !source.environment.trim())
-		throw new Error("Expected an API key, service and environment")
+		throw new Error(configurationErrors.https)
+	if (!source.apiKey.trim()) throw new Error(configurationErrors.apiKey)
+	if (!source.service.trim()) throw new Error(configurationErrors.service)
+	if (!source.environment.trim()) throw new Error(configurationErrors.environment)
 	url.searchParams.set("service", source.service)
 	url.searchParams.set("environment", source.environment)
 	return url

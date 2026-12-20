@@ -278,6 +278,18 @@ it("leaves unbound and closed modules usable on Bun", async () => {
 })
 
 it.each(runtimes)(
+	"warns once per module and loads the original source after transform failures on $name",
+	async ({ executable }) => {
+		const entry = fileURLToPath(new URL("./loader-failure.ts", import.meta.url))
+		const { stderr } = await promisify(execFile)(executable, [entry])
+		expect(stderr.trim().split("\n")).toHaveLength(1)
+		expect(stderr).toContain("Maple probe transform failed")
+		expect(stderr).toContain("payments.mjs")
+		expect(stderr).not.toContain("private source excerpt")
+	},
+)
+
+it.each(runtimes)(
 	"keeps overlapping requests separate and preserves returns and rejections on $name",
 	async ({ executable, preload: flag }) => {
 		const preload = new URL("../demo/register.ts", import.meta.url)

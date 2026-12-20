@@ -28,6 +28,18 @@ function resolvedModule(module: URL) {
 	}
 }
 
+// Several installations can transform the same file. Parser errors can include source text.
+const warnedPaths = new Set<string>()
+function warnTransformFailure(path: string) {
+	if (warnedPaths.has(path)) return
+	warnedPaths.add(path)
+	try {
+		console.warn("Maple probe transform failed for", JSON.stringify(path))
+	} catch {
+		// A custom console must not prevent the application module from loading.
+	}
+}
+
 /** Install before importing any target modules. The allowlist is local to this process. */
 export function install(targets: readonly Target[], transform: typeof instrument, options?: CaptureOptions) {
 	if (targets.length > 128) throw new Error("Expected at most 128 probe targets")
@@ -91,6 +103,7 @@ export function install(targets: readonly Target[], transform: typeof instrument
 							const source = rewrite(fileURLToPath(url), text, sites)
 							return source === undefined ? loaded : { ...loaded, source }
 						} catch {
+							warnTransformFailure(new URL(url).pathname)
 							return loaded
 						}
 					},
@@ -131,7 +144,7 @@ function registerBunPaths(paths: string[]) {
 					try {
 						contents = transform(path, contents) ?? contents
 					} catch {
-						// A parse failure must not stop the application from starting.
+						warnTransformFailure(path)
 					}
 				}
 				return { contents, loader: bunLoader(extname(path)) }
