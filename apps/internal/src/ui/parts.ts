@@ -182,4 +182,6 @@ export const Sparkline = (h: H, weekly: ReadonlyArray<number>, label: string) =>
 
 /** A missing value in a figure column. */
 export const Dash = (h: H) =>
-	h.span.attrs({ class: "text-foreground-faint", "aria-label": "none" }).children("-")
+	h.span
+		.class("text-foreground-faint")
+		.children(h.span.attr("aria-hidden", "true").children("-"), h.span.class("sr-only").children("none"))

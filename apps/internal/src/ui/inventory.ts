@@ -140,7 +140,7 @@ const InventoryTable = (h: H, view: InventoryView, window: WindowDays) => {
 			["12 weeks", "left"],
 			["Ever set up", "right"],
 		]),
-		rows: Arr.flatMap(groups, (group): ReadonlyArray<Child> => [
+		bodies: Arr.map(groups, (group): ReadonlyArray<Child> => [
 			GroupRow(h, { colSpan: COLUMNS, key: `tier-${group.meta.tier}` }, [
 				h.span
 					.class("flex items-baseline gap-2 text-xs")

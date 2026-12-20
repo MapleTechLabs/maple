@@ -52,7 +52,7 @@ const OrgsTable = (h: H, rows: ReadonlyArray<FeatureOrgRow>) =>
 			["Plan", "left"],
 			["Paying", "left"],
 		]),
-		rows: Arr.map(Arr.sort(rows, ROW_ORDER), (row) => OrgRow(h, row)),
+		bodies: [Arr.map(Arr.sort(rows, ROW_ORDER), (row) => OrgRow(h, row))],
 	})
 
 const NoOrgs = (h: H, window: number) =>
