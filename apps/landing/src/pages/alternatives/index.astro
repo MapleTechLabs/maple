@@ -104,27 +104,30 @@ const guides = {
 </Layout>
 
 <script>
-	const filters = document.querySelector<HTMLFieldSetElement>("#vendors")!;
-	const inputs = Array.from(filters.querySelectorAll("input"));
-	const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-candidate]"));
-	const clear = filters.querySelector("button")!;
-	const update = () => {
-		const selected = inputs.filter((input) => input.checked).map((input) => input.value);
-		let count = 0;
-		for (const row of rows) {
-			const links = Array.from(row.querySelectorAll<HTMLAnchorElement>("[data-vendor]"));
-			row.hidden = !selected.every((slug) => links.some((a) => a.dataset.vendor === slug));
-			if (!row.hidden) count++;
-			for (const link of links) link.hidden = selected.length > 0 && !selected.includes(link.dataset.vendor!);
-		}
-		clear.disabled = selected.length === 0;
-		filters.querySelector("output")!.value = `${count} of ${rows.length} tools`;
-	};
-	filters.addEventListener("change", update);
-	clear.addEventListener("click", () => {
-		for (const input of inputs) input.checked = false;
+	const filters = document.querySelector<HTMLFieldSetElement>("#vendors");
+	const clear = filters?.querySelector("button");
+	const output = filters?.querySelector("output");
+	if (filters && clear && output) {
+		const inputs = Array.from(filters.querySelectorAll("input"));
+		const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-candidate]"));
+		const update = () => {
+			const selected = inputs.filter((input) => input.checked).map((input) => input.value);
+			let count = 0;
+			for (const row of rows) {
+				const links = Array.from(row.querySelectorAll<HTMLAnchorElement>("[data-vendor]"));
+				row.hidden = !selected.every((slug) => links.some((a) => a.dataset.vendor === slug));
+				if (!row.hidden) count++;
+				for (const link of links) link.hidden = selected.length > 0 && !selected.includes(link.dataset.vendor ?? "");
+			}
+			clear.disabled = selected.length === 0;
+			output.value = `${count} of ${rows.length} tools`;
+		};
+		filters.addEventListener("change", update);
+		clear.addEventListener("click", () => {
+			for (const input of inputs) input.checked = false;
+			update();
+		});
 		update();
-	});
-	update();
-	filters.hidden = false;
+		filters.hidden = false;
+	}
 </script>

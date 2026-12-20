@@ -6,7 +6,7 @@ const dist = join(import.meta.dirname, "../dist")
 const site = "https://maple.dev"
 const read = (file: string) => readFileSync(join(dist, file), "utf8")
 const locations = (xml: string) =>
-	Array.from(xml.matchAll(/<loc>(.*?)<\/loc>/g), (match) => new URL(match[1]!))
+	Array.from(xml.matchAll(/<loc>(.*?)<\/loc>/g), (match) => new URL(match[1]))
 
 const pages = new Map(
 	locations(read("sitemap-index.xml"))
@@ -15,12 +15,15 @@ const pages = new Map(
 )
 if (!pages.has("/")) throw new Error("Missing homepage in sitemap. Run the landing build first.")
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
 const issues: string[] = []
 const isAsset = (path: string) => statSync(join(dist, path), { throwIfNoEntry: false })?.isFile()
 
 // llms.txt links directly to HTML, Markdown and downloads, including the extensionless CLI installer.
 for (const [, href] of read("llms.txt").matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) {
-	const url = new URL(href!)
+	const url = new URL(href)
 	if (url.origin === site && !pages.has(url.pathname) && !isAsset(url.pathname))
 		issues.push(`/llms.txt — missing or noncanonical link ${url.pathname}`)
 }
@@ -116,7 +119,7 @@ for (const [path, page] of pages) {
 	for (const [, json] of html.matchAll(
 		/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
 	)) {
-		const data = JSON.parse(json!, (key, value) => {
+		const data: unknown = JSON.parse(json, (key, value: unknown) => {
 			if (
 				["url", "item", "mainEntityOfPage", "@id"].includes(key) &&
 				typeof value === "string" &&
@@ -128,11 +131,24 @@ for (const [path, page] of pages) {
 			}
 			return value
 		})
-		if (data.mainEntityOfPage && data.mainEntityOfPage !== canonical)
+		if (!isRecord(data)) continue
+		if (data.mainEntityOfPage !== undefined && data.mainEntityOfPage !== canonical)
 			fail("article URL differs from canonical")
 		if (data["@type"] === "BreadcrumbList") {
-			const trail = data.itemListElement.map((crumb: { item: string }) => crumb.item)
-			if (new Set(trail).size !== trail.length) fail("duplicate breadcrumb URL")
+			if (!Array.isArray(data.itemListElement)) {
+				fail("missing breadcrumb list")
+				continue
+			}
+			const crumbs: readonly unknown[] = data.itemListElement
+			const trail = new Set<string>()
+			for (const crumb of crumbs) {
+				if (!isRecord(crumb) || typeof crumb.item !== "string") {
+					fail("missing breadcrumb URL")
+					continue
+				}
+				if (trail.has(crumb.item)) fail("duplicate breadcrumb URL")
+				trail.add(crumb.item)
+			}
 		}
 	}
 }
@@ -167,4 +183,4 @@ if (process.argv.includes("--json")) {
 	)
 	for (const issue of issues) console.error(issue)
 }
-if (issues.length) process.exitCode = 1
+if (issues.length > 0) process.exitCode = 1

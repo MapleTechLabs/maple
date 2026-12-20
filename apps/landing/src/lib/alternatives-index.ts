@@ -18,6 +18,6 @@ const mentions = alternativesPages.flatMap((page) =>
 export const candidates = Object.values(Object.groupBy(mentions, ({ tool }) => tool.id))
 	.flatMap((matches) => {
 		const tool = matches?.[0]?.tool
-		return tool && matches ? [{ name: tool.name, ours: tool.ours, matches }] : []
+		return tool ? [{ name: tool.name, ours: tool.ours, matches }] : []
 	})
 	.sort((a, b) => a.name.localeCompare(b.name, "en"))
