@@ -515,8 +515,9 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 				effects: [...(measured.effects ?? []), ...(waiting.effects ?? [])],
 			}
 		},
-		ClickedZoomIn: () => passToCanvas(model, message),
-		ClickedZoomOut: () => passToCanvas(model, message),
+		// Zoom buttons update the viewport directly, without a move-end event.
+		ClickedZoomIn: () => scheduleCameraWrite(passToCanvas(model, message)),
+		ClickedZoomOut: () => scheduleCameraWrite(passToCanvas(model, message)),
 		ClickedFitView: () => ({ model: requestMapFit(model, false) }),
 		// The map's handles are not connectable.
 		MovedConnection: () => ({ model }),
