@@ -475,6 +475,36 @@ describe("service detail tabs", () => {
 			)
 		}
 
+		// sampled dependency rows explain their multiplier on hover
+		await ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", {
+					...DEPENDENCIES,
+					serviceEdges: [
+						{
+							...DEPENDENCIES.serviceEdges[0]!,
+							callCount: 8640,
+							estimatedCallCount: 86_400,
+							hasSampling: true,
+							samplingWeight: 10,
+						},
+					],
+					dbEdges: [
+						{
+							...DEPENDENCIES.dbEdges[0]!,
+							callCount: 4320,
+							estimatedCallCount: 43_200,
+							hasSampling: true,
+							samplingWeight: 10,
+						},
+					],
+				})
+				s.expect(Locator.attr("title", "Estimated ×10 from 0.1 traced req/s")).toExist()
+				s.expect(Locator.attr("title", "Estimated ×10 from 0.2 traced req/s")).toExist()
+			}),
+		)
+
 		// the Rejecting filter hides endpoints that answered every request below 400
 		await ok(
 			Effect.gen(function* () {

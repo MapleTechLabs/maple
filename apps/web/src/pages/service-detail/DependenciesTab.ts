@@ -41,8 +41,6 @@ import { RowLink, Table, TableBody, TableCell, TableHeader, TableRow } from "@ma
 import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 
-// TODO(sampled-tooltip): an estimated rate's "Estimated ×N" tooltip is not ported (trigger only).
-
 type H = Html.H<Message>
 
 type KindBadge = Readonly<{ label: string; variant: NonNullable<BadgeOptions["variant"]>; icon: IconName }>
@@ -63,11 +61,25 @@ const typeBadge = (h: H, kind: DependencyKind) => {
 	)
 }
 
-/** "~" when estimated; an estimate carries its tooltip trigger. */
-const sampledRate = (h: H, row: DependencyRow) =>
-	h.span
+/** "~" when estimated, with a hover title showing the sampling multiplier and traced rate. */
+const sampledRate = (h: H, row: DependencyRow, serviceHref: string | undefined) => {
+	const value = h.span
 		.class(cn(row.hasSampling && "cursor-help", "tabular-nums text-xs text-foreground"))
 		.children(row.hasSampling ? ["~"] : [], formatRate(row.callsPerSec))
+	if (!row.hasSampling) return value
+	const title = `Estimated ×${row.samplingWeight.toFixed(0)} from ${formatRate(row.tracedCallsPerSec)} traced req/s`
+	return serviceHref === undefined
+		? value.attr("title", title)
+		: h.a
+				.attrs({
+					href: serviceHref,
+					title,
+					"aria-label": `Open ${row.name}`,
+					tabindex: "-1",
+					class: "pointer-events-auto",
+				})
+				.children(value)
+}
 
 const ROW_CLASS =
 	"group/row h-11 cursor-pointer border-b last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken"
@@ -144,7 +156,7 @@ const dependencyCells = (
 		barCell(
 			h,
 			{ value: row.callsPerSec, max: maxima.calls, tone: "calls", className: through },
-			sampledRate(h, row),
+			sampledRate(h, row, serviceHref),
 		),
 		barCell(
 			h,
