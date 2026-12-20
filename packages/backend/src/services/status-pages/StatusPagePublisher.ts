@@ -3,7 +3,17 @@ import { StatusPageCleanups, StatusPageCustomDomains, StatusPages } from "@maple
 import type { StatusPageCleanupRow } from "@maple/db/tables"
 import type { StatusPageId } from "@maple/primitives"
 import { statusPageAddress } from "@maple/domain/status-page"
-import { Number as Num, Clock, Context, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Result,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { CloudflareCustomHostnames, type CustomHostnamesApiError } from "./CloudflareCustomHostnames"
@@ -281,7 +291,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					| "hostname"
 					| "cloudflareHostnameId"
 					| "cloudflareRouteId"
-				>,
+				> & { readonly id?: string | undefined },
 			) =>
 				Effect.gen(function* () {
 					const alive = yield* dbExecute((db) =>
@@ -323,39 +333,129 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 			 * route still goes.
 			 */
 			const cleanCustomDomain = Effect.fn("StatusPagePublisher.cleanCustomDomain")(function* (row: {
+				readonly id?: string | undefined
 				readonly pageId: StatusPageId
 				readonly hostname: string
 				readonly cloudflareHostnameId: string | null
 				readonly cloudflareRouteId: string | null
 			}) {
+				// Lock the cleanup row and re-check both it and `status_page_custom_domains` before
+				// calling Cloudflare, clearing the IDs we commit to deleting so a concurrent `set()`
+				// cannot adopt them while teardown is in flight.
+				const cleanupId = row.id
+				const { routeToDelete, hostnameToDelete } =
+					cleanupId === undefined
+						? { routeToDelete: null, hostnameToDelete: null }
+						: yield* dbExecute((db) =>
+								db.transaction(
+									Effect.gen(function* () {
+										const [fresh] = yield* db.run(
+											PG.from(StatusPageCleanups)
+												.select(($) => ({
+													cloudflareHostnameId: $.cloudflareHostnameId,
+													cloudflareRouteId: $.cloudflareRouteId,
+												}))
+												.where(($) => [$.id.eq(cleanupId)])
+												.limit(1)
+												.forUpdate(),
+										)
+										if (fresh === undefined) {
+											return { routeToDelete: null, hostnameToDelete: null }
+										}
+										const [claimed] = yield* db.run(
+											PG.from(StatusPageCustomDomains)
+												.select(($) => ({
+													cloudflareHostnameId: $.cloudflareHostnameId,
+													cloudflareRouteId: $.cloudflareRouteId,
+												}))
+												.where(($) => [$.hostname.eq(row.hostname)])
+												.limit(1),
+										)
+										const routeId =
+											fresh.cloudflareRouteId === null ||
+											claimed?.cloudflareRouteId === fresh.cloudflareRouteId
+												? null
+												: fresh.cloudflareRouteId
+										const hostnameId =
+											fresh.cloudflareHostnameId === null ||
+											claimed?.cloudflareHostnameId === fresh.cloudflareHostnameId
+												? null
+												: fresh.cloudflareHostnameId
+										if (routeId !== null || hostnameId !== null) {
+											yield* db.run(
+												PG.update(StatusPageCleanups)
+													.set({
+														cloudflareHostnameId: null,
+														cloudflareRouteId: null,
+													})
+													.where(($) => [$.id.eq(cleanupId)]),
+											)
+										}
+										return { routeToDelete: routeId, hostnameToDelete: hostnameId }
+									}),
+								),
+							)
+				if (cleanupId !== undefined && (routeToDelete !== null || hostnameToDelete !== null)) {
+					const [routeResult, hostnameResult] = yield* Effect.all([
+						routeToDelete === null
+							? Effect.succeed(Result.succeed(undefined))
+							: Effect.result(customHostnames.deleteRoute(routeToDelete)),
+						hostnameToDelete === null
+							? Effect.succeed(Result.succeed(undefined))
+							: Effect.result(customHostnames.deleteHostname(hostnameToDelete)),
+					])
+					const routeError = Result.isFailure(routeResult) ? routeResult.failure : null
+					const hostnameError = Result.isFailure(hostnameResult) ? hostnameResult.failure : null
+					const firstApiError =
+						routeError?._tag === "@maple/backend/status-pages/CustomHostnamesApiError"
+							? routeError
+							: hostnameError?._tag === "@maple/backend/status-pages/CustomHostnamesApiError"
+								? hostnameError
+								: null
+					if (firstApiError !== null) {
+						const restoreHostname =
+							hostnameError?._tag === "@maple/backend/status-pages/CustomHostnamesApiError"
+								? hostnameToDelete
+								: null
+						const restoreRoute =
+							routeError?._tag === "@maple/backend/status-pages/CustomHostnamesApiError"
+								? routeToDelete
+								: null
+						if (restoreHostname !== null || restoreRoute !== null) {
+							yield* dbExecute((db) =>
+								db.run(
+									PG.update(StatusPageCleanups)
+										.set({
+											...(restoreHostname === null
+												? undefined
+												: { cloudflareHostnameId: restoreHostname }),
+											...(restoreRoute === null
+												? undefined
+												: { cloudflareRouteId: restoreRoute }),
+										})
+										.where(($) => [$.id.eq(cleanupId)]),
+								),
+							).pipe(Effect.ignore)
+						}
+						return yield* firstApiError
+					}
+					if (
+						routeError?._tag ===
+							"@maple/backend/status-pages/CustomHostnamesNotConfiguredError" ||
+						hostnameError?._tag ===
+							"@maple/backend/status-pages/CustomHostnamesNotConfiguredError"
+					) {
+						yield* Effect.logWarning(
+							"Custom domain left at Cloudflare: custom domains are not configured",
+						).pipe(Effect.annotateLogs({ "maple.status_page.custom_domain": row.hostname }))
+					}
+				}
 				const [claimed] = yield* dbExecute((db) =>
 					db.run(
 						PG.from(StatusPageCustomDomains)
-							.select(($) => ({
-								pageId: $.pageId,
-								cloudflareHostnameId: $.cloudflareHostnameId,
-								cloudflareRouteId: $.cloudflareRouteId,
-							}))
+							.select(($) => ({ pageId: $.pageId }))
 							.where(($) => [$.hostname.eq(row.hostname)])
 							.limit(1),
-					),
-				)
-				yield* Effect.all(
-					[
-						row.cloudflareRouteId === null || claimed?.cloudflareRouteId === row.cloudflareRouteId
-							? Effect.void
-							: customHostnames.deleteRoute(row.cloudflareRouteId),
-						row.cloudflareHostnameId === null ||
-						claimed?.cloudflareHostnameId === row.cloudflareHostnameId
-							? Effect.void
-							: customHostnames.deleteHostname(row.cloudflareHostnameId),
-					],
-					{ discard: true },
-				).pipe(
-					Effect.catchTag("@maple/backend/status-pages/CustomHostnamesNotConfiguredError", () =>
-						Effect.logWarning(
-							"Custom domain left at Cloudflare: custom domains are not configured",
-						).pipe(Effect.annotateLogs({ "maple.status_page.custom_domain": row.hostname })),
 					),
 				)
 				// A route at the page claiming the hostname stays, even when that is the removed page

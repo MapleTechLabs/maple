@@ -665,6 +665,31 @@ export class StatusPageCustomDomainsService extends Context.Service<
 								yield* dropDomain(db, holder)
 							}
 							if (existing !== null) yield* dropDomain(db, existing)
+							// Adopt this organization's own still-queued Cloudflare teardown inside the claim
+							// transaction so the new domain row is never visible with NULL Cloudflare IDs while
+							// an adoptable cleanup exists for the publisher to race against.
+							const [queued] = yield* db.run(
+								PG.from(StatusPageCleanups)
+									.select(($) => ({
+										id: $.id,
+										cloudflareHostnameId: $.cloudflareHostnameId,
+										cloudflareRouteId: $.cloudflareRouteId,
+									}))
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.hostname.eq(hostname),
+										$.cloudflareHostnameId.isNotNull(),
+									])
+									.limit(1)
+									.forUpdate(),
+							)
+							if (queued !== undefined) {
+								yield* db.run(
+									PG.update(StatusPageCleanups)
+										.set({ cloudflareHostnameId: null, cloudflareRouteId: null })
+										.where(($) => [$.id.eq(queued.id)]),
+								)
+							}
 							const [row] = yield* db.run(
 								PG.insertInto(StatusPageCustomDomains)
 									.values({
@@ -672,8 +697,8 @@ export class StatusPageCustomDomainsService extends Context.Service<
 										orgId,
 										hostname,
 										status: "pending_dns",
-										cloudflareHostnameId: null,
-										cloudflareRouteId: null,
+										cloudflareHostnameId: queued?.cloudflareHostnameId ?? null,
+										cloudflareRouteId: queued?.cloudflareRouteId ?? null,
 										dnsRecords: [routingRecord(hostname, cnameTarget), ownership],
 										lastError: null,
 										lastCheckedAt: null,

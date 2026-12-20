@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { assert, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
+import { Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import { supportChannelName } from "./SupportChannelService"
@@ -216,6 +216,57 @@ it.effect("SupportChannelService", () =>
 				)
 				assert.strictEqual(row?.slack_channel_id, null)
 				assert.strictEqual(row?.reservation_id, "someone_else")
+			}).pipe(Effect.provide(makeLayer(world, testDb)))
+		}
+		{
+			// never adopts an unrecorded bot-created channel (e.g., from a deleted org)
+			const world = freshWorld()
+			world.takenNames.add("maple-acme-inc")
+			world.botChannels = [{ id: "C_deleted_org", name: "maple-acme-inc", creator: "U_BOT" }]
+			const testDb = freshDb()
+			yield* Effect.gen(function* () {
+				const result = yield* invite(tenant)
+				assert.strictEqual(result.channel.channelId, "C_maple-acme-inc-2")
+				assert.strictEqual(result.channel.channelName, "maple-acme-inc-2")
+				assert.isFalse(methods(world).includes("auth.test"))
+				assert.isFalse(methods(world).includes("users.conversations"))
+			}).pipe(Effect.provide(makeLayer(world, testDb)))
+		}
+		{
+			// two concurrent orgs with the same name never share a Slack channel id
+			const world = freshWorld()
+			const testDb = freshDb()
+			const otherTenant: TenantContext = {
+				...tenant,
+				orgId: Schema.decodeSync(OrgId)("org_support_other"),
+				userId: Schema.decodeSync(UserId)("user_support_other"),
+			}
+			let firstEnteredCreate!: () => void
+			const createdInSlack = new Promise<void>((resolve) => {
+				firstEnteredCreate = resolve
+			})
+			let releaseFirst!: () => void
+			const allowFirstFinalize = new Promise<void>((resolve) => {
+				releaseFirst = resolve
+			})
+			let hooked = false
+			world.duringCreate = () => {
+				if (hooked) return Promise.resolve()
+				hooked = true
+				world.botChannels.push({ id: "C_maple-acme-inc", name: "maple-acme-inc", creator: "U_BOT" })
+				firstEnteredCreate()
+				return allowFirstFinalize
+			}
+			yield* Effect.gen(function* () {
+				const firstFiber = yield* Effect.forkChild(invite(tenant))
+				yield* Effect.promise(() => createdInSlack)
+				// Org B creates while Org A has created `maple-acme-inc` in Slack but not yet finalized in DB.
+				const second = yield* invite(otherTenant)
+				releaseFirst()
+				const first = yield* Fiber.join(firstFiber)
+				assert.notStrictEqual(first.channel.channelId, second.channel.channelId)
+				assert.strictEqual(first.channel.channelName, "maple-acme-inc")
+				assert.strictEqual(second.channel.channelName, "maple-acme-inc-2")
 			}).pipe(Effect.provide(makeLayer(world, testDb)))
 		}
 		{

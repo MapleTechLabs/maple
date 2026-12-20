@@ -342,6 +342,44 @@ describe("StatusPageCustomDomainsService", () => {
 					)
 				}),
 			)
+
+			// adopts this organization's queued Cloudflare IDs atomically inside claim, before refresh runs
+			const observed = { adoptedBeforeRefresh: false, queuedBeforeRefresh: -1 }
+			let currentDb: TestDb | null = null
+			yield* withDomains(
+				({ testDb, cloudflare, dns, domains }) =>
+					Effect.gen(function* () {
+						currentDb = testDb
+						const pageId = newPageId()
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						yield* publishOwnership(dns, pageId, "status.acme.com")
+						yield* domains.set(ORG, pageId, "status.acme.com")
+						const id = yield* onlyHostnameId(cloudflare)
+						yield* domains.remove(ORG, pageId)
+
+						const readded = yield* domains.set(ORG, pageId, "status.acme.com")
+						assert.strictEqual(readded.domain?.cloudflareHostnameId, id)
+						assert.isTrue(observed.adoptedBeforeRefresh)
+						assert.strictEqual(observed.queuedBeforeRefresh, 0)
+					}),
+				{
+					api: (api) => ({
+						...api,
+						getHostname: (hostnameId) =>
+							Effect.gen(function* () {
+								// If claim adopted inside its transaction, getHostname is called immediately
+								// with the adopted ID and the cleanup row's Cloudflare IDs are already cleared.
+								observed.adoptedBeforeRefresh = hostnameId.length > 0
+								if (currentDb !== null) {
+									observed.queuedBeforeRefresh = (yield* queuedCloudflareRemovals(
+										currentDb,
+									)).length
+								}
+								return yield* api.getHostname(hostnameId)
+							}),
+					}),
+				},
+			)
 		}),
 	)
 })

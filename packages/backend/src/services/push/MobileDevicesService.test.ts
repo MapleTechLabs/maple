@@ -1,11 +1,12 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { MobileDevices } from "@maple/db/tables"
+import { LiveActivities, MobileDevices } from "@maple/db/tables"
 import { OrgId, UserId } from "@maple/primitives"
 import { Array as Arr, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { LiveActivitiesService } from "./LiveActivitiesService"
 import { MobileDevicesService } from "./MobileDevicesService"
 
 const createdDbs: TestDb[] = []
@@ -15,10 +16,14 @@ afterEach(() => cleanupTestDbs(createdDbs))
 const ORG = OrgId.make("org_push_test")
 const OTHER_ORG = OrgId.make("org_push_other")
 const USER = UserId.make("user_push_test")
+const OTHER_USER = UserId.make("user_push_other")
 const REGISTERED_MS = Date.UTC(2026, 6, 6, 9, 0, 0)
 const PUSHED_MS = REGISTERED_MS + 60_000
 
-const makeLayer = () => MobileDevicesService.layer.pipe(Layer.provideMerge(createTestDb(createdDbs).layer))
+const makeLayer = () =>
+	Layer.mergeAll(MobileDevicesService.layer, LiveActivitiesService.layer).pipe(
+		Layer.provideMerge(createTestDb(createdDbs).layer),
+	)
 
 const register = (orgId: OrgId, token: string) =>
 	Effect.gen(function* () {
@@ -74,5 +79,115 @@ describe("MobileDevicesService.markPushed", () => {
 
 			assert.deepStrictEqual(yield* lastPushedByToken, [["token-a", null]])
 		}).pipe(Effect.provide(makeLayer())),
+	)
+})
+
+describe("MobileDevicesService.register", () => {
+	it.effect("handles concurrent cold-start registrations without unique-constraint failure", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(REGISTERED_MS)
+			const devices = yield* MobileDevicesService
+			const base = {
+				platform: "ios" as const,
+				token: "cold-start-token",
+				environment: "production" as const,
+				bundleId: "com.maple.mobile",
+			}
+			const [first, second] = yield* Effect.all(
+				[
+					devices.register(ORG, USER, { ...base, preferences: { criticalIncidents: false } }),
+					devices.register(ORG, USER, { ...base, preferences: { warningIncidents: true } }),
+				],
+				{ concurrency: "unbounded" },
+			)
+			assert.strictEqual(first.id, second.id)
+			const stored = yield* devices.find(ORG, "ios", "cold-start-token")
+			assert.isNotNull(stored)
+			assert.strictEqual(stored?.preferences.criticalIncidents, false)
+			assert.strictEqual(stored?.preferences.warningIncidents, true)
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
+	it.effect("preserves both partial preference updates under concurrency", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(REGISTERED_MS)
+			const devices = yield* MobileDevicesService
+			const base = {
+				platform: "ios" as const,
+				token: "prefs-token",
+				environment: "production" as const,
+				bundleId: "com.maple.mobile",
+			}
+			yield* devices.register(ORG, USER, base)
+
+			yield* Effect.all(
+				[
+					devices.register(ORG, USER, { ...base, preferences: { criticalIncidents: false } }),
+					devices.register(ORG, USER, { ...base, preferences: { resolvedIncidents: true } }),
+				],
+				{ concurrency: "unbounded" },
+			)
+
+			const stored = yield* devices.find(ORG, "ios", "prefs-token")
+			assert.isNotNull(stored)
+			assert.strictEqual(stored?.preferences.criticalIncidents, false)
+			assert.strictEqual(stored?.preferences.resolvedIncidents, true)
+			assert.strictEqual(stored?.preferences.warningIncidents, false)
+		}).pipe(Effect.provide(makeLayer())),
+	)
+
+	it.effect(
+		"resets prior preferences and ends active Live Activities when a shared device changes user",
+		() =>
+			Effect.gen(function* () {
+				yield* TestClock.setTime(REGISTERED_MS)
+				const devices = yield* MobileDevicesService
+				const activities = yield* LiveActivitiesService
+				const database = yield* Database
+				const base = {
+					platform: "ios" as const,
+					token: "shared-phone-token",
+					environment: "production" as const,
+					bundleId: "com.maple.mobile",
+				}
+
+				const userOneDevice = yield* devices.register(ORG, USER, {
+					...base,
+					preferences: { criticalIncidents: false, warningIncidents: true, newErrorIssues: true },
+				})
+				yield* activities.register({
+					orgId: ORG,
+					deviceId: userOneDevice.id,
+					incidentId: "inc-1",
+					activityId: "act-1",
+					pushToken: "live-token-1",
+				})
+
+				yield* TestClock.setTime(PUSHED_MS)
+				const handedOver = yield* devices.register(ORG, OTHER_USER, {
+					...base,
+					preferences: { resolvedIncidents: true },
+				})
+
+				assert.strictEqual(handedOver.id, userOneDevice.id)
+				assert.strictEqual(handedOver.userId, OTHER_USER)
+				// Prior user's custom preferences are cleared; defaults apply unless overridden by the new user.
+				assert.strictEqual(handedOver.preferences.criticalIncidents, true)
+				assert.strictEqual(handedOver.preferences.warningIncidents, false)
+				assert.strictEqual(handedOver.preferences.newErrorIssues, false)
+				assert.strictEqual(handedOver.preferences.resolvedIncidents, true)
+
+				// Active Live Activities belonging to the prior user on this device are ended.
+				const active = yield* activities.listActive(ORG, "inc-1")
+				assert.deepStrictEqual(active, [])
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(LiveActivities)
+							.select("endedAt", "endedReason")
+							.where(($) => [$.deviceId.eq(userOneDevice.id)]),
+					),
+				)
+				assert.deepStrictEqual(rows, [{ endedAt: PUSHED_MS, endedReason: "device_reassigned" }])
+			}).pipe(Effect.provide(makeLayer())),
 	)
 })

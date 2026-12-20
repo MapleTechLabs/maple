@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option } from "effect"
+import { Effect, Exit, Layer, Option, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import {
@@ -10,7 +10,9 @@ import {
 } from "@maple/domain/status-page"
 import { StatusPageId } from "@maple/primitives"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { CloudflareCustomHostnames } from "./CloudflareCustomHostnames"
+import { CloudflareCustomHostnames, type CloudflareCustomHostnamesApi } from "./CloudflareCustomHostnames"
+import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
+import { StatusPageCustomDomainsService } from "./StatusPageCustomDomainsService"
 import { StatusPagePublisher } from "./StatusPagePublisher"
 import { StatusPageSnapshotBuilder } from "./StatusPageSnapshotBuilder"
 import { StatusPageStore, type InMemoryStatusPageStore, type StatusPageStoreApi } from "./StatusPageStore"
@@ -18,6 +20,7 @@ import {
 	type InMemoryCustomHostnames,
 	bumpRevision,
 	cleanupRows,
+	makeInMemoryDns,
 	NOW,
 	newPageId,
 	ORG,
@@ -46,6 +49,10 @@ const withPublisher = <A, E>(
 	}) => Effect.Effect<A, E>,
 	/** Wraps the store the publisher sees, to land a concurrent change mid-publish. */
 	wrap: (api: StatusPageStoreApi, testDb: TestDb) => StatusPageStoreApi = (api) => api,
+	/** Wraps Cloudflare custom hostnames, to land a concurrent change mid-cleanup. */
+	wrapCloudflare: (api: CloudflareCustomHostnamesApi, testDb: TestDb) => CloudflareCustomHostnamesApi = (
+		api,
+	) => api,
 ) =>
 	Effect.gen(function* () {
 		yield* TestClock.setTime(NOW)
@@ -54,7 +61,7 @@ const withPublisher = <A, E>(
 		const cloudflare = yield* CloudflareCustomHostnames.makeInMemory()
 		const layer = Layer.effect(StatusPagePublisher, StatusPagePublisher.make).pipe(
 			Layer.provide(StatusPageSnapshotBuilder.layer),
-			Layer.provide(Layer.succeed(CloudflareCustomHostnames, cloudflare.api)),
+			Layer.provide(Layer.succeed(CloudflareCustomHostnames, wrapCloudflare(cloudflare.api, testDb))),
 			Layer.provide(Layer.succeed(StatusPageStore, wrap(store.api, testDb))),
 			Layer.provide(testDb.layer),
 		)
@@ -322,5 +329,146 @@ it.effect("StatusPagePublisher custom domains", () =>
 				assert.deepStrictEqual(yield* cleanupRows(testDb), [])
 			}),
 		)
+
+		// does not delete a Cloudflare hostname/route adopted after drainCleanups loaded the batch
+		{
+			const pageId = newPageId()
+			const adopted = { done: false }
+			yield* withPublisher(
+				({ testDb, store, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCustomDomain(testDb, {
+							pageId,
+							hostname: "status.acme.com",
+							status: "active",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+						yield* publisher.sweep(NOW)
+						// Remove the domain and queue a cleanup row that also has a slug cleanup step before it.
+						yield* Effect.promise(() =>
+							executeSql(testDb, `DELETE FROM status_page_custom_domains WHERE page_id = $1`, [
+								pageId,
+							]),
+						)
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: "old-slug",
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						// While drainCleanups is processing the row (after SELECT already loaded the
+						// stale cloudflareHostnameId/cloudflareRouteId), another request adopts them.
+						yield* publisher.sweep(NOW + 60_000)
+						assert.isTrue(adopted.done)
+						assert.isTrue((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isTrue((yield* cloudflare.routes).has(routeId))
+						assert.strictEqual(
+							(yield* store.contents).kv.get(StatusPageKeys.host("status.acme.com")),
+							pageId,
+						)
+					}),
+				(api, testDb) => ({
+					...api,
+					readSlugRoute: (slug) =>
+						Effect.gen(function* () {
+							if (!adopted.done && Str.endsWith("/old-slug")(slug)) {
+								adopted.done = true
+								// Simulate atomic adoption by StatusPageCustomDomainsService.set():
+								// clear the cleanup's Cloudflare IDs and insert the new domain row with them.
+								const rows = yield* Effect.promise(() =>
+									testDb.pglite.query<{
+										id: string
+										cloudflare_hostname_id: string
+										cloudflare_route_id: string
+									}>(
+										`SELECT id, cloudflare_hostname_id, cloudflare_route_id
+										 FROM status_page_cleanups WHERE hostname = $1`,
+										["status.acme.com"],
+									),
+								)
+								const queued = rows.rows[0]
+								if (queued !== undefined) {
+									yield* Effect.promise(() =>
+										executeSql(
+											testDb,
+											`UPDATE status_page_cleanups SET cloudflare_hostname_id = NULL, cloudflare_route_id = NULL WHERE id = $1`,
+											[queued.id],
+										),
+									)
+									yield* seedCustomDomain(testDb, {
+										pageId,
+										hostname: "status.acme.com",
+										status: "active",
+										cloudflareHostnameId: queued.cloudflare_hostname_id,
+										cloudflareRouteId: queued.cloudflare_route_id,
+									})
+								}
+							}
+							return yield* api.readSlugRoute(slug)
+						}),
+				}),
+			)
+		}
+
+		// prevents set() from adopting Cloudflare IDs that cleanCustomDomain has already committed to deleting
+		{
+			const pageId = newPageId()
+			const raced = { attempted: false, readdedHostnameId: null as string | null }
+			yield* withPublisher(
+				({ testDb, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: null,
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						yield* publisher.sweep(NOW + 60_000)
+						assert.isTrue(raced.attempted)
+						// set() did NOT adopt the hostname being deleted by cleanCustomDomain.
+						assert.notStrictEqual(raced.readdedHostnameId, hostname.id)
+						assert.isFalse((yield* cloudflare.hostnames).has(hostname.id))
+					}),
+				(api) => api,
+				(cfApi, testDb) => ({
+					...cfApi,
+					deleteHostname: (id) =>
+						Effect.gen(function* () {
+							if (!raced.attempted) {
+								raced.attempted = true
+								const dns = yield* makeInMemoryDns
+								const domainsLayer = Layer.effect(
+									StatusPageCustomDomainsService,
+									StatusPageCustomDomainsService.make,
+								).pipe(
+									Layer.provide(Layer.succeed(CloudflareCustomHostnames, cfApi)),
+									Layer.provide(Layer.succeed(DnsTxtResolver, dns.api)),
+									Layer.provide(testDb.layer),
+								)
+								const readded = yield* StatusPageCustomDomainsService.use((domains) =>
+									domains.set(ORG, pageId, "status.acme.com"),
+								).pipe(Effect.provide(domainsLayer), Effect.orDie)
+								raced.readdedHostnameId = readded.domain?.cloudflareHostnameId ?? null
+							}
+							return yield* cfApi.deleteHostname(id)
+						}),
+				}),
+			)
+		}
 	}),
 )

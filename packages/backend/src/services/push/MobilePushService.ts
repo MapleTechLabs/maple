@@ -938,16 +938,19 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 				// stage without Apple credentials — quiet, not a warning.
 				if (!apns.isConfigured) return empty
 
-				const listed = yield* devices
-					.listForOrg(event.orgId)
-					.pipe(
-						Effect.catch((error) =>
-							Effect.logWarning("Mobile push: could not list devices").pipe(
-								Effect.annotateLogs({ orgId: event.orgId, error: error.message }),
-								Effect.as(NO_DEVICES),
-							),
+				const listed = yield* devices.listForOrg(event.orgId).pipe(
+					Effect.map((found): ReadonlyArray<MobileDevice> | null => found),
+					Effect.catch((error) =>
+						Effect.logWarning("Mobile push: could not list devices").pipe(
+							Effect.annotateLogs({ orgId: event.orgId, error: error.message }),
+							Effect.as(null),
 						),
-					)
+					),
+				)
+				if (listed === null) {
+					yield* Effect.annotateCurrentSpan({ "maple.push.devices_unreadable": true })
+					return empty
+				}
 				const registered = yield* ownedByReaders(event.orgId, listed)
 				// A repeat that has not reached the next rung of the escalation
 				// ladder still updates the Lock Screen below, but sends no banner.
@@ -1386,16 +1389,19 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 				const empty: MobilePushSummary = { sent: 0, failed: 0, unregistered: 0, skipped: 0 }
 				if (!apns.isConfigured) return empty
 
-				const listed = yield* devices
-					.listForOrg(event.orgId)
-					.pipe(
-						Effect.catch((error) =>
-							Effect.logWarning("Mobile push: could not list devices").pipe(
-								Effect.annotateLogs({ orgId: event.orgId, error: error.message }),
-								Effect.as(NO_DEVICES),
-							),
+				const listed = yield* devices.listForOrg(event.orgId).pipe(
+					Effect.map((found): ReadonlyArray<MobileDevice> | null => found),
+					Effect.catch((error) =>
+						Effect.logWarning("Mobile push: could not list devices").pipe(
+							Effect.annotateLogs({ orgId: event.orgId, error: error.message }),
+							Effect.as(null),
 						),
-					)
+					),
+				)
+				if (listed === null) {
+					yield* Effect.annotateCurrentSpan({ "maple.push.devices_unreadable": true })
+					return empty
+				}
 				const registered = yield* ownedByReaders(event.orgId, listed)
 				const targets = Arr.filter(registered, (device) =>
 					event.severity === "critical"
@@ -1431,16 +1437,80 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 							})
 							.pipe(
 								Effect.timeout(SEND_TIMEOUT),
-								Effect.map((result) => result.outcome),
-								Effect.orElseSucceed(() => "failed" as const),
+								Effect.map((result) => ({ device, result })),
+								Effect.catch((error) =>
+									Effect.succeed({
+										device,
+										result: {
+											outcome: "failed" as const,
+											status: 0,
+											reason: error._tag === "TimeoutError" ? "timeout" : error.message,
+											retryable: true,
+										},
+									}),
+								),
 							),
 					{ concurrency: SEND_CONCURRENCY },
 				)
-				const sent = Arr.filter(results, (outcome) => outcome === "sent").length
-				const unregistered = Arr.filter(results, (outcome) => outcome === "unregistered").length
+				const countOutcome = (outcome: (typeof results)[number]["result"]["outcome"]) =>
+					Arr.filter(results, ({ result }) => result.outcome === outcome).length
+				const sent = countOutcome("sent")
+				const failed = countOutcome("failed")
+				const unregistered = countOutcome("unregistered")
+				const pushed = Arr.map(
+					Arr.filter(results, ({ result }) => result.outcome === "sent"),
+					({ device }) => device.id,
+				)
+				yield* Effect.forEach(
+					results,
+					({ device, result }) => {
+						switch (result.outcome) {
+							case "sent":
+								return Effect.void
+							case "unregistered":
+								return Effect.logWarning(
+									"Mobile push: Apple says the token is dead, disabling device",
+								).pipe(
+									Effect.annotateLogs({
+										orgId: event.orgId,
+										deviceId: device.id,
+										environment: device.environment,
+										bundleId: device.bundleId,
+										appVersion: device.appVersion ?? "",
+										reason: result.reason,
+									}),
+									Effect.andThen(
+										devices.disable(event.orgId, device.id, result.reason).pipe(
+											ignoreLogged("Mobile push: could not disable a dead device", {
+												orgId: event.orgId,
+												deviceId: device.id,
+											}),
+										),
+									),
+								)
+							case "failed":
+								return Effect.logWarning("Mobile push: APNs rejected the send").pipe(
+									Effect.annotateLogs({
+										orgId: event.orgId,
+										deviceId: device.id,
+										status: result.status,
+										reason: result.reason,
+										retryable: result.retryable,
+									}),
+								)
+						}
+					},
+					{ discard: true },
+				)
+				yield* devices.markPushed(event.orgId, pushed).pipe(
+					ignoreLogged("Mobile push: could not record which devices were pushed", {
+						orgId: event.orgId,
+						deviceCount: pushed.length,
+					}),
+				)
 				return {
 					sent,
-					failed: Num.subtract(Num.subtract(results.length, sent), unregistered),
+					failed,
 					unregistered,
 					skipped,
 				}

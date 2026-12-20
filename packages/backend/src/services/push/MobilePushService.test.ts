@@ -810,3 +810,67 @@ it.effect("MobilePushService widget refresh", () =>
 		}
 	}),
 )
+
+describe("MobilePushService transient DB error & digest device bookkeeping", () => {
+	it.effect("does not close active Live Activities when listForOrg fails in notifyIncident", () => {
+		const live: LiveActivityRecorder = { pushes: [], ended: [] }
+		const sent: Array<ApnsPush> = []
+		return Effect.gen(function* () {
+			const push = yield* MobilePushService
+			const summary = yield* push.notifyIncident(event({ eventType: "renotify" }))
+			assert.deepStrictEqual(summary, { sent: 0, failed: 0, unregistered: 0, skipped: 0 })
+			assert.deepStrictEqual(live.ended, [])
+			assert.deepStrictEqual(live.pushes, [])
+			assert.deepStrictEqual(sent, [])
+		}).pipe(
+			Effect.provide(
+				makeLayer(null, () => ({ outcome: "sent", apnsId: null }), sent, [], true, live, [
+					activity(1),
+				]),
+			),
+		)
+	})
+
+	it.effect("notifyIncidentDigest disables unregistered devices and marks sent devices pushed", () => {
+		const sent: Array<ApnsPush> = []
+		const deviceWrites: Array<string> = []
+		return Effect.gen(function* () {
+			const push = yield* MobilePushService
+			const summary = yield* push.notifyIncidentDigest({
+				orgId: ORG,
+				ruleId: "rule-1",
+				ruleName: "Checkout error rate",
+				severity: "critical",
+				suppressed: 3,
+				linkUrl: "https://app.maple.dev/alerts",
+			})
+			assert.deepStrictEqual(summary, { sent: 1, failed: 1, unregistered: 1, skipped: 0 })
+			assert.deepStrictEqual(deviceWrites, [
+				`disable:${ORG}:${deviceId(2)}:Unregistered`,
+				`pushed:${ORG}:${deviceId(1)}`,
+			])
+		}).pipe(
+			Effect.provide(
+				makeLayer(
+					[device(1), device(2), device(3)],
+					(push) => {
+						if (push.deviceToken === "token-2") {
+							return { outcome: "unregistered", status: 410, reason: "Unregistered" }
+						}
+						if (push.deviceToken === "token-3") {
+							return {
+								outcome: "failed",
+								status: 500,
+								reason: "InternalServerError",
+								retryable: true,
+							}
+						}
+						return { outcome: "sent", apnsId: "apns-1" }
+					},
+					sent,
+					deviceWrites,
+				),
+			),
+		)
+	})
+})

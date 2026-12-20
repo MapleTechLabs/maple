@@ -13,6 +13,7 @@ import { MobileDeviceId, type OrgId, type UserId } from "@maple/primitives"
 import { Array as Arr, Clock, Context, Effect, Layer, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { endLiveActivitiesForDevice } from "./device-rows"
 
 /**
  * Registration and lookup for push-notification devices.
@@ -117,6 +118,18 @@ const toDevice = (row: MobileDeviceRow): MobileDevice => ({
 	createdAtMs: row.createdAt,
 })
 
+const mergePreferences = (
+	base: MobileDeviceRow["preferences"],
+	patch: RegisterMobileDeviceInput["preferences"],
+): MobileDeviceRow["preferences"] => ({
+	...base,
+	...(patch?.criticalIncidents !== undefined ? { criticalIncidents: patch.criticalIncidents } : undefined),
+	...(patch?.warningIncidents !== undefined ? { warningIncidents: patch.warningIncidents } : undefined),
+	...(patch?.resolvedIncidents !== undefined ? { resolvedIncidents: patch.resolvedIncidents } : undefined),
+	...(patch?.newErrorIssues !== undefined ? { newErrorIssues: patch.newErrorIssues } : undefined),
+	...(patch?.anomalies !== undefined ? { anomalies: patch.anomalies } : undefined),
+})
+
 export class MobileDevicesService extends Context.Service<MobileDevicesService, MobileDevicesServiceApi>()(
 	"@maple/backend/services/push/MobileDevicesService",
 	{
@@ -145,88 +158,110 @@ export class MobileDevicesService extends Context.Service<MobileDevicesService, 
 					"maple.push.platform": input.platform,
 				})
 				const now = yield* Clock.currentTimeMillis
-				const existing = yield* findRow(orgId, input.platform, input.token)
 
-				// Preferences merge over what is stored so a settings toggle can
-				// send just the key it changed; the row keeps sparse storage so a
-				// future default applies to devices that never expressed a choice.
-				const storedPreferences = existing?.preferences ?? {}
-				const preferences = {
-					...storedPreferences,
-					...(input.preferences?.criticalIncidents !== undefined
-						? { criticalIncidents: input.preferences.criticalIncidents }
-						: undefined),
-					...(input.preferences?.warningIncidents !== undefined
-						? { warningIncidents: input.preferences.warningIncidents }
-						: undefined),
-					...(input.preferences?.resolvedIncidents !== undefined
-						? { resolvedIncidents: input.preferences.resolvedIncidents }
-						: undefined),
-					...(input.preferences?.newErrorIssues !== undefined
-						? { newErrorIssues: input.preferences.newErrorIssues }
-						: undefined),
-					...(input.preferences?.anomalies !== undefined
-						? { anomalies: input.preferences.anomalies }
-						: undefined),
-				}
+				const registerOnce = dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const lockRow = () =>
+								db
+									.run(
+										PG.from(MobileDevices)
+											.select()
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.platform.eq(input.platform),
+												$.token.eq(input.token),
+											])
+											.limit(1)
+											.forUpdate(),
+									)
+									.pipe(Effect.map((rows) => rows[0]))
 
-				if (existing != null) {
-					const rows = yield* dbExecute((db) =>
-						db.run(
-							PG.update(MobileDevices)
-								.set({
-									// A token can move between users when a shared phone
-									// signs in as someone else — the latest sign-in owns it.
-									userId,
-									environment: input.environment,
-									bundleId: input.bundleId,
-									appVersion: input.appVersion ?? existing.appVersion,
-									deviceName: input.deviceName ?? existing.deviceName,
-									liveActivityStartToken:
-										input.liveActivityStartToken ?? existing.liveActivityStartToken,
-									preferences,
-									disabledAt: null,
-									disabledReason: null,
-									lastSeenAt: now,
-									updatedAt: now,
-								})
-								.where(($) => [$.id.eq(existing.id)])
-								.returning(),
-						),
-					)
-					return toDevice(rows[0] ?? existing)
-				}
+							let existing = yield* lockRow()
 
-				const rows = yield* dbExecute((db) =>
-					db.run(
-						PG.insertInto(MobileDevices)
-							.values({
-								id: randomUUID(),
-								orgId,
-								userId,
-								platform: input.platform,
-								token: input.token,
-								environment: input.environment,
-								bundleId: input.bundleId,
-								appVersion: input.appVersion ?? null,
-								deviceName: input.deviceName ?? null,
-								liveActivityStartToken: input.liveActivityStartToken ?? null,
-								preferences,
-								disabledAt: null,
-								disabledReason: null,
-								lastPushedAt: null,
-								lastSeenAt: now,
-								createdAt: now,
-								updatedAt: now,
-							})
-							.returning(),
+							if (existing === undefined) {
+								const preferences = mergePreferences({}, input.preferences)
+								const [inserted] = yield* db.run(
+									PG.insertInto(MobileDevices)
+										.values({
+											id: randomUUID(),
+											orgId,
+											userId,
+											platform: input.platform,
+											token: input.token,
+											environment: input.environment,
+											bundleId: input.bundleId,
+											appVersion: input.appVersion ?? null,
+											deviceName: input.deviceName ?? null,
+											liveActivityStartToken: input.liveActivityStartToken ?? null,
+											preferences,
+											disabledAt: null,
+											disabledReason: null,
+											lastPushedAt: null,
+											lastSeenAt: now,
+											createdAt: now,
+											updatedAt: now,
+										})
+										.onConflictDoNothing({ target: ["orgId", "platform", "token"] })
+										.returning(),
+								)
+								if (inserted !== undefined) return inserted
+								// Another registration inserted this token concurrently; lock and merge onto it.
+								existing = yield* lockRow()
+								if (existing === undefined) return null
+							}
+
+							const handedOver = existing.userId !== userId
+							// Preferences merge over what is stored so a settings toggle can
+							// send just the key it changed; the row keeps sparse storage so a
+							// future default applies to devices that never expressed a choice.
+							// When a shared phone changes user, reset prior preferences and end
+							// active Live Activities so the prior user's state does not leak.
+							const preferences = mergePreferences(
+								handedOver ? {} : existing.preferences,
+								input.preferences,
+							)
+							if (handedOver) {
+								yield* endLiveActivitiesForDevice(
+									db,
+									orgId,
+									existing.id,
+									"device_reassigned",
+									now,
+								)
+							}
+							const [updated] = yield* db.run(
+								PG.update(MobileDevices)
+									.set({
+										// A token can move between users when a shared phone
+										// signs in as someone else — the latest sign-in owns it.
+										userId,
+										environment: input.environment,
+										bundleId: input.bundleId,
+										appVersion: input.appVersion ?? existing.appVersion,
+										deviceName: input.deviceName ?? existing.deviceName,
+										liveActivityStartToken:
+											input.liveActivityStartToken ?? existing.liveActivityStartToken,
+										preferences,
+										disabledAt: null,
+										disabledReason: null,
+										lastSeenAt: now,
+										updatedAt: now,
+									})
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(existing.id)])
+									.returning(),
+							)
+							return updated ?? existing
+						}),
 					),
 				)
-				const [row] = rows
-				if (row === undefined)
+
+				const row = (yield* registerOnce) ?? (yield* registerOnce)
+				if (row === null) {
 					return yield* new MobileDevicePersistenceError({
 						message: "Device insert returned no row",
 					})
+				}
 				return toDevice(row)
 			})
 
