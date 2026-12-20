@@ -58,6 +58,11 @@ import { ANY_REPO_SYNC_STATUS, VcsRepository } from "@maple/backend-vcs/VcsRepos
 
 import { VcsWebhookDedupeService } from "@maple/backend-vcs/VcsWebhookDedupeService"
 import { QUEUE_MESSAGE_LIMIT_BYTES } from "@maple/backend-vcs/VcsSyncQueue"
+import {
+	chunkCommitRows,
+	COMMIT_INSERT_MAX_BYTES,
+	COMMIT_INSERT_MAX_ROWS,
+} from "@maple/backend-vcs/history-store"
 import { MAX_BACKFILL_STALL_RETRIES, VcsSyncService } from "@maple/backend-vcs/VcsSyncService"
 import {
 	asOrgId,
@@ -1237,6 +1242,26 @@ describe("VcsRepository", () => {
 					assert.strictEqual(dupCount, 1)
 					const updated = yield* repo.findCommitBySha(orgId, decodeGitCommitSha(SHA))
 					assert.strictEqual(Option.getOrThrow(updated).message, "second")
+
+					// Large commit messages split into byte-bounded INSERT batches rather than one oversized SQL statement.
+					const hugeRows = Arr.makeBy(5, (index) => pushed(`${index}:${Str.repeat(100_000)("m")}`))
+					const chunks = chunkCommitRows(hugeRows)
+					assert.isAbove(chunks.length, 1)
+					for (const chunk of chunks) {
+						assert.isAtMost(chunk.length, COMMIT_INSERT_MAX_ROWS)
+						if (chunk.length > 1) {
+							const totalMessageBytes = Arr.reduce(
+								chunk,
+								0,
+								(acc, row) => acc + Buffer.byteLength(row.message),
+							)
+							assert.isAtMost(totalMessageBytes, COMMIT_INSERT_MAX_BYTES)
+						}
+					}
+					assert.strictEqual(
+						Arr.reduce(chunks, 0, (acc, chunk) => acc + chunk.length),
+						hugeRows.length,
+					)
 				}).pipe(Effect.provide(repoLayer(testDb)))
 			}
 			{
