@@ -40,7 +40,7 @@ npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node
 export OTEL_SERVICE_NAME="support-agent"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
 
 For an EU organization, use `https://ingest.eu.maple.dev`. The exporter appends `/v1/traces` itself.

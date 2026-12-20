@@ -7,8 +7,8 @@
  * primary action is the install command itself, and the hosted service appears
  * exactly once, as an optional bridge in body text.
  */
-const INSTALL = "brew install Makisuo/tap/maple";
-const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
+const INSTALL = "brew install Makisuo/tap/maple && maple start";
+const CURL = "curl -fsSL https://maple.dev/cli/install | sh && maple start";
 ---
 
 <section class="border-t border-border bg-bg">
@@ -19,14 +19,14 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 			Start on localhost. Stay there as long as you like.
 		</h2>
 		<p class="mx-auto mt-5 max-w-[48ch] text-base leading-relaxed text-fg-muted">
-			One install, one command, and your next request shows up as a trace. There is no trial clock and
+			Install Maple, start the server and point your exporter at localhost. There is no trial clock and
 			no account to cancel later.
 		</p>
 
 		<div class="lcta__install mx-auto mt-9" data-copy={INSTALL}>
 			<span class="text-fg-muted select-none" aria-hidden="true">$</span>
 			<code>{INSTALL}</code>
-			<button class="lcta__copy" type="button" aria-label="Copy install command">Copy</button>
+			<button class="lcta__copy" type="button" aria-label="Copy install and start command">Copy</button>
 		</div>
 		<p class="mt-3 text-xs text-fg-muted">
 			or <code class="font-mono">{CURL}</code>
@@ -60,7 +60,7 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 
 <script>
 	import { bindCopyButtons } from "../../lib/copy-to-clipboard";
-	bindCopyButtons({ hostSelector: ".lcta__install[data-copy]", buttonSelector: ".lcta__copy" });
+	bindCopyButtons({ hostSelector: ".lcta__install[data-copy]", buttonSelector: ".lcta__copy", errorLabel: "Copy failed" });
 </script>
 
 <style>
@@ -83,9 +83,10 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 		padding: 0;
 		color: var(--foreground);
 		overflow-x: auto;
-		white-space: nowrap;
+		white-space: normal;
 	}
 	.lcta__copy {
+		min-height: 40px;
 		flex: none;
 		font-size: 12px;
 		font-family: var(--font-sans);
@@ -108,4 +109,6 @@ const CURL = "curl -fsSL https://maple.dev/cli/install | sh";
 		border: 0;
 		padding: 0;
 	}
+    code { min-width: 0; overflow-wrap: anywhere; }
+    button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 </style>

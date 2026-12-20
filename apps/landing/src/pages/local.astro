@@ -99,7 +99,7 @@ const faqs = [
 ];
 ---
 
-<Layout title={pageTitle} description={pageDescription} alternates={["en"]}>
+<Layout mdHref="/local.md" title={pageTitle} description={pageDescription} alternates={["en"]}>
     <SeoHead title={pageTitle} description={pageDescription} type="SoftwareApplication" freeApplication="Maple Local" operatingSystem="macOS, Linux" />
 
     <Nav />
@@ -312,6 +312,7 @@ const faqs = [
         </div>
     </section>
 
+    <div class="mx-auto max-w-6xl px-6 py-6"><a class="text-primary underline" href="/migrate#evaluation">Compare Local, Docker and Cloud →</a></div>
     <LocalCTA />
     <FAQ items={faqs} />
     <Footer />

@@ -94,8 +94,9 @@ const steps = [
 ];
 
 const exporter = [
+	'export OTEL_SERVICE_NAME="checkout-test"',
 	`export OTEL_EXPORTER_OTLP_ENDPOINT="${EU_INGEST_URL}"`,
-	`export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`,
+	`export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"`,
 ].join("\n");
 
 const host = (url: string) => url.replace("https://", "");
@@ -227,6 +228,7 @@ const faqs = euFaqs();
 						</table>
 						</div>
 						<pre class="m-0 overflow-x-auto whitespace-pre border-t border-border px-5 py-4 font-mono text-xs leading-[1.7] text-fg"><code>{exporter}</code></pre>
+                        <p class="px-5 py-4 text-sm">Restart your instrumented app, make one request and find <code>checkout-test</code> in Services in the EU dashboard.</p>
 					</div>
 				</div>
 			</div>

@@ -53,7 +53,9 @@ Open `http://<host>:4318` and sign in with the access token.
 
 The command above serves plain HTTP on every interface, which is fine on a private network. On a machine reachable from the internet, publish the port on loopback only (`-p 127.0.0.1:4318:4318`) and put [a TLS proxy](/docs/self-hosting/deploy#behind-a-reverse-proxy) in front, so the access token and ingest key never cross the internet unencrypted.
 
-## Next steps
+## Limits and next steps
+
+Docker uses the Local engine. Access is shared, and you manage backups and capacity. For individual accounts, managed alerts and hosted MCP, [compare deployments](/migrate#evaluation) and [send a second copy to Cloud](/migrate) before switching. Existing history stays on your volume.
 
 - [Deploy](/docs/self-hosting/deploy): Docker Compose, container platforms, and TLS with a reverse proxy.
 - [Render](/docs/self-hosting/platforms/render): one-click deploy from a blueprint.

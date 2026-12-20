@@ -90,7 +90,7 @@ export const notFoundMarkdown = (pathname: string, origin: string): string =>
 			`- [API reference](${API_ORIGIN}/v2/docs) · [OpenAPI spec](${origin}/openapi.json) · [MCP server manifest](${origin}/.well-known/mcp.json)`,
 			`- [About](${origin}/about.md) · [Contact](${origin}/contact.md)`,
 			"",
-			"Append `.md` to any page URL, or send `Accept: text/markdown`, to receive its markdown source.",
+			"Append `.md` to a docs URL, or send `Accept: text/markdown`, on supported pages to receive Markdown.",
 			"",
 		],
 		"\n",

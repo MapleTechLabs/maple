@@ -11,7 +11,6 @@
  * it keeps it and the other takes a live artifact — `service-catalog` gives up
  * `surface-map` to `microservices-debugging` and gets `LiveServiceMap`;
  * `distributed-tracing` takes `hero-traces` (3600 w) over `flow-02-trace`.
- * `flow-04-agent` stays homepage-only: at 1984 w it renders soft on a plate.
  *
  * The hero shows the product: the live artifact by default, else a `heroShot` or a
  * `heroAside`. Whatever goes there appears nowhere else on the page. Plates and gallery
@@ -630,7 +629,7 @@ export const features: Feature[] = [
 			},
 		],
 		plan: {
-			meters: [],
+			meters: ["uptime_monitors"],
 			retention: null,
 			limit: m.feat_plan_limit_uptime,
 			docs: "/docs/alerting/uptime-monitoring",
@@ -842,7 +841,7 @@ export const features: Feature[] = [
 		capabilities: [
 			{ op: "diagnose_service()", title: m.feat_mcp_cap_1_title, body: m.feat_mcp_cap_1_body },
 			{ op: "find_slow_traces()", title: m.feat_mcp_cap_2_title, body: m.feat_mcp_cap_2_body },
-			{ op: "read_source_file()", title: m.feat_mcp_cap_3_title, body: m.feat_mcp_cap_3_body },
+			{ op: "inspect_trace()", title: m.feat_mcp_cap_3_title, body: m.feat_mcp_cap_3_body },
 			{ op: "claim_error_issue()", title: m.feat_mcp_cap_4_title, body: m.feat_mcp_cap_4_body },
 			{ op: "org scope", title: m.feat_mcp_cap_5_title, body: m.feat_mcp_cap_5_body },
 		],

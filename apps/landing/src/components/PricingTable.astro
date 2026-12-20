@@ -14,6 +14,7 @@
  * Enterprise is a one-line rail below the card, not a peer: a "call us" card
  * given equal weight costs self-serve conversion.
  */
+import { getRelativeLocaleUrl } from "astro:i18n";
 import * as m from "../paraglide/messages.js";
 import { APP_SIGN_UP_URL } from "../lib/app-urls";
 import PixelIcon from "./icons/PixelIcon.astro";
@@ -66,7 +67,7 @@ const otherMeters = otherAllotments(offer).map((a) => ({
                 ? undefined
                 : {
                       amount: rateLabel(a.rate),
-                      unit: a.unit === "sessions" ? "/ session" : `/ ${rateBlock(a)} events`,
+                      unit: a.unit === "sessions" ? m.pricing_unit_session() : m.pricing_unit_events({ amount: rateBlock(a) }),
                   },
     }))
 
@@ -330,10 +331,13 @@ const containerClass = variant === "home" ? "shell" : "mx-auto max-w-5xl px-6"
                     {/* The one honest answer to "what will I actually pay?": the real
                         calculator, not a canned example. */}
                     <a
-                        href="/pricing#calculator"
+                        href={variant === "page" ? "#calculator" : getRelativeLocaleUrl(Astro.currentLocale ?? "en", "/pricing") + "#calculator"}
                         class="mt-5 inline-block text-[12.5px] text-primary hover:text-fg"
                     >
                         {m.pricing_estimate_link()}
+                    </a>
+                    <a class="mt-4 block text-xs text-primary hover:underline" href="/docs/reference/billing">
+                        {m.pricing_reference()}
                     </a>
                 </div>
             </div>

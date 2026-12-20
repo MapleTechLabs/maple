@@ -1,7 +1,7 @@
 # App Store submission
 
-What App Store Connect holds for app 6762027292 ("Maple Companion"). Everything
-here, screenshots and App Privacy (`privacy.json`, via `asc web privacy apply`) included, was applied with the `asc` CLI on
+Proposed update for app 6762027292 ("Maple Companion"). The original listing,
+screenshots and App Privacy (`privacy.json`, via `asc web privacy apply`) were applied with the `asc` CLI on
 2026-11-24; `asc validate --app 6762027292 --version-id 62ad196b-9279-4bec-815d-59528e0259e9`
 shows what is left. Keep `app-privacy.md` in step with `Maple/Resources/PrivacyInfo.xcprivacy`.
 
@@ -18,7 +18,7 @@ shows what is left. Keep `app-privacy.md` in step with `Maple/Resources/PrivacyI
 | Age rating        | 4+ (every question "None" / "No", see below)         |
 | Privacy policy    | https://maple.dev/privacy                            |
 | Support URL       | https://maple.dev/contact                            |
-| Marketing URL     | https://maple.dev                                    |
+| Marketing URL     | https://maple.dev/docs/alerting/mobile-app           |
 | Copyright         | 2026 Makisuo, Inc.                                   |
 | Price             | Free, no in-app purchases                            |
 | Availability      | All territories                                      |
@@ -34,6 +34,8 @@ Release type: manual (approval does not publish it).
 
 **Description (4000)**
 
+> Requires a Maple account and an organization sending telemetry. Maple Cloud starts with a 14-day free trial at maple.dev.
+>
 > Maple is the mobile companion to the Maple observability platform. It answers three questions without opening a laptop: is anything wrong right now, why is it going off, and tell me when it happens.
 >
 > OVERVIEW
@@ -54,7 +56,7 @@ Release type: manual (approval does not publish it).
 > WIDGETS
 > Ongoing issues and throughput for your organization or a single service, on the Home Screen and Lock Screen.
 >
-> Maple is built on OpenTelemetry. You need a Maple account and an organization sending telemetry; sign up free at maple.dev.
+> Maple is built on OpenTelemetry.
 
 **Keywords (100)**
 

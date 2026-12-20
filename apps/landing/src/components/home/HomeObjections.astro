@@ -17,6 +17,7 @@
  * Numbers come from `getOffer()` for the same reason the pricing hero does:
  * a hand-typed $39 here is a second source of truth that silently goes stale.
  */
+import { getRelativeLocaleUrl } from "astro:i18n";
 import * as m from "../../paraglide/messages.js";
 import RegionChip from "../RegionChip.astro";
 import { getOffer, money } from "../../lib/pricing-offer";
@@ -28,9 +29,9 @@ const points = [
 		key: "selfhost",
 		claim: m.home_objection_selfhost_claim(),
 		detail: m.home_objection_selfhost_detail(),
-		href: "https://github.com/MapleTechLabs/maple",
+		href: "/docs/self-hosting",
 		cta: m.home_objection_selfhost_cta(),
-		external: true,
+		external: false,
 	},
 	{
 		key: "otel",
@@ -58,7 +59,7 @@ const points = [
 				})
 			: m.home_objection_trial_claim_no_trial({ price: money(offer.price) }),
 		detail: m.home_objection_trial_detail(),
-		href: "/pricing",
+		href: getRelativeLocaleUrl(Astro.currentLocale ?? "en", "/pricing"),
 		cta: m.home_objection_trial_cta(),
 		external: false,
 	},
