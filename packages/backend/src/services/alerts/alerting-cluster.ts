@@ -245,7 +245,10 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 					db.run(
 						PG.from(AlertFlowRuns)
 							.select("id", "orgId", "nextWakeAt")
-							.where(($) => [$.status.in_("running", "incident_open"), $.nextWakeAt.isNotNull()])
+							.where(($) => [
+								$.status.in_("running", "incident_open"),
+								$.nextWakeAt.isNotNull(),
+							])
 							.orderBy(($) => [
 								[$.nextWakeAt, "asc"],
 								[$.id, "asc"],
@@ -363,17 +366,26 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 		])
 	})
 
+const CUSTOM_DOMAIN_FRESH_FOR_MS = Num.multiply(60, 60_000)
+const CUSTOM_DOMAIN_FRESH_INTERVAL_MS = 60_000
+const CUSTOM_DOMAIN_PENDING_INTERVAL_MS = Num.multiply(10, 60_000)
+
 /**
  * Lightweight 1-minute outbox scan for overdue alert flow runs, queued escalations (including
- * expired leases and rows written by `apps/ai` diagnoses), and recent unnotified Smart Alerts
- * decisions so failed producer wakes recover well inside the 15-minute notification window.
+ * expired leases and rows written by `apps/ai` diagnoses), recent unnotified Smart Alerts
+ * decisions, due fix verifications, and due non-terminal status-page custom domains so work
+ * enqueued by `apps/ai` (which cannot bind `AlertingWorker`) or missed wakes recovers within a
+ * minute instead of stalling until the hourly reconcile.
  */
 export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 	Effect.gen(function* () {
 		const flowLeaseCutoff = Num.subtract(nowMs, PG_WORKFLOW_LEASE_MS)
 		const escalationLeaseCutoff = Num.subtract(nowMs, ESCALATION_CLAIM_LEASE_MS)
 		const smartAlertsCutoff = Num.subtract(nowMs, Num.multiply(15, 60_000))
-		const [flowRuns, escalations, smartAlerts] = yield* Effect.all([
+		const domainFreshCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_FRESH_FOR_MS)
+		const domainFreshDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_FRESH_INTERVAL_MS)
+		const domainPendingDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_PENDING_INTERVAL_MS)
+		const [flowRuns, escalations, smartAlerts, verifications, domains] = yield* Effect.all([
 			db.run(
 				PG.from(AlertFlowRuns)
 					.select("id", "orgId")
@@ -413,6 +425,42 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 					.groupBy("orgId")
 					.limit(100),
 			),
+			db.run(
+				PG.from(ErrorIssueVerifications)
+					.select("id", "orgId", "attempt", "verifyAfter")
+					.where(($) => [
+						PG.or(
+							PG.and($.status.eq("waiting"), $.verifyAfter.lte(nowMs)),
+							$.status.eq("running"),
+						),
+					])
+					.orderBy(($) => [
+						[$.verifyAfter, "asc"],
+						[$.id, "asc"],
+					])
+					.limit(50),
+			),
+			db.run(
+				PG.from(StatusPageCustomDomains)
+					.select("orgId", "pageId", "hostname")
+					.where(($) => [
+						$.status.in_("pending_dns", "pending_ssl"),
+						PG.or(
+							$.lastCheckedAt.isNull(),
+							$.lastCheckedAt.lte(domainPendingDueCutoff),
+							PG.and(
+								$.createdAt.gt(domainFreshCutoff),
+								$.lastCheckedAt.lte(domainFreshDueCutoff),
+							),
+						),
+					])
+					.orderBy(($) => [
+						[PG.asBoolean($.lastCheckedAt.isNotNull()), "asc"],
+						[$.lastCheckedAt, "asc"],
+						[$.pageId, "asc"],
+					])
+					.limit(50),
+			),
 		])
 		return Arr.flatten([
 			Arr.map(flowRuns, (row): AlertingClusterTrigger => ({
@@ -430,6 +478,20 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 			Arr.map(smartAlerts, (row): AlertingClusterTrigger => ({
 				_tag: "SmartAlertsNotify",
 				orgId: row.orgId,
+				dueAt: nowMs,
+			})),
+			Arr.map(verifications, (row): AlertingClusterTrigger => ({
+				_tag: "FixVerification",
+				orgId: row.orgId,
+				verificationId: row.id,
+				attempt: row.attempt,
+				verifyAfter: row.verifyAfter,
+			})),
+			Arr.map(domains, (row): AlertingClusterTrigger => ({
+				_tag: "CustomDomain",
+				orgId: row.orgId,
+				pageId: row.pageId,
+				hostname: row.hostname,
 				dueAt: nowMs,
 			})),
 		])

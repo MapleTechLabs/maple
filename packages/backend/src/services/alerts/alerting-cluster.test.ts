@@ -1,16 +1,31 @@
 import { assert, describe, it } from "@effect/vitest"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { ErrorIssueVerifications, StatusPageCustomDomains, StatusPages } from "@maple/db/tables"
+import { VerificationStatus } from "@maple/domain/http"
 import {
 	AlertDestinationId,
 	AlertFlowRunId,
+	ErrorIssueId,
+	ErrorIssuePullRequestId,
 	ErrorIssueVerificationId,
 	IssueEscalationId,
 	OrgId,
+	StatusPageCustomDomainStatus,
 	StatusPageId,
+	UserId,
 } from "@maple/primitives"
-import { Clock, Effect, Layer, Number as Num } from "effect"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { Array as Arr, Clock, Effect, Layer, Number as Num, Schema } from "effect"
 import { TestRunner } from "effect/cluster"
 import { TestClock } from "effect/testing"
-import { dispatchAlertingClusterTrigger, makeAlertingClusterLayers } from "./alerting-cluster"
+import {
+	dispatchAlertingClusterTrigger,
+	listOverdueAiAlertingTriggers,
+	makeAlertingClusterLayers,
+} from "./alerting-cluster"
+
+const freshDb = useFreshTestDb()
 
 const ORG_1 = OrgId.make("org_1")
 const VER_1 = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000001")
@@ -152,36 +167,242 @@ describe("alerting-cluster entities", () => {
 		},
 	)
 
-	it.effect("reschedules a retry wake instead of ending the chain when a handler dies with a defect", () => {
-		let attempts = 0
-		const layer = makeAlertingClusterLayers({
-			fixVerification: () => Effect.succeed({ nextAtMs: null }),
-			customDomain: () => Effect.succeed({ nextAtMs: null }),
-			alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
-			alertDelivery: () => Effect.succeed({ nextAtMs: null }),
-			alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
-			issueEscalation: () => Effect.succeed({ nextAtMs: null }),
-			smartAlerts: () =>
-				Effect.suspend(() => {
-					attempts += 1
-					if (attempts === 1) return Effect.die(new Error("transient handler defect"))
-					return Effect.succeed({ nextAtMs: null })
-				}),
-		}).pipe(Layer.provideMerge(TestRunner.layer))
+	it.effect(
+		"reschedules a retry wake instead of ending the chain when a handler dies with a defect",
+		() => {
+			let attempts = 0
+			const layer = makeAlertingClusterLayers({
+				fixVerification: () => Effect.succeed({ nextAtMs: null }),
+				customDomain: () => Effect.succeed({ nextAtMs: null }),
+				alertFlowRun: () => Effect.succeed({ nextWakeAt: null }),
+				alertDelivery: () => Effect.succeed({ nextAtMs: null }),
+				alertMemberDelivery: () => Effect.succeed({ nextAtMs: null }),
+				issueEscalation: () => Effect.succeed({ nextAtMs: null }),
+				smartAlerts: () =>
+					Effect.suspend(() => {
+						attempts += 1
+						if (attempts === 1) return Effect.die(new Error("transient handler defect"))
+						return Effect.succeed({ nextAtMs: null })
+					}),
+			}).pipe(Layer.provideMerge(TestRunner.layer))
 
-		return Effect.gen(function* () {
-			yield* dispatchAlertingClusterTrigger({
-				_tag: "SmartAlertsNotify",
-				orgId: ORG_1,
-			})
-			yield* TestClock.adjust("1 second")
-			assert.strictEqual(attempts, 1)
+			return Effect.gen(function* () {
+				yield* dispatchAlertingClusterTrigger({
+					_tag: "SmartAlertsNotify",
+					orgId: ORG_1,
+				})
+				yield* TestClock.adjust("1 second")
+				assert.strictEqual(attempts, 1)
 
-			yield* TestClock.adjust("65 seconds")
-			assert.strictEqual(attempts, 2)
+				yield* TestClock.adjust("65 seconds")
+				assert.strictEqual(attempts, 2)
 
-			yield* TestClock.adjust("5 minutes")
-			assert.strictEqual(attempts, 2)
-		}).pipe(Effect.provide(layer))
-	})
+				yield* TestClock.adjust("5 minutes")
+				assert.strictEqual(attempts, 2)
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it.effect(
+		"listOverdueAiAlertingTriggers includes due fix verifications and due non-terminal custom domains",
+		() => {
+			const testDb = freshDb()
+			const nowMs = Date.parse("2026-08-11T12:00:00.000Z")
+			const verDue = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000101")
+			const verFuture = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000102")
+			const verRunning = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000103")
+			const verDone = ErrorIssueVerificationId.make("00000000-0000-4000-8000-000000000104")
+			const asIssueId = Schema.decodeSync(ErrorIssueId)
+			const asPrId = Schema.decodeSync(ErrorIssuePullRequestId)
+			const asVerStatus = Schema.decodeSync(VerificationStatus)
+			const asDomainStatus = Schema.decodeSync(StatusPageCustomDomainStatus)
+			const pageNeverChecked = StatusPageId.make("00000000-0000-4000-8000-000000000201")
+			const pageFreshDue = StatusPageId.make("00000000-0000-4000-8000-000000000202")
+			const pageFreshNotDue = StatusPageId.make("00000000-0000-4000-8000-000000000203")
+			const pageOlderDue = StatusPageId.make("00000000-0000-4000-8000-000000000204")
+			const pageActive = StatusPageId.make("00000000-0000-4000-8000-000000000205")
+			const pageFailed = StatusPageId.make("00000000-0000-4000-8000-000000000206")
+
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const seedPage = (pageId: StatusPageId, slug: string) =>
+					database.execute((db) =>
+						db.run(
+							PG.insertInto(StatusPages).values({
+								id: pageId,
+								orgId: ORG_1,
+								slug,
+								name: slug,
+								createdBy: Schema.decodeSync(UserId)("user_1"),
+								createdAt: nowMs,
+								updatedAt: nowMs,
+							}),
+						),
+					)
+
+				yield* seedPage(pageNeverChecked, "p-never")
+				yield* seedPage(pageFreshDue, "p-fresh-due")
+				yield* seedPage(pageFreshNotDue, "p-fresh-recent")
+				yield* seedPage(pageOlderDue, "p-older-due")
+				yield* seedPage(pageActive, "p-active")
+				yield* seedPage(pageFailed, "p-failed")
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorIssueVerifications).values([
+							{
+								id: verDue,
+								orgId: ORG_1,
+								issueId: asIssueId("00000000-0000-4000-8000-000000000301"),
+								pullRequestId: asPrId("00000000-0000-4000-8000-000000000401"),
+								status: asVerStatus("waiting"),
+								mergedAt: nowMs - 60_000,
+								verifyAfter: nowMs - 1_000,
+								attempt: 1,
+								createdAt: nowMs - 60_000,
+								updatedAt: nowMs - 60_000,
+							},
+							{
+								id: verFuture,
+								orgId: ORG_1,
+								issueId: asIssueId("00000000-0000-4000-8000-000000000302"),
+								pullRequestId: asPrId("00000000-0000-4000-8000-000000000402"),
+								status: asVerStatus("waiting"),
+								mergedAt: nowMs - 60_000,
+								verifyAfter: nowMs + 60_000,
+								attempt: 0,
+								createdAt: nowMs - 60_000,
+								updatedAt: nowMs - 60_000,
+							},
+							{
+								id: verRunning,
+								orgId: ORG_1,
+								issueId: asIssueId("00000000-0000-4000-8000-000000000303"),
+								pullRequestId: asPrId("00000000-0000-4000-8000-000000000403"),
+								status: asVerStatus("running"),
+								mergedAt: nowMs - 120_000,
+								verifyAfter: nowMs - 60_000,
+								attempt: 0,
+								createdAt: nowMs - 120_000,
+								updatedAt: nowMs - 60_000,
+							},
+							{
+								id: verDone,
+								orgId: ORG_1,
+								issueId: asIssueId("00000000-0000-4000-8000-000000000304"),
+								pullRequestId: asPrId("00000000-0000-4000-8000-000000000404"),
+								status: asVerStatus("verified"),
+								mergedAt: nowMs - 120_000,
+								verifyAfter: nowMs - 60_000,
+								attempt: 0,
+								createdAt: nowMs - 120_000,
+								updatedAt: nowMs - 60_000,
+							},
+						]),
+					),
+				)
+
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(StatusPageCustomDomains).values([
+							{
+								pageId: pageNeverChecked,
+								orgId: ORG_1,
+								hostname: "never.example.com",
+								status: asDomainStatus("pending_dns"),
+								cloudflareHostnameId: null,
+								cloudflareRouteId: null,
+								lastError: null,
+								lastCheckedAt: null,
+								activatedAt: null,
+								createdAt: nowMs - 5_000,
+								updatedAt: nowMs - 5_000,
+							},
+							{
+								pageId: pageFreshDue,
+								orgId: ORG_1,
+								hostname: "fresh-due.example.com",
+								status: asDomainStatus("pending_ssl"),
+								cloudflareHostnameId: "cf_1",
+								cloudflareRouteId: null,
+								lastError: null,
+								lastCheckedAt: nowMs - 65_000,
+								activatedAt: null,
+								createdAt: nowMs - 10 * 60_000,
+								updatedAt: nowMs - 65_000,
+							},
+							{
+								pageId: pageFreshNotDue,
+								orgId: ORG_1,
+								hostname: "fresh-recent.example.com",
+								status: asDomainStatus("pending_dns"),
+								cloudflareHostnameId: null,
+								cloudflareRouteId: null,
+								lastError: null,
+								lastCheckedAt: nowMs - 10_000,
+								activatedAt: null,
+								createdAt: nowMs - 10 * 60_000,
+								updatedAt: nowMs - 10_000,
+							},
+							{
+								pageId: pageOlderDue,
+								orgId: ORG_1,
+								hostname: "older-due.example.com",
+								status: asDomainStatus("pending_dns"),
+								cloudflareHostnameId: null,
+								cloudflareRouteId: null,
+								lastError: null,
+								lastCheckedAt: nowMs - 11 * 60_000,
+								activatedAt: null,
+								createdAt: nowMs - 3 * 60 * 60_000,
+								updatedAt: nowMs - 11 * 60_000,
+							},
+							{
+								pageId: pageActive,
+								orgId: ORG_1,
+								hostname: "active.example.com",
+								status: asDomainStatus("active"),
+								cloudflareHostnameId: "cf_2",
+								cloudflareRouteId: "route_2",
+								lastError: null,
+								lastCheckedAt: null,
+								activatedAt: nowMs - 60_000,
+								createdAt: nowMs - 120_000,
+								updatedAt: nowMs - 60_000,
+							},
+							{
+								pageId: pageFailed,
+								orgId: ORG_1,
+								hostname: "failed.example.com",
+								status: asDomainStatus("failed"),
+								cloudflareHostnameId: null,
+								cloudflareRouteId: null,
+								lastError: "blocked",
+								lastCheckedAt: null,
+								activatedAt: null,
+								createdAt: nowMs - 120_000,
+								updatedAt: nowMs - 60_000,
+							},
+						]),
+					),
+				)
+
+				const triggers = yield* database.execute((db) => listOverdueAiAlertingTriggers(db, nowMs))
+				const verificationTriggers = Arr.filter(
+					triggers,
+					(trigger) => trigger._tag === "FixVerification",
+				)
+				const domainTriggers = Arr.filter(triggers, (trigger) => trigger._tag === "CustomDomain")
+
+				assert.sameMembers(
+					Arr.map(verificationTriggers, (trigger) => trigger.verificationId),
+					[verDue, verRunning],
+				)
+				assert.sameMembers(
+					Arr.map(domainTriggers, (trigger) => trigger.hostname),
+					["never.example.com", "fresh-due.example.com", "older-due.example.com"],
+				)
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
 })

@@ -29,6 +29,7 @@ import {
 import {
 	Number as Num,
 	Array as Arr,
+	Cause,
 	Context,
 	Effect,
 	Exit,
@@ -698,13 +699,15 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 								time >= deadline ? Effect.succeed("lost" as const) : deliverOne(row, members),
 							).pipe(
 								Effect.catchCause((cause) =>
-									Effect.logError("Escalation page crashed").pipe(
-										Effect.annotateLogs({
-											notificationId: row.id,
-											cause: summarizeCause(cause),
-										}),
-										Effect.as("failed" as const),
-									),
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.logError("Escalation page crashed").pipe(
+												Effect.annotateLogs({
+													notificationId: row.id,
+													cause: summarizeCause(cause),
+												}),
+												Effect.as("failed" as const),
+											),
 								),
 							),
 						{ concurrency: CONCURRENCY },

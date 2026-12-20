@@ -1,4 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertFlowDeferreds, AlertFlowRuns } from "@maple/db/tables"
 import {
 	AlertFlowGraph,
 	AlertFlowId,
@@ -7,9 +9,12 @@ import {
 	InvestigationId,
 	OrgId,
 } from "@maple/domain/http"
-import { Effect, Layer, Schema } from "effect"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
 
 import { WorkflowEngine } from "effect/workflow"
+import { runClaimedWorkflow } from "./pg-workflow-engine"
 import {
 	AlertFlowPorts,
 	AlertFlowWorkflow,
@@ -19,6 +24,8 @@ import {
 	type DiagnosisReadResult,
 	type IncidentFact,
 } from "./alert-flow-workflow"
+
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeSync(OrgId)("org_wf_unit")
 const flowId = Schema.decodeSync(AlertFlowId)("0199e000-0000-7000-8000-000000000001")
@@ -282,6 +289,189 @@ describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 				assert.include(actedNodes, "notify_other")
 				assert.include(actedNodes, "notify_deploys")
 			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
+
+	it.effect(
+		"retires the unacknowledged DurableClock when IncidentResolvedDeferred wins so tokensJson and nextWakeAt drop it",
+		() => {
+			const testDb = freshDb()
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "notify_open", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{
+						id: "unack_30m",
+						kind: "incident_event",
+						event: { type: "unacknowledged", after_minutes: 30 },
+					},
+					{ id: "notify_escalate", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "res", kind: "incident_event", event: { type: "resolved" } },
+					{ id: "wait_post_res", kind: "wait", minutes: 60, recheck: false },
+					{ id: "notify_followup", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "notify_open" },
+					{ from: "unack_30m", to: "notify_escalate" },
+					{ from: "res", to: "wait_post_res" },
+					{ from: "wait_post_res", to: "notify_followup" },
+				],
+			})
+
+			const t0 = 1_000
+			const tResolve = t0 + 5 * 60_000
+			const MINUTE = 60_000
+			let breaching = true
+			let incident: IncidentFact | null = null
+			const ports = makeStubPorts(graph, {
+				isTriggerBreaching: () => Effect.succeed(breaching),
+				act: () => {
+					if (incident === null) {
+						incident = {
+							id: "0199e000-0000-7000-8000-000000000995" as IncidentFact["id"],
+							status: "open",
+							acknowledgedAt: null,
+							firstTriggeredAt: t0,
+						}
+					}
+					return Effect.succeed({
+						outcome: "sent",
+						detail: "notify: 1 queued",
+						incidentId: incident.id,
+						output: { queued: 1 },
+					})
+				},
+				readIncident: () => Effect.succeed(incident),
+				resolveRunIncident: () =>
+					Effect.sync(() => {
+						if (incident !== null) incident = { ...incident, status: "resolved" }
+					}),
+			})
+
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const [seeded] = yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(AlertFlowRuns)
+							.values({
+								id: runId,
+								orgId,
+								flowId,
+								version: 1,
+								mode: "live",
+								groupKey: "__total__",
+								triggerRuleId: ruleA,
+								triggerNodeId: "sig_a",
+								status: "running",
+								tokensJson: { tokens: [], visited: [] },
+								contextJson: {},
+								incidentId: null,
+								investigationId: null,
+								nextWakeAt: t0,
+								claimedAt: t0,
+								attempt: 1,
+								failures: 0,
+								acted: false,
+								engineVersion: 2,
+								startedAt: t0,
+								endedAt: null,
+								updatedAt: t0,
+							})
+							.returning(),
+					),
+				)
+				if (seeded === undefined) return yield* Effect.fail("expected seeded run")
+
+				const payload = makePayload({ startedAt: t0 })
+
+				// Tick 1 at t0: opens incident and suspends waiting on the 30m unacknowledged clock.
+				const r1 = yield* runClaimedWorkflow({
+					database,
+					now: Effect.succeed(t0),
+					run: seeded,
+					decideAt: t0,
+					workflow: AlertFlowWorkflow,
+					payload,
+					execute: executeAlertFlowWorkflow,
+					onSuspend: (_db, _row, earliestClockMs, decideAt) =>
+						Effect.succeed({
+							status: "incident_open" as const,
+							nextWakeAt: earliestClockMs ?? decideAt + 60_000,
+						}),
+					statusForSuccess: () => "completed" as const,
+					leaseRenewMs: null,
+				}).pipe(Effect.provideService(AlertFlowPorts, ports))
+
+				assert.strictEqual(r1.outcome, "suspended")
+				if (r1.outcome === "suspended") assert.strictEqual(r1.nextWakeAt, t0 + 30 * MINUTE)
+
+				const [afterTick1] = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowRuns)
+							.select()
+							.where(($) => [$.id.eq(runId)]),
+					),
+				)
+				assert.isDefined(afterTick1)
+				assert.isTrue(
+					Arr.some(afterTick1?.tokensJson.tokens ?? [], (token) => token.nodeId === "unack_30m"),
+				)
+
+				// Tick 2 at t0 + 5m: incident resolves before the 30m unacked clock fires.
+				// `resolved` starts a 60m wait (wakeAt = tResolve + 60m). The retired 30m unacked clock
+				// must be completed and absent from `tokensJson` and `nextWakeAt`.
+				breaching = false
+				const [claimed2] = yield* database.execute((db) =>
+					db.run(
+						PG.update(AlertFlowRuns)
+							.set({ claimedAt: tResolve, attempt: 2 })
+							.where(($) => [$.id.eq(runId), $.attempt.eq(1)])
+							.returning(),
+					),
+				)
+				if (claimed2 === undefined) return yield* Effect.fail("expected claimed run")
+
+				const r2 = yield* runClaimedWorkflow({
+					database,
+					now: Effect.succeed(tResolve),
+					run: claimed2,
+					decideAt: tResolve,
+					workflow: AlertFlowWorkflow,
+					payload,
+					execute: executeAlertFlowWorkflow,
+					onSuspend: (_db, _row, earliestClockMs, decideAt) =>
+						Effect.succeed({
+							status: "running" as const,
+							nextWakeAt: earliestClockMs ?? decideAt + 60_000,
+						}),
+					statusForSuccess: () => "completed" as const,
+					leaseRenewMs: null,
+				}).pipe(Effect.provideService(AlertFlowPorts, ports))
+
+				assert.strictEqual(r2.outcome, "suspended")
+				if (r2.outcome === "suspended") assert.strictEqual(r2.nextWakeAt, tResolve + 60 * MINUTE)
+
+				const [afterTick2] = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowRuns)
+							.select()
+							.where(($) => [$.id.eq(runId)]),
+					),
+				)
+				assert.isDefined(afterTick2)
+				assert.strictEqual(afterTick2?.nextWakeAt, tResolve + 60 * MINUTE)
+				assert.isFalse(
+					Arr.some(afterTick2?.tokensJson.tokens ?? [], (token) => token.nodeId === "unack_30m"),
+				)
+				const [unackClockRow] = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowDeferreds)
+							.select("completedAt")
+							.where(($) => [$.runId.eq(runId), $.name.eq("DurableClock/unacked:unack_30m")]),
+					),
+				)
+				assert.isNotNull(unackClockRow?.completedAt ?? null)
+			}).pipe(Effect.provide(testDb.layer))
 		},
 	)
 })

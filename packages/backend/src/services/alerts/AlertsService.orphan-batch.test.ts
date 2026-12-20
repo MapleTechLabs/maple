@@ -57,6 +57,7 @@ const runOrphanTicks = (
 	onProbe: (testDb: TestDb) => Effect.Effect<void>,
 	onChart: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
 	beforeSecondTick: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
+	livenessRow: Record<string, unknown> = steadyLiveness,
 ) => {
 	// Warehouse reads made inside orphan resolution after its probes: the all-clears' charts.
 	const orphanChartReads = Ref.makeUnsafe(0)
@@ -85,7 +86,7 @@ const runOrphanTicks = (
 							onProbe(testDb),
 							Ref.update(chartHook, (n) => (n === 0 ? 1 : n)),
 						),
-						query.decodeFirstRow([steadyLiveness]).pipe(Effect.orDie),
+						query.decodeFirstRow([livenessRow]).pipe(Effect.orDie),
 					)
 				: base.compiledQueryFirst(tenant, compiled, options)
 		},
@@ -360,5 +361,43 @@ describe("AlertsService orphaned group resolution", () => {
 			assert.isFalse(Arr.some(result.events, (e) => e.eventType === "resolve"))
 			assert.strictEqual(result.stateRows, GROUPS)
 		}),
+	)
+
+	it.effect(
+		"does not stamp holdReason or heldSince when the rule claim was invalidated before recordHold",
+		() =>
+			Effect.gen(function* () {
+				const quietLiveness = {
+					minutesWithData: 0,
+					spanCount: 0,
+					estimatedSpanCount: 0,
+					errorCount: 0,
+					estimatedErrorCount: 0,
+					lastSeen: "2023-11-14 22:00:00",
+				}
+				const armed = Ref.makeUnsafe(true)
+				const result = yield* runOrphanTicks(
+					(testDb) =>
+						Effect.flatMap(Ref.getAndSet(armed, false), (fire) =>
+							fire
+								? Effect.promise(() =>
+										testDb.pglite.exec(
+											"update alert_rule_claims set last_scheduled_at = last_scheduled_at + interval '30 seconds'",
+										),
+									)
+								: Effect.void,
+						),
+					() => Effect.void,
+					() => Effect.void,
+					quietLiveness,
+				)
+				assert.lengthOf(
+					Arr.filter(result.incidents, (i) => i.status === "open"),
+					GROUPS,
+				)
+				assert.isTrue(
+					Arr.every(result.incidents, (i) => i.holdReason === null && i.heldSince === null),
+				)
+			}),
 	)
 })

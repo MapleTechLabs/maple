@@ -13,7 +13,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { msToDate } from "@maple/backend/platform/time"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
-import { AlertRulesService } from "./AlertRulesService"
+import { AlertRulesService, makeAlertRulePersistence } from "./AlertRulesService"
 
 // Compile-time guard: warehouse/query-engine, Env, delivery, scheduler, and
 // incident capabilities cannot enter this layer without failing the assignment.
@@ -129,6 +129,48 @@ it.effect("AlertRulesService", () =>
 					destinationId: unknown,
 				})
 			}).pipe(Effect.provide(makeLayer(testDb)))
+		}
+		{
+			// concurrent delete during upsertRuleRow returns AlertRuleNotFoundError before afterCommit,
+			// and updates enforce strictly monotonic updatedAt even if clock does not advance
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
+				yield* Effect.promise(() => seedDestination(testDb))
+				const database = yield* Database
+				const persistence = makeAlertRulePersistence({ database, runtime })
+
+				const created = yield* persistence.createRule(ORG, USER, ADMIN_ROLES, request)
+				const createdUpdatedAt = Date.parse(created.updatedAt)
+				assert.strictEqual(createdUpdatedAt, NOW)
+
+				// Same clock timestamp (or clock skew backward): updatedAt must still strictly advance.
+				const updated = yield* persistence.upsertRuleRow(
+					ORG,
+					USER,
+					RULE,
+					new AlertRuleUpsertRequest({ ...request, name: "Checkout error rate v2" }),
+				)
+				assert.strictEqual(Date.parse(updated.document.updatedAt), NOW + 1)
+
+				// Delete the rule concurrently before upsertRuleRow writes: must fail with
+				// AlertRuleNotFoundError (404) and must NOT invoke afterCommit.
+				yield* persistence.deleteRule(ORG, ADMIN_ROLES, RULE)
+				let afterCommitCalled = false
+				const error = yield* Effect.flip(
+					persistence.upsertRuleRow(
+						ORG,
+						USER,
+						RULE,
+						new AlertRuleUpsertRequest({ ...request, name: "Ghost edit" }),
+						() =>
+							Effect.sync(() => {
+								afterCommitCalled = true
+							}),
+					),
+				)
+				assert.strictEqual(error._tag, "@maple/http/errors/AlertRuleNotFoundError")
+				assert.isFalse(afterCommitCalled)
+			}).pipe(Effect.provide(testDb.layer))
 		}
 	}),
 )
