@@ -42,16 +42,16 @@ const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev"
 const termJsonLd = {
     "@context": "https://schema.org",
     "@type": "DefinedTerm",
-    "@id": `${siteUrl}/glossary/${slug}#term`,
+    "@id": `${siteUrl}/glossary/${slug}/#term`,
     name: entry.term,
     description: entry.definition,
-    url: `${siteUrl}/glossary/${slug}`,
+    url: `${siteUrl}/glossary/${slug}/`,
     dateModified: modified,
     inDefinedTermSet: {
         "@type": "DefinedTermSet",
-        "@id": `${siteUrl}/glossary#set`,
+        "@id": `${siteUrl}/glossary/#set`,
         name: "Maple observability glossary",
-        url: `${siteUrl}/glossary`,
+        url: `${siteUrl}/glossary/`,
     },
 };
 ---

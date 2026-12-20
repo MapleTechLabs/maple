@@ -1,0 +1,59 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import { useCasePath } from "../../lib/page-registry";
+import { useCases } from "../../lib/use-cases";
+import * as m from "../../paraglide/messages.js";
+import Footer from "../Footer.astro";
+import Nav from "../Nav.astro";
+import SeoHead from "../SeoHead.astro";
+import PageCta from "./PageCta.astro";
+import PageHero from "./PageHero.astro";
+
+const locale = Astro.currentLocale ?? "en";
+const title = m.uc_index_title();
+const description = m.uc_index_lede();
+---
+
+<Layout title={`${title} | Maple`} description={description} mdHref={locale === "en" ? "/use-cases.md" : undefined}>
+	<SeoHead title={title} description={description} />
+	<Nav />
+	<main>
+		<PageHero
+			title={title}
+			lede={description}
+			breadcrumb={[{ label: m.breadcrumb_home(), href: "/" }, { label: m.breadcrumb_use_cases() }]}
+		/>
+		<section class="border-t border-border">
+			<div class="shell py-12 md:py-20">
+				<h2 id="triage" class="font-display text-2xl font-medium tracking-tight text-fg md:text-3xl">
+					{m.uc_index_question()}
+				</h2>
+				<table aria-labelledby="triage" class="mt-8 w-full table-fixed text-left text-sm leading-relaxed md:text-base">
+					<thead class="text-xs text-fg-muted">
+						<tr>
+							<th scope="col" class="w-2/5 pb-3 pr-4 font-medium">{m.uc_index_symptom()}</th>
+							<th scope="col" class="pb-3 font-medium">{m.uc_index_check()}</th>
+						</tr>
+					</thead>
+					<tbody class="border-b border-border">
+						{useCases.map((entry) => (
+							<tr class="border-t border-border align-top">
+								<th scope="row" class="py-6 pr-4 font-medium text-fg md:pr-12">
+									{entry.heroTitle()}
+								</th>
+								<td class="py-6 text-fg-muted">
+									<p class="max-w-[62ch]">{entry.firstCheck()}</p>
+									<a class="mt-3 inline-block font-medium text-primary underline-offset-4 hover:underline" href={useCasePath(locale, entry.slug)}>
+										{entry.navLabel()} <span aria-hidden="true">→</span>
+									</a>
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	</main>
+	<PageCta title={m.page_cta_title()} lede={m.page_cta_lede()} />
+	<Footer />
+</Layout>
