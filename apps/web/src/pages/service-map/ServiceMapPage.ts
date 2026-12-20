@@ -223,7 +223,7 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 				(key) => {
 					if (key === "" || !isReady) return Stream.empty
 					const graph = sourceGraphOf(inputsOf(reads), rows, windows.window)
-					const source = wiring ? withWiring(graph, wiring) : graph
+					const source = wiring === null ? graph : withWiring(graph, wiring)
 					return Stream.make(Msg.ReadSource({ source, stored: stored.value }))
 				},
 			),
