@@ -15,6 +15,7 @@ import {
 	AlertFlowRuns,
 	AlertMemberNotifications,
 	ErrorIssueVerifications,
+	Investigations,
 	IssueEscalations,
 	SmartAlertsShadowDecisions,
 	StatusPageCustomDomains,
@@ -366,7 +367,6 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 		])
 	})
 
-const CUSTOM_DOMAIN_FRESH_FOR_MS = Num.multiply(60, 60_000)
 const CUSTOM_DOMAIN_FRESH_INTERVAL_MS = 60_000
 const CUSTOM_DOMAIN_PENDING_INTERVAL_MS = Num.multiply(10, 60_000)
 
@@ -382,13 +382,9 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 		const flowLeaseCutoff = Num.subtract(nowMs, PG_WORKFLOW_LEASE_MS)
 		const escalationLeaseCutoff = Num.subtract(nowMs, ESCALATION_CLAIM_LEASE_MS)
 		const smartAlertsCutoff = Num.subtract(nowMs, Num.multiply(15, 60_000))
-		const domainFreshCutoff = Num.subtract(
-			nowMs,
-			Num.sum(CUSTOM_DOMAIN_FRESH_FOR_MS, CUSTOM_DOMAIN_PENDING_INTERVAL_MS),
-		)
 		const domainFreshDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_FRESH_INTERVAL_MS)
 		const domainPendingDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_PENDING_INTERVAL_MS)
-		const [flowRuns, escalations, smartAlerts, waitingVerifications, runningVerifications, rawDomains] =
+		const [flowRuns, escalations, smartAlerts, waitingVerifications, runningVerifications, domains] =
 			yield* Effect.all([
 				db.run(
 					PG.from(AlertFlowRuns)
@@ -442,7 +438,25 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 				db.run(
 					PG.from(ErrorIssueVerifications)
 						.select("id", "orgId", "attempt", "verifyAfter")
-						.where(($) => [$.status.eq("running")])
+						.where(($) => [
+							$.status.eq("running"),
+							// Skip verifications whose investigation is still actively running so they
+							// cannot crowd out settled or orphaned running rows behind `.limit(50)`.
+							PG.or(
+								$.investigationId.isNull(),
+								PG.not(
+									PG.exists(
+										PG.from(Investigations)
+											.select("id")
+											.where((inv) => [
+												inv.orgId.eq($.orgId),
+												inv.id.eq($.investigationId),
+												inv.status.eq("investigating"),
+											]),
+									),
+								),
+							),
+						])
 						.orderBy(($) => [
 							[$.verifyAfter, "asc"],
 							[$.id, "asc"],
@@ -451,14 +465,16 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 				),
 				db.run(
 					PG.from(StatusPageCustomDomains)
-						.select("orgId", "pageId", "hostname", "createdAt", "lastCheckedAt")
+						.select("orgId", "pageId", "hostname")
 						.where(($) => [
 							$.status.in_("pending_dns", "pending_ssl"),
 							PG.or(
 								$.lastCheckedAt.isNull(),
 								$.lastCheckedAt.lte(domainPendingDueCutoff),
+								// Match `nextDomainCheckAt(domain, lastCheckedAt)` in SQL before `.limit(50)`:
+								// freshness is evaluated at `lastCheckedAt`, not `nowMs`.
 								PG.and(
-									$.createdAt.gt(domainFreshCutoff),
+									PG.sql.cond`${$.lastCheckedAt} - ${$.createdAt} < interval '60 minutes'`,
 									$.lastCheckedAt.lte(domainFreshDueCutoff),
 								),
 							),
@@ -471,16 +487,6 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 						.limit(50),
 				),
 			])
-		// Match `nextDomainCheckAt(domain, lastCheckedAt)`: freshness is judged at `lastCheckedAt`,
-		// not `nowMs`, so a missed wake right after the 1-hour boundary still recovers on the 1m cadence.
-		const domains = Arr.filter(
-			rawDomains,
-			(row) =>
-				row.lastCheckedAt === null ||
-				row.lastCheckedAt <= domainPendingDueCutoff ||
-				(Num.subtract(row.lastCheckedAt, row.createdAt) < CUSTOM_DOMAIN_FRESH_FOR_MS &&
-					row.lastCheckedAt <= domainFreshDueCutoff),
-		)
 		const toFixVerificationTrigger = (
 			row: (typeof waitingVerifications)[number],
 		): AlertingClusterTrigger => ({

@@ -574,47 +574,76 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 					tokenResponse.expires_in != null
 						? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
 						: null
-				const updated = yield* dbExecute((db) =>
-					db.run(
-						PG.update(OAuthConnections)
-							.set({
-								accessTokenCiphertext: accessEnc.ciphertext,
-								accessTokenIv: accessEnc.iv,
-								accessTokenTag: accessEnc.tag,
-								// Left alone when the provider kept the refresh token: `row` may predate a reseal.
-								...(refreshEnc === null
-									? undefined
-									: {
-											refreshTokenCiphertext: refreshEnc.ciphertext,
-											refreshTokenIv: refreshEnc.iv,
-											refreshTokenTag: refreshEnc.tag,
-										}),
-								expiresAt,
-								// A successful refresh proves the grant alive, even if a racing isolate stamped it.
-								revokedAt: null,
-								updatedAt: currentTime,
-							})
-							.where(($) => [
-								$.id.eq(row.id),
-								$.orgId.eq(row.orgId),
-								$.updatedAt.eq(row.updatedAt),
-							])
-							.returning("id"),
-					),
-				).pipe(
-					// The provider already rotated the refresh token, so this write holds the
-					// only usable copy; losing it to a transient Postgres blip turns into a
-					// permanent disconnect on the next refresh. Retry hard before giving up.
-					Effect.retry({ times: 3, schedule: Schedule.exponential("100 millis") }),
-					Effect.ensuring(invalidateConnectionMemo(row.orgId)),
-				)
+				const writeTokens = (expectedUpdatedAt: number) =>
+					dbExecute((db) =>
+						db.run(
+							PG.update(OAuthConnections)
+								.set({
+									accessTokenCiphertext: accessEnc.ciphertext,
+									accessTokenIv: accessEnc.iv,
+									accessTokenTag: accessEnc.tag,
+									// Left alone when the provider kept the refresh token: `row` may predate a reseal.
+									...(refreshEnc === null
+										? undefined
+										: {
+												refreshTokenCiphertext: refreshEnc.ciphertext,
+												refreshTokenIv: refreshEnc.iv,
+												refreshTokenTag: refreshEnc.tag,
+											}),
+									expiresAt,
+									// A successful refresh proves the grant alive, even if a racing isolate stamped it.
+									revokedAt: null,
+									updatedAt: currentTime,
+								})
+								.where(($) => [
+									$.id.eq(row.id),
+									$.orgId.eq(row.orgId),
+									$.updatedAt.eq(expectedUpdatedAt),
+								])
+								.returning("id"),
+						),
+					).pipe(
+						// The provider already rotated the refresh token, so this write holds the
+						// only usable copy; losing it to a transient Postgres blip turns into a
+						// permanent disconnect on the next refresh. Retry hard before giving up.
+						Effect.retry({ times: 3, schedule: Schedule.exponential("100 millis") }),
+						Effect.ensuring(invalidateConnectionMemo(row.orgId)),
+					)
+				const updated = yield* writeTokens(row.updatedAt)
 				if (updated.length > 0) {
 					return { accessToken: tokenResponse.access_token, row }
 				}
-				// Another isolate refreshed or reconnected the org while our refresh was in flight.
-				// Preserve the newer credentials and return the latest row's decrypted access token.
+				// Another isolate touched the row while our refresh was in flight. Never hand back
+				// an expired or revoked token unchecked.
 				const latest = yield* requireConnection(row.orgId)
-				return yield* accessTokenFromRow(latest)
+				if (latest.revokedAt !== null) {
+					return yield* new IntegrationsRevokedError({
+						message: `${providerLabel} connection was revoked while refreshing — reconnect required`,
+					})
+				}
+				const now = yield* Clock.currentTimeMillis
+				if (rowIsValid(latest, now)) {
+					return yield* accessTokenFromRow(latest)
+				}
+				// A non-token metadata write bumped `updatedAt` without rotating credentials;
+				// retry our CAS once against `latest` so our rotated tokens still land.
+				if (
+					latest.accessTokenCiphertext === row.accessTokenCiphertext &&
+					latest.refreshTokenCiphertext === row.refreshTokenCiphertext
+				) {
+					const retried = yield* writeTokens(latest.updatedAt)
+					if (retried.length > 0) {
+						return { accessToken: tokenResponse.access_token, row: latest }
+					}
+					const afterRetry = yield* requireConnection(row.orgId)
+					const afterRetryNow = yield* Clock.currentTimeMillis
+					if (afterRetry.revokedAt === null && rowIsValid(afterRetry, afterRetryNow)) {
+						return yield* accessTokenFromRow(afterRetry)
+					}
+				}
+				return yield* new IntegrationsRevokedError({
+					message: `${providerLabel} credentials changed concurrently while refreshing — reconnect required`,
+				})
 			},
 		)
 
@@ -668,7 +697,9 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 							const advanced = latest.updatedAt > row.updatedAt
 							if (advanced) {
 								const now = yield* Clock.currentTimeMillis
-								if (rowIsValid(latest, now)) return yield* accessTokenFromRow(latest)
+								if (latest.revokedAt === null && rowIsValid(latest, now)) {
+									return yield* accessTokenFromRow(latest)
+								}
 							}
 							// Only while the row is still the one we read: a racing isolate may persist
 							// fresh tokens between our re-read and this stamp.

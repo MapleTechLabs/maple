@@ -17,7 +17,7 @@ import { OAuthAuthStates } from "@maple/db/tables"
 import { OrgId, UserId } from "@maple/domain/http"
 import { Database, DatabaseError, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	makeOAuthConnectionHelpers,
 	OAuthTokenResponseSchema,
@@ -407,6 +407,50 @@ describe("cross-isolate refresh race", () => {
 					"reconnected-refresh-token",
 				)
 			}
+		}).pipe(Effect.provide(provideBase(testDb, fetch)))
+	})
+
+	it.live("lost-CAS refresh refuses to return a revoked or expired replacement row unchecked", () => {
+		const testDb = freshDb()
+		const fetch = fetchLayer(() => jsonResponse({ error: "unused" }, 500))
+		return Effect.gen(function* () {
+			const helpers = yield* makeHelpers()
+			yield* seedExpiredConnection(helpers)
+			const originalRow = yield* helpers.requireConnection(ORG)
+			const refreshed = yield* Schema.decodeEffect(OAuthTokenResponseSchema)({
+				access_token: "fresh-access-token",
+				refresh_token: "fresh-refresh-token",
+				expires_in: 3600,
+			})
+
+			// Case 1: another writer bumped `updated_at` and stamped `revoked_at` on the row.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE oauth_connections
+					 SET updated_at = updated_at + INTERVAL '5 seconds',
+					     revoked_at = updated_at + INTERVAL '5 seconds'
+					 WHERE org_id = $1 AND provider = $2`,
+					[ORG, "test-provider"],
+				),
+			)
+			const revokedErr = yield* helpers.persistRefreshedTokens(originalRow, refreshed).pipe(Effect.flip)
+			assert.strictEqual(revokedErr._tag, "@maple/http/errors/IntegrationsRevokedError")
+
+			// Case 2: a non-token metadata update bumped `updated_at` while credentials stayed expired
+			// and unrevoked — retry CAS once so fresh rotated tokens still land rather than returning expired.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE oauth_connections
+					 SET revoked_at = NULL,
+					     updated_at = updated_at + INTERVAL '5 seconds'
+					 WHERE org_id = $1 AND provider = $2`,
+					[ORG, "test-provider"],
+				),
+			)
+			const recoveredToken = yield* helpers.persistRefreshedTokens(originalRow, refreshed)
+			assert.strictEqual(recoveredToken, "fresh-access-token")
 		}).pipe(Effect.provide(provideBase(testDb, fetch)))
 	})
 
