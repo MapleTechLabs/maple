@@ -6,7 +6,7 @@ import {
 	assetWorkerObservability,
 	MapleStack,
 	mapleWorkerProps,
-	REGION_INFRA,
+	regionalR2Jurisdiction,
 	resolveWorkerName,
 	WorkersObservabilityDestinations,
 } from "@maple/infra/cloudflare"
@@ -32,10 +32,9 @@ const SANDBOX_IMAGE_CONTEXT = `${import.meta.dirname}/image`
 const mirrorBackups = Effect.gen(function* () {
 	const { stage, region } = yield* MapleStack
 	const bucketName = resolveWorkerName("sandbox-mirrors", stage, region)
-	const jurisdiction = REGION_INFRA[region].storageJurisdiction
 	const bucket = yield* Cloudflare.R2.Bucket("sandbox-mirrors", {
 		name: bucketName,
-		...(jurisdiction !== undefined && { jurisdiction }),
+		...regionalR2Jurisdiction(region),
 		lifecycleRules: [
 			{
 				id: "expire-mirror-backups",

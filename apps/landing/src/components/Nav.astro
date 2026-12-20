@@ -36,4 +36,8 @@ const stars = await getGitHubStars();
             height: 64px;
         }
     }
+    /* The menu includes registration. Leave room for its trigger in every locale. */
+    @media (max-width: 410px) {
+        #main-nav :global([data-track-location="nav"][data-track="cta_click"]) { display: none; }
+    }
 </style>

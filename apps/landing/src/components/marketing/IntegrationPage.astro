@@ -80,11 +80,12 @@ const crossLinks = [
 const linkClass = "text-fg underline decoration-border underline-offset-4 hover:decoration-fg";
 ---
 
-<Layout title={copy.title} description={copy.description} ogType="article" alternates={integration.locales}>
+<Layout title={copy.title} description={copy.description} ogType="article" alternates={integration.locales} mdHref={locale === "en" ? `/integrations/${integration.slug}.md` : undefined}>
 	<SeoHead title={copy.title} description={copy.description} />
 	<Nav />
 
 	<PageHero
+		setupHref={integration.docsHref}
 		title={copy.heading}
 		lede={copy.lede}
 		breadcrumb={[

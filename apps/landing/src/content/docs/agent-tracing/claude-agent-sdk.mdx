@@ -72,7 +72,7 @@ export function mapleEnv(): Record<string, string | undefined> {
 		OTEL_METRICS_EXPORTER: "otlp", // optional: token and cost counters
 		OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
 		OTEL_EXPORTER_OTLP_ENDPOINT: "https://ingest.maple.dev",
-		OTEL_EXPORTER_OTLP_HEADERS: `Authorization=Bearer ${key}`,
+		OTEL_EXPORTER_OTLP_HEADERS: `Authorization=Bearer%20${key}`,
 		OTEL_SERVICE_NAME: "support-agent",
 		OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=production",
 		OTEL_TRACES_EXPORT_INTERVAL: "1000",
@@ -123,7 +123,7 @@ def maple_env() -> dict[str, str]:
         "OTEL_METRICS_EXPORTER": "otlp",  # optional: token and cost counters
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "https://ingest.maple.dev",
-        "OTEL_EXPORTER_OTLP_HEADERS": f"Authorization=Bearer {key}",
+        "OTEL_EXPORTER_OTLP_HEADERS": f"Authorization=Bearer%20{key}",
         "OTEL_SERVICE_NAME": "support-agent",
         "OTEL_RESOURCE_ATTRIBUTES": "deployment.environment.name=production",
         "OTEL_TRACES_EXPORT_INTERVAL": "1000",
@@ -156,7 +156,7 @@ Put the variables under `env` in `~/.claude/settings.json`, then start a new `cl
 		"OTEL_METRICS_EXPORTER": "otlp",
 		"OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
 		"OTEL_EXPORTER_OTLP_ENDPOINT": "https://ingest.maple.dev",
-		"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer YOUR_INGEST_KEY",
+		"OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer%20YOUR_INGEST_KEY",
 		"OTEL_LOG_USER_PROMPTS": "1",
 		"OTEL_LOG_TOOL_DETAILS": "1",
 		"OTEL_LOG_TOOL_CONTENT": "1"

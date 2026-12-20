@@ -22,7 +22,10 @@ import {
 	type OrgBillingLinkRow,
 	UptimeMonitors,
 } from "@maple/db/tables"
-import { lockBillingLinks } from "@maple/backend/services/billing/billing-link-rows"
+import {
+	DELETION_RESERVATION_TTL_MS,
+	lockBillingLinks,
+} from "@maple/backend/services/billing/billing-link-rows"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -194,7 +197,6 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 					{ discard: true },
 				)
 
-			const DELETION_RESERVATION_TTL_MS = Num.multiply(15, 60_000)
 			/**
 			 * The structural rules, checked before the plan flag and again under the lock. Answers the
 			 * existing link when it is already this one, so a retry finishes what the first try began.

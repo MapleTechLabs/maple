@@ -40,7 +40,7 @@ Point the exporter at Maple. For an EU organization, use `https://ingest.eu.mapl
 export OTEL_SERVICE_NAME=support-agent
 export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
 
 Add a `tracing.py` and import it at the top of your entry point, before the first `agent.run()`:

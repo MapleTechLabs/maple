@@ -42,6 +42,7 @@ import Footer from "../Footer.astro";
 import Nav from "../Nav.astro";
 import SeoHead from "../SeoHead.astro";
 import CrossLinks from "../page/CrossLinks.astro";
+import CostGuideLinks from "../CostGuideLinks.astro";
 import PageCta from "../page/PageCta.astro";
 import PageHero from "../page/PageHero.astro";
 import ProductBand from "../marketing/ProductBand.astro";
@@ -183,6 +184,7 @@ const dateModified = competitor.sources.map((source) => source.checked).sort().a
 
 	<CrossLinks eyebrow={m.cmp_related_eyebrow()} title={m.cmp_related_title()} links={crossLinks} />
 
+	<CostGuideLinks slug={slug} />
 	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="/art/maple-compare-panorama.webp" artworkAlt="Engraving of a long Roman aqueduct crossing a valley" />
 
 	<Footer />

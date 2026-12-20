@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Option, Ref } from "effect"
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Ref } from "effect"
+import { TestClock } from "effect/testing"
 import { type LeaseSpec, pollFailureHoldUntil, pollFailureOutcome, withLease } from "./poller"
 
 interface Row {
@@ -59,6 +60,72 @@ describe("withLease", () => {
 			// The hold keeps the next tick out until it runs out.
 			const held = yield* withLease(spec, NOW + MINUTE, () => Effect.succeed("ran"))
 			assert.isTrue(Option.isNone(held))
+		}),
+	)
+
+	it.effect("allows a hanging claim to be interrupted by a caller timeout", () =>
+		Effect.gen(function* () {
+			const { row, spec } = yield* makeRow
+			const claimStarted = yield* Deferred.make<void>()
+			const neverResolves = yield* Deferred.make<void>()
+			const bodyRan = yield* Ref.make(false)
+
+			const hangingSpec: LeaseSpec<Row, RowSet, never> = {
+				...spec,
+				claim: (leaseUntil, now) =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(claimStarted, undefined)
+						yield* Deferred.await(neverResolves)
+						return yield* spec.claim(leaseUntil, now)
+					}),
+			}
+
+			const fiber = yield* Effect.forkChild(
+				withLease(hangingSpec, NOW, () => Ref.set(bodyRan, true)).pipe(
+					Effect.timeoutOption(Duration.seconds(5)),
+				),
+				{ startImmediately: true },
+			)
+			yield* Deferred.await(claimStarted)
+			yield* TestClock.adjust(Duration.seconds(5))
+
+			const outcome = yield* Fiber.join(fiber)
+			assert.isTrue(Option.isNone(outcome))
+			assert.isFalse(yield* Ref.get(bodyRan))
+			assert.isNull((yield* Ref.get(row)).leaseUntil)
+		}),
+	)
+
+	it.effect("releases the lease when an interrupt arrives right after claim returns", () =>
+		Effect.gen(function* () {
+			const { row, spec } = yield* makeRow
+			const claimDone = yield* Deferred.make<void>()
+			const bodyRan = yield* Ref.make(false)
+
+			const gatedSpec: LeaseSpec<Row, RowSet, never> = {
+				...spec,
+				claim: (leaseUntil, now) =>
+					Effect.gen(function* () {
+						const claimed = yield* spec.claim(leaseUntil, now)
+						yield* Deferred.succeed(claimDone, undefined)
+						return claimed
+					}),
+			}
+
+			const fiber = yield* Effect.forkChild(
+				withLease(gatedSpec, NOW, () => Effect.yieldNow.pipe(Effect.andThen(Ref.set(bodyRan, true)))),
+				{ startImmediately: true },
+			)
+			yield* Deferred.await(claimDone)
+			assert.isNotNull((yield* Ref.get(row)).leaseUntil)
+
+			yield* Fiber.interrupt(fiber)
+
+			// Body was interrupted before running, and release still ran.
+			assert.isFalse(yield* Ref.get(bodyRan))
+			assert.isNull((yield* Ref.get(row)).leaseUntil)
+			const next = yield* withLease(spec, NOW, () => Effect.succeed("reclaimed"))
+			assert.deepStrictEqual(next, Option.some("reclaimed"))
 		}),
 	)
 })

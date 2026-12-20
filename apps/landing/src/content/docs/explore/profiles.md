@@ -6,6 +6,8 @@ order: 3.5
 navLabel: "Profiles"
 ---
 
+**Early access.** [Contact support](/contact) to enable profiling. Check the [profile allowance and rates](/docs/reference/billing) before you start.
+
 Continuous profiling samples where your services spend CPU time (or allocate memory, depending on the producer) and renders the call stacks as a flame graph and a top-functions table. Open a service's **Profiles** tab for the whole service, or open a span's **Profile** tab in a trace to see only the samples recorded while that span ran.
 
 ## Set up with the Effect SDK (Node.js and Bun)

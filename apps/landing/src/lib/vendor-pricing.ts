@@ -1,6 +1,5 @@
 import { Number as Num, Array as Arr, String as Str } from "effect"
-import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
-import { DATA_RATES, DAYS_PER_MONTH, INCLUDED_STORAGE_GB_MONTHS } from "@maple/domain/storage-pricing"
+import { mapleBill } from "./maple-bill"
 /**
  * Vendor price models: the arithmetic behind the pricing calculator and the
  * server-rendered receipts on `/compare/*`.
@@ -694,7 +693,6 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
 	// GB needs at the default retention is $0.15 per GB-month, priced at the default retention. Maple meters decoded OTLP
 	// payload bytes; where a competitor bills in counts instead of volume, the
 	// branch converts using a per-item byte estimate documented at that branch.
-	const baseCost = 39
 	let logsGB = 0
 	let tracesGB = 0
 	let metricsGB = 0
@@ -741,35 +739,21 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
 		metricsGB = Num.divideUnsafe(values.dataVolume, 3)
 	}
 
-	const overageGB = Num.sum(
-		Num.sum(
-			Num.ReducerMax.combine(0, Num.subtract(logsGB, 100)),
-			Num.ReducerMax.combine(0, Num.subtract(tracesGB, 100)),
-		),
-		Num.ReducerMax.combine(0, Num.subtract(metricsGB, 100)),
-	)
-	const overage = Num.multiply(overageGB, DATA_RATES.ingestPerGb)
-	// A month's ingest, kept its default period, is that many months of it stored. Each signal
-	// includes its own GB-months; only what is stored past them is billed.
-	const storedPastIncluded = (gb: number, days: number, signal: "logs" | "traces" | "metrics") =>
-		Num.ReducerMax.combine(
-			0,
-			Num.subtract(
-				Num.divideUnsafe(Num.multiply(gb, days), DAYS_PER_MONTH),
-				INCLUDED_STORAGE_GB_MONTHS[signal],
-			),
-		)
-	const storedGB = Num.sum(
-		Num.sum(
-			storedPastIncluded(logsGB, DEFAULT_RETENTION_DAYS.logs, "logs"),
-			storedPastIncluded(tracesGB, DEFAULT_RETENTION_DAYS.traces, "traces"),
-		),
-		storedPastIncluded(metricsGB, DEFAULT_RETENTION_DAYS.metrics, "metrics"),
-	)
-	const storage = Num.multiply(storedGB, DATA_RATES.storagePerGbMonth)
+	const {
+		plan: baseCost,
+		ingest: overage,
+		storage,
+		storedGB,
+		overageGB,
+		total,
+	} = mapleBill({
+		logs: logsGB,
+		traces: tracesGB,
+		metrics: metricsGB,
+	})
 
 	return {
-		total: Num.sum(Num.sum(baseCost, overage), storage),
+		total,
 		breakdown: [
 			{
 				label: "Startup plan",

@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Option } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer, Option, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import {
@@ -10,7 +10,15 @@ import {
 } from "@maple/domain/status-page"
 import { StatusPageId } from "@maple/primitives"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { CloudflareCustomHostnames } from "./CloudflareCustomHostnames"
+import {
+	CloudflareCustomHostnames,
+	CustomHostnamesApiError,
+	CustomHostnamesNotConfiguredError,
+	type CloudflareCustomHostnamesApi,
+} from "./CloudflareCustomHostnames"
+import { CLEANUP_DELETE_LEASE_MS, encodeCleanupDeleteLease } from "./cleanup-delete-lease"
+import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
+import { StatusPageCustomDomainsService } from "./StatusPageCustomDomainsService"
 import { StatusPagePublisher } from "./StatusPagePublisher"
 import { StatusPageSnapshotBuilder } from "./StatusPageSnapshotBuilder"
 import { StatusPageStore, type InMemoryStatusPageStore, type StatusPageStoreApi } from "./StatusPageStore"
@@ -18,6 +26,7 @@ import {
 	type InMemoryCustomHostnames,
 	bumpRevision,
 	cleanupRows,
+	makeInMemoryDns,
 	NOW,
 	newPageId,
 	ORG,
@@ -46,6 +55,10 @@ const withPublisher = <A, E>(
 	}) => Effect.Effect<A, E>,
 	/** Wraps the store the publisher sees, to land a concurrent change mid-publish. */
 	wrap: (api: StatusPageStoreApi, testDb: TestDb) => StatusPageStoreApi = (api) => api,
+	/** Wraps Cloudflare custom hostnames, to land a concurrent change mid-cleanup. */
+	wrapCloudflare: (api: CloudflareCustomHostnamesApi, testDb: TestDb) => CloudflareCustomHostnamesApi = (
+		api,
+	) => api,
 ) =>
 	Effect.gen(function* () {
 		yield* TestClock.setTime(NOW)
@@ -54,7 +67,7 @@ const withPublisher = <A, E>(
 		const cloudflare = yield* CloudflareCustomHostnames.makeInMemory()
 		const layer = Layer.effect(StatusPagePublisher, StatusPagePublisher.make).pipe(
 			Layer.provide(StatusPageSnapshotBuilder.layer),
-			Layer.provide(Layer.succeed(CloudflareCustomHostnames, cloudflare.api)),
+			Layer.provide(Layer.succeed(CloudflareCustomHostnames, wrapCloudflare(cloudflare.api, testDb))),
 			Layer.provide(Layer.succeed(StatusPageStore, wrap(store.api, testDb))),
 			Layer.provide(testDb.layer),
 		)
@@ -322,5 +335,413 @@ it.effect("StatusPagePublisher custom domains", () =>
 				assert.deepStrictEqual(yield* cleanupRows(testDb), [])
 			}),
 		)
+
+		// does not delete a Cloudflare hostname/route adopted after drainCleanups loaded the batch
+		{
+			const pageId = newPageId()
+			const adopted = { done: false }
+			yield* withPublisher(
+				({ testDb, store, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCustomDomain(testDb, {
+							pageId,
+							hostname: "status.acme.com",
+							status: "active",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+						yield* publisher.sweep(NOW)
+						// Remove the domain and queue a cleanup row that also has a slug cleanup step before it.
+						yield* Effect.promise(() =>
+							executeSql(testDb, `DELETE FROM status_page_custom_domains WHERE page_id = $1`, [
+								pageId,
+							]),
+						)
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: "old-slug",
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						// While drainCleanups is processing the row (after SELECT already loaded the
+						// stale cloudflareHostnameId/cloudflareRouteId), another request adopts them.
+						yield* publisher.sweep(NOW + 60_000)
+						assert.isTrue(adopted.done)
+						assert.isTrue((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isTrue((yield* cloudflare.routes).has(routeId))
+						assert.strictEqual(
+							(yield* store.contents).kv.get(StatusPageKeys.host("status.acme.com")),
+							pageId,
+						)
+					}),
+				(api, testDb) => ({
+					...api,
+					readSlugRoute: (slug) =>
+						Effect.gen(function* () {
+							if (!adopted.done && Str.endsWith("/old-slug")(slug)) {
+								adopted.done = true
+								// Simulate atomic adoption by StatusPageCustomDomainsService.set():
+								// clear the cleanup's Cloudflare IDs and insert the new domain row with them.
+								const rows = yield* Effect.promise(() =>
+									testDb.pglite.query<{
+										id: string
+										cloudflare_hostname_id: string
+										cloudflare_route_id: string
+									}>(
+										`SELECT id, cloudflare_hostname_id, cloudflare_route_id
+										 FROM status_page_cleanups WHERE hostname = $1`,
+										["status.acme.com"],
+									),
+								)
+								const queued = rows.rows[0]
+								if (queued !== undefined) {
+									yield* Effect.promise(() =>
+										executeSql(
+											testDb,
+											`UPDATE status_page_cleanups SET cloudflare_hostname_id = NULL, cloudflare_route_id = NULL WHERE id = $1`,
+											[queued.id],
+										),
+									)
+									yield* seedCustomDomain(testDb, {
+										pageId,
+										hostname: "status.acme.com",
+										status: "active",
+										cloudflareHostnameId: queued.cloudflare_hostname_id,
+										cloudflareRouteId: queued.cloudflare_route_id,
+									})
+								}
+							}
+							return yield* api.readSlugRoute(slug)
+						}),
+				}),
+			)
+		}
+
+		// prevents set() from adopting Cloudflare IDs that cleanCustomDomain has already committed to deleting
+		{
+			const pageId = newPageId()
+			const raced = {
+				attempted: false,
+				readdedHostnameId: null as string | null,
+				inFlightHostnameId: null as string | null,
+				inFlightRouteId: null as string | null,
+			}
+			yield* withPublisher(
+				({ testDb, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: null,
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						yield* publisher.sweep(NOW + 60_000)
+						assert.isTrue(raced.attempted)
+						// While teardown is in flight, the cleanup row durably holds a delete lease.
+						assert.strictEqual(
+							raced.inFlightHostnameId,
+							encodeCleanupDeleteLease(hostname.id, NOW + 60_000 + CLEANUP_DELETE_LEASE_MS),
+						)
+						assert.strictEqual(
+							raced.inFlightRouteId,
+							encodeCleanupDeleteLease(routeId, NOW + 60_000 + CLEANUP_DELETE_LEASE_MS),
+						)
+						// set() did NOT adopt the hostname being deleted by cleanCustomDomain.
+						assert.notStrictEqual(raced.readdedHostnameId, hostname.id)
+						assert.isFalse((yield* cloudflare.hostnames).has(hostname.id))
+					}),
+				(api) => api,
+				(cfApi, testDb) => ({
+					...cfApi,
+					deleteHostname: (id) =>
+						Effect.gen(function* () {
+							if (!raced.attempted) {
+								raced.attempted = true
+								const queued = yield* Effect.promise(() =>
+									testDb.pglite.query<{
+										cloudflare_hostname_id: string | null
+										cloudflare_route_id: string | null
+									}>(
+										`SELECT cloudflare_hostname_id, cloudflare_route_id
+										 FROM status_page_cleanups WHERE hostname = $1`,
+										["status.acme.com"],
+									),
+								)
+								raced.inFlightHostnameId = queued.rows[0]?.cloudflare_hostname_id ?? null
+								raced.inFlightRouteId = queued.rows[0]?.cloudflare_route_id ?? null
+								const dns = yield* makeInMemoryDns
+								const domainsLayer = Layer.effect(
+									StatusPageCustomDomainsService,
+									StatusPageCustomDomainsService.make,
+								).pipe(
+									Layer.provide(Layer.succeed(CloudflareCustomHostnames, cfApi)),
+									Layer.provide(Layer.succeed(DnsTxtResolver, dns.api)),
+									Layer.provide(testDb.layer),
+								)
+								const readded = yield* StatusPageCustomDomainsService.use((domains) =>
+									domains.set(ORG, pageId, "status.acme.com"),
+								).pipe(Effect.provide(domainsLayer), Effect.orDie)
+								raced.readdedHostnameId = readded.domain?.cloudflareHostnameId ?? null
+							}
+							return yield* cfApi.deleteHostname(id)
+						}),
+				}),
+			)
+		}
+
+		// retains durable delete leases across an interrupted sweep and completes after lease expiry
+		{
+			const pageId = newPageId()
+			const hang = { enabled: true }
+			const enteredDelete = yield* Deferred.make<void>()
+			yield* withPublisher(
+				({ testDb, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: null,
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						// Interrupt the first sweep while Cloudflare deletion is in flight.
+						const firstAt = NOW + 60_000
+						const fiber = yield* Effect.forkChild(publisher.sweep(firstAt))
+						yield* Deferred.await(enteredDelete)
+						yield* Fiber.interrupt(fiber)
+
+						// Both IDs remain durably in status_page_cleanups with their delete leases.
+						const afterInterrupt = yield* Effect.promise(() =>
+							testDb.pglite.query<{
+								cloudflare_hostname_id: string | null
+								cloudflare_route_id: string | null
+							}>(
+								`SELECT cloudflare_hostname_id, cloudflare_route_id
+								 FROM status_page_cleanups WHERE hostname = $1`,
+								["status.acme.com"],
+							),
+						)
+						const expectedLeaseUntil = firstAt + CLEANUP_DELETE_LEASE_MS
+						assert.deepStrictEqual(afterInterrupt.rows, [
+							{
+								cloudflare_hostname_id: encodeCleanupDeleteLease(
+									hostname.id,
+									expectedLeaseUntil,
+								),
+								cloudflare_route_id: encodeCleanupDeleteLease(routeId, expectedLeaseUntil),
+							},
+						])
+						assert.isTrue((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isTrue((yield* cloudflare.routes).has(routeId))
+
+						// A sweep before the lease expires leaves the row alone instead of deleting it.
+						hang.enabled = false
+						const whileLeased = yield* publisher.sweep(firstAt + 60_000)
+						assert.strictEqual(whileLeased.cleaned, 0)
+						assert.strictEqual(whileLeased.cleanupsFailed, 0)
+						assert.strictEqual((yield* cleanupRows(testDb)).length, 1)
+						assert.isTrue((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isTrue((yield* cloudflare.routes).has(routeId))
+
+						// Once the lease expires, the next sweep deletes both at Cloudflare and drops the row.
+						const afterExpiry = yield* publisher.sweep(expectedLeaseUntil)
+						assert.strictEqual(afterExpiry.cleaned, 1)
+						assert.strictEqual(afterExpiry.cleanupsFailed, 0)
+						assert.isFalse((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isFalse((yield* cloudflare.routes).has(routeId))
+						assert.deepStrictEqual(yield* cleanupRows(testDb), [])
+					}),
+				(api) => api,
+				(cfApi) => ({
+					...cfApi,
+					deleteRoute: (id) =>
+						hang.enabled
+							? Deferred.succeed(enteredDelete, undefined).pipe(Effect.andThen(Effect.never))
+							: cfApi.deleteRoute(id),
+					deleteHostname: (id) =>
+						hang.enabled
+							? Deferred.succeed(enteredDelete, undefined).pipe(Effect.andThen(Effect.never))
+							: cfApi.deleteHostname(id),
+				}),
+			)
+		}
+
+		// API failure on deleteHostname clears succeeded routeId and stamps deleting:0 for immediate retry
+		{
+			const pageId = newPageId()
+			const failHostname = { enabled: true }
+			yield* withPublisher(
+				({ testDb, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: null,
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						const failed = yield* publisher.sweep(NOW + 60_000)
+						assert.strictEqual(failed.cleaned, 0)
+						assert.strictEqual(failed.cleanupsFailed, 1)
+						assert.isFalse((yield* cloudflare.routes).has(routeId))
+						assert.isTrue((yield* cloudflare.hostnames).has(hostname.id))
+
+						// Route is cleared; hostname stays stamped with deleting:0 for immediate retry.
+						const remaining = yield* Effect.promise(() =>
+							testDb.pglite.query<{
+								cloudflare_hostname_id: string | null
+								cloudflare_route_id: string | null
+							}>(
+								`SELECT cloudflare_hostname_id, cloudflare_route_id
+								 FROM status_page_cleanups WHERE hostname = $1`,
+								["status.acme.com"],
+							),
+						)
+						assert.deepStrictEqual(remaining.rows, [
+							{
+								cloudflare_hostname_id: encodeCleanupDeleteLease(hostname.id, 0),
+								cloudflare_route_id: null,
+							},
+						])
+
+						// The next sweep retries immediately without waiting for CLEANUP_DELETE_LEASE_MS.
+						failHostname.enabled = false
+						const retried = yield* publisher.sweep(NOW + 60_001)
+						assert.strictEqual(retried.cleaned, 1)
+						assert.strictEqual(retried.cleanupsFailed, 0)
+						assert.isFalse((yield* cloudflare.hostnames).has(hostname.id))
+						assert.deepStrictEqual(yield* cleanupRows(testDb), [])
+					}),
+				(api) => api,
+				(cfApi) => ({
+					...cfApi,
+					deleteHostname: (id) =>
+						failHostname.enabled
+							? Effect.fail(
+									new CustomHostnamesApiError({
+										message: "Cloudflare 503",
+										operation: "deleteHostname",
+										status: 503,
+									}),
+								)
+							: cfApi.deleteHostname(id),
+				}),
+			)
+		}
+
+		// NotConfigured deletes drop the edge host route while preserving durable Cloudflare IDs for a configured stage
+		{
+			const pageId = newPageId()
+			const configured = { enabled: false }
+			yield* withPublisher(
+				({ testDb, store, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCustomDomain(testDb, {
+							pageId,
+							hostname: "status.acme.com",
+							status: "active",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+						yield* publisher.sweep(NOW)
+						assert.isTrue((yield* store.contents).kv.has(StatusPageKeys.host("status.acme.com")))
+						yield* Effect.promise(() =>
+							executeSql(testDb, `DELETE FROM status_page_custom_domains WHERE page_id = $1`, [
+								pageId,
+							]),
+						)
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: null,
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						const unconfiguredSweep = yield* publisher.sweep(NOW + 60_000)
+						assert.strictEqual(unconfiguredSweep.cleaned, 0)
+						assert.strictEqual(unconfiguredSweep.cleanupsFailed, 0)
+						// Edge host route is removed even without Cloudflare credentials here.
+						assert.isFalse((yield* store.contents).kv.has(StatusPageKeys.host("status.acme.com")))
+						// Cloudflare handles remain durably leased in status_page_cleanups so a configured stage can delete them.
+						const remaining = yield* Effect.promise(() =>
+							testDb.pglite.query<{
+								cloudflare_hostname_id: string | null
+								cloudflare_route_id: string | null
+							}>(
+								`SELECT cloudflare_hostname_id, cloudflare_route_id
+								 FROM status_page_cleanups WHERE hostname = $1`,
+								["status.acme.com"],
+							),
+						)
+						assert.deepStrictEqual(remaining.rows, [
+							{
+								cloudflare_hostname_id: encodeCleanupDeleteLease(hostname.id, 0),
+								cloudflare_route_id: encodeCleanupDeleteLease(routeId, 0),
+							},
+						])
+
+						// Once a configured stage runs, it deletes both Cloudflare resources and drains the row.
+						configured.enabled = true
+						const configuredSweep = yield* publisher.sweep(NOW + 60_001)
+						assert.strictEqual(configuredSweep.cleaned, 1)
+						assert.strictEqual(configuredSweep.cleanupsFailed, 0)
+						assert.isFalse((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isFalse((yield* cloudflare.routes).has(routeId))
+						assert.deepStrictEqual(yield* cleanupRows(testDb), [])
+					}),
+				(api) => api,
+				(cfApi) => ({
+					...cfApi,
+					deleteRoute: (id) =>
+						configured.enabled
+							? cfApi.deleteRoute(id)
+							: Effect.fail(
+									new CustomHostnamesNotConfiguredError({
+										message: "not configured",
+									}),
+								),
+					deleteHostname: (id) =>
+						configured.enabled
+							? cfApi.deleteHostname(id)
+							: Effect.fail(
+									new CustomHostnamesNotConfiguredError({
+										message: "not configured",
+									}),
+								),
+				}),
+			)
+		}
 	}),
 )

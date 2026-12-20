@@ -222,7 +222,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/sentry-pricing`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -610,7 +610,7 @@ const articleJsonLd = {
                     <p class="guide-eyebrow"><span>06</span> · Maple</p>
                     <h2>Maple pricing for the same data</h2>
                     <p>
-                        Maple is an OpenTelemetry observability platform with error tracking and session replay. It has one plan at <strong>{money(offer.price)}{offer.interval}</strong> and bills by gigabyte per signal instead of per event, with no per-seat fees. Data is kept for 30 days.
+                        Maple is an OpenTelemetry observability platform with error tracking and session replay. It has one plan at <strong>{money(offer.price)}{offer.interval}</strong> and bills by gigabyte per signal instead of per event, with no per-seat fees. Logs and traces default to 30 days and metrics to 90. Beyond the included storage, add {rateLabel(gb?.retention?.rate ?? 0.15)} per GB-month to the ingest rates below.
                     </p>
 
                     <div class="guide-table">
@@ -646,7 +646,7 @@ const articleJsonLd = {
                         <h3>Errors, traces and replays on one bill</h3>
                         <p>How errors are grouped, and how to set up the browser SDK with replay.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/pricing" class="guide-button guide-button--primary">See Maple pricing</a>
+                            <a href="/pricing#calculator" class="guide-button guide-button--primary">Estimate your Maple bill</a>
                             <a href="/docs/errors/overview" class="guide-button">Errors and issues</a>
                             <a href="/docs/session-replay/browser-sdk" class="guide-button">Browser SDK and replay</a>
                         </div>

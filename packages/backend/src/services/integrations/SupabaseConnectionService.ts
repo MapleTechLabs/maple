@@ -690,13 +690,20 @@ export class SupabaseConnectionService extends Context.Service<
 						)
 					: Option.none()
 			// A good live listing replaces the snapshot, so the polling switch's own check agrees with it.
+			// Never overwrite `logDrainsCheckedAt` while a drain enable is pending (it holds the enable's
+			// claim stamp and lease age), and fence on `logDrainEnabled` so a concurrent enable wins.
 			if (Option.isSome(listedNow)) {
+				const pendingDrain = project.logDrainEnabled && project.logDrainId === null
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(SupabaseProjects)
-							.set({ logDrainsJson: listedNow.value, logDrainsCheckedAt: now })
+							.set({
+								logDrainsJson: listedNow.value,
+								...(pendingDrain ? undefined : { logDrainsCheckedAt: now }),
+							})
 							.where(($) => [
 								$.id.eq(project.id),
+								$.logDrainEnabled.eq(project.logDrainEnabled),
 								project.logDrainId === null
 									? $.logDrainId.isNull()
 									: $.logDrainId.eq(project.logDrainId),

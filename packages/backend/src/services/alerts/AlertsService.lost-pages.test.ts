@@ -75,12 +75,15 @@ const ticks = (alerts: AlertServices, minutes: number) =>
 	Effect.forEach(Arr.range(1, minutes), () => tick(alerts), { discard: true })
 
 /** Every insert of an `eventType` delivery row fails, as a database blip would, until the drop runs. */
-const refuseDeliveryInserts = (testDb: TestDb, eventType: "resolve" | "acknowledge") =>
+const refuseDeliveryInserts = (
+	testDb: TestDb,
+	eventType: "trigger" | "renotify" | "resolve" | "acknowledge",
+) =>
 	Effect.gen(function* () {
 		yield* Effect.promise(() =>
 			executeSql(
 				testDb,
-				`CREATE FUNCTION refuse_delivery_insert() RETURNS trigger AS $$
+				`CREATE OR REPLACE FUNCTION refuse_delivery_insert() RETURNS trigger AS $$
 				 BEGIN
 				   IF NEW.event_type = TG_ARGV[0] THEN RAISE EXCEPTION 'delivery insert refused'; END IF;
 				   RETURN NEW;
@@ -1579,5 +1582,174 @@ describe("AlertsService reminders and acknowledgements", () => {
 				DEFAULT_CLOCK_EPOCH_MS + Duration.toMillis(Duration.minutes(reminderTick)),
 			)
 		}),
+	)
+
+	it.effect(
+		"inserts escalation and renotify deliveries atomically under the claim so a DB blip never loses them",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const requests: Array<string> = []
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const orgId = asOrgId("org_atomic_escalate")
+				const userId = asUserId("user_atomic_escalate")
+				const team = yield* webhook(alerts, orgId, userId, "team")
+				const pager = yield* webhook(alerts, orgId, userId, "pager")
+				yield* alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					tieredRule([tier("warning", 5, [team.id]), tier("critical", 20, [pager.id])], 30),
+				)
+
+				// Opens at warning and pages #team.
+				yield* ticks(alerts, 2)
+				assert.deepStrictEqual(requests, ["trigger team"])
+
+				// First critical breach warms the 2-of-2 window; second tick triggers escalation.
+				state.tracesAggregateRows = errorRateRows(30)
+				yield* tick(alerts)
+				assert.notInclude(requests, "trigger pager")
+
+				// Refuse `trigger` delivery inserts right before the escalating tick: the escalation
+				// write must roll back completely (incident stays at warning) rather than advancing
+				// severity and permanently dropping the critical page.
+				yield* refuseDeliveryInserts(testDb, "trigger")
+				yield* tick(alerts)
+				const afterBlip = yield* Effect.promise(() =>
+					queryFirstRow<{ severity: string }>(
+						testDb,
+						"select severity from alert_incidents where status = 'open'",
+						[],
+					),
+				)
+				assert.strictEqual(afterBlip?.severity, "warning")
+				assert.notInclude(requests, "trigger pager")
+
+				// Once inserts recover, the next tick escalates cleanly and delivers to the critical tier.
+				yield* restoreDeliveryInserts(testDb)
+				yield* tick(alerts)
+				const afterRecovery = yield* Effect.promise(() =>
+					queryFirstRow<{ severity: string; lastNotifiedAt: Date | null }>(
+						testDb,
+						`select severity, last_notified_at as "lastNotifiedAt" from alert_incidents where status = 'open'`,
+						[],
+					),
+				)
+				assert.strictEqual(afterRecovery?.severity, "critical")
+				assert.include(requests, "trigger pager")
+
+				// Now refuse `renotify` delivery inserts when the 30m reminder comes due: `lastNotifiedAt`
+				// must roll back so the reminder is sent on the next healthy tick instead of lost.
+				const anchorBeforeRenotify = afterRecovery?.lastNotifiedAt?.getTime() ?? null
+				yield* refuseDeliveryInserts(testDb, "renotify")
+				yield* TestClock.adjust(Duration.minutes(31))
+				yield* alerts.runSchedulerTick()
+				const duringRenotifyBlip = yield* Effect.promise(() =>
+					queryFirstRow<{ lastNotifiedAt: Date | null }>(
+						testDb,
+						`select last_notified_at as "lastNotifiedAt" from alert_incidents where status = 'open'`,
+						[],
+					),
+				)
+				assert.strictEqual(
+					duringRenotifyBlip?.lastNotifiedAt?.getTime() ?? null,
+					anchorBeforeRenotify,
+				)
+				assert.notInclude(requests, "renotify pager")
+
+				yield* restoreDeliveryInserts(testDb)
+				yield* tick(alerts)
+				assert.include(requests, "renotify pager")
+			}).pipe(
+				Effect.provide(
+					makeLayer(testDb, makeWarehouseStub(state), { fetch: recordingFetch(requests) }),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"clears silencedAt and delivers the critical trigger when a silenced incident escalates alongside a concurrent ack",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const requests: Array<string> = []
+			const hook = { armed: false, ran: false }
+			const acknowledge = Effect.suspend(() => {
+				if (!hook.armed || hook.ran) return Effect.void
+				hook.ran = true
+				return Effect.promise(() =>
+					executeSql(
+						testDb,
+						`update alert_incidents
+						    set acknowledged_at = now(), acknowledged_by_name = 'sam', acknowledged_via = 'web'
+						  where status = 'open'`,
+						[],
+					),
+				)
+			})
+			const base = makeWarehouseStub(state)
+			const warehouse: WarehouseQueryServiceApi = {
+				...base,
+				rawSqlQuery: (tenant, sql, options) =>
+					Effect.andThen(acknowledge, base.rawSqlQuery(tenant, sql, options)),
+				compiledQueryWithCapabilities: (tenant, compile, options) =>
+					Effect.andThen(acknowledge, base.compiledQueryWithCapabilities(tenant, compile, options)),
+				compiledQueryFirst: (tenant, compiled, options) =>
+					Effect.andThen(acknowledge, base.compiledQueryFirst(tenant, compiled, options)),
+			}
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const orgId = asOrgId("org_silenced_escalate_ack")
+				const userId = asUserId("user_silenced_escalate_ack")
+				const team = yield* webhook(alerts, orgId, userId, "team")
+				const pager = yield* webhook(alerts, orgId, userId, "pager")
+				yield* alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					tieredRule([tier("warning", 5, [team.id]), tier("critical", 20, [pager.id])], 30),
+				)
+
+				// Open at warning, warm 1 critical breach (2-of-2 required to escalate), then mark it
+				// as owing a held-back silenced page (as if a silence just ended).
+				yield* ticks(alerts, 2)
+				state.tracesAggregateRows = errorRateRows(30)
+				yield* tick(alerts)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`update alert_incidents
+						    set silenced_at = first_triggered_at, last_delivered_event_type = null
+						  where status = 'open'`,
+						[],
+					),
+				)
+				requests.length = 0
+
+				// Second critical breach triggers escalation while a concurrent ack commits right after
+				// the prefetch read.
+				hook.armed = true
+				yield* tick(alerts)
+
+				assert.isTrue(hook.ran)
+				assert.include(requests, "trigger pager")
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ severity: string; silencedAt: Date | null; acknowledgedAt: Date | null }>(
+						testDb,
+						`select severity, silenced_at as "silencedAt", acknowledged_at as "acknowledgedAt"
+						   from alert_incidents where status = 'open'`,
+						[],
+					),
+				)
+				assert.strictEqual(row?.severity, "critical")
+				assert.isNull(row?.silencedAt)
+				assert.isNull(row?.acknowledgedAt)
+			}).pipe(Effect.provide(makeLayer(testDb, warehouse, { fetch: recordingFetch(requests) })))
+		},
 	)
 })

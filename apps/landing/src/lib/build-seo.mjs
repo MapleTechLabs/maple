@@ -118,6 +118,17 @@ export const buildSeo = ({ site }) => ({
 			}
 			for (const file of htmlFiles(dist)) {
 				const html = fs.readFileSync(file, "utf8")
+				// Only advertise Markdown files that were emitted in this build.
+				for (const [, href] of html.matchAll(
+					/<link\b[^>]*type="text\/markdown"[^>]*href="([^"]+)"/g,
+				)) {
+					const target = new URL(href, site)
+					if (target.origin !== new URL(site).origin) continue
+					const stat = fs.statSync(path.join(dist, target.pathname), { throwIfNoEntry: false })
+					if (!stat?.isFile() || stat.size === 0) {
+						throw new Error(`build-seo: ${file} advertises missing or empty Markdown at ${href}`)
+					}
+				}
 				const fixed = withTrailingSlashes(withCanonicalLinks(html, canonicalOf), isPage)
 				if (fixed !== html) fs.writeFileSync(file, fixed)
 			}

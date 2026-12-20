@@ -125,7 +125,11 @@ export const dataSourceRawSql = (dataSource: unknown): RawSqlDataSource | null =
 
 	const source = (() => {
 		if (isString(dataSource.kind)) {
-			return dataSource.kind === "raw_sql" ? dataSource : null
+			if (dataSource.kind === "raw_sql") return dataSource
+			if (dataSource.kind === "route" && dataSource.endpoint === RAW_SQL_ENDPOINT) {
+				return isRecord(dataSource.params) ? dataSource.params : {}
+			}
+			return null
 		}
 		if (dataSource.endpoint !== RAW_SQL_ENDPOINT) return null
 		return isRecord(dataSource.params) ? dataSource.params : {}

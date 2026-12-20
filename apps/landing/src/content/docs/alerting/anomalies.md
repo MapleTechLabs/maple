@@ -20,6 +20,8 @@ Anomalies are for the problems you did not write an alert for. For a threshold y
 | **Log volume**   | `log_volume`  | service and environment | The rate of error-level logs is well above its baseline.                                                               |
 | **Error spikes** | `error_spike` | error fingerprint       | One error fingerprint (unique exception type + stack) occurs far more often in 30 minutes than in a typical half hour. |
 
+**Error rate**, **p95 latency** and **Throughput** count requests: server and consumer spans, such as an HTTP handler or a queue message. Spans a browser, a mobile app, a CLI or a CI job sends, and background work with no incoming request, are not requests. A service with no requests is covered by error spikes and log volume.
+
 **Throughput** anomalies only fire on near-total loss of a stream that is normally busy, at least one request a minute, with traffic in every baseline window. A slow day, or a quiet spell like ones the service had in the past week, does not open an anomaly.
 
 **Error spikes** only apply to errors Maple has seen for more than a day. A brand-new error opens an [issue](/docs/errors/overview) instead. For an error younger than a week, the typical half hour is measured over the time it has existed, so a steady new error is not a spike.

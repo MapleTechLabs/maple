@@ -13,7 +13,10 @@ import {
 	buildAlertRuleUrl,
 	buildDiscordEmbedsFromTemplate,
 	buildSummaryLine,
+	buildTelegramText,
+	buildTelegramTextFromTemplate,
 	buildTemplateContext,
+	truncateTelegramHtml,
 	type DispatchContext,
 } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryRaw } from "./delivery/dispatch"
@@ -887,4 +890,96 @@ describe("dispatchDelivery", () => {
 			}
 		}),
 	)
+
+	const assertValidTelegramHtml = (html: string) => {
+		assert.isAtMost(html.length, 4096)
+		// Strip valid entities and assert no dangling/truncated `&...` remains before EOF or whitespace.
+		const withoutEntities = Str.replace(/&(?:amp|lt|gt|quot|#[0-9]+|#x[0-9a-fA-F]+);/g, "")(html)
+		assert.notInclude(withoutEntities, "&")
+
+		// Walk tags and verify every `<` starts a well-formed tag and all open tags balance in LIFO order.
+		const stack: Array<string> = []
+		let i = 0
+		while (i < html.length) {
+			const rest = Str.slice(i)(html)
+			const relLt = Str.indexOf("<")(rest)
+			if (Option.isNone(relLt)) break
+			const lt = i + relLt.value
+			const relGt = Str.indexOf(">")(Str.slice(lt)(html))
+			assert.isTrue(Option.isSome(relGt), `unclosed '<' at offset ${lt}`)
+			if (Option.isNone(relGt)) break
+			const gt = lt + relGt.value
+			const tag = Str.slice(lt, gt + 1)(html)
+			const closeMatch = /^<\/([a-z][a-z0-9-]*)>$/i.exec(tag)
+			if (closeMatch !== null) {
+				const expected = stack.pop()
+				assert.strictEqual(
+					expected,
+					Str.toLowerCase(closeMatch[1] ?? ""),
+					`mismatched closing tag ${tag}`,
+				)
+			} else {
+				const openMatch = /^<([a-z][a-z0-9-]*)(?:\s[^<>]*)?>$/i.exec(tag)
+				assert.isNotNull(openMatch, `malformed tag ${tag}`)
+				stack.push(Str.toLowerCase(openMatch?.[1] ?? ""))
+			}
+			i = gt + 1
+		}
+		assert.deepStrictEqual(stack, [], "unclosed Telegram HTML tags remain")
+	}
+
+	it("telegram: budgets raw components and never slices mid-tag or mid-entity past 4,096 chars", () => {
+		const longRule = `Service <api> & ${Str.repeat(600)("x")}`
+		const longGroup = `svc-${Str.repeat(150)("a&b<c>")}`
+		const longDetail = `Error <boom> & ${Str.repeat(500)("token>5% & ")}`
+		const telegramContext: DispatchContext = {
+			...pagerdutyContext,
+			signalType: "uptime",
+			ruleName: longRule,
+			groupKey: longGroup,
+			detail: longDetail,
+			incidentId: "inc_telegram_long_1",
+			sentAtMs: Date.parse("2026-08-11T12:00:00.000Z"),
+		}
+
+		const built = buildTelegramText(telegramContext)
+		assertValidTelegramHtml(built)
+		assert.include(built, "Incident <code>inc_telegram_long_1</code>")
+		assert.include(built, "<b>Severity</b>")
+
+		const longMarkdownBody = Arr.join(
+			Array.from(
+				{ length: 220 },
+				(_, idx) => `**item & <${idx}>** [runbook](https://example.com/runbook/${idx})`,
+			),
+			"\n",
+		)
+		const templated = buildTelegramTextFromTemplate(
+			`Alert <critical> & ${Str.repeat(600)("T")}`,
+			longMarkdownBody,
+			{
+				incidentId: "inc_telegram_tpl_1",
+				sentAtMs: Date.parse("2026-08-11T12:00:00.000Z"),
+				sparkline: "▁▂▃▄▅▆▇█",
+			},
+		)
+		assertValidTelegramHtml(templated)
+		assert.include(templated, "Incident <code>inc_telegram_tpl_1</code>")
+		assert.include(templated, "<code>▁▂▃▄▅▆▇█</code>")
+	})
+
+	it("truncateTelegramHtml: keeps tags balanced and entities intact across adversarial cut boundaries", () => {
+		const samples = [
+			`<b>${Str.repeat(20)("a")}&amp;${Str.repeat(20)("b")}</b>`,
+			`prefix <a href="https://example.com/path?a=1&amp;b=2"><b>nested &lt;link&gt;</b></a> suffix`,
+			`${Str.repeat(25)("🔥")}<code>&gt;&lt;&amp;</code>`,
+		]
+		for (const sample of samples) {
+			for (let max = 1; max <= sample.length + 2; max += 1) {
+				const out = truncateTelegramHtml(sample, max)
+				assert.isAtMost(out.length, max)
+				assertValidTelegramHtml(out)
+			}
+		}
+	})
 })

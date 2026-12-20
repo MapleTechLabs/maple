@@ -4,7 +4,7 @@
  * locked bucket, then forwards it to `audit-events`, which api consumes into the warehouse.
  * api holds no binding to the bucket and cannot consume `audit-intake`.
  */
-import { REGION_INFRA } from "../region.ts"
+import { regionalR2Jurisdiction } from "./r2.ts"
 import { stageDeployment, stageNamed } from "./stack.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
@@ -65,9 +65,7 @@ export const AuditArchiveBucket = Cloudflare.R2.Bucket(
 		const retentionDays = yield* auditArchiveRetentionDays.pipe(Effect.orDie)
 		const props: Cloudflare.R2.BucketProps = {
 			name: resolveWorkerName("audit-archive", stage, region),
-			...(REGION_INFRA[region].storageJurisdiction === undefined
-				? undefined
-				: { jurisdiction: REGION_INFRA[region].storageJurisdiction }),
+			...regionalR2Jurisdiction(region),
 			locks: auditArchiveLocks(stage, retentionDays),
 		}
 		return props

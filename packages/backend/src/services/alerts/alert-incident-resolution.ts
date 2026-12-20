@@ -439,7 +439,7 @@ export const makeAlertIncidentResolution = (options: {
 					timestamp,
 				)
 				if (gate.kind === "hold") {
-					yield* recordHold(incident, gate, liveness, timestamp, null)
+					yield* recordHold(incident, gate, liveness, timestamp, claim)
 					return Result.failVoid
 				}
 				return Result.succeed({ incident, gate, note: null })

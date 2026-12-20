@@ -1,9 +1,11 @@
+import { vi } from "vitest"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Array as Arr, Clock, Duration, Effect, Exit, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertForbiddenError,
 	AlertMaintenanceWindowCreateRequest,
+	AlertMaintenanceWindowNotFoundError,
 	AlertMaintenanceWindowUpdateRequest,
 	AlertRuleId,
 	AlertValidationError,
@@ -256,5 +258,63 @@ describe("AlertMaintenanceWindowsService", () => {
 			assert.lengthOf(ofSecond.silences, 2)
 			assert.lengthOf((yield* silences.list(otherOrgId, { maintenanceWindowId: first.id })).silences, 0)
 		}).pipe(Effect.provide(layer())),
+	)
+
+	it.effect(
+		"delete locks alert_maintenance_windows before alert_silences and leaves no orphaned future silences under concurrent materialize/update",
+		() => {
+			const db = freshDb()
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const service = yield* AlertMaintenanceWindowsService
+				const window = yield* createWindow()
+
+				const queries = vi.spyOn(db.pglite, "query")
+				const [deleteOutcome, secondDeleteOutcome] = yield* Effect.all(
+					[
+						Effect.exit(service.delete(orgId, userId, adminGrants, window.id)),
+						Effect.exit(service.delete(orgId, userId, adminGrants, window.id)),
+						service.materialize(DEFAULT_CLOCK_EPOCH_MS),
+						Effect.exit(
+							service.update(
+								orgId,
+								userId,
+								adminGrants,
+								window.id,
+								new AlertMaintenanceWindowUpdateRequest({ name: "Concurrent edit" }),
+							),
+						),
+					],
+					{ concurrency: "unbounded" },
+				)
+
+				const deleteSteps = Arr.flatMap(queries.mock.calls, ([sql]) => {
+					if (/^\s*delete\s+from\s+"?alert_maintenance_windows"?/iu.test(sql))
+						return ["delete_window"]
+					if (/^\s*delete\s+from\s+"?alert_silences"?/iu.test(sql)) return ["delete_silences"]
+					return []
+				})
+				queries.mockRestore()
+
+				// Exactly one delete succeeds and the second fails with AlertMaintenanceWindowNotFoundError.
+				const outcomes = [deleteOutcome, secondDeleteOutcome]
+				assert.strictEqual(Arr.filter(outcomes, Exit.isSuccess).length, 1)
+				const failedDelete = Arr.findFirst(outcomes, Exit.isFailure)
+				assert.isTrue(
+					failedDelete._tag === "Some" &&
+						Schema.is(AlertMaintenanceWindowNotFoundError)(getError(failedDelete.value)),
+				)
+
+				// Window row deletion precedes silence retirement (matching syncWindow's lock order).
+				const firstDeleteWindow = deleteSteps.indexOf("delete_window")
+				const firstDeleteSilences = deleteSteps.indexOf("delete_silences")
+				assert.isAtLeast(firstDeleteWindow, 0)
+				assert.isAtLeast(firstDeleteSilences, 0)
+				assert.isBelow(firstDeleteWindow, firstDeleteSilences)
+
+				// No orphaned future silences survive after concurrent delete + materialize + update.
+				assert.deepStrictEqual(yield* occurrenceSilences(window.id), [])
+			}).pipe(Effect.provide(makeLayer(db, makeWarehouseStub({ tracesAggregateRows: [] }))))
+		},
 	)
 })

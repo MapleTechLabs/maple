@@ -555,7 +555,11 @@ html[lang="ja"] .monument-hero h1 span {
 		padding-block: 27px;
 	}
 	.monument-proof__stats {
-		gap: 30px;
+		gap: 22px;
+		max-width: 100%;
+	}
+	.monument-proof__stats > div:last-child {
+		min-width: 0;
 	}
 	.monument-product {
 		padding-block: 40px;

@@ -15,6 +15,7 @@ import {
 	AlertFlowRuns,
 	AlertMemberNotifications,
 	ErrorIssueVerifications,
+	Investigations,
 	IssueEscalations,
 	SmartAlertsShadowDecisions,
 	StatusPageCustomDomains,
@@ -245,7 +246,10 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 					db.run(
 						PG.from(AlertFlowRuns)
 							.select("id", "orgId", "nextWakeAt")
-							.where(($) => [$.status.in_("running", "incident_open"), $.nextWakeAt.isNotNull()])
+							.where(($) => [
+								$.status.in_("running", "incident_open"),
+								$.nextWakeAt.isNotNull(),
+							])
 							.orderBy(($) => [
 								[$.nextWakeAt, "asc"],
 								[$.id, "asc"],
@@ -363,57 +367,135 @@ export const listAlertingSeedTriggers = (db: MapleDb, nowMs: number) =>
 		])
 	})
 
+const CUSTOM_DOMAIN_FRESH_INTERVAL_MS = 60_000
+const CUSTOM_DOMAIN_PENDING_INTERVAL_MS = Num.multiply(10, 60_000)
+
 /**
  * Lightweight 1-minute outbox scan for overdue alert flow runs, queued escalations (including
- * expired leases and rows written by `apps/ai` diagnoses), and recent unnotified Smart Alerts
- * decisions so failed producer wakes recover well inside the 15-minute notification window.
+ * expired leases and rows written by `apps/ai` diagnoses), recent unnotified Smart Alerts
+ * decisions, due fix verifications, and due non-terminal status-page custom domains so work
+ * enqueued by `apps/ai` (which cannot bind `AlertingWorker`) or missed wakes recovers within a
+ * minute instead of stalling until the hourly reconcile.
  */
 export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 	Effect.gen(function* () {
 		const flowLeaseCutoff = Num.subtract(nowMs, PG_WORKFLOW_LEASE_MS)
 		const escalationLeaseCutoff = Num.subtract(nowMs, ESCALATION_CLAIM_LEASE_MS)
 		const smartAlertsCutoff = Num.subtract(nowMs, Num.multiply(15, 60_000))
-		const [flowRuns, escalations, smartAlerts] = yield* Effect.all([
-			db.run(
-				PG.from(AlertFlowRuns)
-					.select("id", "orgId")
-					.where(($) => [
-						$.status.in_("running", "incident_open"),
-						$.nextWakeAt.isNotNull(),
-						$.nextWakeAt.lte(nowMs),
-						PG.or($.claimedAt.isNull(), $.claimedAt.lt(flowLeaseCutoff)),
-					])
-					.orderBy(($) => [
-						[$.nextWakeAt, "asc"],
-						[$.id, "asc"],
-					])
-					.limit(50),
-			),
-			db.run(
-				PG.from(IssueEscalations)
-					.select("id", "orgId")
-					.where(($) => [
-						$.status.eq("queued"),
-						PG.or($.claimedAt.isNull(), $.claimedAt.lt(escalationLeaseCutoff)),
-					])
-					.orderBy(($) => [
-						[$.createdAt, "asc"],
-						[$.id, "asc"],
-					])
-					.limit(50),
-			),
-			db.run(
-				PG.from(SmartAlertsShadowDecisions)
-					.select(($) => ({ orgId: $.orgId }))
-					.where(($) => [
-						$.decision.in_("page", "update", "warn"),
-						PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
-						$.minute.gte(smartAlertsCutoff),
-					])
-					.groupBy("orgId")
-					.limit(100),
-			),
-		])
+		const domainFreshDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_FRESH_INTERVAL_MS)
+		const domainPendingDueCutoff = Num.subtract(nowMs, CUSTOM_DOMAIN_PENDING_INTERVAL_MS)
+		const [flowRuns, escalations, smartAlerts, waitingVerifications, runningVerifications, domains] =
+			yield* Effect.all([
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("id", "orgId")
+						.where(($) => [
+							$.status.in_("running", "incident_open"),
+							$.nextWakeAt.isNotNull(),
+							$.nextWakeAt.lte(nowMs),
+							PG.or($.claimedAt.isNull(), $.claimedAt.lt(flowLeaseCutoff)),
+						])
+						.orderBy(($) => [
+							[$.nextWakeAt, "asc"],
+							[$.id, "asc"],
+						])
+						.limit(50),
+				),
+				db.run(
+					PG.from(IssueEscalations)
+						.select("id", "orgId")
+						.where(($) => [
+							$.status.eq("queued"),
+							PG.or($.claimedAt.isNull(), $.claimedAt.lt(escalationLeaseCutoff)),
+						])
+						.orderBy(($) => [
+							[$.createdAt, "asc"],
+							[$.id, "asc"],
+						])
+						.limit(50),
+				),
+				db.run(
+					PG.from(SmartAlertsShadowDecisions)
+						.select(($) => ({ orgId: $.orgId }))
+						.where(($) => [
+							$.decision.in_("page", "update", "warn"),
+							PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
+							$.minute.gte(smartAlertsCutoff),
+						])
+						.groupBy("orgId")
+						.limit(100),
+				),
+				db.run(
+					PG.from(ErrorIssueVerifications)
+						.select("id", "orgId", "attempt", "verifyAfter")
+						.where(($) => [$.status.eq("waiting"), $.verifyAfter.lte(nowMs)])
+						.orderBy(($) => [
+							[$.verifyAfter, "asc"],
+							[$.id, "asc"],
+						])
+						.limit(50),
+				),
+				db.run(
+					PG.from(ErrorIssueVerifications)
+						.select("id", "orgId", "attempt", "verifyAfter")
+						.where(($) => [
+							$.status.eq("running"),
+							// Skip verifications whose investigation is still actively running so they
+							// cannot crowd out settled or orphaned running rows behind `.limit(50)`.
+							PG.or(
+								$.investigationId.isNull(),
+								PG.not(
+									PG.exists(
+										PG.from(Investigations)
+											.select("id")
+											.where((inv) => [
+												inv.orgId.eq($.orgId),
+												inv.id.eq($.investigationId),
+												inv.status.eq("investigating"),
+											]),
+									),
+								),
+							),
+						])
+						.orderBy(($) => [
+							[$.verifyAfter, "asc"],
+							[$.id, "asc"],
+						])
+						.limit(50),
+				),
+				db.run(
+					PG.from(StatusPageCustomDomains)
+						.select("orgId", "pageId", "hostname")
+						.where(($) => [
+							$.status.in_("pending_dns", "pending_ssl"),
+							PG.or(
+								$.lastCheckedAt.isNull(),
+								$.lastCheckedAt.lte(domainPendingDueCutoff),
+								// Match `nextDomainCheckAt(domain, lastCheckedAt)` in SQL before `.limit(50)`:
+								// freshness is evaluated at `lastCheckedAt`, not `nowMs`.
+								PG.and(
+									PG.sql.cond`${$.lastCheckedAt} - ${$.createdAt} < interval '60 minutes'`,
+									$.lastCheckedAt.lte(domainFreshDueCutoff),
+								),
+							),
+						])
+						.orderBy(($) => [
+							[PG.asBoolean($.lastCheckedAt.isNotNull()), "asc"],
+							[$.lastCheckedAt, "asc"],
+							[$.pageId, "asc"],
+						])
+						.limit(50),
+				),
+			])
+		const toFixVerificationTrigger = (
+			row: (typeof waitingVerifications)[number],
+		): AlertingClusterTrigger => ({
+			_tag: "FixVerification",
+			orgId: row.orgId,
+			verificationId: row.id,
+			attempt: row.attempt,
+			verifyAfter: row.verifyAfter,
+		})
 		return Arr.flatten([
 			Arr.map(flowRuns, (row): AlertingClusterTrigger => ({
 				_tag: "AlertFlowRun",
@@ -430,6 +512,15 @@ export const listOverdueAiAlertingTriggers = (db: MapleDb, nowMs: number) =>
 			Arr.map(smartAlerts, (row): AlertingClusterTrigger => ({
 				_tag: "SmartAlertsNotify",
 				orgId: row.orgId,
+				dueAt: nowMs,
+			})),
+			Arr.map(waitingVerifications, toFixVerificationTrigger),
+			Arr.map(runningVerifications, toFixVerificationTrigger),
+			Arr.map(domains, (row): AlertingClusterTrigger => ({
+				_tag: "CustomDomain",
+				orgId: row.orgId,
+				pageId: row.pageId,
+				hostname: row.hostname,
 				dueAt: nowMs,
 			})),
 		])

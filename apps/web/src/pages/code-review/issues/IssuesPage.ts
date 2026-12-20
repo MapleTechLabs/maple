@@ -276,7 +276,6 @@ export const issuesImpl: Impl = {
 			h,
 			{
 				active: "issues",
-				search,
 				toolbar: filters.actions,
 				filters: [
 					SearchBox(h, {

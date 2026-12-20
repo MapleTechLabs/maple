@@ -25,9 +25,9 @@ const COST_FINDING_MIN_GB = 1
 
 const KIND_LABEL = { span: "span name", attribute: "attribute", metric: "metric" } as const
 
-const referenceList = (item: PrReviewContractBreak) =>
+const referenceList = (item: PrReviewContractBreak, formatName: (name: string) => string = (name) => name) =>
 	Arr.join(
-		Arr.map(item.references, (ref) => `${ref.kind} “${ref.name}”`),
+		Arr.map(item.references, (ref) => `${ref.kind} “${formatName(ref.name)}”`),
 		", ",
 	)
 
@@ -297,7 +297,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				open,
 				(item) =>
-					`> - ${code(item.name)} (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
+					`> - ${code(item.name)} (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item, clean) : readerCount(item)}`,
 			),
 			"",
 		)

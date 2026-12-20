@@ -125,6 +125,12 @@ const metaDescription = description.replaceAll("`", "");
                         <DocsMobileNav currentSlug={currentSlug} headings={headings} hasToc={hasToc} tocDepth={tocDepth} />
                     )}
                     <slot />
+                    {(!currentSlug || /^(getting-started|instrumentation|integrations|session-replay)(\/|$)/.test(currentSlug)) && (
+                        <p class="mx-auto mt-8 max-w-3xl px-4 text-sm text-fg-muted">
+                            Need an ingest key? <a class="text-primary underline" href="https://app.maple.dev/sign-up" target="_blank" rel="noopener">Create a Cloud account ↗</a>
+                            {" "}or <a class="text-primary underline" href="/docs/getting-started/quickstart">verify your first request</a>.
+                        </p>
+                    )}
                     {currentSlug && (
                         <footer class="mt-12 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-5 text-[12.5px] text-fg-muted">
                             {editHref && (

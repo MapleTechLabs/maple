@@ -9,7 +9,16 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Option, Record as Rec, Result, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -22,9 +31,18 @@ import { run } from "./funnel-scenarios-support"
 const ORG = "org_props"
 const decodeStates = decodeJsonEachRow(CH.personPropertyStateRowSchema)
 
+const DAY_MS = 86_400_000
+/** Yesterday UTC, safely inside ClickHouse's 30-day table TTL regardless of when the test runs. */
+const TEST_DAY_MS = Num.multiply(
+	Num.decrement(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, DAY_MS))),
+	DAY_MS,
+)
+const TEST_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(TEST_DAY_MS)))
+const NEXT_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(TEST_DAY_MS, DAY_MS))))
+
 // Every literal below is plain text without quotes or backslashes.
 const quote = (value: string) => `'${value}'`
-const at = (minute: number) => `2026-11-20 10:${Str.padStart(2, "0")(String(minute))}:00.000000000`
+const at = (minute: number) => `${TEST_DAY} 10:${Str.padStart(2, "0")(String(minute))}:00.000000000`
 const mapLiteral = (entries: Readonly<Record<string, string>>) =>
 	`map(${Arr.join(
 		Arr.flatMap(Rec.toEntries(entries), ([key, value]) => [quote(key), quote(value)]),
@@ -296,7 +314,7 @@ describeWithChdb("person properties", () => {
 		const backfills = Arr.filter(migration?.statements ?? [], isBackfill)
 		expect(Arr.map(backfills, (spec) => spec.target)).toEqual(["person_properties", "identity_links"])
 		Arr.forEach(backfills, (spec) =>
-			db.exec(compileBackfillChunk(spec, "default", "2026-11-20 00:00:00", "2026-11-21 00:00:00")),
+			db.exec(compileBackfillChunk(spec, "default", `${TEST_DAY} 00:00:00`, `${NEXT_DAY} 00:00:00`)),
 		)
 		// The migration backfills browser traits only: event and span writes start with its views.
 		expect(props(db, "user", ["u7"])).toEqual(["u7 plan=pro"])
@@ -309,7 +327,11 @@ describeWithChdb("person properties", () => {
 // plan; a and b in account acme (gold), c in globex (silver). a browsed anonymously on device dev-a
 // before signing in, and the $identify that set a's plan also linked the device.
 const Q_ORG = "org_props_reads"
-const WINDOW = { orgId: OrgId.make(Q_ORG), startTime: "2026-11-20 00:00:00", endTime: "2026-11-21 00:00:00" }
+const WINDOW = {
+	orgId: OrgId.make(Q_ORG),
+	startTime: `${TEST_DAY} 00:00:00`,
+	endTime: `${NEXT_DAY} 00:00:00`,
+}
 const decodeUserIds = decodeJsonEachRow(Schema.Struct({ userId: Schema.String }))
 const decodeNamed = decodeJsonEachRow(Schema.Struct({ name: Schema.String, value: CH.CHNumber }))
 const decodeSteps = decodeJsonEachRow(CH.productEventsFunnelRowSchema)
@@ -638,7 +660,7 @@ describeWithChdb("reads by person and group property", () => {
 		])
 		const note = Arr.findFirst(rows, (row) => row.key === "note")
 		expect(Option.map(note, (row) => row.writtenAtMs)).toEqual(
-			Option.some(Date.parse("2026-11-20T10:04:00Z")),
+			Option.some(Date.parse(`${TEST_DAY}T10:04:00Z`)),
 		)
 	})
 })

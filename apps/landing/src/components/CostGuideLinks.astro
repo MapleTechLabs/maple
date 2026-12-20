@@ -1,0 +1,19 @@
+---
+import * as m from "../paraglide/messages.js"
+interface Props {
+	slug: string
+}
+const slug = Astro.props.slug === "grafana" ? "grafana-cloud" : Astro.props.slug
+const hasGuide = ["datadog", "grafana-cloud", "honeycomb", "posthog", "sentry"].includes(slug)
+---
+
+<div class="mx-auto flex max-w-6xl flex-wrap gap-6 px-6 py-8 text-sm text-primary">
+	{hasGuide && (
+		<a class="hover:underline" href={`/guides/${slug}-pricing`}>
+			{m.cost_guide()} →
+		</a>
+	)}
+	<a class="hover:underline" href={hasGuide ? `/migrate#${slug}` : "/migrate"}>
+		{m.pricing_pilot()}
+	</a>
+</div>

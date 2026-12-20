@@ -161,7 +161,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/incident-response`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -211,7 +211,7 @@ const articleJsonLd = {
                         <strong>Incident response</strong> is the process a team follows from the moment a production problem is detected until service is restored and the cause is fixed. It runs as a cycle, so what you learn from each incident makes the next one less likely or shorter.
                     </p>
                     <p>
-                        This guide is written for small teams with one or two engineers on call. It covers how to prepare, the response steps, a worked incident timeline with the metrics that measure it, and how to run a postmortem.
+                        This guide is written for small teams with one or two engineers on call. It covers how to prepare, the response steps, a worked incident timeline with the metrics that measure it, and how to run a postmortem. For a drill, choose a <a href="/use-cases">failure to investigate</a> and ask the on-call engineer which signal they would check first.
                     </p>
                     <div class="guide-takeaways">
                         <p class="guide-kicker">Key takeaways</p>
@@ -510,7 +510,7 @@ const articleJsonLd = {
                     <p>
                         Data from <a href="/docs/integrations/gcp">Google Cloud</a> (Cloud Logging and Cloud Monitoring), <a href="/docs/integrations/cloudflare">Cloudflare</a> (zone and Workers analytics), <a href="/docs/integrations/planetscale">PlanetScale</a> (branch metrics), Railway (service metrics), <a href="/docs/integrations/prometheus">any Prometheus endpoint</a> and <a href="/docs/integrations/github">GitHub Actions</a> is stored in the same log, metric and trace tables as your own telemetry. One query layer covers all of it, so an agent can follow a root cause from a failing checkout to a saturated database or a red deploy without switching tools.
                     </p>
-                    <figure class="guide-figure"><img src="/screenshots/flow-04-agent.webp" data-zoomable alt="Claude Code connected to the Maple MCP server, asked why api-gateway is erroring: list_services, search_traces, find_errors and read_source_file calls lead to a propose_fix call with a patch to a payment retry." width="1984" height="1200" loading="lazy" /></figure>
+                    <p><a href="/#how-it-works">Inspect a failed checkout</a> and find the connection timeout. Then <a href="/features/alerts">configure an alert</a> and <a href="/docs/alerting/mobile-app">send a test page to your iPhone</a>.</p>
 
                     <h3 id="maple-prevent" class="scroll-mt-24"><span class="phase-badge" style={`--phase: ${phases.learn.color}`}>Prevent</span> Postmortem data, verified fixes and Code Review</h3>
                     <p>

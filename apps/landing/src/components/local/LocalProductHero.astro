@@ -8,7 +8,7 @@
  * line, which is the one animated moment the page keeps. No glow, grain, or
  * badge pulses; the terminal is the atmosphere.
  */
-const INSTALL = "brew install Makisuo/tap/maple";
+const INSTALL = "brew install Makisuo/tap/maple && maple start";
 
 // Tidied reproduction of the startup banner from apps/cli/src/commands/server.ts.
 const banner: Array<{ key?: string; value: string; tone?: "amber" | "green" | "dim" }> = [
@@ -37,24 +37,24 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 				<h1
 					class="mt-6 max-w-[16ch] font-display text-4xl font-semibold leading-[1.04] tracking-tight text-fg sm:text-5xl md:text-6xl"
 				>
-					The local observability stack, in one command.
+					Run Maple on localhost.
 				</h1>
 
 				<p class="mt-6 max-w-[54ch] text-base leading-relaxed text-fg-muted">
 					Point any OpenTelemetry exporter at localhost and see traces, logs, metrics, errors, sessions,
 					and a service map while you build. One process instead of a compose file, with no containers
-					and no account to create.
+					and no account to create. The dashboard loads from local.maple.dev by default. Run <code>maple start --offline</code> to use the bundled UI.
 				</p>
 
 				<div class="lph__install mt-8" data-copy={INSTALL}>
 					<span class="text-fg-muted select-none" aria-hidden="true">$</span>
 					<code>{INSTALL}</code>
-					<button class="lph__copy" type="button" aria-label="Copy install command">Copy</button>
+					<button class="lph__copy" type="button" aria-label="Copy install and start command">Copy</button>
 				</div>
 
 				<div class="mt-6 flex flex-wrap items-center gap-3">
 					<a
-						href="/docs/local-mode"
+						href="/docs/local-mode/#3-send-telemetry"
 						class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
 					>
 						Read the docs
@@ -108,7 +108,7 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 
 <script>
 	import { bindCopyButtons } from "../../lib/copy-to-clipboard";
-	bindCopyButtons({ hostSelector: ".lph__install[data-copy]", buttonSelector: ".lph__copy" });
+	bindCopyButtons({ hostSelector: ".lph__install[data-copy]", buttonSelector: ".lph__copy", errorLabel: "Copy failed" });
 </script>
 
 <style>
@@ -144,9 +144,10 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 		padding: 0;
 		color: var(--foreground);
 		overflow-x: auto;
-		white-space: nowrap;
+		white-space: normal;
 	}
 	.lph__copy {
+		min-height: 40px;
 		flex: none;
 		font-size: 12px;
 		font-family: var(--font-sans);
@@ -199,7 +200,7 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 		gap: 12px;
 		min-height: 1.55em;
 		color: var(--muted-foreground);
-		white-space: nowrap;
+		white-space: normal;
 		opacity: 0;
 		animation: lph-line 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 		animation-delay: calc(var(--stream-lead) + var(--i) * var(--stream-step));
@@ -280,4 +281,6 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 			opacity: 0.4 !important;
 		}
 	}
+    .lph-rise, code { min-width: 0; overflow-wrap: anywhere; }
+    button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 </style>

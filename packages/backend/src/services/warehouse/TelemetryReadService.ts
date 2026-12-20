@@ -5,6 +5,7 @@
 // Aggregations that go through the query engine stay on `QueryEngineService`.
 
 import { Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { nonInterruptCause } from "@maple/backend/platform/describe-cause"
 import {
 	ServiceHealthBaselineRequest,
 	ServiceHealthSnapshotRequest,
@@ -152,7 +153,7 @@ const make = Effect.gen(function* () {
 			}).pipe(Effect.orDie)
 			return yield* reads.serviceHealthBaseline(tenant, request)
 		}).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.as(
 					Effect.logWarning("v2 service baseline read failed", cause),
 					[] as ReadonlyArray<CH.ServiceHealthBaselineOutput>,

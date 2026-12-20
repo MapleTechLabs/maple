@@ -30,12 +30,13 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDestinations,
+	type AlertDestinationRow,
 	AlertEscalationRuns,
 	AlertLinearIssues,
 	AlertRules,
 	EscalationChains,
 } from "@maple/db/tables"
-import { Context, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Effect, Layer, Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { sealSecret, type SecretKeyring } from "@maple/backend/platform/SecretBox"
@@ -92,6 +93,17 @@ const encryptSecret = (
 
 const TELEGRAM_MALFORMED_TOKEN_MESSAGE =
 	"Telegram bot token must look like `123456789:ABC-DEF…` — copy it from @BotFather without the `bot` prefix."
+
+const UPDATE_DESTINATION_ATTEMPTS = 3
+
+const hasDestinationRowChanged = (existing: AlertDestinationRow, locked: AlertDestinationRow): boolean =>
+	locked.updatedAt !== existing.updatedAt ||
+	locked.enabled !== existing.enabled ||
+	locked.disabledAt !== existing.disabledAt ||
+	locked.disabledReason !== existing.disabledReason ||
+	locked.secretCiphertext !== existing.secretCiphertext ||
+	locked.secretIv !== existing.secretIv ||
+	locked.secretTag !== existing.secretTag
 
 export interface AlertDestinationsServiceApi {
 	readonly listDestinations: (
@@ -344,83 +356,141 @@ export class AlertDestinationsService extends Context.Service<
 			"AlertDestinationsService.updateDestination",
 		)(function* (orgId, userId, permissions, destinationId, request) {
 			yield* requireAlertsPermission(permissions)
-			const existing = yield* requireDestinationRow(orgId, destinationId)
-			if (existing.type !== request.type) {
-				return yield* makeValidationError("Destination type cannot be changed")
-			}
-			const hydrated = yield* delivery.hydrateDestination(existing)
 
-			const { nextPublicConfig, nextSecretConfig, linearTeamChanged } = yield* config.update(
-				orgId,
-				destinationId,
-				request,
-				hydrated,
-			)
-			const encryptedSecret = yield* encryptSecret(nextSecretConfig, keyring, {
-				orgId: existing.orgId,
-				id: existing.id,
-			})
-			const timestamp = yield* runtime.now
-			const nextName = normalizeOptionalString(request.name) ?? existing.name
-			const nextEnabled = request.enabled === undefined ? existing.enabled : request.enabled
-			// An edit is the fix for a destination Maple auto-disabled, so it clears
-			// the failure state. Without this the counter stays at the threshold and
-			// the very next terminal failure disables the destination again
-			// immediately, which reads as "editing did nothing".
-			const clearedFailureState = {
-				consecutiveFailures: 0,
-				lastFailureAt: null,
-				disabledAt: null,
-				disabledReason: null,
-			} as const
-			const writeRows = yield* dbExecute((db) =>
-				db.transaction(
-					Effect.gen(function* () {
-						const rows = yield* db.run(
-							PG.update(AlertDestinations)
-								.set({
-									name: nextName,
-									enabled: nextEnabled,
-									configJson: nextPublicConfig,
-									secretCiphertext: encryptedSecret.ciphertext,
-									secretIv: encryptedSecret.iv,
-									secretTag: encryptedSecret.tag,
-									...clearedFailureState,
-									updatedAt: timestamp,
-									updatedBy: userId,
-								})
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(destinationId)])
-								.returning(() => ({ txid: currentTxid })),
-						)
-						if (linearTeamChanged) {
-							yield* db.run(
-								PG.deleteFrom(AlertLinearIssues).where(($) => [
-									$.orgId.eq(orgId),
-									$.destinationId.eq(destinationId),
-								]),
-							)
+			const attempt = (
+				attemptsLeft: number,
+			): Effect.Effect<
+				AlertDestinationDocument,
+				| AlertValidationError
+				| AlertPersistenceError
+				| AlertDestinationNotFoundError
+				| AlertDestinationEncryptionError
+				| AlertDestinationDecryptionError
+				| AlertDestinationStoredConfigInvalidError
+				| AlertDestinationDependencyError
+			> =>
+				Effect.gen(function* () {
+					const existing = yield* requireDestinationRow(orgId, destinationId)
+					if (existing.type !== request.type) {
+						return yield* makeValidationError("Destination type cannot be changed")
+					}
+					const hydrated = yield* delivery.hydrateDestination(existing)
+
+					const { nextPublicConfig, nextSecretConfig, linearTeamChanged } = yield* config.update(
+						orgId,
+						destinationId,
+						request,
+						hydrated,
+					)
+					const encryptedSecret = yield* encryptSecret(nextSecretConfig, keyring, {
+						orgId: existing.orgId,
+						id: existing.id,
+					})
+					const timestamp = yield* runtime.now
+					const nextName = normalizeOptionalString(request.name) ?? existing.name
+					const nextEnabled = request.enabled === undefined ? existing.enabled : request.enabled
+					// An edit that enables (or explicitly toggles) a destination clears
+					// the failure state; without this the counter stays at the threshold
+					// and the very next terminal failure disables it again immediately.
+					// An edit that leaves an already-disabled destination disabled keeps
+					// its disabled metadata (such as a concurrent revocation reason).
+					const failureState =
+						nextEnabled || request.enabled !== undefined
+							? ({
+									consecutiveFailures: 0,
+									lastFailureAt: null,
+									disabledAt: null,
+									disabledReason: null,
+								} as const)
+							: {
+									consecutiveFailures: existing.consecutiveFailures,
+									lastFailureAt: existing.lastFailureAt,
+									disabledAt: existing.disabledAt,
+									disabledReason: existing.disabledReason,
+								}
+					const committed = yield* dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								// Lock the row `FOR UPDATE` and verify nothing changed since the pre-lock
+								// read so concurrent `AlertDestinationRevocation` stripping an ex-member
+								// or disabling the destination is never silently reverted.
+								const [locked] = yield* db.run(
+									PG.from(AlertDestinations)
+										.select()
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(destinationId)])
+										.forUpdate()
+										.limit(1),
+								)
+								if (locked === undefined) {
+									return yield* new AlertDestinationNotFoundError({
+										message: "Alert destination not found",
+										destinationId,
+									})
+								}
+								if (hasDestinationRowChanged(existing, locked)) {
+									return Option.none()
+								}
+								const nextUpdatedAt = Num.ReducerMax.combine(
+									timestamp,
+									Num.increment(locked.updatedAt),
+								)
+								const rows = yield* db.run(
+									PG.update(AlertDestinations)
+										.set({
+											name: nextName,
+											enabled: nextEnabled,
+											configJson: nextPublicConfig,
+											secretCiphertext: encryptedSecret.ciphertext,
+											secretIv: encryptedSecret.iv,
+											secretTag: encryptedSecret.tag,
+											...failureState,
+											updatedAt: nextUpdatedAt,
+											updatedBy: userId,
+										})
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(destinationId)])
+										.returning(() => ({ txid: currentTxid })),
+								)
+								if (linearTeamChanged) {
+									yield* db.run(
+										PG.deleteFrom(AlertLinearIssues).where(($) => [
+											$.orgId.eq(orgId),
+											$.destinationId.eq(destinationId),
+										]),
+									)
+								}
+								return Option.some({ rows, updatedAt: nextUpdatedAt })
+							}),
+						),
+					)
+					if (Option.isNone(committed)) {
+						if (attemptsLeft <= 1) {
+							return yield* new AlertPersistenceError({
+								message:
+									"The alert destination kept changing while it was being saved. Try again.",
+							})
 						}
-						return rows
-					}),
-				),
-			)
-			const txid = readTxid(writeRows)
-			const document = yield* rowToDestinationDocument(
-				{
-					...existing,
-					name: nextName,
-					enabled: nextEnabled,
-					configJson: nextPublicConfig,
-					secretCiphertext: encryptedSecret.ciphertext,
-					secretIv: encryptedSecret.iv,
-					secretTag: encryptedSecret.tag,
-					...clearedFailureState,
-					updatedAt: timestamp,
-					updatedBy: userId,
-				},
-				nextPublicConfig,
-			)
-			return txid === undefined ? document : new AlertDestinationDocument({ ...document, txid })
+						return yield* attempt(Num.decrement(attemptsLeft))
+					}
+					const txid = readTxid(committed.value.rows)
+					const document = yield* rowToDestinationDocument(
+						{
+							...existing,
+							name: nextName,
+							enabled: nextEnabled,
+							configJson: nextPublicConfig,
+							secretCiphertext: encryptedSecret.ciphertext,
+							secretIv: encryptedSecret.iv,
+							secretTag: encryptedSecret.tag,
+							...failureState,
+							updatedAt: committed.value.updatedAt,
+							updatedBy: userId,
+						},
+						nextPublicConfig,
+					)
+					return txid === undefined ? document : new AlertDestinationDocument({ ...document, txid })
+				})
+
+			return yield* attempt(UPDATE_DESTINATION_ATTEMPTS)
 		})
 
 		const deleteDestination: AlertDestinationsServiceApi["deleteDestination"] = Effect.fn(

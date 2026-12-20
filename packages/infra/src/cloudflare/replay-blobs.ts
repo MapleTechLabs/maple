@@ -9,22 +9,14 @@
  */
 import { RETENTION_PERIODS } from "@maple/domain/retention"
 import { Number as Num, Array as Arr } from "effect"
-import { REGION_INFRA } from "../region.ts"
-import { stageProps } from "./stack.ts"
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import * as RemovalPolicy from "alchemy/RemovalPolicy"
+import { mapleR2Bucket } from "./r2.ts"
 
 const DAY_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 /** Days an object outlives its chunk row, so a listed session never plays empty. */
 const EXPIRY_SLACK_DAYS = 2
 
-export const ReplayBlobs = Cloudflare.R2.Bucket(
-	"replay-blobs",
-	stageProps<Cloudflare.R2.BucketProps>("replay-blobs", (name, { region }) => ({
-		name,
-		...(REGION_INFRA[region].storageJurisdiction === undefined
-			? undefined
-			: { jurisdiction: REGION_INFRA[region].storageJurisdiction }),
+export const ReplayBlobs = mapleR2Bucket("replay-blobs", "replay-blobs", {
+	extra: () => ({
 		// The period leads the key and the format version follows it (`r30/v1/`), so a format
 		// change stays under its period's rule. No rule may be unprefixed: it would cap every period.
 		lifecycleRules: [
@@ -48,6 +40,5 @@ export const ReplayBlobs = Cloudflare.R2.Bucket(
 				},
 			})),
 		],
-	})),
-	// Customer recordings: `retain` never physically deletes a replaced generation.
-).pipe(RemovalPolicy.retain())
+	}),
+})

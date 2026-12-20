@@ -9,7 +9,7 @@ navLabel: "Overview"
 import GuideGrid from "../../components/docs/GuideGrid.astro"
 import { AGENT_GATEWAY_CARDS, AGENT_GUIDE_CATEGORIES } from "../../lib/agent-tracing-guides"
 
-Each guide sets up one framework so every conversation shows up in Maple as one [Agent Session](/docs/agent-sessions/overview). You turn on the framework's own OpenTelemetry instrumentation and point it at Maple. There is no Maple SDK.
+Each guide sets up one framework so every conversation shows up in Maple as one [Agent Session](/docs/agent-sessions/overview). You turn on the framework's own OpenTelemetry instrumentation and point it at Maple. There is no Maple SDK. To see what to expect, [follow a conversation through its model and tool calls](/features/agent-sessions).
 
 ## Quick setup with a coding agent
 
@@ -49,7 +49,7 @@ Every guide exports OTLP with an ingest key from **Settings → Ingestion**:
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"   # https://ingest.eu.maple.dev for EU organizations
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_SERVICE_NAME="support-agent"
 ```
 

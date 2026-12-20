@@ -1,71 +1,26 @@
 ---
-/**
- * 02 · Incident — the pinned-pane walkthrough. The page's centrepiece.
- *
- * One narrative carries alert → trace → logs → agent, so the page doesn't need
- * four separate sections for them. The mechanism now lives in
- * `components/page/ScrollStory.astro`, which the use-case pages also run; what
- * stays here is the material, because that is what makes this instance the
- * homepage's argument rather than a page template.
- *
- * The device is the lede made literal: the frame head holds a trace id that
- * never changes while the route beside it and the plate beneath it both do.
- * Steps are marked by the surface they open — `alert`, `trace`, `logs`,
- * `agent`, not by ordinals: a `01–04` numbers nothing the reader needs. No clock here:
- * the homepage's claim is that the identifier holds, not that it was fast.
- */
 import * as m from "../../paraglide/messages.js";
-import ScrollStory from "../page/ScrollStory.astro";
-
-/**
- * The one constant. Not a message key for the same reason AgentSection's tool
- * names aren't: it's the product's own data, and a translated trace id would
- * be a lie about what the screenshots show.
- */
-const TRACE_ID = "4f9ac21e…8b7d40f2";
+import LedgerHead from "./LedgerHead.astro";
+import MediaFrame from "./MediaFrame.astro";
 
 const steps = [
-	{
-		surface: "alert",
-		route: "/alerts",
-		title: m.incident_step_1_title(),
-		body: m.incident_step_1_body(),
-		shot: "An alert rule with its threshold, evaluation window and firing history",
-		src: "/screenshots/flow-01-alert.webp",
-	},
-	{
-		surface: "trace",
-		route: "/traces",
-		title: m.incident_step_2_title(),
-		body: m.incident_step_2_body(),
-		shot: "A span selected in the waterfall with its full attribute set open alongside",
-		src: "/screenshots/flow-02-trace.webp",
-	},
-	{
-		surface: "logs",
-		route: "/logs",
-		title: m.incident_step_3_title(),
-		body: m.incident_step_3_body(),
-		shot: "A log detail with linked trace and span IDs, correlated events and full resource attributes",
-		src: "/screenshots/flow-03-logs.webp",
-	},
-	{
-		surface: "agent",
-		route: "/mcp",
-		title: m.incident_step_4_title(),
-		body: m.incident_step_4_body(),
-		shot: "An MCP client walking the same incident: five tool calls from list_services to propose_fix, ending in a patch",
-		src: "/screenshots/flow-04-agent.webp",
-	},
+    [m.incident_step_1_title(), m.incident_step_1_body()],
+    [m.incident_step_2_title(), m.incident_step_2_body()],
+    [m.incident_step_3_title(), m.incident_step_3_body()],
 ];
 ---
 
-<ScrollStory
-	aspect="1440 / 810"
-	id="how-it-works"
-	constant={TRACE_ID}
-	constantLabel="trace"
-	steps={steps}
-	title={m.incident_title()}
-	lede={m.incident_lede()}
-/>
+<section class="ledger scroll-mt-20" id="how-it-works">
+    <div class="shell">
+        <LedgerHead title={m.incident_title()} lede={m.incident_lede()} href="#agents" link={m.nav_ai_mcp()} />
+        <ol class="mb-6 grid gap-5 md:grid-cols-3">
+            {steps.map(([title, body]) => (
+                <li class="border-t border-border pt-4 text-sm">
+                    <strong>{title}</strong>
+                    <p class="mt-2 leading-relaxed text-fg-muted">{body}</p>
+                </li>
+            ))}
+        </ol>
+        <MediaFrame src="/screenshots/flow-02-trace.webp" width={1440} height={810} label="POST /api/checkout · 1f7be284… · payment-svc · INSERT shop.payments" zoomable />
+    </div>
+</section>

@@ -25,7 +25,7 @@ const others = bestObservabilityTools.filter((tool) => tool.slug !== "maple");
 const fullRow = new Set(["maple", ...(others.length % 2 === 1 ? others.slice(-1).map((tool) => tool.slug) : [])]);
 
 const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev";
-const pageUrl = `${siteUrl}/best-open-source-observability-tools`;
+const pageUrl = new URL(Astro.url.pathname, siteUrl).href;
 
 // Format-native schema only (ItemList for the listicle, FAQPage via FAQ.astro).
 // We deliberately don't pile on speculative markup: Ahrefs found schema had
@@ -63,6 +63,10 @@ const itemListJsonLd = {
     <section class="py-12 md:py-16">
         <div class="shell">
             <p class="max-w-3xl text-sm md:text-base text-fg-muted leading-relaxed">{methodology}</p>
+            <p class="mt-4 max-w-3xl text-sm leading-relaxed text-fg-muted">
+                Replacing a hosted service? <a class="text-primary hover:underline" href="/alternatives">Find alternatives by vendor</a>
+                or <a class="text-primary hover:underline" href="/compare">compare hosted plans with Maple</a>.
+            </p>
             <p class="mt-6 text-[11px] text-fg-muted uppercase tracking-caption">Last updated: {lastUpdated}</p>
         </div>
     </section>

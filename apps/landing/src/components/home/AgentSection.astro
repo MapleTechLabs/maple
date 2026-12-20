@@ -1,17 +1,6 @@
 ---
-/**
- * Agents: the MCP transcript, and the three things it proves.
- *
- * `IncidentStory`'s last step shows the MCP setup screen, not an agent working, which is the only
- * thing that makes the claim land. This section is that proof.
- *
- * The points deliberately are NOT a tool list. Every observability MCP server ships a long list
- * of tools, so a count proves nothing; what a competitor's list doesn't imply is that this one
- * reads your source, writes back, and needs no plugin. They are the one column of points beside
- * a frame on the page, because the transcript beside them is what demonstrates each one.
- *
- * The endpoint rides the transcript's status bar instead of sitting in a box of its own.
- */
+import { APP_SIGN_UP_URL } from "../../lib/app-urls";
+import AgentPromptButton from "../AgentPromptButton.astro";
 import { getRelativeLocaleUrl } from "astro:i18n";
 import * as m from "../../paraglide/messages.js";
 import LiveMcpTranscript from "../live/LiveMcpTranscript.astro";
@@ -44,7 +33,11 @@ const points = [
 						</div>
 					))
 				}
-			</dl>
+			    <div>
+                    <dt><AgentPromptButton /></dt>
+                    <dd>{m.agent_setup_help()} <a class="text-primary underline" href="/docs/getting-started/quickstart">{m.agent_setup_link()}</a> <a class="text-primary underline" href={APP_SIGN_UP_URL} data-track="cta_click" data-track-location="agent_handoff">{m.agent_handoff()}</a></dd>
+                </div>
+            </dl>
 			<div class="ledger-cell">
 				<LiveMcpTranscript class="h-full" endpoint={MCP_ENDPOINT} />
 			</div>

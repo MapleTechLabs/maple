@@ -73,7 +73,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/api-latency`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -133,7 +133,7 @@ const articleJsonLd = {
                     </div>
 
                     <p>
-                        Your checkout endpoint can have a 42 ms median and a 380 ms p99. Most requests are healthy, but the slowest 1% take a different path through the system. An average smooths that path out of view.
+                        Your checkout endpoint can have a 42 ms median and a 380 ms p99. Most requests are healthy, but the slowest 1% take a different path through the system. An average smooths that path out of view. See how to <a href="/use-cases/api-performance">trace a p99 spike to a release</a>.
                     </p>
                     <p>
                         Before comparing numbers, write down which interval you mean. Several measurements are commonly called latency, and each exposes a different part of the request path.

@@ -1,3 +1,5 @@
+import { Option } from "effect"
+
 /** Workers runtime compatibility date for every Maple Worker (and the cold-path build scripts). */
 export const WORKER_COMPATIBILITY_DATE = "2026-10-01"
 
@@ -38,3 +40,21 @@ export const WORKER_PURE_OPTIONS = {
 		"@distilled.cloud/vercel",
 	],
 }
+
+/**
+ * Shared rolldown build config for Maple Workers. Always strips `sourcesContent` from `.map` files
+ * so every Worker's bundle map stays under the 10 MiB source-map upload cap.
+ */
+export const mapleWorkerBuild = (options?: {
+	readonly pure?: boolean
+	readonly strictExecutionOrder?: boolean
+}) => ({
+	...(options?.pure === true ? { pure: WORKER_PURE_OPTIONS } : undefined),
+	output: {
+		...WORKER_SOURCE_MAP_OUTPUT,
+		...Option.match(Option.fromUndefinedOr(options?.strictExecutionOrder), {
+			onNone: () => undefined,
+			onSome: (strictExecutionOrder) => ({ strictExecutionOrder }),
+		}),
+	},
+})

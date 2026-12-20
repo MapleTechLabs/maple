@@ -22,7 +22,7 @@ export function pageCount(total: number): number {
 
 /** Page 1 is the bare index; later pages live under /changelog/page/N. */
 export function pageHref(page: number): string {
-	return page <= 1 ? "/changelog" : `/changelog/page/${page}`
+	return page <= 1 ? "/changelog/" : `/changelog/page/${page}/`
 }
 
 export function monthKey(date: Date): string {

@@ -139,6 +139,21 @@ describe("navGroups", () => {
 			)
 			expect.soft(Option.getOrUndefined(cost)).toMatchObject({ href: "/cost", badge: "Beta" })
 		}
+		{
+			// Deployments is a Review & CI row, only with the rollout and the grant
+			const reviewSubs = (flags: NavFlags) =>
+				Arr.map(
+					Arr.findFirst(
+						Arr.flatMap(navGroups(flags), (group) => group.items),
+						(item) => item.title === "Review & CI",
+					).pipe(Option.getOrUndefined)?.subItems ?? [],
+					(sub) => sub.href,
+				)
+			expect.soft(reviewSubs({ ...OFF, deployments: true })).toContain("/code-review/deployments")
+			expect.soft(reviewSubs(OFF)).not.toContain("/code-review/deployments")
+			expect.soft(reviewSubs(OFF)).toContain("/code-review/ci")
+			expect.soft(titles({ ...OFF, deployments: true })).not.toContain("Deployments")
+		}
 	})
 })
 

@@ -332,19 +332,55 @@ const scopedNavGroups = (): ReadonlyArray<NavGroup> => [
 	},
 ]
 
+/** Review & CI's pages; Deployments only with the `deployments` rollout and `deployments:read`. */
+const reviewItemFor = (flags: NavFlags): NavItem => ({
+	title: "Review & CI",
+	href: "/code-review",
+	icon: "PullRequestIcon",
+	alsoActive: flags.security ? [] : ["/security"],
+	subItems: [
+		{ title: "Analytics", href: "/code-review", icon: "ChartBarIcon", paletteTitle: "Review analytics" },
+		{ title: "Pull requests", href: "/code-review/pull-requests", icon: "PullRequestIcon" },
+		{
+			title: "Issues",
+			href: "/code-review/issues",
+			icon: "CircleWarningIcon",
+			paletteTitle: "Review issues",
+		},
+		{ title: "Team", href: "/code-review/team", icon: "UsersIcon", paletteTitle: "Review team" },
+		{
+			title: "CI",
+			href: "/code-review/ci",
+			icon: "PlayRotateClockwiseIcon",
+			paletteTitle: "CI runs",
+			startsGroup: true,
+		},
+		...(flags.deployments === true
+			? [
+					{
+						title: "Deployments",
+						href: "/code-review/deployments",
+						icon: "RocketIcon",
+						badge: "Beta",
+					} as const,
+				]
+			: []),
+		{
+			title: "Settings",
+			href: "/code-review/settings",
+			icon: "GearIcon",
+			paletteTitle: "Review settings",
+			startsGroup: true,
+		},
+	],
+})
+
 const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 	{ id: "overview", items: [{ title: "Overview", href: "/", icon: "HouseIcon" }] },
 	{
 		id: "monitor",
 		label: "Monitor",
-		items: [
-			servicesItem,
-			infrastructureItem,
-			...(flags.deployments === true
-				? [{ title: "Deployments", href: "/deployments", icon: "RocketIcon", badge: "Beta" } as const]
-				: []),
-			costItem,
-		],
+		items: [servicesItem, infrastructureItem, costItem],
 	},
 	{
 		id: "analyze",
@@ -362,12 +398,7 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		items: [
 			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
 			alertsItemFor(flags),
-			{
-				title: "Review & CI",
-				href: "/code-review",
-				icon: "PullRequestIcon",
-				alsoActive: flags.security ? [] : ["/security"],
-			},
+			reviewItemFor(flags),
 			...(flags.security
 				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
 				: []),

@@ -1,7 +1,6 @@
 /**
  * The `MAPLE_DB` Hyperdrive binding per the profile's database mode: `managed` binds from the Worker
- * init; `ref` (the dashboard-managed configs, `refMapleDbHyperdrives`), `declared` and `preview`
- * bind from props via `mapleDbEnv`.
+ * init; `declared` (prd) and `preview` (PR Neon branches) bind from props via `mapleDbEnv`.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
@@ -11,7 +10,7 @@ import { resolveMapleProfile } from "../profile.ts"
 import { resolveAs } from "../secret-guard.ts"
 import * as Secrets from "../secrets.ts"
 import { type MapleDbResources, stageDeployment } from "./stack.ts"
-import { type MapleDbConsumer, type MapleStage, resolveHyperdriveRefId, resolveWorkerName } from "./stage.ts"
+import { type MapleDbConsumer, resolveWorkerName } from "./stage.ts"
 import { MAPLE_DB_BINDING } from "./worker-runtime.ts"
 import { String as Str } from "effect"
 
@@ -70,51 +69,14 @@ export const ManagedMapleDb = Cloudflare.Hyperdrive.Connection(
 )
 
 /**
- * A Worker's env for a declared database. `MAPLE_DB_BRANCH` orders the upload after migrations
- * (an id-bound config gives alchemy no edge); with declared configs also the consumer's `MAPLE_DB`.
+ * A Worker's `MAPLE_DB` binding for a declared or preview database. Every Hyperdrive config's
+ * origin comes from the migrated branch (via `Planetscale.PostgresRole` or `Neon.Branch`), so
+ * binding it automatically orders Worker uploads after Drizzle migrations.
  */
 export const mapleDbEnv = (db: MapleDbResources | undefined, consumer: MapleDbConsumer) =>
-	db && {
-		MAPLE_DB_BRANCH: db.branch,
-		...(db.hyperdrives && { [MAPLE_DB_BINDING]: db.hyperdrives[consumer] }),
+	db?.hyperdrives && {
+		[MAPLE_DB_BINDING]: db.hyperdrives[consumer],
 	}
-
-/**
- * US prd's dashboard-managed Hyperdrive configs, looked up by id (`"ref"` mode), or `undefined` on
- * stages that have none. Bound through `mapleDbEnv`: a lookup binds under its id, not `MAPLE_DB`,
- * so it is never `Connect`ed. Read-only, so destroy and nuke never touch the dashboard configs.
- */
-export const refMapleDbHyperdrives = (
-	stage: MapleStage,
-): Record<MapleDbConsumer, Cloudflare.Hyperdrive.Connection> | undefined => {
-	const lookup = (consumer: MapleDbConsumer) => {
-		const hyperdriveId = resolveHyperdriveRefId(stage, consumer)
-		return hyperdriveId === undefined
-			? undefined
-			: Cloudflare.Hyperdrive.Connection.lookup({ hyperdriveId })
-	}
-	const api = lookup("api")
-	const ai = lookup("ai")
-	const chatBot = lookup("chat-bot")
-	const alerting = lookup("alerting")
-	const pollers = lookup("pollers")
-	const securityAudit = lookup("security-audit")
-	return (
-		api &&
-		ai &&
-		chatBot &&
-		alerting &&
-		pollers &&
-		securityAudit && {
-			api,
-			ai,
-			"chat-bot": chatBot,
-			alerting,
-			pollers,
-			"security-audit": securityAudit,
-		}
-	)
-}
 
 /**
  * Bind `MAPLE_DB` from a Worker init (or a Workflow's outer phase; bindings are keyed by name).
@@ -129,7 +91,6 @@ export const MapleDb = Effect.gen(function* () {
 			return
 		}
 		// Bound from the Worker's props (`mapleDbEnv`).
-		case "ref":
 		case "declared":
 		case "preview":
 			return

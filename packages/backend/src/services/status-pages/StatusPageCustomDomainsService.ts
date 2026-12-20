@@ -31,6 +31,7 @@ import {
 	type CustomHostnameState,
 	type CustomHostnamesError,
 } from "./CloudflareCustomHostnames"
+import { isCleanupDeleting, parseCleanupCloudflareId } from "./cleanup-delete-lease"
 import {
 	customDomainOwnershipRecord,
 	fitsOwnershipRecord,
@@ -349,7 +350,7 @@ export class StatusPageCustomDomainsService extends Context.Service<
 			dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						const [queued] = yield* db.run(
+						const queuedRows = yield* db.run(
 							PG.from(StatusPageCleanups)
 								.select(($) => ({
 									id: $.id,
@@ -361,20 +362,29 @@ export class StatusPageCustomDomainsService extends Context.Service<
 									$.hostname.eq(row.hostname),
 									$.cloudflareHostnameId.isNotNull(),
 								])
-								.limit(1)
 								.forUpdate(),
 						)
-						if (queued === undefined) return row
+						const queued = Arr.findFirst(
+							queuedRows,
+							(candidate) => !isCleanupDeleting(candidate.cloudflareHostnameId),
+						)
+						if (Option.isNone(queued)) return row
+						const adoptRouteId = isCleanupDeleting(queued.value.cloudflareRouteId)
+							? null
+							: queued.value.cloudflareRouteId
 						yield* db.run(
 							PG.update(StatusPageCleanups)
-								.set({ cloudflareHostnameId: null, cloudflareRouteId: null })
-								.where(($) => [$.id.eq(queued.id)]),
+								.set({
+									cloudflareHostnameId: null,
+									...(adoptRouteId === null ? undefined : { cloudflareRouteId: null }),
+								})
+								.where(($) => [$.id.eq(queued.value.id)]),
 						)
 						const [adopted] = yield* db.run(
 							PG.update(StatusPageCustomDomains)
 								.set({
-									cloudflareHostnameId: queued.cloudflareHostnameId,
-									cloudflareRouteId: queued.cloudflareRouteId,
+									cloudflareHostnameId: queued.value.cloudflareHostnameId,
+									cloudflareRouteId: adoptRouteId,
 								})
 								.where(($) => [$.pageId.eq(row.pageId), $.hostname.eq(row.hostname)])
 								.returning(),
@@ -466,22 +476,45 @@ export class StatusPageCustomDomainsService extends Context.Service<
 					} else state = read.value
 				}
 				if (state === null) {
-					state = yield* cloudflare.createHostname(current.hostname).pipe(
+					const createdOrFound = yield* cloudflare.createHostname(current.hostname).pipe(
 						// The zone has it already: a concurrent check, or an earlier one that never
-						// recorded its id, created it. Ours unless another stage routes it.
+						// recorded its id, created it. Ours unless another stage routes it or a
+						// teardown sweep is actively deleting that exact hostname id.
 						Effect.catchTag(
 							"@maple/backend/status-pages/CustomHostnameConflictError",
 							(conflict) =>
-								cloudflare.findHostname(current.hostname).pipe(
-									Effect.flatMap(
-										Option.match({
-											onNone: () => Effect.fail(conflict),
-											onSome: Effect.succeed,
-										}),
-									),
-								),
+								Effect.gen(function* () {
+									const found = yield* cloudflare.findHostname(current.hostname)
+									if (Option.isNone(found)) return yield* conflict
+									const cleanups = yield* dbExecute((db) =>
+										db.run(
+											PG.from(StatusPageCleanups)
+												.select("cloudflareHostnameId")
+												.where(($) => [
+													$.hostname.eq(current.hostname),
+													$.cloudflareHostnameId.isNotNull(),
+												]),
+										),
+									)
+									const deletingFound = Arr.some(cleanups, (row) => {
+										if (row.cloudflareHostnameId === null) return false
+										const parsed = parseCleanupCloudflareId(row.cloudflareHostnameId)
+										return parsed._tag === "deleting" && parsed.id === found.value.id
+									})
+									return deletingFound ? null : found.value
+								}),
 						),
 					)
+					if (createdOrFound === null) {
+						return {
+							hostnameId: null,
+							routeId: current.cloudflareRouteId,
+							status: current.status,
+							dnsRecords: current.dnsRecords,
+							error: "Previous Cloudflare custom hostname teardown is still in progress; retrying shortly.",
+						}
+					}
+					state = createdOrFound
 					hostnameId = state.id
 				}
 				if (routeId === null) routeId = yield* cloudflare.createRoute(current.hostname)
@@ -665,6 +698,46 @@ export class StatusPageCustomDomainsService extends Context.Service<
 								yield* dropDomain(db, holder)
 							}
 							if (existing !== null) yield* dropDomain(db, existing)
+							// Adopt this organization's own still-queued Cloudflare teardown inside the claim
+							// transaction so the new domain row is never visible with NULL Cloudflare IDs while
+							// an adoptable cleanup exists for the publisher to race against.
+							const queuedRows = yield* db.run(
+								PG.from(StatusPageCleanups)
+									.select(($) => ({
+										id: $.id,
+										cloudflareHostnameId: $.cloudflareHostnameId,
+										cloudflareRouteId: $.cloudflareRouteId,
+									}))
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.hostname.eq(hostname),
+										$.cloudflareHostnameId.isNotNull(),
+									])
+									.forUpdate(),
+							)
+							const queued = Arr.findFirst(
+								queuedRows,
+								(candidate) => !isCleanupDeleting(candidate.cloudflareHostnameId),
+							)
+							const adoptedHostnameId = Option.isSome(queued)
+								? queued.value.cloudflareHostnameId
+								: null
+							const adoptedRouteId =
+								Option.isSome(queued) && !isCleanupDeleting(queued.value.cloudflareRouteId)
+									? queued.value.cloudflareRouteId
+									: null
+							if (Option.isSome(queued)) {
+								yield* db.run(
+									PG.update(StatusPageCleanups)
+										.set({
+											cloudflareHostnameId: null,
+											...(adoptedRouteId === null
+												? undefined
+												: { cloudflareRouteId: null }),
+										})
+										.where(($) => [$.id.eq(queued.value.id)]),
+								)
+							}
 							const [row] = yield* db.run(
 								PG.insertInto(StatusPageCustomDomains)
 									.values({
@@ -672,8 +745,8 @@ export class StatusPageCustomDomainsService extends Context.Service<
 										orgId,
 										hostname,
 										status: "pending_dns",
-										cloudflareHostnameId: null,
-										cloudflareRouteId: null,
+										cloudflareHostnameId: adoptedHostnameId,
+										cloudflareRouteId: adoptedRouteId,
 										dnsRecords: [routingRecord(hostname, cnameTarget), ownership],
 										lastError: null,
 										lastCheckedAt: null,

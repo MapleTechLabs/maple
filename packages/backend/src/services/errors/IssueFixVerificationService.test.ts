@@ -621,6 +621,43 @@ describe("applyVerdict — race and failure discipline", () => {
 		}),
 	)
 
+	it.effect(
+		"not_fixed refutation still lands when the verification concurrently moved from waiting to running on the same attempt",
+		() =>
+			Effect.gen(function* () {
+				const layer = makeLayer()
+				yield* Effect.gen(function* () {
+					const service = yield* IssueFixVerificationService
+					const issueId = yield* seedIssue({ severity: "low", seenVersions: ["v1"] })
+					yield* service.linkPullRequest(ORG, null, issueId, PR_URL, "agent")
+					yield* service.onPullRequestEvent(
+						mergeEvent({ mergedAtMs: yield* Clock.currentTimeMillis }),
+					)
+
+					// Refutation read the row while `waiting`…
+					const staleWaiting = yield* requireVerification(issueId)
+					assert.isDefined(staleWaiting)
+					// …meanwhile the verification tick moved the same attempt to `running`.
+					const claimed = yield* service.markRunning(
+						staleWaiting,
+						null,
+						yield* Clock.currentTimeMillis,
+					)
+					expect(claimed).toBe(true)
+
+					// Refutation from the `waiting` snapshot still succeeds against `running` on attempt 0.
+					yield* service.applyVerdict(
+						staleWaiting,
+						"not_fixed",
+						"post-merge occurrence arrived during claim",
+						yield* Clock.currentTimeMillis,
+					)
+					expect((yield* readVerification(issueId))?.status).toBe("not_fixed")
+					expect((yield* readIssueState(issueId))?.workflowState).toBe("in_progress")
+				}).pipe(Effect.provide(layer))
+			}),
+	)
+
 	it.effect("keeps the row due when its verdict event cannot commit", () =>
 		Effect.gen(function* () {
 			const base = freshDb().layer

@@ -20,9 +20,10 @@ import {
 	ErrorIssues,
 } from "@maple/db/tables"
 import { CH, parseWarehouseDateTime, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, DateTime, Effect, Schema, Number as Num } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Option, Schema, Number as Num } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { isMissingRequestRollup } from "@maple/backend/services/warehouse/missing-table"
 import { CURRENT_WINDOW_MINUTES, logWindowFromHours, type GoldenHour } from "./detection"
 import { rollingCountBuckets } from "./rolling-counts"
 import {
@@ -37,7 +38,7 @@ import {
 	BASELINE_WINDOW_MS,
 	TICK_CADENCE_MS,
 } from "./incident-model"
-import type { makeDetectorInputs } from "./detector-inputs"
+import { sourced, type makeDetectorInputs } from "./detector-inputs"
 import type { AnomalyDetectionServiceApi } from "../AnomalyDetectionService"
 
 const decodeIssueIdSync = Schema.decodeUnknownSync(ErrorIssueIdSchema)
@@ -409,15 +410,27 @@ export const makeIncidentOperations = (
 			]
 		} else {
 			bucketSeconds = 3600
-			const compiled = CH.compile(CH.anomalyTraceSignalTimeseriesQuery(), {
+			const seriesParams = {
 				...queryWindow,
 				serviceName: row.serviceName,
 				deploymentEnv: row.deploymentEnv,
-			})
-			const rows = yield* warehouse.compiledQuery(tenant, compiled, {
-				profile: "list",
-				context: "anomalyTraceSignalTimeseries",
-			})
+			}
+			// The detector's own series: requests, or entry points on a cluster without the request rollup.
+			const entryHistory = warehouse
+				.compiledQuery(tenant, CH.compile(CH.anomalyEntrySignalTimeseriesQuery(), seriesParams), {
+					profile: "list",
+					context: "anomalyEntrySignalTimeseries",
+				})
+				.pipe(Effect.map(sourced("entry")))
+			const history = yield* warehouse
+				.compiledQuery(tenant, CH.compile(CH.anomalyTraceSignalTimeseriesQuery(), seriesParams), {
+					profile: "list",
+					context: "anomalyTraceSignalTimeseries",
+				})
+				.pipe(
+					Effect.map(sourced("requests")),
+					Effect.catchIf(isMissingRequestRollup, () => entryHistory),
+				)
 			const signalType = row.signalType
 			unit =
 				signalType === "error_rate"
@@ -425,14 +438,21 @@ export const makeIncidentOperations = (
 					: signalType === "latency_p95"
 						? "milliseconds"
 						: "per_minute"
+			const window = reachesNow
+				? yield* Effect.asSome(fetchGoldenWindow(tenant, nowMs, currentHourStartMs, history.source))
+				: Option.none()
+			// The live point fell back to entry points: plot the history on that definition too.
+			const rows = Option.exists(window, (w) => w.source !== history.source)
+				? (yield* entryHistory).rows
+				: history.rows
 			// No minutely row means no traffic in the window: zero, as the detector sees it.
-			const live: GoldenHour | undefined = reachesNow
-				? ((yield* fetchGoldenWindow(tenant, nowMs, currentHourStartMs)).get(seriesKey(row)) ?? {
-						requestCount: 0,
-						errorCount: 0,
-						p95Ms: 0,
-					})
-				: undefined
+			const live = Option.getOrUndefined(
+				Option.map(
+					window,
+					(w): GoldenHour =>
+						w.rows.get(seriesKey(row)) ?? { requestCount: 0, errorCount: 0, p95Ms: 0 },
+				),
+			)
 			const points: ReadonlyArray<readonly [number, GoldenHour]> = [
 				...Arr.map(sealedHours(rows), (r): readonly [number, GoldenHour] => [
 					DateTime.toEpochMillis(r.hour),

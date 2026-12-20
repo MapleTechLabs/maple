@@ -67,7 +67,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/what-is-apm`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -303,7 +303,7 @@ const articleJsonLd = {
                     <p class="guide-eyebrow">06 · Evaluation</p>
                     <h2>What to look for in an APM solution</h2>
                     <p>
-                        Vendor pages differ in emphasis, but the core capabilities are the same: Datadog highlights service inventory, tracing, errors, databases, and user experience; SigNoz centers service latency, rate, errors, dependencies, and drill-down from metrics to traces; Dash0 emphasizes OpenTelemetry-native service context and correlated telemetry. Test a tool by running those workflows on your own data. Counting features tells you less.
+                        Vendor pages differ in emphasis, but the core capabilities are the same: Datadog highlights service inventory, tracing, errors, databases, and user experience; SigNoz centers service latency, rate, errors, dependencies, and drill-down from metrics to traces; Dash0 emphasizes OpenTelemetry-native service context and correlated telemetry. Pick a <a href="/use-cases">production incident to investigate</a> and test each tool on the same request. Check whether you can find the slow span and see which release introduced it.
                     </p>
 
                     <div class="guide-checklist">
@@ -348,7 +348,7 @@ const articleJsonLd = {
                         <p class="guide-kicker">APM with Maple</p>
                         <h3>From service health to traces and logs on one OpenTelemetry pipeline</h3>
                         <p>
-                            Maple receives standard OpenTelemetry traces, logs, and metrics, then connects them across the <a href="/features/service-catalog">service catalog and map</a>, <a href="/features/distributed-tracing">distributed traces</a>, <a href="/features/error-tracking">grouped errors</a>, correlated logs, dashboards, and alerts. You instrument once, the telemetry stays portable, and an investigation uses one data model throughout.
+                            <a href="/features">Maple’s APM features</a> connect standard OpenTelemetry traces, logs, and metrics across the <a href="/features/service-catalog">service catalog and map</a>, <a href="/features/distributed-tracing">distributed traces</a>, <a href="/features/error-tracking">grouped errors</a>, correlated logs, dashboards, and alerts. You instrument once, the telemetry stays portable, and an investigation uses one data model throughout.
                         </p>
                         <div class="mt-6 flex flex-wrap gap-3">
                             <a href="/docs/instrumentation" class="guide-button guide-button--primary">Instrument an application</a>

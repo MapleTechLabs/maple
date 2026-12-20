@@ -41,6 +41,13 @@ export const GET: APIRoute = ({ site }) => {
 				"\n",
 			),
 
+			`## ${m.incident_title()}`,
+			m.incident_lede(),
+			m.incident_step_1_body(),
+			m.incident_step_2_body(),
+			m.incident_step_3_body(),
+			`[Inspect the checkout trace](${url("/#how-it-works")}) · [Plan a migration](${url("/migrate")})`,
+
 			`## ${m.how_heading()}`,
 			Arr.join(
 				[

@@ -76,7 +76,7 @@ const pricingSource = (slug: string): Source[] => {
 const checkedNow = (label: string, url: string): Source => ({ label, url, checked: PRICES_CHECKED })
 
 /** Maple's own prices and retention, held to the same citation rule as everyone else's. */
-const MAPLE_SOURCE = checkedNow("Maple pricing and retention", "https://maple.dev/pricing")
+const MAPLE_SOURCE = checkedNow("Maple pricing and retention", "https://maple.dev/pricing/")
 
 const dash0: AlternativesPage = {
 	slug: "dash0",
@@ -391,7 +391,7 @@ const datadog: AlternativesPage = {
 		{
 			team: "Small or mid-size team moving to OpenTelemetry",
 			pick: "Maple",
-			why: "One per-GB plan with no host or seat fee, covering traces, logs, metrics, uptime checks, on-call and session replay; browser sessions are the one extra meter.",
+			why: "You pay for telemetry volume and retention, with no host or seat fee. Browser sessions and product events have separate allowances.",
 		},
 		{
 			team: "Must self-host, and needs alerting and dashboards there",
@@ -433,9 +433,9 @@ const datadog: AlternativesPage = {
 			openSource: "Source-available (FSL-1.1, Apache 2.0 after two years)",
 			keyFact: "Yes, as one container for one team; no alerting, dashboards or PromQL yet",
 			summary:
-				"Maple ingests OpenTelemetry directly, so the OpenTelemetry Collector and SDKs take the place of the Datadog Agent and tracing libraries. It bills on data volume only: a hundred containers on one host cost the same as one process on a hundred hosts, at equal volume. Traces, logs, metrics, errors grouped into issues, uptime checks, on-call schedules, SLOs and session replay share one plan. Browser sessions are the only other meter, with 5,000 a month included and $0.002 each after that.",
+				"Maple ingests OpenTelemetry directly, so the OpenTelemetry Collector and SDKs take the place of the Datadog Agent and tracing libraries. Telemetry pricing depends on volume and retention. At the same usage, a hundred containers on one host cost the same as one process on a hundred hosts, at equal volume. Traces, logs, metrics, errors grouped into issues, uptime checks, on-call schedules, SLOs and session replay share one plan. Browser sessions are metered separately, with 5,000 a month included and $0.002 each after that.",
 			pros: [
-				"No per-host or per-seat fee; browser sessions are the one extra meter",
+				"No per-host or per-seat fee",
 				"Source on GitHub; self-hosts as one container",
 				"Session replay linked to the backend trace behind each click",
 				"A hosted MCP server, and investigations that write up what broke when an alert fires",
@@ -1394,15 +1394,15 @@ const OPENOBSERVE_SELF_HOST_SOURCES = [
 	),
 ]
 
-const MAPLE_SELF_HOST_SOURCE = checkedNow("Maple self-hosting docs", "https://maple.dev/docs/self-hosting")
+const MAPLE_SELF_HOST_SOURCE = checkedNow("Maple self-hosting docs", "https://maple.dev/docs/self-hosting/")
 
 /** Maple's own feature pages, for the features these two roundups weigh against the vendor. */
 const MAPLE_FEATURE_SOURCES = [
-	checkedNow("Maple alerts, on-call schedules and escalation", "https://maple.dev/features/alerts"),
-	checkedNow("Maple uptime monitoring", "https://maple.dev/features/uptime-monitoring"),
-	checkedNow("Maple browser sessions (replay)", "https://maple.dev/features/browser-sessions"),
-	checkedNow("Maple metrics, dashboards and PromQL", "https://maple.dev/features/metrics-dashboards"),
-	checkedNow("Maple MCP server", "https://maple.dev/features/ai-mcp-integration"),
+	checkedNow("Maple alerts, on-call schedules and escalation", "https://maple.dev/features/alerts/"),
+	checkedNow("Maple uptime monitoring", "https://maple.dev/features/uptime-monitoring/"),
+	checkedNow("Maple browser sessions (replay)", "https://maple.dev/features/browser-sessions/"),
+	checkedNow("Maple metrics, dashboards and PromQL", "https://maple.dev/features/metrics-dashboards/"),
+	checkedNow("Maple MCP server", "https://maple.dev/features/ai-mcp-integration/"),
 ]
 
 const UPTRACE_ALERTING_SOURCE = checkedNow(
@@ -1466,7 +1466,7 @@ const uptrace: AlternativesPage = {
 		},
 	],
 	stayIf: [
-		"Price per GB is what you optimize. Uptrace Cloud gives 50 GB of spans and logs free every month, then starts at $0.075 per GB and falls with volume; Maple charges $0.30 per GB after its included 100 GB per signal.",
+		"Price per GB is what you optimize. Uptrace Cloud gives 50 GB of spans and logs free every month, then starts at $0.075 per GB and falls with volume; Maple charges $0.15 per excess GB ingested and $0.15 per excess GB-month stored.",
 		"You self-host and the Community edition covers you: AGPL-3.0, no usage cap, dashboards and basic alerting. Maple's self-hosted version has no alerting, dashboards or PromQL yet.",
 		"You want a hard budget cap on the hosted bill. Uptrace Cloud lets you set one, and says it never bills above it.",
 		"You need long, cheap retention on a hosted plan: Uptrace Cloud keeps data four weeks by default and offers cold storage for up to 100 weeks at $0.01 per GB-month for spans and logs. (The self-hosted Community edition keeps 14 days.)",
@@ -1479,7 +1479,8 @@ const uptrace: AlternativesPage = {
 			url: "https://maple.dev",
 			ours: true,
 			pickIf: "You want uptime checks, on-call and session replay in the same app as your traces, and a hosted service is fine.",
-			pricing: "$39/mo with 100 GB each of logs, traces and metrics, then $0.30 per GB",
+			pricing:
+				"$39/mo with 100 GB each of logs, traces and metrics, then $0.15 per GB ingested and $0.15 per GB-month stored past the included storage",
 			openSource: "Source-available (FSL-1.1, Apache 2.0 after two years), not open source",
 			keyFact: "One container for one team; no alerting, dashboards or PromQL yet",
 			summary:
@@ -1625,7 +1626,7 @@ const uptrace: AlternativesPage = {
 		},
 		{
 			question: "Is anything cheaper than Uptrace?",
-			answer: "Not among the hosted plans here. At list prices, 1 TB a month of logs and traces split evenly costs about $71 on Uptrace Cloud (950 GB past the free 50 GB at its starting $0.075; volume discounts may lower it), about $279 on Maple ($39 including 100 GB of each, then 800 GB at $0.30), about $300 on SigNoz Cloud and about $500 on OpenObserve Cloud before its query charge. Grafana Cloud ($0.45 per GB) and Better Stack ($0.10 per GB ingested plus $0.05 per GB-month stored) also price above Uptrace's starting rate. The free self-hosted options (Uptrace Community, SigNoz, OpenObserve, ClickStack, Grafana) cost only the infrastructure you run them on.",
+			answer: "Not among the hosted plans here. At list prices, 1 TB a month of logs and traces split evenly costs about $71 on Uptrace Cloud (950 GB past the free 50 GB at its starting $0.075; volume discounts may lower it), about $277 on Maple ($39 base, $120 ingest and about $118 storage at 30 days), about $300 on SigNoz Cloud and about $500 on OpenObserve Cloud before its query charge. Grafana Cloud ($0.45 per GB) and Better Stack ($0.10 per GB ingested plus $0.05 per GB-month stored) also price above Uptrace's starting rate. The free self-hosted options (Uptrace Community, SigNoz, OpenObserve, ClickStack, Grafana) cost only the infrastructure you run them on.",
 		},
 		{
 			question: "How hard is it to move off Uptrace?",
@@ -1677,7 +1678,7 @@ const openobserve: AlternativesPage = {
 		{
 			team: "On OpenObserve Cloud and want a bill without a query meter",
 			pick: "SigNoz Cloud or Maple",
-			why: "Both bill $0.30 per GB ingested with no charge for queries. SigNoz Cloud starts at $49 a month; Maple at $39 with 100 GB per signal included, and adds uptime checks, on-call and SLOs.",
+			why: "Neither charges per query. Maple bills separately for ingest and storage. SigNoz Cloud starts at $49 a month; Maple at $39 with 100 GB per signal included, and adds uptime checks, on-call and SLOs.",
 		},
 		{
 			team: "Want the lowest hosted per-GB rate, or AGPL-3.0 to self-host",
@@ -1708,13 +1709,14 @@ const openobserve: AlternativesPage = {
 			url: "https://maple.dev",
 			ours: true,
 			pickIf: "You are on OpenObserve Cloud and want a bill with no query meter, plus uptime and on-call in the same app.",
-			pricing: "$39/mo with 100 GB each of logs, traces and metrics, then $0.30 per GB",
+			pricing:
+				"$39/mo with 100 GB each of logs, traces and metrics, then $0.15 per GB ingested and $0.15 per GB-month stored past the included storage",
 			openSource: "Source-available (FSL-1.1, Apache 2.0 after two years), not open source",
 			keyFact: "Yes, on Maple Cloud only",
 			summary:
 				"Maple is an OpenTelemetry backend for traces, logs and metrics with a per-GB price and no charge for running queries, so a busy dashboard does not move the bill. PromQL runs on Maple Cloud, Grafana dashboards import, and around the telemetry it keeps uptime checks, on-call schedules with escalation, SLOs, errors grouped into issues and browser session replay. It is the weaker choice if you self-host: Maple's self-hosted version is one container for one team, with no alerting, dashboards or PromQL yet.",
 			pros: [
-				"No per-query charge; $0.30 per GB after the included 100 GB per signal",
+				"No per-query charge. Set a spending cap per signal.",
 				"Uptime checks, cron heartbeats and on-call schedules with escalation (email, Slack, Discord)",
 				"SLOs with burn-rate alerts, error issues, and session replay linked to traces",
 				"PromQL and a Grafana dashboard import on Maple Cloud",
@@ -1852,7 +1854,7 @@ const openobserve: AlternativesPage = {
 		},
 		{
 			question: "What would 500 GB a month cost on each?",
-			answer: "At list prices, for 500 GB of logs and traces split evenly and before metrics: OpenObserve Cloud is $250 ($0.50 per GB on an annual commitment) plus $0.01 per GB queried, so dashboards scanning 10 TB in the month add $100. SigNoz Cloud is about $150 ($0.30 per GB, with the $49 minimum counted toward it). Maple is $129 ($39 including 100 GB of logs and 100 GB of traces, then 300 GB at $0.30). Uptrace Cloud is about $34 (450 GB past the free 50 GB at its starting $0.075). Self-hosted, the cost is your own infrastructure and time. Check each pricing page for the tier you land in.",
+			answer: "At list prices, for 500 GB of logs and traces split evenly and before metrics: OpenObserve Cloud is $250 ($0.50 per GB on an annual commitment) plus $0.01 per GB queried, so dashboards scanning 10 TB in the month add $100. SigNoz Cloud is about $150 ($0.30 per GB, with the $49 minimum counted toward it). Maple is about $128 ($39 base, $45 ingest and about $44 storage at 30 days). Uptrace Cloud is about $34 (450 GB past the free 50 GB at its starting $0.075). Self-hosted, the cost is your own infrastructure and time. Check each pricing page for the tier you land in.",
 		},
 		{
 			question: "How hard is it to move off OpenObserve?",

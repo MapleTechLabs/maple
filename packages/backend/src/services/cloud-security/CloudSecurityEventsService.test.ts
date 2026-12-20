@@ -506,6 +506,8 @@ describe("CloudSecurityEventsService", () => {
 					const off = yield* refusal(connection.id, before, guardDutyEvent())
 					assert.strictEqual(off, "bad_key")
 					yield* connections.update(orgId, connection.id, { modules: ["security"] })
+					// Disabling security cleared stale region states; the poller re-discovers the region.
+					yield* verify(world, connection.id)
 					const after = yield* setupKey(connection.id)
 					assert.notStrictEqual(after, before)
 					const stale = yield* refusal(connection.id, before, guardDutyEvent())
@@ -514,6 +516,38 @@ describe("CloudSecurityEventsService", () => {
 						(yield* deliver(connection.id, after, guardDutyEvent())).outcome,
 						"stored",
 					)
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// returns security_disabled without recording a push when security is disabled mid-delivery
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const events = yield* CloudSecurityEventsService
+					const store = yield* CloudSecurityStore
+					const connection = yield* connect(world)
+					const key = yield* setupKey(connection.id)
+					const sender = yield* events.authenticate(connection.id, key)
+					// Simulate security being turned off after authenticate/knowsRegion before upsertFindings commits.
+					yield* Effect.promise(() =>
+						executeSql(world.testDb, "UPDATE aws_connections SET modules = '[]' WHERE id = $1", [
+							connection.id,
+						]),
+					)
+					const receipt = yield* events.accept(sender, guardDutyEvent())
+					assert.deepStrictEqual(receipt, {
+						outcome: "ignored",
+						reason: "security_disabled",
+						orgId,
+						findings: 0,
+						skipped: 0,
+					})
+					assert.deepStrictEqual(yield* activeIds, [])
+					const states = yield* store.serviceStates(orgId, connection.id)
+					const pushedAt = Arr.findFirst(states, (state) => state.source === "guardduty").pipe(
+						Option.map((state) => state.pushedAt),
+						Option.getOrNull,
+					)
+					assert.isNull(pushedAt)
 				}).pipe(Effect.provide(world.layer))
 			}
 			{

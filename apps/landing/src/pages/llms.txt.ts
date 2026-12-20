@@ -30,7 +30,7 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 	const url = (path: string) => absolute(site, path)
 	const both = (label: string, path: string) => [
 		`- [${label} (Markdown)](${url(`${path}.md`)})`,
-		`- [${label} (HTML)](${url(path)})`,
+		`- [${label} (HTML)](${url(`${path}/`)})`,
 	]
 
 	const body = Arr.join(
@@ -67,6 +67,9 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			enterpriseOfferMarkdown(site),
 			"",
 			...both("Pricing", "/pricing"),
+			...both("Superwall customer story", "/customers/superwall"),
+			...both("Next.js instrumentation", "/integrations/nextjs"),
+			`- [Single-service migration checklist and deployment comparison](${url("/migrate/")})`,
 			"",
 
 			"## Data regions",
@@ -110,6 +113,8 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 
 			"## Use cases",
 			"",
+			...both("Production debugging by symptom", "/use-cases"),
+			"",
 			`Worked debugging stories, step by step. ${CONVENTION("use-case")}`,
 			"",
 			...Arr.map(
@@ -135,6 +140,8 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 
 			"## Alternatives roundups",
 			"",
+			...both("Find alternatives across vendors", "/alternatives"),
+			"",
 			`Hand-written "<vendor> alternatives" pages: why teams leave that vendor, the tools that answer those reasons with their prices and licenses, when to stay, and dated sources. Maple is listed first and labelled as ours. ${CONVENTION("alternatives")}`,
 			"",
 			...Arr.map(
@@ -148,11 +155,11 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			"",
 			"Evergreen explanations of application performance monitoring, observability, OpenTelemetry, and the tools used to operate production software.",
 			"",
-			`- [Guides index](${url("/guides")})`,
+			`- [Guides index](${url("/guides/")})`,
 			// The roundups are listed above with their markdown twins.
 			...Arr.map(
 				Arr.filter(allGuides, (guide) => !guide.href.startsWith("/alternatives/")),
-				(guide) => `- [${guide.title}](${url(guide.href)})`,
+				(guide) => `- [${guide.title}](${url(`${guide.href}/`)})`,
 			),
 			"",
 
@@ -160,10 +167,10 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			"",
 			"One-paragraph definitions of observability and OpenTelemetry terms, each with an example.",
 			"",
-			`- [Glossary index](${url("/glossary")})`,
+			`- [Glossary index](${url("/glossary/")})`,
 			...Arr.map(
 				glossaryTerms,
-				(term) => `- [${term.term}](${url(`/glossary/${term.slug}`)}): ${term.definition}`,
+				(term) => `- [${term.term}](${url(`/glossary/${term.slug}/`)}): ${term.definition}`,
 			),
 			"",
 
@@ -191,7 +198,7 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			"The official `maple` binary is a standalone observability stack for local development: one process on localhost that receives OpenTelemetry and serves a full dashboard and query CLI. No account, no Docker, and no hosted service required. It replaces the collector + Jaeger + Prometheus + Loki + Grafana compose stack. The same CLI can optionally talk to a hosted workspace.",
 			"",
 			`- [Maple Local (Markdown)](${url("/local.md")})`,
-			`- [Maple Local (HTML)](${url("/local")})`,
+			`- [Maple Local (HTML)](${url("/local/")})`,
 			`- Homebrew: \`brew install Makisuo/tap/maple\``,
 			`- Install script: \`curl -fsSL ${url("/cli/install")} | sh\` ([source](${url("/cli/install")}))`,
 			`- [Releases on GitHub](${GITHUB_URL}/releases)`,
@@ -233,8 +240,8 @@ export const GET = ({ site }: Pick<APIContext, "site">) => {
 			"",
 			...both("About Maple", SITE_PATHS.about),
 			...both("Contact", SITE_PATHS.contact),
-			`- [Privacy policy](${url("/privacy")})`,
-			`- [Terms of service](${url("/terms")})`,
+			`- [Privacy policy](${url("/privacy/")})`,
+			`- [Terms of service](${url("/terms/")})`,
 			"",
 
 			"## Community",

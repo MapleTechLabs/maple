@@ -32,7 +32,7 @@ export function register() {
 
 const envOtlp = String.raw`OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.example.com"
 OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_KEY"`;
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_KEY"`;
 
 const vercelFull = String.raw`import { registerOTel } from "@vercel/otel";
 
@@ -64,7 +64,7 @@ if (process.env.NEXT_MANUAL_SIG_HANDLE) {
 
 const mapleEnv = String.raw`OTEL_SERVICE_NAME="storefront"
 OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
 
 const installManual = String.raw`npm install @opentelemetry/api @opentelemetry/sdk-node \

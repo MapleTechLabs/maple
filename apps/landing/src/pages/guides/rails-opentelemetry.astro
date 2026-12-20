@@ -176,7 +176,7 @@ export OTEL_RUBY_INSTRUMENTATION_ACTIONVIEW_ENABLED=false`;
 
 const mapleEnv = String.raw`export OTEL_SERVICE_NAME="shop"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`;
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"`;
 
 const spanRows = [
     { depth: 0, name: "GET /orders/:id", kind: "server", by: "Rack + Action Pack", color: "var(--chart-1)" },
