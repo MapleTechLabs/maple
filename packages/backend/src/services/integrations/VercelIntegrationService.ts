@@ -37,7 +37,6 @@ import {
 } from "@maple/db/tables"
 import {
 	Number as Num,
-	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -55,7 +54,7 @@ import { sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/Secret
 import { vercelTokenSlot } from "@maple/backend/platform/secret-slots"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { Env } from "@maple/backend/platform/Env"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import {
@@ -762,7 +761,7 @@ export class VercelIntegrationService extends Context.Service<
 					return yield* toDrainError(connection.teamName, ingestUrl)(failure)
 				}
 			}).pipe(
-				Effect.tapError(() =>
+				Effect.onError(() =>
 					Effect.gen(function* () {
 						if (!isFirstConnect) return
 						// Clean up any drains reconcileDrains may have created before dropping the row.
@@ -772,7 +771,12 @@ export class VercelIntegrationService extends Context.Service<
 							drainsRemoved = yield* removeDrains(connection, token)
 						}
 						if (!drainsMayExist || drainsRemoved) {
-							yield* rollbackFirstConnect(connection).pipe(Effect.ignore({ log: "Warn" }))
+							yield* rollbackFirstConnect(connection).pipe(
+								Effect.ignore({
+									log: "Warn",
+									message: "Failed to roll back Vercel first-connect row",
+								}),
+							)
 						}
 					}),
 				),
@@ -1065,21 +1069,19 @@ export class VercelIntegrationService extends Context.Service<
 				connections,
 				(row) =>
 					pollOrg(row.orgId).pipe(
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning("vercel org poll failed", {
-										orgId: row.orgId,
-										error: summarizeCause(cause),
-									}).pipe(
-										Effect.as<VercelPollOrgSummary>({
-											orgId: row.orgId,
-											skipped: "org poll failed",
-											deploymentsUpserted: 0,
-											drainsRepaired: 0,
-											failures: 1,
-										}),
-									),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning("vercel org poll failed", {
+								orgId: row.orgId,
+								error: summarizeCause(cause),
+							}).pipe(
+								Effect.as<VercelPollOrgSummary>({
+									orgId: row.orgId,
+									skipped: "org poll failed",
+									deploymentsUpserted: 0,
+									drainsRepaired: 0,
+									failures: 1,
+								}),
+							),
 						),
 					),
 				{ concurrency: ORG_CONCURRENCY },
@@ -1099,13 +1101,11 @@ export class VercelIntegrationService extends Context.Service<
 		const pollNow = (orgId: OrgId) =>
 			pollOrg(orgId).pipe(
 				Effect.timeoutOption(SYNC_NOW_TIMEOUT),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("vercel on-demand poll failed", {
-								orgId,
-								error: summarizeCause(cause),
-							}),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("vercel on-demand poll failed", {
+						orgId,
+						error: summarizeCause(cause),
+					}),
 				),
 				Effect.asVoid,
 			)

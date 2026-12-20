@@ -175,8 +175,8 @@ const TELEGRAM_OPEN_TAG_RE = /^<([a-z][a-z0-9-]*)(?:\s[^>]*)?>/i
 const TELEGRAM_CLOSE_TAG_RE = /^<\/([a-z][a-z0-9-]*)>/i
 const TELEGRAM_ENTITY_RE = /^&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/
 
-const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff
-const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff
+const isHighSurrogate = Num.between({ minimum: 0xd800, maximum: 0xdbff })
+const isLowSurrogate = Num.between({ minimum: 0xdc00, maximum: 0xdfff })
 
 /** Plain-text truncation that never splits a UTF-16 surrogate pair. */
 const truncatePlainForTelegram = (value: string, maxLength: number): string => {

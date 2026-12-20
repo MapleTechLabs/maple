@@ -13,6 +13,7 @@ import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/ba
 import {
 	CloudflareCustomHostnames,
 	CustomHostnamesApiError,
+	CustomHostnamesNotConfiguredError,
 	type CloudflareCustomHostnamesApi,
 } from "./CloudflareCustomHostnames"
 import { CLEANUP_DELETE_LEASE_MS, encodeCleanupDeleteLease } from "./cleanup-delete-lease"
@@ -650,6 +651,95 @@ it.effect("StatusPagePublisher custom domains", () =>
 									}),
 								)
 							: cfApi.deleteHostname(id),
+				}),
+			)
+		}
+
+		// NotConfigured deletes drop the edge host route while preserving durable Cloudflare IDs for a configured stage
+		{
+			const pageId = newPageId()
+			const configured = { enabled: false }
+			yield* withPublisher(
+				({ testDb, store, cloudflare, publisher }) =>
+					Effect.gen(function* () {
+						yield* seedPage(testDb, { id: pageId, slug: "acme" })
+						const hostname = yield* cloudflare.api.createHostname("status.acme.com")
+						const routeId = yield* cloudflare.api.createRoute("status.acme.com")
+						yield* seedCustomDomain(testDb, {
+							pageId,
+							hostname: "status.acme.com",
+							status: "active",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+						yield* publisher.sweep(NOW)
+						assert.isTrue((yield* store.contents).kv.has(StatusPageKeys.host("status.acme.com")))
+						yield* Effect.promise(() =>
+							executeSql(testDb, `DELETE FROM status_page_custom_domains WHERE page_id = $1`, [
+								pageId,
+							]),
+						)
+						yield* seedCleanup(testDb, {
+							pageId,
+							slug: null,
+							deleteSnapshot: false,
+							at: NOW,
+							hostname: "status.acme.com",
+							cloudflareHostnameId: hostname.id,
+							cloudflareRouteId: routeId,
+						})
+
+						const unconfiguredSweep = yield* publisher.sweep(NOW + 60_000)
+						assert.strictEqual(unconfiguredSweep.cleaned, 0)
+						assert.strictEqual(unconfiguredSweep.cleanupsFailed, 0)
+						// Edge host route is removed even without Cloudflare credentials here.
+						assert.isFalse((yield* store.contents).kv.has(StatusPageKeys.host("status.acme.com")))
+						// Cloudflare handles remain durably leased in status_page_cleanups so a configured stage can delete them.
+						const remaining = yield* Effect.promise(() =>
+							testDb.pglite.query<{
+								cloudflare_hostname_id: string | null
+								cloudflare_route_id: string | null
+							}>(
+								`SELECT cloudflare_hostname_id, cloudflare_route_id
+								 FROM status_page_cleanups WHERE hostname = $1`,
+								["status.acme.com"],
+							),
+						)
+						assert.deepStrictEqual(remaining.rows, [
+							{
+								cloudflare_hostname_id: encodeCleanupDeleteLease(hostname.id, 0),
+								cloudflare_route_id: encodeCleanupDeleteLease(routeId, 0),
+							},
+						])
+
+						// Once a configured stage runs, it deletes both Cloudflare resources and drains the row.
+						configured.enabled = true
+						const configuredSweep = yield* publisher.sweep(NOW + 60_001)
+						assert.strictEqual(configuredSweep.cleaned, 1)
+						assert.strictEqual(configuredSweep.cleanupsFailed, 0)
+						assert.isFalse((yield* cloudflare.hostnames).has(hostname.id))
+						assert.isFalse((yield* cloudflare.routes).has(routeId))
+						assert.deepStrictEqual(yield* cleanupRows(testDb), [])
+					}),
+				(api) => api,
+				(cfApi) => ({
+					...cfApi,
+					deleteRoute: (id) =>
+						configured.enabled
+							? cfApi.deleteRoute(id)
+							: Effect.fail(
+									new CustomHostnamesNotConfiguredError({
+										message: "not configured",
+									}),
+								),
+					deleteHostname: (id) =>
+						configured.enabled
+							? cfApi.deleteHostname(id)
+							: Effect.fail(
+									new CustomHostnamesNotConfiguredError({
+										message: "not configured",
+									}),
+								),
 				}),
 			)
 		}

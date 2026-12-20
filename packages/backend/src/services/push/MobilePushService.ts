@@ -744,7 +744,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 												}),
 											),
 								),
-								Effect.ignore,
+								Effect.ignore({ log: "Warn", message: "Live Activity: start push failed" }),
 							),
 					{ concurrency: SEND_CONCURRENCY, discard: true },
 				)

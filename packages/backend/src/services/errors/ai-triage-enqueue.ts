@@ -17,17 +17,7 @@ import { InvestigationId, IsoDateTimeString } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AiTriageSettings, ErrorIssues, Investigations } from "@maple/db/tables"
-import {
-	DateTime,
-	Number as Num,
-	Cause,
-	Clock,
-	Effect,
-	Option,
-	Schema,
-	Array as Arr,
-	String as Str,
-} from "effect"
+import { DateTime, Number as Num, Clock, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 import { Database } from "@maple/backend/platform/DatabaseLive"
 
@@ -45,7 +35,7 @@ import {
 	storedProgressJson,
 	sweepAbandonedInvestigations,
 } from "@maple/backend/services/errors/investigation-stale"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 
 const decodeInvestigationId = Schema.decodeUnknownSync(InvestigationId)
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -588,17 +578,15 @@ export const maybeEnqueueTriage: (
 		return { enqueued: true, investigationId }
 	},
 	(effect, input) =>
-		Effect.catchCause(effect, (cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logError("Investigation enqueue failed").pipe(
-						Effect.annotateLogs({
-							orgId: input.orgId,
-							incidentKind: input.incidentKind,
-							incidentId: input.incidentId,
-							error: summarizeCause(cause),
-						}),
-						Effect.as({ enqueued: false, reason: "error" as const }),
-					),
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+			Effect.logError("Investigation enqueue failed").pipe(
+				Effect.annotateLogs({
+					orgId: input.orgId,
+					incidentKind: input.incidentKind,
+					incidentId: input.incidentId,
+					error: summarizeCause(cause),
+				}),
+				Effect.as({ enqueued: false, reason: "error" as const }),
+			),
 		),
 )

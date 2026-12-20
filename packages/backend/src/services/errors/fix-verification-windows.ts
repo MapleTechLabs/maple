@@ -19,9 +19,9 @@ import {
 	type ErrorIssueRow,
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
-import { DateTime, Duration, Number as Num, Array as Arr, Cause, Effect, Option, Schema } from "effect"
+import { DateTime, Duration, Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { makeErrorDatabaseExecute } from "./error-persistence"
 import type { IssueFixVerificationServiceApi } from "./IssueFixVerificationService"
 import type { ErrorActorsServiceApi } from "./ErrorActorsService"
@@ -315,18 +315,16 @@ export const makeFixVerificationWindows = (
 
 			const opened = yield* Effect.forEach(links, (link) =>
 				openForLink(link).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logError("[IssueFixVerification] could not open a verification").pipe(
-									Effect.annotateLogs({
-										orgId,
-										issueId: link.issueId,
-										pullRequestId: link.id,
-										error: summarizeCause(cause),
-									}),
-									Effect.as(false),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logError("[IssueFixVerification] could not open a verification").pipe(
+							Effect.annotateLogs({
+								orgId,
+								issueId: link.issueId,
+								pullRequestId: link.id,
+								error: summarizeCause(cause),
+							}),
+							Effect.as(false),
+						),
 					),
 				),
 			)

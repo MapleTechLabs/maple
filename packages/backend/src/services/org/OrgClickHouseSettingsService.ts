@@ -407,7 +407,12 @@ export const isRetryableUpstream = (
 	if (status === null) return true // network-level failure (reset/refused) — cheap to retry
 	// Gateway/proxy codes that are typically transient. 500/501 are excluded:
 	// ClickHouse returns 500 for genuine SQL/DDL errors; 408 is our own timeout.
-	return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 529)
+	return (
+		status === 502 ||
+		status === 503 ||
+		status === 504 ||
+		Num.between({ minimum: 520, maximum: 529 })(status)
+	)
 }
 
 /**
@@ -437,7 +442,7 @@ const describeUpstream5xx = (status: number, message: string): string => {
 	// A 52x with the literal `error code: 5xx` body is Cloudflare's synthetic
 	// timeout/origin-error page: Maple's Worker fetch to ClickHouse exceeded
 	// Cloudflare's ~100s edge timeout because the endpoint didn't respond.
-	if (status >= 520 && status <= 529) {
+	if (Num.between({ minimum: 520, maximum: 529 })(status)) {
 		return (
 			`ClickHouse did not respond in time (Cloudflare ${status}). The cluster is unreachable ` +
 			`or too slow from Maple's network — check the endpoint's firewall / IP allowlist ` +

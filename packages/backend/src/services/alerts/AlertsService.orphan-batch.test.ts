@@ -1,5 +1,15 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Layer, Option, Ref, String as Str, Tracer } from "effect"
+import {
+	Array as Arr,
+	Duration,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Ref,
+	String as Str,
+	Tracer,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, WebhookAlertDestinationConfig } from "@maple/domain/http"
 import type { DatabaseError, RowSchema, StatementInput } from "@maple-dev/effect-orm/database"
@@ -72,7 +82,7 @@ const runOrphanTicks = (
 				? effect
 				: Effect.gen(function* () {
 						const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
-						if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, (n) => n + 1)
+						if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, Num.increment)
 						const fire = yield* Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n])
 						if (fire) yield* onChart(testDb)
 						return yield* effect
@@ -96,7 +106,7 @@ const runOrphanTicks = (
 	const countStatements = (db: MapleDb): MapleDb => {
 		const run: MapleDb["run"] = (query, params) =>
 			Effect.andThen(
-				Ref.update(orphanStatements, (n) => n + 1),
+				Ref.update(orphanStatements, Num.increment),
 				params === undefined ? db.run(query) : db.run(query, params),
 			)
 		function query(
@@ -113,7 +123,7 @@ const runOrphanTicks = (
 			ReadonlyArray<Record<string, unknown>> | ReadonlyArray<A>,
 			DatabaseError | CompiledQueryDecodeError
 		> {
-			const count = Ref.update(orphanStatements, (n) => n + 1)
+			const count = Ref.update(orphanStatements, Num.increment)
 			return schema === undefined
 				? Effect.andThen(count, db.query(statement))
 				: Effect.andThen(count, db.query(statement, schema))

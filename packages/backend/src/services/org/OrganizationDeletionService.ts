@@ -172,7 +172,12 @@ export class OrganizationDeletionService extends Context.Service<
 						)
 					}),
 				),
-			).pipe(Effect.ignore)
+			).pipe(
+				Effect.ignore({
+					log: "Warn",
+					message: "Failed to release organization deletion reservation",
+				}),
+			)
 			// A failure or interruption anywhere in the reserved deletion (SSO removal, vendor
 			// teardown, billing unlink, usage tracking, row purge, Clerk delete, or region cleanup)
 			// releases our timestamp-scoped reservation so an immediate retry is not blocked for the
@@ -216,10 +221,7 @@ export class OrganizationDeletionService extends Context.Service<
 					deleted: true,
 					...(incompleteTeardowns.length === 0 ? undefined : { incompleteTeardowns }),
 				})
-			}).pipe(
-				Effect.tapError(() => releaseReservation),
-				Effect.onInterrupt(() => releaseReservation),
-			)
+			}).pipe(Effect.onError(() => releaseReservation))
 		})
 
 		return { delete: deleteOrganization } satisfies OrganizationDeletionServiceApi

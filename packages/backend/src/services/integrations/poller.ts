@@ -142,7 +142,10 @@ export const withLease = <Row, Set, E, A, E2, R>(
 							Effect.flatMap((holdUntil) =>
 								(spec.releaseWrite ?? spec.write)(row, spec.release(holdUntil, now)),
 							),
-							Effect.ignore({ log: "Warn" }),
+							Effect.ignore({
+								log: "Warn",
+								message: "Failed to release integration poller lease",
+							}),
 						),
 					),
 				)

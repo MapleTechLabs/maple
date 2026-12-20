@@ -15,21 +15,10 @@ import {
 	type ErrorIssueVerificationRow,
 } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import {
-	Number as Num,
-	Cause,
-	Clock,
-	Context,
-	DateTime,
-	Effect,
-	Layer,
-	Option,
-	Schema,
-	Array as Arr,
-} from "effect"
+import { Number as Num, Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	enqueueFixVerification,
@@ -227,19 +216,17 @@ const make: Effect.Effect<
 				if (issue !== undefined) {
 					const split = yield* occurrenceSplit(row, issue.fingerprintHash, nowMs).pipe(
 						Effect.asSome,
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning(
-										"[FixVerification] post-merge re-check unavailable before verdict",
-									).pipe(
-										Effect.annotateLogs({
-											orgId: row.orgId,
-											verificationId: row.id,
-											error: summarizeCause(cause),
-										}),
-										Effect.as(Option.none()),
-									),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning(
+								"[FixVerification] post-merge re-check unavailable before verdict",
+							).pipe(
+								Effect.annotateLogs({
+									orgId: row.orgId,
+									verificationId: row.id,
+									error: summarizeCause(cause),
+								}),
+								Effect.as(Option.none()),
+							),
 						),
 					)
 					if (Option.isNone(split)) return Option.none()
@@ -276,18 +263,16 @@ const make: Effect.Effect<
 			const applyVerdictGuarded = (verdict: VerificationVerdict, note: string) =>
 				verification.applyVerdict(row, verdict, note, nowMs).pipe(
 					Effect.as(true),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logError("[FixVerification] could not apply a verdict").pipe(
-									Effect.annotateLogs({
-										orgId: row.orgId,
-										verificationId: row.id,
-										verdict,
-										error: summarizeCause(cause),
-									}),
-									Effect.as(false),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logError("[FixVerification] could not apply a verdict").pipe(
+							Effect.annotateLogs({
+								orgId: row.orgId,
+								verificationId: row.id,
+								verdict,
+								error: summarizeCause(cause),
+							}),
+							Effect.as(false),
+						),
 					),
 				)
 			const guardedWrite = (
@@ -296,18 +281,16 @@ const make: Effect.Effect<
 			) =>
 				write.pipe(
 					Effect.as(true),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logError("[FixVerification] could not update a verification").pipe(
-									Effect.annotateLogs({
-										orgId: row.orgId,
-										verificationId: row.id,
-										action,
-										error: summarizeCause(cause),
-									}),
-									Effect.as(false),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logError("[FixVerification] could not update a verification").pipe(
+							Effect.annotateLogs({
+								orgId: row.orgId,
+								verificationId: row.id,
+								action,
+								error: summarizeCause(cause),
+							}),
+							Effect.as(false),
+						),
 					),
 				)
 
@@ -337,26 +320,22 @@ const make: Effect.Effect<
 
 			const split = yield* occurrenceSplit(row, subject.fingerprintHash, nowMs).pipe(
 				Effect.asSome,
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("[FixVerification] occurrence split unavailable").pipe(
-								Effect.annotateLogs({
-									orgId: row.orgId,
-									verificationId: row.id,
-									error: summarizeCause(cause),
-								}),
-								Effect.andThen(
-									guardedWrite("defer", verification.deferVerification(row, nowMs)),
-								),
-								Effect.as(
-									Option.none<{
-										postMerge: number
-										staleClients: number
-										unattributed: number
-									}>(),
-								),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("[FixVerification] occurrence split unavailable").pipe(
+						Effect.annotateLogs({
+							orgId: row.orgId,
+							verificationId: row.id,
+							error: summarizeCause(cause),
+						}),
+						Effect.andThen(guardedWrite("defer", verification.deferVerification(row, nowMs))),
+						Effect.as(
+							Option.none<{
+								postMerge: number
+								staleClients: number
+								unattributed: number
+							}>(),
+						),
+					),
 				),
 			)
 			if (Option.isNone(split)) return "skipped" as const
@@ -394,17 +373,15 @@ const make: Effect.Effect<
 			}).pipe(
 				Effect.provideService(Database, database),
 				Effect.provideService(InvestigationStarter, starter),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("[FixVerification] could not enqueue verification agent").pipe(
-								Effect.annotateLogs({
-									orgId: row.orgId,
-									verificationId: row.id,
-									error: summarizeCause(cause),
-								}),
-								Effect.as<EnqueueFixVerificationResult>({ enqueued: false, reason: "error" }),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("[FixVerification] could not enqueue verification agent").pipe(
+						Effect.annotateLogs({
+							orgId: row.orgId,
+							verificationId: row.id,
+							error: summarizeCause(cause),
+						}),
+						Effect.as<EnqueueFixVerificationResult>({ enqueued: false, reason: "error" }),
+					),
 				),
 			)
 
@@ -442,18 +419,16 @@ const make: Effect.Effect<
 				)
 				.pipe(
 					Effect.as(true),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logError("[FixVerification] could not apply a verdict").pipe(
-									Effect.annotateLogs({
-										orgId: row.orgId,
-										verificationId: row.id,
-										verdict: fallbackVerdict,
-										error: summarizeCause(cause),
-									}),
-									Effect.as(false),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logError("[FixVerification] could not apply a verdict").pipe(
+							Effect.annotateLogs({
+								orgId: row.orgId,
+								verificationId: row.id,
+								verdict: fallbackVerdict,
+								error: summarizeCause(cause),
+							}),
+							Effect.as(false),
+						),
 					),
 				)
 			return applied ? ("verdict" as const) : ("failed" as const)
@@ -475,17 +450,15 @@ const make: Effect.Effect<
 								.pipe(Effect.as("applied" as const)),
 					}),
 				),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("[FixVerification] could not apply a verdict").pipe(
-								Effect.annotateLogs({
-									orgId: run.verification.orgId,
-									verificationId: run.verification.id,
-									error: summarizeCause(cause),
-								}),
-								Effect.as("failed" as const),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logError("[FixVerification] could not apply a verdict").pipe(
+						Effect.annotateLogs({
+							orgId: run.verification.orgId,
+							verificationId: run.verification.id,
+							error: summarizeCause(cause),
+						}),
+						Effect.as("failed" as const),
+					),
 				),
 			),
 		)
@@ -532,21 +505,19 @@ const make: Effect.Effect<
 	}).pipe(Effect.withSpan("FixVerificationTick.runTick"))
 
 	const runTickSafely: FixVerificationTickServiceApi["runTick"] = runTick.pipe(
-		Effect.catchCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logError("[FixVerification] verification tick failed").pipe(
-						Effect.annotateLogs({ error: summarizeCause(cause) }),
-						Effect.as({
-							examined: 0,
-							refuted: 0,
-							investigationsStarted: 0,
-							verdictsApplied: 0,
-							skipped: 0,
-							abandoned: 0,
-							failedRows: 0,
-						} satisfies FixVerificationTickResult),
-					),
+		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+			Effect.logError("[FixVerification] verification tick failed").pipe(
+				Effect.annotateLogs({ error: summarizeCause(cause) }),
+				Effect.as({
+					examined: 0,
+					refuted: 0,
+					investigationsStarted: 0,
+					verdictsApplied: 0,
+					skipped: 0,
+					abandoned: 0,
+					failedRows: 0,
+				} satisfies FixVerificationTickResult),
+			),
 		),
 	)
 
@@ -618,17 +589,13 @@ const make: Effect.Effect<
 			}
 			return yield* nextAfterRow(orgId, verificationId)
 		},
-		Effect.catchCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logWarning("[FixVerification] single-row verification failed").pipe(
-						Effect.annotateLogs({ error: summarizeCause(cause) }),
-						Effect.andThen(
-							Clock.currentTimeMillis.pipe(
-								Effect.map((now) => ({ nextAtMs: Num.sum(now, 60_000) })),
-							),
-						),
-					),
+		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+			Effect.logWarning("[FixVerification] single-row verification failed").pipe(
+				Effect.annotateLogs({ error: summarizeCause(cause) }),
+				Effect.andThen(
+					Clock.currentTimeMillis.pipe(Effect.map((now) => ({ nextAtMs: Num.sum(now, 60_000) }))),
+				),
+			),
 		),
 	)
 

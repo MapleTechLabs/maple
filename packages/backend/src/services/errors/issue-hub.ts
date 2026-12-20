@@ -3,7 +3,7 @@ import type { AlertSeverity, OrgId } from "@maple/domain/http"
 import { ActorId, type AlertIncidentId, type AlertRuleId, ErrorIssueId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, ErrorIssues, type ErrorIssueRow } from "@maple/db/tables"
-import { Cause, Clock, Effect, Option, Schema } from "effect"
+import { Clock, Effect, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import type { MaybeEnqueueTriageInput } from "./ai-triage-enqueue"
 import { issueSeverityFromAlert } from "./severity-map"
@@ -17,7 +17,7 @@ import {
 import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
 import { applyIssueReopen } from "./issue-reopen"
 import { SYSTEM_ALERTS_AGENT_NAME } from "@maple/domain/system-agents"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 
 /**
  * Issue-hub glue: alert incidents create/refresh `error_issues` rows
@@ -303,20 +303,18 @@ export const upsertAlertIssue: (
 		return { issueId, action, triage }
 	},
 	(effect, input) =>
-		Effect.catchCause(effect, (cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.gen(function* () {
-						yield* Effect.logError("Alert issue upsert failed").pipe(
-							Effect.annotateLogs({
-								orgId: input.orgId,
-								ruleId: input.ruleId,
-								incidentId: input.incidentId,
-								error: summarizeCause(cause),
-							}),
-						)
-						return { issueId: null, action: "error" as const, triage: null }
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+			Effect.gen(function* () {
+				yield* Effect.logError("Alert issue upsert failed").pipe(
+					Effect.annotateLogs({
+						orgId: input.orgId,
+						ruleId: input.ruleId,
+						incidentId: input.incidentId,
+						error: summarizeCause(cause),
 					}),
+				)
+				return { issueId: null, action: "error" as const, triage: null }
+			}),
 		),
 )
 
@@ -338,16 +336,14 @@ export const escalateAlertIssue = Effect.fn("IssueHub.escalateAlertIssue")(
 		)
 	},
 	(effect, input) =>
-		Effect.catchCause(effect, (cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logError("Alert issue escalation failed").pipe(
-						Effect.annotateLogs({
-							orgId: input.orgId,
-							ruleId: input.ruleId,
-							error: summarizeCause(cause),
-						}),
-					),
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+			Effect.logError("Alert issue escalation failed").pipe(
+				Effect.annotateLogs({
+					orgId: input.orgId,
+					ruleId: input.ruleId,
+					error: summarizeCause(cause),
+				}),
+			),
 		),
 )
 

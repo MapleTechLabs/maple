@@ -1011,7 +1011,12 @@ export class PrReviewConversationService extends Context.Service<
 							error: POSTING_INTERRUPTED,
 							updatedAt: nowMs,
 						})
-					}).pipe(Effect.ignore),
+					}).pipe(
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to settle interrupted PR review reply claim",
+						}),
+					),
 				),
 			)
 		})

@@ -9,10 +9,10 @@ import {
 import type { SourceId, SupabaseConnectionId, SupabaseProjectRef } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SupabaseProjects, type SupabaseConnectionRow, type SupabaseProjectRow } from "@maple/db/tables"
-import { Cause, Effect, Number as Num, Option, Redacted, Ref, String as Str, Array as Arr } from "effect"
+import { Effect, Number as Num, Option, Redacted, Ref, String as Str, Array as Arr } from "effect"
 import type { HttpClient } from "effect/http"
 import type { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { toUpstreamError } from "@maple/backend/services/auth/oauth/connection-helpers"
 import type { SourcesService } from "@maple/backend/services/org/SourcesService"
@@ -80,16 +80,16 @@ export const makeSupabaseDrains = ({
 		dbExecute((db) => deleteTokenSources(db, orgId, [sourceId]))
 
 	/** Cleanup on a path that already failed or is best effort: log, never fail. */
-	const bestEffort = (what: string, orgId: OrgId, ref: string) =>
-		Effect.catchCause((cause: Cause.Cause<unknown>) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logWarning(`supabase ${what} failed`, {
-						orgId,
-						ref,
-						error: summarizeCause(cause),
-					}),
-		)
+	const bestEffort =
+		(what: string, orgId: OrgId, ref: string) =>
+		<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A | void, never, R> =>
+			Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+				Effect.logWarning(`supabase ${what} failed`, {
+					orgId,
+					ref,
+					error: summarizeCause(cause),
+				}),
+			)
 
 	const deleteUpstreamDrain = (orgId: OrgId, ref: SupabaseProjectRef, drainId: string) =>
 		withSupabase(orgId, (accessToken) =>
@@ -416,18 +416,16 @@ export const makeSupabaseDrains = ({
 					)
 				}).pipe(
 					// Free-plan or paused projects may refuse the listing; that is not a discovery failure.
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Ref.update(failures, Num.increment).pipe(
-									Effect.andThen(
-										Effect.logDebug("supabase log drain listing failed", {
-											orgId,
-											ref: row.projectRef,
-											error: summarizeCause(cause),
-										}),
-									),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Ref.update(failures, Num.increment).pipe(
+							Effect.andThen(
+								Effect.logDebug("supabase log drain listing failed", {
+									orgId,
+									ref: row.projectRef,
+									error: summarizeCause(cause),
+								}),
+							),
+						),
 					),
 				),
 			{ concurrency: DRAIN_CONCURRENCY, discard: true },

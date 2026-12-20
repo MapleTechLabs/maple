@@ -18,7 +18,6 @@ import {
 	Number as Num,
 	Clock,
 	Array as Arr,
-	Cause,
 	DateTime,
 	Effect,
 	Layer,
@@ -53,7 +52,7 @@ import * as CH from "@maple/query-engine/ch"
 import { lastDigestActivity } from "./digest-schedule"
 import { resolveOrgName } from "./resolve-org-name"
 import { verifyUnsubscribeToken } from "./unsubscribe-token"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { runWeeklyDigestTick } from "./weekly-digest-tick"
 import { type ClerkApi, type ClerkApiServices, clerkApiFor } from "@maple/auth"
@@ -1076,12 +1075,10 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			}
 
 			yield* ensureSubscriptions().pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("Failed to seed digest subscriptions").pipe(
-								Effect.annotateLogs({ error: summarizeCause(cause) }),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("Failed to seed digest subscriptions").pipe(
+						Effect.annotateLogs({ error: summarizeCause(cause) }),
+					),
 				),
 			)
 

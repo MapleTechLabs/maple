@@ -25,7 +25,6 @@ import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
 	Number as Num,
 	DateTime,
-	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -40,6 +39,7 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { nonInterruptCause } from "@maple/backend/platform/describe-cause"
 import { Env } from "@maple/backend/platform/Env"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
@@ -393,9 +393,12 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 						(lease) =>
 							body(lease).pipe(
 								Effect.tapError((error) =>
-									lease
-										.write(pollStateResult(lease.now, error.message))
-										.pipe(Effect.ignore({ log: "Warn" })),
+									lease.write(pollStateResult(lease.now, error.message)).pipe(
+										Effect.ignore({
+											log: "Warn",
+											message: "Failed to record PlanetScale poll state error",
+										}),
+									),
 								),
 							),
 					)
@@ -908,9 +911,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					Effect.withSpan("PlanetScaleService.inventoryPollFailed", {
 						attributes: { orgId: connection.orgId },
 					}),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
-					),
+					Effect.catchCauseFilter(nonInterruptCause, () => Effect.void),
 					Effect.andThen(
 						Effect.logWarning("PlanetScale inventory refresh failed").pipe(
 							Effect.annotateLogs({

@@ -72,20 +72,26 @@ describe("ReplayBlobStore.hydrate", () => {
 		}),
 	)
 
-	it.live("drops a chunk whose decompressed body exceeds the byte ceiling without affecting siblings", () =>
+	it.live("hydrates chunks up to the 15 MiB ingest ceiling and drops only chunks exceeding it", () =>
 		Effect.gen(function* () {
+			const largeValid = Str.repeat(7_000_000)(" ")
 			const oversized = Str.repeat(MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES + 1)(" ")
 			const bucket = fakeBucket({
 				"v1/org_1/sess_1/00000000.json.gz": yield* gzip(oversized),
-				"v1/org_1/sess_1/00000001.json.gz": yield* gzip(events),
+				"v1/org_1/sess_1/00000001.json.gz": yield* gzip(largeValid),
+				"v1/org_1/sess_1/00000002.json.gz": yield* gzip(events),
 			})
 			const result = yield* runWithBucket(bucket, (store) =>
 				store.hydrate("org_1", "sess_1", [
 					{ chunkSeq: 0, events: "" },
 					{ chunkSeq: 1, events: "" },
+					{ chunkSeq: 2, events: "" },
 				]),
 			)
-			expect(result).toEqual([{ chunkSeq: 1, events }])
+			expect(result).toEqual([
+				{ chunkSeq: 1, events: largeValid },
+				{ chunkSeq: 2, events },
+			])
 		}),
 	)
 

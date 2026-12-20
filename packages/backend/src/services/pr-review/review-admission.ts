@@ -16,7 +16,6 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews } from "@maple/db/tables"
 import {
 	Array as Arr,
-	Cause,
 	Clock,
 	Effect,
 	Exit,
@@ -28,7 +27,7 @@ import {
 } from "effect"
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { ApiClusterWake } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import type { makeRepoUpstream } from "./repo-upstream"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
@@ -160,15 +159,13 @@ export const makeReviewAdmission = (options: {
 						if (row.sessionId !== null && chatSessions !== undefined) {
 							const stub = chatSessions.session(row.sessionId)
 							yield* stub.abort("superseded").pipe(
-								Effect.catchCause((cause) =>
-									Cause.hasInterruptsOnly(cause)
-										? Effect.interrupt
-										: Effect.logWarning("Could not abort a superseded review turn").pipe(
-												Effect.annotateLogs({
-													reviewId: row.id,
-													cause: summarizeCause(cause),
-												}),
-											),
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+									Effect.logWarning("Could not abort a superseded review turn").pipe(
+										Effect.annotateLogs({
+											reviewId: row.id,
+											cause: summarizeCause(cause),
+										}),
+									),
 								),
 							)
 						}
@@ -302,15 +299,13 @@ export const makeReviewAdmission = (options: {
 				nowMs,
 				config,
 			).pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning(
-								"[PrReview] could not read earlier findings; reviewing from scratch",
-							).pipe(
-								Effect.annotateLogs({ orgId, reviewId, cause: summarizeCause(cause) }),
-								Effect.as(undefined),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning(
+						"[PrReview] could not read earlier findings; reviewing from scratch",
+					).pipe(
+						Effect.annotateLogs({ orgId, reviewId, cause: summarizeCause(cause) }),
+						Effect.as(undefined),
+					),
 				),
 			)
 			const [repositoryFacts, telemetry] = yield* Effect.all(
@@ -537,12 +532,10 @@ export const makeReviewAdmission = (options: {
 				yield* repositories
 					.recordPullRequestOpened(orgId, repository.value.id, openedAt)
 					.pipe(
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning(
-										"[PrReview] could not count the opened pull request",
-									).pipe(Effect.annotateLogs({ orgId, cause: summarizeCause(cause) })),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning("[PrReview] could not count the opened pull request").pipe(
+								Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+							),
 						),
 					)
 			}
@@ -664,20 +657,18 @@ export const makeReviewAdmission = (options: {
 										.pipe(Effect.asSome),
 							}),
 						),
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning(
-										"[PrReview] could not hydrate deferred pull request body from provider",
-									).pipe(
-										Effect.annotateLogs({
-											orgId,
-											reviewId,
-											number: job.number,
-											cause: summarizeCause(cause),
-										}),
-										Effect.as(Option.none()),
-									),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning(
+								"[PrReview] could not hydrate deferred pull request body from provider",
+							).pipe(
+								Effect.annotateLogs({
+									orgId,
+									reviewId,
+									number: job.number,
+									cause: summarizeCause(cause),
+								}),
+								Effect.as(Option.none()),
+							),
 						),
 					)
 					if (Option.isSome(fetched)) {
@@ -984,50 +975,44 @@ export const makeReviewAdmission = (options: {
 
 		const onPullRequestEvent: PrReviewServiceApi["onPullRequestEvent"] = (orgId, job) =>
 			trigger(orgId, job).pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("[PrReview] pull request event could not be applied").pipe(
-								Effect.annotateLogs({
-									orgId,
-									repoFullName: job.repoFullName,
-									number: job.number,
-									cause: summarizeCause(cause),
-								}),
-								Effect.as<PrReviewTriggerOutcome>({ reviewId: null, outcome: "failed" }),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logError("[PrReview] pull request event could not be applied").pipe(
+						Effect.annotateLogs({
+							orgId,
+							repoFullName: job.repoFullName,
+							number: job.number,
+							cause: summarizeCause(cause),
+						}),
+						Effect.as<PrReviewTriggerOutcome>({ reviewId: null, outcome: "failed" }),
+					),
 				),
 			)
 
 		const onCiApproved: PrReviewServiceApi["onCiApproved"] = (orgId, job) =>
 			trigger(orgId, job, "approved").pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("[PrReview] approved pull request could not be reviewed").pipe(
-								Effect.annotateLogs({
-									orgId,
-									number: job.number,
-									cause: summarizeCause(cause),
-								}),
-								Effect.as<PrReviewTriggerOutcome>({ reviewId: null, outcome: "failed" }),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logError("[PrReview] approved pull request could not be reviewed").pipe(
+						Effect.annotateLogs({
+							orgId,
+							number: job.number,
+							cause: summarizeCause(cause),
+						}),
+						Effect.as<PrReviewTriggerOutcome>({ reviewId: null, outcome: "failed" }),
+					),
 				),
 			)
 
 		const reviewNow: PrReviewServiceApi["reviewNow"] = (orgId, job) =>
 			trigger(orgId, job, "requested").pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logError("[PrReview] requested review could not be started").pipe(
-								Effect.annotateLogs({
-									orgId,
-									number: job.number,
-									cause: summarizeCause(cause),
-								}),
-								Effect.as<PrReviewTriggerOutcome>({ reviewId: null, outcome: "failed" }),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logError("[PrReview] requested review could not be started").pipe(
+						Effect.annotateLogs({
+							orgId,
+							number: job.number,
+							cause: summarizeCause(cause),
+						}),
+						Effect.as<PrReviewTriggerOutcome>({ reviewId: null, outcome: "failed" }),
+					),
 				),
 			)
 

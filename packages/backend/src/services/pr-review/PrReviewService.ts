@@ -41,7 +41,6 @@ import { PrReviewMergeSteps, PrReviews, type PrReviewRow } from "@maple/db/table
 import {
 	Number as Num,
 	Array as Arr,
-	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -55,7 +54,7 @@ import {
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { PollersClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { makeRepoUpstream } from "./repo-upstream"
@@ -373,12 +372,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					}
 					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", scheduled.id)
 				}).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning("[PrReview] could not schedule the post-merge look").pipe(
-									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logWarning("[PrReview] could not schedule the post-merge look").pipe(
+							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+						),
 					),
 				)
 
@@ -442,9 +439,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 									? [{ name: item.name, path: item.path, line: item.line }]
 									: [],
 							),
-							Effect.catchCause((cause) =>
-								Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed([]),
-							),
+							Effect.catchCauseFilter(nonInterruptCause, () => Effect.succeed([])),
 						),
 					{ concurrency: 4 },
 				)
@@ -856,16 +851,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						"maple.pr_review.checklist.updated": Arr.flatten(updated).length,
 					})
 				}).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning("[PrReview] could not record ticked before-merge steps").pipe(
-									Effect.annotateLogs({
-										orgId,
-										number: job.number,
-										cause: summarizeCause(cause),
-									}),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logWarning("[PrReview] could not record ticked before-merge steps").pipe(
+							Effect.annotateLogs({
+								orgId,
+								number: job.number,
+								cause: summarizeCause(cause),
+							}),
+						),
 					),
 					Effect.withSpan("PrReviewService.onMergeStepsTicked"),
 				)
@@ -928,12 +921,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Effect.onExit((exit) => (Exit.isSuccess(exit) && exit.value ? Effect.void : release)),
 					)
 				}).pipe(
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning("[PrReview] could not post the open before-merge steps").pipe(
-									Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Effect.logWarning("[PrReview] could not post the open before-merge steps").pipe(
+							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
+						),
 					),
 				)
 

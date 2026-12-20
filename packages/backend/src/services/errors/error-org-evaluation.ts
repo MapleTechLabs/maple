@@ -327,7 +327,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					.set({ claimToken: null, claimExpiresAt: null, updatedAt: nowMs })
 					.where(($) => [$.orgId.eq(orgId), $.claimToken.eq(claimToken)]),
 			),
-		).pipe(Effect.ignore)
+		).pipe(Effect.ignore({ log: "Warn", message: "Failed to release error tick claim" }))
 
 	const processOrg = Effect.fn("ErrorsService.processOrg")(function* (
 		orgId: OrgId,
@@ -353,7 +353,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		yield* Effect.annotateCurrentSpan({ windowStartMs, windowEndMs: tickWindow.windowEndMs })
 		const tenant = systemTenant(orgId, SYSTEM_USER_ID)
 		const preamble = yield* loadOrgTickPreamble(orgId, nowMs).pipe(
-			Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+			Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
 		)
 		// The actor exists after an org's first tick, so the insert path is a
 		// once-per-org cost rather than a per-tick round-trip.
@@ -361,7 +361,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			preamble.actorRow !== null
 				? actorRowToDocument(preamble.actorRow)
 				: yield* ensureSystemActor(orgId).pipe(
-						Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+						Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
 					)
 		const policy = preamble.policyRow ?? defaultPolicy(orgId, nowMs)
 
@@ -370,7 +370,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			nowMs,
 			preamble.expiredLeases,
 			systemActor,
-		).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 
 		const woken = yield* Effect.forEach(preamble.wakeCandidates, (row) =>
 			applyTransition(orgId, systemActor.id, row, SYSTEM_WORKFLOW_MOVES.wake.to, {
@@ -382,7 +382,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				skipLostTransition(row.id, "snooze_wakeup"),
 				Effect.map((applied) => applied === true),
 			),
-		).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 		const issuesReopened = Arr.filter(woken, (applied) => applied).length
 
 		const scanWindow = (endMs: number) =>
@@ -402,7 +402,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					})
 					.pipe(
 						Effect.mapError(makePersistenceError),
-						Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+						Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
 					)
 			})
 
@@ -477,7 +477,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						])
 						.returning("orgId"),
 				),
-			).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+			).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 			if (deferred.length > 0) {
 				yield* Effect.annotateCurrentSpan("maple.errors.scan_deferred", true)
 				return {
@@ -853,29 +853,32 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 
 		// The authoritative state and notification outbox are committed above.
 		// Starting the agent remains best-effort and runs only after that commit.
-		yield* Effect.forEach(persistence.pendingTriages, (pending) =>
-			maybeEnqueueTriage({
-				orgId,
-				incidentKind: "error",
-				incidentId: pending.incidentId,
-				issueId: pending.issueId,
-				context: {
-					reason: pending.reason,
-					severity: pending.severity,
-					serviceName: pending.row.serviceName,
-					exceptionType: pending.row.exceptionType,
-					exceptionMessage: pending.row.exceptionMessage,
-					errorLabel: pending.row.errorLabel,
-					topFrame: pending.row.topFrame,
-					fingerprintHash: pending.row.fingerprintHash,
-					occurrenceCount: pending.row.count,
-					startedAtMs: pending.row.firstSeenMs,
-					endedAtMs: pending.row.lastSeenMs,
-				},
-			}).pipe(
-				Effect.provideService(Database, database),
-				Effect.provideService(InvestigationStarter, starter),
-			),
+		yield* Effect.forEach(
+			persistence.pendingTriages,
+			(pending) =>
+				maybeEnqueueTriage({
+					orgId,
+					incidentKind: "error",
+					incidentId: pending.incidentId,
+					issueId: pending.issueId,
+					context: {
+						reason: pending.reason,
+						severity: pending.severity,
+						serviceName: pending.row.serviceName,
+						exceptionType: pending.row.exceptionType,
+						exceptionMessage: pending.row.exceptionMessage,
+						errorLabel: pending.row.errorLabel,
+						topFrame: pending.row.topFrame,
+						fingerprintHash: pending.row.fingerprintHash,
+						occurrenceCount: pending.row.count,
+						startedAtMs: pending.row.firstSeenMs,
+						endedAtMs: pending.row.lastSeenMs,
+					},
+				}).pipe(
+					Effect.provideService(Database, database),
+					Effect.provideService(InvestigationStarter, starter),
+				),
+			{ discard: true },
 		)
 
 		const issuesTouched = persistence.issuesTouched

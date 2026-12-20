@@ -1,5 +1,14 @@
-import { Array as Arr, Context, Effect, Layer, Number as Num, Option, Schema, String as Str } from "effect"
-import { MAX_REPLAY_RANGE_PAYLOAD_BYTES } from "@maple/domain/http/v2"
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Exit,
+	Layer,
+	Number as Num,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { type ObjectStore, ReplayBlobBucket } from "@maple/backend/platform/bindings"
 
 // The ingest gateway stores each replay chunk's gzipped rrweb array as an
@@ -81,8 +90,8 @@ export class ReplayChunkDecodeError extends Schema.TaggedError<ReplayChunkDecode
 	},
 ) {}
 
-/** Hard ceiling on a single decompressed replay chunk to stop gzip bombs before buffering. */
-export const MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES = MAX_REPLAY_RANGE_PAYLOAD_BYTES
+/** Hard ceiling on a single decompressed replay chunk (matches ingest's 15 MiB limit) to stop gzip bombs before buffering. */
+export const MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES = Num.multiply(Num.multiply(15, 1024), 1024)
 
 const decodeGzip = (
 	bytes: Uint8Array,
@@ -111,19 +120,11 @@ const decodeGzip = (
 						}
 						const nextTotal = Num.sum(totalBytes, chunk.value.byteLength)
 						if (nextTotal > maxBytes) {
-							return Effect.tryPromise({
-								try: () => reader.cancel("Replay chunk exceeds decompressed byte limit"),
-								catch: () => undefined,
-							}).pipe(
-								Effect.ignore,
-								Effect.andThen(
-									Effect.fail(
-										new ReplayChunkDecodeError({
-											message: `Decompressed replay chunk exceeds ${maxBytes} byte limit`,
-											cause: `size>${maxBytes}`,
-										}),
-									),
-								),
+							return Effect.fail(
+								new ReplayChunkDecodeError({
+									message: `Decompressed replay chunk exceeds ${maxBytes} byte limit`,
+									cause: `size>${maxBytes}`,
+								}),
 							)
 						}
 						parts.push(decoder.decode(chunk.value, { stream: true }))
@@ -132,10 +133,20 @@ const decodeGzip = (
 				)
 			return readNext(0)
 		},
-		(reader) =>
-			Effect.sync(() => {
-				reader.releaseLock()
-			}),
+		(reader, exit) =>
+			(Exit.isFailure(exit)
+				? Effect.tryPromise({
+						try: () => reader.cancel("Replay chunk decode aborted"),
+						catch: () => undefined,
+					}).pipe(Effect.ignore)
+				: Effect.void
+			).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						reader.releaseLock()
+					}),
+				),
+			),
 	)
 
 const makeHydrate =

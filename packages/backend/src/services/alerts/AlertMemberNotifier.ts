@@ -29,7 +29,6 @@ import {
 import {
 	Number as Num,
 	Array as Arr,
-	Cause,
 	Context,
 	Effect,
 	Exit,
@@ -41,7 +40,7 @@ import {
 	String as Str,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import {
@@ -698,16 +697,14 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							Effect.flatMap(runtime.now, (time) =>
 								time >= deadline ? Effect.succeed("lost" as const) : deliverOne(row, members),
 							).pipe(
-								Effect.catchCause((cause) =>
-									Cause.hasInterruptsOnly(cause)
-										? Effect.interrupt
-										: Effect.logError("Escalation page crashed").pipe(
-												Effect.annotateLogs({
-													notificationId: row.id,
-													cause: summarizeCause(cause),
-												}),
-												Effect.as("failed" as const),
-											),
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+									Effect.logError("Escalation page crashed").pipe(
+										Effect.annotateLogs({
+											notificationId: row.id,
+											cause: summarizeCause(cause),
+										}),
+										Effect.as("failed" as const),
+									),
 								),
 							),
 						{ concurrency: CONCURRENCY },

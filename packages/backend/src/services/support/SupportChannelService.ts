@@ -176,7 +176,12 @@ const make = Effect.gen(function* () {
 						.where(ownedBy(orgId, reservationId)),
 				),
 			)
-			.pipe(Effect.ignore)
+			.pipe(
+				Effect.ignore({
+					log: "Warn",
+					message: "Failed to release support channel reservation",
+				}),
+			)
 
 	/** `conversations.create`, stepping past names another channel already holds. */
 	const createSlackChannel = Effect.fn("SupportChannelService.createSlackChannel")(function* (
@@ -219,34 +224,25 @@ const make = Effect.gen(function* () {
 	})
 
 	/** Bring the Maple team in and say hello. Best-effort: the channel is usable without either. */
-	const prepareChannel = Effect.fn("SupportChannelService.prepareChannel")(
-		function* (channelId: string, orgName: string | null) {
-			if (slack.teamUserIds.length > 0) {
-				yield* slack
-					.call("conversations.invite", {
-						channel: channelId,
-						users: Arr.join(slack.teamUserIds, ","),
-					})
-					.pipe(
-						Effect.tapError((error) =>
-							Effect.logWarning("Support channel team invite failed", error),
-						),
-						Effect.ignore,
-					)
-			}
+	const prepareChannel = Effect.fn("SupportChannelService.prepareChannel")(function* (
+		channelId: string,
+		orgName: string | null,
+	) {
+		if (slack.teamUserIds.length > 0) {
 			yield* slack
-				.call("chat.postMessage", {
+				.call("conversations.invite", {
 					channel: channelId,
-					text: `This is ${orgName === null ? "your team" : escapeSlackText(orgName)}'s shared channel with the Maple team. Ask us anything here: setup, bugs, billing or feature requests.`,
+					users: Arr.join(slack.teamUserIds, ","),
 				})
-				.pipe(
-					Effect.tapError((error) =>
-						Effect.logWarning("Support channel welcome message failed", error),
-					),
-				)
-		},
-		(effect) => Effect.ignore(effect),
-	)
+				.pipe(Effect.ignore({ log: "Warn", message: "Support channel team invite failed" }))
+		}
+		yield* slack
+			.call("chat.postMessage", {
+				channel: channelId,
+				text: `This is ${orgName === null ? "your team" : escapeSlackText(orgName)}'s shared channel with the Maple team. Ask us anything here: setup, bugs, billing or feature requests.`,
+			})
+			.pipe(Effect.ignore({ log: "Warn", message: "Support channel welcome message failed" }))
+	})
 
 	const ensureChannel = Effect.fn("SupportChannelService.ensureChannel")(function* (
 		orgId: OrgId,
@@ -283,7 +279,7 @@ const make = Effect.gen(function* () {
 								),
 						}),
 					),
-				).pipe(Effect.tapError(() => releaseReservation(orgId, reservationId)))
+				).pipe(Effect.onError(() => releaseReservation(orgId, reservationId)))
 				yield* Effect.annotateCurrentSpan({ "maple.support_channel.id": channel.id })
 				const now = yield* Clock.currentTimeMillis
 				const [row] = yield* dbExecute("finalize")((db) =>

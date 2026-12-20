@@ -30,18 +30,7 @@ import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event
 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Investigations, type InvestigationRow } from "@maple/db/tables"
-import {
-	DateTime,
-	Array as Arr,
-	Cause,
-	Clock,
-	Context,
-	Effect,
-	Layer,
-	Option,
-	Schema,
-	String as Str,
-} from "effect"
+import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { setAnomalyTriageStatus } from "@maple/backend/services/alerts/anomaly/triage-status"
 import {
 	recordDiagnosisReady,
@@ -60,6 +49,7 @@ import {
 } from "@maple/backend/services/errors/investigation-stale"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { nonInterruptCause } from "@maple/backend/platform/describe-cause"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 
 const decodeIdSync = Schema.decodeUnknownSync(InvestigationId)
@@ -843,13 +833,10 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						Effect.tap((runIds) =>
 							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": runIds.length }),
 						),
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning(
-										"Failed to wake alert flow runs for diagnosis",
-										cause,
-									).pipe(Effect.as<ReadonlyArray<AlertFlowRunId>>([])),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning("Failed to wake alert flow runs for diagnosis", cause).pipe(
+								Effect.as<ReadonlyArray<AlertFlowRunId>>([]),
+							),
 						),
 					)
 					yield* wakeFlowRunsAfterCommit(orgId, wokenRunIds)

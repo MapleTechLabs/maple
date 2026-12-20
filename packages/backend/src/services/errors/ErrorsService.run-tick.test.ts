@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
-import { Clock, Effect, Latch, Ref, Array as Arr, String as Str, Option } from "effect"
+import { Clock, Effect, Latch, Number as Num, Ref, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 
 import { FINGERPRINT_VERSION } from "@maple/domain/tinybird/fingerprint"
@@ -462,7 +462,7 @@ describe("ErrorsService.runTick", () => {
 						)
 						const now = yield* Clock.currentTimeMillis
 						leaseHeadroomMs.push((row?.claimExpiresAt ?? 0) - now)
-						if ((yield* Ref.updateAndGet(arrivals, (n) => n + 1)) === 5) {
+						if ((yield* Ref.updateAndGet(arrivals, Num.increment)) === 5) {
 							yield* TestClock.adjust("31 seconds")
 							yield* allInFlight.open
 						}

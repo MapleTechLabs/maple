@@ -131,7 +131,10 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 							.set({ lastPublishError: error.message, publishAttemptedAt: nowMs })
 							.where(($) => [$.id.eq(pageId)]),
 					),
-				).pipe(Effect.ignore, Effect.andThen(Effect.fail(error)))
+				).pipe(
+					Effect.ignore({ log: "Warn", message: "Failed to record status page publish error" }),
+					Effect.andThen(Effect.fail(error)),
+				)
 
 			const publish = Effect.fn("StatusPagePublisher.publish")(function* (pageId: StatusPageId) {
 				yield* Effect.annotateCurrentSpan({ "maple.status_page.id": pageId })
@@ -211,12 +214,15 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 				// The hash covers content only, so a route lost at the edge is checked for on its own.
 				const reroutedOnly = written
 					? false
-					: yield* Effect.all([
-							store.readSlugRoute(routes.address),
-							customDomain === null
-								? Effect.succeed(pageId)
-								: store.readHostRoute(customDomain),
-						]).pipe(
+					: yield* Effect.all(
+							[
+								store.readSlugRoute(routes.address),
+								customDomain === null
+									? Effect.succeed(pageId)
+									: store.readHostRoute(customDomain),
+							],
+							{ concurrency: "unbounded" },
+						).pipe(
 							Effect.flatMap(([slugTo, hostTo]) =>
 								slugTo === pageId && hostTo === pageId
 									? Effect.succeed(false)
@@ -461,14 +467,17 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					cleanupId !== undefined &&
 					(routePlan.action === "delete" || hostnamePlan.action === "delete")
 				) {
-					const [routeResult, hostnameResult] = yield* Effect.all([
-						routePlan.action === "delete"
-							? Effect.result(customHostnames.deleteRoute(routePlan.id))
-							: Effect.succeed(Result.succeed(undefined)),
-						hostnamePlan.action === "delete"
-							? Effect.result(customHostnames.deleteHostname(hostnamePlan.id))
-							: Effect.succeed(Result.succeed(undefined)),
-					])
+					const [routeResult, hostnameResult] = yield* Effect.all(
+						[
+							routePlan.action === "delete"
+								? Effect.result(customHostnames.deleteRoute(routePlan.id))
+								: Effect.succeed(Result.succeed(undefined)),
+							hostnamePlan.action === "delete"
+								? Effect.result(customHostnames.deleteHostname(hostnamePlan.id))
+								: Effect.succeed(Result.succeed(undefined)),
+						],
+						{ concurrency: "unbounded" },
+					)
 					const routeError = Result.isFailure(routeResult) ? routeResult.failure : null
 					const hostnameError = Result.isFailure(hostnameResult) ? hostnameResult.failure : null
 					const routeApiError =
@@ -481,13 +490,13 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 							: null
 					const nextRouteValue =
 						routePlan.action === "delete"
-							? routeApiError === null
+							? routeError === null
 								? null
 								: encodeCleanupDeleteLease(routePlan.id, 0)
 							: undefined
 					const nextHostnameValue =
 						hostnamePlan.action === "delete"
-							? hostnameApiError === null
+							? hostnameError === null
 								? null
 								: encodeCleanupDeleteLease(hostnamePlan.id, 0)
 							: undefined
@@ -509,20 +518,39 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 					)
 					const firstApiError = routeApiError ?? hostnameApiError
 					if (firstApiError !== null) {
-						yield* persistPostDelete.pipe(Effect.ignore)
+						yield* persistPostDelete.pipe(
+							Effect.ignore({
+								log: "Warn",
+								message: "Failed to persist Cloudflare cleanup delete lease",
+							}),
+						)
 						return yield* firstApiError
 					}
 					yield* persistPostDelete
-					if (
+					const notConfigured =
 						routeError?._tag ===
 							"@maple/backend/status-pages/CustomHostnamesNotConfiguredError" ||
 						hostnameError?._tag ===
 							"@maple/backend/status-pages/CustomHostnamesNotConfiguredError"
-					) {
+					if (notConfigured) {
 						yield* Effect.logWarning(
 							"Custom domain left at Cloudflare: custom domains are not configured",
 						).pipe(Effect.annotateLogs({ "maple.status_page.custom_domain": row.hostname }))
 					}
+					if (stillPending) return false
+					const [claimed] = yield* dbExecute((db) =>
+						db.run(
+							PG.from(StatusPageCustomDomains)
+								.select(($) => ({ pageId: $.pageId }))
+								.where(($) => [$.hostname.eq(row.hostname)])
+								.limit(1),
+						),
+					)
+					const routedTo = yield* store.readHostRoute(row.hostname)
+					if (routedTo !== claimed?.pageId && (routedTo === null || routedTo === row.pageId)) {
+						yield* store.deleteHostRoute(row.hostname)
+					}
+					return !notConfigured
 				}
 				if (stillPending) return false
 				const [claimed] = yield* dbExecute((db) =>
