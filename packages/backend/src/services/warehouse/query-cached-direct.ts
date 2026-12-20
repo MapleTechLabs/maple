@@ -16,6 +16,7 @@ import { recordCacheOutcome, recordExecuteDuration } from "./query-cache-telemet
 export const makeCachedDirect = (
 	warehouse: Pick<WarehouseQueryServiceApi, "warmRoute">,
 	edgeCache: EdgeCacheServiceApi,
+	cacheScopeKeyFor: (tenant: TenantContext) => Effect.Effect<string> = effectiveDataScopeKey,
 ) =>
 	Effect.fn("QueryEngineService.cachedDirect")(function* <A, E extends QueryEngineDirectError>(
 		tenant: TenantContext,
@@ -39,7 +40,7 @@ export const makeCachedDirect = (
 				// Warm-up is best effort. A real failure still surfaces from the compute.
 				yield* warehouse.warmRoute(tenant)
 				const policy = resolveDirectRouteCachePolicy(policyInput)
-				const dataScopeKey = yield* effectiveDataScopeKey(tenant)
+				const dataScopeKey = yield* cacheScopeKeyFor(tenant)
 				const key = buildDirectRouteCacheKey(tenant.orgId, dataScopeKey, routeName, payload, policy)
 				const { value, hit } = yield* edgeCache.getOrCompute(
 					{

@@ -1,4 +1,5 @@
-import { Array as Arr, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Context, Effect, Layer, Number as Num, Option, Schema, String as Str } from "effect"
+import { MAX_REPLAY_RANGE_PAYLOAD_BYTES } from "@maple/domain/http/v2"
 import { type ObjectStore, ReplayBlobBucket } from "@maple/backend/platform/bindings"
 
 // The ingest gateway stores each replay chunk's gzipped rrweb array as an
@@ -80,8 +81,62 @@ export class ReplayChunkDecodeError extends Schema.TaggedError<ReplayChunkDecode
 	},
 ) {}
 
-const decodeGzip = (bytes: Uint8Array): Promise<string> =>
-	new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+/** Hard ceiling on a single decompressed replay chunk to stop gzip bombs before buffering. */
+export const MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES = MAX_REPLAY_RANGE_PAYLOAD_BYTES
+
+const decodeGzip = (
+	bytes: Uint8Array,
+	maxBytes: number = MAX_REPLAY_CHUNK_DECOMPRESSED_BYTES,
+): Effect.Effect<string, ReplayChunkDecodeError> =>
+	Effect.acquireUseRelease(
+		Effect.sync(() =>
+			new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip")).getReader(),
+		),
+		(reader) => {
+			const decoder = new TextDecoder()
+			const parts: string[] = []
+			const readNext = (totalBytes: number): Effect.Effect<string, ReplayChunkDecodeError> =>
+				Effect.tryPromise({
+					try: () => reader.read(),
+					catch: (cause) =>
+						new ReplayChunkDecodeError({
+							message: "Failed to gunzip replay chunk",
+							cause,
+						}),
+				}).pipe(
+					Effect.flatMap((chunk) => {
+						if (chunk.done) {
+							parts.push(decoder.decode())
+							return Effect.succeed(Arr.join(parts, ""))
+						}
+						const nextTotal = Num.sum(totalBytes, chunk.value.byteLength)
+						if (nextTotal > maxBytes) {
+							return Effect.tryPromise({
+								try: () => reader.cancel("Replay chunk exceeds decompressed byte limit"),
+								catch: () => undefined,
+							}).pipe(
+								Effect.ignore,
+								Effect.andThen(
+									Effect.fail(
+										new ReplayChunkDecodeError({
+											message: `Decompressed replay chunk exceeds ${maxBytes} byte limit`,
+											cause: `size>${maxBytes}`,
+										}),
+									),
+								),
+							)
+						}
+						parts.push(decoder.decode(chunk.value, { stream: true }))
+						return readNext(nextTotal)
+					}),
+				)
+			return readNext(0)
+		},
+		(reader) =>
+			Effect.sync(() => {
+				reader.releaseLock()
+			}),
+	)
 
 const makeHydrate =
 	(bucket: ObjectStore) =>
@@ -108,15 +163,9 @@ const makeHydrate =
 						Option.match({
 							onNone: () => Effect.succeed(Option.none<T>()),
 							onSome: (bytes) =>
-								// tryPromise: a corrupt gzip body must fail into the catch below, not die.
-								Effect.tryPromise({
-									try: () => decodeGzip(bytes),
-									catch: (cause) =>
-										new ReplayChunkDecodeError({
-											message: "Failed to gunzip replay chunk",
-											cause,
-										}),
-								}).pipe(Effect.map((events) => Option.some({ ...chunk, events }))),
+								decodeGzip(bytes).pipe(
+									Effect.map((events) => Option.some({ ...chunk, events })),
+								),
 						}),
 					),
 					// A failed fetch degrades the recording rather than the request.

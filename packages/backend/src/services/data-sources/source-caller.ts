@@ -4,6 +4,9 @@ import { Clock, type Context, Effect, MutableHashMap, Number as Num, Option, Sch
 import { HttpClient } from "effect/http"
 import type { BudgetedSource, DataSourceCallBudget } from "./DataSourceDrivers"
 
+/** Maximum upstream `Retry-After` cooldown honored per source (5 minutes). */
+export const MAX_COOLDOWN_SECONDS = 300
+
 /** One cooldown map per service instance, shared by probes, catalog refreshes and queries. */
 export const makeSourceCaller = (
 	httpClient: HttpClient.HttpClient,
@@ -13,7 +16,7 @@ export const makeSourceCaller = (
 	const deadline = (id: ExternalDataSourceId) =>
 		Option.getOrElse(MutableHashMap.get(cooldowns, id), () => 0)
 
-	return <A, E>(
+	const call = <A, E>(
 		{ id, config }: BudgetedSource,
 		run: (context: QueryContext) => Effect.Effect<A, E, HttpClient.HttpClient>,
 	) =>
@@ -42,12 +45,20 @@ export const makeSourceCaller = (
 				// must honor the longest outstanding Retry-After, regardless of arrival order.
 				if (!Schema.is(DataSourceRateLimitedError)(error) || error.limitedBy === "maple")
 					return Effect.void
-				const seconds = error.retryAfterSeconds
-				if (seconds === undefined) return Effect.void
+				const rawSeconds = error.retryAfterSeconds
+				if (rawSeconds === undefined || !Number.isFinite(rawSeconds) || rawSeconds <= 0)
+					return Effect.void
+				const seconds = Num.ReducerMin.combine(rawSeconds, MAX_COOLDOWN_SECONDS)
 				return Effect.map(Clock.currentTimeMillis, (now) => {
 					const until = Num.sum(now, Num.multiply(seconds, 1000))
 					if (until > deadline(id)) MutableHashMap.set(cooldowns, id, until)
 				})
 			}),
 		)
+
+	const clearCooldown = (id: ExternalDataSourceId): void => {
+		MutableHashMap.remove(cooldowns, id)
+	}
+
+	return Object.assign(call, { clearCooldown })
 }

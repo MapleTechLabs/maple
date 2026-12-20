@@ -4,7 +4,7 @@
 // and shape the wire model; this owns the queries, their profiles and contexts.
 // Aggregations that go through the query engine stay on `QueryEngineService`.
 
-import { Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { Cause, Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
 	ServiceHealthBaselineRequest,
 	ServiceHealthSnapshotRequest,
@@ -153,10 +153,12 @@ const make = Effect.gen(function* () {
 			return yield* reads.serviceHealthBaseline(tenant, request)
 		}).pipe(
 			Effect.catchCause((cause) =>
-				Effect.as(
-					Effect.logWarning("v2 service baseline read failed", cause),
-					[] as ReadonlyArray<CH.ServiceHealthBaselineOutput>,
-				),
+				Cause.hasInterruptsOnly(cause)
+					? Effect.interrupt
+					: Effect.as(
+							Effect.logWarning("v2 service baseline read failed", cause),
+							[] as ReadonlyArray<CH.ServiceHealthBaselineOutput>,
+						),
 			),
 		)
 

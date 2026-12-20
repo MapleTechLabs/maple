@@ -35,6 +35,7 @@ export function makeCachedExecute(
 	promql: Pick<typeof PromqlQueryService.Service, "labelValues">,
 	edgeCache: EdgeCacheServiceApi,
 	bucketCache: BucketCacheServiceApi,
+	cacheScopeKeyFor: (tenant: TenantContext) => Effect.Effect<string> = effectiveDataScopeKey,
 ) {
 	const execute = makeQueryEngineExecute(warehouse)
 
@@ -44,7 +45,7 @@ export function makeCachedExecute(
 		plan: BlobPlan,
 	) {
 		const startMs = yield* Clock.currentTimeMillis
-		const scope = yield* effectiveDataScopeKey(tenant)
+		const scope = yield* cacheScopeKeyFor(tenant)
 		const options = blobCacheOptions(tenant.orgId, scope, request, startMs, plan)
 		const { value, hit } = yield* edgeCache.getOrCompute(
 			{ bucket: "qe-execute", ...options, schema: QueryEngineExecuteResponse },
@@ -73,7 +74,7 @@ export function makeCachedExecute(
 		const outcome = yield* bucketCache.getOrComputeBuckets(
 			{
 				orgId: tenant.orgId,
-				dataScopeKey: yield* effectiveDataScopeKey(tenant),
+				dataScopeKey: yield* cacheScopeKeyFor(tenant),
 				query: bucketCacheIdentity(request, plan),
 				bucketSeconds: plan.query.bucketSeconds,
 				startMs: plan.startMs,

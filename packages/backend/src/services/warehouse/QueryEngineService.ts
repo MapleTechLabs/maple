@@ -1,5 +1,5 @@
 // BOUNDARY-FILE: The direct-route cache accepts arbitrary payloads and their codecs.
-import { Context, Effect, Layer, type Schema } from "effect"
+import { Context, Effect, Layer, Option, type Schema } from "effect"
 import { EdgeCacheService } from "@maple/cache"
 import type { QueryEngineExecuteRequest, QueryEngineExecuteResponse } from "@maple/domain/query-engine"
 import type { QueryEngineTimeoutError, TenantContext } from "@maple/domain/http"
@@ -16,7 +16,9 @@ import {
 	type AlertEvaluateRequest,
 	type QueryEngineRouteError,
 } from "@maple/query-engine/runtime"
+import { readHorizonKey } from "../auth/tinybird-read-horizon"
 import { PromqlQueryService } from "../promql/PromqlQueryService"
+import { RetentionService } from "../retention/RetentionService"
 import { WarehouseQueryService } from "./WarehouseQueryService"
 import { effectiveDataScopeKey } from "./data-scope"
 import { makeCachedExecute } from "./query-cached-execute"
@@ -75,9 +77,21 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const warehouse = yield* WarehouseQueryService
 			const edgeCache = yield* EdgeCacheService
 			const bucketCache = yield* BucketCacheService
+			const retention = yield* Effect.serviceOption(RetentionService)
 			const promql = yield* PromqlQueryService.make
 			const evaluateImpl = makeQueryEngineEvaluateWithCache(warehouse)
 			const evaluateSeriesImpl = makeQueryEngineEvaluateSeries(warehouse)
+
+			// Retention read horizons narrow what rows the warehouse returns, so every
+			// query-engine cache must partition on them alongside the data scope.
+			const effectiveCacheScopeKey = (tenant: TenantContext): Effect.Effect<string> =>
+				Effect.gen(function* () {
+					const dataScope = yield* effectiveDataScopeKey(tenant)
+					if (Option.isNone(retention)) return dataScope
+					const horizon = yield* retention.value.readHorizon(tenant.orgId)
+					const horizonKey = readHorizonKey(horizon)
+					return horizonKey === "" ? dataScope : `${dataScope}|r:${horizonKey}`
+				})
 
 			// A moving alert window only shares work inside its scheduler invocation.
 			const evaluate = Effect.fn("QueryEngineService.cachedEvaluate")(function* (
@@ -89,7 +103,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 					"query.sourceKind": request.source.kind,
 				})
 				const scope =
-					request.source.kind === "spec" ? yield* effectiveDataScopeKey(tenant) : undefined
+					request.source.kind === "spec" ? yield* effectiveCacheScopeKey(tenant) : undefined
 				const { observations, outcome } = yield* withTimeout(evaluateImpl(tenant, request, scope))
 				yield* Effect.annotateCurrentSpan({
 					"cache.path": outcome === "bypass" ? "none" : "invocation",
@@ -110,15 +124,17 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				)
 
 			return {
-				execute: makeCachedExecute(warehouse, promql, edgeCache, bucketCache),
+				execute: makeCachedExecute(warehouse, promql, edgeCache, bucketCache, effectiveCacheScopeKey),
 				evaluate,
 				evaluateSeries,
-				cachedDirect: makeCachedDirect(warehouse, edgeCache),
+				cachedDirect: makeCachedDirect(warehouse, edgeCache, effectiveCacheScopeKey),
 			} satisfies QueryEngineServiceApi
 		}),
 	},
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(WarehouseQueryService.layer, BucketCacheService.layer)),
+		Layer.provide(
+			Layer.mergeAll(WarehouseQueryService.layer, BucketCacheService.layer, RetentionService.layer),
+		),
 	)
 }

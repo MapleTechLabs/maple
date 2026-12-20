@@ -477,48 +477,58 @@ export class SharedDashboardService extends Context.Service<
 			const hmacKey = yield* requireHmacKey
 			const now = yield* Clock.currentTimeMillis
 
-			const existingRows = yield* loadLive(orgId, scope)
-			const existing = existingRows[0]
-			if (existing === undefined) {
-				return yield* new ShareNotFoundError({ message: SHARE_NOT_FOUND_MESSAGE })
-			}
-
-			// A new token for the same link: the mode carries over, and the expiry while it is
-			// still ahead. An expired link comes back with no expiry; the dialog shows it.
-			const carriedExpiry =
-				existing.expiresAt !== null && existing.expiresAt > now ? existing.expiresAt : null
-			const { rawToken, values } = yield* mintRow(
-				orgId,
-				userId,
-				scope,
-				existing.mode,
-				carriedExpiry,
-				hmacKey,
-				now,
-			)
-
-			// One transaction: the old row must stop resolving at the same instant the
-			// new one starts. Revoke first so the partial unique index — one live row
-			// per dashboard — is satisfied when the insert lands.
-			const inserted = yield* dbExecute((db) =>
+			// One transaction: atomically revoke the live row for this scope (fenced on
+			// `revoked_at IS NULL`) and mint the replacement using the revoked row's latest
+			// `mode` and `expiresAt`. Revoking first satisfies the partial unique index —
+			// one live row per scope — and prevents a concurrent revoke or mode update
+			// from being resurrected or reverted.
+			const { row, rawToken } = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						yield* db.run(
+						const revoked = yield* db.run(
 							PG.update(DashboardShares)
 								.set({ revokedAt: now, updatedAt: now, updatedBy: userId })
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(existing.id)]),
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.dashboardId.eq(scope.dashboardId),
+									scopeMatches($, scope),
+									$.revokedAt.isNull(),
+								])
+								.returning(($) => ({ mode: $.mode, expiresAt: $.expiresAt })),
 						)
-						return yield* db.run(
+						const existing = revoked[0]
+						if (existing === undefined) {
+							return yield* new ShareNotFoundError({ message: SHARE_NOT_FOUND_MESSAGE })
+						}
+						// A new token for the same link: the mode carries over, and the expiry while it is
+						// still ahead. An expired link comes back with no expiry; the dialog shows it.
+						const carriedExpiry =
+							existing.expiresAt !== null && existing.expiresAt > now
+								? existing.expiresAt
+								: null
+						const { rawToken, values } = yield* mintRow(
+							orgId,
+							userId,
+							scope,
+							existing.mode,
+							carriedExpiry,
+							hmacKey,
+							now,
+						)
+						const inserted = yield* db.run(
 							PG.insertInto(DashboardShares).values(values).returning(shareColumns),
 						)
+						const row = inserted[0]
+						if (row === undefined) {
+							return yield* new SharePersistenceError({
+								message: "Share rotate returned no row",
+							})
+						}
+						return { row, rawToken }
 					}),
 				),
 			)
 
-			const row = inserted[0]
-			if (row === undefined) {
-				return yield* new SharePersistenceError({ message: "Share rotate returned no row" })
-			}
 			yield* Effect.annotateCurrentSpan("maple.share.id", row.id)
 			// The freshly minted token, not a decrypt of what was just written — same
 			// value, one less round through the cipher.

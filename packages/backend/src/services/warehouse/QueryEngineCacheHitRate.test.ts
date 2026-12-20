@@ -6,7 +6,14 @@ import { strict as assert } from "node:assert"
 import { OrgId, UserId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { makeRecordingTracer, spansNamed } from "../../testing/recording-tracer"
+import { RETENTION_SIGNALS } from "@maple/domain/retention"
 import { QueryEngineService } from "./QueryEngineService"
+import {
+	DEFAULT_READ_HORIZON,
+	RetentionService,
+	type RetentionReadHorizon,
+	type RetentionServiceApi,
+} from "../retention/RetentionService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
 import { CurrentDataScope } from "./data-scope"
 import { BucketCacheService } from "@maple/query-engine/caching"
@@ -153,13 +160,25 @@ const makeLayer = (
 	edge: ReturnType<typeof makeObservedEdgeCache>,
 	config = makeConfig(),
 	rows?: RowsForQuery,
-) =>
-	Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+	readHorizon?: (orgId: string) => RetentionReadHorizon,
+) => {
+	const base = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
 		Layer.provide(Layer.succeed(WarehouseQueryService, makeStub(counter, rows))),
 		Layer.provide(edge.layer),
 		Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edge.layer))),
 		Layer.provide(config),
 	)
+	if (readHorizon === undefined) return base
+	const retentionStub: RetentionServiceApi = {
+		get: () => Effect.die(new Error("get not expected")),
+		readHorizon: (orgId) => Effect.succeed(readHorizon(orgId)),
+		setOrganization: () => Effect.die(new Error("setOrganization not expected")),
+		updateOrganization: () => Effect.die(new Error("updateOrganization not expected")),
+		updateSource: () => Effect.die(new Error("updateSource not expected")),
+		setSource: () => Effect.die(new Error("setSource not expected")),
+	}
+	return base.pipe(Layer.provide(Layer.succeed(RetentionService, retentionStub)))
+}
 
 const timeseriesRequest = (overrides: Partial<{ startTime: string; endTime: string }> = {}) =>
 	new QueryEngineExecuteRequest({
@@ -564,5 +583,75 @@ describe("QueryEngineService caches keep data scopes apart", () => {
 			assert.equal(scoped, 2, "a read under a limited request scope must not reuse the unscoped entry")
 			assert.equal(again, 1)
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+})
+
+describe("QueryEngineService caches partition by org retention read horizon", () => {
+	const horizon = (tracesDays: number): RetentionReadHorizon => ({
+		days: { ...DEFAULT_READ_HORIZON.days, traces: tracesDays },
+		configured: RETENTION_SIGNALS,
+	})
+	const breakdown = new QueryEngineExecuteRequest({
+		startTime: "2026-01-01 00:00:00",
+		endTime: "2026-01-01 00:15:00",
+		query: { kind: "breakdown", source: "traces", metric: "count", groupBy: "service" },
+	})
+
+	for (const { path, bucket, request } of [
+		{ path: "bucket cache", bucket: BUCKET_NAMESPACE, request: timeseriesRequest() },
+		{ path: "blob cache", bucket: BLOB_NAMESPACE, request: breakdown },
+	]) {
+		it.live(`partitions ${path} entries when an org's retention horizon changes`, () => {
+			const counter = { n: 0 }
+			const edge = makeObservedEdgeCache()
+			let currentHorizon: RetentionReadHorizon = DEFAULT_READ_HORIZON
+			return Effect.gen(function* () {
+				const qe = yield* QueryEngineService
+				yield* qe.execute(tenant, request)
+				yield* qe.execute(tenant, request)
+				assert.equal(counter.n, 1, "same horizon hits cache")
+
+				currentHorizon = horizon(7)
+				yield* qe.execute(tenant, request)
+				assert.equal(counter.n, 2, "bounding retention must miss the default entry")
+				yield* qe.execute(tenant, request)
+				assert.equal(counter.n, 2, "repeat under 7d horizon hits")
+
+				currentHorizon = horizon(30)
+				yield* qe.execute(tenant, request)
+				assert.equal(counter.n, 3, "changing retention from 7d to 30d must miss")
+
+				currentHorizon = horizon(7)
+				yield* qe.execute(tenant, request)
+				assert.equal(counter.n, 3, "returning to 7d hits its partitioned entry")
+				assert.equal(edge.touched(bucket), true)
+			}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), undefined, () => currentHorizon)))
+		})
+	}
+
+	it.live("partitions qe-direct entries when an org's retention horizon changes", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		let currentHorizon: RetentionReadHorizon = DEFAULT_READ_HORIZON
+		const read = Effect.sync(() => {
+			counter.n += 1
+			return counter.n
+		})
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const v1 = yield* qe.cachedDirect(tenant, "route", { a: 1 }, read)
+			const v1Hit = yield* qe.cachedDirect(tenant, "route", { a: 1 }, read)
+			assert.equal(v1, 1)
+			assert.equal(v1Hit, 1)
+
+			currentHorizon = horizon(7)
+			const v2 = yield* qe.cachedDirect(tenant, "route", { a: 1 }, read)
+			assert.equal(v2, 2, "changing retention horizon must partition qe-direct")
+
+			currentHorizon = horizon(30)
+			const v3 = yield* qe.cachedDirect(tenant, "route", { a: 1 }, read)
+			assert.equal(v3, 3, "changing horizon again must miss qe-direct")
+			assert.equal(edge.touched("qe-direct"), true)
+		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), undefined, () => currentHorizon)))
 	})
 })
