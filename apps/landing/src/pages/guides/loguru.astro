@@ -365,7 +365,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/loguru`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 

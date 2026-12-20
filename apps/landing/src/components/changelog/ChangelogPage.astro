@@ -1,7 +1,7 @@
 ---
 /**
  * Page shell for /changelog and /changelog/page/N: header, the timeline slice,
- * pagination. Page 1 is canonical for the collection's structured data.
+ * pagination. Each slice describes its own releases and dates.
  */
 import Layout from "../../layouts/Layout.astro";
 import Nav from "../Nav.astro";
@@ -24,8 +24,11 @@ const entries = releases.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 const latest = releases[0];
 
 const pageTitle = page > 1 ? `Changelog, page ${page} | Maple` : "Changelog | What shipped in Maple";
-const pageDescription =
-    "New features, improvements and fixes in Maple: traces, logs, errors, dashboards, alerting, integrations and the API.";
+const newest = entries[0];
+const oldest = entries.at(-1);
+const pageDescription = page > 1 && newest && oldest
+    ? `Maple releases from ${isoDate(oldest.data.date)} to ${isoDate(newest.data.date)}, page ${page}. ${newest.data.title}`
+    : "New features, improvements and fixes in Maple across traces, logs, errors, dashboards, alerting, integrations and the API.";
 
 const canonicalUrl = Astro.site ? new URL(pageHref(page), Astro.site).toString() : undefined;
 
@@ -35,7 +38,7 @@ const jsonLd = {
     name: "Maple changelog",
     description: pageDescription,
     ...(canonicalUrl ? { url: canonicalUrl } : undefined),
-    ...(latest ? { dateModified: isoDate(latest.data.date) } : undefined),
+    ...(newest ? { dateModified: isoDate(newest.data.date) } : undefined),
     publisher: {
         "@type": "Organization",
         name: "Maple",
@@ -46,7 +49,7 @@ const jsonLd = {
         headline: r.data.title,
         description: r.data.description,
         datePublished: isoDate(r.data.date),
-        ...(Astro.site ? { url: new URL(`/changelog/${r.id}`, Astro.site).toString() } : undefined),
+        ...(Astro.site ? { url: new URL(`/changelog/${r.id}/`, Astro.site).toString() } : undefined),
     })),
 };
 
@@ -55,7 +58,8 @@ const breadcrumbLd = {
     "@type": "BreadcrumbList",
     itemListElement: [
         { "@type": "ListItem", position: 1, name: "Maple", item: "https://maple.dev/" },
-        { "@type": "ListItem", position: 2, name: "Changelog", item: "https://maple.dev/changelog" },
+        { "@type": "ListItem", position: 2, name: "Changelog", item: "https://maple.dev/changelog/" },
+        ...(page > 1 ? [{ "@type": "ListItem", position: 3, name: `Page ${page}`, item: canonicalUrl }] : []),
     ],
 };
 

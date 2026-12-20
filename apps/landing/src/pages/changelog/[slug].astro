@@ -30,7 +30,7 @@ const { release, newer, older } = Astro.props;
 const { title, description, date, cover, authors } = release.data;
 
 const pageTitle = `${title} | Maple changelog`;
-const canonicalUrl = Astro.site ? new URL(`/changelog/${release.id}`, Astro.site).toString() : undefined;
+const canonicalUrl = Astro.site ? new URL(`/changelog/${release.id}/`, Astro.site).toString() : undefined;
 
 const jsonLd = {
     "@context": "https://schema.org",
@@ -51,7 +51,7 @@ const jsonLd = {
     isPartOf: {
         "@type": "CollectionPage",
         name: "Maple changelog",
-        url: "https://maple.dev/changelog",
+        url: "https://maple.dev/changelog/",
     },
     ...(canonicalUrl ? { mainEntityOfPage: canonicalUrl } : undefined),
 };

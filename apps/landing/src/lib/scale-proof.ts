@@ -6,7 +6,7 @@ import * as m from "../paraglide/messages.js"
 import { absolute } from "./page-markdown"
 
 /** The story is English only, so the link is never locale-prefixed. */
-export const SCALE_PROOF_STORY_PATH = "/customers/superwall"
+export const SCALE_PROOF_STORY_PATH = "/customers/superwall/"
 
 /** The claim plus its source link, for the `.md` twins. */
 export const scaleProofMarkdown = (site: URL | undefined): string =>

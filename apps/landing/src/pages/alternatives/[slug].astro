@@ -29,7 +29,7 @@ const page = alternativesBySlug(Astro.params.slug!);
 if (!page) throw new Error(`alternatives: unknown slug "${Astro.params.slug}"`);
 
 const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev";
-const pageUrl = `${siteUrl}/alternatives/${page.slug}`;
+const pageUrl = new URL(Astro.url.pathname, siteUrl).href;
 
 const monthLabel = (iso: string) =>
 	new Date(`${iso.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString("en-US", {
@@ -97,7 +97,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 		lede={page.lede}
 		breadcrumb={[
 			{ label: m.breadcrumb_home(), href: "/" },
-			{ label: m.breadcrumb_compare(), href: "/compare" },
+			{ label: m.footer_alternatives(), href: "/alternatives" },
 			{ label: `${page.vendor} alternatives` },
 		]}
 	>
@@ -115,7 +115,7 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 			<h2
 				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
 			>
-				The short answer
+				Which {page.vendor} alternative fits your team?
 			</h2>
 			<dl class="mt-8 max-w-4xl border-t border-border">
 				{
@@ -133,10 +133,11 @@ const crossLinks = page.alternatives.flatMap((alt) => {
 			<h2
 				class="mt-12 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl"
 			>
-				At a glance
+				How do {page.vendor} alternatives compare?
 			</h2>
 			<div class="mt-8 overflow-x-auto rounded-xl border border-border">
 				<table class="w-full min-w-[760px] border-collapse text-left text-[13px]">
+					<caption class="sr-only">{page.vendor} and {page.alternatives.length} alternatives by price, license and {page.keyColumn}</caption>
 					<thead class="bg-bg-deep text-[10px] uppercase tracking-overline text-fg-muted">
 						<tr>
 							<th scope="col" class="px-4 py-3 font-medium">Tool</th>

@@ -1,0 +1,130 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import Breadcrumb from "../../components/Breadcrumb.astro";
+import Footer from "../../components/Footer.astro";
+import Nav from "../../components/Nav.astro";
+import SeoHead from "../../components/SeoHead.astro";
+import { alternativesPages, alternativesPath } from "../../lib/alternatives";
+import { alternativesDescription, alternativesTitle, candidates } from "../../lib/alternatives-index";
+
+const title = "Observability tool alternatives by vendor | Maple";
+const guides = {
+	"@context": "https://schema.org",
+	"@type": "ItemList",
+	name: alternativesTitle,
+	itemListElement: alternativesPages.map((page, index) => ({
+		"@type": "ListItem",
+		position: index + 1,
+		name: page.title,
+		url: new URL(`${alternativesPath(page.slug)}/`, Astro.site).href,
+	})),
+};
+---
+
+<Layout title={title} description={alternativesDescription} alternates={["en"]} mdHref="/alternatives.md">
+	<SeoHead title={title} description={alternativesDescription} />
+	<script type="application/ld+json" set:html={JSON.stringify(guides)} />
+	<Nav />
+	<Breadcrumb class="shell pt-28" items={[{ label: "Home", href: "/" }, { label: "Alternatives" }]} />
+	<main class="shell pb-20 pt-10 md:pb-28">
+		<h1 class="max-w-[21ch] font-display text-[clamp(38px,6vw,72px)] font-semibold leading-[1.03] tracking-tight text-fg">
+			{alternativesTitle}
+		</h1>
+		<p class="mt-6 max-w-[64ch] text-base leading-relaxed text-fg-muted">{alternativesDescription}</p>
+
+		<section class="mt-12" aria-labelledby="shortlist">
+			<h2 id="shortlist" class="font-display text-2xl font-medium tracking-tight md:text-3xl">Which tools could replace your current stack?</h2>
+			<p class="mt-3 max-w-[68ch] text-sm leading-relaxed text-fg-muted">
+				Each link opens the trade-offs for that switch.
+				Check that a candidate covers the features you need before switching. We build Maple and list tools alphabetically.
+			</p>
+			<fieldset id="vendors" class="mt-6" hidden>
+				<legend class="mb-3 text-sm font-medium">Select your current tools to see candidates common to all their guides</legend>
+				<div class="flex flex-wrap gap-2">
+					{alternativesPages.map((page) => (
+						<label class="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm hover:border-primary has-checked:border-primary has-checked:text-primary">
+							<input type="checkbox" class="accent-primary" value={page.slug} />
+							{page.vendor}
+						</label>
+					))}
+					<button type="button" class="min-h-10 px-3 text-sm text-fg-muted underline-offset-4 hover:underline disabled:opacity-50">Clear</button>
+				</div>
+				<output class="mt-4 block text-sm tabular-nums text-fg-muted"></output>
+			</fieldset>
+			<table class="mt-5 w-full table-fixed text-left text-sm">
+				<caption class="sr-only">Tools and the vendor guides that discuss them</caption>
+				<thead class="border-y border-border text-fg-muted">
+					<tr>
+						<th scope="col" class="w-1/3 py-3 pr-4 font-medium md:w-1/4">Tool</th>
+						<th scope="col" class="py-3 font-medium">Alternative to</th>
+					</tr>
+				</thead>
+				<tbody>
+					{candidates.map(({ name, ours, matches }) => (
+						<tr class="border-b border-border" data-candidate>
+							<th scope="row" class="wrap-anywhere py-4 pr-4 font-medium">
+								{name}{ours && <span class="text-fg-muted"> (ours)</span>}
+							</th>
+							<td class="py-3">
+								<div class="flex flex-wrap gap-x-5 gap-y-2">
+									{matches.map(({ slug, vendor, href, tool }) => (
+										<a href={href} data-vendor={slug} aria-label={`${tool.name} as an alternative to ${vendor}`}
+											class="text-primary underline-offset-4 hover:underline">{vendor}</a>
+									))}
+								</div>
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</section>
+		<section class="mt-14">
+			<h2 class="font-display text-2xl font-medium tracking-tight md:text-3xl">When should you keep your current tool?</h2>
+			<p class="mt-4 max-w-[68ch] text-sm leading-relaxed text-fg-muted">
+				Pick one incident your team resolved recently. Can you find the same request, identify the cause and
+				reproduce the alert in the new tool? If any step fails, keep the old monitor running while you
+				<a class="text-primary hover:underline" href="/migrate">test a single service</a>.
+				Each guide covers reasons to stay, prices and sources.
+			</p>
+			<ul class="mt-6 divide-y divide-border border-y border-border">
+				{alternativesPages.map((page) => (
+					<li class="grid gap-2 py-4 text-sm md:grid-cols-[16rem_1fr]">
+						<a href={alternativesPath(page.slug)} class="font-medium text-primary hover:underline">{page.title}</a>
+						<span class="text-fg-muted">{page.blurb}</span>
+					</li>
+				))}
+			</ul>
+			<p class="mt-6 text-sm text-fg-muted">
+				For a closer look at costs, <a class="text-primary hover:underline" href="/compare">compare Maple with other platforms</a> or
+				<a class="text-primary hover:underline" href="/pricing#calculator">estimate your Maple bill</a>.
+			</p>
+		</section>
+	</main>
+	<Footer />
+</Layout>
+
+<script>
+	const filters = document.querySelector<HTMLFieldSetElement>("#vendors")!;
+	const inputs = Array.from(filters.querySelectorAll("input"));
+	const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-candidate]"));
+	const clear = filters.querySelector("button")!;
+	const update = () => {
+		const selected = inputs.filter((input) => input.checked).map((input) => input.value);
+		let count = 0;
+		for (const row of rows) {
+			const links = Array.from(row.querySelectorAll<HTMLAnchorElement>("[data-vendor]"));
+			row.hidden = !selected.every((slug) => links.some((a) => a.dataset.vendor === slug));
+			if (!row.hidden) count++;
+			for (const link of links) link.hidden = selected.length > 0 && !selected.includes(link.dataset.vendor!);
+		}
+		clear.disabled = selected.length === 0;
+		filters.querySelector("output")!.value = `${count} of ${rows.length} tools`;
+	};
+	filters.addEventListener("change", update);
+	clear.addEventListener("click", () => {
+		for (const input of inputs) input.checked = false;
+		update();
+	});
+	update();
+	filters.hidden = false;
+</script>
