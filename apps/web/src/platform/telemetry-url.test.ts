@@ -85,6 +85,9 @@ describe("sanitizeSelfTelemetryUrl", () => {
 		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/nope/:path")).toBe(
 			"https://app.maple.dev/nope/:path",
 		)
+		const fallback = sanitizeSelfTelemetryUrl("https://app.maple.dev/services/customer/extra")
+		expect(fallback).toBe("https://app.maple.dev/services/:path")
+		expect(sanitizeSelfTelemetryUrl(fallback)).toBe(fallback)
 		expect(sanitizeSelfTelemetryUrl("not a url")).toBe("[url]")
 	})
 })
