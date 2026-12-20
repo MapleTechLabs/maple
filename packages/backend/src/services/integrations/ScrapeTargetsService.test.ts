@@ -31,7 +31,11 @@ import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/ba
 import { PlanetScaleDiscoveryCache } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { MAX_SCRAPE_TARGETS_PER_ORG, ScrapeTargetsService } from "./ScrapeTargetsService"
-import { ScrapeTargetRuntimeService, createAndProbeScrapeTarget } from "./ScrapeTargetRuntimeService"
+import {
+	ScrapeTargetRuntimeService,
+	createAndProbeScrapeTarget,
+	summarizeScrapeResults,
+} from "./ScrapeTargetRuntimeService"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -865,4 +869,57 @@ describe("ScrapeTargetsService", () => {
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		},
 	)
+
+	it.effect("out-of-order timestamps within a single batch do not rewind updatedAt or lastScrapeAt", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* ScrapeTargetsService
+			const runtime = yield* ScrapeTargetRuntimeService
+			const orgId = asOrgId("org_1")
+
+			const target = yield* service.create(
+				orgId,
+				new CreateScrapeTargetRequest({
+					name: "Out-of-Order Batch Target",
+					url: "https://ooo.example.com/metrics",
+				}),
+			)
+
+			const t1 = 1750000100000
+			const t2 = 1750000200000
+
+			// Pure summary check: older success after newer success does not rewind lastScrapeAt or updatedAt.
+			const summaryOk = summarizeScrapeResults([
+				{ targetId: target.id, scrapedAt: t2, error: null },
+				{ targetId: target.id, scrapedAt: t1, error: null },
+			]).get(target.id)
+			assert.deepStrictEqual(summaryOk, {
+				lastScrapeAt: t2,
+				lastScrapeError: null,
+				updatedAt: t2,
+				reportedAt: t2,
+			})
+
+			// Older failure after newer success is ignored completely.
+			const summaryErr = summarizeScrapeResults([
+				{ targetId: target.id, scrapedAt: t2, error: null },
+				{ targetId: target.id, scrapedAt: t1, error: "stale timeout" },
+			]).get(target.id)
+			assert.deepStrictEqual(summaryErr, {
+				lastScrapeAt: t2,
+				lastScrapeError: null,
+				updatedAt: t2,
+				reportedAt: t2,
+			})
+
+			// Persisted via recordScrapeResults: newer timestamp wins even when followed by an older entry in the same batch.
+			yield* runtime.recordScrapeResults([
+				{ targetId: target.id, scrapedAt: t2, error: null },
+				{ targetId: target.id, scrapedAt: t1, error: "stale timeout" },
+			])
+			const stored = yield* service.get(orgId, target.id)
+			assert.strictEqual(stored.lastScrapeAt, DateTime.formatIso(DateTime.makeUnsafe(t2)))
+			assert.isNull(stored.lastScrapeError)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
 })

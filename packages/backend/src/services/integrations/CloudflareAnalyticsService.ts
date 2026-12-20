@@ -474,269 +474,309 @@ export class CloudflareAnalyticsService extends Context.Service<
 				return yield* skip("not connected")
 			}
 
-			// Claim the tick lease; the anchor row is created lazily the first time a connection
-			// is polled. Leases are per account, so sibling accounts of one org tick independently.
-			const anchor = yield* claimLease(orgId, accountId, now).pipe(
-				Effect.filterOrElse(Predicate.isNotNull, () =>
-					ensureAccountRows(orgId, accountId, now).pipe(
-						Effect.andThen(claimLease(orgId, accountId, now)),
-					),
-				),
-			)
-			if (anchor === null) {
-				// A sibling tick may have written a backoff after this tick planned; name it.
-				const accountRows = yield* loadStateRows(orgId, accountId)
-				const stored = Arr.findFirst(
-					accountRows,
-					(row) => row.dataset === WORKERS_DATASET && row.zoneId === "" && isBackedOff(row, now),
-				)
-				if (Option.isNone(stored)) return yield* skip("lease held by another tick")
-				yield* Effect.annotateCurrentSpan({
-					"maple.cloudflare.poll_outcome": "backoff",
-					"maple.cloudflare.backoff_reason": stored.value.backoffReason ?? "",
-				})
-				return yield* skip(`backoff: ${stored.value.backoffReason ?? "unknown"}`)
-			}
-
-			// Set when Cloudflare's GraphQL rate limiter refuses the account. Lives outside the body
-			// below so the finalizer can turn it into a backoff or a lease hold.
-			const rateLimitedRef = yield* Ref.make(false)
-			// Set when ingest refuses this org's metrics (401/402/403). It ends the tick, since
-			// every remaining document would rediscover the same org-level condition, and the
-			// finalizer escalates the connection's backoff so the next ticks skip it too.
-			const deliveryBlockedRef = yield* Ref.make(false)
-			// Analytics documents Cloudflare answered without rate limiting, and rows the gateway
-			// accepted: together they decide whether a stored backoff clears (`backoffAfterPoll`).
-			const answeredCallsRef = yield* Ref.make(0)
-			const rowsIngestedRef = yield* Ref.make(0)
-
-			return yield* Effect.gen(function* () {
-				const refusal = yield* Ref.get(orgRefusal)
-				if (refusal !== null) {
-					yield* recordConnectionError(orgId, accountId, refusal, now)
-					yield* Ref.set(deliveryBlockedRef, true)
-					return yield* skip("ingest refused the org")
-				}
-				// Token failures: revocation disables the connection's rows until reconnect;
-				// transient upstream failures record and retry next tick.
-				if (Result.isFailure(tokenResult)) {
-					const error = tokenResult.failure
-					if (Schema.is(IntegrationsRevokedError)(error)) {
-						yield* oauth.markConnectionRevoked(orgId, accountId)
-					}
-					yield* recordConnectionError(orgId, accountId, error.message, now, {
-						disable: Schema.is(IntegrationsRevokedError)(error),
-					})
-					const revoked = Schema.is(IntegrationsRevokedError)(error)
-					return yield* skip(`token unavailable: ${error._tag}`, {
-						message: revoked ? GRANT_REVOKED_REASON : error.message,
-						revoked,
-					})
-				}
-				const { accessToken, scope } = tokenResult.success
-
-				if (!hasAnalyticsScopes(scope)) {
-					yield* recordConnectionError(orgId, accountId, MISSING_SCOPES_ERROR, now)
-					return yield* skip("missing analytics scopes", {
-						message: MISSING_SCOPES_ERROR,
-						revoked: false,
-					})
-				}
-
-				// Zone discovery (REST pagination) is hourly-TTL'd on the anchor row; ticks in
-				// between reuse the reconciled state rows.
-				let rows: CloudflareAnalyticsStateRow[]
-				let liveScripts = parseLiveScripts(anchor.liveScriptsJson)
-				if (
-					anchor.discoveredAt == null ||
-					Num.subtract(now, anchor.discoveredAt) > DISCOVERY_TTL_MS
-				) {
-					const zonesResult = yield* Effect.result(listZones(accessToken, accountId, apiBaseUrl))
-					if (Result.isFailure(zonesResult)) {
-						const error = zonesResult.failure
-						// A 401/403 on an ACCOUNT-scoped call means Maple lost access to this
-						// account, not that the grant died — losing an account must not stamp the
-						// shared connection revoked and stop the grant's other accounts. Disabling
-						// this account's rows is what stops it being re-polled; only a failed token
-						// refresh (above) is grant-wide.
-						yield* recordConnectionError(orgId, accountId, error.message, now, {
-							disable: Schema.is(IntegrationsRevokedError)(error),
-						})
-						return yield* skip(`zone discovery failed: ${error._tag}`, {
-							message: error.message,
-							revoked: false,
-						})
-					}
-					// Newly-registered account datasets get their rows on the discovery cadence —
-					// before reconcileZones, whose loadStateRows picks them up for this tick.
-					yield* ensureAccountRows(orgId, accountId, now)
-					rows = yield* reconcileZones(
-						orgId,
-						accountId,
-						zonesResult.success.items,
-						anchor.id,
-						now,
-						zonesResult.success.truncated,
-					)
-					// Workers off: no Worker or Hyperdrive listing either, only zone discovery.
-					if (!disabled.has(WORKERS_DATASET)) {
-						// Script enumeration rides the same discovery TTL. It filters deleted scripts out of
-						// the workers dataset; a failure (typically a pre-workers-scripts.read grant) degrades
-						// open: emit everything rather than wedge the org, and keep the last known set.
-						const scriptsResult = yield* Effect.result(
-							listWorkerScripts(accessToken, accountId, apiBaseUrl),
-						)
-						if (Result.isFailure(scriptsResult)) {
-							yield* Effect.logWarning("cloudflare-analytics script enumeration failed", {
-								orgId,
-								errorTag: scriptsResult.failure._tag,
-								error: scriptsResult.failure.message,
-							})
-						} else if (scriptsResult.success.truncated) {
-							// More live scripts exist than the enumeration cap. An incomplete
-							// membership set would silently drop valid Worker metrics, so
-							// degrade open: no filter, and clear the persisted set so later
-							// ticks don't filter on a stale one either.
-							yield* Effect.logWarning("cloudflare-analytics script enumeration truncated", {
-								orgId,
-								scriptCount: scriptsResult.success.items.length,
-							})
-							liveScripts = null
-							yield* updateRows([anchor.id], { liveScriptsJson: null, updatedAt: now })
-						} else {
-							liveScripts = new Set(scriptsResult.success.items)
-							yield* updateRows([anchor.id], {
-								liveScriptsJson: encodeJsonSync(scriptsResult.success.items),
-								updatedAt: now,
-							})
-						}
-						// Hyperdrive config inventory rides the same discovery TTL. It only feeds the
-						// service map's "what sits behind Hyperdrive" resolution, so a failure (typically
-						// a pre-hyperdrive-scope grant surfacing as IntegrationsRevokedError) degrades
-						// open: log and keep the last-known rows, never disable the org's analytics.
-						const hyperdriveResult = yield* Effect.result(
-							listAccountHyperdriveConfigs(accessToken, accountId, apiBaseUrl),
-						)
-						if (Result.isFailure(hyperdriveResult)) {
-							yield* Effect.logWarning("cloudflare-analytics hyperdrive discovery failed", {
-								orgId,
-								errorTag: hyperdriveResult.failure._tag,
-								error: hyperdriveResult.failure.message,
-							})
-						} else {
-							yield* reconcileHyperdriveConfigs(
-								orgId,
-								accountId,
-								hyperdriveResult.success.items,
-								now,
-								hyperdriveResult.success.truncated,
-							)
-						}
-					}
-				} else {
-					rows = yield* loadStateRows(orgId, accountId)
-				}
-
-				const collected = (all: ReadonlyArray<CloudflareAnalyticsStateRow>) =>
-					Arr.filter(all, (row) => !disabled.has(row.dataset))
-				const settingsWrote = yield* refreshSettings(
-					accessToken,
-					accountId,
-					collected(rows),
-					now,
-					budget,
-					callLimit,
-				)
-				if (settingsWrote) rows = yield* loadStateRows(orgId, accountId)
-				// A valid connection cannot recover a dataset the upstream settings deny. Record that
-				// capability using the existing cache + enabled flag, not an old OAuth/query failure.
-				const unavailable = Arr.filter(rows, (row) => cloudflareDatasetUnavailable(row.settingsJson))
-				yield* updateRows(
-					Arr.map(
-						Arr.filter(
-							unavailable,
-							(row) => row.enabled || row.lastError !== null || row.lastErrorAt !== null,
+			// Claim the tick lease uninterruptibly so `releaseLease` is guaranteed to attach
+			// once the claim commits; the anchor row is created lazily on first poll.
+			return yield* Effect.uninterruptibleMask((restore) =>
+				Effect.gen(function* () {
+					const anchor = yield* claimLease(orgId, accountId, now).pipe(
+						Effect.filterOrElse(Predicate.isNotNull, () =>
+							ensureAccountRows(orgId, accountId, now).pipe(
+								Effect.andThen(claimLease(orgId, accountId, now)),
+							),
 						),
-						(row) => row.id,
-					),
-					{ enabled: false, lastError: null, lastErrorAt: null, updatedAt: now },
-				)
-				for (const row of unavailable) {
-					row.enabled = false
-					row.lastError = null
-					row.lastErrorAt = null
-				}
-
-				// The org's public ingest key authenticates the gateway POSTs (minted on first use).
-				const keyResult = yield* Effect.result(getOrgIngestKey(orgId))
-				if (Result.isFailure(keyResult)) {
-					yield* recordConnectionError(
-						orgId,
-						accountId,
-						`Cloudflare ingest key unavailable: ${keyResult.failure.message}`,
-						now,
 					)
-					return yield* skip("ingest key unavailable")
-				}
-				const ingestKey = keyResult.success
-
-				const summary = yield* executeDatasets({
-					context: { orgId, accountId, accessToken, ingestKey, sourceId, liveScripts },
-					rows,
-					collected,
-					now,
-					budget,
-					callLimit,
-					callsAtStart,
-					orgRefusal,
-					progress: { rateLimitedRef, deliveryBlockedRef, answeredCallsRef, rowsIngestedRef },
-				})
-				return { accountId, skipped: null, ...summary, issue: null } satisfies PollConnectionSummary
-			}).pipe(
-				Effect.ensuring(
-					Effect.gen(function* () {
-						const [end, rateLimited, deliveryBlocked, answeredCalls, rowsIngested] =
-							yield* Effect.all([
-								Clock.currentTimeMillis,
-								Ref.get(rateLimitedRef),
-								Ref.get(deliveryBlockedRef),
-								Ref.get(answeredCallsRef),
-								Ref.get(rowsIngestedRef),
-							])
-						const backoff = backoffAfterPoll(
-							anchor,
-							{ deliveryBlocked, rateLimited, answeredCalls, rowsIngested },
-							end,
-						)
-						if (backoff !== null) {
-							yield* Effect.annotateCurrentSpan({
-								"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "cleared",
-								"maple.cloudflare.backoff_streak": backoff.backoffStreak,
-							})
-						}
-						// Any rate limit takes the short lease hold, so the next-but-one tick retries.
-						const rateLimitHold = rateLimited && !deliveryBlocked
-						yield* releaseLease(
-							orgId,
-							accountId,
-							end,
-							anchor.leaseUntil,
-							rateLimitHold ? Num.sum(end, RATE_LIMIT_BACKOFF_MS) : undefined,
-							backoff ?? undefined,
-						)
-					}).pipe(
-						// The ensuring must never fail (that would mask whatever this tick actually did),
-						// but a failed write here can wedge the connection behind a lease until the
-						// corrupt-lease escape hatch reclaims it, so log loudly instead of ignoring it.
-						Effect.catchCause((cause) =>
-							Effect.logWarning("cloudflare-analytics lease release failed", {
-								orgId,
-								accountId,
-								error: summarizeCause(cause),
+					if (anchor === null) {
+						return yield* restore(
+							Effect.gen(function* () {
+								// A sibling tick may have written a backoff after this tick planned; name it.
+								const accountRows = yield* loadStateRows(orgId, accountId)
+								const stored = Arr.findFirst(
+									accountRows,
+									(row) =>
+										row.dataset === WORKERS_DATASET &&
+										row.zoneId === "" &&
+										isBackedOff(row, now),
+								)
+								if (Option.isNone(stored)) return yield* skip("lease held by another tick")
+								yield* Effect.annotateCurrentSpan({
+									"maple.cloudflare.poll_outcome": "backoff",
+									"maple.cloudflare.backoff_reason": stored.value.backoffReason ?? "",
+								})
+								return yield* skip(`backoff: ${stored.value.backoffReason ?? "unknown"}`)
 							}),
+						)
+					}
+
+					// Set when Cloudflare's GraphQL rate limiter refuses the account. Lives outside the body
+					// below so the finalizer can turn it into a backoff or a lease hold.
+					const rateLimitedRef = yield* Ref.make(false)
+					// Set when ingest refuses this org's metrics (401/402/403). It ends the tick, since
+					// every remaining document would rediscover the same org-level condition, and the
+					// finalizer escalates the connection's backoff so the next ticks skip it too.
+					const deliveryBlockedRef = yield* Ref.make(false)
+					// Analytics documents Cloudflare answered without rate limiting, and rows the gateway
+					// accepted: together they decide whether a stored backoff clears (`backoffAfterPoll`).
+					const answeredCallsRef = yield* Ref.make(0)
+					const rowsIngestedRef = yield* Ref.make(0)
+
+					return yield* restore(
+						Effect.gen(function* () {
+							const refusal = yield* Ref.get(orgRefusal)
+							if (refusal !== null) {
+								yield* recordConnectionError(orgId, accountId, refusal, now)
+								yield* Ref.set(deliveryBlockedRef, true)
+								return yield* skip("ingest refused the org")
+							}
+							// Token failures: revocation disables the connection's rows until reconnect;
+							// transient upstream failures record and retry next tick.
+							if (Result.isFailure(tokenResult)) {
+								const error = tokenResult.failure
+								if (Schema.is(IntegrationsRevokedError)(error)) {
+									yield* oauth.markConnectionRevoked(orgId, accountId)
+								}
+								yield* recordConnectionError(orgId, accountId, error.message, now, {
+									disable: Schema.is(IntegrationsRevokedError)(error),
+								})
+								const revoked = Schema.is(IntegrationsRevokedError)(error)
+								return yield* skip(`token unavailable: ${error._tag}`, {
+									message: revoked ? GRANT_REVOKED_REASON : error.message,
+									revoked,
+								})
+							}
+							const { accessToken, scope } = tokenResult.success
+
+							if (!hasAnalyticsScopes(scope)) {
+								yield* recordConnectionError(orgId, accountId, MISSING_SCOPES_ERROR, now)
+								return yield* skip("missing analytics scopes", {
+									message: MISSING_SCOPES_ERROR,
+									revoked: false,
+								})
+							}
+
+							// Zone discovery (REST pagination) is hourly-TTL'd on the anchor row; ticks in
+							// between reuse the reconciled state rows.
+							let rows: CloudflareAnalyticsStateRow[]
+							let liveScripts = parseLiveScripts(anchor.liveScriptsJson)
+							if (
+								anchor.discoveredAt == null ||
+								Num.subtract(now, anchor.discoveredAt) > DISCOVERY_TTL_MS
+							) {
+								const zonesResult = yield* Effect.result(
+									listZones(accessToken, accountId, apiBaseUrl),
+								)
+								if (Result.isFailure(zonesResult)) {
+									const error = zonesResult.failure
+									// A 401/403 on an ACCOUNT-scoped call means Maple lost access to this
+									// account, not that the grant died — losing an account must not stamp the
+									// shared connection revoked and stop the grant's other accounts. Disabling
+									// this account's rows is what stops it being re-polled; only a failed token
+									// refresh (above) is grant-wide.
+									yield* recordConnectionError(orgId, accountId, error.message, now, {
+										disable: Schema.is(IntegrationsRevokedError)(error),
+									})
+									return yield* skip(`zone discovery failed: ${error._tag}`, {
+										message: error.message,
+										revoked: false,
+									})
+								}
+								// Newly-registered account datasets get their rows on the discovery cadence —
+								// before reconcileZones, whose loadStateRows picks them up for this tick.
+								yield* ensureAccountRows(orgId, accountId, now)
+								rows = yield* reconcileZones(
+									orgId,
+									accountId,
+									zonesResult.success.items,
+									anchor.id,
+									now,
+									zonesResult.success.truncated,
+								)
+								// Workers off: no Worker or Hyperdrive listing either, only zone discovery.
+								if (!disabled.has(WORKERS_DATASET)) {
+									// Script enumeration rides the same discovery TTL. It filters deleted scripts out of
+									// the workers dataset; a failure (typically a pre-workers-scripts.read grant) degrades
+									// open: emit everything rather than wedge the org, and keep the last known set.
+									const scriptsResult = yield* Effect.result(
+										listWorkerScripts(accessToken, accountId, apiBaseUrl),
+									)
+									if (Result.isFailure(scriptsResult)) {
+										yield* Effect.logWarning(
+											"cloudflare-analytics script enumeration failed",
+											{
+												orgId,
+												errorTag: scriptsResult.failure._tag,
+												error: scriptsResult.failure.message,
+											},
+										)
+									} else if (scriptsResult.success.truncated) {
+										// More live scripts exist than the enumeration cap. An incomplete
+										// membership set would silently drop valid Worker metrics, so
+										// degrade open: no filter, and clear the persisted set so later
+										// ticks don't filter on a stale one either.
+										yield* Effect.logWarning(
+											"cloudflare-analytics script enumeration truncated",
+											{
+												orgId,
+												scriptCount: scriptsResult.success.items.length,
+											},
+										)
+										liveScripts = null
+										yield* updateRows([anchor.id], {
+											liveScriptsJson: null,
+											updatedAt: now,
+										})
+									} else {
+										liveScripts = new Set(scriptsResult.success.items)
+										yield* updateRows([anchor.id], {
+											liveScriptsJson: encodeJsonSync(scriptsResult.success.items),
+											updatedAt: now,
+										})
+									}
+									// Hyperdrive config inventory rides the same discovery TTL. It only feeds the
+									// service map's "what sits behind Hyperdrive" resolution, so a failure (typically
+									// a pre-hyperdrive-scope grant surfacing as IntegrationsRevokedError) degrades
+									// open: log and keep the last-known rows, never disable the org's analytics.
+									const hyperdriveResult = yield* Effect.result(
+										listAccountHyperdriveConfigs(accessToken, accountId, apiBaseUrl),
+									)
+									if (Result.isFailure(hyperdriveResult)) {
+										yield* Effect.logWarning(
+											"cloudflare-analytics hyperdrive discovery failed",
+											{
+												orgId,
+												errorTag: hyperdriveResult.failure._tag,
+												error: hyperdriveResult.failure.message,
+											},
+										)
+									} else {
+										yield* reconcileHyperdriveConfigs(
+											orgId,
+											accountId,
+											hyperdriveResult.success.items,
+											now,
+											hyperdriveResult.success.truncated,
+										)
+									}
+								}
+							} else {
+								rows = yield* loadStateRows(orgId, accountId)
+							}
+
+							const collected = (all: ReadonlyArray<CloudflareAnalyticsStateRow>) =>
+								Arr.filter(all, (row) => !disabled.has(row.dataset))
+							const settingsWrote = yield* refreshSettings(
+								accessToken,
+								accountId,
+								collected(rows),
+								now,
+								budget,
+								callLimit,
+							)
+							if (settingsWrote) rows = yield* loadStateRows(orgId, accountId)
+							// A valid connection cannot recover a dataset the upstream settings deny. Record that
+							// capability using the existing cache + enabled flag, not an old OAuth/query failure.
+							const unavailable = Arr.filter(rows, (row) =>
+								cloudflareDatasetUnavailable(row.settingsJson),
+							)
+							yield* updateRows(
+								Arr.map(
+									Arr.filter(
+										unavailable,
+										(row) =>
+											row.enabled || row.lastError !== null || row.lastErrorAt !== null,
+									),
+									(row) => row.id,
+								),
+								{ enabled: false, lastError: null, lastErrorAt: null, updatedAt: now },
+							)
+							for (const row of unavailable) {
+								row.enabled = false
+								row.lastError = null
+								row.lastErrorAt = null
+							}
+
+							// The org's public ingest key authenticates the gateway POSTs (minted on first use).
+							const keyResult = yield* Effect.result(getOrgIngestKey(orgId))
+							if (Result.isFailure(keyResult)) {
+								yield* recordConnectionError(
+									orgId,
+									accountId,
+									`Cloudflare ingest key unavailable: ${keyResult.failure.message}`,
+									now,
+								)
+								return yield* skip("ingest key unavailable")
+							}
+							const ingestKey = keyResult.success
+
+							const summary = yield* executeDatasets({
+								context: { orgId, accountId, accessToken, ingestKey, sourceId, liveScripts },
+								rows,
+								collected,
+								now,
+								budget,
+								callLimit,
+								callsAtStart,
+								orgRefusal,
+								progress: {
+									rateLimitedRef,
+									deliveryBlockedRef,
+									answeredCallsRef,
+									rowsIngestedRef,
+								},
+							})
+							return {
+								accountId,
+								skipped: null,
+								...summary,
+								issue: null,
+							} satisfies PollConnectionSummary
+						}),
+					).pipe(
+						Effect.ensuring(
+							Effect.gen(function* () {
+								const [end, rateLimited, deliveryBlocked, answeredCalls, rowsIngested] =
+									yield* Effect.all([
+										Clock.currentTimeMillis,
+										Ref.get(rateLimitedRef),
+										Ref.get(deliveryBlockedRef),
+										Ref.get(answeredCallsRef),
+										Ref.get(rowsIngestedRef),
+									])
+								const backoff = backoffAfterPoll(
+									anchor,
+									{ deliveryBlocked, rateLimited, answeredCalls, rowsIngested },
+									end,
+								)
+								if (backoff !== null) {
+									yield* Effect.annotateCurrentSpan({
+										"maple.cloudflare.backoff_reason": backoff.backoffReason ?? "cleared",
+										"maple.cloudflare.backoff_streak": backoff.backoffStreak,
+									})
+								}
+								// Any rate limit takes the short lease hold, so the next-but-one tick retries.
+								const rateLimitHold = rateLimited && !deliveryBlocked
+								yield* releaseLease(
+									orgId,
+									accountId,
+									end,
+									anchor.leaseUntil,
+									rateLimitHold ? Num.sum(end, RATE_LIMIT_BACKOFF_MS) : undefined,
+									backoff ?? undefined,
+								)
+							}).pipe(
+								// The ensuring must never fail (that would mask whatever this tick actually did),
+								// but a failed write here can wedge the connection behind a lease until the
+								// corrupt-lease escape hatch reclaims it, so log loudly instead of ignoring it.
+								Effect.catchCause((cause) =>
+									Effect.logWarning("cloudflare-analytics lease release failed", {
+										orgId,
+										accountId,
+										error: summarizeCause(cause),
+									}),
+								),
+							),
 						),
-					),
-				),
+					)
+				}),
 			)
 		})
 

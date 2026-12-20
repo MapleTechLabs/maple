@@ -91,6 +91,10 @@ const applyScrapeResult = (
 	previous: ScrapeTargetSummary | undefined,
 	result: ScrapeResult,
 ): ScrapeTargetSummary => {
+	// Stale out-of-order results within the same batch must not rewind updatedAt or lastScrapeAt.
+	if (previous !== undefined && result.scrapedAt < previous.updatedAt) {
+		return previous
+	}
 	// Discovered sub-targets roll up: any branch failure surfaces branch-prefixed.
 	// Per-branch health stays visible in check history via the per-branch `instance`.
 	const error =

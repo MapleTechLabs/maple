@@ -1,6 +1,16 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import {
+	ConfigProvider,
+	Deferred,
+	Effect,
+	Fiber,
+	Layer,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, SupabaseProjectUpdateRequest } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
@@ -928,6 +938,118 @@ describe("SupabaseConnectionService log drains", () => {
 			)
 			assert.deepStrictEqual([again.logDrainEnabled, again.logDrainError], [true, null])
 			assert.strictEqual((fake.state.drains.get(REF_A) ?? []).length, 1)
+		}).pipe(Effect.provide(makeLayer(testDb, fake)))
+	})
+
+	it.effect(
+		"a concurrent enableDrain loses the pending claim without deleting the healthy in-flight drain",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
+			return Effect.gen(function* () {
+				const service = yield* SupabaseConnectionService
+				yield* connect(fake)
+
+				const firstCreated = yield* Deferred.make<void>()
+				const releaseFirst = yield* Deferred.make<void>()
+				const runForked = Effect.runPromiseWith(yield* Effect.context())
+				// Pause Request 1 right after upstream drain creation (row is pending: logDrainEnabled=true, logDrainId=null).
+				fake.state.afterDrainCreate = () =>
+					runForked(
+						Deferred.succeed(firstCreated, undefined).pipe(
+							Effect.andThen(Deferred.await(releaseFirst)),
+						),
+					)
+
+				const first = yield* Effect.forkChild(
+					service.updateProject(
+						ORG,
+						USER,
+						asRef(REF_A),
+						new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
+					),
+					{ startImmediately: true },
+				)
+				yield* Deferred.await(firstCreated)
+
+				// Even if a second upstream create would fail, the concurrent enable loses the CAS claim
+				// before minting a source, creating a drain, or sweeping orphans.
+				fake.state.drainCreateStatus = 500
+				yield* service.updateProject(
+					ORG,
+					USER,
+					asRef(REF_A),
+					new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
+				)
+				assert.strictEqual(drainCalls(fake, "DELETE").length, 0)
+				assert.strictEqual(drainCalls(fake, "POST").length, 1)
+				assert.strictEqual((fake.state.drains.get(REF_A) ?? []).length, 1)
+
+				yield* Deferred.succeed(releaseFirst, undefined)
+				const status = yield* Fiber.join(first)
+				const project = Option.getOrThrow(
+					Arr.findFirst(status.projects, (item) => item.ref === REF_A),
+				)
+				assert.isTrue(project.logDrainEnabled)
+				assert.isNull(project.logDrainError)
+				const row = yield* drainRow(testDb, REF_A)
+				assert.isTrue(row?.log_drain_enabled ?? false)
+				assert.isNotNull(row?.log_drain_id)
+				assert.isNotNull(row?.log_drain_source_id)
+				assert.strictEqual((fake.state.drains.get(REF_A) ?? []).length, 1)
+			}).pipe(Effect.provide(makeLayer(testDb, fake)))
+		},
+	)
+
+	it.effect("inspectDrains skips error classification while an enable is pending", () => {
+		const testDb = createTestDb(trackedDbs)
+		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
+		return Effect.gen(function* () {
+			const service = yield* SupabaseConnectionService
+			yield* connect(fake)
+			// Advance the clock before starting enable so discovery is due without timing out the in-flight create.
+			yield* TestClock.adjust("1 hour")
+
+			const firstCreated = yield* Deferred.make<void>()
+			const releaseFirst = yield* Deferred.make<void>()
+			const runForked = Effect.runPromiseWith(yield* Effect.context())
+			fake.state.afterDrainCreate = () =>
+				runForked(
+					Deferred.succeed(firstCreated, undefined).pipe(
+						Effect.andThen(Deferred.await(releaseFirst)),
+					),
+				)
+
+			const enableFiber = yield* Effect.forkChild(
+				service.updateProject(
+					ORG,
+					USER,
+					asRef(REF_A),
+					new SupabaseProjectUpdateRequest({ logDrainEnabled: true }),
+				),
+				{ startImmediately: true },
+			)
+			yield* Deferred.await(firstCreated)
+
+			// Discovery runs while the row is pending (logDrainEnabled=true, logDrainId=null, logDrainSourceId=null).
+			yield* service.discoverOrg(ORG)
+
+			const duringPending = yield* service.getStatus(ORG)
+			const pendingProject = Option.getOrThrow(
+				Arr.findFirst(duringPending.projects, (item) => item.ref === REF_A),
+			)
+			assert.isTrue(pendingProject.logDrainEnabled)
+			assert.isNull(pendingProject.logDrainError)
+			// Confirm inspectDrains actually ran against the pending row.
+			assert.isAbove(pendingProject.logDrainsCheckedAt ?? 0, 0)
+
+			yield* Deferred.succeed(releaseFirst, undefined)
+			const after = yield* Fiber.join(enableFiber)
+			const finishedProject = Option.getOrThrow(
+				Arr.findFirst(after.projects, (item) => item.ref === REF_A),
+			)
+			assert.isTrue(finishedProject.logDrainEnabled)
+			assert.isNull(finishedProject.logDrainError)
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 })

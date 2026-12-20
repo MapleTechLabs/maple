@@ -312,6 +312,39 @@ export class VercelIntegrationService extends Context.Service<
 
 		const { storeProjects, storeDeployments } = makeVercelInventory(dbExecute)
 
+		/** Rolls back a failed first connect only if the row still belongs to that connect. */
+		const rollbackFirstConnect = (connection: VercelConnectionRow) =>
+			dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const rows = yield* db.run(
+							PG.deleteFrom(VercelConnections)
+								.where(($) => [
+									$.orgId.eq(connection.orgId),
+									$.id.eq(connection.id),
+									$.teamId.eq(connection.teamId),
+								])
+								.returning("id", "sourceId"),
+						)
+						if (rows.length === 0) return
+						yield* deleteSourcesOf(db, connection.orgId, rows)
+						yield* removeVercelCostSources(db, connection.orgId)
+						yield* db.run(
+							PG.deleteFrom(VercelDeployments).where(($) => [
+								$.orgId.eq(connection.orgId),
+								$.connectionId.eq(connection.id),
+							]),
+						)
+						yield* db.run(
+							PG.deleteFrom(VercelProjects).where(($) => [
+								$.orgId.eq(connection.orgId),
+								$.connectionId.eq(connection.id),
+							]),
+						)
+					}),
+				),
+			)
+
 		const deleteRows = (orgId: OrgId) =>
 			dbExecute((db) =>
 				db.transaction(
@@ -638,13 +671,14 @@ export class VercelIntegrationService extends Context.Service<
 				connectedByUserId: userId,
 				...forwarding,
 				authFailedAt: null,
+				holdUntil: null,
 				discoveredAt: now,
 				lastError: null,
 				lastErrorAt: null,
 				updatedAt: now,
 			}
 			// A reconnect keeps the connection id and so its source.
-			const connection = yield* dbExecute((db) =>
+			const { connection, isFirstConnect } = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
 						// Held until the upsert, so a concurrent disconnect cannot delete the reused source.
@@ -656,6 +690,7 @@ export class VercelIntegrationService extends Context.Service<
 								.limit(1)
 								.forUpdate(),
 						)
+						const isFirstConnect = locked === undefined
 						const keepsTeam = locked !== undefined && locked.teamId === team.id
 						const saved = yield* upsertWithSource(
 							db,
@@ -692,7 +727,7 @@ export class VercelIntegrationService extends Context.Service<
 						yield* keepsTeam
 							? Effect.asVoid(releaseVercelCostSources(db, orgId, now))
 							: Effect.asVoid(removeVercelCostSources(db, orgId))
-						return saved
+						return { connection: saved, isFirstConnect }
 					}),
 				),
 			)
@@ -701,26 +736,35 @@ export class VercelIntegrationService extends Context.Service<
 					message: "Failed to save the Vercel connection",
 				})
 			}
-			yield* storeProjects(orgId, team.id, projects, now)
-			const ingestKey = yield* drainKey(connection, userId)
-			const reconciled = yield* Effect.result(
-				reconcileDrains(connection, token, forwarding, ingestKey, true),
+			yield* Effect.gen(function* () {
+				yield* storeProjects(orgId, team.id, projects, now)
+				const ingestKey = yield* drainKey(connection, userId)
+				const reconciled = yield* Effect.result(
+					reconcileDrains(connection, token, forwarding, ingestKey, true),
+				)
+				if (Result.isSuccess(reconciled)) {
+					if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
+						// Disconnected or moved team while this ran: take back what it may have created.
+						yield* removeDrains(connection, token)
+					}
+				}
+				const failure = Result.isFailure(reconciled)
+					? reconciled.failure
+					: firstError(reconciled.success)
+				if (failure !== null) {
+					// A first connect Vercel refuses leaves nothing behind; an existing one keeps its row.
+					if (isFirstConnect) {
+						yield* removeDrains(connection, token)
+					}
+					return yield* toDrainError(connection.teamName, ingestUrl)(failure)
+				}
+			}).pipe(
+				Effect.tapError(() =>
+					isFirstConnect
+						? rollbackFirstConnect(connection).pipe(Effect.ignore({ log: "Warn" }))
+						: Effect.void,
+				),
 			)
-			if (Result.isSuccess(reconciled)) {
-				if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
-					// Disconnected or moved team while this ran: take back what it may have created.
-					yield* removeDrains(connection, token)
-				}
-			}
-			const failure = Result.isFailure(reconciled) ? reconciled.failure : firstError(reconciled.success)
-			if (failure !== null) {
-				// A first connect Vercel refuses leaves nothing behind; an existing one keeps its row.
-				if (existing === null) {
-					yield* removeDrains(connection, token)
-					yield* deleteRows(orgId)
-				}
-				return yield* toDrainError(connection.teamName, ingestUrl)(failure)
-			}
 			yield* pollNow(orgId)
 			const status = yield* getStatus(orgId)
 			return previousTeamCleared || existing === null

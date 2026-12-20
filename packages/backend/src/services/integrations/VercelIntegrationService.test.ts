@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 
-import { ConfigProvider, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Deferred, Effect, Fiber, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { OrgId, UserId, VercelConnectRequest, VercelSettingsRequest } from "@maple/domain/http"
@@ -1054,4 +1054,83 @@ describe("VercelIntegrationService", () => {
 			}
 		}),
 	)
+
+	it.effect("a failing first connect does not wipe a concurrently saved connection", () => {
+		const testDb = freshDb()
+		const fake = makeFake()
+		fake.teams = [
+			{ id: "team_1", slug: "acme", name: "Acme" },
+			{ id: "team_2", slug: "beta", name: "Beta" },
+		]
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				const team1DrainStarted = yield* Deferred.make<void>()
+				const releaseTeam1Drain = yield* Deferred.make<void>()
+				const runForked = Effect.runPromiseWith(yield* Effect.context())
+				fake.respond = (call) => {
+					if (call.method === "POST" && call.path === "/v1/drains" && call.teamId === "team_1") {
+						return runForked(
+							Deferred.succeed(team1DrainStarted, undefined).pipe(
+								Effect.andThen(Deferred.await(releaseTeam1Drain)),
+								Effect.as(vercelError(403, "Pro plan required")),
+							),
+						)
+					}
+					return undefined
+				}
+
+				const firstConnect = yield* Effect.forkChild(
+					Effect.flip(connect({ token: "vc_token_1", teamId: "team_1" })),
+					{ startImmediately: true },
+				)
+				yield* Deferred.await(team1DrainStarted)
+
+				// A second connect to team_2 commits while team_1's first connect is in flight.
+				const second = yield* connect({ token: "vc_token_2", teamId: "team_2" })
+				assert.isTrue(second.connected)
+				assert.strictEqual(second.team?.id, "team_2")
+
+				// Now team_1's first connect fails and rolls back; team_2's connection must survive.
+				yield* Deferred.succeed(releaseTeam1Drain, undefined)
+				const firstError = yield* Fiber.join(firstConnect)
+				assert.strictEqual(firstError._tag, "@maple/http/errors/IntegrationsValidationError")
+
+				const after = yield* status()
+				assert.isTrue(after.connected)
+				assert.strictEqual(after.team?.id, "team_2")
+				assert.isAbove(after.projects.length, 0)
+			}),
+		)
+	})
+
+	it.effect("reconnecting clears a stale holdUntil so polling resumes immediately", () => {
+		const testDb = freshDb()
+		const fake = makeFake()
+		return run(
+			testDb,
+			fake,
+			Effect.gen(function* () {
+				yield* connect()
+				fake.respond = (call) =>
+					call.path === "/v7/deployments" ? vercelError(429, "Too many requests") : undefined
+				assert.strictEqual((yield* poll()).skipped, "rate_limited")
+				fake.respond = () => undefined
+				assert.strictEqual((yield* poll()).skipped, "held")
+
+				// Reconnecting clears holdUntil so the connection is pollable immediately.
+				yield* connect({ token: "vc_token_fresh" })
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ hold_until: Date | null }>(
+						testDb,
+						"SELECT hold_until FROM vercel_connections WHERE org_id = $1",
+						[orgId],
+					),
+				)
+				assert.isNull(row!.hold_until)
+				assert.isNull((yield* poll()).skipped)
+			}),
+		)
+	})
 })

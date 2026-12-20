@@ -884,4 +884,192 @@ describe("PlanetScaleConnectionService", () => {
 			)
 		},
 	)
+
+	it.effect("disconnect cleans up planetscale_databases and planetscale_poll_state for the org", () => {
+		const testDb = createTestDb(trackedDbs)
+		const stub = stubPlanetScaleApi()
+
+		return Effect.gen(function* () {
+			const service = yield* PlanetScaleConnectionService
+			const orgId = asOrgId("org_1")
+
+			yield* storeGrant(orgId)
+			yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+			yield* Effect.promise(async () => {
+				await executeSql(
+					testDb,
+					`INSERT INTO planetscale_databases (id, org_id, database_id, name, created_at, updated_at)
+					 VALUES ('psdb-1', $1, 'db_1', 'shop', now(), now())`,
+					[orgId],
+				)
+				await executeSql(
+					testDb,
+					`INSERT INTO planetscale_poll_state (id, org_id, dataset, database_id, created_at, updated_at)
+					 VALUES ('pspoll-1', $1, 'inventory', '', now(), now())`,
+					[orgId],
+				)
+			})
+
+			const result = yield* service.disconnect(orgId)
+			assert.isTrue(result.disconnected)
+
+			const [dbCount, pollCount] = yield* Effect.promise(() =>
+				Promise.all([
+					queryFirstRow<{ count: number }>(
+						testDb,
+						"SELECT count(*)::int AS count FROM planetscale_databases WHERE org_id = $1",
+						[orgId],
+					),
+					queryFirstRow<{ count: number }>(
+						testDb,
+						"SELECT count(*)::int AS count FROM planetscale_poll_state WHERE org_id = $1",
+						[orgId],
+					),
+				]),
+			)
+			assert.strictEqual(dbCount?.count, 0)
+			assert.strictEqual(pollCount?.count, 0)
+		}).pipe(
+			Effect.provideService(FetchHttpClient.Fetch, stub),
+			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+		)
+	})
+
+	it.effect(
+		"finalizeOrgSelection trims organization before comparing so whitespace does not tear down same-org state",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const calls: Array<{ url: string; authorization: string | null }> = []
+			const stub = stubPlanetScaleApi({ calls })
+
+			return Effect.gen(function* () {
+				const service = yield* PlanetScaleConnectionService
+				const orgId = asOrgId("org_1")
+
+				yield* storeGrant(orgId)
+				yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+				yield* Effect.promise(async () => {
+					await executeSql(
+						testDb,
+						"UPDATE oauth_connections SET scope = 'write_databases' WHERE org_id = $1",
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_databases (id, org_id, database_id, name, webhook_id, created_at, updated_at)
+						 VALUES ('psdb-1', $1, 'db_1', 'shop', 'wh_1', now(), now())`,
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_poll_state (id, org_id, dataset, database_id, created_at, updated_at)
+						 VALUES ('pspoll-1', $1, 'inventory', '', now(), now())`,
+						[orgId],
+					)
+				})
+				calls.length = 0
+
+				yield* service.finalizeOrgSelection(orgId, { organization: "  acme  " })
+
+				assert.isFalse(Arr.some(calls, (call) => Str.includes("/webhooks/")(call.url)))
+				const [dbRow, pollCount] = yield* Effect.promise(() =>
+					Promise.all([
+						queryFirstRow<{ deleted_at: Date | null; webhook_id: string | null }>(
+							testDb,
+							"SELECT deleted_at, webhook_id FROM planetscale_databases WHERE id = 'psdb-1'",
+						),
+						queryFirstRow<{ count: number }>(
+							testDb,
+							"SELECT count(*)::int AS count FROM planetscale_poll_state WHERE org_id = $1",
+							[orgId],
+						),
+					]),
+				)
+				assert.isNull(dbRow?.deleted_at)
+				assert.strictEqual(dbRow?.webhook_id, "wh_1")
+				assert.strictEqual(pollCount?.count, 1)
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, stub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+			)
+		},
+	)
+
+	it.effect(
+		"finalizeOrgSelection leaves old org webhooks, databases, and poll state intact when branch validation fails",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const calls: Array<{ url: string; authorization: string | null }> = []
+			const stub = stubPlanetScaleApi({
+				calls,
+				organizations: [
+					{ id: "psorg_1", name: "acme" },
+					{ id: "psorg_2", name: "beta" },
+				],
+			})
+
+			return Effect.gen(function* () {
+				const service = yield* PlanetScaleConnectionService
+				const orgId = asOrgId("org_1")
+
+				yield* storeGrant(orgId)
+				yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+				yield* Effect.promise(async () => {
+					await executeSql(
+						testDb,
+						"UPDATE oauth_connections SET scope = 'write_databases' WHERE org_id = $1",
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_databases (id, org_id, database_id, name, webhook_id, created_at, updated_at)
+						 VALUES ('psdb-1', $1, 'db_1', 'shop', 'wh_1', now(), now())`,
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_poll_state (id, org_id, dataset, database_id, created_at, updated_at)
+						 VALUES ('pspoll-1', $1, 'inventory', '', now(), now())`,
+						[orgId],
+					)
+				})
+				calls.length = 0
+
+				// Exceeds MAX_BRANCH_PATTERN_LENGTH (200) so scrapeTargetsService rejects the rebind.
+				const error = yield* service
+					.finalizeOrgSelection(orgId, {
+						organization: "beta",
+						includeBranches: [Str.repeat(201)("a")],
+					})
+					.pipe(Effect.flip)
+				assert.strictEqual(error._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+				// Old org's webhooks, databases, and poll state must be untouched.
+				assert.isFalse(Arr.some(calls, (call) => Str.includes("/webhooks/")(call.url)))
+				const [dbRow, pollCount, status] = yield* Effect.all([
+					Effect.promise(() =>
+						queryFirstRow<{ deleted_at: Date | null; webhook_id: string | null }>(
+							testDb,
+							"SELECT deleted_at, webhook_id FROM planetscale_databases WHERE id = 'psdb-1'",
+						),
+					),
+					Effect.promise(() =>
+						queryFirstRow<{ count: number }>(
+							testDb,
+							"SELECT count(*)::int AS count FROM planetscale_poll_state WHERE org_id = $1",
+							[orgId],
+						),
+					),
+					service.getStatus(orgId),
+				])
+				assert.strictEqual(status.organization, "acme")
+				assert.isNull(dbRow?.deleted_at)
+				assert.strictEqual(dbRow?.webhook_id, "wh_1")
+				assert.strictEqual(pollCount?.count, 1)
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, stub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+			)
+		},
+	)
 })

@@ -213,25 +213,26 @@ export const makeSupabaseDrains = ({
 			})
 		}
 		// What is left of a drain flagged broken goes first, so a re-enable never leaves two.
-		yield* teardownDrain(orgId, project, now)
-		yield* deleteOrphanDrains(
-			project,
-			Arr.map(
-				Arr.filter(existing, (drain) => drain.managedByMaple),
-				(drain) => drain.id,
-			),
-		)
-		// Mark the drain pending: a disable that lands before the final write clears the mark,
-		// and the final write then fails its condition and undoes the drain.
+		// Skip teardown on a cleanly disabled or already-pending row so a concurrent enable
+		// cannot clear an in-flight enable's pending flag before its own claim runs.
+		if (
+			project.logDrainId !== null ||
+			project.logDrainSourceId !== null ||
+			project.logDrainError !== null
+		) {
+			yield* teardownDrain(orgId, project, now)
+		}
+		// Mark the drain pending: a concurrent enable loses this CAS, and a disable that lands
+		// before the final write clears the mark so the final write fails its condition and undoes.
 		const claimed = yield* dbExecute((db) =>
 			db.run(
 				PG.update(SupabaseProjects)
 					.set({ logDrainEnabled: true, logDrainError: null, updatedAt: now })
-					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()])
+					.where(($) => [$.id.eq(project.id), $.logDrainEnabled.eq(false), $.logDrainId.isNull()])
 					.returning("id"),
 			),
 		)
-		// Another enable stored its drain first.
+		// Another enable is already in flight or stored its drain first.
 		if (claimed.length === 0) return
 		const releasePending = dbExecute((db) =>
 			db.run(
@@ -240,6 +241,13 @@ export const makeSupabaseDrains = ({
 					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()]),
 			),
 		).pipe(bestEffort("pending drain release", orgId, ref))
+		yield* deleteOrphanDrains(
+			project,
+			Arr.map(
+				Arr.filter(existing, (drain) => drain.managedByMaple),
+				(drain) => drain.id,
+			),
+		).pipe(Effect.onError(() => releasePending))
 		const minted = yield* sources
 			.create(orgId, userId, {
 				name: Str.slice(0, 100)(`Supabase logs: ${project.name}`),
@@ -361,13 +369,16 @@ export const makeSupabaseDrains = ({
 					const drains = Arr.map(listed.value, (drain) =>
 						summarizeDrain(orgId, drain, row.logDrainId),
 					)
-					const drainError = !row.logDrainEnabled
-						? null
-						: row.logDrainSourceId === null
-							? DRAIN_SOURCE_DELETED
-							: Arr.some(drains, (drain) => drain.id === row.logDrainId)
-								? null
-								: DRAIN_MISSING
+					// Pending enable (`logDrainEnabled && logDrainId === null`) is still in flight;
+					// skip error classification so discovery does not stamp it as missing/deleted.
+					const drainError =
+						!row.logDrainEnabled || row.logDrainId === null
+							? null
+							: row.logDrainSourceId === null
+								? DRAIN_SOURCE_DELETED
+								: Arr.some(drains, (drain) => drain.id === row.logDrainId)
+									? null
+									: DRAIN_MISSING
 					// Skipped if an enable or disable landed since the read: its write is newer.
 					yield* dbExecute((db) =>
 						db.run(
