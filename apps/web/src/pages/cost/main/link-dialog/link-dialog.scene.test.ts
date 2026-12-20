@@ -98,7 +98,10 @@ describe("the link dialog", () => {
 					})
 					if (step?._tag === "Link")
 						s.given({ draft: "another-service", write: step.write, error: step.error })
-					s.loaded("services", ["fleet-web"]).loaded("topology", [fleetDeployment(NOW)])
+					s.loaded("services", ["fleet-web"]).loaded("topology", {
+						deployments: [fleetDeployment(NOW)],
+						hasMore: false,
+					})
 					s.expect(button("Use fleet-web from deployment wiring")).toExist()
 				}),
 			)

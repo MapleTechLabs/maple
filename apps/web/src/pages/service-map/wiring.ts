@@ -18,7 +18,7 @@ import type { MapBundle } from "./data"
 
 /** ReadTopology gives us the newest snapshot per stack, newest first. Only an explicit
  * resource mapping can link a card, even when a provider name matches a service. */
-export const indexWiring = (deployments: readonly V2DeploymentDetail[], data: MapBundle) => {
+export const indexWiring = (deployments: readonly V2DeploymentDetail[], data: MapBundle, hasMore = false) => {
 	const result = compareTopology(
 		deployments,
 		data.edges,
@@ -69,7 +69,7 @@ export const indexWiring = (deployments: readonly V2DeploymentDetail[], data: Ma
 	count(comparison.idle, "declaredOnly")
 	count(comparison.unverified, "unverified")
 	count(comparison.observedOnly, "observedOnly")
-	return { deployments, comparison, services }
+	return { deployments, comparison, services, hasMore }
 }
 
 export type Wiring = ReturnType<typeof indexWiring>
@@ -97,7 +97,9 @@ export const withWiring = (graph: SourceGraph, wiring: Wiring | "unavailable"): 
 			declaration: declared(pair),
 		})
 	for (const pair of observedOnly)
-		observed.set(edgeIdFor(pair.sourceService, pair.targetService), { status: "observedOnly" })
+		observed.set(edgeIdFor(pair.sourceService, pair.targetService), {
+			status: wiring.hasMore ? "unverified" : "observedOnly",
+		})
 	const edges: FlowEdge[] = Arr.map(graph.flowEdges, (edge) => {
 		const match = observed.get(edge.id)
 		return match && edge.data ? { ...edge, data: { ...edge.data, wiring: match } } : edge
@@ -158,18 +160,16 @@ export const sourceForView = (
 	wiring: Wiring | "unavailable" | null,
 	scope: {
 		view: typeof MapView.Type
-		focusService?: string | undefined
 		input: MapInput
 		window: TimeWindow
 		environment: string
 		pinnedNamespace: string | null
 	},
 ) => {
-	const { view, focusService, input, window, environment, pinnedNamespace } = scope
-	const checkFocus = view !== "2d" && focusService !== undefined && !graph.services.includes(focusService)
-	const wired = wiring !== null && (view === "2d" || checkFocus) ? withWiring(graph, wiring) : graph
-	const source = view === "2d" ? wired : graph
-	const partial = wiring === "unavailable" || (checkFocus && wired.services.includes(focusService))
+	const { view, input, window, environment, pinnedNamespace } = scope
+	const source = view === "2d" && wiring !== null ? withWiring(graph, wiring) : graph
+	const index = wiring === "unavailable" ? null : wiring
+	const partial = wiring === "unavailable" || index?.hasMore === true
 	// A retained bundle belongs to the previous route. Never carry its camera into a new scope.
 	const current =
 		input.startTime === window.startTime &&
@@ -187,5 +187,12 @@ export const sourceForView = (
 				"|",
 			)
 		: undefined
-	return new SourceGraph(source.rawNodes, source.flowEdges, source.services, partial, key)
+	return new SourceGraph(
+		source.rawNodes,
+		source.flowEdges,
+		source.services,
+		partial,
+		key,
+		index?.comparison.quiet,
+	)
 }

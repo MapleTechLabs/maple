@@ -213,6 +213,11 @@ const attachPanZoom = (
 					[gestures.translateExtent[0][0], gestures.translateExtent[0][1]],
 					[gestures.translateExtent[1][0], gestures.translateExtent[1][1]],
 				]
+	// A layout can change during a gesture without remounting the zoom controller.
+	const layoutOf = () =>
+		renderer.querySelector(".react-flow__nodes")?.getAttribute(DRAG_LAYOUT_ATTRIBUTE) ?? undefined
+	const gesture = { layout: layoutOf(), pointerLayout: layoutOf() }
+	const origin = () => (gesture.layout === undefined ? {} : { layout: gesture.layout })
 	const panZoom = system.XYPanZoom({
 		domNode: renderer,
 		minZoom: limits.minZoom,
@@ -220,7 +225,13 @@ const attachPanZoom = (
 		translateExtent: extentOf(limits.gestures),
 		viewport: readViewport(renderer) ?? { x: 0, y: 0, zoom: 1 },
 		onDraggingChange: () => {},
-		onPanZoomEnd: () => emit(Message.EndedViewportMove()),
+		onPanZoomStart: (event) => {
+			gesture.layout =
+				event?.type === "mousemove" || event?.type === "touchmove"
+					? gesture.pointerLayout
+					: layoutOf()
+		},
+		onPanZoomEnd: () => emit(Message.EndedViewportMove(origin())),
 	})
 	const updateGestures = (gestures: FlowGestures) =>
 		panZoom.update({
@@ -239,7 +250,8 @@ const attachPanZoom = (
 			lib: "react",
 			connectionInProgress: false,
 			paneDragThreshold: 1,
-			onTransformChange: ([x, y, zoom]) => emit(Message.ChangedViewport({ viewport: { x, y, zoom } })),
+			onTransformChange: ([x, y, zoom]) =>
+				emit(Message.ChangedViewport({ viewport: { x, y, zoom }, ...origin() })),
 		})
 	updateGestures(limits.gestures)
 	// React Flow re-applies these props on every change; follow the renderer's attribute.
@@ -253,7 +265,8 @@ const attachPanZoom = (
 	})
 	limitChanges.observe(renderer, { attributes: true, attributeFilter: [LIMITS_ATTRIBUTE] })
 	// The Model moves the camera too (fit, zoom buttons); hand d3 the rendered camera before it reads its own.
-	const sync = () => {
+	const sync = (event?: Event) => {
+		if (event?.type === "mousedown" || event?.type === "touchstart") gesture.pointerLayout = layoutOf()
 		const viewport = readViewport(renderer)
 		if (viewport !== undefined) panZoom.syncViewport(viewport)
 	}
@@ -277,6 +290,7 @@ const attachPanZoom = (
 		)
 			return
 		started.seq = seq
+		gesture.layout = layoutOf()
 		sync()
 		void panZoom.setViewport({ x, y, zoom }, { duration })
 	})

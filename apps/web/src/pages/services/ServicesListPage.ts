@@ -500,7 +500,7 @@ const runtimeIndex = (() => {
 			last = topology
 			kinds =
 				AsyncResult.isSuccess(topology) && !topology.waiting
-					? serviceKinds(topology.value)
+					? serviceKinds(topology.value.deployments)
 					: undefined
 		}
 		return kinds

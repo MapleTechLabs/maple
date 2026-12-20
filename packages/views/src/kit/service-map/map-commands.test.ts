@@ -42,7 +42,7 @@ it("service map Commands on Effect UI", () => {
 		const moved = ServiceMap.update(
 			entry.model,
 			ServiceMap.Message.GotCanvasMessage({
-				message: Canvas.Message.EndedViewportMove(),
+				message: Canvas.Message.EndedViewportMove({}),
 			}),
 		)
 		expect

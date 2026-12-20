@@ -84,7 +84,7 @@ const listData = (answers: ServicesListAnswers) =>
 		GetServicesOverview.toLayer(answers.overview),
 		ReadTopology.toLayer(() => {
 			const fleet = fleetDeployment()
-			if (!fleet.snapshot) return Effect.succeed([])
+			if (!fleet.snapshot) return Effect.succeed({ deployments: [], hasMore: false })
 			const resources = [
 				{
 					type: "Cloudflare.Worker",
@@ -109,7 +109,7 @@ const listData = (answers: ServicesListAnswers) =>
 				},
 			]
 			const finished = DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(SERVICES_NOW, 600000)))
-			return Effect.succeed([
+			const deployments = [
 				{
 					...fleet,
 					started_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(SERVICES_NOW, 660000))),
@@ -122,7 +122,8 @@ const listData = (answers: ServicesListAnswers) =>
 					services: Arr.map(resources, (r) => r.service),
 					snapshot: { ...fleet.snapshot, resources, edges: [] },
 				},
-			])
+			]
+			return Effect.succeed({ deployments, hasMore: false })
 		}),
 		GetServicesSparklines.toLayer(answers.sparklines),
 		GetServicesFacets.toLayer((args) =>

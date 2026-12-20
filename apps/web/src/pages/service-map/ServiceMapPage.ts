@@ -100,7 +100,8 @@ export const ServiceMapDef = Html.component({
 			query: ReadTopology,
 			// The dialog unmounts without wiring. A later successful retry must not reopen it.
 			onChange: (result) =>
-				AsyncResult.isFailure(result) || (AsyncResult.isSuccess(result) && result.value.length === 0)
+				AsyncResult.isFailure(result) ||
+				(AsyncResult.isSuccess(result) && result.value.deployments.length === 0)
 					? Msg.ChangedWiringOpen({ open: false })
 					: undefined,
 			dropPrevious: true,
@@ -223,7 +224,6 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 		const wiring = wiringState($.props, reads)
 		const view = $.props.search.view ?? "2d"
 		const environment = environmentOf($.props, reads.facets)
-		const focusService = view === "2d" ? undefined : $.props.search.focusService
 		const isReady = windows !== null && bundle !== null && rows !== null && Option.isSome(stored)
 		return [
 			Subscription.make("service-map-route", searchHref($.props.search), (href) =>
@@ -232,14 +232,13 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 			Subscription.make(
 				"service-map-source",
 				isReady
-					? `${view}|${focusService ?? ""}|${environment}|${sourceKeyOf(reads, windows.window, pinnedNamespace, wiring)}`
+					? `${view}|${environment}|${sourceKeyOf(reads, windows.window, pinnedNamespace, wiring)}`
 					: "",
 				(key) => {
 					if (key === "" || !isReady) return Stream.empty
 					const graph = sourceGraphOf(inputsOf(reads), rows, windows.window)
 					const source = sourceForView(graph, wiring, {
 						view,
-						focusService,
 						input: bundle.input,
 						environment,
 						pinnedNamespace,

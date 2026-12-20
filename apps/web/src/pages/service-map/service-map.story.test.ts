@@ -104,21 +104,21 @@ it.each(["topology", "bundle", "empty topology"] as const)(
 		run(
 			Effect.gen(function* () {
 				const s = yield* entered({ canReadDeployments: true })
-				const deployments = [fleetDeployment(MAP_NOW)]
+				const topology = { deployments: [fleetDeployment(MAP_NOW)], hasMore: false }
 				const bundle = new MapBundleBox(MAP_RUNTIMES_BUNDLE, {
 					...MAP_WINDOW,
 					deploymentEnv: "production",
 				})
 				s.loaded("facets", ["production"])
 					.loaded("bundle", bundle)
-					.loaded("topology", deployments)
+					.loaded("topology", topology)
 					.send(Msg.ChangedWiringOpen({ open: true }))
-					.loaded("topology", deployments, { waiting: true })
+					.loaded("topology", topology, { waiting: true })
 				assert.isTrue(s.model.isWiringOpen)
-				if (reason === "empty topology") s.loaded("topology", [])
+				if (reason === "empty topology") s.loaded("topology", { deployments: [], hasMore: false })
 				else s.loadFailed(reason, toLoadFailure(new Error("wiring unavailable")))
 				assert.isFalse(s.model.isWiringOpen)
-				s.loaded("bundle", bundle).loaded("topology", deployments)
+				s.loaded("bundle", bundle).loaded("topology", topology)
 				assert.isFalse(s.model.isWiringOpen)
 			}),
 		),

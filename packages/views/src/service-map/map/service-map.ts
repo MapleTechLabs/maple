@@ -498,8 +498,15 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 				})),
 			}),
 		}),
-		EndedViewportMove: () => scheduleCameraWrite({ model }),
-		ChangedViewport: () => passToCanvas(model, message),
+		// Freeze the handoff camera. Late frames and move-end belong to the previous layout.
+		EndedViewportMove: ({ layout }) =>
+			layout !== undefined && layout !== model.graph.signature
+				? { model }
+				: scheduleCameraWrite({ model }),
+		ChangedViewport: ({ layout }) =>
+			layout !== undefined && layout !== model.graph.signature
+				? { model }
+				: passToCanvas(model, message),
 		ResizedPane: () => passToCanvas(model, message),
 		MeasuredNodes: () => {
 			const measured = passToCanvas(model, message)

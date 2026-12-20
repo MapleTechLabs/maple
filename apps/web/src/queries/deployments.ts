@@ -106,7 +106,7 @@ export class ReadTopology extends Query.Service<ReadTopology>()("maple/ReadTopol
 		environments: Schema.optional(Schema.Array(Schema.String)),
 		asOf: Schema.optional(Schema.Number),
 	},
-	success: Schema.Array(V2DeploymentDetail),
+	success: Schema.Struct({ deployments: Schema.Array(V2DeploymentDetail), hasMore: Schema.Boolean }),
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [DeploymentsTag],
@@ -125,9 +125,14 @@ export class ReadTopology extends Query.Service<ReadTopology>()("maple/ReadTopol
 				},
 			})
 			const latest = latestSnapshots(page.data, asOf, environments)
-			return yield* Effect.forEach(latest, ({ id }) => client.deployments.get({ params: { id } }), {
-				concurrency: 3,
-			})
+			const deployments = yield* Effect.forEach(
+				latest,
+				({ id }) => client.deployments.get({ params: { id } }),
+				{
+					concurrency: 3,
+				},
+			)
+			return { deployments, hasMore: page.has_more }
 		}).pipe(Effect.mapError(toLoadFailure)),
 	)
 }

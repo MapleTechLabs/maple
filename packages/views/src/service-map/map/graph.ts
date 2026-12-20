@@ -29,6 +29,8 @@ export class SourceGraph {
 		readonly isPartial = false,
 		/** Same underlying layout and navigation context, regardless of optional overlays. */
 		readonly baseLayoutKey?: string,
+		/** Known services without spans, even when the current view omits their cards. */
+		readonly quietServices: ReadonlyArray<string> = [],
 	) {}
 }
 export const SourceGraphSchema = Schema.instanceOf(SourceGraph)
@@ -69,6 +71,9 @@ export const declutterGraph = (
 	exemptIds: ReadonlySet<string>,
 ): EffectiveGraph => {
 	const declutter = applyDeclutter([...source.rawNodes], [...source.flowEdges], state, exemptIds)
+	// A display limit or a trace-only view can hide a valid URL target.
+	if (declutter.focusMissing && state.focus && source.quietServices.includes(state.focus.serviceId))
+		declutter.focusMissing = false
 	return new EffectiveGraph(declutter, layoutKey(declutter.nodes, declutter.edges))
 }
 

@@ -20,7 +20,7 @@ import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
 import { deploymentHref } from "../../kit/deployment-links"
 import { init, readSource, searchHref, update } from "./update"
 import { ServiceMapMessage as Msg } from "./messages"
-import { indexWiring, sourceForView, withWiring } from "./wiring"
+import { indexWiring, MAX_IDLE_EDGES, sourceForView, withWiring } from "./wiring"
 
 const fleet = fleetDeployment(MAP_NOW)
 
@@ -61,7 +61,7 @@ const wiringFixture = () => {
 	const fixture = serviceMapFixtureProps("org_acme", {})
 	const props = { ...fixture, context: { ...fixture.context, canReadDeployments: true } }
 	const queries = {
-		topology: AsyncResult.success([fleet]),
+		topology: AsyncResult.success({ deployments: [fleet], hasMore: false }),
 		bundle: AsyncResult.success(
 			new MapBundleBox(MAP_RUNTIMES_BUNDLE, { ...MAP_WINDOW, deploymentEnv: "production" }),
 		),
@@ -74,7 +74,12 @@ const wiringFixture = () => {
 it("reuses the card action while panning and drops it when the retained traffic no longer matches", () => {
 	const { fixture, props, queries } = wiringFixture()
 	expect(wiringState(props, { ...queries, topology: AsyncResult.initial() })).toBe("unavailable")
-	expect(wiringState(props, { ...queries, topology: AsyncResult.success([]) })).toBeNull()
+	expect(
+		wiringState(props, {
+			...queries,
+			topology: AsyncResult.success({ deployments: [], hasMore: false }),
+		}),
+	).toBeNull()
 	const current = currentWiring(props, queries)
 	expect(current).not.toBeNull()
 	expect(currentWiring(fixture, queries)).toBeNull()
@@ -93,7 +98,12 @@ it("reuses the card action while panning and drops it when the retained traffic 
 			}),
 		}),
 	).toBeNull()
-	expect(currentWiring(props, { ...queries, topology: AsyncResult.success([]) })).toBeNull()
+	expect(
+		currentWiring(props, {
+			...queries,
+			topology: AsyncResult.success({ deployments: [], hasMore: false }),
+		}),
+	).toBeNull()
 })
 
 const fleetMap = (bundle = MAP_RUNTIMES_BUNDLE) => {
@@ -288,7 +298,7 @@ it("saves a pending camera move against its original layout when declarations ar
 		ServiceMap.update(model, ServiceMap.Message.GotCanvasMessage({ message })).model
 	const moved = canvas(
 		canvas(initial, Canvas.Message.ChangedViewport({ viewport })),
-		Canvas.Message.EndedViewportMove(),
+		Canvas.Message.EndedViewportMove({}),
 	)
 	const switched = ServiceMap.setSource(moved, wired).model
 	const saved = ServiceMap.update(
@@ -314,7 +324,7 @@ it.each(["3d", "tiles"] as const)("preserves declaration-only focus across a vis
 	const context = { orgId: "org_acme", search }
 	const wiring = indexWiring([fleet], MAP_RUNTIMES_BUNDLE)
 	const wired = sourceForView(fleetMap(), wiring, scope)
-	const traced = sourceForView(fleetMap(), wiring, { ...scope, view, focusService: search.focusService })
+	const traced = sourceForView(fleetMap(), wiring, { ...scope, view })
 	const initial = readSource(init(search), wired, FIXTURE_STORED, context).model
 	const away = readSource(initial, traced, FIXTURE_STORED, { ...context, search: { ...search, view } })
 	const map = Option.getOrThrow(away.model.map)
@@ -343,7 +353,7 @@ it("keeps the displayed camera through wiring loss and recovery, but restores it
 	const pan = (model: ServiceMap.Model, viewport: typeof old) =>
 		canvasStep(
 			canvasStep(model, Canvas.Message.ChangedViewport({ viewport })),
-			Canvas.Message.EndedViewportMove(),
+			Canvas.Message.EndedViewportMove({}),
 		)
 	const first = { x: 123, y: 20, zoom: 0.9 }
 	const moved = pan(revealed, first)
@@ -379,4 +389,73 @@ it("saves a drag to its starting layout when wiring changes before release", () 
 	)
 	expect(released.positions[drag.id]).not.toEqual(last.position)
 	expect(ServiceMap.setSource(released, graph).model.positions[drag.id]).toEqual(last.position)
+})
+
+it("keeps a shared focus when trace or canvas limits leave a declaration off the map", () => {
+	const wiring = indexWiring([fleet], MAP_RUNTIMES_BUNDLE)
+	const pair = wiring.comparison.idle[0]
+	assert.isDefined(pair)
+	const busiest = MAP_RUNTIMES_BUNDLE.edges[0]
+	assert.isDefined(busiest)
+	const limited = indexWiring([fleet], {
+		...MAP_RUNTIMES_BUNDLE,
+		edges: Arr.makeBy(SERVICE_EDGE_ROW_LIMIT, (i) => ({ ...busiest, targetService: `other-${i}` })),
+	})
+	const overflow = Arr.makeBy(MAX_IDLE_EDGES, (i) => ({ ...pair, targetService: `quiet-${i}` }))
+	const capped = { ...wiring, comparison: { ...wiring.comparison, idle: [...overflow, pair] } }
+	const search = { focusService: pair.targetService }
+	const context = { orgId: "org_acme", search }
+	const wired = sourceForView(fleetMap(), wiring, scope)
+	const initial = readSource(init(search), wired, FIXTURE_STORED, context).model
+	for (const result of [limited, capped]) {
+		const source = sourceForView(fleetMap(), result, scope)
+		expect(source.services).not.toContain(pair.targetService)
+		const fresh = ServiceMap.init(source, { minTrafficPct: 0, focus: Option.none() }).model
+		const fromUrl = ServiceMap.setFocus(fresh, Option.getOrThrow(initial.map).focus).model
+		expect(fromUrl.focus).toMatchObject(Option.some({ serviceId: pair.targetService }))
+		const next = readSource(initial, source, FIXTURE_STORED, context).model
+		expect(Option.getOrThrow(next.map).focus).toMatchObject(
+			Option.some({ serviceId: pair.targetService }),
+		)
+	}
+})
+
+it("ignores late pan events after a wiring handoff", () => {
+	const wired = sourceForView(fleetMap(), indexWiring([fleet], MAP_RUNTIMES_BUNDLE), scope)
+	const initial = ServiceMap.init(wired, { minTrafficPct: 0, focus: Option.none() }).model
+	const layout = initial.graph.signature
+	const revealed = ServiceMap.update(
+		initial,
+		ServiceMap.Message.ElapsedLayoutGrace({ signature: layout }),
+	).model
+	const viewport = { x: 25, y: 30, zoom: 1.2 }
+	const moved = canvasStep(revealed, Canvas.Message.ChangedViewport({ viewport, layout }))
+	const failed = ServiceMap.setSource(moved, sourceForView(fleetMap(), "unavailable", scope)).model
+	const late = canvasStep(
+		failed,
+		Canvas.Message.ChangedViewport({ viewport: { ...viewport, x: 85 }, layout }),
+	)
+	const ended = canvasStep(late, Canvas.Message.EndedViewportMove({ layout }))
+	expect(ended.canvas.viewport).toEqual(viewport)
+	expect(ended.pendingViewport).toBeNull()
+	expect(ended.cameraWrite).toBe(failed.cameraWrite)
+})
+
+it("qualifies unmatched calls when more deployment snapshots exist", () => {
+	const { props, queries } = wiringFixture()
+	const deployments = [fleet]
+	const read = (hasMore: boolean) =>
+		currentWiring(props, {
+			...queries,
+			topology: AsyncResult.success({ deployments, hasMore }),
+		})
+	const complete = read(false)
+	assert.isNotNull(complete)
+	expect(withWiring(fleetMap(), complete).flowEdges[1]?.data?.wiring?.status).toBe("observedOnly")
+	const wiring = read(true)
+	assert.isNotNull(wiring)
+	const wired = withWiring(fleetMap(), wiring)
+	expect(wired.flowEdges[0]?.data?.wiring?.status).toBe("confirmed")
+	expect(wired.flowEdges[1]?.data?.wiring?.status).toBe("unverified")
+	expect(wiring.comparison.idle).toHaveLength(1)
 })

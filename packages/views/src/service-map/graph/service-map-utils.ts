@@ -187,7 +187,7 @@ export function getServiceMapNodeColor(
 }
 
 export type EdgeWiring = {
-	readonly status: "observedOnly" | "confirmed" | "declaredOnly"
+	readonly status: "observedOnly" | "unverified" | "confirmed" | "declaredOnly"
 	/** Only exact service pairs can point to an individual declaration. */
 	readonly declaration?: {
 		readonly binding: string

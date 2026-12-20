@@ -45,6 +45,7 @@ export const wiringStatus = {
 	confirmed: "Confirmed call",
 	declaredOnly: "Declared only",
 	observedOnly: "Observed only",
+	unverified: "Unverified",
 } as const
 
 const bindingLabel = <M>(h: Html.H<M>, link: DrawableEdge) => {
