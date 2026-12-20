@@ -986,6 +986,19 @@ const alertingFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "lastHour",
 		compile: () => CH.compileUnsafe(CH.anomalyTraceSignalsWindowQuery(), window),
 	},
+	// The same reads on the entry-point rollups, for clusters without the request rollup.
+	{
+		module: "anomaly",
+		name: "anomalyEntrySignalsQuery",
+		label: "baselineHours",
+		compile: () => CH.compileUnsafe(CH.anomalyEntrySignalsQuery({ hoursOfDay: [8, 9, 10, 11] }), window),
+	},
+	{
+		module: "anomaly",
+		name: "anomalyEntrySignalsWindowQuery",
+		label: "lastHour",
+		compile: () => CH.compileUnsafe(CH.anomalyEntrySignalsWindowQuery(), window),
+	},
 	{
 		module: "anomaly",
 		name: "anomalyLogVolumeQuery",
@@ -1022,6 +1035,17 @@ const alertingFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () =>
 			CH.compileUnsafe(CH.anomalyTraceSignalTimeseriesQuery(), {
+				...window,
+				serviceName: "api",
+				deploymentEnv: "production",
+			}),
+	},
+	{
+		module: "anomaly",
+		name: "anomalyEntrySignalTimeseriesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.anomalyEntrySignalTimeseriesQuery(), {
 				...window,
 				serviceName: "api",
 				deploymentEnv: "production",
