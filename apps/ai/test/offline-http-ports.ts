@@ -1,7 +1,7 @@
 /** Offline graph fixtures. Every external operation fails rather than reaching a real service. */
 import { Effect, Layer, Option } from "effect"
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
+import { envPorts } from "@maple/backend-platform/env-ports"
 import {
 	AuditEventsQueueProducer,
 	DataSourceDevelopmentCallLimit,
@@ -9,7 +9,7 @@ import {
 	DataSourceSqlQueryLimit,
 	MapleDbConnection,
 	McpToolsRateLimit,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 
 const rejectIO = () => Effect.die("Unexpected external I/O in an offline graph")

@@ -1,8 +1,8 @@
 import { HttpRouter, HttpServerRequest } from "effect/http"
 import { ChatConnectorId, encodeOAuthReturnHash, type OAuthReturnFlow } from "@maple/domain/http"
 import { Effect, Option, Schema, String as Str } from "effect"
-import { Env } from "@maple/backend/platform/Env"
-import { callbackDashboardBaseUrl } from "@maple/backend/platform/app-origins"
+import { Env } from "@maple/backend-platform/Env"
+import { callbackDashboardBaseUrl } from "@maple/backend-platform/app-origins"
 import { forwardToDashboard } from "./integrations-callback.http"
 
 /**

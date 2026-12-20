@@ -25,11 +25,11 @@ import {
 	AiWorkerFetcher,
 	MapleDbConnection,
 	SecurityAuditWorkerFetcher,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
-import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
-import { runAfterResponse } from "@maple/backend/platform/after-response"
+import { recordRenderedFailure } from "@maple/backend-platform/http/rendered-failure"
+import { runAfterResponse } from "@maple/backend-platform/after-response"
 import { SHARE_BODY_MAX_BYTES, buildIsolateHandler, makeFetch, oversizedShareBody } from "./worker/http"
 import { apiTelemetryOptions } from "./telemetry-options"
 

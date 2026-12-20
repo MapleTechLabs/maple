@@ -1,5 +1,5 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
-import { type ObjectPrefixEraser, ObjectStoreError } from "@maple/backend/platform/bindings"
+import { type ObjectPrefixEraser, ObjectStoreError } from "@maple/backend-platform/bindings"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { Array as Arr, Effect } from "effect"
 

@@ -33,8 +33,8 @@ import {
 } from "@maple/domain/ingest-rules"
 import { IngestRuleValidationError, type SelfDescribingHttpError } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
-import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { IngestRuleService } from "@maple/backend-core/org/IngestRuleService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import {
 	applyRules,

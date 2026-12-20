@@ -1,13 +1,13 @@
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
 import { Number as Num, Cause, Effect, Layer, Option, Schema } from "effect"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { EventBaseLive } from "@maple/backend/platform/DatabasePgLive"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { EventBaseLive } from "@maple/backend-platform/DatabasePgLive"
 import { ProductEventsIngestKey, StripeSecretKey, SupportSlackBotToken } from "@maple/infra/secrets"
-import type { QueueBatch } from "@maple/backend/platform/queue-batch"
-import { CancellationReviewJob } from "@maple/backend/services/cancellation-review/CancellationReviewQueue"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { CancellationReviewService } from "@maple/backend/services/cancellation-review/CancellationReviewService"
+import type { QueueBatch } from "@maple/backend-platform/queue-batch"
+import { CancellationReviewJob } from "@/services/cancellation-review/CancellationReviewQueue"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
+import { CancellationReviewService } from "@/services/cancellation-review/CancellationReviewService"
 
 /** Not `maple-api`: a review's minute of upstream reads would skew the request service's percentiles. */
 export const cancellationReviewTelemetry = eventTelemetry({ serviceName: "maple-cancellation-reviews" })

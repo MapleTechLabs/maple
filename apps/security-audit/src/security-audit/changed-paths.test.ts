@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest"
-import type { RepoSandboxServiceApi } from "@maple/backend/services/sandbox/RepoSandboxService"
+import type { RepoSandboxServiceApi } from "@maple/backend-security/sandbox/RepoSandboxService"
 import { OrgId } from "@maple/domain/http"
 import { EVERYTHING_CHANGED } from "@maple/security-audit"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"

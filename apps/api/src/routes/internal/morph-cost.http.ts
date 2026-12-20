@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { MorphCostConnectionService } from "@maple/backend/services/cost/MorphCostConnectionService"
+import { MorphCostConnectionService } from "@maple/backend-cost/MorphCostConnectionService"
 import { removeCostConnection, saveCostConnection } from "./cost-connection-handlers"
 
 export const HttpMorphCostLive = HttpApiBuilder.group(MapleInternalApi, "morphCost", (handlers) =>

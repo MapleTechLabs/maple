@@ -2,9 +2,9 @@ import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { recoveryValueFits } from "@maple/backend/services/alerts/alert-thresholds"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { recoveryValueFits } from "@maple/backend-alerting/alert-thresholds"
 import {
 	ALERT_EVALUATION_INTERVALS,
 	AlertRuleUpsertRequest,

@@ -6,8 +6,8 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import { AiEvaluationReadService } from "@maple/backend/services/ai-evaluations/AiEvaluationReadService"
-import { SessionCheckScoresService } from "@maple/backend/services/ai-evaluations/SessionCheckScoresService"
+import { AiEvaluationReadService } from "@maple/backend-observability/ai-evaluations/AiEvaluationReadService"
+import { SessionCheckScoresService } from "@maple/backend-observability/ai-evaluations/SessionCheckScoresService"
 
 /**
  * Dashboard-only LLM evaluation reads: the Evals tab under Agent sessions and a session's scores.
@@ -29,26 +29,20 @@ export const HttpAiEvaluationsInternalLive = HttpApiBuilder.group(
 			const sessionChecks = yield* SessionCheckScoresService
 			// Only after the read passed the rollout check; a failed enrollment never fails the read.
 			const listAndEnroll = (tenant: TenantContext, payload: ListAiEvaluatorsRequest) =>
-				reads
-					.list(tenant, payload)
-					.pipe(
-						Effect.tap(() =>
-							sessionChecks
-								.enroll(tenant.orgId)
-								.pipe(
-									Effect.catch((error) =>
-										Effect.logWarning(
-											"Could not enroll the org in session-check scoring",
-										).pipe(
-											Effect.annotateLogs({
-												orgId: tenant.orgId,
-												error: error.message,
-											}),
-										),
-									),
+				reads.list(tenant, payload).pipe(
+					Effect.tap(() =>
+						sessionChecks.enroll(tenant.orgId).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning("Could not enroll the org in session-check scoring").pipe(
+									Effect.annotateLogs({
+										orgId: tenant.orgId,
+										error: error.message,
+									}),
 								),
+							),
 						),
-					)
+					),
+				)
 			return handlers
 				.handle("list", withTenant(listAndEnroll))
 				.handle("evaluator", withTenant(reads.evaluator))

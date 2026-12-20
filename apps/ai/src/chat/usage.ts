@@ -2,7 +2,7 @@
  * What a run spent, as it spends it: token totals and AI credit charges, filled by a budget hook
  * the engine calls on every model call.
  */
-import type { AiModelSpend } from "@maple/backend/services/billing/autumn-tracker"
+import type { AiModelSpend } from "@maple/backend-core/billing/autumn-tracker"
 import type { RunBudgetHook, RunUsageDelta } from "@yielded/agent/run-options"
 import type { ModelCallUsage } from "@yielded/agent/usage"
 import { Array as Arr, Effect, Number as Num } from "effect"

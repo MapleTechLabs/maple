@@ -1,12 +1,12 @@
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
-import { provideAfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend-platform/after-response"
 import {
 	API_CORS_RESPONSE_HEADERS,
 	API_TIMING_ALLOW_ORIGIN,
 	apiCorsPreflightResponse,
-} from "@maple/backend/http/api-cors"
+} from "@maple/backend-platform/http/api-cors"
 /**
  * The AI Worker's request path: the route graph built once per isolate on the
  * first request, and the `fetch` handler the bridge serves around it.
@@ -17,9 +17,9 @@ import {
 import type { HttpEffect } from "alchemy/Http"
 import { type Context, Effect, Exit, Layer, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import type { MapleDbConnection } from "@maple/backend/platform/bindings"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
+import type { MapleDbConnection } from "@maple/backend-platform/bindings"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import type { AiPortsLayer } from "./bindings"
 import { healthResponse } from "../routes/health"
 import { McpToolExecutorLoader } from "../mcp/executor-loader"

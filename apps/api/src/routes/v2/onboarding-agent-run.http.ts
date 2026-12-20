@@ -9,11 +9,11 @@ import {
 } from "@maple/domain/onboarding-agent-run"
 import type { OnboardingAgentRunRow } from "@maple/db/tables"
 import { Array as Arr, Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { CliDeviceAuthService, HANDOFF_DEVICE_NAME } from "@maple/backend/services/auth/CliDeviceAuthService"
-import { OnboardingAgentRunService } from "@maple/backend/services/onboarding/OnboardingAgentRunService"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { CliDeviceAuthService, HANDOFF_DEVICE_NAME } from "@maple/backend-core/auth/CliDeviceAuthService"
+import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import { requirePerson } from "./require-person"
 
 export const toV2OnboardingAgentRun = (row: OnboardingAgentRunRow): V2OnboardingAgentRun => ({

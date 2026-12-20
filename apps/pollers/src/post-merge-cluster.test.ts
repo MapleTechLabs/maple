@@ -3,7 +3,7 @@ import {
 	PostMergeWake,
 	PostMergeWorkflow,
 	postMergeWorkflowLayer,
-} from "@maple/backend/services/pr-review/post-merge-workflow"
+} from "@maple/backend-pr-review/post-merge-workflow"
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"

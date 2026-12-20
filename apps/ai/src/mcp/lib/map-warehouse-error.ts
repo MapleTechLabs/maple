@@ -3,9 +3,9 @@ import { type WarehouseError, WarehouseQuotaExceededError, WarehouseSchemaDriftE
 import {
 	warehouseHandlers,
 	warehouseReadHandlers,
-} from "@maple/backend/services/warehouse/warehouse-error-handlers"
-import { missingWarehouseTable } from "@maple/backend/services/warehouse/missing-table"
-import { describeWarehouseTable } from "@maple/backend/services/warehouse/warehouse-catalog"
+} from "@maple/backend-core/warehouse/warehouse-error-handlers"
+import { missingWarehouseTable } from "@maple/backend-core/warehouse/missing-table"
+import { describeWarehouseTable } from "@maple/backend-core/warehouse/warehouse-catalog"
 import { McpNotReadyError, McpQueryBudgetError, McpQueryError } from "../tools/types"
 
 export { warehouseHandlers, warehouseReadHandlers }

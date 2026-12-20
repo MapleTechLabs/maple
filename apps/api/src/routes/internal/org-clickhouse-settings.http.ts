@@ -1,8 +1,8 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrgClickHouseSettingsService } from "@maple/backend-core/org/OrgClickHouseSettingsService"
 
 export const HttpOrgClickHouseSettingsLive = HttpApiBuilder.group(
 	MapleInternalApi,

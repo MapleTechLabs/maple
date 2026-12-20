@@ -5,19 +5,14 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { encodePublicId, MapleApiV2, PublicIdPrefixes } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import {
-	useFreshTestDb,
-	insertTestSource,
-	testEdgeCache,
-	TestReadHorizonMemoLive,
-} from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { RetentionService } from "@maple/backend/services/retention/RetentionService"
-import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
+import { useFreshTestDb, insertTestSource, testEdgeCache } from "@maple/backend-testing/test-pglite"
+import { Env } from "@maple/backend-platform/Env"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { RetentionService, TestReadHorizonMemoLive } from "@maple/backend-core/retention/RetentionService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
 import { HttpV2RetentionLive } from "./retention.http"

@@ -25,8 +25,8 @@ import type {
 } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateArray } from "@maple/domain/http/v2"
 import { Effect, Option, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 
 const toV2Destination = (doc: AlertDestinationDocument): V2AlertDestination => ({
 	id: doc.id,

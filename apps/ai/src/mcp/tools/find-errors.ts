@@ -6,7 +6,7 @@ import {
 	isUnlabelledError,
 	labelExceptionlessFingerprints,
 } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { McpToolRegistrar } from "./types"
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"

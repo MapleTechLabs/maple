@@ -1,23 +1,23 @@
 import { assert, describe, it } from "@effect/vitest"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { durableStep } from "@maple/backend/platform/durable-step"
-import { SandboxTimeoutError } from "@maple/backend/services/sandbox/contract"
-import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend/services/sandbox/repo-mount"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { durableStep } from "@maple/backend-platform/durable-step"
+import { SandboxTimeoutError } from "@maple/backend-security/sandbox/contract"
+import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend-security/sandbox/repo-mount"
 import {
 	RepoSandboxService,
 	type RepoSandboxServiceApi,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import {
 	ExecutorService,
 	type ExecutorServiceApi,
 	ExecutorServiceError,
-} from "@maple/backend/services/sandbox/ExecutorService"
+} from "@maple/backend-security/sandbox/ExecutorService"
 import { ExecutorInstall } from "@maple/domain/executor"
 import {
 	SecurityAuditStore,
 	type SecurityAuditOrgStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
+} from "@maple/backend-security/security-audit/SecurityAuditStore"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId as OrgIdSchema } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
@@ -47,11 +47,7 @@ import {
 	String as Str,
 } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import {
-	AiCredits,
-	AiCreditsUnavailable,
-	AiCreditsExhausted,
-} from "@maple/backend/services/billing/AiCredits"
+import { AiCredits, AiCreditsUnavailable, AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
 import { auditWithAgents, toSandboxStepError } from "./workflow.run"
 
 const freshDb = useFreshTestDb()

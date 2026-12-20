@@ -1,6 +1,6 @@
 import type { McpToolFamilyBuilder } from "./types"
 import { Effect, Schema } from "effect"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
 import { deleteScheduleErrors } from "../lib/oncall-schedules"
 import * as P from "../lib/params"

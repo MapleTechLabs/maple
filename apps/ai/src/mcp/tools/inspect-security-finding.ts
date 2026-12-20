@@ -18,8 +18,8 @@ import {
 	postureText,
 	repositoryServicesOf,
 	runtimeLabelOf,
-} from "@maple/backend/services/security/findings/rows"
-import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+} from "@maple/backend-security/security/findings/rows"
+import { SecurityFindingsService } from "@maple/backend-security/security/SecurityFindingsService"
 import type { McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_finding"

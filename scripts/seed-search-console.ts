@@ -5,7 +5,7 @@
 import { parseArgs } from "node:util"
 import { Number as Num, DateTime, Console, Effect, Array as Arr, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
-import type { SearchAnalyticsRow } from "../packages/backend/src/services/integrations/google-search-console/client"
+import type { SearchAnalyticsRow } from "../packages/backend-integrations/src/services/integrations/google-search-console/client"
 import {
 	addDays,
 	GRAINS,
@@ -14,8 +14,8 @@ import {
 	type SearchConsoleGrain,
 	toDailyRows,
 	toWarehouseDateTime64,
-} from "../packages/backend/src/services/integrations/google-search-console/import-plan"
-import { createTinybirdSqlClient } from "../packages/backend/src/services/warehouse/tinybird-client"
+} from "../packages/backend-integrations/src/services/integrations/google-search-console/import-plan"
+import { createTinybirdSqlClient } from "../packages/backend-core/src/services/warehouse/tinybird-client"
 
 const { values } = parseArgs({
 	options: {

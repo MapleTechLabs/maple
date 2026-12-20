@@ -3,7 +3,7 @@ import { Effect, Result, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 import { AuditLogEntryId, UserId } from "@maple/primitives"
 import { encodeOffsetCursor } from "@maple/domain/http/v2"
-import type { AuditLogEntry } from "@maple/backend/services/audit/audit-event"
+import type { AuditLogEntry } from "@maple/backend-core/audit/audit-event"
 import {
 	actorAvatarUrl,
 	actorDisplayName,

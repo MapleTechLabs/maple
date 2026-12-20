@@ -4,9 +4,9 @@ import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { McpOAuthService } from "@maple/backend-core/auth/McpOAuthService"
 import { OAuthDiscoveryRouter } from "./oauth-discovery.http"
 
 const freshDb = useFreshTestDb()

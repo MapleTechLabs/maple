@@ -5,11 +5,11 @@ import {
 	validateIntegrationReturnPath,
 } from "@maple/domain/http"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { Env } from "@maple/backend/platform/Env"
-import { callbackDashboardBaseUrl } from "@maple/backend/platform/app-origins"
-import { GOOGLE_CALLBACK_PATH } from "@maple/backend/services/auth/GoogleOAuthService"
-import { PLANETSCALE_CALLBACK_PATH } from "@maple/backend/services/auth/PlanetScaleOAuthService"
-import { SUPABASE_CALLBACK_PATH } from "@maple/backend/services/auth/SupabaseOAuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { callbackDashboardBaseUrl } from "@maple/backend-platform/app-origins"
+import { GOOGLE_CALLBACK_PATH } from "@maple/backend-integrations/oauth/GoogleOAuthService"
+import { PLANETSCALE_CALLBACK_PATH } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
+import { SUPABASE_CALLBACK_PATH } from "@maple/backend-integrations/oauth/SupabaseOAuthService"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 

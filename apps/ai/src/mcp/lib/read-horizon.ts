@@ -1,6 +1,6 @@
 import type { RetentionSignal } from "@maple/domain/retention"
 import { Effect } from "effect"
-import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import { RetentionService } from "@maple/backend-core/retention/RetentionService"
 import { CurrentMcpTenant } from "../tenant"
 
 /**

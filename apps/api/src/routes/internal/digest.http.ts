@@ -1,9 +1,9 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, DigestEmailUnavailableError, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DigestService } from "@maple/backend/services/digest/DigestService"
-import { WebAnalyticsDigestService } from "@maple/backend/services/digest/WebAnalyticsDigestService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DigestService } from "@maple/backend-observability/digest/DigestService"
+import { WebAnalyticsDigestService } from "@maple/backend-observability/digest/WebAnalyticsDigestService"
 
 export const HttpDigestLive = HttpApiBuilder.group(MapleInternalApi, "digest", (handlers) =>
 	Effect.gen(function* () {

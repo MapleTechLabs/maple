@@ -4,8 +4,8 @@ import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { persistenceFailed, validationFailed } from "./error-issue-shared"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 
 export function registerRegisterAgentTool(server: McpToolRegistrar) {
 	server.define({

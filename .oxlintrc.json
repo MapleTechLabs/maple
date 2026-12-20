@@ -236,7 +236,7 @@
 				"apps/landing/src/components/live/live-waterfall.client.ts",
 				"apps/landing/src/pages/alternatives/[[]slug].astro",
 				"apps/web/src/lab/agent-tools-fixture.ts",
-				"packages/backend/src/services/integrations/ScrapeTargetsService.ts",
+				"packages/backend-integrations/src/services/integrations/ScrapeTargetsService.ts",
 				"packages/web-data/src/alerts/form-utils.ts",
 				"packages/web-data/src/lib/time-range.ts"
 			],
@@ -499,7 +499,7 @@
 				"apps/security-audit/src/security-audit/workflow.run.test.ts",
 				"apps/api/scripts/bench-startup-cpu.ts",
 				"apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts",
-				"packages/backend/src/platform/durable-step.test.ts",
+				"packages/backend-platform/src/platform/durable-step.test.ts",
 				"packages/effect-sdk/src/client/flushable.test.ts"
 			],
 			"rules": { "typescript/no-explicit-any": "off" }
@@ -515,16 +515,17 @@
 		},
 		// Provider code is private outside its implementation, tests, and composition roots.
 		{
-			"files": ["apps/api/src/**/*.ts", "apps/api/src/**/*.tsx", "packages/backend/src/**/*.ts"],
+			"files": ["apps/api/src/**/*.ts", "apps/api/src/**/*.tsx", "packages/backend-*/src/**/*.ts"],
 			"excludeFiles": [
 				"apps/api/src/vcs-sync-runtime.ts",
 				"apps/api/src/runtime/service-graph.ts",
-				"packages/backend/src/services/integrations/vcs/VcsProviderRegistry.ts",
+				"packages/backend-vcs/src/layers.ts",
+				"packages/backend-vcs/src/services/vcs/VcsProviderRegistry.ts",
 				"apps/api/src/routes/internal/integrations.http.ts",
 				"apps/api/src/routes/internal/integrations.http.test.ts",
 				"apps/api/src/routes/oauth-complete.ts",
-				"packages/backend/src/services/integrations/vcs/vendor/**",
-				"packages/backend/src/services/integrations/vcs/__tests__/**"
+				"packages/backend-vcs/src/services/vcs/vendor/**",
+				"packages/backend-vcs/src/services/vcs/__tests__/**"
 			],
 			"rules": {
 				"no-restricted-imports": [
@@ -1020,7 +1021,9 @@
 		},
 		// AlertDestinationsService stays independent of evaluation and the warehouse.
 		{
-			"files": ["packages/backend/src/services/alerts/AlertDestinationsService.ts"],
+			"files": [
+				"packages/backend-notifications/src/services/notifications/AlertDestinationsService.ts"
+			],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
@@ -1046,13 +1049,13 @@
 		// Incident cleanup and flow execution queue notifications without constructing transports.
 		{
 			"files": [
-				"packages/backend/src/services/alerts/AlertFlowRunner.ts",
-				"packages/backend/src/services/alerts/AlertFlowsService.ts",
-				"packages/backend/src/services/alerts/AlertFlowBacktestService.ts",
-				"packages/backend/src/services/alerts/AlertIncidentLifecycle.ts",
-				"packages/backend/src/services/alerts/AlertIncidentResolver.ts",
-				"packages/backend/src/services/alerts/AlertNotificationPayload.ts",
-				"packages/backend/src/services/alerts/AlertDestinationRevocation.ts"
+				"packages/backend-alerting/src/services/alerts/AlertFlowRunner.ts",
+				"packages/backend-alerting/src/services/alerts/AlertFlowsService.ts",
+				"packages/backend-alerting/src/services/alerts/AlertFlowBacktestService.ts",
+				"packages/backend-alerting/src/services/alerts/AlertIncidentLifecycle.ts",
+				"packages/backend-alerting/src/services/alerts/AlertIncidentResolver.ts",
+				"packages/backend-notifications/src/services/notifications/AlertNotificationPayload.ts",
+				"packages/backend-notifications/src/services/notifications/AlertDestinationRevocation.ts"
 			],
 			"rules": {
 				"no-restricted-imports": [
@@ -1075,7 +1078,7 @@
 		},
 		// AlertReadModelsService reads persistence and the warehouse, never scheduling or delivery.
 		{
-			"files": ["packages/backend/src/services/alerts/AlertReadModelsService.ts"],
+			"files": ["packages/backend-alerting/src/services/alerts/AlertReadModelsService.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",

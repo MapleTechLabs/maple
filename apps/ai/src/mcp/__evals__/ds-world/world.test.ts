@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { DateTime, Array as Arr, Effect } from "effect"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { makeEvalRuntime, type EvalRuntime } from "../eval-runtime"
 import { EVAL_TENANT } from "../utils"
 import { prodSignupsWithin } from "./clerk-users"

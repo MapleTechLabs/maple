@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
 import { vi } from "vitest"
 import { DeploymentNotFoundError, DeploymentStorageError, DeploymentsDisabledError } from "@maple/domain/http"
-import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { DeploymentsService } from "@maple/backend-observability/deployments/DeploymentsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	DbQueryVolumeOutput,

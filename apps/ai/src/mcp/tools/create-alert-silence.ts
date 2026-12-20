@@ -1,7 +1,7 @@
 import { McpInvalidInputError, type McpToolFamilyBuilder } from "./types"
 import { Number as Num, Clock, DateTime, Effect, Schema } from "effect"
 import { AlertSilenceCreateRequest } from "@maple/domain/http"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { CurrentMcpTenant } from "../tenant"
 import { silenceFields, createSilenceErrors, toAlertSilenceRow } from "../lib/alert-silences"

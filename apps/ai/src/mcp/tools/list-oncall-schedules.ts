@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
 import { Array as Arr, Effect, Schema } from "effect"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import {

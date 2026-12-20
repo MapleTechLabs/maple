@@ -1,5 +1,5 @@
-import { PostMergeWorkflow } from "@maple/backend/services/pr-review/post-merge-workflow"
-import type { PrReviewPostMergeServiceApi } from "@maple/backend/services/pr-review/PrReviewPostMergeService"
+import { PostMergeWorkflow } from "@maple/backend-pr-review/post-merge-workflow"
+import type { PrReviewPostMergeServiceApi } from "@maple/backend-pr-review/PrReviewPostMergeService"
 import { Cause, Effect } from "effect"
 
 /** Seeds any waiting post-merge reviews into `PostMergeWorkflow` idempotently. */

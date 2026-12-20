@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Number as Num, Option, Schema } from "effect"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
 	describeQuerySpecDecodeError,
 	MAX_TRACES_LIST_OFFSET,

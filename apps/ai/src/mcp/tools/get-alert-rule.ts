@@ -2,9 +2,9 @@ import type { McpToolRegistrar } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
 import {
 	formatBreachWindow,
 	formatEscalationChains,

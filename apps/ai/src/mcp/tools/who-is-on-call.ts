@@ -1,7 +1,7 @@
 import type { McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { isoMs, memberNames, personLabel, resolveSchedule, toShiftRow } from "../lib/oncall-schedules"

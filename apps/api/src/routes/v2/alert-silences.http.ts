@@ -16,9 +16,9 @@ import { MapleApiV2, paginateOffsetQuery, timestamp, V2ParameterInvalid } from "
 import { Number as Num, Array as Arr, Clock, DateTime, Effect, Schema } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
-import { timestampMs } from "@maple/backend/platform/time"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
+import { timestampMs } from "@maple/backend-platform/time"
 
 const decodeIso = (value: string, param: string) =>
 	Schema.decodeEffect(IsoDateTimeString)(value).pipe(

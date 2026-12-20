@@ -1,14 +1,14 @@
 /** Offline graph fixtures. Every external operation fails rather than reaching a real service. */
-import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
+import { StatusPageStore } from "@maple/backend-alerting/status-pages/StatusPageStore"
 import { Effect, Layer, Option } from "effect"
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
+import { envPorts } from "@maple/backend-platform/env-ports"
 import {
 	AlertingClusterWake,
 	ApiClusterWake,
 	OrgEraserClusterWake,
 	PollersClusterWake,
-} from "@maple/backend/platform/cluster-wake"
+} from "@maple/backend-platform/cluster-wake"
 import {
 	ApiV2RateLimit,
 	AuditEventsQueueProducer,
@@ -30,7 +30,7 @@ import {
 	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 const rejectIO = () => Effect.die("Unexpected external I/O in cold-path probe")
 const queue = { sendBatch: rejectIO }
 const limiter = { limit: rejectIO }

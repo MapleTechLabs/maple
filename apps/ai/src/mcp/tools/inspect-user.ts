@@ -1,7 +1,7 @@
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { UserDetailRequest, type UserIssueItem, type UserProfileItem } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
-import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
+import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 import type { McpToolRegistrar } from "./types"
 import { persistenceFailed } from "./error-issue-shared"
 import { CurrentMcpTenant } from "../tenant"

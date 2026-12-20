@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
 import { Effect, Option, Schema, Array as Arr } from "effect"
-import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
+import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
 import { MAX_ISSUE_MERGE_SOURCES } from "@maple/domain/http"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"

@@ -18,7 +18,7 @@
  *   Python 3.12.7 (fine), cart on Bun posing as Node.js, edge-worker on Workers (untracked).
  */
 import { DateTime, Number as Num, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
-import { executeSql } from "@maple/backend/testing/test-pglite"
+import { executeSql } from "@maple/backend-testing/test-pglite"
 import type { EvalRuntime } from "./eval-runtime"
 import { type FixtureRule, readsSpanDetail, readsTraceSpans } from "./fake-warehouse"
 import { BARE_SPAN_DETAIL } from "./fixtures"

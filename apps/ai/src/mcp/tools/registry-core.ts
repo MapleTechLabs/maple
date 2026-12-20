@@ -45,7 +45,7 @@ import { stringifyJson } from "../lib/json"
 import { renderToolDocWithinBudget } from "./tool-output"
 import { CurrentWindowNotes, WindowNotes } from "../lib/window-notes"
 import type { McpToolRequirements } from "./runtime-services"
-import { annotateAccessSpan } from "@maple/backend/services/auth/access-span"
+import { annotateAccessSpan } from "@maple/backend-core/auth/access-span"
 
 /** What a tool's handler produced: its typed output, rendered and encoded. */
 interface ToolRun {

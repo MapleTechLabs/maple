@@ -7,7 +7,7 @@
  * is settled into the turn's {@link AutonomousOutcome} rather than ending the turn.
  */
 import type { ChatMessage } from "@maple/domain/chat-session"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { Number as Num, Cause, Clock, Duration, Effect } from "effect"
 import type { AgentCompletion, AgentDefinition } from "./agents"
 import type { AutonomousOutcome, PhaseKind } from "./autonomous-outcome"

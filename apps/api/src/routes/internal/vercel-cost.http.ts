@@ -7,8 +7,8 @@ import {
 	VercelCostStatus,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { VercelCostSourceService } from "@maple/backend/services/cost/VercelCostSourceService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { VercelCostSourceService } from "@maple/backend-cost/VercelCostSourceService"
 import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpVercelCostLive = HttpApiBuilder.group(MapleInternalApi, "vercelCost", (handlers) =>

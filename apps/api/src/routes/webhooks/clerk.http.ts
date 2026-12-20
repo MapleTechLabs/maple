@@ -3,13 +3,10 @@ import { Clock, Effect, Exit, Layer, Option, Schema } from "effect"
 import { HttpRouter, type HttpServerRequest } from "effect/http"
 import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
 import { ClerkWebhookSecret } from "@maple/infra/secrets"
-import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
-import {
-	type CurrentMembership,
-	OrgMembershipService,
-} from "@maple/backend/services/auth/OrgMembershipService"
-import { RolesService, type SettledMembership } from "@maple/backend/services/roles/RolesService"
-import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
+import { MembershipRevocationService } from "@maple/backend-lifecycle/MembershipRevocationService"
+import { type CurrentMembership, OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { RolesService, type SettledMembership } from "@/services/roles/RolesService"
+import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
 import {
 	CLERK_MEMBERSHIP_EVENTS,
 	decodeClerkEnvelope,
@@ -23,12 +20,12 @@ import {
 	membershipProductEvent,
 	signupCompletedEvent,
 	type ClerkMembershipEventType,
-} from "@maple/backend/services/product-events/clerk-events"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
-import { decodeAdClick } from "@maple/backend/services/ad-conversions/ad-click"
-import { EnterpriseSsoService } from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
+} from "@maple/backend-core/product-events/clerk-events"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { AdConversionsService } from "@maple/backend-core/ad-conversions/AdConversionsService"
+import { decodeAdClick } from "@maple/backend-core/ad-conversions/ad-click"
+import { EnterpriseSsoService } from "@maple/backend-core/org/enterprise-sso/EnterpriseSsoService"
 import { receiveSvixWebhook, webhookText } from "./svix-receiver"
 import * as Policy from "@maple/domain/policy"
 

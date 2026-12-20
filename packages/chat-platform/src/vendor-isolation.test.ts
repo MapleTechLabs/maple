@@ -29,20 +29,20 @@ const GUARDED_ROOTS = ["packages/chat-platform/src", "apps/chat-bot/src"]
 const GUARDED_FILES = [
 	"packages/db/src/tables/chat-workspaces.ts",
 	"packages/domain/src/http/v2/integrations-chat.ts",
-	"packages/backend/src/services/integrations/ChatWorkspaceService.ts",
-	"packages/backend/src/services/integrations/ChatWorkspaceService.test.ts",
-	"packages/backend/src/services/integrations/chat-workspace-rows.ts",
-	"packages/backend/src/services/integrations/chat-outbound.ts",
+	"packages/backend-integrations/src/services/integrations/ChatWorkspaceService.ts",
+	"packages/backend-integrations/src/services/integrations/ChatWorkspaceService.test.ts",
+	"packages/backend-integrations/src/services/integrations/chat-workspace-rows.ts",
+	"packages/backend-integrations/src/services/integrations/chat-outbound.ts",
 	// Alert delivery through a connector: the transport and the host half that posts. The
 	// transport's test is not listed — it drives the shared dispatcher, whose deps name every
 	// provider.
-	"packages/backend/src/services/alerts/delivery/transports/chat.ts",
-	"packages/backend/src/services/alerts/ChatAlertPoster.ts",
-	"packages/backend/src/services/alerts/ChatAlertPoster.test.ts",
+	"packages/backend-notifications/src/services/notifications/delivery/transports/chat.ts",
+	"packages/backend-notifications/src/services/notifications/ChatAlertPoster.ts",
+	"packages/backend-notifications/src/services/notifications/ChatAlertPoster.test.ts",
 	// The user-linking half: one table, its queries, and the revocation that ends a link.
 	"packages/db/src/tables/chat-identities.ts",
-	"packages/backend/src/services/integrations/chat-identity-rows.ts",
-	"packages/backend/src/services/auth/MembershipRevocationService.ts",
+	"packages/backend-integrations/src/services/integrations/chat-identity-rows.ts",
+	"packages/backend-lifecycle/src/services/lifecycle/MembershipRevocationService.ts",
 	"apps/api/src/routes/v2/integrations-chat.http.ts",
 	"apps/api/src/routes/chat-integration.http.ts",
 	// The dashboard's integrations page: the catalog and the chat card, dialog and callback.

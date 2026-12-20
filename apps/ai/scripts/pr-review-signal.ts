@@ -17,7 +17,7 @@ import {
 	isReviewSummary,
 	ReviewSignalCase,
 	snapshotComment,
-} from "@maple/backend/services/pr-review/review-signal-corpus"
+} from "@maple/backend-pr-review/review-signal-corpus"
 import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { run } from "./pr-review-local"
 

@@ -9,7 +9,7 @@ import { isAiRoutedPath } from "@maple/infra/ai-routes"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Option, String as Str } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
+import { API_CORS_RESPONSE_HEADERS } from "@maple/backend-platform/http/api-cors"
 import { normalizeRoutePath } from "../http/route-path"
 
 /**

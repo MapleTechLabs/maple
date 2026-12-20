@@ -29,7 +29,7 @@ import { sessionTagsOf } from "@maple/domain/query-engine"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
-import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
+import { SessionReplayReadService } from "@maple/backend-observability/session-replays/SessionReplayReadService"
 import { decodeTraceId } from "../warehouse-ids"
 
 const decodeSessionId = Schema.decodeSync(SessionId)

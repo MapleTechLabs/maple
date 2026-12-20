@@ -6,10 +6,10 @@ import { toMcpQueryError } from "../lib/map-warehouse-error"
 import { resolveTimeRange } from "../lib/time"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { RecommendationIssueService } from "@maple/backend/services/errors/RecommendationIssueService"
+import { RecommendationIssueService } from "@maple/backend-errors/RecommendationIssueService"
 import type { RecommendationIssueKind } from "@maple/domain/http"
 import { exploreAttributeKeys } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
 export type RecommendationSeverity = "warn" | "info"
 

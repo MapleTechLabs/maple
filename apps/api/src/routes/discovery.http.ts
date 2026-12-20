@@ -3,7 +3,7 @@ import { mapleMcpServerManifest } from "@maple/domain/mcp-manifest"
 import { Context, Effect, identity, Option, Schema, String as Str } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { OpenApi } from "effect/http-api"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 
 /**
  * Machine discovery for agents and tooling.

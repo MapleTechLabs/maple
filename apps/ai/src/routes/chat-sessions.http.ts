@@ -37,7 +37,7 @@ import {
 	type ChatSessionCallError,
 	type ChatSessionClient,
 } from "@maple/domain/chat-session-stub"
-import { ChatSessions } from "@maple/backend/platform/bindings"
+import { ChatSessions } from "@maple/backend-platform/bindings"
 import {
 	Number as Num,
 	Array as Arr,
@@ -52,9 +52,9 @@ import {
 } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { Env } from "@maple/backend/platform/Env"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
 import { resolveChatSessionTenantContext } from "../mcp/lib/resolve-tenant"
 import type { TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

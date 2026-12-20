@@ -133,7 +133,7 @@
 			// The session model test spawns this as a process, which knip does not follow.
 			"entry": ["test/fixtures/*.ts"]
 		},
-		"packages/backend": {
+		"packages/backend-security": {
 			// The opt-in GitHub e2e test compares the dependency scanner with a locally installed osv-scanner.
 			"ignoreBinaries": ["osv-scanner"]
 		},

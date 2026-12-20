@@ -17,7 +17,7 @@ import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as 
 import { CompareLogPatternsOutput } from "@maple/domain/mcp-outputs"
 import { compareLogPatterns } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { LOG_LEVEL_FIELDS, logFilterArgs, logFilterScope, resolveLogFilters } from "../lib/log-filters"
 
 const TOOL = "compare_log_patterns"

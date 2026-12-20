@@ -1,0 +1,384 @@
+import { randomUUID } from "node:crypto"
+import type { AlertSeverity, OrgId } from "@maple/domain/http"
+import { ActorId, type AlertIncidentId, type AlertRuleId, ErrorIssueId } from "@maple/primitives"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { AlertIncidents, ErrorIssues, type ErrorIssueRow } from "@maple/db/tables"
+import { Clock, Effect, Option, Schema } from "effect"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import type { MaybeEnqueueTriageInput } from "./ai-triage-enqueue"
+import { issueSeverityFromAlert } from "./severity-map"
+import { ensureAgentActorRow } from "./agent-actor-row"
+import {
+	insertDetectedIssue,
+	refreshDetectedIssue,
+	insertDetectorEvent,
+	type DetectorEvent,
+} from "./detected-issue"
+import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
+import { applyIssueReopen } from "./issue-reopen"
+import { SYSTEM_ALERTS_AGENT_NAME } from "@maple/domain/system-agents"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
+
+/**
+ * Issue-hub glue: alert incidents create/refresh `error_issues` rows
+ * (kind="alert") so the issues queue is the single triage surface. Standalone
+ * over `Database` (in the style of ai-triage-enqueue.ts) so AlertsService
+ * doesn't need the full ErrorsService layer.
+ */
+
+const decodeIssueId = Schema.decodeUnknownSync(ErrorIssueId)
+
+/**
+ * Synthetic dedupe key for alert-backed issues. Real error fingerprints are
+ * decimal UInt64 strings from ClickHouse, so the `alert:` prefix can never
+ * collide with them inside the UNIQUE(orgId, fingerprintHash) index.
+ */
+export const alertIssueFingerprint = (ruleId: string, groupKey: string) => `alert:${ruleId}:${groupKey}`
+
+export interface UpsertAlertIssueInput {
+	readonly orgId: OrgId
+	readonly ruleId: AlertRuleId
+	readonly ruleName: string
+	readonly groupKey: string
+	readonly signalType: string
+	readonly severity: AlertSeverity
+	readonly comparator: string
+	readonly threshold: number
+	readonly thresholdUpper: number | null
+	readonly windowMinutes: number
+	readonly observedValue: number | null
+	readonly sampleCount: number
+	readonly incidentId: AlertIncidentId
+	readonly serviceName: string
+	readonly timestamp: number
+}
+
+export interface UpsertAlertIssueResult {
+	readonly issueId: ErrorIssueId | null
+	readonly action: "created" | "reopened" | "refreshed" | "skipped" | "error"
+	/**
+	 * The investigation start this incident asks for, or null. The caller runs it once its
+	 * own writes are done: a start awaits a model call, which a scheduler tick cannot hold.
+	 */
+	readonly triage: MaybeEnqueueTriageInput | null
+}
+
+const describeIncident = (input: UpsertAlertIssueInput): string => {
+	// An uptime rule's 1 >= 1 says nothing; its monitor being down does.
+	if (input.signalType === "uptime") {
+		return `Uptime monitor ${input.ruleName} is down${input.groupKey === "__total__" ? "" : ` (service ${input.groupKey})`}`
+	}
+	const observed = input.observedValue == null ? "no data" : `observed ${input.observedValue}`
+	const bound =
+		input.thresholdUpper == null ? `${input.threshold}` : `${input.threshold}..${input.thresholdUpper}`
+	const group = input.groupKey === "__total__" ? "" : ` (group ${input.groupKey})`
+	return `${input.signalType} ${input.comparator} ${bound} — ${observed}${group}`
+}
+
+/**
+ * The system-alerts actor row is upserted immediately above, so a follow-up
+ * select that finds nothing means the write and the read disagreed — a defect,
+ * not something the alert tick could handle. The org and agent name are what
+ * make it reproducible.
+ */
+class SystemActorMissingError extends Schema.TaggedError<SystemActorMissingError>()(
+	"@maple/backend/errors/SystemActorMissingError",
+	{ orgId: Schema.String, agentName: Schema.String, message: Schema.String },
+) {}
+
+const ensureSystemAlertsActor = Effect.fn("IssueHub.ensureSystemAlertsActor")(function* (orgId: OrgId) {
+	const database = yield* Database
+	const timestamp = yield* Clock.currentTimeMillis
+	const row = yield* database.execute((db) =>
+		ensureAgentActorRow(db, orgId, SYSTEM_ALERTS_AGENT_NAME, {
+			capabilities: ["system", "alert-issues"],
+			createdBy: null,
+			timestamp,
+		}),
+	)
+	if (Option.isNone(row)) {
+		// oxlint-disable-next-line maple/no-effect-die -- write/read disagreement, an invariant break
+		return yield* Effect.die(
+			new SystemActorMissingError({
+				orgId,
+				agentName: SYSTEM_ALERTS_AGENT_NAME,
+				message: "Failed to ensure the system-alerts actor row",
+			}),
+		)
+	}
+	return row.value.id
+})
+
+/**
+ * Create-or-refresh the issue backing an alert incident that just opened.
+ *
+ * Never fails: every error path is logged and reported via `action: "error"`
+ * so the per-minute alert scheduler tick is isolated from issue-hub problems.
+ */
+export const upsertAlertIssue: (
+	input: UpsertAlertIssueInput,
+) => Effect.Effect<UpsertAlertIssueResult, never, Database> = Effect.fn("IssueHub.upsertAlertIssue")(
+	function* (input: UpsertAlertIssueInput) {
+		const database = yield* Database
+		const fingerprintHash = alertIssueFingerprint(input.ruleId, input.groupKey)
+		const sourceRefJson = {
+			ruleId: input.ruleId,
+			groupKey: input.groupKey,
+			signalType: input.signalType,
+			latestIncidentId: input.incidentId,
+		}
+
+		const existingRows = yield* database.execute((db) =>
+			db.run(
+				PG.from(ErrorIssues)
+					.select()
+					.where(($) => [$.orgId.eq(input.orgId), $.fingerprintHash.eq(fingerprintHash)])
+					.limit(1),
+			),
+		)
+		const prior: ErrorIssueRow | undefined = existingRows[0]
+
+		let issueId: ErrorIssueId
+		let action: UpsertAlertIssueResult["action"]
+
+		if (prior === undefined) {
+			const candidateId = decodeIssueId(randomUUID())
+			// The select above and this insert are separate statements, so two
+			// scheduler ticks can both miss the fingerprint and both insert. Without
+			// the conflict clause the loser raises `error_issues_org_fp_idx`.
+			const claimed = yield* database.execute((db) =>
+				insertDetectedIssue(db, candidateId, {
+					orgId: input.orgId,
+					timestamp: input.timestamp,
+					sourceRefJson,
+					fingerprintHash,
+					kind: "alert",
+					serviceName: input.serviceName,
+					title: input.ruleName,
+					description: describeIncident(input),
+					severity: issueSeverityFromAlert(input.severity),
+				}),
+			)
+
+			const insertedId = claimed[0]?.id
+			if (insertedId === undefined) {
+				// A concurrent tick created it. Adopt their row and report it as an
+				// update — emitting a second `created` event would double the history.
+				const winner = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorIssues)
+							.select("id")
+							.where(($) => [$.orgId.eq(input.orgId), $.fingerprintHash.eq(fingerprintHash)])
+							.limit(1),
+					),
+				)
+				issueId = winner[0]?.id ?? candidateId
+				action = "refreshed"
+			} else {
+				issueId = insertedId
+				action = "created"
+				const actorId = yield* ensureSystemAlertsActor(input.orgId)
+				yield* recordIssueEvent(input.orgId, issueId, actorId, "created", {
+					toState: "triage",
+					payload: {
+						ruleId: input.ruleId,
+						ruleName: input.ruleName,
+						groupKey: input.groupKey,
+						signalType: input.signalType,
+						incidentId: input.incidentId,
+					},
+					timestamp: input.timestamp,
+				})
+			}
+		} else {
+			issueId = prior.id
+			if (snoozeHolds(prior, input.timestamp)) {
+				// Mirrors the errors tick: a wontfix issue with an active (or
+				// indefinite) snooze is left alone entirely.
+				return { issueId, action: "skipped" as const, triage: null }
+			}
+
+			yield* database.execute((db) =>
+				refreshDetectedIssue(db, prior.id, {
+					orgId: input.orgId,
+					timestamp: input.timestamp,
+					sourceRefJson,
+					description: describeIncident(input),
+				}),
+			)
+			// Backfill the detector severity only while severity is still unset
+			// (precedence: manual > ai > detector).
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(ErrorIssues)
+						.set({
+							severity: issueSeverityFromAlert(input.severity),
+							severitySource: "detector",
+						})
+						.where(($) => [$.orgId.eq(input.orgId), $.id.eq(prior.id), $.severity.isNull()]),
+				),
+			)
+			const reopen = issueReopenFor(prior, input.timestamp)
+			const reopened =
+				reopen !== null &&
+				(yield* database
+					.execute((db) => applyIssueReopen(db, input.orgId, prior.id, reopen, input.timestamp))
+					.pipe(
+						Effect.as(true),
+						// A concurrent transition (a human re-triage, a renewed snooze) won.
+						Effect.catchTag("@maple/backend/TransitionConflictError", () =>
+							Effect.succeed(false),
+						),
+					))
+			if (reopen !== null && reopened) {
+				action = "reopened"
+				const actorId = yield* ensureSystemAlertsActor(input.orgId)
+				yield* recordIssueEvent(input.orgId, issueId, actorId, "state_change", {
+					fromState: reopen.fromState,
+					toState: reopen.toState,
+					payload: { viaRegression: true, incidentId: input.incidentId },
+					timestamp: input.timestamp,
+				})
+				yield* recordIssueEvent(input.orgId, issueId, actorId, "regression", {
+					payload: { incidentId: input.incidentId, ruleId: input.ruleId },
+					timestamp: input.timestamp,
+				})
+			} else {
+				action = "refreshed"
+			}
+			// After the reopen, which takes a wontfix issue out of the raise's exclusion.
+			if (input.severity === "critical")
+				yield* raiseDetectorSeverity(input.orgId, fingerprintHash, input.timestamp)
+		}
+
+		// Same guard as the scheduler's own link: an incident keeps the issue it was first linked
+		// to, and one that resolved meanwhile is not linked late.
+		yield* database.execute((db) =>
+			db.run(
+				PG.update(AlertIncidents)
+					.set({ errorIssueId: issueId, updatedAt: input.timestamp })
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.id.eq(input.incidentId),
+						$.status.eq("open"),
+						$.errorIssueId.isNull(),
+					]),
+			),
+		)
+		// Triage only the issue the incident is linked to, so the investigation and the link agree.
+		const linkedRows = yield* database.execute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("errorIssueId")
+					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)])
+					.limit(1),
+			),
+		)
+		if (linkedRows[0]?.errorIssueId !== issueId) {
+			return { issueId, action, triage: null }
+		}
+
+		const triage: MaybeEnqueueTriageInput = {
+			orgId: input.orgId,
+			incidentKind: "alert",
+			incidentId: input.incidentId,
+			issueId,
+			context: {
+				ruleName: input.ruleName,
+				signalType: input.signalType,
+				// `AlertSeverity` is a two-value scale and the snapshot decodes a
+				// four-value one, so passing it through unmapped meant every `warning`
+				// alert failed the decode and arrived as an unclassified incident.
+				severity: issueSeverityFromAlert(input.severity),
+				serviceName: input.serviceName,
+				observedValue: input.observedValue,
+				// Was passed as `threshold`, a key the snapshot never read, so every alert
+				// investigation and its classifier request carried a null threshold.
+				thresholdValue: input.threshold,
+				startedAtMs: input.timestamp,
+				endedAtMs: input.timestamp,
+			},
+		}
+
+		return { issueId, action, triage }
+	},
+	(effect, input) =>
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+			Effect.gen(function* () {
+				yield* Effect.logError("Alert issue upsert failed").pipe(
+					Effect.annotateLogs({
+						orgId: input.orgId,
+						ruleId: input.ruleId,
+						incidentId: input.incidentId,
+						error: summarizeCause(cause),
+					}),
+				)
+				return { issueId: null, action: "error" as const, triage: null }
+			}),
+		),
+)
+
+/**
+ * Raise an alert issue's severity when its incident escalates, while the severity is still the
+ * detector's (manual > ai > detector). Never fails, like `upsertAlertIssue`.
+ */
+export const escalateAlertIssue = Effect.fn("IssueHub.escalateAlertIssue")(
+	function* (input: {
+		readonly orgId: OrgId
+		readonly ruleId: AlertRuleId
+		readonly groupKey: string
+		readonly timestamp: number
+	}) {
+		yield* raiseDetectorSeverity(
+			input.orgId,
+			alertIssueFingerprint(input.ruleId, input.groupKey),
+			input.timestamp,
+		)
+	},
+	(effect, input) =>
+		Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+			Effect.logError("Alert issue escalation failed").pipe(
+				Effect.annotateLogs({
+					orgId: input.orgId,
+					ruleId: input.ruleId,
+					error: summarizeCause(cause),
+				}),
+			),
+		),
+)
+
+/** Raise a detector-set alert issue to critical; manual and AI severities and wontfix issues stay. */
+const raiseDetectorSeverity = Effect.fn("IssueHub.raiseDetectorSeverity")(function* (
+	orgId: OrgId,
+	fingerprintHash: string,
+	timestamp: number,
+) {
+	const database = yield* Database
+	const critical = issueSeverityFromAlert("critical")
+	yield* database.execute((db) =>
+		db.run(
+			PG.update(ErrorIssues)
+				.set({ severity: critical, updatedAt: timestamp })
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.fingerprintHash.eq(fingerprintHash),
+					$.severitySource.eq("detector"),
+					$.severity.neq(critical),
+					$.workflowState.neq("wontfix"),
+				]),
+		),
+	)
+})
+
+const recordIssueEvent = Effect.fn("IssueHub.recordIssueEvent")(function* (
+	orgId: OrgId,
+	issueId: ErrorIssueId,
+	actorId: ActorId,
+	type: "created" | "state_change" | "regression",
+	opts: DetectorEvent & { readonly timestamp: number },
+) {
+	const database = yield* Database
+	yield* database.execute((db) =>
+		insertDetectorEvent(db, orgId, issueId, actorId, type, opts.timestamp, opts),
+	)
+})

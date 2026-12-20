@@ -4,13 +4,13 @@ import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tabl
 import type { TenantContext } from "@maple/domain/http"
 import type { SecurityAuditRunSummary } from "@maple/domain/mcp-outputs"
 import { aiCreditsUsd } from "@maple/domain/billing"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {
 	type SecurityAuditRunQueries,
 	SecurityAuditRunReader,
-} from "@maple/backend/services/security-audit/SecurityAuditRunReader"
-import type { SecurityAuditRunFindingCounts } from "@maple/backend/services/security-audit/SecurityAuditStore"
-import type { AreaGate } from "@maple/backend/services/security/findings/rows"
+} from "@maple/backend-security/security-audit/SecurityAuditRunReader"
+import type { SecurityAuditRunFindingCounts } from "@maple/backend-security/security-audit/SecurityAuditStore"
+import type { AreaGate } from "@maple/backend-security/security/findings/rows"
 
 const isoOf = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 

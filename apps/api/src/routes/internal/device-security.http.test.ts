@@ -13,8 +13,8 @@ import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { DeviceSecurityService } from "@maple/backend-security/device-security/DeviceSecurityService"
 import { HttpDeviceSecurityLive } from "./device-security.http"
 
 class DeviceSecurityOnlyApi extends HttpApi.make("MapleInternalApi")

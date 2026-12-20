@@ -2,11 +2,11 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, EnterpriseSsoForbiddenError, MapleInternalApi } from "@maple/domain/http"
 import { Array as Arr, Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	EnterpriseSsoService,
 	normalizeDomain,
-} from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
+} from "@maple/backend-core/org/enterprise-sso/EnterpriseSsoService"
 
 const requireSsoAdmin = Effect.gen(function* () {
 	const tenant = yield* CurrentTenant.Context

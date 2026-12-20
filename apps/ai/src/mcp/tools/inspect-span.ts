@@ -44,7 +44,7 @@ import {
 	type SpanDetailResult,
 } from "@maple/query-engine/observability"
 import { AI_SESSION_SPANS_MAX_SPANS, GetAiSessionSpansRequest, TraceIdHex } from "@maple/domain/http"
-import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
 import { padSessionWindow } from "@maple/agent-sessions"
 
 /** What to do about a trace whose spans no read can carry. */

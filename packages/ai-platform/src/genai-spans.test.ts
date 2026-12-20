@@ -4,7 +4,7 @@
  */
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Exit, Option, String as Str } from "effect"
-import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
+import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
 import {
 	genAiContentFor,
 	messagesJson,

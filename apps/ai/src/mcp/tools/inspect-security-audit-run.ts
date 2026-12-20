@@ -15,7 +15,7 @@ import * as P from "../lib/params"
 import { truncate } from "../lib/format"
 import { doc, type NextCall } from "../lib/tool-doc"
 import { auditAccess, runSummaryOf } from "../lib/security-audit-runs"
-import { codeSeverityOf, SEVERITY_RANK } from "@maple/backend/services/security/findings/rows"
+import { codeSeverityOf, SEVERITY_RANK } from "@maple/backend-security/security/findings/rows"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_audit_run"

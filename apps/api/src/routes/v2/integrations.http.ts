@@ -27,22 +27,22 @@ import {
 	V2TimeRangeInvalid,
 } from "@maple/domain/http/v2"
 import { DateTime, Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	type AppOriginsConfig,
 	OAuthStatePrefix,
 	oauthStatePrefixOf,
 	productOfRequestOrigin,
-} from "@maple/backend/platform/app-origins"
+} from "@maple/backend-platform/app-origins"
 import { EdgeCacheService } from "@maple/cache"
 import {
 	PLANETSCALE_CALLBACK_PATH,
 	PlanetScaleOAuthService,
-} from "@maple/backend/services/auth/PlanetScaleOAuthService"
-import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
-import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
+} from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
+import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
+import { PlanetScaleService } from "@maple/backend-integrations/PlanetScaleService"
 import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../../http/callback-origin"
 import { requirePerson } from "./require-person"
 

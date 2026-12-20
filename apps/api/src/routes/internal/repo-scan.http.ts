@@ -6,10 +6,10 @@ import {
 	type RepoScanFindingUpdateRequest,
 } from "@maple/domain/http"
 import type { RepoScanFindingId } from "@maple/domain/repo-scan"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
-import { RepoScanService } from "@maple/backend/services/repo-scan/RepoScanService"
+import { RepoScanService } from "@maple/backend-security/repo-scan/RepoScanService"
 
 /** The caller's tenant, once they hold `security:manage`. The rollout gate is the service's. */
 export const repoScanTenant = Effect.tap(CurrentTenant.Context, (tenant) =>

@@ -4,7 +4,7 @@ import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { actorLabel, issueIdParam, issueNotFound, persistenceFailed } from "./error-issue-shared"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 
 const MAX_EVENTS = 500
 

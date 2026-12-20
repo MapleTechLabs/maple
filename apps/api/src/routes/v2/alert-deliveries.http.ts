@@ -4,7 +4,7 @@ import { CurrentTenant, isAlertNotificationEventType } from "@maple/domain/http"
 import type { V2AlertDelivery } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateOffsetQuery, timestamp, timestampOrNull } from "@maple/domain/http/v2"
 import { Effect, Result, Array as Arr } from "effect"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toV2Delivery = (

@@ -2,7 +2,7 @@
  * `AfterResponse` for a chat turn: best-effort work (an audit entry's queue send) runs beside the
  * turn instead of on each tool call's path, and the turn's runtime waits for it before closing.
  */
-import { AfterResponse } from "@maple/backend/platform/after-response"
+import { AfterResponse } from "@maple/backend-platform/after-response"
 import { Effect, FiberSet, Layer } from "effect"
 
 /** Longest a closing turn waits for its deferred work; a send has its own, shorter timeout. */

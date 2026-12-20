@@ -18,7 +18,7 @@ import type { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import { isMissingAwsMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingAwsMetricsHourly } from "@maple/backend-core/warehouse/missing-table"
 import {
 	AWS_INFRA_KIND_IDS,
 	AWS_INFRA_KINDS,

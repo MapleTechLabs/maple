@@ -5,7 +5,7 @@ import {
 	describeWarehouseTable,
 	listWarehouseTables,
 	suggestWarehouseTables,
-} from "@maple/backend/services/warehouse/warehouse-catalog"
+} from "@maple/backend-core/warehouse/warehouse-catalog"
 import * as P from "../lib/params"
 import { doc, type DocBlock, type ToolDoc } from "../lib/tool-doc"
 

@@ -25,29 +25,29 @@ import {
 } from "@maple/domain/http"
 import { AlertRuleId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
-import { alertChartId } from "@maple/backend/platform/signed-ids"
+import { alertChartId } from "@maple/backend-platform/signed-ids"
 import { DashboardPublicId, DashboardTemplatePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend/testing/test-pglite"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend-testing/test-pglite"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
 	TelemetryServiceStubsLayer,
 	WarehouseServiceStubLayer,
 } from "./v2-test-support"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import { HttpV2DashboardsLive } from "./dashboards.http"
 import { HttpV2SharePublicLive } from "./share.http"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
-import { nodeExporterDashboard } from "@maple/backend/services/dashboards/grafana-dashboard-import.fixtures"
-import { ShareRateLimiter } from "@maple/backend/services/auth/ShareRateLimiter"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
+import { nodeExporterDashboard } from "@maple/backend-observability/dashboards/grafana-dashboard-import.fixtures"
+import { ShareRateLimiter } from "@maple/backend-core/auth/ShareRateLimiter"
 
 const freshDb = useFreshTestDb()
 const encodeDashboardPublicId = Schema.encodeUnknownSync(DashboardPublicId)

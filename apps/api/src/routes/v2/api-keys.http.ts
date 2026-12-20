@@ -11,12 +11,12 @@ import {
 } from "@maple/domain/http/v2"
 import type { V2ApiKey, V2ApiKeyMutationResponse, V2ApiKeyWithSecret } from "@maple/domain/http/v2"
 import { Number as Num, Clock, Effect, Option, Array as Arr, String as Str } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import * as Policy from "@maple/domain/policy"
-import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
+import { pinAuthority } from "@maple/backend-core/auth/pinned-authority"
 import { toCamelKeys } from "./wire-keys"
 
 const beyondCallerScopes = () =>

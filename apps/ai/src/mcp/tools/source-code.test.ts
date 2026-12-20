@@ -3,10 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain/http"
 import { McpToolOutputs, ReadSourceFileOutput } from "@maple/domain/mcp-outputs"
-import {
-	VcsSourceRepositoryNotFoundError,
-	VcsSourceService,
-} from "@maple/backend/services/integrations/vcs/VcsSourceService"
+import { VcsSourceRepositoryNotFoundError, VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 import { Effect, Layer, Schema } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { renderToolDoc, UNTRUSTED_TELEMETRY_NOTICE } from "../lib/tool-doc"

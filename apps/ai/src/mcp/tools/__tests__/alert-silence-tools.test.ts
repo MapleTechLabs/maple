@@ -16,9 +16,9 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { ListAlertSilencesOutput } from "@maple/domain/mcp-outputs"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 import type { McpToolResult } from "../types"

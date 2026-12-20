@@ -12,8 +12,8 @@ import { V2InsufficientPermissions, type V2SourceMap } from "@maple/domain/http/
 import type { SourceMapFileRow } from "@maple/db/tables"
 import { Number as Num, Array as Arr, ByteSize, Effect, Option } from "effect"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { SourceMapService } from "@maple/backend/services/sourcemaps/SourceMapService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { SourceMapService } from "@maple/backend-errors/sourcemaps/SourceMapService"
 
 const toV2SourceMap = (row: SourceMapFileRow): V2SourceMap => ({
 	object: "source_map",

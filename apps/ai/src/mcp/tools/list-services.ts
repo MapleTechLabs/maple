@@ -7,7 +7,7 @@ import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { listServices } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
 const WINDOW = P.timeWindow({ defaultHours: 6 })
 

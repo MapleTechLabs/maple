@@ -26,16 +26,16 @@ import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { AlertingClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { readOnlyObjectStoreAdapter } from "@maple/backend/platform/cloudflare-adapters"
-import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { bindEmailSender } from "@maple/backend/platform/email-sender"
+import { AlertingClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { readOnlyObjectStoreAdapter } from "@maple/backend-platform/cloudflare-adapters"
+import { bindChatSessions } from "@maple/backend-platform/chat-sessions"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { bindEmailSender } from "@maple/backend-platform/email-sender"
 import {
 	ALERTING_CLUSTER_ENTITIES,
 	dispatchAlertingClusterTrigger,
 	makeAlertingClusterLayers,
-} from "@maple/backend/services/alerts/alerting-cluster"
+} from "@maple/backend-alerting/alerting-cluster"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
@@ -45,7 +45,7 @@ import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
 import { ALERTING_HOP_SECRET, authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
-import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
+import { isAnticipatedAlertingFailure } from "@maple/backend-notifications/expected-failures"
 
 export type AlertingWorkerEnv = Record<string, unknown>
 

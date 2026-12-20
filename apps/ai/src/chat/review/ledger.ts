@@ -6,7 +6,7 @@
  * call to it lands the runner files them as a partial review itself.
  */
 import { type PrReviewFinding, PR_REVIEW_MAX_FINDINGS } from "@maple/domain/http"
-import { mergeSavedFindings } from "@maple/backend/services/pr-review/findings"
+import { mergeSavedFindings } from "@maple/backend-pr-review/findings"
 
 export type RecordOutcome = "recorded" | "repeat" | "full"
 

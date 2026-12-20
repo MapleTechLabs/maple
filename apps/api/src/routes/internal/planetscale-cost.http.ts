@@ -7,8 +7,8 @@ import {
 	PlanetScaleCostStatus,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { PlanetScaleCostSourceService } from "@maple/backend/services/cost/PlanetScaleCostSourceService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { PlanetScaleCostSourceService } from "@maple/backend-cost/PlanetScaleCostSourceService"
 import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpPlanetScaleCostLive = HttpApiBuilder.group(MapleInternalApi, "planetScaleCost", (handlers) =>

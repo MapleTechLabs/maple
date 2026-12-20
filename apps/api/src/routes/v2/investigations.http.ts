@@ -28,8 +28,8 @@ import type {
 	V2InvestigationSubject,
 } from "@maple/domain/http/v2"
 import { Effect, Match, Schema, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { InvestigationService, type ManualStarter } from "@maple/backend/services/errors/InvestigationService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { InvestigationService, type ManualStarter } from "@maple/backend-errors/InvestigationService"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toWireSubject = Effect.fn("HttpV2Investigations.toWireSubject")(function* (

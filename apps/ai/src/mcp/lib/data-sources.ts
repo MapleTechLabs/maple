@@ -1,10 +1,10 @@
 import { Array as Arr, Effect, String as Str } from "effect"
-import type { ExternalDataSourceServiceError } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import type { ExternalDataSourceServiceError } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import type { DataSourceForbiddenError } from "@maple/domain/data-sources"
 import { CONNECTOR_TENANT_USER_ID } from "@maple/domain/chat-session"
 import type { TenantContext } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import type { ExternalDataSourceDocument, QueryLanguage, QueryPlanSummary } from "@maple/domain/data-sources"
 import {
 	McpAuthInvalidError,

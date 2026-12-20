@@ -38,20 +38,20 @@ import {
 import { Clock, Effect, Option, Array as Arr, String as Str } from "effect"
 import { auditDiff, diffAuditChanges } from "@/routes/v2/audit-changes"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { timestampMs } from "@maple/backend/platform/time"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { timestampMs } from "@maple/backend-platform/time"
 import * as Policy from "@maple/domain/policy"
-import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
+import { StatusPagePublisher } from "@maple/backend-alerting/status-pages/StatusPagePublisher"
 import {
 	StatusPageSnapshotBuilder,
 	toStatusPageDraft,
-} from "@maple/backend/services/status-pages/StatusPageSnapshotBuilder"
-import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
+} from "@maple/backend-alerting/status-pages/StatusPageSnapshotBuilder"
+import { StatusPagesService } from "@maple/backend-alerting/status-pages/StatusPagesService"
 import {
 	StatusPageCustomDomainsService,
 	type StatusPageCustomDomainView,
-} from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
-import { cleanDeletedPageEdge } from "@maple/backend/services/status-pages/edge-cleanup"
+} from "@maple/backend-alerting/status-pages/StatusPageCustomDomainsService"
+import { cleanDeletedPageEdge } from "@maple/backend-alerting/status-pages/edge-cleanup"
 
 // Page settings and components need `status_pages:edit`: they change what the public sees about
 // the whole org. The page password and visibility decide who can read the page, so they need

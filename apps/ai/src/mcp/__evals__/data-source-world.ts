@@ -11,11 +11,11 @@ import { Number as Num, Array as Arr, Effect, Layer, String as Str } from "effec
 import {
 	DataSourceCallBudget,
 	DataSourceDrivers,
-} from "@maple/backend/services/data-sources/DataSourceDrivers"
+} from "@maple/backend-integrations/data-sources/DataSourceDrivers"
 import {
 	ExternalDataSourceService,
 	MAX_CATALOG_ENTRIES,
-} from "@maple/backend/services/data-sources/ExternalDataSourceService"
+} from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { EVAL_TENANT } from "./utils"
 
 /** What the fake drivers answer, and how often they ran. */

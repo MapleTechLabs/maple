@@ -1,11 +1,11 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { ErrorIncidentId, type AlertSilenceId, type OrgId } from "@maple/primitives"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 import {
 	ackLabel,
 	ALERT_INCIDENT_STATUSES,

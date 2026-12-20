@@ -10,13 +10,13 @@ import { CreateScrapeTargetRequest, UpdateScrapeTargetRequest } from "@maple/dom
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { ScrapeIntervalSeconds } from "@maple/primitives"
 import { redactUrlSecrets } from "@maple/domain/url-redaction"
-import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
-import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { RailwayMetricsService } from "@maple/backend-integrations/RailwayMetricsService"
+import { ScrapeTargetsService } from "@maple/backend-integrations/ScrapeTargetsService"
 import {
 	ScrapeTargetRuntimeService,
 	createAndProbeScrapeTarget,
-} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
+} from "@maple/backend-integrations/ScrapeTargetRuntimeService"
+import { VercelIntegrationService } from "@maple/backend-integrations/VercelIntegrationService"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"

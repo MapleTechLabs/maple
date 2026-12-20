@@ -8,8 +8,8 @@ import {
 	type AiSessionSpan,
 	type TenantContext,
 } from "@maple/domain/http"
-import { AiEvaluationReadService } from "@maple/backend/services/ai-evaluations/AiEvaluationReadService"
-import { SESSION_CHECK_SOURCE } from "@maple/backend/services/ai-evaluations/session-check-scores"
+import { AiEvaluationReadService } from "@maple/backend-observability/ai-evaluations/AiEvaluationReadService"
+import { SESSION_CHECK_SOURCE } from "@maple/backend-observability/ai-evaluations/session-check-scores"
 import {
 	buildSessionChecks,
 	buildSessionFindings,

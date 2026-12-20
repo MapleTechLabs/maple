@@ -4,9 +4,11 @@
 export function serviceDomain(file) {
 	const parts = file.split("/")
 	const workspace = parts.slice(0, 2).join("/")
-	return workspace === "packages/backend"
-		? "backend/" + (parts[3] === "services" ? parts[4] : parts[3])
-		: workspace
+	if (workspace === "packages/backend" || workspace.startsWith("packages/backend-")) {
+		if (workspace === "packages/backend-platform") return "backend/platform"
+		return "backend/" + (parts[3] === "services" ? parts[4] : parts[3])
+	}
+	return workspace
 }
 
 export function isRepositoryName(name) {

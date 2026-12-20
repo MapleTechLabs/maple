@@ -10,12 +10,12 @@ import {
 	IntegrationsUpstreamError,
 } from "@maple/domain/http"
 import { SandboxRunCheckoutPending, SandboxRunUnavailable } from "@maple/domain/sandbox"
-import type { SandboxError } from "@maple/backend/services/sandbox/contract"
+import type { SandboxError } from "@maple/backend-security/sandbox/contract"
 import {
 	VcsSourceFileNotFoundError,
 	VcsSourceRefNotFoundError,
 	VcsSourceRepositoryNotFoundError,
-} from "@maple/backend/services/integrations/vcs/VcsSourceService"
+} from "@maple/backend-vcs/VcsSourceService"
 import { McpInvalidInputError, McpNotReadyError, McpQueryError, McpUnavailableError } from "../tools/types"
 import { githubRateLimitWait } from "../expected-failures"
 

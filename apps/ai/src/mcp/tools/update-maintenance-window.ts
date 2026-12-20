@@ -5,7 +5,7 @@ import {
 	AlertMaintenanceWindowUpdateRequest,
 	MAINTENANCE_WEEKDAYS,
 } from "@maple/domain/http"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { CurrentMcpTenant } from "../tenant"
 import {

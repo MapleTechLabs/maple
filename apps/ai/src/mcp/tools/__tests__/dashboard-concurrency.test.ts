@@ -20,9 +20,9 @@ import {
 	PortableDashboardDocument,
 	UserId,
 } from "@maple/domain/http"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { Env } from "@maple/backend-platform/Env"
+import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 
 const freshDb = useFreshTestDb()
 

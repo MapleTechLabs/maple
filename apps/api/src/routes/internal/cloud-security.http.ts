@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CloudSecurityForbiddenError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { CloudSecurityReadService } from "@maple/backend/services/cloud-security/CloudSecurityReadService"
+import { CloudSecurityReadService } from "@maple/backend-security/cloud-security/CloudSecurityReadService"
 import { Effect } from "effect"
 
 /** The caller's tenant, once they hold `security:manage`, as every Security Center read requires. */

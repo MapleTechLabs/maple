@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
 import { Number as Num, Array as Arr, Effect, Schema } from "effect"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { ALERT_SILENCE_STATUSES, formatSilenceMatchers, toAlertSilenceRow } from "../lib/alert-silences"

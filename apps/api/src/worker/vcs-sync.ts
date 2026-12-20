@@ -5,7 +5,7 @@
 import type { Message } from "@cloudflare/workers-types"
 import { Effect, Layer, Array as Arr } from "effect"
 import { HttpServerResponse } from "effect/http"
-import type { VcsSyncIsolateCaches } from "@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches"
+import type { VcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import type { ApiPortsLayer } from "./bindings"
 import { runEvent } from "./events"
 import { vcsSyncModule } from "./modules"

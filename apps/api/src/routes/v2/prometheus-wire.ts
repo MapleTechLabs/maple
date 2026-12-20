@@ -3,7 +3,7 @@
 
 import { Number as Num, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
 import { parseDurationMs, type QueryResult } from "@maple/promql"
-import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
+import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend-core/promql/PromqlQueryService"
 import type { PromqlExemplarSeries } from "@maple/query-engine/promql"
 
 const FLOAT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/

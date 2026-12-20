@@ -35,7 +35,7 @@ import type {
 	SocketStep,
 } from "@maple/chat-platform"
 import { connectors } from "@maple/chat-platform/connectors"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {

@@ -1,9 +1,6 @@
 import { Effect } from "effect"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import {
-	type AuditedRawSqlInput,
-	makeRunAuditedRawSql,
-} from "@maple/backend/services/warehouse/audited-raw-sql"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { type AuditedRawSqlInput, makeRunAuditedRawSql } from "@maple/backend-core/warehouse/audited-raw-sql"
 
 /**
  * Raw SQL with the signed-in route's guardrails, bucket policy and audit entry. Shared by the

@@ -11,7 +11,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import type { ApiPortsLayer } from "./bindings"
 import { runEvent, settleFire } from "./events"
 import { vcsSyncModule } from "./modules"
@@ -48,9 +48,9 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 					{ runStorageMetering },
 				] = yield* Effect.all([
 					vcsSyncModule,
-					Effect.promise(() => import("@maple/backend/services/integrations/IntegrationRetention")),
-					Effect.promise(() => import("@maple/backend/services/sourcemaps/SourceMapService")),
-					Effect.promise(() => import("@maple/backend/services/billing/storage-metering")),
+					Effect.promise(() => import("@maple/backend-integrations/IntegrationRetention")),
+					Effect.promise(() => import("@maple/backend-errors/sourcemaps/SourceMapService")),
+					Effect.promise(() => import("@maple/backend-core/billing/storage-metering")),
 				])
 				// The sweeps ride this one cron, sequentially: they share the tick's
 				// one Postgres socket, so running them concurrently would only queue. A failed

@@ -5,7 +5,7 @@
  * answers one outcome per message, which the consumer applies to the messages it holds.
  */
 import { authorizeServerSelfHop, dispatchSelfHop } from "@maple/infra/self-hop"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
 import type { Message } from "@cloudflare/workers-types"
 // The subpath, not the barrel: this module loads with the Worker.
 import { VcsSyncJob } from "@maple/domain/http/vcs"

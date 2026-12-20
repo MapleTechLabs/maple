@@ -7,7 +7,7 @@ import type { OrgId } from "@maple/domain/http"
 import type {
 	RepoSandboxServiceApi,
 	RepositoryTarget,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import {
 	configFilesToRead,
 	DEPENDENCY_PATHSPECS,

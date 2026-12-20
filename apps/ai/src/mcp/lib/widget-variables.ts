@@ -1,5 +1,5 @@
 import { Array as Arr, Deferred, Effect, Record as Rec, Schema } from "effect"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import type { TenantContext } from "@maple/domain/http"
 import {

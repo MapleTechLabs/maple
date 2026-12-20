@@ -13,8 +13,8 @@ import { Array as Arr, Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
 import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
 import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { IngestAttributeMappingService } from "@maple/backend/services/org/IngestAttributeMappingService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { IngestAttributeMappingService } from "@maple/backend-core/org/IngestAttributeMappingService"
 
 const toV2AttributeMapping = (mapping: IngestAttributeMapping): V2AttributeMapping => ({
 	object: "attribute_mapping",

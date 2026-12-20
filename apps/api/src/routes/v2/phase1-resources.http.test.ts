@@ -57,34 +57,34 @@ import {
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES, MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
-import type { ManualStarter } from "@maple/backend/services/errors/InvestigationService"
+import type { ManualStarter } from "@maple/backend-errors/InvestigationService"
 import { WarehouseResponseLimitError, compiledQueryOf } from "@maple/query-engine/execution"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { Database } from "@maple/backend-platform/DatabaseLive"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { Env } from "@maple/backend/platform/Env"
-import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { Env } from "@maple/backend-platform/Env"
+import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import {
 	ErrorIssueReadModelsService,
 	type ErrorIssueReadModelsServiceApi,
-} from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+} from "@maple/backend-errors/ErrorIssueReadModelsService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 import {
 	InvestigationService,
 	type InvestigationServiceApi,
-} from "@maple/backend/services/errors/InvestigationService"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+} from "@maple/backend-errors/InvestigationService"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -95,10 +95,10 @@ import {
 import type {
 	CompiledQueryStub,
 	WarehouseServiceStubOverrides,
-} from "@maple/backend/testing/warehouse-test-support"
-import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
-import { ReplayBlobStore } from "@maple/backend/services/session-replays/ReplayBlobStore"
-import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
+} from "@maple/backend-core/warehouse/warehouse-test-support"
+import { SessionReplayReadService } from "@maple/backend-observability/session-replays/SessionReplayReadService"
+import { ReplayBlobStore } from "@maple/backend-observability/session-replays/ReplayBlobStore"
+import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 import { HttpV2InvestigationsLive } from "./investigations.http"
 import { HttpV2AnomaliesLive } from "./anomalies.http"
 import { HttpV2OrganizationLive } from "./organization.http"

@@ -13,7 +13,7 @@ import {
 	String as Str,
 } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
 	type MetricDeclaredUnit,
 	metricDeclaredUnit,

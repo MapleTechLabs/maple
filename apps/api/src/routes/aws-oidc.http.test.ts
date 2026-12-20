@@ -1,8 +1,8 @@
 import { afterAll, expect, it } from "@effect/vitest"
 import { ConfigProvider, Layer, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
-import { MAPLE_TEST_OIDC_KEY } from "@maple/backend/services/integrations/aws/fake-aws"
+import { Env } from "@maple/backend-platform/Env"
+import { MAPLE_TEST_OIDC_KEY } from "@maple/backend-integrations/aws/fake-aws"
 import { AwsOidcRouter } from "./aws-oidc.http"
 
 const baseConfig = {

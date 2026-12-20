@@ -47,17 +47,17 @@ import {
 	isResolvedStatus as isClosingStatus,
 } from "@maple/domain/status-page"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { auditAttribution, originMetadata } from "@maple/backend/services/audit/audit-access"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { auditAttribution, originMetadata } from "@maple/backend-core/audit/audit-access"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import * as Policy from "@maple/domain/policy"
 import { stringifyJsonPretty } from "../lib/json"
-import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
+import { StatusPagesService } from "@maple/backend-alerting/status-pages/StatusPagesService"
 import {
 	StatusPageCustomDomainsService,
 	type StatusPageCustomDomainView,
-} from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
-import { StatusPageSnapshotBuilder } from "@maple/backend/services/status-pages/StatusPageSnapshotBuilder"
+} from "@maple/backend-alerting/status-pages/StatusPageCustomDomainsService"
+import { StatusPageSnapshotBuilder } from "@maple/backend-alerting/status-pages/StatusPageSnapshotBuilder"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"

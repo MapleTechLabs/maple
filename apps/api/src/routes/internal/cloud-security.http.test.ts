@@ -13,8 +13,8 @@ import {
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { CloudSecurityReadService } from "@maple/backend/services/cloud-security/CloudSecurityReadService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { CloudSecurityReadService } from "@maple/backend-security/cloud-security/CloudSecurityReadService"
 import { HttpCloudSecurityLive } from "./cloud-security.http"
 
 class CloudSecurityOnlyApi extends HttpApi.make("MapleInternalApi")

@@ -381,7 +381,8 @@ function scan({ parsedCommandLine: { fileNames: rootFiles }, checker, program }:
 		if (!source) return false
 		const path = auditPath(source)
 		if (/\/lib\.[^/]+\.d\.ts$/.test(path)) return index === 0
-		if (!/\/(?:effect\/dist|effect-orm|packages\/(?:backend|db)\/src)\//.test(path)) return false
+		if (!/\/(?:effect\/dist|effect-orm|packages\/(?:backend(?:-[a-z-]+)?|db)\/src)\//.test(path))
+			return false
 		const parameter = checker.getContextualTypeForArgumentAtIndex(call, index)
 		if (!parameter) return false
 		const members = parameter.isUnionType() ? parameter.getTypes() : [parameter]

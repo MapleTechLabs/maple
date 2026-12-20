@@ -2,8 +2,8 @@ import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { CurrentTenant, OrgId, RepoScanFindingView, RoleName, UserId } from "@maple/domain/http"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { RepoScanService } from "@maple/backend/services/repo-scan/RepoScanService"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { RepoScanService } from "@maple/backend-security/repo-scan/RepoScanService"
 import { repoScanTenant, triageRepoScanFinding } from "./repo-scan.http"
 
 const tenantAs = (role: string) =>

@@ -15,12 +15,12 @@ import {
 import { MapleApiV2, paginateOffsetQuery, timestamp } from "@maple/domain/http/v2"
 import type { V2AnomalyIncident, V2AnomalyIncidentTimeseries, V2AnomalySettings } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
 import * as Policy from "@maple/domain/policy"
-import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 
 const toV2Incident = (doc: AnomalyIncidentDocument): V2AnomalyIncident => ({
 	id: doc.id,

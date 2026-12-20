@@ -1,4 +1,4 @@
-import { timestampMs } from "@maple/backend/platform/time"
+import { timestampMs } from "@maple/backend-platform/time"
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MetricName, QueryEngineResultMismatchError } from "@maple/domain/http"
 import {
@@ -64,13 +64,13 @@ import {
 } from "effect"
 import { Base64Url } from "effect/encoding"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
 	TelemetryReadService,
 	type ServiceBaselines,
-} from "@maple/backend/services/warehouse/TelemetryReadService"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
-import type { OperationRow } from "@maple/backend/queries/dashboard-reads"
+} from "@maple/backend-core/warehouse/TelemetryReadService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
+import type { OperationRow } from "@maple/backend-core/queries/dashboard-reads"
 import { decodeTraceId, decodeSpanId, decodeServiceName } from "../warehouse-ids"
 
 const decodeMetricName = Schema.decodeSync(MetricName)

@@ -8,8 +8,8 @@ import {
 } from "@maple/domain/http"
 import { Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OpenRouterCostConnectionService } from "@maple/backend/services/cost/OpenRouterCostConnectionService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OpenRouterCostConnectionService } from "@maple/backend-cost/OpenRouterCostConnectionService"
 
 // A cost source is a connection like any other: the role that manages integrations manages it.
 const requireIntegrationsManager = (permissions: CurrentTenant.TenantSchema["permissions"]) =>

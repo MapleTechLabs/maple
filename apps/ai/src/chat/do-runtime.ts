@@ -3,8 +3,8 @@
  * proposal (`apply-proposal`). Both reach it through a dynamic import, for the startup-CPU reason
  * `ChatSession.ts` gives; so does the Postgres half, which loads only once a runtime is built.
  */
-import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend-platform/chat-sessions"
+import { envPorts } from "@maple/backend-platform/env-ports"
 import { runtimeTelemetry } from "@maple/infra/worker-telemetry"
 import { Effect, Layer, Schema } from "effect"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS } from "../mcp/expected-failures"
@@ -65,8 +65,8 @@ export interface ChatRuntimeInput {
  */
 export const chatPlatformLayer = async <T, E>(input: ChatRuntimeInput, tracing: Layer.Layer<T, E>) => {
 	const [{ DatabasePgLive }, { layerMapleDbConnection }] = await Promise.all([
-		import("@maple/backend/platform/DatabasePgLive"),
-		import("@maple/backend/platform/pg-connection-source"),
+		import("@maple/backend-platform/DatabasePgLive"),
+		import("@maple/backend-platform/pg-connection-source"),
 	])
 	return DatabasePgLive.pipe(
 		Layer.provideMerge(layerMapleDbConnection(input.env)),

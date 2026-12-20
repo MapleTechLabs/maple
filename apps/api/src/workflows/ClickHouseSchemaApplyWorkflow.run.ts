@@ -16,11 +16,8 @@ import {
 	ClickHouseSettingsStore,
 	type RunFence,
 	type RunPatch,
-} from "@maple/backend/services/org/ClickHouseSettingsStore"
-export {
-	SchemaApplyRunSupersededError,
-	type RunFence,
-} from "@maple/backend/services/org/ClickHouseSettingsStore"
+} from "@maple/backend-core/org/ClickHouseSettingsStore"
+export { SchemaApplyRunSupersededError, type RunFence } from "@maple/backend-core/org/ClickHouseSettingsStore"
 import {
 	clickHouseSchemaVersion,
 	clickHouseSchemaFeatures,
@@ -65,25 +62,25 @@ import {
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { EdgeCacheService } from "@maple/cache"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import type { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import type { Database, DatabaseError } from "@maple/backend-platform/DatabaseLive"
 import {
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
 	resolveClickHouseAccessHeaders,
 	validateClickHouseCredentialTransport,
-} from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
-import { CLICKHOUSE_MAX_RESPONSE_BYTES } from "@maple/backend/services/org/OrgClickHouseSettingsService"
-import { durableStep, type DurableStepConfig } from "@maple/backend/platform/durable-step"
+} from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
+import { CLICKHOUSE_MAX_RESPONSE_BYTES } from "@maple/backend-core/org/OrgClickHouseSettingsService"
+import { durableStep, type DurableStepConfig } from "@maple/backend-platform/durable-step"
 import {
 	DECRYPTION_KEYS_ENV,
 	openSecret,
 	parseSecretKeyring,
 	PRIMARY_KEY_ENV,
 	type SecretKeyring,
-} from "@maple/backend/platform/SecretBox"
-import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
-import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/external-url"
+} from "@maple/backend-platform/SecretBox"
+import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend-platform/secret-slots"
+import { readTextPrefix, readTextWithin } from "@maple/backend-core/auth/external-url"
 
 /**
  * Bust the cached runtime config after the workflow writes to

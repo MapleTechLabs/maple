@@ -4,7 +4,7 @@ import {
 	makePromqlDataSource,
 	makeQueryDataSource,
 } from "@maple/widgets/dashboard"
-import { makeQueryDraft } from "@maple/backend/dashboard-templates/helpers"
+import { makeQueryDraft } from "@maple/dashboard-templates/helpers"
 import type { PanelType } from "@maple/domain/http"
 import { collectDocumentRenderWarnings, validateWidgetRenderability } from "./validate-widget-renderability"
 import { Array as Arr } from "effect"

@@ -23,8 +23,8 @@ import { rawAlertSampleCountWarning } from "@maple/domain/raw-sql"
 import { alertRuleIntervalMinutes } from "@maple/query-engine/datetime"
 import { McpInvalidInputError } from "../tools/types"
 import { doc, type ToolDoc } from "./tool-doc"
-import { anomalySignalName, isDefaultAnomalyScope } from "@maple/backend/services/alerts/anomaly/anomaly-rule"
-import { recoveryValueFits } from "@maple/backend/services/alerts/alert-thresholds"
+import { anomalySignalName, isDefaultAnomalyScope } from "@maple/backend-alerting/anomaly/anomaly-rule"
+import { recoveryValueFits } from "@maple/backend-alerting/alert-thresholds"
 
 export const ALERT_SEVERITIES = AlertSeverity.literals
 /** `uptime` rules are made and edited through uptime monitors, so the rule tools never offer it. */

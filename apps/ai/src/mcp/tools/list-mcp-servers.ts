@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
-import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
+import { McpReadService } from "@maple/backend-observability/mcp/McpReadService"
 import { McpServersRequest } from "@maple/domain/http"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
 import { CurrentMcpTenant } from "../tenant"

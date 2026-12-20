@@ -4,8 +4,8 @@ import { CurrentTenant, RecommendationIssueNotFoundError } from "@maple/domain/h
 import { MapleApiV2, paginateArray } from "@maple/domain/http/v2"
 import type { V2Recommendation } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { RecommendationIssueService } from "@maple/backend/services/errors/RecommendationIssueService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { RecommendationIssueService } from "@maple/backend-errors/RecommendationIssueService"
 import { toSnakeKeys } from "./wire-keys"
 
 const toV2Recommendation = (issue: RecommendationIssue): V2Recommendation => ({

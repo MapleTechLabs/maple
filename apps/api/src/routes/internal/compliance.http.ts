@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, IntegrationsForbiddenError, MapleInternalApi } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { ComplianceService } from "@maple/backend/services/compliance/ComplianceService"
+import { ComplianceService } from "@maple/backend-security/compliance/ComplianceService"
 import { Effect } from "effect"
 
 // The Security hub's Compliance page. It lists finding titles from every security source, so it

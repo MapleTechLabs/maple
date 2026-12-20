@@ -33,7 +33,7 @@ import {
 	timeWindowViolation,
 } from "@maple/query-engine"
 import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
-import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
+import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
 
 // `/v2/users`: thin adapters over `UsersReadService`, mapping its camelCase epoch-ms rows to the
