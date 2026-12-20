@@ -393,7 +393,11 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 						)
 						.pipe(
 							Effect.as<Attempt>({ status: "sent" }),
-							Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, true)),
+							Effect.catchTag("@maple/backend/platform/EmailDeliveryError", (error) =>
+								Effect.succeed(
+									failure(FailureMessages.emailFailed, error.permanent !== true),
+								),
+							),
 						)
 				}).pipe(Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, false)))
 
