@@ -29,6 +29,7 @@ const decodeErrorNotificationOutboxPayload = Schema.decodeUnknownOption(ErrorNot
 const NOTIFICATION_CLAIM_TTL_MS = 30_000
 const NOTIFICATION_OUTBOX_BATCH_SIZE = 100
 const NOTIFICATION_MAX_ATTEMPTS = 5
+export const ERROR_ISSUE_SIGNAL_DISPLAY = { label: "Error occurrences", unit: "count" } as const
 
 export const makeErrorNotificationOutbox = (
 	dbExecute: ReturnType<typeof makeErrorDatabaseExecute>,
@@ -77,6 +78,7 @@ export const makeErrorNotificationOutbox = (
 			deploymentEnv: payload.deploymentEnv,
 		}),
 		signalType: "error_rate",
+		signalDisplay: ERROR_ISSUE_SIGNAL_DISPLAY,
 		severity: payload.severity,
 		comparator: "gte",
 		threshold: payload.threshold,
