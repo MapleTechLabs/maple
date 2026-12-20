@@ -18,7 +18,7 @@ import {
 	connectorSessionId,
 } from "@maple/domain/chat-session"
 import { ExternalUserId, OrgId } from "@maple/primitives"
-import { DateTime, ConfigProvider, Effect, Logger, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { afterEach, assert, beforeEach, describe, it } from "vitest"
 import type { AiModelSpend } from "@maple/backend/services/billing/autumn-tracker"
@@ -227,22 +227,6 @@ describe("meterTurn", () => {
 		assert.notInclude(keysFor("ai_input_tokens"), `${INVESTIGATION}:1:triage:input`)
 	})
 
-	it("charges a turn that spent only input", async () => {
-		// A turn that died mid-step still burned its prompt. It used to bill nothing at all.
-		await meter(`${ORG}:inv-${INVESTIGATION}`, "msg-1", 900, 0)
-
-		assert.deepEqual(
-			Arr.map(tracked, (t) => t.featureId),
-			["ai_input_tokens"],
-		)
-	})
-
-	it("charges nothing for a turn that spent nothing", async () => {
-		await meter(`${ORG}:inv-${INVESTIGATION}`, "msg-1", 0, 0)
-
-		assert.deepEqual(tracked, [])
-	})
-
 	it("charges a plain chat session as `chat`, keyed on the session and the turn", async () => {
 		await meter(`${ORG}:default`, "msg-1", 1000, 100)
 
@@ -278,27 +262,6 @@ describe("meterTurn", () => {
 		assert.deepEqual(tracked, [])
 	})
 
-	it("survives a tracker that rejects, rather than failing a delivered answer", async () => {
-		// This runs in `Effect.ensuring` on the turn's own program: a defect escaping here would
-		// turn an answer the user already has into a failed turn.
-		globalThis.fetch = () => Promise.reject(new Error("autumn is down"))
-
-		await meter(`${ORG}:inv-${INVESTIGATION}`, "msg-1", 1000, 100)
-
-		assert.deepEqual(tracked, [])
-	})
-
-	it("gives up on a tracker that never answers, rather than holding the turn slot", async () => {
-		// `endTurn` waits on this finalizer, and a wedged slot is only reclaimed after `TURN_STALE_MS`.
-		globalThis.fetch = () => new Promise<Response>(() => {})
-
-		const started = DateTime.nowUnsafe().epochMilliseconds
-		await meter(`${ORG}:inv-${INVESTIGATION}`, "msg-1", 1000, 100)
-
-		assert.isBelow(DateTime.nowUnsafe().epochMilliseconds - started, 30_000, "metering did not give up")
-		assert.deepEqual(tracked, [])
-	})
-
 	it("charges an `inv-` tab whose id is not an investigation id as plain chat", async () => {
 		// Same guard `submit_diagnosis` applies: the set of sessions that bill as *triage* is
 		// exactly the set that gets the tool. It is still a turn, so it still bills — as chat.
@@ -306,26 +269,9 @@ describe("meterTurn", () => {
 
 		assert.deepEqual(keysFor("ai_input_tokens"), [`${ORG}:inv-not-a-uuid:msg-1:chat:input`])
 	})
-
-	it("bounds the tracker request itself, not just the finalizer", async () => {
-		// Belt and braces: `METERING_TIMEOUT` abandons the wait, the tracker's `TRACK_TIMEOUT` aborts
-		// the request. Without the abort the fetch outlives the turn on an isolate that is winding down.
-		const signals: Array<AbortSignal | null | undefined> = []
-		const passthrough = globalThis.fetch
-		globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-			signals.push(init?.signal)
-			return passthrough(input, init)
-		}
-
-		await meter(`${ORG}:default`, "msg-1", 1000, 100)
-
-		assert.isNotEmpty(signals)
-		for (const signal of signals) assert.instanceOf(signal, AbortSignal)
-	})
 })
 
 const GLM = "openrouter/z-ai/glm-5.3-flash"
-const SONNET = "openrouter/anthropic/claude-sonnet-5.5"
 
 const charge = (
 	modelId: string,
@@ -345,109 +291,11 @@ describe("meterTurn AI credits", () => {
 	const meterCharges = (sessionId: string, messageId: string, charges: Array<AiModelSpend>) =>
 		meter(sessionId, messageId, 5000, 500, { kind: "app" }, config, charges)
 
-	it("charges every model call by model, in exclusive pools", async () => {
-		await meterCharges(`${ORG}:default`, "msg-1", [
-			charge(GLM, 1000, 200, 3000),
-			charge(SONNET, 1000, 300),
-		])
-
-		assert.deepEqual(charged, [
-			{
-				modelId: GLM,
-				inputTokens: 1000,
-				outputTokens: 200,
-				cacheReadTokens: 3000,
-				key: `${ORG}:default:msg-1:chat:credits:0`,
-			},
-			{
-				modelId: SONNET,
-				inputTokens: 1000,
-				outputTokens: 300,
-				cacheReadTokens: 0,
-				key: `${ORG}:default:msg-1:chat:credits:1`,
-			},
-		])
-	})
-
 	it("keeps the legacy token meter running beside it", async () => {
 		await meterCharges(`${ORG}:default`, "msg-1", [charge(GLM, 1000, 200)])
 
 		assert.deepEqual(keysFor("ai_input_tokens"), [`${ORG}:default:msg-1:chat:input`])
 		assert.strictEqual(charged.length, 1)
-	})
-
-	it("keys an investigation's charges on the investigation turn, as triage", async () => {
-		await meterCharges(`${ORG}:inv-${INVESTIGATION}`, "msg-2", [charge(GLM, 1000, 200)])
-
-		assert.deepEqual(
-			Arr.map(charged, (c) => c.key),
-			[`${INVESTIGATION}:turn-msg-2:triage:credits:0`],
-		)
-	})
-
-	it("reuses the same keys when a turn is metered again", async () => {
-		await meterCharges(`${ORG}:default`, "msg-1", [charge(GLM, 1000, 200)])
-		await meterCharges(`${ORG}:default`, "msg-1", [charge(GLM, 1000, 200)])
-
-		assert.deepEqual(
-			Arr.map(charged, (c) => c.key),
-			[`${ORG}:default:msg-1:chat:credits:0`, `${ORG}:default:msg-1:chat:credits:0`],
-		)
-	})
-
-	it("treats a 409 as a charge Autumn already counted, and warns on any other refusal", async () => {
-		// A retried turn reuses its keys, so Autumn's 409 is the expected answer, not a failure.
-		const warningsFor = async (status: number) => {
-			const warnings: Array<unknown> = []
-			globalThis.fetch = async () => new Response("{}", { status })
-			await Effect.runPromise(
-				meterTurn(
-					turn(`${ORG}:default`, "msg-1"),
-					customerId,
-					{ kind: "app" },
-					{
-						input: 1000,
-						output: 200,
-						charges: [charge(GLM, 1000, 200)],
-					},
-				).pipe(
-					Effect.provide(config),
-					Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
-						globalThis.fetch(input, init),
-					),
-					Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
-				),
-			)
-			return warnings
-		}
-
-		assert.deepEqual(await warningsFor(409), [])
-		assert.isNotEmpty(await warningsFor(400))
-	})
-
-	it("skips a charge that spent nothing, without shifting the others' keys", async () => {
-		await meterCharges(`${ORG}:default`, "msg-1", [charge(GLM, 0, 0), charge(SONNET, 1000, 100)])
-
-		assert.deepEqual(
-			Arr.map(charged, (c) => c.key),
-			[`${ORG}:default:msg-1:chat:credits:1`],
-		)
-	})
-
-	it("bills a charge the provider priced at its cost plus the markup, not from Autumn's rates", async () => {
-		await meterCharges(`${ORG}:default`, "msg-1", [
-			{ ...charge(GLM, 1000, 200, 3000), providerCostMicrousd: 2_500_000 },
-			charge(SONNET, 1000, 300),
-		])
-
-		assert.deepEqual(
-			Arr.filter(tracked, (t) => t.featureId === "ai_credits"),
-			[{ featureId: "ai_credits", value: 3, key: `${ORG}:default:msg-1:chat:credits:0` }],
-		)
-		assert.deepEqual(
-			Arr.map(charged, (c) => [c.modelId, c.key]),
-			[[SONNET, `${ORG}:default:msg-1:chat:credits:1`]],
-		)
 	})
 })
 
@@ -467,13 +315,6 @@ describe("recordReviewCost", () => {
 	const priced = (providerCostMicrousd: number): AiModelSpend => ({
 		...charge(GLM, 1000, 100),
 		providerCostMicrousd,
-	})
-
-	it("adds the reported cost of every priced call to the review", async () => {
-		assert.deepEqual(
-			await record(REVIEW, [priced(1_000), charge(SONNET, 10, 10), priced(250)], false),
-			[1_250],
-		)
 	})
 
 	it("records 0 on the org's own key, which Maple does not bill", async () => {

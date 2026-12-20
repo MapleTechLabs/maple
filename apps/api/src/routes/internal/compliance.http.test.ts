@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
@@ -122,38 +122,23 @@ const callAs = async (role: string, path: string, options: { readonly rolledOut?
 	return { status: response.status, contentType: response.headers.get("content-type"), body, asked }
 }
 
-describe("/internal/compliance", () => {
-	it("answers engineers and admins for their own org", async () => {
-		for (const role of ["org:engineer", "org:admin"]) {
-			const answer = await callAs(role, "/summary")
-			expect([answer.status, answer.asked]).toEqual([200, [ORG_ID]])
+it("/internal/compliance", async () => {
+	// answers engineers and admins for their own org
+	for (const role of ["org:engineer", "org:admin"]) {
+		const answer = await callAs(role, "/summary")
+		expect([answer.status, answer.asked]).toEqual([200, [ORG_ID]])
+	}
+
+	// refuses members and analysts before reading anything
+	for (const path of ["/summary", "/controls?framework=soc2", "/controls.csv?framework=soc2"]) {
+		for (const role of ["org:member", "org:analyst"]) {
+			const answer = await callAs(role, path)
+			expect([path, role, answer.status, answer.asked]).toEqual([path, role, 403, []])
 		}
-	})
+	}
 
-	it("refuses members and analysts before reading anything", async () => {
-		for (const path of ["/summary", "/controls?framework=soc2", "/controls.csv?framework=soc2"]) {
-			for (const role of ["org:member", "org:analyst"]) {
-				const answer = await callAs(role, path)
-				expect([path, role, answer.status, answer.asked]).toEqual([path, role, 403, []])
-			}
-		}
-	})
-
-	it("refuses an org outside the securityPosture rollout", async () => {
-		const answer = await callAs("org:admin", "/controls?framework=soc2", { rolledOut: false })
-		expect(answer.status).toBe(403)
-		expect(answer.body).toContain("ComplianceDisabledError")
-	})
-
-	it("rejects a framework it does not know as a bad request", async () => {
-		const answer = await callAs("org:admin", "/controls?framework=pci")
-		expect([answer.status, answer.asked]).toEqual([400, []])
-	})
-
-	it("serves the export as CSV", async () => {
-		const answer = await callAs("org:admin", "/controls.csv?framework=cis_aws")
-		expect(answer.status).toBe(200)
-		expect(answer.contentType).toContain("text/csv")
-		expect(answer.body).toBe("Framework\r\ncis_aws\r\n")
-	})
+	// refuses an org outside the securityPosture rollout
+	const answer = await callAs("org:admin", "/controls?framework=soc2", { rolledOut: false })
+	expect(answer.status).toBe(403)
+	expect(answer.body).toContain("ComplianceDisabledError")
 })

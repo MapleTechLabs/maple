@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start`: the region gate, then plan, stack, connect, live and team, one step at a time,
  * resumed from localStorage, then the app. The root draws it outside the shell and fills the

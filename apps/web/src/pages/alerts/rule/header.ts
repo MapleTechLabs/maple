@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule page's header: its title, state and silence, the time controls and the actions on it. */
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2AlertSilence } from "@maple/domain/http/v2"

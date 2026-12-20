@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	escapeJsonInHtml,
 	validateCssColor,
@@ -6,8 +6,9 @@ import {
 	validateUrlScheme,
 } from "../sanitizers"
 
-describe("validateCssColor", () => {
-	it.each([
+it("validateCssColor", () => {
+	// accepts supported CSS colors
+	for (const value of [
 		"#fff",
 		"#ffffff",
 		"rgb(0, 0, 0)",
@@ -17,36 +18,35 @@ describe("validateCssColor", () => {
 		"var(--color-primary)",
 		"transparent",
 		"currentColor",
-	])("accepts %s", (value) => {
-		expect(validateCssColor(value)).toBe(value)
-	})
+	]) {
+		expect.soft(validateCssColor(value), value).toBe(value)
+	}
 
-	it.each(["red; background:url(http://x)", "</style>", "<script>alert(1)</script>", ";"])(
-		"rejects %s",
-		(value) => {
-			expect(validateCssColor(value)).toBeNull()
-		},
-	)
+	// rejects unsafe CSS values
+	for (const value of ["red; background:url(http://x)", "</style>", "<script>alert(1)</script>", ";"]) {
+		expect.soft(validateCssColor(value), value).toBeNull()
+	}
 
-	it("rejects empty / null", () => {
-		expect(validateCssColor("")).toBeNull()
-		expect(validateCssColor(null)).toBeNull()
-		expect(validateCssColor(undefined)).toBeNull()
-	})
+	// rejects empty / null
+	expect.soft(validateCssColor("")).toBeNull()
+	expect.soft(validateCssColor(null)).toBeNull()
+	expect.soft(validateCssColor(undefined)).toBeNull()
 })
 
-describe("validateUrlScheme", () => {
-	it.each([
+it("validateUrlScheme", () => {
+	// accepts supported URL schemes and paths
+	for (const value of [
 		"https://example.com",
 		"http://example.com/x",
 		"mailto:hi@example.com",
 		"/relative/path",
 		"/page?x=1",
-	])("accepts %s", (value) => {
-		expect(validateUrlScheme(value)).toBe(value)
-	})
+	]) {
+		expect.soft(validateUrlScheme(value), value).toBe(value)
+	}
 
-	it.each([
+	// rejects unsafe URL schemes
+	for (const value of [
 		"javascript:alert(1)",
 		"JAVASCRIPT:alert(1)",
 		"data:text/html,<script>",
@@ -54,39 +54,48 @@ describe("validateUrlScheme", () => {
 		"//attacker.com/",
 		"file:///etc/passwd",
 		"",
-	])("rejects %s", (value) => {
-		expect(validateUrlScheme(value)).toBeNull()
-	})
+	]) {
+		expect.soft(validateUrlScheme(value), value).toBeNull()
+	}
 })
 
-describe("escapeJsonInHtml", () => {
-	it("escapes script-terminator characters", () => {
+it("escapeJsonInHtml", () => {
+	{
+		// escapes script-terminator characters
 		const escaped = escapeJsonInHtml(JSON.stringify({ msg: "</script><script>alert(1)</script>" }))
-		expect(escaped).not.toContain("</script>")
-		expect(escaped).toContain("\\u003c/script\\u003e")
-	})
-	it("escapes line terminators", () => {
+		expect.soft(escaped).not.toContain("</script>")
+		expect.soft(escaped).toContain("\\u003c/script\\u003e")
+	}
+	{
+		// escapes line terminators
 		const lineSep = String.fromCharCode(0x2028)
 		const paraSep = String.fromCharCode(0x2029)
 		const escaped = escapeJsonInHtml(JSON.stringify({ msg: `a${lineSep}b${paraSep}c` }))
-		expect(escaped).toContain("\\u2028")
-		expect(escaped).toContain("\\u2029")
-	})
+		expect.soft(escaped).toContain("\\u2028")
+		expect.soft(escaped).toContain("\\u2029")
+	}
 })
 
-describe("validateInternalRedirect", () => {
-	it.each(["/", "/dashboard", "/path?x=1", "/a/b#c"])("accepts %s", (value) => {
-		expect(validateInternalRedirect(value)).toBe(value)
-	})
+it("validateInternalRedirect", () => {
+	// accepts internal destinations
+	for (const value of ["/", "/dashboard", "/path?x=1", "/a/b#c"]) {
+		expect.soft(validateInternalRedirect(value), value).toBe(value)
+	}
 
-	it.each(["//attacker.com", "https://attacker.com", "javascript:alert(1)", "dashboard", "", "/\\bad"])(
-		"rejects %s",
-		(value) => {
-			expect(validateInternalRedirect(value)).toBeNull()
-		},
-	)
+	// rejects external destinations
+	for (const value of [
+		"//attacker.com",
+		"https://attacker.com",
+		"javascript:alert(1)",
+		"dashboard",
+		"",
+		"/\\bad",
+	]) {
+		expect.soft(validateInternalRedirect(value), value).toBeNull()
+	}
 
-	it.each([
+	// rejects ambiguous redirects
+	for (const value of [
 		"/\tevil.com",
 		"/%09/evil.com",
 		"/\n/evil.com",
@@ -95,11 +104,10 @@ describe("validateInternalRedirect", () => {
 		"/%2F/evil.com",
 		"/a\\b",
 		"/x%00y",
-	])("rejects control characters and backslashes in %j", (value) => {
-		expect(validateInternalRedirect(value)).toBeNull()
-	})
+	]) {
+		expect.soft(validateInternalRedirect(value), value).toBeNull()
+	}
 
-	it("keeps ordinary percent-encoded paths", () => {
-		expect(validateInternalRedirect("/search?q=a%20b%2Fc")).toBe("/search?q=a%20b%2Fc")
-	})
+	// keeps ordinary percent-encoded paths
+	expect.soft(validateInternalRedirect("/search?q=a%20b%2Fc")).toBe("/search?q=a%20b%2Fc")
 })

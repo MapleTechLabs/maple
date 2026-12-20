@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Component } from "effect/ui"
 import { Locator, Story } from "effect/ui/testing"
@@ -64,9 +62,8 @@ const loadedTab = (grants: ReadonlyArray<Policy.Permission>) =>
 	})
 
 describe("/settings Members grants", () => {
-	it.each(ROLES)(
-		"%s gets role pickers and the invitations list only with `members:manage`",
-		async (_name, grants) => {
+	it("gets role pickers and the invitations list only with `members:manage`", async () => {
+		for (const [_name, grants] of ROLES) {
 			await expect(
 				scene(
 					Effect.gen(function* () {
@@ -87,28 +84,31 @@ describe("/settings Members grants", () => {
 						s.expect(HtmlLocator.role("combobox", { name: "Role of Ada Lovelace" })).toBeAbsent()
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
-
-	it.each(ROLES)("%s gets an enabled Invite member only with `members:manage`", async (_name, grants) => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						SettingsPageNoDeps,
-						settingsFixtureProps({ tab: "members" }),
-					)
-					s.given(PAGE_MODEL, { session: sessionOf(grants), customer: PLAIN })
-					s.expect(button("Invite member")).toBeDisabled(!Policy.can(grants, "members:manage"))
-				}),
-			),
-		).resolves.toBeUndefined()
+		}
 	})
 
-	it.each(ROLES)(
-		"%s opens the invite dialog from the header only with `members:manage`",
-		async (_name, grants) => {
+	it("gets an enabled Invite member only with `members:manage`", async () => {
+		for (const [_name, grants] of ROLES) {
+			await expect(
+				scene(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(
+							SettingsPageNoDeps,
+							settingsFixtureProps({ tab: "members" }),
+						)
+						s.given(PAGE_MODEL, { session: sessionOf(grants), customer: PLAIN })
+						s.expect(button("Invite member")).toBeDisabled(!Policy.can(grants, "members:manage"))
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
+	})
+
+	it("opens the invite dialog from the header only with `members:manage`", async () => {
+		for (const [_name, grants] of ROLES) {
 			await expect(
 				scene(
 					Effect.gen(function* () {
@@ -120,40 +120,48 @@ describe("/settings Members grants", () => {
 						s.loaded("session", { ...sessionOf(grants), userId: VIEWER_ID })
 						s.loaded("customer", PLAIN)
 						s.send(SettingsPageMessage.ClickedInviteMember())
-						expect(s.model.isMembersInviteOpen).toBe(Policy.can(grants, "members:manage"))
+						expect(s.model.isMembersInviteOpen, String(_name)).toBe(
+							Policy.can(grants, "members:manage"),
+						)
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
-	it.each(ROLES)("%s removes, re-roles and invites only with `members:manage`", async (_name, grants) => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* Story.make(MembersTab, tabProps(grants))
-					s.loaded("org", ACME)
-					s.loaded("roles", fixtureRoles())
-					s.loaded("members", [page(fixtureMembers())])
-					// Only a manager reads invitations (Clerk refuses the rest); the others read the admins.
-					if (Policy.can(grants, "members:manage"))
-						s.loaded("invitations", [page(fixtureInvitations())])
-					else s.loaded("admins", { count: 2, firstAdminName: "Grace Hopper" })
-					const can = Policy.can(grants, "members:manage")
-					s.send(Msg.PickedMemberAction({ memberId: "mem_grace" }))
-					expect(s.model.isRemoveOpen).toBe(can)
-					s.send(Msg.PickedRole({ memberId: "mem_grace", value: "admin" }))
-					expect(s.model.pendingRole?._tag ?? null).toBe(can ? "Confirming" : null)
-					s.send(Msg.ChangedInviteEmail({ value: "new@acme.test" }))
-					s.send(Msg.SubmittedInvite())
-					expect(s.model.isInviting).toBe(can)
-					if (can) {
-						s.resolve(InviteMember, Msg.FailedInvite({ error: "Clerk is down" }))
-						s.resolve(ShowToast, Component.noop)
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("removes, re-roles and invites only with `members:manage`", async () => {
+		for (const [_name, grants] of ROLES) {
+			await expect(
+				scene(
+					Effect.gen(function* () {
+						const s = yield* Story.make(MembersTab, tabProps(grants))
+						s.loaded("org", ACME)
+						s.loaded("roles", fixtureRoles())
+						s.loaded("members", [page(fixtureMembers())])
+						// Only a manager reads invitations (Clerk refuses the rest); the others read the admins.
+						if (Policy.can(grants, "members:manage"))
+							s.loaded("invitations", [page(fixtureInvitations())])
+						else s.loaded("admins", { count: 2, firstAdminName: "Grace Hopper" })
+						const can = Policy.can(grants, "members:manage")
+						s.send(Msg.PickedMemberAction({ memberId: "mem_grace" }))
+						expect(s.model.isRemoveOpen, String(_name)).toBe(can)
+						s.send(Msg.PickedRole({ memberId: "mem_grace", value: "admin" }))
+						expect(s.model.pendingRole?._tag ?? null, String(_name)).toBe(
+							can ? "Confirming" : null,
+						)
+						s.send(Msg.ChangedInviteEmail({ value: "new@acme.test" }))
+						s.send(Msg.SubmittedInvite())
+						expect(s.model.isInviting, String(_name)).toBe(can)
+						if (can) {
+							s.resolve(InviteMember, Msg.FailedInvite({ error: "Clerk is down" }))
+							s.resolve(ShowToast, Component.noop)
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 
 	it("an admin cannot remove or re-role themselves", async () => {

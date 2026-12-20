@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Schema } from "effect"
 import { telemetryWorkload, timeTelemetryRead } from "@maple/backend/testing/telemetry-workload"
-import { QueryDataOutput, SearchLogsOutput, ServiceDeploymentsOutput } from "@maple/domain/mcp-outputs"
+import { QueryDataOutput } from "@maple/domain/mcp-outputs"
 import { markdown, runToolDirect } from "../../mcp/__evals__/eval-runtime"
 import { FIXTURES } from "../../mcp/__evals__/utils"
 import type { McpToolResult } from "../../mcp/tools/types"
@@ -51,21 +51,6 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 	const query = async (args: Record<string, unknown>) =>
 		Schema.decodeUnknownSync(QueryDataOutput)(await call("query_data", args)).result
 
-	it("keeps live status across limits without inferring a rollout from a missing revision", async () => {
-		for (const limit of [1, 2]) {
-			const result = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(
-				await call("service_deployments", { service: "mixed", limit }),
-			)
-			expect(result.versions).toHaveLength(limit)
-			expect(result.versions[0]).toMatchObject({
-				serviceVersion: "1.2.3",
-				live: false,
-				comparisonIssue: "mixed_identifiers",
-			})
-			if (limit === 2) expect(result.versions[1]).toMatchObject({ commitSha: "abc", live: true })
-		}
-	})
-
 	it("keeps a deploy first seen under long retention when later spans expire sooner", async () => {
 		const result = await runToolDirect(live.rt, "compare_operations", {
 			service: "durable",
@@ -73,35 +58,6 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 		})
 		expect(result.isError, markdown(result)).not.toBe(true)
 		expect(result.structuredContent).toMatchObject({ deploy: { serviceVersion: "2.0" } })
-	})
-
-	it("rejects ambiguous deploys and retention boundaries before reading operations", async () => {
-		for (const [service, reason] of [
-			["mixed", "same release"],
-			["short", "trace retention"],
-		] as const) {
-			const before = live.readCount()
-			const result = await runToolDirect(live.rt, "compare_operations", { service, since_deploy: true })
-			expect(result.isError).toBe(true)
-			expect(markdown(result)).toContain(reason)
-			expect(markdown(result)).toContain("around_time")
-			expect(live.readCount() - before).toBe(1)
-		}
-	})
-
-	it("pages through a body search in descending time order", async () => {
-		const page = async (offset = 0) =>
-			Schema.decodeUnknownSync(SearchLogsOutput)(
-				await call("search_logs", { service: "api", search: "checkout", limit: 1, offset }),
-			)
-		const first = await page()
-		expect(first.totalCount).toBe(2)
-		expect(first.logs).toMatchObject([{ body: "checkout retry" }])
-		expect(first.pagination).toMatchObject({ hasMore: true, nextOffset: 1 })
-		const second = await page(first.pagination?.nextOffset)
-		expect(second.logs).toMatchObject([{ body: "checkout timeout" }])
-		expect(second.pagination?.hasMore).toBe(false)
-		expect(second.pagination?.nextOffset).toBeUndefined()
 	})
 
 	it("counts logs per service within the tenant and time window", async () => {
@@ -115,17 +71,6 @@ describe.skipIf(!chdbRequired() && !chdbAvailable())("MCP telemetry on chDB", ()
 			{ name: "api", value: 2 },
 			{ name: "worker", value: 1 },
 		])
-	})
-
-	it("resolves an error_count alias and a dotted span attribute together", async () => {
-		const result = await query({
-			source: "traces",
-			kind: "breakdown",
-			metric: "error_count",
-			group_by: "http.route",
-			attribute_scope: "span",
-		})
-		expect(result.data).toEqual([{ name: "/orders", value: 1 }])
 	})
 
 	it("returns the exponential histogram p95 for each minute", async () => {

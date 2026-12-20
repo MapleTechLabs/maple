@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
@@ -31,14 +29,13 @@ const canCreateApi = (grants: ReadonlyArray<Policy.Permission>) =>
 	Policy.can(grants, "api_keys:manage") || Policy.can(grants, "api_keys:create_restricted")
 
 describe("/settings Keys grants", () => {
-	it.each([
-		["an admin", ADMIN],
-		["an engineer", ENGINEER],
-		["a member", MEMBER],
-		["an analyst", ANALYST],
-	] as const)(
-		"%s gets the API key split button only with `api_keys:manage` or `api_keys:create_restricted`",
-		async (_name, grants) => {
+	it("gets the API key split button only with `api_keys:manage` or `api_keys:create_restricted`", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["an engineer", ENGINEER],
+			["a member", MEMBER],
+			["an analyst", ANALYST],
+		] as const) {
 			await expect(
 				scene(
 					Effect.gen(function* () {
@@ -57,9 +54,10 @@ describe("/settings Keys grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
 	it("an unconfirmed role creates no key", async () => {
 		await expect(
@@ -75,25 +73,28 @@ describe("/settings Keys grants", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it.each([
-		[ADMIN, "standard"],
-		[ENGINEER, "standard"],
-		[MEMBER, "mcp"],
-	] as const)("the header's create opens the key kind the role may make", async (grants, kind) => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* Story.make(SettingsPageNoDeps, settingsFixtureProps({ tab: "keys" }))
-					s.resolve(ReadSettingsClock, SettingsPageMessage.ReadClock({ nowMs: 0 }))
-					s.loaded("session", { ...sessionOf(grants), userId: VIEWER_ID })
-					s.loaded("customer", PLAIN)
-					s.send(SettingsPageMessage.ClickedCreateKey())
-					expect(s.model.keysCreate).toBe(kind)
-					s.send(SettingsPageMessage.ClosedKeysCreate())
-					expect(s.model.keysCreate).toBeNull()
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("the header's create opens the key kind the role may make", async () => {
+		for (const [grants, kind] of [
+			[ADMIN, "standard"],
+			[ENGINEER, "standard"],
+			[MEMBER, "mcp"],
+		] as const) {
+			await expect(
+				scene(
+					Effect.gen(function* () {
+						const s = yield* Story.make(SettingsPageNoDeps, settingsFixtureProps({ tab: "keys" }))
+						s.resolve(ReadSettingsClock, SettingsPageMessage.ReadClock({ nowMs: 0 }))
+						s.loaded("session", { ...sessionOf(grants), userId: VIEWER_ID })
+						s.loaded("customer", PLAIN)
+						s.send(SettingsPageMessage.ClickedCreateKey())
+						expect(s.model.keysCreate, String(grants)).toBe(kind)
+						s.send(SettingsPageMessage.ClosedKeysCreate())
+						expect(s.model.keysCreate, String(grants)).toBeNull()
+					}),
+				),
+				String(grants),
+			).resolves.toBeUndefined()
+		}
 	})
 
 	it("row actions follow `api_keys:manage`, `api_keys:create_restricted` and who made the key", () => {

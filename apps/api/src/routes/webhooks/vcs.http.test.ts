@@ -1,18 +1,16 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { VcsQueueError, type VcsSyncJob } from "@maple/domain/http"
 import { Array as Arr, Context, Effect, Layer, Order, Stream } from "effect"
 import { HttpRouter } from "effect/http"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { VcsWebhookDedupeService } from "@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"
 import { VCS_WEBHOOK_MAX_BYTES, VcsWebhookRouter } from "./vcs.http"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const PATH = "http://api.localhost/api/integrations/github/webhook"
 const SIGNATURE = { "x-hub-signature-256": "sha256=00" }
@@ -54,6 +52,7 @@ const makeHandler = (options?: {
 		fetchPullRequestFiles: unused,
 		fetchReviewThreads: unused,
 		resolveReviewThread: unused,
+		unresolveReviewThread: unused,
 		hideEarlierComments: unused,
 		fetchChangesSince: unused,
 		fetchPullRequestHead: unused,
@@ -82,8 +81,7 @@ const makeHandler = (options?: {
 		installationSettingsUrl: () => "",
 	}
 	const dedupeLayer =
-		options?.dedupeLayer ??
-		VcsWebhookDedupeService.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))
+		options?.dedupeLayer ?? VcsWebhookDedupeService.layer.pipe(Layer.provide(freshDb().layer))
 	const web = HttpRouter.toWebHandler(
 		VcsWebhookRouter.pipe(
 			Layer.provide(

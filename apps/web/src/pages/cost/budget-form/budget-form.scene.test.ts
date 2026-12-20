@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { CostBudgetInvalidError, CostBudgetNotFoundError } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
@@ -32,9 +30,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a new budget starts with both alerts on and says what still blocks saving", async () => {
+		// a new budget starts with both alerts on and says what still blocks saving
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -48,9 +45,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a new budget takes the currency most of the org's cost is in, and an edit keeps its own", async () => {
+		// a new budget takes the currency most of the org's cost is in, and an edit keeps its own
 		const euros = { ...budgetFormOptions, currency: "EUR" }
 		await expect(
 			run(
@@ -62,9 +58,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a link from the Cost page opens the editor on the slice it was filtered to, and a filter can go", async () => {
+		// a link from the Cost page opens the editor on the slice it was filtered to, and a filter can go
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -77,9 +72,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an alert says in money when it opens", async () => {
+		// an alert says in money when it opens
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -134,10 +128,9 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	// Until the currencies answer a new budget would be created in a guess.
-	it("a new budget waits for the org's currencies, and an edit does not", async () => {
+		// Until the currencies answer a new budget would be created in a guess.
+		// a new budget waits for the org's currencies, and an edit does not
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -156,9 +149,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a failed options read says so, reads again on request, and stops holding the form", async () => {
+		// a failed options read says so, reads again on request, and stops holding the form
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -178,10 +170,9 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	// The API takes a dimension the form's menu does not offer: it shows beside the rest.
-	it("an edit shows a filter only the API can set, beside a service", async () => {
+		// The API takes a dimension the form's menu does not offer: it shows beside the rest.
+		// an edit shows a filter only the API can set, beside a service
 		const narrowed = {
 			...edited,
 			filters: { ...edited.filters, usage_type: ["BoxUsage"], service: ["checkout"] },
@@ -195,9 +186,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an edit fills the form from the budget and saves it under its id", async () => {
+		// an edit fills the form from the budget and saves it under its id
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -232,9 +222,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a save the API refuses stays on the form with the server's words, until the form changes", async () => {
+		// a save the API refuses stays on the form with the server's words, until the form changes
 		const refused = toLoadFailure(
 			new CostBudgetInvalidError({
 				message: "A budget or alert rule named 'AWS production' already exists; pick another name",
@@ -256,9 +245,8 @@ describe("cost budget editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a saved budget goes back to the list with a word on what happened", async () => {
+		// a saved budget goes back to the list with a word on what happened
 		await expect(
 			run(
 				Effect.gen(function* () {

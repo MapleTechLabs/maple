@@ -11,22 +11,32 @@ workspace patterns and tracked manifests. It sizes Vitest shards against a 140s
 estimated test budget and packs small suites into lanes with the same budget.
 Per-file rates for the large suites are measured from CI run 35725366619
 (api 2.3s, web 0.55s, …; backend was re-measured at 2.0s on run 42756486011 and 2.6s on run 43639788554, and on cold run 48774281317 backend at 3.2s and api at 4.1s); small suites that take over 10s cold carry their own measured rate (run 48777019599) and unknown suites get 0.2s/file,
-plus a per-suite startup cost. File counts
-include all tracked test/spec files, so a suite can be overestimated but its
-tests are never filtered. Each lane runs the original package scripts through
-Turbo; Vitest owns discovery and shard assignment.
+plus a per-suite startup cost. The planner
+counts tracked test/spec files other than the API and backend warehouse suites
+that require `CLICKHOUSE_E2E=1` or `TINYBIRD_LOCAL_E2E=1`. Their Vitest configs
+avoid importing these fully disabled files until the corresponding flag is set.
+Files containing both regular and opt-in tests stay in the normal run. Each lane
+runs the original package scripts through Turbo. Vitest owns discovery and shard
+assignment.
 
 **Only affected suites get a lane.** The planner reads the changed files from
 the `changes` job and keeps the workspaces that own them, the workspaces whose
 `<pkg>#test` task lists a `$TURBO_ROOT$/` input that matched, and every
-transitive dependent. A changed file outside every workspace (other than `docs/`
-and root markdown), or any `base` path (lockfile, CI config, root tsconfig), plans
-every suite. Before this, six of ten lanes on a typical PR were 100% Turbo
+transitive dependent. A test/spec entry point alone reaches only its owner and
+declared readers. Shared helpers and other source files still reach dependents,
+even when the same diff edits tests. A changed file outside every workspace
+(other than `docs/` and root markdown), or any `base` path (lockfile, CI config,
+root tsconfig), plans every suite. Before this, six of ten lanes on a typical PR were 100% Turbo
 cache hits (1-4s of work, run 38901779054) that still paid setup and a queue slot.
 
-A full plan produces 24 lanes, including twelve backend shards, three API shards and four small lanes; a synthetic
-fivefold increase in files stays under GitHub's 256-job limit. The planner
-tests run in change detection and cover workspace ownership, contiguous shard
+The AI suite took 234s across 124 files on [run 50492083283](https://github.com/MapleTechLabs/maple/actions/runs/50492083283),
+leaving too little room for startup and other suites under the 240s limit.
+At 1.9s per file the planner splits it across two shards.
+
+A full plan produces 22 lanes, including eleven backend shards, three API shards,
+two web shards, two AI shards and four small lanes. A synthetic fivefold increase in files stays under GitHub's
+256-job limit. The planner tests run in change detection and cover workspace
+ownership, contiguous shard
 coverage, bounded estimates, new workspaces, the matrix limit and the
 affected-set rules. Run locally with:
 
@@ -76,8 +86,14 @@ filesystem tree. A CPU profile of `AlertsService.test.ts` showed repeated
 The fixture has 1,375 files but only 27 directories: the previous loader checked
 each file's ancestors again on every database boot. `FixtureMemoryFS` creates
 those directories once and copies the fixture bytes into a new MEMFS instance.
-Database instances, SQL transactions, rows, DDL, and session settings stay isolated.
-No test module isolation was disabled and no live database is pooled.
+By default each test database is a fresh instance with its own transactions,
+rows, DDL and session settings. Vitest still isolates test modules.
+
+Sequential suites that only change rows can call `useFreshTestDb()` once at file
+scope. Its factory reuses the first database after truncating all application
+tables, resetting identities and clearing the edge cache between tests. A second
+harness in the same test gets its own database. Use `createTestDb` for concurrent
+tests, DDL, session settings, or tests that deliberately close the database.
 
 Global setup caches the fixture by PGlite package metadata, V8 version, migration
 names/content, and fixture format. It provides the selected path to workers, so

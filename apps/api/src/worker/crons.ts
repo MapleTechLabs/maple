@@ -43,22 +43,12 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 			Effect.gen(function* () {
 				const [
 					{ vcsSyncTelemetry },
-					{ runScrapeCheckRetention },
-					{ runPlanetScaleEventRetention },
-					{ runVcsWebhookDeliveryRetention },
+					{ runIntegrationRetention },
 					{ runSourceMapRetention },
 					{ runStorageMetering },
 				] = yield* Effect.all([
 					vcsSyncModule,
-					Effect.promise(
-						() => import("@maple/backend/services/integrations/scrape-check-retention"),
-					),
-					Effect.promise(
-						() => import("@maple/backend/services/integrations/planetscale-event-retention"),
-					),
-					Effect.promise(
-						() => import("@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"),
-					),
+					Effect.promise(() => import("@maple/backend/services/integrations/IntegrationRetention")),
 					Effect.promise(() => import("@maple/backend/services/sourcemaps/SourceMapService")),
 					Effect.promise(() => import("@maple/backend/services/billing/storage-metering")),
 				])
@@ -67,19 +57,10 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 				// sweep does not skip the next.
 				// The jobs talk to Postgres, and the source map sweep to its bucket from `ports`.
 				return yield* runEvent(
-					Effect.all(
-						[
-							runScrapeCheckRetention,
-							runPlanetScaleEventRetention,
-							runVcsWebhookDeliveryRetention,
-							runSourceMapRetention,
-							runStorageMetering,
-						],
-						{
-							mode: "result",
-							discard: true,
-						},
-					),
+					Effect.all([runIntegrationRetention, runSourceMapRetention, runStorageMetering], {
+						mode: "result",
+						discard: true,
+					}),
 					DatabasePgLive.pipe(
 						Layer.provideMerge(vcsSyncTelemetry),
 						Layer.provideMerge(ports),

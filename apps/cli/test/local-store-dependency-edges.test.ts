@@ -93,9 +93,8 @@ describeWithChdb("v74 -> v75 dependency edge views", () => {
 		expect(kept.databases).toEqual([["postgres x1"], ["postgres x1"], ["postgres x1"]])
 		// The old view dropped a span named only by `peer.service`; nothing is backfilled.
 		expect(kept.external).toEqual([])
-	})
 
-	test("the recreated views key new spans on the canonical system and on peer.service", () => {
+		// the recreated views key new spans on the canonical system and on peer.service
 		const both = ["postgres x1", "postgresql x1"]
 		expect(fresh.databases).toEqual([both, both, both])
 		expect(fresh.external).toEqual(["payments-gateway x1"])

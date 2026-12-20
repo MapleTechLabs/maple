@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Exposure and Runtimes scene tests, on the Effect UI page: which tab reads what, the
 // rail, the empty and loading states, the exposure panels and their floors, the runtimes table and
 // its advisories, and Try again.
@@ -225,10 +223,14 @@ describe("security telemetry tabs", () => {
 	it("a full signature list reads its totals as floors", () => {
 		const data = exposureOf(NOW)
 		const row = Arr.getUnsafe(data.signatures, 0)
+		// Query-only probes count toward both totals. They do not need the
+		// per-service catch-all analysis exercised in the routing story.
 		const signatures = Array.from({ length: 5000 }, (_, index) => ({
 			...row,
 			service: `svc-${index}`,
 			requests: 1,
+			inPath: 0,
+			answered: 0,
 		}))
 		return expect(
 			run(

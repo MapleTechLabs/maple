@@ -30,6 +30,8 @@
 				"diagnosticSeverity": {
 					// Directives also silence oxlint rules that tsrs never reports, so tsrs flags them all as unused.
 					"unusedDirective": "off",
+					// Effect UI is a public preview: every API is experimental by design here.
+					"experimentalApiUsage": "off",
 					"unstableApiUsage": "off",
 					"schemaNumber": "off",
 					"schemaClassMissingBrand": "off",

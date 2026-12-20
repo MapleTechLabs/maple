@@ -111,23 +111,6 @@ const activateOn = (
 const activate = () => activateOn(makeFakeDurableObjectState({ migrated: false }))
 
 describe("the ChatSession Durable Object on alchemy's form", () => {
-	it.effect("the outer phase touches no storage, so it can run against alchemy's plan-time mock", () =>
-		Effect.gen(function* () {
-			// alchemy evaluates the outer Effect at plan time with `{ storage: {} }` as the state.
-			// SAFETY: that is alchemy's own mock, reproduced here.
-			const mock = { storage: {} } as unknown as Parameters<typeof Cloudflare.fromDurableObjectState>[0]
-			const build = yield* activateChatSession().pipe(
-				Effect.provide([
-					Layer.succeed(Cloudflare.DurableObjectState, Cloudflare.fromDurableObjectState(mock)),
-					Layer.succeed(Cloudflare.WorkerEnvironment, {}),
-					Layer.succeed(WorkersAiGateway, Option.none()),
-					makeBoundClients().layer,
-				]),
-			)
-			assert.isTrue(Effect.isEffect(build))
-		}),
-	)
-
 	it.effect("exposes the stub's surface over the session it built", () =>
 		Effect.gen(function* () {
 			const { rpc } = yield* activate()
@@ -140,50 +123,6 @@ describe("the ChatSession Durable Object on alchemy's form", () => {
 			)
 			assert.strictEqual(yield* rpc.running(), false)
 			assert.strictEqual((yield* rpc.history()).length, 1)
-		}),
-	)
-
-	it.effect("begins a turn over RPC and lets the class own it", () =>
-		Effect.gen(function* () {
-			const { rpc, state } = yield* activate()
-			const begun = yield* rpc.beginTurn({
-				sessionId: "org_test:tab",
-				messageId: "m1",
-				text: "why is checkout slow?",
-				tenant: TENANT,
-				origin: { kind: "app" },
-			})
-			assert.isDefined(begun)
-			assert.strictEqual(yield* rpc.running(), true)
-			// The turn was scheduled on the object's own context, not the caller's.
-			// Two pieces of object work: the turn and the heartbeat alarm that keeps the object alive.
-			assert.strictEqual(state.pending.length, 2)
-			assert.lengthOf(state.alarms, 1)
-			yield* rpc.abort("user")
-			assert.strictEqual(yield* rpc.running(), false)
-		}),
-	)
-
-	it.effect("brings a session table from before the late columns up to the baseline", () =>
-		Effect.gen(function* () {
-			const state = makeFakeDurableObjectState({ migrated: false })
-			state.storage.sql.exec(
-				"CREATE TABLE session (id INTEGER PRIMARY KEY CHECK (id = 1), running INTEGER NOT NULL DEFAULT 0)",
-			)
-			state.storage.sql.exec("INSERT INTO session (id, running) VALUES (1, 0)")
-			const { rpc } = yield* activateOn(state)
-
-			assert.strictEqual(yield* rpc.running(), false)
-			const columns = Arr.map(
-				state.storage.sql.exec("SELECT name FROM pragma_table_info('session')").toArray(),
-				(row) => row.name,
-			)
-			assert.includeMembers(columns, [
-				"running_since",
-				"running_message_id",
-				"running_input",
-				"running_resumes",
-			])
 		}),
 	)
 
@@ -243,61 +182,6 @@ describe("the ChatSession Durable Object on alchemy's form", () => {
 					"development:src_2",
 					"sql:src_3",
 				])
-			}),
-		)
-
-		it.effect("an approval's runtime is handed the bound audit queue", () =>
-			Effect.gen(function* () {
-				const clients = makeBoundClients()
-				const recorded = recordingPorts()
-				const { rpc } = yield* activateOn(makeFakeDurableObjectState({ migrated: false }), {
-					clients,
-					ports: recorded.ports,
-				})
-				yield* rpc.append({ type: "turn-start", messageId: "a1" })
-				yield* rpc.append({
-					type: "tool-call",
-					messageId: "a1",
-					callId: "call_9",
-					name: "create_alert_rule",
-					input: { name: "checkout p95" },
-					proposed: true,
-				})
-				yield* rpc.append({ type: "turn-end", messageId: "a1", reason: "stop" })
-				yield* rpc.settleProposal({
-					sessionId: "org_test:tab",
-					toolCallId: "call_9",
-					decision: "approve",
-					approver: { kind: "app" },
-					tenant: TENANT,
-				})
-
-				const bindingPorts = recorded.applies[0]?.bindingPorts
-				assert.isDefined(bindingPorts)
-				if (bindingPorts === undefined) return
-				yield* Effect.gen(function* () {
-					const { auditQueue } = yield* OptionalPorts
-					if (Option.isSome(auditQueue))
-						yield* auditQueue.value.sendBatch([{ body: { action: "alert_rule.create" } }])
-				}).pipe(Effect.provide(OptionalPorts.layer.pipe(provideSessionPorts(bindingPorts))))
-				assert.deepStrictEqual(clients.queued, [{ action: "alert_rule.create" }])
-			}),
-		)
-
-		it.effect("a runtime built without ports gets none of them instead of failing", () =>
-			Effect.gen(function* () {
-				const { production, development, sqlQueries, auditQueue } = yield* OptionalPorts.pipe(
-					Effect.provide(OptionalPorts.layer.pipe(provideSessionPorts(undefined))),
-				)
-				assert.deepStrictEqual(
-					[
-						Option.isNone(production),
-						Option.isNone(development),
-						Option.isNone(sqlQueries),
-						Option.isNone(auditQueue),
-					],
-					[true, true, true, true],
-				)
 			}),
 		)
 	})

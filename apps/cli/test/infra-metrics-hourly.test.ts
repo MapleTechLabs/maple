@@ -10,7 +10,7 @@ import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { DateTime, Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_infra_rollup"
@@ -70,24 +70,25 @@ describeWithChdb("infra_metrics_hourly views", () => {
 	})
 
 	// Each period is its own row, so a short-period source's hours expire with its raw points.
-	test("keeps each raw point's retention period", () => {
-		db.exec(
-			`INSERT INTO metrics_gauge (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value, RetentionDays) VALUES
+	test("keeps each raw point's retention period and folds a host's cores into one row per hour with every stat", () => {
+		{
+			db.exec(
+				`INSERT INTO metrics_gauge (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value, RetentionDays) VALUES
 			('org_infra_retention', map('host.name', 'h7'), 'hostmetrics', 'system.memory.utilization', map('state', 'used'), '${at(DAY_MS + 10 * HOUR_MS)}', 0.5, 7),
 			('org_infra_retention', map('host.name', 'h7'), 'hostmetrics', 'system.memory.utilization', map('state', 'used'), '${at(DAY_MS + 10 * HOUR_MS + 60_000)}', 0.7, 30)`,
-		)
-		const rows = db.query(
-			`SELECT RetentionDays AS days, sum(Samples) AS samples FROM infra_metrics_hourly WHERE OrgId = 'org_infra_retention' GROUP BY RetentionDays ORDER BY RetentionDays FORMAT JSONEachRow`,
-		)
-		expect(Arr.map(Str.split(Str.trim(rows), "\n"), (line) => JSON.parse(line))).toEqual([
-			{ days: 7, samples: 1 },
-			{ days: 30, samples: 1 },
-		])
-	})
+			)
+			const rows = db.query(
+				`SELECT RetentionDays AS days, sum(Samples) AS samples FROM infra_metrics_hourly WHERE OrgId = 'org_infra_retention' GROUP BY RetentionDays ORDER BY RetentionDays FORMAT JSONEachRow`,
+			)
+			expect(Arr.map(Str.split(Str.trim(rows), "\n"), (line) => JSON.parse(line))).toEqual([
+				{ days: 7, samples: 1 },
+				{ days: 30, samples: 1 },
+			])
+		}
 
-	test("folds a host's cores into one row per hour with every stat", () => {
-		const rows = db.query(
-			`SELECT MetricType, MetricName, toString(Hour) AS hour, toJSONString(Resource) AS resource, toJSONString(Point) AS point,
+		{
+			const rows = db.query(
+				`SELECT MetricType, MetricName, toString(Hour) AS hour, toJSONString(Resource) AS resource, toJSONString(Point) AS point,
 				sum(Total) AS total, sum(Samples) AS samples, max(Peak) AS peak, min(Floor) AS floor,
 				sum(PositiveTotal) AS positiveTotal, sum(PositiveSamples) AS positiveSamples, min(PositiveFloor) AS positiveFloor,
 				toString(min(FirstSeen)) AS firstSeen, toString(max(LastSeen)) AS lastSeen,
@@ -95,28 +96,29 @@ describeWithChdb("infra_metrics_hourly views", () => {
 			FROM infra_metrics_hourly WHERE OrgId = '${ORG}'
 			GROUP BY MetricType, MetricName, Hour, Resource, Point
 			FORMAT JSONEachRow`,
-		)
-		expect(Arr.map(Str.split(Str.trim(rows), "\n"), (line) => JSON.parse(line))).toEqual([
-			{
-				MetricType: "gauge",
-				MetricName: "system.cpu.utilization",
-				hour: atSecond(DAY_MS + 10 * HOUR_MS),
-				resource: JSON.stringify({ "host.name": "h1", "os.type": "linux" }),
-				point: JSON.stringify({ state: "idle" }),
-				total: 1.5,
-				samples: 4,
-				peak: 0.75,
-				floor: 0,
-				positiveTotal: 1.5,
-				positiveSamples: 3,
-				positiveFloor: 0.25,
-				firstSeen: `${at(DAY_MS + 10 * HOUR_MS + 10_000)}000000`,
-				lastSeen: `${at(DAY_MS + 10 * HOUR_MS + 30 * 60_000 + 20_000)}000000`,
-				earliest: 0.5,
-				latest: 0.75,
-				peakAt: `${at(DAY_MS + 10 * HOUR_MS + 30 * 60_000 + 20_000)}000000`,
-			},
-		])
+			)
+			expect(Arr.map(Str.split(Str.trim(rows), "\n"), (line) => JSON.parse(line))).toEqual([
+				{
+					MetricType: "gauge",
+					MetricName: "system.cpu.utilization",
+					hour: atSecond(DAY_MS + 10 * HOUR_MS),
+					resource: JSON.stringify({ "host.name": "h1", "os.type": "linux" }),
+					point: JSON.stringify({ state: "idle" }),
+					total: 1.5,
+					samples: 4,
+					peak: 0.75,
+					floor: 0,
+					positiveTotal: 1.5,
+					positiveSamples: 3,
+					positiveFloor: 0.25,
+					firstSeen: `${at(DAY_MS + 10 * HOUR_MS + 10_000)}000000`,
+					lastSeen: `${at(DAY_MS + 10 * HOUR_MS + 30 * 60_000 + 20_000)}000000`,
+					earliest: 0.5,
+					latest: 0.75,
+					peakAt: `${at(DAY_MS + 10 * HOUR_MS + 30 * 60_000 + 20_000)}000000`,
+				},
+			])
+		}
 	})
 })
 
@@ -533,38 +535,39 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 	})
 
 	test("the window's whole hours are in the rollup", () => {
-		const hours = db.query(
-			`SELECT uniqExact(Hour) AS hours FROM infra_metrics_hourly WHERE OrgId = '${PARITY_ORG}' AND Hour >= '${atSecond(DAY_MS + 10 * HOUR_MS)}' AND Hour < '${atSecond(DAY_MS + 13 * HOUR_MS)}' FORMAT JSONEachRow`,
-		)
-		expect(JSON.parse(Str.trim(hours))).toEqual({ hours: 3 })
-	})
+		{
+			const hours = db.query(
+				`SELECT uniqExact(Hour) AS hours FROM infra_metrics_hourly WHERE OrgId = '${PARITY_ORG}' AND Hour >= '${atSecond(DAY_MS + 10 * HOUR_MS)}' AND Hour < '${atSecond(DAY_MS + 13 * HOUR_MS)}' FORMAT JSONEachRow`,
+			)
+			expect(JSON.parse(Str.trim(hours))).toEqual({ hours: 3 })
+		}
+		{
+			// hosts list
+			const hourly = run(CH.compileUnsafe(CH.listHostsQuery({}), WINDOW))
+			// The fixture exercises every figure: busy CPU, used memory, cores, the memory total and the
+			// headline mount's bytes, for the receiver's keys (web-1), deprecated (db-1) and current semconv (app-1).
+			expect(
+				Arr.map(hourly, (row) => [
+					row.hostName,
+					Number(row.cpuPct) > 0 && Number(row.cpuPct) < 1,
+					Number(row.memoryPct) > 0 && Number(row.memoryPct) < 1,
+					row.cpuCores,
+					Number(row.memoryTotalBytes) > 0,
+					Number(row.diskTotalBytes) > 0,
+				]),
+			).toEqual([
+				["app-1", true, true, 2, true, true],
+				["db-1", true, true, 2, true, true],
+				["web-1", true, true, 4, true, true],
+			])
+			expectSameRows(hourly, run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), WINDOW)))
+			expectSameRows(
+				run(CH.compileUnsafe(CH.listHostsQuery({ search: "web" }), WINDOW)),
+				run(CH.compileUnsafe(CH.listHostsQuery({ search: "web", tier: "raw" }), WINDOW)),
+			)
+		}
 
-	test("hosts list", () => {
-		const hourly = run(CH.compileUnsafe(CH.listHostsQuery({}), WINDOW))
-		// The fixture exercises every figure: busy CPU, used memory, cores, the memory total and the
-		// headline mount's bytes, for the receiver's keys (web-1), deprecated (db-1) and current semconv (app-1).
-		expect(
-			Arr.map(hourly, (row) => [
-				row.hostName,
-				Number(row.cpuPct) > 0 && Number(row.cpuPct) < 1,
-				Number(row.memoryPct) > 0 && Number(row.memoryPct) < 1,
-				row.cpuCores,
-				Number(row.memoryTotalBytes) > 0,
-				Number(row.diskTotalBytes) > 0,
-			]),
-		).toEqual([
-			["app-1", true, true, 2, true, true],
-			["db-1", true, true, 2, true, true],
-			["web-1", true, true, 4, true, true],
-		])
-		expectSameRows(hourly, run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), WINDOW)))
-		expectSameRows(
-			run(CH.compileUnsafe(CH.listHostsQuery({ search: "web" }), WINDOW)),
-			run(CH.compileUnsafe(CH.listHostsQuery({ search: "web", tier: "raw" }), WINDOW)),
-		)
-	})
-
-	test("host detail", () => {
+		// host detail
 		Arr.forEach(["web-1", "db-1", "app-1"], (hostName) =>
 			expectSameRows(
 				run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName }), WINDOW)),
@@ -579,64 +582,65 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 				]),
 			),
 		).toEqual([[["web-1", 4]], [["db-1", 2]], [["app-1", 2]]])
-	})
 
-	test("pods list, summary band and detail", () => {
-		const hourly = run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all" }), WINDOW))
-		// The shared limit is a figure; pods under no limit, or a limit that is not one value, get none.
-		expect(
-			Arr.map(hourly, (row) => [
-				row.podName,
-				Num.round(Number(row.cpuLimitCores), 0),
-				Num.round(Number(row.memoryLimitBytes), 0),
-			]),
-		).toEqual(
-			expect.arrayContaining([
-				["web-a", 2, 4e9],
-				["worker-b", 4, 2e9],
-				["db-0", 0, 0],
-			]),
-		)
-		// worker's pods send semconv names, memory as a sum: they read the same as the receiver's.
-		const worker = Arr.findFirst(hourly, (row) => row.podName === "worker-a")
-		expect(
-			worker._tag === "Some" && [
-				Number(worker.value.cpuLimitPct) > 0,
-				Number(worker.value.memoryLimitPct) > 0,
-				Number(worker.value.cpuRequestPct) > 0,
-				Number(worker.value.memoryRequestPct) > 0,
-				Number(worker.value.memoryBytesPeak) > 0,
-				Num.round(Number(worker.value.cpuLimitCores), 0),
-			],
-		).toEqual([true, true, true, true, true, 1])
-		expectSameRows(
-			hourly,
-			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all", tier: "raw" }), WINDOW)),
-		)
-		expectSameRows(
-			run(CH.compileUnsafe(CH.listPodsQuery({}), WINDOW)),
-			run(CH.compileUnsafe(CH.listPodsQuery({ tier: "raw" }), WINDOW)),
-		)
-		expectSameRows(
-			run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), WINDOW)),
-			run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), WINDOW)),
-		)
-		// Each share's divisor over its own numerator: usage for the receiver's, working set for semconv's.
-		expect(
-			Arr.map(["web-a", "worker-a"], (podName) =>
-				Arr.map(run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)), (row) => [
-					podName,
+		{
+			// pods list, summary band and detail
+			const hourly = run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all" }), WINDOW))
+			// The shared limit is a figure; pods under no limit, or a limit that is not one value, get none.
+			expect(
+				Arr.map(hourly, (row) => [
+					row.podName,
+					Num.round(Number(row.cpuLimitCores), 0),
 					Num.round(Number(row.memoryLimitBytes), 0),
-					Num.round(Number(row.memoryRequestBytes), 0),
 				]),
-			),
-		).toEqual([[["web-a", 4e9, 2e9]], [["worker-a", 1e9, 5e8]]])
-		Arr.forEach(["web-a", "worker-a", "db-0"], (podName) =>
+			).toEqual(
+				expect.arrayContaining([
+					["web-a", 2, 4e9],
+					["worker-b", 4, 2e9],
+					["db-0", 0, 0],
+				]),
+			)
+			// worker's pods send semconv names, memory as a sum: they read the same as the receiver's.
+			const worker = Arr.findFirst(hourly, (row) => row.podName === "worker-a")
+			expect(
+				worker._tag === "Some" && [
+					Number(worker.value.cpuLimitPct) > 0,
+					Number(worker.value.memoryLimitPct) > 0,
+					Number(worker.value.cpuRequestPct) > 0,
+					Number(worker.value.memoryRequestPct) > 0,
+					Number(worker.value.memoryBytesPeak) > 0,
+					Num.round(Number(worker.value.cpuLimitCores), 0),
+				],
+			).toEqual([true, true, true, true, true, 1])
 			expectSameRows(
-				run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)),
-				run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName, tier: "raw" }), WINDOW)),
-			),
-		)
+				hourly,
+				run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all", tier: "raw" }), WINDOW)),
+			)
+			expectSameRows(
+				run(CH.compileUnsafe(CH.listPodsQuery({}), WINDOW)),
+				run(CH.compileUnsafe(CH.listPodsQuery({ tier: "raw" }), WINDOW)),
+			)
+			expectSameRows(
+				run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), WINDOW)),
+				run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), WINDOW)),
+			)
+			// Each share's divisor over its own numerator: usage for the receiver's, working set for semconv's.
+			expect(
+				Arr.map(["web-a", "worker-a"], (podName) =>
+					Arr.map(run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)), (row) => [
+						podName,
+						Num.round(Number(row.memoryLimitBytes), 0),
+						Num.round(Number(row.memoryRequestBytes), 0),
+					]),
+				),
+			).toEqual([[["web-a", 4e9, 2e9]], [["worker-a", 1e9, 5e8]]])
+			Arr.forEach(["web-a", "worker-a", "db-0"], (podName) =>
+				expectSameRows(
+					run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)),
+					run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName, tier: "raw" }), WINDOW)),
+				),
+			)
+		}
 	})
 
 	test("workloads list and detail", () => {
@@ -764,11 +768,10 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			),
 		)
 		expect(workloadChart.length).toBeGreaterThan(0)
-	})
 
-	// The host dashboard template's CPU and memory widgets group by `attr.state`: every host's states,
-	// whichever spelling it sends, and no stateless bucket.
-	test("custom charts group by state in every spelling", () => {
+		// The host dashboard template's CPU and memory widgets group by `attr.state`: every host's states,
+		// whichever spelling it sends, and no stateless bucket.
+		// custom charts group by state in every spelling
 		const statesOf = (metricName: string, metricType: "gauge" | "sum", hostName: string) =>
 			Arr.sort(
 				Arr.dedupe(
@@ -840,9 +843,8 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 				),
 			),
 		)
-	})
 
-	test("nodeGaugeTimeseriesQuery omits capacity-only and usage-only buckets while keeping measured zero", () => {
+		// nodeGaugeTimeseriesQuery omits capacity-only and usage-only buckets while keeping measured zero
 		const edgeOrg = "org_node_util_edges"
 		const nodeRes = `map('k8s.node.name', 'node-edge')`
 		db.exec(
@@ -873,5 +875,148 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 			[atSecond(DAY_MS + 12 * HOUR_MS), 0],
 			[atSecond(DAY_MS + 13 * HOUR_MS), 0.25],
 		])
+	})
+
+	test("cluster-scoped node identity keeps same-named nodes in different clusters separate", () => {
+		const multiOrg = "org_node_cluster_scope"
+		const clusterA = `map('k8s.node.name', 'worker-1', 'k8s.cluster.name', 'cluster-a', 'k8s.node.uid', 'uid-a', 'k8s.kubelet.version', 'v1.30.0', 'deployment.environment.name', 'production')`
+		const clusterB = `map('k8s.node.name', 'worker-1', 'k8s.cluster.name', 'cluster-b', 'k8s.node.uid', 'uid-b', 'k8s.kubelet.version', 'v1.31.0', 'deployment.environment.name', 'production')`
+		const untagged = `map('k8s.node.name', 'worker-1', 'k8s.node.uid', 'uid-none', 'k8s.kubelet.version', 'v1.29.0')`
+		const t1 = at(DAY_MS + 10 * HOUR_MS + 60_000)
+		const t2 = at(DAY_MS + 11 * HOUR_MS + 60_000)
+		db.exec(
+			`INSERT INTO metrics_gauge (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES
+			('${multiOrg}', ${clusterA}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${t1}', 1),
+			('${multiOrg}', ${clusterA}, 'kubeletstats', 'k8s.node.memory.working_set', map(), '${t1}', 4000000000),
+			('${multiOrg}', ${clusterA}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${t1}', 4),
+			('${multiOrg}', ${clusterA}, 'k8s_cluster', 'k8s.node.allocatable_memory', map(), '${t1}', 16000000000),
+			('${multiOrg}', ${clusterB}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${t2}', 6),
+			('${multiOrg}', ${clusterB}, 'kubeletstats', 'k8s.node.memory.working_set', map(), '${t2}', 24000000000),
+			('${multiOrg}', ${clusterB}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${t2}', 8),
+			('${multiOrg}', ${clusterB}, 'k8s_cluster', 'k8s.node.allocatable_memory', map(), '${t2}', 32000000000),
+			('${multiOrg}', ${untagged}, 'kubeletstats', 'k8s.node.cpu.usage', map(), '${t1}', 0.5),
+			('${multiOrg}', ${untagged}, 'k8s_cluster', 'k8s.node.allocatable_cpu', map(), '${t1}', 2)`,
+		)
+		const multiWindow = {
+			orgId: OrgId.make(multiOrg),
+			startTime: atSecond(DAY_MS + 10 * HOUR_MS),
+			endTime: atSecond(DAY_MS + 12 * HOUR_MS),
+		}
+
+		// List returns three distinct rows for the shared nodeName: cluster-a, cluster-b, and untagged ("").
+		const listed = run(CH.compileUnsafe(CH.listNodesQuery({}), multiWindow))
+		expect(
+			Arr.map(listed, (row) => [
+				row.clusterName,
+				row.nodeName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+				Num.round(Number(row.memoryUtilization), 2),
+			]),
+		).toEqual([
+			["cluster-b", "worker-1", "uid-b", 6, 8, 0.75, 0.75],
+			["", "worker-1", "uid-none", 0.5, 2, 0.25, 0],
+			["cluster-a", "worker-1", "uid-a", 1, 4, 0.25, 0.25],
+		])
+
+		// Detail summary isolates each cluster's capacity and utilization, including explicit empty cluster "".
+		const detailA = run(
+			CH.compileUnsafe(
+				CH.nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "cluster-a" }),
+				multiWindow,
+			),
+		)
+		expect(
+			Arr.map(detailA, (row) => [
+				row.clusterName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+			]),
+		).toEqual([["cluster-a", "uid-a", 1, 4, 0.25]])
+
+		const detailB = run(
+			CH.compileUnsafe(
+				CH.nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "cluster-b" }),
+				multiWindow,
+			),
+		)
+		expect(
+			Arr.map(detailB, (row) => [
+				row.clusterName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+			]),
+		).toEqual([["cluster-b", "uid-b", 6, 8, 0.75]])
+
+		const detailUntagged = run(
+			CH.compileUnsafe(
+				CH.nodeDetailSummaryQuery({ nodeName: "worker-1", clusterName: "" }),
+				multiWindow,
+			),
+		)
+		expect(
+			Arr.map(detailUntagged, (row) => [
+				row.clusterName,
+				row.nodeUid,
+				Number(row.cpuUsage),
+				Number(row.cpuAllocatable),
+				Num.round(Number(row.cpuUtilization), 2),
+			]),
+		).toEqual([["", "uid-none", 0.5, 2, 0.25]])
+
+		// Omitting clusterName (legacy node-only URL) still never merges clusters into one row.
+		const detailUnscoped = run(
+			CH.compileUnsafe(CH.nodeDetailSummaryQuery({ nodeName: "worker-1" }), multiWindow),
+		)
+		expect(detailUnscoped[0]?.clusterName).toBe("cluster-b")
+		expect(Number(detailUnscoped[0]?.cpuAllocatable)).toBe(8)
+		expect(Num.round(Number(detailUnscoped[0]?.cpuUtilization), 2)).toBe(0.75)
+
+		// Timeseries queries isolate each cluster's utilization buckets.
+		const seriesA = run(
+			CH.compileUnsafe(
+				CH.nodeGaugeTimeseriesQuery({
+					nodeName: "worker-1",
+					clusterName: "cluster-a",
+					metricName: "k8s.node.cpu.usage",
+					capacityMetricName: "k8s.node.allocatable_cpu",
+				}),
+				{ ...multiWindow, bucketSeconds: 3600 },
+			),
+		)
+		expect(Arr.map(seriesA, (row) => [String(row.bucket), Num.round(Number(row.avgValue), 2)])).toEqual([
+			[atSecond(DAY_MS + 10 * HOUR_MS), 0.25],
+		])
+
+		const seriesB = run(
+			CH.compileUnsafe(
+				CH.nodeGaugeTimeseriesQuery({
+					nodeName: "worker-1",
+					clusterName: "cluster-b",
+					metricName: "k8s.node.cpu.usage",
+					capacityMetricName: "k8s.node.allocatable_cpu",
+				}),
+				{ ...multiWindow, bucketSeconds: 3600 },
+			),
+		)
+		expect(Arr.map(seriesB, (row) => [String(row.bucket), Num.round(Number(row.avgValue), 2)])).toEqual([
+			[atSecond(DAY_MS + 11 * HOUR_MS), 0.75],
+		])
+
+		// Node facets count distinct (cluster, node) pairs rather than collapsing shared names.
+		const facets = run(CH.compileUnionUnsafe(CH.nodeFacetsQuery({}), multiWindow))
+		const nodeFacet = Arr.findFirst(facets, (row) => row.facetType === "node" && row.name === "worker-1")
+		const envFacet = Arr.findFirst(
+			facets,
+			(row) => row.facetType === "environment" && row.name === "production",
+		)
+		expect(Number(Option.getOrUndefined(nodeFacet)?.count)).toBe(3)
+		expect(Number(Option.getOrUndefined(envFacet)?.count)).toBe(2)
 	})
 })

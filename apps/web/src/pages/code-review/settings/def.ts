@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/settings`: props, Model, messages and reads. */
 import { GithubIntegrationStatus, PrReviewOrgSettings, VcsRepositoryId } from "@maple/domain/http"
 import { UiSchema } from "effect/ui"

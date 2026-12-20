@@ -113,10 +113,10 @@ CLICKHOUSE_HTTP_USER=maple CLICKHOUSE_HTTP_PASSWORD=maple \
   bun run --cwd lib/effect-clickhouse-http test:live
 ```
 
-The offline suite checks every two-chunk byte split for representative UTF-8 rows,
-legacy errors, framed errors, and errors following partial rows, plus one-byte and
-seeded random fragmentation. HTTP tests cover request framing, auth, settings,
-redirects, bounded error bodies, cleanup, interruption, and transport failures.
+The offline suite checks UTF-8 rows sent together, one byte at a time, and in
+mixed-size chunks. It also checks legacy and framed errors split across chunks,
+including errors after partial rows. HTTP tests cover request framing, auth,
+settings, redirects, bounded error bodies, cleanup, interruption, and transport failures.
 
 Live tests use only read-only `SELECT`s against ClickHouse system functions. They
 assert the exact JSONEachRow wire shapes a real server produces (64-bit integers as

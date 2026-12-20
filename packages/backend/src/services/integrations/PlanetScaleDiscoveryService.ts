@@ -252,15 +252,22 @@ export class PlanetScaleDiscoveryCache extends Context.Service<PlanetScaleDiscov
 				string,
 				{ readonly await: Effect.Effect<ReadonlyArray<PlanetScaleSubTarget>, DiscoveryError> }
 			>()
+			const generations = new Map<string, number>()
+
+			const generation = (targetId: string) => generations.get(targetId) ?? 0
 
 			const invalidate = (targetId: string) =>
-				Ref.update(cache, HashMap.remove(targetId)).pipe(
-					// Callers invalidate after credential/org changes — a later discover
-					// must start a fresh fetch, not join one issued with the old creds.
-					Effect.tap(Effect.sync(() => inFlight.delete(targetId))),
+				Effect.uninterruptible(
+					Effect.sync(() => {
+						// Increment generation and drop in-flight before clearing cache so an
+						// in-flight refresh started before this invalidation cannot re-poison
+						// cache or delete a successor's in-flight entry.
+						generations.set(targetId, Num.increment(generation(targetId)))
+						inFlight.delete(targetId)
+					}).pipe(Effect.andThen(Ref.update(cache, HashMap.remove(targetId)))),
 				)
 
-			return { cache, inFlight, invalidate }
+			return { cache, inFlight, generation, invalidate }
 		}),
 	},
 ) {
@@ -280,7 +287,7 @@ export class PlanetScaleDiscoveryService extends Context.Service<
 			(message) => new ScrapeTargetEncryptionError({ message }),
 		)
 
-		const { cache, inFlight, invalidate } = yield* PlanetScaleDiscoveryCache
+		const { cache, inFlight, generation, invalidate } = yield* PlanetScaleDiscoveryCache
 
 		// Managed rows store no credentials — resolve (and auto-refresh) the org's
 		// OAuth grant at discovery time; manual rows decrypt their stored token.
@@ -428,64 +435,72 @@ export class PlanetScaleDiscoveryService extends Context.Service<
 				return cached.entries
 			}
 
-			const existingAwaiter = inFlight.get(row.id)
-			if (existingAwaiter) {
-				return yield* existingAwaiter.await
-			}
-			// Construct the deferred synchronously (makeUnsafe, not `yield* make`) so
-			// the check-then-set across `inFlight` has no yield point in between —
-			// otherwise two fibers discovering the same row could both miss the guard
-			// and both issue the rate-limited SD fetch, defeating the single-flight.
-			const deferred = Deferred.makeUnsafe<ReadonlyArray<PlanetScaleSubTarget>, DiscoveryError>()
-			inFlight.set(row.id, { await: Deferred.await(deferred) })
+			return yield* Effect.uninterruptibleMask((restore) => {
+				const existingAwaiter = inFlight.get(row.id)
+				if (existingAwaiter) {
+					return restore(existingAwaiter.await)
+				}
+				// Construct the deferred synchronously (makeUnsafe, not `yield* make`) so
+				// the check-then-set across `inFlight` has no yield point in between —
+				// otherwise two fibers discovering the same row could both miss the guard
+				// and both issue the rate-limited SD fetch, defeating the single-flight.
+				const myGen = generation(row.id)
+				const deferred = Deferred.makeUnsafe<ReadonlyArray<PlanetScaleSubTarget>, DiscoveryError>()
+				const myEntry = { await: Deferred.await(deferred) }
+				inFlight.set(row.id, myEntry)
 
-			// The span wraps the stale fallback too: a failure served from cache closes Ok with
-			// `error.type`, so a slow discovery endpoint does not open an error issue per refresh.
-			const refresh = Effect.gen(function* () {
-				const fresh = yield* Effect.result(fetchSubTargets(row))
-				if (Result.isSuccess(fresh)) {
-					yield* Ref.update(cache, (entries) =>
-						HashMap.set(entries, row.id, {
+				const setCacheIfCurrent = (entry: CacheEntry) =>
+					Ref.update(cache, (entries) =>
+						generation(row.id) === myGen ? HashMap.set(entries, row.id, entry) : entries,
+					)
+
+				// The span wraps the stale fallback too: a failure served from cache closes Ok with
+				// `error.type`, so a slow discovery endpoint does not open an error issue per refresh.
+				const refresh = Effect.gen(function* () {
+					const fresh = yield* Effect.result(fetchSubTargets(row))
+					if (Result.isSuccess(fresh)) {
+						yield* setCacheIfCurrent({
 							fetchedAt: now,
 							entries: fresh.success,
 							lastError: null,
-						}),
-					)
-					return fresh.success
-				}
+						})
+						return fresh.success
+					}
 
-				const message = fresh.failure.message
+					const message = fresh.failure.message
 
-				if (cached) {
-					// Serve stale entries through transient discovery failures; keep the
-					// stale fetchedAt so the next call retries instead of waiting a TTL.
-					yield* Effect.annotateCurrentSpan({ "error.type": fresh.failure._tag })
-					yield* Effect.logWarning("PlanetScale discovery failed; serving stale targets").pipe(
-						Effect.annotateLogs({ scrapeTargetId: row.id, error: message }),
-					)
-					yield* Ref.update(cache, (entries) =>
-						HashMap.set(entries, row.id, { ...cached, lastError: message }),
-					)
-					return cached.entries
-				}
+					if (cached) {
+						// Serve stale entries through transient discovery failures; keep the
+						// stale fetchedAt so the next call retries instead of waiting a TTL.
+						yield* Effect.annotateCurrentSpan({ "error.type": fresh.failure._tag })
+						yield* Effect.logWarning("PlanetScale discovery failed; serving stale targets").pipe(
+							Effect.annotateLogs({ scrapeTargetId: row.id, error: message }),
+						)
+						yield* setCacheIfCurrent({ ...cached, lastError: message })
+						return cached.entries
+					}
 
-				return yield* fresh.failure
-			}).pipe(
-				Effect.withSpan("PlanetScaleDiscoveryService.fetchSubTargets", {
-					attributes: { orgId: row.orgId, "maple.scraper.target_id": row.id },
-				}),
-			)
-
-			return yield* refresh.pipe(
-				Effect.tap((entries) => Deferred.succeed(deferred, entries)),
-				Effect.tapError((error) => Deferred.fail(deferred, error)),
-				Effect.onInterrupt(() => Deferred.interrupt(deferred)),
-				Effect.ensuring(
-					Effect.sync(() => {
-						inFlight.delete(row.id)
+					return yield* fresh.failure
+				}).pipe(
+					Effect.withSpan("PlanetScaleDiscoveryService.fetchSubTargets", {
+						attributes: { orgId: row.orgId, "maple.scraper.target_id": row.id },
 					}),
-				),
-			)
+				)
+
+				return restore(refresh).pipe(
+					Effect.onExit((exit) =>
+						Deferred.done(deferred, exit).pipe(
+							Effect.andThen(
+								Effect.sync(() => {
+									if (inFlight.get(row.id) === myEntry) {
+										inFlight.delete(row.id)
+									}
+								}),
+							),
+						),
+					),
+				)
+			})
 		})
 
 		const lastError = (targetId: string) =>

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The setup without the script, as `view-gcp-setup-methods`: exact names to copy, a removal row, and
  * the console steps as one list with one step open at a time.

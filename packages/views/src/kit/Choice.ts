@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { VISUALLY_HIDDEN_STYLE } from "./choice.helpers"
 import { styleText } from "./style-text"

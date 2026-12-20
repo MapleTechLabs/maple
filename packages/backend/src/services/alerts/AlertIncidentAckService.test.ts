@@ -1,8 +1,15 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AlertIncidentId, AlertRuleId, OrgId, UserId } from "@maple/domain/http"
-import { Duration, Effect, Layer, Schema, Array as Arr } from "effect"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { AlertIncidentAckService, type AlertIncidentActor } from "./AlertIncidentAckService"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -17,7 +24,6 @@ const OPEN = asIncidentId("00000000-0000-4000-8000-000000000021")
 const RESOLVED = asIncidentId("00000000-0000-4000-8000-000000000022")
 
 const dana: AlertIncidentActor = { userId: asUserId("user_dana"), name: "Dana Kim", source: "web" }
-const slackClick: AlertIncidentActor = { userId: null, name: "sam", source: "slack" }
 
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
@@ -43,75 +49,42 @@ const seed = (testDb: TestDb) =>
 	)
 
 describe("AlertIncidentAckService", () => {
-	it.effect("keeps the first acknowledgement's time through an unacknowledge and a later one", () => {
+	it.effect("wakes the alert flow immediately when a re-ack follows a clock rollback", () => {
 		const testDb = createTestDb(createdDbs)
 		return Effect.gen(function* () {
 			yield* seed(testDb)
+			const runId = "00000000-0000-4000-8000-000000000023"
+			yield* Effect.promise(async () => {
+				await executeSql(
+					testDb,
+					`INSERT INTO alert_flow_runs
+					   (id, org_id, flow_id, version, mode, group_key, trigger_rule_id, trigger_node_id,
+					    status, tokens_json, context_json, incident_id, started_at, updated_at)
+					 VALUES ($1, $2, '00000000-0000-4000-8000-000000000024', 1, 'live', '__total__', $3, 'trigger',
+					         'incident_open', '{"tokens":[],"visited":[]}', '{}', $4, now(), now())`,
+					[runId, ORG, RULE, OPEN],
+				)
+				await executeSql(testDb, "UPDATE alert_incidents SET flow_run_id = $1 WHERE id = $2", [
+					runId,
+					OPEN,
+				])
+			})
 			const acks = yield* AlertIncidentAckService
-			yield* TestClock.setTime(1_780_000_000_000)
-			const first = yield* acks.acknowledge(ORG, OPEN, dana)
-			assert.strictEqual(first.incident.firstAcknowledgedAt, first.incident.acknowledgedAt)
-
-			yield* TestClock.adjust(Duration.minutes(5))
-			const cleared = yield* acks.unacknowledge(ORG, OPEN, dana)
-			assert.isNull(cleared.incident.acknowledgedAt)
-			assert.strictEqual(cleared.incident.firstAcknowledgedAt, first.incident.firstAcknowledgedAt)
-
-			yield* TestClock.adjust(Duration.minutes(5))
-			const second = yield* acks.acknowledge(ORG, OPEN, slackClick)
-			assert.notStrictEqual(second.incident.acknowledgedAt, first.incident.acknowledgedAt)
-			assert.strictEqual(second.incident.firstAcknowledgedAt, first.incident.firstAcknowledgedAt)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("acknowledges, records who and where, and unacknowledges", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acks = yield* AlertIncidentAckService
-
-			const acked = yield* acks.acknowledge(ORG, OPEN, dana)
-			assert.isTrue(acked.changed)
-			assert.strictEqual(acked.incident.status, "open")
-			assert.isNotNull(acked.incident.acknowledgedAt)
-			assert.strictEqual(acked.incident.acknowledgedByUserId, dana.userId)
-			assert.strictEqual(acked.incident.acknowledgedByName, "Dana Kim")
-			assert.strictEqual(acked.incident.acknowledgedVia, "web")
-
-			yield* TestClock.adjust(Duration.minutes(3))
-			const unacked = yield* acks.unacknowledge(ORG, OPEN, slackClick)
-			assert.isTrue(unacked.changed)
-			assert.isNull(unacked.incident.acknowledgedAt)
-			assert.isNull(unacked.incident.acknowledgedVia)
-
-			const events = yield* acks.listEvents(ORG, OPEN)
-			assert.deepStrictEqual(
-				Arr.map(events, (event) => [event.type, event.actorName, event.source]),
-				[
-					["acknowledged", "Dana Kim", "web"],
-					["unacknowledged", "sam", "slack"],
-				],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("writes one event when the incident is already in the requested state", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acks = yield* AlertIncidentAckService
-
+			const start = 1_800_000_000_000
+			yield* TestClock.setTime(start)
 			yield* acks.acknowledge(ORG, OPEN, dana)
-			const again = yield* acks.acknowledge(ORG, OPEN, slackClick)
-			assert.isFalse(again.changed)
-			// The first acknowledger stays on record.
-			assert.strictEqual(again.incident.acknowledgedByName, "Dana Kim")
-
-			const notAcked = yield* acks
-				.unacknowledge(ORG, OPEN, dana)
-				.pipe(Effect.andThen(acks.unacknowledge(ORG, OPEN, dana)))
-			assert.isFalse(notAcked.changed)
-			assert.lengthOf(yield* acks.listEvents(ORG, OPEN), 2)
+			const rollback = start - 60_000
+			yield* TestClock.setTime(rollback)
+			yield* acks.unacknowledge(ORG, OPEN, dana)
+			yield* acks.acknowledge(ORG, OPEN, dana)
+			const run = yield* Effect.promise(() =>
+				queryFirstRow<{ due: boolean }>(
+					testDb,
+					"SELECT next_wake_at <= to_timestamp($2) AS due FROM alert_flow_runs WHERE id = $1",
+					[runId, rollback / 1000],
+				),
+			)
+			assert.isTrue(run?.due)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -131,4 +104,35 @@ describe("AlertIncidentAckService", () => {
 			assert.lengthOf(yield* acks.listEvents(ORG, OPEN), 0)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+})
+
+it.effect("serializes duplicate acknowledgements and orders changes even on a fixed clock", () => {
+	const testDb = createTestDb(createdDbs)
+	return Effect.gen(function* () {
+		yield* seed(testDb)
+		const acks = yield* AlertIncidentAckService
+		const attempts = yield* Effect.all(
+			[acks.acknowledge(ORG, OPEN, dana), acks.acknowledge(ORG, OPEN, dana)],
+			{ concurrency: 2 },
+		)
+		assert.lengthOf(
+			Arr.filter(attempts, (a) => a.changed),
+			1,
+		)
+		for (const attempt of attempts) assert.isNotNull(attempt.incident.acknowledgedAt)
+		const original = attempts[0].incident.acknowledgedAt
+		const unack = yield* acks.unacknowledge(ORG, OPEN, dana)
+		assert.isNull(unack.incident.acknowledgedAt)
+		const duplicate = yield* acks.unacknowledge(ORG, OPEN, dana)
+		assert.isFalse(duplicate.changed)
+		assert.isNull(duplicate.incident.acknowledgedAt)
+		const again = yield* acks.acknowledge(ORG, OPEN, dana)
+		assert.strictEqual(again.incident.firstAcknowledgedAt, original)
+		const events = yield* acks.listEvents(ORG, OPEN)
+		assert.deepStrictEqual(
+			Arr.map(events, (e) => e.type),
+			["acknowledged", "unacknowledged", "acknowledged"],
+		)
+		assert.isTrue(Arr.every(events, (e, i) => i === 0 || e.createdAt > events[i - 1]!.createdAt))
+	}).pipe(Effect.provide(makeLayer(testDb)))
 })

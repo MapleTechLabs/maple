@@ -16,6 +16,7 @@ import {
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
 	OrgClickHouseRuntimeConfig,
+	resolveClickHouseAccessHeaders,
 } from "./OrgClickHouseRuntimeConfig"
 import { OrgClickHouseSettingsService } from "./OrgClickHouseSettingsService"
 
@@ -274,5 +275,32 @@ describe("OrgClickHouseRuntimeConfig", () => {
 			invalidateOrgRuntimeConfigMemo(orgId)
 			expect(Option.isNone(yield* runtime.resolveRuntimeConfig(orgId))).toBe(true)
 		}).pipe(Effect.provide(layer))
+	})
+
+	it("resolveClickHouseAccessHeaders emits only per-org credentials over HTTPS", () => {
+		expect(
+			resolveClickHouseAccessHeaders(
+				{ accessClientId: "  org-id.access ", accessClientSecret: " org-secret " },
+				"https://byo.example.test",
+			),
+		).toEqual({
+			"CF-Access-Client-Id": "org-id.access",
+			"CF-Access-Client-Secret": "org-secret",
+		})
+		// Never emits over plaintext HTTP.
+		expect(
+			resolveClickHouseAccessHeaders(
+				{ accessClientId: "org-id.access", accessClientSecret: "org-secret" },
+				"http://byo.example.test",
+			),
+		).toBeUndefined()
+		// Never emits when per-org credentials are missing or partial.
+		expect(resolveClickHouseAccessHeaders({}, "https://byo.example.test")).toBeUndefined()
+		expect(
+			resolveClickHouseAccessHeaders({ accessClientId: "org-id.access" }, "https://byo.example.test"),
+		).toBeUndefined()
+		expect(
+			resolveClickHouseAccessHeaders({ accessClientSecret: "org-secret" }, "https://byo.example.test"),
+		).toBeUndefined()
 	})
 })

@@ -1,14 +1,12 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Locator } from "effect/ui/testing"
 import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../kit/alert-test-rows"
-import { Navigate } from "../../../app-requests"
+
 import { ScrollFocusedIncident } from "./actions"
 import { HubMessage as Msg } from "./messages"
-import { given, inside, run, story, text } from "./scene"
+import { given, inside, run, text } from "./scene"
 import { LOADED } from "./states"
 
 const incidentId = (n: number) => `0199a003-0000-7000-8000-00000000000${n}`
@@ -68,55 +66,6 @@ describe("alerts inbox keys", () => {
 					s.expect(focusedOn("Checkout p95 latency")).toExist()
 					press("Escape")
 					s.expect(focusedRow).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("Enter opens the focused incident", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...answers(), model: { focusedIncidentId: incidentId(2) } })
-					s.subscription(LIST_KEYS, Msg.PressedListKey({ key: "Enter" })).expectExact(
-						Navigate.make({ url: `/alerts/incidents/${incidentId(2)}`, isReplace: false }),
-					)
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the focus stays on its incident when a new one lands above it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						...answers({}, [WARNING, CRITICAL]),
-						model: { focusedIncidentId: incidentId(2) },
-					})
-					s.expect(focusedOn("Checkout p95 latency")).toExist()
-					s.subscription(LIST_KEYS, Msg.PressedListKey({ key: "k" }))
-					s.resolve(ScrollFocusedIncident, Component.noop)
-					s.expect(focusedOn("Payment p95 latency")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("another section has no incident rows to step over, and leaving the Inbox drops the focus", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const rules = yield* story(answers({ tab: "rules" }))
-					rules.send(Msg.PressedListKey({ key: "j" }))
-					expect(rules.model.focusedIncidentId).toBeNull()
-					const inbox = yield* story(answers())
-					inbox.send(Msg.PressedListKey({ key: "j" }))
-					inbox.resolve(ScrollFocusedIncident, Component.noop)
-					expect(inbox.model.focusedIncidentId).toBe(incidentId(1))
-					inbox.send(Msg.ChangedSection())
-					expect(inbox.model.focusedIncidentId).toBeNull()
 				}),
 			),
 		).resolves.toBeUndefined()

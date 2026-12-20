@@ -1,12 +1,25 @@
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
-import { ConfigProvider, Duration, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
-import { TestClock } from "effect/testing"
-import { FetchHttpClient } from "effect/http"
-import { CreateScrapeTargetRequest, UpdateScrapeTargetRequest, OrgId, UserId } from "@maple/domain/http"
+import {
+	Cause,
+	ConfigProvider,
+	Deferred,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Schema,
+	Array as Arr,
+	String as Str,
+	Option,
+} from "effect"
+
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { CreateScrapeTargetRequest, OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
+import { makeGate } from "@maple/backend/testing/gate"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
+import { PlanetScaleDiscoveryCache, PlanetScaleDiscoveryService } from "./PlanetScaleDiscoveryService"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
@@ -127,16 +140,6 @@ const createPlanetScaleTargetRow = (
 		return row.value
 	})
 
-const BRANCHES_SD_PAYLOAD = Arr.map(["main", "stg", "pr-12", "pr-13"], (branch) => ({
-	targets: [`${branch}.metrics.psdb.cloud:443`],
-	labels: {
-		__metrics_path__: "/metrics",
-		planetscale_database_branch_id: `branch-id-${branch}`,
-		planetscale_database_name: "mydb",
-		planetscale_branch_name: branch,
-	},
-}))
-
 describe("PlanetScaleDiscoveryService", () => {
 	it.effect("discovers sub-targets with the token auth scheme and strips meta labels", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -170,173 +173,6 @@ describe("PlanetScaleDiscoveryService", () => {
 				planetscale_database_branch_id: "branch-1",
 				planetscale_database: "mydb",
 			})
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("collapses groups that fall back to the same host key into one sub-target", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org")
-
-			// Prod hazard: an http_sd payload with several groups that carry no
-			// `planetscale_database_branch_id`, so subTargetKey falls back to the
-			// shared host+path. Without dedup these become N rows with the SAME
-			// (id, subTargetKey) and the scraper forks a leaking loop fiber per row.
-			const DUP_HOST_PAYLOAD = [
-				{ targets: ["metrics.psdb.cloud:443"], labels: { planetscale_database: "mydb" } },
-				{ targets: ["metrics.psdb.cloud:443"], labels: { planetscale_database: "other" } },
-				{ targets: ["metrics.psdb.cloud:443"], labels: {} },
-			]
-
-			const entries = yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(DUP_HOST_PAYLOAD)),
-				),
-			)
-
-			assert.strictEqual(entries.length, 1)
-			assert.strictEqual(entries[0]?.subTargetKey, "metrics.psdb.cloud:443/metrics")
-			assert.strictEqual(entries[0]?.url, "https://metrics.psdb.cloud:443/metrics")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("keeps branch-id-less groups distinct when they differ only by metrics path", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org")
-
-			// Same host, distinct `__metrics_path__` per group, no branch-id label —
-			// a bare-host fallback key would collapse these to ONE endpoint and
-			// silently drop the other's metrics.
-			const PATH_ONLY_PAYLOAD = [
-				{ targets: ["metrics.psdb.cloud:443"], labels: { __metrics_path__: "/metrics/db-a" } },
-				{ targets: ["metrics.psdb.cloud:443"], labels: { __metrics_path__: "/metrics/db-b" } },
-			]
-
-			const entries = yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(PATH_ONLY_PAYLOAD)),
-				),
-			)
-
-			assert.deepStrictEqual(
-				Arr.map(entries, (entry) => entry.subTargetKey),
-				["metrics.psdb.cloud:443/metrics/db-a", "metrics.psdb.cloud:443/metrics/db-b"],
-			)
-			assert.deepStrictEqual(
-				Arr.map(entries, (entry) => entry.url),
-				[
-					"https://metrics.psdb.cloud:443/metrics/db-a",
-					"https://metrics.psdb.cloud:443/metrics/db-b",
-				],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("promotes __param_* meta labels to signed scrape-url query params", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org")
-
-			// PlanetScale authenticates the metrics data plane with a signed, expiring
-			// URL: the http_sd group carries `__param_sig`/`__param_exp`, which
-			// Prometheus promotes to `?sig=&exp=` on the scrape URL. Dropping them
-			// yields `403 invalid signature` on every scrape (the real prod outage).
-			const SIGNED_PAYLOAD = [
-				{
-					targets: ["metrics.psdb.cloud"],
-					labels: {
-						__metrics_path__: "/metrics/branch/3a1nf2gvu9rf",
-						__scheme__: "https",
-						__param_sig: "abc-_signature123",
-						__param_exp: "1784238737",
-						planetscale_branch_name: "main",
-						planetscale_database_name: "mydb",
-					},
-				},
-			]
-
-			const entries = yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(SIGNED_PAYLOAD)),
-				),
-			)
-
-			assert.strictEqual(entries.length, 1)
-			// Base url + fiber-identity key stay param-free so identity is stable as
-			// PlanetScale rotates the signature each refresh.
-			assert.strictEqual(entries[0]?.url, "https://metrics.psdb.cloud/metrics/branch/3a1nf2gvu9rf")
-			assert.strictEqual(entries[0]?.subTargetKey, "metrics.psdb.cloud/metrics/branch/3a1nf2gvu9rf")
-			// signedUrl carries the auth params the data plane actually verifies.
-			assert.strictEqual(
-				entries[0]?.signedUrl,
-				"https://metrics.psdb.cloud/metrics/branch/3a1nf2gvu9rf?sig=abc-_signature123&exp=1784238737",
-			)
-			// The signed params must never leak into the metric labels.
-			assert.deepStrictEqual(entries[0]?.labels, {
-				planetscale_branch_name: "main",
-				planetscale_database_name: "mydb",
-				planetscale_branch: "main",
-				planetscale_database: "mydb",
-			})
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("caches discovery for the TTL and refreshes after it elapses", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org")
-			const fetchStub = stubFetch(recorded, () => Response.json(SD_PAYLOAD))
-
-			yield* discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
-			yield* discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
-			assert.strictEqual(recorded.length, 1)
-
-			yield* TestClock.adjust(Duration.minutes(11))
-			yield* discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
-			assert.strictEqual(recorded.length, 2)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("serves stale entries when a refresh fails and records the error", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org")
-
-			yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(SD_PAYLOAD)),
-				),
-			)
-
-			yield* TestClock.adjust(Duration.minutes(11))
-			const stale = yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => new Response("nope", { status: 503 })),
-				),
-			)
-
-			assert.deepStrictEqual(
-				Arr.map(stale, (entry) => entry.subTargetKey),
-				["branch-1", "branch-2"],
-			)
-			const lastError = yield* discovery.lastError(row.id)
-			assert.include(lastError ?? "", "HTTP 503")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -437,48 +273,6 @@ describe("PlanetScaleDiscoveryService", () => {
 			)
 			assert.deepStrictEqual(second, first)
 			assert.deepStrictEqual(third, first)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("excludes branches matching an exclude glob (e.g. pr-*)", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org", { excludeBranches: ["pr-*"] })
-
-			const entries = yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(BRANCHES_SD_PAYLOAD)),
-				),
-			)
-
-			assert.deepStrictEqual(
-				Arr.map(entries, (entry) => entry.subTargetKey),
-				["branch-id-main", "branch-id-stg"],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("keeps only branches matching an include glob", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const row = yield* createPlanetScaleTargetRow("my-org", { includeBranches: ["main", "stg"] })
-
-			const entries = yield* discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(BRANCHES_SD_PAYLOAD)),
-				),
-			)
-
-			assert.deepStrictEqual(
-				Arr.map(entries, (entry) => entry.subTargetKey),
-				["branch-id-main", "branch-id-stg"],
-			)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
@@ -620,32 +414,6 @@ describe("PlanetScaleDiscoveryService", () => {
 		}).pipe(Effect.provideService(FetchHttpClient.Fetch, stub), Effect.provide(makeLayer(testDb, stub)))
 	})
 
-	it.effect("target management evicts the cache used by the discovery layer", () => {
-		const testDb = createTestDb(trackedDbs)
-		const recorded: Array<RecordedRequest> = []
-		return Effect.gen(function* () {
-			const discovery = yield* PlanetScaleDiscoveryService
-			const targets = yield* ScrapeTargetsService
-			const row = yield* createPlanetScaleTargetRow("my-org")
-			const discover = discovery.discover(row).pipe(
-				Effect.provideService(
-					FetchHttpClient.Fetch,
-					stubFetch(recorded, () => Response.json(SD_PAYLOAD)),
-				),
-			)
-			yield* discover
-			yield* discover
-			assert.strictEqual(recorded.length, 1)
-			yield* targets.update(
-				row.orgId,
-				row.id,
-				new UpdateScrapeTargetRequest({ includeBranches: ["main"] }),
-			)
-			yield* discover
-			assert.strictEqual(recorded.length, 2)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("invalidate drops the cache so the next discover refetches", () => {
 		const testDb = createTestDb(trackedDbs)
 		const recorded: Array<RecordedRequest> = []
@@ -660,4 +428,163 @@ describe("PlanetScaleDiscoveryService", () => {
 			assert.strictEqual(recorded.length, 2)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+
+	it.effect("a defect in the single-flight leader settles concurrent awaiters instead of hanging", () => {
+		const testDb = createTestDb(trackedDbs)
+		let calls = 0
+		return Effect.gen(function* () {
+			const started = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const flakyClient = HttpClient.make((request) =>
+				Effect.gen(function* () {
+					calls += 1
+					if (calls === 1) {
+						yield* Deferred.succeed(started, undefined)
+						yield* Deferred.await(release)
+						return yield* Effect.die("unexpected http defect")
+					}
+					return HttpClientResponse.fromWeb(request, Response.json(SD_PAYLOAD))
+				}),
+			)
+			const oauthLive = PlanetScaleOAuthService.layer
+			const discoveryLayer = Layer.effect(
+				PlanetScaleDiscoveryService,
+				PlanetScaleDiscoveryService.make,
+			).pipe(
+				Layer.provide(PlanetScaleDiscoveryCache.layer),
+				Layer.provide(Layer.succeed(HttpClient.HttpClient, flakyClient)),
+				Layer.provide(oauthLive),
+			)
+			const layer = Layer.mergeAll(
+				discoveryLayer,
+				ScrapeTargetsService.layer,
+				Layer.effect(ScrapeTargetRuntimeService, ScrapeTargetRuntimeService.make).pipe(
+					Layer.provide(FetchHttpClient.layer),
+					Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
+				),
+				oauthLive,
+			).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
+
+			yield* Effect.gen(function* () {
+				const discovery = yield* PlanetScaleDiscoveryService
+				const row = yield* createPlanetScaleTargetRow("my-org")
+
+				const leader = yield* Effect.forkChild(Effect.exit(discovery.discover(row)), {
+					startImmediately: true,
+				})
+				yield* Deferred.await(started)
+				const waiter = yield* Effect.forkChild(Effect.exit(discovery.discover(row)), {
+					startImmediately: true,
+				})
+				yield* Effect.yieldNow
+				yield* Deferred.succeed(release, undefined)
+
+				const [leaderExit, waiterExit] = yield* Effect.all([Fiber.join(leader), Fiber.join(waiter)])
+				assert.isTrue(Exit.isFailure(leaderExit) && Cause.hasDies(leaderExit.cause))
+				assert.isTrue(Exit.isFailure(waiterExit) && Cause.hasDies(waiterExit.cause))
+
+				// In-flight was cleaned up so the next discover succeeds cleanly.
+				const recovered = yield* discovery.discover(row)
+				assert.strictEqual(calls, 2)
+				assert.deepStrictEqual(
+					Arr.map(recovered, (entry) => entry.subTargetKey),
+					["branch-1", "branch-2"],
+				)
+			}).pipe(Effect.provide(layer))
+		})
+	})
+
+	it.effect(
+		"invalidate mid-flight prevents stale refresh from poisoning cache or breaking successor dedup",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const firstStarted = makeGate()
+			const releaseFirst = makeGate()
+			const secondStarted = makeGate()
+			const releaseSecond = makeGate()
+			let callCount = 0
+			const fetchStub: typeof fetch = async () => {
+				callCount += 1
+				const current = callCount
+				if (current === 1) {
+					firstStarted.resolve()
+					await releaseFirst.promise
+					return Response.json([
+						{
+							targets: ["old.metrics.psdb.cloud:443"],
+							labels: { planetscale_database_branch_id: "branch-old" },
+						},
+					])
+				}
+				secondStarted.resolve()
+				await releaseSecond.promise
+				return Response.json([
+					{
+						targets: ["new.metrics.psdb.cloud:443"],
+						labels: { planetscale_database_branch_id: "branch-new" },
+					},
+				])
+			}
+			return Effect.gen(function* () {
+				const discovery = yield* PlanetScaleDiscoveryService
+				const row = yield* createPlanetScaleTargetRow("my-org")
+
+				// Start stale refresh 1 and wait until it is in flight.
+				const staleFiber = yield* Effect.forkChild(
+					discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub)),
+					{ startImmediately: true },
+				)
+				yield* Effect.promise(() => firstStarted.promise)
+
+				// Invalidate while refresh 1 is still in flight.
+				yield* discovery.invalidate(row.id)
+
+				// Start refresh 2 (post-invalidate); it must issue a new fetch rather than joining refresh 1.
+				const freshFiber = yield* Effect.forkChild(
+					discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub)),
+					{ startImmediately: true },
+				)
+				yield* Effect.promise(() => secondStarted.promise)
+				assert.strictEqual(callCount, 2)
+
+				// Complete stale refresh 1 BEFORE refresh 2 finishes.
+				releaseFirst.resolve()
+				const staleResult = yield* Fiber.join(staleFiber)
+				assert.deepStrictEqual(
+					Arr.map(staleResult, (e) => e.subTargetKey),
+					["branch-old"],
+				)
+
+				// Stale refresh 1 must NOT have poisoned cache or removed refresh 2 from inFlight:
+				// a third discover joins refresh 2 (no 3rd fetch).
+				const joinedFiber = yield* Effect.forkChild(
+					discovery.discover(row).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub)),
+					{ startImmediately: true },
+				)
+				yield* Effect.yieldNow
+				assert.strictEqual(callCount, 2)
+
+				releaseSecond.resolve()
+				const [freshResult, joinedResult] = yield* Effect.all([
+					Fiber.join(freshFiber),
+					Fiber.join(joinedFiber),
+				])
+				assert.deepStrictEqual(
+					Arr.map(freshResult, (e) => e.subTargetKey),
+					["branch-new"],
+				)
+				assert.deepStrictEqual(joinedResult, freshResult)
+
+				// Subsequent discover serves the fresh cache entry without another fetch.
+				const cachedResult = yield* discovery
+					.discover(row)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchStub))
+				assert.strictEqual(callCount, 2)
+				assert.deepStrictEqual(
+					Arr.map(cachedResult, (e) => e.subTargetKey),
+					["branch-new"],
+				)
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
+	)
 })

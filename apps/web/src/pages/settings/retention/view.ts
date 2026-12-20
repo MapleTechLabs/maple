@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Retention tab's view: each signal's period, the sources with their own, and the save bar. */
 import type { Html } from "effect/ui/html"
 import {

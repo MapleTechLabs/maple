@@ -1,11 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The CI tab on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCodeReviewCiAnalytics,
@@ -61,13 +59,6 @@ export const ciFixtureData = (answers: CiAnswers, charts: "fixture" | "real" = "
 		RetryCiAnalytics.toLayer(() => Effect.void),
 		RetryCiRunsPage.toLayer(() => Effect.void),
 	)
-
-/** The page's props in `orgId` at UTC on a desktop viewport. */
-export const ciFixtureProps = (orgId: string, answers: CiAnswers) => ({
-	search: answers.search ?? {},
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})
 
 /** The Model the answers leave: "More runs" already followed when they answer the next page. */
 export const ciSeed = (answers: CiAnswers): CiModel =>

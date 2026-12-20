@@ -169,9 +169,8 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 		if (root) rmSync(root, { recursive: true, force: true })
 	})
 
-	test.each(ROUTES)(
-		"error rate and throughput count worker and cron spans with no Server span: %s",
-		async (_route, bucketSeconds, endMs, tables) => {
+	test("error rate and throughput count worker and cron spans with no Server span", async () => {
+		for (const [_route, bucketSeconds, endMs, tables] of ROUTES) {
 			// Five entry spans (three Consumer, two parentless), three failed; the four children are out.
 			expect(await fires(presetSpec("error_rate", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 0.6, sampleCount: 5, hasData: true },
@@ -180,12 +179,11 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 			expect(await fires(presetSpec("count", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 5, sampleCount: 5, hasData: true },
 			])
-		},
-	)
+		}
+	})
 
-	test.each(ROUTES)(
-		"the preview series reads the population the evaluator fires on: %s",
-		async (_route, bucketSeconds, endMs, tables) => {
+	test("the preview series reads the population the evaluator fires on", async () => {
+		for (const [_route, bucketSeconds, endMs, tables] of ROUTES) {
 			const [fired] = await fires(presetSpec("count", bucketSeconds), endMs)
 			const series = await previews(presetSpec("count", bucketSeconds), endMs)
 			expectTables(lastSql, tables)
@@ -193,22 +191,24 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 				fired?.sampleCount ?? -1,
 			)
 			expect(Arr.reduce(series, 0, (sum, point) => sum + (point.value ?? 0))).toBe(fired?.value ?? -1)
-		},
-	)
+		}
+	})
 
 	// The five built-in signals and the value each reads off the five entry spans (1 ms each).
-	test.each([
-		["error_rate", 0.6],
-		["count", 5],
-		["p95_duration", 1],
-		["p99_duration", 1],
-		// A failed span is never satisfied: two of the five are Ok.
-		["apdex", 0.4],
-	] as const)("the %s preset samples the five entry spans", async (metric, value) => {
-		const extra = metric === "apdex" ? { apdexThresholdMs: 500 } : {}
-		const [fired] = await fires(presetSpec(metric, 300, extra))
-		expect(fired?.sampleCount).toBe(5)
-		expect(fired?.value).toBeCloseTo(value, 9)
+	test("the preset samples the five entry spans", async () => {
+		for (const [metric, value] of [
+			["error_rate", 0.6],
+			["count", 5],
+			["p95_duration", 1],
+			["p99_duration", 1],
+			// A failed span is never satisfied: two of the five are Ok.
+			["apdex", 0.4],
+		] as const) {
+			const extra = metric === "apdex" ? { apdexThresholdMs: 500 } : {}
+			const [fired] = await fires(presetSpec(metric, 300, extra))
+			expect(fired?.sampleCount).toBe(5)
+			expect(fired?.value).toBeCloseTo(value, 9)
+		}
 	})
 
 	test("an apdex rule with its own threshold reads the entry-span view, which no rollup can answer", async () => {
@@ -217,9 +217,8 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 		expect(lastSql).not.toContain("service_overview_minutely")
 		expect(fired?.sampleCount).toBe(5)
 		expect(fired?.value).toBeCloseTo(0.4, 9)
-	})
 
-	test("a grouped rule reads entry spans on the raw table too", async () => {
+		// a grouped rule reads entry spans on the raw table too
 		const grouped = presetSpec("error_rate", 300, {
 			groupBy: ["attribute"],
 			filters: {

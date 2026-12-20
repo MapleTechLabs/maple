@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's test helpers: the page headless and drawn, over fixture answers. */
 import { GithubPrReviewSettingsResponse, type GithubIntegrationStatus } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"

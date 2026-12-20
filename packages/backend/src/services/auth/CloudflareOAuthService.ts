@@ -16,13 +16,8 @@ import { integrationSourceName } from "@maple/backend/services/integrations/inte
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env, type EnvConfig } from "@maple/backend/platform/Env"
 import { CloudflareOAuthClientSecret } from "@maple/infra/secrets"
-import {
-	deriveCodeChallenge,
-	generateCodeVerifier,
-	makeOAuthConnectionHelpers,
-} from "./oauth/connection-helpers"
+import { makeOAuthConnectionHelpers } from "./oauth/connection-helpers"
 import type { OAuthFlowInitiator } from "./oauth/oauth-state"
-import { newOAuthState } from "./oauth/oauth-state"
 
 const CLOUDFLARE_PROVIDER = "cloudflare"
 
@@ -238,30 +233,19 @@ export class CloudflareOAuthService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId })
 			const config = yield* resolveConfig(env, clientSecret)
-			const state = yield* newOAuthState
 			// Cloudflare requires PKCE (S256) for public clients and accepts it for confidential ones.
-			const codeVerifier = generateCodeVerifier()
-			yield* oauth.saveState(
-				state,
-				{ orgId, userId },
-				{ redirectUri: options.callbackUrl, returnTo: options.returnTo ?? null, codeVerifier },
-			)
-
-			// Cloudflare issues a refresh token only when `offline_access` is REQUESTED here: the
-			// client's Refresh Token grant merely makes it available. It is not a data scope, so it
-			// stays out of CLOUDFLARE_OAUTH_SCOPES (capability gating/storage) and is appended only to
-			// the authorize request. Omitting it silently yields access-token-only connections that
-			// die at the ~16h expiry (the 31h outage).
-			const params = new URLSearchParams({
-				client_id: config.clientId,
-				redirect_uri: options.callbackUrl,
-				response_type: "code",
+			// It issues a refresh token only when `offline_access` is requested on the authorize URL;
+			// it stays out of CLOUDFLARE_OAUTH_SCOPES (capability gating) and is appended only here.
+			return yield* oauth.beginAuthorization({
+				orgId,
+				userId,
+				callbackUrl: options.callbackUrl,
+				returnTo: options.returnTo,
+				authorizeUrl: config.authorizeUrl,
+				clientId: config.clientId,
 				scope: `${config.scopes} offline_access`,
-				state,
-				code_challenge: deriveCodeChallenge(codeVerifier),
-				code_challenge_method: "S256",
+				pkce: true,
 			})
-			return { redirectUrl: `${config.authorizeUrl}?${params.toString()}`, state }
 		})
 
 		const completeConnect = Effect.fn("CloudflareOAuthService.completeConnect")(function* (
@@ -299,15 +283,6 @@ export class CloudflareOAuthService extends Context.Service<
 			const primaryAccount = Arr.headNonEmpty(accounts)
 
 			const orgId = decodeOrgId(stateRow.orgId)
-			const accessEnc = yield* oauth.sealAccessToken(orgId, tokenResponse.access_token)
-			const refreshEnc = tokenResponse.refresh_token
-				? yield* oauth.sealRefreshToken(orgId, tokenResponse.refresh_token)
-				: null
-			const currentTime = yield* Clock.currentTimeMillis
-			const expiresAt =
-				tokenResponse.expires_in != null
-					? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
-					: null
 			yield* Effect.annotateCurrentSpan({ orgId })
 
 			// A background poller must renew indefinitely; a connection with no refresh token silently
@@ -316,6 +291,11 @@ export class CloudflareOAuthService extends Context.Service<
 			// revoke the just-issued access token first: it is never persisted, so this is the only
 			// moment we can invalidate it upstream (mirrors the no-account refusal above).
 			if (!tokenResponse.refresh_token) {
+				const currentTime = yield* Clock.currentTimeMillis
+				const expiresAt =
+					tokenResponse.expires_in != null
+						? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
+						: null
 				yield* Effect.logWarning(
 					"Cloudflare OAuth token exchange returned no refresh token — refusing connection",
 					{ orgId, expiresAt },
@@ -327,7 +307,9 @@ export class CloudflareOAuthService extends Context.Service<
 				})
 			}
 
-			yield* oauth.upsertConnection(orgId, currentTime, {
+			yield* oauth.sealAndUpsertTokens({
+				orgId,
+				tokens: tokenResponse,
 				externalUserId: primaryAccount.id,
 				// Cloudflare has no user email in this flow; the account name is a display label.
 				externalUserEmail: null,
@@ -339,13 +321,6 @@ export class CloudflareOAuthService extends Context.Service<
 				),
 				connectedByUserId: stateRow.initiatedByUserId,
 				scope: tokenResponse.scope ?? config.scopes,
-				accessTokenCiphertext: accessEnc.ciphertext,
-				accessTokenIv: accessEnc.iv,
-				accessTokenTag: accessEnc.tag,
-				refreshTokenCiphertext: refreshEnc?.ciphertext ?? null,
-				refreshTokenIv: refreshEnc?.iv ?? null,
-				refreshTokenTag: refreshEnc?.tag ?? null,
-				expiresAt,
 			})
 
 			return { orgId, returnTo: stateRow.returnTo ?? null }

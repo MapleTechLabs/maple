@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Cloud cost reads shared by the cost pages: the org's budgets and its cost sources. */
 import { AlertRuleId, CostBudget, CostBudgetListResponse, CostSourceSummary } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client/datetime"

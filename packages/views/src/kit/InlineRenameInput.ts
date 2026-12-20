@@ -1,12 +1,11 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { INLINE_RENAME_BASE } from "./inline-rename-input.helpers"
 import { pageTitleStyles } from "./page-layout.styles"
-
 // `InlineRenameInput` (Effect UI): the input that stands in for a title while it is renamed, an
 // underline with no box, as `../ui/inline-rename-input`.
+
+const INLINE_RENAME_BASE =
+	"min-w-0 border-b border-border-strong bg-transparent outline-none placeholder:text-foreground-subtle focus-visible:border-ring"
 
 export const InlineRenameInput = <M>(
 	h: Html.H<M>,

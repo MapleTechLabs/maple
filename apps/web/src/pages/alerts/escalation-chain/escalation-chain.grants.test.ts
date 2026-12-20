@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
@@ -56,9 +54,8 @@ describe("escalation chain grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an engineer may create, pick targets and save", async () => {
+		// an engineer may create, pick targets and save
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -74,9 +71,8 @@ describe("escalation chain grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("nothing can be saved or changed until the session says who the viewer is", async () => {
+		// nothing can be saved or changed until the session says who the viewer is
 		await expect(
 			run(
 				Effect.gen(function* () {

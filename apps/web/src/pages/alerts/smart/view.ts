@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Smart Alerts page's decision parts: the status line, the filter, the table and its empties. */
 import type { V2SmartAlertsShadow, V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
@@ -41,6 +39,7 @@ import {
 	decisionKey,
 	decisionLabel,
 	decisionMeaning,
+	evidenceText,
 	reasonText,
 	STATUS_BADGE,
 	STATUS_LABEL,
@@ -169,6 +168,22 @@ export const DecisionsHeading = (h: H) =>
 
 const HEADS = ["Time", "Decision", "Service", "Reason"] as const
 
+const DecisionReason = (h: H, decision: V2SmartAlertsShadowDecision) => {
+	const signal = decision.decision === "held" ? decision.evidence?.signal : undefined
+	const reason = reasonText(signal ? `${signal} · ${decision.reason}` : decision.reason)
+	const detail = decision.evidence && evidenceText(decision.evidence)
+	return TruncatedTableCell(h, "min-w-64").children(
+		Typography(h, { size: "xs", tone: reason ? "muted" : "faint", truncate: true, as: "div" })
+			.attr("title", reason)
+			.children(reason || EMPTY_VALUE),
+		detail
+			? Typography(h, { size: "xs", tone: "muted", as: "div" })
+					.class("whitespace-normal break-words")
+					.children(detail)
+			: null,
+	)
+}
+
 const DecisionRow = (h: H, decision: V2SmartAlertsShadowDecision, timeZone: string) =>
 	TableRow(h)
 		.key(decisionKey(decision))
@@ -191,14 +206,7 @@ const DecisionRow = (h: H, decision: V2SmartAlertsShadowDecision, timeZone: stri
 					className: "max-w-56",
 				}).children(ServiceLabel(h, { serviceName: decision.service_name, dot: "sm", size: "sm" })),
 			),
-			// The reason keeps a readable width on a phone, where the table scrolls sideways.
-			TruncatedTableCell(h, "min-w-64").children(
-				decision.reason === ""
-					? Typography(h, { size: "xs", tone: "faint" }).children(EMPTY_VALUE)
-					: Typography(h, { size: "xs", tone: "muted", truncate: true, as: "div" })
-							.attr("title", reasonText(decision.reason))
-							.children(reasonText(decision.reason)),
-			),
+			DecisionReason(h, decision),
 		)
 
 export const DecisionsTable = (

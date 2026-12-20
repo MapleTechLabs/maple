@@ -43,6 +43,7 @@ import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { timestampMs } from "@maple/backend/platform/time"
+import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const decodeIsoDateTime = Schema.decodeUnknownSync(IsoDateTimeString)
 const ChecksCursorPartsJson = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]))
@@ -69,50 +70,15 @@ const decodeChecksCursor = (value: string | undefined) => {
 	)
 }
 
-const toV2Rule = (doc: AlertRuleDocument): V2AlertRule => ({
-	id: doc.id,
-	object: "alert_rule",
-	name: doc.name,
-	notes: doc.notes,
-	notification_template: doc.notificationTemplate,
-	enabled: doc.enabled,
-	severity: doc.severity,
-	thresholds: Arr.map(doc.thresholds, toV2Threshold),
-	service_names: doc.serviceNames,
-	exclude_service_names: doc.excludeServiceNames,
-	environments: doc.environments,
-	...(doc.anomalySignals === undefined ? undefined : { anomaly_signals: doc.anomalySignals }),
-	tags: doc.tags,
-	group_by: doc.groupBy,
-	signal_type: doc.signalType,
-	comparator: doc.comparator,
-	threshold: doc.threshold,
-	threshold_upper: doc.thresholdUpper,
-	window_minutes: doc.windowMinutes,
-	evaluation_interval_minutes: doc.evaluationIntervalMinutes,
-	slowed_interval_minutes: doc.slowedIntervalMinutes,
-	slowed_at: doc.slowedAt,
-	minimum_sample_count: doc.minimumSampleCount,
-	consecutive_breaches_required: doc.consecutiveBreachesRequired,
-	breaches_out_of: doc.breachesOutOf,
-	consecutive_healthy_required: doc.consecutiveHealthyRequired,
-	renotify_interval_minutes: doc.renotifyIntervalMinutes,
-	apdex_threshold_ms: doc.apdexThresholdMs,
-	query_builder_draft: doc.queryBuilderDraft,
-	raw_query_sql: doc.rawQuerySql,
-	raw_query_reducer: doc.rawQueryReducer,
-	destination_ids: doc.destinationIds,
-	no_data_behavior: doc.noDataBehavior,
-	alert_on_no_data: doc.noDataBehavior === "alert",
-	last_evaluation_error: doc.lastEvaluationError,
-	last_evaluation_error_kind: doc.lastEvaluationErrorKind,
-	last_evaluated_at: doc.lastEvaluatedAt,
-	last_scheduled_at: doc.lastScheduledAt,
-	created_at: doc.createdAt,
-	updated_at: doc.updatedAt,
-	created_by: doc.createdBy,
-	updated_by: doc.updatedBy,
-})
+const toV2Rule = (doc: AlertRuleDocument): V2AlertRule => {
+	const { txid: _txid, thresholds, ...rest } = doc
+	return {
+		...toSnakeKeys(rest),
+		object: "alert_rule",
+		thresholds: Arr.map(thresholds, toV2Threshold),
+		alert_on_no_data: doc.noDataBehavior === "alert",
+	}
+}
 
 /** The wire rule with every audited key present, `anomaly_signals` included when absent. */
 const toAuditedRule = (doc: AlertRuleDocument) => {
@@ -164,27 +130,7 @@ const toV2RuleMutationResponse = (doc: AlertRuleDocument): V2AlertRuleMutationRe
 
 const toV2Check = (check: AlertCheckDocument): V2AlertCheck => ({
 	object: "alert_check",
-	timestamp: check.timestamp,
-	group_key: check.groupKey,
-	status: check.status,
-	skip_reason: check.skipReason,
-	signal_type: check.signalType,
-	comparator: check.comparator,
-	threshold: check.threshold,
-	threshold_upper: check.thresholdUpper,
-	observed_value: check.observedValue,
-	sample_count: check.sampleCount,
-	window_minutes: check.windowMinutes,
-	window_start: check.windowStart,
-	window_end: check.windowEnd,
-	consecutive_breaches: check.consecutiveBreaches,
-	consecutive_healthy: check.consecutiveHealthy,
-	incident_id: check.incidentId,
-	incident_transition: check.incidentTransition,
-	level: check.level,
-	evaluation_duration_ms: check.evaluationDurationMs,
-	error_message: check.errorMessage,
-	error_category: check.errorCategory,
+	...toSnakeKeys(check),
 })
 
 /**
@@ -204,80 +150,17 @@ const toUpsertRequest = (
 	params: V2AlertRuleCreateParams,
 ): Effect.Effect<AlertRuleUpsertRequest, ReturnType<typeof V2ParameterInvalid.make>> =>
 	Effect.gen(function* () {
+		const { thresholds, query_builder_draft, ...rest } = params
 		const draftField =
-			params.query_builder_draft === undefined
+			query_builder_draft === undefined
 				? {}
-				: params.query_builder_draft === null
+				: query_builder_draft === null
 					? { queryBuilderDraft: null }
-					: { queryBuilderDraft: yield* decodeDraft(params.query_builder_draft) }
+					: { queryBuilderDraft: yield* decodeDraft(query_builder_draft) }
 		return new AlertRuleUpsertRequest({
-			name: params.name,
-			signalType: params.signal_type,
-			comparator: params.comparator,
-			windowMinutes: params.window_minutes,
-			...(params.thresholds !== undefined
-				? { thresholds: Arr.map(params.thresholds, fromV2Threshold) }
-				: undefined),
-			...(params.severity !== undefined ? { severity: params.severity } : undefined),
-			...(params.threshold !== undefined ? { threshold: params.threshold } : undefined),
-			...(params.destination_ids !== undefined
-				? { destinationIds: params.destination_ids }
-				: undefined),
-			...(params.breaches_out_of !== undefined ? { breachesOutOf: params.breaches_out_of } : undefined),
-			...(params.evaluation_interval_minutes !== undefined
-				? { evaluationIntervalMinutes: params.evaluation_interval_minutes }
-				: undefined),
-			...(params.notes !== undefined ? { notes: params.notes } : undefined),
-			...(params.notification_template !== undefined
-				? {
-						notificationTemplate: params.notification_template,
-					}
-				: undefined),
-			...(params.enabled !== undefined ? { enabled: params.enabled } : undefined),
-			...(params.service_names !== undefined ? { serviceNames: params.service_names } : undefined),
-			...(params.exclude_service_names !== undefined
-				? {
-						excludeServiceNames: params.exclude_service_names,
-					}
-				: undefined),
-			...(params.environments !== undefined ? { environments: params.environments } : undefined),
-			...(params.anomaly_signals !== undefined
-				? { anomalySignals: params.anomaly_signals }
-				: undefined),
-			...(params.tags !== undefined ? { tags: params.tags } : undefined),
-			...(params.group_by !== undefined ? { groupBy: params.group_by } : undefined),
-			...(params.threshold_upper !== undefined
-				? { thresholdUpper: params.threshold_upper }
-				: undefined),
-			...(params.minimum_sample_count !== undefined
-				? {
-						minimumSampleCount: params.minimum_sample_count,
-					}
-				: undefined),
-			...(params.alert_on_no_data !== undefined
-				? { alertOnNoData: params.alert_on_no_data }
-				: undefined),
-			...(params.consecutive_breaches_required !== undefined
-				? {
-						consecutiveBreachesRequired: params.consecutive_breaches_required,
-					}
-				: undefined),
-			...(params.consecutive_healthy_required !== undefined
-				? {
-						consecutiveHealthyRequired: params.consecutive_healthy_required,
-					}
-				: undefined),
-			...(params.renotify_interval_minutes !== undefined
-				? {
-						renotifyIntervalMinutes: params.renotify_interval_minutes,
-					}
-				: undefined),
-			...(params.apdex_threshold_ms !== undefined
-				? { apdexThresholdMs: params.apdex_threshold_ms }
-				: undefined),
-			...(params.raw_query_sql !== undefined ? { rawQuerySql: params.raw_query_sql } : undefined),
-			...(params.raw_query_reducer !== undefined
-				? { rawQueryReducer: params.raw_query_reducer }
+			...toCamelKeys(rest),
+			...(thresholds !== undefined
+				? { thresholds: Arr.map(thresholds, fromV2Threshold) }
 				: undefined),
 			...draftField,
 		})
@@ -447,47 +330,20 @@ const requireRuleReadScopes = (scopes: ReadonlyArray<string> | undefined, rule: 
 			)
 }
 
-const toV2PreviewResult = (preview: AlertRulePreviewResponse): V2AlertRulePreviewResult => ({
-	object: "alert_rule.preview",
-	bucket_seconds: preview.bucketSeconds,
-	window_minutes: preview.windowMinutes,
-	threshold: preview.threshold,
-	threshold_upper: preview.thresholdUpper,
-	thresholds: Arr.map(preview.thresholds, toV2Threshold),
-	comparator: preview.comparator,
-	truncated_to_start: preview.truncatedToStart,
-	series: Arr.map(preview.series, (series) => ({
-		group_key: series.groupKey,
-		points: Arr.map(series.points, (point) => ({
-			bucket: point.bucket,
-			value: point.value,
-			sample_count: point.sampleCount,
-			status: point.status,
-			...(point.skipReason !== undefined ? { skip_reason: point.skipReason } : undefined),
-			...(point.provisional !== undefined ? { provisional: point.provisional } : undefined),
-			...(point.level !== undefined ? { level: point.level } : undefined),
+const toV2PreviewResult = (preview: AlertRulePreviewResponse): V2AlertRulePreviewResult => {
+	const { thresholds, series, wouldFire, queryTiming, ...rest } = preview
+	return {
+		object: "alert_rule.preview",
+		...toSnakeKeys(rest),
+		thresholds: Arr.map(thresholds, toV2Threshold),
+		series: Arr.map(series, (item) => ({
+			group_key: item.groupKey,
+			points: Arr.map(item.points, toSnakeKeys),
 		})),
-	})),
-	would_fire: Arr.map(preview.wouldFire, (span) => ({
-		group_key: span.groupKey,
-		start: span.start,
-		end: span.end,
-		severity: span.severity,
-	})),
-	...(preview.seriesFailure === undefined ? undefined : { series_failure: preview.seriesFailure }),
-	...(preview.queryTiming === undefined
-		? undefined
-		: {
-				query_timing: {
-					elapsed_ms: preview.queryTiming.elapsedMs,
-					failure: preview.queryTiming.failure,
-					probe_limit_ms: preview.queryTiming.probeLimitMs,
-					interval_minutes: preview.queryTiming.intervalMinutes,
-					limit_ms: preview.queryTiming.limitMs,
-					fits_interval_minutes: preview.queryTiming.fitsIntervalMinutes,
-				},
-			}),
-})
+		would_fire: Arr.map(wouldFire, toSnakeKeys),
+		...(queryTiming === undefined ? undefined : { query_timing: toSnakeKeys(queryTiming) }),
+	}
+}
 
 export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules", (handlers) =>
 	Effect.gen(function* () {
@@ -640,11 +496,9 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 					const tenant = yield* CurrentTenant.Context
 					const cursor = yield* decodeChecksCursor(query.cursor)
 					const limit = query.limit ?? 20
+					const { cursor: _cursor, limit: _limit, ...filters } = query
 					const response = yield* readModels.listRuleChecks(tenant.orgId, params.id, {
-						...(query.group_key !== undefined ? { groupKey: query.group_key } : undefined),
-						...(query.status !== undefined ? { status: query.status } : undefined),
-						...(query.since !== undefined ? { since: query.since } : undefined),
-						...(query.until !== undefined ? { until: query.until } : undefined),
+						...toCamelKeys(filters),
 						...(cursor !== undefined
 							? {
 									beforeTimestamp: cursor[0],
@@ -681,16 +535,8 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 						top_group_keys: summary.topGroupKeys,
 						totals: summary.totals,
 						points: Arr.map(summary.points, (point) => ({
+							...toSnakeKeys(point),
 							bucket: timestamp(DateTime.formatIso(point.bucket)),
-							group_key: point.groupKey,
-							total_count: point.totalCount,
-							breached_count: point.breachedCount,
-							healthy_count: point.healthyCount,
-							skipped_count: point.skippedCount,
-							error_count: point.errorCount,
-							transition_count: point.transitionCount,
-							observed_value: point.observedValue,
-							threshold: point.threshold,
 						})),
 					}
 				}),

@@ -1,6 +1,7 @@
 // The batching queue behind spans and log records: export every `delayMs`, or
 // as soon as a full batch is queued, and flush whenever the page is hidden.
 import { context, diag, TraceFlags } from "@opentelemetry/api"
+import { beginExport } from "./inflight"
 import { suppressTracing } from "./propagation"
 import {
 	type ExportResult,
@@ -19,6 +20,8 @@ export interface BatchExporter<T> {
 	forceFlush?(): Promise<void>
 	shutdown(): Promise<void>
 }
+
+const logExportFailure = (error: unknown) => diag.error("batch export failed", error)
 
 export class BatchQueue<T> {
 	private queue: T[] = []
@@ -53,8 +56,7 @@ export class BatchQueue<T> {
 	}
 
 	forceFlush(): Promise<void> {
-		if (this.shutdownPromise) return this.shutdownPromise
-		return this.flushAll()
+		return this.shutdownPromise ?? this.flushAll()
 	}
 
 	shutdown(): Promise<void> {
@@ -71,22 +73,37 @@ export class BatchQueue<T> {
 
 	/** The queued batches, and any export already in flight, whose failure that export's own caller reports. */
 	private async flushAll(): Promise<void> {
-		const inflight = [...this.inflight].map((sent) => sent.catch(() => {}))
-		const batches = Math.ceil(this.queue.length / MAX_BATCH)
-		await Promise.all([...inflight, ...Array.from({ length: batches }, () => this.exportBatch())])
+		const pending = [...this.inflight]
+		// Reserve every batch first. A flush inside the first exporter must wait
+		// for the rest without taking them away from this caller.
+		const batches = []
+		while (this.queue.length > 0) batches.push(this.takeBatch())
+		for (const batch of batches) pending.push(this.exportBatch(batch))
+		try {
+			await Promise.all(pending)
+		} catch (error) {
+			// A failed flush must still finish draining before shutdown closes the exporter.
+			await Promise.allSettled(pending)
+			throw error
+		}
 	}
 
-	private exportBatch(): Promise<void> {
-		this.clearTimer()
-		if (this.queue.length === 0) return Promise.resolve()
-		const batch = this.queue.splice(0, MAX_BATCH)
+	private takeBatch() {
+		if (this.timer !== undefined) {
+			clearTimeout(this.timer)
+			this.timer = undefined
+		}
+		return { items: this.queue.splice(0, MAX_BATCH), finish: beginExport(this.inflight) }
+	}
+
+	private exportBatch(batch: { items: T[]; finish: () => void }): Promise<void> {
 		let timer: ReturnType<typeof setTimeout> | undefined
 		const exported = new Promise<void>((resolve, reject) => {
 			timer = setTimeout(() => reject(new Error("Timeout")), EXPORT_TIMEOUT_MS)
 			// The exporter's own request must not be traced.
 			const run = (): void =>
 				context.with(suppressTracing(context.active()), () =>
-					this.exporter.export(batch, (result) => {
+					this.exporter.export(batch.items, (result) => {
 						if (result.code === ExportResultCode.SUCCESS) resolve()
 						else reject(result.error ?? new Error("export failed"))
 					}),
@@ -97,41 +114,30 @@ export class BatchQueue<T> {
 			if (this.strict) run()
 			else Promise.resolve().then(run).catch(reject)
 		})
-		this.inflight.add(exported)
 		const settled = (): void => {
 			// A synchronous serialization failure never invokes the exporter callback.
 			clearTimeout(timer)
-			this.inflight.delete(exported)
+			batch.finish()
 		}
 		exported.then(settled, settled)
-		return this.strict
-			? exported
-			: exported.catch((error: unknown) => diag.error("batch export failed", error))
+		return this.strict ? exported : exported.catch(logExportFailure)
 	}
 
 	private maybeStartTimer(): void {
 		if (this.exporting) return
 		const flush = (): void => {
+			if (this.queue.length === 0) return
 			this.exporting = true
-			this.exportBatch()
-				.catch((error: unknown) => diag.error("batch export failed", error))
+			this.exportBatch(this.takeBatch())
+				.catch(logExportFailure)
 				.finally(() => {
 					this.exporting = false
-					if (this.queue.length > 0) {
-						this.clearTimer()
-						this.maybeStartTimer()
-					}
+					if (this.queue.length > 0) this.maybeStartTimer()
 				})
 		}
 		if (this.queue.length >= MAX_BATCH) return flush()
 		if (this.timer !== undefined) return
 		this.timer = setTimeout(flush, this.delayMs)
-	}
-
-	private clearTimer(): void {
-		if (this.timer === undefined) return
-		clearTimeout(this.timer)
-		this.timer = undefined
 	}
 }
 

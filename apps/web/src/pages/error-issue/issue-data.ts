@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The error issue page's derived values: its window, chart grid, tab, investigation payload and markers. */
 import type { ErrorIssueDetailResponse, ErrorIssueDocument } from "@maple/domain/http"
 import { warehouseDateTimeToIso } from "@maple/query-client"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Roles tab's props, Model, messages and events, and what its view and update derive. */
 import type { RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

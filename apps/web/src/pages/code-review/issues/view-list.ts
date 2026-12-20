@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Issues list's rows, as `page/code-review/issues/view-list`. */
 import type { CodeReviewFinding } from "@maple/domain/http"
 import { TONE_TEXT } from "@maple/ui/lib/tone"

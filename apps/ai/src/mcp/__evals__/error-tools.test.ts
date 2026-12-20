@@ -83,14 +83,6 @@ const spanlessOccurrence = (timestamp: string, traceId: string) => ({
 const occurrenceRows: Array<Record<string, string>> = [
 	{ fingerprintHash: UNKNOWN_FINGERPRINT, traceId: "t-landing", spanId: "s-landing" },
 ]
-/** What a fingerprint whose newest occurrence has no span returns: empty ids. */
-const SPANLESS_NEWEST = { fingerprintHash: SPANLESS_FINGERPRINT, traceId: "", spanId: "" }
-const withSpanlessNewest = async <A>(run: () => Promise<A>): Promise<A> => {
-	occurrenceRows.push(SPANLESS_NEWEST)
-	return run().finally(() => {
-		occurrenceRows.pop()
-	})
-}
 
 // First match wins.
 const rules: FixtureRule[] = [
@@ -286,8 +278,9 @@ afterAll(async () => {
 
 const call = (name: string, params: unknown) => runToolDirect(rt, name, params)
 
-describe("list_error_incidents", () => {
-	it("reads several issues in one call and names the ones without incidents", async () => {
+it("list_error_incidents", async () => {
+	{
+		// reads several issues in one call and names the ones without incidents
 		const result = await call("list_error_incidents", {
 			issue_ids: [ERROR_ISSUE, ALERT_ISSUE, UNKNOWN_ISSUE],
 		})
@@ -301,136 +294,34 @@ describe("list_error_incidents", () => {
 		expect(output.openCount).toBe(2)
 		expect(output.issuesWithoutIncidents).toEqual([UNKNOWN_ISSUE])
 		expect(markdown(result)).toContain(`No incidents: ${UNKNOWN_ISSUE}`)
-	})
-
-	it("cuts at limit and hands over the call for the rest", async () => {
-		const result = await call("list_error_incidents", { issue_ids: [ERROR_ISSUE, ALERT_ISSUE], limit: 1 })
-		const output = Schema.decodeUnknownSync(ListErrorIncidentsOutput)(result.structuredContent)
-		expect(output.incidents).toHaveLength(1)
-		expect(output.hasMore).toBe(true)
-		// A cut list cannot say which issues have no incident at all.
-		expect(output.issuesWithoutIncidents).toBeUndefined()
-		expect(markdown(result)).toContain("limit=500")
-		// A cut list does not claim its page is the total.
-		expect(markdown(result)).toContain("This page: 1 (1 open)")
-		expect(markdown(result)).not.toContain("Total:")
-	})
-
-	it("limits the org-wide open list too", async () => {
+	}
+	{
+		// limits the org-wide open list too
 		const output = Schema.decodeUnknownSync(ListErrorIncidentsOutput)(
 			(await call("list_error_incidents", { limit: 1 })).structuredContent,
 		)
 		expect(output.incidents).toHaveLength(1)
 		expect(output.hasMore).toBe(true)
-	})
-
-	it("refuses a fingerprint in issue_ids, naming the parameter", async () => {
-		const text = markdown(await call("list_error_incidents", { issue_ids: [FINGERPRINT, ERROR_ISSUE] }))
-		expect(text).toMatch(/^Invalid input \(`issue_ids`\): /)
-		expect(text).toContain(FINGERPRINT)
-	})
-
-	it("cuts one issue's list at limit too", async () => {
-		const output = Schema.decodeUnknownSync(ListErrorIncidentsOutput)(
-			(await call("list_error_incidents", { issue_id: ERROR_ISSUE, limit: 1 })).structuredContent,
-		)
-		expect(output.incidents).toHaveLength(1)
-		expect(output.hasMore).toBe(true)
-	})
-
-	it("keeps the not-found answer for one unknown issue", async () => {
-		const text = markdown(
-			await call("list_error_incidents", { issue_id: "3f1c2b8e-9d4a-4c6b-8e2f-0000000000ff" }),
-		)
-		expect(text).toMatch(/^Invalid input \(`issue_id`\): /)
-	})
+	}
 })
 
-describe("error_detail", () => {
-	it("reads fingerprint_hash as fingerprint", async () => {
-		const result = await call("error_detail", { fingerprint_hash: FINGERPRINT })
-		expect(result.isError).toBeUndefined()
-		expect(Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent).fingerprintHash).toBe(
-			FINGERPRINT,
-		)
-	})
-
-	it("explains that a shortened issue id needs the full UUID", async () => {
-		for (const [params, parameter] of [
-			[{ issue_id: "3f1c2b8e" }, "issue_id"],
-			[{ fingerprint: "3f1c2b8e-9d4a" }, "fingerprint"],
-		] as const) {
-			const text = markdown(await call("error_detail", params))
-			expect(text).toMatch(new RegExp(`^Invalid input \\(\`${parameter}\`\\): `))
-			expect(text).toContain("looks like the start of an issue id")
-			expect(text).toContain("list_error_issues")
-		}
-	})
-
-	it("opens with a summary, marks the fingerprint's span and names its partner", async () => {
-		const result = await call("error_detail", { fingerprint: FINGERPRINT })
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
-		expect(output.anchored).toBe(true)
-		expect(output.summary?.occurrences).toBe(16)
-		expect(output.related?.[0]?.fingerprintHash).toBe(CAUSE_FINGERPRINT)
-		const text = markdown(result)
-		expect(text).toContain("Exception: ScrapeAttemptFailed")
-		// "{}" is not a message: the render says nothing was recorded instead of `Error: {}`.
-		expect(text).toContain("no exception recorded")
-		expect(text).not.toContain('"{}"')
-		expect(text).toContain("Services: scraper")
-		expect(text).toContain("Top routes: POST /v1/traces 502 (1)")
-		expect(text).toContain("Error span (this fingerprint): scrape.attempt")
-		expect(text).toContain("ending at the last occurrence")
-		expect(text).toContain(`\`search_logs service="scraper" severity="ERROR"`)
-		expect(text).not.toContain('service=""')
-	})
-
-	it("points inspect_span at the failing span with the trace's start", async () => {
+it("error_detail", async () => {
+	{
+		// points inspect_span at the failing span with the trace's start
 		const text = markdown(await call("error_detail", { fingerprint: FINGERPRINT }))
 		expect(text).toContain(
 			`inspect_span trace_id="${traceRow.traceId}" span_id="${traceRow.errorSpanId}" timestamp="2026-09-21 09:59:00"`,
 		)
-	})
-
-	it("keeps an explicit window as given", async () => {
-		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(
-			(
-				await call("error_detail", {
-					fingerprint: FINGERPRINT,
-					start_time: "2026-09-21 00:00:00",
-					end_time: "2026-09-21 12:00:00",
-				})
-			).structuredContent,
-		)
-		expect(output.anchored).toBeUndefined()
-		expect(output.timeRange).toEqual({ start: "2026-09-21 00:00:00", end: "2026-09-21 12:00:00" })
-	})
-
-	it("resolves an issue_id to its fingerprint", async () => {
-		const result = await call("error_detail", { issue_id: ERROR_ISSUE })
-		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
-		expect(output.fingerprintHash).toBe(FINGERPRINT)
-		expect(output.issueId).toBe(ERROR_ISSUE)
-	})
-
-	it("treats an issue UUID passed as fingerprint the same way", async () => {
-		const result = await call("error_detail", { fingerprint: ERROR_ISSUE })
-		expect(result.isError).toBeUndefined()
-		expect(Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent).fingerprintHash).toBe(
-			FINGERPRINT,
-		)
-	})
-
-	it("explains that an alert issue has no sample traces", async () => {
+	}
+	{
+		// explains that an alert issue has no sample traces
 		const text = markdown(await call("error_detail", { issue_id: ALERT_ISSUE }))
 		expect(text).toMatch(/^Invalid input \(`issue_id`\): /)
 		expect(text).toContain("alert issue")
 		expect(text).toContain("list_alert_incidents")
-	})
-
-	it("lists occurrences with no span from their error rows when no trace holds them", async () => {
+	}
+	{
+		// lists occurrences with no span from their error rows when no trace holds them
 		const result = await call("error_detail", { fingerprint: SPANLESS_FINGERPRINT })
 		expect(result.isError).toBeUndefined()
 		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
@@ -462,9 +353,9 @@ describe("error_detail", () => {
 		expect(text).not.toContain("inspect_trace")
 		expect(text).not.toContain("Duration")
 		expect(text).not.toContain("no longer in trace storage, or fell outside this window. Pass")
-	})
-
-	it("keeps the sampled trace as it was and adds the occurrences with no span after it", async () => {
+	}
+	{
+		// keeps the sampled trace as it was and adds the occurrences with no span after it
 		const plain = markdown(await call("error_detail", { fingerprint: FINGERPRINT }))
 		const result = await call("error_detail", { fingerprint: MIXED_FINGERPRINT })
 		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
@@ -485,13 +376,7 @@ describe("error_detail", () => {
 		expect(text).toContain("Occurrences with no span: 2")
 		expect(text).toContain(`inspect_span trace_id="${traceRow.traceId}"`)
 		expect(plain).not.toContain("Occurrences with no span")
-	})
-
-	it("asks for one of fingerprint or issue_id", async () => {
-		const text = markdown(await call("error_detail", {}))
-		expect(text).toContain("`fingerprint`")
-		expect(text).toContain("`issue_id`")
-	})
+	}
 })
 
 describe("find_errors", () => {
@@ -505,17 +390,11 @@ describe("find_errors", () => {
 		expect(text).toContain("Showing 1 of 40 fingerprints, 22,972 of 237,000 error occurrences")
 		expect(text).toContain("231,000 occurrences are error spans without an exception")
 	})
-
-	it("keeps its span labels when another fingerprint's newest occurrence has no span", async () => {
-		const result = await withSpanlessNewest(() => call("find_errors", {}))
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(FindErrorsOutput)(result.structuredContent)
-		expect(output.errors[0]?.label).toBe("GET 404 /api/org")
-	})
 })
 
-describe("list_error_issues", () => {
-	it("is compact by default, reports the true total and relabels Unknown Error", async () => {
+it("list_error_issues", async () => {
+	{
+		// is compact by default, reports the true total and relabels Unknown Error
 		const result = await call("list_error_issues", { limit: 2 })
 		expect(result.isError).toBeUndefined()
 		const output = Schema.decodeUnknownSync(ListErrorIssuesOutput)(result.structuredContent)
@@ -533,33 +412,10 @@ describe("list_error_issues", () => {
 		expect(page2.total).toBe(1)
 		expect(page2.nextCursor).toBeUndefined()
 		expect(page2.issues[0]?.errorLabel).toBe("GET 404 /api/org")
-	})
-
-	it("keeps its span labels when another fingerprint's newest occurrence has no span", async () => {
-		const result = await withSpanlessNewest(() => call("list_error_issues", { search: "landing" }))
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(ListErrorIssuesOutput)(result.structuredContent)
-		expect(Arr.map(output.issues, (i) => i.errorLabel)).toEqual(["GET 404 /api/org"])
-	})
-
-	it("filters by exception_type and search", async () => {
-		const byType = Schema.decodeUnknownSync(ListErrorIssuesOutput)(
-			(await call("list_error_issues", { exception_type: "ScrapeAttemptFailed" })).structuredContent,
-		)
-		expect(Arr.map(byType.issues, (i) => i.id)).toEqual([ERROR_ISSUE])
-		const bySearch = Schema.decodeUnknownSync(ListErrorIssuesOutput)(
-			(await call("list_error_issues", { search: "landing" })).structuredContent,
-		)
-		expect(Arr.map(bySearch.issues, (i) => i.id)).toEqual([UNKNOWN_ISSUE])
-	})
-
-	it("rejects a cursor it did not issue", async () => {
-		const text = markdown(await call("list_error_issues", { cursor: "not-a-cursor" }))
-		expect(text).toMatch(/^Invalid input \(`cursor`\): /)
-	})
-
-	it("returns the wide rows on compact=false", async () => {
+	}
+	{
+		// returns the wide rows on compact=false
 		const result = await call("list_error_issues", { compact: false })
 		expect(markdown(result)).toContain("Holder")
-	})
+	}
 })

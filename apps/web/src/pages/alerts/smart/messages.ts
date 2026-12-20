@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Smart Alerts page's messages, and the Command that reads its clock. */
 import { V2SmartAlertsSettings } from "@maple/domain/http/v2"
 import { AlertDestinationId } from "@maple/primitives"

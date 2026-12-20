@@ -38,63 +38,57 @@ describe("--format", () => {
 	})
 })
 
-describe("table cells", () => {
-	it("rounds and adds units, by key", () => {
-		assert.equal(formatByKey("errorRate", 0.007692307692307693), "0.77%")
-		assert.equal(formatByKey("p99Ms", 1793.5669759999998), "1.79s")
-		assert.equal(formatByKey("p50Ms", 160.178), "160.2ms")
-		assert.equal(formatByKey("throughput", 12345), "12,345")
-		assert.equal(formatByKey("isMonotonic", true), "yes")
-		assert.equal(formatByKey("timestamp", "2026-09-25 23:36:29.481465000"), "2026-09-25 23:36:29Z")
-		assert.equal(formatByKey("timestamp", "2026-09-26T01:36:29+02:00"), "2026-09-25 23:36:29Z")
-	})
+it("table cells", () => {
+	// rounds and adds units, by key
+	assert.equal(formatByKey("errorRate", 0.007692307692307693), "0.77%")
+	assert.equal(formatByKey("p99Ms", 1793.5669759999998), "1.79s")
+	assert.equal(formatByKey("p50Ms", 160.178), "160.2ms")
+	assert.equal(formatByKey("throughput", 12345), "12,345")
+	assert.equal(formatByKey("isMonotonic", true), "yes")
+	assert.equal(formatByKey("timestamp", "2026-09-25 23:36:29.481465000"), "2026-09-25 23:36:29Z")
+	assert.equal(formatByKey("timestamp", "2026-09-26T01:36:29+02:00"), "2026-09-25 23:36:29Z")
 
-	it("keeps small and large durations readable", () => {
-		assert.equal(formatDuration(0.25), "250µs")
-		assert.equal(formatDuration(2.4971675), "2.5ms")
-		assert.equal(formatDuration(125_000), "2m5s")
-		assert.equal(formatPercent(0.15151515), "15.2%")
-		assert.equal(formatPercent(0), "0%")
-	})
+	// keeps small and large durations readable
+	assert.equal(formatDuration(0.25), "250µs")
+	assert.equal(formatDuration(2.4971675), "2.5ms")
+	assert.equal(formatDuration(125_000), "2m5s")
+	assert.equal(formatPercent(0.15151515), "15.2%")
+	assert.equal(formatPercent(0), "0%")
 
-	it("flattens one level of nesting instead of giving up on the table", () => {
-		const table = autoTable([{ name: "a", stats: { p50Ms: 12.5 }, tags: ["x", "y"] }])
-		assert.match(table, /STATS\.P50/)
-		assert.match(table, /12\.5ms/)
-		assert.match(table, /x, y/)
-	})
+	// flattens one level of nesting instead of giving up on the table
+	const table = autoTable([{ name: "a", stats: { p50Ms: 12.5 }, tags: ["x", "y"] }])
+	assert.match(table, /STATS\.P50/)
+	assert.match(table, /12\.5ms/)
+	assert.match(table, /x, y/)
 
-	it("treats an empty list, or an object of empty lists, as empty", () => {
-		assert.equal(isEmptyResult([]), true)
-		assert.equal(isEmptyResult({ timeRange: {}, spans: [] }), true)
-		assert.equal(isEmptyResult({ spans: [{}] }), false)
-	})
+	// treats an empty list, or an object of empty lists, as empty
+	assert.equal(isEmptyResult([]), true)
+	assert.equal(isEmptyResult({ timeRange: {}, spans: [] }), true)
+	assert.equal(isEmptyResult({ spans: [{}] }), false)
 })
 
-describe("timestamps", () => {
+it("timestamps", () => {
 	// Zoneless warehouse times read as local time to anyone who forgets they are UTC.
-	it("spells warehouse datetimes as ISO-8601 UTC and leaves other strings alone", () => {
-		assert.equal(utcIso("2026-09-25 23:36:29.481465000"), "2026-09-25T23:36:29.481465000Z")
-		assert.equal(utcIso("2026-09-25 23:36:29"), "2026-09-25T23:36:29Z")
-		assert.equal(utcIso("2026-09-25T23:36:29Z"), "2026-09-25T23:36:29Z")
-		assert.equal(utcIso("2026-09-25 23:36:29 request failed"), "2026-09-25 23:36:29 request failed")
-	})
+	// spells warehouse datetimes as ISO-8601 UTC and leaves other strings alone
+	assert.equal(utcIso("2026-09-25 23:36:29.481465000"), "2026-09-25T23:36:29.481465000Z")
+	assert.equal(utcIso("2026-09-25 23:36:29"), "2026-09-25T23:36:29Z")
+	assert.equal(utcIso("2026-09-25T23:36:29Z"), "2026-09-25T23:36:29Z")
+	assert.equal(utcIso("2026-09-25 23:36:29 request failed"), "2026-09-25 23:36:29 request failed")
 
-	it("rewrites time fields only, never log text or attributes", () => {
-		const at = "2026-09-25 23:36:29"
-		const json = JSON.parse(
-			JSON.stringify(
-				{
-					timeRange: { startTime: at },
-					logs: [{ timestamp: at, body: at, attributes: { startTime: at } }],
-				},
-				utcTimestampReplacer(),
-			),
-		)
-		assert.deepEqual(json, {
-			timeRange: { startTime: "2026-09-25T23:36:29Z" },
-			logs: [{ timestamp: "2026-09-25T23:36:29Z", body: at, attributes: { startTime: at } }],
-		})
+	// rewrites time fields only, never log text or attributes
+	const at = "2026-09-25 23:36:29"
+	const json = JSON.parse(
+		JSON.stringify(
+			{
+				timeRange: { startTime: at },
+				logs: [{ timestamp: at, body: at, attributes: { startTime: at } }],
+			},
+			utcTimestampReplacer(),
+		),
+	)
+	assert.deepEqual(json, {
+		timeRange: { startTime: "2026-09-25T23:36:29Z" },
+		logs: [{ timestamp: "2026-09-25T23:36:29Z", body: at, attributes: { startTime: at } }],
 	})
 })
 
@@ -104,18 +98,16 @@ describe("local UI links", () => {
 
 	it("links a trace through the UI's hash route", () => {
 		assert.equal(traceLink(base, "abc123"), "http://127.0.0.1:4318/#/traces/abc123")
-	})
 
-	it("picks the narrowest UI range that reaches the window start", () => {
+		// picks the narrowest UI range that reaches the window start
 		assert.equal(uiRangeFor("2026-10-13 11:45:00", now), "1h")
 		assert.equal(uiRangeFor("2026-10-13 06:00:00", now), "6h")
 		assert.equal(uiRangeFor("2026-10-10 12:00:00", now), "7d")
 		assert.equal(uiRangeFor("2025-01-01 00:00:00", now), "30d")
 		// `--since 1h` run at a fractional second still links the 1h range.
 		assert.equal(uiRangeFor("2026-10-13 11:00:00", now + 750), "1h")
-	})
 
-	it("carries the CLI's log filters into the logs page", () => {
+		// carries the CLI's log filters into the logs page
 		const url = logsLink(
 			base,
 			{
@@ -143,17 +135,17 @@ describe("local UI links", () => {
 			),
 			"http://127.0.0.1:4318/#/logs?range=1h",
 		)
-	})
 
-	it("links only the logs that belong to a trace", () => {
+		// links only the logs that belong to a trace
 		const [withTrace, without] = withLogTraceLinks(base, [{ traceId: "t1" }, { traceId: "" }])
 		assert.equal(withTrace?.traceUrl, "http://127.0.0.1:4318/#/traces/t1")
 		assert.equal(without?.traceUrl, undefined)
 	})
 })
 
-describe("views", () => {
-	it("renders services with units and a header row", () => {
+it("views", () => {
+	{
+		// renders services with units and a header row
 		const rows = [
 			{
 				name: "api",
@@ -173,10 +165,11 @@ describe("views", () => {
 		assert.match(text, /SERVICE\s+THROUGHPUT/)
 		assert.match(text, /4\.49%/)
 		assert.match(text, /2\.18s/)
-	})
+	}
 
 	// Two fingerprints with the same label and message were indistinguishable.
-	it("names the service on each error row", () => {
+	{
+		// names the service on each error row
 		const row = {
 			fingerprintHash: "1",
 			label: "PaymentGatewayTimeoutError",
@@ -191,11 +184,12 @@ describe("views", () => {
 			"\n",
 		)
 		assert.match(text, /checkout-service \+1/)
-	})
+	}
 })
 
-describe("failure rendering", () => {
-	it("prints one error line and a hint, never a stack", () => {
+it("failure rendering", () => {
+	{
+		// prints one error line and a hint, never a stack
 		const text = formatFailure(
 			describeFailure(
 				new CliNotFoundError({
@@ -205,18 +199,18 @@ describe("failure rendering", () => {
 			),
 		)
 		assert.equal(text, "error: trace abc not found in the last 6h\nhint: try --since 7d\n")
-	})
-
-	it("unwraps a mode failure riding in the executor's error type", () => {
+	}
+	{
+		// unwraps a mode failure riding in the executor's error type
 		const mode = new ModeError({ message: "no Maple backend found", hint: "run maple start" })
 		const report = describeFailure(
 			new WarehouseConfigError({ message: mode.message, pipeName: "mode", cause: mode }),
 		)
 		assert.equal(report.expected, true)
 		assert.equal(report.hint, "run maple start")
-	})
-
-	it("maps the server's read-only refusal to a maple query message", () => {
+	}
+	{
+		// maps the server's read-only refusal to a maple query message
 		const refused = new LocalQueryFailed({
 			status: 400,
 			detail: "read-only query endpoint: CREATE is not allowed",
@@ -226,9 +220,9 @@ describe("failure rendering", () => {
 			new WarehouseQueryError({ message: "x", pipeName: "rawQuery", cause: { cause: refused } }),
 		)
 		assert.equal(report.message, "maple query is read-only: CREATE is not allowed")
-	})
-
-	it("keeps query failures to their first line with a --debug pointer", () => {
+	}
+	{
+		// keeps query failures to their first line with a --debug pointer
 		const report = describeFailure(
 			new WarehouseQueryError({
 				message: "Code: 62. Syntax error\n  at stack frame",
@@ -238,9 +232,9 @@ describe("failure rendering", () => {
 		assert.equal(report.message, "Code: 62. Syntax error")
 		assert.equal(report.expected, false)
 		assert.match(report.hint ?? "", /--debug/)
-	})
-
-	it("treats the user's own SQL failing to parse as an expected outcome", () => {
+	}
+	{
+		// treats the user's own SQL failing to parse as an expected outcome
 		const invalid = (pipeName: string) =>
 			describeFailure(
 				new WarehouseInvalidSqlError({ message: "Code: 62. Syntax error\n  at frame", pipeName }),
@@ -249,9 +243,9 @@ describe("failure rendering", () => {
 		assert.equal(invalid("rawQuery").message, "Code: 62. Syntax error")
 		// The CLI's own built-in queries failing to parse is a Maple bug.
 		assert.equal(invalid("list_metrics").expected, false)
-	})
-
-	it("hides Effect's cause rendering unless --debug", () => {
+	}
+	{
+		// hides Effect's cause rendering unless --debug
 		const cause = Cause.fail(new TimeRangeError({ message: 'invalid --since "1w"' }))
 		assert.equal(
 			renderUnexpected(cause, false),
@@ -262,16 +256,15 @@ describe("failure rendering", () => {
 				renderUnexpected(Cause.die(new Error("boom")), false),
 			),
 		)
-	})
+	}
 
-	it("folds the parser's suggestions into a hint", () => {
-		assert.equal(
-			formatParseError(
-				"Unrecognized flag: --env in command maple traces\n\n  Did you mean this?\n    --end",
-			),
-			"error: Unrecognized flag: --env in command maple traces\nhint: did you mean --end?",
-		)
-	})
+	// folds the parser's suggestions into a hint
+	assert.equal(
+		formatParseError(
+			"Unrecognized flag: --env in command maple traces\n\n  Did you mean this?\n    --end",
+		),
+		"error: Unrecognized flag: --env in command maple traces\nhint: did you mean --end?",
+	)
 })
 
 describe("formatDecimal", () => {

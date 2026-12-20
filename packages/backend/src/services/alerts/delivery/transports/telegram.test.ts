@@ -108,61 +108,65 @@ const render = (input: RenderInput<typeof config> = inputFor()) => {
 
 describe("telegramTransport.render", () => {
 	it("posts to sendMessage with the token in the path and the chat in the body", () => {
-		const { spec, body } = render()
-		assert.strictEqual(spec.url, `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`)
-		assert.strictEqual(body.chat_id, CHAT_ID)
-		assert.strictEqual(body.parse_mode, "HTML")
-		// The token must never reach the body or a header — only the path, which
-		// `sensitivePath` keeps off the span.
-		assert.isFalse(Str.includes(BOT_TOKEN)(spec.body))
-		assert.isFalse(Str.includes(BOT_TOKEN)(JSON.stringify(spec.headers)))
+		{
+			const { spec, body } = render()
+			assert.strictEqual(spec.url, `https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`)
+			assert.strictEqual(body.chat_id, CHAT_ID)
+			assert.strictEqual(body.parse_mode, "HTML")
+			// The token must never reach the body or a header — only the path, which
+			// `sensitivePath` keeps off the span.
+			assert.isFalse(Str.includes(BOT_TOKEN)(spec.body))
+			assert.isFalse(Str.includes(BOT_TOKEN)(JSON.stringify(spec.headers)))
+		}
+		{
+			// carries the Open in Maple link as the only inline keyboard button
+			const [row] = render().body.reply_markup.inline_keyboard
+			assert.deepStrictEqual(
+				Arr.map(row ?? [], (button) => button.url),
+				[LINK],
+			)
+		}
+
+		/**
+		 * The reason `parse_mode: "HTML"` needs escaping is not only injection:
+		 * `formatThresholdSummary` legitimately emits `> 5%`, which Telegram reads as
+		 * an unclosed tag and rejects the whole message with 400.
+		 */
+		{
+			// escapes the threshold comparator so HTML mode can parse the message
+			const { text } = render(inputFor({ context: makeContext({ eventType: "resolve" }) })).body
+			assert.include(text, "&gt;")
+			assert.isFalse(/<(?!\/?(?:b|i|code|pre|a|s|u)\b)/.test(text), text)
+		}
+		{
+			// escapes HTML metacharacters in the rule name
+			const input = inputFor({ context: makeContext({ ruleName: "<b>Pwn</b> & co" }) })
+			const { text } = render(input).body
+			assert.include(text, "&lt;b&gt;Pwn&lt;/b&gt; &amp; co")
+			assert.isFalse(Str.includes("<b>Pwn")(text))
+		}
+		{
+			// escapes a product name in the sign-off, so HTML mode can parse it
+			const { text } = render(inputFor({ productName: "Ops & Co" })).body
+			assert.include(text, "Ops &amp; Co Alerts")
+			assert.notInclude(text, "Ops & Co")
+		}
+		{
+			// previews the chart when there is one, and nothing otherwise
+			assert.deepStrictEqual(render().body.link_preview_options, { is_disabled: true })
+			const withChart = render(
+				inputFor({ context: makeContext({ chartUrl: "https://maple.dev/c/abc.png" }) }),
+			)
+			assert.deepStrictEqual(withChart.body.link_preview_options, {
+				url: "https://maple.dev/c/abc.png",
+				show_above_text: true,
+			})
+		}
 	})
 
-	it("carries the Open in Maple link as the only inline keyboard button", () => {
-		const [row] = render().body.reply_markup.inline_keyboard
-		assert.deepStrictEqual(
-			Arr.map(row ?? [], (button) => button.url),
-			[LINK],
-		)
-	})
-
-	/**
-	 * The reason `parse_mode: "HTML"` needs escaping is not only injection:
-	 * `formatThresholdSummary` legitimately emits `> 5%`, which Telegram reads as
-	 * an unclosed tag and rejects the whole message with 400.
-	 */
-	it("escapes the threshold comparator so HTML mode can parse the message", () => {
-		const { text } = render(inputFor({ context: makeContext({ eventType: "resolve" }) })).body
-		assert.include(text, "&gt;")
-		assert.isFalse(/<(?!\/?(?:b|i|code|pre|a|s|u)\b)/.test(text), text)
-	})
-
-	it("escapes HTML metacharacters in the rule name", () => {
-		const input = inputFor({ context: makeContext({ ruleName: "<b>Pwn</b> & co" }) })
-		const { text } = render(input).body
-		assert.include(text, "&lt;b&gt;Pwn&lt;/b&gt; &amp; co")
-		assert.isFalse(Str.includes("<b>Pwn")(text))
-	})
-
-	it("escapes a product name in the sign-off, so HTML mode can parse it", () => {
-		const { text } = render(inputFor({ productName: "Ops & Co" })).body
-		assert.include(text, "Ops &amp; Co Alerts")
-		assert.notInclude(text, "Ops & Co")
-	})
-
-	it("previews the chart when there is one, and nothing otherwise", () => {
-		assert.deepStrictEqual(render().body.link_preview_options, { is_disabled: true })
-		const withChart = render(
-			inputFor({ context: makeContext({ chartUrl: "https://maple.dev/c/abc.png" }) }),
-		)
-		assert.deepStrictEqual(withChart.body.link_preview_options, {
-			url: "https://maple.dev/c/abc.png",
-			show_above_text: true,
-		})
-	})
-
-	describe("templated bodies", () => {
-		it("converts Markdown emphasis and links to Telegram's tag subset", () => {
+	it("templated bodies", () => {
+		{
+			// converts Markdown emphasis and links to Telegram's tag subset
 			const { text } = render(
 				inputFor({
 					templated: { title: "Custom title", body: "Custom **body** [Open](https://maple.dev/x)" },
@@ -171,20 +175,20 @@ describe("telegramTransport.render", () => {
 			assert.include(text, "<b>Custom title</b>")
 			assert.include(text, "<b>body</b>")
 			assert.include(text, '<a href="https://maple.dev/x">Open</a>')
-		})
-
-		it("leaves a non-http link target as inert text", () => {
+		}
+		{
+			// leaves a non-http link target as inert text
 			const { text } = render(
 				inputFor({ templated: { title: "T", body: "[Tap](tg://user?id=1)" } }),
 			).body
 			assert.isFalse(Str.includes("<a href")(text))
 			assert.include(text, "[Tap](tg://user?id=1)")
-		})
-
-		it("caps the text at Telegram's 4096-character limit", () => {
+		}
+		{
+			// caps the text at Telegram's 4096-character limit
 			const { text } = render(inputFor({ templated: { title: "T", body: Str.repeat(9000)("x") } })).body
 			assert.isAtMost(text.length, 4096)
-		})
+		}
 	})
 })
 
@@ -202,22 +206,28 @@ describe("telegramTransport.interpret", () => {
 	 * runner's status classifier never sees them — retryability is decided here
 	 * or not at all.
 	 */
-	it.each([
-		[401, "AlertDeliveryAuthError", false],
-		[403, "AlertDeliveryTargetMissingError", false],
-		[400, "AlertDeliveryRejectedError", false],
-		[429, "AlertDeliveryError", true],
-	] as const)("classifies error_code %i as %s", (errorCode, name, retryable) => {
-		const result = interpret(
-			JSON.stringify({ ok: false, error_code: errorCode, description: "Forbidden: bot was kicked" }),
-		)
-		assert.isTrue(Result.isFailure(result))
-		if (Result.isFailure(result)) {
-			assert.strictEqual(result.failure._tag, `@maple/http/errors/${name}`)
-			assert.strictEqual(result.failure.error.retryable, retryable)
-			// A 200 body's code is not an HTTP status, so clients never show it as one.
-			assert.strictEqual(result.failure.providerStatus, undefined)
-			assert.strictEqual(result.failure.providerErrorCode, String(errorCode))
+	it("classifies Telegram errors and retryability by code", () => {
+		for (const [errorCode, name, retryable] of [
+			[401, "AlertDeliveryAuthError", false],
+			[403, "AlertDeliveryTargetMissingError", false],
+			[400, "AlertDeliveryRejectedError", false],
+			[429, "AlertDeliveryError", true],
+		] as const) {
+			const result = interpret(
+				JSON.stringify({
+					ok: false,
+					error_code: errorCode,
+					description: "Forbidden: bot was kicked",
+				}),
+			)
+			assert.isTrue(Result.isFailure(result))
+			if (Result.isFailure(result)) {
+				assert.strictEqual(result.failure._tag, `@maple/http/errors/${name}`)
+				assert.strictEqual(result.failure.error.retryable, retryable)
+				// A 200 body's code is not an HTTP status, so clients never show it as one.
+				assert.strictEqual(result.failure.providerStatus, undefined)
+				assert.strictEqual(result.failure.providerErrorCode, String(errorCode))
+			}
 		}
 	})
 
@@ -256,52 +266,47 @@ describe("verifyTelegramCredentials", () => {
 
 	it.effect("is valid when both getMe and getChat succeed", () =>
 		Effect.gen(function* () {
-			const { fetchFn, calls } = stub([ok, ok])
-			const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
-			assert.deepStrictEqual(result, { status: "valid" })
-			assert.strictEqual(calls.length, 2)
-			assert.include(calls[1], `chat_id=${encodeURIComponent(CHAT_ID)}`)
-		}),
-	)
+			{
+				const { fetchFn, calls } = stub([ok, ok])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, { status: "valid" })
+				assert.strictEqual(calls.length, 2)
+				assert.include(calls[1], `chat_id=${encodeURIComponent(CHAT_ID)}`)
+			}
+			{
+				// rejects a bad token without asking about the chat
+				const { fetchFn, calls } = stub([{ status: 401, body: { ok: false, error_code: 401 } }])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.strictEqual(result.status, "invalid")
+				assert.strictEqual(calls.length, 1)
+			}
 
-	it.effect("rejects a bad token without asking about the chat", () =>
-		Effect.gen(function* () {
-			const { fetchFn, calls } = stub([{ status: 401, body: { ok: false, error_code: 401 } }])
-			const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
-			assert.strictEqual(result.status, "invalid")
-			assert.strictEqual(calls.length, 1)
-		}),
-	)
-
-	/** The dominant misconfiguration: a real token aimed at a chat the bot was never added to. */
-	it.effect("rejects a chat the bot cannot reach, quoting Telegram's reason", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = stub([
-				ok,
-				{
-					status: 400,
-					body: { ok: false, error_code: 400, description: "Bad Request: chat not found" },
-				},
-			])
-			const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
-			assert.strictEqual(result.status, "invalid")
-			if (result.status === "invalid") assert.include(result.reason, "chat not found")
-		}),
-	)
-
-	it.effect("fails open on a 5xx so a Telegram outage cannot block a save", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = stub([{ status: 503, body: {} }])
-			const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
-			assert.deepStrictEqual(result, { status: "unknown" })
-		}),
-	)
-
-	it.effect("fails open when the request throws", () =>
-		Effect.gen(function* () {
-			const fetchFn: typeof fetch = () => Promise.reject(new Error("network down"))
-			const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
-			assert.deepStrictEqual(result, { status: "unknown" })
+			/** The dominant misconfiguration: a real token aimed at a chat the bot was never added to. */
+			{
+				// rejects a chat the bot cannot reach, quoting Telegram's reason
+				const { fetchFn } = stub([
+					ok,
+					{
+						status: 400,
+						body: { ok: false, error_code: 400, description: "Bad Request: chat not found" },
+					},
+				])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.strictEqual(result.status, "invalid")
+				if (result.status === "invalid") assert.include(result.reason, "chat not found")
+			}
+			{
+				// fails open on a 5xx so a Telegram outage cannot block a save
+				const { fetchFn } = stub([{ status: 503, body: {} }])
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, { status: "unknown" })
+			}
+			{
+				// fails open when the request throws
+				const fetchFn: typeof fetch = () => Promise.reject(new Error("network down"))
+				const result = yield* withFetch(verifyTelegramCredentials(BOT_TOKEN, CHAT_ID, 1000), fetchFn)
+				assert.deepStrictEqual(result, { status: "unknown" })
+			}
 		}),
 	)
 })
@@ -330,94 +335,95 @@ describe("fetchTelegramChats", () => {
 	 */
 	it.effect("finds a group from the bot-added update alone, with no message sent", () =>
 		Effect.gen(function* () {
-			const { fetchFn } = respondWith(200, {
-				ok: true,
-				result: [{ my_chat_member: { chat: chatOf(-1001234567890, "Acme On-call", "supergroup") } }],
-			})
-			const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.deepStrictEqual(result, {
-				status: "ok",
-				chats: [{ id: "-1001234567890", title: "Acme On-call", type: "supergroup" }],
-			})
-		}),
-	)
-
-	/**
-	 * `getUpdates` CONFIRMS (and discards) every update before `offset`, so
-	 * sending one would delete the bot owner's pending updates as a side effect
-	 * of them clicking a button in our UI.
-	 */
-	it.effect("does not confirm updates — no offset is ever sent", () =>
-		Effect.gen(function* () {
-			const { fetchFn, calls } = respondWith(200, { ok: true, result: [] })
-			yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.lengthOf(calls, 1)
-			assert.notInclude(calls[0], "offset")
-		}),
-	)
-
-	it.effect("dedupes chats and returns the most recent first", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = respondWith(200, {
-				ok: true,
-				result: [
-					{ message: { chat: chatOf(-100111, "Older", "supergroup") } },
-					{ message: { chat: chatOf(-100111, "Older", "supergroup") } },
-					{ channel_post: { chat: chatOf(-100222, "Newer", "channel") } },
-				],
-			})
-			const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.strictEqual(result.status, "ok")
-			if (result.status === "ok") {
-				assert.deepStrictEqual(
-					Arr.map(result.chats, (chat) => chat.id),
-					["-100222", "-100111"],
-				)
+			{
+				const { fetchFn } = respondWith(200, {
+					ok: true,
+					result: [
+						{ my_chat_member: { chat: chatOf(-1001234567890, "Acme On-call", "supergroup") } },
+					],
+				})
+				const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.deepStrictEqual(result, {
+					status: "ok",
+					chats: [{ id: "-1001234567890", title: "Acme On-call", type: "supergroup" }],
+				})
 			}
-		}),
-	)
 
-	it.effect("names a one-to-one chat by username when it has no title", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = respondWith(200, {
-				ok: true,
-				result: [{ message: { chat: { id: 42, type: "private", username: "ada" } } }],
-			})
-			const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.strictEqual(result.status, "ok")
-			if (result.status === "ok") {
-				assert.deepStrictEqual(result.chats, [{ id: "42", title: "ada", type: "private" }])
+			/**
+			 * `getUpdates` CONFIRMS (and discards) every update before `offset`, so
+			 * sending one would delete the bot owner's pending updates as a side effect
+			 * of them clicking a button in our UI.
+			 */
+			{
+				// does not confirm updates — no offset is ever sent
+				const { fetchFn, calls } = respondWith(200, { ok: true, result: [] })
+				yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.lengthOf(calls, 1)
+				assert.notInclude(calls[0], "offset")
 			}
-		}),
-	)
+			{
+				// dedupes chats and returns the most recent first
+				const { fetchFn } = respondWith(200, {
+					ok: true,
+					result: [
+						{ message: { chat: chatOf(-100111, "Older", "supergroup") } },
+						{ message: { chat: chatOf(-100111, "Older", "supergroup") } },
+						{ channel_post: { chat: chatOf(-100222, "Newer", "channel") } },
+					],
+				})
+				const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.strictEqual(result.status, "ok")
+				if (result.status === "ok") {
+					assert.deepStrictEqual(
+						Arr.map(result.chats, (chat) => chat.id),
+						["-100222", "-100111"],
+					)
+				}
+			}
+			{
+				// names a one-to-one chat by username when it has no title
+				const { fetchFn } = respondWith(200, {
+					ok: true,
+					result: [{ message: { chat: { id: 42, type: "private", username: "ada" } } }],
+				})
+				const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.strictEqual(result.status, "ok")
+				if (result.status === "ok") {
+					assert.deepStrictEqual(result.chats, [{ id: "42", title: "ada", type: "private" }])
+				}
+			}
 
-	/** A fixable state, and nothing like a bad token — it earns its own sentence. */
-	it.effect("explains a webhook conflict instead of reporting a generic failure", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = respondWith(409, {
-				ok: false,
-				error_code: 409,
-				description: "Conflict: can't use getUpdates method while webhook is active",
-			})
-			const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.strictEqual(result.status, "invalid")
-			if (result.status === "invalid") assert.include(result.reason, "webhook")
-		}),
-	)
-
-	it.effect("reports a rejected token as such", () =>
-		Effect.gen(function* () {
-			const { fetchFn } = respondWith(401, { ok: false, error_code: 401, description: "Unauthorized" })
-			const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.deepStrictEqual(result, { status: "invalid", reason: "Telegram rejected the bot token" })
-		}),
-	)
-
-	it.effect("never throws when the request fails", () =>
-		Effect.gen(function* () {
-			const fetchFn: typeof fetch = () => Promise.reject(new Error("network down"))
-			const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
-			assert.strictEqual(result.status, "invalid")
+			/** A fixable state, and nothing like a bad token — it earns its own sentence. */
+			{
+				// explains a webhook conflict instead of reporting a generic failure
+				const { fetchFn } = respondWith(409, {
+					ok: false,
+					error_code: 409,
+					description: "Conflict: can't use getUpdates method while webhook is active",
+				})
+				const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.strictEqual(result.status, "invalid")
+				if (result.status === "invalid") assert.include(result.reason, "webhook")
+			}
+			{
+				// reports a rejected token as such
+				const { fetchFn } = respondWith(401, {
+					ok: false,
+					error_code: 401,
+					description: "Unauthorized",
+				})
+				const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.deepStrictEqual(result, {
+					status: "invalid",
+					reason: "Telegram rejected the bot token",
+				})
+			}
+			{
+				// never throws when the request fails
+				const fetchFn: typeof fetch = () => Promise.reject(new Error("network down"))
+				const result = yield* withFetch(fetchTelegramChats(BOT_TOKEN, 1000), fetchFn)
+				assert.strictEqual(result.status, "invalid")
+			}
 		}),
 	)
 })

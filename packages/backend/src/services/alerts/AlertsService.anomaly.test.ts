@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
-import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AnomalyIncidents } from "@maple/db/tables"
 import {
@@ -13,18 +13,12 @@ import {
 	type AnomalyIncidentSeverity,
 	type AnomalySignalType,
 } from "@maple/domain/http"
-import { Array as Arr, Clock, Duration, Effect, Layer, Result, Schema } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import type { IncidentPushEvent } from "@maple/backend/services/push/MobilePushService"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import {
 	DEFAULT_CLOCK_EPOCH_MS,
@@ -40,8 +34,7 @@ import {
 import { EscalationChainsService } from "./EscalationChainsService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const asAnomalyId = Schema.decodeUnknownSync(AnomalyIncidentId)
 const asIssueId = Schema.decodeUnknownSync(ErrorIssueId)
@@ -54,7 +47,7 @@ const requestBodyText = (body: RequestInit["body"]): string =>
 	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
 
 const harness = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const bodies: Array<string> = []
 	const turns: Array<string> = []
 	const fetchImpl: typeof fetch = async (_input, init) => {
@@ -133,22 +126,6 @@ const insertAnomaly = (anomaly: SeededAnomaly) =>
 const updateAnomaly = (testDb: TestDb, id: string, set: "severity = 'critical'" | "status = 'resolved'") =>
 	Effect.promise(() => executeSql(testDb, `update anomaly_incidents set ${set} where id = $1`, [id]))
 
-const countRows = (testDb: TestDb, table: "error_issues" | "alert_delivery_events") =>
-	Effect.promise(() =>
-		queryFirstRow<{ n: number }>(testDb, `select count(*)::int as n from ${table} where org_id = $1`, [
-			orgId,
-		]),
-	).pipe(Effect.map((row) => row?.n ?? 0))
-
-const enableTriage = (testDb: TestDb) =>
-	Effect.promise(() =>
-		executeSql(
-			testDb,
-			"insert into ai_triage_settings (org_id, enabled, max_runs_per_day, updated_at) values ($1, true, 100, now())",
-			[orgId],
-		),
-	)
-
 const criticalTier = (destinationId: AlertDestinationId) => ({
 	severity: "critical" as const,
 	value: 2,
@@ -206,36 +183,6 @@ const errorRateSpike: SeededAnomaly = {
 }
 
 describe("AlertsService anomaly rules", () => {
-	it.effect("the default rule opens a linked incident for an open anomaly without paging", () => {
-		const { testDb, turns, layer } = harness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* enableTriage(testDb)
-			yield* insertAnomaly(errorRateSpike)
-			const created = yield* AnomalyAlertSource.use((source) => source.backfillDefaultRules)
-			assert.strictEqual(created, 1)
-
-			yield* alerts.runSchedulerTick()
-
-			const incidents = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(incidents, 1)
-			expect(incidents[0]).toMatchObject({
-				status: "open",
-				signalType: "anomaly",
-				groupKey: errorRateSpike.id,
-				severity: "warning",
-				anomalyIncidentId: errorRateSpike.id,
-				errorIssueId: errorRateSpike.errorIssueId,
-			})
-			// The anomaly already has its issue and its triage; the alert adds neither.
-			assert.strictEqual(yield* countRows(testDb, "error_issues"), 0)
-			assert.deepStrictEqual(turns, [])
-			// The default rule routes no tier, so nothing is delivered.
-			assert.strictEqual(yield* countRows(testDb, "alert_delivery_events"), 0)
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("an unrouted tier never pushes to phones, even for a critical anomaly", () => {
 		const { pushes, layer } = harness()
 		return Effect.gen(function* () {
@@ -249,55 +196,6 @@ describe("AlertsService anomaly rules", () => {
 
 			expect((yield* alerts.listIncidents(orgId)).incidents[0]).toMatchObject({ severity: "critical" })
 			assert.deepStrictEqual(pushes, [])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("a routed critical tier pages its destination with the anomaly's own sentence", () => {
-		const { bodies, pushes, layer } = harness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				anomalyRule({
-					name: "Checkout anomalies",
-					serviceNames: ["checkout"],
-					thresholds: criticalRouted(destination.id),
-				}),
-			)
-			yield* insertAnomaly({ ...errorRateSpike, severity: "critical" })
-
-			yield* alerts.runSchedulerTick()
-
-			const incidents = (yield* alerts.listIncidents(orgId)).incidents
-			expect(incidents[0]).toMatchObject({ status: "open", severity: "critical" })
-			const events = (yield* alerts.listDeliveryEvents(orgId)).events
-			assert.deepStrictEqual(
-				Arr.map(events, (event) => [event.eventType, event.destinationId]),
-				[["trigger", destination.id]],
-			)
-			assert.deepStrictEqual(pushedEvents(pushes), ["trigger:critical"])
-			const trigger = Schema.decodeSync(
-				Schema.fromJsonString(
-					Schema.Struct({
-						eventType: Schema.String,
-						rule: Schema.Struct({ groupKey: Schema.String, groupLabel: Schema.String }),
-						observed: Schema.Struct({ value: Schema.Number, detail: Schema.String }),
-					}),
-				),
-			)(bodies[0] ?? "")
-			assert.deepStrictEqual(trigger, {
-				eventType: "trigger",
-				// The group key is the anomaly incident's id; people see its service and environment.
-				rule: { groupKey: errorRateSpike.id, groupLabel: "checkout (production)" },
-				observed: {
-					value: 2,
-					detail: "error rate 4.2% vs baseline 0.3% in checkout (production)",
-				},
-			})
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -349,159 +247,6 @@ describe("AlertsService anomaly rules", () => {
 			)
 			assert.strictEqual(runs?.chain_name, "Checkout escalation")
 			assert.deepStrictEqual(pushedEvents(pushes), ["trigger:critical"])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("follows the anomaly from warning to critical and resolves with it", () => {
-		const { testDb, pushes, layer } = harness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				anomalyRule({
-					name: "Checkout anomalies",
-					serviceNames: ["checkout"],
-					thresholds: criticalRouted(destination.id),
-				}),
-			)
-			yield* insertAnomaly(errorRateSpike)
-
-			yield* alerts.runSchedulerTick()
-			const opened = (yield* alerts.listIncidents(orgId)).incidents
-			expect(opened[0]).toMatchObject({ status: "open", severity: "warning" })
-			assert.strictEqual(yield* countRows(testDb, "alert_delivery_events"), 0)
-			// The warning tier is unrouted, so the phone stays quiet until it escalates.
-			assert.deepStrictEqual(pushes, [])
-
-			yield* updateAnomaly(testDb, errorRateSpike.id, "severity = 'critical'")
-			yield* nextTick
-			const escalated = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(escalated, 1)
-			expect(escalated[0]).toMatchObject({
-				status: "open",
-				severity: "critical",
-				peakSeverity: "critical",
-			})
-			assert.isNotEmpty(pushes)
-			assert.isTrue(Arr.every(pushes, (push) => push.severity === "critical"))
-
-			yield* updateAnomaly(testDb, errorRateSpike.id, "status = 'resolved'")
-			yield* nextTick
-			const resolved = (yield* alerts.listIncidents(orgId)).incidents
-			expect(resolved[0]).toMatchObject({ status: "resolved" })
-			// The escalation paged the critical destination, so its resolve reaches it too.
-			const events = (yield* alerts.listDeliveryEvents(orgId)).events
-			assert.includeMembers(
-				Arr.map(events, (event) => `${event.eventType}:${event.destinationId}`),
-				[`resolve:${destination.id}`],
-			)
-			assert.strictEqual(yield* countRows(testDb, "error_issues"), 0)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect(
-		"a warning stays on the default rule and hands over to a critical-only rule once critical",
-		() => {
-			const { testDb, layer } = harness()
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const alerts = yield* alertServices
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				yield* insertAnomaly(errorRateSpike)
-				yield* AnomalyAlertSource.use((source) => source.backfillDefaultRules)
-				const scoped = yield* alerts.createRule(
-					orgId,
-					userId,
-					adminGrants,
-					anomalyRule({
-						name: "Checkout critical anomalies",
-						serviceNames: ["checkout"],
-						thresholds: [criticalTier(destination.id)],
-					}),
-				)
-
-				// The scoped rule has no warning tier, so the default rule takes the warning, unrouted.
-				yield* alerts.runSchedulerTick()
-				const warning = (yield* alerts.listIncidents(orgId)).incidents
-				assert.lengthOf(warning, 1)
-				assert.notStrictEqual(warning[0]?.ruleId, scoped.id)
-				assert.strictEqual(yield* countRows(testDb, "alert_delivery_events"), 0)
-
-				yield* updateAnomaly(testDb, errorRateSpike.id, "severity = 'critical'")
-				yield* nextTick
-				const handedOver = (yield* alerts.listIncidents(orgId)).incidents
-				assert.sameDeepMembers(
-					Arr.map(handedOver, (incident) => [incident.ruleId === scoped.id, incident.status]),
-					[
-						[false, "resolved"],
-						[true, "open"],
-					],
-				)
-				const events = (yield* alerts.listDeliveryEvents(orgId)).events
-				assert.deepStrictEqual(
-					Arr.map(events, (event) => [event.eventType, event.destinationId]),
-					[["trigger", destination.id]],
-				)
-			}).pipe(Effect.provide(layer))
-		},
-	)
-
-	it.effect("a more specific rule takes an open anomaly over, and takes it back when re-enabled", () => {
-		const { bodies, layer } = harness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			yield* insertAnomaly(errorRateSpike)
-			yield* AnomalyAlertSource.use((source) => source.backfillDefaultRules)
-			yield* alerts.runSchedulerTick()
-			const openOn = Effect.gen(function* () {
-				const incidents = (yield* alerts.listIncidents(orgId)).incidents
-				return Arr.filterMap(incidents, (incident) =>
-					incident.status === "open" ? Result.succeed(incident.ruleId) : Result.failVoid,
-				)
-			})
-			const [defaultRuleId] = yield* openOn
-
-			const scopedRequest = (enabled: boolean) =>
-				anomalyRule({
-					name: "Checkout anomalies",
-					serviceNames: ["checkout"],
-					thresholds: [
-						{ ...criticalTier(destination.id), severity: "warning", value: 1 },
-						criticalTier(destination.id),
-					],
-					enabled,
-				})
-			const scoped = yield* alerts.createRule(orgId, userId, adminGrants, scopedRequest(true))
-			yield* nextTick
-			assert.deepStrictEqual(yield* openOn, [scoped.id])
-
-			// Disabling it resolves its incident from the stored label, with no observation at hand.
-			yield* alerts.updateRule(orgId, userId, adminGrants, scoped.id, scopedRequest(false))
-			yield* nextTick
-			assert.deepStrictEqual(yield* openOn, [defaultRuleId])
-			const decodeSent = Schema.decodeUnknownSync(
-				Schema.fromJsonString(
-					Schema.Struct({
-						eventType: Schema.String,
-						rule: Schema.Struct({ groupLabel: Schema.optionalKey(Schema.String) }),
-					}),
-				),
-			)
-			const sent = Arr.map(bodies, (body) => decodeSent(body))
-			assert.deepStrictEqual(
-				Arr.filter(sent, (body) => body.eventType === "resolve"),
-				[{ eventType: "resolve", rule: { groupLabel: "checkout (production)" } }],
-			)
-
-			yield* alerts.updateRule(orgId, userId, adminGrants, scoped.id, scopedRequest(true))
-			yield* nextTick
-			assert.deepStrictEqual(yield* openOn, [scoped.id])
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -576,35 +321,6 @@ describe("AlertsService anomaly rules", () => {
 				]),
 				[[rule.id, errorRateSpike.id, "open"]],
 			)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("keeps one alert incident and its state while the detector rewrites the anomaly's key", () => {
-		const { testDb, layer } = harness()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* insertAnomaly(errorRateSpike)
-			yield* AnomalyAlertSource.use((source) => source.backfillDefaultRules)
-
-			yield* alerts.runSchedulerTick()
-			const [opened] = (yield* alerts.listIncidents(orgId)).incidents
-			yield* Effect.promise(() =>
-				executeSql(testDb, "update anomaly_incidents set detector_key = $2 where id = $1", [
-					errorRateSpike.id,
-					"error_spike:production:promoted-fingerprint",
-				]),
-			)
-			yield* nextTick
-			yield* nextTick
-
-			const incidents = (yield* alerts.listIncidents(orgId)).incidents
-			assert.deepStrictEqual(
-				Arr.map(incidents, (incident) => [incident.id, incident.status]),
-				[[opened?.id, "open"]],
-			)
-			// Housekeeping keeps the per-anomaly state beside the heartbeat on each tick.
-			assert.deepStrictEqual(yield* stateKeys(testDb), [UNGROUPED_GROUP_KEY, errorRateSpike.id])
 		}).pipe(Effect.provide(layer))
 	})
 

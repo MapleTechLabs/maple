@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The open page for a route, keyed by it so another route (or detail) mounts a new instance. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

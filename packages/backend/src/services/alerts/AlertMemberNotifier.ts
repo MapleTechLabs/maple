@@ -2,8 +2,7 @@
  * Drains `alert_member_notifications`, the pages escalation steps queued for people: email, or a
  * direct message through the linked chat workspace. The standard lane runs it after the destination drain.
  */
-import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
-import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { emailBrandOf, type OrgLinks, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -41,7 +40,7 @@ import {
 	String as Str,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import {
@@ -50,7 +49,6 @@ import {
 	renderLiveActivityState,
 	type LiveActivitySubject,
 } from "@maple/backend/services/push/MobilePushService"
-import { Env } from "@maple/backend/platform/Env"
 import { OrgMembersService, type OrgMember } from "@maple/backend/services/org/OrgMembersService"
 import { buildAlertEmailContent } from "./alert-email"
 import {
@@ -234,6 +232,12 @@ export interface AlertMemberNotifierApi {
 		{ readonly processedCount: number; readonly failureCount: number },
 		AlertPersistenceError
 	>
+	/** Single-org drain for the Effect Cluster `AlertMemberDeliveryEntity`. */
+	readonly drainForOrg: (
+		orgId: OrgId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, AlertPersistenceError>
+	/** Orgs with claimable member notifications right now. */
+	readonly listDueOrgs: Effect.Effect<ReadonlyArray<OrgId>, AlertPersistenceError>
 }
 
 export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, AlertMemberNotifierApi>()(
@@ -241,7 +245,6 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const env = yield* Env
 			const runtime = yield* AlertRuntime
 			const orgMembers = yield* OrgMembersService
 			const email = yield* EmailService
@@ -344,6 +347,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				row: AlertMemberNotificationRow,
 				input: ChatAlertCardInput,
 				members: Exit.Exit<ReadonlyArray<OrgMember>, { readonly _tag: string }>,
+				links: OrgLinks,
 				lastResort: boolean,
 			) =>
 				Effect.gen(function* () {
@@ -368,7 +372,6 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					}
 					// A deployment that cannot send email never will: fail now instead of retrying.
 					if (!email.isConfigured) return failure(FailureMessages.emailNotConfigured, false)
-					const links = yield* orgProduct.links(row.orgId)
 					const content = yield* buildAlertEmailContent(
 						input.context,
 						input.linkUrl,
@@ -587,12 +590,12 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				}
 				const payload = decodePayload(row.payloadJson)
 				// Queued with Maple's links; a product's org opens them in its own app.
-				const { baseUrl: orgBaseUrl } = yield* orgProduct.links(row.orgId)
+				const links = yield* orgProduct.deliveryLinks(row.orgId)
 				const input = Option.map(payload, (value) => {
-					const card = cardInput(row, value, orgBaseUrl, claimedAt)
+					const card = cardInput(row, value, links.baseUrl, claimedAt)
 					return {
 						...card,
-						linkUrl: rebaseAppUrl(card.linkUrl, env.MAPLE_APP_BASE_URL, orgBaseUrl),
+						linkUrl: links.rebase(card.linkUrl),
 					}
 				})
 				const attempt: Attempt =
@@ -603,6 +606,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 									row,
 									input.value,
 									members(row.orgId),
+									links,
 									payload.value.recipient.lastResort === true,
 								)
 							: row.channel === PUSH_CHANNEL
@@ -655,7 +659,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				return "failed" as const
 			})
 
-			const drainBatch = (deadline: number) =>
+			const drainBatch = (deadline: number, orgId?: OrgId) =>
 				Effect.gen(function* () {
 					const nowMs = yield* runtime.now
 					// Across orgs: the scheduler is the system actor.
@@ -663,7 +667,10 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 						db.run(
 							PG.from(AlertMemberNotifications)
 								.select()
-								.where(($) => [claimable($, nowMs)])
+								.where(($) => [
+									claimable($, nowMs),
+									...(orgId === undefined ? [] : [$.orgId.eq(orgId)]),
+								])
 								.orderBy(["scheduledAt", "asc"])
 								.limit(DRAIN_LIMIT),
 						),
@@ -690,7 +697,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							Effect.flatMap(runtime.now, (time) =>
 								time >= deadline ? Effect.succeed("lost" as const) : deliverOne(row, members),
 							).pipe(
-								Effect.catchCause((cause) =>
+								Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 									Effect.logError("Escalation page crashed").pipe(
 										Effect.annotateLogs({
 											notificationId: row.id,
@@ -734,7 +741,70 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				return result
 			}).pipe(Effect.withSpan("AlertMemberNotifier.drain"))
 
-			return { drain } satisfies AlertMemberNotifierApi
+			const drainForOrg: AlertMemberNotifierApi["drainForOrg"] = Effect.fn(
+				"AlertMemberNotifier.drainForOrg",
+			)(function* (orgId: OrgId) {
+				const currentTimeMs = yield* runtime.now
+				const deadline = Num.sum(currentTimeMs, DRAIN_BUDGET_MS)
+				yield* drainBatch(deadline, orgId).pipe(
+					Effect.zipWith(
+						runtime.now,
+						(batch, time) => batch.claimedCount === DRAIN_LIMIT && time < deadline,
+					),
+					Effect.repeat({ while: (more) => more }),
+				)
+				const [nextQueuedRows, nextSendingRows] = yield* Effect.all([
+					dbExecute((db) =>
+						db.run(
+							PG.from(AlertMemberNotifications)
+								.select("scheduledAt")
+								.where(($) => [$.orgId.eq(orgId), $.status.eq("queued")])
+								.orderBy(["scheduledAt", "asc"])
+								.limit(1),
+						),
+					),
+					dbExecute((db) =>
+						db.run(
+							PG.from(AlertMemberNotifications)
+								.select("claimExpiresAt")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.status.eq("sending"),
+									$.claimExpiresAt.isNotNull(),
+								])
+								.orderBy(["claimExpiresAt", "asc"])
+								.limit(1),
+						),
+					),
+				])
+				const nextQueuedAt = nextQueuedRows[0]?.scheduledAt ?? null
+				const nextLeaseAt = nextSendingRows[0]?.claimExpiresAt ?? null
+				const nextAtMs =
+					nextQueuedAt !== null && nextLeaseAt !== null
+						? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
+						: (nextQueuedAt ?? nextLeaseAt)
+				return { nextAtMs }
+			})
+
+			const listDueOrgs: AlertMemberNotifierApi["listDueOrgs"] = Effect.gen(function* () {
+				const nowMs = yield* runtime.now
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AlertMemberNotifications)
+							.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.scheduledAt) }))
+							.where(($) => [claimable($, nowMs)])
+							.groupBy("orgId")
+							.orderBy(($) => [
+								[PG.min($.scheduledAt), "asc"],
+								[$.orgId, "asc"],
+							])
+							.limit(DRAIN_LIMIT),
+					),
+				)
+				return Arr.map(rows, (row) => row.orgId)
+			})
+
+			return { drain, drainForOrg, listDueOrgs } satisfies AlertMemberNotifierApi
 		}),
 	},
 ) {

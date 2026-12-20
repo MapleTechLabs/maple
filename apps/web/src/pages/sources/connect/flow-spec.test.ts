@@ -1,10 +1,8 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Where each OAuth provider's flow stands for its status (Cloudflare, Supabase, GitHub, Railway): what
 // unlocks Continue on each step and how Go live reads. Ported from `page/sources/new/*-flow.scene.test.ts`.
 import * as Policy from "@maple/domain/policy"
 import * as AsyncData from "@maple/views/data/async-data"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { canContinue } from "./flow"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
 import type { ProviderCardProps } from "../../integrations/detail/provider-card"
@@ -63,51 +61,51 @@ const supabase = (status: typeof SUPABASE_CONNECTED | null) =>
 const github = (status: (typeof GITHUB_STATUSES)[keyof typeof GITHUB_STATUSES] | null) =>
 	githubFlowSpec({ props: props("github"), model: initGithubCard(), status })
 
-describe("OAuth providers' flow", () => {
-	it("Cloudflare: before consent Continue stays locked; once authorized Connect names the account", () => {
-		expect(canContinue(cloudflare(null), "connect")).toBe(false)
-		expect(canContinue(cloudflare(CF_ABSENT), "connect")).toBe(false)
+it("OAuth providers' flow", () => {
+	{
+		// Cloudflare: before consent Continue stays locked; once authorized Connect names the account
+		expect.soft(canContinue(cloudflare(null), "connect")).toBe(false)
+		expect.soft(canContinue(cloudflare(CF_ABSENT), "connect")).toBe(false)
 		const live = cloudflare(CF_LIVE)
-		expect(live.connected).not.toBeNull()
-		expect(canContinue(live, "connect")).toBe(true)
-		expect(live.stages).toEqual(["connect", "choose", "live"])
-	})
+		expect.soft(live.connected).not.toBeNull()
+		expect.soft(canContinue(live, "connect")).toBe(true)
+		expect.soft(live.stages).toEqual(["connect", "choose", "live"])
+	}
 
-	it("Cloudflare: a grant without analytics access, or a revoked one, needs attention on Go live", () => {
-		expect(cloudflare(CF_NEEDS_ACCESS).live).toBe("attention")
-		expect(cloudflare(CF_REVOKED).live).toBe("attention")
-		expect(cloudflare(CF_LIVE).live).not.toBe("attention")
-	})
+	// Cloudflare: a grant without analytics access, or a revoked one, needs attention on Go live
+	expect.soft(cloudflare(CF_NEEDS_ACCESS).live).toBe("attention")
+	expect.soft(cloudflare(CF_REVOKED).live).toBe("attention")
+	expect.soft(cloudflare(CF_LIVE).live).not.toBe("attention")
 
-	it("Supabase: before the grant, and without the OAuth app, Continue waits", () => {
-		expect(canContinue(supabase(null), "connect")).toBe(false)
-		expect(canContinue(supabase(SUPABASE_NOT_CONFIGURED), "connect")).toBe(false)
-	})
+	// Supabase: before the grant, and without the OAuth app, Continue waits
+	expect.soft(canContinue(supabase(null), "connect")).toBe(false)
+	expect.soft(canContinue(supabase(SUPABASE_NOT_CONFIGURED), "connect")).toBe(false)
 
-	it("Supabase: the grant names its organization; revoked access keeps Continue closed", () => {
+	{
+		// Supabase: the grant names its organization; revoked access keeps Continue closed
 		const connected = supabase(SUPABASE_CONNECTED)
-		expect(connected.connected).not.toBeNull()
-		expect(canContinue(connected, "connect")).toBe(true)
-		expect(canContinue(supabase(SUPABASE_REVOKED), "connect")).toBe(false)
-	})
-
-	it("GitHub: before install Continue stays locked; once installed Connect names the installation", () => {
-		expect(canContinue(github(null), "connect")).toBe(false)
-		expect(canContinue(github(GITHUB_STATUSES.absent), "connect")).toBe(false)
+		expect.soft(connected.connected).not.toBeNull()
+		expect.soft(canContinue(connected, "connect")).toBe(true)
+		expect.soft(canContinue(supabase(SUPABASE_REVOKED), "connect")).toBe(false)
+	}
+	{
+		// GitHub: before install Continue stays locked; once installed Connect names the installation
+		expect.soft(canContinue(github(null), "connect")).toBe(false)
+		expect.soft(canContinue(github(GITHUB_STATUSES.absent), "connect")).toBe(false)
 		const installed = github(GITHUB_STATUSES.connected)
-		expect(installed.connected).not.toBeNull()
-		expect(canContinue(installed, "connect")).toBe(true)
-	})
+		expect.soft(installed.connected).not.toBeNull()
+		expect.soft(canContinue(installed, "connect")).toBe(true)
+	}
 
-	it("GitHub: a failed repository sync needs attention; lost access is not connected", () => {
-		expect(github(GITHUB_STATUSES.connectedFailed).live).toBe("attention")
-		expect(github(GITHUB_STATUSES.deactivated).connected).toBeNull()
-	})
+	// GitHub: a failed repository sync needs attention; lost access is not connected
+	expect.soft(github(GITHUB_STATUSES.connectedFailed).live).toBe("attention")
+	expect.soft(github(GITHUB_STATUSES.deactivated).connected).toBeNull()
 
-	it("Railway: a working token connects; without one the step waits for a token", () => {
-		expect(railwayFlowSpec(null, initRailwayCard()).connected).toBeNull()
+	{
+		// Railway: a working token connects; without one the step waits for a token
+		expect.soft(railwayFlowSpec(null, initRailwayCard()).connected).toBeNull()
 		const connected = railwayFlowSpec(RAILWAY_CONNECTED, initRailwayCard())
-		expect(connected.connected).not.toBeNull()
-		expect(connected.stages).toEqual(["connect", "live"])
-	})
+		expect.soft(connected.connected).not.toBeNull()
+		expect.soft(connected.stages).toEqual(["connect", "live"])
+	}
 })

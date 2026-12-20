@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Sources table (Effect UI), as `page/infra/overview/view-sources`: one row per reporting source. */
 import { LaneLink } from "@maple/views/kit/LaneLink"
 import type { Html } from "effect/ui/html"

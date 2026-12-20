@@ -1,6 +1,7 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
 import {
 	AlertDestinationId,
+	ErrorNotificationEnvironmentRoute,
 	ErrorNotificationPolicyDocument,
 	type ErrorNotificationPolicyUpsertRequest,
 	ErrorForbiddenError,
@@ -33,14 +34,32 @@ import {
 	IssueEscalations,
 	type IssueEscalationRow,
 } from "@maple/db/tables"
-import { DateTime, Array as Arr, Clock, Context, Effect, HashSet, Layer, Option, Schema } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	HashSet,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import * as Policy from "@maple/domain/policy"
 import { evaluateEscalationPolicy as evaluateRoutingPolicy } from "@maple/backend/services/alerts/escalation-policy"
 import { makeErrorDatabaseExecute } from "./error-persistence"
+import { normalizeEnvironmentRoutes } from "./error-notification-routing"
 
 const decodeAlertDestinationId = Schema.decodeUnknownOption(AlertDestinationId)
 const decodeStoredJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+const decodeStoredEnvironmentRoute = Schema.decodeUnknownOption(
+	Schema.Struct({
+		environments: Schema.Array(Schema.String),
+		destinationIds: Schema.Array(Schema.Unknown),
+	}),
+)
 const decodeEscalationRules = Schema.decodeUnknownOption(Schema.Array(IssueEscalationPolicyRule))
 const decodeEscalationDeliveries = Schema.decodeUnknownOption(Schema.Array(EscalationDestinationOutcome))
 const decodeEscalationSkipReason = Schema.decodeUnknownOption(EscalationSkipReason)
@@ -96,6 +115,9 @@ export interface ErrorPolicyPublicApi {
 export interface ErrorPolicyServiceApi extends ErrorPolicyPublicApi {
 	readonly defaultNotificationPolicy: (orgId: OrgId, timestamp: number) => ErrorNotificationPolicyRow
 	readonly parseNotificationDestinationIds: (raw: unknown) => ReadonlyArray<AlertDestinationId>
+	readonly parseNotificationEnvironmentRoutes: (
+		raw: unknown,
+	) => ReadonlyArray<ErrorNotificationEnvironmentRoute>
 	readonly loadNotificationPolicyRow: (
 		orgId: OrgId,
 	) => Effect.Effect<ErrorNotificationPolicyRow | null, ErrorPersistenceError>
@@ -110,7 +132,12 @@ const mergeNotificationPolicy = (
 ): ErrorNotificationPolicyRow => ({
 	orgId: base.orgId,
 	enabled: request.enabled ?? base.enabled,
-	destinationIdsJson: request.destinationIds ?? base.destinationIdsJson,
+	destinationIdsJson:
+		request.destinationIds !== undefined ? Arr.dedupe(request.destinationIds) : base.destinationIdsJson,
+	environmentRoutesJson:
+		request.environmentRoutes !== undefined
+			? normalizeEnvironmentRoutes(request.environmentRoutes)
+			: base.environmentRoutesJson,
 	notifyOnFirstSeen: request.notifyOnFirstSeen ?? base.notifyOnFirstSeen,
 	notifyOnRegression: request.notifyOnRegression ?? base.notifyOnRegression,
 	notifyOnResolve: request.notifyOnResolve ?? base.notifyOnResolve,
@@ -148,10 +175,40 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 			onSome: (parsed) => Arr.getSomes(Arr.map(parsed, (value) => decodeAlertDestinationId(value))),
 		})
 
+	const parseNotificationEnvironmentRoutes: ErrorPolicyServiceApi["parseNotificationEnvironmentRoutes"] = (
+		raw,
+	) =>
+		Option.match(decodeStoredJsonArray(raw), {
+			onNone: () => [],
+			onSome: (parsed) =>
+				Arr.flatMap(parsed, (entry) =>
+					Option.match(decodeStoredEnvironmentRoute(entry), {
+						onNone: () => [],
+						onSome: (route) => {
+							const environments = Arr.filter(
+								Arr.map(route.environments, (env) => Str.trim(env)),
+								(env) => env.length > 0,
+							)
+							if (environments.length === 0) return []
+							const destinationIds = Arr.getSomes(
+								Arr.map(route.destinationIds, (value) => decodeAlertDestinationId(value)),
+							)
+							return [
+								new ErrorNotificationEnvironmentRoute({
+									environments,
+									destinationIds: Arr.dedupe(destinationIds),
+								}),
+							]
+						},
+					}),
+				),
+		})
+
 	const notificationRowToDocument = (row: ErrorNotificationPolicyRow) =>
 		new ErrorNotificationPolicyDocument({
 			enabled: row.enabled,
 			destinationIds: parseNotificationDestinationIds(row.destinationIdsJson),
+			environmentRoutes: parseNotificationEnvironmentRoutes(row.environmentRoutesJson),
 			notifyOnFirstSeen: row.notifyOnFirstSeen,
 			notifyOnRegression: row.notifyOnRegression,
 			notifyOnResolve: row.notifyOnResolve,
@@ -200,7 +257,10 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 				}),
 		)
 		const timestamp = yield* Clock.currentTimeMillis
-		const requested = Arr.dedupe(request.destinationIds ?? [])
+		const requested = Arr.dedupe([
+			...(request.destinationIds ?? []),
+			...Arr.flatMap(request.environmentRoutes ?? [], (route) => route.destinationIds),
+		])
 
 		// One transaction under the per-org lock destination deletes also take: a concurrent
 		// write cannot drop this one's fields, and a validated destination cannot vanish mid-write.
@@ -283,7 +343,6 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 		"ErrorPolicyService.upsertEscalationPolicy",
 	)(function* (orgId, userId, request) {
 		yield* Effect.annotateCurrentSpan({ orgId })
-		const existing = yield* loadEscalationPolicyRow(orgId)
 		const timestamp = yield* Clock.currentTimeMillis
 
 		if (request.rules !== undefined) {
@@ -297,53 +356,77 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 					details: [duplicate.value.severity],
 				})
 			}
-
-			// Reject destination IDs that don't belong to this org at write time.
-			// Dispatch re-filters by org anyway (no cross-org leak), but a typo'd
-			// or foreign ID would otherwise only surface much later as a silently
-			// "skipped" escalation with reason no_enabled_destinations.
-			const referencedIds = Arr.dedupe(Arr.flatMap(request.rules, (rule) => rule.destinationIds))
-			const [firstReferenced, ...restReferenced] = referencedIds
-			if (firstReferenced !== undefined) {
-				const ownedRows = yield* dbExecute((db) =>
-					db.run(
-						PG.from(AlertDestinations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(firstReferenced, ...restReferenced)]),
-					),
-				)
-				const owned = HashSet.fromIterable(Arr.map(ownedRows, (row) => row.id))
-				const unknown = Arr.filter(referencedIds, (id) => !HashSet.has(owned, id))
-				if (unknown.length > 0) {
-					return yield* new ErrorValidationError({
-						message: "Escalation policy references unknown destinations",
-						details: unknown,
-					})
-				}
-			}
 		}
 
-		const merged: IssueEscalationPolicyRow = {
-			orgId,
-			enabled: request.enabled !== undefined ? request.enabled : (existing?.enabled ?? false),
-			rulesJson: request.rules !== undefined ? request.rules : (existing?.rulesJson ?? []),
-			updatedAt: timestamp,
-			updatedBy: userId,
-		}
+		// One transaction under the per-org lock destination deletes also take: a concurrent
+		// write cannot drop this one's fields, and a validated destination cannot vanish mid-write.
+		const merged = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					yield* db.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}))`)
 
-		yield* dbExecute((db) =>
-			db.run(
-				PG.insertInto(IssueEscalationPolicies)
-					.values(merged)
-					.onConflictDoUpdate({
-						target: ["orgId"],
-						set: {
-							enabled: merged.enabled,
-							rulesJson: merged.rulesJson,
-							updatedAt: merged.updatedAt,
-							updatedBy: merged.updatedBy,
-						},
-					}),
+					if (request.rules !== undefined) {
+						// Reject destination IDs that don't belong to this org at write time.
+						// Dispatch re-filters by org anyway (no cross-org leak), but a typo'd
+						// or foreign ID would otherwise only surface much later as a silently
+						// "skipped" escalation with reason no_enabled_destinations.
+						const referencedIds = Arr.dedupe(
+							Arr.flatMap(request.rules, (rule) => rule.destinationIds),
+						)
+						const [firstReferenced, ...restReferenced] = referencedIds
+						if (firstReferenced !== undefined) {
+							const ownedRows = yield* db.run(
+								PG.from(AlertDestinations)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.in_(firstReferenced, ...restReferenced),
+									]),
+							)
+							const owned = HashSet.fromIterable(Arr.map(ownedRows, (row) => row.id))
+							const unknown = Arr.filter(referencedIds, (id) => !HashSet.has(owned, id))
+							if (unknown.length > 0) {
+								return yield* new ErrorValidationError({
+									message: "Escalation policy references unknown destinations",
+									details: unknown,
+								})
+							}
+						}
+					}
+
+					const existingRows = yield* db.run(
+						PG.from(IssueEscalationPolicies)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					)
+					const existing = existingRows[0] ?? null
+
+					const next: IssueEscalationPolicyRow = {
+						orgId,
+						enabled:
+							request.enabled !== undefined ? request.enabled : (existing?.enabled ?? false),
+						rulesJson: request.rules !== undefined ? request.rules : (existing?.rulesJson ?? []),
+						updatedAt: timestamp,
+						updatedBy: userId,
+					}
+
+					yield* db.run(
+						PG.insertInto(IssueEscalationPolicies)
+							.values(next)
+							.onConflictDoUpdate({
+								target: ["orgId"],
+								set: {
+									enabled: next.enabled,
+									rulesJson: next.rulesJson,
+									updatedAt: next.updatedAt,
+									updatedBy: next.updatedBy,
+								},
+							}),
+					)
+
+					return next
+				}),
 			),
 		)
 
@@ -454,6 +537,7 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 		listRecentEscalations,
 		defaultNotificationPolicy,
 		parseNotificationDestinationIds,
+		parseNotificationEnvironmentRoutes,
 		loadNotificationPolicyRow,
 	} satisfies ErrorPolicyServiceApi
 })

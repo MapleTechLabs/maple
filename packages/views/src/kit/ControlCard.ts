@@ -1,20 +1,34 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
 import { labelIdOf } from "./choice.helpers"
-import { type ControlCardTone, controlCardClass } from "./control-card.helpers"
 import { labelStyles } from "./label.styles"
 import { Checkbox, type CheckboxOptions } from "./Checkbox"
 import { Radio, type RadioGroupConfig } from "./RadioGroup"
-
 // `ControlCard` (Effect UI): the bordered option card of `../ui/control-card`, the whole card the
 // control's label. `RadioCard` and `CheckboxCard` draw the control first (with `mt-0.5`); a bare
 // `ControlCard` takes the control as its first child.
 
-export type { ControlCardTone } from "./control-card.helpers"
+// `ControlCard`: a bordered option card with a visible kit radio or checkbox, the whole card its
+// click target. Unlike `choiceCard`, the control stays drawn (the create-role, add-target and
+// source-signal pickers).
+
+export type ControlCardTone = "neutral" | "primary"
+
+const FRAME = "flex cursor-pointer items-start gap-2.5 rounded-md border p-3 font-normal"
+
+const UNCHECKED =
+	"hover:border-border-strong active:border-border-strong hover:bg-surface-sunken active:bg-surface-sunken"
+
+const CHECKED = {
+	neutral: "border-border-strong bg-surface-strong",
+	primary: "border-primary-a4 bg-primary-a1",
+} as const satisfies Record<ControlCardTone, string>
+
+/** The card frame's classes: checked in the tone, otherwise the hover surface. */
+const controlCardClass = (isChecked: boolean, tone: ControlCardTone): string =>
+	cn(FRAME, isChecked ? CHECKED[tone] : UNCHECKED)
 
 export type ControlCardOptions = Readonly<{
 	/** The control's input id: the card is its `-label`. */

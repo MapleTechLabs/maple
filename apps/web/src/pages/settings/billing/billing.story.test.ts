@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -120,30 +118,29 @@ const scene = (overrides: Parameters<typeof props>[0] = {}, account = fx.standal
 	})
 
 describe("Billing tab", () => {
-	it("a member org never asks for invoices or details; only a payer with members reads their volume", () => {
-		expect(gatedReadsOf(null, props())).toEqual({
+	it("a member org never asks for invoices or details; only a payer with members reads their volume", async () => {
+		expect.soft(gatedReadsOf(null, props())).toEqual({
 			records: false,
 			accountUsage: false,
 			orgChoices: false,
 		})
-		expect(gatedReadsOf(fx.memberAccount(), props())).toEqual({
+		expect.soft(gatedReadsOf(fx.memberAccount(), props())).toEqual({
 			records: false,
 			accountUsage: false,
 			orgChoices: false,
 		})
-		expect(gatedReadsOf(fx.standaloneAccount(), props())).toEqual({
+		expect.soft(gatedReadsOf(fx.standaloneAccount(), props())).toEqual({
 			records: true,
 			accountUsage: false,
 			orgChoices: true,
 		})
-		expect(gatedReadsOf(fx.payerAccount(), props()).accountUsage).toBe(true)
+		expect.soft(gatedReadsOf(fx.payerAccount(), props()).accountUsage).toBe(true)
 		// Linking needs admin on both sides, and the viewer's other orgs are known only in Clerk mode.
-		expect(gatedReadsOf(fx.standaloneAccount(), props({ grants: MEMBER })).orgChoices).toBe(false)
-		expect(gatedReadsOf(fx.standaloneAccount(), props({ isClerk: false })).orgChoices).toBe(false)
-	})
+		expect.soft(gatedReadsOf(fx.standaloneAccount(), props({ grants: MEMBER })).orgChoices).toBe(false)
+		expect.soft(gatedReadsOf(fx.standaloneAccount(), props({ isClerk: false })).orgChoices).toBe(false)
 
-	it("a cap is saved for the open row, and the save reads the customer and daily spend again", () =>
-		run(
+		// a cap is saved for the open row, and the save reads the customer and daily spend again
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedEditCap({ featureId: "logs" }))
@@ -160,10 +157,10 @@ describe("Billing tab", () => {
 				s.resolve(RefreshBilling, Component.noop)
 				s.resolve(RefreshCustomer, Component.noop)
 			}),
-		))
+		)
 
-	it("text that is not a number keeps the cap editor from saving", () =>
-		run(
+		// text that is not a number keeps the cap editor from saving
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedEditCap({ featureId: "traces" }))
@@ -172,10 +169,10 @@ describe("Billing tab", () => {
 				s.send(Msg.ClickedSaveCap()).expectNone()
 				expect(s.model).toMatchObject({ editingCap: "traces", isSavingCap: false })
 			}),
-		))
+		)
 
-	it("a return from Stripe polls the customer until it carries the plan, then settles the marker", () =>
-		run(
+		// a return from Stripe polls the customer until it carries the plan, then settles the marker
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(BillingTab, props({ isReturning: true }))
 				Arr.forEach(BASE_READS, (read) => (read === "customer" ? undefined : s.keepPending(read)))
@@ -204,10 +201,10 @@ describe("Billing tab", () => {
 				s.resolve(WaitCheckoutPoll, Msg.ElapsedPoll()).expectNone()
 				expect(s.model.checkoutReturn).toBe("Idle")
 			}),
-		))
+		)
 
-	it("the wait gives up after the timeout with the notice, and an idle tab never polls", () =>
-		run(
+		// the wait gives up after the timeout with the notice, and an idle tab never polls
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(BillingTab, props({ isReturning: true }))
 				Arr.forEach(BASE_READS, (read) => s.keepPending(read))
@@ -225,10 +222,11 @@ describe("Billing tab", () => {
 					false,
 				)
 			}),
-		))
+		)
+	})
 
-	it("a checkout link records plan_checkout_started before the redirect", () =>
-		run(
+	it("a checkout link records plan_checkout_started before the redirect", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedSubscribe({ planId: "startup" })).expectExact(AttachBillingPlan)
@@ -250,10 +248,10 @@ describe("Billing tab", () => {
 				s.resolve(TrackBillingProduct, Component.noop)
 				s.resolve(RedirectToBilling, Component.noop)
 			}),
-		))
+		)
 
-	it("a member admin stops billing through the payer after confirming", () =>
-		run(
+		// a member admin stops billing through the payer after confirming
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded({}, { account: fx.memberAccount() })
 				s.send(Msg.ClickedUnlink({ orgId: fx.memberAccount().orgId }))
@@ -265,10 +263,10 @@ describe("Billing tab", () => {
 				s.resolve(RefreshCustomer, Component.noop)
 				expect(s.model.isUnlinkOpen).toBe(false)
 			}),
-		))
+		)
 
-	it("a billing org removes a member it pays for, and that toast never refreshes our customer", () =>
-		run(
+		// a billing org removes a member it pays for, and that toast never refreshes our customer
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded({}, { account: fx.payerAccount() })
 				s.send(Msg.ClickedUnlink({ orgId: fx.payerAccount().members[1]!.orgId }))
@@ -281,10 +279,10 @@ describe("Billing tab", () => {
 				})
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("a standalone admin picks another org and links billing to it", () =>
-		run(
+		// a standalone admin picks another org and links billing to it
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ChangedLinkOrg({ value: "org_globex" }))
@@ -297,10 +295,10 @@ describe("Billing tab", () => {
 				s.resolve(RefreshCustomer, Component.noop)
 				expect(s.model.isLinkOpen).toBe(false)
 			}),
-		))
+		)
 
-	it("a refused link keeps the server's reason; an unexplained one toasts", () =>
-		run(
+		// a refused link keeps the server's reason; an unexplained one toasts
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedLink())
@@ -318,10 +316,10 @@ describe("Billing tab", () => {
 				)
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("billing details open on the profile on file and save every address line", () =>
-		run(
+		// billing details open on the profile on file and save every address line
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(DetailsDialog, { profile: fx.billingProfile(), open: true })
 				expect(s.model.name).toBe("Acme Inc.")
@@ -343,7 +341,8 @@ describe("Billing tab", () => {
 				expect(argsOf(s)).toMatchObject({ type: "success", title: "Billing details saved" })
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
+	})
 
 	it("the AI credits row links to its breakdown page; dropped bytes say they are not billed", async () => {
 		const stats = Schema.decodeSync((await import("@maple/domain/http/v2")).V2IngestRuleStats)({
@@ -374,9 +373,8 @@ describe("Billing tab", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Compare plans states the DPA and the audits in progress", async () => {
+		// Compare plans states the DPA and the audits in progress
 		await expect(
 			run(
 				Effect.gen(function* () {

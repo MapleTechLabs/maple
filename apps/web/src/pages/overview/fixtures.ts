@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The engineers' Overview on fixture data, for its tests and lab entry: no API, no writes. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"

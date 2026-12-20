@@ -1,6 +1,6 @@
 import { RoleName } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import { OrgId, UserId, WarehouseSchemaDriftError, type TenantContext } from "@maple/domain/http"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -59,9 +59,10 @@ const layer = (signalRows: ReadonlyArray<Record<string, unknown>>, failWith?: Wa
 		),
 	)
 
-describe("DailySpendService", () => {
-	it.effect("reports each day's profile bytes as profilesGB, and 0 on days without any", () =>
-		Effect.gen(function* () {
+it.effect("DailySpendService", () =>
+	Effect.gen(function* () {
+		// reports each day's profile bytes as profilesGB, and 0 on days without any
+		yield* Effect.gen(function* () {
 			const spend = yield* DailySpendService
 			const response = yield* spend.get(tenant, cycle)
 
@@ -80,11 +81,10 @@ describe("DailySpendService", () => {
 			Effect.provide(
 				layer([signalRow("2026-07-01", "1500000000"), signalRow("2026-07-03", "250000000")]),
 			),
-		),
-	)
+		)
 
-	it.effect("falls back to no profile usage when service_usage predates the profile columns", () =>
-		Effect.gen(function* () {
+		// falls back to no profile usage when service_usage predates the profile columns
+		yield* Effect.gen(function* () {
 			const spend = yield* DailySpendService
 			const response = yield* spend.get(tenant, cycle)
 
@@ -93,16 +93,15 @@ describe("DailySpendService", () => {
 				["2026-07-02", 0, 0],
 				["2026-07-03", 0, 0],
 			])
-		}).pipe(Effect.provide(layer([signalRow("2026-07-01", 0)], drift("ProfileSizeBytes")))),
-	)
+		}).pipe(Effect.provide(layer([signalRow("2026-07-01", 0)], drift("ProfileSizeBytes"))))
 
-	it.effect("still fails the chart on drift that names another column", () =>
-		Effect.gen(function* () {
+		// still fails the chart on drift that names another column
+		yield* Effect.gen(function* () {
 			const spend = yield* DailySpendService
 			const error = yield* Effect.flip(spend.get(tenant, cycle))
 
 			expect(error.pipeName).toBe("billingDailySpend")
 			expect(error.message).toContain("LogSizeBytes")
-		}).pipe(Effect.provide(layer([], drift("LogSizeBytes")))),
-	)
-})
+		}).pipe(Effect.provide(layer([], drift("LogSizeBytes"))))
+	}),
+)

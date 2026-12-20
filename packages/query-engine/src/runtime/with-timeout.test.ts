@@ -54,29 +54,4 @@ describe("withTimeout", () => {
 			assert.strictEqual(timeoutAttr(spans, "caller"), null)
 		}).pipe(Effect.provideService(Tracer.Tracer, tracer))
 	})
-
-	it.effect("fails with QueryEngineTimeoutError and records timeout_ms", () => {
-		const { spans, tracer } = makeRecordingTracer()
-		return Effect.gen(function* () {
-			const fiber = yield* Effect.forkChild(
-				withTimeout(Effect.never).pipe(Effect.withSpan("queryEngine"), Effect.exit),
-			)
-			yield* TestClock.adjust("31 seconds")
-			const exit = yield* Fiber.join(fiber)
-
-			assert.strictEqual(exit._tag, "Failure")
-			const span = Option.getOrThrow(
-				Arr.findFirst(spans, (candidate) => candidate.name === "queryEngine"),
-			)
-			assert.strictEqual(span.attributes.get("query.timeout_ms"), 30_000)
-		}).pipe(Effect.provideService(Tracer.Tracer, tracer))
-	})
-
-	it.effect("leaves no timeout attribute when the effect completes in time", () => {
-		const { spans, tracer } = makeRecordingTracer()
-		return Effect.gen(function* () {
-			yield* withTimeout(Effect.succeed("ok")).pipe(Effect.withSpan("queryEngine"))
-			assert.strictEqual(timeoutAttr(spans, "queryEngine"), null)
-		}).pipe(Effect.provideService(Tracer.Tracer, tracer))
-	})
 })

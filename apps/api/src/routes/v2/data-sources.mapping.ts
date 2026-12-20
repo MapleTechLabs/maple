@@ -27,6 +27,7 @@ import {
 } from "@maple/domain/http/v2"
 import type { ExternalDataSourceServiceError } from "@maple/backend/services/data-sources/ExternalDataSourceService"
 import { Number as Num, Array as Arr, Effect, String as Str } from "effect"
+import { toCamelKeys } from "./wire-keys"
 
 // Service documents ⇄ the `/v2/data_sources` wire, and service errors → HTTP errors.
 
@@ -96,25 +97,21 @@ const toConnectionInput = (connection: V2DataSourceConnectionParams): DataSource
 				...(connection.secret_key === undefined ? undefined : { secretKey: connection.secret_key }),
 			}
 
-export const toCreateInput = (params: V2DataSourceCreateParams): CreateExternalDataSourceInput => ({
-	name: params.name,
-	description: params.description,
-	environment: params.environment,
-	...(params.tags === undefined ? undefined : { tags: params.tags }),
-	...(params.agent_access === undefined ? undefined : { agentAccess: params.agent_access }),
-	...(params.agent_pii === undefined ? undefined : { agentPii: params.agent_pii }),
-	connection: toConnectionInput(params.connection),
-})
+export const toCreateInput = (params: V2DataSourceCreateParams): CreateExternalDataSourceInput => {
+	const { connection, ...rest } = params
+	return {
+		...toCamelKeys(rest),
+		connection: toConnectionInput(connection),
+	}
+}
 
-export const toUpdateInput = (params: V2DataSourceUpdateParams): UpdateExternalDataSourceInput => ({
-	...(params.name === undefined ? undefined : { name: params.name }),
-	...(params.description === undefined ? undefined : { description: params.description }),
-	...(params.environment === undefined ? undefined : { environment: params.environment }),
-	...(params.tags === undefined ? undefined : { tags: params.tags }),
-	...(params.agent_access === undefined ? undefined : { agentAccess: params.agent_access }),
-	...(params.agent_pii === undefined ? undefined : { agentPii: params.agent_pii }),
-	...(params.connection === undefined ? undefined : { connection: toConnectionInput(params.connection) }),
-})
+export const toUpdateInput = (params: V2DataSourceUpdateParams): UpdateExternalDataSourceInput => {
+	const { connection, ...rest } = params
+	return {
+		...toCamelKeys(rest),
+		...(connection === undefined ? undefined : { connection: toConnectionInput(connection) }),
+	}
+}
 
 /** Whether an update replaced the stored password or key. Recorded in the audit log; the value never is. */
 export const secretChanged = (params: V2DataSourceUpdateParams): boolean =>

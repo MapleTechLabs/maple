@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/account`: the account nav rail and the active tab. Clerk only; self-hosted has a single root
  * pseudo-user and is sent on to `/settings`. A tab switch drops the old tab's state.

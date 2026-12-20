@@ -32,7 +32,7 @@ export const AUTHORS: ReadonlyArray<Author> = [
 export const authorByName = (name: string): Option.Option<Author> =>
 	Arr.findFirst(AUTHORS, (author) => author.name === name)
 
-export const authorHref = (author: Author): string => `/blog/authors/${author.slug}`
+export const authorHref = (author: Author): string => `/blog/authors/${author.slug}/`
 
 /** schema.org `Person`, as the blog's JSON-LD writes it. */
 export interface PersonLd {

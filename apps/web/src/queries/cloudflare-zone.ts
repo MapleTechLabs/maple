@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One Cloudflare zone's reads: the traffic detail, DNS, security, facets, the zone rollup under the
  * page's filters, the stored breakdown and the live long-tail lookup. Reload invalidates them all

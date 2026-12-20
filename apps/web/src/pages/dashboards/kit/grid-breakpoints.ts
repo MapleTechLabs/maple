@@ -65,7 +65,7 @@ export const GRID_TIERS: Arr.NonEmptyReadonlyArray<GridTier> = [
 
 export function tierForWidth(width: number): GridTier {
 	return Option.getOrElse(
-		Arr.findFirst(GRID_TIERS, (tier) => width > tier.minWidth),
+		Arr.findFirst(GRID_TIERS, (tier) => width >= tier.minWidth),
 		() => Arr.lastNonEmpty(GRID_TIERS),
 	)
 }

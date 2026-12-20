@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's states around the canvas: loading, not found, blank, banners and the title. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"

@@ -79,6 +79,7 @@ export const PEEK_SUMMARY: NonNullable<PodSummary> = {
 	podName: "api-7f9c8d6b5-xk2lp",
 	namespace: "default",
 	nodeName: "ip-10-0-1-12.ec2.internal",
+	clusterName: "prod",
 	deploymentName: "api",
 	statefulsetName: "",
 	daemonsetName: "",

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Settings tab's writes and re-reads. A write answers with its settled message and invalidates
  * nothing: the page asks for the re-read once its own order allows (the settings after the last

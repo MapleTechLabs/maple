@@ -54,6 +54,7 @@ import { reconcileAwsCostSources } from "../cost/aws-cost-sources"
 import { AwsApiError, checkRole } from "./aws/api"
 import { type AwsOidcSigner, makeAwsOidcSigner } from "./aws/oidc"
 import { renderAwsCleanupScript, renderAwsSetup } from "./aws/setup"
+import { clearAwsSecurity } from "../cloud-security/CloudSecurityStore"
 import { awsEventsKey, awsEventsPath, mintAwsEventsKeySalt } from "../cloud-security/events-key"
 
 export interface AwsConnection {
@@ -174,6 +175,10 @@ export interface AwsConnectionServiceApi {
 	>
 	/** The hourly sweep: every connection not checked within the hour, except paused ones. */
 	readonly checkDue: Effect.Effect<AwsCheckSweep, IntegrationsPersistenceError>
+	/** Single-connection check for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly checkConnectionById: (
+		connectionId: AwsConnectionId,
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
 	/** Deleting the row is the disconnect: Maple stops assuming the role. */
 	readonly delete: (
 		orgId: OrgId,
@@ -531,6 +536,14 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				const [row] = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							const [current] = yield* db.run(
+								PG.from(AwsConnections)
+									.select(($) => ({ modules: $.modules }))
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(connectionId)])
+									.limit(1)
+									.forUpdate(),
+							)
+							if (current === undefined) return []
 							const rows = yield* db.run(
 								PG.update(AwsConnections)
 									.set({ ...changes, updatedAt })
@@ -539,6 +552,20 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 							)
 							// Cost turned on or off shows on the Cost page at once, not at the next sync tick.
 							if (modules !== undefined) yield* reconcileAwsCostSources(db, updatedAt, orgId)
+							// Security switched off: clear its findings and feed states in the same
+							// transaction under the connection row lock, keeping CloudTrail while audit stays on.
+							if (
+								modules !== undefined &&
+								Arr.contains(current.modules, "security") &&
+								!Arr.contains(modules, "security")
+							) {
+								yield* clearAwsSecurity(
+									db,
+									orgId,
+									connectionId,
+									Arr.contains(modules, "audit"),
+								)
+							}
 							return rows
 						}),
 					),
@@ -857,6 +884,51 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				return { connection: connectionOf(row), cleanupScript }
 			})
 
+			const checkConnectionById = Effect.fn("AwsConnectionService.checkConnectionById")(function* (
+				connectionId: AwsConnectionId,
+			) {
+				if (signer === undefined) return { nextAtMs: null }
+				const now = yield* Clock.currentTimeMillis
+				const [state] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AwsConnections)
+							.innerJoin(Sources, "s", (connection, source) =>
+								connection.sourceId.eq(source.id),
+							)
+							.select(($) => ({
+								id: $.id,
+								pausedAt: $.s.pausedAt,
+								pausedUntil: $.s.pausedUntil,
+							}))
+							.where(($) => [$.id.eq(connectionId)])
+							.limit(1),
+					),
+				)
+				if (state === undefined) return { nextAtMs: null }
+				if (state.pausedAt !== null && (state.pausedUntil === null || state.pausedUntil > now)) {
+					return { nextAtMs: state.pausedUntil }
+				}
+				const [claimed] = yield* dbExecute((db) =>
+					db.run(
+						PG.update(AwsConnections)
+							.set({ checkLeaseUntil: Num.sum(now, CHECK_LEASE_MS) })
+							.where(($) => [$.id.eq(connectionId), leaseClaimable($.checkLeaseUntil, now)])
+							.returning(),
+					),
+				)
+				if (claimed !== undefined) {
+					yield* runCheck(signer, claimed).pipe(
+						isolatePollFailure(
+							"AWS connection check failed",
+							{ "maple.aws.connection_id": connectionId },
+							undefined,
+						),
+					)
+				}
+				const after = yield* Clock.currentTimeMillis
+				return { nextAtMs: Num.sum(after, CHECK_INTERVAL_MS) }
+			})
+
 			return {
 				status,
 				create,
@@ -865,6 +937,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				rotateEventsKey,
 				check,
 				checkDue,
+				checkConnectionById,
 				delete: deleteConnection,
 			} satisfies AwsConnectionServiceApi
 		}),

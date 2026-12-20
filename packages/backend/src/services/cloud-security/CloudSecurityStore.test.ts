@@ -3,7 +3,7 @@ import { DateTime, Array as Arr, ConfigProvider, Effect, Layer, Option, Order, R
 import { HttpClient } from "effect/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { GcpConnectorService } from "../integrations/GcpConnectorService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
@@ -15,6 +15,8 @@ import {
 	CloudSecurityStore,
 } from "./CloudSecurityStore"
 
+const freshDb = useFreshTestDb()
+// The test that changes the schema needs a separate database.
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
@@ -40,8 +42,7 @@ const region = Schema.decodeSync(AwsRegion)("us-east-1")
 
 const queryRows = <T>(db: TestDb, sql: string) => db.pglite.query<T>(sql).then((result) => result.rows)
 
-const makeWorld = () => {
-	const testDb = createTestDb(trackedDbs)
+const makeWorld = (testDb = freshDb()) => {
 	const layer = Layer.mergeAll(
 		CloudSecurityStore.layer,
 		Layer.effect(AwsConnectionService, AwsConnectionService.make),
@@ -242,8 +243,123 @@ describe("CloudSecurityStore", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
+	it.effect(
+		"drops an AWS connection's security findings and states when security is disabled, preserving cloudtrail while audit stays on",
+		() => {
+			const world = makeWorld(createTestDb(trackedDbs))
+			return Effect.gen(function* () {
+				const store = yield* CloudSecurityStore
+				const connections = yield* AwsConnectionService
+				const primary = yield* connections.create(orgId, userId, {
+					accountId: Schema.decodeSync(AwsAccountId)("111111111111"),
+					modules: ["security", "audit"],
+				})
+				const other = yield* connect(orgId, "222222222222")
+				const guarddutyFeed = {
+					orgId,
+					provider: "aws" as const,
+					connectionId: primary.id,
+					region,
+					source: "guardduty" as const,
+				}
+				const guarddutyState = {
+					...guarddutyFeed,
+					state: "enabled" as const,
+					cursorAt: null,
+					windowMs: null,
+					lastError: null,
+					checkedAt: 1,
+				}
+				const cloudtrailState = {
+					orgId,
+					provider: "aws" as const,
+					connectionId: primary.id,
+					region,
+					source: "cloudtrail" as const,
+					state: "enabled" as const,
+					cursorAt: 100,
+					windowMs: null,
+					lastError: null,
+					checkedAt: 1,
+				}
+				yield* store.upsertFindings(
+					[
+						finding(primary, orgId, { findingId: "primary-1" }),
+						finding(other, orgId, { findingId: "other-1" }),
+					],
+					1,
+				)
+				assert.isTrue(yield* store.recordServiceState(guarddutyState))
+				assert.isTrue(yield* store.recordServiceState(cloudtrailState))
+
+				// Fail the state delete: neither findings deletion nor module update may commit.
+				yield* Effect.promise(() =>
+					world.testDb.pglite.exec(`
+						CREATE FUNCTION reject_aws_state_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+						BEGIN RAISE EXCEPTION 'aws state delete failed'; END $$;
+						CREATE TRIGGER reject_aws_state_delete BEFORE DELETE ON cloud_security_service_states
+						FOR EACH ROW EXECUTE FUNCTION reject_aws_state_delete()
+					`),
+				)
+				const failure = yield* Effect.result(
+					connections.update(orgId, primary.id, { modules: ["audit"] }),
+				)
+				assert.isTrue(Result.isFailure(failure))
+				assert.strictEqual(
+					(yield* store.listFindings(orgId, { status: "active" }, { limit: 10, offset: 0 })).rows
+						.length,
+					2,
+				)
+				yield* Effect.promise(() =>
+					world.testDb.pglite.exec(
+						"DROP TRIGGER reject_aws_state_delete ON cloud_security_service_states",
+					),
+				)
+
+				// Disabling security while keeping audit clears findings + security states, keeping cloudtrail.
+				yield* connections.update(orgId, primary.id, { modules: ["audit"] })
+				assert.deepStrictEqual(
+					Arr.map(yield* store.serviceStates(orgId, primary.id), (row) => row.source),
+					["cloudtrail"],
+				)
+				// In-flight security writes against the disabled connection are rejected, while other connections
+				// and CloudTrail (audit module still on) succeed.
+				const otherRefreshed = finding(other, orgId, { findingId: "other-1", title: "Refreshed" })
+				assert.isFalse(
+					yield* store.upsertFindings(
+						[finding(primary, orgId, { findingId: "late-1" }), otherRefreshed],
+						2,
+					),
+				)
+				assert.isFalse(
+					yield* store.upsertFindings(
+						[finding(primary, orgId, { findingId: "closed-late", status: "resolved" })],
+						2,
+					),
+				)
+				assert.isFalse(yield* store.recordServiceState({ ...guarddutyState, checkedAt: 2 }))
+				assert.isFalse(yield* store.recordPush(guarddutyFeed, 2))
+				assert.strictEqual(yield* store.resolve(guarddutyFeed, { except: [] }, 2), 0)
+				assert.strictEqual(yield* store.pruneClosed(guarddutyFeed, 2), 0)
+				assert.isTrue(yield* store.recordServiceState({ ...cloudtrailState, checkedAt: 2 }))
+				assert.deepStrictEqual(
+					Arr.map(
+						(yield* store.listFindings(orgId, { status: "active" }, { limit: 10, offset: 0 }))
+							.rows,
+						(row) => [row.findingId, row.title],
+					),
+					[["other-1", "Refreshed"]],
+				)
+
+				// Turning audit off as well blocks subsequent CloudTrail state writes.
+				yield* connections.update(orgId, primary.id, { modules: [] })
+				assert.isFalse(yield* store.recordServiceState({ ...cloudtrailState, checkedAt: 3 }))
+			}).pipe(Effect.provide(world.layer))
+		},
+	)
+
 	it.effect("drops a GCP connector's findings and states with the connector, and keeps AWS rows", () => {
-		const world = makeWorld()
+		const world = makeWorld(createTestDb(trackedDbs))
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const gcp = yield* GcpConnectorService
@@ -1037,6 +1153,52 @@ describe("CloudSecurityStore", () => {
 				assert.strictEqual(yield* store.pruneClosed(orgId, 150), 1)
 			}).pipe(Effect.provide(world.layer))
 		})
+
+		it.effect(
+			"clears complianceStatus when resolving Security Hub findings absent from the provider",
+			() => {
+				const world = makeWorld()
+				return Effect.gen(function* () {
+					const store = yield* CloudSecurityStore
+					const connection = yield* connect(orgId, "111111111111")
+					const feed = {
+						orgId,
+						provider: "aws" as const,
+						connectionId: connection.id,
+						region,
+						source: "securityhub" as const,
+					}
+					const activeFail = check(connection, "IAM.4", {
+						status: "active",
+						complianceStatus: "FAILED",
+					})
+					const archivedFail = check(connection, "IAM.6", {
+						status: "archived",
+						complianceStatus: "FAILED",
+					})
+					const resolvedPass = check(connection, "EC2.7", {
+						status: "resolved",
+						complianceStatus: "PASSED",
+					})
+					yield* store.upsertFindings([activeFail, archivedFail, resolvedPass], 10)
+					const before = yield* store.complianceRows(orgId)
+					assert.deepStrictEqual(failingControls(before), ["IAM.4:1", "IAM.6:1"])
+					assert.strictEqual(before.passed.length, 1)
+
+					// All three findings disappear from Security Hub and are resolved as missing.
+					const resolved = yield* store.resolve(
+						feed,
+						{ only: [activeFail.findingId, archivedFail.findingId, resolvedPass.findingId] },
+						20,
+					)
+					assert.strictEqual(resolved, 2)
+					const after = yield* store.complianceRows(orgId)
+					assert.deepStrictEqual(after.failures, [])
+					assert.deepStrictEqual(after.findings, [])
+					assert.deepStrictEqual(after.passed, [])
+				}).pipe(Effect.provide(world.layer))
+			},
+		)
 
 		it.effect("backfills the compliance columns of rows stored before them, once", () => {
 			const world = makeWorld()

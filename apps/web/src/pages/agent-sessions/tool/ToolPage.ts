@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/tools/$tool`: one tool's calls, failures and sessions, and an error group in full. */
 import { Command, Component, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
@@ -28,11 +26,13 @@ import {
 } from "../../../queries/agent-tool"
 import { GetAgentFacets, GetAiToolSeries } from "../../../queries/agent-tools"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { AGENT_SESSIONS_CRUMB, RefreshAgentSessions, reloadSpin, resetSearch } from "../Parts"
+import {
+	DEFAULT_AGENT_PRESET, AGENT_SESSIONS_CRUMB, RefreshAgentSessions, reloadSpin } from "../Parts"
 import { type Search, ToolMessage, ToolModel, ToolProps } from "./messages"
 import { currentOf, type ModalKey, occurrencesOf, pagingOf } from "./modal-data"
 import { GRID_TOKENS } from "./ToolCharts"
 import { rangeOf, ToolPageView } from "./ToolView"
+import { quietFrameHandlers } from "../../../kit/time-frame"
 
 export const CompleteToolReloadSpin = reloadSpin("agent-tool/CompleteReloadSpin", (version) =>
 	ToolMessage.CompletedReloadSpin({ version }),
@@ -326,18 +326,14 @@ export const makeToolPage = (initial: Readonly<{ errorsSort?: ToolModel["errorsS
 				linkCopy: "idle",
 			}),
 		update: {
-			ClickedReload: ($) => {
-				const refreshVersion = Num.increment($.model.refreshVersion)
-				return $.evolve({ refreshVersion, isReloading: true })
-					.run(RefreshAgentSessions.make({}))
-					.run(CompleteToolReloadSpin.make({ version: refreshVersion }))
-			},
-			CompletedReloadSpin: ($, { version }) =>
-				version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-			ClickedResetTimeRange: ($) => $.run(navigate($.props.toolName, resetSearch($.props.search))),
-			PickedTimeRange: ($, { patch }) =>
-				$.run(navigate($.props.toolName, { ...$.props.search, ...patch })),
-			RejectedTimeRange: ($) => $.model,
+			...quietFrameHandlers({
+				props: ToolProps,
+				message: ToolMessage,
+				defaultPreset: DEFAULT_AGENT_PRESET,
+				navigate: (search, props) => navigate(props.toolName, search),
+				reload: () => [RefreshAgentSessions.make({})],
+				completeSpin: (version) => CompleteToolReloadSpin.make({ version }),
+			}),
 			ToggledFailingOnly: ($) =>
 				$.run(
 					navigate($.props.toolName, {

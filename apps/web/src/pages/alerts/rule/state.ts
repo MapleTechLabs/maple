@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule page's state read off its props, Model and reads, shared by its update and view. */
 import {
 	type AlertCheckDocument,

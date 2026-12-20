@@ -1,5 +1,5 @@
 import { Record as Rec } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import type { SecretEnvironment } from "./secret.ts"
 import { type EnvironmentSnapshot, secretDrift } from "./secret-drift.ts"
 
@@ -10,8 +10,9 @@ const snapshot = (environment: SecretEnvironment, held: Record<string, string>):
 
 const nothingElseRead = () => false
 
-describe("secret drift", () => {
-	it("is empty when each environment holds its own values where the catalog allows them", () => {
+it("secret drift", () => {
+	{
+		// is empty when each environment holds its own values where the catalog allows them
 		const drift = secretDrift(
 			[
 				snapshot("dev", { LINEAR_OAUTH_CLIENT_SECRET: "a", PREVIEW_SIGNIN_KEY: "p" }),
@@ -21,15 +22,17 @@ describe("secret drift", () => {
 			],
 			nothingElseRead,
 		)
-		expect(drift).toEqual([])
-	})
-
-	it("flags a secret held where the catalog keeps it out", () => {
+		expect.soft(drift).toEqual([])
+	}
+	{
+		// flags a secret held where the catalog keeps it out
 		const drift = secretDrift([snapshot("preview", { CLERK_WEBHOOK_SECRET: "w" })], nothingElseRead)
-		expect(drift).toEqual([{ kind: "misplaced", key: "CLERK_WEBHOOK_SECRET", environment: "preview" }])
-	})
-
-	it("flags dev or preview holding a prd instance's own value, unless the catalog shares it", () => {
+		expect
+			.soft(drift)
+			.toEqual([{ kind: "misplaced", key: "CLERK_WEBHOOK_SECRET", environment: "preview" }])
+	}
+	{
+		// flags dev or preview holding a prd instance's own value, unless the catalog shares it
 		const drift = secretDrift(
 			[
 				snapshot("preview", { LINEAR_OAUTH_CLIENT_SECRET: "live", MAPLE_OTEL_INGEST_KEY: "k" }),
@@ -38,7 +41,7 @@ describe("secret drift", () => {
 			],
 			nothingElseRead,
 		)
-		expect(drift).toEqual([
+		expect.soft(drift).toEqual([
 			{
 				kind: "shared",
 				key: "LINEAR_OAUTH_CLIENT_SECRET",
@@ -46,9 +49,9 @@ describe("secret drift", () => {
 				prdEnvironments: ["prod"],
 			},
 		])
-	})
-
-	it("lets only the environments the catalog names share a prd value", () => {
+	}
+	{
+		// lets only the environments the catalog names share a prd value
 		const drift = secretDrift(
 			[
 				snapshot("dev", { TINYBIRD_TOKEN: "admin", MAPLE_OTEL_INGEST_KEY: "otel" }),
@@ -58,24 +61,26 @@ describe("secret drift", () => {
 			],
 			nothingElseRead,
 		)
-		expect(drift).toEqual([
-			{ kind: "shared", key: "TINYBIRD_TOKEN", environment: "dev", prdEnvironments: ["prod"] },
-		])
-	})
-
-	it("flags a secret only one prd instance holds, unless the catalog limits it to that one", () => {
+		expect
+			.soft(drift)
+			.toEqual([
+				{ kind: "shared", key: "TINYBIRD_TOKEN", environment: "dev", prdEnvironments: ["prod"] },
+			])
+	}
+	{
+		// flags a secret only one prd instance holds, unless the catalog limits it to that one
 		const drift = secretDrift(
 			[snapshot("prod", { OPENROUTER_API_KEY: "o" }), snapshot("prod-eu", {})],
 			nothingElseRead,
 		)
-		expect(drift).toEqual([{ kind: "uneven", key: "OPENROUTER_API_KEY", heldBy: "prod" }])
-	})
-
-	it("flags a name neither catalogued nor read, and leaves one the repo reads", () => {
+		expect.soft(drift).toEqual([{ kind: "uneven", key: "OPENROUTER_API_KEY", heldBy: "prod" }])
+	}
+	{
+		// flags a name neither catalogued nor read, and leaves one the repo reads
 		const drift = secretDrift(
 			[snapshot("dev", { OLD_TOKEN: "x", TINYBIRD_HOST: "h" }), snapshot("prod", { OLD_TOKEN: "y" })],
 			(key) => key === "TINYBIRD_HOST",
 		)
-		expect(drift).toEqual([{ kind: "unread", key: "OLD_TOKEN", environments: ["dev", "prod"] }])
-	})
+		expect.soft(drift).toEqual([{ kind: "unread", key: "OLD_TOKEN", environments: ["dev", "prod"] }])
+	}
 })

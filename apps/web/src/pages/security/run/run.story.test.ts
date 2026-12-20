@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit run scene tests, on the Effect UI page: what the run reported, how it ran, cancel,
 // the event log's paging and gap filling, and the reads a finished run takes once more.
 import type { SecurityAuditEvent } from "@maple/domain/http"
@@ -109,157 +107,157 @@ const event = (id: string, at: number): SecurityAuditEvent => ({
 const page = (prefix: string, from: number, count: number) =>
 	Arr.makeBy(count, (index) => event(`${prefix}-${index}`, from - index * 1000))
 
-describe("security run: what it reported", () => {
-	it("a finished run leads with its findings by severity and folds how it ran", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(RUN_IDS.billing)
-					s.expect(HtmlLocator.role("group", { name: "Severity" })).toExist()
-					s.expect(Locator.text("Refund endpoint skips the invoice ownership check")).toExist()
-					s.expect(HtmlLocator.role("button", { name: /^How the run ran/ })).toHaveAttribute(
-						"aria-expanded",
-						"false",
-					)
-					s.expect(Locator.text("Gaps")).toBeAbsent()
-					s.expect(Locator.text("Seen before")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security run: what it reported", async () => {
+	// a finished run leads with its findings by severity and folds how it ran
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RUN_IDS.billing)
+				s.expect(HtmlLocator.role("group", { name: "Severity" })).toExist()
+				s.expect(Locator.text("Refund endpoint skips the invoice ownership check")).toExist()
+				s.expect(HtmlLocator.role("button", { name: /^How the run ran/ })).toHaveAttribute(
+					"aria-expanded",
+					"false",
+				)
+				s.expect(Locator.text("Gaps")).toBeAbsent()
+				s.expect(Locator.text("Seen before")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an earlier run still lists a finding a later run saw again, as new to it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(RUN_IDS.billingCancelled)
-					s.expect(Locator.text("Refund endpoint skips the invoice ownership check")).toExist()
-					s.expect(Locator.text("New")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an earlier run still lists a finding a later run saw again, as new to it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RUN_IDS.billingCancelled)
+				s.expect(Locator.text("Refund endpoint skips the invoice ownership check")).toExist()
+				s.expect(Locator.text("New")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a severity tab narrows the list to its group", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(RUN_IDS.billing, { severity: "high" })
-					s.expect(Locator.text("Webhook replay accepted after signature window")).toExist()
-					s.expect(Locator.text("Refund endpoint skips the invoice ownership check")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a severity tab narrows the list to its group
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RUN_IDS.billing, { severity: "high" })
+				s.expect(Locator.text("Webhook replay accepted after signature window")).toExist()
+				s.expect(Locator.text("Refund endpoint skips the invoice ownership check")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("disproved findings start folded and open on their header", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const folded = yield* drawn(RUN_IDS.billing)
-					folded.expect(Locator.text("Admin export reachable without role check")).toBeAbsent()
-					const open = yield* drawn(RUN_IDS.billing, { collapsed: [] })
-					open.expect(Locator.text("Admin export reachable without role check")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// disproved findings start folded and open on their header
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const folded = yield* drawn(RUN_IDS.billing)
+				folded.expect(Locator.text("Admin export reachable without role check")).toBeAbsent()
+				const open = yield* drawn(RUN_IDS.billing, { collapsed: [] })
+				open.expect(Locator.text("Admin export reachable without role check")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a finding opens in the side sheet with its record", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered(RUN_IDS.billing)
-					const finding = Arr.getUnsafe(runFindingsOf(NOW, RUN_IDS.billing).findings, 0)
-					s.send(Msg.ClickedFinding({ fingerprint: finding.fingerprint }))
-					assert.strictEqual(s.model.openFingerprint, finding.fingerprint)
-					assert.isTrue(s.model.isFindingOpen)
-					const shown = yield* drawn(RUN_IDS.billing, {
-						openFingerprint: finding.fingerprint,
-						isFindingOpen: true,
-					})
-					shown.expect(HtmlLocator.role("link", { name: "Open finding page" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a finding opens in the side sheet with its record
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered(RUN_IDS.billing)
+				const finding = Arr.getUnsafe(runFindingsOf(NOW, RUN_IDS.billing).findings, 0)
+				s.send(Msg.ClickedFinding({ fingerprint: finding.fingerprint }))
+				assert.strictEqual(s.model.openFingerprint, finding.fingerprint)
+				assert.isTrue(s.model.isFindingOpen)
+				const shown = yield* drawn(RUN_IDS.billing, {
+					openFingerprint: finding.fingerprint,
+					isFindingOpen: true,
+				})
+				shown.expect(HtmlLocator.role("link", { name: "Open finding page" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("security run: how it ran", () => {
-	it("a live run shows hunting as the active phase and offers Cancel run", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const phases = phasesOf(
-						runDetailOf(NOW, RUN_IDS.dashboard),
-						eventsOf(NOW, RUN_IDS.dashboard).events,
-					)
-					assert.strictEqual(Arr.getUnsafe(phases, 1).state, "active")
-					const s = yield* drawn(RUN_IDS.dashboard)
-					s.expect(Locator.text("Coverage ledger")).toExist()
-					s.expect(HtmlLocator.role("button", { name: "Cancel run" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security run: how it ran", async () => {
+	// a live run shows hunting as the active phase and offers Cancel run
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const phases = phasesOf(
+					runDetailOf(NOW, RUN_IDS.dashboard),
+					eventsOf(NOW, RUN_IDS.dashboard).events,
+				)
+				assert.strictEqual(Arr.getUnsafe(phases, 1).state, "active")
+				const s = yield* drawn(RUN_IDS.dashboard)
+				s.expect(Locator.text("Coverage ledger")).toExist()
+				s.expect(HtmlLocator.role("button", { name: "Cancel run" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a quick run stopped by the org's spend limit marks hunting with gaps and skips verification", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const phases = phasesOf(
-						runDetailOf(NOW, RUN_IDS.billing),
-						eventsOf(NOW, RUN_IDS.billing).events,
-					)
-					assert.deepStrictEqual(
-						Arr.map(phases, (phase) => phase.state),
-						["done", "warn", "done", "skipped", "done"],
-					)
-					const s = yield* drawn(RUN_IDS.billing, { isDetailsOpen: true })
-					s.expect(Locator.text("Stopped at the org's monthly spend limit")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Raise the limit" })).toExist()
-					s.expect(Locator.text("Gaps")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a quick run stopped by the org's spend limit marks hunting with gaps and skips verification
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const phases = phasesOf(
+					runDetailOf(NOW, RUN_IDS.billing),
+					eventsOf(NOW, RUN_IDS.billing).events,
+				)
+				assert.deepStrictEqual(
+					Arr.map(phases, (phase) => phase.state),
+					["done", "warn", "done", "skipped", "done"],
+				)
+				const s = yield* drawn(RUN_IDS.billing, { isDetailsOpen: true })
+				s.expect(Locator.text("Stopped at the org's monthly spend limit")).toExist()
+				s.expect(HtmlLocator.role("link", { name: "Raise the limit" })).toExist()
+				s.expect(Locator.text("Gaps")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a run that stopped for several reasons says each and offers a new run", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(DEEP_RUN_IDS.incomplete, { isDetailsOpen: true })
-					s.expect(Locator.text("Stopped adding units after wave 2")).toExist()
-					s.expect(HtmlLocator.role("button", { name: "Start run" })).toExist()
-					s.expect(Locator.text("6 to validate · 2 disproved")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a run that stopped for several reasons says each and offers a new run
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(DEEP_RUN_IDS.incomplete, { isDetailsOpen: true })
+				s.expect(Locator.text("Stopped adding units after wave 2")).toExist()
+				s.expect(HtmlLocator.role("button", { name: "Start run" })).toExist()
+				s.expect(Locator.text("6 to validate · 2 disproved")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the Problems chip narrows the events to what went wrong", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(DEEP_RUN_IDS.incomplete, {
-						isDetailsOpen: true,
-						eventFilter: "problems",
-					})
-					s.expect(
-						Locator.text("Hunter failed: the agent did not answer within its time limit"),
-					).toExist()
-					s.expect(Locator.text("Hunter finished: Attachment names", { exact: false })).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the Problems chip narrows the events to what went wrong
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(DEEP_RUN_IDS.incomplete, {
+					isDetailsOpen: true,
+					eventFilter: "problems",
+				})
+				s.expect(
+					Locator.text("Hunter failed: the agent did not answer within its time limit"),
+				).toExist()
+				s.expect(Locator.text("Hunter finished: Attachment names", { exact: false })).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a cancelled run reads as cancelled, not as a spend limit stop", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(RUN_IDS.billingCancelled)
-					s.expect(Locator.text("Cancelled")).toExist()
-					s.expect(Locator.text("Stopped at the org's", { exact: false })).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a cancelled run reads as cancelled, not as a spend limit stop
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(RUN_IDS.billingCancelled)
+				s.expect(Locator.text("Cancelled")).toExist()
+				s.expect(Locator.text("Stopped at the org's", { exact: false })).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("security run: writes and reads", () => {
-	it("confirming cancel sends it once; a run that already finished says so", () =>
-		expect(
+	it("confirming cancel sends it once; a run that already finished says so", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered(RUN_IDS.dashboard)
@@ -283,10 +281,10 @@ describe("security run: writes and reads", () => {
 					assert.isFalse(s.model.isCancelOpen)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a poll reads the live run's findings too; Try again reads everything", () =>
-		expect(
+		// a poll reads the live run's findings too; Try again reads everything
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered(RUN_IDS.dashboard)
@@ -297,10 +295,10 @@ describe("security run: writes and reads", () => {
 					s.resolve(RefreshRun, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a run that finishes reads its results once more and keeps its details open", () =>
-		expect(
+		// a run that finishes reads its results once more and keeps its details open
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered(RUN_IDS.dashboard)
@@ -311,10 +309,10 @@ describe("security run: writes and reads", () => {
 					assert.isTrue(s.model.isDetailsOpen)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("load older asks for events before the oldest one on screen", () =>
-		expect(
+		// load older asks for events before the oldest one on screen
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered(RUN_IDS.dashboard)
@@ -331,10 +329,10 @@ describe("security run: writes and reads", () => {
 					assert.isFalse(s.model.hasMoreOlder)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a full newer page that does not reach the held events reads older pages until it does", () =>
-		expect(
+		// a full newer page that does not reach the held events reads older pages until it does
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered(RUN_IDS.dashboard)
@@ -356,10 +354,10 @@ describe("security run: writes and reads", () => {
 					assert.strictEqual(s.model.eventLog.length, EVENTS_PAGE + 4)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the backfill stops when the API returns a page that adds nothing", () =>
-		expect(
+		// the backfill stops when the API returns a page that adds nothing
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered(RUN_IDS.dashboard)
@@ -371,7 +369,8 @@ describe("security run: writes and reads", () => {
 					assert.isFalse(s.model.isLoadingOlder)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("a failed older read says so and frees the cursor", () =>
 		expect(

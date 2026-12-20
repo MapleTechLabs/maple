@@ -8,12 +8,9 @@ import {
 	OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { PlanetscaleConnections } from "@maple/db/tables"
+import { resetPlanetScaleInventory } from "@maple/backend/services/integrations/oauth-grant-state"
 import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
-	Number as Num,
-	Clock,
 	Context,
 	Duration,
 	Effect,
@@ -39,7 +36,6 @@ import {
 import { releasePlanetScaleCostSources } from "../cost/planetscale-cost-sources"
 import { makeOAuthConnectionHelpers, toUpstreamError } from "./oauth/connection-helpers"
 import type { OAuthFlowInitiator } from "./oauth/oauth-state"
-import { newOAuthState } from "./oauth/oauth-state"
 
 const PLANETSCALE_PROVIDER = "planetscale"
 
@@ -248,11 +244,7 @@ export class PlanetScaleOAuthService extends Context.Service<
 			// a grant that sees several organizations is never bound again to say so.
 			onUpsert: (db, orgId, currentTime) =>
 				Effect.andThen(
-					db.run(
-						PG.update(PlanetscaleConnections)
-							.set({ lastInventoryError: null, updatedAt: currentTime })
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
+					resetPlanetScaleInventory(db, orgId, currentTime),
 					releasePlanetScaleCostSources(db, orgId, currentTime),
 				),
 		})
@@ -367,26 +359,17 @@ export class PlanetScaleOAuthService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan({ orgId })
 			const config = yield* resolveConfig(env, clientSecret)
-			const state = yield* newOAuthState
-			yield* oauth.saveState(
-				state,
-				{ orgId, userId },
-				{ redirectUri: options.callbackUrl, returnTo: options.returnTo ?? null },
-			)
-
-			// PlanetScale REQUIRES the scope param: the app's configured scopes are the
-			// allowed maximum, not an implicit default, so omitting it fails the authorize
-			// with `invalid_scope`. Scopes are resource-prefixed (`organization:read_databases`)
-			// and space-delimited. No PKCE: PlanetScale OAuth apps are confidential clients
-			// authenticated by the client secret at token exchange.
-			const params = new URLSearchParams({
-				client_id: config.clientId,
-				redirect_uri: options.callbackUrl,
-				response_type: "code",
+			// PlanetScale requires the scope param (resource-prefixed, space-delimited) and uses
+			// confidential client secret auth at token exchange (no PKCE).
+			return yield* oauth.beginAuthorization({
+				orgId,
+				userId,
+				callbackUrl: options.callbackUrl,
+				returnTo: options.returnTo,
+				authorizeUrl: config.authorizeUrl,
+				clientId: config.clientId,
 				scope: config.scopes,
-				state,
 			})
-			return { redirectUrl: `${config.authorizeUrl}?${params.toString()}`, state }
 		})
 
 		const completeConnect = Effect.fn("PlanetScaleOAuthService.completeConnect")(function* (
@@ -482,15 +465,9 @@ export class PlanetScaleOAuthService extends Context.Service<
 				PlanetScale.getCurrentUser({}),
 			).pipe(Effect.flatMap(decodeConsumed(CurrentUserSchema, "the current user")), Effect.option)
 
-			const accessEnc = yield* oauth.sealAccessToken(orgId, tokenResponse.access_token)
-			const refreshEnc = yield* oauth.sealRefreshToken(orgId, tokenResponse.refresh_token)
-			const currentTime = yield* Clock.currentTimeMillis
-			const expiresAt =
-				tokenResponse.expires_in != null
-					? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
-					: null
-
-			yield* oauth.upsertConnection(orgId, currentTime, {
+			yield* oauth.sealAndUpsertTokens({
+				orgId,
+				tokens: tokenResponse,
 				externalUserId: Option.match(currentUser, {
 					onNone: () => firstOrganization.id,
 					onSome: (user) => user.id,
@@ -504,13 +481,6 @@ export class PlanetScaleOAuthService extends Context.Service<
 				externalAccountName: null,
 				connectedByUserId: stateRow.initiatedByUserId,
 				scope: tokenResponse.scope ?? "",
-				accessTokenCiphertext: accessEnc.ciphertext,
-				accessTokenIv: accessEnc.iv,
-				accessTokenTag: accessEnc.tag,
-				refreshTokenCiphertext: refreshEnc.ciphertext,
-				refreshTokenIv: refreshEnc.iv,
-				refreshTokenTag: refreshEnc.tag,
-				expiresAt,
 			})
 
 			return { orgId, returnTo: stateRow.returnTo ?? null, organizations }

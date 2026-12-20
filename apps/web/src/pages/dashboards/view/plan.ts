@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What each tile asks for: the board's window on the clock, the variables, and the tile's own
  * width and narrowing. Pure, so the page plans in its view and each tile reads its own request.

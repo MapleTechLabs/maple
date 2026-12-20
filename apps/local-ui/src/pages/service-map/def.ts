@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local service map's Model, messages and reads (`LocalServiceMapPage.ts` draws it): the
  * window's services, their calls and databases, laid out as the shared map, whose Model the page

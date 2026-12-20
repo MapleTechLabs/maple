@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the `/replays` list draws from its reads: the rows it keeps, paging and the toolbar counts. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"

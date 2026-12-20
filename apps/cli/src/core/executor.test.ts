@@ -42,78 +42,83 @@ const stubLocalServer = (rows: ReadonlyArray<Record<string, unknown>>) => {
 }
 
 describe("makeLocalWarehouseExecutorApi", () => {
-	it.effect("posts compiled SQL to /local/query with the trailing FORMAT stripped (chdb dialect)", () => {
-		const { requests, request } = stubLocalServer([{ c: 1 }])
-		return Effect.gen(function* () {
-			const executor = yield* makeLocalWarehouseExecutorApi(BASE_URL)
-			const compiled = rawCompiledQuery<{ readonly c: number }>({
-				reason: "test-fixture",
-				justification: "Synthetic SQL asserting executor/compile behaviour, not a product query.",
-				tenantScope: "single-tenant",
-				sql: "SELECT count() AS c FROM traces WHERE OrgId = 'local'\nFORMAT JSON",
-			})
-
-			const rows = yield* executor.compiledQuery(compiled)
-
-			expect(rows).toEqual([{ c: 1 }])
-			expect(requests).toHaveLength(1)
-			expect(Arr.getUnsafe(requests, 0).url).toBe(`${BASE_URL}/local/query`)
-			// The chdb backend speaks the ClickHouse protocol shape: the executor
-			// strips the trailing FORMAT and the local server owns the output format.
-			expect(Arr.getUnsafe(requests, 0).sql).not.toContain("FORMAT JSON")
-			expect(Arr.getUnsafe(requests, 0).sql).toContain("OrgId = 'local'")
-		}).pipe(Effect.provide(httpWith(request)))
-	})
-
-	it.effect("keeps the executor's OrgId scoping guard for trusted SQL", () => {
-		const { request } = stubLocalServer([])
-		return Effect.gen(function* () {
-			const executor = yield* makeLocalWarehouseExecutorApi(BASE_URL)
-
-			// Scope now rides on the compiled query rather than being sniffed out
-			// of the SQL string, so an unscoped one is rejected before execution.
-			const exit = yield* executor
-				.compiledQuery(
-					rawCompiledQuery({
+	it.effect("posts compiled SQL to /local/query with the trailing FORMAT stripped (chdb dialect)", () =>
+		Effect.gen(function* () {
+			{
+				const { requests, request } = stubLocalServer([{ c: 1 }])
+				yield* Effect.gen(function* () {
+					const executor = yield* makeLocalWarehouseExecutorApi(BASE_URL)
+					const compiled = rawCompiledQuery<{ readonly c: number }>({
 						reason: "test-fixture",
 						justification:
 							"Synthetic SQL asserting executor/compile behaviour, not a product query.",
-						sql: "SELECT 1",
-						tenantScope: "cross-tenant",
-					}),
-				)
-				.pipe(Effect.exit)
-
-			expect(Exit.isFailure(exit)).toBe(true)
-		}).pipe(Effect.provide(httpWith(request)))
-	})
-
-	it.effect("classifies a local 400 query failure without retrying it", () => {
-		let attempts = 0
-		const request = stubFetch(() => {
-			attempts += 1
-			return new Response("query failed: Unknown expression identifier", { status: 400 })
-		})
-		return Effect.gen(function* () {
-			const executor = yield* makeLocalWarehouseExecutorApi(BASE_URL)
-
-			const exit = yield* executor
-				.compiledQuery(
-					rawCompiledQuery({
-						reason: "test-fixture",
-						justification:
-							"Synthetic SQL asserting executor/compile behaviour, not a product query.",
-						sql: "SELECT nope FROM traces WHERE OrgId = 'local'",
 						tenantScope: "single-tenant",
-					}),
-				)
-				.pipe(Effect.exit)
+						sql: "SELECT count() AS c FROM traces WHERE OrgId = 'local'\nFORMAT JSON",
+					})
 
-			expect(Exit.isFailure(exit)).toBe(true)
-			// 400 is a non-transient client-side failure — exactly one attempt.
-			expect(attempts).toBe(1)
-		}).pipe(Effect.provide(httpWith(request)))
-	})
+					const rows = yield* executor.compiledQuery(compiled)
+
+					expect(rows).toEqual([{ c: 1 }])
+					expect(requests).toHaveLength(1)
+					expect(Arr.getUnsafe(requests, 0).url).toBe(`${BASE_URL}/local/query`)
+					// The chdb backend speaks the ClickHouse protocol shape: the executor
+					// strips the trailing FORMAT and the local server owns the output format.
+					expect(Arr.getUnsafe(requests, 0).sql).not.toContain("FORMAT JSON")
+					expect(Arr.getUnsafe(requests, 0).sql).toContain("OrgId = 'local'")
+				}).pipe(Effect.provide(httpWith(request)))
+			}
+			{
+				// keeps the executor's OrgId scoping guard for trusted SQL
+				const { request } = stubLocalServer([])
+				yield* Effect.gen(function* () {
+					const executor = yield* makeLocalWarehouseExecutorApi(BASE_URL)
+
+					// Scope now rides on the compiled query rather than being sniffed out
+					// of the SQL string, so an unscoped one is rejected before execution.
+					const exit = yield* executor
+						.compiledQuery(
+							rawCompiledQuery({
+								reason: "test-fixture",
+								justification:
+									"Synthetic SQL asserting executor/compile behaviour, not a product query.",
+								sql: "SELECT 1",
+								tenantScope: "cross-tenant",
+							}),
+						)
+						.pipe(Effect.exit)
+
+					expect(Exit.isFailure(exit)).toBe(true)
+				}).pipe(Effect.provide(httpWith(request)))
+			}
+			{
+				// classifies a local 400 query failure without retrying it
+				let attempts = 0
+				const request = stubFetch(() => {
+					attempts += 1
+					return new Response("query failed: Unknown expression identifier", { status: 400 })
+				})
+				yield* Effect.gen(function* () {
+					const executor = yield* makeLocalWarehouseExecutorApi(BASE_URL)
+
+					const exit = yield* executor
+						.compiledQuery(
+							rawCompiledQuery({
+								reason: "test-fixture",
+								justification:
+									"Synthetic SQL asserting executor/compile behaviour, not a product query.",
+								sql: "SELECT nope FROM traces WHERE OrgId = 'local'",
+								tenantScope: "single-tenant",
+							}),
+						)
+						.pipe(Effect.exit)
+
+					expect(Exit.isFailure(exit)).toBe(true)
+					// 400 is a non-transient client-side failure — exactly one attempt.
+					expect(attempts).toBe(1)
+				}).pipe(Effect.provide(httpWith(request)))
+			}
+		}),
+	)
 
 	// A plain bun test: under `bun test`, `@effect/vitest`'s wrapper never settles
 	// once a forked fiber has been interrupted inside `Effect.tryPromise` (the

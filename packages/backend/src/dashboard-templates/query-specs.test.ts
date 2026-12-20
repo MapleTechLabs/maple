@@ -53,6 +53,7 @@ describe("dashboard template query specs", () => {
 		params: TemplateParameterValues,
 		variant: string,
 	) {
+		let checked = 0
 		const built = template.build(params)
 		for (const widget of built.widgets) {
 			const dataSource = widget.dataSource
@@ -71,38 +72,22 @@ describe("dashboard template query specs", () => {
 				const label = `${template.id}/${widget.id}/${query.name} (${variant})`
 				expect(result.query, `${label}: ${result.error ?? ""}`).not.toBeNull()
 				expect(result.warnings, label).toEqual([])
+				checked++
 			}
 		}
+		return checked
 	}
 
-	for (const template of DASHBOARD_TEMPLATES) {
-		it(`${template.id} query-builder widgets lower to valid query specs`, () => {
-			expectTemplateLowers(template, sampleParams(template), "required params")
-			// Second pass with every optional param filled: scoping params must
-			// emit where clauses the engine actually honors — an ignored filter
-			// surfaces as a warning and fails here.
+	it("lowers every template with required and optional parameters", () => {
+		let checked = 0
+		for (const template of DASHBOARD_TEMPLATES) {
+			checked += expectTemplateLowers(template, sampleParams(template), "required params")
 			if (Arr.some(template.parameters, (p) => !p.required)) {
 				expectTemplateLowers(template, allParams(template), "all params")
 			}
-		})
-	}
-
-	// If the query-builder result shapes are ever renamed, the loop above would
-	// silently skip everything and the guard would pass vacuously. Recount here
-	// (template building is pure) instead of sharing a mutable counter across
-	// tests — that breaks under shuffle, sharding, and `it.only`.
-	it("exercises at least one query-builder widget across templates", () => {
-		let queryBuilderQueries = 0
-		for (const template of DASHBOARD_TEMPLATES) {
-			const built = template.build(sampleParams(template))
-			for (const widget of built.widgets) {
-				const dataSource = widget.dataSource
-				if (dataSource.kind !== "query") continue
-				if (!specBuilderFor(dataSource.resultShape)) continue
-				queryBuilderQueries += dataSource.queries.length
-			}
 		}
-		expect(queryBuilderQueries).toBeGreaterThan(0)
+		// A renamed result shape must not silently skip the entire catalog.
+		expect(checked).toBeGreaterThan(0)
 	})
 
 	// `unit` is an open string on the wire, so a misspelling doesn't fail validation — it falls
@@ -136,16 +121,17 @@ describe("dashboard template query specs", () => {
 		for (const template of DASHBOARD_TEMPLATES) {
 			for (const widget of template.build(allParams(template)).widgets) {
 				for (const [where, unit] of displayUnits(widget.display)) {
-					expect(KNOWN_UNITS, `${template.id}/${widget.id}: ${where} = "${unit}"`).toContain(unit)
+					expect
+						.soft(KNOWN_UNITS, `${template.id}/${widget.id}: ${where} = "${unit}"`)
+						.toContain(unit)
 				}
 			}
 		}
-	})
 
-	// `percent` is the canonical 0–1 ratio and multiplies by 100 at display, so a formula that
-	// already scales to 0–100 renders 100× high — the Cloudflare cache-hit and 5xx KPIs read
-	// "8500.0%" until this was caught.
-	it("never pairs a *-100 formula with the 0–1 percent unit", () => {
+		// `percent` is the canonical 0–1 ratio and multiplies by 100 at display, so a formula that
+		// already scales to 0–100 renders 100× high — the Cloudflare cache-hit and 5xx KPIs read
+		// "8500.0%" until this was caught.
+		// never pairs a *-100 formula with the 0–1 percent unit
 		for (const template of DASHBOARD_TEMPLATES) {
 			for (const widget of template.build(allParams(template)).widgets) {
 				if (widget.display.unit !== "percent") continue
@@ -156,50 +142,56 @@ describe("dashboard template query specs", () => {
 						Predicate.hasProperty(formula, "expression") && Predicate.isString(formula.expression)
 							? formula.expression
 							: ""
-					expect(
-						Str.replace(/\s+/g, "")(expression),
-						`${template.id}/${widget.id}: "${expression}" under unit "percent"`,
-					).not.toMatch(/\*100$/)
+					expect
+						.soft(
+							Str.replace(/\s+/g, "")(expression),
+							`${template.id}/${widget.id}: "${expression}" under unit "percent"`,
+						)
+						.not.toMatch(/\*100$/)
 				}
 			}
 		}
-	})
+		{
+			// uses PlanetScale's canonical discovery label keys
+			const template = Option.getOrUndefined(
+				Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "planetscale"),
+			)
+			expect(template).toBeDefined()
+			const encoded = JSON.stringify(template?.build({ [paramKey("database")]: "shop" }))
+			expect(encoded).toContain("attr.planetscale_database_name")
+			expect(encoded).toContain("attr.planetscale_branch_name")
+			expect(encoded).not.toContain('"attr.planetscale_database"')
+			expect(encoded).not.toContain('"attr.planetscale_branch"')
+		}
 
-	it("uses PlanetScale's canonical discovery label keys", () => {
-		const template = Option.getOrUndefined(
-			Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "planetscale"),
-		)
-		expect(template).toBeDefined()
-		const encoded = JSON.stringify(template?.build({ [paramKey("database")]: "shop" }))
-		expect(encoded).toContain("attr.planetscale_database_name")
-		expect(encoded).toContain("attr.planetscale_branch_name")
-		expect(encoded).not.toContain('"attr.planetscale_database"')
-		expect(encoded).not.toContain('"attr.planetscale_branch"')
-	})
-
-	// The hostmetrics receiver sends utilization with no state; split shippers add state=used.
-	it("reads host filesystem utilization with no state or the used state", () => {
-		const template = Option.getOrUndefined(
-			Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "host-metrics"),
-		)
-		const widget = Option.getOrUndefined(
-			Arr.findFirst(template?.build({}).widgets ?? [], (candidate) => candidate.id === "filesystem"),
-		)
-		const dataSource = widget?.dataSource
-		const raw = dataSource?.kind === "query" ? dataSource.queries[0] : undefined
-		const result = buildTimeseriesQuerySpec(decodeQueryDraft(raw))
-		expect(result.warnings).toEqual([])
-		expect(result.query).toMatchObject({
-			filters: {
-				attributeFilters: [
-					{
-						key: "state",
-						mode: "equals",
-						value: "used",
-						or: [{ key: "state", mode: "exists", negated: true }],
-					},
-				],
-			},
-		})
+		// The hostmetrics receiver sends utilization with no state; split shippers add state=used.
+		{
+			// reads host filesystem utilization with no state or the used state
+			const template = Option.getOrUndefined(
+				Arr.findFirst(DASHBOARD_TEMPLATES, (candidate) => candidate.id === "host-metrics"),
+			)
+			const widget = Option.getOrUndefined(
+				Arr.findFirst(
+					template?.build({}).widgets ?? [],
+					(candidate) => candidate.id === "filesystem",
+				),
+			)
+			const dataSource = widget?.dataSource
+			const raw = dataSource?.kind === "query" ? dataSource.queries[0] : undefined
+			const result = buildTimeseriesQuerySpec(decodeQueryDraft(raw))
+			expect.soft(result.warnings).toEqual([])
+			expect.soft(result.query).toMatchObject({
+				filters: {
+					attributeFilters: [
+						{
+							key: "state",
+							mode: "equals",
+							value: "used",
+							or: [{ key: "state", mode: "exists", negated: true }],
+						},
+					],
+				},
+			})
+		}
 	})
 })

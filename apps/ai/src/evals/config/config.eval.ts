@@ -15,6 +15,7 @@ import { installFakeWarehouse, restoreWarehouse } from "../../mcp/__evals__/fake
 import { solveChatTurn } from "../chat-turn"
 import { evalModel, hasEvalCredentials } from "../model"
 import { renderSummary, runSettings, runSuite, selectTasks } from "../runner"
+import { validateTasks } from "../tools/validate-tasks"
 import { grade } from "../targets"
 import { worldRules } from "../world"
 import { CONFIG_TASKS } from "./tasks"
@@ -47,6 +48,7 @@ describe.skipIf(!hasEvalCredentials())("configuration eval", () => {
 		async () => {
 			const settings = runSettings()
 			const tasks = selectTasks(CONFIG_TASKS, settings)
+			validateTasks(tasks)
 			const runtime = rt
 			const toolExecutor = executor
 			if (runtime === undefined || toolExecutor === undefined)

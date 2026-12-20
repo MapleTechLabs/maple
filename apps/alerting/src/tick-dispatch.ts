@@ -3,9 +3,8 @@
  * the database and the warehouse. The fire hands its tick to this Worker's own fetch handler
  * over a self service binding instead, and that invocation is placed.
  */
-import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
-import { Effect, Schema } from "effect"
-import { HttpClientRequest } from "effect/http"
+import { authorizePlacedTick, dispatchPlacedTick } from "@maple/infra/self-hop"
+import { Effect, Schema, Option } from "effect"
 import { isLaneOf, type TickLane } from "./schedule.ts"
 
 /** The service binding to this Worker itself, declared in the Worker's props. */
@@ -61,58 +60,32 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 	lane: string,
 	env: Record<string, unknown>,
 ) {
-	yield* Effect.annotateCurrentSpan("maple.alerting.lane", lane)
-	const request = HttpClientRequest.post(TICK_URL).pipe(
-		HttpClientRequest.setUrlParam("cron", cron),
-		HttpClientRequest.setUrlParam("lane", lane),
-	)
-	const response = yield* dispatchSelfHop({
+	yield* dispatchPlacedTick({
 		env,
 		bindingName: SELF_BINDING,
 		secretName: ALERTING_HOP_SECRET,
-		request,
-		refusedStatuses: [401, 404],
+		tickUrl: TICK_URL,
+		spanPrefix: "alerting",
+		tickLabel: "tick",
+		cron,
+		lane,
 	}).pipe(
 		Effect.catchTags({
 			"@maple/infra/SelfHopUnavailable": (error) =>
-				Effect.fail(
-					new TickDispatchUnavailable({
-						message: error.message,
-						reason: error.reason,
-					}),
-				),
-			// A callee the runtime killed usually surfaces here, as a thrown fetch, not as an answer.
-			"@maple/infra/SelfHopTransportError": (error) =>
+				Effect.fail(new TickDispatchUnavailable({ message: error.message, reason: error.reason })),
+			"@maple/infra/SelfHopTickError": (error) =>
 				Effect.fail(
 					new TickDispatchError({
-						message: "Placed tick request failed",
-						failure: error.failure,
-						...(error.cause === undefined ? undefined : { cause: error.cause }),
+						message: error.message,
+						...(Option.match(Option.fromUndefinedOr(error.status), { onNone: () => undefined, onSome: (status) => ({ status }) })),
+						...(Option.match(Option.fromUndefinedOr(error.ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
+						...(Option.match(Option.fromUndefinedOr(error.body), { onNone: () => undefined, onSome: (body) => ({ body }) })),
+						...(Option.match(Option.fromUndefinedOr(error.failure), { onNone: () => undefined, onSome: (failure) => ({ failure }) })),
+						...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
 					}),
 				),
 		}),
-		Effect.tapError((error) =>
-			error._tag === "@maple/alerting/errors/TickDispatchError"
-				? Effect.annotateCurrentSpan("maple.alerting.tick_failure", error.failure ?? error.message)
-				: Effect.void,
-		),
 	)
-	if (response.status === 204) return
-	// The placed handler leaves no telemetry when the runtime kills it; its answer is all there is.
-	// On the span, not in the message, so the error keeps one fingerprint.
-	const ray = response.headers["cf-ray"]
-	const body = yield* readBoundedFailureBody(response)
-	yield* Effect.annotateCurrentSpan({
-		"http.response.status_code": response.status,
-		...(ray === undefined ? undefined : { "maple.alerting.tick_ray": ray }),
-		...(body === "" ? undefined : { "maple.alerting.tick_body": body }),
-	})
-	return yield* new TickDispatchError({
-		message: `Placed tick answered ${response.status}`,
-		status: response.status,
-		...(ray === undefined ? undefined : { ray }),
-		...(body === "" ? undefined : { body }),
-	})
 })
 
 export interface PlacedTick {
@@ -125,19 +98,13 @@ export const authorizeTickRequest = Effect.fnUntraced(function* (
 	request: Request,
 	env: Record<string, unknown>,
 ) {
-	yield* authorizeWebSelfHop(request, {
+	const { cron, lane } = yield* authorizePlacedTick(request, {
 		env,
 		secretName: ALERTING_HOP_SECRET,
-		expectedMethod: "POST",
 		expectedPath: TICK_PATH,
+		isLaneOf,
 	}).pipe(
 		Effect.mapError((error) => new TickRequestRefused({ message: error.message, status: error.status })),
 	)
-	const url = new URL(request.url)
-	const cron = url.searchParams.get("cron")
-	const lane = url.searchParams.get("lane")
-	if (cron === null || lane === null || !isLaneOf(cron, lane)) {
-		return yield* new TickRequestRefused({ message: "Unknown cron or lane", status: 400 })
-	}
 	return { cron, lane } satisfies PlacedTick
 })

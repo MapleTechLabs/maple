@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alert flow editor's init and update: graph edits, the picker, the canvas, checks and the save. */
 import {
 	type AlertFlowGraph,

@@ -1,11 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/evals`: every evaluator that scored the window's agent runs. Search changes arrive as props. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
-import { Number as Num, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AgentSessionEvalsSearch } from "../../../route/search"
 import { AppRoute, hrefOf } from "../../../route"
@@ -21,13 +19,13 @@ import {
 	matchRead,
 	RefreshAgentSessions,
 	reloadSpin,
-	resetSearch,
 	TableLoading,
 	TimeActions,
 	TimeMessages,
 	EvalsEmptyState,
 } from "../Parts"
 import { EvaluatorsTable } from "./EvalsView"
+import { quietFrameHandlers } from "../../../kit/time-frame"
 
 export const EvalsProps = nativePageProps({ search: AgentSessionEvalsSearch })
 export type EvalsProps = typeof EvalsProps.Type
@@ -86,18 +84,14 @@ export const EvalsPageNoDeps = EvalsDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false }),
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its read.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshAgentSessions.make({}))
-				.run(CompleteEvalsReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+		...quietFrameHandlers({
+			message: EvalsMessage,
+			defaultPreset: DEFAULT_AGENT_PRESET,
+			navigate: navigate,
+			reload: () => [RefreshAgentSessions.make({})],
+			completeSpin: (version) => CompleteEvalsReloadSpin.make({ version }),
+		}),
 		ClickedRetry: ($) => $.run(RefreshAgentSessions.make({})),
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
-		RejectedTimeRange: ($) => $.model,
 	},
 	view: (h, model) => {
 		const { search, context } = h.props

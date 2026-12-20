@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate, formatLatency } from "@maple/ui/lib/format"
 import type { DeployCheck, Verdict } from "./derive-deploys"
 import type { Html } from "effect/ui/html"

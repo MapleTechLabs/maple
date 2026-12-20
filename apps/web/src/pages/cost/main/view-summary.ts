@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's figures row and its daily chart. */
 import type { CostSourceSummary, CostTimeseriesResponse, CostTotalsResponse } from "@maple/domain/http"
 import { currencyUnit, EMPTY_VALUE, pluralize } from "@maple/ui/lib/format"

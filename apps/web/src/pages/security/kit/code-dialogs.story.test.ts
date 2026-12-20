@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Spend & models and Add target tests, on the Effect UI dialogs: what each form sends,
 // what it refuses before sending, and where a server refusal is reported.
 import {
@@ -48,82 +46,82 @@ const RUN = Option.getOrThrow(Arr.head(runsOf(SECURITY_NOW_MS).runs))
 /** A verifier that is not the org's hunter, and a hunter that is not its verifier. */
 const OTHER_HUNTER = "openai/gpt-6-luna"
 
-describe("spend and models", () => {
-	it("the form opens on the org's limit and models, and saving sends exactly what it shows", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
-					assert.strictEqual(s.model.limit.value, String(SETTINGS.monthlySpendLimitUsd))
-					assert.strictEqual(s.model.discovery, SETTINGS.discoveryModel)
-					assert.strictEqual(s.model.validation, SETTINGS.validationModel)
-					s.send(S.ChangedLimit({ value: "3,500" }))
-					s.send(S.Submitted()).expectExact(SaveSecuritySettings)
-					assert.deepStrictEqual(argsOf(s), {
-						payload: {
-							monthlySpendLimitUsd: 3500,
-							discoveryModel: SETTINGS.discoveryModel,
-							validationModel: SETTINGS.validationModel,
-						},
-					})
-					// Escape while it saves keeps the dialog: the answer has a form to land in.
-					s.keepPending(SaveSecuritySettings).send(S.ClosedDialog())
-					s.resolve(SaveSecuritySettings, { ...SETTINGS, monthlySpendLimitUsd: 3500 }).emitted(
-						SpendSettingsEvents.Saved({ settings: { ...SETTINGS, monthlySpendLimitUsd: 3500 } }),
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("spend and models", async () => {
+	// the form opens on the org's limit and models, and saving sends exactly what it shows
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
+				assert.strictEqual(s.model.limit.value, String(SETTINGS.monthlySpendLimitUsd))
+				assert.strictEqual(s.model.discovery, SETTINGS.discoveryModel)
+				assert.strictEqual(s.model.validation, SETTINGS.validationModel)
+				s.send(S.ChangedLimit({ value: "3,500" }))
+				s.send(S.Submitted()).expectExact(SaveSecuritySettings)
+				assert.deepStrictEqual(argsOf(s), {
+					payload: {
+						monthlySpendLimitUsd: 3500,
+						discoveryModel: SETTINGS.discoveryModel,
+						validationModel: SETTINGS.validationModel,
+					},
+				})
+				// Escape while it saves keeps the dialog: the answer has a form to land in.
+				s.keepPending(SaveSecuritySettings).send(S.ClosedDialog())
+				s.resolve(SaveSecuritySettings, { ...SETTINGS, monthlySpendLimitUsd: 3500 }).emitted(
+					SpendSettingsEvents.Saved({ settings: { ...SETTINGS, monthlySpendLimitUsd: 3500 } }),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a comma read as a decimal separator is refused, a thousands separator is not", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
-					s.type(limitField, "12,50").submit(form).expectNone()
-					s.expect(Locator.text("Enter whole dollars from 1 to", { exact: false })).toExist()
-					s.type(limitField, "1,000").submit(form).expectExact(SaveSecuritySettings)
-					s.resolve(SaveSecuritySettings, SETTINGS).emitted(
-						SpendSettingsEvents.Saved({ settings: SETTINGS }),
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a comma read as a decimal separator is refused, a thousands separator is not
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
+				s.type(limitField, "12,50").submit(form).expectNone()
+				s.expect(Locator.text("Enter whole dollars from 1 to", { exact: false })).toExist()
+				s.type(limitField, "1,000").submit(form).expectExact(SaveSecuritySettings)
+				s.resolve(SaveSecuritySettings, SETTINGS).emitted(
+					SpendSettingsEvents.Saved({ settings: SETTINGS }),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("verifying on the hunting model is refused before anything is sent", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
-					s.send(S.PickedValidation({ value: SETTINGS.discoveryModel }))
-					s.send(S.Submitted()).expectNone()
-					assert.isTrue(s.model.isSubmitted)
-					const shown = yield* HtmlScene.make(
-						makeSpendSettingsDialog({ validation: SETTINGS.discoveryModel, isSubmitted: true }),
-						{
-							settings: SETTINGS,
-							open: true,
-						},
-					)
-					shown
-						.expect(Locator.text("Pick a different model than the one hunting", { exact: false }))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// verifying on the hunting model is refused before anything is sent
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
+				s.send(S.PickedValidation({ value: SETTINGS.discoveryModel }))
+				s.send(S.Submitted()).expectNone()
+				assert.isTrue(s.model.isSubmitted)
+				const shown = yield* HtmlScene.make(
+					makeSpendSettingsDialog({ validation: SETTINGS.discoveryModel, isSubmitted: true }),
+					{
+						settings: SETTINGS,
+						open: true,
+					},
+				)
+				shown
+					.expect(Locator.text("Pick a different model than the one hunting", { exact: false }))
+					.toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a refused save stays open and says why", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const failure = toLoadFailure(new Error("The settings could not be saved"))
-					const s = yield* HtmlScene.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
-					s.submit(form).expectExact(SaveSecuritySettings).fail(SaveSecuritySettings, failure)
-					s.expect(Locator.inside(HtmlLocator.role("alert"), Locator.text(failure.title))).toExist()
-					s.expect(HtmlLocator.role("dialog")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a refused save stays open and says why
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const failure = toLoadFailure(new Error("The settings could not be saved"))
+				const s = yield* HtmlScene.make(SpendSettingsDialog, { settings: SETTINGS, open: true })
+				s.submit(form).expectExact(SaveSecuritySettings).fail(SaveSecuritySettings, failure)
+				s.expect(Locator.inside(HtmlLocator.role("alert"), Locator.text(failure.title))).toExist()
+				s.expect(HtmlLocator.role("dialog")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const openAddTarget = (orgSettings = SETTINGS) =>
@@ -140,8 +138,8 @@ const picked = (seed: Partial<AddTargetModel> = {}) =>
 	})
 
 describe("add target", () => {
-	it("an empty form says what is missing and sends nothing", () =>
-		expect(
+	it("an empty form says what is missing and sends nothing", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AddTargetDialog, ADD_PROPS)
@@ -150,10 +148,10 @@ describe("add target", () => {
 					s.expect(Locator.text("Enter a branch name git would accept.")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the picked branch and only the models that differ from the org's are what the create sends", () =>
-		expect(
+		// the picked branch and only the models that differ from the org's are what the create sends
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* openAddTarget()
@@ -175,10 +173,10 @@ describe("add target", () => {
 					s.resolve(StartFirstRun, RUN).emitted(AddTargetEvents.Added({ target: TARGET, run: RUN }))
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("verifying on the hunting model is reported under the models and sends nothing", () =>
-		expect(
+		// verifying on the hunting model is reported under the models and sends nothing
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(
@@ -191,10 +189,10 @@ describe("add target", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a created target starts its first run, and the page hears both", () =>
-		expect(
+		// a created target starts its first run, and the page hears both
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* openAddTarget()
@@ -208,10 +206,10 @@ describe("add target", () => {
 					s.resolve(StartFirstRun, RUN).emitted(AddTargetEvents.Added({ target: TARGET, run: RUN }))
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a first run that does not start still reports the target as added", () =>
-		expect(
+		// a first run that does not start still reports the target as added
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const failure = toLoadFailure(new Error("Credits used up"))
@@ -224,10 +222,10 @@ describe("add target", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("without Start now the created target is added with no run", () =>
-		expect(
+		// without Start now the created target is added with no run
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* openAddTarget()
@@ -239,51 +237,55 @@ describe("add target", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it.each([
-		[
-			"a target that exists is reported under the branch",
-			toLoadFailure(new SecurityAuditTargetExistsError({ message: "exists" })),
-			"This branch is already a target. Open it from the targets table.",
-		],
-		[
-			"a repository the GitHub App cannot read is reported under the repository",
-			toLoadFailure(
-				new SecurityAuditRepositoryNotConnectedError({
-					message: "not connected",
-					repository: "acme/x",
-				}),
-			),
-			"Maple's GitHub App cannot read this repository. Grant it access in GitHub, then try again.",
-		],
-		[
-			"a scope path the server refuses is reported under the scope field in the server's words",
-			toCreateFailure(
-				new ApiRequestValidationError({
-					message: "Invalid request",
-					param: "scopePaths[0]",
-					details: ["scopePaths[0]: Expected a path inside the repository"],
-				}),
-			),
-			"Expected a path inside the repository",
-		],
-	])("%s", (_name, failure, message) =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(picked(), ADD_PROPS)
-					s.submit(form).expectExact(CreateSecurityTarget).fail(CreateSecurityTarget, failure)
-					s.expect(Locator.text(message)).toExist()
-					// Reported beside its field, not again above the form.
-					s.expect(Locator.text(failure.title)).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined(),
-	)
+	it("explains each target failure", async () => {
+		for (const [_name, failure, message] of [
+			[
+				"a target that exists is reported under the branch",
+				toLoadFailure(new SecurityAuditTargetExistsError({ message: "exists" })),
+				"This branch is already a target. Open it from the targets table.",
+			],
+			[
+				"a repository the GitHub App cannot read is reported under the repository",
+				toLoadFailure(
+					new SecurityAuditRepositoryNotConnectedError({
+						message: "not connected",
+						repository: "acme/x",
+					}),
+				),
+				"Maple's GitHub App cannot read this repository. Grant it access in GitHub, then try again.",
+			],
+			[
+				"a scope path the server refuses is reported under the scope field in the server's words",
+				toCreateFailure(
+					new ApiRequestValidationError({
+						message: "Invalid request",
+						param: "scopePaths[0]",
+						details: ["scopePaths[0]: Expected a path inside the repository"],
+					}),
+				),
+				"Expected a path inside the repository",
+			],
+		] as const) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(picked(), ADD_PROPS)
+						s.submit(form).expectExact(CreateSecurityTarget).fail(CreateSecurityTarget, failure)
+						s.expect(Locator.text(message)).toExist()
+						// Reported beside its field, not again above the form.
+						s.expect(Locator.text(failure.title)).toBeAbsent()
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
+	})
 
-	it("an unsafe or overlong scope path is refused", () =>
-		expect(
+	it("an unsafe or overlong scope path is refused", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* openAddTarget()
@@ -304,10 +306,10 @@ describe("add target", () => {
 					shown.expect(Locator.text("without .. or a leading slash", { exact: false })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the draft path counts toward the 100-path cap", () =>
-		expect(
+		// the draft path counts toward the 100-path cap
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const paths = Arr.makeBy(100, (index) => `services/s${index}`)
@@ -319,10 +321,10 @@ describe("add target", () => {
 					assert.isTrue(s.model.isSubmitted)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with no readable repository the form points at GitHub", () =>
-		expect(
+		// with no readable repository the form points at GitHub
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AddTargetDialog, { ...ADD_PROPS, repositories: [] })
@@ -330,5 +332,6 @@ describe("add target", () => {
 					s.expect(HtmlLocator.role("link", { name: "Open integrations" })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

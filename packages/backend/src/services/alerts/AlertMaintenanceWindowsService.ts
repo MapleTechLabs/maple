@@ -449,20 +449,30 @@ export class AlertMaintenanceWindowsService extends Context.Service<
 			yield* requireManage(permissions)
 			const nowMs = yield* runtime.now
 			const current = yield* findRow(orgId, windowId)
-			yield* dbExecute((db) =>
+			const deleted = yield* dbExecute((db) =>
 				db.transaction(
-					retireSilences(db, orgId, windowId, nowMs, userId).pipe(
-						Effect.andThen(
-							db.run(
-								PG.deleteFrom(AlertMaintenanceWindows).where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(windowId),
-								]),
-							),
-						),
-					),
+					Effect.gen(function* () {
+						// Delete the maintenance window row BEFORE retiring its silences so lock
+						// acquisition order matches `syncWindow` (window row before silence rows)
+						// and a concurrent materialize sees the row gone instead of re-inserting
+						// orphaned future silences.
+						const rows = yield* db.run(
+							PG.deleteFrom(AlertMaintenanceWindows)
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(windowId)])
+								.returning("id"),
+						)
+						if (rows.length === 0) return false
+						yield* retireSilences(db, orgId, windowId, nowMs, userId)
+						return true
+					}),
 				),
 			)
+			if (!deleted) {
+				return yield* new AlertMaintenanceWindowNotFoundError({
+					message: "Maintenance window not found",
+					maintenanceWindowId: windowId,
+				})
+			}
 			return yield* toDocument({ ...current, row: { ...current.row, enabled: false } }, nowMs)
 		})
 

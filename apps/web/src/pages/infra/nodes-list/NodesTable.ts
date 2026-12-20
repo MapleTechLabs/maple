@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The nodes table (Effect UI), as `page/infra/kubernetes/nodes/view-table`: capacity, uptime, last seen. */
 import type { Html } from "effect/ui/html"
 import { formatUptime } from "@maple/ui/lib/format"
@@ -93,8 +91,13 @@ export type NodesTableInputs<M> = Readonly<{
 }>
 
 const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =>
-	DataTableRowLink(h, hrefOf(AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: {} })))
-		.key(node.nodeName)
+	DataTableRowLink(
+		h,
+		hrefOf(
+			AppRoute.InfraKubernetesNode({ nodeName: node.nodeName, search: { cluster: node.clusterName } }),
+		),
+	)
+		.key(`${node.clusterName}/${node.nodeName}`)
 		.children(
 			Column(h, { min: "64" }).children(
 				HStack(h, { gap: "2" }).children(
@@ -114,7 +117,10 @@ const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =
 						referenceMs: inputs.referenceTime,
 					}),
 				),
-				MetaLine(h, [node.kubeletVersion && `kubelet ${node.kubeletVersion}`]),
+				MetaLine(h, [
+					node.clusterName && `cluster ${node.clusterName}`,
+					node.kubeletVersion && `kubelet ${node.kubeletVersion}`,
+				]),
 			),
 			Column(h, { width: "44", from: "md" }).children(
 				CaptionedMeter(

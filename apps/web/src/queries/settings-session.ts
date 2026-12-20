@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What `/settings` reads before it draws a tab: the session (with the org's rollout flags) and the customer. */
 import { organizationFlagsOf } from "@/platform/clerk"
 import { BillingCustomer } from "@maple/domain/http"

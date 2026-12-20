@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The grid's layout shapes: a placed tile in grid units, and what one drop writes. */
 import { Schema } from "effect"
 
@@ -33,6 +31,13 @@ export const PixelRect = Schema.Struct({
 	height: Schema.Number,
 })
 
+const pickupFields = {
+	origin: Schema.Array(GridItem),
+	preview: Schema.Array(GridItem),
+	/** Stored boxes under the previous drop at pickup, until a board update replaces them. */
+	pendingBase: Schema.Array(GridItem),
+}
+
 /** An in-progress pointer drag or resize over the grid. */
 export const GridGesture = Schema.Struct({
 	kind: Schema.Literals(["drag", "resize"]),
@@ -51,8 +56,7 @@ export const GridGesture = Schema.Struct({
 	gridOrigin: Schema.NullOr(Schema.Struct({ left: Schema.Number, top: Schema.Number })),
 	/** The tile's box when it was picked up, inside the grid's padding box. */
 	rect: PixelRect,
-	origin: Schema.Array(GridItem),
-	preview: Schema.Array(GridItem),
+	...pickupFields,
 })
 export type GridGesture = typeof GridGesture.Type
 
@@ -62,8 +66,7 @@ export const KeyboardMove = Schema.Struct({
 	label: Schema.String,
 	cols: Schema.Number,
 	key: Schema.String,
-	origin: Schema.Array(GridItem),
-	preview: Schema.Array(GridItem),
+	...pickupFields,
 })
 export type KeyboardMove = typeof KeyboardMove.Type
 
@@ -74,6 +77,8 @@ const layoutWriteFields = {
 	key: Schema.String,
 	layout: Schema.Array(GridItem),
 	changes: Schema.Array(LayoutChange),
+	/** Prior saved boxes still drawn independently of this write. */
+	pendingBase: Schema.Array(GridItem),
 }
 
 /**

@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { Number as Num, Effect, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { inject } from "vitest"
+import { afterAll, afterEach, beforeEach, inject } from "vitest"
 
 import { FixtureMemoryFS, type PgliteFixture } from "../../test/pglite-fixture"
 import { Database, DatabaseError, type DatabaseApi } from "../platform/DatabaseLive"
@@ -114,34 +114,68 @@ export const createTestDb = (track?: TestDb[], startParams: ReadonlyArray<string
 }
 
 /**
- * One restored database for a file whose histories each need an empty one. `fresh` empties every
- * table but the migration ledger (~130ms) instead of restoring the snapshot again (0.5-1s, most of
- * a short history). Only for histories that run one at a time; close `db` in `afterAll`.
+ * Reuse a migrated database between sequential row-only histories. Most tables
+ * are untouched. A heap with no pages cannot contain rows, so avoid rebuilding
+ * all its indexes on every reset. Include owners of sequences even if a test
+ * advanced the sequence without inserting a row.
  */
 export const makeReusableTestDb = () => {
 	const db = createTestDb()
-	const tables = db.pglite.waitReady.then(() =>
-		db.pglite.query<{ readonly name: string }>(
-			`select quote_ident(schemaname) || '.' || quote_ident(tablename) as name from pg_tables
-			 where schemaname not in ('pg_catalog', 'information_schema') and tablename <> '_effect_orm_migrations'`,
-		),
-	)
-	const fresh = Effect.promise(() =>
-		tables
-			.then((result) =>
-				db.pglite.exec(
-					`truncate ${Arr.join(
-						Arr.map(result.rows, (row) => row.name),
-						", ",
-					)} restart identity cascade`,
-				),
+	const fresh = Effect.promise(async () => {
+		const { rows } = await db.pglite.query<{ readonly name: string }>(`
+			SELECT c.oid::regclass::text AS name
+			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+				AND c.relkind = 'r' AND c.relname <> '_effect_orm_migrations'
+				AND (pg_relation_size(c.oid) > 0 OR EXISTS (
+					SELECT 1 FROM pg_depend d JOIN pg_class seq ON seq.oid = d.objid
+					WHERE d.refobjid = c.oid AND d.classid = 'pg_class'::regclass
+						AND d.refclassid = 'pg_class'::regclass AND seq.relkind = 'S'
+						AND d.deptype IN ('a', 'i')
+				))
+		`)
+		if (rows.length > 0) {
+			const tables = Arr.join(
+				Arr.map(rows, (row) => row.name),
+				", ",
 			)
-			.then(() => db),
-	)
+			await db.pglite.exec(`truncate ${tables} restart identity cascade`)
+		}
+		return db
+	})
 	return { db, fresh } as const
 }
 
 const edgeCaches = new WeakMap<TestDb, Layer.Layer<EdgeCacheService>>()
+
+/**
+ * Opt in once per sequential suite that only changes rows. The first harness in
+ * each test gets the restored database with empty tables and a new edge cache.
+ * Extra harnesses still get independent databases. Use createTestDb directly
+ * for DDL, connection state, or tests that close the database themselves.
+ */
+export const useFreshTestDb = () => {
+	let reusable: ReturnType<typeof makeReusableTestDb> | undefined
+	const extra: TestDb[] = []
+	let taken = false
+	beforeEach(async ({ task }) => {
+		if (task.concurrent) throw new Error("useFreshTestDb requires sequential tests")
+		if (taken && reusable !== undefined) {
+			await Effect.runPromise(reusable.fresh)
+			edgeCaches.delete(reusable.db)
+			taken = false
+		}
+	})
+	afterEach(() => cleanupTestDbs(extra))
+	afterAll(() => reusable?.db.close())
+
+	return () => {
+		if (taken) return createTestDb(extra)
+		reusable ??= makeReusableTestDb()
+		taken = true
+		return reusable.db
+	}
+}
 
 /** An in-memory edge cache, a new one for each layer build it is provided to. */
 /** A read horizon memo of its own for each layer build, as each isolate has one. */

@@ -26,47 +26,49 @@ const taggedErrorIdentity = (name: string, value: unknown): TaggedErrorIdentity 
 
 describe("HTTP error tag contract", () => {
 	it("gives every exported tagged HTTP error one globally unique semantic identity", () => {
-		const identities = Arr.filter(
-			Arr.map(Rec.toEntries(Http), ([name, value]) => taggedErrorIdentity(name, value)),
-			(identity): identity is NonNullable<typeof identity> => identity !== null,
-		)
-		const tags = Arr.map(identities, (identity) => identity.tag)
+		{
+			const identities = Arr.filter(
+				Arr.map(Rec.toEntries(Http), ([name, value]) => taggedErrorIdentity(name, value)),
+				(identity): identity is NonNullable<typeof identity> => identity !== null,
+			)
+			const tags = Arr.map(identities, (identity) => identity.tag)
 
-		expect(identities.length).toBeGreaterThan(100)
-		expect(new Set(tags).size).toBe(tags.length)
-		for (const { tag, status } of identities) {
-			expect(tag, "tag is namespaced").toMatch(/^@maple\//)
-			expect(status, tag).toBeGreaterThanOrEqual(400)
-			expect(status, tag).toBeLessThan(600)
+			expect.soft(identities.length).toBeGreaterThan(100)
+			expect.soft(new Set(tags).size).toBe(tags.length)
+			for (const { tag, status } of identities) {
+				expect.soft(tag, "tag is namespaced").toMatch(/^@maple\//)
+				expect.soft(status, tag).toBeGreaterThanOrEqual(400)
+				expect.soft(status, tag).toBeLessThan(600)
+			}
 		}
-	})
+		{
+			// gives every tagged HTTP error a useful message and stable status semantics
+			const identities = Arr.filter(
+				Arr.map(Rec.toEntries(Http), ([name, value]) => taggedErrorIdentity(name, value)),
+				(identity): identity is NonNullable<typeof identity> => identity !== null,
+			)
 
-	it("gives every tagged HTTP error a useful message and stable status semantics", () => {
-		const identities = Arr.filter(
-			Arr.map(Rec.toEntries(Http), ([name, value]) => taggedErrorIdentity(name, value)),
-			(identity): identity is NonNullable<typeof identity> => identity !== null,
-		)
+			for (const identity of identities) {
+				expect.soft(identity.hasMessage, `${identity.name} has a message field`).toBe(true)
 
-		for (const identity of identities) {
-			expect(identity.hasMessage, `${identity.name} has a message field`).toBe(true)
-
-			if (Str.endsWith("ValidationError")(identity.name)) {
-				expect(identity.status, identity.name).toBe(400)
-			}
-			if (Str.endsWith("ForbiddenError")(identity.name)) {
-				expect(identity.status, identity.name).toBe(403)
-			}
-			if (Str.endsWith("NotFoundError")(identity.name)) {
-				expect(identity.status, identity.name).toBe(404)
-			}
-			if (Str.endsWith("PersistenceError")(identity.name)) {
-				expect(identity.status, identity.name).toBe(503)
-			}
-			if (/RateLimitError$|QuotaError$|QuotaExceededError$/.test(identity.name)) {
-				expect(identity.status, identity.name).toBe(429)
-			}
-			if (/ConflictError$|ConcurrencyError$|InUseError$/.test(identity.name)) {
-				expect(identity.status, identity.name).toBe(409)
+				if (Str.endsWith("ValidationError")(identity.name)) {
+					expect.soft(identity.status, identity.name).toBe(400)
+				}
+				if (Str.endsWith("ForbiddenError")(identity.name)) {
+					expect.soft(identity.status, identity.name).toBe(403)
+				}
+				if (Str.endsWith("NotFoundError")(identity.name)) {
+					expect.soft(identity.status, identity.name).toBe(404)
+				}
+				if (Str.endsWith("PersistenceError")(identity.name)) {
+					expect.soft(identity.status, identity.name).toBe(503)
+				}
+				if (/RateLimitError$|QuotaError$|QuotaExceededError$/.test(identity.name)) {
+					expect.soft(identity.status, identity.name).toBe(429)
+				}
+				if (/ConflictError$|ConcurrencyError$|InUseError$/.test(identity.name)) {
+					expect.soft(identity.status, identity.name).toBe(409)
+				}
 			}
 		}
 	})

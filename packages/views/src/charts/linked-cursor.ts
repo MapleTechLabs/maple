@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { EMPTY_VALUE, formatDuration } from "@maple/ui/lib/format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "@maple/ui/lib/timezone"
 import { Number as Num, Effect, Option, Queue, Schema, Stream, Array as Arr } from "effect"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { PROVIDERS } from "../../../kit/providers"
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import { SupabaseProjectPage, SupabaseProjectProps } from "./SupabaseProjectPage"

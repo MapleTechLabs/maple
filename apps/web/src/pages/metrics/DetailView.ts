@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A metric's page body, as `page/metrics/detail/view*`: the actions, the query row and the panels. */
 import type { Html } from "effect/ui/html"
 import type { MetricExemplarRow } from "@maple/domain/http"

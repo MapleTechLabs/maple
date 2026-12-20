@@ -187,7 +187,7 @@ export class CloudSecurityEventsService extends Context.Service<
 			if (!(yield* store.knowsRegion(orgId, connectionId, region))) {
 				return ignored("unknown_region", orgId)
 			}
-			yield* store.upsertFindings(
+			const stored = yield* store.upsertFindings(
 				Arr.map(findings, (finding) => ({
 					...finding,
 					orgId,
@@ -199,6 +199,7 @@ export class CloudSecurityEventsService extends Context.Service<
 				})),
 				syncedAt,
 			)
+			if (!stored) return ignored("security_disabled", orgId)
 			yield* store.recordPush({ orgId, provider: "aws", connectionId, region, source }, syncedAt)
 			return {
 				outcome: "stored",

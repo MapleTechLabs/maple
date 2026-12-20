@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local session page's Model, messages and reads (`LocalSessionDetailPage.ts` draws it): one
  * browser session's metadata, its distilled event transcript and its correlated backend traces.

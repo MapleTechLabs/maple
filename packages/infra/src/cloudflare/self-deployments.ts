@@ -12,7 +12,7 @@ export const webDeploymentsApiKey = MapleDeploymentsApiKey.optionalValue
 
 /** The Maple client on the recording key; none without one, so the recorder posts nothing. */
 const selfApi: Effect.Effect<Option.Option<Maple.MapleApiContract>> = Effect.gen(function* () {
-	const key = yield* resolveAs("web", webDeploymentsApiKey)
+	const key = yield* resolveAs("deploy", webDeploymentsApiKey)
 	if (Option.isNone(key)) {
 		yield* Effect.logWarning(
 			"Maple: MAPLE_DEPLOYMENTS_API_KEY is not set, so this deploy is not recorded",
@@ -63,6 +63,7 @@ export const selfRecordDeploys = <R>(
 					"security-audit": "maple-security-audit",
 					"org-eraser": "org-eraser",
 					"chat-bot": "maple-chat-bot",
+					"audit-archive": "audit-archive",
 				},
 				...(ingest === "" ? undefined : { releases: { "ingest-ec2": ingest } }),
 				region: (stage) => parseMapleDeployment(stage).region,

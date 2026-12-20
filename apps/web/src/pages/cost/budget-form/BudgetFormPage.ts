@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/cost/budgets/new`: creates a cost budget, or edits the one `?budgetId=` names. */
 import { AlertDestinationId, type AlertSeverity } from "@maple/domain/http"
 import { Component } from "effect/ui"

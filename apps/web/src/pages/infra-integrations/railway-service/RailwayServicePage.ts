@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/railway/$serviceId`: one service's usage; a new service id is a new instance. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -13,12 +11,11 @@ import { PROVIDERS } from "../../../kit/providers"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraRailwayServiceSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import {
@@ -30,10 +27,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -51,11 +48,7 @@ type Search = RailwayServiceProps["search"]
 
 export const RailwayServiceMessage = UiSchema.TaggedEnum({
 	ClickedRetryTimeseries: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 })
@@ -146,26 +139,14 @@ export const RailwayServicePageNoDeps = RailwayServiceDef.make({
 	update: {
 		ClickedRetryTimeseries: ($) => $.run(RefreshRailway.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshRailway.make({}))
-				.run(CompleteRailwayServiceReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(navigate($.props.serviceId, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigate($.props.serviceId, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: RailwayServiceProps,
+			message: RailwayServiceMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props.serviceId, search),
+			reload: () => [RefreshRailway.make({})],
+			completeSpin: (version) => CompleteRailwayServiceReloadSpin.make({ version }),
+		}),
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
 				CompletedMountLinkedCursor: () => $.model,
@@ -231,11 +212,7 @@ export const RailwayServicePageNoDeps = RailwayServiceDef.make({
 						window: windowOf(queries.window),
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: RailwayServiceMessage.ClickedResetTimeRange(),
-						onReload: RailwayServiceMessage.ClickedReload(),
-						onPick: (patch) => RailwayServiceMessage.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) =>
-							RailwayServiceMessage.RejectedTimeRange({ maxRangeSeconds }),
+						messages: RailwayServiceMessage,
 					}),
 				},
 				[

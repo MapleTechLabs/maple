@@ -13,6 +13,7 @@ import {
 	IntegrationsUpstreamError,
 	IntegrationsValidationError,
 	type OrgId,
+	type UserId,
 } from "@maple/domain/http"
 import type { PullSourcePlatform, SourceId } from "@maple/primitives"
 import type { MapleDb } from "@maple/db/client"
@@ -30,7 +31,7 @@ import {
 } from "@maple/backend/services/integrations/integration-sources"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import type { EnvApi } from "@maple/backend/platform/Env"
-import { makeOAuthStateStore, type OAuthFlowInitiator } from "./oauth-state"
+import { makeOAuthStateStore, newOAuthState, type OAuthFlowInitiator } from "./oauth-state"
 
 export const OAUTH_REFRESH_LEEWAY_MS = 60_000
 
@@ -110,6 +111,29 @@ export interface OAuthTokenEndpointConfig {
 	readonly clientAuthentication?: "client_secret_post" | "client_secret_basic"
 	/** A non-RFC status the provider answers for an unknown or rotated-away refresh token (Supabase: 404). */
 	readonly deadRefreshTokenStatus?: number
+}
+
+export interface BeginAuthorizationInput {
+	readonly orgId: OrgId
+	readonly userId: UserId
+	readonly callbackUrl: string
+	readonly returnTo?: string | undefined
+	readonly authorizeUrl: string
+	readonly clientId: string
+	readonly scope?: string | undefined
+	readonly pkce?: boolean | undefined
+	readonly extraParams?: Readonly<Record<string, string>> | undefined
+}
+
+export interface SealAndUpsertTokensInput {
+	readonly orgId: OrgId
+	readonly tokens: OAuthTokenResponse
+	readonly externalUserId: string
+	readonly externalUserEmail: string | null
+	readonly externalAccountName: string | null
+	readonly grantedAccountsJson?: string | null
+	readonly connectedByUserId: UserId
+	readonly scope: string
 }
 
 /** Client credentials for a token-endpoint call: body params plus any Authorization header. */
@@ -539,49 +563,94 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 			return yield* parseTokenPayload(text)
 		})
 
-		const persistRefreshedTokens = Effect.fn("OAuthConnectionHelpers.persistRefreshedTokens")(function* (
-			row: OAuthConnectionRow,
-			tokenResponse: OAuthTokenResponse,
-		) {
-			const accessEnc = yield* sealAccessToken(row.orgId, tokenResponse.access_token)
-			const refreshEnc = tokenResponse.refresh_token
-				? yield* sealRefreshToken(row.orgId, tokenResponse.refresh_token)
-				: null
-			const currentTime = yield* Clock.currentTimeMillis
-			const expiresAt =
-				tokenResponse.expires_in != null
-					? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
+		const persistRefreshedTokensWithRow = Effect.fn("OAuthConnectionHelpers.persistRefreshedTokens")(
+			function* (row: OAuthConnectionRow, tokenResponse: OAuthTokenResponse) {
+				const accessEnc = yield* sealAccessToken(row.orgId, tokenResponse.access_token)
+				const refreshEnc = tokenResponse.refresh_token
+					? yield* sealRefreshToken(row.orgId, tokenResponse.refresh_token)
 					: null
-			yield* dbExecute((db) =>
-				db.run(
-					PG.update(OAuthConnections)
-						.set({
-							accessTokenCiphertext: accessEnc.ciphertext,
-							accessTokenIv: accessEnc.iv,
-							accessTokenTag: accessEnc.tag,
-							// Left alone when the provider kept the refresh token: `row` may predate a reseal.
-							...(refreshEnc === null
-								? undefined
-								: {
-										refreshTokenCiphertext: refreshEnc.ciphertext,
-										refreshTokenIv: refreshEnc.iv,
-										refreshTokenTag: refreshEnc.tag,
-									}),
-							expiresAt,
-							// A successful refresh proves the grant alive, even if a racing isolate stamped it.
-							revokedAt: null,
-							updatedAt: currentTime,
-						})
-						.where(($) => [$.id.eq(row.id)]),
-				),
-			).pipe(
-				// The provider already rotated the refresh token, so this write holds the
-				// only usable copy; losing it to a transient Postgres blip turns into a
-				// permanent disconnect on the next refresh. Retry hard before giving up.
-				Effect.retry({ times: 3, schedule: Schedule.exponential("100 millis") }),
+				const currentTime = yield* Clock.currentTimeMillis
+				const expiresAt =
+					tokenResponse.expires_in != null
+						? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
+						: null
+				const writeTokens = (expectedUpdatedAt: number) =>
+					dbExecute((db) =>
+						db.run(
+							PG.update(OAuthConnections)
+								.set({
+									accessTokenCiphertext: accessEnc.ciphertext,
+									accessTokenIv: accessEnc.iv,
+									accessTokenTag: accessEnc.tag,
+									// Left alone when the provider kept the refresh token: `row` may predate a reseal.
+									...(refreshEnc === null
+										? undefined
+										: {
+												refreshTokenCiphertext: refreshEnc.ciphertext,
+												refreshTokenIv: refreshEnc.iv,
+												refreshTokenTag: refreshEnc.tag,
+											}),
+									expiresAt,
+									// A successful refresh proves the grant alive, even if a racing isolate stamped it.
+									revokedAt: null,
+									updatedAt: currentTime,
+								})
+								.where(($) => [
+									$.id.eq(row.id),
+									$.orgId.eq(row.orgId),
+									$.updatedAt.eq(expectedUpdatedAt),
+								])
+								.returning("id"),
+						),
+					).pipe(
+						// The provider already rotated the refresh token, so this write holds the
+						// only usable copy; losing it to a transient Postgres blip turns into a
+						// permanent disconnect on the next refresh. Retry hard before giving up.
+						Effect.retry({ times: 3, schedule: Schedule.exponential("100 millis") }),
+						Effect.ensuring(invalidateConnectionMemo(row.orgId)),
+					)
+				const updated = yield* writeTokens(row.updatedAt)
+				if (updated.length > 0) {
+					return { accessToken: tokenResponse.access_token, row }
+				}
+				// Another isolate touched the row while our refresh was in flight. Never hand back
+				// an expired or revoked token unchecked.
+				const latest = yield* requireConnection(row.orgId)
+				if (latest.revokedAt !== null) {
+					return yield* new IntegrationsRevokedError({
+						message: `${providerLabel} connection was revoked while refreshing — reconnect required`,
+					})
+				}
+				const now = yield* Clock.currentTimeMillis
+				if (rowIsValid(latest, now)) {
+					return yield* accessTokenFromRow(latest)
+				}
+				// A non-token metadata write bumped `updatedAt` without rotating credentials;
+				// retry our CAS once against `latest` so our rotated tokens still land.
+				if (
+					latest.accessTokenCiphertext === row.accessTokenCiphertext &&
+					latest.refreshTokenCiphertext === row.refreshTokenCiphertext
+				) {
+					const retried = yield* writeTokens(latest.updatedAt)
+					if (retried.length > 0) {
+						return { accessToken: tokenResponse.access_token, row: latest }
+					}
+					const afterRetry = yield* requireConnection(row.orgId)
+					const afterRetryNow = yield* Clock.currentTimeMillis
+					if (afterRetry.revokedAt === null && rowIsValid(afterRetry, afterRetryNow)) {
+						return yield* accessTokenFromRow(afterRetry)
+					}
+				}
+				return yield* new IntegrationsRevokedError({
+					message: `${providerLabel} credentials changed concurrently while refreshing — reconnect required`,
+				})
+			},
+		)
+
+		const persistRefreshedTokens = (row: OAuthConnectionRow, tokenResponse: OAuthTokenResponse) =>
+			persistRefreshedTokensWithRow(row, tokenResponse).pipe(
+				Effect.map(({ accessToken }) => accessToken),
 			)
-			return tokenResponse.access_token
-		})
 
 		const rowIsValid = (row: OAuthConnectionRow, currentTime: number) =>
 			row.expiresAt === null || Num.subtract(row.expiresAt, currentTime) > OAUTH_REFRESH_LEEWAY_MS
@@ -602,7 +671,7 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 		const refreshRow = (config: OAuthTokenEndpointConfig, orgId: OrgId, row: OAuthConnectionRow) =>
 			Effect.gen(function* () {
 				if (!row.refreshTokenCiphertext || !row.refreshTokenIv || !row.refreshTokenTag) {
-					yield* markConnectionRevoked(orgId)
+					yield* markConnectionRevoked(orgId, row.updatedAt)
 					return yield* new IntegrationsRevokedError({
 						message: `${providerLabel} access token expired and no refresh token is stored — reconnect required`,
 					})
@@ -614,11 +683,10 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 					tag: row.refreshTokenTag,
 				})
 				return yield* refreshAccessToken(config, refreshToken).pipe(
-					Effect.flatMap((refreshed) => persistRefreshedTokens(row, refreshed)),
+					Effect.flatMap((refreshed) => persistRefreshedTokensWithRow(row, refreshed)),
 					// The provider rotates the refresh token on use, so an interrupt between the POST and
 					// the write loses the only usable copy. postForm's timeout and the write's retries bound it.
 					Effect.uninterruptible,
-					Effect.map((accessToken) => ({ accessToken, row })),
 					// Cross-isolate race: a concurrent worker isolate may have consumed the rotated
 					// refresh token and persisted new tokens between our read and our refresh. Before
 					// declaring the connection revoked, re-read the row: if a newer, valid token
@@ -629,7 +697,9 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 							const advanced = latest.updatedAt > row.updatedAt
 							if (advanced) {
 								const now = yield* Clock.currentTimeMillis
-								if (rowIsValid(latest, now)) return yield* accessTokenFromRow(latest)
+								if (latest.revokedAt === null && rowIsValid(latest, now)) {
+									return yield* accessTokenFromRow(latest)
+								}
 							}
 							// Only while the row is still the one we read: a racing isolate may persist
 							// fresh tokens between our re-read and this stamp.
@@ -794,6 +864,75 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 				)
 			})
 
+		/** Generates state (and optional PKCE verifier), persists it, and returns the authorize redirect URL. */
+		const beginAuthorization = Effect.fnUntraced(function* (input: BeginAuthorizationInput) {
+			const state = yield* newOAuthState
+			const codeVerifier = input.pkce === true ? generateCodeVerifier() : undefined
+			yield* saveState(
+				state,
+				{ orgId: input.orgId, userId: input.userId },
+				{
+					redirectUri: input.callbackUrl,
+					returnTo: input.returnTo ?? null,
+					...Option.match(Option.fromUndefinedOr(codeVerifier), {
+						onNone: () => undefined,
+						onSome: (codeVerifier) => ({ codeVerifier }),
+					}),
+				},
+			)
+			const params = new URLSearchParams({
+				client_id: input.clientId,
+				redirect_uri: input.callbackUrl,
+				response_type: "code",
+				...Option.match(Option.fromUndefinedOr(input.scope), {
+					onNone: () => undefined,
+					onSome: (scope) => ({ scope }),
+				}),
+				state,
+				...Option.match(Option.fromUndefinedOr(codeVerifier), {
+					onNone: () => undefined,
+					onSome: (codeVerifier) => ({
+						code_challenge: deriveCodeChallenge(codeVerifier),
+						code_challenge_method: "S256",
+					}),
+				}),
+				...input.extraParams,
+			})
+			return { redirectUrl: `${input.authorizeUrl}?${params.toString()}`, state }
+		})
+
+		/** Seals exchanged access/refresh tokens, computes `expiresAt`, and upserts the org's connection row. */
+		const sealAndUpsertTokens = Effect.fnUntraced(function* (input: SealAndUpsertTokensInput) {
+			const accessEnc = yield* sealAccessToken(input.orgId, input.tokens.access_token)
+			const refreshEnc =
+				input.tokens.refresh_token !== undefined
+					? yield* sealRefreshToken(input.orgId, input.tokens.refresh_token)
+					: null
+			const currentTime = yield* Clock.currentTimeMillis
+			const expiresAt =
+				input.tokens.expires_in !== undefined
+					? Num.sum(currentTime, Num.multiply(input.tokens.expires_in, 1000))
+					: null
+			yield* upsertConnection(input.orgId, currentTime, {
+				externalUserId: input.externalUserId,
+				externalUserEmail: input.externalUserEmail,
+				externalAccountName: input.externalAccountName,
+				...Option.match(Option.fromUndefinedOr(input.grantedAccountsJson), {
+					onNone: () => undefined,
+					onSome: (grantedAccountsJson) => ({ grantedAccountsJson }),
+				}),
+				connectedByUserId: input.connectedByUserId,
+				scope: input.scope,
+				accessTokenCiphertext: accessEnc.ciphertext,
+				accessTokenIv: accessEnc.iv,
+				accessTokenTag: accessEnc.tag,
+				refreshTokenCiphertext: refreshEnc?.ciphertext ?? null,
+				refreshTokenIv: refreshEnc?.iv ?? null,
+				refreshTokenTag: refreshEnc?.tag ?? null,
+				expiresAt,
+			})
+		})
+
 		return {
 			toPersistenceError,
 			dbExecute,
@@ -802,10 +941,12 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 			openAccessToken,
 			openRefreshToken,
 			saveState,
+			beginAuthorization,
 			consumeStateRow,
 			loadConnection,
 			requireConnection,
 			upsertConnection,
+			sealAndUpsertTokens,
 			deleteConnection,
 			markConnectionRevoked,
 			markRejectedTokenRevoked,

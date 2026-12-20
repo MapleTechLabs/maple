@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/analytics`' reads: the rail's options, the event names, the live count, the overview's summary
  * and series, the AI tab's referrals and crawlers, and the Search tab's Search Console reads, plus

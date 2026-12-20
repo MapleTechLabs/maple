@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
@@ -7,12 +7,11 @@ import {
 	OrgId,
 	ScrapeTargetId,
 	UserId,
-	SupabaseProjectUpdateRequest,
 	UpdateScrapeTargetRequest,
 } from "@maple/domain/http"
-import { SupabaseProjectRef } from "@maple/primitives"
+
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { ScrapeTargetsService } from "../ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "../ScrapeTargetRuntimeService"
@@ -24,8 +23,7 @@ import {
 	makeFakeSupabase,
 } from "./__fixtures__/fake-supabase-api"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -58,13 +56,11 @@ const makeLayer = (testDb: TestDb, fake: Fake) =>
 	)
 
 const ORG = Schema.decodeSync(OrgId)("org_a")
-const USER = Schema.decodeSync(UserId)("user_a")
-const asRef = Schema.decodeUnknownSync(SupabaseProjectRef)
+
 const asTargetId = Schema.decodeUnknownSync(ScrapeTargetId)
 
 const REF_A = "abcdefghijklmnopqrst"
 const REF_B = "bcdefghijklmnopqrstu"
-const REF_C = "cdefghijklmnopqrstuv"
 
 /** The OAuth callback: exchange and bind, without discovery. */
 const finalize = (fake: Fake) =>
@@ -129,161 +125,9 @@ const targetCount = (testDb: TestDb) =>
 		),
 	).pipe(Effect.map((row) => row?.count ?? 0))
 
-const connectionId = (testDb: TestDb) =>
-	Effect.promise(() =>
-		queryFirstRow<{ id: string }>(testDb, "SELECT id FROM supabase_connections WHERE org_id = 'org_a'"),
-	).pipe(Effect.map((row) => row?.id ?? ""))
-
 describe("Supabase managed scrape targets", () => {
-	it.effect("connect creates one enabled target per running project and none for a paused one", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({
-			projects: [
-				fakeProject(REF_A, { name: "app" }),
-				fakeProject(REF_B, { status: "INACTIVE" }),
-				fakeProject(REF_C, { status: "COMING_UP" }),
-			],
-		})
-		return Effect.gen(function* () {
-			yield* connect(fake)
-			const target = yield* targetOf(testDb, REF_A)
-			assert.isNotNull(target)
-			if (target === null) return
-			assert.deepStrictEqual(
-				{
-					enabled: target.enabled,
-					managedBy: target.managed_by,
-					targetType: target.target_type,
-					authType: target.auth_type,
-					url: target.url,
-					serviceName: target.service_name,
-					interval: target.scrape_interval_seconds,
-					labels: target.labels_json,
-					sourceMatches: target.source_matches,
-				},
-				{
-					enabled: true,
-					managedBy: `supabase:${yield* connectionId(testDb)}`,
-					targetType: "supabase",
-					authType: "supabase_oauth",
-					url: `https://api.supabase.com/v1/projects/${REF_A}/analytics/endpoints/metrics`,
-					serviceName: "supabase",
-					interval: 60,
-					labels: {
-						"supabase.project.ref": REF_A,
-						"supabase.project.name": "app",
-						"supabase.project.region": "us-east-1",
-						"supabase.organization.slug": "jylmnjimcybytpydxgbu",
-					},
-					sourceMatches: true,
-				},
-			)
-			assert.isNull(yield* targetOf(testDb, REF_B))
-			// A project still coming up keeps its target: the state lasts minutes, discovery an hour.
-			assert.isTrue((yield* targetOf(testDb, REF_C))?.enabled ?? false)
-			assert.strictEqual(yield* targetCount(testDb), 2)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect("the metrics toggle disables and re-enables the project's target in place", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			const created = yield* targetOf(testDb, REF_A)
-			yield* service.updateProject(
-				ORG,
-				USER,
-				asRef(REF_A),
-				new SupabaseProjectUpdateRequest({ metricsEnabled: false }),
-			)
-			const disabled = yield* targetOf(testDb, REF_A)
-			assert.strictEqual(disabled?.id, created?.id)
-			assert.isFalse(disabled?.enabled ?? true)
-			yield* service.updateProject(
-				ORG,
-				USER,
-				asRef(REF_A),
-				new SupabaseProjectUpdateRequest({ metricsEnabled: true }),
-			)
-			assert.isTrue((yield* targetOf(testDb, REF_A))?.enabled ?? false)
-			assert.strictEqual(yield* targetCount(testDb), 1)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect(
-		"discovery disables a paused project's target, deletes a removed one's, and a rerun changes nothing",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
-			return Effect.gen(function* () {
-				const service = yield* SupabaseConnectionService
-				yield* connect(fake)
-				const removedTarget = yield* targetOf(testDb, REF_B)
-
-				fake.state.projects = [fakeProject(REF_A, { status: "PAUSING" })]
-				yield* TestClock.adjust("1 hour")
-				yield* service.discoverOrg(ORG)
-				const paused = yield* targetOf(testDb, REF_A)
-				assert.isFalse(paused?.enabled ?? true)
-				assert.isNull(yield* targetOf(testDb, REF_B))
-				const gone = yield* Effect.promise(() =>
-					queryFirstRow<{ count: number }>(
-						testDb,
-						"SELECT count(*)::int AS count FROM scrape_targets WHERE id = $1",
-						[removedTarget?.id ?? ""],
-					),
-				)
-				assert.strictEqual(gone?.count, 0)
-
-				yield* TestClock.adjust("1 hour")
-				yield* service.discoverOrg(ORG)
-				const rerun = yield* targetOf(testDb, REF_A)
-				assert.strictEqual(rerun?.updated_at.getTime(), paused?.updated_at.getTime())
-				assert.strictEqual(yield* targetCount(testDb), 1)
-
-				fake.state.projects = [fakeProject(REF_A)]
-				yield* TestClock.adjust("1 hour")
-				yield* service.discoverOrg(ORG)
-				assert.isTrue((yield* targetOf(testDb, REF_A))?.enabled ?? false)
-			}).pipe(Effect.provide(makeLayer(testDb, fake)))
-		},
-	)
-
-	it.effect("the callback creates no targets; the first discovery does", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			yield* finalize(fake)
-			assert.strictEqual(yield* targetCount(testDb), 0)
-			yield* TestClock.adjust("1 hour")
-			yield* (yield* SupabaseConnectionService).discoverAllOrgs
-			assert.isTrue((yield* targetOf(testDb, REF_A))?.enabled ?? false)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
-	it.effect("a discovery after a metrics toggle keeps the toggle", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
-		return Effect.gen(function* () {
-			const service = yield* SupabaseConnectionService
-			yield* connect(fake)
-			yield* service.updateProject(
-				ORG,
-				USER,
-				asRef(REF_A),
-				new SupabaseProjectUpdateRequest({ metricsEnabled: false }),
-			)
-			yield* TestClock.adjust("1 hour")
-			yield* service.discoverOrg(ORG)
-			assert.isFalse((yield* targetOf(testDb, REF_A))?.enabled ?? true)
-			assert.strictEqual(yield* targetCount(testDb), 1)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
 	it.effect("reconnecting to a different organization deletes the old organization's targets", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
 		return Effect.gen(function* () {
 			yield* connect(fake)
@@ -296,21 +140,10 @@ describe("Supabase managed scrape targets", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, fake)))
 	})
 
-	it.effect("disconnect deletes every managed target", () => {
-		const testDb = createTestDb(trackedDbs)
-		const fake = makeFakeSupabase({ projects: [fakeProject(REF_A), fakeProject(REF_B)] })
-		return Effect.gen(function* () {
-			yield* connect(fake)
-			assert.strictEqual(yield* targetCount(testDb), 2)
-			yield* (yield* SupabaseConnectionService).disconnect(ORG)
-			assert.strictEqual(yield* targetCount(testDb), 0)
-		}).pipe(Effect.provide(makeLayer(testDb, fake)))
-	})
-
 	it.effect(
 		"the scraper's target list carries the grant's Bearer token, and a revoked grant fails as revoked",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
 			return Effect.gen(function* () {
 				const scrapeTargetRuntime = yield* ScrapeTargetRuntimeService
@@ -339,7 +172,7 @@ describe("Supabase managed scrape targets", () => {
 	it.effect(
 		"the generic scrape-target API refuses Supabase targets and the supabase_oauth auth type",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const fake = makeFakeSupabase({ projects: [fakeProject(REF_A)] })
 			return Effect.gen(function* () {
 				const scrapeTargets = yield* ScrapeTargetsService

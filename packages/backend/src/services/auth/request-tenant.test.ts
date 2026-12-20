@@ -28,16 +28,15 @@ const seen = Effect.gen(function* () {
 describe("provideRequestTenant", () => {
 	it.effect("leaves a caller who reads all telemetry unlimited and unpartitioned", () =>
 		Effect.gen(function* () {
-			const handler = yield* seen.pipe(provideRequestTenant(tenant(Policy.grantsOf(["org:analyst"]))))
-			assert.deepStrictEqual(handler.scope, Policy.ALL_DATA)
-			assert.isUndefined(handler.partition)
-		}),
-	)
-
-	it.effect(
-		"keeps a limited caller's whole request to its namespaces, in a cache partition of its own",
-		() =>
-			Effect.gen(function* () {
+			{
+				const handler = yield* seen.pipe(
+					provideRequestTenant(tenant(Policy.grantsOf(["org:analyst"]))),
+				)
+				assert.deepStrictEqual(handler.scope, Policy.ALL_DATA)
+				assert.isUndefined(handler.partition)
+			}
+			{
+				// keeps a limited caller's whole request to its namespaces, in a cache partition of its own
 				const checkout = yield* seen.pipe(
 					provideRequestTenant(tenant([Policy.SCOPED_READ], ["checkout"])),
 				)
@@ -47,22 +46,20 @@ describe("provideRequestTenant", () => {
 				assert.deepStrictEqual(checkout.scope, { _tag: "Namespaces", namespaces: ["checkout"] })
 				assert.isDefined(checkout.partition)
 				assert.notStrictEqual(checkout.partition, search.partition)
-			}),
-	)
+			}
+			{
+				// shares a partition between two callers limited to the same namespaces
+				const one = yield* seen.pipe(provideRequestTenant(tenant([Policy.SCOPED_READ], ["a", "b"])))
+				const other = yield* seen.pipe(provideRequestTenant(tenant([Policy.SCOPED_READ], ["b", "a"])))
+				assert.strictEqual(one.partition, other.partition)
+			}
 
-	it.effect("shares a partition between two callers limited to the same namespaces", () =>
-		Effect.gen(function* () {
-			const one = yield* seen.pipe(provideRequestTenant(tenant([Policy.SCOPED_READ], ["a", "b"])))
-			const other = yield* seen.pipe(provideRequestTenant(tenant([Policy.SCOPED_READ], ["b", "a"])))
-			assert.strictEqual(one.partition, other.partition)
-		}),
-	)
-
-	// A pinned key, or a tenant built without them: the scoped read alone reads nothing.
-	it.effect("reads no namespace when a limited caller arrives without its namespaces", () =>
-		Effect.gen(function* () {
-			const handler = yield* seen.pipe(provideRequestTenant(tenant([Policy.SCOPED_READ])))
-			assert.deepStrictEqual(handler.scope, { _tag: "Namespaces", namespaces: [] })
+			// A pinned key, or a tenant built without them: the scoped read alone reads nothing.
+			{
+				// reads no namespace when a limited caller arrives without its namespaces
+				const handler = yield* seen.pipe(provideRequestTenant(tenant([Policy.SCOPED_READ])))
+				assert.deepStrictEqual(handler.scope, { _tag: "Namespaces", namespaces: [] })
+			}
 		}),
 	)
 

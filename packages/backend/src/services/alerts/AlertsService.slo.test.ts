@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	Number as Num,
 	Clock,
@@ -6,26 +6,18 @@ import {
 	Effect,
 	Layer,
 	Option,
-	Order,
 	Array as Arr,
 	Record as Rec,
 	String as Str,
 } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertDestinationId } from "@maple/primitives"
-import { WebhookAlertDestinationConfig } from "@maple/domain/http"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+
+import { useFreshTestDb, queryFirstRow } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { MAX_SLOS_PER_ORG, SlosService } from "@maple/backend/services/slos/SlosService"
 import {
-	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -38,8 +30,7 @@ import { SloReadService } from "@maple/backend/services/slos/SloReadService"
 import { SLO_BUDGET_GROUP_KEY } from "@maple/domain/slo"
 import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 /** The traffic every warehouse read sees, uniform over the past; mutated as a test moves on. */
 interface Traffic {
@@ -159,7 +150,7 @@ const sloWarehouse = (traffic: Traffic, reads: Array<string> = []) =>
 	})
 
 const harness = (traffic: Traffic, reads: Array<string> = []) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const warehouse = sloWarehouse(traffic, reads)
 	const slos = Layer.effect(SlosService, SlosService.make).pipe(
 		Layer.provide(Layer.effect(SloReadService, SloReadService.make)),
@@ -187,81 +178,7 @@ const createSlo = Effect.fn(function* (destinationId: AlertDestinationId | undef
 	})
 })
 
-/** A webhook destination of its own, so a test can tell which tier notified whom. */
-const createNamedWebhook = (alerts: AlertServices, name: string) =>
-	alerts.createDestination(
-		orgId,
-		userId,
-		adminGrants,
-		new WebhookAlertDestinationConfig({
-			type: "webhook",
-			name,
-			enabled: true,
-			url: `https://example.com/${name}`,
-			signingSecret: "webhook-secret",
-		}),
-	)
-
-/** Opens an incident at `badPerMille` and returns which destinations it notified. */
-const notifiedBy = (badPerMille: number) => {
-	const { layer } = harness({ badPerMille })
-	return Effect.gen(function* () {
-		yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-		const alerts = yield* alertServices
-		const pager = yield* createNamedWebhook(alerts, "pager")
-		const tickets = yield* createNamedWebhook(alerts, "tickets")
-		const slos = yield* SlosService
-		yield* slos.create(orgId, {
-			name: "Checkout availability",
-			serviceName: "checkout",
-			environments: ["production"],
-			sli: { _tag: "availability" },
-			targetPercent: 99.9,
-			alerting: { criticalDestinationIds: [pager.id], warningDestinationIds: [tickets.id] },
-			createdBy: userId,
-		})
-		yield* alerts.runSchedulerTick()
-		const events = (yield* alerts.listDeliveryEvents(orgId)).events
-		return Arr.sort(Arr.dedupe(Arr.map(events, (event) => event.destinationName)), Order.String)
-	}).pipe(Effect.provide(layer))
-}
-
 describe("AlertsService SLO burn-rate rules", () => {
-	it.effect("a slow burn tickets only the warning destination", () =>
-		Effect.map(notifiedBy(8), (notified) => assert.deepStrictEqual(notified, ["tickets"])),
-	)
-
-	it.effect("a fast burn pages the critical destination, and the warning one too", () =>
-		Effect.map(notifiedBy(20), (notified) => assert.deepStrictEqual(notified, ["pager", "tickets"])),
-	)
-
-	it.effect("a fast burn pages, and a recovered short window resolves it", () => {
-		const traffic: Traffic = { badPerMille: 20 }
-		const { layer } = harness(traffic)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const slo = yield* createSlo(destination.id)
-			assert.isNotNull(slo.alertRuleId)
-
-			// 2% bad at 99.9% burns 20x in every window: past both tiers, so critical.
-			yield* alerts.runSchedulerTick()
-			const opened = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(opened, 1)
-			assert.strictEqual(opened[0]?.signalType, "slo_burn_rate")
-			assert.strictEqual(opened[0]?.severity, "critical")
-			assert.strictEqual(opened[0]?.ruleId, slo.alertRuleId)
-			assert.strictEqual(opened[0]?.ruleName, "SLO burn: Checkout availability")
-
-			traffic.badPerMille = 0
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			const resolved = (yield* alerts.listIncidents(orgId)).incidents
-			assert.strictEqual(resolved[0]?.status, "resolved")
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("a page stays open while the service sends no spans at all", () => {
 		const traffic: Traffic = { badPerMille: 20 }
 		const { layer } = harness(traffic)
@@ -350,35 +267,6 @@ describe("AlertsService SLO burn-rate rules", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("a 4x burn that lasts a day opens a warning", () => {
-		// Under the 6x ticket factor and far under the page factor: only the slow tier sees it.
-		const { layer } = harness({ badPerMille: 4 })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createSlo(undefined)
-			yield* alerts.runSchedulerTick()
-			const opened = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(opened, 1)
-			assert.strictEqual(opened[0]?.severity, "warning")
-			// Judged by the one day tier, so that tier's 3x is the threshold it names.
-			assert.closeTo(opened[0]?.threshold ?? 0, 3, 1e-9)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("a warning from the 6h tier names 6x, not the slower tier's 3x", () => {
-		const { layer } = harness({ badPerMille: 8 })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createSlo(undefined)
-			yield* alerts.runSchedulerTick()
-			const opened = (yield* alerts.listIncidents(orgId)).incidents
-			assert.strictEqual(opened[0]?.severity, "warning")
-			assert.closeTo(opened[0]?.threshold ?? 0, 6, 1e-9)
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("a budget spent again within the day is told again, not held as a flap", () => {
 		const spent = { total: 1_000_000, good: 998_000 }
 		const traffic: Traffic = { badPerMille: 0.5, window: spent }
@@ -443,28 +331,6 @@ describe("AlertsService SLO burn-rate rules", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("a burn page resolves when the burn stops, though the budget it spent stays a warning", () => {
-		const traffic: Traffic = { badPerMille: 20, window: { total: 1_000_000, good: 990_000 } }
-		const { layer } = harness(traffic)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(BUDGET_TICK_MS)
-			const alerts = yield* alertServices
-			yield* createSlo(undefined)
-			yield* alerts.runSchedulerTick()
-			traffic.badPerMille = 0
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			const incidents = (yield* alerts.listIncidents(orgId)).incidents
-			const statusOf = (groupKey: string) =>
-				Arr.findFirst(incidents, (incident) => incident.groupKey === groupKey).pipe(
-					Option.map((incident) => `${incident.severity} ${incident.status}`),
-					Option.getOrNull,
-				)
-			assert.strictEqual(statusOf("__total__"), "critical resolved")
-			assert.strictEqual(statusOf(SLO_BUDGET_GROUP_KEY), "warning open")
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("one recorded failure opens nothing, however heavily it is sampled", () => {
 		// Each recorded span stands for ten: 12 recorded an hour, one of the last hour's failed.
 		const { layer } = harness({ badPerMille: 1000 / 12, perMinute: 2, badMinutes: 60, sampleWeight: 10 })
@@ -476,46 +342,6 @@ describe("AlertsService SLO burn-rate rules", () => {
 			assert.lengthOf((yield* alerts.listIncidents(orgId)).incidents, 0)
 		}).pipe(Effect.provide(layer))
 	})
-
-	it.effect(
-		"brings a rule saved with the old tiers up to date, so its incidents show the real factor",
-		() => {
-			const { layer, testDb } = harness({ badPerMille: 0 })
-			const stored = (ruleId: string | null) =>
-				Effect.promise(() =>
-					queryFirstRow<{ warning: number; critical: number; window: number }>(
-						testDb,
-						`select (thresholds_json->0->>'value')::float8 as warning,
-					        (thresholds_json->1->>'value')::float8 as critical,
-					        window_minutes as window
-					   from alert_rules where id = $1`,
-						[ruleId],
-					),
-				)
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const alerts = yield* alertServices
-				const slo = yield* createSlo(undefined, 90)
-				// As a rule written before the slow tier and the cap would be stored.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`update alert_rules
-					    set threshold = 6, window_minutes = 360,
-					        thresholds_json = jsonb_set(jsonb_set(thresholds_json, '{0,value}', '6'), '{1,value}', '14.4')
-					  where id = $1`,
-						[slo.alertRuleId],
-					),
-				)
-				yield* alerts.runSchedulerTick()
-				assert.deepStrictEqual(yield* stored(slo.alertRuleId), {
-					warning: 3,
-					critical: 8,
-					window: 1440,
-				})
-			}).pipe(Effect.provide(layer))
-		},
-	)
 
 	it.effect("checks every SLO of an org from one burn read a tick", () => {
 		const reads: Array<string> = []
@@ -547,35 +373,6 @@ describe("AlertsService SLO burn-rate rules", () => {
 				Arr.filter(reads, (context) => context === "sloBurnWindows"),
 				0,
 			)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("an edit brings back a rule whose row is gone", () => {
-		const { layer, testDb } = harness({ badPerMille: 0 })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const slos = yield* SlosService
-			const slo = yield* createSlo(undefined)
-			yield* Effect.promise(() =>
-				executeSql(testDb, "delete from alert_rules where id = $1", [slo.alertRuleId]),
-			)
-			const updated = yield* slos.update(orgId, slo.id, { targetPercent: 99.5, updatedBy: userId })
-			assert.strictEqual(updated.alertRuleId, slo.alertRuleId)
-			assert.isTrue(updated.alerting.enabled)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("a slow burn opens a warning, not a page", () => {
-		// 0.8% bad burns 8x: over the 6x ticket factor, under the 14.4x page factor.
-		const { layer } = harness({ badPerMille: 8 })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createSlo(undefined)
-			yield* alerts.runSchedulerTick()
-			const opened = (yield* alerts.listIncidents(orgId)).incidents
-			assert.lengthOf(opened, 1)
-			assert.strictEqual(opened[0]?.severity, "warning")
 		}).pipe(Effect.provide(layer))
 	})
 

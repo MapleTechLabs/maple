@@ -303,7 +303,7 @@ const COMPLETE_JOURNAL_CASES: ReadonlyArray<{
 ]
 
 describe("archive generation promotion", () => {
-	it("preflights archive and scratch independently on separate devices", () => {
+	it("preflights archive and scratch independently on separate devices", async () => {
 		Effect.runSync(
 			assertArchiveScratchFreeSpace(
 				{ identity: "archive", path: "/archive", freeBytes: 150 },
@@ -339,9 +339,8 @@ describe("archive generation promotion", () => {
 				),
 			/scratch volume .* below the required 80 bytes/,
 		)
-	})
 
-	it("combines archive and scratch requirements exactly once on one device", () => {
+		// combines archive and scratch requirements exactly once on one device
 		Effect.runSync(
 			assertArchiveScratchFreeSpace(
 				{ identity: "shared", path: "/archive", freeBytes: 230 },
@@ -364,9 +363,8 @@ describe("archive generation promotion", () => {
 				),
 			/archive\/scratch volume .* below the required 230 bytes/,
 		)
-	})
 
-	it("fails free-space preflight before creating an active operation journal", async () => {
+		// fails free-space preflight before creating an active operation journal
 		await withArchive(async (archiveDir) => {
 			const parent = join(archiveDir, "..")
 			const dataDir = join(parent, "data")
@@ -450,9 +448,8 @@ describe("archive generation promotion", () => {
 			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
 			strictEqual(existsSync(activePointerPath(archiveDir, "traces", "2026-06-01")), false)
 		})
-	})
 
-	it("makes the complete manifest durable in building before publishing the generation", async () => {
+		// makes the complete manifest durable in building before publishing the generation
 		await withArchive(async (archiveDir) => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
@@ -480,9 +477,8 @@ describe("archive generation promotion", () => {
 				"no final generation exists before the atomic directory rename",
 			)
 		})
-	})
 
-	it("does not publish a final generation when interrupted before manifest durability", async () => {
+		// does not publish a final generation when interrupted before manifest durability
 		await withArchive(async (archiveDir) => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
@@ -543,9 +539,8 @@ describe("archive generation promotion", () => {
 			// The building dir is gone after promotion.
 			ok(!existsSync(building))
 		})
-	})
 
-	it("supersedes a previous generation and retains the old one", async () => {
+		// supersedes a previous generation and retains the old one
 		await withArchive(async (archiveDir) => {
 			const old = randomUUID()
 			const oldBuilding = seedBuilding(archiveDir, old)
@@ -576,9 +571,8 @@ describe("archive generation promotion", () => {
 			ok(existsSync(generationManifestPath(archiveDir, "traces", "2026-06-01", old)))
 			ok(existsSync(generationManifestPath(archiveDir, "traces", "2026-06-01", next)))
 		})
-	})
 
-	it("selectActiveGeneration refuses to clobber a pointer that moved off the recorded base", async () => {
+		// selectActiveGeneration refuses to clobber a pointer that moved off the recorded base
 		// CAS: if the pointer no longer matches the recorded base AND does not
 		// already select the intended generation, a blind flip would clobber
 		// concurrent activity — fail closed.
@@ -597,9 +591,8 @@ describe("archive generation promotion", () => {
 				/no longer matches base/,
 			)
 		})
-	})
 
-	it("selectActiveGeneration is idempotent when the pointer already selects the generation", async () => {
+		// selectActiveGeneration is idempotent when the pointer already selects the generation
 		await withArchive(async (archiveDir) => {
 			const gen = randomUUID()
 			const building = seedBuilding(archiveDir, gen)
@@ -648,9 +641,8 @@ describe("archive generation promotion", () => {
 				/already exists/,
 			)
 		})
-	})
 
-	it("reconciliation rejects a tampered published shard before pointer or catalog mutation", async () => {
+		// reconciliation rejects a tampered published shard before pointer or catalog mutation
 		await withArchive(async (archiveDir) => {
 			const parent = join(archiveDir, "..")
 			const dataDir = join(parent, "data")
@@ -756,9 +748,8 @@ describe("archive generation promotion", () => {
 			ok(existsSync(impossibleFinal), "uncertain final state retained")
 			ok(existsSync(operationDir(archiveDir, operationId)), "journal authority retained")
 		})
-	})
 
-	it("repairs missing pointer and catalog despite journal completion labels", async () => {
+		// repairs missing pointer and catalog despite journal completion labels
 		await withArchive(async (archiveDir) => {
 			const seeded = await seedPublishedOperation(archiveDir, "catalog-complete")
 			await Effect.runPromise(
@@ -775,9 +766,8 @@ describe("archive generation promotion", () => {
 			Effect.runSync(assertCatalogExact(archiveDir, "traces"))
 			strictEqual(Effect.runSync(listActiveOperationIds(archiveDir)).length, 0)
 		})
-	})
 
-	it("fails closed when the observed pointer conflicts with the journal CAS topology", async () => {
+		// fails closed when the observed pointer conflicts with the journal CAS topology
 		await withArchive(async (archiveDir) => {
 			const seeded = await seedPublishedOperation(archiveDir, "catalog-complete")
 			writeFileSync(
@@ -796,9 +786,8 @@ describe("archive generation promotion", () => {
 			)
 			ok(existsSync(operationDir(archiveDir, seeded.operationId)), "journal authority retained")
 		})
-	})
 
-	it("repairs a tampered catalog from authoritative manifests despite catalog-complete", async () => {
+		// repairs a tampered catalog from authoritative manifests despite catalog-complete
 		await withArchive(async (archiveDir) => {
 			const seeded = await seedPublishedOperation(archiveDir, "catalog-complete", {
 				pointer: true,
@@ -815,8 +804,8 @@ describe("archive generation promotion", () => {
 		})
 	})
 
-	for (const scenario of COMPLETE_JOURNAL_CASES) {
-		it(`retains a complete journal when the ${scenario.name} invariant is inexact`, async () => {
+	it("retains the journal when a completion invariant is inexact", async () => {
+		for (const scenario of COMPLETE_JOURNAL_CASES) {
 			await withArchive(async (outerArchiveDir) => {
 				const archiveDir = join(outerArchiveDir, "..", `complete-${scenario.name}`, "archive")
 				mkdirSync(archiveDir, { recursive: true })
@@ -833,44 +822,38 @@ describe("archive generation promotion", () => {
 				)
 				ok(existsSync(operationDir(archiveDir, seeded.operationId)), "active journal retained")
 			})
-		})
-	}
+		}
+	})
 })
 
-describe("archive create refusals", () => {
-	it("reads the retention of a bundled or a ClickHouse-rendered TTL clause", () => {
-		strictEqual(ttlDaysFromDefinition("TTL toDate(Timestamp) + INTERVAL 30 DAY"), 30)
-		strictEqual(
-			ttlDaysFromDefinition(
-				"MergeTree PARTITION BY toDate(TimeUnix) ORDER BY (ServiceName) TTL toDate(TimeUnix) + toIntervalDay(90) SETTINGS index_granularity = 8192",
-			),
-			90,
-		)
-		strictEqual(ttlDaysFromDefinition("MergeTree ORDER BY x"), null)
-	})
+it("archive create refusals", () => {
+	// reads the retention of a bundled or a ClickHouse-rendered TTL clause
+	strictEqual(ttlDaysFromDefinition("TTL toDate(Timestamp) + INTERVAL 30 DAY"), 30)
+	strictEqual(
+		ttlDaysFromDefinition(
+			"MergeTree PARTITION BY toDate(TimeUnix) ORDER BY (ServiceName) TTL toDate(TimeUnix) + toIntervalDay(90) SETTINGS index_granularity = 8192",
+		),
+		90,
+	)
+	strictEqual(ttlDaysFromDefinition("MergeTree ORDER BY x"), null)
 
-	it("refuses a UTC day at or past its TTL expiry and accepts one still inside it", () => {
-		const expiry = Date.parse("2026-07-01T00:00:00.000Z")
-		throws(
-			() => Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", 30, expiry)),
-			/past its 30-day retention/,
-		)
-		Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", 30, expiry - 1))
-		Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", null, expiry + 1))
-	})
+	// refuses a UTC day at or past its TTL expiry and accepts one still inside it
+	const expiry = Date.parse("2026-07-01T00:00:00.000Z")
+	throws(
+		() => Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", 30, expiry)),
+		/past its 30-day retention/,
+	)
+	Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", 30, expiry - 1))
+	Effect.runSync(assertRangeWithinRetention("traces", "2026-06-01", null, expiry + 1))
 
-	it("refuses to let fewer rows supersede the active generation unless explicitly allowed", () => {
-		throws(
-			() => Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 0, false)),
-			/--allow-shrink/,
-		)
-		throws(
-			() => Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 99, false)),
-			/100 rows with 99/,
-		)
-		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 0, true))
-		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 100, false))
-		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 101, false))
-		Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", null, 0, false))
-	})
+	// refuses to let fewer rows supersede the active generation unless explicitly allowed
+	throws(() => Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 0, false)), /--allow-shrink/)
+	throws(
+		() => Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 99, false)),
+		/100 rows with 99/,
+	)
+	Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 0, true))
+	Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 100, false))
+	Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", 100, 101, false))
+	Effect.runSync(assertNoArchiveShrink("logs", "2026-06-01", null, 0, false))
 })

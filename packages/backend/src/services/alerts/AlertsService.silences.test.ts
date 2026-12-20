@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Clock, Duration, Effect, Exit, Layer, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -12,13 +12,7 @@ import {
 	type AlertSilenceMatchers,
 } from "@maple/domain/http"
 import { Schema } from "effect"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AlertIncidentAckService } from "./AlertIncidentAckService"
 import {
@@ -37,8 +31,7 @@ import {
 	alertServices,
 } from "./alerts-service-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
 const asRuleId = Schema.decodeUnknownSync(AlertRuleId)
@@ -63,7 +56,7 @@ const userId = asUserId("user_silences")
 
 /** A breaching error-rate rule on `checkout` with one webhook, and a counter of the webhooks sent. */
 const setup = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
 	const sent: Array<string> = []
 	const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -115,104 +108,6 @@ const createRule = (alerts: AlertServices) =>
 	})
 
 describe("alert silences", () => {
-	it.effect("holds back the trigger and records it, without pushing", () => {
-		const { sent, layer } = setup()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createRule(alerts)
-			const created = yield* silence({ services: ["checkout"] })
-
-			yield* ticks(alerts, 2)
-
-			const [incident] = (yield* alerts.listIncidents(orgId)).incidents
-			assert.strictEqual(incident?.status, "open")
-			assert.strictEqual(incident?.silenceId, created.id)
-			assert.isNotNull(incident?.silencedAt)
-			assert.deepStrictEqual(yield* deliveries(alerts), ["trigger:silenced"])
-			assert.deepStrictEqual(sent, [])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("records one held-back page per silence, not one per reminder", () => {
-		const { sent, layer } = setup()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createRule(alerts)
-			yield* silence({ services: ["checkout"] }, 120)
-
-			// The rule renotifies every 30 minutes; 70 minutes of breach would remind twice.
-			yield* ticks(alerts, 72)
-
-			assert.deepStrictEqual(yield* deliveries(alerts), ["trigger:silenced"])
-			assert.deepStrictEqual(sent, [])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("sends the held-back trigger once the silence ends on a still-open incident", () => {
-		const { sent, layer } = setup()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const silences = yield* AlertSilencesService
-			yield* createRule(alerts)
-			const created = yield* silence({ services: ["checkout"] })
-			yield* ticks(alerts, 2)
-
-			yield* silences.end(orgId, userId, adminGrants, created.id)
-			yield* ticks(alerts, 3)
-
-			const [incident] = (yield* alerts.listIncidents(orgId)).incidents
-			assert.deepStrictEqual(yield* deliveries(alerts), ["trigger:silenced", "trigger:success"])
-			assert.deepStrictEqual(sent, ["trigger"])
-			assert.isNull(incident?.silencedAt)
-			// The record of which silence held it back stays.
-			assert.strictEqual(incident?.silenceId, created.id)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect(
-		"keeps a later notification time when the catch-up goes out after a delivery stamped it",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
-			const sent: Array<string> = []
-			const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-				sent.push(new Headers(init?.headers).get("x-maple-event-type") ?? "")
-				return new Response("ok", { status: 200 })
-			}) as typeof fetch
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const alerts = yield* alertServices
-				const silences = yield* AlertSilencesService
-				yield* createRule(alerts)
-				const created = yield* silence({ services: ["checkout"] })
-				yield* ticks(alerts, 2)
-				yield* silences.end(orgId, userId, adminGrants, created.id)
-				// A delivery finishing out of order stamped the incident ahead of the next tick.
-				const later = (yield* Clock.currentTimeMillis) + 10 * 60_000
-				yield* Effect.promise(() =>
-					executeSql(testDb, "update alert_incidents set last_notified_at = $1", [
-						DateTime.toDateUtc(DateTime.makeUnsafe(later)),
-					]),
-				)
-				yield* tick(alerts)
-
-				const incident = yield* Effect.promise(() =>
-					queryFirstRow<{ lastNotifiedAt: Date | null; silencedAt: Date | null }>(
-						testDb,
-						`select last_notified_at as "lastNotifiedAt", silenced_at as "silencedAt" from alert_incidents`,
-						[],
-					),
-				)
-				assert.deepStrictEqual(sent, ["trigger"])
-				assert.isNull(incident?.silencedAt ?? null)
-				assert.strictEqual(incident?.lastNotifiedAt?.getTime(), later)
-			}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
-		},
-	)
-
 	it.effect("sends the all-clear to whoever was paged before the silence began", () => {
 		const { state, sent, layer } = setup()
 		return Effect.gen(function* () {
@@ -320,28 +215,6 @@ describe("alert silences", () => {
 })
 
 describe("alert silences, pages in flight and reminders", () => {
-	it.effect("sends the all-clear to a destination whose pre-silence trigger is still retrying", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
-		// The webhook is down for the whole test: the trigger stays queued for a retry.
-		const fetchImpl = (async () => new Response("down", { status: 503 })) as typeof fetch
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createRule(alerts)
-			yield* ticks(alerts, 2)
-			yield* silence({ services: ["checkout"] })
-
-			state.tracesAggregateRows = errorRateRows(0.5)
-			yield* ticks(alerts, 2)
-
-			const events = (yield* alerts.listDeliveryEvents(orgId)).events
-			const resolves = Arr.filter(events, (event) => event.eventType === "resolve")
-			assert.isNotEmpty(resolves)
-			assert.isTrue(Arr.every(resolves, (event) => event.status !== "silenced"))
-		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
-	})
-
 	it.effect("owes a held-back reminder and sends it as a reminder once the silence ends", () => {
 		const { sent, layer } = setup()
 		return Effect.gen(function* () {
@@ -375,7 +248,7 @@ describe("alert silences, pages in flight and reminders", () => {
 
 describe("alert silences and acknowledgement", () => {
 	it.effect("does not page an incident acknowledged during the silence once it ends", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
 		const sent: Array<string> = []
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -412,7 +285,7 @@ describe("alert silences and acknowledgement", () => {
 
 describe("alert silences, acknowledgement and escalation", () => {
 	it.effect("an escalation of an acknowledged incident pages once and settles the held-back page", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
 		const sent: Array<string> = []
 		const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {

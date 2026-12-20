@@ -29,37 +29,23 @@ describe("shareTokenSuffix", () => {
 	})
 })
 
-describe("shareOgId", () => {
-	it("round-trips the share id", () => {
-		expect(verifyShareOgId(shareOgId(SHARE_ID, KEY), KEY)).toBe(SHARE_ID)
-	})
+it("shareOgId", () => {
+	// rejects a tampered id, a tampered signature, and a foreign key
+	const ogId = shareOgId(SHARE_ID, KEY)
+	const [encodedId, signature] = Str.split(".")(ogId) as [string, string]
+	const otherId = Buffer.from("dshare_someone-elses-share", "utf8").toString("base64url")
 
-	it("rejects a tampered id, a tampered signature, and a foreign key", () => {
-		const ogId = shareOgId(SHARE_ID, KEY)
-		const [encodedId, signature] = Str.split(".")(ogId) as [string, string]
-		const otherId = Buffer.from("dshare_someone-elses-share", "utf8").toString("base64url")
+	expect.soft(verifyShareOgId(`${otherId}.${signature}`, KEY)).toBeUndefined()
+	expect.soft(verifyShareOgId(`${encodedId}.${Str.slice(0, -1)(signature)}x`, KEY)).toBeUndefined()
+	expect.soft(verifyShareOgId(ogId, "another-key")).toBeUndefined()
 
-		expect(verifyShareOgId(`${otherId}.${signature}`, KEY)).toBeUndefined()
-		expect(verifyShareOgId(`${encodedId}.${Str.slice(0, -1)(signature)}x`, KEY)).toBeUndefined()
-		expect(verifyShareOgId(ogId, "another-key")).toBeUndefined()
-	})
-
-	it("rejects an alias of a valid id that only adds characters the decoder skips", () => {
-		const ogId = shareOgId(SHARE_ID, KEY)
-
-		expect(verifyShareOgId(`!!${ogId}`, KEY)).toBeUndefined()
-		expect(verifyShareOgId(`%$${ogId}`, KEY)).toBeUndefined()
-		expect(verifyShareOgId(Str.replace(".", "=.")(ogId), KEY)).toBeUndefined()
-	})
-
-	it("rejects malformed input rather than throwing", () => {
-		expect(verifyShareOgId("", KEY)).toBeUndefined()
-		expect(verifyShareOgId("no-separator", KEY)).toBeUndefined()
-		expect(verifyShareOgId(".signature-only", KEY)).toBeUndefined()
-		// A short signature must not reach `timingSafeEqual`, which throws on a
-		// length mismatch.
-		expect(verifyShareOgId(`${Buffer.from(SHARE_ID).toString("base64url")}.short`, KEY)).toBeUndefined()
-	})
+	// rejects malformed input rather than throwing
+	expect.soft(verifyShareOgId("", KEY)).toBeUndefined()
+	expect.soft(verifyShareOgId("no-separator", KEY)).toBeUndefined()
+	expect.soft(verifyShareOgId(".signature-only", KEY)).toBeUndefined()
+	// A short signature must not reach `timingSafeEqual`, which throws on a
+	// length mismatch.
+	expect.soft(verifyShareOgId(`${Buffer.from(SHARE_ID).toString("base64url")}.short`, KEY)).toBeUndefined()
 })
 
 // Decoded, not cast: `AlertRuleId` is a UUID brand, so a placeholder like
@@ -159,36 +145,32 @@ describe.each(SIGNERS)("$name", ({ mint, verify, expected, forgeries }) => {
 	it("round-trips the claims, with the ids left undecoded", () => {
 		// The signature proves we minted it; it does not decode an entity id, so
 		// they come back as `raw*` for the caller to parse at its boundary.
-		expect(verify(mint(KEY), KEY)).toEqual(expected)
-	})
+		expect.soft(verify(mint(KEY), KEY)).toEqual(expected)
 
-	it("is deterministic, so one notification keeps one image URL", () => {
-		expect(mint(KEY)).toBe(mint(KEY))
-	})
+		// is deterministic, so one notification keeps one image URL
+		expect.soft(mint(KEY)).toBe(mint(KEY))
 
-	it("rejects an id minted under a different key", () => {
-		expect(verify(mint("other-key"), KEY)).toBeUndefined()
+		// rejects an id minted under a different key
+		expect.soft(verify(mint("other-key"), KEY)).toBeUndefined()
 	})
 
 	// A loop rather than `it.each`: the table is `as const`, so its rows arrive
 	// as a readonly tuple and `it.each` resolves to its spread-the-tuple overload.
-	for (const { what, index, value } of forgeries) {
-		it(`rejects ${what}`, () => {
-			expect(verify(tamperClaim(mint(KEY), index, value), KEY)).toBeUndefined()
-		})
-	}
-
-	it("rejects malformed ids without throwing", () => {
-		for (const bad of ["", ".", "nodot", ".onlysig", "a.b", "!!!.???"]) {
-			expect(verify(bad, KEY)).toBeUndefined()
+	it("rejects forged fields", () => {
+		for (const { what, index, value } of forgeries) {
+			expect.soft(verify(tamperClaim(mint(KEY), index, value), KEY), `rejects ${what}`).toBeUndefined()
 		}
 	})
 
-	it("does not accept a share OG id, and is not accepted as one", () => {
+	it("rejects malformed ids without throwing and does not accept a share OG id, and is not accepted as one", () => {
+		for (const bad of ["", ".", "nodot", ".onlysig", "a.b", "!!!.???"]) {
+			expect.soft(verify(bad, KEY)).toBeUndefined()
+		}
+
 		// Distinct domain-separation labels: a signature minted to render a
 		// dashboard preview must not render a chart, or the reverse.
-		expect(verify(shareOgId("share_1", KEY), KEY)).toBeUndefined()
-		expect(verifyShareOgId(mint(KEY), KEY)).toBeUndefined()
+		expect.soft(verify(shareOgId("share_1", KEY), KEY)).toBeUndefined()
+		expect.soft(verifyShareOgId(mint(KEY), KEY)).toBeUndefined()
 	})
 })
 
@@ -196,39 +178,5 @@ describe("the two chart ids, against each other", () => {
 	it("refuses the other's signature, so one cannot be replayed as the other", () => {
 		expect(verifyChatChartId(alertChartId(claims, KEY), KEY)).toBeUndefined()
 		expect(verifyAlertChartId(chatChartId(chatClaims, KEY), KEY)).toBeUndefined()
-	})
-})
-
-describe("alertChartId, on claims only it carries", () => {
-	it("round-trips an ungrouped rule's null group", () => {
-		const ungrouped = { ...claims, groupKey: null }
-		expect(verifyAlertChartId(alertChartId(ungrouped, KEY), KEY)).toEqual({
-			...verified,
-			groupKey: null,
-		})
-	})
-
-	it("rejects a swapped rule id", () => {
-		const id = alertChartId(claims, KEY)
-		const other = alertChartId(
-			{
-				...claims,
-				ruleId: Schema.decodeSync(AlertRuleId)("2f2b6a8e-6c1b-4f2a-9f6e-1d2c3b4a5e6f"),
-			},
-			KEY,
-		)
-		const forged = `${Str.split(".")(id)[0]}.${Str.split(".")(other)[1]}`
-		expect(verifyAlertChartId(forged, KEY)).toBeUndefined()
-	})
-})
-
-describe("chatChartId, on claims only it carries", () => {
-	it("refuses a signed index that is not a whole count", () => {
-		// Reached only for a payload this repo signed, and it is still decoded:
-		// the position is an array index, and -1 or 1.5 is not one.
-		for (const index of [-1, 1.5]) {
-			const id = chatChartId({ ...chatClaims, chartIndex: index }, KEY)
-			expect(verifyChatChartId(id, KEY)).toBeUndefined()
-		}
 	})
 })

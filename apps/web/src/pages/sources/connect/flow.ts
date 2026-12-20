@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Where a data integration stands in `/sources/new`'s flow (Connect, Choose data, Go live), as
  * `page/integrations/flow`. Each provider's flow answers it from its own state and reports it; the

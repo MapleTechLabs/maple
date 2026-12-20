@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's messages, and its two saves: the source's form and its retention. */
 import { Command, UiSchema } from "effect/ui"
 import {

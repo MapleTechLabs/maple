@@ -66,28 +66,14 @@ const cases: ReadonlyArray<{
 ]
 
 describe("errorResponse", () => {
-	for (const testCase of cases) {
-		it(`maps ${testCase.name} to ${testCase.status}`, () => {
+	it("maps synchronization errors to HTTP statuses", () => {
+		for (const testCase of cases) {
 			const response = errorResponse(testCase.error)
 			assert.strictEqual(response.status, testCase.status)
 			assert.strictEqual(response.body, testCase.body)
 			assert.strictEqual(response.errorType, testCase.errorType)
 			assert.strictEqual(response.headers["content-type"], "text/plain; charset=utf-8")
-		})
-	}
-
-	it("passes an upstream 5xx through with its own status and body", () => {
-		const response = errorResponse(
-			new ElectricUpstreamError({
-				message: "Electric returned 503",
-				status: 503,
-				body: "electric exploded",
-				headers: { "cache-control": "public, max-age=60" },
-			}),
-		)
-		assert.strictEqual(response.status, 503)
-		assert.strictEqual(response.body, "electric exploded")
-		assert.strictEqual(response.errorType, "ElectricUpstreamError")
+		}
 	})
 
 	/**

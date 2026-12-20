@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The plan section: the current plan as one row, the picker behind "Compare plans", Enterprise as one line. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

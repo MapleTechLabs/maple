@@ -4,7 +4,7 @@ import Code from "../../components/guides/Code.astro";
 
 const env = String.raw`export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.example.com"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_KEY"`;
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_KEY"`;
 ---
 
 <GlossaryTermPage

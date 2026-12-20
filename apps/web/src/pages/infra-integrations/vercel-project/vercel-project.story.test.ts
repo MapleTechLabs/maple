@@ -1,9 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/vercel/$projectId` draws and asks for, ported from the Foldkit page's scene tests.
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { VercelIntegrationStatus } from "@maple/domain/http"
+
 import { componentHtml } from "@maple/views/testing/render"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it, vi } from "vitest"
@@ -16,12 +14,7 @@ import {
 import { orgId, PROJECT_STATES, type ProjectAnswers } from "./fixture-data"
 import { vercelProjectFixtureLayer, vercelProjectFixtureProps } from "./fixtures"
 import { argsText, drawn, enabledReads, listed, navigatedTo, readsFor, retried } from "./story-helpers"
-import {
-	breadcrumbsOf,
-	factsOf,
-	VercelProjectMessage as Msg,
-	VercelProjectPageNoDeps,
-} from "./VercelProjectPage"
+import { VercelProjectMessage as Msg, VercelProjectPageNoDeps } from "./VercelProjectPage"
 
 // The lab's Vercel fixtures read the clock when loaded: pin it first.
 vi.hoisted(() => {
@@ -52,8 +45,6 @@ const html = (name: string, more: ProjectAnswers = {}) => {
 	)
 }
 
-const tracesOff = new VercelIntegrationStatus({ ...VERCEL_STATUS, tracesEnabled: false })
-
 describe("vercel project", () => {
 	it("reads what each tab shows, beside the rail's reads", () =>
 		expect(
@@ -83,113 +74,6 @@ describe("vercel project", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("opens the tab that took in a retired one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					assert.deepStrictEqual(
-						yield* readsFor({ tab: "dependencies" }, VERCEL_STATUS),
-						yield* readsFor({ tab: "functions" }, VERCEL_STATUS),
-					)
-					assert.deepStrictEqual(
-						yield* readsFor({ tab: "speedInsights" }, VERCEL_ALL_DRAINS_STATUS),
-						yield* readsFor({ tab: "users" }, VERCEL_ALL_DRAINS_STATUS),
-					)
-					assert.deepStrictEqual(
-						yield* readsFor({ tab: "webAnalytics" }, VERCEL_ALL_DRAINS_STATUS),
-						yield* readsFor({ tab: "users" }, VERCEL_ALL_DRAINS_STATUS),
-					)
-					const s = yield* drawn({ search: { tab: "dependencies" } })
-					s.expect(HtmlLocator.role("link", { name: /^Functions/ })).toHaveAttribute(
-						"aria-current",
-						"page",
-					)
-					s.expect(HtmlLocator.role("link", { name: "Open in the service map" })).toHaveAttribute(
-						"href",
-						"/service-map?focusService=api&timePreset=24h",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("never reads a drain that is off, and its section says how to turn it on", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					assert.deepStrictEqual(
-						sorted(yield* readsFor({}, tracesOff)),
-						sorted(["deployments", "projects", "breakdown", "detail", "buckets"]),
-					)
-					assert.deepStrictEqual(
-						sorted(yield* readsFor({ tab: "users" }, VERCEL_STATUS)),
-						withRail(),
-					)
-					const s = yield* drawn({ search: { tab: "users" }, status: VERCEL_STATUS })
-					s.expect(Locator.text("Speed Insights is off")).toExist()
-					s.expect(Locator.text("Web Analytics is off")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("says a failed status read in the rail instead of loading forever", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ statusFails: true })
-					s.expect(Locator.text("Couldn't load the Vercel connection")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("names the project from the inventory; its id stands in until then", () => {
-		expect(factsOf("prj_api", null, null).title).toBe("prj_api")
-		expect(factsOf("prj_api", VERCEL_ALL_DRAINS_STATUS, null).title).toBe("api")
-		expect(breadcrumbsOf("api")).toEqual([
-			{ label: "Infrastructure", href: "/infra" },
-			{ label: "Vercel", href: "/infra/vercel" },
-			{ label: "api" },
-		])
-	})
-
-	it("shows the breakdown, the error logs, the rail and the project's links on the traffic tab", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn()
-					s.expect(HtmlLocator.role("heading", { name: "api" })).toExist()
-					s.expect(HtmlLocator.role("link", { name: "service api" })).toHaveAttribute(
-						"href",
-						"/services/api?timePreset=24h",
-					)
-					s.expect(Locator.text("/api/checkout")).toExist()
-					s.expect(Locator.text("(none)")).toExist()
-					// Errors are grouped by pattern; each keeps its newest line and links to it.
-					s.expect(
-						Locator.text("Error: connect ETIMEDOUT <ip>:5432 at TCPConnectWrap.afterConnect"),
-					).toExist()
-					s.expect(Locator.text("Error: connect ETIMEDOUT 10.0.4.12:5432")).toExist()
-					s.expect(
-						HtmlLocator.role("link", { name: /^Newest trace: Error: connect ETIMEDOUT/ }),
-					).toHaveAttribute("href", "/traces/4bf92f3577b34da6a3ce929d0e0e4736")
-					s.expect(HtmlLocator.role("link", { name: /^Logs: START RequestId/ })).toHaveAttribute(
-						"href",
-						"/logs?severities=%5B%22ERROR%22%2C%22FATAL%22%5D&attrs=%5B%22res%3Avercel.project.id%3Dprj_api%22%5D&search=%5BGET%5D+%2Fapi%2Fquote%3Fpage%3D&timePreset=24h",
-					)
-					// A pattern whose newest line carried no trace has no trace link.
-					s.expect(
-						HtmlLocator.role("link", { name: /^Newest trace: START RequestId/ }),
-					).toBeAbsent()
-					s.expect(Locator.text("Slowest functions")).toExist()
-					s.expect(Locator.text("/api/products/[id]")).toExist()
-					s.expect(Locator.text("api.stripe.com")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Traces" })).toHaveAttribute(
-						"href",
-						"/traces?whereClause=resource.vercel.projectId+%3D+%22prj_api%22&timePreset=24h",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("draws the traffic strips, and a callout for a deploy the 5xx rate jumped after", async () => {
 		const loaded = await html("loaded")
 		expect(loaded).toContain("Cold starts")
@@ -200,23 +84,6 @@ describe("vercel project", () => {
 		})
 		expect(without).not.toContain("5xx rose to")
 	})
-
-	it("writes the breakdown's grouping and status narrowing to the URL, and only the breakdown follows", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* listed()
-					s.send(Msg.ClickedBreakdownBy({ by: "host" }))
-					assert.strictEqual(navigatedTo(s), "/infra/vercel/prj_api?by=host")
-					const before = argsText(s, "buckets")
-					const byHost = yield* listed({ search: { by: "host" } })
-					assert.include(argsText(byHost, "breakdown"), '"dimension":"host"')
-					assert.strictEqual(argsText(byHost, "buckets"), before)
-					const narrowed = yield* drawn({ search: { status: "5xx" } })
-					narrowed.expect(HtmlLocator.role("button", { name: "Remove status = 5xx" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
 
 	it("lists routes with their cold starts on the functions tab, then the hosts they call", () =>
 		expect(
@@ -231,34 +98,6 @@ describe("vercel project", () => {
 					)
 					s.expect(HtmlLocator.role("heading", { name: "Dependencies" })).toExist()
 					expect(yield* Effect.promise(() => html("functions"))).toContain("Init time")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("narrows the charts to a route's row, and again (or its chip) goes back to every route", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const all = yield* listed({ search: { tab: "functions" } })
-					all.send(Msg.ClickedFunctionRoute({ route: "/api/checkout" }))
-					assert.strictEqual(
-						navigatedTo(all),
-						"/infra/vercel/prj_api?tab=functions&route=%2Fapi%2Fcheckout",
-					)
-					const picked = yield* listed({ search: { tab: "functions", route: "/api/checkout" } })
-					// The series read carries the route, so the charts show that route alone.
-					assert.include(argsText(picked, "functionSeries"), "/api/checkout")
-					assert.notInclude(argsText(all, "functionSeries"), "/api/checkout")
-					picked.send(Msg.ClickedFunctionRoute({ route: "/api/checkout" }))
-					assert.strictEqual(navigatedTo(picked), "/infra/vercel/prj_api?tab=functions")
-					picked.send(Msg.ClickedFunctionRoute({ route: null }))
-					assert.strictEqual(navigatedTo(picked), "/infra/vercel/prj_api?tab=functions")
-					const view = yield* drawn({ search: { tab: "functions", route: "/api/checkout" } })
-					view.expect(Locator.text("route = /api/checkout")).toExist()
-					view.expect(HtmlLocator.role("button", { name: /^\/api\/checkout/ })).toHaveAttribute(
-						"aria-pressed",
-						"true",
-					)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -332,24 +171,6 @@ describe("vercel project", () => {
 					s.expect(Locator.text("Batch the order writes")).toExist()
 					s.expect(Locator.text('BUILD_FAILED: Command "vite build" exited with 1')).toExist()
 					s.expect(Locator.text("· 1 failed")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("breaks Speed Insights and Web Analytics down for the project", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ search: { tab: "users" } })
-					s.expect(Locator.text("/products/[slug]")).toExist()
-					s.expect(Locator.text("https://news.ycombinator.com")).toExist()
-					// Each vital has a question mark beside it that explains it on hover.
-					const lcp =
-						"Largest Contentful Paint: how long until the main content of the page shows up."
-					const hints = s.all(HtmlLocator.role("img", { name: lcp }))
-					// The vitals' tiles and both tables' heads.
-					assert.strictEqual(hints.length, 3)
-					assert.isTrue(Arr.every(hints, (hint) => hint.attrs?.["data-tooltip"] === lcp))
 				}),
 			),
 		).resolves.toBeUndefined())

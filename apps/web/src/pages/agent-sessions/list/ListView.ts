@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions`' view: the rail, the tabs, the toolbar and the sessions table, from the page's reads. */
 import { HStack } from "@maple/views/kit/Stack"
 import type { Html } from "effect/ui/html"

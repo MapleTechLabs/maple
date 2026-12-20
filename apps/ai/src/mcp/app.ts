@@ -217,7 +217,7 @@ const McpTransportLive = Layer.unwrap(
 		return layerStatelessMcpHttp({
 			path: "/mcp",
 			protocol: NEGOTIATED_PROTOCOL,
-		protocols: MCP_PROTOCOLS,
+			protocols: MCP_PROTOCOLS,
 			registerTools: tools.ensureRegistered,
 			loadToolExecutor: tools.ensureExecutor,
 			prewarmToolExecutor: tools.prewarmExecutor,

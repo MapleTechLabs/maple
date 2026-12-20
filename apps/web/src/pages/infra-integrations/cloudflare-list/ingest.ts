@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Cloudflare pages' ingest states (Effect UI), as the Foldkit `cloudflare/ingest`: the banner
  * while data is still arriving, the empty state before any did, and the missing-scopes notice.

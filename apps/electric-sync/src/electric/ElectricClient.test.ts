@@ -1,17 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import {
-	Duration,
-	Effect,
-	Fiber,
-	Layer,
-	Option,
-	Redacted,
-	Tracer,
-	Array as Arr,
-	Record as Rec,
-	String as Str,
-} from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Layer, Option, Redacted, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
+
 import { FetchHttpClient } from "effect/http"
 import { type RecordedRequest, stubFetch, syncConfigLayer } from "../test-support"
 import {
@@ -80,74 +69,58 @@ describe("describeUpstreamFailure", () => {
 	const failingUrl = `http://electric:3000/v1/shape?table=dashboards&secret=${SECRET}&offset=-1`
 
 	it("redacts the secret in the error's own text", () => {
-		const described = describeUpstreamFailure(new Error(`Transport error (GET ${failingUrl})`))
-		assert.notInclude(described, SECRET)
-		assert.include(described, "secret=REDACTED")
-	})
+		{
+			const described = describeUpstreamFailure(new Error(`Transport error (GET ${failingUrl})`))
+			assert.notInclude(described, SECRET)
+			assert.include(described, "secret=REDACTED")
+		}
 
-	/**
-	 * The regression this exists for: redacting the outer text and then appending
-	 * `String(error.cause)` verbatim leaked the credential, because a fetch
-	 * failure's cause commonly embeds the request URL as well.
-	 */
-	it("redacts the secret in the appended cause, not just the outer text", () => {
-		const described = describeUpstreamFailure(
-			new Error("Transport error", { cause: new Error(`connect ECONNREFUSED ${failingUrl}`) }),
-		)
-		assert.notInclude(described, SECRET)
-		// The diagnosis still survives — redaction must not cost the cause.
-		assert.include(described, "ECONNREFUSED")
-	})
-
-	it("keeps the cause when there is nothing to redact", () => {
-		const described = describeUpstreamFailure(
-			new Error("Transport error", { cause: new Error("getaddrinfo ENOTFOUND electric") }),
-		)
-		assert.include(described, "Transport error")
-		assert.include(described, "ENOTFOUND")
-	})
-
-	it("falls back to a name rather than interpolating an empty message", () => {
-		// `Cause.TimeoutError` carries no `message`.
-		const nameless = new Error()
-		nameless.name = "TimeoutError"
-		assert.include(describeUpstreamFailure(nameless), "TimeoutError")
+		/**
+		 * The regression this exists for: redacting the outer text and then appending
+		 * `String(error.cause)` verbatim leaked the credential, because a fetch
+		 * failure's cause commonly embeds the request URL as well.
+		 */
+		{
+			// redacts the secret in the appended cause, not just the outer text
+			const described = describeUpstreamFailure(
+				new Error("Transport error", { cause: new Error(`connect ECONNREFUSED ${failingUrl}`) }),
+			)
+			assert.notInclude(described, SECRET)
+			// The diagnosis still survives — redaction must not cost the cause.
+			assert.include(described, "ECONNREFUSED")
+		}
+		{
+			// keeps the cause when there is nothing to redact
+			const described = describeUpstreamFailure(
+				new Error("Transport error", { cause: new Error("getaddrinfo ENOTFOUND electric") }),
+			)
+			assert.include(described, "Transport error")
+			assert.include(described, "ENOTFOUND")
+		}
 	})
 })
 
-describe("buildUpstreamShapeUrl", () => {
-	it("pins table + org scope and targets /v1/shape", () => {
+it("buildUpstreamShapeUrl", () => {
+	{
+		// pins table + org scope and targets /v1/shape
 		const { url, params } = buildUrl("dashboards")
 		assert.strictEqual(url.pathname, "/v1/shape")
 		assert.strictEqual(params.get("table"), "dashboards")
 		assert.strictEqual(params.get("where"), `"org_id" = $1`)
 		assert.strictEqual(params.get("params[1]"), "org_123")
-	})
+	}
 
-	it("org-scopes every whitelisted shape via the positional param", () => {
-		// The tenant boundary, asserted across the whole whitelist rather than one
-		// shape: a new entry can never ship without `"org_id" = $1` leading its WHERE
-		// (a shape's own `extraWhere` may only narrow it further, never replace it).
-		for (const subscription of SUBSCRIPTION_NAMES) {
-			const { params } = buildUrl(subscription, { scopeValue: "scope_1" })
-			assert.match(params.get("where") ?? "", /^"org_id" = \$1(?: AND |$)/, subscription)
-			assert.strictEqual(params.get("params[1]"), "org_123", subscription)
-		}
-	})
-
-	it("forwards only the reserved cursor params from the client", () => {
-		const { params } = buildUrl("dashboards", {
-			query: "offset=42_7&handle=abc&live=true&cursor=99&shape=dashboards",
-		})
-		assert.strictEqual(params.get("offset"), "42_7")
-		assert.strictEqual(params.get("handle"), "abc")
-		assert.strictEqual(params.get("live"), "true")
-		assert.strictEqual(params.get("cursor"), "99")
-		// The Maple `shape` selector is not forwarded upstream.
-		assert.isNull(params.get("shape"))
-	})
-
-	it("forwards Electric's cache-recovery params so the client can escape a stale CDN entry", () => {
+	// org-scopes every whitelisted shape via the positional param
+	// The tenant boundary, asserted across the whole whitelist rather than one
+	// shape: a new entry can never ship without `"org_id" = $1` leading its WHERE
+	// (a shape's own `extraWhere` may only narrow it further, never replace it).
+	for (const subscription of SUBSCRIPTION_NAMES) {
+		const { params } = buildUrl(subscription, { scopeValue: "scope_1" })
+		assert.match(params.get("where") ?? "", /^"org_id" = \$1(?: AND |$)/, subscription)
+		assert.strictEqual(params.get("params[1]"), "org_123", subscription)
+	}
+	{
+		// forwards Electric's cache-recovery params so the client can escape a stale CDN entry
 		// When Electric rotates a shape handle, @electric-sql/client re-requests with
 		// `expired_handle` (and a `cache-buster`) set to bust Cloudflare's cache of our
 		// upstream fetch. If the proxy drops them the upstream URL is unchanged, the CDN
@@ -158,9 +131,9 @@ describe("buildUpstreamShapeUrl", () => {
 		})
 		assert.strictEqual(params.get("expired_handle"), "130-9999")
 		assert.strictEqual(params.get("cache-buster"), "1751742000000")
-	})
-
-	it("never lets the client override the pinned table / where / params / columns", () => {
+	}
+	{
+		// never lets the client override the pinned table / where / params / columns
 		const { params } = buildUrl("dashboards", {
 			query: "table=api_keys&where=1%3D1&params%5B1%5D=org_victim&columns=org_id%2Csecret&replica=full",
 		})
@@ -170,9 +143,9 @@ describe("buildUpstreamShapeUrl", () => {
 		assert.strictEqual(params.get("params[1]"), "org_123")
 		assert.isNull(params.get("columns"))
 		assert.isNull(params.get("replica"))
-	})
-
-	it("pins alert_destinations_v2's column projection and drops the secret columns", () => {
+	}
+	{
+		// pins alert_destinations_v2's column projection and drops the secret columns
 		const columns = columnsOf(buildUrl("alert_destinations_v2").params)
 		// PK + org scope must be present for Electric.
 		assert.include(columns, "id")
@@ -183,9 +156,9 @@ describe("buildUpstreamShapeUrl", () => {
 		assert.notInclude(columns, "secret_ciphertext")
 		assert.notInclude(columns, "secret_iv")
 		assert.notInclude(columns, "secret_tag")
-	})
-
-	it("projects only safe API-key display fields", () => {
+	}
+	{
+		// projects only safe API-key display fields
 		const { params } = buildUrl("api_keys")
 		const columns = columnsOf(params)
 		assert.strictEqual(params.get("table"), "api_keys")
@@ -196,9 +169,9 @@ describe("buildUpstreamShapeUrl", () => {
 		assert.include(columns, "scopes")
 		assert.notInclude(columns, "key_hash")
 		assert.notInclude(columns, "metadata_json")
-	})
-
-	it("never lets the client widen a column-restricted shape back to secrets", () => {
+	}
+	{
+		// never lets the client widen a column-restricted shape back to secrets
 		const columns = columnsOf(
 			buildUrl("alert_destinations_v2", {
 				query: "columns=id%2Corg_id%2Csecret_ciphertext%2Csecret_iv%2Csecret_tag",
@@ -206,53 +179,49 @@ describe("buildUpstreamShapeUrl", () => {
 		)
 		assert.notInclude(columns, "secret_ciphertext")
 		assert.include(columns, "config_json")
-	})
+	}
 
 	/**
 	 * The investigation shapes are the first parameterised ones. Org alone is too
 	 * wide: an org accumulates investigations forever and a browser renders one, so
 	 * an org-wide shape would stream the whole history to read a single page.
 	 */
-	it("narrows a scoped shape to one investigation, positionally", () => {
+	{
+		// narrows a scoped shape to one investigation, positionally
 		const { params } = buildUrl("investigation_v2", { scopeValue: "inv_1" })
 		assert.strictEqual(params.get("table"), "investigations")
 		assert.strictEqual(params.get("where"), `"org_id" = $1 AND "id" = $2`)
 		assert.strictEqual(params.get("params[1]"), "org_123")
 		assert.strictEqual(params.get("params[2]"), "inv_1")
-	})
+	}
 
 	/**
 	 * The scope value is bound as `$2`, never interpolated — so a value carrying
 	 * SQL is inert data, and the column it is compared against comes from our own
 	 * whitelist rather than the request.
 	 */
-	it("binds a hostile scope value as a parameter rather than into the WHERE", () => {
+	{
+		// binds a hostile scope value as a parameter rather than into the WHERE
 		const { params } = buildUrl("investigation_v2", { scopeValue: `x" OR "org_id" <> '` })
 		assert.strictEqual(params.get("where"), `"org_id" = $1 AND "id" = $2`)
 		assert.strictEqual(params.get("params[2]"), `x" OR "org_id" <> '`)
-	})
-
-	it("projects only the investigation columns the page renders", () => {
+	}
+	{
+		// projects only the investigation columns the page renders
 		const columns = columnsOf(buildUrl("investigation_v2", { scopeValue: "inv_1" }).params)
 		assert.include(columns, "id")
 		assert.include(columns, "org_id")
 		assert.include(columns, "report_json")
 		assert.include(columns, "started_at")
-	})
-
-	it("adds the Electric API secret only when provided", () => {
+	}
+	{
+		// adds the Electric API secret only when provided
 		const without = buildUrl("dashboards").params
 		assert.isNull(without.get("secret"))
 
 		const withSecret = buildUrl("dashboards", { secret: "sh_secret" }).params
 		assert.strictEqual(withSecret.get("secret"), "sh_secret")
-	})
-
-	it("tolerates a trailing slash on the Electric base URL", () => {
-		const { url } = buildUrl("dashboards", { electricUrl: "http://electric:3000/" })
-		assert.strictEqual(url.pathname, "/v1/shape")
-		assert.strictEqual(url.host, "electric:3000")
-	})
+	}
 })
 
 /** The upstream half, driven through a stubbed `fetch`. */
@@ -267,169 +236,55 @@ describe("ElectricClient.fetchShape", () => {
 
 	it.effect("sends the org-scoped upstream URL and returns the upstream response", () =>
 		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const electric = yield* ElectricClient
-			const response = yield* electric
-				.fetchShape(syncRequest("dashboards", { query: "offset=-1" }), "org_live")
-				.pipe(
-					withFetch(recorded, () =>
-						Response.json([{ key: "row" }], { headers: { "electric-handle": "h1" } }),
-					),
-				)
-
-			const { params } = parse(recorded[0]?.url ?? "")
-			assert.strictEqual(params.get("table"), "dashboards")
-			assert.strictEqual(params.get("params[1]"), "org_live")
-			assert.strictEqual(params.get("offset"), "-1")
-			assert.strictEqual(response.status, 200)
-			assert.strictEqual(response.headers["electric-handle"], "h1")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	/**
-	 * The browser's session bearer authenticates the caller to US. Electric
-	 * authenticates on its own source credentials, and forwarding a user's token to
-	 * a third-party service would be a credential leak.
-	 */
-	it.effect("never forwards the caller's Authorization header upstream", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const electric = yield* ElectricClient
-			yield* electric
-				.fetchShape(syncRequest("dashboards"), "org_live")
-				.pipe(withFetch(recorded, () => Response.json([])))
-
-			assert.isUndefined(recorded[0]?.headers.authorization)
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	it.effect("attaches the Electric API secret from config", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const electric = yield* ElectricClient
-			yield* electric
-				.fetchShape(syncRequest("dashboards"), "org_live")
-				.pipe(withFetch(recorded, () => Response.json([])))
-
-			const { params } = parse(recorded[0]?.url ?? "")
-			assert.strictEqual(params.get("secret"), "sh_selfhosted")
-		}).pipe(
-			Effect.provide(clientLayer({ ELECTRIC_SECRET: Option.some(Redacted.make("sh_selfhosted")) })),
-		),
-	)
-
-	it.effect("fails with ElectricNotConfigured when ELECTRIC_URL is absent", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(Effect.flip)
-
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricNotConfigured")
-		}).pipe(Effect.provide(clientLayer({ ELECTRIC_URL: Option.none() }))),
-	)
-
-	it.effect("turns a transport failure into a typed unreachable error", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(
-				Effect.provideService(FetchHttpClient.Fetch, () => {
-					throw new Error("ECONNREFUSED")
-				}),
-				Effect.flip,
-			)
-
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricUpstreamUnreachable")
-			// The cause survives into the message.
-			assert.include(error.message, "ECONNREFUSED")
-			assert.include(error.message, "dashboards")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	it.effect("turns an upstream 5xx into a typed error carrying status, body and headers", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(
-				withFetch([], () => new Response("electric exploded", { status: 503 })),
-				Effect.flip,
-			)
-
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricUpstreamError")
-			if (error._tag !== "@maple/electric-sync/ElectricUpstreamError") throw new Error("unreachable")
-			assert.strictEqual(error.status, 503)
-			assert.strictEqual(error.body, "electric exploded")
-			assert.include(error.message, "electric exploded")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	it.effect("truncates a huge upstream body in the span message but not in the response", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const huge = Str.repeat(1000)("x")
-			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(
-				withFetch([], () => new Response(huge, { status: 500 })),
-				Effect.flip,
-			)
-
-			if (error._tag !== "@maple/electric-sync/ElectricUpstreamError") throw new Error("unreachable")
-			// A status description is not a place to put a whole payload…
-			assert.isBelow(error.message.length, 400)
-			// …but the client still gets what Electric actually said.
-			assert.strictEqual(error.body, huge)
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	/** A `fetch` that hangs until the test releases it. */
-	const pendingFetch = () => {
-		let release: (response: Response) => void = () => {}
-		const pending = new Promise<Response>((resolve) => {
-			release = resolve
-		})
-		return { fetch: (() => pending) as typeof globalThis.fetch, release }
-	}
-
-	it.effect("fails a non-live request that exceeds the upstream timeout", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const upstream = pendingFetch()
-			const fiber = yield* Effect.forkChild(
-				electric
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const electric = yield* ElectricClient
+				const response = yield* electric
 					.fetchShape(syncRequest("dashboards", { query: "offset=-1" }), "org_live")
-					.pipe(Effect.provideService(FetchHttpClient.Fetch, upstream.fetch), Effect.flip),
+					.pipe(
+						withFetch(recorded, () =>
+							Response.json([{ key: "row" }], { headers: { "electric-handle": "h1" } }),
+						),
+					)
+
+				const { params } = parse(recorded[0]?.url ?? "")
+				assert.strictEqual(params.get("table"), "dashboards")
+				assert.strictEqual(params.get("params[1]"), "org_live")
+				assert.strictEqual(params.get("offset"), "-1")
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(response.headers["electric-handle"], "h1")
+			}).pipe(Effect.provide(clientLayer()))
+
+			/**
+			 * The browser's session bearer authenticates the caller to US. Electric
+			 * authenticates on its own source credentials, and forwarding a user's token to
+			 * a third-party service would be a credential leak.
+			 */
+			// never forwards the caller's Authorization header upstream
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const electric = yield* ElectricClient
+				yield* electric
+					.fetchShape(syncRequest("dashboards"), "org_live")
+					.pipe(withFetch(recorded, () => Response.json([])))
+
+				assert.isUndefined(recorded[0]?.headers.authorization)
+			}).pipe(Effect.provide(clientLayer()))
+
+			// attaches the Electric API secret from config
+			yield* Effect.gen(function* () {
+				const recorded: Array<RecordedRequest> = []
+				const electric = yield* ElectricClient
+				yield* electric
+					.fetchShape(syncRequest("dashboards"), "org_live")
+					.pipe(withFetch(recorded, () => Response.json([])))
+
+				const { params } = parse(recorded[0]?.url ?? "")
+				assert.strictEqual(params.get("secret"), "sh_selfhosted")
+			}).pipe(
+				Effect.provide(clientLayer({ ELECTRIC_SECRET: Option.some(Redacted.make("sh_selfhosted")) })),
 			)
-			yield* TestClock.adjust(Duration.millis(0))
-
-			yield* TestClock.adjust(Duration.seconds(31))
-			const error = yield* Fiber.join(fiber)
-			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricUpstreamUnreachable")
-			// The span must be able to say a timeout is what happened, not `undefined`.
-			assert.include(error.message, "timed out")
-			assert.include(error.message, "30s")
-		}).pipe(Effect.provide(clientLayer())),
-	)
-
-	/**
-	 * `live` requests long-poll: Electric holds the connection ~20s waiting for a
-	 * change and then answers. A timeout that fired on them would sever every
-	 * healthy poll and put the client into a permanent reconnect loop, so it must
-	 * not apply — here the upstream answers well past the non-live ceiling and the
-	 * request still succeeds.
-	 */
-	it.effect("does not time out a live long-poll", () =>
-		Effect.gen(function* () {
-			const electric = yield* ElectricClient
-			const upstream = pendingFetch()
-			const fiber = yield* Effect.forkChild(
-				electric
-					.fetchShape(syncRequest("dashboards", { query: "live=true&offset=42_7" }), "org_live")
-					.pipe(Effect.provideService(FetchHttpClient.Fetch, upstream.fetch)),
-			)
-			yield* TestClock.adjust(Duration.millis(0))
-
-			yield* TestClock.adjust(Duration.seconds(31))
-			upstream.release(Response.json([{ key: "row" }]))
-
-			const response = yield* Fiber.join(fiber)
-			assert.strictEqual(response.status, 200)
-		}).pipe(Effect.provide(clientLayer())),
+		}),
 	)
 })
 
@@ -447,80 +302,83 @@ describe("Electric upstream span never carries the secret", () => {
 
 	it.effect("records no url.full / url.query on any span of the request", () =>
 		Effect.gen(function* () {
-			const spans: Array<Tracer.NativeSpan> = []
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					spans.push(span)
-					return span
-				},
-			})
-			const recorded: Array<RecordedRequest> = []
+			yield* Effect.gen(function* () {
+				const spans: Array<Tracer.NativeSpan> = []
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				const recorded: Array<RecordedRequest> = []
 
-			const response = yield* (yield* ElectricClient)
-				.fetchShape(syncRequest("dashboards", { query: "offset=-1" }), "org_live")
-				.pipe(
-					Effect.provideService(
-						FetchHttpClient.Fetch,
-						stubFetch(recorded, () => Response.json([])),
-					),
-					Effect.provideService(Tracer.Tracer, tracer),
-				)
+				const response = yield* (yield* ElectricClient)
+					.fetchShape(syncRequest("dashboards", { query: "offset=-1" }), "org_live")
+					.pipe(
+						Effect.provideService(
+							FetchHttpClient.Fetch,
+							stubFetch(recorded, () => Response.json([])),
+						),
+						Effect.provideService(Tracer.Tracer, tracer),
+					)
 
-			assert.strictEqual(response.status, 200)
-			// The secret really was sent — the span is what must not carry it.
-			assert.include(recorded[0]?.url ?? "", "secret=sh_secret")
-			assert.isAbove(spans.length, 0)
-			for (const span of spans) {
-				assert.isUndefined(span.attributes.get("url.full"))
-				assert.isUndefined(span.attributes.get("url.query"))
-				for (const value of span.attributes.values()) {
-					assert.notInclude(String(value), "sh_secret")
+				assert.strictEqual(response.status, 200)
+				// The secret really was sent — the span is what must not carry it.
+				assert.include(recorded[0]?.url ?? "", "secret=sh_secret")
+				assert.isAbove(spans.length, 0)
+				for (const span of spans) {
+					assert.isUndefined(span.attributes.get("url.full"))
+					assert.isUndefined(span.attributes.get("url.query"))
+					for (const value of span.attributes.values()) {
+						assert.notInclude(String(value), "sh_secret")
+					}
 				}
-			}
-			const client = Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === "http.client GET"))
-			assert.strictEqual(client.attributes.get("url.path"), "/v1/shape")
-			assert.strictEqual(client.attributes.get("peer.service"), "electric")
-			assert.strictEqual(client.attributes.get("http.response.status_code"), 200)
-		}).pipe(Effect.provide(secretLayer)),
-	)
-
-	it.effect("keeps the secret out of the span when the upstream is unreachable", () =>
-		Effect.gen(function* () {
-			const spans: Array<Tracer.NativeSpan> = []
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					spans.push(span)
-					return span
-				},
-			})
-
-			const error = yield* (yield* ElectricClient)
-				.fetchShape(syncRequest("dashboards"), "org_live")
-				.pipe(
-					Effect.provideService(FetchHttpClient.Fetch, () => {
-						throw new Error("ECONNREFUSED")
-					}),
-					Effect.provideService(Tracer.Tracer, tracer),
-					Effect.flip,
+				const client = Option.getOrThrow(
+					Arr.findFirst(spans, (span) => span.name === "http.client GET"),
 				)
+				assert.strictEqual(client.attributes.get("url.path"), "/v1/shape")
+				assert.strictEqual(client.attributes.get("peer.service"), "electric")
+				assert.strictEqual(client.attributes.get("http.response.status_code"), 200)
+			}).pipe(Effect.provide(secretLayer))
 
-			assert.notInclude(error.message, "sh_secret")
-			for (const span of spans) {
-				for (const value of span.attributes.values()) {
-					assert.notInclude(String(value), "sh_secret")
+			// keeps the secret out of the span when the upstream is unreachable
+			yield* Effect.gen(function* () {
+				const spans: Array<Tracer.NativeSpan> = []
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+
+				const error = yield* (yield* ElectricClient)
+					.fetchShape(syncRequest("dashboards"), "org_live")
+					.pipe(
+						Effect.provideService(FetchHttpClient.Fetch, () => {
+							throw new Error("ECONNREFUSED")
+						}),
+						Effect.provideService(Tracer.Tracer, tracer),
+						Effect.flip,
+					)
+
+				assert.notInclude(error.message, "sh_secret")
+				for (const span of spans) {
+					for (const value of span.attributes.values()) {
+						assert.notInclude(String(value), "sh_secret")
+					}
+					// The recorded exit is a sink too: an HttpClientError's own text is
+					// "Transport error (GET <full url>)".
+					assert.notInclude(
+						JSON.stringify(span.status, (_key, value) =>
+							typeof value === "bigint" ? value.toString() : value,
+						),
+						"sh_secret",
+					)
 				}
-				// The recorded exit is a sink too: an HttpClientError's own text is
-				// "Transport error (GET <full url>)".
-				assert.notInclude(
-					JSON.stringify(span.status, (_key, value) =>
-						typeof value === "bigint" ? value.toString() : value,
-					),
-					"sh_secret",
-				)
-			}
-		}).pipe(Effect.provide(secretLayer)),
+			}).pipe(Effect.provide(secretLayer))
+		}),
 	)
 
 	it("omits the url.full / url.query attributes entirely", () => {

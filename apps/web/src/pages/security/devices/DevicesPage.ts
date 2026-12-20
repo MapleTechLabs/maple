@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/security/devices` (Effect UI): failing policies and vulnerable software from the device sources. */
 import type { View } from "effect/ui"
 import { Component } from "effect/ui"

@@ -217,6 +217,7 @@ export interface StoryStepSpec {
 }
 
 export interface UseCase {
+	firstCheck: Msg
 	slug: string
 	navLabel: Msg
 	navDesc: Msg

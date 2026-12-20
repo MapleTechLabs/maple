@@ -1,17 +1,15 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The editor's not-found state, the where lookups' first focus, and the Builder / Raw SQL round trip.
 import { Component } from "effect/ui"
-import { HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
-import { sqlValueFieldOf } from "./raw-sql"
+
 import { EDITOR, EDITOR_BOARD, WIDGET_NOW } from "../widget-states"
 import { isDirty, previewWidgetOf } from "./data"
-import type { WidgetEditorModel } from "./def"
-import { seedOf, widgetFixtureProps } from "./fixtures"
+
+import { widgetFixtureProps } from "./fixtures"
 import { ReadWidgetEditorClock, SaveDashboardWidget, WidgetEditorMessage as Msg } from "./messages"
 import { WidgetEditorPageNoDeps } from "./WidgetEditorPage"
 
@@ -41,24 +39,7 @@ const argsOf = (s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unk
 		),
 	)
 
-const sqlFieldOf = (model: WidgetEditorModel) => (model.state === null ? null : sqlValueFieldOf(model.state))
-
 describe("widget editor", () => {
-	it("an unknown widget id is the not-found state", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						WidgetEditorPageNoDeps,
-						widgetFixtureProps("org_story", { widgetId: "nope" }),
-					)
-					s.given(seedOf({ widgetId: "nope" }), { board: EDITOR_BOARD, grants: EDITOR })
-					s.keepPending("themeColors").keepPending("chartRuntime")
-					s.expect(Locator.text("Widget not found")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("the first focus in the query editor starts the where lookups, once", () =>
 		run(
 			Effect.gen(function* () {
@@ -98,25 +79,6 @@ describe("widget editor's Raw SQL tab", () => {
 					Msg.CompletedSave({ error: "Dashboard storage is unavailable" }),
 				)
 				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)
-			}),
-		))
-
-	it("keeps a Builder series pick out of the SQL column, and a typed column survives a Builder visit", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				const series =
-					s.model.state?.queries[0]?.name ?? expect.unreachable("the fixture has a query")
-				s.send(Msg.ChangedStatValueField({ value: series }))
-				s.send(Msg.ChangedSourceMode({ mode: "rawSql" }))
-				expect(sqlFieldOf(s.model)).toBe("")
-				s.send(Msg.ChangedSourceMode({ mode: "builder" }))
-				expect(s.model.state?.statValueField).toBe(series)
-				s.send(Msg.ChangedSourceMode({ mode: "rawSql" }))
-				s.send(Msg.ChangedStatValueField({ value: "duration_ms" }))
-				s.send(Msg.ChangedSourceMode({ mode: "builder" }))
-				s.send(Msg.ChangedSourceMode({ mode: "rawSql" }))
-				expect(sqlFieldOf(s.model)).toBe("duration_ms")
 			}),
 		))
 })

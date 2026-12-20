@@ -1,10 +1,8 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Effect } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { populatedChains } from "../model/shared/escalation-test-fixtures"
 import { populatedWindows } from "../model/shared/maintenance-test-fixtures"
 import { ruleId } from "../../../kit/alert-test-rows"
@@ -22,77 +20,74 @@ const ROW_MENU: ReadonlyArray<MenuEntry<string>> = [
 	{ _tag: "Item", value: "delete", label: "Delete", variant: "destructive" },
 ]
 
-describe("alerts hub grants", () => {
-	it("a row menu keeps every item for a viewer who holds the permission", () => {
-		expect(
-			GatedMenuEntries({ grants: Policy.grantsOf(["org:engineer"]) }, "alerts:manage", ROW_MENU),
-		).toEqual(ROW_MENU)
-	})
+it("alerts hub grants", async () => {
+	// a row menu keeps every item for a viewer who holds the permission
+	expect
+		.soft(GatedMenuEntries({ grants: Policy.grantsOf(["org:engineer"]) }, "alerts:manage", ROW_MENU))
+		.toEqual(ROW_MENU)
 
-	it("a row menu disables its changes for a viewer without the permission, saying why, and keeps the read-only ones", () => {
-		const entries = GatedMenuEntries(MEMBER_GRANTS, "oncall:manage", ROW_MENU, ["open"])
-		const reason = Policy.denialFor("oncall:manage").message
-		expect(entries).toEqual([
+	// a row menu disables its changes for a viewer without the permission, saying why, and keeps the read-only ones
+	const entries = GatedMenuEntries(MEMBER_GRANTS, "oncall:manage", ROW_MENU, ["open"])
+	const reason = Policy.denialFor("oncall:manage").message
+	expect
+		.soft(entries)
+		.toEqual([
 			ROW_MENU[0],
 			{ ...ROW_MENU[1], isDisabled: true, tooltip: { content: [reason] } },
 			ROW_MENU[2],
 			{ ...ROW_MENU[3], isDisabled: true, tooltip: { content: [reason] } },
 		])
-	})
 
-	it("a member reads every section with its create action locked, saying who can use it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const inbox = yield* given({ ...LOADED, grants: MEMBER })
-					inbox.expect(button("New rule")).toBeDisabled()
-					inbox.expect(locked("alerts:manage")).toExist()
-					const routing = yield* given({
-						...LOADED,
-						at: { tab: "routing" },
-						grants: MEMBER,
-						chains: { ok: populatedChains([ruleId(1)]) },
-					})
-					routing.expect(button("Add destination")).toBeDisabled()
-					routing.expect(button("New chain")).toBeDisabled()
-					routing.expect(locked("oncall:manage")).toExist()
-					const maintenance = yield* given({
-						...LOADED,
-						at: { tab: "maintenance" },
-						grants: MEMBER,
-						windows: { ok: populatedWindows },
-					})
-					maintenance.expect(button("New window")).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member reads every section with its create action locked, saying who can use it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const inbox = yield* given({ ...LOADED, grants: MEMBER })
+				inbox.expect(button("New rule")).toBeDisabled()
+				inbox.expect(locked("alerts:manage")).toExist()
+				const routing = yield* given({
+					...LOADED,
+					at: { tab: "routing" },
+					grants: MEMBER,
+					chains: { ok: populatedChains([ruleId(1)]) },
+				})
+				routing.expect(button("Add destination")).toBeDisabled()
+				routing.expect(button("New chain")).toBeDisabled()
+				routing.expect(locked("oncall:manage")).toExist()
+				const maintenance = yield* given({
+					...LOADED,
+					at: { tab: "maintenance" },
+					grants: MEMBER,
+					windows: { ok: populatedWindows },
+				})
+				maintenance.expect(button("New window")).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an analyst follows incidents: no create action and no acknowledge", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...LOADED, grants: ANALYST, audience: "analyst" })
-					s.expect(link("New rule")).toBeAbsent()
-					s.expect(button("New rule")).toBeAbsent()
-					s.expect(button(/^Acknowledge /)).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an analyst follows incidents: no create action and no acknowledge
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ ...LOADED, grants: ANALYST, audience: "analyst" })
+				s.expect(link("New rule")).toBeAbsent()
+				s.expect(button("New rule")).toBeAbsent()
+				s.expect(button(/^Acknowledge /)).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("self-hosted has no session to read and holds every permission", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...LOADED, grants: undefined, isSelfHosted: true })
-					s.expect(link("New rule")).toHaveAttribute("href", "/alerts/create")
-					s.expect(button(/^Acknowledge /)).toExist()
-					s.expect(locked("alerts:manage")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// self-hosted has no session to read and holds every permission
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ ...LOADED, grants: undefined, isSelfHosted: true })
+				s.expect(link("New rule")).toHaveAttribute("href", "/alerts/create")
+				s.expect(button(/^Acknowledge /)).toExist()
+				s.expect(locked("alerts:manage")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const MEMBER_GRANTS = { grants: MEMBER }

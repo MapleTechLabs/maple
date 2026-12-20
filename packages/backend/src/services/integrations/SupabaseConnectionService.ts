@@ -21,7 +21,7 @@ import {
 import { SupabaseConnectionId, SupabaseProjectId, type SupabaseProjectRef } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseClaimable, leaseStillOurs } from "./lease"
-import { Sources, SupabaseConnections, SupabaseProjects, type SupabaseConnectionRow } from "@maple/db/tables"
+import { SupabaseConnections, SupabaseProjects, type SupabaseConnectionRow } from "@maple/db/tables"
 import {
 	Number as Num,
 	Cause,
@@ -37,6 +37,7 @@ import {
 	Array as Arr,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
+import { deleteTokenSources } from "@maple/backend/services/org/source-mutations"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -589,15 +590,7 @@ export class SupabaseConnectionService extends Context.Service<
 							const drainSourceIds = Arr.flatMap(drained, (row) =>
 								row.logDrainSourceId === null ? [] : [row.logDrainSourceId],
 							)
-							if (drainSourceIds.length > 0) {
-								yield* db.run(
-									PG.deleteFrom(Sources).where(($) => [
-										$.orgId.eq(orgId),
-										PG.inList($.id, drainSourceIds),
-										$.kind.eq("token"),
-									]),
-								)
-							}
+							yield* deleteTokenSources(db, orgId, drainSourceIds)
 						}
 						const rebind = { ...binding, lastDiscoveryError: null, updatedAt: now }
 						const connection = yield* upsertWithSource(
@@ -697,13 +690,20 @@ export class SupabaseConnectionService extends Context.Service<
 						)
 					: Option.none()
 			// A good live listing replaces the snapshot, so the polling switch's own check agrees with it.
+			// Never overwrite `logDrainsCheckedAt` while a drain enable is pending (it holds the enable's
+			// claim stamp and lease age), and fence on `logDrainEnabled` so a concurrent enable wins.
 			if (Option.isSome(listedNow)) {
+				const pendingDrain = project.logDrainEnabled && project.logDrainId === null
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(SupabaseProjects)
-							.set({ logDrainsJson: listedNow.value, logDrainsCheckedAt: now })
+							.set({
+								logDrainsJson: listedNow.value,
+								...(pendingDrain ? undefined : { logDrainsCheckedAt: now }),
+							})
 							.where(($) => [
 								$.id.eq(project.id),
+								$.logDrainEnabled.eq(project.logDrainEnabled),
 								project.logDrainId === null
 									? $.logDrainId.isNull()
 									: $.logDrainId.eq(project.logDrainId),
@@ -777,15 +777,7 @@ export class SupabaseConnectionService extends Context.Service<
 						const drainSourceIds = Arr.flatMap(drainSources, (row) =>
 							row.logDrainSourceId === null ? [] : [row.logDrainSourceId],
 						)
-						if (drainSourceIds.length > 0) {
-							yield* db.run(
-								PG.deleteFrom(Sources).where(($) => [
-									$.orgId.eq(orgId),
-									PG.inList($.id, drainSourceIds),
-									$.kind.eq("token"),
-								]),
-							)
-						}
+						yield* deleteTokenSources(db, orgId, drainSourceIds)
 						const rows = yield* db.run(
 							PG.deleteFrom(SupabaseConnections)
 								.where(($) => [$.orgId.eq(orgId)])

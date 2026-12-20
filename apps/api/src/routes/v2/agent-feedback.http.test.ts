@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -19,8 +19,7 @@ import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 
 /** `/v2/agent_feedback` over an embedded PGlite: create stores what the agent said, list reads it back. */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_feedback_e2e")
 const USER = Schema.decodeSync(UserId)("user_feedback_e2e")
@@ -42,7 +41,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
@@ -103,8 +102,9 @@ const makeHarness = () => {
 	}
 }
 
-describe("v2 agent feedback", () => {
-	it("creates feedback with kind, agent and reason, then lists it", async () => {
+it("v2 agent feedback", async () => {
+	{
+		// creates feedback with kind, agent and reason, then lists it
 		const harness = makeHarness()
 		try {
 			const key = await harness.bootstrapKey()
@@ -136,9 +136,9 @@ describe("v2 agent feedback", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("rejects an unknown kind and a blank reason as invalid requests", async () => {
+	}
+	{
+		// rejects an unknown kind and a blank reason as invalid requests
 		const harness = makeHarness()
 		try {
 			const key = await harness.bootstrapKey()
@@ -159,9 +159,9 @@ describe("v2 agent feedback", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("sends and lists feedback with a key that has no agent_feedback scope", async () => {
+	}
+	{
+		// sends and lists feedback with a key that has no agent_feedback scope
 		const harness = makeHarness()
 		try {
 			const key = await harness.bootstrapKey(["traces:read"])
@@ -180,5 +180,5 @@ describe("v2 agent feedback", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

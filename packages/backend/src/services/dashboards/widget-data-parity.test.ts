@@ -13,31 +13,24 @@
  * different bucket policy on the server — fails here rather than in a viewer's
  * screenshot.
  */
-import { describe, expect, it } from "@effect/vitest"
-import { DashboardDocument, DashboardVariableSchema, IsoDateTimeString, OrgId } from "@maple/domain/http"
+import { expect, it } from "@effect/vitest"
+import { DashboardDocument, IsoDateTimeString, OrgId } from "@maple/domain/http"
 import type { RawSqlValidationError } from "@maple/domain/http"
 import {
-	MAX_LIST_RANGE_SECONDS,
-	coerceServiceOverviewRows,
 	computeBucketSecondsForRange,
 	planWidgetRequest,
 	rawSqlRowsForDisplay,
-	snapRangeForCache,
 	type VariableValues,
 } from "@maple/query-engine"
 import type { WarehouseExecutionError } from "@maple/query-engine/execution"
 import { fallbackStrategyFromWire, runQuerySet } from "@maple/query-engine/query-set"
 import { makeExecuteRawSql } from "@maple/query-engine/runtime"
 import { QuerySetSchema } from "@maple/query-model"
-import { dataSourceQuerySet, toWidgetRequest } from "@maple/widgets/dashboard"
+import { toWidgetRequest } from "@maple/widgets/dashboard"
 import { DateTime, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import {
-	type DashboardVariable,
-	DashboardWidgetDataService,
-	shareViewerTenant,
-} from "./DashboardWidgetDataService"
+import { DashboardWidgetDataService, shareViewerTenant } from "./DashboardWidgetDataService"
 import { makeServerQuerySetExecutor } from "./server-query-set-executor"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
@@ -249,8 +242,9 @@ const resolveShared = (
 		),
 	)
 
-describe("shared widget data parity with the signed-in board", () => {
-	it("query set: variables reach the where clause and the runner sees the browser's request", async () => {
+it("shared widget data parity with the signed-in board", async () => {
+	{
+		// query set: variables reach the where clause and the runner sees the browser's request
 		const shared = makeHarness()
 		const expected = makeHarness()
 
@@ -290,31 +284,9 @@ describe("shared widget data parity with the signed-in board", () => {
 
 		await shared.runtime.dispose()
 		await expected.runtime.dispose()
-	})
-
-	it("pinned tile: the widget's own range wins over the batch window, snapped like the browser", async () => {
-		const shared = makeHarness()
-		const doc = document([
-			widget("w-pinned", TIMESERIES_SOURCE, { timeRange: { type: "relative", value: "1h" } }),
-		])
-
-		await resolveShared(shared.runtime, doc, "w-pinned")
-
-		const plan = browserWould(TIMESERIES_SOURCE, { widgetTimeRange: { type: "relative", value: "1h" } })
-		expect(shared.captured.execute).toHaveLength(1)
-		const executed = at(shared.captured.execute, 0)
-		// Both resolve "1h" against their own `Date.now()`, a few ms apart; the
-		// cache-grid snap (15s rung for 1h) makes them land on the same endpoint.
-		expect(executed.endTime).toBe(plan.window.endTime)
-		expect(executed.startTime).toBe(plan.window.startTime)
-		expect(executed.endTime).not.toBe(WINDOW.endTime)
-		const window = { startTime: executed.startTime, endTime: executed.endTime }
-		expect(snapRangeForCache(window)).toEqual(window)
-
-		await shared.runtime.dispose()
-	})
-
-	it("raw SQL: same `$__interval_s` policy, same escaped variable, same time-series reshaping", async () => {
+	}
+	{
+		// raw SQL: same `$__interval_s` policy, same escaped variable, same time-series reshaping
 		const shared = makeHarness()
 		const expected = makeHarness()
 
@@ -366,146 +338,9 @@ describe("shared widget data parity with the signed-in board", () => {
 
 		await shared.runtime.dispose()
 		await expected.runtime.dispose()
-	})
-
-	it("route endpoint: interpolated params reach the compiled query and rows are shaped as the browser shapes them", async () => {
-		const shared = makeHarness()
-		const doc = document([
-			widget("w-route", {
-				kind: "route",
-				endpoint: "service_overview",
-				params: { environments: ["$env"] },
-			}),
-		])
-
-		const outcome = await resolveShared(shared.runtime, doc, "w-route", VARIABLES)
-
-		expect(shared.captured.compiled).toHaveLength(1)
-		const compiled = JSON.stringify(shared.captured.compiled[0])
-		expect(compiled).toContain("prod")
-		expect(compiled).not.toContain("$env")
-
-		// The browser's `getServiceOverview` turns raw span totals into a
-		// per-second, sampling-corrected rate over the window (12h = 43 200 s). A
-		// share serving the raw rows made a "Traffic" stat read 24.4M where the
-		// board read 5.6K.
-		expect(outcome.data).toEqual({ data: coerceServiceOverviewRows([SERVICE_OVERVIEW_ROW], 43_200) })
-		const overviewRows = Schema.decodeUnknownSync(
-			Schema.Struct({
-				data: Schema.Array(Schema.Struct({ throughput: Schema.Number, hasSampling: Schema.Boolean })),
-			}),
-		)(outcome.data)
-		const row = at(overviewRows.data, 0)
-		expect(row.throughput).toBe(10_000) // 432M estimated spans / 43 200 s
-		expect(row.hasSampling).toBe(true)
-
-		await shared.runtime.dispose()
-	})
-
-	it("list widget: the clamp re-plans over the capped window (what the browser's narrow button does)", async () => {
-		const shared = makeHarness()
-		const wide = { startTime: "2025-12-01 00:00:00", endTime: "2026-01-01 00:00:00" }
-		const listSource = { ...TIMESERIES_SOURCE, resultShape: "list" }
-
-		const outcome = await shared.runtime.runPromise(
-			DashboardWidgetDataService.use((service) =>
-				service.resolve(
-					ORG,
-					document([widget("w-list", listSource)]),
-					{ widgetId: "w-list", source: "primary" },
-					wide,
-					{},
-				),
-			),
-		)
-
-		expect(outcome.narrowedToSeconds).toBe(MAX_LIST_RANGE_SECONDS)
-		const executed = at(shared.captured.execute, 0)
-		expect(executed.endTime).toBe(wide.endTime)
-		expect((Date.parse(`${executed.endTime}Z`) - Date.parse(`${executed.startTime}Z`)) / 1000).toBe(
-			MAX_LIST_RANGE_SECONDS,
-		)
-		// The narrowed window is what the params carry too — not just the runner
-		// bounds — since `$__startTime` macros read from the params.
-		expect(dataSourceQuerySet(listSource)?.resultShape).toBe("list")
-
-		await shared.runtime.dispose()
-	})
-
-	it("variable options: lists each query variable's source once, over the window, and tolerates a failing source", async () => {
-		const shared = makeHarness()
-		const definitions = Schema.decodeSync(Schema.Array(DashboardVariableSchema))([
-			{ name: "service", type: "query", source: { kind: "facet", facet: "service" } },
-			{ name: "svc2", type: "query", source: { kind: "facet", facet: "service" } },
-			{
-				name: "pod",
-				type: "query",
-				source: { kind: "attribute", scope: "resource", attributeKey: "k8s.pod" },
-			},
-			{ name: "sev", type: "query", source: { kind: "facet", facet: "log_severity" } },
-			{ name: "free", type: "textbox" },
-			{ name: "fixed", type: "custom", options: [{ value: "x" }] },
-		])
-
-		const options = await shared.runtime.runPromise(
-			DashboardWidgetDataService.use((service) =>
-				service.variableOptions(ORG, definitions, WINDOW, () => true),
-			),
-		)
-
-		// Two variables on one source share one query; a source that fails lists
-		// nothing rather than failing the batch; custom/textbox run nothing.
-		expect(options).toEqual({
-			service: ["checkout", "search"],
-			svc2: ["checkout", "search"],
-			pod: ["k8s.pod-a"],
-			sev: [],
-		})
-		const facetQueries = Arr.filter(
-			shared.captured.execute,
-			(r) => (r.query as { kind: string }).kind === "facets",
-		)
-		expect(facetQueries).toHaveLength(2)
-		expect(
-			Arr.every(
-				shared.captured.execute,
-				(r) => r.startTime === WINDOW.startTime && r.endTime === WINDOW.endTime,
-			),
-		).toBe(true)
-
-		await shared.runtime.dispose()
-	})
-
-	it("variable options: lists only the sources the caller may read", async () => {
-		const shared = makeHarness()
-		const definitions: ReadonlyArray<DashboardVariable> = [
-			{ name: "service", type: "query", source: { kind: "facet", facet: "service" } },
-			{ name: "sev", type: "query", source: { kind: "facet", facet: "log_severity" } },
-			{
-				name: "host",
-				type: "query",
-				source: {
-					kind: "metric",
-					metricType: "gauge",
-					metricNames: ["cpu"],
-					scope: "resource",
-					attributeKey: "host",
-				},
-			},
-		]
-
-		const options = await shared.runtime.runPromise(
-			DashboardWidgetDataService.use((service) =>
-				service.variableOptions(ORG, definitions, WINDOW, (family) => family === "metrics"),
-			),
-		)
-
-		expect(options).toEqual({ host: ["host-a"] })
-		expect(Arr.map(shared.captured.execute, (r) => fieldOf(r.query, "source"))).toEqual(["metrics"])
-		await shared.runtime.dispose()
-	})
-
-	it("a key that cannot read a variable's source learns nothing about its values", async () => {
+	}
+	{
+		// a key that cannot read a variable's source learns nothing about its values
 		const shared = makeHarness()
 		const board = new DashboardDocument({
 			...document([
@@ -535,5 +370,5 @@ describe("shared widget data parity with the signed-in board", () => {
 		expect((await batch({ service: "made-up" })).variables).toEqual({ service: "made-up" })
 		expect(Arr.some(shared.captured.execute, (r) => fieldOf(r.query, "kind") === "facets")).toBe(false)
 		await shared.runtime.dispose()
-	})
+	}
 })

@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { generateKeyPairSync } from "node:crypto"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -57,179 +57,182 @@ const commit = (index: number) => ({
 	author: null,
 })
 
-describe("GithubAppClient paging", () => {
-	it.effect("keeps the commits already fetched when a later page is rate limited", () => {
-		const requests: Array<string> = []
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				jsonResponse(Array.from({ length: 100 }, (_, index) => commit(index))),
-				new Response("slow down", { status: 429, headers: { "retry-after": "120" } }),
-			],
-			requests,
-		)
-
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const result = yield* client.listCommits("42", "octo", "shop", {})
-			assert.strictEqual(result.complete, false)
-			assert.strictEqual(result.commits.length, 100)
-			if (!result.complete) {
-				assert.strictEqual(result.reason, "rate-limited")
-				assert.strictEqual(result.reason === "rate-limited" && result.retryAfterSeconds, 120)
-			}
-			assert.include(requests[2], "page=2")
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("stops paging commits at the first short page", () => {
-		const requests: Array<string> = []
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				jsonResponse(Array.from({ length: 100 }, (_, index) => commit(index))),
-				jsonResponse([commit(100)]),
-			],
-			requests,
-		)
-
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const result = yield* client.listCommits("42", "octo", "shop", {})
-			assert.strictEqual(result.complete, true)
-			assert.strictEqual(result.commits.length, 101)
-			assert.strictEqual(requests.length, 3)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("stops at the page budget after a full final page and asks for a continuation", () => {
-		const requests: Array<string> = []
-		const fullPage = (page: number) =>
-			jsonResponse(Array.from({ length: 100 }, (_, index) => commit(page * 100 + index)))
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				...Array.from({ length: COMMIT_PAGES_PER_INVOCATION }, (_, page) => fullPage(page)),
-				fullPage(COMMIT_PAGES_PER_INVOCATION),
-			],
-			requests,
-		)
-
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const result = yield* client.listCommits("42", "octo", "shop", {})
-			assert.strictEqual(result.complete, false)
-			assert.strictEqual(!result.complete && result.reason, "page-budget")
-			assert.strictEqual(result.commits.length, 100 * COMMIT_PAGES_PER_INVOCATION)
-			// One token mint plus exactly the budgeted pages: the page after the budget is never requested.
-			assert.strictEqual(requests.length, 1 + COMMIT_PAGES_PER_INVOCATION)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("pages comments until the App's marked comment, then edits it", () => {
-		const requests: Array<string> = []
-		const unrelated = Array.from({ length: 100 }, (_, index) => ({
-			id: index + 1,
-			html_url: `https://github.com/octo/shop/pull/1#issuecomment-${index + 1}`,
-			body: "<!-- maple-summary --> quoted by a person",
-			performed_via_github_app: null,
-		}))
-		const ours = {
-			id: 500,
-			html_url: "https://github.com/octo/shop/pull/1#issuecomment-500",
-			body: "<!-- maple-summary --> old",
-			performed_via_github_app: { id: 123456 },
-		}
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				jsonResponse(unrelated),
-				jsonResponse([ours]),
-				jsonResponse({ ...ours, body: "<!-- maple-summary --> new" }),
-			],
-			requests,
-		)
-
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			yield* client.upsertIssueComment("42", "octo", "shop", 1, "<!-- maple-summary -->", "new")
-			assert.strictEqual(requests.length, 4)
-			assert.include(requests[2], "page=2")
-			assert.include(requests[3], "/issues/comments/500")
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("deletes the App's marked comment when the body asks for it", () => {
-		const requests: Array<string> = []
-		const ours = {
-			id: 500,
-			html_url: "https://github.com/octo/shop/pull/1#issuecomment-500",
-			body: "<!-- maple-summary --> old",
-			performed_via_github_app: { id: 123456 },
-		}
-		const layer = clientLayer(
-			[tokenResponse(), jsonResponse([ours]), new Response(null, { status: 204 })],
-			requests,
-		)
-
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const result = yield* client.upsertIssueComment(
-				"42",
-				"octo",
-				"shop",
-				1,
-				"<!-- maple-summary -->",
-				() => null,
+it.effect("GithubAppClient paging", () =>
+	Effect.gen(function* () {
+		{
+			// keeps the commits already fetched when a later page is rate limited
+			const requests: Array<string> = []
+			const layer = clientLayer(
+				[
+					tokenResponse(),
+					jsonResponse(Array.from({ length: 100 }, (_, index) => commit(index))),
+					new Response("slow down", { status: 429, headers: { "retry-after": "120" } }),
+				],
+				requests,
 			)
-			assert.isUndefined(result)
-			assert.strictEqual(requests.length, 3)
-			assert.include(requests[2], "/issues/comments/500")
-		}).pipe(Effect.provide(layer))
-	})
-})
+
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				const result = yield* client.listCommits("42", "octo", "shop", {})
+				assert.strictEqual(result.complete, false)
+				assert.strictEqual(result.commits.length, 100)
+				if (!result.complete) {
+					assert.strictEqual(result.reason, "rate-limited")
+					assert.strictEqual(result.reason === "rate-limited" && result.retryAfterSeconds, 120)
+				}
+				assert.include(requests[2], "page=2")
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// stops paging commits at the first short page
+			const requests: Array<string> = []
+			const layer = clientLayer(
+				[
+					tokenResponse(),
+					jsonResponse(Array.from({ length: 100 }, (_, index) => commit(index))),
+					jsonResponse([commit(100)]),
+				],
+				requests,
+			)
+
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				const result = yield* client.listCommits("42", "octo", "shop", {})
+				assert.strictEqual(result.complete, true)
+				assert.strictEqual(result.commits.length, 101)
+				assert.strictEqual(requests.length, 3)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// stops at the page budget after a full final page and asks for a continuation
+			const requests: Array<string> = []
+			const fullPage = (page: number) =>
+				jsonResponse(Array.from({ length: 100 }, (_, index) => commit(page * 100 + index)))
+			const layer = clientLayer(
+				[
+					tokenResponse(),
+					...Array.from({ length: COMMIT_PAGES_PER_INVOCATION }, (_, page) => fullPage(page)),
+					fullPage(COMMIT_PAGES_PER_INVOCATION),
+				],
+				requests,
+			)
+
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				const result = yield* client.listCommits("42", "octo", "shop", {})
+				assert.strictEqual(result.complete, false)
+				assert.strictEqual(!result.complete && result.reason, "page-budget")
+				assert.strictEqual(result.commits.length, 100 * COMMIT_PAGES_PER_INVOCATION)
+				// One token mint plus exactly the budgeted pages: the page after the budget is never requested.
+				assert.strictEqual(requests.length, 1 + COMMIT_PAGES_PER_INVOCATION)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// pages comments until the App's marked comment, then edits it
+			const requests: Array<string> = []
+			const unrelated = Array.from({ length: 100 }, (_, index) => ({
+				id: index + 1,
+				html_url: `https://github.com/octo/shop/pull/1#issuecomment-${index + 1}`,
+				body: "<!-- maple-summary --> quoted by a person",
+				performed_via_github_app: null,
+			}))
+			const ours = {
+				id: 500,
+				html_url: "https://github.com/octo/shop/pull/1#issuecomment-500",
+				body: "<!-- maple-summary --> old",
+				performed_via_github_app: { id: 123456 },
+			}
+			const layer = clientLayer(
+				[
+					tokenResponse(),
+					jsonResponse(unrelated),
+					jsonResponse([ours]),
+					jsonResponse({ ...ours, body: "<!-- maple-summary --> new" }),
+				],
+				requests,
+			)
+
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				yield* client.upsertIssueComment("42", "octo", "shop", 1, "<!-- maple-summary -->", "new")
+				assert.strictEqual(requests.length, 4)
+				assert.include(requests[2], "page=2")
+				assert.include(requests[3], "/issues/comments/500")
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// deletes the App's marked comment when the body asks for it
+			const requests: Array<string> = []
+			const ours = {
+				id: 500,
+				html_url: "https://github.com/octo/shop/pull/1#issuecomment-500",
+				body: "<!-- maple-summary --> old",
+				performed_via_github_app: { id: 123456 },
+			}
+			const layer = clientLayer(
+				[tokenResponse(), jsonResponse([ours]), new Response(null, { status: 204 })],
+				requests,
+			)
+
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				const result = yield* client.upsertIssueComment(
+					"42",
+					"octo",
+					"shop",
+					1,
+					"<!-- maple-summary -->",
+					() => null,
+				)
+				assert.isUndefined(result)
+				assert.strictEqual(requests.length, 3)
+				assert.include(requests[2], "/issues/comments/500")
+			}).pipe(Effect.provide(layer))
+		}
+	}),
+)
 
 // A gone or blocked repo is an answer the sync records. The listing fails with the anticipated
 // domain error so its span records Ok instead of opening an error issue per repo and poll.
-describe("GithubAppClient repository listings", () => {
-	it.effect("fails a legally blocked repository's branch listing as VcsRepositoryBlockedError", () => {
-		const layer = clientLayer(
-			[
-				tokenResponse(),
-				new Response(
-					JSON.stringify({ message: "Repository access blocked", block: { reason: "dmca" } }),
-					{
-						status: 451,
-					},
-				),
-			],
-			[],
-		)
+it.effect("GithubAppClient repository listings", () =>
+	Effect.gen(function* () {
+		{
+			// fails a legally blocked repository's branch listing as VcsRepositoryBlockedError
+			const layer = clientLayer(
+				[
+					tokenResponse(),
+					new Response(
+						JSON.stringify({ message: "Repository access blocked", block: { reason: "dmca" } }),
+						{
+							status: 451,
+						},
+					),
+				],
+				[],
+			)
 
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(client.listBranches("42", "octo", "shop"))
-			assert.instanceOf(error, VcsRepositoryBlockedError)
-			assert.strictEqual(Schema.is(VcsRepositoryBlockedError)(error) && error.status, 451)
-		}).pipe(Effect.provide(layer))
-	})
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				const error = yield* Effect.flip(client.listBranches("42", "octo", "shop"))
+				assert.instanceOf(error, VcsRepositoryBlockedError)
+				assert.strictEqual(Schema.is(VcsRepositoryBlockedError)(error) && error.status, 451)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// fails a deleted repository's commit listing as VcsRepoUnavailableError
+			const layer = clientLayer(
+				[tokenResponse(), new Response('{"message":"Not Found"}', { status: 404 })],
+				[],
+			)
 
-	it.effect("fails a deleted repository's commit listing as VcsRepoUnavailableError", () => {
-		const layer = clientLayer(
-			[tokenResponse(), new Response('{"message":"Not Found"}', { status: 404 })],
-			[],
-		)
-
-		return Effect.gen(function* () {
-			const client = yield* GithubAppClient
-			const error = yield* Effect.flip(client.listCommits("42", "octo", "shop", {}))
-			assert.instanceOf(error, VcsRepoUnavailableError)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect(
-		"keeps an upstream 5xx a GithubAppError the provider can retry, after retrying the read",
-		() => {
+			yield* Effect.gen(function* () {
+				const client = yield* GithubAppClient
+				const error = yield* Effect.flip(client.listCommits("42", "octo", "shop", {}))
+				assert.instanceOf(error, VcsRepoUnavailableError)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// keeps an upstream 5xx a GithubAppError the provider can retry, after retrying the read
 			const requests: Array<string> = []
 			const layer = clientLayer(
 				[
@@ -241,7 +244,7 @@ describe("GithubAppClient repository listings", () => {
 				requests,
 			)
 
-			return Effect.gen(function* () {
+			yield* Effect.gen(function* () {
 				const client = yield* GithubAppClient
 				const error = yield* Effect.flip(
 					VendorFake.elapsing(client.listBranches("42", "octo", "shop")),
@@ -251,6 +254,6 @@ describe("GithubAppClient repository listings", () => {
 				// A read is sent three times in all before the 5xx is surfaced.
 				assert.strictEqual(Arr.filter(requests, (url) => Str.includes("/branches")(url)).length, 3)
 			}).pipe(Effect.provide(layer))
-		},
-	)
-})
+		}
+	}),
+)

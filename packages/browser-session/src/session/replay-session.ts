@@ -133,14 +133,12 @@ export function startReplaySession(options: ReplaySessionOptions): ReplaySession
 				buffered = undefined
 				const flushed = flush
 					? Promise.all([
-							stoppingRecorder?.flush(keepalive),
+							stoppingRecorder?.flushAndStop(keepalive),
 							stoppingEvents?.flush(keepalive),
 						]).then(() => {})
 					: undefined
-				// flush() snapshots its buffer synchronously before awaiting, so
-				// stopping immediately after is safe — and stopping before the await
-				// is what makes a consent revoke detach every producer at once.
-				stoppingRecorder?.stop()
+				// A revoke discards immediately. Both paths detach before any await.
+				if (!flush) stoppingRecorder?.stop()
 				stoppingEvents?.stop()
 				return flushed
 			},

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The run's coverage ledger, its gaps and the event log (Effect UI), as `page/security/run/view-panels`. */
 import type { SecurityAuditEvent, SecurityAuditRunDetail, SecurityAuditUnit } from "@maple/domain/http"
 import type {

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Array as Arr, Effect, Record as Rec } from "effect"
@@ -42,48 +40,53 @@ const itemsOf = (grants: ReadonlyArray<Policy.Permission>, isReadOnly: boolean) 
 }
 
 describe("dashboards list grants", () => {
-	it.each([
-		["a reader (telemetry:read only)", READER, false],
-		["org:member", Policy.grantsOf(["org:member"]), true],
-		["org:engineer", ENGINEER, true],
-	] as const)("%s: Create and Import follow dashboards:edit; the rows stay links", (_, grants, canEdit) =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* over(grants)
-					s.expect(role("link", { name: /Platform overview/ })).toExist()
-					s.expect(role("group", { name: DENIAL }))[canEdit ? "toBeAbsent" : "toExist"]()
-					if (!canEdit) {
-						s.expect(role("button", { name: "Create dashboard" })).toBeDisabled()
-						s.expect(role("button", { name: "Import" })).toBeDisabled()
-					}
-				}),
-			),
-		).resolves.toBeUndefined(),
-	)
+	it("Create and Import follow dashboards:edit; the rows stay links", async () => {
+		for (const [_, grants, canEdit] of [
+			["a reader (telemetry:read only)", READER, false],
+			["org:member", Policy.grantsOf(["org:member"]), true],
+			["org:engineer", ENGINEER, true],
+		] as const) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* over(grants)
+						s.expect(role("link", { name: /Platform overview/ })).toExist()
+						s.expect(role("group", { name: DENIAL }))[canEdit ? "toBeAbsent" : "toExist"]()
+						if (!canEdit) {
+							s.expect(role("button", { name: "Create dashboard" })).toBeDisabled()
+							s.expect(role("button", { name: "Import" })).toBeDisabled()
+						}
+					}),
+				),
+				String(_),
+			).resolves.toBeUndefined()
+		}
+	})
 
-	it("the row menu keeps Export for a reader and locks every write", () => {
-		expect(itemsOf(READER, false)).toEqual({ export: false, duplicate: true, tags: true, delete: true })
-		expect(itemsOf(ENGINEER, false)).toEqual({
+	it("the row menu keeps Export for a reader and locks every write", async () => {
+		expect
+			.soft(itemsOf(READER, false))
+			.toEqual({ export: false, duplicate: true, tags: true, delete: true })
+		expect.soft(itemsOf(ENGINEER, false)).toEqual({
 			export: false,
 			duplicate: false,
 			tags: false,
 			delete: false,
 		})
-	})
 
-	it("a read-only list disables the menu's writes and says why", () => {
-		expect(itemsOf(ENGINEER, true)).toEqual({ export: false, duplicate: true, tags: true, delete: true })
+		// a read-only list disables the menu's writes and says why
+		expect
+			.soft(itemsOf(ENGINEER, true))
+			.toEqual({ export: false, duplicate: true, tags: true, delete: true })
 		const group = rowMenuEntries(ENGINEER, true)[0]
 		const labels =
 			group?._tag === "Group" ? Arr.filter(group.entries, (entry) => entry._tag === "Label") : []
-		expect(labels).toEqual([
-			expect.objectContaining({ label: "Dashboard store unreachable, writes are disabled" }),
-		])
-	})
+		expect
+			.soft(labels)
+			.toEqual([expect.objectContaining({ label: "Dashboard store unreachable, writes are disabled" })])
 
-	it("a reader's picked write starts nothing (the menu is locked, the update checks too)", () =>
-		run(
+		// a reader's picked write starts nothing (the menu is locked, the update checks too)
+		await run(
 			Effect.gen(function* () {
 				const s = yield* entered({ grants: READER })
 				s.send(ListMessage.PickedRowAction({ rowId: "dash_platform", value: "delete" })).expectNone()
@@ -94,5 +97,6 @@ describe("dashboards list grants", () => {
 				s.send(ListMessage.ClickedCreate()).expectNone()
 				s.send(ListMessage.ClickedImport()).expectNone()
 			}),
-		))
+		)
+	})
 })

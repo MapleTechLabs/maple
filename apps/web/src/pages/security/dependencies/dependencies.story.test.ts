@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 1): reads, the whole-tab
 // states, production coverage and what counts as clean.
 import type { DependencyScanRepository } from "@maple/domain/http"
@@ -68,8 +66,8 @@ const scansWith = (
 	)
 
 describe("security dependencies tab", () => {
-	it("entering reads the repositories and the findings", () =>
-		expectRun(
+	it("entering reads the repositories and the findings", async () => {
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* Story.make(DependenciesPageNoDeps, props())
 				s.loaded("clock", NOW)
@@ -79,10 +77,10 @@ describe("security dependencies tab", () => {
 				s.loaded("repositories", repositoriesOf(NOW))
 				s.loaded("findings", findingsOf(NOW))
 			}),
-		))
+		)
 
-	it("while loading, the tab strip shows and the content is busy", () =>
-		expectRun(
+		// while loading, the tab strip shows and the content is busy
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(DependenciesPageNoDeps, props())
 				s.loaded("clock", NOW)
@@ -92,10 +90,10 @@ describe("security dependencies tab", () => {
 				s.expect(link(/Dependencies/)).toExist()
 				s.expect(text("Repositories")).toBeAbsent()
 			}),
-		))
+		)
 
-	it("a failed read shows the error with a retry that reads again", () =>
-		expectRun(
+		// a failed read shows the error with a retry that reads again
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(DependenciesPageNoDeps, props())
 				s.loaded("clock", NOW)
@@ -109,77 +107,82 @@ describe("security dependencies tab", () => {
 				s.loaded("findings", findingsOf(NOW))
 				s.expect(text("Couldn't load dependency scans")).toBeAbsent()
 			}),
-		))
+		)
 
-	it("with no connected repository, the tab is the GitHub on-ramp", () =>
-		expectScene({ repositories: noRepositories, findings: noFindings }, (s) => {
+		// with no connected repository, the tab is the GitHub on-ramp
+		await expectScene({ repositories: noRepositories, findings: noFindings }, (s) => {
 			s.expect(text("Connect a repository to scan its dependencies")).toExist()
 			s.expect(link("Connect GitHub")).toHaveAttribute(
 				"href",
 				hrefOf(AppRoute.Integrations({ search: {} })),
 			)
 			s.expect(text("Vulnerable packages")).toBeAbsent()
-		}))
+		})
 
-	it("connected but never scanned says the first scan is coming and offers Scan now", () =>
-		expectScene({ repositories: neverScannedOf(NOW), findings: noFindings }, (s) => {
+		// connected but never scanned says the first scan is coming and offers Scan now
+		await expectScene({ repositories: neverScannedOf(NOW), findings: noFindings }, (s) => {
 			s.expect(text("First scan is on its way")).toExist()
 			s.expect(text("Not scanned yet")).toExist()
 			s.expect(text("Vulnerable packages")).toBeAbsent()
-		}))
+		})
 
-	it("before any scan, the URL's tab still decides the view", () =>
-		expectScene({ repositories: neverScannedOf(NOW), findings: noFindings, search: ADVISORIES }, (s) => {
-			s.expect(text("First scan is on its way")).toExist()
-			s.expect(link(/^Advisories/)).toHaveAttribute("aria-current", "page")
-			s.expect(HtmlLocator.role("table", { name: "Repositories" })).toBeAbsent()
-		}))
+		// before any scan, the URL's tab still decides the view
+		await expectScene(
+			{ repositories: neverScannedOf(NOW), findings: noFindings, search: ADVISORIES },
+			(s) => {
+				s.expect(text("First scan is on its way")).toExist()
+				s.expect(link(/^Advisories/)).toHaveAttribute("aria-current", "page")
+				s.expect(HtmlLocator.role("table", { name: "Repositories" })).toBeAbsent()
+			},
+		)
+	})
 
-	it("names the busiest service running each finding, and says when one is not deployed", () =>
-		expectScene({ search: ADVISORIES }, (s) => {
+	it("names the busiest service running each finding, and says when one is not deployed", async () => {
+		await expectScene({ search: ADVISORIES }, (s) => {
 			s.expect(text("api-gateway +1")).toExist()
 			s.expect(text("2.6M spans/day")).toExist()
 			s.expect(text("payments-worker")).toExist()
 			s.expect(text("Not running")).toExist()
 			s.expect(matching(/vcs\.ref\.head\.revision/)).toBeAbsent()
-		}))
+		})
 
-	it("says a running commit is not scanned yet, not absent and not scanning, before any scan of it", () =>
-		expectScene(
+		// says a running commit is not scanned yet, not absent and not scanning, before any scan of it
+		await expectScene(
 			{ repositories: runningScan(null), findings: notInProduction, search: ADVISORIES },
 			(s) => {
 				s.expect(text("Not scanned yet")).toExist()
 				s.expect(text("Scanning")).toBeAbsent()
 				s.expect(text("api-gateway +1")).toBeAbsent()
 			},
-		))
+		)
 
-	it("says a finding is being scanned, not absent, while a running commit's scan runs", () =>
-		expectScene(
+		// says a finding is being scanned, not absent, while a running commit's scan runs
+		await expectScene(
 			{ repositories: runningScan("running"), findings: notInProduction, search: ADVISORIES },
 			(s) => {
 				s.expect(text("Scanning")).toExist()
 				s.expect(text("api-gateway +1")).toBeAbsent()
 			},
-		))
+		)
 
-	it("says a running commit's scan failed instead of claiming it is still scanning", () =>
-		expectScene(
+		// says a running commit's scan failed instead of claiming it is still scanning
+		await expectScene(
 			{ repositories: runningScan("failed"), findings: notInProduction, search: ADVISORIES },
 			(s) => {
 				s.expect(text("Scan failed")).toExist()
 				s.expect(text("Scanning")).toBeAbsent()
 			},
-		))
+		)
 
-	it("does not call a repository clean when its only scan failed", () =>
-		expectScene(
+		// does not call a repository clean when its only scan failed
+		await expectScene(
 			{ repositories: scansWith((scan) => ({ ...scan, status: "failed" })), findings: noFindings },
 			(s) => s.expect(text("No known vulnerable packages")).toBeAbsent(),
-		))
+		)
+	})
 
-	it("does not call a repository clean when its scan could not read a lockfile", () =>
-		expectScene(
+	it("does not call a repository clean when its scan could not read a lockfile", async () => {
+		await expectScene(
 			{
 				repositories: scansWith((scan) => ({
 					...scan,
@@ -189,10 +192,10 @@ describe("security dependencies tab", () => {
 				findings: noFindings,
 			},
 			(s) => s.expect(text("No known vulnerable packages")).toBeAbsent(),
-		))
+		)
 
-	it("does not call a repository clean when its scan left advisories unread", () =>
-		expectScene(
+		// does not call a repository clean when its scan left advisories unread
+		await expectScene(
 			{
 				repositories: scansWith((scan) => ({
 					...scan,
@@ -203,10 +206,10 @@ describe("security dependencies tab", () => {
 				findings: noFindings,
 			},
 			(s) => s.expect(text("No known vulnerable packages")).toBeAbsent(),
-		))
+		)
 
-	it("says Unknown, not Not running, when more commits ran than were read", () =>
-		expectScene(
+		// says Unknown, not Not running, when more commits ran than were read
+		await expectScene(
 			{
 				findings: {
 					...findingsOf(NOW),
@@ -218,16 +221,15 @@ describe("security dependencies tab", () => {
 				s.expect(text("Not running")).toBeAbsent()
 				s.expect(text("Unknown")).toExist()
 			},
-		))
+		)
 
-	it("caps a triage reason as the API does, untrimmed", () => {
-		expect(reasonErrorOf(Str.repeat(10)(" ") + Str.repeat(495)("x"))).not.toBeNull()
-		expect(reasonErrorOf(Str.repeat(500)("x"))).toBeNull()
-		expect(reasonErrorOf("   ")).not.toBeNull()
-	})
+		// caps a triage reason as the API does, untrimmed
+		expect.soft(reasonErrorOf(Str.repeat(10)(" ") + Str.repeat(495)("x"))).not.toBeNull()
+		expect.soft(reasonErrorOf(Str.repeat(500)("x"))).toBeNull()
+		expect.soft(reasonErrorOf("   ")).not.toBeNull()
 
-	it("explains why findings cannot be tied to production when no service reports its commit", () =>
-		expectScene(
+		// explains why findings cannot be tied to production when no service reports its commit
+		await expectScene(
 			{
 				findings: {
 					...notInProduction,
@@ -240,7 +242,8 @@ describe("security dependencies tab", () => {
 				s.expect(text("Unknown")).toExist()
 				s.expect(text("api-gateway +1")).toBeAbsent()
 			},
-		))
+		)
+	})
 
 	it("scanned with nothing open shows the calm clean state", () => {
 		// Clean needs every lockfile read; the fixture's unsupported and failed ones are not.

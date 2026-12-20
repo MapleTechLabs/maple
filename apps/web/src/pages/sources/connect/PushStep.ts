@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A push source on one page (Effect UI), as `page/sources/new/view-push`: name it, Create, and the
  * token lands in the snippet under the name.

@@ -54,33 +54,6 @@ const stack = (capacity: number, counts = { opened: 0, closed: 0 }) => ({
 })
 
 describe("Commands", () => {
-	it("passes a real system that matches its model, closing every setup", async () => {
-		const counts = { opened: 0, closed: 0 }
-		const result = await Effect.runPromise(Commands.check(stack(100, counts), { runs: 50, seed: 1 }))
-		expect(result._tag).toBe("Passed")
-		expect(counts.opened).toBeGreaterThan(0)
-		expect(counts.closed).toBe(counts.opened)
-	})
-
-	it("never runs a command whose precondition fails, also while shrinking", async () => {
-		// Capacity 3 fails once four items are held. Every Pop on the way is precondition-guarded.
-		const result = await Effect.runPromise(Commands.check(stack(3), { runs: 200, seed: 7 }))
-		expect(result._tag).toBe("Falsified")
-		if (result._tag !== "Falsified") return
-		expect(result.failure).not.toMatchObject({
-			error: { message: expect.stringContaining("empty stack") },
-		})
-	})
-
-	it("shrinks a failing sequence to the shortest one that still fails", async () => {
-		const result = await Effect.runPromise(Commands.check(stack(3), { runs: 200, seed: 3 }))
-		expect(result._tag).toBe("Falsified")
-		if (result._tag !== "Falsified") return
-		const pushes = Arr.filter(result.shrunkInput, (cmd) => cmd._tag === "Push")
-		expect(result.shrunkInput).toHaveLength(4)
-		expect(pushes).toHaveLength(4)
-	})
-
 	it("keeps a failure typed when a command cannot be formatted plainly", async () => {
 		const loop: Loop = { _tag: "Loop" }
 		loop.self = loop

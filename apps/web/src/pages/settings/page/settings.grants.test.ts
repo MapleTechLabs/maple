@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene, Story } from "effect/ui/testing"
@@ -49,26 +47,31 @@ const reads = (grants: ReadonlyArray<Policy.Permission>, requestedTab: SettingsR
 })
 
 describe("/settings grants", () => {
-	it.each([
-		["an admin", ADMIN],
-		["a member", MEMBER],
-		["an analyst", ANALYST],
-	] as const)("%s sees the nav rows their permissions open", async (_name, grants) => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps())
-					s.given(SETTINGS_PAGE_ENTRY, { session: sessionOf(grants), customer: PLAIN })
-					s.expect(button("General")).toExist()
-					s.expect(button("MCP")).toExist()
-					yield* Effect.forEach(gatedRows(grants), ([name, isShown]) =>
-						Effect.sync(() =>
-							isShown ? s.expect(button(name)).toExist() : s.expect(button(name)).toBeAbsent(),
-						),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("sees the nav rows their permissions open", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["a member", MEMBER],
+			["an analyst", ANALYST],
+		] as const) {
+			await expect(
+				scene(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps())
+						s.given(SETTINGS_PAGE_ENTRY, { session: sessionOf(grants), customer: PLAIN })
+						s.expect(button("General")).toExist()
+						s.expect(button("MCP")).toExist()
+						yield* Effect.forEach(gatedRows(grants), ([name, isShown]) =>
+							Effect.sync(() =>
+								isShown
+									? s.expect(button(name)).toExist()
+									: s.expect(button(name)).toBeAbsent(),
+							),
+						)
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 
 	it("before the session answers, the page holds its skeleton and draws no nav", async () => {
@@ -85,29 +88,31 @@ describe("/settings grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a deep link to a tab the role cannot open is denied once the session answers; one it can is kept", () => {
-		expect(deniedRequestOf(reads(MEMBER, "audit-log"))).toBe("audit-log")
-		expect(activeTabOf(reads(MEMBER, "audit-log"))).toBe("general")
-		expect(deniedRequestOf(reads(ADMIN, "audit-log"))).toBeNull()
-		expect(deniedRequestOf({ ...reads(MEMBER, "audit-log"), session: AsyncResult.initial() })).toBeNull()
+		// a deep link to a tab the role cannot open is denied once the session answers; one it can is kept
+		expect.soft(deniedRequestOf(reads(MEMBER, "audit-log"))).toBe("audit-log")
+		expect.soft(activeTabOf(reads(MEMBER, "audit-log"))).toBe("general")
+		expect.soft(deniedRequestOf(reads(ADMIN, "audit-log"))).toBeNull()
+		expect
+			.soft(deniedRequestOf({ ...reads(MEMBER, "audit-log"), session: AsyncResult.initial() }))
+			.toBeNull()
 		// Data platform needs the permission and the add-on; an admin without the add-on sees the locked page.
-		expect(deniedRequestOf(reads(ADMIN, "data-platform"))).toBeNull()
-		expect(
-			deniedRequestOf({ ...reads(ADMIN, "data-platform"), customer: AsyncResult.success(BYOC) }),
-		).toBeNull()
-		expect(deniedRequestOf(reads(MEMBER, "data-platform"))).toBe("data-platform")
+		expect.soft(deniedRequestOf(reads(ADMIN, "data-platform"))).toBeNull()
+		expect
+			.soft(deniedRequestOf({ ...reads(ADMIN, "data-platform"), customer: AsyncResult.success(BYOC) }))
+			.toBeNull()
+		expect.soft(deniedRequestOf(reads(MEMBER, "data-platform"))).toBe("data-platform")
 		// A failed session read hides the gated tabs too.
-		expect(
-			deniedRequestOf({
-				...reads(ADMIN, "audit-log"),
-				session: AsyncResult.failure(Cause.fail(toLoadFailure(new Error("down")))),
-			}),
-		).toBe("audit-log")
-	})
+		expect
+			.soft(
+				deniedRequestOf({
+					...reads(ADMIN, "audit-log"),
+					session: AsyncResult.failure(Cause.fail(toLoadFailure(new Error("down")))),
+				}),
+			)
+			.toBe("audit-log")
 
-	it("a denied tab drops from the URL without a history entry and keeps its note until a tab is picked", async () => {
+		// a denied tab drops from the URL without a history entry and keeps its note until a tab is picked
 		await expect(
 			scene(
 				Effect.gen(function* () {
@@ -134,13 +139,12 @@ describe("/settings grants", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it.each([
-		["an admin", ADMIN],
-		["a member", MEMBER],
-		["an analyst", ANALYST],
-	] as const)(
-		"%s edits the name, changes the logo and deletes the organization only with `organization:manage`",
-		async (_name, grants) => {
+	it("edits the name, changes the logo and deletes the organization only with `organization:manage`", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["a member", MEMBER],
+			["an analyst", ANALYST],
+		] as const) {
 			const canManage = Policy.can(grants, "organization:manage")
 			await expect(
 				scene(
@@ -152,6 +156,7 @@ describe("/settings grants", () => {
 							Option.map(tab, (child) =>
 								Schema.decodeUnknownSync(GeneralTabProps)(child.props),
 							),
+							String(_name),
 						).toEqual(Option.some({ orgId: "org_parity", grants, isKnownMember: true }))
 						const s = yield* HtmlScene.make(GeneralTab, {
 							orgId: "org_parity",
@@ -173,7 +178,8 @@ describe("/settings grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 })

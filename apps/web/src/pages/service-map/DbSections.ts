@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { HyperdriveNodeInfo } from "@maple/views/service-map/graph/service-map-hyperdrive"
 import type { PlanetScaleNodeMetrics } from "@maple/views/service-map/graph/service-map-utils"
 import {

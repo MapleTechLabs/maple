@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -38,9 +36,8 @@ describe("SLO page actions and grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a failed status read says so in place of the figures, and Try again reads it alone", async () => {
+		// a failed status read says so in place of the figures, and Try again reads it alone
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -53,9 +50,8 @@ describe("SLO page actions and grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("incidents that never sync say live sync is unavailable, and Retry reconnects", async () => {
+		// incidents that never sync say live sync is unavailable, and Retry reconnects
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -68,9 +64,8 @@ describe("SLO page actions and grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("alerting lists who each tier notifies, and is said to be off when it is", async () => {
+		// alerting lists who each tier notifies, and is said to be off when it is
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -91,9 +86,8 @@ describe("SLO page actions and grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the alerting switch PATCHes once and says what it did", async () => {
+		// the alerting switch PATCHes once and says what it did
 		const saved = checkoutSlo({
 			alerting: { enabled: false, critical_destination_ids: [], warning_destination_ids: [] },
 		})
@@ -118,9 +112,8 @@ describe("SLO page actions and grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Delete confirms, deletes once and goes back to the SLOs tab", async () => {
+		// Delete confirms, deletes once and goes back to the SLOs tab
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -155,9 +148,8 @@ describe("SLO page actions and grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a custom role holding only Manage SLOs and budgets can edit, delete and switch alerting", async () => {
+		// a custom role holding only Manage SLOs and budgets can edit, delete and switch alerting
 		await expect(
 			run(
 				Effect.gen(function* () {

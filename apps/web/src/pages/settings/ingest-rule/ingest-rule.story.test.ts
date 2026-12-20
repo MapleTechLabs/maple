@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit editor's scene tests on the native page: the form, its preview and saving.
 import { Component } from "effect/ui"
 import { Array as Arr, Effect } from "effect"
@@ -43,9 +41,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an empty drop rule lists what is missing and cannot be created", async () => {
+		// an empty drop rule lists what is missing and cannot be created
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -56,9 +53,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a template fills the form and is ready to save", async () => {
+		// a template fills the form and is ready to save
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -69,9 +65,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("changing a condition's field shows the first operator that field allows", async () => {
+		// changing a condition's field shows the first operator that field allows
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -88,9 +83,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the preview counts the sample records the rule would drop", async () => {
+		// the preview counts the sample records the rule would drop
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -99,9 +93,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a redact preview shows the replaced text", async () => {
+		// a redact preview shows the replaced text
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -111,9 +104,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a parse preview shows extracted fields, and failures first", async () => {
+		// a parse preview shows extracted fields, and failures first
 		const rows = logs([log("", '{"level":"warn","order":{"id":7}}'), log("", "{not json")])
 		await expect(
 			run(
@@ -147,9 +139,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a parsed value that only changes type still shows", async () => {
+		// a parsed value that only changes type still shows
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -161,9 +152,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("switching to parse limits the rule to logs and adds a JSON step", async () => {
+		// switching to parse limits the rule to logs and adds a JSON step
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -177,9 +167,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a step reading an attribute asks for its key beside the prefix", async () => {
+		// a step reading an attribute asks for its key beside the prefix
 		const stepId = TEMPLATES["parse-json-logs"].draft.steps[0]?.id ?? 0
 		await expect(
 			run(
@@ -192,9 +181,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("leaving parse gives back the signals it narrowed to logs", async () => {
+		// leaving parse gives back the signals it narrowed to logs
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -207,9 +195,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("changing a step's kind replaces an untouched example but keeps typed patterns", async () => {
+		// changing a step's kind replaces an untouched example but keeps typed patterns
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -226,9 +213,8 @@ describe("ingest rule editor", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("hashing warns that it is pseudonymization", async () => {
+		// hashing warns that it is pseudonymization
 		await expect(
 			run(
 				Effect.gen(function* () {

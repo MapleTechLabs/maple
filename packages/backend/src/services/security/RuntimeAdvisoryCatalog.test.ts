@@ -166,86 +166,93 @@ const catalogWith = (requests: Array<string>) =>
 	)
 
 describe("RuntimeAdvisoryCatalog", () => {
-	it.effect("returns each version's advisories worst first and leaves out one whose read failed", () => {
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			const catalog = yield* RuntimeAdvisoryCatalog
-			const advisories = yield* catalog.advisories([
-				{ product: "nodejs", version: "20.10.0" },
-				{ product: "python", version: "3.12.7" },
-				{ product: "nodejs", version: "20.10.0" },
-			])
-			assert.deepStrictEqual(advisories.skipped, [])
-			assert.deepStrictEqual(advisories.advisories, {
-				"nodejs@20.10.0": [
-					{
-						id: "CVE-2024-27983",
-						url: "https://osv.dev/vulnerability/BIT-node-2024-27983",
-						summary: "HTTP/2 server crash from a race in nghttp2",
-						severity: "critical",
-						fixedIn: "20.12.1",
-						published: "2024-04-04T00:00:00.000Z",
-					},
-					{
-						id: "CVE-2023-46809",
-						url: "https://osv.dev/vulnerability/BIT-node-2023-46809",
-						summary:
-							"Node.js versions which bundle an unpatched version of OpenSSL are susceptible to a Marvin Attack.",
-						severity: "medium",
-						fixedIn: "20.11.1",
-						published: "2024-03-06T10:56:52.360Z",
-					},
-				],
-			})
-			assert.deepStrictEqual(Arr.sort(requests, Order.String), ["node@20.10.0", "python@3.12.7"])
-		}).pipe(Effect.provide(catalogWith(requests)))
-	})
-
-	it.effect("serves a repeat read from the cache", () => {
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			const catalog = yield* RuntimeAdvisoryCatalog
-			yield* catalog.advisories([{ product: "nodejs", version: "20.10.0" }])
-			const again = yield* catalog.advisories([{ product: "nodejs", version: "20.10.0" }])
-			assert.strictEqual(again.advisories["nodejs@20.10.0"]?.length, 2)
-			assert.deepStrictEqual(requests, ["node@20.10.0"])
-		}).pipe(Effect.provide(catalogWith(requests)))
-	})
-
-	it.effect("reads at most 24 uncached versions a request and serves cached ones past that", () => {
-		const requests: Array<string> = []
-		const targets = Array.from({ length: 26 }, (_, index) => ({
-			product: "nodejs" as const,
-			version: `20.${index}.0`,
-		}))
-		return Effect.gen(function* () {
-			const catalog = yield* RuntimeAdvisoryCatalog
-			const first = yield* catalog.advisories(targets)
-			assert.strictEqual(Rec.keys(first.advisories).length, 24)
-			assert.strictEqual(first.skipped.length, 2)
-			assert.strictEqual(requests.length, 24)
-			// The 24 now cached cost nothing, so the next request reads the two it skipped.
-			const second = yield* catalog.advisories(targets)
-			assert.strictEqual(Rec.keys(second.advisories).length, 26)
-			assert.deepStrictEqual(second.skipped, [])
-			assert.strictEqual(requests.length, 26)
-		}).pipe(Effect.provide(catalogWith(requests)))
-	})
-
-	it.effect("consults at most 96 versions a request and reports the rest as skipped", () => {
-		const requests: Array<string> = []
-		const targets = Array.from({ length: 100 }, (_, index) => ({
-			product: "nodejs" as const,
-			version: `20.${index}.0`,
-		}))
-		return Effect.gen(function* () {
-			const catalog = yield* RuntimeAdvisoryCatalog
-			const result = yield* catalog.advisories(targets)
-			assert.strictEqual(requests.length, 24)
-			assert.strictEqual(result.skipped.length, 76)
-			assert.include(result.skipped, "nodejs@20.99.0")
-		}).pipe(Effect.provide(catalogWith(requests)))
-	})
+	it.effect("returns each version's advisories worst first and leaves out one whose read failed", () =>
+		Effect.gen(function* () {
+			{
+				const requests: Array<string> = []
+				yield* Effect.gen(function* () {
+					const catalog = yield* RuntimeAdvisoryCatalog
+					const advisories = yield* catalog.advisories([
+						{ product: "nodejs", version: "20.10.0" },
+						{ product: "python", version: "3.12.7" },
+						{ product: "nodejs", version: "20.10.0" },
+					])
+					assert.deepStrictEqual(advisories.skipped, [])
+					assert.deepStrictEqual(advisories.advisories, {
+						"nodejs@20.10.0": [
+							{
+								id: "CVE-2024-27983",
+								url: "https://osv.dev/vulnerability/BIT-node-2024-27983",
+								summary: "HTTP/2 server crash from a race in nghttp2",
+								severity: "critical",
+								fixedIn: "20.12.1",
+								published: "2024-04-04T00:00:00.000Z",
+							},
+							{
+								id: "CVE-2023-46809",
+								url: "https://osv.dev/vulnerability/BIT-node-2023-46809",
+								summary:
+									"Node.js versions which bundle an unpatched version of OpenSSL are susceptible to a Marvin Attack.",
+								severity: "medium",
+								fixedIn: "20.11.1",
+								published: "2024-03-06T10:56:52.360Z",
+							},
+						],
+					})
+					assert.deepStrictEqual(Arr.sort(requests, Order.String), [
+						"node@20.10.0",
+						"python@3.12.7",
+					])
+				}).pipe(Effect.provide(catalogWith(requests)))
+			}
+			{
+				// serves a repeat read from the cache
+				const requests: Array<string> = []
+				yield* Effect.gen(function* () {
+					const catalog = yield* RuntimeAdvisoryCatalog
+					yield* catalog.advisories([{ product: "nodejs", version: "20.10.0" }])
+					const again = yield* catalog.advisories([{ product: "nodejs", version: "20.10.0" }])
+					assert.strictEqual(again.advisories["nodejs@20.10.0"]?.length, 2)
+					assert.deepStrictEqual(requests, ["node@20.10.0"])
+				}).pipe(Effect.provide(catalogWith(requests)))
+			}
+			{
+				// reads at most 24 uncached versions a request and serves cached ones past that
+				const requests: Array<string> = []
+				const targets = Array.from({ length: 26 }, (_, index) => ({
+					product: "nodejs" as const,
+					version: `20.${index}.0`,
+				}))
+				yield* Effect.gen(function* () {
+					const catalog = yield* RuntimeAdvisoryCatalog
+					const first = yield* catalog.advisories(targets)
+					assert.strictEqual(Rec.keys(first.advisories).length, 24)
+					assert.strictEqual(first.skipped.length, 2)
+					assert.strictEqual(requests.length, 24)
+					// The 24 now cached cost nothing, so the next request reads the two it skipped.
+					const second = yield* catalog.advisories(targets)
+					assert.strictEqual(Rec.keys(second.advisories).length, 26)
+					assert.deepStrictEqual(second.skipped, [])
+					assert.strictEqual(requests.length, 26)
+				}).pipe(Effect.provide(catalogWith(requests)))
+			}
+			{
+				// consults at most 96 versions a request and reports the rest as skipped
+				const requests: Array<string> = []
+				const targets = Array.from({ length: 100 }, (_, index) => ({
+					product: "nodejs" as const,
+					version: `20.${index}.0`,
+				}))
+				yield* Effect.gen(function* () {
+					const catalog = yield* RuntimeAdvisoryCatalog
+					const result = yield* catalog.advisories(targets)
+					assert.strictEqual(requests.length, 24)
+					assert.strictEqual(result.skipped.length, 76)
+					assert.include(result.skipped, "nodejs@20.99.0")
+				}).pipe(Effect.provide(catalogWith(requests)))
+			}
+		}),
+	)
 
 	it.effect("matches Bun versions against one read of its GitHub advisories", () => {
 		const requests: Array<string> = []

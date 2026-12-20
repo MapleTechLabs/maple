@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What every native page gets beside its route props: the root's whole `PageContext` and the
  * media flags, as one Schema the island keeps current through `setProps`. Absent context fields

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Actionable troubleshooting & collector setup guide rendered inside `StackedMetricsPanel`
  * when an infra resource has no metrics in the selected window (Effect UI).
@@ -17,7 +15,7 @@ import { Array as Arr, Number as Num } from "effect"
 import { docsUrl, type DocsPage } from "../../../kit/docs"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { logsHrefForResource } from "./DetailPivots"
+import { logsHrefForResource, type ResourceAttrCondition } from "./DetailPivots"
 import type { WorkloadKind } from "../../../queries/kubernetes"
 
 export type InfraResourceTarget =
@@ -28,7 +26,7 @@ export type InfraResourceTarget =
 			containerId?: string | undefined
 			hostName?: string | undefined
 	  }>
-	| Readonly<{ kind: "node"; nodeName: string }>
+	| Readonly<{ kind: "node"; nodeName: string; cluster?: string | undefined }>
 	| Readonly<{ kind: "pod"; podName: string; namespace?: string | undefined }>
 	| Readonly<{
 			kind: "workload"
@@ -62,7 +60,7 @@ type ResourceGuideConfig = Readonly<{
 	logsLink: Readonly<{
 		title: string
 		description: string
-		attrs: ReadonlyArray<readonly [key: string, value: string | undefined]>
+		attrs: ReadonlyArray<ResourceAttrCondition>
 	}>
 	expectedMetrics: ReadonlyArray<string>
 	steps: ReadonlyArray<DiagnosticStep>
@@ -211,7 +209,10 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 				logsLink: {
 					title: "Check node logs",
 					description: "See if logs are arriving for this node in this window",
-					attrs: [["k8s.node.name", target.nodeName]],
+					attrs: [
+						["k8s.node.name", target.nodeName],
+						["k8s.cluster.name", target.cluster, { allowEmpty: true }],
+					],
 				},
 				expectedMetrics: [
 					"k8s.node.cpu.utilization",
@@ -240,6 +241,7 @@ const guideConfigFor = (target: InfraResourceTarget): ResourceGuideConfig => {
 						body: [
 							"Charts filter by ",
 							{ code: `resource.k8s.node.name = "${target.nodeName}"` },
+							...(target.cluster ? [" in cluster ", { code: target.cluster }] : []),
 							". Autoscaled or recycled nodes stop reporting once terminated.",
 						],
 					},

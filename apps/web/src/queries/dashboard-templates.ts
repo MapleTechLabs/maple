@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The template gallery's reads: the catalogue, readiness, a template's preview and its tiles' data. */
 import { DashboardTemplateId } from "@maple/domain/http"
 import { LIST_LIMIT_MAX, V2DashboardTemplate, V2DashboardTemplatePreview } from "@maple/domain/http/v2"

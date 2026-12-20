@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
@@ -50,30 +50,20 @@ const accessFor = (billing: Billing, metadata: unknown) => {
 	return { enabled, reads }
 }
 
-describe("SecurityProductAccess", () => {
-	it.effect("opens for an org outside the rollout that holds a security product plan", () =>
-		Effect.gen(function* () {
-			assert.isTrue(yield* accessFor("security_plan", {}).enabled)
-		}),
-	)
+it.effect("SecurityProductAccess", () =>
+	Effect.gen(function* () {
+		// opens for an org outside the rollout that holds a security product plan
+		assert.isTrue(yield* accessFor("security_plan", {}).enabled)
 
-	it.effect("stays shut for a product's org with no plan and no flag", () =>
-		Effect.gen(function* () {
-			assert.isFalse(yield* accessFor("other_plan", { product: "acme" }).enabled)
-		}),
-	)
+		// stays shut for a product's org with no plan and no flag
+		assert.isFalse(yield* accessFor("other_plan", { product: "acme" }).enabled)
 
-	it.effect("opens on the rollout flag alone, without reading billing", () =>
-		Effect.gen(function* () {
-			const { enabled, reads } = accessFor("down", { securityposture: true })
-			assert.isTrue(yield* enabled)
-			assert.deepStrictEqual(reads, [])
-		}),
-	)
+		// opens on the rollout flag alone, without reading billing
+		const { enabled, reads } = accessFor("down", { securityposture: true })
+		assert.isTrue(yield* enabled)
+		assert.deepStrictEqual(reads, [])
 
-	it.effect("stays shut when billing cannot be read", () =>
-		Effect.gen(function* () {
-			assert.isFalse(yield* accessFor("down", {}).enabled)
-		}),
-	)
-})
+		// stays shut when billing cannot be read
+		assert.isFalse(yield* accessFor("down", {}).enabled)
+	}),
+)

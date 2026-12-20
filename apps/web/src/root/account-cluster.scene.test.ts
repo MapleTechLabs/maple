@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The onboarding header's account actions, ported from `page/onboarding/account-cluster.scene.test.ts`:
 // one org reads as its name, several keep the switcher, and Log out reaches the shell.
 import { Html } from "effect/ui/html"
@@ -8,7 +6,7 @@ import { Locator } from "effect/ui/testing"
 import { OrgId } from "@maple/domain"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Array as Arr, Effect, Option, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import type { ClerkOrganization } from "../platform/clerk"
 import { AccountCluster } from "./AccountCluster"
 import { RootMessage } from "./model"
@@ -69,31 +67,31 @@ const hasSwitcher = (node: Locator.Node): boolean =>
 	node.props?.["id"] === "onboarding-org-switcher" || Arr.some(node.children ?? [], hasSwitcher)
 const switcherShown = (s: HtmlScene.Steps<typeof Host>) => hasSwitcher(s.get(Locator.attr("data-last")))
 
-describe("onboarding header account actions", () => {
-	it("a member of one org sees its name, with no switcher to click", () =>
-		expectCluster({ isClerk: true, orgs: 1 }, (s) => {
-			s.expect(Locator.text("Acme")).toExist()
-			s.expect(HtmlLocator.role("button", { name: /Acme/ })).toBeAbsent()
-			s.expect(accountMenu).toExist()
-			expect(switcherShown(s)).toBe(false)
-		}))
+it("onboarding header account actions", async () => {
+	// a member of one org sees its name, with no switcher to click
+	await expectCluster({ isClerk: true, orgs: 1 }, (s) => {
+		s.expect(Locator.text("Acme")).toExist()
+		s.expect(HtmlLocator.role("button", { name: /Acme/ })).toBeAbsent()
+		s.expect(accountMenu).toExist()
+		expect(switcherShown(s)).toBe(false)
+	})
 
-	it("a member of several orgs keeps the switcher", () =>
-		expectCluster({ isClerk: true, orgs: 2 }, (s) => {
-			expect(switcherShown(s)).toBe(true)
-			s.expect(Locator.text("Acme")).toBeAbsent()
-		}))
+	// a member of several orgs keeps the switcher
+	await expectCluster({ isClerk: true, orgs: 2 }, (s) => {
+		expect(switcherShown(s)).toBe(true)
+		s.expect(Locator.text("Acme")).toBeAbsent()
+	})
 
-	it("self-hosted has the user menu alone", () =>
-		expectCluster({ isClerk: false, orgs: 1 }, (s) => {
-			s.expect(Locator.text("Acme")).toBeAbsent()
-			expect(switcherShown(s)).toBe(false)
-			s.expect(accountMenu).toExist()
-		}))
+	// self-hosted has the user menu alone
+	await expectCluster({ isClerk: false, orgs: 1 }, (s) => {
+		s.expect(Locator.text("Acme")).toBeAbsent()
+		expect(switcherShown(s)).toBe(false)
+		s.expect(accountMenu).toExist()
+	})
 
-	it("Log out in the user menu goes to the shell's log out", () =>
-		expectCluster({ isClerk: true, orgs: 1 }, (s) => {
-			s.childEmit(Menu, "onboarding-user-menu", MenuEvents.SelectedItem({ value: "log-out" }))
-			s.expect(Locator.attr("data-last", "ClickedLogOut")).toExist()
-		}))
+	// Log out in the user menu goes to the shell's log out
+	await expectCluster({ isClerk: true, orgs: 1 }, (s) => {
+		s.childEmit(Menu, "onboarding-user-menu", MenuEvents.SelectedItem({ value: "log-out" }))
+		s.expect(Locator.attr("data-last", "ClickedLogOut")).toExist()
+	})
 })

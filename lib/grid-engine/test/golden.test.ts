@@ -4,12 +4,11 @@ import type { Op } from "./arbitraries.ts"
 import { nativeEngine, runScenario } from "./scenarios.ts"
 import golden from "./fixtures/golden.json" with { type: "json" }
 
-// react-grid-layout 2.3.0's answers, frozen before it was removed: every
-// built-in dashboard template under random edits, plus generated dirty boards
-// (overlaps, holes, out-of-bounds items) at each tier, driven the way its
-// `GridLayout` drove them. While both existed, a live differential suite held
-// the engine to the library over 10k+ generated cases; this keeps the result,
-// so stored dashboards keep drawing where the old grid drew them.
+// Keep one edit sequence per original dashboard template plus generated cases
+// covering clamping, overlap, and displacement at each grid width. Expected
+// positions come from react-grid-layout 2.3.0, before the native engine replaced it.
+// One intentional difference: in generated:8:vertical:7 the old engine let w6's
+// minimum width cross the grid edge. Its post-resize snapshots now stop at column 8.
 //
 // A move is compared at its settled point: what the library converged to as
 // the pointer kept firing inside one cell (see `moveItem`).
@@ -31,17 +30,19 @@ const toOp = (op: RawOp): Op =>
 		: { kind: "resize", pick: op.pick, w: op.w ?? 0, h: op.h ?? 0 }
 
 describe("golden layouts from react-grid-layout", () => {
-	it.each(golden.map((entry) => [entry.name, entry] as const))("%s", (_name, entry) => {
-		const scenario = {
-			name: entry.name,
-			cols: entry.cols,
-			compaction: entry.compaction === "none" ? ("none" as const) : ("vertical" as const),
-			layout: entry.layout,
-			ops: entry.ops.map(toOp),
+	it("matches the settled layouts for every recorded edit sequence", () => {
+		for (const entry of golden) {
+			const scenario = {
+				name: entry.name,
+				cols: entry.cols,
+				compaction: entry.compaction === "none" ? ("none" as const) : ("vertical" as const),
+				layout: entry.layout,
+				ops: entry.ops.map(toOp),
+			}
+			const actual = runScenario(nativeEngine, scenario).map((snapshot) =>
+				snapshot.map((item): Tuple => [item.i, item.x, item.y, item.w, item.h]),
+			)
+			expect(actual, entry.name).toEqual(entry.expected)
 		}
-		const actual = runScenario(nativeEngine, scenario).map((snapshot) =>
-			snapshot.map((item): Tuple => [item.i, item.x, item.y, item.w, item.h]),
-		)
-		expect(actual).toEqual(entry.expected)
 	})
 })

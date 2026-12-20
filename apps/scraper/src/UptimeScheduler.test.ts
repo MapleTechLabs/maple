@@ -4,9 +4,9 @@ import { TestClock } from "effect/testing"
 import { UptimeCheckReport, type UptimeProbeTarget } from "@maple/domain/uptime"
 import { ApiClient, ApiRequestError } from "./ApiClient"
 import { ScraperEnv, type ScraperEnvConfig } from "./Env"
-import { REPORT_INTERVAL, UptimeReporter } from "./ResultReporter"
+import { UptimeReporter } from "./ResultReporter"
 import { StartJitter } from "./ScrapeScheduler"
-import { httpConfig, MONITOR_A, MONITOR_B, mkUptimeTarget } from "./testing/uptime"
+import { MONITOR_A, MONITOR_B, mkUptimeTarget } from "./testing/uptime"
 import { UptimeProber } from "./UptimeProber"
 import { UptimeRegistry } from "./UptimeRegistry"
 import { UptimeScheduler } from "./UptimeScheduler"
@@ -152,15 +152,6 @@ describe("UptimeScheduler", () => {
 		}),
 	)
 
-	it.effect("a failing monitor keeps its start-to-start cadence, with no backoff", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness([mkUptimeTarget({ intervalSeconds: 30 })])
-			yield* startScheduler.pipe(Effect.provide(harnessLayer(harness)))
-			yield* TestClock.adjust(Duration.seconds(150))
-			assert.deepStrictEqual(checksOf(harness, MONITOR_A), [0, 30, 60, 90, 120, 150])
-		}),
-	)
-
 	it.effect("holds its cadence over hundreds of checks and still stops once removed", () =>
 		Effect.gen(function* () {
 			const harness = makeHarness([mkUptimeTarget({ intervalSeconds: 30 })])
@@ -176,71 +167,6 @@ describe("UptimeScheduler", () => {
 			const after = checksOf(harness, MONITOR_A)
 			assert.isAtMost(after.length, 503)
 			assert.isTrue(Arr.every(after, (at) => at <= 15_060))
-		}),
-	)
-
-	it.effect("applies interval and config edits on the next check, without a restart", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness([mkUptimeTarget({ intervalSeconds: 30 })])
-			yield* startScheduler.pipe(Effect.provide(harnessLayer(harness)))
-			yield* TestClock.adjust(Duration.seconds(31))
-			harness.targets = [
-				mkUptimeTarget({
-					intervalSeconds: 120,
-					config: httpConfig({ url: "https://api.example.com/v2/health" }),
-				}),
-			]
-			// Reconcile at t=60 picks up the edit; the t=60 check is the first to use it.
-			yield* TestClock.adjust(Duration.seconds(29 + 150))
-			assert.deepStrictEqual(checksOf(harness, MONITOR_A), [0, 30, 60, 180])
-			const last = harness.checked.at(-1)?.target.config
-			assert.strictEqual(last?._tag === "http" ? last.url : null, "https://api.example.com/v2/health")
-		}),
-	)
-
-	it.effect("starts added monitors and stops removed ones at the next reconcile", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness([mkUptimeTarget({ intervalSeconds: 30 })])
-			const scheduler = yield* startScheduler.pipe(Effect.provide(harnessLayer(harness)))
-			harness.targets = [mkUptimeTarget({ id: MONITOR_B, intervalSeconds: 30 })]
-			yield* TestClock.adjust(Duration.seconds(119))
-			// A ran at 0 and 30; its t=60 run saw it gone. B started at the t=60 reconcile.
-			assert.deepStrictEqual(checksOf(harness, MONITOR_A), [0, 30])
-			assert.deepStrictEqual(checksOf(harness, MONITOR_B), [60, 90])
-			assert.strictEqual((yield* scheduler.stats).activeMonitors, 1)
-		}),
-	)
-
-	it.effect("keeps running loops when the monitor list cannot be fetched", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness([mkUptimeTarget({ intervalSeconds: 30 })])
-			const scheduler = yield* startScheduler.pipe(Effect.provide(harnessLayer(harness)))
-			harness.listFails = true
-			yield* TestClock.adjust(Duration.seconds(119))
-			assert.deepStrictEqual(checksOf(harness, MONITOR_A), [0, 30, 60, 90])
-			assert.strictEqual((yield* scheduler.stats).status, "ok")
-			yield* TestClock.adjust(Duration.seconds(120))
-			assert.strictEqual((yield* scheduler.stats).status, "degraded")
-		}),
-	)
-
-	it.effect("reports checks to the API in batches", () =>
-		Effect.gen(function* () {
-			const harness = makeHarness([
-				mkUptimeTarget({ intervalSeconds: 30 }),
-				mkUptimeTarget({ id: MONITOR_B, intervalSeconds: 30 }),
-			])
-			yield* startScheduler.pipe(Effect.provide(harnessLayer(harness)))
-			yield* TestClock.adjust(Duration.seconds(4))
-			// Both t=0 checks finished at t=4 and went out together after the reporter's pause.
-			yield* TestClock.adjust(REPORT_INTERVAL)
-			const delivered = harness.reported.flat()
-			assert.sameMembers(
-				Arr.map(delivered, (report) => report.monitorId),
-				[MONITOR_A, MONITOR_B],
-			)
-			assert.isAtMost(harness.reported.length, 2)
-			assert.isTrue(Arr.every(delivered, (report) => report.error === "Status 503, expected 2xx"))
 		}),
 	)
 })

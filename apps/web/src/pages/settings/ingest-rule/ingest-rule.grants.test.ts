@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every `ingest_rules:manage` check the Foldkit ingest rule editor made, on the native page: who
 // sees the form, who may save it, and the read-only state before the session answers.
 import * as Policy from "@maple/domain/policy"
@@ -31,47 +29,56 @@ const READERS = [
 ] as const
 
 describe("ingest rule editor grants", () => {
-	it.each(MANAGERS)("%s gets the form and may create the rule", async (_, grants) => {
-		expect(Policy.can(grants, "ingest_rules:manage")).toBe(true)
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const v = yield* given({ ...TEMPLATE, grants })
-					v.expect(textbox("Name")).toExist()
-					v.expect(button("Create rule")).toHaveAttribute("disabled", false)
-					v.expect(text(DENIAL)).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("gets the form and may create the rule", async () => {
+		for (const [_, grants] of MANAGERS) {
+			expect(Policy.can(grants, "ingest_rules:manage"), String(_)).toBe(true)
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const v = yield* given({ ...TEMPLATE, grants })
+						v.expect(textbox("Name")).toExist()
+						v.expect(button("Create rule")).toHaveAttribute("disabled", false)
+						v.expect(text(DENIAL)).toBeAbsent()
+					}),
+				),
+				String(_),
+			).resolves.toBeUndefined()
+		}
 	})
 
-	it.each(READERS)("%s sees who may change rules instead of the form, new or saved", async (_, grants) => {
-		expect(Policy.can(grants, "ingest_rules:manage")).toBe(false)
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const created = yield* given({ ...TEMPLATE, grants })
-					created.expect(text(DENIAL)).toExist()
-					created.expect(textbox("Name")).toBeAbsent()
-					const saved = yield* given({ ...SAVED, grants })
-					saved.expect(text(DENIAL)).toExist()
-					saved.expect(button("Save changes")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("sees who may change rules instead of the form, new or saved", async () => {
+		for (const [_, grants] of READERS) {
+			expect(Policy.can(grants, "ingest_rules:manage"), String(_)).toBe(false)
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const created = yield* given({ ...TEMPLATE, grants })
+						created.expect(text(DENIAL)).toExist()
+						created.expect(textbox("Name")).toBeAbsent()
+						const saved = yield* given({ ...SAVED, grants })
+						saved.expect(text(DENIAL)).toExist()
+						saved.expect(button("Save changes")).toBeAbsent()
+					}),
+				),
+				String(_),
+			).resolves.toBeUndefined()
+		}
 	})
 
-	it.each(READERS)("%s cannot save, even by sending Save", async (_, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ ...TEMPLATE, grants })
-					s.send(Msg.ClickedSave())
-					expect(s.model.isSaving).toBe(false)
-					expect(s.pending).toEqual([])
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("cannot save, even by sending Save", async () => {
+		for (const [_, grants] of READERS) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* story({ ...TEMPLATE, grants })
+						s.send(Msg.ClickedSave())
+						expect(s.model.isSaving, String(_)).toBe(false)
+						expect(s.pending, String(_)).toEqual([])
+					}),
+				),
+				String(_),
+			).resolves.toBeUndefined()
+		}
 	})
 
 	// Unknown is not a denial: the form shows, but nothing saves until the session answers.

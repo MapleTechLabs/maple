@@ -9,6 +9,7 @@ import SeoHead from "../../components/SeoHead.astro";
 import "../../styles/pricing-guide.css";
 import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
+import { mapleBill as estimateUsage } from "../../lib/maple-bill";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
 const pageTitle = "Datadog Pricing: Per-Host Costs, Logs and Custom Metrics | Maple";
@@ -133,7 +134,8 @@ const noHostCount = metric.endpoints * metric.statuses * metric.aggregations * 2
 const noHostCost = cents((noHostCount / 100) * price.customMetricsPer100[0]);
 
 // The mid-sized workload on Maple: spans and logs in GB; metrics estimated at 0.1 KB per data point.
-const mapleRate = gb?.rate ?? 0.3;
+const mapleRate = gb?.rate ?? 0.15;
+const storageRate = gb?.retention?.rate ?? 0.15;
 const mapleIncluded = gb?.included ?? 100;
 const sessionRate = sessions?.rate ?? 0.002;
 const sessionsIncluded = sessions?.included ?? 5_000;
@@ -141,18 +143,21 @@ const traceGb = 600;
 // Host metrics come with Datadog's host price; on Maple they are metric bytes too.
 const hostSeries = midUsage.hosts * 200;
 const metricGb = Math.round((((midUsage.customMetrics + hostSeries) * 60 * 24 * 30 * 0.1) / 1_000_000) * 100) / 100;
+const billFor = (metrics: number) => estimateUsage({ logs: midUsage.logGb, traces: traceGb, metrics, sessions: midUsage.replaysK * 1000 }, offer);
+const monthly = billFor(metricGb);
 const mapleLines = [
     { label: "Plan", calc: "Monthly price", cost: offer.price },
     { label: "Logs", calc: `${num(midUsage.logGb)} GB − ${mapleIncluded} included = ${num(midUsage.logGb - mapleIncluded)} GB × ${rateLabel(mapleRate)}`, cost: cents(Math.max(0, midUsage.logGb - mapleIncluded) * mapleRate) },
     { label: "Traces", calc: `${traceGb} GB − ${mapleIncluded} included = ${traceGb - mapleIncluded} GB × ${rateLabel(mapleRate)}`, cost: cents(Math.max(0, traceGb - mapleIncluded) * mapleRate) },
     { label: "Metrics", calc: `about ${metricGb} GB, inside the ${mapleIncluded} GB included`, cost: cents(Math.max(0, metricGb - mapleIncluded) * mapleRate) },
-    { label: "Session replays", calc: `${num(midUsage.replaysK * 1000)} − ${num(sessionsIncluded)} included = ${num(midUsage.replaysK * 1000 - sessionsIncluded)} × ${rateLabel(sessionRate)}`, cost: cents(Math.max(0, midUsage.replaysK * 1000 - sessionsIncluded) * sessionRate) },
+    { label: "Storage", calc: `${num(cents(monthly.storedGB))} extra GB-months at default retention`, cost: monthly.storage },
+    { label: "Session replays", calc: `${num(midUsage.replaysK * 1000)} − ${num(sessionsIncluded)} included = ${num(midUsage.replaysK * 1000 - sessionsIncluded)} × ${rateLabel(sessionRate)}`, cost: monthly.sessions },
 ];
 const likeForLike = cents(mid.total - mid.lines.filter((l) => l.label === "RUM Measure" || l.label === "Synthetic API tests").reduce((sum, l) => sum + l.cost, 0));
-const mapleTotal = cents(mapleLines.reduce((sum, l) => sum + l.cost, 0));
+const mapleTotal = cents(monthly.total);
 // Sensitivity: the same metrics at three times the bytes per data point.
 const metricGbHigh = Math.round(metricGb * 3 * 100) / 100;
-const mapleTotalHigh = cents(mapleTotal + Math.max(0, metricGbHigh - mapleIncluded) * mapleRate);
+const mapleTotalHigh = cents(billFor(metricGbHigh).total);
 const allSessionsOnMaple = cents((midUsage.rumSessionsK * 1000 - sessionsIncluded) * sessionRate);
 
 const faqs = [
@@ -197,7 +202,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/datadog-pricing`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -511,7 +516,7 @@ const articleJsonLd = {
                     <p class="guide-eyebrow"><span>06</span> · Maple</p>
                     <h2>Maple pricing for the same workload</h2>
                     <p>
-                        Maple is an OpenTelemetry observability platform. It has one plan at <strong>{money(offer.price)}{offer.interval}</strong> with {mapleIncluded} GB each of logs, traces and metrics included, then {rateLabel(mapleRate)} per GB for each signal. There is no host, seat or index charge. Browser sessions with replay are {num(sessionsIncluded)} a month included, then {rateLabel(sessionRate)} each. Logs and traces are kept 30 days and metrics 90.
+                        Maple is an OpenTelemetry observability platform. It has one plan at <strong>{money(offer.price)}{offer.interval}</strong> with {mapleIncluded} GB each of logs, traces and metrics included, then {rateLabel(mapleRate)} per excess GB ingested and {rateLabel(storageRate)} per excess GB-month stored. There is no host, seat or index charge. Browser sessions with replay are {num(sessionsIncluded)} a month included, then {rateLabel(sessionRate)} each. Logs and traces are kept 30 days and metrics 90.
                     </p>
                     <p>
                         The mid-sized team's month on Maple. Maple meters uncompressed OTLP bytes. Metrics are estimated at 0.1 KB per data point, one point a minute, for the 12,000 custom metrics plus about 200 system series per host ({num(hostSeries)} in all), which Datadog's host price covers:
@@ -541,7 +546,7 @@ const articleJsonLd = {
                         <h3>Price your own month</h3>
                         <p>The calculator prices Datadog and Maple on the same sliders, and the compare page goes product by product.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/pricing" class="guide-button guide-button--primary">See Maple pricing</a>
+                            <a href="/pricing?example=datadog#calculator" class="guide-button guide-button--primary">Adjust this estimate</a>
                             <a href="/compare/datadog" class="guide-button">Maple vs Datadog</a>
                             <a href="/docs/getting-started/quickstart" class="guide-button">Quickstart</a>
                         </div>

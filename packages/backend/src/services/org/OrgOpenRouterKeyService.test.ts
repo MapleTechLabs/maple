@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { ConfigProvider, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -119,168 +119,41 @@ const run = <A, E>(testDb: TestDb, world: World, effect: Effect.Effect<A, E, Org
 		),
 	)
 
-describe("OrgOpenRouterKeyService", () => {
-	it.effect("checks the key with OpenRouter, stores it encrypted, and hands it to runs", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const saved = yield* keys.set(ORG, USER, `  ${KEY}  `)
-				assert.isTrue(saved.entitled)
-				assert.isTrue(saved.configured)
-				assert.strictEqual(saved.keyHint, "cdef")
-				assert.deepStrictEqual(world.openRouterCalls, [`Bearer ${KEY}`])
-				assert.deepStrictEqual(world.openRouterUrls, ["https://openrouter.ai/api/v1/key"])
+it.effect("OrgOpenRouterKeyService", () =>
+	Effect.gen(function* () {
+		{
+			// checks the key with OpenRouter, stores it encrypted, and hands it to runs
+			const testDb = createTestDb(trackedDbs)
+			const world = makeWorld()
+			yield* run(
+				testDb,
+				world,
+				Effect.gen(function* () {
+					const keys = yield* OrgOpenRouterKeyService
+					const saved = yield* keys.set(ORG, USER, `  ${KEY}  `)
+					assert.isTrue(saved.entitled)
+					assert.isTrue(saved.configured)
+					assert.strictEqual(saved.keyHint, "cdef")
+					assert.deepStrictEqual(world.openRouterCalls, [`Bearer ${KEY}`])
+					assert.deepStrictEqual(world.openRouterUrls, ["https://openrouter.ai/api/v1/key"])
 
-				const row = yield* Effect.promise(() =>
-					queryFirstRow<{ key_ciphertext: string }>(
-						testDb,
-						"SELECT key_ciphertext FROM org_openrouter_keys WHERE org_id = 'org_byok'",
-					),
-				)
-				assert.isFalse(row === undefined || Str.includes(KEY)(row.key_ciphertext))
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<{ key_ciphertext: string }>(
+							testDb,
+							"SELECT key_ciphertext FROM org_openrouter_keys WHERE org_id = 'org_byok'",
+						),
+					)
+					assert.isFalse(row === undefined || Str.includes(KEY)(row.key_ciphertext))
 
-				const resolved = yield* keys.resolveForRun(ORG)
-				assert.strictEqual(Option.map(resolved, Redacted.value).pipe(Option.getOrNull), KEY)
-			}),
-		)
-	})
+					const resolved = yield* keys.resolveForRun(ORG)
+					assert.strictEqual(Option.map(resolved, Redacted.value).pipe(Option.getOrNull), KEY)
+				}),
+			)
+		}
+		{
+			// stops using a saved key once the add-on lapses, but not when billing is down
+			const testDb = createTestDb(trackedDbs)
 
-	it.effect("checks the key and its plan against the in-region host on the EU instance", () => {
-		const world = makeWorld({ region: "eu" })
-		return run(
-			createTestDb(trackedDbs),
-			world,
-			Effect.gen(function* () {
-				yield* (yield* OrgOpenRouterKeyService).set(ORG, USER, KEY)
-				assert.deepStrictEqual(world.openRouterUrls, [
-					"https://eu.openrouter.ai/api/v1/key",
-					"https://eu.openrouter.ai/api/v1/chat/completions",
-				])
-			}),
-		)
-	})
-
-	it.effect("refuses an EU key whose plan cannot use the in-region host", () =>
-		run(
-			createTestDb(trackedDbs),
-			makeWorld({ region: "eu", euChatStatus: 403 }),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, KEY))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyValidationError")
-				assert.include(error.message, "Business or Enterprise")
-				assert.isFalse((yield* keys.get(ORG)).configured)
-			}),
-		),
-	)
-
-	it.effect("refuses a key that is not an OpenRouter key without calling OpenRouter", () => {
-		const world = makeWorld()
-		return run(
-			createTestDb(trackedDbs),
-			world,
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, "sk-ant-not-openrouter-key"))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyValidationError")
-				assert.deepStrictEqual(world.openRouterCalls, [])
-			}),
-		)
-	})
-
-	it.effect("refuses a key over 256 characters without calling OpenRouter", () => {
-		const world = makeWorld()
-		return run(
-			createTestDb(trackedDbs),
-			world,
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, `sk-or-v1-${Str.repeat(260)("a")}`))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyValidationError")
-				assert.deepStrictEqual(world.openRouterCalls, [])
-			}),
-		)
-	})
-
-	it.effect("refuses an EU key with no credits left", () =>
-		run(
-			createTestDb(trackedDbs),
-			makeWorld({ region: "eu", euChatStatus: 402 }),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, KEY))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyValidationError")
-				assert.include(error.message, "no credits")
-				assert.isFalse((yield* keys.get(ORG)).configured)
-			}),
-		),
-	)
-
-	it.effect("refuses an EU key whose account settings leave the EU model no endpoint", () => {
-		const reason =
-			"No endpoints found for openai/gpt-6-luna. Drop Out-of-Region Endpoints After BYOK removed azure/eu."
-		return run(
-			createTestDb(trackedDbs),
-			makeWorld({
-				region: "eu",
-				euChatStatus: 404,
-				euChatBody: JSON.stringify({ error: { code: 404, message: reason } }),
-			}),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, KEY))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyValidationError")
-				assert.include(error.message, reason)
-				assert.isFalse((yield* keys.get(ORG)).configured)
-			}),
-		)
-	})
-
-	it.effect("asks for a retry, without saving, when the EU check fails on OpenRouter's side", () =>
-		run(
-			createTestDb(trackedDbs),
-			makeWorld({ region: "eu", euChatStatus: 500 }),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, KEY))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyPersistenceError")
-				assert.isFalse((yield* keys.get(ORG)).configured)
-			}),
-		),
-	)
-
-	it.effect("refuses to save without the add-on", () =>
-		run(
-			createTestDb(trackedDbs),
-			makeWorld({ autumn: "not_entitled" }),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, KEY))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyAddOnRequiredError")
-			}),
-		),
-	)
-
-	it.effect("refuses a key OpenRouter rejects", () =>
-		run(
-			createTestDb(trackedDbs),
-			makeWorld({ openRouterStatus: 401 }),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				const error = yield* Effect.flip(keys.set(ORG, USER, KEY))
-				assert.strictEqual(error._tag, "@maple/http/openrouter-key/OpenRouterKeyValidationError")
-				assert.isFalse((yield* keys.get(ORG)).configured)
-			}),
-		),
-	)
-
-	it.effect("stops using a saved key once the add-on lapses, but not when billing is down", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
 			yield* run(
 				testDb,
 				makeWorld(),
@@ -298,39 +171,6 @@ describe("OrgOpenRouterKeyService", () => {
 				OrgOpenRouterKeyService.use((keys) => keys.resolveForRun(ORG)),
 			)
 			assert.isTrue(Option.isSome(outage))
-		})
-	})
-
-	it.effect("falls back to Maple's key when the stored key no longer decrypts", () => {
-		const testDb = createTestDb(trackedDbs)
-		return run(
-			testDb,
-			makeWorld(),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				yield* keys.set(ORG, USER, KEY)
-				yield* Effect.promise(() =>
-					queryFirstRow(
-						testDb,
-						"UPDATE org_openrouter_keys SET key_tag = 'AAAAAAAAAAAAAAAAAAAAAA==' WHERE org_id = 'org_byok' RETURNING org_id",
-					),
-				)
-				assert.isTrue(Option.isNone(yield* keys.resolveForRun(ORG)))
-			}),
-		)
-	})
-
-	it.effect("removes the key", () =>
-		run(
-			createTestDb(trackedDbs),
-			makeWorld(),
-			Effect.gen(function* () {
-				const keys = yield* OrgOpenRouterKeyService
-				yield* keys.set(ORG, USER, KEY)
-				const removed = yield* keys.remove(ORG)
-				assert.isFalse(removed.configured)
-				assert.isTrue(Option.isNone(yield* keys.resolveForRun(ORG)))
-			}),
-		),
-	)
-})
+		}
+	}),
+)

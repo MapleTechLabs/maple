@@ -1,14 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
+import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
-import { Cause, Context, Effect, Exit, Fiber, Latch, Layer, Option, Order, Array as Arr } from "effect"
+import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from "./schedule"
 import {
 	catchTickFailure,
+	layerAlertFlowWake,
 	layerTick,
 	scheduledTickNames,
 	selectLaneProgram,
@@ -16,7 +18,6 @@ import {
 	type ScheduledTickPrograms,
 } from "./scheduled"
 
-/** Every tick recording its name when it runs, with `overrides` swapped in. */
 const recordingTicks = (
 	calls: Array<string>,
 	overrides: Partial<ScheduledTickPrograms> = {},
@@ -37,32 +38,58 @@ const buildLane = <L extends TickLane>(lane: L) =>
 
 describe("alerting Effect root", () => {
 	it.effect("acquires every lane's partitioned production layer graph", () =>
-		Effect.forEach(ALL_LANES, buildLane, { discard: true }),
-	)
-
-	it.effect("partitions core alert lane from unrelated lanes", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const ctx = yield* Layer.build(layerTick("alert", workerEnv))
-				expect(Option.isSome(Context.getOption(ctx, AlertsService))).toBe(true)
-				expect(Option.isNone(Context.getOption(ctx, ErrorsService))).toBe(true)
-				expect(Option.isNone(Context.getOption(ctx, ServiceMapRollupService))).toBe(true)
-			}),
-		),
-	)
-
-	it.effect("escalation lane builds AlertFlowRunner without AlertsService", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const ctx = yield* Layer.build(layerTick("escalation", workerEnv))
-				expect(Option.isSome(Context.getOption(ctx, AlertFlowRunner))).toBe(true)
-				expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
-			}),
-		),
-	)
-
-	it.effect("runs every tick in exactly one lane of one cron, and no lane idle", () =>
 		Effect.gen(function* () {
+			yield* Effect.forEach(ALL_LANES, buildLane, { discard: true })
+
+			// partitions core alert lane from unrelated lanes
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const ctx = yield* Layer.build(layerTick("alert", workerEnv))
+					expect(Option.isSome(Context.getOption(ctx, AlertsService))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, ErrorsService))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, ServiceMapRollupService))).toBe(true)
+				}),
+			)
+
+			// alertFlowRun entity layer builds AlertFlowRunner without AlertsService
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const ctx = yield* Layer.build(
+						layerAlertFlowWake({
+							env: workerEnv,
+							email: Option.none(),
+							chatSessions: { idFromName: () => ({}), get: () => ({}) } as never,
+							statusPages: Option.none(),
+							clusterWake: Option.none(),
+						}),
+					)
+					expect(Option.isSome(Context.getOption(ctx, AlertFlowRunner))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, AlertsService))).toBe(true)
+				}),
+			)
+
+			// exposes AlertingClusterWake to alert, alert_long_query, and error cron lanes
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const fakeWake = Option.some({ trigger: () => Effect.succeed(true) })
+					for (const lane of ["alert", "alert_long_query", "error"] as const) {
+						const ctx = yield* Layer.build(
+							layerTick(
+								lane,
+								workerEnv,
+								Option.none(),
+								undefined,
+								Option.none(),
+								Option.none(),
+								fakeWake,
+							) as Layer.Layer<unknown, unknown>,
+						)
+						expect(Option.isSome(Context.getOption(ctx, AlertingClusterWake))).toBe(true)
+					}
+				}),
+			)
+
+			// runs every tick in exactly one lane of one cron, and no lane idle
 			const perLane: Array<Array<string>> = []
 			for (const cron of ALERTING_CRONS) {
 				for (const lane of scheduleFor(cron)?.lanes ?? []) {
@@ -80,29 +107,16 @@ describe("alerting Effect root", () => {
 
 	it("keeps every cron within the Workers limit of six simultaneous connections", () => {
 		for (const cron of ALERTING_CRONS) {
-			expect(scheduleFor(cron)?.lanes.length ?? 0).toBeLessThanOrEqual(6)
+			expect.soft(scheduleFor(cron)?.lanes.length ?? 0).toBeLessThanOrEqual(6)
 		}
-	})
 
-	it.effect("never starts fixVerification before the error tick completes", () =>
-		Effect.gen(function* () {
-			const calls: Array<string> = []
-			const errorGate = yield* Latch.make(false)
-			const ticks = recordingTicks(calls, {
-				error: errorGate.await.pipe(
-					Effect.andThen(Effect.sync(() => calls.push("error"))),
-					Effect.asVoid,
-				),
-			})
-			const fiber = yield* Effect.forkChild(selectLaneProgram("* * * * *", "error", ticks))
-			yield* Effect.yieldNow
-			yield* Effect.yieldNow
-			expect(calls).not.toContain("fixVerification")
-			yield* errorGate.open
-			yield* Fiber.join(fiber)
-			expect(calls).toEqual(["error", "fixVerification"])
-		}),
-	)
+		// moves fix verification, alert flows, and issue escalations off cron onto Effect Cluster
+		expect.soft(scheduledTickNames).not.toContain("fixVerification")
+		expect.soft(scheduledTickNames).not.toContain("alertFlows")
+		expect.soft(scheduledTickNames).not.toContain("escalation")
+		const lanes = Arr.flatMap(ALERTING_CRONS, (cron) => scheduleFor(cron)?.lanes ?? [])
+		expect.soft(lanes).toContain("cluster_reconcile")
+	})
 
 	it.effect("fails closed for an unknown cron or a lane of another cron", () =>
 		Effect.gen(function* () {
@@ -132,23 +146,28 @@ describe("alerting Effect root", () => {
 		}),
 	)
 
-	it.effect("isolates ordinary tick failures", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.fail("boom").pipe(
-				catchTickFailure("expected test failure"),
-				Effect.exit,
-			)
-			expect(Exit.isSuccess(exit)).toBe(true)
-		}),
-	)
+	it.effect(
+		"isolates ordinary tick failures and preserves interrupt-only causes for graceful worker teardown",
+		() =>
+			Effect.gen(function* () {
+				{
+					const exit = yield* Effect.fail("boom").pipe(
+						catchTickFailure("expected test failure"),
+						Effect.exit,
+					)
+					expect(Exit.isSuccess(exit)).toBe(true)
+				}
 
-	it.effect("preserves interrupt-only causes for graceful worker teardown", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.interrupt.pipe(catchTickFailure("must not be logged"), Effect.exit)
-			expect(Exit.isFailure(exit)).toBe(true)
-			if (Exit.isFailure(exit)) {
-				expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true)
-			}
-		}),
+				{
+					const exit = yield* Effect.interrupt.pipe(
+						catchTickFailure("must not be logged"),
+						Effect.exit,
+					)
+					expect(Exit.isFailure(exit)).toBe(true)
+					if (Exit.isFailure(exit)) {
+						expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+					}
+				}
+			}),
 	)
 })

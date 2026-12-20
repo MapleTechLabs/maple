@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/services/<name>` in Maple Local: one service's stats, golden signals, operations and profile.
  * Its Model, messages and reads are in `def.ts`; the sections in `Sections.ts` and `GoldenSignals.ts`.

@@ -21,6 +21,7 @@ import {
 	CLOSED_WORKFLOW_STATES,
 	MACHINE_OWNED_WORKFLOW_STATES,
 } from "@maple/domain/http"
+import type { MapleDb, MapleDbError } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	Actors,
@@ -44,7 +45,7 @@ import { transitionRow } from "@maple/backend/platform/transition-row"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
-import { writeIssueSeverity } from "./issue-severity"
+import { wakeIssueEscalationAfterCommit, writeIssueSeverity } from "./issue-severity"
 
 const StoredJsonRecord = Schema.Record(Schema.String, Schema.Unknown)
 type StoredJsonRecord = typeof StoredJsonRecord.Type
@@ -188,6 +189,23 @@ export interface ErrorIssueWorkflowServiceApi extends ErrorIssueWorkflowPublicAp
 		type: ErrorIssueEventType,
 		opts: { readonly fromState?: WorkflowState | null; readonly toState?: WorkflowState | null },
 	) => Effect.Effect<void>
+	readonly applyTransitionInTx: (
+		db: MapleDb,
+		orgId: OrgId,
+		actorId: ActorId | null,
+		row: ErrorIssueRow,
+		toState: WorkflowState,
+		opts?: {
+			readonly note?: string
+			readonly snoozeUntilMs?: number | null
+			readonly timestamp?: number
+			readonly payload?: StoredJsonRecord
+			/** Only apply while the snooze has elapsed by this time, so a renewed snooze wins. */
+			readonly snoozeElapsedBy?: number
+			/** Only apply while nobody holds the lease, so a claim taken since the read wins. */
+			readonly unleased?: boolean
+		},
+	) => Effect.Effect<boolean, MapleDbError | ErrorIssueTransitionError>
 	readonly applyTransition: (
 		orgId: OrgId,
 		actorId: ActorId | null,
@@ -587,122 +605,135 @@ const make: Effect.Effect<
 		return Effect.void
 	}
 
+	const applyTransitionInTx: ErrorIssueWorkflowServiceApi["applyTransitionInTx"] = (
+		db,
+		orgId,
+		actorId,
+		row,
+		toState,
+		opts = {},
+	) =>
+		Effect.gen(function* () {
+			const timestamp = opts.timestamp ?? (yield* Clock.currentTimeMillis)
+			const fromState = row.workflowState
+			if (fromState === toState) return false
+			yield* validateTransition(row.id, fromState, toState)
+
+			const previousLease = row.leaseExpiresAt ?? timestamp
+			const refreshesLease =
+				actorId !== null && actorId !== undefined && row.leaseHolderActorId === actorId
+			const update: PG.UpdateSetOf<typeof ErrorIssues> = {
+				workflowState: toState,
+				updatedAt: timestamp,
+				...(toState === "done"
+					? {
+							resolvedAt: timestamp,
+							resolvedByActorId: actorId ?? null,
+							// Survives the next reopen, so a regressed issue can still show when it
+							// was last fixed instead of looking untouched.
+							lastResolvedAt: timestamp,
+							// Snapshot the builds this issue has been seen from. Occurrences from
+							// any of them afterwards are old clients still running the broken
+							// build, not a regression — see `isRegression` in
+							// error-tick-persistence.ts. Without this, `maple-cli` issues could
+							// never stay fixed: every binary already installed keeps reporting the
+							// bug for as long as it is in use.
+							resolvedVersionsJson: row.seenVersionsJson,
+						}
+					: fromState === "done"
+						? { resolvedAt: null, resolvedByActorId: null }
+						: undefined),
+				...(toState === "wontfix"
+					? opts.snoozeUntilMs !== undefined
+						? { snoozeUntil: opts.snoozeUntilMs }
+						: undefined
+					: fromState === "wontfix"
+						? { snoozeUntil: null }
+						: undefined),
+				// Reaching a terminal state ends the work, so the lease ends with it.
+				// Otherwise a holder still working just proved it, folded into this same
+				// UPDATE rather than issued separately: the row is already being written.
+				...(CLOSED_WORKFLOW_STATES.has(toState)
+					? { leaseHolderActorId: null, leaseExpiresAt: null, claimedAt: null }
+					: refreshesLease
+						? {
+								leaseExpiresAt: Num.sum(
+									timestamp,
+									Num.ReducerMax.combine(
+										DEFAULT_LEASE_DURATION_MS,
+										Num.subtract(previousLease, row.claimedAt ?? previousLease),
+									),
+								),
+							}
+						: undefined),
+			}
+
+			const notePayload: StoredJsonRecord = opts.note
+				? { ...opts.payload, note: opts.note }
+				: { ...opts.payload }
+			const eventInsert = buildEventInsert(orgId, row.id, actorId ?? null, "state_change", timestamp, {
+				fromState,
+				toState,
+				payload: notePayload,
+			})
+			// Guarded on the state that was validated: a concurrent transition that landed first
+			// makes this one a 409 instead of a silent overwrite, and rolls the transaction back.
+			yield* transitionRow(
+				{ table: "error_issues", id: row.id, from: [fromState], to: toState },
+				(from) =>
+					db.run(
+						PG.update(ErrorIssues)
+							.set(update)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(row.id),
+								$.workflowState.in_(...from),
+								opts.snoozeElapsedBy === undefined
+									? undefined
+									: $.snoozeUntil.lte(opts.snoozeElapsedBy),
+								opts.unleased === true ? $.leaseHolderActorId.isNull() : undefined,
+							])
+							.returning("id"),
+					),
+			).pipe(
+				Effect.catchTag("@maple/backend/TransitionConflictError", () =>
+					Effect.fail(
+						new ErrorIssueTransitionError({
+							message: `The issue moved out of '${fromState}' while this change to '${toState}' was in flight. Re-read it and retry.`,
+							issueId: row.id,
+							fromState,
+							toState,
+						}),
+					),
+				),
+			)
+			if (toState === "done") {
+				yield* db.run(
+					PG.update(ErrorIncidents)
+						.set({ status: "resolved", resolvedAt: timestamp, updatedAt: timestamp })
+						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")]),
+				)
+				yield* db.run(
+					PG.update(ErrorIssueStates)
+						.set({ openIncidentId: null, updatedAt: timestamp })
+						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id)]),
+				)
+			}
+			yield* db.run(PG.insertInto(ErrorIssueEvents).values(eventInsert))
+			return true
+		})
+
 	const applyTransition: ErrorIssueWorkflowServiceApi["applyTransition"] = Effect.fn(
 		"ErrorIssueWorkflowService.applyTransition",
 	)(function* (orgId, actorId, row, toState, opts = {}) {
 		const timestamp = opts.timestamp ?? (yield* Clock.currentTimeMillis)
 		const fromState = row.workflowState
 		if (fromState === toState) return row
-		yield* validateTransition(row.id, fromState, toState)
-
-		const previousLease = row.leaseExpiresAt ?? timestamp
-		const refreshesLease = actorId !== null && actorId !== undefined && row.leaseHolderActorId === actorId
-		const update: PG.UpdateSetOf<typeof ErrorIssues> = {
-			workflowState: toState,
-			updatedAt: timestamp,
-			...(toState === "done"
-				? {
-						resolvedAt: timestamp,
-						resolvedByActorId: actorId ?? null,
-						// Survives the next reopen, so a regressed issue can still show when it
-						// was last fixed instead of looking untouched.
-						lastResolvedAt: timestamp,
-						// Snapshot the builds this issue has been seen from. Occurrences from
-						// any of them afterwards are old clients still running the broken
-						// build, not a regression — see `isRegression` in
-						// error-tick-persistence.ts. Without this, `maple-cli` issues could
-						// never stay fixed: every binary already installed keeps reporting the
-						// bug for as long as it is in use.
-						resolvedVersionsJson: row.seenVersionsJson,
-					}
-				: fromState === "done"
-					? { resolvedAt: null, resolvedByActorId: null }
-					: undefined),
-			...(toState === "wontfix"
-				? opts.snoozeUntilMs !== undefined
-					? { snoozeUntil: opts.snoozeUntilMs }
-					: undefined
-				: fromState === "wontfix"
-					? { snoozeUntil: null }
-					: undefined),
-			// Reaching a terminal state ends the work, so the lease ends with it.
-			// Otherwise a holder still working just proved it, folded into this same
-			// UPDATE rather than issued separately: the row is already being written.
-			...(CLOSED_WORKFLOW_STATES.has(toState)
-				? { leaseHolderActorId: null, leaseExpiresAt: null, claimedAt: null }
-				: refreshesLease
-					? {
-							leaseExpiresAt: Num.sum(
-								timestamp,
-								Num.ReducerMax.combine(
-									DEFAULT_LEASE_DURATION_MS,
-									Num.subtract(previousLease, row.claimedAt ?? previousLease),
-								),
-							),
-						}
-					: undefined),
-		}
-
-		const notePayload: StoredJsonRecord = opts.note
-			? { ...opts.payload, note: opts.note }
-			: { ...opts.payload }
-		const eventInsert = buildEventInsert(orgId, row.id, actorId ?? null, "state_change", timestamp, {
-			fromState,
-			toState,
-			payload: notePayload,
-		})
 		// One transaction, because a `done` that committed the issue but lost the
 		// incident resolution or its timeline event could never be repaired: a
 		// retry sees `fromState === toState` and returns before reaching them.
-		// Guarded on the state that was validated: a concurrent transition that landed first
-		// makes this one a 409 instead of a silent overwrite, and rolls the transaction back.
 		yield* dbExecute((db) =>
-			db.transaction(
-				Effect.gen(function* () {
-					yield* transitionRow(
-						{ table: "error_issues", id: row.id, from: [fromState], to: toState },
-						(from) =>
-							db.run(
-								PG.update(ErrorIssues)
-									.set(update)
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.eq(row.id),
-										$.workflowState.in_(...from),
-										opts.snoozeElapsedBy === undefined
-											? undefined
-											: $.snoozeUntil.lte(opts.snoozeElapsedBy),
-										opts.unleased === true ? $.leaseHolderActorId.isNull() : undefined,
-									])
-									.returning("id"),
-							),
-					)
-					if (toState === "done") {
-						yield* db.run(
-							PG.update(ErrorIncidents)
-								.set({ status: "resolved", resolvedAt: timestamp, updatedAt: timestamp })
-								.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")]),
-						)
-						yield* db.run(
-							PG.update(ErrorIssueStates)
-								.set({ openIncidentId: null, updatedAt: timestamp })
-								.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id)]),
-						)
-					}
-					yield* db.run(PG.insertInto(ErrorIssueEvents).values(eventInsert))
-				}),
-			),
-		).pipe(
-			Effect.catchTag("@maple/backend/TransitionConflictError", () =>
-				Effect.fail(
-					new ErrorIssueTransitionError({
-						message: `The issue moved out of '${fromState}' while this change to '${toState}' was in flight. Re-read it and retry.`,
-						issueId: row.id,
-						fromState,
-						toState,
-					}),
-				),
-			),
+			db.transaction(applyTransitionInTx(db, orgId, actorId, row, toState, { ...opts, timestamp })),
 		)
 		if (actorId) {
 			yield* recordEventAudit(orgId, row.id, actorId, "state_change", { fromState, toState })
@@ -849,7 +880,7 @@ const make: Effect.Effect<
 		// One transaction: a severity that committed without its escalation row
 		// could never page anyone; a retry sees the severity already stored and
 		// returns before reaching the outbox insert.
-		const severityRows = yield* dbExecute((db) =>
+		const { rows: severityRows, escalationId } = yield* dbExecute((db) =>
 			db.transaction(
 				writeIssueSeverity(db, {
 					orgId,
@@ -870,6 +901,7 @@ const make: Effect.Effect<
 				}),
 			),
 		)
+		yield* wakeIssueEscalationAfterCommit(orgId, escalationId)
 		if (current.severity !== severity && severityRows.length > 0) {
 			yield* recordEventAudit(orgId, issueId, actorId, "severity_change", {})
 		}
@@ -954,6 +986,7 @@ const make: Effect.Effect<
 				Effect.map((owned) => owned.get(row.id) ?? [row.fingerprintHash]),
 			),
 		recordEventAudit,
+		applyTransitionInTx,
 		applyTransition,
 		heartbeatIssue,
 		releaseIssue,

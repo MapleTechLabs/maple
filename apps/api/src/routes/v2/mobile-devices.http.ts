@@ -7,29 +7,7 @@ import { LiveActivitiesService } from "@maple/backend/services/push/LiveActiviti
 import { MobileDevicesService, type MobileDevice } from "@maple/backend/services/push/MobileDevicesService"
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
 import { requirePerson } from "./require-person"
-
-/** The keys a registration named; an absent one keeps the device's current choice. */
-const devicePreferences = (preferences: {
-	readonly critical_incidents?: boolean | undefined
-	readonly warning_incidents?: boolean | undefined
-	readonly resolved_incidents?: boolean | undefined
-	readonly new_error_issues?: boolean | undefined
-	readonly anomalies?: boolean | undefined
-}) => ({
-	...(preferences.critical_incidents === undefined
-		? undefined
-		: { criticalIncidents: preferences.critical_incidents }),
-	...(preferences.warning_incidents === undefined
-		? undefined
-		: { warningIncidents: preferences.warning_incidents }),
-	...(preferences.resolved_incidents === undefined
-		? undefined
-		: { resolvedIncidents: preferences.resolved_incidents }),
-	...(preferences.new_error_issues === undefined
-		? undefined
-		: { newErrorIssues: preferences.new_error_issues }),
-	...(preferences.anomalies === undefined ? undefined : { anomalies: preferences.anomalies }),
-})
+import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toV2 = (device: MobileDevice): V2MobileDevice => ({
 	id: device.id,
@@ -40,13 +18,7 @@ const toV2 = (device: MobileDevice): V2MobileDevice => ({
 	bundle_id: device.bundleId,
 	app_version: device.appVersion,
 	device_name: device.deviceName,
-	preferences: {
-		critical_incidents: device.preferences.criticalIncidents,
-		warning_incidents: device.preferences.warningIncidents,
-		resolved_incidents: device.preferences.resolvedIncidents,
-		new_error_issues: device.preferences.newErrorIssues,
-		anomalies: device.preferences.anomalies,
-	},
+	preferences: toSnakeKeys(device.preferences),
 	live_activities_enabled: device.liveActivityStartToken !== null,
 	enabled: device.enabled,
 	last_seen_at: isoTimestamp(device.lastSeenAtMs),
@@ -93,18 +65,11 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 				Effect.gen(function* () {
 					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
+					const { preferences, ...rest } = payload
 					const device = yield* devices.register(tenant.orgId, tenant.userId, {
-						platform: payload.platform,
+						...toCamelKeys(rest),
 						token: params.token,
-						environment: payload.environment,
-						bundleId: payload.bundle_id,
-						appVersion: payload.app_version,
-						deviceName: payload.device_name,
-						liveActivityStartToken: payload.live_activity_start_token,
-						preferences:
-							payload.preferences === undefined
-								? undefined
-								: devicePreferences(payload.preferences),
+						preferences: preferences === undefined ? undefined : toCamelKeys(preferences),
 					})
 					return toV2(device)
 				}),

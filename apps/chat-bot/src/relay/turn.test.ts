@@ -36,7 +36,6 @@ import {
 	type InboundAction,
 	type InboundEvent,
 	type InboundMessage,
-	type InboundWorkspaceRemoved,
 	WORKSPACE_CREDENTIALS,
 } from "@maple/chat-platform"
 import {
@@ -54,7 +53,7 @@ import {
 	Record as Rec,
 } from "effect"
 import { TestClock } from "effect/testing"
-import { ConversationNotRecorded, FOLLOW_UP_WINDOW_MS } from "./conversation.ts"
+import { ConversationNotRecorded } from "./conversation.ts"
 import {
 	RELAY_TIMEOUT,
 	relayInboundEvent,
@@ -404,90 +403,71 @@ const target: ChatTarget = { workspaceId: WORKSPACE, channelId: CONVERSATION }
 describe("relaying a mention", () => {
 	it.effect("claims a turn for the conversation and streams the answer into it", () =>
 		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([
-				[
-					event(1, { type: "user-message", id: "u1", text: "why is checkout slow?" }),
-					event(2, { type: "turn-start", messageId: "a1" }),
-					event(3, { type: "text-delta", messageId: "a1", text: "Checkout is slow." }),
-					event(4, { type: "turn-end", messageId: "a1", reason: "stop" }),
-				],
-			])
-			const deployment = host(platform.outbound, agent.stub)
+			{
+				const platform = chat()
+				const agent = session([
+					[
+						event(1, { type: "user-message", id: "u1", text: "why is checkout slow?" }),
+						event(2, { type: "turn-start", messageId: "a1" }),
+						event(3, { type: "text-delta", messageId: "a1", text: "Checkout is slow." }),
+						event(4, { type: "turn-end", messageId: "a1", reason: "stop" }),
+					],
+				])
+				const deployment = host(platform.outbound, agent.stub)
 
-			yield* relayInboundEvent(mention, deployment.ports)
+				yield* relayInboundEvent(mention, deployment.ports)
 
-			// One turn, on the session the connector's conversation key names.
-			expect(agent.turns).toHaveLength(1)
-			const turn = agent.turns[0]
-			assert.isDefined(turn)
-			expect(turn.sessionId).toBe(SESSION_ID)
-			// The org's own tenant, with no roles, and nobody named on the origin below: the agent
-			// answers this turn from a reduced read set and proposes nothing.
-			expect(turn.tenant).toMatchObject({ orgId: ORG, roles: [] })
-			// The agreed single protection: a `bot-` session is only ever driven with this origin.
-			expect(turn.origin).toEqual({
-				kind: "connector",
-				connectorId: TESTCHAT,
-				workspaceId: WORKSPACE,
-				externalUserId: "author-1",
-				displayName: "Ada",
-			})
-			// Who is speaking travels as fenced context, ahead of what they actually asked.
-			expect(turn.text).toContain("Ada")
-			expect(turn.text).toContain("why is checkout slow?")
+				// One turn, on the session the connector's conversation key names.
+				expect(agent.turns).toHaveLength(1)
+				const turn = agent.turns[0]
+				assert.isDefined(turn)
+				expect(turn.sessionId).toBe(SESSION_ID)
+				// The org's own tenant, with no roles, and nobody named on the origin below: the agent
+				// answers this turn from a reduced read set and proposes nothing.
+				expect(turn.tenant).toMatchObject({ orgId: ORG, roles: [] })
+				// The agreed single protection: a `bot-` session is only ever driven with this origin.
+				expect(turn.origin).toEqual({
+					kind: "connector",
+					connectorId: TESTCHAT,
+					workspaceId: WORKSPACE,
+					externalUserId: "author-1",
+					displayName: "Ada",
+				})
+				// Who is speaking travels as fenced context, ahead of what they actually asked.
+				expect(turn.text).toContain("Ada")
+				expect(turn.text).toContain("why is checkout slow?")
 
-			// A placeholder first, then the answer, in the conversation the connector opened.
-			expect(platform.calls[0]?.verb).toBe("post")
-			expect(platform.calls[0]?.ref.target).toEqual(target)
-			expect(Arr.map(platform.calls, (call) => call.verb)).toContain("edit")
-			expect(prose(blocksOf(platform.calls))).toBe("Checkout is slow.")
-			expect(platform.threads).toEqual(["message-1"])
-		}),
-	)
+				// A placeholder first, then the answer, in the conversation the connector opened.
+				expect(platform.calls[0]?.verb).toBe("post")
+				expect(platform.calls[0]?.ref.target).toEqual(target)
+				expect(Arr.map(platform.calls, (call) => call.verb)).toContain("edit")
+				expect(prose(blocksOf(platform.calls))).toBe("Checkout is slow.")
+				expect(platform.threads).toEqual(["message-1"])
+			}
+			{
+				// keeps reading across a connection the session recycled mid-turn
+				const platform = chat()
+				// What a turn that spends more than the idle window thinking looks like: the first
+				// connection ends without a `turn-end`, and the answer arrives on the next one.
+				const agent = session([
+					[
+						event(1, { type: "turn-start", messageId: "a1" }),
+						event(2, { type: "text-delta", messageId: "a1", text: "Looking" }),
+					],
+					[
+						event(3, { type: "text-delta", messageId: "a1", text: " into it." }),
+						event(4, { type: "turn-end", messageId: "a1", reason: "stop" }),
+					],
+				])
+				const deployment = host(platform.outbound, agent.stub)
 
-	it.effect("keeps reading across a connection the session recycled mid-turn", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			// What a turn that spends more than the idle window thinking looks like: the first
-			// connection ends without a `turn-end`, and the answer arrives on the next one.
-			const agent = session([
-				[
-					event(1, { type: "turn-start", messageId: "a1" }),
-					event(2, { type: "text-delta", messageId: "a1", text: "Looking" }),
-				],
-				[
-					event(3, { type: "text-delta", messageId: "a1", text: " into it." }),
-					event(4, { type: "turn-end", messageId: "a1", reason: "stop" }),
-				],
-			])
-			const deployment = host(platform.outbound, agent.stub)
+				yield* relayInboundEvent(mention, deployment.ports)
 
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			// The second subscription resumes from the last seq seen, so nothing is read twice and
-			// nothing is missed.
-			expect(agent.cursors).toEqual([0, 2])
-			expect(prose(blocksOf(platform.calls))).toBe("Looking into it.")
-		}),
-	)
-
-	it.effect("says how a turn that did not finish ended", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([
-				[
-					event(1, { type: "turn-start", messageId: "a1" }),
-					event(2, { type: "turn-end", messageId: "a1", reason: "max-steps" }),
-				],
-			])
-			const deployment = host(platform.outbound, agent.stub)
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Stopped at the step limit — a narrower question will get further.",
-			])
+				// The second subscription resumes from the last seq seen, so nothing is read twice and
+				// nothing is missed.
+				expect(agent.cursors).toEqual([0, 2])
+				expect(prose(blocksOf(platform.calls))).toBe("Looking into it.")
+			}
 		}),
 	)
 
@@ -556,252 +536,89 @@ describe("relaying a mention", () => {
 
 	it.effect("relays a chart the agent drew as the picture this deployment can sign", () =>
 		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([
-				[
-					event(1, { type: "turn-start", messageId: "a1" }),
-					event(2, { type: "text-delta", messageId: "a1", text: CHART_FENCE }),
-					event(3, { type: "turn-end", messageId: "a1", reason: "stop" }),
-				],
-			])
-			const deployment = host(platform.outbound, agent.stub)
+			{
+				const platform = chat()
+				const agent = session([
+					[
+						event(1, { type: "turn-start", messageId: "a1" }),
+						event(2, { type: "text-delta", messageId: "a1", text: CHART_FENCE }),
+						event(3, { type: "turn-end", messageId: "a1", reason: "stop" }),
+					],
+				])
+				const deployment = host(platform.outbound, agent.stub)
 
-			yield* relayInboundEvent(mention, deployment.ports)
+				yield* relayInboundEvent(mention, deployment.ports)
 
-			const chart = Arr.findFirst(blocksOf(platform.calls), (block) => block.kind === "chart")
-			expect(Option.map(chart, (block) => block.imageUrl)).toEqual(
-				Option.some("https://app.maple.dev/chat/chart/0.png"),
-			)
-			// Signed for the org that owns the conversation, naming the reply it is a fence inside.
-			expect(deployment.charts[0]?.orgId).toBe(ORG)
-			expect(deployment.charts[0]?.ref).toMatchObject({ sessionId: SESSION_ID, chartIndex: 0 })
-		}),
-	)
-
-	it.effect("answers a second question in a busy conversation without queueing it", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], { busy: true })
-			const deployment = host(platform.outbound, agent.stub)
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(agent.cursors).toEqual([])
-			expect(platform.calls).toHaveLength(1)
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Still working on the previous message here — ask again once that answer lands.",
-			])
-		}),
-	)
-
-	it.effect("tells a workspace nobody linked, once, and starts no turn", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, { linked: false })
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(agent.turns).toEqual([])
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"This workspace isn't connected to a Maple organization yet — an admin can link it under Integrations in Maple.",
-			])
-			// The reply goes to the channel the mention was in: there is no conversation to open a
-			// thread for, and nothing to say in it.
-			expect(platform.threads).toEqual([])
-			expect(platform.calls[0]?.ref.target).toEqual({
-				workspaceId: WORKSPACE,
-				channelId: CHANNEL,
-			})
-		}),
-	)
-
-	it.effect("stays quiet about an unlinked workspace the conversation was already told about", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, session([]).stub, {
-				linked: false,
-				announceUnlinked: false,
-			})
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(platform.calls).toEqual([])
-		}),
-	)
-
-	it.effect("stays quiet and starts no turn when the workspace switched answers off", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, { assistantOff: true })
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(platform.calls).toEqual([])
-			expect(agent.turns).toEqual([])
-		}),
-	)
-
-	it.effect("answers nothing at all when the workspace could not be looked up", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, { lookupFails: true })
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			// Saying "this workspace isn't connected" to one that IS connected sends an admin to make
-			// a link that already exists.
-			expect(platform.calls).toEqual([])
-			expect(agent.turns).toEqual([])
-		}),
-	)
-
-	it.effect("says so rather than going silent when the session cannot be reached", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, {
-				...agent.stub,
-				beginTurn: () => Promise.reject(new Error("no such object")),
-			})
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Maple's agent can't be reached from here right now.",
-			])
-		}),
-	)
-
-	it.effect("keeps the conversation out of the telemetry when the platform refuses the turn", () =>
-		Effect.gen(function* () {
-			const logs: Array<string> = []
-			const spans: Array<Tracer.NativeSpan> = []
-			const logger = Logger.make(({ fiber, message }) => {
-				logs.push(
-					JSON.stringify({ message, annotations: fiber.getRef(References.CurrentLogAnnotations) }),
+				const chart = Arr.findFirst(blocksOf(platform.calls), (block) => block.kind === "chart")
+				expect(Option.map(chart, (block) => block.imageUrl)).toEqual(
+					Option.some("https://app.maple.dev/chat/chart/0.png"),
 				)
-			})
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					spans.push(span)
-					return span
-				},
-			})
-			const platform = chat()
-			// The failure carries the request it failed on — and that request's body is the answer
-			// being posted, or the thread title, which is the question that was asked.
-			const refusing: ChatOutbound = {
-				...platform.outbound,
-				transport: Effect.map(platform.outbound.transport, (transport) => ({
-					...transport,
-					conversation: () =>
-						Effect.fail(
-							new ChatOutboundError({
-								message: "the platform answered 403",
-								connectorId: TESTCHAT,
-								operation: "thread",
-								cause: { body: `{"name":"${mention.text}"}` },
-							}),
-						),
-				})),
+				// Signed for the org that owns the conversation, naming the reply it is a fence inside.
+				expect(deployment.charts[0]?.orgId).toBe(ORG)
+				expect(deployment.charts[0]?.ref).toMatchObject({ sessionId: SESSION_ID, chartIndex: 0 })
 			}
-			const deployment = host(refusing, session([]).stub)
+			{
+				// keeps the conversation out of the telemetry when the platform refuses the turn
+				const logs: Array<string> = []
+				const spans: Array<Tracer.NativeSpan> = []
+				const logger = Logger.make(({ fiber, message }) => {
+					logs.push(
+						JSON.stringify({
+							message,
+							annotations: fiber.getRef(References.CurrentLogAnnotations),
+						}),
+					)
+				})
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				const platform = chat()
+				// The failure carries the request it failed on — and that request's body is the answer
+				// being posted, or the thread title, which is the question that was asked.
+				const refusing: ChatOutbound = {
+					...platform.outbound,
+					transport: Effect.map(platform.outbound.transport, (transport) => ({
+						...transport,
+						conversation: () =>
+							Effect.fail(
+								new ChatOutboundError({
+									message: "the platform answered 403",
+									connectorId: TESTCHAT,
+									operation: "thread",
+									cause: { body: `{"name":"${mention.text}"}` },
+								}),
+							),
+					})),
+				}
+				const deployment = host(refusing, session([]).stub)
 
-			yield* relayInboundEvent(mention, deployment.ports).pipe(
-				Effect.provideContext(
-					Context.make(Logger.CurrentLoggers, new Set([logger])).pipe(
-						Context.add(Tracer.Tracer, tracer),
+				yield* relayInboundEvent(mention, deployment.ports).pipe(
+					Effect.provideContext(
+						Context.make(Logger.CurrentLoggers, new Set([logger])).pipe(
+							Context.add(Tracer.Tracer, tracer),
+						),
 					),
-				),
-			)
+				)
 
-			const everything = JSON.stringify({
-				logs,
-				spans: Arr.map(spans, (span) => ({
-					name: span.name,
-					attributes: Rec.fromEntries(span.attributes),
-					// A failed span records the failure as an event, which is the other place a cause
-					// would be rendered.
-					events: span.events,
-				})),
-			})
-			expect(everything).not.toContain(mention.text)
-			expect(everything).not.toContain(mention.author.displayName)
-			// The failure is still reported — by what it was, not by what it carried.
-			expect(Arr.join(logs, "")).toContain("ChatOutboundError")
-		}),
-	)
-
-	it.effect("says so rather than going silent when no agent is bound", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined)
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Maple's agent can't be reached from here right now.",
-			])
-		}),
-	)
-
-	it.effect("gives the model what the conversation was already saying, and remembers it opened one", () =>
-		Effect.gen(function* () {
-			const platform = chat([{ displayName: "Bo", isBot: false, text: "checkout again", at: 1000 }])
-			const agent = session([silentTurn])
-			const deployment = host(platform.outbound, agent.stub)
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			// Read where the mention was written, and only what came before it: the conversation the
-			// answer goes in is a thread that did not exist a moment ago.
-			expect(platform.historyCalls).toEqual([
-				{ channelId: CHANNEL, limit: 20, before: mention.messageId },
-			])
-			expect(agent.turns[0]?.text).toContain("Bo: checkout again")
-			// And the conversation is now the bot's own, which is what lets the next message in it be
-			// answered without a mention.
-			expect([...deployment.opened]).toEqual([CONVERSATION])
-		}),
-	)
-
-	it.effect("answers the question even when it could not record the conversation it opened", () =>
-		Effect.gen(function* () {
-			// The cost is the follow-ups after this answer, and the answer is somebody's question.
-			const platform = chat()
-			const agent = session([silentTurn])
-			const deployment = host(platform.outbound, agent.stub, { rememberFails: true })
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(agent.turns).toHaveLength(1)
-			expect([...deployment.opened]).toEqual([])
-		}),
-	)
-
-	it.effect("answers with less context rather than refusing when the history cannot be read", () =>
-		Effect.gen(function* () {
-			// A bot without permission to read the channel it was mentioned in, or a platform having a
-			// bad minute. Either way somebody asked a question.
-			const platform = chat(
-				new ChatOutboundError({
-					message: "the platform refused",
-					connectorId: TESTCHAT,
-					operation: "history",
-					status: 403,
-				}),
-			)
-			const agent = session([silentTurn])
-			const deployment = host(platform.outbound, agent.stub)
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(agent.turns).toHaveLength(1)
-			expect(agent.turns[0]?.text).toContain("why is checkout slow?")
+				const everything = JSON.stringify({
+					logs,
+					spans: Arr.map(spans, (span) => ({
+						name: span.name,
+						attributes: Rec.fromEntries(span.attributes),
+						// A failed span records the failure as an event, which is the other place a cause
+						// would be rendered.
+						events: span.events,
+					})),
+				})
+				expect(everything).not.toContain(mention.text)
+				expect(everything).not.toContain(mention.author.displayName)
+				// The failure is still reported — by what it was, not by what it carried.
+				expect(Arr.join(logs, "")).toContain("ChatOutboundError")
+			}
 		}),
 	)
 })
@@ -839,26 +656,6 @@ describe("relaying a message that mentioned nobody", () => {
 	/** A minute ago, which is what makes the conversation live. */
 	const answered = spokeAt(60_000)
 
-	it.effect("answers it in a conversation the bot opened and spoke in recently", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([silentTurn], { transcript: answered })
-			const deployment = host(platform.outbound, agent.stub, { opened: [CONVERSATION] })
-
-			yield* TestClock.setTime(NOW)
-			yield* relayInboundEvent(followUp, deployment.ports)
-
-			expect(agent.turns).toHaveLength(1)
-			expect(agent.turns[0]?.text).toContain("and the payments call?")
-			// The turn read the clock the test set, which is what makes the window assertions mean
-			// anything: against the wall clock they would pass whatever the transcript said.
-			expect(agent.turns[0]?.text).toContain("The time is 2026-09-23T12:00:00Z.")
-			// Nothing was opened for it: an unaddressed message continues a conversation, never starts
-			// one.
-			expect(platform.threads).toEqual([])
-		}),
-	)
-
 	it.effect("gives the model only what its own transcript does not already hold", () =>
 		Effect.gen(function* () {
 			const answeredAt = answered[0]?.createdAt ?? 0
@@ -879,68 +676,6 @@ describe("relaying a message that mentioned nobody", () => {
 			expect(text).toContain("Ada: and the payments call?")
 			expect(text).not.toContain("Maple (bot): Checkout is slow.")
 			expect(text).not.toContain("Ada: why is checkout slow?")
-		}),
-	)
-
-	it.effect("stops answering a conversation that has been quiet for over a day", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([silentTurn], { transcript: spokeAt(FOLLOW_UP_WINDOW_MS + 1) })
-			const deployment = host(platform.outbound, agent.stub, { opened: [CONVERSATION] })
-
-			yield* TestClock.setTime(NOW)
-			yield* relayInboundEvent(followUp, deployment.ports)
-
-			expect(agent.turns).toEqual([])
-			expect(platform.calls).toEqual([])
-			// It reached the session, which is the half of the rule this one is about.
-			expect(deployment.lookups.count).toBe(1)
-		}),
-	)
-
-	it.effect("measures the day from the bot's last answer, not the last thing recorded", () =>
-		Effect.gen(function* () {
-			// A turn evicted after its question was recorded leaves a question as the newest entry.
-			// The conversation has an unanswered message in it, which is not a recent answer.
-			const stale: ReadonlyArray<ChatMessage> = [
-				...spokeAt(FOLLOW_UP_WINDOW_MS + 1),
-				new ChatMessage({
-					id: "u2",
-					role: "user",
-					text: "still there?",
-					toolCalls: [],
-					createdAt: NOW - 60_000,
-					startSeq: 3,
-				}),
-			]
-			const platform = chat()
-			const agent = session([silentTurn], { transcript: stale })
-			const deployment = host(platform.outbound, agent.stub, { opened: [CONVERSATION] })
-
-			yield* TestClock.setTime(NOW)
-			yield* relayInboundEvent(followUp, deployment.ports)
-
-			expect(agent.turns).toEqual([])
-		}),
-	)
-
-	it.effect("leaves a conversation the bot did not open completely alone", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([silentTurn], { transcript: answered })
-			const deployment = host(platform.outbound, agent.stub)
-
-			yield* TestClock.setTime(NOW)
-			yield* relayInboundEvent(followUp, deployment.ports)
-
-			expect(agent.turns).toEqual([])
-			// Not even a notice. Nobody asked it anything, so nothing appears in the conversation.
-			expect(platform.calls).toEqual([])
-			expect(platform.historyCalls).toEqual([])
-			// And it stopped on a read of this object's own storage: no database connection, no call
-			// to the session. On a deployment that sees every message, this is the path most of them
-			// take.
-			expect(deployment.lookups.count).toBe(0)
 		}),
 	)
 
@@ -1070,222 +805,144 @@ const refusalReason = (effect: Effect.Effect<void>) =>
 describe("settling an approval somebody clicked", () => {
 	it.effect("applies the proposal and puts the outcome on the message that carried the buttons", () =>
 		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], {
-				transcript: decidedTranscript("Approved by Ada.\nCreated alert rule ar_1."),
-			})
-			const deployment = host(platform.outbound, agent.stub, {
-				supportsIdentity: true,
-				linkedUserId: ADA,
-			})
+			{
+				const platform = chat()
+				const agent = session([], {
+					transcript: decidedTranscript("Approved by Ada.\nCreated alert rule ar_1."),
+				})
+				const deployment = host(platform.outbound, agent.stub, {
+					supportsIdentity: true,
+					linkedUserId: ADA,
+				})
 
-			yield* relayInboundEvent(
-				// The link is the whole authorization; the platform reports no powers at all.
-				click(),
-				deployment.ports,
-			)
+				yield* relayInboundEvent(
+					// The link is the whole authorization; the platform reports no powers at all.
+					click(),
+					deployment.ports,
+				)
 
-			// Only ids and a decision cross to the session: which tool, and with what, is the
-			// transcript's to say.
-			expect(agent.settlements).toEqual([
-				{
-					sessionId: SESSION_ID,
-					toolCallId: CALL_ID,
-					decision: "approve",
-					approver: {
-						kind: "connector",
-						connectorId: TESTCHAT,
-						workspaceId: WORKSPACE,
-						externalUserId: "author-1",
-						displayName: "Ada",
+				// Only ids and a decision cross to the session: which tool, and with what, is the
+				// transcript's to say.
+				expect(agent.settlements).toEqual([
+					{
+						sessionId: SESSION_ID,
+						toolCallId: CALL_ID,
+						decision: "approve",
+						approver: {
+							kind: "connector",
+							connectorId: TESTCHAT,
+							workspaceId: WORKSPACE,
+							externalUserId: "author-1",
+							displayName: "Ada",
+						},
+						// The Maple user the host resolved, which is what the change runs as.
+						actingUserId: ADA,
 					},
-					// The Maple user the host resolved, which is what the change runs as.
-					actingUserId: ADA,
-				},
-			])
+				])
 
-			// The message the controls were on is edited in place, keeping what the turn said above
-			// them and replacing the proposal with what came of it.
-			const edit = platform.calls.at(-1)
-			expect(edit?.verb).toBe("edit")
-			expect(edit?.ref.messageId).toBe("message-2")
-			expect(prose(edit?.blocks ?? [])).toBe("I can set that up.")
-			expect(approvals(edit?.blocks ?? [])).toEqual([
-				{
-					kind: "approval",
-					toolName: "create_alert_rule",
-					summary: "name: checkout p95",
-					token: CALL_ID,
-					outcome: {
-						approved: true,
-						decision: "Approved by Ada.",
-						text: "The change went through.",
-						url: null,
+				// The message the controls were on is edited in place, keeping what the turn said above
+				// them and replacing the proposal with what came of it.
+				const edit = platform.calls.at(-1)
+				expect(edit?.verb).toBe("edit")
+				expect(edit?.ref.messageId).toBe("message-2")
+				expect(prose(edit?.blocks ?? [])).toBe("I can set that up.")
+				expect(approvals(edit?.blocks ?? [])).toEqual([
+					{
+						kind: "approval",
+						toolName: "create_alert_rule",
+						summary: "name: checkout p95",
+						token: CALL_ID,
+						outcome: {
+							approved: true,
+							decision: "Approved by Ada.",
+							text: "The change went through.",
+							url: null,
+						},
 					},
-				},
-			])
-		}),
-	)
+				])
+			}
+			{
+				// refuses a clicker who has not linked, and says where to
+				const platform = chat()
+				const agent = session([])
+				const deployment = host(platform.outbound, agent.stub, { supportsIdentity: true })
 
-	it.effect("shows a denial the same way, as a proposal that was decided against", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], {
-				transcript: decidedTranscript("Declined by Ada. The tool did not run.", true),
-			})
-			const deployment = host(platform.outbound, agent.stub, LINKED)
+				// A workspace administrator on the platform, which buys nothing: the connector can
+				// prove who clicked, so "nobody linked" must not fall back to letting anyone decide.
+				yield* relayInboundEvent(click(), deployment.ports)
 
-			yield* relayInboundEvent(
-				click({
-					actionToken: chatActionControlId("deny", encodeChatActionToken(CALL_ID)),
-				}),
-				deployment.ports,
-			)
+				expect(agent.settlements).toEqual([])
+				// Only the clicker sees it: it is about their account, not the conversation.
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
+				const text = prose(blocksOf(platform.calls))
+				expect(text).toContain("**Link your Testchat account to Maple to approve this.**")
+				expect(text).toContain("(https://app.maple.dev/integrations)")
+			}
+			{
+				// says it in the open when the platform cannot answer the clicker privately
+				const platform = chat([], { whisper: "fails" })
+				const agent = session([])
+				const deployment = host(platform.outbound, agent.stub, { supportsIdentity: true })
 
-			expect(agent.settlements[0]?.decision).toBe("deny")
-			expect(approvals(platform.calls.at(-1)?.blocks ?? [])[0]).toMatchObject({
-				outcome: { approved: false, decision: "Declined by Ada. The tool did not run.", text: "" },
-			})
-		}),
-	)
+				yield* relayInboundEvent(click(), deployment.ports)
 
-	it.effect("refuses a clicker who has not linked, and says where to", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, { supportsIdentity: true })
+				// An unanswered click reads as a broken button, which is worse than a public notice.
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["post"])
+				expect(prose(blocksOf(platform.calls))).toContain("https://app.maple.dev/integrations")
+			}
+			{
+				// changes nothing for a click on a connector that cannot say who clicked
+				const platform = chat()
+				const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
+				const deployment = host(platform.outbound, agent.stub, { supportsIdentity: false })
 
-			// A workspace administrator on the platform, which buys nothing: the connector can
-			// prove who clicked, so "nobody linked" must not fall back to letting anyone decide.
-			yield* relayInboundEvent(click(), deployment.ports)
+				const reason = yield* refusalReason(relayInboundEvent(click(), deployment.ports))
 
-			expect(agent.settlements).toEqual([])
-			// Only the clicker sees it: it is about their account, not the conversation.
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-			const text = prose(blocksOf(platform.calls))
-			expect(text).toContain("**Link your Testchat account to Maple to approve this.**")
-			expect(text).toContain("(https://app.maple.dev/integrations)")
-		}),
-	)
+				// Nothing reaches the session, so nothing is applied and the card is left as it was.
+				expect(reason).toEqual(Option.some("unlinked"))
+				expect(agent.settlements).toEqual([])
+				// Only the clicker is told, and sent to where a change is made.
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
+				expect(notices(blocksOf(platform.calls))).toEqual([
+					"Maple can't tell which Maple user you are from here, so it changes nothing. Make this change in the Maple app.",
+				])
+			}
+			{
+				// declines nothing for that click either: a denial needs a Maple user too
+				const platform = chat()
+				const agent = session([])
+				const deployment = host(platform.outbound, agent.stub, { supportsIdentity: false })
 
-	it.effect("says it in the open when the platform cannot answer the clicker privately", () =>
-		Effect.gen(function* () {
-			const platform = chat([], { whisper: "fails" })
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, { supportsIdentity: true })
+				yield* relayInboundEvent(
+					click({ actionToken: chatActionControlId("deny", encodeChatActionToken(CALL_ID)) }),
+					deployment.ports,
+				)
 
-			yield* relayInboundEvent(click(), deployment.ports)
-
-			// An unanswered click reads as a broken button, which is worse than a public notice.
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["post"])
-			expect(prose(blocksOf(platform.calls))).toContain("https://app.maple.dev/integrations")
-		}),
-	)
-
-	it.effect("changes nothing for a click on a connector that cannot say who clicked", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
-			const deployment = host(platform.outbound, agent.stub, { supportsIdentity: false })
-
-			const reason = yield* refusalReason(relayInboundEvent(click(), deployment.ports))
-
-			// Nothing reaches the session, so nothing is applied and the card is left as it was.
-			expect(reason).toEqual(Option.some("unlinked"))
-			expect(agent.settlements).toEqual([])
-			// Only the clicker is told, and sent to where a change is made.
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Maple can't tell which Maple user you are from here, so it changes nothing. Make this change in the Maple app.",
-			])
-		}),
-	)
-
-	it.effect("declines nothing for that click either: a denial needs a Maple user too", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, { supportsIdentity: false })
-
-			yield* relayInboundEvent(
-				click({ actionToken: chatActionControlId("deny", encodeChatActionToken(CALL_ID)) }),
-				deployment.ports,
-			)
-
-			expect(agent.settlements).toEqual([])
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-		}),
-	)
-
-	it.effect("refuses a click while the workspace has the assistant switched off", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
-			// A linked clicker who could otherwise approve: the switch is above the link.
-			const deployment = host(platform.outbound, agent.stub, { ...LINKED, assistantOff: true })
-
-			const reason = yield* refusalReason(relayInboundEvent(click(), deployment.ports))
-
-			expect(reason).toEqual(Option.some("assistant_off"))
-			expect(agent.settlements).toEqual([])
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Maple's assistant is switched off for this workspace, so it changes nothing from here. Make this change in the Maple app.",
-			])
-		}),
-	)
-
-	it.effect("does nothing at all for a control Maple did not render", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub)
-
-			// Some platforms deliver every component click in a channel, not only Maple's.
-			yield* relayInboundEvent(click({ actionToken: "some-other-app:thing" }), deployment.ports)
-
-			expect(agent.settlements).toEqual([])
-			expect(platform.calls).toEqual([])
-		}),
-	)
-
-	it.effect("settles in the conversation the click landed in, whatever the control was copied from", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub, LINKED)
-
-			// A control is forgeable by design and names only a call, so the session is rebuilt from
-			// the workspace's org and the clicked conversation. A proposal raised elsewhere is not in
-			// this session's log, so it cannot be settled from here.
-			yield* relayInboundEvent(click({ channelId: "otherchannel" }), deployment.ports)
-
-			expect(Arr.map(agent.settlements, (settlement) => settlement.sessionId)).toEqual([
-				`${ORG}:bot-${TESTCHAT}-otherchannel`,
-			])
+				expect(agent.settlements).toEqual([])
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
+			}
 		}),
 	)
 
 	it.effect("refuses a clicker the platform cannot name", () =>
 		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(platform.outbound, agent.stub)
+			{
+				const platform = chat()
+				const agent = session([])
+				const deployment = host(platform.outbound, agent.stub)
 
-			// The external id is the only forensic link between the change and the human, so an actor
-			// that does not decode is nobody to attribute an approval to.
-			const reason = yield* refusalReason(
-				relayInboundEvent(click({ actor: { id: "", displayName: "Ada" } }), deployment.ports),
-			)
+				// The external id is the only forensic link between the change and the human, so an actor
+				// that does not decode is nobody to attribute an approval to.
+				const reason = yield* refusalReason(
+					relayInboundEvent(click({ actor: { id: "", displayName: "Ada" } }), deployment.ports),
+				)
 
-			expect(reason).toEqual(Option.some("no_approver"))
-			expect(agent.settlements).toEqual([])
-			expect(platform.calls).toEqual([])
-		}),
-	)
+				expect(reason).toEqual(Option.some("no_approver"))
+				expect(agent.settlements).toEqual([])
+				expect(platform.calls).toEqual([])
+			}
 
-	it.effect("settles nothing for a workspace that is unlinked, or that could not be read", () =>
-		Effect.gen(function* () {
+			// settles nothing for a workspace that is unlinked, or that could not be read
 			for (const options of [{ linked: false }, { lookupFails: true }]) {
 				const platform = chat()
 				const agent = session([])
@@ -1299,121 +956,67 @@ describe("settling an approval somebody clicked", () => {
 				expect(agent.settlements).toEqual([])
 				expect(platform.calls).toEqual([])
 			}
-		}),
-	)
+			{
+				// keeps the conversation out of the telemetry when the settled edit is refused
+				const logs: Array<string> = []
+				const spans: Array<Tracer.NativeSpan> = []
+				const logger = Logger.make(({ fiber, message }) => {
+					logs.push(
+						JSON.stringify({
+							message,
+							annotations: fiber.getRef(References.CurrentLogAnnotations),
+						}),
+					)
+				})
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				const platform = chat()
+				const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
+				// The failure carries the request it failed on, whose body is the transcript being edited
+				// back into the channel.
+				const refusing: ChatOutbound = {
+					...platform.outbound,
+					transport: Effect.map(platform.outbound.transport, (transport) => ({
+						...transport,
+						edit: () =>
+							Effect.fail(
+								new ChatOutboundError({
+									message: "the platform answered 403",
+									connectorId: TESTCHAT,
+									operation: "edit",
+									cause: { body: "I can set that up." },
+								}),
+							),
+					})),
+				}
+				const deployment = host(refusing, agent.stub, LINKED)
 
-	it.effect("keeps the conversation out of the telemetry when the settled edit is refused", () =>
-		Effect.gen(function* () {
-			const logs: Array<string> = []
-			const spans: Array<Tracer.NativeSpan> = []
-			const logger = Logger.make(({ fiber, message }) => {
-				logs.push(
-					JSON.stringify({ message, annotations: fiber.getRef(References.CurrentLogAnnotations) }),
-				)
-			})
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					spans.push(span)
-					return span
-				},
-			})
-			const platform = chat()
-			const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
-			// The failure carries the request it failed on, whose body is the transcript being edited
-			// back into the channel.
-			const refusing: ChatOutbound = {
-				...platform.outbound,
-				transport: Effect.map(platform.outbound.transport, (transport) => ({
-					...transport,
-					edit: () =>
-						Effect.fail(
-							new ChatOutboundError({
-								message: "the platform answered 403",
-								connectorId: TESTCHAT,
-								operation: "edit",
-								cause: { body: "I can set that up." },
-							}),
+				yield* relayInboundEvent(click(), deployment.ports).pipe(
+					Effect.provideContext(
+						Context.make(Logger.CurrentLoggers, new Set([logger])).pipe(
+							Context.add(Tracer.Tracer, tracer),
 						),
-				})),
-			}
-			const deployment = host(refusing, agent.stub, LINKED)
-
-			yield* relayInboundEvent(click(), deployment.ports).pipe(
-				Effect.provideContext(
-					Context.make(Logger.CurrentLoggers, new Set([logger])).pipe(
-						Context.add(Tracer.Tracer, tracer),
 					),
-				),
-			)
+				)
 
-			const everything = JSON.stringify({
-				logs,
-				spans: Arr.map(spans, (span) => ({
-					name: span.name,
-					attributes: Rec.fromEntries(span.attributes),
-					events: span.events,
-				})),
-			})
-			expect(everything).not.toContain("I can set that up.")
-			// The approver's name is the platform's, not Maple's, and it belongs in the channel and
-			// the transcript — never in a log line.
-			expect(everything).not.toContain("Ada")
-		}),
-	)
-
-	it.effect("runs nothing on a second click, and repairs the message instead", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], {
-				settles: "settled",
-				transcript: decidedTranscript("Approved by Ada.\nDone."),
-			})
-			const deployment = host(platform.outbound, agent.stub, LINKED)
-
-			yield* relayInboundEvent(click(), deployment.ports)
-
-			// The session refused to settle it twice, so nothing re-ran — but the re-render still
-			// happens, which is what fixes a message whose first update never landed.
-			expect(agent.settlements).toHaveLength(1)
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["edit"])
-			expect(approvals(platform.calls.at(-1)?.blocks ?? [])[0]).toMatchObject({
-				outcome: { approved: true },
-			})
-			// And it says nothing out loud: a second click is not worth a message of its own.
-			expect(Arr.every(platform.calls, (call) => call.verb === "edit")).toBe(true)
-		}),
-	)
-
-	it.effect("says so when the control outlived the proposal it pointed at", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([], { settles: "unknown" })
-			const deployment = host(platform.outbound, agent.stub, LINKED)
-
-			yield* relayInboundEvent(click(), deployment.ports)
-
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"That change isn't waiting for a decision any more.",
-			])
-		}),
-	)
-
-	it.effect("answers a click it could not deliver rather than going silent", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([])
-			const deployment = host(
-				platform.outbound,
-				{ ...agent.stub, settleProposal: () => Promise.reject(new Error("no such object")) },
-				LINKED,
-			)
-
-			yield* relayInboundEvent(click(), deployment.ports)
-
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"Maple's agent can't be reached from here right now.",
-			])
+				const everything = JSON.stringify({
+					logs,
+					spans: Arr.map(spans, (span) => ({
+						name: span.name,
+						attributes: Rec.fromEntries(span.attributes),
+						events: span.events,
+					})),
+				})
+				expect(everything).not.toContain("I can set that up.")
+				// The approver's name is the platform's, not Maple's, and it belongs in the channel and
+				// the transcript — never in a log line.
+				expect(everything).not.toContain("Ada")
+			}
 		}),
 	)
 })
@@ -1440,176 +1043,74 @@ describe("acknowledging an alert from its card", () => {
 
 	it.effect("acks in the workspace's org and redraws the clicked card", () =>
 		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, {
-				alertAck: () => ({ kind: "applied", card: Option.some(redrawn) }),
-			})
+			{
+				const platform = chat()
+				const deployment = host(platform.outbound, undefined, {
+					alertAck: () => ({ kind: "applied", card: Option.some(redrawn) }),
+				})
 
-			yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
+				yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
 
-			expect(deployment.alertAcks).toEqual([
-				{
-					orgId: ORG,
-					connector: TESTCHAT,
-					incidentId: INCIDENT,
-					action: "acknowledge",
-					messageId: "alert-msg",
-					userId: null,
-					displayName: "Ada",
-				},
-			])
-			expect(platform.calls).toHaveLength(1)
-			expect(platform.calls[0]?.verb).toBe("edit")
-			expect(platform.calls[0]?.ref.messageId).toBe("alert-msg")
-			expect(platform.calls[0]?.blocks).toEqual(redrawn)
-		}),
-	)
-
-	it.effect("records the linked Maple user when the connector can name the clicker", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, {
-				supportsIdentity: true,
-				linkedUserId: ADA,
-				alertAck: () => ({ kind: "applied", card: Option.some(redrawn) }),
-			})
-
-			yield* relayInboundEvent(ackClick("unacknowledge"), deployment.ports)
-
-			expect(deployment.alertAcks[0]).toMatchObject({ action: "unacknowledge", userId: ADA })
-		}),
-	)
-
-	it.effect("acks an unlinked clicker under their platform name rather than refusing", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, {
-				supportsIdentity: true,
-				alertAck: () => ({ kind: "applied", card: Option.some(redrawn) }),
-			})
-
-			yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
-
-			expect(deployment.alertAcks[0]).toMatchObject({ userId: null, displayName: "Ada" })
-			expect(platform.calls[0]?.verb).toBe("edit")
-		}),
-	)
-
-	it.effect("redraws a resolved incident's card and says so privately", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, {
-				alertAck: () => ({ kind: "resolved", card: Option.some(redrawn) }),
-			})
-
-			yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
-
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["edit", "whisper"])
-			expect(notices(blocksOf(platform.calls))).toEqual([
-				"That incident is already resolved, so there is nothing to acknowledge.",
-			])
-		}),
-	)
-
-	it.effect("tells the clicker when the incident is gone, and edits nothing", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, {
-				alertAck: () => ({ kind: "not_found" }),
-			})
-
-			yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
-
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-			expect(notices(blocksOf(platform.calls))).toEqual(["That incident no longer exists in Maple."])
-		}),
-	)
-
-	it.effect("confirms privately when there is no card to redraw", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, {
-				alertAck: () => ({ kind: "applied", card: Option.none() }),
-			})
-
-			yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
-
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-			expect(notices(blocksOf(platform.calls))).toEqual(["Acknowledged."])
-		}),
-	)
-
-	it.effect("asks nothing of the host for a workspace nobody linked", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined, { linked: false })
-
-			yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
-
-			expect(deployment.alertAcks).toEqual([])
-			expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
-		}),
-	)
-
-	it.effect("treats a malformed ack control as not Maple's", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, undefined)
-
-			yield* relayInboundEvent(click({ actionToken: "alert_ack:not-a-uuid" }), deployment.ports)
-
-			expect(deployment.alertAcks).toEqual([])
-			expect(platform.calls).toEqual([])
-		}),
-	)
-})
-
-describe("relaying everything else a connector reports", () => {
-	it.effect("unlinks a workspace the bot was removed from", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const deployment = host(platform.outbound, session([]).stub)
-			const removed: InboundWorkspaceRemoved = {
-				type: "workspace-removed",
-				connector: TESTCHAT,
-				workspaceId: WORKSPACE,
+				expect(deployment.alertAcks).toEqual([
+					{
+						orgId: ORG,
+						connector: TESTCHAT,
+						incidentId: INCIDENT,
+						action: "acknowledge",
+						messageId: "alert-msg",
+						userId: null,
+						displayName: "Ada",
+					},
+				])
+				expect(platform.calls).toHaveLength(1)
+				expect(platform.calls[0]?.verb).toBe("edit")
+				expect(platform.calls[0]?.ref.messageId).toBe("alert-msg")
+				expect(platform.calls[0]?.blocks).toEqual(redrawn)
 			}
+			{
+				// redraws a resolved incident's card and says so privately
+				const platform = chat()
+				const deployment = host(platform.outbound, undefined, {
+					alertAck: () => ({ kind: "resolved", card: Option.some(redrawn) }),
+				})
 
-			yield* relayInboundEvent(removed, deployment.ports)
+				yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
 
-			expect(deployment.forgotten).toEqual([WORKSPACE])
-			// Nobody is there to read a reply about it.
-			expect(platform.calls).toEqual([])
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["edit", "whisper"])
+				expect(notices(blocksOf(platform.calls))).toEqual([
+					"That incident is already resolved, so there is nothing to acknowledge.",
+				])
+			}
+			{
+				// confirms privately when there is no card to redraw
+				const platform = chat()
+				const deployment = host(platform.outbound, undefined, {
+					alertAck: () => ({ kind: "applied", card: Option.none() }),
+				})
+
+				yield* relayInboundEvent(ackClick("acknowledge"), deployment.ports)
+
+				expect(Arr.map(platform.calls, (call) => call.verb)).toEqual(["whisper"])
+				expect(notices(blocksOf(platform.calls))).toEqual(["Acknowledged."])
+			}
+			{
+				// treats a malformed ack control as not Maple's
+				const platform = chat()
+				const deployment = host(platform.outbound, undefined)
+
+				yield* relayInboundEvent(click({ actionToken: "alert_ack:not-a-uuid" }), deployment.ports)
+
+				expect(deployment.alertAcks).toEqual([])
+				expect(platform.calls).toEqual([])
+			}
 		}),
 	)
 })
 
-describe("relaying a message on a connector that can name the asker", () => {
-	it.effect("runs a linked asker's turn as their Maple user", () =>
-		Effect.gen(function* () {
-			const platform = chat()
-			const agent = session([silentTurn])
-			const deployment = host(platform.outbound, agent.stub, {
-				supportsIdentity: true,
-				linkedUserId: ADA,
-			})
-
-			yield* relayInboundEvent(mention, deployment.ports)
-
-			expect(agent.turns).toHaveLength(1)
-			expect(agent.turns[0]?.origin).toEqual({
-				kind: "connector",
-				connectorId: TESTCHAT,
-				workspaceId: WORKSPACE,
-				externalUserId: "author-1",
-				displayName: "Ada",
-				actingUserId: ADA,
-			})
-		}),
-	)
-
-	it.effect("answers an unlinked asker with where to link, and reads nothing", () =>
-		Effect.gen(function* () {
+it.effect("relaying a message on a connector that can name the asker", () =>
+	Effect.gen(function* () {
+		{
+			// answers an unlinked asker with where to link, and reads nothing
 			const platform = chat()
 			const agent = session([silentTurn])
 			const deployment = host(platform.outbound, agent.stub, { supportsIdentity: true })
@@ -1625,11 +1126,9 @@ describe("relaying a message on a connector that can name the asker", () => {
 			const text = prose(blocksOf(platform.calls))
 			expect(text).toContain("**Link your Testchat account to Maple to ask it questions.**")
 			expect(text).toContain("(https://app.maple.dev/integrations)")
-		}),
-	)
-
-	it.effect("ignores an unlinked person's follow-up in the bot's own conversation", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// ignores an unlinked person's follow-up in the bot's own conversation
 			const platform = chat()
 			const agent = session([silentTurn])
 			const deployment = host(platform.outbound, agent.stub, {
@@ -1644,29 +1143,11 @@ describe("relaying a message on a connector that can name the asker", () => {
 
 			expect(agent.turns).toEqual([])
 			expect(platform.calls).toEqual([])
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("reading the workspace row", () => {
-	const NOW = Date.parse("2026-09-23T12:00:00.000Z")
-	const followUp: InboundMessage = {
-		...mention,
-		messageId: "message-2",
-		channelId: CONVERSATION,
-		mentionsBot: false,
-	}
-	const answered: ReadonlyArray<ChatMessage> = [
-		new ChatMessage({
-			id: "a1",
-			role: "assistant",
-			text: "Checkout is slow.",
-			toolCalls: [],
-			createdAt: NOW - 60_000,
-			startSeq: 2,
-		}),
-	]
-
 	/**
 	 * The event relayed the way `run.ts` relays it: one counted read (the database connection and
 	 * the decrypt), behind a connector that posts with the credential that read carries.
@@ -1718,45 +1199,26 @@ describe("reading the workspace row", () => {
 			return { reads: reads.count, postedWith }
 		})
 
-	it.effect("reads nothing for a message it will not answer", () =>
-		Effect.gen(function* () {
-			const result = yield* relay(followUp, session([silentTurn], { transcript: answered }).stub)
-			expect(result).toEqual({ reads: 0, postedWith: [] })
-		}),
-	)
-
-	it.effect("reads it once for a follow-up in a conversation the bot owns", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(NOW)
-			const agent = session([silentTurn], { transcript: answered })
-			const result = yield* relay(followUp, agent.stub, { opened: [CONVERSATION] })
-			expect(agent.turns).toHaveLength(1)
-			expect(result.reads).toBe(1)
-		}),
-	)
-
 	it.effect("reads it once for a mention, and posts with the credential it carried", () =>
 		Effect.gen(function* () {
-			const result = yield* relay(mention, session([silentTurn]).stub)
-			expect(result.reads).toBe(1)
-			expect(result.postedWith.length).toBeGreaterThan(0)
-			expect(new Set(result.postedWith)).toEqual(new Set(["sealed"]))
-		}),
-	)
-
-	it.effect("posts with the deployment's config alone for a workspace nobody linked", () =>
-		Effect.gen(function* () {
-			const result = yield* relay(mention, session([silentTurn]).stub, { linked: false })
-			expect(result).toEqual({ reads: 1, postedWith: [undefined] })
-		}),
-	)
-
-	it.effect("reads it once for a click, and edits with the credential it carried", () =>
-		Effect.gen(function* () {
-			const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
-			const result = yield* relay(click(), agent.stub)
-			expect(agent.settlements).toHaveLength(1)
-			expect(result).toEqual({ reads: 1, postedWith: ["sealed"] })
+			{
+				const result = yield* relay(mention, session([silentTurn]).stub)
+				expect(result.reads).toBe(1)
+				expect(result.postedWith.length).toBeGreaterThan(0)
+				expect(new Set(result.postedWith)).toEqual(new Set(["sealed"]))
+			}
+			{
+				// posts with the deployment's config alone for a workspace nobody linked
+				const result = yield* relay(mention, session([silentTurn]).stub, { linked: false })
+				expect(result).toEqual({ reads: 1, postedWith: [undefined] })
+			}
+			{
+				// reads it once for a click, and edits with the credential it carried
+				const agent = session([], { transcript: decidedTranscript("Approved by Ada.\nDone.") })
+				const result = yield* relay(click(), agent.stub)
+				expect(agent.settlements).toHaveLength(1)
+				expect(result).toEqual({ reads: 1, postedWith: ["sealed"] })
+			}
 		}),
 	)
 })

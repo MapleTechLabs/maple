@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/smart`: where Smart Alerts sends pages and warnings for the org, and what it decided. */
 import type { V2SmartAlertsShadowDecision } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

@@ -313,6 +313,25 @@ export interface VcsProviderClient {
 		| VcsRateLimitedError
 	>
 
+	/** Unresolve a finding's thread and reply on it: a problem a review confirmed fixed came back. */
+	readonly unresolveReviewThread: (
+		installation: VcsInstallation,
+		repo: VcsRepositoryRef,
+		input: {
+			readonly number: number
+			readonly threadId: string
+			readonly commentId: string
+			readonly reply: string
+		},
+	) => Effect.Effect<
+		void,
+		| VcsProviderError
+		| VcsInstallationGoneError
+		| VcsRepoUnavailableError
+		| VcsRepositoryBlockedError
+		| VcsRateLimitedError
+	>
+
 	/**
 	 * What a pull request changed between an earlier head and this one. Safe across a rebase or
 	 * force-push: when the earlier head is no longer an ancestor, each head's diff against the base

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/sources/$sourceId` on fixture data, for its tests and lab entries: writes never answer. */
 import { Component } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Google Cloud views' tables (Effect UI), as the Foldkit `gcp/list/view-tables`. */
 import type { View } from "effect/ui"
 import { GCP_INFRA_SERVICES, type GcpInfraServiceId } from "@maple/domain/gcp-infra"

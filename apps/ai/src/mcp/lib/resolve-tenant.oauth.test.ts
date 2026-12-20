@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
@@ -22,8 +22,7 @@ import { resolveMcpTenantContext } from "./resolve-tenant"
  * bound to. This test used to live inside `McpOAuthService.test.ts`, where both
  * halves were one process; it belongs on the side that would break.
  */
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const config = (apiBaseUrl: string) =>
 	ConfigProvider.layer(
@@ -103,91 +102,94 @@ const issueGrant = Effect.fnUntraced(function* (
 	)
 })
 
-describe("an MCP OAuth token, resolved by the AI worker", () => {
-	it.effect("carries the org and roles the grant was approved with", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const tokens = yield* issueGrant(yield* McpOAuthService)
-			const tenant = yield* resolveMcpTenantContext(
-				new Request(resource, {
-					headers: { authorization: `Bearer ${tokens.access_token}` },
-				}),
-			)
-			expect(tenant.orgId).toBe(orgId)
-			expect(tenant.roles).toEqual([memberRole])
-			expect(tenant.permissions).toEqual(Policy.grantsOf([memberRole]))
-		}).pipe(Effect.provide(makeLayer(db)))
-	})
-
-	it.effect("carries a custom role's permissions as they were when the grant was approved", () => {
-		const db = createTestDb(createdDbs)
-		const customRole = Schema.decodeSync(RoleName)("org:custom")
-		return Effect.gen(function* () {
-			const tokens = yield* issueGrant(yield* McpOAuthService, {
-				roles: [customRole],
-				permissions: ["telemetry:read", "alerts:manage"],
-			})
-			const tenant = yield* resolveMcpTenantContext(
-				new Request(resource, {
-					headers: { authorization: `Bearer ${tokens.access_token}` },
-				}),
-			)
-			expect(tenant.roles).toEqual([customRole])
-			expect([...tenant.permissions].sort()).toEqual(["alerts:manage", "telemetry:read"])
-		}).pipe(Effect.provide(makeLayer(db)))
-	})
-
-	it.effect("treats a request with cookies and no bearer as carrying no credential", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const failure = yield* resolveMcpTenantContext(
-				new Request(resource, { headers: { cookie: "__session=anything" } }),
-			).pipe(Effect.flip)
-			expect(failure._tag).toBe("@maple/mcp/errors/McpAuthMissingError")
-		}).pipe(Effect.provide(makeLayer(db)))
-	})
-
-	it.effect("is refused for a resource it was not bound to", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const tokens = yield* issueGrant(yield* McpOAuthService)
-			// RFC 8707 audience binding. Without this check a token minted for one
-			// deployment's `/mcp` would authenticate against another's.
-			const failure = yield* resolveMcpTenantContext(
-				new Request("https://other.example.com/mcp", {
-					headers: { authorization: `Bearer ${tokens.access_token}` },
-				}),
-			).pipe(Effect.flip)
-			expect(failure._tag).toBe("@maple/mcp/errors/McpAuthInvalidError")
-			if (failure._tag === "@maple/mcp/errors/McpAuthInvalidError") {
-				expect(failure.reason).toBe("invalid_target")
-			}
-		}).pipe(Effect.provide(makeLayer(db, "https://other.example.com")))
-	})
-
-	it.effect("is checked against the configured origin, not the forwarded host", () => {
-		const db = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const tokens = yield* issueGrant(yield* McpOAuthService)
-			const failure = yield* resolveMcpTenantContext(
-				new Request(resource, {
-					headers: {
-						authorization: `Bearer ${tokens.access_token}`,
-						"x-forwarded-host": "api.example.com",
-					},
-				}),
-			).pipe(Effect.flip)
-			expect(failure._tag).toBe("@maple/mcp/errors/McpAuthInvalidError")
-		}).pipe(Effect.provide(makeLayer(db, "https://other.example.com")))
-	})
-})
+it.effect("an MCP OAuth token, resolved by the AI worker", () =>
+	Effect.gen(function* () {
+		{
+			// carries the org and roles the grant was approved with
+			const db = freshDb()
+			yield* Effect.gen(function* () {
+				const tokens = yield* issueGrant(yield* McpOAuthService)
+				const tenant = yield* resolveMcpTenantContext(
+					new Request(resource, {
+						headers: { authorization: `Bearer ${tokens.access_token}` },
+					}),
+				)
+				expect(tenant.orgId).toBe(orgId)
+				expect(tenant.roles).toEqual([memberRole])
+				expect(tenant.permissions).toEqual(Policy.grantsOf([memberRole]))
+			}).pipe(Effect.provide(makeLayer(db)))
+		}
+		{
+			// carries a custom role's permissions as they were when the grant was approved
+			const db = freshDb()
+			const customRole = Schema.decodeSync(RoleName)("org:custom")
+			yield* Effect.gen(function* () {
+				const tokens = yield* issueGrant(yield* McpOAuthService, {
+					roles: [customRole],
+					permissions: ["telemetry:read", "alerts:manage"],
+				})
+				const tenant = yield* resolveMcpTenantContext(
+					new Request(resource, {
+						headers: { authorization: `Bearer ${tokens.access_token}` },
+					}),
+				)
+				expect(tenant.roles).toEqual([customRole])
+				expect([...tenant.permissions].sort()).toEqual(["alerts:manage", "telemetry:read"])
+			}).pipe(Effect.provide(makeLayer(db)))
+		}
+		{
+			// treats a request with cookies and no bearer as carrying no credential
+			const db = freshDb()
+			yield* Effect.gen(function* () {
+				const failure = yield* resolveMcpTenantContext(
+					new Request(resource, { headers: { cookie: "__session=anything" } }),
+				).pipe(Effect.flip)
+				expect(failure._tag).toBe("@maple/mcp/errors/McpAuthMissingError")
+			}).pipe(Effect.provide(makeLayer(db)))
+		}
+		{
+			// is refused for a resource it was not bound to
+			const db = freshDb()
+			yield* Effect.gen(function* () {
+				const tokens = yield* issueGrant(yield* McpOAuthService)
+				// RFC 8707 audience binding. Without this check a token minted for one
+				// deployment's `/mcp` would authenticate against another's.
+				const failure = yield* resolveMcpTenantContext(
+					new Request("https://other.example.com/mcp", {
+						headers: { authorization: `Bearer ${tokens.access_token}` },
+					}),
+				).pipe(Effect.flip)
+				expect(failure._tag).toBe("@maple/mcp/errors/McpAuthInvalidError")
+				if (failure._tag === "@maple/mcp/errors/McpAuthInvalidError") {
+					expect(failure.reason).toBe("invalid_target")
+				}
+			}).pipe(Effect.provide(makeLayer(db, "https://other.example.com")))
+		}
+		{
+			// is checked against the configured origin, not the forwarded host
+			const db = freshDb()
+			yield* Effect.gen(function* () {
+				const tokens = yield* issueGrant(yield* McpOAuthService)
+				const failure = yield* resolveMcpTenantContext(
+					new Request(resource, {
+						headers: {
+							authorization: `Bearer ${tokens.access_token}`,
+							"x-forwarded-host": "api.example.com",
+						},
+					}),
+				).pipe(Effect.flip)
+				expect(failure._tag).toBe("@maple/mcp/errors/McpAuthInvalidError")
+			}).pipe(Effect.provide(makeLayer(db, "https://other.example.com")))
+		}
+	}),
+)
 
 describe("an agent named in x-maple-agent-id", () => {
 	const otherUser = Schema.decodeSync(UserId)("user_other")
 	const otherOrg = Schema.decodeSync(OrgId)("org_other")
 
 	it.effect("is acted as only when it is the key user's own agent in the key's org", () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		return Effect.gen(function* () {
 			const key = yield* (yield* ApiKeysService).create(orgId, userId, { name: "agent", kind: "mcp" })
 			const actors = yield* ErrorActorsService

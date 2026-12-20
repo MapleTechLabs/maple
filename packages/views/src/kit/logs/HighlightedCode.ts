@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { memoizeByText } from "../../lib/display-text"

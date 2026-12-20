@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A sessions list row: a stretched button opens it, its org button and tag pills filter. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

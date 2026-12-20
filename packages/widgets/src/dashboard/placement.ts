@@ -41,7 +41,11 @@ export const findNextPosition = (
 	if (widgets.length === 0) return { x: 0, y: 0 }
 
 	const maxY = Num.ReducerMax.combineAll(Arr.map(widgets, (widget) => widget.layout.y))
-	const bottomRow = Arr.filter(widgets, (widget) => widget.layout.y === maxY)
+	// A taller widget that starts on an earlier row can still occupy this one.
+	const bottomRow = Arr.filter(
+		widgets,
+		({ layout }) => layout.y === maxY || Num.sum(layout.y, layout.h) > maxY,
+	)
 	const rightEdge = Num.ReducerMax.combineAll(
 		Arr.map(bottomRow, (widget) => Num.sum(widget.layout.x, widget.layout.w)),
 	)

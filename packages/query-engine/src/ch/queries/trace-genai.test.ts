@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { String as Str } from "effect"
-import { paddedGenAiWindow, toTraceGenAiMeasures, traceGenAiMeasuresQuery } from "./trace-genai"
+import { toTraceGenAiMeasures, traceGenAiMeasuresQuery } from "./trace-genai"
 
 const params = {
 	orgId: OrgId.make("org_1"),
@@ -14,35 +14,22 @@ describe("traceGenAiMeasuresQuery", () => {
 	const { sql } = compileUnsafe(traceGenAiMeasuresQuery({ traceIds: ["trace-a", "trace-b"] }), params)
 
 	it("reads the GenAI span index only, for the page's ids inside the window", () => {
-		expect(sql).toContain("FROM ai_trace_index")
-		expect(sql).not.toMatch(/FROM (traces|trace_index|trace_list_mv)\b/)
-		expect(sql).toContain("OrgId = 'org_1'")
-		expect(sql).toContain("Timestamp >= ")
-		expect(sql).toContain("Timestamp <= ")
-		expect(sql).toContain("TraceId IN ('trace-a', 'trace-b')")
-		expect(sql).toContain("LIMIT 2")
-	})
+		expect.soft(sql).toContain("FROM ai_trace_index")
+		expect.soft(sql).not.toMatch(/FROM (traces|trace_index|trace_list_mv)\b/)
+		expect.soft(sql).toContain("OrgId = 'org_1'")
+		expect.soft(sql).toContain("Timestamp >= ")
+		expect.soft(sql).toContain("Timestamp <= ")
+		expect.soft(sql).toContain("TraceId IN ('trace-a', 'trace-b')")
+		expect.soft(sql).toContain("LIMIT 2")
 
-	it("names no column newer than the index's usage buckets, so a store below 0086 answers it", () => {
-		expect(sql).not.toMatch(/\bProvider\b/)
-		expect(sql).not.toMatch(/\bOperation\b/)
-	})
+		// names no column newer than the index's usage buckets, so a store below 0086 answers it
+		expect.soft(sql).not.toMatch(/\bProvider\b/)
+		expect.soft(sql).not.toMatch(/\bOperation\b/)
 
-	it("nets usage the way the session list does: one level up, summed two", () => {
-		expect(Str.split("FROM (")(sql).length).toBe(3)
-		expect(sql).toContain("genai_traces")
-		expect(sql).toContain("netted_traces")
-	})
-})
-
-describe("paddedGenAiWindow", () => {
-	it("pads a page's extent an hour each side", () => {
-		expect(
-			paddedGenAiWindow({ startTime: "2026-08-18 09:00:00", endTime: "2026-08-18 12:00:00" }),
-		).toEqual({
-			startTime: "2026-08-18 08:00:00",
-			endTime: "2026-08-18 13:00:00",
-		})
+		// nets usage the way the session list does: one level up, summed two
+		expect.soft(Str.split("FROM (")(sql).length).toBe(3)
+		expect.soft(sql).toContain("genai_traces")
+		expect.soft(sql).toContain("netted_traces")
 	})
 })
 

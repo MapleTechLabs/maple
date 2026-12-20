@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * GitHub's card state, messages and writes, as `page/integrations/github` and `update-github`: the
  * feature switches (optimistic until the status re-read lands), the refresh spinner, the removed

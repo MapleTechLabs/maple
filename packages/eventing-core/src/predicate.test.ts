@@ -78,83 +78,94 @@ const budgetIssue = (candidate: unknown): string | undefined => {
 }
 
 describe("cross-language conformance vectors", () => {
-	for (const vector of fixture.eventIdVectors) {
-		it(`event ID: ${vector.name}`, () => {
-			expect(makeEventId(vector.input)).toBe(vector.output)
-		})
-	}
+	it("matches event ID vectors", () => {
+		for (const vector of fixture.eventIdVectors) {
+			expect.soft(makeEventId(vector.input), `event ID: ${vector.name}`).toBe(vector.output)
+		}
+	})
 
-	for (const vector of fixture.stringLiteralByteVectors) {
-		it(`string literal bytes: ${vector.name}`, () => {
+	it("matches string literal byte vectors", () => {
+		for (const vector of fixture.stringLiteralByteVectors) {
 			const candidate = { type: "string", value: Str.repeat(vector.repeat)(vector.unit) }
 			if (vector.valid)
-				expect(() => Schema.decodeUnknownSync(SignalLiteralSchema)(candidate)).not.toThrow()
-			else expect(() => Schema.decodeUnknownSync(SignalLiteralSchema)(candidate)).toThrow()
-		})
-	}
+				expect
+					.soft(
+						() => Schema.decodeUnknownSync(SignalLiteralSchema)(candidate),
+						`string literal bytes: ${vector.name}`,
+					)
+					.not.toThrow()
+			else
+				expect
+					.soft(
+						() => Schema.decodeUnknownSync(SignalLiteralSchema)(candidate),
+						`string literal bytes: ${vector.name}`,
+					)
+					.toThrow()
+		}
+	})
 
-	for (const vector of fixture.predicateVectors) {
-		it(`predicate: ${vector.name}`, () => {
+	it("matches predicate vectors", () => {
+		for (const vector of fixture.predicateVectors) {
 			const predicate = Schema.decodeUnknownSync(SignalPredicateSchema)(vector.predicate)
 			const result = Result.getOrThrow(compileSignalPredicate(predicate))(signalFor(vector.fields))
-			expect(result.matches).toBe(vector.matches)
-			expect(Arr.map(result.typeMismatches, fieldKey)).toEqual(vector.typeMismatches ?? [])
-		})
-	}
+			expect.soft(result.matches, `predicate: ${vector.name}`).toBe(vector.matches)
+			expect
+				.soft(Arr.map(result.typeMismatches, fieldKey), `predicate: ${vector.name}`)
+				.toEqual(vector.typeMismatches ?? [])
+		}
+	})
 })
 
-describe("selector validation", () => {
-	it("rejects wrong literal types and unsupported ordering", () => {
-		const field: FieldRef = { namespace: "attribute", key: "enabled", type: "boolean" }
-		expect(
-			validateSignalPredicate({ op: "gt", field, value: { type: "string", value: "true" } }),
-		).toEqual(
+it("selector validation", () => {
+	// rejects wrong literal types and unsupported ordering
+	const field: FieldRef = { namespace: "attribute", key: "enabled", type: "boolean" }
+	expect
+		.soft(validateSignalPredicate({ op: "gt", field, value: { type: "string", value: "true" } }))
+		.toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ message: "gt is not supported for boolean" }),
 				expect.objectContaining({ message: "field and literal types must match" }),
 			]),
 		)
+
+	// rejects empty combinators and excessive nesting
+	expect.soft(validateSignalPredicate({ op: "all", clauses: [] })).toContainEqual({
+		path: "selector.clauses",
+		message: "all requires at least one clause",
 	})
 
-	it("rejects empty combinators and excessive nesting", () => {
-		expect(validateSignalPredicate({ op: "all", clauses: [] })).toContainEqual({
-			path: "selector.clauses",
-			message: "all requires at least one clause",
-		})
+	let nested = {
+		op: "exists" as const,
+		field: { namespace: "attribute" as const, key: "x", type: "string" as const },
+	}
+	for (let i = 0; i < MAX_PREDICATE_DEPTH; i++) nested = { op: "not", clause: nested } as never
+	expect
+		.soft(validateSignalPredicate(nested))
+		.toEqual(expect.arrayContaining([expect.objectContaining({ message: `predicate depth exceeds 8` })]))
 
-		let nested = {
-			op: "exists" as const,
-			field: { namespace: "attribute" as const, key: "x", type: "string" as const },
-		}
-		for (let i = 0; i < MAX_PREDICATE_DEPTH; i++) nested = { op: "not", clause: nested } as never
-		expect(validateSignalPredicate(nested)).toEqual(
-			expect.arrayContaining([expect.objectContaining({ message: `predicate depth exceeds 8` })]),
-		)
-	})
-
-	it("rejects invalid calendar dates and int64 overflow", () => {
-		expect(timestampToEpochNanos("2026-02-31T00:00:00Z")).toBeNull()
-		expect(
+	// rejects invalid calendar dates and int64 overflow
+	expect.soft(timestampToEpochNanos("2026-02-31T00:00:00Z")).toBeNull()
+	expect
+		.soft(
 			validateSignalPredicate({
 				op: "eq",
 				field: { namespace: "attribute", key: "n", type: "int64" },
 				value: { type: "int64", value: "9223372036854775808" },
 			}),
-		).toContainEqual(
-			expect.objectContaining({ message: "int64 must be a signed 64-bit decimal integer" }),
 		)
-	})
+		.toContainEqual(expect.objectContaining({ message: "int64 must be a signed 64-bit decimal integer" }))
 
-	it("rejects hostile raw predicate topology before recursive schema decoding", () => {
-		let deeplyNested: SignalPredicate = {
-			op: "exists",
-			field: { namespace: "attribute", key: "x", type: "string" },
-		}
-		for (let index = 0; index < MAX_PREDICATE_DEPTH; index++)
-			deeplyNested = { op: "not", clause: deeplyNested }
-		expect(budgetIssue({ selector: deeplyNested })).toContain("predicate depth exceeds")
+	// rejects hostile raw predicate topology before recursive schema decoding
+	let deeplyNested: SignalPredicate = {
+		op: "exists",
+		field: { namespace: "attribute", key: "x", type: "string" },
+	}
+	for (let index = 0; index < MAX_PREDICATE_DEPTH; index++)
+		deeplyNested = { op: "not", clause: deeplyNested }
+	expect.soft(budgetIssue({ selector: deeplyNested })).toContain("predicate depth exceeds")
 
-		expect(
+	expect
+		.soft(
 			budgetIssue({
 				selector: {
 					op: "all",
@@ -164,9 +175,11 @@ describe("selector validation", () => {
 					})),
 				},
 			}),
-		).toContain("clause list exceeds")
+		)
+		.toContain("clause list exceeds")
 
-		expect(
+	expect
+		.soft(
 			budgetIssue({
 				selector: {
 					op: "eq",
@@ -174,12 +187,13 @@ describe("selector validation", () => {
 					value: { type: "int64", value: Str.repeat(21)("1") },
 				},
 			}),
-		).toContain("int64 literal exceeds")
-	})
+		)
+		.toContain("int64 literal exceeds")
 })
 
-describe("total runtime behavior", () => {
-	it("accepts valid large source strings for exists and small contains literals", () => {
+it("total runtime behavior", () => {
+	{
+		// accepts valid large source strings for exists and small contains literals
 		const largeValue = `${Str.repeat(5 * 1024)("a")}needle`
 		const signal = signalFor([
 			{
@@ -194,19 +208,23 @@ describe("total runtime behavior", () => {
 			type: "string" as const,
 		}
 
-		expect(Result.getOrThrow(compileSignalPredicate({ op: "exists", field }))(signal).matches).toBe(true)
-		expect(
-			Result.getOrThrow(
-				compileSignalPredicate({
-					op: "contains",
-					field,
-					value: { type: "string", value: "needle" },
-				}),
-			)(signal).matches,
-		).toBe(true)
-	})
-
-	it("treats malformed source scalars as mismatches rather than throwing", () => {
+		expect
+			.soft(Result.getOrThrow(compileSignalPredicate({ op: "exists", field }))(signal).matches)
+			.toBe(true)
+		expect
+			.soft(
+				Result.getOrThrow(
+					compileSignalPredicate({
+						op: "contains",
+						field,
+						value: { type: "string", value: "needle" },
+					}),
+				)(signal).matches,
+			)
+			.toBe(true)
+	}
+	{
+		// treats malformed source scalars as mismatches rather than throwing
 		const field: FieldRef = { namespace: "attribute", key: "n", type: "int64" }
 		const evaluate = Result.getOrThrow(
 			compileSignalPredicate({
@@ -218,20 +236,20 @@ describe("total runtime behavior", () => {
 		const signal = signalFor([])
 		const fields = new Map(signal.fields)
 		fields.set(fieldKey(field), { type: "int64", value: "not-an-integer" })
-		expect(evaluate({ ...signal, fields })).toMatchObject({
+		expect.soft(evaluate({ ...signal, fields })).toMatchObject({
 			matches: false,
 			typeMismatches: [field],
 		})
-	})
-
-	it("distinguishes neq from not(eq) for a missing field", () => {
+	}
+	{
+		// distinguishes neq from not(eq) for a missing field
 		const field: FieldRef = { namespace: "attribute", key: "state", type: "string" }
 		const eq = { op: "eq" as const, field, value: { type: "string" as const, value: "closed" } }
-		expect(Result.getOrThrow(compileSignalPredicate({ ...eq, op: "neq" }))(signalFor([])).matches).toBe(
-			false,
-		)
-		expect(
-			Result.getOrThrow(compileSignalPredicate({ op: "not", clause: eq }))(signalFor([])).matches,
-		).toBe(true)
-	})
+		expect
+			.soft(Result.getOrThrow(compileSignalPredicate({ ...eq, op: "neq" }))(signalFor([])).matches)
+			.toBe(false)
+		expect
+			.soft(Result.getOrThrow(compileSignalPredicate({ op: "not", clause: eq }))(signalFor([])).matches)
+			.toBe(true)
+	}
 })

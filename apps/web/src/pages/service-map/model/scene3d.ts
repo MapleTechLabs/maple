@@ -11,7 +11,7 @@ import {
 	initialEdits,
 	MoveBuilding,
 	outstandingOps,
-	reconcile,
+	settleBatch,
 	redo,
 	undo,
 	type WorldEdits,
@@ -69,6 +69,8 @@ export const Model = Schema.Struct({
 	isEditing: Schema.Boolean,
 	/** A batch is in flight; later edits wait and go out as the next one. */
 	isSaving: Schema.Boolean,
+	/** Retained across transport failures until the server confirms the batch's outcome. */
+	pendingSave: Schema.NullOr(Schema.Struct({ ops: Schema.Array(WorldOp), retry: Schema.Boolean })),
 	/** The last batch failed in transport; the edits stay on screen until a retry lands. */
 	isSaveFailed: Schema.Boolean,
 	/** Serial of the batch in flight: a late answer to an older one is ignored. */
@@ -242,6 +244,7 @@ export const init = (): Model => ({
 	worldState: "idle",
 	isEditing: false,
 	isSaving: false,
+	pendingSave: null,
 	isSaveFailed: false,
 	batch: 0,
 	rejection: null,
@@ -252,13 +255,14 @@ export const init = (): Model => ({
  * changed it) unless edits are unsent or a batch is in flight: those survive a trip to 2D, so a
  * late answer never lands on an empty world. */
 export const reenter = (previous: Model): Model =>
-	!previous.isSaving && outstandingOps(previous.world.value).length === 0
+	previous.pendingSave === null && outstandingOps(previous.world.value).length === 0
 		? init()
 		: {
 				...init(),
 				world: previous.world,
 				worldState: previous.worldState,
 				isSaving: previous.isSaving,
+				pendingSave: previous.pendingSave,
 				isSaveFailed: previous.isSaveFailed,
 				batch: previous.batch,
 				rejection: previous.rejection,
@@ -345,14 +349,21 @@ export const update = (model: Model, message: Message): Step =>
 			batch !== model.batch || !model.isSaving
 				? { model }
 				: Result.match(result, {
-						onSuccess: (outcome) =>
-							flush({
+						onSuccess: (outcome) => {
+							const settled = settleBatch(
+								model.world.value,
+								outcome,
+								model.pendingSave?.retry ? model.pendingSave.ops : [],
+							)
+							return flush({
 								...model,
-								world: new WorldEditsBox(reconcile(model.world.value, outcome)),
+								world: new WorldEditsBox(settled.state),
 								isSaving: false,
+								pendingSave: null,
 								rejection: outcome._tag === "Rejected" ? outcome.message : model.rejection,
-								isConflicted: outcome._tag === "Conflicted" || model.isConflicted,
-							}),
+								isConflicted: settled.conflicted || model.isConflicted,
+							})
+						},
 						onFailure: () => ({ model: { ...model, isSaving: false, isSaveFailed: true } }),
 					}),
 	})
@@ -362,18 +373,20 @@ export type Step = Readonly<{ model: Model; outMessage?: OutMessage }>
 
 /** Sends what is on screen but not yet stored, one batch at a time. */
 const flush = (model: Model): Step => {
-	const ops = outstandingOps(model.world.value)
-	if (model.worldState !== "ready" || model.isSaving || model.isSaveFailed || ops.length === 0)
-		return { model }
+	if (model.worldState !== "ready" || model.isSaving || model.isSaveFailed) return { model }
+	// Resolve an uncertain write before diffing newer edits, even when Undo
+	// brought the screen back to the last confirmed state.
+	const ops = model.pendingSave?.ops ?? Arr.take(outstandingOps(model.world.value), WORLD_OPS_MAX)
+	if (ops.length === 0) return { model }
 	const batch = Num.increment(model.batch)
 	return {
-		model: { ...model, isSaving: true, batch },
-		outMessage: OutMessage.SavedWorldOps({ batch, ops: Arr.take(ops, WORLD_OPS_MAX) }),
+		model: { ...model, isSaving: true, pendingSave: { ops, retry: model.pendingSave !== null }, batch },
+		outMessage: OutMessage.SavedWorldOps({ batch, ops }),
 	}
 }
 
 const editStep = (model: Model, result: EditResult): Step =>
-	// A new edit is also a retry of a failed save: the batch is rebuilt from the latest state.
+	// A new edit is also a retry of a failed save.
 	result.state === model.world.value
 		? { model }
 		: flush({

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { sessionLinkWindow, sessionRowId } from "@maple/agent-sessions"
 import type { AiSessionListItem } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"

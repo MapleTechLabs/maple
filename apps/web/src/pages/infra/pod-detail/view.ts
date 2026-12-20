@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The pod detail's body (Effect UI), as `page/infra/kubernetes/pod/view` and `pod-restarts-view`. */
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
@@ -135,7 +133,15 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	}
 	const workload = podWorkloadOf(value)
 	const nodeHref = value.nodeName
-		? hrefOf(AppRoute.InfraKubernetesNode({ nodeName: value.nodeName, search: timeSearch }))
+		? hrefOf(
+				AppRoute.InfraKubernetesNode({
+					nodeName: value.nodeName,
+					search:
+						value.clusterName !== undefined
+							? { ...timeSearch, cluster: value.clusterName }
+							: timeSearch,
+				}),
+			)
 		: undefined
 	const workloadHref =
 		workload !== null

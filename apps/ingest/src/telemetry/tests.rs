@@ -8689,8 +8689,10 @@ async fn export_batch_exports_distinct_clickhouse_tenants_concurrently() {
     cfg.token = String::new();
     cfg.queue_dir = queue_dir.clone();
     cfg.wal_shards = 1;
-    // Wait long enough for both tenants to enter the same export batch.
-    cfg.batch_max_wait = Duration::from_millis(150);
+    // Each tenant submits one row. Flush when both arrive, even if the second
+    // WAL write is slow. Keep the timer beyond the test's drain deadline.
+    cfg.batch_max_rows = 2;
+    cfg.batch_max_wait = Duration::from_secs(30);
     cfg.export_max_attempts = 1;
 
     let provider = Arc::new(StaticClickHouseTargetProvider {

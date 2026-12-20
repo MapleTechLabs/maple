@@ -90,31 +90,29 @@ const stored = (id: string, overrides: Partial<Record<string, unknown>> = {}) =>
 const ids = [Str.repeat(32)("c"), Str.repeat(32)("b"), Str.repeat(32)("a")] as const
 const OCCURRED_AT_MS = Date.UTC(2026, 7, 29, 9, 12, 0, 412)
 
-describe("AuditTrailService.list", () => {
-	it.effect("returns a page and where the next one starts when more events exist", () =>
-		Effect.gen(function* () {
+it.effect("AuditTrailService.list", () =>
+	Effect.gen(function* () {
+		{
+			// returns a page and where the next one starts when more events exist
 			const warehouse = fakeWarehouse(Arr.map(ids, (id) => stored(id)))
 			const page = yield* withTrail(warehouse, (trail) => trail.list(ORG, { limit: 2 }))
 
 			expect(Arr.map(page.events, (event) => event.id)).toEqual([ids[0], ids[1]])
 			expect(page.next).toEqual({ occurredAtMs: OCCURRED_AT_MS, id: ids[1] })
-		}),
-	)
-
-	it.effect("has no next page when the events fit", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// has no next page when the events fit
 			const warehouse = fakeWarehouse([stored(ids[0]), stored(ids[1])])
 			const page = yield* withTrail(warehouse, (trail) => trail.list(ORG, { limit: 2 }))
 
 			expect(page.events).toHaveLength(2)
 			expect(page.next).toBeNull()
-		}),
-	)
+		}
 
-	// Two unmerged copies differ only in when they were stored; the first write is the one the
-	// table will keep, so it is the one to show.
-	it.effect("reads an event's copies oldest write first, so the kept one is the first write", () =>
-		Effect.gen(function* () {
+		// Two unmerged copies differ only in when they were stored; the first write is the one the
+		// table will keep, so it is the one to show.
+		{
+			// reads an event's copies oldest write first, so the kept one is the first write
 			const warehouse = fakeWarehouse([
 				stored(ids[0], { ingestedAt: "2026-08-29 09:13:30.000" }),
 				stored(ids[0], { ingestedAt: "2026-08-29 09:20:00.000" }),
@@ -125,30 +123,25 @@ describe("AuditTrailService.list", () => {
 			expect(Arr.map(page.events, (event) => event.ingestedAt)).toEqual([
 				Date.UTC(2026, 7, 29, 9, 13, 30),
 			])
-		}),
-	)
-
-	it.effect("shows a redelivered event the table has not merged yet once", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// shows a redelivered event the table has not merged yet once
 			const warehouse = fakeWarehouse([stored(ids[0]), stored(ids[0]), stored(ids[1])])
 			const page = yield* withTrail(warehouse, (trail) => trail.list(ORG, { limit: 10 }))
 
 			expect(Arr.map(page.events, (event) => event.id)).toEqual([ids[0], ids[1]])
-		}),
-	)
+		}
 
-	// Ending the list because the row past the page is a copy would hide whatever follows it.
-	it.effect("still offers a next page when the row past the page is an unmerged copy", () =>
-		Effect.gen(function* () {
+		// Ending the list because the row past the page is a copy would hide whatever follows it.
+		{
+			// still offers a next page when the row past the page is an unmerged copy
 			const warehouse = fakeWarehouse([stored(ids[0]), stored(ids[1]), stored(ids[1])])
 			const page = yield* withTrail(warehouse, (trail) => trail.list(ORG, { limit: 2 }))
 
 			expect(page.next).toEqual({ occurredAtMs: OCCURRED_AT_MS, id: ids[1] })
-		}),
-	)
-
-	it.effect("reads '' as absent and a payload that is not a JSON object as no payload", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reads '' as absent and a payload that is not a JSON object as no payload
 			const warehouse = fakeWarehouse([
 				stored(ids[0]),
 				stored(ids[1], { raw: "not json" }),
@@ -165,13 +158,12 @@ describe("AuditTrailService.list", () => {
 				raw: { action: "org.add_member" },
 			})
 			expect(Arr.map(page.events, (event) => event.raw === null)).toEqual([false, true, true])
-		}),
-	)
+		}
 
-	// The cursor is an equality on the sorting key: a bound that dropped the milliseconds would
-	// skip every event sharing the boundary second.
-	it.effect("continues from the cursor's exact millisecond", () =>
-		Effect.gen(function* () {
+		// The cursor is an equality on the sorting key: a bound that dropped the milliseconds would
+		// skip every event sharing the boundary second.
+		{
+			// continues from the cursor's exact millisecond
 			const warehouse = fakeWarehouse()
 			yield* withTrail(warehouse, (trail) =>
 				trail.list(ORG, { before: { occurredAtMs: OCCURRED_AT_MS, id: ids[1] }, limit: 2 }),
@@ -179,11 +171,9 @@ describe("AuditTrailService.list", () => {
 
 			expect(warehouse.sql[0]).toContain("OccurredAt = '2026-08-29 09:12:00.412'")
 			expect(warehouse.sql[0]).toContain(`Id < '${ids[1]}'`)
-		}),
-	)
-
-	it.effect("matches an actor by id, by email, or by the alias the caller resolved", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// matches an actor by id, by email, or by the alias the caller resolved
 			const warehouse = fakeWarehouse()
 			yield* withTrail(warehouse, (trail) =>
 				trail.list(ORG, { actor: "ada@acme.test", actorAlias: "user_ada", limit: 2 }),
@@ -192,19 +182,17 @@ describe("AuditTrailService.list", () => {
 			expect(warehouse.sql[0]).toContain(
 				"((audit_trail_events.ActorId = 'ada@acme.test' OR audit_trail_events.ActorEmail = 'ada@acme.test') OR audit_trail_events.ActorId = 'user_ada')",
 			)
-		}),
-	)
-
-	it.effect("fails with a persistence error when the warehouse is down", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// fails with a persistence error when the warehouse is down
 			const error = yield* withTrail(fakeWarehouse([], true), (trail) =>
 				trail.list(ORG, { limit: 2 }),
 			).pipe(Effect.flip)
 
 			expect(error._tag).toBe("@maple/http/errors/AuditTrailPersistenceError")
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("AuditTrailService.count", () => {
 	const window = {
@@ -214,70 +202,68 @@ describe("AuditTrailService.count", () => {
 
 	it.effect("returns the number the warehouse counted, whichever way it spells it", () =>
 		Effect.gen(function* () {
-			const asNumber = yield* withTrail(fakeWarehouse([{ events: 3 }]), (trail) =>
-				trail.count(ORG, {}, window),
-			)
-			// UInt64 arrives as a string from a warehouse that quotes 64-bit integers.
-			const asString = yield* withTrail(fakeWarehouse([{ events: "12" }]), (trail) =>
-				trail.count(ORG, {}, window),
-			)
+			{
+				const asNumber = yield* withTrail(fakeWarehouse([{ events: 3 }]), (trail) =>
+					trail.count(ORG, {}, window),
+				)
+				// UInt64 arrives as a string from a warehouse that quotes 64-bit integers.
+				const asString = yield* withTrail(fakeWarehouse([{ events: "12" }]), (trail) =>
+					trail.count(ORG, {}, window),
+				)
 
-			expect([asNumber, asString]).toEqual([3, 12])
-		}),
-	)
+				expect([asNumber, asString]).toEqual([3, 12])
+			}
 
-	// A redelivery is a second row until the table merges it: counting rows would fire a
-	// detection on one event delivered twice.
-	it.effect("counts distinct events that arrived after the window's start, up to its end", () =>
-		Effect.gen(function* () {
-			const warehouse = fakeWarehouse([{ events: 0 }])
-			yield* withTrail(warehouse, (trail) => trail.count(ORG, {}, window))
+			// A redelivery is a second row until the table merges it: counting rows would fire a
+			// detection on one event delivered twice.
+			{
+				// counts distinct events that arrived after the window's start, up to its end
+				const warehouse = fakeWarehouse([{ events: 0 }])
+				yield* withTrail(warehouse, (trail) => trail.count(ORG, {}, window))
 
-			expect(warehouse.sql[0]).toContain("uniqExact(audit_trail_events.Id)")
-			expect(warehouse.sql[0]).toContain(`OrgId = '${ORG}'`)
-			expect(warehouse.sql[0]).toContain("IngestedAt > '2026-08-29 09:00:00'")
-			expect(warehouse.sql[0]).toContain("IngestedAt <= '2026-08-29 09:10:00'")
-		}),
-	)
+				expect(warehouse.sql[0]).toContain("uniqExact(audit_trail_events.Id)")
+				expect(warehouse.sql[0]).toContain(`OrgId = '${ORG}'`)
+				expect(warehouse.sql[0]).toContain("IngestedAt > '2026-08-29 09:00:00'")
+				expect(warehouse.sql[0]).toContain("IngestedAt <= '2026-08-29 09:10:00'")
+			}
 
-	// The table is partitioned and sorted by when an event happened, not when it arrived.
-	it.effect("bounds when the events happened to a week before the window, so partitions prune", () =>
-		Effect.gen(function* () {
-			const warehouse = fakeWarehouse([{ events: 0 }])
-			yield* withTrail(warehouse, (trail) => trail.count(ORG, {}, window))
+			// The table is partitioned and sorted by when an event happened, not when it arrived.
+			{
+				// bounds when the events happened to a week before the window, so partitions prune
+				const warehouse = fakeWarehouse([{ events: 0 }])
+				yield* withTrail(warehouse, (trail) => trail.count(ORG, {}, window))
 
-			expect(warehouse.sql[0]).toContain("OccurredAt >= '2026-08-29 09:00:00' - INTERVAL 604800 SECOND")
-		}),
-	)
+				expect(warehouse.sql[0]).toContain(
+					"OccurredAt >= '2026-08-29 09:00:00' - INTERVAL 604800 SECOND",
+				)
+			}
+			{
+				// applies only the filters the detection sets
+				const warehouse = fakeWarehouse([{ events: 0 }])
+				yield* withTrail(warehouse, (trail) =>
+					Effect.gen(function* () {
+						yield* trail.count(ORG, { provider: "vercel", action: "team.member.added" }, window)
+						yield* trail.count(ORG, { category: "membership", outcome: "denied" }, window)
+					}),
+				)
+				const [byAction, byCategory] = warehouse.sql
 
-	it.effect("applies only the filters the detection sets", () =>
-		Effect.gen(function* () {
-			const warehouse = fakeWarehouse([{ events: 0 }])
-			yield* withTrail(warehouse, (trail) =>
-				Effect.gen(function* () {
-					yield* trail.count(ORG, { provider: "vercel", action: "team.member.added" }, window)
-					yield* trail.count(ORG, { category: "membership", outcome: "denied" }, window)
-				}),
-			)
-			const [byAction, byCategory] = warehouse.sql
+				expect(byAction).toContain("Provider = 'vercel'")
+				expect(byAction).toContain("Action = 'team.member.added'")
+				expect(byAction).not.toContain("Category =")
+				expect(byAction).not.toContain("Outcome =")
+				expect(byCategory).toContain("Category = 'membership'")
+				expect(byCategory).toContain("Outcome = 'denied'")
+				expect(byCategory).not.toContain("Provider =")
+			}
+			{
+				// fails with a persistence error when the warehouse is down
+				const error = yield* withTrail(fakeWarehouse([], true), (trail) =>
+					trail.count(ORG, {}, window),
+				).pipe(Effect.flip)
 
-			expect(byAction).toContain("Provider = 'vercel'")
-			expect(byAction).toContain("Action = 'team.member.added'")
-			expect(byAction).not.toContain("Category =")
-			expect(byAction).not.toContain("Outcome =")
-			expect(byCategory).toContain("Category = 'membership'")
-			expect(byCategory).toContain("Outcome = 'denied'")
-			expect(byCategory).not.toContain("Provider =")
-		}),
-	)
-
-	it.effect("fails with a persistence error when the warehouse is down", () =>
-		Effect.gen(function* () {
-			const error = yield* withTrail(fakeWarehouse([], true), (trail) =>
-				trail.count(ORG, {}, window),
-			).pipe(Effect.flip)
-
-			expect(error._tag).toBe("@maple/http/errors/AuditTrailPersistenceError")
+				expect(error._tag).toBe("@maple/http/errors/AuditTrailPersistenceError")
+			}
 		}),
 	)
 })
@@ -328,52 +314,49 @@ describe("AuditTrailService.write", () => {
 
 	it.effect("does not reach the warehouse for an empty batch", () =>
 		Effect.gen(function* () {
-			const warehouse = fakeWarehouse()
-			yield* withTrail(warehouse, (trail) => trail.write(ORG, []))
-			yield* withTrail(warehouse, (trail) => trail.write(ORG, [event]))
+			{
+				const warehouse = fakeWarehouse()
+				yield* withTrail(warehouse, (trail) => trail.write(ORG, []))
+				yield* withTrail(warehouse, (trail) => trail.write(ORG, [event]))
 
-			expect(warehouse.ingests()).toBe(1)
-		}),
-	)
+				expect(warehouse.ingests()).toBe(1)
+			}
 
-	// A caller that drops the events on failure asks for a Warn, not an Error span.
-	it.effect("passes best effort through to the insert", () =>
-		Effect.gen(function* () {
-			const warehouse = fakeWarehouse()
-			yield* withTrail(warehouse, (trail) => trail.write(ORG, [event], { bestEffort: true }))
-			yield* withTrail(warehouse, (trail) => trail.write(ORG, [event]))
+			// A caller that drops the events on failure asks for a Warn, not an Error span.
+			{
+				// passes best effort through to the insert
+				const warehouse = fakeWarehouse()
+				yield* withTrail(warehouse, (trail) => trail.write(ORG, [event], { bestEffort: true }))
+				yield* withTrail(warehouse, (trail) => trail.write(ORG, [event]))
 
-			expect(warehouse.bestEffort).toEqual([true, false])
-		}),
-	)
+				expect(warehouse.bestEffort).toEqual([true, false])
+			}
+			{
+				// fails with a persistence error when the warehouse is down
+				const error = yield* withTrail(fakeWarehouse([], true), (trail) =>
+					trail.write(ORG, [event]),
+				).pipe(Effect.flip)
 
-	it.effect("fails with a persistence error when the warehouse is down", () =>
-		Effect.gen(function* () {
-			const error = yield* withTrail(fakeWarehouse([], true), (trail) =>
-				trail.write(ORG, [event]),
-			).pipe(Effect.flip)
-
-			expect(error._tag).toBe("@maple/http/errors/AuditTrailPersistenceError")
+				expect(error._tag).toBe("@maple/http/errors/AuditTrailPersistenceError")
+			}
 		}),
 	)
 })
 
-describe("auditTrailEventId", () => {
+it("auditTrailEventId", () => {
 	// The ingest gateway derives the same key in Rust for the providers it writes; these
 	// vectors are the contract between the two.
-	it("is the first 32 hex characters of sha256 over provider, account and event id", () => {
-		expect(auditTrailEventId({ provider: "maple", account: "acme", providerEventId: "evt_1" })).toBe(
-			"1d19ea3d78217e97b45a7a9d28300146",
-		)
-		expect(auditTrailEventId({ provider: "maple", providerEventId: "evt_1" })).toBe(
-			"851ca0eff076aad987a0192777b176cd",
-		)
-	})
+	// is the first 32 hex characters of sha256 over provider, account and event id
+	expect
+		.soft(auditTrailEventId({ provider: "maple", account: "acme", providerEventId: "evt_1" }))
+		.toBe("1d19ea3d78217e97b45a7a9d28300146")
+	expect
+		.soft(auditTrailEventId({ provider: "maple", providerEventId: "evt_1" }))
+		.toBe("851ca0eff076aad987a0192777b176cd")
 
-	it("keys another account's event, and another event, to a different row", () => {
-		const base = { provider: "maple", account: "team_1", providerEventId: "evt_1" } as const
+	// keys another account's event, and another event, to a different row
+	const base = { provider: "maple", account: "team_1", providerEventId: "evt_1" } as const
 
-		expect(auditTrailEventId({ ...base, account: "team_2" })).not.toBe(auditTrailEventId(base))
-		expect(auditTrailEventId({ ...base, providerEventId: "evt_2" })).not.toBe(auditTrailEventId(base))
-	})
+	expect.soft(auditTrailEventId({ ...base, account: "team_2" })).not.toBe(auditTrailEventId(base))
+	expect.soft(auditTrailEventId({ ...base, providerEventId: "evt_2" })).not.toBe(auditTrailEventId(base))
 })

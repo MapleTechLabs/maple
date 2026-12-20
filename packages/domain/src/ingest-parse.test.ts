@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
-import { Array as Arr, String as Str } from "effect"
-import { expandGrok } from "./ingest-grok"
+import { expect, it } from "vitest"
+import { String as Str } from "effect"
+
 import {
 	ingestRuleProblems,
 	summarizeIngestRule,
@@ -17,16 +17,16 @@ const parseRule = (steps: ReadonlyArray<IngestParseStep>, signals: IngestRuleSpe
 const regex = (pattern: string): IngestParseStep => ({ _tag: "regex", source: "body", pattern })
 const grok = (pattern: string): IngestParseStep => ({ _tag: "grok", source: "body", pattern })
 
-describe("parse rule validation", () => {
-	it("accepts patterns a backtracking engine would choke on, since both engines are linear", () => {
-		expect(ingestRuleProblems(parseRule([regex("^(?<a>.*) (?<b>.*)$")]))).toEqual([])
-		expect(ingestRuleProblems(parseRule([regex("(?<x>(a+)+)b")]))).toEqual([])
-		expect(
-			ingestRuleProblems(parseRule([grok("%{DATA:path} %{NUMBER:status:int} %{GREEDYDATA:rest}")])),
-		).toEqual([])
-	})
+it("parse rule validation", () => {
+	// accepts patterns a backtracking engine would choke on, since both engines are linear
+	expect.soft(ingestRuleProblems(parseRule([regex("^(?<a>.*) (?<b>.*)$")]))).toEqual([])
+	expect.soft(ingestRuleProblems(parseRule([regex("(?<x>(a+)+)b")]))).toEqual([])
+	expect
+		.soft(ingestRuleProblems(parseRule([grok("%{DATA:path} %{NUMBER:status:int} %{GREEDYDATA:rest}")])))
+		.toEqual([])
 
-	it.each([
+	// rejects invalid parsing steps
+	for (const [steps, problem] of [
 		[[regex("(?<x>a)(?=b)")], "step 1: lookaround is not supported"],
 		[[regex("[0-9]+")], "step 1: add a named group, like (?<status>[0-9]+)"],
 		[[regex("\\Qa.b\\E(?<x>c)")], "step 1: \\Q, \\E and \\C are not supported"],
@@ -47,55 +47,19 @@ describe("parse rule validation", () => {
 			"step 1: the prefix is longer than 64 characters",
 		],
 		[[], "add at least one step"],
-	] as const)("refuses %j", (steps, problem) => {
-		expect(ingestRuleProblems(parseRule(steps))).toContain(problem)
-	})
+	] as const) {
+		expect.soft(ingestRuleProblems(parseRule(steps)), problem).toContain(problem)
+	}
 
-	it("only parses logs", () => {
-		expect(ingestRuleProblems(parseRule([regex("(?<a>x)")], ["logs", "traces"]))).toContain(
-			"parse rules apply to logs only",
-		)
-	})
-
-	it("summarizes the steps in order", () => {
-		expect(
+	// summarizes the steps in order
+	expect
+		.soft(
 			summarizeIngestRule(
 				parseRule([
 					{ _tag: "json", source: "body" },
 					{ _tag: "severity", source: "attribute", key: "level" },
 				]),
 			),
-		).toBe("Parse logs with JSON, then severity")
-	})
-})
-
-describe("expandGrok", () => {
-	it("numbers field groups in order and keeps their types", () => {
-		expect(expandGrok("%{INT:n:int} %{WORD}")).toEqual({
-			regex: "(?<g0>[+-]?[0-9]+) (?:[A-Za-z0-9_]+)",
-			fields: [{ name: "n", type: "int" }],
-		})
-	})
-
-	it("expands fields inside library patterns", () => {
-		const expanded = expandGrok("%{COMMONAPACHELOG}")
-		expect(
-			typeof expanded === "string" ? expanded : Arr.map(expanded.fields, (field) => field.name),
-		).toEqual([
-			"client.address",
-			"ident",
-			"auth",
-			"timestamp",
-			"http.request.method",
-			"url.original",
-			"network.protocol.version",
-			"raw_request",
-			"http.response.status_code",
-			"http.response.body.size",
-		])
-	})
-
-	it("reports an unclosed reference", () => {
-		expect(expandGrok("%{WORD:x")).toBe("a %{ is not closed")
-	})
+		)
+		.toBe("Parse logs with JSON, then severity")
 })

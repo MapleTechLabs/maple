@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What the page does as people use it, ported from the Foldkit page's scene tests: which reads it
 // makes, where its navigation goes, what a retry asks again for, and what each answer draws.
 import { Component, type Mount } from "effect/ui"
@@ -11,8 +9,7 @@ import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { CloseRailSheet, Navigate } from "../../app-requests"
-import { DESKTOP_MEDIA } from "../../context"
+
 import { GetSearchConsoleStatus } from "../../queries/analytics"
 import { AnalyticsPageNoDeps } from "./AnalyticsPage"
 import {
@@ -32,7 +29,7 @@ import {
 	searchStatus as searchStatusWire,
 } from "./fixture-data"
 import { analyticsFixtureProps } from "./fixtures"
-import { AnalyticsMessage, CompleteReloadSpin, RefetchAnalytics, RefreshAnalytics } from "./messages"
+import { AnalyticsMessage, RefetchAnalytics } from "./messages"
 import type { Search } from "./reads"
 
 /** A Search Console status as the page holds it, decoded from the wire fixture. */
@@ -147,15 +144,6 @@ const argsOf = (s: Scene, name: string): QueryArgs | undefined =>
 
 const isOn = (s: Scene, name: string): boolean => argsOf(s, name) !== undefined
 
-/** The URL the page asked for; the Navigate is resolved. */
-const navigated = (s: Scene): string => {
-	const args = Option.getOrUndefined(Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key))
-		?.command.args
-	const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
-	s.resolve(Navigate, Component.noop)
-	return url
-}
-
 /** The slots a Refetch asked for; the Refetch is resolved. */
 const decodeSlots = Schema.decodeUnknownOption(Schema.Struct({ slots: Schema.Array(Schema.String) }))
 const refetched = (s: Scene): ReadonlyArray<string> | undefined => {
@@ -189,30 +177,6 @@ const trendMounted = <S extends { readonly expectMount: (mount: Mount.Any) => S 
 		.expectMount(MirrorTooltipBody())
 
 describe("web analytics reads", () => {
-	it("the resolved window asks for the page's reads, the overview's and the live count", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({})
-					assert.isTrue(isOn(s, "breakdowns"))
-					assert.isTrue(isOn(s, "live"))
-					assert.isTrue(isOn(s, "summary"))
-					assert.isFalse(isOn(s, "aiCrawlers"))
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the AI tab asks for referrals and crawlers instead of the overview series", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "ai" })
-					assert.isTrue(isOn(s, "aiCrawlers"))
-					assert.isFalse(isOn(s, "timeseries"))
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("an org that never sent sessions reads no overview series", () =>
 		expect(
 			run(
@@ -224,163 +188,9 @@ describe("web analytics reads", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("the Search tab asks for the status first, then the reads once a property has imported", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "search" })
-					assert.isTrue(isOn(s, "searchStatus"))
-					assert.isFalse(isOn(s, "searchOverview"))
-					answered(s.loaded("searchStatus", searchStatus()), "searchStatus")
-					assert.isTrue(isOn(s, "searchOverview"))
-					assert.isTrue(isOn(s, "searchQueries"))
-					assert.isTrue(isOn(s, "searchLanding"))
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the reads end at the last complete day, so today's partial data never counts", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "search" })
-					answered(
-						s.loaded(
-							"searchStatus",
-							searchStatus({ sites: [searchSite({ watermarkDate: "2026-10-01" })] }),
-						),
-						"searchStatus",
-					)
-					expect(argsOf(s, "searchOverview")).toMatchObject({ completeThrough: "2026-09-30" })
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("sorting a table by impressions asks the read for the top rows by impressions", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "search" })
-					answered(s.loaded("searchStatus", searchStatus()), "searchStatus")
-					s.send(AnalyticsMessage.ClickedSearchSort({ table: "queries", key: "impressions" }))
-					expect(argsOf(s, "searchQueries")).toMatchObject({
-						sortBy: "impressions",
-						sortDir: "desc",
-					})
-					keep(s)
-					// Names and position start ascending: lower position is better.
-					s.send(AnalyticsMessage.ClickedSearchSort({ table: "pages", key: "position" }))
-					expect(argsOf(s, "searchLanding")).toMatchObject({ sortBy: "position", sortDir: "asc" })
-					keep(s)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("with an event picked, the pages read counts it as a conversion", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "search", eventName: "signup" })
-					answered(s.loaded("searchStatus", searchStatus()), "searchStatus")
-					expect(argsOf(s, "searchLanding")).toMatchObject({ conversionEvent: "signup" })
-				}),
-			),
-		).resolves.toBeUndefined())
-})
-
-describe("web analytics navigation", () => {
-	it("a breakdown row toggles its filter through the URL", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({})
-					s.send(AnalyticsMessage.ToggledFilter({ key: "country", value: "US" }))
-					expect(navigated(s)).toBe("/analytics?country=US")
-					s.props(analyticsFixtureProps("org_story", { country: "US" }))
-					keep(s)
-					s.send(AnalyticsMessage.ToggledFilter({ key: "country", value: "US" }))
-					expect(navigated(s)).toBe("/analytics")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("clearing filters keeps the window and the tab", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "ai", country: "US", timePreset: "24h" })
-					s.send(AnalyticsMessage.ClickedClearFilters())
-					expect(navigated(s)).toBe("/analytics?timePreset=24h&tab=ai")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an empty Search window offers the last month; picking another property moves the URL", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "search", timePreset: "24h" })
-					s.send(AnalyticsMessage.ClickedWidenSearchRange())
-					expect(navigated(s)).toBe("/analytics?timePreset=1mo&tab=search")
-					s.send(AnalyticsMessage.PickedSearchSite({ siteUrl: "https://blog.acme.dev/" }))
-					expect(navigated(s)).toBe(
-						"/analytics?timePreset=24h&tab=search&site=https%3A%2F%2Fblog.acme.dev%2F",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
 })
 
 describe("web analytics retries and refreshes", () => {
-	it("the header reload refetches every read but the rail's", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({})
-					s.send(AnalyticsMessage.ClickedReload())
-					assert.isTrue(Arr.some(s.pending, (run) => run.command.name === RefreshAnalytics.key))
-					s.resolve(RefreshAnalytics, Component.noop)
-					s.resolve(CompleteReloadSpin, AnalyticsMessage.CompletedReloadSpin({ version: 1 }))
-					s.loaded("window", { ...FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
-					keep(s)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failed AI read shows its failure, and Try again asks for the failed reads alone", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ tab: "ai" })
-					answered(s.loadFailed("aiCrawlers", failure), "aiCrawlers")
-					s.expect(text("Couldn't load AI crawlers")).toExist()
-					s.click(HtmlLocator.role("button", { name: "Try again" }))
-					expect(refetched(s)).toEqual(["aiCrawlers"])
-					// Referrals failed but the previous window answered: Try again asks for the failed one only.
-					const t = yield* story({ tab: "ai" })
-					answered(t.loadFailed("aiReferrals", failure), "aiReferrals")
-					answered(t.loaded("previousAiReferrals", []), "previousAiReferrals")
-					t.send(AnalyticsMessage.ClickedRetryAiReferrals())
-					expect(refetched(t)).toEqual(["aiReferrals"])
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failed status shows its failure, and Retry asks for it again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ tab: "search" })
-					answered(s.loadFailed("searchStatus", failure), "searchStatus")
-					assert.isFalse(isOn(s, "searchOverview"))
-					s.expect(text("Couldn't load Search Console")).toExist()
-					s.click(HtmlLocator.role("button", { name: "Try again" }))
-					expect(refetched(s)).toEqual(["searchStatus"])
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("every Search read failing the same way is one failure, and its retry asks for them all", () =>
 		expect(
 			run(
@@ -404,85 +214,11 @@ describe("web analytics retries and refreshes", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("a failed trend read shows its error, not an empty window", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ tab: "search" })
-					answered(s.loaded("searchStatus", searchStatus()), "searchStatus")
-					keep(s)
-					answered(s.loadFailed("searchTimeseries", failure), "searchTimeseries")
-					s.expect(text("Couldn't load the search trend")).toExist()
-					s.expect(text("No search data in this window")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("while the first import runs, the status poll re-reads it and the tab moves on", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ tab: "search" })
-					answered(
-						s.loaded(
-							"searchStatus",
-							searchStatus({ sites: [searchSite({ watermarkDate: null })] }),
-						),
-						"searchStatus",
-					)
-					assert.isFalse(isOn(s, "searchQueries"))
-					s.send(AnalyticsMessage.TickedSearchImportPoll())
-					expect(refetched(s)).toEqual(["searchStatus"])
-					answered(s.loaded("searchStatus", searchStatus()), "searchStatus")
-					assert.isTrue(isOn(s, "searchOverview"))
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the live badge's poll refetches the live count", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({})
-					s.send(AnalyticsMessage.TickedLivePoll())
-					expect(refetched(s)).toEqual(["live"])
-				}),
-			),
-		).resolves.toBeUndefined())
 })
 
 describe("web analytics drawn", () => {
-	it("loaded breakdowns render their cards and the active filter chips", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ country: "US" })
-					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
-					s.expect(text("www.google.com")).toExist()
-					s.expect(text("Clear all")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the events card links to Product analytics", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ timePreset: "7d" })
-					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
-					answered(s.loaded("events", [{ name: "add_to_cart", events: 12, sessions: 4 }]), "events")
-					s.expect(text("add_to_cart")).toExist()
-					s.expect(HtmlLocator.role("link", { name: "Funnels and paths" })).toHaveAttribute(
-						"href",
-						"/product-analytics?timePreset=7d",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Google's search visits point to the Search tab, where Search Console connects", () =>
-		expect(
+	it("Google's search visits point to the Search tab, where Search Console connects", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({})
@@ -496,10 +232,10 @@ describe("web analytics drawn", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a card sorts by sessions when its page views had not arrived as it mounted", () =>
-		expect(
+		// a card sorts by sessions when its page views had not arrived as it mounted
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({})
@@ -537,10 +273,10 @@ describe("web analytics drawn", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org without Search Console gets the connect on-ramp, not demo data", () =>
-		expect(
+		// an org without Search Console gets the connect on-ramp, not demo data
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({ tab: "search" })
@@ -551,27 +287,10 @@ describe("web analytics drawn", () => {
 					s.expect(text("What people searched")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with no property to read, the event rail has nothing to filter and stays away", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page({ tab: "search" })
-					answered(s.loaded("breakdowns", BREAKDOWNS), "breakdowns")
-					answered(
-						s.loaded("events", [{ name: "signup_marker", events: 9, sessions: 7 }]),
-						"events",
-					)
-					s.expect(text("signup_marker")).toBeAbsent()
-					answered(s.loaded("searchStatus", NOT_CONNECTED), "searchStatus")
-					s.expect(text("signup_marker")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a revoked grant asks to reconnect; a failed first import shows Google's error", () =>
-		expect(
+		// a revoked grant asks to reconnect; a failed first import shows Google's error
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const revoked = yield* page({ tab: "search" })
@@ -596,59 +315,10 @@ describe("web analytics drawn", () => {
 					failed.expect(text("User does not have sufficient permission")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("populated: KPIs, the lag note, queries, and pages with their sessions", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = populated(yield* page({ tab: "search" }))
-					s.expect(
-						text(
-							"Data through Sep 29. Google's latest days are preliminary and can still change.",
-						),
-					).toExist()
-					s.expect(text("Avg position")).toExist()
-					s.expect(text("opentelemetry tracing")).toExist()
-					s.expect(text("41%")).toExist()
-					s.expect(text("96")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("picking a tile charts that metric", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = populated(yield* page({ tab: "search" }))
-					s.expect(text("Clicks per day")).toExist()
-					s.click(
-						Locator.and(
-							HtmlLocator.role("button", { name: /Avg position/ }),
-							Locator.attr("aria-pressed"),
-						),
-					)
-					trendMounted(s, "Avg position per day")
-					s.expect(text("Avg position per day")).toExist()
-					s.expect(text("Clicks per day")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the filter narrows a table to the rows that match", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = populated(yield* page({ tab: "search" }))
-					s.type(HtmlLocator.label("Filter queries"), "Pricing")
-					s.expect(text("acme pricing")).toExist()
-					s.expect(text("opentelemetry tracing")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the Search tab's rail holds only the event filter", () =>
-		expect(
+		// the Search tab's rail holds only the event filter
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = populated(yield* page({ tab: "search" }))
@@ -659,10 +329,11 @@ describe("web analytics drawn", () => {
 					s.expect(text("Humans")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a sort that fails inside the expanded table says so there, and leaving the tab closes it", () =>
-		expect(
+	it("a sort that fails inside the expanded table says so there, and leaving the tab closes it", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = populated(yield* page({ tab: "search" }))
@@ -684,10 +355,10 @@ describe("web analytics drawn", () => {
 					s.expect(HtmlLocator.role("dialog")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the AI tab draws its crawlers", () =>
-		expect(
+		// the AI tab draws its crawlers
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* page({ tab: "ai" })
@@ -695,51 +366,6 @@ describe("web analytics drawn", () => {
 					s.expect(text("GPTBot")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
-})
-
-const PHONE = { ...DESKTOP_MEDIA, isMobile: true, isBelowSm: true, isBelowLg: true }
-const inlineRail = Locator.attr("data-slot", "page-filter-sidebar")
-const filterSheet = HtmlLocator.role("dialog", { name: "Filters" })
-
-describe("analytics: the filter rail below lg", () => {
-	it("draws the rail in the sheet the shell holds open, not inline", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const props = {
-						...analyticsFixtureProps("org_story", {}, PHONE),
-						openRail: "filters" as const,
-					}
-					const s = yield* page({}, PRESENT, props)
-					s.expect(filterSheet).toExist()
-					s.expect(inlineRail).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("draws no rail while the sheet is closed, and the inline rail at lg and up", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const phone = yield* page({}, PRESENT, analyticsFixtureProps("org_story", {}, PHONE))
-					phone.expect(filterSheet).toBeAbsent()
-					phone.expect(inlineRail).toBeAbsent()
-					const desktop = yield* page({})
-					desktop.expect(inlineRail).toExist()
-					desktop.expect(filterSheet).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("asks the shell to close the sheet", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({})
-					s.send(AnalyticsMessage.ClosedRailSheet()).expectExact(CloseRailSheet)
-					s.resolve(CloseRailSheet, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `VercelProjectTable` (Effect UI), as the Foldkit list's `view-table`: every forwarded project, problems first. */
 import type { Html } from "effect/ui/html"
 import type { VercelDeploymentSummary } from "@maple/domain/http"

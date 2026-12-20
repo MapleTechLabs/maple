@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/unsubscribe`: the digest email's footer link. Public: the signed token is the credential, and
  * unsubscribing waits for a click (mail scanners prefetch). The root draws it outside the shell,

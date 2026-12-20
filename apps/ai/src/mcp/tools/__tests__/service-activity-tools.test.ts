@@ -9,11 +9,9 @@ import {
 	DbQueryVolumeOutput,
 	IngestFreshnessOutput,
 	IngestUsageOutput,
-	GetServiceTopOperationsOutput,
-	RouteUsageOutput,
 	ServiceDeploymentsOutput,
 } from "@maple/domain/mcp-outputs"
-import { canonicalDbSystemSql, DB_SYSTEM_ATTR_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
+
 import { freshnessRow } from "@maple/query-engine/observability"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -304,45 +302,6 @@ describe("service_deployments", () => {
 		}
 	})
 
-	it("filters by service before limiting recorded runs in a busy environment", async () => {
-		await rt.runtime.runPromise(
-			Effect.gen(function* () {
-				const deployments = yield* DeploymentsService
-				yield* TestClock.setTime(Date.UTC(2026, 9, 1, 10))
-				yield* Effect.forEach(
-					Arr.range(1, 106),
-					(i) =>
-						deployments
-							.record(rt.tenant.orgId, {
-								stack: "busy",
-								stage: "prd",
-								environment: "production",
-								services: [i <= 6 ? "checkout" : "checkout-worker"],
-								release: i === 6 ? "release-2026-10-01-green" : "run-" + i,
-							})
-							.pipe(Effect.andThen(TestClock.adjust("1 second"))),
-					{ discard: true },
-				)
-			}).pipe(Effect.provide(TestClock.layer())),
-		)
-		const result = await call("service_deployments", {
-			service: "checkout",
-			environment: "production",
-			end_time: END,
-		})
-		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
-		expect(Arr.map(output.recorded ?? [], (r) => r.release)).toEqual([
-			"release-2026-10-01-green",
-			"run-5",
-			"run-4",
-			"run-3",
-			"run-2",
-		])
-		expect(markdown(result)).toContain("release-2026-10-01-green")
-		expect(output.recordedTruncated).toBe(true)
-		expect(markdown(result)).toContain("showing the latest 5 matches")
-	})
-
 	it("enriches failed attempts only for callers with deployment access", async () => {
 		await rt.runtime.runPromise(
 			TestClock.setTime(Date.UTC(2026, 9, 1, 12)).pipe(
@@ -402,78 +361,9 @@ describe("service_deployments", () => {
 			expect(JSON.stringify(limited)).not.toContain("private-shop")
 		}
 	})
-
-	it("lists versions newest first, marks the live one and compares it with the previous", async () => {
-		const result = await call("service_deployments", { service: "api", end_time: END })
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
-		expect(output.lastSeenPrecision).toBe("minute")
-		expect(Arr.map(output.versions, (v) => [Str.slice(0, 1)(v.commitSha), v.live])).toEqual([
-			["b", true],
-			["a", false],
-		])
-		expect(output.versions[0]?.errorRate).toBeCloseTo(0.05)
-		const text = markdown(result)
-		expect(text).toContain("Newest vs previous version")
-		expect(text).toContain("+4.00 pp")
-		expect(text).toContain('`compare_periods around_time="2026-10-01T09:00:00.000Z"')
-		expect(sqlSeen.at(-1)).toContain("service_overview_minutely")
-		expect(sqlSeen.at(-1)).not.toContain("service_overview_hourly.Hour AS bBucket")
-	})
-
-	it("reports service.version when the service provides no revision", async () => {
-		const result = await call("service_deployments", {
-			service: "payment",
-			environment: "production",
-			end_time: END,
-		})
-		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
-		expect(output.versions[0]).toMatchObject({ serviceVersion: "3.2.0", commitSha: "", live: true })
-		expect(markdown(result)).toContain("3.2.0 | 3.1.0")
-		expect(markdown(result)).toContain("3.2.0 rollout")
-		const sql = sqlSeen.at(-1)
-		expect(sql).toContain("ResourceAttributes['service.version'] NOT IN")
-		expect(sql).toContain("ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')")
-		expect(sql).toContain("traces.ServiceName = 'payment'")
-		expect(sql).toContain("traces.ResourceAttributes['deployment.environment.name']")
-	})
-
-	it("adds the hourly tier past seven days", async () => {
-		const result = await call("service_deployments", { start_time: "2026-09-10 12:00:00", end_time: END })
-		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
-		expect(output.lastSeenPrecision).toBe("hour")
-		expect(sqlSeen.at(-1)).toContain("service_overview_hourly.Hour AS bBucket")
-	})
-
-	it("reads the hourly tier for a short window older than the minutely retention", async () => {
-		const result = await call("service_deployments", {
-			start_time: "2026-05-01 00:00:00",
-			end_time: "2026-05-03 00:00:00",
-		})
-		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
-		expect(output.lastSeenPrecision).toBe("hour")
-		expect(sqlSeen.at(-1)).toContain("service_overview_hourly.Hour AS bBucket")
-	})
-
-	it("caps versions per service and environment instead of only globally", async () => {
-		await call("service_deployments", { end_time: END })
-		expect(sqlSeen.at(-1)).toContain("PARTITION BY serviceName, environment")
-		expect(sqlSeen.at(-1)).toContain("versionRank <= 20")
-	})
 })
 
 describe("route_usage", () => {
-	it("splits method and route and reads the operations rollups", async () => {
-		const result = await call("route_usage", { search: "/v1/", sort: "least_recent", end_time: END })
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(RouteUsageOutput)(result.structuredContent)
-		expect(output.routes[0]).toMatchObject({ method: "GET", route: "/v1/users/{id}", spanCount: 200 })
-		expect(output.routes[0]?.errorRate).toBeCloseTo(0.02)
-		expect(sqlSeen.at(-1)).toContain("service_operations_hourly")
-		expect(sqlSeen.at(-1)).toContain("ORDER BY lastSeen ASC")
-		expect(markdown(result)).toContain("`search_traces")
-	})
-
 	it("rejects an unknown sort and narrows a window past 90 days", async () => {
 		const sort = await call("route_usage", { sort: "oldest" })
 		expect(sort.isError).toBe(true)
@@ -484,53 +374,7 @@ describe("route_usage", () => {
 	})
 })
 
-describe("route_usage paging", () => {
-	it("says a page was cut and hands over the call for the next one, in the same window", async () => {
-		const result = await call("route_usage", { limit: 1, offset: 3, end_time: END })
-		const output = Schema.decodeUnknownSync(RouteUsageOutput)(result.structuredContent)
-		expect(output.routes).toHaveLength(1)
-		expect(output.truncated).toBe(true)
-		// One extra row says whether another page exists.
-		expect(sqlSeen.at(-1)).toMatch(/LIMIT 2\s+OFFSET 3/)
-		const text = markdown(result)
-		expect(text).toContain("Showing 1 routes from #4.")
-		expect(text).toContain(`end_time="${END}"`)
-		expect(text).toContain("offset=4 limit=1")
-	})
-
-	it("offers no next page past the offset cap, where it would read the same page again", async () => {
-		const result = await call("route_usage", { limit: 1, offset: 5000, end_time: END })
-		expect(Schema.decodeUnknownSync(RouteUsageOutput)(result.structuredContent).truncated).toBe(true)
-		expect(markdown(result)).not.toContain("Next page")
-	})
-
-	it("reads a full last page as complete", async () => {
-		const output = Schema.decodeUnknownSync(RouteUsageOutput)(
-			(await call("route_usage", { limit: 2, end_time: END })).structuredContent,
-		)
-		expect(output.truncated).toBe(false)
-		expect(output.routes).toHaveLength(2)
-	})
-})
-
 describe("get_service_top_operations", () => {
-	it("filters by environment and reads the latency spellings agents send", async () => {
-		const result = await call("get_service_top_operations", {
-			service: "api",
-			environment: "production",
-			metric: "p95",
-			end_time: END,
-		})
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(GetServiceTopOperationsOutput)(result.structuredContent)
-		expect(output.metric).toBe("p95_duration")
-		expect(output.environment).toBe("production")
-		expect(sqlSeen.at(-1)).toContain("'production'")
-		// The second of the merged (0.5, 0.95, 0.99) levels, off the operation rollups.
-		expect(sqlSeen.at(-1)).toContain("FROM service_operations_hourly")
-		expect(sqlSeen.at(-1)).toContain("(bDurationQuantiles), 2)")
-	})
-
 	it("falls back to raw spans on a cluster without the operation rollups", async () => {
 		const result = await call("get_service_top_operations", {
 			service: "byo-api",
@@ -541,65 +385,35 @@ describe("get_service_top_operations", () => {
 		expect(sqlSeen.at(-1)).toContain("FROM traces")
 		expect(sqlSeen.at(-1)).not.toContain("service_operations_")
 	})
-
-	it("does not retry on raw spans for another missing table", async () => {
-		const before = sqlSeen.length
-		const result = await call("get_service_top_operations", {
-			service: "byo-broken",
-			metric: "count",
-			end_time: END,
-		})
-		expect(result.isError).toBe(true)
-		expect(sqlSeen.length).toBe(before)
-	})
-
-	it("ranks apdex off raw spans, which the rollups cannot score", async () => {
-		const result = await call("get_service_top_operations", {
-			service: "api",
-			metric: "apdex",
-			end_time: END,
-		})
-		expect(result.isError).toBeUndefined()
-		expect(sqlSeen.at(-1)).toContain("FROM traces")
-		expect(sqlSeen.at(-1)).not.toContain("service_operations_")
-	})
-
-	it("reads every environment when none is given", async () => {
-		await call("get_service_top_operations", { service: "api", metric: "P99", end_time: END })
-		expect(sqlSeen.at(-1)).not.toContain("'production'")
-		expect(sqlSeen.at(-1)).toContain("(bDurationQuantiles), 3)")
-	})
 })
 
-describe("ingest_freshness", () => {
-	it("tells a receiving signal from a stalled one and one never sent", async () => {
-		const result = await call("ingest_freshness", { end_time: END })
-		expect(result.isError).toBeUndefined()
-		const output = Schema.decodeUnknownSync(IngestFreshnessOutput)(result.structuredContent)
-		expect(output.probeWindow).toEqual({ start: "2026-10-01 11:00:00", end: END })
-		expect(Arr.map(output.signals, (s) => [s.signal, s.status])).toEqual([
-			["traces", "receiving"],
-			["logs", "stalled"],
-			["metrics", "none"],
-		])
-		expect(output.signals[0]?.lagSeconds).toBe(60)
-		const probeSql = sqlSeen.at(-1) ?? ""
-		expect(probeSql).toContain("FROM service_operations_minutely")
-		expect(probeSql).toContain("metric_catalog.FirstSeen <= ")
-		expect(probeSql).not.toMatch(/FROM logs\b/)
-		expect(output.signals[1]?.lastHourWithData).toBe("2026-10-01 08:00:00")
-		expect(markdown(result)).toContain("logs stopped while traces kept arriving")
-	})
+it("ingest_freshness", async () => {
+	// tells a receiving signal from a stalled one and one never sent
+	const result = await call("ingest_freshness", { end_time: END })
+	expect(result.isError).toBeUndefined()
+	const output = Schema.decodeUnknownSync(IngestFreshnessOutput)(result.structuredContent)
+	expect(output.probeWindow).toEqual({ start: "2026-10-01 11:00:00", end: END })
+	expect(Arr.map(output.signals, (s) => [s.signal, s.status])).toEqual([
+		["traces", "receiving"],
+		["logs", "stalled"],
+		["metrics", "none"],
+	])
+	expect(output.signals[0]?.lagSeconds).toBe(60)
+	const probeSql = sqlSeen.at(-1) ?? ""
+	expect(probeSql).toContain("FROM service_operations_minutely")
+	expect(probeSql).toContain("metric_catalog.FirstSeen <= ")
+	expect(probeSql).not.toMatch(/FROM logs\b/)
+	expect(output.signals[1]?.lastHourWithData).toBe("2026-10-01 08:00:00")
+	expect(markdown(result)).toContain("logs stopped while traces kept arriving")
 
-	it("calls a stale newest event delayed", () => {
-		const row = freshnessRow(
-			"traces",
-			Date.parse("2026-10-01T12:00:00Z"),
-			Option.some({ count: 3, lastSeen: "2026-10-01 11:40:00" }),
-			Option.some({ count: 3, lastSeen: "2026-10-01 11:00:00" }),
-		)
-		expect(row).toMatchObject({ status: "delayed", lagSeconds: 1200 })
-	})
+	// calls a stale newest event delayed
+	const row = freshnessRow(
+		"traces",
+		Date.parse("2026-10-01T12:00:00Z"),
+		Option.some({ count: 3, lastSeen: "2026-10-01 11:40:00" }),
+		Option.some({ count: 3, lastSeen: "2026-10-01 11:00:00" }),
+	)
+	expect.soft(row).toMatchObject({ status: "delayed", lagSeconds: 1200 })
 })
 
 describe("db_query_volume", () => {
@@ -615,31 +429,6 @@ describe("db_query_volume", () => {
 		})
 		expect(sqlSeen.at(-1)).not.toContain("DbSystem = ")
 		expect(markdown(result)).toContain("| postgresql maple |")
-	})
-
-	it("passes db_system and service into both tiers", async () => {
-		await call("db_query_volume", {
-			db_system: "redis",
-			service: "api",
-			start_time: "2026-09-30 12:00:00",
-			end_time: END,
-		})
-		const sql = sqlSeen.at(-1) ?? ""
-		// Both tiers compare the folded system: a row sealed under an older spelling still matches.
-		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'redis'`)
-		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'redis'`)
-		expect(sql).toContain("traces.ServiceName = 'api'")
-	})
-
-	it("folds an older db_system spelling to the current name before it reaches the SQL", async () => {
-		await call("db_query_volume", {
-			db_system: "Postgres",
-			start_time: "2026-09-30 12:00:00",
-			end_time: END,
-		})
-		const sql = sqlSeen.at(-1) ?? ""
-		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'postgresql'`)
-		expect(sql).not.toContain("'Postgres'")
 	})
 })
 

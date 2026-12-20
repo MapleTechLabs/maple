@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { CostSourcesResponse } from "@maple/domain/http"
@@ -109,9 +107,8 @@ describe("the cost page's rows", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a Vercel source is named by its team, bills no requests and is removed after a confirm", async () => {
+		// a Vercel source is named by its team, bills no requests and is removed after a confirm
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -140,9 +137,8 @@ describe("the cost page's rows", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a PlanetScale source links to its connection and is removed here, with no token to replace", async () => {
+		// a PlanetScale source links to its connection and is removed here, with no token to replace
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -225,9 +221,8 @@ describe("the cost page's rows", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the rail offers resources where cost has one, and a service under a region breaks down by them", async () => {
+		// the rail offers resources where cost has one, and a service under a region breaks down by them
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -291,32 +286,32 @@ describe("the cost page's rows", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("grouped by provider, a row reads the provider's name and filters by its id", () => {
-		expect(keyLabel("provider", "openrouter")).toBe("OpenRouter")
-		expect(keyLabel("provider", "aws")).toBe("AWS")
-		expect(keyLabel("provider", "cloudflare")).toBe("Cloudflare")
-		expect(keyLabel("provider", "vercel")).toBe("Vercel")
-		expect(keyLabel("provider", "planetscale")).toBe("PlanetScale")
+		// grouped by provider, a row reads the provider's name and filters by its id
+		expect.soft(keyLabel("provider", "openrouter")).toBe("OpenRouter")
+		expect.soft(keyLabel("provider", "aws")).toBe("AWS")
+		expect.soft(keyLabel("provider", "cloudflare")).toBe("Cloudflare")
+		expect.soft(keyLabel("provider", "vercel")).toBe("Vercel")
+		expect.soft(keyLabel("provider", "planetscale")).toBe("PlanetScale")
 		// A Vercel project or a GitHub repository is the row's resource; a charge of neither says so.
-		expect(keyLabel("resource", "web")).toBe("web")
-		expect(keyLabel("resource", "")).toBe("No resource")
-		expect(requestFilters({ resource: ["web"] })).toEqual({ resource: ["web"] })
-		expect(keyLabel("provider", "github")).toBe("GitHub")
+		expect.soft(keyLabel("resource", "web")).toBe("web")
+		expect.soft(keyLabel("resource", "")).toBe("No resource")
+		expect.soft(requestFilters({ resource: ["web"] })).toEqual({ resource: ["web"] })
+		expect.soft(keyLabel("provider", "github")).toBe("GitHub")
 		// A provider this build does not know still shows, as the rows name it.
-		expect(keyLabel("provider", "somecloud")).toBe("somecloud")
-		expect(requestFilters({ provider: ["openrouter"] })).toEqual({ provider: ["openrouter"] })
+		expect.soft(keyLabel("provider", "somecloud")).toBe("somecloud")
+		expect.soft(requestFilters({ provider: ["openrouter"] })).toEqual({ provider: ["openrouter"] })
 		// The chart's legend names the series the same way.
-		expect(
-			seriesLabels("provider", [
-				{ key: "aws", other: false },
-				{ key: "openrouter", other: false },
-			]),
-		).toEqual(["AWS", "OpenRouter"])
-	})
+		expect
+			.soft(
+				seriesLabels("provider", [
+					{ key: "aws", other: false },
+					{ key: "openrouter", other: false },
+				]),
+			)
+			.toEqual(["AWS", "OpenRouter"])
 
-	it("a view filtered to a provider compares with the period before when that provider's history reaches it", () => {
+		// a view filtered to a provider compares with the period before when that provider's history reaches it
 		const decode = (list: ReadonlyArray<SourceWire>) =>
 			Schema.decodeSync(CostSourcesResponse)({ sources: list }).sources
 		const aws = decode([source()])
@@ -325,10 +320,10 @@ describe("the cost page's rows", () => {
 			source({ id: OPENROUTER_SOURCE, provider: "openrouter", backfillDate: "2026-10-13" }),
 		])
 		// OpenRouter keeps four weeks: the 30 days before the window are beyond its history.
-		expect(previousPeriodOf(both, WINDOW, 30, {})).toBe("beyond")
-		expect(previousPeriodOf(both, WINDOW, 30, { provider: ["openrouter"] })).toBe("beyond")
-		expect(previousPeriodOf(both, WINDOW, 30, { provider: ["aws"] })).toBe("synced")
-		expect(previousPeriodOf(aws, WINDOW, 30, {})).toBe("synced")
+		expect.soft(previousPeriodOf(both, WINDOW, 30, {})).toBe("beyond")
+		expect.soft(previousPeriodOf(both, WINDOW, 30, { provider: ["openrouter"] })).toBe("beyond")
+		expect.soft(previousPeriodOf(both, WINDOW, 30, { provider: ["aws"] })).toBe("synced")
+		expect.soft(previousPeriodOf(aws, WINDOW, 30, {})).toBe("synced")
 	})
 
 	it("no change is shown against a period a source is still backfilling, or older than the history read", async () => {
@@ -384,9 +379,8 @@ describe("the cost page's rows", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a source whose sync fails shows the provider's error; a paused one says its history stays", async () => {
+		// a source whose sync fails shows the provider's error; a paused one says its history stays
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -459,9 +453,8 @@ describe("the cost page's rows", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the provider search narrows the cards by name and what they bring in, groups what is left and offers a request", async () => {
+		// the provider search narrows the cards by name and what they bring in, groups what is left and offers a request
 		await expect(
 			run(
 				Effect.gen(function* () {

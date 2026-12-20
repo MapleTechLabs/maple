@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Tools tab's reads answered from its states' fixture, for the parity test, stories and the lab. */
 import { Effect } from "effect"
 import type { AgentAnswers } from "../fixtures"

@@ -38,8 +38,9 @@ import {
 	type AlertFlowRunStepRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { DateTime, Number as Num, Array as Arr, Context, Effect, Layer, Order, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Context, Effect, Layer, Option, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
@@ -415,6 +416,32 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				)
 			})
 
+			const wakeStoppedRuns = (orgId: OrgId, runIds: ReadonlyArray<AlertFlowRunId>) =>
+				Arr.isReadonlyArrayEmpty(runIds)
+					? Effect.void
+					: Effect.gen(function* () {
+							const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+							if (Option.isNone(alertingCluster)) return
+							yield* Effect.forEach(
+								runIds,
+								(runId) =>
+									alertingCluster.value
+										.trigger({
+											_tag: "AlertFlowRun",
+											orgId,
+											runId,
+											immediate: true,
+										})
+										.pipe(
+											Effect.ignore({
+												log: "Warn",
+												message: "Failed to wake interrupted AlertFlowRunEntity",
+											}),
+										),
+								{ concurrency: 4, discard: true },
+							)
+						})
+
 			const update = Effect.fn("AlertFlowsService.update")(function* (
 				orgId: OrgId,
 				userId: UserId,
@@ -481,8 +508,10 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 										createdBy: userId,
 									}),
 								)
-							if (request.enabled === false)
-								yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was disabled")
+							const stoppedRunIds =
+								request.enabled === false
+									? yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was disabled")
+									: ([] as ReadonlyArray<AlertFlowRunId>)
 							const routed = row.enabled ? row.ruleIdsJson : []
 							yield* releaseRules(
 								db,
@@ -491,9 +520,15 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								Arr.filter(current.ruleIdsJson, (ruleId) => !Arr.contains(routed, ruleId)),
 							)
 							const lastRuns = yield* loadLastRuns(db, orgId, [row.id])
-							return toDocument(row, names, lastRuns.get(row.id) ?? null)
+							return {
+								document: toDocument(row, names, lastRuns.get(row.id) ?? null),
+								stoppedRunIds,
+							}
 						}),
 					),
+				).pipe(
+					Effect.tap(({ stoppedRunIds }) => wakeStoppedRuns(orgId, stoppedRunIds)),
+					Effect.map(({ document }) => document),
 				)
 			})
 
@@ -504,13 +539,19 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			) {
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
-				yield* dbExecute((db) =>
+				const stoppedRunIds = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
 							// As create/update: two deletes sharing a rule must not each see the other still reading it.
 							yield* lockOrgAlertRules(db, orgId)
 							const current = yield* findRow(db, orgId, flowId)
-							yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was deleted")
+							const interrupted = yield* stopActiveRuns(
+								db,
+								orgId,
+								flowId,
+								nowMs,
+								"the flow was deleted",
+							)
 							yield* releaseRules(db, orgId, flowId, current.ruleIdsJson)
 							yield* db.run(
 								PG.deleteFrom(AlertFlowVersions).where(($) => [
@@ -521,9 +562,11 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							yield* db.run(
 								PG.deleteFrom(AlertFlows).where(($) => [$.orgId.eq(orgId), $.id.eq(flowId)]),
 							)
+							return interrupted
 						}),
 					),
 				)
+				yield* wakeStoppedRuns(orgId, stoppedRunIds)
 			})
 
 			const stepsOf = (db: MapleDb, orgId: OrgId, runIds: ReadonlyArray<AlertFlowRunId>) =>

@@ -1,5 +1,15 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Layer, Option, Ref, String as Str, Tracer } from "effect"
+import {
+	Array as Arr,
+	Duration,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Ref,
+	String as Str,
+	Tracer,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, WebhookAlertDestinationConfig } from "@maple/domain/http"
 import type { DatabaseError, RowSchema, StatementInput } from "@maple-dev/effect-orm/database"
@@ -57,6 +67,7 @@ const runOrphanTicks = (
 	onProbe: (testDb: TestDb) => Effect.Effect<void>,
 	onChart: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
 	beforeSecondTick: (testDb: TestDb) => Effect.Effect<void> = () => Effect.void,
+	livenessRow: Record<string, unknown> = steadyLiveness,
 ) => {
 	// Warehouse reads made inside orphan resolution after its probes: the all-clears' charts.
 	const orphanChartReads = Ref.makeUnsafe(0)
@@ -71,7 +82,7 @@ const runOrphanTicks = (
 				? effect
 				: Effect.gen(function* () {
 						const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
-						if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, (n) => n + 1)
+						if (insideSpan(span, ORPHAN_SPAN)) yield* Ref.update(orphanChartReads, Num.increment)
 						const fire = yield* Ref.modify(chartHook, (n) => [n === 1, n === 1 ? 2 : n])
 						if (fire) yield* onChart(testDb)
 						return yield* effect
@@ -85,7 +96,7 @@ const runOrphanTicks = (
 							onProbe(testDb),
 							Ref.update(chartHook, (n) => (n === 0 ? 1 : n)),
 						),
-						query.decodeFirstRow([steadyLiveness]).pipe(Effect.orDie),
+						query.decodeFirstRow([livenessRow]).pipe(Effect.orDie),
 					)
 				: base.compiledQueryFirst(tenant, compiled, options)
 		},
@@ -95,7 +106,7 @@ const runOrphanTicks = (
 	const countStatements = (db: MapleDb): MapleDb => {
 		const run: MapleDb["run"] = (query, params) =>
 			Effect.andThen(
-				Ref.update(orphanStatements, (n) => n + 1),
+				Ref.update(orphanStatements, Num.increment),
 				params === undefined ? db.run(query) : db.run(query, params),
 			)
 		function query(
@@ -112,7 +123,7 @@ const runOrphanTicks = (
 			ReadonlyArray<Record<string, unknown>> | ReadonlyArray<A>,
 			DatabaseError | CompiledQueryDecodeError
 		> {
-			const count = Ref.update(orphanStatements, (n) => n + 1)
+			const count = Ref.update(orphanStatements, Num.increment)
 			return schema === undefined
 				? Effect.andThen(count, db.query(statement))
 				: Effect.andThen(count, db.query(statement, schema))
@@ -227,23 +238,15 @@ describe("AlertsService orphaned group resolution", () => {
 			assert.isAtMost(result.statements, 16)
 			// Only svc-00's state row is left; the orphans' rows went with their incidents.
 			assert.strictEqual(result.stateRows, 1)
+			// Check routing on the same pair of ticks as the write and statement count.
+			const resolves = Arr.filter(result.events, (e) => e.eventType === "resolve")
+			assert.sameMembers(
+				Arr.map(resolves, (e) => e.incidentId),
+				Arr.map(resolved, (i) => i.id),
+			)
+			assert.isTrue(Arr.every(resolves, (e) => e.destinationId === result.destinationId))
+			assert.strictEqual(Arr.filter(result.events, (e) => e.eventType === "trigger").length, GROUPS)
 		}),
-	)
-
-	it.effect(
-		"queues one all-clear per orphan, to the rule's destination, as the per-incident path did",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* runOrphanTicks(() => Effect.void)
-				const resolves = Arr.filter(result.events, (e) => e.eventType === "resolve")
-				const resolved = Arr.filter(result.incidents, (i) => i.status === "resolved")
-				assert.sameMembers(
-					Arr.map(resolves, (e) => e.incidentId),
-					Arr.map(resolved, (i) => i.id),
-				)
-				assert.isTrue(Arr.every(resolves, (e) => e.destinationId === result.destinationId))
-				assert.strictEqual(Arr.filter(result.events, (e) => e.eventType === "trigger").length, GROUPS)
-			}),
 	)
 
 	it.effect("sends an all-clear to a destination paged while the all-clears were being built", () =>
@@ -368,5 +371,43 @@ describe("AlertsService orphaned group resolution", () => {
 			assert.isFalse(Arr.some(result.events, (e) => e.eventType === "resolve"))
 			assert.strictEqual(result.stateRows, GROUPS)
 		}),
+	)
+
+	it.effect(
+		"does not stamp holdReason or heldSince when the rule claim was invalidated before recordHold",
+		() =>
+			Effect.gen(function* () {
+				const quietLiveness = {
+					minutesWithData: 0,
+					spanCount: 0,
+					estimatedSpanCount: 0,
+					errorCount: 0,
+					estimatedErrorCount: 0,
+					lastSeen: "2023-11-14 22:00:00",
+				}
+				const armed = Ref.makeUnsafe(true)
+				const result = yield* runOrphanTicks(
+					(testDb) =>
+						Effect.flatMap(Ref.getAndSet(armed, false), (fire) =>
+							fire
+								? Effect.promise(() =>
+										testDb.pglite.exec(
+											"update alert_rule_claims set last_scheduled_at = last_scheduled_at + interval '30 seconds'",
+										),
+									)
+								: Effect.void,
+						),
+					() => Effect.void,
+					() => Effect.void,
+					quietLiveness,
+				)
+				assert.lengthOf(
+					Arr.filter(result.incidents, (i) => i.status === "open"),
+					GROUPS,
+				)
+				assert.isTrue(
+					Arr.every(result.incidents, (i) => i.holdReason === null && i.heldSince === null),
+				)
+			}),
 	)
 })

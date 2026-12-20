@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards/$id/widgets/$widgetId`: one widget's editor, its preview beside the settings rail. */
 import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../app-requests"

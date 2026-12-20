@@ -121,8 +121,15 @@ const isInitializeMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && message.tag === "initialize"
 
 /** How a 2026-07-28 client opens: no `initialize`, a stateless `server/discover`. */
-const isDiscoverMessage = (message: FromClientEncoded): boolean =>
+const isDiscoverMessage = (message: FromClientEncoded): message is RequestEncoded =>
 	message._tag === "Request" && message.tag === "server/discover"
+
+/** The revision a `server/discover` claims in its `_meta`; the header no longer says, it was coerced. */
+const discoverRequestedVersion = (message: RequestEncoded): string | undefined => {
+	const meta = Predicate.isObject(message.payload) ? message.payload._meta : undefined
+	const requested = Predicate.isObject(meta) ? meta["io.modelcontextprotocol/protocolVersion"] : undefined
+	return Predicate.isString(requested) ? requested : undefined
+}
 
 const isToolMessage = (message: FromClientEncoded): boolean =>
 	message._tag === "Request" && Str.startsWith("tools/")(message.tag)
@@ -409,14 +416,15 @@ export const layerStatelessMcpHttp = (options: {
 							options.protocols ?? [options.protocol],
 							(candidate) => candidate.protocolVersion,
 						)
+						const requested = discoverRequestedVersion(discover.value)
 						return HttpServerResponse.jsonUnsafe(
 							{
 								jsonrpc: "2.0",
-								id: (discover.value as RequestEncoded).id,
+								id: discover.value.id,
 								error: {
 									code: McpSchema.UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE,
 									message: `Unsupported protocol version: this server speaks ${Arr.join(supported, ", ")}.`,
-									data: { supported },
+									data: requested === undefined ? { supported } : { supported, requested },
 								},
 							},
 							{ contentType: serialization.contentType },

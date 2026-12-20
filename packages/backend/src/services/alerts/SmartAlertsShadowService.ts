@@ -23,6 +23,7 @@ import {
 	String as Str,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
 /** How long a stored decision is kept, counted from the minute it is about. */
@@ -67,6 +68,8 @@ export interface SmartAlertsShadowDecision {
 	readonly decision: SmartAlertsShadowDecisionKind
 	readonly service: string
 	readonly reason: string
+	readonly evidence: SmartAlertsEvidence | null
+	readonly version: string
 	readonly recordedAtMs: number
 	/** When it reached the org's destinations; null while unsent. */
 	readonly notifiedAtMs: number | null
@@ -183,6 +186,8 @@ const toDecision = (row: SmartAlertsShadowDecisionRow): SmartAlertsShadowDecisio
 	decision: decodeDecision(row.decision),
 	service: row.service,
 	reason: row.reason,
+	evidence: row.evidenceJson,
+	version: row.version,
 	recordedAtMs: row.recordedAt,
 	notifiedAtMs: row.notifiedAt,
 })
@@ -264,6 +269,18 @@ export class SmartAlertsShadowService extends Context.Service<
 					db.run(PG.deleteFrom(SmartAlertsShadowState).where(($) => [$.orgId.eq(orgId)])),
 				)
 				return { stored: 0 }
+			}
+			if (inserted.length > 0) {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isSome(alertingWake)) {
+					yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId }).pipe(
+						Effect.ignore({
+							log: "Warn",
+							message:
+								"Failed to wake SmartAlertsDeliveryEntity after storing shadow decisions",
+						}),
+					)
+				}
 			}
 			return { stored: inserted.length }
 		})

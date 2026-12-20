@@ -50,7 +50,7 @@ Install only the ones your crews use. The LiteLLM instrumentor records nothing f
 export OTEL_SERVICE_NAME=support-crew
 export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export CREWAI_DISABLE_TELEMETRY=true
 export CREWAI_TRACING_ENABLED=false
 ```

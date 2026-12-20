@@ -90,29 +90,6 @@ export const HISTOGRAM_ROWS: ReadonlyArray<MetricRow> = [
 	detailRow("histogram", { serviceName: "payment-svc" }),
 ]
 
-export const ATTRIBUTE_KEYS = [
-	{ attributeKey: "http.route", usageCount: 4100 },
-	{ attributeKey: "http.method", usageCount: 3900 },
-]
-
-export const RESOURCE_KEYS = [
-	{ attributeKey: "service.name", usageCount: 4100 },
-	{ attributeKey: "host.name", usageCount: 4100 },
-	{ attributeKey: "k8s.pod.name", usageCount: 2600 },
-]
-
-/** Two libraries record the metric; datapoints sent without a scope come back with an empty name. */
-export const SCOPES = [
-	{ name: "@opentelemetry/instrumentation-http", version: "0.57.1", count: 3600 },
-	{ name: "io.opentelemetry.ktor-3.0", version: "", count: 480 },
-	{ name: "", version: "", count: 20 },
-]
-
-export const BREAKDOWN = [
-	{ name: "payment-svc", value: 0.171 },
-	{ name: "checkout-api", value: 0.092 },
-]
-
 const MINUTE_A = "2026-10-01T11:00:00.000Z"
 const MINUTE_B = "2026-10-01T11:01:00.000Z"
 

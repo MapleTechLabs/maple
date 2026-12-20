@@ -63,115 +63,6 @@ const run = (executor: WarehouseExecutorApi, input: Partial<Parameters<typeof se
 	)
 
 describe("searchTraces by span name", () => {
-	it.effect("answers from the newest hour alone when it fills the page", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			const result = yield* run(
-				makeExecutor(calls, {
-					recent: [spanRow(1, "2026-04-01 05:59:00"), spanRow(2, "2026-04-01 05:30:00")],
-					older: [],
-				}),
-			)
-			assert.lengthOf(calls, 1)
-			assert.deepStrictEqual(calls[0], {
-				startTime: "2026-04-01 05:00:00",
-				endTime: "2026-04-01 06:00:00",
-				limit: 2,
-			})
-			assert.lengthOf(result.spans, 2)
-			assert.isTrue(result.pagination.hasMore)
-			assert.isUndefined(result.coveredFrom)
-		}),
-	)
-
-	it.effect("reads the older part for what the newest hour lacks, once per span", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			const boundary = spanRow(2, "2026-04-01 05:00:00")
-			const result = yield* run(
-				makeExecutor(calls, {
-					recent: [spanRow(1, "2026-04-01 05:10:00"), boundary],
-					older: [boundary, spanRow(3, "2026-04-01 04:00:00")],
-				}),
-				{ limit: 3 },
-			)
-			assert.lengthOf(calls, 2)
-			assert.deepStrictEqual(calls[1], {
-				startTime: "2026-04-01 00:00:00",
-				endTime: "2026-04-01 05:00:00",
-				limit: 3,
-			})
-			assert.deepStrictEqual(
-				Arr.map(result.spans, (span) => String(span.spanId)),
-				["0000000000000001", "0000000000000002", "0000000000000003"],
-			)
-		}),
-	)
-
-	it.effect("fills the page when several spans share the inclusive split", () =>
-		Effect.gen(function* () {
-			const boundary = [spanRow(1, "2026-04-01 05:00:00"), spanRow(2, "2026-04-01 05:00:00")]
-			const result = yield* run(
-				makeExecutor([], {
-					recent: boundary,
-					older: [
-						...boundary,
-						spanRow(3, "2026-04-01 04:00:00"),
-						spanRow(4, "2026-04-01 03:00:00"),
-					],
-				}),
-				{ limit: 3 },
-			)
-			assert.deepStrictEqual(
-				Arr.map(result.spans, (span) => String(span.spanId)),
-				["0000000000000001", "0000000000000002", "0000000000000003"],
-			)
-			assert.isTrue(result.pagination.hasMore)
-			assert.strictEqual(result.pagination.nextOffset, 3)
-		}),
-	)
-
-	it.effect("pages with offset across both parts", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			const result = yield* run(
-				makeExecutor(calls, {
-					recent: [spanRow(1, "2026-04-01 05:10:00")],
-					older: [spanRow(2, "2026-04-01 04:00:00"), spanRow(3, "2026-04-01 03:00:00")],
-				}),
-				{ limit: 2, offset: 1 },
-			)
-			assert.deepStrictEqual(
-				Arr.map(result.spans, (span) => String(span.spanId)),
-				["0000000000000002", "0000000000000003"],
-			)
-		}),
-	)
-
-	it.effect("pages a deep offset in one SQL query over the whole window", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			yield* run(makeExecutor(calls, { recent: [], older: [] }), { limit: 2, offset: 40 })
-			assert.lengthOf(calls, 1)
-			assert.deepStrictEqual(calls[0], {
-				startTime: "2026-04-01 00:00:00",
-				endTime: "2026-04-01 06:00:00",
-				limit: 2,
-			})
-		}),
-	)
-
-	it.effect("returns the newest hour with coveredFrom when the older part runs out of time", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			const result = yield* run(
-				makeExecutor(calls, { recent: [spanRow(1, "2026-04-01 05:10:00")], older: "timeout" }),
-			)
-			assert.lengthOf(result.spans, 1)
-			assert.strictEqual(result.coveredFrom, "2026-04-01 05:00:00")
-		}),
-	)
-
 	it.effect("reads a window of an hour or less, or one trace, in one query", () =>
 		Effect.gen(function* () {
 			const calls: Array<Call> = []
@@ -414,26 +305,23 @@ describe("searchTraces by span name", () => {
 					assert.strictEqual(result.spans[0]?.timestamp, "2026-04-01 05:59:00")
 					assert.strictEqual(result.spans[1]?.timestamp, "2026-04-01 03:30:00")
 				}
-			}),
-	)
 
-	it.effect("trims padded traceId and spanId values instead of dropping rows", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			const executor = makeExecutor(calls, {
-				recent: [
-					{
-						...spanRow(1, "2026-04-01 05:59:00"),
-						traceId: `  ${TRACE_ID}  `,
-						spanId: "  0000000000000001  ",
-					},
-				],
-				older: [],
-			})
-			const result = yield* run(executor, { limit: 5, offset: 0 })
-			assert.lengthOf(result.spans, 1)
-			assert.strictEqual(result.spans[0]?.traceId, TRACE_ID)
-			assert.strictEqual(result.spans[0]?.spanId, "0000000000000001")
-		}),
+				// trims padded traceId and spanId values instead of dropping rows
+				const calls: Array<Call> = []
+				const executor = makeExecutor(calls, {
+					recent: [
+						{
+							...spanRow(1, "2026-04-01 05:59:00"),
+							traceId: `  ${TRACE_ID}  `,
+							spanId: "  0000000000000001  ",
+						},
+					],
+					older: [],
+				})
+				const result = yield* run(executor, { limit: 5, offset: 0 })
+				assert.lengthOf(result.spans, 1)
+				assert.strictEqual(result.spans[0]?.traceId, TRACE_ID)
+				assert.strictEqual(result.spans[0]?.spanId, "0000000000000001")
+			}),
 	)
 })

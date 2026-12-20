@@ -1,22 +1,5 @@
 ---
-/**
- * LiveMcpTranscript — AI agent talking to Maple over MCP.
- * Pre-renders the full transcript SSR (search-engine friendly), then the
- * client island reveals each segment in sequence: the agent prompt types
- * character-by-character, tool-calls and results fade in line-by-line.
- *
- * Loops every ~28s. Skipped entirely under prefers-reduced-motion (the
- * SSR'd content is the static fallback).
- *
- * The frame is a flex column so a caller can pass `class="h-full"` and have
- * the body absorb the slack — the footer bar stays welded to the bottom edge
- * instead of floating mid-cell. Keep that slack near zero: a visible gap inside
- * the terminal reads as broken whichever end it opens at, so the caller's job
- * is to match the column heights, not to park a hole somewhere polite.
- *
- * `endpoint` puts the server URL on the status bar, where a real client shows
- * its connection, instead of costing the prose column a whole box.
- */
+import * as m from "../../paraglide/messages.js";
 interface Props {
 	class?: string;
 	endpoint?: string;
@@ -27,75 +10,29 @@ const { class: className = "", endpoint } = Astro.props;
 
 <div class={`live-frame flex flex-col ${className}`}>
 	<div class="live-frame__head">
-		<span>mcp · agent session</span>
+		<span>MCP · {m.mcp_example()}</span>
 		<span class="live-frame__live">
 			<span class="live-frame__live-dot"></span>
 			DEMO
 		</span>
 	</div>
-	<div class="flex-1 p-4 text-[12.5px] leading-[1.55]" data-mcp-root>
-		<!-- segment 0: opening agent prompt (typed) -->
-		<div class="mcp-line" data-segment="0">
-			<span class="text-fg-muted">&gt; ask maple</span>
-		</div>
-		<div class="mcp-line text-fg" data-segment="0" data-type="prompt">list services that errored in the last 15m</div>
-
-		<!-- segment 1: first tool call + result -->
-		<div class="mcp-line mt-3" data-segment="1" data-type="call">
-			<span class="text-primary">→ list_services</span>
-			<span class="text-fg-muted">{`{ window: "15m", filter: "errors > 0" }`}</span>
-		</div>
-		<div class="mcp-line mt-1.5" data-segment="1">
-			<span class="text-fg-muted">← 3 services</span>
-		</div>
-		<div class="mcp-line mt-1 text-[11.5px] text-fg-muted" data-segment="1">
-			<div class="grid grid-cols-[10ch_8ch_6ch_8ch_6ch] gap-2 border-t border-border pt-1">
-				<span class="text-fg">payments</span><span>errors</span><span class="text-foreground tabular-nums">142</span><span>p99</span><span class="text-foreground tabular-nums">2.4s</span>
-				<span class="text-fg">recos</span><span>errors</span><span class="text-foreground tabular-nums">38</span><span>p99</span><span class="text-foreground tabular-nums">840ms</span>
-				<span class="text-fg">shipping</span><span>errors</span><span class="text-foreground tabular-nums">6</span><span>p99</span><span class="text-foreground tabular-nums">320ms</span>
-			</div>
-		</div>
-
-		<!-- segment 2: agent narrows -->
-		<div class="mcp-line mt-3 text-fg-muted" data-segment="2" data-type="prompt">&gt; investigate payments</div>
-
-		<!-- segment 3: find_errors call -->
-		<div class="mcp-line mt-3" data-segment="3" data-type="call">
-			<span class="text-primary">→ find_errors</span>
-			<span class="text-fg-muted">{`{ service: "payments", window: "15m" }`}</span>
-		</div>
-		<div class="mcp-line mt-1.5 text-fg-muted" data-segment="3">← 1 issue</div>
-		<div class="mcp-line mt-1 text-fg" data-segment="3">stripe.charge declined&nbsp;&nbsp;·&nbsp;&nbsp;142 events&nbsp;&nbsp;·&nbsp;&nbsp;98 users</div>
-
-		<!-- segment 4: error_detail call -->
-		<div class="mcp-line mt-3" data-segment="4" data-type="call">
-			<span class="text-primary">→ error_detail</span>
-			<span class="text-fg-muted">{`{ issue_id: "iss_8a91" }`}</span>
-		</div>
-		<div class="mcp-line mt-1.5 text-fg-muted" data-segment="4">← root cause: idempotency key collision</div>
-		<div class="mcp-line mt-1 text-fg-muted" data-segment="4">sample trace: <span class="text-primary">trace_9f3c</span> · order 8421</div>
-
-		<!-- segment 5: read_source_file call -->
-		<div class="mcp-line mt-3" data-segment="5" data-type="call">
-			<span class="text-primary">→ read_source_file</span>
-			<span class="text-fg-muted">{`{ path: "src/payments/charge.ts", line: 48 }`}</span>
-		</div>
-		<div class="mcp-line mt-1.5 text-fg-muted" data-segment="5">← idempotencyKey: order.id <span class="text-fg">(shared across retries)</span></div>
-
-		<!-- segment 6: propose_fix call -->
-		<div class="mcp-line mt-3" data-segment="6" data-type="call">
-			<span class="text-primary">→ propose_fix</span>
-			<span class="text-fg-muted">{`{ issue: "iss_8a91", fix: "scope idempotency_key by user_id" }`}</span>
-		</div>
-		<div class="mcp-line mt-1.5 text-fg" data-segment="6">← fix attached. opened <span class="text-primary">pr#412</span>.</div>
-
+	<div class="min-w-0 flex-1 p-4 text-[12.5px] leading-[1.55] [overflow-wrap:anywhere]" data-mcp-root>
+        <div class="mcp-line text-fg" data-segment="0" data-type="prompt">{m.incident_title()}</div>
+        <div class="mcp-line mt-4 text-primary" data-segment="1" data-type="call">→ search_traces</div>
+        <div class="mcp-line text-fg-muted" data-segment="1">{JSON.stringify({service:"storefront", span_name:"POST /api/checkout", has_error:true}, null, 2)}</div>
+        <div class="mcp-line mt-2" data-segment="2">← 1f7be284… · HTTP 500 · 5.09s</div>
+        <div class="mcp-line mt-4 text-primary" data-segment="3" data-type="call">→ inspect_trace</div>
+        <div class="mcp-line text-fg-muted" data-segment="3">trace_id · {m.mcp_lookup()}</div>
+        <div class="mcp-line mt-2" data-segment="4">← payment-svc · INSERT shop.payments · 5.04s</div>
+        <div class="mcp-line mt-3" data-segment="5">{m.incident_step_3_title()}</div>
+        <div class="mcp-line text-fg-muted" data-segment="6">{m.incident_step_3_body()}</div>
 		<!-- final caret -->
 		<div class="mcp-line mt-3" data-segment="7">
 			<span class="text-fg-muted">&gt;&nbsp;</span><span class="mcp-caret"></span>
 		</div>
 	</div>
 	<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-caption text-fg-muted flex justify-between">
-		<span>5 tool calls · 4.8s</span>
+		<span>MCP</span>
 		<span class="truncate normal-case tracking-normal">{endpoint ?? "open mcp protocol"}</span>
 	</div>
 </div>

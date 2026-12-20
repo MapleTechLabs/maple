@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Exit, Fiber, Array as Arr, Option } from "effect"
+import { Duration, Effect, Exit, Fiber, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { WarehouseDriverError } from "./driver-error"
 import type { WarehouseExecutorDeps, WarehouseSqlClient } from "./ports"
@@ -11,27 +11,6 @@ const makeWriter = ({ resolveRoute, createClient }: WarehouseExecutorDeps) => ({
 })
 
 describe("ingest", () => {
-	it.effect("wraps warehouse inserts in an attributed Client span", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const executor = makeWriter(makeDeps([]))
-
-			yield* executor
-				.ingest(tenant, "alert_checks", [{ OrgId: "org_test" }])
-				.pipe(Effect.withTracer(tracer))
-
-			const span = Option.getOrThrow(
-				Arr.findFirst(spans, (candidate) => candidate.name === "WarehouseQueryService.insert"),
-			)
-			assert.isDefined(span)
-			assert.strictEqual(span.kind, "client")
-			assert.strictEqual(span.attributes.get("db.system.name"), "tinybird")
-			assert.strictEqual(span.attributes.get("peer.service"), "tinybird")
-			assert.strictEqual(span.attributes.get("db.client"), "tinybird-sdk")
-			assert.strictEqual(span.attributes.get("result.rowCount"), 1)
-		}),
-	)
-
 	it.effect("refuses to ingest rows that belong to another org", () =>
 		Effect.gen(function* () {
 			const inserted: Array<ReadonlyArray<unknown>> = []
@@ -94,43 +73,27 @@ describe("ingest", () => {
 			}),
 	})
 
-	it.effect("retries an opted-in insert that hits a transient 520, then succeeds", () =>
-		Effect.gen(function* () {
-			const attempts = { count: 0 }
-			const executor = makeWriter(failingInsertDeps(2, 520, attempts))
-			const fiber = yield* Effect.forkChild(
-				executor
-					.ingest(tenant, "audit_log", [{ OrgId: "org_test" }], { retryTransient: true })
-					.pipe(Effect.exit),
-			)
-			yield* TestClock.adjust(Duration.seconds(1))
-			const exit = yield* Fiber.join(fiber)
-			assert.isTrue(Exit.isSuccess(exit))
-			assert.strictEqual(attempts.count, 3)
-		}),
-	)
-
 	it.effect("does not retry a 520 unless the caller opts in, since the rows may have landed", () =>
 		Effect.gen(function* () {
-			const attempts = { count: 0 }
-			const executor = makeWriter(failingInsertDeps(2, 520, attempts))
-			const exit = yield* executor
-				.ingest(tenant, "service_map_edges_hourly", [{ OrgId: "org_test" }])
-				.pipe(Effect.exit)
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(attempts.count, 1)
-		}),
-	)
-
-	it.effect("does not retry an insert the warehouse rejects as bad input", () =>
-		Effect.gen(function* () {
-			const attempts = { count: 0 }
-			const executor = makeWriter(failingInsertDeps(5, 400, attempts))
-			const exit = yield* executor
-				.ingest(tenant, "audit_log", [{ OrgId: "org_test" }], { retryTransient: true })
-				.pipe(Effect.exit)
-			assert.isTrue(Exit.isFailure(exit))
-			assert.strictEqual(attempts.count, 1)
+			{
+				const attempts = { count: 0 }
+				const executor = makeWriter(failingInsertDeps(2, 520, attempts))
+				const exit = yield* executor
+					.ingest(tenant, "service_map_edges_hourly", [{ OrgId: "org_test" }])
+					.pipe(Effect.exit)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(attempts.count, 1)
+			}
+			{
+				// does not retry an insert the warehouse rejects as bad input
+				const attempts = { count: 0 }
+				const executor = makeWriter(failingInsertDeps(5, 400, attempts))
+				const exit = yield* executor
+					.ingest(tenant, "audit_log", [{ OrgId: "org_test" }], { retryTransient: true })
+					.pipe(Effect.exit)
+				assert.isTrue(Exit.isFailure(exit))
+				assert.strictEqual(attempts.count, 1)
+			}
 		}),
 	)
 

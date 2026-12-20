@@ -8,11 +8,11 @@ product
 
 Engineers on call — SRE, backend, and platform — using Maple during incident triage, capacity review, and routine service-health checks. They open the dashboard mid-page, often on a large monitor in a dim room at 2am. Job-to-be-done: find the slow span, broken log line, or misbehaving service in seconds, with zero ambiguity about cost or retention.
 
-Secondary persona: platform teams self-hosting Maple under Apache 2.0 who need the dashboard to feel like a peer-built tool — not a vendor product they bought.
+Secondary persona: platform teams self-hosting Maple under FSL-1.1-ALv2 who need the dashboard to feel like a peer-built tool — not a vendor product they bought.
 
 ## Product Purpose
 
-Open-source OpenTelemetry observability that is transparent on cost and sovereign on hosting. Surfaces traces, logs, metrics, errors, alerts, infrastructure, and service maps with no per-host fees and clear usage-based ingest.
+Source-available OpenTelemetry observability that is transparent on cost and sovereign on hosting. Surfaces traces, logs, metrics, errors, alerts, infrastructure, and service maps with no per-host fees and clear usage-based ingest.
 
 Success looks like an engineer reaching the offending span from a page alert in under 10 seconds — without thinking about pricing tiers, vendor lock-in, or which OTel dialect to use.
 

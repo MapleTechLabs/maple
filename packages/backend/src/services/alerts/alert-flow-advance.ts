@@ -10,7 +10,8 @@ import {
 	Investigations,
 	type AlertFlowRunRow,
 } from "@maple/db/tables"
-import { Array as Arr, Number as Num, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Number as Num, Effect, Option, Ref, String as Str } from "effect"
+import { wakeFlowRunsAfterCommit } from "./alert-flow-routing"
 import {
 	AlertFlowPorts,
 	AlertFlowWorkflow,
@@ -36,6 +37,7 @@ import {
 	noteReadFailure,
 } from "./alert-flow-run-inputs"
 import type { FlowCompletion } from "./alert-flow-completion"
+import { insertFlowInvestigation } from "@maple/backend/services/errors/investigation-rows"
 
 /**
  * Converts transient DB/RPC failures in `AlertFlowPorts` to defects so `PgWorkflowEngine`
@@ -189,23 +191,13 @@ export const makeFlowAdvance = (
 											.forUpdate(),
 									)
 									if (held.length === 0) return false
-									yield* db.run(
-										PG.insertInto(Investigations).values({
-											id: investigationId,
-											orgId: p.orgId,
-											status: "investigating",
-											seededBy: "system",
-											subjectJson: subject,
-											snapshotJson: snapshot,
-											incidentKind: null,
-											incidentId: null,
-											issueId: null,
-											startedAt: atMs,
-											autonomousTurns: 1,
-											createdAt: atMs,
-											updatedAt: atMs,
-										}),
-									)
+									yield* insertFlowInvestigation(db, {
+										orgId: p.orgId,
+										investigationId,
+										subject,
+										snapshot,
+										atMs,
+									})
 									yield* db.run(
 										PG.update(AlertFlowRuns)
 											.set({ investigationId })
@@ -425,6 +417,7 @@ export const makeFlowAdvance = (
 				).pipe(Effect.asVoid, Effect.ignore),
 		}
 
+		const successorRunRef = yield* Ref.make<Option.Option<AlertFlowRunRow["id"]>>(Option.none())
 		const outcome = yield* runClaimedWorkflow({
 			database,
 			now: runtime.now,
@@ -486,7 +479,9 @@ export const makeFlowAdvance = (
 					}
 				}),
 			onComplete: (db, completedRun) =>
-				handoffSuccessorEpisode(db, completedRun, seedContext.trigger.labels),
+				handoffSuccessorEpisode(db, completedRun, seedContext.trigger.labels).pipe(
+					Effect.flatMap((started) => Ref.set(successorRunRef, started)),
+				),
 			statusForSuccess: (v) => (v.acted ? "completed" : "suppressed"),
 			leaseRenewMs: PG_WORKFLOW_LEASE_RENEW_MS,
 		}).pipe(Effect.provideService(AlertFlowPorts, ports))
@@ -500,6 +495,12 @@ export const makeFlowAdvance = (
 
 		if (outcome.outcome === "completed") {
 			const ended = outcome.written
+			if (ended) {
+				const successor = yield* Ref.get(successorRunRef)
+				if (Option.isSome(successor)) {
+					yield* wakeFlowRunsAfterCommit(run.orgId, [successor.value])
+				}
+			}
 			yield* Effect.annotateCurrentSpan({
 				"maple.alert_flow.status": outcome.value.acted ? "completed" : "suppressed",
 			})

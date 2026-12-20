@@ -1,5 +1,6 @@
 import {
 	type AlertDeliveryFailure,
+	type AlertDestinationId,
 	type AlertDestinationNotFoundError,
 	type AlertEvaluationResult,
 	type AlertForbiddenError,
@@ -18,9 +19,21 @@ import {
 	type UserId,
 	type WarehouseQueryPathError,
 } from "@maple/domain/http"
-import { Number as Num, Context, Effect, Fiber, Layer, Metric, Option, Ref } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Number as Num,
+	Context,
+	Effect,
+	Fiber,
+	Layer,
+	Metric,
+	Option,
+	Ref,
+} from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -121,6 +134,22 @@ export interface AlertsServiceApi {
 		// inside the per-rule Effect.catch in the scheduler tick, so the tick
 		// itself never surfaces them.
 	>
+	/**
+	 * Single-destination delivery drain for the Effect Cluster `AlertDeliveryDestinationEntity`.
+	 * Returns the earliest `scheduledAt` of any remaining retrying/pending rows, or `null`.
+	 */
+	readonly drainDestination: (
+		orgId: OrgId,
+		destinationId: AlertDestinationId,
+	) => Effect.Effect<
+		{ readonly nextAtMs: number | null },
+		| AlertPersistenceError
+		| AlertDeliveryFailure
+		| AlertValidationError
+		| AlertRuleNotFoundError
+		| AlertDestinationNotFoundError
+		| AlertRuleStoredConfigInvalidError
+	>
 }
 
 export class AlertsService extends Context.Service<AlertsService, AlertsServiceApi>()(
@@ -160,13 +189,61 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					Option.match(fiber, { onNone: () => Effect.succeed(0), onSome: Fiber.join }),
 				)
 				// Escalations advance after evaluation (which may have resolved an incident) and before
-				// the drain (which then sends the step this tick).
+				// delivery dispatch (which sends the step immediately).
 				if (ownsQueues) {
 					yield* delivery.advanceEscalations().pipe(isolate("Escalation advance failed", {}))
 				}
+				const clusterWake = yield* Effect.serviceOption(AlertingClusterWake)
 				const deliveryExit = yield* Effect.exit(
 					ownsQueues
-						? delivery.processQueuedDeliveries()
+						? Option.match(clusterWake, {
+								onNone: () => delivery.processQueuedDeliveries(),
+								onSome: (wake) =>
+									delivery.listDueDestinations().pipe(
+										Effect.flatMap((due) =>
+											Effect.forEach(
+												due,
+												(item) =>
+													wake
+														.trigger({
+															_tag: "AlertDeliveryDestination",
+															orgId: item.orgId,
+															destinationId: item.destinationId,
+														})
+														.pipe(
+															Effect.catchCause((cause) =>
+																Cause.hasInterruptsOnly(cause)
+																	? Effect.interrupt
+																	: Effect.logWarning(
+																			"Failed to wake AlertDeliveryDestinationEntity",
+																		).pipe(
+																			Effect.annotateLogs({
+																				orgId: item.orgId,
+																				destinationId:
+																					item.destinationId,
+																				cause: String(cause),
+																			}),
+																			Effect.as(false),
+																		),
+															),
+														),
+												{ concurrency: 4 },
+											).pipe(
+												Effect.tap((outcomes) =>
+													Effect.annotateCurrentSpan(
+														"maple.delivery.wakes_dispatched",
+														Arr.filter(outcomes, (ok) => ok).length,
+													),
+												),
+												Effect.map((outcomes) => ({
+													// Entities drain notifications asynchronously; only wake dispatch failures count here.
+													processedCount: 0,
+													failureCount: Arr.filter(outcomes, (ok) => !ok).length,
+												})),
+											),
+										),
+									),
+							})
 						: Effect.succeed({ processedCount: 0, failureCount: 0 }),
 				)
 				const alertChecksDroppedCount = yield* joinCheckIngest
@@ -176,7 +253,54 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				)
 				// People an escalation step paged, after the destinations the same step queued.
 				if (ownsQueues) {
-					yield* delivery.drainMembers.pipe(isolate("Escalation member paging failed", {}))
+					if (Option.isSome(clusterWake)) {
+						yield* delivery.listDueMemberOrgs.pipe(
+							Effect.flatMap((orgs) =>
+								Effect.forEach(
+									orgs,
+									(orgId) =>
+										clusterWake.value
+											.trigger({
+												_tag: "AlertMemberNotifications",
+												orgId,
+											})
+											.pipe(
+												Effect.catchCause((cause) =>
+													Cause.hasInterruptsOnly(cause)
+														? Effect.interrupt
+														: Effect.logWarning(
+																"Failed to wake AlertMemberDeliveryEntity",
+															).pipe(
+																Effect.annotateLogs({
+																	orgId,
+																	cause: String(cause),
+																}),
+																Effect.as(false),
+															),
+												),
+											),
+									{ concurrency: 4 },
+								).pipe(
+									Effect.tap((outcomes) =>
+										Effect.annotateCurrentSpan({
+											"maple.escalation.member_wakes_dispatched": Arr.filter(
+												outcomes,
+												(ok) => ok,
+											).length,
+											"maple.escalation.member_wakes_failed": Arr.filter(
+												outcomes,
+												(ok) => !ok,
+											).length,
+										}),
+									),
+									Effect.asVoid,
+								),
+							),
+							isolate("Escalation member cluster wake failed", {}),
+						)
+					} else {
+						yield* delivery.drainMembers.pipe(isolate("Escalation member paging failed", {}))
+					}
 				}
 				const deliveryResult = yield* deliveryExit
 				const evaluated = yield* evaluation
@@ -191,6 +315,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				}
 			}, withAlertEvaluationScope)
 
+			const drainDestination: AlertsServiceApi["drainDestination"] = Effect.fn(
+				"AlertsService.drainDestination",
+			)(function* (orgId, destinationId) {
+				return yield* delivery.processDestinationDeliveries(orgId, destinationId)
+			})
+
 			// `AlertsService.of(...)` can't be used here — referencing the class inside
 			// its own `make` is a TS2506 circular base-expression error.
 			return {
@@ -198,6 +328,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				testRule: ruleOperations.testRule,
 				previewRule: ruleOperations.previewRule,
 				runSchedulerTick,
+				drainDestination,
 			} satisfies AlertsServiceApi
 		}),
 	},

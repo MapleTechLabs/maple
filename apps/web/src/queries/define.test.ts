@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
 import { Query } from "effect/ui"
 import { Array as Arr, Effect, Layer, Ref, Schema } from "effect"
@@ -41,47 +39,47 @@ const counting = (failFirst = false) =>
 const run = <A, E>(effect: Effect.Effect<A, E, Query.Cache>) =>
 	Effect.runPromise(Effect.provide(effect, Layer.fresh(Query.layer())))
 
-describe("reads through the app's query cache", () => {
-	test("a link's preload answers the page's first read", () =>
-		run(
-			Effect.gen(function* () {
-				const { runs, query } = yield* counting()
-				yield* preloadQuery(query, { orgId: "org_a" }).run
-				expect(yield* readQuery(query, { orgId: "org_a" })).toEqual({ count: 1 })
-				expect(yield* Ref.get(runs)).toBe(1)
-			}),
-		))
+test("reads through the app's query cache", async () => {
+	// a link's preload answers the page's first read
+	await run(
+		Effect.gen(function* () {
+			const { runs, query } = yield* counting()
+			yield* preloadQuery(query, { orgId: "org_a" }).run
+			expect(yield* readQuery(query, { orgId: "org_a" })).toEqual({ count: 1 })
+			expect(yield* Ref.get(runs)).toBe(1)
+		}),
+	)
 
-	test("a refresh reads again, and every later reader sees the new answer", () =>
-		run(
-			Effect.gen(function* () {
-				const { runs, query } = yield* counting()
-				yield* readQuery(query, { orgId: "org_a" })
-				expect(yield* readQuery(query, { orgId: "org_a" }, true)).toEqual({ count: 2 })
-				expect(yield* readQuery(query, { orgId: "org_a" })).toEqual({ count: 2 })
-				expect(yield* Ref.get(runs)).toBe(2)
-			}),
-		))
+	// a refresh reads again, and every later reader sees the new answer
+	await run(
+		Effect.gen(function* () {
+			const { runs, query } = yield* counting()
+			yield* readQuery(query, { orgId: "org_a" })
+			expect(yield* readQuery(query, { orgId: "org_a" }, true)).toEqual({ count: 2 })
+			expect(yield* readQuery(query, { orgId: "org_a" })).toEqual({ count: 2 })
+			expect(yield* Ref.get(runs)).toBe(2)
+		}),
+	)
 
-	test("another org's args never reuse an answer", () =>
-		run(
-			Effect.gen(function* () {
-				const { runs, query } = yield* counting()
-				yield* readQuery(query, { orgId: "org_a" })
-				expect(yield* readQuery(query, { orgId: "org_b" })).toEqual({ count: 2 })
-				expect(yield* Ref.get(runs)).toBe(2)
-			}),
-		))
+	// another org's args never reuse an answer
+	await run(
+		Effect.gen(function* () {
+			const { runs, query } = yield* counting()
+			yield* readQuery(query, { orgId: "org_a" })
+			expect(yield* readQuery(query, { orgId: "org_b" })).toEqual({ count: 2 })
+			expect(yield* Ref.get(runs)).toBe(2)
+		}),
+	)
 
-	test("a failed preload is left for the page, which reads again", () =>
-		run(
-			Effect.gen(function* () {
-				const { runs, query } = yield* counting(true)
-				yield* preloadQuery(query, { orgId: "org_a" }).run
-				expect(yield* readQuery(query, { orgId: "org_a" }, true)).toEqual({ count: 2 })
-				expect(yield* Ref.get(runs)).toBe(2)
-			}),
-		))
+	// a failed preload is left for the page, which reads again
+	await run(
+		Effect.gen(function* () {
+			const { runs, query } = yield* counting(true)
+			yield* preloadQuery(query, { orgId: "org_a" }).run
+			expect(yield* readQuery(query, { orgId: "org_a" }, true)).toEqual({ count: 2 })
+			expect(yield* Ref.get(runs)).toBe(2)
+		}),
+	)
 })
 
 describe("native page preload", () => {

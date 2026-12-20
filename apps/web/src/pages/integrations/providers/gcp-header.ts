@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Google Cloud's status line in the integration header, as `view-gcp`'s `gcpHeaderStatus`: the worst
  * connection's state, how many connections share it, and how many projects send data.

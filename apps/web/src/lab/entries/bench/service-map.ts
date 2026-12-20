@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import {

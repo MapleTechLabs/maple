@@ -1,4 +1,4 @@
-import { Number as Num, Array as Arr } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import * as Integrations from "@maple/query-engine-integrations"
 import { defineQuery, windowParams } from "@maple/query-engine/registry"
@@ -1270,6 +1270,10 @@ export const Queries = {
 			CH.compile(
 				CH.nodeGaugeTimeseriesQuery({
 					nodeName: payload.nodeName,
+					...Option.match(Option.fromUndefinedOr(payload.clusterName), {
+						onNone: () => undefined,
+						onSome: (clusterName) => ({ clusterName }),
+					}),
 					...nodeMetricSpec(payload.metric),
 				}),
 				{

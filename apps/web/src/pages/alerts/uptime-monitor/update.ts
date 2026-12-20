@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime monitor page's update: retries, pause and resume, Check now, the window and the charts. */
 import * as Chart from "@maple/views/charts/chart"
 import { formatMs } from "../../../kit/uptime/derive"

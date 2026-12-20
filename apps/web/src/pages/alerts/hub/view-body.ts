@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The open section's body: the Inbox and Rules over the live overview, every other tab over its own read. */
 import type { AlertIncidentId } from "@maple/domain/http"
 import type { View } from "effect/ui"

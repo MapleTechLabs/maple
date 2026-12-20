@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { SecurityExposureRequest } from "@maple/domain/http/query-engine"
 import { scannerTimelineBucketSeconds } from "./queries"
 
@@ -9,15 +9,13 @@ const request = (bucketSeconds?: number) =>
 		? new SecurityExposureRequest(WINDOW)
 		: new SecurityExposureRequest({ ...WINDOW, bucketSeconds })
 
-describe("scannerTimelineBucketSeconds", () => {
-	it("keeps a bucket that fits the window", () => {
-		expect(scannerTimelineBucketSeconds(request(3600))).toBe(3600)
-		expect(scannerTimelineBucketSeconds(request())).toBe(3600)
-	})
+it("scannerTimelineBucketSeconds", () => {
+	// keeps a bucket that fits the window
+	expect.soft(scannerTimelineBucketSeconds(request(3600))).toBe(3600)
+	expect.soft(scannerTimelineBucketSeconds(request())).toBe(3600)
 
-	it("widens a bucket too fine for the window so the newest buckets are not cut", () => {
-		const bucket = scannerTimelineBucketSeconds(request(1))
-		// Epoch-aligned buckets: an unaligned 30-day window touches at most ceil(window / bucket) + 1.
-		expect(Math.ceil((30 * 86400) / bucket) + 1).toBeLessThanOrEqual(2000)
-	})
+	// widens a bucket too fine for the window so the newest buckets are not cut
+	const bucket = scannerTimelineBucketSeconds(request(1))
+	// Epoch-aligned buckets: an unaligned 30-day window touches at most ceil(window / bucket) + 1.
+	expect.soft(Math.ceil((30 * 86400) / bucket) + 1).toBeLessThanOrEqual(2000)
 })

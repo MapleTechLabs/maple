@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The create-key dialog: name, description, expiration and (for an API key) its access. The owner
  * holds `open` and hears `RequestedClose`, `CreatedKey` and `FailedCreate`; the form resets on close.

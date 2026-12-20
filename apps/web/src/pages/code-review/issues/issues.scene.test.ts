@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Issues tab's scene and update tests, on the native page.
 import type { CodeReviewFindingsResponse } from "@maple/domain/http"
 import { Component } from "effect/ui"
@@ -70,8 +68,8 @@ const story = (search: Search = {}) =>
 	})
 
 describe("code review issues", () => {
-	it("entry reads the findings and the author list over the window", () =>
-		expect(
+	it("entry reads the findings and the author list over the window", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({}, null)
@@ -81,10 +79,10 @@ describe("code review issues", () => {
 					assert.deepInclude(Object(argsOf(s, "authors")).query, { author: undefined })
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("picking a severity puts it in the URL", () =>
-		expect(
+		// picking a severity puts it in the URL
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -97,10 +95,10 @@ describe("code review issues", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the severity filter narrows the findings read; the author list stays", () =>
-		expect(
+		// the severity filter narrows the findings read; the author list stays
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -111,10 +109,10 @@ describe("code review issues", () => {
 					assert.deepStrictEqual(argsOf(s, "authors"), authors)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a finding opens its review in the sheet, keeping the rows asked for", () =>
-		expect(
+		// a finding opens its review in the sheet, keeping the rows asked for
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene()
@@ -123,10 +121,10 @@ describe("code review issues", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("closing the sheet drops `review` from the URL", () =>
-		expect(
+		// closing the sheet drops `review` from the URL
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ review: REVIEW })
@@ -139,10 +137,10 @@ describe("code review issues", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("filtered to nothing, the list offers to clear the filters", () =>
-		expect(
+		// filtered to nothing, the list offers to clear the filters
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({ state: "dismissed" }, NO_FINDINGS)
@@ -152,10 +150,10 @@ describe("code review issues", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Load more asks for another page and keeps the rows up, busy, until it lands", () =>
-		expect(
+		// Load more asks for another page and keeps the rows up, busy, until it lands
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({}, MORE_FINDINGS)
@@ -166,10 +164,11 @@ describe("code review issues", () => {
 					s.expect(button("Load more")).toHaveAttribute("aria-busy", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("the search box puts the trimmed term in the URL once its debounce elapses", () =>
-		expect(
+	it("the search box puts the trimmed term in the URL once its debounce elapses", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -188,10 +187,10 @@ describe("code review issues", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a new search keeps what was typed; clearing it elsewhere empties the box", () =>
-		expect(
+		// a new search keeps what was typed; clearing it elsewhere empties the box
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene()
@@ -206,10 +205,37 @@ describe("code review issues", () => {
 					assert.strictEqual(boxValue(s), "")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed list offers Try again, which reads only the list again", () =>
-		expect(
+		// picking or resetting the time range resets the list limit back to one page
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story()
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("findings", FINDINGS)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(
+						Msg.PickedTimeRange({
+							patch: { startTime: undefined, endTime: undefined, timePreset: "7d" },
+						}),
+					).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("findings", FINDINGS)
+					s.send(Msg.ClickedLoadMore())
+					s.loaded("findings", FINDINGS)
+					assert.strictEqual(s.model.limit, 100)
+					s.send(Msg.ClickedResetTimeRange()).expectExact(Navigate)
+					assert.strictEqual(s.model.limit, 50)
+					s.resolve(Navigate, Component.noop)
+					s.loaded("findings", FINDINGS)
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a failed list offers Try again, which reads only the list again
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loadedScene({}, null)
@@ -220,5 +246,6 @@ describe("code review issues", () => {
 					s.resolve(RefreshIssues, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

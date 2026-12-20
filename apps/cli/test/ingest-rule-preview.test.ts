@@ -12,7 +12,7 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Number as Num, Record as Rec, Schema, String as Str } from "effect"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import { describeWithChdb } from "./libchdb-test-support"
 
@@ -20,11 +20,20 @@ const ORG = "org_rules"
 const OTHER_ORG = "org_other"
 /** Holds the regex-semantics rows, so the counts above stay as they are. */
 const TEXT_ORG = "org_text"
-const AT = "2026-11-20 10:00:00.000000000"
+const DAY_MS = 86_400_000
+/** Yesterday UTC, safely inside ClickHouse's 30-day table TTL regardless of when the test runs. */
+const TEST_DAY_MS = Num.multiply(
+	Num.decrement(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, DAY_MS))),
+	DAY_MS,
+)
+const TEST_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(TEST_DAY_MS)))
+const NEXT_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(TEST_DAY_MS, DAY_MS))))
+
+const AT = `${TEST_DAY} 10:00:00.000000000`
 const params = {
 	orgId: Schema.decodeSync(OrgId)(ORG),
-	startTime: "2026-11-20 00:00:00",
-	endTime: "2026-11-21 00:00:00",
+	startTime: `${TEST_DAY} 00:00:00`,
+	endTime: `${NEXT_DAY} 00:00:00`,
 }
 
 const quote = (value: string): string =>
@@ -180,9 +189,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 
 	test("no conditions match every stored record of the org, per service", () => {
 		expect(logMatches([])).toEqual({ checkout: { total: 5, matched: 5 }, api: { total: 2, matched: 2 } })
-	})
 
-	test("severity below info counts the text-only debug line and skips unknown levels", () => {
+		// severity below info counts the text-only debug line and skips unknown levels
 		expect(matched(logMatches([{ field: "severity", op: "lt", value: "info" }]))).toEqual({
 			checkout: 2,
 			api: 0,
@@ -191,9 +199,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 			checkout: 1,
 			api: 1,
 		})
-	})
 
-	test("a missing attribute fails eq and passes neq, not_in and not_exists", () => {
+		// a missing attribute fails eq and passes neq, not_in and not_exists
 		const attr = (op: IngestRuleCondition["op"], extra: Partial<IngestRuleCondition> = {}) =>
 			matched(logMatches([{ field: "attribute", key: "user.id", op, ...extra }]))
 		expect(attr("eq", { value: "u1" })).toEqual({ checkout: 1, api: 0 })
@@ -202,9 +209,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 		// An empty value is still present.
 		expect(attr("exists")).toEqual({ checkout: 1, api: 1 })
 		expect(attr("not_exists")).toEqual({ checkout: 4, api: 1 })
-	})
 
-	test("body, resource attribute and service conditions combine with and", () => {
+		// body, resource attribute and service conditions combine with and
 		expect(
 			matched(
 				logMatches([
@@ -227,9 +233,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 			checkout: 0,
 			api: 0,
 		})
-	})
 
-	test("regexes JS spells differently run on ClickHouse, and attribute ops read map values", () => {
+		// regexes JS spells differently run on ClickHouse, and attribute ops read map values
 		// `\u0041` and `\p{Letter}` are refused by RE2 as written; the preview translates them.
 		expect(
 			matched(logMatches([{ field: "body", op: "regex", value: "^\\u0047ET \\p{Letter}" }])),
@@ -268,9 +273,8 @@ describeWithChdb("ingest rule dry run on chDB", () => {
 			api: 0,
 			worker: 1,
 		})
-	})
 
-	test("\\d is a Unicode digit and . stops at a newline, as in the gateway", () => {
+		// \d is a Unicode digit and . stops at a newline, as in the gateway
 		expect(
 			matched(logMatches([{ field: "body", op: "regex", value: "^Order \\d+$" }], TEXT_ORG)).orders,
 		).toBe(1)

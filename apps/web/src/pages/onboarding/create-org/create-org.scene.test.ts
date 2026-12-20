@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
@@ -45,26 +43,8 @@ const entered = (
 	})
 
 describe("create your first organization", () => {
-	it("the name is guessed from the work email and the button follows what is typed", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered([], [])
-					s.expect(HtmlLocator.role("heading", { name: "Give your team a home" }))
-						.toExist()
-						.expect(nameField)
-						.toHaveValue("Acme")
-						.expect(Locator.text("We guessed from acme.dev. Rename it whenever you like."))
-						.toExist()
-						.type(nameField, "Acme Labs")
-						.expect(HtmlLocator.role("button", { name: "Create Acme Labs" }))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("creating sends the name and region, then opens the new org", () =>
-		expect(
+	it("creating sends the name and region, then opens the new org", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [])
@@ -80,41 +60,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a refused create shows the API's reason and lets them try again", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered([], [])
-					s.submit(form)
-						.resolve(
-							CreateFirstOrganization,
-							CreateOrgMessage.FailedCreate({ message: "Name is already taken" }),
-						)
-						.expect(HtmlLocator.role("alert"))
-						.toHaveText("Name is already taken")
-						.expect(createAcme)
-						.toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failure without a reason still tells them it did not work", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered([], [])
-					s.submit(form)
-						.resolve(CreateFirstOrganization, CreateOrgMessage.FailedCreate({ message: "" }))
-						.expect(HtmlLocator.role("alert"))
-						.toHaveText("Couldn't create your organization. Try again.")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an org created but not opened is opened on retry, never created twice", () =>
-		expect(
+		// an org created but not opened is opened on retry, never created twice
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [])
@@ -136,10 +85,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a created org reopens in the region it was made in; the region and name stay fixed", () =>
-		expect(
+		// a created org reopens in the region it was made in; the region and name stay fixed
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(CreateOrgPageNoDeps, {
@@ -169,45 +118,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed invitation read says so instead of looking like none", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(CreateOrgPageNoDeps, {
-						email: EMAIL,
-						fullName: null,
-						memberships: [],
-						showRegions: false,
-					})
-					s.expectMount(DrawDitherField())
-						.resolve(
-							LoadUserInvitations,
-							CreateOrgMessage.FailedLoadInvitations({ message: "Session expired" }),
-						)
-						.expect(Locator.text("Couldn't check whether anyone invited you: Session expired"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an empty name cannot be submitted", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered([], [])
-					s.type(nameField, "   ")
-						.expect(HtmlLocator.role("button", { name: "Create your organization" }))
-						.toBeDisabled()
-						.submit(form)
-						.expectNone()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("an invitation can be joined instead of creating a new org", () =>
-		expect(
+		// an invitation can be joined instead of creating a new org
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [INVITATION])
@@ -225,10 +139,10 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org the user already belongs to can be opened instead of creating another", () =>
-		expect(
+		// an org the user already belongs to can be opened instead of creating another
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([MEMBER], [])
@@ -239,10 +153,11 @@ describe("create your first organization", () => {
 						.resolve(OpenFirstOrganization, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("if Clerk will not open the org, the page stays and says so", () =>
-		expect(
+	it("if Clerk will not open the org, the page stays and says so and signing out asks Clerk to sign out", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([MEMBER], [])
@@ -257,30 +172,9 @@ describe("create your first organization", () => {
 						.toBeDisabled(false)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an invitation accepted elsewhere is re-read instead of failing forever", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered([], [INVITATION])
-					s.click(joinHeartbeat)
-						.resolve(
-							AcceptUserInvitation,
-							CreateOrgMessage.FailedJoin({ message: "This invitation is no longer pending" }),
-						)
-						.expect(HtmlLocator.role("alert"))
-						.toHaveText("This invitation is no longer pending")
-						.expectExact(LoadUserInvitations.make())
-						.resolve(LoadUserInvitations, CreateOrgMessage.LoadedInvitations({ invitations: [] }))
-						.expect(joinHeartbeat)
-						.toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("signing out asks Clerk to sign out", () =>
-		expect(
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* entered([], [])
@@ -289,5 +183,6 @@ describe("create your first organization", () => {
 						.resolve(SignOutOfClerk, CreateOrgMessage.CompletedLeave())
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { FRAMEWORKS, SERVICE_KINDS, type ServiceIdentity } from "@maple/domain/service-identity"
 import { resolveDbNodeStyle } from "../../service-map/graph/service-map-db-style"
 import {

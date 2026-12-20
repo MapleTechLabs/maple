@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The "When" card: the query mode, and the built-in signals, anomaly scope, query builder or SQL. */
 import type { AlertSignalType, AnomalySignalType } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

@@ -118,28 +118,29 @@ const fullDisplay = {
 	markdown: { content: "# note" },
 }
 
-describe("the v2 widget display mirrors the stored one", () => {
-	it("covers every field the stored display declares", () => {
-		expect(Rec.keys(fullDisplay).sort()).toEqual(Rec.keys(WidgetDisplayConfigSchema.fields).sort())
-	})
+it("the v2 widget display mirrors the stored one", () => {
+	// covers every field the stored display declares
+	expect.soft(Rec.keys(fullDisplay).sort()).toEqual(Rec.keys(WidgetDisplayConfigSchema.fields).sort())
 
 	// The failure this exists for: a field present in the stored schema that the
 	// v2 clone never declared is silently dropped by `Schema.Struct` on encode, so
 	// the public API just stops returning it.
-	it("puts every stored field on the wire, in mechanical snake_case", () => {
+	{
+		// puts every stored field on the wire, in mechanical snake_case
 		const encoded = Schema.encodeUnknownSync(V2WidgetDisplay)(fullDisplay)
 
-		expect(Struct.keys(encoded).sort()).toEqual(
-			Arr.map(Rec.keys(WidgetDisplayConfigSchema.fields), snakeCase).sort(),
-		)
-	})
+		expect
+			.soft(Struct.keys(encoded).sort())
+			.toEqual(Arr.map(Rec.keys(WidgetDisplayConfigSchema.fields), snakeCase).sort())
+	}
 
 	// A nested object is just as easy to forget as a top-level one, and the
 	// key-set check above only sees the top level.
-	it("snake_cases nested keys too", () => {
+	{
+		// snake_cases nested keys too
 		const encoded = Schema.encodeUnknownSync(V2WidgetDisplay)(fullDisplay)
 
-		expect(encoded).toMatchObject({
+		expect.soft(encoded).toMatchObject({
 			chart_presentation: {
 				series_stats: true,
 				show_points: false,
@@ -167,17 +168,18 @@ describe("the v2 widget display mirrors the stored one", () => {
 			list_where_clause: "service.name = $service",
 			list_root_only: true,
 		})
-	})
+	}
 
 	// LOAD-BEARING: dashboard variable interpolation matches any key ending in
 	// "whereclause" (case-insensitive, any depth) — see
 	// `packages/query-engine/src/dashboard-variables/interpolate.ts`. The stored
 	// schema carries a comment saying so; the v2 clone does not, so pin it here.
-	it("keeps the interpolation-sensitive listWhereClause name on both sides", () => {
-		expect(WidgetDisplayConfigSchema.fields).toHaveProperty("listWhereClause")
+	{
+		// keeps the interpolation-sensitive listWhereClause name on both sides
+		expect.soft(WidgetDisplayConfigSchema.fields).toHaveProperty("listWhereClause")
 		const encoded = Schema.encodeUnknownSync(V2WidgetDisplay)(fullDisplay)
-		expect(Struct.keys(encoded)).toContain("list_where_clause")
-	})
+		expect.soft(Struct.keys(encoded)).toContain("list_where_clause")
+	}
 })
 
 describe("the v2 widget mirrors the stored one", () => {
@@ -206,33 +208,34 @@ describe("the v2 widget mirrors the stored one", () => {
 	}
 
 	it("covers every field the stored widget declares", () => {
-		expect(Rec.keys(fullWidget).sort()).toEqual(Rec.keys(DashboardWidgetSchema.fields).sort())
-	})
+		expect.soft(Rec.keys(fullWidget).sort()).toEqual(Rec.keys(DashboardWidgetSchema.fields).sort())
 
-	it("puts every stored field on the wire, in mechanical snake_case", () => {
-		const encoded = Schema.encodeUnknownSync(V2DashboardWidget)(fullWidget)
+		{
+			// puts every stored field on the wire, in mechanical snake_case
+			const encoded = Schema.encodeUnknownSync(V2DashboardWidget)(fullWidget)
 
-		expect(Struct.keys(encoded).sort()).toEqual(
-			Arr.map(Rec.keys(DashboardWidgetSchema.fields), snakeCase).sort(),
-		)
-	})
+			expect
+				.soft(Struct.keys(encoded).sort())
+				.toEqual(Arr.map(Rec.keys(DashboardWidgetSchema.fields), snakeCase).sort())
+		}
+		{
+			// mirrors the transform, which has its own set of renamed keys
+			const encoded = Schema.encodeUnknownSync(V2DashboardWidget)(fullWidget)
 
-	it("mirrors the transform, which has its own set of renamed keys", () => {
-		const encoded = Schema.encodeUnknownSync(V2DashboardWidget)(fullWidget)
-
-		expect(encoded).toMatchObject({
-			data_source: {
-				transform: {
-					field_map: { a: "b" },
-					hide_series: { base_names: ["x"] },
-					flatten_series: { value_field: "value" },
-					reduce_to_value: { field: "value", aggregate: "first" },
-					compute_ratio: { numerator_name: "n", denominator_names: ["d"] },
-					sort_by: { field: "value", direction: "desc" },
+			expect.soft(encoded).toMatchObject({
+				data_source: {
+					transform: {
+						field_map: { a: "b" },
+						hide_series: { base_names: ["x"] },
+						flatten_series: { value_field: "value" },
+						reduce_to_value: { field: "value", aggregate: "first" },
+						compute_ratio: { numerator_name: "n", denominator_names: ["d"] },
+						sort_by: { field: "value", direction: "desc" },
+					},
 				},
-			},
-			layout: { min_w: 2, min_h: 2, max_w: 12, max_h: 12 },
-		})
+				layout: { min_w: 2, min_h: 2, max_w: 12, max_h: 12 },
+			})
+		}
 	})
 })
 
@@ -241,18 +244,24 @@ describe("the v2 widget mirrors the stored one", () => {
 describe("the v2 data source covers every stored kind", () => {
 	const decode = Schema.decodeUnknownSync(V2WidgetDataSource)
 
-	it.each(WIDGET_DATA_SOURCE_KINDS)("declares an arm for kind %s", (kind) => {
-		const fixture: Record<string, unknown> = {
-			query: { kind: "query", result_shape: "timeseries", queries: [] },
-			// The arm validates its SQL now, so the fixture has to be a query the
-			// engine would accept — this asserts arm coverage, not SQL leniency.
-			raw_sql: { kind: "raw_sql", sql: "SELECT count() FROM logs WHERE $__orgFilter" },
-			promql: { kind: "promql", query: "sum(rate(http_requests_total[5m]))", legend_format: "{{job}}" },
-			route: { kind: "route", endpoint: "list_traces" },
-			static: { kind: "static" },
-		}[kind]
+	it("declares an arm for every widget data source", () => {
+		for (const kind of WIDGET_DATA_SOURCE_KINDS) {
+			const fixture: Record<string, unknown> = {
+				query: { kind: "query", result_shape: "timeseries", queries: [] },
+				// The arm validates its SQL now, so the fixture has to be a query the
+				// engine would accept — this asserts arm coverage, not SQL leniency.
+				raw_sql: { kind: "raw_sql", sql: "SELECT count() FROM logs WHERE $__orgFilter" },
+				promql: {
+					kind: "promql",
+					query: "sum(rate(http_requests_total[5m]))",
+					legend_format: "{{job}}",
+				},
+				route: { kind: "route", endpoint: "list_traces" },
+				static: { kind: "static" },
+			}[kind]
 
-		expect(() => decode(fixture)).not.toThrow()
+			expect.soft(() => decode(fixture), String(kind)).not.toThrow()
+		}
 	})
 
 	// Raw SQL has one door. The route arm could carry it under the pre-v3
@@ -267,16 +276,14 @@ describe("the v2 data source covers every stored kind", () => {
 				params: { sql: "SELECT count() FROM logs WHERE $__orgFilter" },
 			}),
 		).toThrow(/raw_sql/)
-	})
 
-	it("leaves every other route endpoint open", () => {
+		// leaves every other route endpoint open
 		expect(() => decode({ kind: "route", endpoint: "list_traces" })).not.toThrow()
 		// Unknown route names must keep decoding: closing the set would lock a
 		// dashboard naming a route this build does not know out of editing.
 		expect(() => decode({ kind: "route", endpoint: "some_future_route" })).not.toThrow()
-	})
 
-	it("snake_cases the scalar fields the union added", () => {
+		// snake_cases the scalar fields the union added
 		const wire = Schema.encodeUnknownSync(V2WidgetDataSource)({
 			kind: "query",
 			resultShape: "breakdown",
@@ -284,7 +291,7 @@ describe("the v2 data source covers every stored kind", () => {
 			defaultLimit: 20,
 		}) as Record<string, unknown>
 
-		expect(wire).toHaveProperty("result_shape", "breakdown")
-		expect(wire).toHaveProperty("default_limit", 20)
+		expect.soft(wire).toHaveProperty("result_shape", "breakdown")
+		expect.soft(wire).toHaveProperty("default_limit", 20)
 	})
 })

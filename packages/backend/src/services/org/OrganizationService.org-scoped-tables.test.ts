@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as tables from "@maple/db/tables"
 import { ORG_DELETE_REGISTRY } from "./OrganizationService"
 import { Array as Arr, Record as Rec, Option } from "effect"
@@ -39,30 +39,33 @@ const registeredNames = (registered: ReadonlyArray<unknown>) => {
 	return Arr.map(registered, (table) => byTable.get(table) ?? "<unexported table>")
 }
 
-describe("org-scoped table registry", () => {
-	it("classifies every table that carries an org column", () => {
+it("org-scoped table registry", () => {
+	{
+		// classifies every table that carries an org column
 		const classified = new Set<string>([
 			...registeredNames(ORG_DELETE_REGISTRY.orgScoped),
 			...registeredNames(ORG_DELETE_REGISTRY.approvedOrgScoped),
 			...ORG_DELETE_REGISTRY.unpurged,
 		])
 		const unclassified = Arr.filter([...orgScopedTables().keys()], (name) => !classified.has(name)).sort()
-		expect(
-			unclassified,
-			"Every org-scoped table is purged unless UNPURGED_ORG_SCOPED_TABLES keeps it; one that is neither escaped the derivation.",
-		).toEqual([])
-	})
-
-	it("orders only tables it purges", () => {
+		expect
+			.soft(
+				unclassified,
+				"Every org-scoped table is purged unless UNPURGED_ORG_SCOPED_TABLES keeps it; one that is neither escaped the derivation.",
+			)
+			.toEqual([])
+	}
+	{
+		// orders only tables it purges
 		const purged = new Set([
 			...registeredNames(ORG_DELETE_REGISTRY.orgScoped),
 			...registeredNames(ORG_DELETE_REGISTRY.approvedOrgScoped),
 		])
 		const ignored = Arr.filter(ORG_DELETE_REGISTRY.purgeOrder, (name) => !purged.has(name))
-		expect(ignored, "PURGE_ORDER names a table delete does not purge").toEqual([])
-	})
-
-	it("registers nothing that no longer carries an org column", () => {
+		expect.soft(ignored, "PURGE_ORDER names a table delete does not purge").toEqual([])
+	}
+	{
+		// registers nothing that no longer carries an org column
 		const scoped = orgScopedTables()
 		const stale = Arr.filter(
 			[
@@ -72,20 +75,20 @@ describe("org-scoped table registry", () => {
 			],
 			(name) => !scoped.has(name),
 		).sort()
-		expect(stale).toEqual([])
-	})
-
-	it("purges each table by the column it actually has", () => {
+		expect.soft(stale).toEqual([])
+	}
+	{
+		// purges each table by the column it actually has
 		const scoped = orgScopedTables()
 		for (const name of registeredNames(ORG_DELETE_REGISTRY.orgScoped)) {
-			expect(scoped.get(name), `${name} is purged by org_id`).toBe("org_id")
+			expect.soft(scoped.get(name), `${name} is purged by org_id`).toBe("org_id")
 		}
 		for (const name of registeredNames(ORG_DELETE_REGISTRY.approvedOrgScoped)) {
-			expect(scoped.get(name), `${name} is purged by approved_org_id`).toBe("approved_org_id")
+			expect.soft(scoped.get(name), `${name} is purged by approved_org_id`).toBe("approved_org_id")
 		}
-	})
-
-	it("purges the credential tables that outlive a deleted org", () => {
+	}
+	{
+		// purges the credential tables that outlive a deleted org
 		const purged = new Set([
 			...registeredNames(ORG_DELETE_REGISTRY.orgScoped),
 			...registeredNames(ORG_DELETE_REGISTRY.approvedOrgScoped),
@@ -96,13 +99,30 @@ describe("org-scoped table registry", () => {
 			"McpOAuthAuthorizations",
 			"CliDeviceAuthorizations",
 			"MobileDevices",
-			// Public bearer token, encrypted inbound-webhook HMAC secret, and live
+			// Public bearer token, encrypted inbound-webhook HMAC secrets, and live
 			// APNs push tokens respectively — all resolvable after the org is gone.
 			"DashboardShares",
 			"PlanetscaleConnections",
+			"PlanetscaleDatabases",
 			"LiveActivities",
 		]) {
-			expect(purged.has(name), `${name} must be purged on org deletion`).toBe(true)
+			expect.soft(purged.has(name), `${name} must be purged on org deletion`).toBe(true)
 		}
-	})
+	}
+	{
+		// no table left unpurged holds secret, ciphertext, or encryption envelope columns
+		const byName = new Map(exportedTables())
+		const secretColumnPattern =
+			/(secret|ciphertext|password|private_key|api_key|signing_key|access_token|refresh_token|bearer_token|token_hash|auth_token|_iv$|_tag$)/i
+		const offenders = Arr.flatMap(ORG_DELETE_REGISTRY.unpurged, (name) => {
+			const table = byName.get(name)
+			if (table === undefined) return []
+			return Arr.flatMap(table.ddl.columns, (column) =>
+				secretColumnPattern.test(column.name) ? [`${name}.${column.name}`] : [],
+			)
+		})
+		expect
+			.soft(offenders, "UNPURGED_ORG_SCOPED_TABLES must never retain secret or ciphertext columns")
+			.toEqual([])
+	}
 })

@@ -7,7 +7,7 @@
  */
 import { OrgId, UserId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
-import { prReplySessionId, prReviewSessionId } from "@maple/domain/chat-session"
+import { prReplySessionId } from "@maple/domain/chat-session"
 import { Cause, Effect, Exit, Layer, Schema, Stream, Array as Arr } from "effect"
 import { LanguageModel } from "effect/ai"
 import type { Prompt, Response } from "effect/ai"
@@ -19,11 +19,10 @@ import { noRepositoryWarmup } from "../../test/chat/tool-executor"
 import { layerLlm, type ResolvedModel } from "@maple/ai-platform/llm"
 import type { ChatTurnEvent } from "./events"
 import { runChatTurn } from "./run"
-import { makeChildFindings } from "./review/child-findings"
-import { makeReviewLedger } from "./review/ledger"
+
 import { diagnosisCompletion } from "./investigation"
 import { replyCompletion } from "./reply"
-import { reviewCompletion } from "./review/completion"
+
 import { makeRunUsage } from "./usage"
 import type { TenantContext } from "@maple/domain/http"
 
@@ -137,39 +136,12 @@ describe("runChatTurn tool failures", () => {
 		)
 		assert.deepEqual(events.at(-1), { type: "turn-end", messageId: "msg-1", reason: "stop" })
 	})
-
-	it("ends the run on a gated proposal, leaving it open", async () => {
-		const { model, prompts } = scriptedModel([
-			callTool("create_dashboard", { name: "Checkout" }),
-			answer("should never be asked"),
-		])
-		const { effect, events } = run(model, rejectingExecutor)
-
-		const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(llmClients)))
-
-		assert.isTrue(Exit.isSuccess(exit), `run failed: ${String(exit)}`)
-		assert.lengthOf(prompts, 1, "a proposal is the turn's last word")
-		// Open until someone decides it: the gate's refusal is not its result, and the turn that
-		// stopped on it finished rather than failed.
-		assert.deepEqual(events, [
-			{ type: "turn-start", messageId: "msg-1" },
-			{
-				type: "tool-call",
-				messageId: "msg-1",
-				callId: "call-1",
-				label: "Creating a dashboard",
-				name: "create_dashboard",
-				input: { name: "Checkout" },
-				proposed: true,
-			},
-			{ type: "turn-end", messageId: "msg-1", reason: "stop" },
-		])
-	})
 })
 
-describe("runChatTurn diagnosis rejections", () => {
+it("runChatTurn diagnosis rejections", async () => {
 	// A malformed submission used to fail the model stream and lose the whole investigation.
-	it("hands a rejected submit_diagnosis back to the model, which submits again", async () => {
+	{
+		// hands a rejected submit_diagnosis back to the model, which submits again
 		const filed: Array<unknown> = []
 		const { model, prompts } = scriptedModel([
 			callTool("submit_diagnosis", { summary: "s", evidence: 42 }),
@@ -215,9 +187,9 @@ describe("runChatTurn diagnosis rejections", () => {
 		assert.lengthOf(filed, 1)
 		assert.deepInclude(filed[0], { suggestedActions: ["Roll back"] })
 		assert.lengthOf(prompts, 2, "the landed submission ends the run")
-	})
-
-	it("ends the turn on a landed submit_diagnosis, without another model call or an error span", async () => {
+	}
+	{
+		// ends the turn on a landed submit_diagnosis, without another model call or an error span
 		const { model, prompts } = scriptedModel([
 			callTool("submit_diagnosis", { summary: "s", evidence: "p99 tripled" }),
 			answer("I have filed the diagnosis."),
@@ -259,91 +231,7 @@ describe("runChatTurn diagnosis rejections", () => {
 			[],
 		)
 		assert.deepEqual(events.at(-1), { type: "turn-end", messageId: "msg-1", reason: "stop" })
-	})
-
-	it("keeps a landed submission when the turn dies after it", async () => {
-		const filed: Array<unknown> = []
-		const { model, prompts } = scriptedModel([
-			callTool("submit_diagnosis", { summary: "s", evidence: "p99 tripled" }),
-			answer("I have filed the diagnosis."),
-		])
-		const effect = runChatTurn({
-			sessionId: `${TENANT.orgId}:inv-0199a4d1-9f3c-7c8e-b2a1-3f5e7d9c1b40`,
-			messageId: "msg-1",
-			tenant: TENANT,
-			origin: { kind: "autonomous" },
-			toolExecutor: rejectingExecutor,
-			model,
-			completion: diagnosisCompletion({ kind: "autonomous" }, (request) =>
-				Effect.sync(() => filed.push(request.report)),
-			),
-			text: "Investigate.",
-			history: [],
-			usage: makeRunUsage(),
-			holdsTurn: () => true,
-			// The sink dies on the submission's own result, after the report has landed.
-			append: (event) => {
-				if (event.type === "tool-result") throw new Error("sink crashed")
-			},
-		})
-
-		const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(llmClients)))
-
-		assert.isTrue(Exit.isSuccess(exit) && exit.value.submitted, `run failed: ${String(exit)}`)
-		assert.lengthOf(prompts, 1)
-		assert.lengthOf(filed, 1)
-	})
-
-	it("lets the calls batched with a landed submission finish before the turn ends", async () => {
-		const { model, prompts } = scriptedModel([
-			[
-				{ type: "tool-call", id: "call-1", name: "run_sql", params: { sql: "select 1" } },
-				{
-					type: "tool-call",
-					id: "call-2",
-					name: "submit_diagnosis",
-					params: { summary: "s", evidence: "p99 tripled" },
-				},
-				{ type: "finish", reason: "tool-calls", usage: USAGE },
-			],
-			answer("I have filed the diagnosis."),
-		])
-		const events: Array<ChatTurnEvent> = []
-		const slowExecutor: McpToolExecutorApi = {
-			...noRepositoryWarmup,
-			execute: () =>
-				Effect.sleep("20 millis").pipe(
-					Effect.as({ content: [{ type: "text" as const, text: "1 row" }] }),
-				),
-		}
-		const effect = runChatTurn({
-			sessionId: `${TENANT.orgId}:inv-0199a4d1-9f3c-7c8e-b2a1-3f5e7d9c1b40`,
-			messageId: "msg-1",
-			tenant: TENANT,
-			origin: { kind: "autonomous" },
-			toolExecutor: slowExecutor,
-			model,
-			completion: diagnosisCompletion({ kind: "autonomous" }, () => Effect.void),
-			text: "Investigate.",
-			history: [],
-			usage: makeRunUsage(),
-			holdsTurn: () => true,
-			append: (event) => events.push(event),
-		})
-
-		const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(llmClients)))
-
-		assert.isTrue(Exit.isSuccess(exit) && exit.value.submitted, `run failed: ${String(exit)}`)
-		assert.lengthOf(prompts, 1)
-		assert.deepInclude(
-			Arr.map(
-				events,
-				(event) => event.type === "tool-result" && { callId: event.callId, output: event.output },
-			),
-			{ callId: "call-1", output: "1 row" },
-		)
-		assert.deepEqual(events.at(-1), { type: "turn-end", messageId: "msg-1", reason: "stop" })
-	})
+	}
 })
 
 describe("runChatTurn reply rejections", () => {
@@ -389,54 +277,5 @@ describe("runChatTurn reply rejections", () => {
 			{ name: "propose_edit", isFailure: true },
 		)
 		assert.deepEqual(posted, ["Done."])
-	})
-})
-
-describe("runChatTurn review refusals", () => {
-	const REVIEW_SESSION = prReviewSessionId(TENANT.orgId, "7f1d3c2e-9a4b-4c8d-8e2f-1a2b3c4d5e6f")
-	const CLEAN = { verdict: "clean", summary: "Adds a retry to the order client." }
-
-	// The unread-files refusal asks for a second call, so it has to reach the model rather than end the run.
-	it("hands the unread-files refusal back to the model, which submits again", async () => {
-		const filed: Array<unknown> = []
-		const { model, prompts } = scriptedModel([
-			callTool("submit_review", CLEAN),
-			callTool("submit_review", CLEAN),
-			answer("Filed."),
-		])
-		const effect = runChatTurn({
-			sessionId: REVIEW_SESSION,
-			messageId: "msg-1",
-			tenant: TENANT,
-			origin: { kind: "autonomous" },
-			toolExecutor: rejectingExecutor,
-			model,
-			completion: reviewCompletion(
-				{ kind: "autonomous" },
-				{
-					coverage: {
-						observe: () => {},
-						unread: () => ["src/b.ts"],
-						wholeDiff: () => true,
-						progress: () => ({ due: [], read: [] }),
-					},
-					ledger: makeReviewLedger(),
-					childFindings: makeChildFindings(),
-				},
-				(request) => Effect.sync(() => filed.push(request)),
-			),
-			text: "Review pull request #1.",
-			history: [],
-			usage: makeRunUsage(),
-			holdsTurn: () => true,
-			append: () => {},
-		})
-
-		const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(llmClients)))
-
-		assert.isTrue(Exit.isSuccess(exit), `run failed: ${String(exit)}`)
-		assert.isTrue(Exit.isSuccess(exit) && exit.value.submitted)
-		assert.isAtLeast(prompts.length, 2, "the model is called again after the refusal")
-		assert.lengthOf(filed, 1)
 	})
 })

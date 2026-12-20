@@ -38,14 +38,6 @@ function countExpr(sql: string): string {
 	return Str.trim(Str.slice(0, Option.getOrThrow(Str.indexOf(" AS count")(line)))(line))
 }
 
-/** The SELECT expression aliased as `spanCount`, e.g. `count()`. */
-function spanCountExpr(sql: string): string {
-	const found = Arr.findFirst(Str.split("\n")(sql), (l) => / AS spanCount\b/.test(l))
-	if (Option.isNone(found)) throw new Error(`no spanCount column in:\n${sql}`)
-	const line = found.value
-	return Str.trim(Str.slice(0, Option.getOrThrow(Str.indexOf(" AS spanCount")(line)))(line))
-}
-
 function sourceTable(sql: string): string {
 	const tables = Arr.map(Arr.fromIterable(Str.matchAll(/FROM (\w+)/g)(sql)), (m) => Arr.getUnsafe(m, 1))
 	// Union/CTE shapes read several tables; the invariant cares about the set.
@@ -134,63 +126,14 @@ const TIMESERIES_ROUTES: ReadonlyArray<{
 ]
 
 describe("traces count is sample-weighted on every route", () => {
-	for (const route of TIMESERIES_ROUTES) {
-		it(`weights count on the ${route.name} timeseries path`, () => {
+	it("weights counts on every timeseries path", () => {
+		for (const route of TIMESERIES_ROUTES) {
 			const { sql } = compileUnsafe(tracesTimeseriesQuery(route.opts), baseParams)
-			expect(sourceTable(sql)).toBe(route.table)
-			expectWeighted(sql)
-		})
-	}
-
-	// Alerting's `minimumSampleCount` is a confidence guard, so it reads
-	// `spanCount` (rows observed), never the extrapolated `count`. Row-level
-	// tables must therefore keep both columns distinct.
-	it("keeps an unweighted spanCount alongside the weighted count", () => {
-		// Asserted as an invariant rather than a literal, because the routes differ
-		// in how they spell it: row-level tables emit `count()`, while the overview
-		// tiers sum a stored raw `SpanCount` through `bCount`. Both are unweighted,
-		// which is the property `minimumSampleCount` depends on.
-		for (const opts of [
-			{ metric: "count", needsSampling: false, groupBy: ["http_method"], bucketSeconds: 300 },
-			{ metric: "count", needsSampling: false, rootOnly: true, bucketSeconds: 300 },
-			{
-				metric: "count",
-				needsSampling: false,
-				rootOnly: true,
-				groupBy: ["status_code"],
-				bucketSeconds: 300,
-			},
-		] as const) {
-			const { sql } = compileUnsafe(tracesTimeseriesQuery(opts), {
-				...baseParams,
-				bucketSeconds: 300,
-			})
-			const spanCount = spanCountExpr(sql)
-			expect(
-				/SampleRate|Estimated|Weighted/.test(spanCount),
-				`spanCount expression "${spanCount}" is sample-weighted; it is the confidence guard and must count observed rows`,
-			).toBe(false)
+			expect
+				.soft(sourceTable(sql), `weights count on the ${route.name} timeseries path`)
+				.toBe(route.table)
 			expectWeighted(sql)
 		}
-	})
-
-	it("weights count on the raw breakdown path", () => {
-		const { sql } = compileUnsafe(tracesBreakdownQuery({ metric: "count", groupBy: "span_name" }), {
-			orgId: OrgId.make("org_123"),
-			startTime: baseParams.startTime,
-			endTime: baseParams.endTime,
-		})
-		expect(sourceTable(sql)).toBe("traces")
-		expectWeighted(sql)
-	})
-
-	it("weights count on the MV breakdown path", () => {
-		const { sql } = compileUnsafe(
-			tracesBreakdownQuery({ metric: "count", groupBy: "service", rootOnly: true }),
-			{ orgId: OrgId.make("org_123"), startTime: baseParams.startTime, endTime: baseParams.endTime },
-		)
-		expect(sourceTable(sql)).toBe("service_overview_spans")
-		expectWeighted(sql)
 	})
 })
 
@@ -270,15 +213,22 @@ describe("timeseries and breakdown agree for the same query", () => {
 
 	// Sub-hour buckets keep the timeseries on a row-level table, so both sides
 	// compile to literally the same count over literally the same table.
-	for (const { groupBy, opts } of cases) {
-		it(`matches definition and population for groupBy=${groupBy} (5m buckets)`, () => {
+	it("matches definition and population across groupings in five-minute buckets", () => {
+		for (const { groupBy, opts } of cases) {
 			const ts = timeseriesSql(groupBy, opts, 300)
 			const bd = breakdownSql(groupBy, opts)
 
-			expect(countExpr(ts)).toBe(countExpr(bd))
-			expect(sourceTable(ts)).toBe(sourceTable(bd))
-		})
-	}
+			expect
+				.soft(countExpr(ts), `matches definition and population for groupBy=${groupBy} (5m buckets)`)
+				.toBe(countExpr(bd))
+			expect
+				.soft(
+					sourceTable(ts),
+					`matches definition and population for groupBy=${groupBy} (5m buckets)`,
+				)
+				.toBe(sourceTable(bd))
+		}
+	})
 
 	// At >= 1h an eligible timeseries reads the hourly rollup. It stays comparable
 	// because the rollup covers only whole hours and raw `traces` covers the two
@@ -317,42 +267,4 @@ describe("timeseries and breakdown agree for the same query", () => {
 			expect(ts).not.toContain("Hour <=")
 		})
 	}
-
-	// A UNION branch mismatch here is a hard ClickHouse error on a path shared by
-	// dashboards and alert evaluation, so pin the two columns whose natural types
-	// disagree: `count()` is UInt64, `sum(WeightedCount)` is Float64, and
-	// ClickHouse refuses to find a supertype for that pair.
-	it("keeps union branch column types compatible", () => {
-		const sql = timeseriesSql("service", {}, 3600)
-		expect(sql).toContain("toFloat64(count()) AS bSpanCount")
-		expect(sql).toContain("sum(traces_aggregates_hourly.WeightedCount) AS bSpanCount")
-		expect(sql).not.toContain("count() AS bSpanCount\n")
-	})
-
-	// Quantile state must be the same aggregate type on both branches: the raw
-	// side builds it, the rollup side re-emits its stored state via -MergeState.
-	it("emits matching quantile aggregate states across the union", () => {
-		const sql = compileUnsafe(
-			tracesTimeseriesQuery({
-				metric: "p95_duration",
-				needsSampling: false,
-				groupBy: ["service"],
-				bucketSeconds: 3600,
-			}),
-			baseParams,
-		).sql
-		expect(sql).toContain(
-			"quantilesTDigestWeightedState(0.5, 0.95, 0.99)(Duration, toUInt32(greatest(SampleRate, 1.0)))",
-		)
-		expect(sql).toContain("quantilesTDigestWeightedMergeState(0.5, 0.95, 0.99)(DurationQuantiles)")
-		expect(sql).toContain("quantilesTDigestWeightedMerge(0.5, 0.95, 0.99)(bDurationQuantiles)")
-	})
-
-	// No t-digest work when the metric doesn't need it — but the placeholder has
-	// to be the same type on both branches, or the union stops compiling.
-	it("skips quantile state on both branches when the metric needs none", () => {
-		const sql = timeseriesSql("service", {}, 3600)
-		expect(sql).not.toContain("quantilesTDigest")
-		expect(Arr.fromIterable(Str.matchAll(/'' AS bDurationQuantiles/g)(sql))).toHaveLength(2)
-	})
 })

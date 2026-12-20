@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Overview's derivations: defaults from the facets and the stored hint, the window, service health. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { formatWarehouseDateTime, parseWarehouseDateTime, snapRangeForCache } from "@maple/query-client"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The audit log's toolbar: kind, date range, person, resource, action and affected user, actor and outcome, lookup. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

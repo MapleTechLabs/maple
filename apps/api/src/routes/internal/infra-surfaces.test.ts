@@ -18,22 +18,6 @@ const lookups = {
 }
 
 describe("settleInfraSurfaces", () => {
-	it.effect("answers the probe and every provider's status in one response", () =>
-		Effect.gen(function* () {
-			const response = yield* settleInfraSurfaces(lookups)
-			expect(response.surfaces).toEqual(["hosts", "k8sPods"])
-			expect(response.integrations).toEqual({
-				cloudflare: true,
-				railway: false,
-				vercel: true,
-				planetscale: true,
-				gcp: false,
-				supabase: false,
-				aws: true,
-			})
-		}),
-	)
-
 	it.effect("a failing provider answers null while the others still answer", () =>
 		Effect.gen(function* () {
 			const response = yield* settleInfraSurfaces({

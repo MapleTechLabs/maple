@@ -227,79 +227,83 @@ describeWithChdb("trace span signals on chDB", () => {
 		)
 
 	test("one row per span with events or a weight: counts, first names, first exception clipped", () => {
-		const rows = signals(ROOTLESS_TRACE)
-		// Every span of this trace is sampled, so each has a row; only one has events.
-		expect(Arr.map(rows, (r) => [r.spanId, r.sampleRate, r.eventCount, r.exceptionCount])).toEqual([
-			["51a9a10000000001", 4, 0, 0],
-			[BATCH_SPAN, 4, 11, 2],
-			["51a9a10000000003", 4, 0, 0],
-		])
-		const batch = rows[1]
-		// Eight names of eleven, in stored order.
-		expect(batch?.eventNames).toBe(
-			JSON.stringify(["batch.received", ...Arr.makeBy(7, (index) => `retry.${index}`)]),
-		)
-		// The first exception's own attributes, not the second's, cut at the clip.
-		expect(batch?.exceptionType).toBe("TimeoutError")
-		expect(batch?.exceptionMessage).toBe(Str.slice(0, CH.TRACE_SIGNALS_EXCEPTION_CHARS)(LONG_MESSAGE))
-		expect(rows[0]?.exceptionType).toBe("")
-	})
-
-	test("no row for a quiet span, a threshold weighs 1 in 2, a long event name is cut in the engine", () => {
-		const rows = signals(ROOTED_TRACE)
-		expect(Arr.map(rows, (r) => [r.spanId, r.sampleRate, r.eventCount])).toEqual([
-			["51b9b10000000001", 1, 1],
-			["51b9b10000000002", 2, 0],
-			["51b9b10000000003", 1, 1],
-		])
-		expect(rows[2]?.eventNames).toBe(
-			JSON.stringify([Str.slice(0, CH.TRACE_SIGNALS_EVENT_NAME_CHARS)(LONG_NAME)]),
-		)
-	})
-
-	test("another tenant reads only its own span of the trace id", () => {
-		const other = signals(ROOTED_TRACE, Schema.decodeSync(OrgId)(OTHER_ORG))
-		expect(Arr.map(other, (r) => [r.spanId, r.exceptionType])).toEqual([["51b9b100000000ee", "Leak"]])
-		expect(Arr.some(signals(ROOTED_TRACE), (r) => r.exceptionType === "Leak")).toBe(false)
+		{
+			const rows = signals(ROOTLESS_TRACE)
+			// Every span of this trace is sampled, so each has a row; only one has events.
+			expect(Arr.map(rows, (r) => [r.spanId, r.sampleRate, r.eventCount, r.exceptionCount])).toEqual([
+				["51a9a10000000001", 4, 0, 0],
+				[BATCH_SPAN, 4, 11, 2],
+				["51a9a10000000003", 4, 0, 0],
+			])
+			const batch = rows[1]
+			// Eight names of eleven, in stored order.
+			expect(batch?.eventNames).toBe(
+				JSON.stringify(["batch.received", ...Arr.makeBy(7, (index) => `retry.${index}`)]),
+			)
+			// The first exception's own attributes, not the second's, cut at the clip.
+			expect(batch?.exceptionType).toBe("TimeoutError")
+			expect(batch?.exceptionMessage).toBe(Str.slice(0, CH.TRACE_SIGNALS_EXCEPTION_CHARS)(LONG_MESSAGE))
+			expect(rows[0]?.exceptionType).toBe("")
+		}
+		{
+			// no row for a quiet span, a threshold weighs 1 in 2, a long event name is cut in the engine
+			const rows = signals(ROOTED_TRACE)
+			expect(Arr.map(rows, (r) => [r.spanId, r.sampleRate, r.eventCount])).toEqual([
+				["51b9b10000000001", 1, 1],
+				["51b9b10000000002", 2, 0],
+				["51b9b10000000003", 1, 1],
+			])
+			expect(rows[2]?.eventNames).toBe(
+				JSON.stringify([Str.slice(0, CH.TRACE_SIGNALS_EVENT_NAME_CHARS)(LONG_NAME)]),
+			)
+		}
+		{
+			// another tenant reads only its own span of the trace id
+			const other = signals(ROOTED_TRACE, Schema.decodeSync(OrgId)(OTHER_ORG))
+			expect(Arr.map(other, (r) => [r.spanId, r.exceptionType])).toEqual([["51b9b100000000ee", "Leak"]])
+			expect(Arr.some(signals(ROOTED_TRACE), (r) => r.exceptionType === "Leak")).toBe(false)
+		}
 	})
 
 	const flat = (spans: ReadonlyArray<SpanNode>): ReadonlyArray<SpanNode> =>
 		Arr.flatMap(spans, (span) => [span, ...flat(span.children)])
 
 	test("inspectTrace marks the orphans of a rootless trace, with events and weights attached", async () => {
-		const result = await inspect(ROOTLESS_TRACE)
-		expect(result.spanCount).toBe(3)
-		expect(result.truncated).toBe(false)
-		expect(result.signalsRead).toBe(true)
-		expect(Arr.map(result.spans, (s) => [s.spanName, s.orphan, s.parentSpanId])).toEqual([
-			["charge card", true, MISSING_ROOT],
-			["process batch", true, MISSING_ROOT],
-		])
-		const batch = result.spans[1]
-		expect(batch?.events).toEqual({
-			count: 11,
-			names: ["batch.received", ...Arr.makeBy(7, (index) => `retry.${index}`)],
-			exceptionCount: 2,
-			exception: {
-				type: "TimeoutError",
-				message: Str.slice(0, CH.TRACE_SIGNALS_EXCEPTION_CHARS)(LONG_MESSAGE),
-			},
-		})
-		// The child of a stored span is not an orphan, and carries its own weight.
-		expect(batch?.children[0]?.orphan).toBeUndefined()
-		expect(Arr.map(flat(result.spans), (s) => s.sampleRate)).toEqual([4, 4, 4])
-	})
-
-	test("inspectTrace leaves a rooted trace unmarked and weighs only the sampled span", async () => {
-		const result = await inspect(ROOTED_TRACE)
-		expect(result.spans).toHaveLength(1)
-		expect(Arr.some(flat(result.spans), (s) => s.orphan === true)).toBe(false)
-		expect(result.spans[0]?.events).toEqual({ count: 1, names: ["cache.miss"], exceptionCount: 0 })
-		expect(Arr.map(flat(result.spans), (s) => [s.spanName, s.sampleRate, s.events?.count])).toEqual([
-			["GET /orders", undefined, 1],
-			["select orders", 2, undefined],
-			["render", undefined, 1],
-			["flush", undefined, undefined],
-		])
+		{
+			const result = await inspect(ROOTLESS_TRACE)
+			expect(result.spanCount).toBe(3)
+			expect(result.truncated).toBe(false)
+			expect(result.signalsRead).toBe(true)
+			expect(Arr.map(result.spans, (s) => [s.spanName, s.orphan, s.parentSpanId])).toEqual([
+				["charge card", true, MISSING_ROOT],
+				["process batch", true, MISSING_ROOT],
+			])
+			const batch = result.spans[1]
+			expect(batch?.events).toEqual({
+				count: 11,
+				names: ["batch.received", ...Arr.makeBy(7, (index) => `retry.${index}`)],
+				exceptionCount: 2,
+				exception: {
+					type: "TimeoutError",
+					message: Str.slice(0, CH.TRACE_SIGNALS_EXCEPTION_CHARS)(LONG_MESSAGE),
+				},
+			})
+			// The child of a stored span is not an orphan, and carries its own weight.
+			expect(batch?.children[0]?.orphan).toBeUndefined()
+			expect(Arr.map(flat(result.spans), (s) => s.sampleRate)).toEqual([4, 4, 4])
+		}
+		{
+			// inspectTrace leaves a rooted trace unmarked and weighs only the sampled span
+			const result = await inspect(ROOTED_TRACE)
+			expect(result.spans).toHaveLength(1)
+			expect(Arr.some(flat(result.spans), (s) => s.orphan === true)).toBe(false)
+			expect(result.spans[0]?.events).toEqual({ count: 1, names: ["cache.miss"], exceptionCount: 0 })
+			expect(Arr.map(flat(result.spans), (s) => [s.spanName, s.sampleRate, s.events?.count])).toEqual([
+				["GET /orders", undefined, 1],
+				["select orders", 2, undefined],
+				["render", undefined, 1],
+				["flush", undefined, undefined],
+			])
+		}
 	})
 })

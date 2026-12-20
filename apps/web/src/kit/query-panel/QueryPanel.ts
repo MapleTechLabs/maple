@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One query's builder panel (Effect UI), as `page/kit/query-builder/view` + `panel`: its source,
  * where clause (condition rows or text), aggregation and add-ons. The host keys it by query id,

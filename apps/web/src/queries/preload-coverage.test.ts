@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A page's `preload` warms the cache entries its first frame watches: each preloaded read must carry
 // the args the mounted page asks for, or the page misses the cache and fetches again.
 import { Story } from "effect/ui/testing"
@@ -114,33 +112,38 @@ describe("page preloads warm the entries the page watches", () => {
 		},
 	)
 
-	it.each([{}, { sort: "volume" as const, service: "api" }, { view: "all" as const, q: "timeout" }])(
-		"errors %j: page one, the counts, then the window's summary",
-		(search) => {
+	it("preloads page one, counts and the window summary for error searches", () => {
+		for (const search of [
+			{},
+			{ sort: "volume" as const, service: "api" },
+			{ view: "all" as const, q: "timeout" },
+		] as const) {
 			const props = hubFixtureProps("org_preload", search, { requiresSession: true })
 			const s = Story.start(ErrorsHubPageNoDeps, props).resolve(ReadRememberedFilterSections, {})
 			allWatched(errorsHubPreload(props), s.queryInfo)
 			const window = { window: WINDOW, nowMs: 1 }
 			s.loaded("window", window)
 			const reads = errorsHubReadsAt(props, window)
-			expect(reads.length).toBe(props.search.sort === "volume" ? 2 : 1)
+			expect.soft(reads.length, JSON.stringify(search)).toBe(props.search.sort === "volume" ? 2 : 1)
 			allWatched(reads, s.queryInfo)
-		},
-	)
+		}
+	})
 
-	it.each([
-		{ search: {}, count: 7 },
-		{ search: { tab: "operations" }, count: 2 },
-		{ search: { tab: "api", environments: ["production"] }, count: 0 },
-	])("service detail %j: the window, then the header and the tab's reads", ({ search, count }) => {
-		const props = serviceDetailFixtureProps("org_preload", { serviceName: "checkout", search })
-		const s = Story.start(ServiceDetailPageNoDeps, props)
-		allWatched(serviceDetailPreload(props), s.queryInfo)
-		const window = { window: WINDOW, nowMs: 1 }
-		s.loaded("window", window)
-		const reads = serviceDetailReadsAt(props, window)
-		expect(reads.length).toBe(count)
-		allWatched(reads, s.queryInfo)
+	it("preloads the service window, header and active tab", () => {
+		for (const { search, count } of [
+			{ search: {}, count: 7 },
+			{ search: { tab: "operations" }, count: 2 },
+			{ search: { tab: "api", environments: ["production"] }, count: 0 },
+		] as const) {
+			const props = serviceDetailFixtureProps("org_preload", { serviceName: "checkout", search })
+			const s = Story.start(ServiceDetailPageNoDeps, props)
+			allWatched(serviceDetailPreload(props), s.queryInfo)
+			const window = { window: WINDOW, nowMs: 1 }
+			s.loaded("window", window)
+			const reads = serviceDetailReadsAt(props, window)
+			expect(reads.length).toBe(count)
+			allWatched(reads, s.queryInfo)
+		}
 	})
 
 	const envelope = {
@@ -148,55 +151,64 @@ describe("page preloads warm the entries the page watches", () => {
 		media: DESKTOP_MEDIA,
 	}
 
-	it.each(["inbox", "routing", "uptime", "slos", "on-call", "maintenance", "silences"] as const)(
-		"alerts hub %s: the tab's HTTP reads",
-		(section) => {
+	it("preloads the HTTP reads for each alert tab", () => {
+		for (const section of [
+			"inbox",
+			"routing",
+			"uptime",
+			"slos",
+			"on-call",
+			"maintenance",
+			"silences",
+		] as const) {
 			const route =
 				section === "inbox"
 					? AppRoute.Alerts({ search: {} })
 					: AppRoute.AlertsSection({ section, search: {} })
 			const s = Story.start(HubPageNoDeps, hubPageSpec.props(route, envelope))
 			const preloads = hubPageSpec.preload?.(route, envelope, 0) ?? []
-			expect(preloads.length).toBeGreaterThan(2)
+			expect.soft(preloads.length, String(section)).toBeGreaterThan(2)
 			allWatched(preloads, s.queryInfo)
-		},
-	)
+		}
+	})
 
 	it("dashboards list and view: the grants, the view's shares and chart library", () => {
-		const list = AppRoute.Dashboards({ search: {} })
-		const listStory = Story.start(ListPageNoDeps, dashboardsListSpec.props(list, envelope))
-		allWatched(dashboardsListSpec.preload?.(list, envelope, 0) ?? [], listStory.queryInfo)
-		const view = AppRoute.Dashboard({ dashboardId: DashboardId.make("dash_1"), search: {} })
-		const viewStory = Story.start(ViewPageNoDeps, dashboardViewSpec.props(view, envelope))
-		const preloads = dashboardViewSpec.preload?.(view, envelope, 0) ?? []
-		expect(preloads).toHaveLength(3)
-		allWatched(preloads, viewStory.queryInfo)
-	})
-
-	it("infra overview: the window, its presence probe, then each source the org has", () => {
-		const props = infraFixtureProps("org_preload", {})
-		const s = Story.start(InfraOverviewNoDeps, props)
-		allWatched(infraOverviewPreload(props), s.queryInfo)
-		const window = { window: WINDOW, nowMs: 1, locale: "en-US" }
-		s.loaded("window", window)
-		const present = ["hosts", "k8sPods"] as const
-		s.loaded("presence", present)
-		const reads = infraSourceReadsAt(props, window, AsyncResult.success(present))
-		// Every source read the page starts is warmed, and no other.
-		const watchedSources = Arr.filter(
-			s.queryInfo,
-			(info) => info.query === "maple/ReadInfraSource" && info.args !== undefined,
-		)
-		expect(reads.length).toBe(watchedSources.length)
-		expect(reads.length).toBeGreaterThan(0)
-		allWatched(reads, s.queryInfo)
-	})
-
-	it("investigations list: page one, the budget, presence and grants", () => {
-		const route = AppRoute.Investigations({ search: {} })
-		const s = Story.start(InvestigationsListNoDeps, investigationsListPageSpec.props(route, envelope))
-		const preloads = investigationsListPageSpec.preload?.(route, envelope, 0) ?? []
-		expect(preloads).toHaveLength(4)
-		allWatched(preloads, s.queryInfo)
+		{
+			const list = AppRoute.Dashboards({ search: {} })
+			const listStory = Story.start(ListPageNoDeps, dashboardsListSpec.props(list, envelope))
+			allWatched(dashboardsListSpec.preload?.(list, envelope, 0) ?? [], listStory.queryInfo)
+			const view = AppRoute.Dashboard({ dashboardId: DashboardId.make("dash_1"), search: {} })
+			const viewStory = Story.start(ViewPageNoDeps, dashboardViewSpec.props(view, envelope))
+			const preloads = dashboardViewSpec.preload?.(view, envelope, 0) ?? []
+			expect.soft(preloads).toHaveLength(3)
+			allWatched(preloads, viewStory.queryInfo)
+		}
+		{
+			// infra overview: the window, its presence probe, then each source the org has
+			const props = infraFixtureProps("org_preload", {})
+			const s = Story.start(InfraOverviewNoDeps, props)
+			allWatched(infraOverviewPreload(props), s.queryInfo)
+			const window = { window: WINDOW, nowMs: 1, locale: "en-US" }
+			s.loaded("window", window)
+			const present = ["hosts", "k8sPods"] as const
+			s.loaded("presence", present)
+			const reads = infraSourceReadsAt(props, window, AsyncResult.success(present))
+			// Every source read the page starts is warmed, and no other.
+			const watchedSources = Arr.filter(
+				s.queryInfo,
+				(info) => info.query === "maple/ReadInfraSource" && info.args !== undefined,
+			)
+			expect.soft(reads.length).toBe(watchedSources.length)
+			expect.soft(reads.length).toBeGreaterThan(0)
+			allWatched(reads, s.queryInfo)
+		}
+		{
+			// investigations list: page one, the budget, presence and grants
+			const route = AppRoute.Investigations({ search: {} })
+			const s = Story.start(InvestigationsListNoDeps, investigationsListPageSpec.props(route, envelope))
+			const preloads = investigationsListPageSpec.preload?.(route, envelope, 0) ?? []
+			expect.soft(preloads).toHaveLength(4)
+			allWatched(preloads, s.queryInfo)
+		}
 	})
 })

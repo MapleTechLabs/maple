@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/cloudflare` draws and asks for, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -54,8 +52,8 @@ const keepData = (s: Steps) =>
 	s.keepPending("zones").keepPending("timeseries").keepPending("workers").keepPending("platform")
 
 describe("cloudflare list", () => {
-	it("a connected, analytics-capable status loads the lists; one without the scopes reads nothing", () =>
-		expect(
+	it("a connected, analytics-capable status loads the lists; one without the scopes reads nothing", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered()
@@ -71,10 +69,10 @@ describe("cloudflare list", () => {
 					assert.isUndefined(argsOf(scoped, "zones"))
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("list state is patched into the URL in place", () =>
-		expect(
+		// list state is patched into the URL in place
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered({ q: "acme", scope: "serving5xx" })
@@ -93,10 +91,10 @@ describe("cloudflare list", () => {
 					})
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the account menu scopes to one account, and All accounts clears it", () =>
-		expect(
+		// the account menu scopes to one account, and All accounts clears it
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered({ account: "acc_b", scope: "erroring" })
@@ -107,10 +105,10 @@ describe("cloudflare list", () => {
 					assert.strictEqual(navigatedTo(s)?.url, "/sources/new?integration=cloudflare")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the account chip opens the menu over two or more accounts", () =>
-		expect(
+		// the account chip opens the menu over two or more accounts
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const multi = status({ accounts: Arr.take(cloudflareStatusAccounts, 2) })
@@ -131,9 +129,9 @@ describe("cloudflare list", () => {
 					s.expect(HtmlLocator.role("button", { name: /^Maple Production/ })).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a multi-account grant filters by account and falls back to the first view with rows", () => {
+		// a multi-account grant filters by account and falls back to the first view with rows
 		const accounts = cloudflareAccounts(
 			[account("acc_a", "Acme", ["acme.test"]), account("acc_b", "Beta", ["beta.test"])],
 			NOW,
@@ -145,13 +143,13 @@ describe("cloudflare list", () => {
 			platform: { queues: [], durableObjects: [] },
 		})
 		const scope = listScopeOf({ account: "acc_b" }, data, accounts)
-		expect(scope.counts).toEqual({ zones: 0, workers: 1, queues: 0 })
-		expect(scope.view).toBe("workers")
-		expect(scope.showAccountColumn).toBe(false)
+		expect.soft(scope.counts).toEqual({ zones: 0, workers: 1, queues: 0 })
+		expect.soft(scope.view).toBe("workers")
+		expect.soft(scope.showAccountColumn).toBe(false)
 	})
 
-	it("a fresh connection with no zones listed yet is discovering, and the poll reads the status again", () =>
-		expect(
+	it("a fresh connection with no zones listed yet is discovering, and the poll reads the status again", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(
@@ -177,10 +175,10 @@ describe("cloudflare list", () => {
 						.resolve(RefreshCloudflareIngest, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Reload re-reads every Cloudflare read and spins", () =>
-		expect(
+		// Reload re-reads every Cloudflare read and spins
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered()
@@ -194,7 +192,8 @@ describe("cloudflare list", () => {
 					s.keepPending("window")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 const account = (accountId: string, accountName: string, zones: ReadonlyArray<string>) =>

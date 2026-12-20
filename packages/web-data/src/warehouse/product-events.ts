@@ -30,8 +30,8 @@ import {
 	type PathsWidgetRow,
 } from "@maple/query-model"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, executeQueryEngine, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput, executeQueryEngine } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { TimeWindowFields, WebAnalyticsFilterFields } from "./web-analytics"
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
@@ -64,12 +64,9 @@ const getProductEventNamesEffect = Effect.fn("QueryEngine.getProductEventNames")
 }) {
 	const input = yield* decodeInput(ProductEventNamesInputSchema, data, "getProductEventNames")
 
-	const result = yield* runWarehouseQuery("productEventNames", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.productEventNames({
-				payload: new ProductEventNamesRequest(input),
-			})
+	const result = yield* runInternalHttp("productEventNames", (client) =>
+		client.queryEngine.productEventNames({
+			payload: new ProductEventNamesRequest(input),
 		}),
 	)
 
@@ -112,12 +109,9 @@ const getProductEventsForTraceEffect = Effect.fn("QueryEngine.getProductEventsFo
 }) {
 	const input = yield* decodeInput(ProductEventsForTraceInputSchema, data, "getProductEventsForTrace")
 
-	const result = yield* runWarehouseQuery("productEventsForTrace", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.productEventsForTrace({
-				payload: new ProductEventsForTraceRequest(input),
-			})
+	const result = yield* runInternalHttp("productEventsForTrace", (client) =>
+		client.queryEngine.productEventsForTrace({
+			payload: new ProductEventsForTraceRequest(input),
 		}),
 	)
 
@@ -152,12 +146,9 @@ const getProductEventTraceSamplesEffect = Effect.fn("QueryEngine.getProductEvent
 }) {
 	const input = yield* decodeInput(ProductEventTraceSamplesInputSchema, data, "getProductEventTraceSamples")
 
-	const result = yield* runWarehouseQuery("productEventTraceSamples", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.productEventTraceSamples({
-				payload: new ProductEventTraceSamplesRequest(input),
-			})
+	const result = yield* runInternalHttp("productEventTraceSamples", (client) =>
+		client.queryEngine.productEventTraceSamples({
+			payload: new ProductEventTraceSamplesRequest(input),
 		}),
 	)
 
@@ -211,27 +202,21 @@ const getProductEventsFunnelWidgetEffect = Effect.fn("QueryEngine.getProductEven
 	}
 
 	if (breakdownBy !== undefined) {
-		const result = yield* runWarehouseQuery("productEventsFunnelWidgetBreakdown", () =>
-			Effect.gen(function* () {
-				const client = yield* MapleInternalHttp
-				return yield* client.queryEngine.productEventsFunnelBreakdown({
-					payload: new ProductEventsFunnelBreakdownRequest({
-						...request,
-						breakdownBy,
-						limit: funnelBreakdownLimit(breakdownLimit),
-					}),
-				})
+		const result = yield* runInternalHttp("productEventsFunnelWidgetBreakdown", (client) =>
+			client.queryEngine.productEventsFunnelBreakdown({
+				payload: new ProductEventsFunnelBreakdownRequest({
+					...request,
+					breakdownBy,
+					limit: funnelBreakdownLimit(breakdownLimit),
+				}),
 			}),
 		)
 		return { data: funnelWidgetBreakdownRows(input.steps, result.data) }
 	}
 
-	const counts = runWarehouseQuery("productEventsFunnelWidget", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.productEventsFunnel({
-				payload: new ProductEventsFunnelRequest(request),
-			})
+	const counts = runInternalHttp("productEventsFunnelWidget", (client) =>
+		client.queryEngine.productEventsFunnel({
+			payload: new ProductEventsFunnelRequest(request),
 		}),
 	)
 	// The drop-off view's extras: time between steps and where the leavers
@@ -245,20 +230,14 @@ const getProductEventsFunnelWidgetEffect = Effect.fn("QueryEngine.getProductEven
 	const [result, timing, leavers] = yield* Effect.all(
 		[
 			counts,
-			runWarehouseQuery("productEventsFunnelWidgetTiming", () =>
-				Effect.gen(function* () {
-					const client = yield* MapleInternalHttp
-					return yield* client.queryEngine.productEventsFunnelTiming({
-						payload: new ProductEventsFunnelTimingRequest(request),
-					})
+			runInternalHttp("productEventsFunnelWidgetTiming", (client) =>
+				client.queryEngine.productEventsFunnelTiming({
+					payload: new ProductEventsFunnelTimingRequest(request),
 				}),
 			),
-			runWarehouseQuery("productEventsFunnelWidgetLeavers", () =>
-				Effect.gen(function* () {
-					const client = yield* MapleInternalHttp
-					return yield* client.queryEngine.productEventsFunnelLeavers({
-						payload: new ProductEventsFunnelLeaversRequest(request),
-					})
+			runInternalHttp("productEventsFunnelWidgetLeavers", (client) =>
+				client.queryEngine.productEventsFunnelLeavers({
+					payload: new ProductEventsFunnelLeaversRequest(request),
 				}),
 			),
 		],
@@ -300,19 +279,16 @@ const getProductEventsPathsWidgetEffect = Effect.fn("QueryEngine.getProductEvent
 	// No anchor yet (the preset tile, a widget mid-edit): the empty state.
 	if (Str.trim(anchorName) === "") return { data: [] satisfies ReadonlyArray<PathsWidgetRow> }
 
-	const result = yield* runWarehouseQuery("productEventsPathsWidget", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.productEventsPaths({
-				payload: new ProductEventsPathsRequest({
-					...input,
-					direction: input.direction ?? "after",
-					depth: input.depth ?? DEFAULT_PATHS_DEPTH,
-					branches: input.branches ?? DEFAULT_PATHS_BRANCHES,
-					keyBy: input.keyBy ?? WIDGET_DEFAULT_KEY_BY,
-					windowSeconds: input.windowSeconds ?? WIDGET_DEFAULT_WINDOW_SECONDS,
-				}),
-			})
+	const result = yield* runInternalHttp("productEventsPathsWidget", (client) =>
+		client.queryEngine.productEventsPaths({
+			payload: new ProductEventsPathsRequest({
+				...input,
+				direction: input.direction ?? "after",
+				depth: input.depth ?? DEFAULT_PATHS_DEPTH,
+				branches: input.branches ?? DEFAULT_PATHS_BRANCHES,
+				keyBy: input.keyBy ?? WIDGET_DEFAULT_KEY_BY,
+				windowSeconds: input.windowSeconds ?? WIDGET_DEFAULT_WINDOW_SECONDS,
+			}),
 		}),
 	)
 	return { data: result.data satisfies ReadonlyArray<PathsWidgetRow> }

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's update: the model pick and default rules (one save queue), the switches, the dialog. */
 import { PrReviewRepositoryConfig } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"

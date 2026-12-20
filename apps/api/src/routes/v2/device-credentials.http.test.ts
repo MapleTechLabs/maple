@@ -1,5 +1,5 @@
 import { generateKeyPairSync, createHash, randomUUID } from "node:crypto"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { EdgeCacheService } from "@maple/cache"
 import { OrganizationWrongRegionError, OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -20,7 +20,7 @@ import {
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { ApiV2RateLimiter } from "@maple/backend/services/auth/ApiV2RateLimiter"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -57,8 +57,7 @@ import { HttpV2MobileDevicesLive } from "./mobile-devices.http"
  * that succeeds, so each one isolates the single check it is about.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const BASE = "http://maple.test"
 const TEAM_ID = "TEAMID1234"
@@ -194,7 +193,7 @@ const makeHarness = (
 	limited?: (key: string) => boolean,
 	regions?: Layer.Layer<OrganizationRegionService>,
 ) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const base = Layer.mergeAll(envLive, testDb.layer, edgeCacheStub, AuditLogService.layerMemory)
 	const devices = DeviceCredentialsService.layer.pipe(

@@ -8,6 +8,10 @@ const DB_NAME = "maple-offline"
 const STORE = "batches"
 const MAX_AGE_MS = 24 * 60 * 60 * 1_000
 const MAX_BATCHES = 100
+// Without Web Locks a closed tab cannot release its claim. Allow recovery
+// after the request timeout, leaving time for a successful POST to settle.
+const POST_TIMEOUT_MS = 30_000
+const CLAIM_MS = 2 * POST_TIMEOUT_MS
 
 export type OfflineSignal = "traces" | "logs"
 type Signal = OfflineSignal
@@ -19,6 +23,7 @@ interface StoredBatch {
 	readonly createdAt: number
 	/** Endpoint plus a fingerprint of the credentials: another SDK on the page may send elsewhere. */
 	readonly target?: string
+	readonly claimedUntil?: number
 }
 
 const isStoredBatch = (value: unknown): value is StoredBatch & { readonly id: number } =>
@@ -31,7 +36,8 @@ const isStoredBatch = (value: unknown): value is StoredBatch & { readonly id: nu
 	"body" in value &&
 	value.body instanceof Uint8Array &&
 	"createdAt" in value &&
-	typeof value.createdAt === "number"
+	typeof value.createdAt === "number" &&
+	(!("claimedUntil" in value) || Number.isFinite(value.claimedUntil))
 
 const settle = <T>(request: IDBRequest<T>): Promise<T> =>
 	new Promise((resolve, reject) => {
@@ -99,6 +105,35 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 			await settle(batches.delete(key))
 	}
 
+	// Competing readwrite transactions run in order. Re-read inside the
+	// transaction, since another tab may have sent or claimed our snapshot.
+	const claim = async (id: number) => {
+		const batches = await store("readwrite")
+		if (!batches) return
+		const row: unknown = await settle(batches.get(id))
+		if (!isStoredBatch(row)) return
+		const now = Date.now()
+		if ((row.claimedUntil ?? 0) > now) return
+		const until = now + CLAIM_MS
+		batches.put({ ...row, claimedUntil: until })
+		// A successful request alone does not guarantee that the transaction committed.
+		await new Promise<void>((resolve, reject) => {
+			batches.transaction.oncomplete = () => resolve()
+			batches.transaction.onabort = () => reject(batches.transaction.error)
+		})
+		return until
+	}
+
+	const finishClaim = async (id: number, until: number, retry: boolean) => {
+		const batches = await store("readwrite")
+		if (!batches) return
+		const row: unknown = await settle(batches.get(id))
+		// Never resurrect a cleared batch or touch a newer claim after expiry.
+		if (!isStoredBatch(row) || row.claimedUntil !== until) return
+		if (retry) await settle(batches.put({ ...row, claimedUntil: 0 }))
+		else await settle(batches.delete(id))
+	}
+
 	/** Send what is stored, oldest first. Stops at the first failure, keeping the rest. */
 	const drain = async (): Promise<void> => {
 		const read = await store("readonly")
@@ -111,13 +146,27 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 			if (!expired && batch.target !== undefined && batch.target !== target) continue
 			// Expired, or captured before consent was last withdrawn (a revoke this queue never saw): drop it.
 			if (!expired && batch.createdAt > consentRevokedAt()) {
-				const response = await fetch(`${config.endpoint}/v1/${batch.signal}`, {
-					method: "POST",
-					headers,
-					body: new Uint8Array(batch.body),
-				}).catch(() => undefined)
-				// Offline again, or ingest is down: keep the rest for next time.
-				if (!response || response.status >= 500 || response.status === 429) return
+				const until = await claim(batch.id)
+				if (until === undefined) return
+				let retry = true
+				const controller = new AbortController()
+				const timeout = setTimeout(() => controller.abort(), POST_TIMEOUT_MS)
+				try {
+					// Acquiring the claim may have yielded to a consent change.
+					if (!hasConsent() || batch.createdAt <= consentRevokedAt() || Date.now() >= until) return
+					const response = await fetch(`${config.endpoint}/v1/${batch.signal}`, {
+						method: "POST",
+						headers,
+						body: new Uint8Array(batch.body),
+						signal: controller.signal,
+					})
+					retry = response.status >= 500 || response.status === 429
+				} finally {
+					clearTimeout(timeout)
+					await finishClaim(batch.id, until, retry)
+				}
+				if (retry) return
+				continue
 			}
 			const write = await store("readwrite")
 			if (write) await settle(write.delete(batch.id))
@@ -128,12 +177,16 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 	let lifecycle: "Running" | "Stopped" = "Running"
 	/** The resend in flight: a second call joins it rather than returning before it is done. */
 	let inflight: Promise<void> | undefined
+	let reconnected = false
 	const run = async (): Promise<void> => {
 		try {
+			// A reconnect can beat a queued stash to IndexedDB. Wait for writes already queued
+			// when this resend starts before taking the lock and reading the stored batches.
+			await writes
 			// The store is shared by every tab of the origin: tabs drain it in turn, and a
 			// later one finds what an earlier one sent already deleted.
 			if (typeof navigator !== "undefined" && navigator.locks != null) {
-				await navigator.locks.request(`${DB_NAME}-resend`, () => drain())
+				await navigator.locks.request(`${DB_NAME}-resend`, drain)
 			} else {
 				await drain()
 			}
@@ -141,13 +194,23 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 			// Storage went away mid-resend; the batches stay for the next attempt.
 		}
 	}
+	const ready = () =>
+		lifecycle === "Running" &&
+		hasConsent() &&
+		(typeof navigator === "undefined" || navigator.onLine !== false)
 	const resend = (): Promise<void> => {
-		if (lifecycle === "Stopped") return inflight ?? Promise.resolve()
-		if (!hasConsent() || (typeof navigator !== "undefined" && navigator.onLine === false))
-			return Promise.resolve()
-		inflight ??= run().finally(() => {
-			inflight = undefined
-		})
+		if (inflight) return inflight
+		if (!ready()) return Promise.resolve()
+		inflight = (async () => {
+			try {
+				do {
+					reconnected = false
+					await run()
+				} while (reconnected && ready())
+			} finally {
+				inflight = undefined
+			}
+		})()
 		return inflight
 	}
 
@@ -167,7 +230,12 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 		if (lifecycle === "Running" && body && hasConsent()) queue(() => add(signal, body, createdAt))
 	}
 
-	const onOnline = (): void => void resend()
+	const onOnline = (): void => {
+		// A reconnect can arrive after this drain's snapshot or before its failed
+		// POST has settled. Coalesce those events into another pass on the same promise.
+		if (inflight) reconnected = true
+		else void resend()
+	}
 	window.addEventListener("online", onOnline)
 	// Withdrawn consent also withdraws what was kept for later.
 	const stopConsent = onConsentChange((allowed) => {

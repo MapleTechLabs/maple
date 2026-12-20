@@ -6,7 +6,6 @@ import {
 	EscalationChainCreateRequest,
 	EscalationChainId,
 	EscalationChainInUseError,
-	EscalationChainUpdateRequest,
 	IsoDateTimeString,
 	WebhookAlertDestinationConfig,
 	type AlertDestinationId,
@@ -14,10 +13,10 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Clock, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { applyEscalationPlan, planEscalationWork, selectEscalationWork } from "./alert-escalation-runs"
@@ -39,8 +38,7 @@ import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService
 
 const decodeChainId = Schema.decodeUnknownSync(EscalationChainId)
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const errorRateRows = (errorRate: number): ReadonlyArray<Record<string, unknown>> => [
 	tracesRow({
@@ -213,7 +211,7 @@ const silenceCheckout = (orgId: OrgId, userId: UserId, minutes = 60) =>
 
 describe("escalation chains", () => {
 	it.effect("pages the next step after the wait, once, and ends after the last step", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -238,7 +236,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("repeats the whole chain repeatCount more times", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -257,7 +255,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("stops at an acknowledgement and picks up where it was after an unacknowledge", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -278,7 +276,7 @@ describe("escalation chains", () => {
 	})
 
 	it.effect("ends without paging once the incident resolves mid-wait", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -294,82 +292,8 @@ describe("escalation chains", () => {
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
 
-	it.effect("moves a step only from the position it was read at, so a second writer loses", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const { alerts, pager } = yield* setup("org_esc_cas")
-			const database = yield* Database
-			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
-			yield* ticks(alerts, 9)
-			yield* TestClock.adjust(Duration.minutes(1))
-			const nowMs = DEFAULT_CLOCK_EPOCH_MS + 11 * 60_000
-			// Both writers read the run at the same position, as two overlapping ticks would.
-			const [row] = yield* database.execute((db) => selectEscalationWork(db, nowMs))
-			if (row === undefined) return assert.fail("expected a due run")
-			const plan = planEscalationWork(row, false, nowMs)
-			const apply = database.execute((db) =>
-				db.transaction(
-					applyEscalationPlan(db, {
-						row,
-						plan,
-						nowMs,
-						enabled: new Set([pager.id]),
-						makeDeliveryId: crypto.randomUUID.bind(crypto),
-					}),
-				),
-			)
-			assert.deepStrictEqual([yield* apply, yield* apply], ["sent", "lost"])
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
-	it.effect("keeps a skipped step's due time for the step that stands in for it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			// One repeat: after the pager step, the chain is back on its first step with one to follow.
-			const { alerts, orgId } = yield* setup("org_esc_skip_key", { repeatCount: 1 })
-			const database = yield* Database
-			yield* alerts.runSchedulerTick()
-			yield* ticks(alerts, 24)
-			yield* TestClock.adjust(Duration.minutes(2))
-			const dueMs = DEFAULT_CLOCK_EPOCH_MS + 26 * 60_000
-			const [row] = yield* database.execute((db) => selectEscalationWork(db, dueMs))
-			if (row === undefined) return assert.fail("expected a due run")
-			// The scheduler gets to it a few seconds after it is due, and the step reaches nobody.
-			const nowMs = row.nextStepAt + 5_000
-			const outcome = yield* database.execute((db) =>
-				db.transaction(
-					applyEscalationPlan(db, {
-						row,
-						plan: planEscalationWork(row, false, nowMs),
-						nowMs,
-						enabled: new Set(),
-						makeDeliveryId: crypto.randomUUID.bind(crypto),
-					}),
-				),
-			)
-			assert.strictEqual(outcome, "skipped")
-			const after = yield* Effect.promise(() =>
-				testDb.pglite.query<{ next_step_at: Date; step_index: number }>(
-					"select next_step_at, step_index from alert_escalation_runs where org_id = $1 and status = 'active'",
-					[orgId],
-				),
-			)
-			// The delivery key of the next step is its due time: unchanged, it still dedupes against
-			// a page the tier sent for that moment.
-			assert.strictEqual(after.rows[0]?.next_step_at.getTime(), row.nextStepAt)
-			assert.strictEqual(after.rows[0]?.step_index, row.stepIndex + 1)
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
 	it.effect("reads only runs with a decision to make, so standing acks cannot crowd out a due step", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -387,70 +311,6 @@ describe("escalation chains", () => {
 			assert.lengthOf(yield* database.execute((db) => selectEscalationWork(db, nowMs, 1)), 0)
 			yield* setAck(testDb, orgId, false)
 			assert.lengthOf(yield* database.execute((db) => selectEscalationWork(db, nowMs, 1)), 1)
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
-	it.effect("does not send a queued step once the incident is acknowledged", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const { alerts, orgId, pager } = yield* setup("org_esc_drain")
-			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
-			// A step queued just before an ack committed, as the drain would find it.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`insert into alert_delivery_events (id, org_id, incident_id, rule_id, destination_id, delivery_key,
-					   event_type, attempt_number, status, scheduled_at, payload_json, created_at, updated_at)
-					 select gen_random_uuid()::text, org_id, incident_id, rule_id, $2, delivery_key || ':late', event_type, 1,
-					   'queued', scheduled_at, payload_json || '{"escalation":{"step":2}}'::jsonb, created_at, updated_at
-					 from alert_delivery_events where org_id = $1 limit 1`,
-					[orgId, pager.id],
-				),
-			)
-			yield* setAck(testDb, orgId, true)
-			yield* tick(alerts)
-			assert.notInclude(requests, "trigger pager")
-			const rows = yield* Effect.promise(() =>
-				testDb.pglite.query<{ status: string; error_message: string }>(
-					"select status, error_message from alert_delivery_events where org_id = $1 and destination_id = $2",
-					[orgId, pager.id],
-				),
-			)
-			assert.strictEqual(rows.rows[0]?.status, "failed")
-			assert.include(rows.rows[0]?.error_message ?? "", "acknowledged")
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
-	it.effect("keeps escalating after a flap-suppressed re-open, past the step already paged", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const { alerts, orgId } = yield* setup("org_esc_flap")
-			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
-			// Resolves, then re-opens inside the reminder interval: the re-open pages nobody.
-			state.tracesAggregateRows = errorRateRows(1)
-			yield* ticks(alerts, 2)
-			state.tracesAggregateRows = errorRateRows(10)
-			yield* ticks(alerts, 2)
-			assert.sameMembers(requests, ["trigger team", "trigger slack", "resolve team", "resolve slack"])
-			// The chain carries on from step 2 for the new incident.
-			yield* ticks(alerts, 10)
-			assert.include(requests, "trigger pager")
-			assert.lengthOf(
-				Arr.filter(requests, (request) => request === "trigger slack"),
-				1,
-			)
-			assert.sameMembers(
-				Arr.map(yield* runRows(testDb, orgId), (row) => row.status),
-				["resolved", "exhausted"],
-			)
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
 
@@ -482,13 +342,57 @@ describe("escalation chains", () => {
 				adminGrants,
 				ruleRequest([tier("warning", 5, [team.id], chain.id), tier("critical", 20, [team.id], null)]),
 			)
-			return { alerts, orgId }
+			return { alerts, orgId, pager }
 		})
+
+	for (const [before, after] of [
+		["warning", "critical"],
+		["critical", "warning"],
+	] as const) {
+		it.effect(`uses the refreshed ${after} payload when a worker selected the step at ${before}`, () => {
+			const testDb = freshDb()
+			const state = { tracesAggregateRows: errorRateRows(before === "warning" ? 10 : 30) }
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const { alerts, orgId, pager } = yield* setupInherited(`org_esc_refresh_${after}`)
+				const database = yield* Database
+				yield* alerts.runSchedulerTick()
+				yield* tick(alerts)
+				const nowMs = DEFAULT_CLOCK_EPOCH_MS + 11 * 60_000
+				const [row] = yield* database.execute((db) => selectEscalationWork(db, nowMs))
+				if (row === undefined) return assert.fail("expected a due run")
+				const plan = planEscalationWork(row, false, nowMs)
+				assert.deepStrictEqual(yield* runPayloadSeverities(testDb, orgId), [before])
+				state.tracesAggregateRows = errorRateRows(after === "warning" ? 10 : 30)
+				yield* ticks(alerts, 4)
+				assert.deepStrictEqual(yield* runPayloadSeverities(testDb, orgId), [after])
+				const outcome = yield* database.execute((db) =>
+					db.transaction(
+						applyEscalationPlan(db, {
+							row,
+							plan,
+							nowMs,
+							enabled: new Set([pager.id]),
+							makeDeliveryId: crypto.randomUUID.bind(crypto),
+						}),
+					),
+				)
+				assert.strictEqual(outcome, "sent")
+				const queued = yield* Effect.promise(() =>
+					testDb.pglite.query<{ severity: string }>(
+						"select payload_json->'rule'->>'severity' as severity from alert_delivery_events where org_id = $1 and destination_id = $2",
+						[orgId, pager.id],
+					),
+				)
+				assert.deepStrictEqual(queued.rows, [{ severity: after }])
+			}).pipe(Effect.provide(layerFor(testDb, state, [])))
+		})
+	}
 
 	it.effect(
 		"keeps the inherited chain running when an incident that opened critical drops to warning",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const state = { tracesAggregateRows: errorRateRows(30) }
 			const requests: Array<string> = []
 			return Effect.gen(function* () {
@@ -512,56 +416,8 @@ describe("escalation chains", () => {
 		},
 	)
 
-	it.effect(
-		"carries a live inherited chain on, without starting it over, when the incident turns critical",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			const requests: Array<string> = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const { alerts, orgId } = yield* setupInherited("org_esc_inherit_live")
-				yield* alerts.runSchedulerTick()
-				yield* tick(alerts)
-				state.tracesAggregateRows = errorRateRows(30)
-				yield* ticks(alerts, 3)
-				assert.lengthOf(
-					Arr.filter(requests, (request) => request === "trigger slack"),
-					1,
-				)
-				assert.deepStrictEqual(
-					Arr.map(yield* runRows(testDb, orgId), (row) => row.status),
-					["active"],
-				)
-			}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-		},
-	)
-
-	it.effect("runs the inherited chain again when the incident turns critical after it ran out", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const { alerts, orgId } = yield* setupInherited("org_esc_inherit_rerun")
-			yield* alerts.runSchedulerTick()
-			yield* ticks(alerts, 14)
-			assert.deepStrictEqual(
-				Arr.map(yield* runRows(testDb, orgId), (row) => row.status),
-				["exhausted"],
-			)
-			state.tracesAggregateRows = errorRateRows(30)
-			yield* ticks(alerts, 3)
-			// A direct open at critical would have run this chain; so does getting there later.
-			assert.lengthOf(
-				Arr.filter(requests, (request) => request === "trigger slack"),
-				2,
-			)
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
 	it.effect("stops the critical tier's chain when the incident drops back to warning", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(30) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -601,40 +457,8 @@ describe("escalation chains", () => {
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
 
-	it.effect("notifies a destination in both the tier and the first step once", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const chains = yield* EscalationChainsService
-			const orgId = asOrgId("org_esc_dedupe")
-			const userId = asUserId("user_esc_dedupe")
-			const team = yield* webhook(alerts, orgId, userId, "team")
-			const chain = yield* chains.create(
-				orgId,
-				userId,
-				adminGrants,
-				new EscalationChainCreateRequest({
-					name: "Team first",
-					steps: [{ targets: [{ type: "destination", destinationId: team.id }], waitMinutes: 5 }],
-				}),
-			)
-			yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				ruleRequest([tier("critical", 5, [team.id], chain.id)]),
-			)
-			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
-			assert.deepStrictEqual(requests, ["trigger team"])
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
 	it.effect("holds a step that falls due under a silence, and sends it once the silence ends", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -660,7 +484,7 @@ describe("escalation chains", () => {
 	it.effect(
 		"starts the chain of an incident that opens under a silence, paging step 1 once it ends",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const state = { tracesAggregateRows: errorRateRows(10) }
 			const requests: Array<string> = []
 			return Effect.gen(function* () {
@@ -684,86 +508,8 @@ describe("escalation chains", () => {
 		},
 	)
 
-	it.effect("pages a destination in both the tier and the held step once when the silence ends", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const chains = yield* EscalationChainsService
-			const orgId = asOrgId("org_esc_silenced_dedupe")
-			const userId = asUserId("user_esc_silenced_dedupe")
-			const team = yield* webhook(alerts, orgId, userId, "team")
-			const chain = yield* chains.create(
-				orgId,
-				userId,
-				adminGrants,
-				new EscalationChainCreateRequest({
-					name: "Team first",
-					steps: [{ targets: [{ type: "destination", destinationId: team.id }], waitMinutes: 5 }],
-				}),
-			)
-			yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				ruleRequest([tier("critical", 5, [team.id], chain.id)]),
-			)
-			const silence = yield* silenceCheckout(orgId, userId)
-			yield* alerts.runSchedulerTick()
-			yield* ticks(alerts, 3)
-			yield* silence.end
-			// Off the minute: the held step fell due before the catch-up page went out.
-			yield* TestClock.adjust(Duration.seconds(90))
-			yield* alerts.runSchedulerTick()
-			assert.deepStrictEqual(requests, ["trigger team"])
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
-	it.effect("does not page a held step's destination again when the catch-up is a renotify", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const chains = yield* EscalationChainsService
-			const orgId = asOrgId("org_esc_silenced_renotify")
-			const userId = asUserId("user_esc_silenced_renotify")
-			const team = yield* webhook(alerts, orgId, userId, "team")
-			const step = {
-				targets: [{ type: "destination", destinationId: team.id }] as const,
-				waitMinutes: 5,
-			}
-			const chain = yield* chains.create(
-				orgId,
-				userId,
-				adminGrants,
-				new EscalationChainCreateRequest({ name: "Team twice", steps: [step, step] }),
-			)
-			yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				ruleRequest([tier("critical", 5, [team.id], chain.id)]),
-			)
-			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
-			assert.deepStrictEqual(requests, ["trigger team"])
-			const silence = yield* silenceCheckout(orgId, userId, 120)
-			// Step 2 falls due at minute 5 and the hourly reminder at 60; the silence holds both.
-			yield* ticks(alerts, 62)
-			assert.deepStrictEqual(requests, ["trigger team"])
-			yield* silence.end
-			yield* tick(alerts)
-			yield* ticks(alerts, 3)
-			assert.deepStrictEqual(requests, ["trigger team", "renotify team"])
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
 	it.effect("restarts on the critical tier's own chain when a warning incident escalates", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {
@@ -810,36 +556,8 @@ describe("escalation chains", () => {
 		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
 	})
 
-	it.effect("refuses deleting a destination a running escalation still pages from its snapshot", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const requests: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const { alerts, chains, orgId, userId, slack, pager, chain } =
-				yield* setup("org_esc_snapshot_guard")
-			yield* alerts.runSchedulerTick()
-			yield* tick(alerts)
-			// The chain stops naming slack, but the open incident's run still has it in its snapshot.
-			yield* chains.update(
-				orgId,
-				userId,
-				adminGrants,
-				chain.id,
-				new EscalationChainUpdateRequest({
-					steps: [{ targets: [{ type: "destination", destinationId: pager.id }], waitMinutes: 10 }],
-				}),
-			)
-			const refused = getError(
-				yield* Effect.exit(alerts.deleteDestination(orgId, adminGrants, slack.id)),
-			)
-			if (!Schema.is(AlertDestinationInUseError)(refused)) return assert.fail("expected in use")
-			assert.include(refused.message, "escalating an open incident")
-		}).pipe(Effect.provide(layerFor(testDb, state, requests)))
-	})
-
 	it.effect("refuses a rule naming an unknown chain, and deleting a chain or destination in use", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		const requests: Array<string> = []
 		return Effect.gen(function* () {

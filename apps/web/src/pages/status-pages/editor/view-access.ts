@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Basic settings > Who can view: public, behind a password, or members only, and the password form
  * visitors meet. A pick and a typed password wait for the save bar.

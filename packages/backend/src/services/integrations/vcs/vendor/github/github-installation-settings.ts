@@ -274,6 +274,18 @@ export const makeInstallationSettings = (
 			return yield* new IntegrationsValidationError({ message: "Repository not found" })
 		}
 		const repository = existing.value
+		if (repository.status !== "active") {
+			yield* Effect.annotateCurrentSpan({
+				orgId,
+				"vcs.repository.id": repositoryId,
+				"vcs.set_tracked_branch.outcome": "repository_removed",
+				"vcs.set_tracked_branch.reason": "repository access was removed on GitHub",
+			})
+			return yield* new IntegrationsValidationError({
+				message:
+					"This repository is no longer accessible to the GitHub installation. Grant access on GitHub before changing the tracked branch.",
+			})
+		}
 
 		const installationOpt = yield* asPersistence(
 			repo.getInstallationById(orgId, repository.installationId),

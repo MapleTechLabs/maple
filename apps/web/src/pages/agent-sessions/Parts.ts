@@ -1,14 +1,11 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every agent sessions page draws around its body: the time controls, the tabs, the quiet states. */
 import { Command } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { Effect, Schema, Option } from "effect"
+import { Effect, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../data/time-range"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
@@ -16,9 +13,12 @@ import { DEFAULT_TOOL_PRESET } from "../../kit/tools/model"
 import { AppRoute, hrefOf } from "../../route"
 import { LinkTabStrip } from "../../kit/LinkTabStrip"
 import { TimeControls } from "../../kit/TimeControls"
-import { TimeRangePicker, TimeSearchPatch } from "../../kit/TimeRangePicker"
+import { TimeRangePicker, type TimeSearchPatch } from "../../kit/TimeRangePicker"
+import { QuietFrameMessageFields, reloadSpin } from "../../kit/time-frame"
 import { AgentSessionsTag } from "../../queries/agent-evals"
 import { matchRead } from "../../queries/result"
+
+export { reloadSpin }
 
 /** The trail's first crumb on every agent sessions page. */
 export const AGENT_SESSIONS_CRUMB = { label: "Agent sessions", href: "/agent-sessions" }
@@ -35,20 +35,7 @@ export type TimeSearch = Readonly<{
 }>
 
 /** The header's time controls, on every agent sessions page. */
-export const TimeMessages = {
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	/** A range wider than the picker allows: dropped, as the Foldkit frame dropped it. */
-	RejectedTimeRange: {},
-} as const
-
-/** How long Reload shows its spinner, answered with the page's own message. */
-export const reloadSpin = <M>(name: string, toMessage: (version: number) => M) =>
-	Command.make(name, { args: { version: Schema.Number } }, ({ version }) =>
-		Effect.as(Effect.sleep(RELOAD_SPIN), toMessage(version)),
-	)
+export const TimeMessages = QuietFrameMessageFields
 
 /** Try again and Reload: every agent sessions read refetches. */
 export class RefreshAgentSessions extends Command.Service<RefreshAgentSessions>()("agent-sessions/Refresh", {
@@ -56,14 +43,6 @@ export class RefreshAgentSessions extends Command.Service<RefreshAgentSessions>(
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
-
-/** The search a reset to the default window writes. */
-export const resetSearch = <S extends TimeSearch>(search: S): S => ({
-	...search,
-	startTime: undefined,
-	endTime: undefined,
-	timePreset: DEFAULT_AGENT_PRESET,
-})
 
 export type TimeActionsOptions<M> = Readonly<{
 	/** The picker's id, as the Foldkit frame named it. */

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Marks the Dependencies page draws that `page/security/kit/parts` held for it. */
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"

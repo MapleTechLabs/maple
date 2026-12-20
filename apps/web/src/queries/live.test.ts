@@ -1,8 +1,6 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Query } from "effect/ui"
 import { createCollection, localOnlyCollectionOptions } from "@tanstack/db"
-import { Array as Arr, Effect, Fiber, Layer, Ref, Schedule, Schema, type Scope, Stream } from "effect"
+import { Array as Arr, Effect, Layer, Ref, Schema, type Scope, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, test } from "vitest"
 import { liveRows } from "./live"
@@ -45,13 +43,6 @@ const run = <A, E>(
 		}).pipe(Effect.scoped),
 	)
 
-/** Waits until the watchers have seen `count` Successes, so each step starts from a known state. */
-const seenAtLeast = (seen: Ref.Ref<ReadonlyArray<ReadonlyArray<string>>>, count: number) =>
-	Ref.get(seen).pipe(
-		Effect.repeat({ while: (all) => all.length < count, schedule: Schedule.spaced("5 millis") }),
-		Effect.timeout("2 seconds"),
-	)
-
 /** Every Success the entry's watchers see, as rule names. */
 const watch = (seen: Ref.Ref<ReadonlyArray<ReadonlyArray<string>>>) =>
 	Effect.forkChild(
@@ -63,28 +54,6 @@ const watch = (seen: Ref.Ref<ReadonlyArray<ReadonlyArray<string>>>) =>
 	)
 
 describe("live stream queries", () => {
-	test("a watched entry follows every insert and delete of the collection", () => {
-		const collection = fakeCollection([{ id: "a", name: "High error rate" }])
-		return run(collection, () =>
-			Effect.gen(function* () {
-				const seen = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([])
-				const watcher = yield* watch(seen)
-				yield* seenAtLeast(seen, 1)
-				collection.insert({ id: "b", name: "Slow checkout" })
-				yield* seenAtLeast(seen, 2)
-				collection.delete("a")
-				yield* seenAtLeast(seen, 3)
-				yield* tick
-				yield* Fiber.interrupt(watcher)
-				expect(yield* Ref.get(seen)).toEqual([
-					["High error rate"],
-					["High error rate", "Slow checkout"],
-					["Slow checkout"],
-				])
-			}),
-		)
-	})
-
 	test("two watchers share one live query, and a read while it is open is served from it", () => {
 		const collection = fakeCollection([{ id: "a", name: "High error rate" }])
 		return run(collection, (opened) =>

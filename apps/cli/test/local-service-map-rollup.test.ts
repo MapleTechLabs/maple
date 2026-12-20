@@ -67,60 +67,62 @@ describeWithChdb("local service map rollup", () => {
 		count(db, "SELECT toString(sum(CallCount)) AS n FROM service_map_edges_hourly WHERE OrgId = 'local'")
 
 	test("seals completed hours and the full-window dependencies read sees every call", async () => {
-		const state: LocalServiceMapRollupState = { catchUp: undefined }
-		const tick = await Effect.runPromise(runLocalServiceMapRollupTick(deps(), state, tickAt))
-		expect(tick.admitted).toBe(true)
-		expect(edgeCalls()).toBe(3)
-		expect(
-			count(
-				db,
-				"SELECT toString(uniqExact(Hour)) AS n FROM service_map_edges_hourly WHERE OrgId = 'local' AND SourceService = 'frontend' AND TargetService = 'api'",
-			),
-		).toBe(2)
-		expect(
-			count(
-				db,
-				"SELECT toString(count()) AS n FROM service_address_resolutions_hourly WHERE OrgId = 'local' AND ParentServerAddress = 'api.internal' AND ResolvedTargetService = 'api'",
-			),
-		).toBeGreaterThan(0)
+		{
+			const state: LocalServiceMapRollupState = { catchUp: undefined }
+			const tick = await Effect.runPromise(runLocalServiceMapRollupTick(deps(), state, tickAt))
+			expect(tick.admitted).toBe(true)
+			expect(edgeCalls()).toBe(3)
+			expect(
+				count(
+					db,
+					"SELECT toString(uniqExact(Hour)) AS n FROM service_map_edges_hourly WHERE OrgId = 'local' AND SourceService = 'frontend' AND TargetService = 'api'",
+				),
+			).toBe(2)
+			expect(
+				count(
+					db,
+					"SELECT toString(count()) AS n FROM service_address_resolutions_hourly WHERE OrgId = 'local' AND ParentServerAddress = 'api.internal' AND ResolvedTargetService = 'api'",
+				),
+			).toBeGreaterThan(0)
 
-		const compiled = await Effect.runPromise(
-			CH.serviceDependenciesSQL(
-				{},
-				{
-					orgId: LOCAL_ORG_ID,
-					startTime: Str.slice(0, 19)(iso(currentHourMs - 3 * HOUR_MS)),
-					endTime: Str.slice(0, 19)(iso(nowMs)),
-				},
-			),
-		)
-		const rows = decodeEdges(
-			db.query(Str.replace(/\s+FORMAT\s+\w+\s*$/, "\nFORMAT JSONEachRow")(compiled.sql)),
-		)
-		const edge = Arr.findFirst(
-			rows,
-			(row) => row.sourceService === "frontend" && row.targetService === "api",
-		)
-		expect(Number(Option.getOrUndefined(Option.map(edge, (found) => found.callCount)))).toBe(3)
-	})
-
-	test("a second tick is a no-op for sealed hours", async () => {
-		const state: LocalServiceMapRollupState = { catchUp: undefined }
-		await Effect.runPromise(runLocalServiceMapRollupTick(deps(), state, tickAt))
-		expect(edgeCalls()).toBe(3)
-	})
-
-	test("a closed gate writes nothing and reports the tick as not admitted", async () => {
-		const state: LocalServiceMapRollupState = { catchUp: undefined }
-		const tick = await Effect.runPromise(
-			runLocalServiceMapRollupTick(
-				{ ...deps(), gate: { enter: () => null } },
-				state,
-				tickAt + 2 * HOUR_MS,
-			),
-		)
-		expect(tick.admitted).toBe(false)
-		expect(tick.hoursRolledUp).toBe(0)
-		expect(edgeCalls()).toBe(3)
+			const compiled = await Effect.runPromise(
+				CH.serviceDependenciesSQL(
+					{},
+					{
+						orgId: LOCAL_ORG_ID,
+						startTime: Str.slice(0, 19)(iso(currentHourMs - 3 * HOUR_MS)),
+						endTime: Str.slice(0, 19)(iso(nowMs)),
+					},
+				),
+			)
+			const rows = decodeEdges(
+				db.query(Str.replace(/\s+FORMAT\s+\w+\s*$/, "\nFORMAT JSONEachRow")(compiled.sql)),
+			)
+			const edge = Arr.findFirst(
+				rows,
+				(row) => row.sourceService === "frontend" && row.targetService === "api",
+			)
+			expect(Number(Option.getOrUndefined(Option.map(edge, (found) => found.callCount)))).toBe(3)
+		}
+		{
+			// a second tick is a no-op for sealed hours
+			const state: LocalServiceMapRollupState = { catchUp: undefined }
+			await Effect.runPromise(runLocalServiceMapRollupTick(deps(), state, tickAt))
+			expect(edgeCalls()).toBe(3)
+		}
+		{
+			// a closed gate writes nothing and reports the tick as not admitted
+			const state: LocalServiceMapRollupState = { catchUp: undefined }
+			const tick = await Effect.runPromise(
+				runLocalServiceMapRollupTick(
+					{ ...deps(), gate: { enter: () => null } },
+					state,
+					tickAt + 2 * HOUR_MS,
+				),
+			)
+			expect(tick.admitted).toBe(false)
+			expect(tick.hoursRolledUp).toBe(0)
+			expect(edgeCalls()).toBe(3)
+		}
 	})
 })

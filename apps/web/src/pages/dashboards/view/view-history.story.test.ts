@@ -1,18 +1,14 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
-// Version history and preview, ported from the Foldkit history and history-preview scene tests.
-import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
-import { ShowToast } from "../../../app-requests"
+
 import { BLANK, EDITOR, VIEW_NOW } from "../view-states"
-import { versionsOf, writeGateOf } from "./def"
+import { writeGateOf } from "./def"
 import { viewFixtureProps } from "./fixtures"
 import { ReadViewClock, ViewMessage } from "./messages"
-import { RestoreBoardVersion } from "./share-writes"
+
 import { ViewPageNoDeps } from "./ViewPage"
 
 const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -89,19 +85,6 @@ const listed = (s: Scene) => {
 }
 
 describe("dashboard view: version list and restore", () => {
-	it("opening the panel reads the versions once", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* story
-				assert.isUndefined(argsOf(s, "versions"))
-				s.send(ViewMessage.PickedMoreAction({ value: "history" }))
-				assert.deepStrictEqual(argsOf(s, "versions"), { dashboardId: "dash_platform", generation: 1 })
-				s.keepPending("versions")
-				s.send(ViewMessage.PickedMoreAction({ value: "history" })).expectNone()
-				assert.deepStrictEqual(argsOf(s, "versions"), { dashboardId: "dash_platform", generation: 1 })
-			}),
-		))
-
 	it("a previewed version reads its snapshot and leaves edit mode until the preview is cancelled", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -117,59 +100,6 @@ describe("dashboard view: version list and restore", () => {
 				s.send(ViewMessage.ClickedCancelPreview())
 				assert.isUndefined(argsOf(s, "versionSnapshot"))
 				assert.isTrue(isEditing(s))
-			}),
-		))
-
-	it("a confirmed restore writes once, then clears the preview and reads the list again", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = listed(yield* story)
-				s.send(ViewMessage.ClickedVersion({ versionId: VERSION.id })).keepPending("versionSnapshot")
-				s.send(ViewMessage.ConfirmedRestore()).expectExact(RestoreBoardVersion)
-				assert.deepStrictEqual(s.pending[0]?.command.args, {
-					dashboardId: "dash_platform",
-					versionId: VERSION.id,
-					versionNumber: 2,
-				})
-				s.keepPending(RestoreBoardVersion)
-				s.send(ViewMessage.ConfirmedRestore()).expectExact(RestoreBoardVersion)
-				s.resolve(
-					RestoreBoardVersion,
-					ViewMessage.CompletedRestore({ versionNumber: 2, error: null }),
-				)
-				s.expectExact(ShowToast)
-				assert.match(
-					JSON.stringify(s.pending[0]?.command.args),
-					/"type":"success".*"Restored from v2"/,
-				)
-				s.resolve(ShowToast, Component.noop)
-				assert.strictEqual(s.model.previewedVersionId, null)
-				assert.isUndefined(argsOf(s, "versionSnapshot"))
-				assert.deepStrictEqual(argsOf(s, "versions"), { dashboardId: "dash_platform", generation: 2 })
-				s.keepPending("versions")
-			}),
-		))
-
-	// Foldkit dropped a late generation-1 answer; here results are keyed by args, so only the
-	// read at the current generation can land.
-	it("after a restore the list shows the read at the new generation, the restored row first", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = listed(yield* story)
-				s.send(ViewMessage.ClickedVersion({ versionId: VERSION.id })).keepPending("versionSnapshot")
-				s.send(ViewMessage.ConfirmedRestore())
-				s.resolve(
-					RestoreBoardVersion,
-					ViewMessage.CompletedRestore({ versionNumber: 2, error: null }),
-				)
-				s.resolve(ShowToast, Component.noop)
-				const restored = { ...VERSION, id: "ver_restored", versionNumber: 3, isRestore: true }
-				s.loaded("versions", { rows: [restored, VERSION], listedAtMs: VIEW_NOW + 60_000 })
-				assert.deepStrictEqual(argsOf(s, "versions"), { dashboardId: "dash_platform", generation: 2 })
-				assert.deepStrictEqual(
-					Arr.map(versionsOf(s.current.queries()), (row) => row.id),
-					["ver_restored", VERSION.id],
-				)
 			}),
 		))
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/users/$userId`: one end user, by tab. One instance per user; the tab, namespace and window arrive as props. */
 import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"

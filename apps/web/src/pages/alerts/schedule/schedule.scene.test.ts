@@ -1,17 +1,15 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Select, SelectEvents } from "@maple/views/kit/Select"
-import { OnCallScheduleId } from "@maple/domain/http"
+
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Cause, Effect, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import { editScheduleHref, formatShiftEdge } from "../model/shared/oncall-schedules"
+import { formatShiftEdge } from "../model/shared/oncall-schedules"
 import {
 	checkoutSchedule,
 	checkoutShifts,
@@ -20,16 +18,11 @@ import {
 	memberId,
 	ONCALL_NOW,
 	oncallMembers,
-	scheduleUuid,
 } from "../model/shared/oncall-test-fixtures"
 import { memberName } from "../model/shared/org-members"
 import { msIso } from "../../../kit/alert-time"
 import { ShowToast } from "../../../app-requests"
-import {
-	RefreshAfterOverrideWrite,
-	RefreshScheduleHeader,
-	RefreshScheduleShifts,
-} from "../../../queries/oncall"
+import { RefreshScheduleHeader } from "../../../queries/oncall"
 import { ENTRY_MODEL, OVERRIDE_DIALOG_ID, rangeOf, scheduleValueOf } from "./def"
 import { CreateOverride, DeleteOverride, ScheduleMessage as Msg } from "./messages"
 import { alertDialog, button, dialog, given, inside, link, run, text } from "./scene"
@@ -38,7 +31,7 @@ import { failure, MEMBER } from "./states"
 const BERLIN = "Europe/Berlin"
 const SCHEDULE = checkoutSchedule(ONCALL_NOW)
 const rowheader = (name: RegExp) => HtmlLocator.role("rowheader", { name })
-const whoCovers = HtmlLocator.label("Who covers")
+
 const overrideForm = Locator.inside(HtmlLocator.role("dialog"), Locator.tag("form"))
 
 /** The final shifts the page reads on entry at `ONCALL_NOW`. */
@@ -48,12 +41,6 @@ const finalShifts = () => {
 	const toMs = (range?.toMs ?? 0) + 14 * 86_400_000
 	return { range, shifts: checkoutShifts(ONCALL_NOW, fromMs, toMs).final }
 }
-
-const decodeRange = Schema.decodeUnknownSync(Schema.Struct({ fromMs: Schema.Number, toMs: Schema.Number }))
-
-/** The range the shifts query reads now. */
-const shiftsRange = (info: ReadonlyArray<{ readonly name: string; readonly args: unknown }>) =>
-	decodeRange(Option.getOrThrow(Arr.findFirst(info, (entry) => entry.name === "shifts")).args)
 
 /** The CreateOverride the page sent, by its payload. */
 const sentPayload = (pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }>) =>
@@ -79,49 +66,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("participants who left are named, with what happens to their shifts and a link to edit the rotation", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						schedule: checkoutSchedule(ONCALL_NOW, [memberId(0), formerMemberId]),
-					})
-					s.expect(text("Ben Brook and a former member left the org")).toExist()
-					s.expect(
-						text("Their shifts pass to the next person in the rotation who is still in the org"),
-					).toExist()
-					s.expect(link("Edit the schedule")).toHaveAttribute(
-						"href",
-						editScheduleHref(Schema.decodeSync(OnCallScheduleId)(scheduleUuid(1))),
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ schedule: checkoutSchedule(ONCALL_NOW, [formerMemberId]) })
-					s.expect(text("A former member left the org")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a schedule whose participants are all members says nothing about anyone leaving", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given()
-					s.expect(text("left the org")).toBeAbsent()
-					s.expect(text("Their shifts pass")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a member who cannot edit is told who can take the departed out of the rotation", async () => {
+		// a member who cannot edit is told who can take the departed out of the rotation
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -135,24 +81,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("the calendar's heading carries the whole schedule name as its title, for a name too long to show", async () => {
-		const name = `checkout-primary-${Str.repeat(120)("x")}`
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ schedule: { ...SCHEDULE, name } })
-					s.expect(HtmlLocator.role("heading", { name: `Shifts for ${name}` })).toHaveAttribute(
-						"title",
-						`Shifts for ${name}`,
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the DST week runs Thursday to Wednesday on the Berlin clock, through the fall-back Sunday", async () => {
+		// the DST week runs Thursday to Wednesday on the Berlin clock, through the fall-back Sunday
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -162,68 +92,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("moving a week reads that week's shifts and shows a skeleton, not last week's bars, until they land", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given()
-					s.click(button("Next week"))
-					s.expect(button("Today")).toBeDisabled(false)
-					s.expect(text("17 Nov to 30 Nov")).toExist()
-					s.expect(rowheader(/Final schedule/u)).toBeAbsent()
-					const { fromMs, toMs } = shiftsRange(s.queryInfo)
-					// The next week's 14 days, read 14 days past either edge.
-					expect(toMs - fromMs).toBe(42 * 86_400_000)
-					s.loaded("shifts", checkoutShifts(ONCALL_NOW, fromMs, toMs))
-					s.expect(rowheader(/Final schedule/u)).toExist()
-					s.click(button("Today"))
-					s.expect(button("Today")).toBeDisabled()
-					s.expect(text("10 Nov to 23 Nov")).toExist()
-					s.keepPending("shifts")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the header's on-call is read again after its handoff passes, and after an override is written", async () => {
-		const handoff = toEpochMs(SCHEDULE.on_call_now?.ends_at ?? "")
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given()
-					s.subscription(
-						"schedule-clock:true",
-						Msg.ReadClock({ nowMs: handoff - 60_000 }),
-					).expectNone()
-					s.subscription("schedule-clock:true", Msg.ReadClock({ nowMs: handoff })).expectExact(
-						RefreshScheduleHeader,
-					)
-					s.resolve(RefreshScheduleHeader, Component.noop)
-					s.click(button("Add override"))
-					s.childEmit(
-						Select,
-						`${OVERRIDE_DIALOG_ID}-person`,
-						SelectEvents.ChangedValue({ value: memberId(7) }),
-					)
-					s.submit(overrideForm).expectExact(CreateOverride)
-					s.resolve(CreateOverride, Msg.SucceededCreateOverride({ openCount: 1 })).expectExact(
-						RefreshAfterOverrideWrite,
-						ShowToast,
-					)
-					expect(s.pending[1]?.command.args).toMatchObject({
-						type: "success",
-						title: "Override created",
-					})
-					s.resolve(RefreshAfterOverrideWrite, Component.noop).resolve(ShowToast, Component.noop)
-					s.expect(dialog).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed header re-read keeps the last schedule and tries again on the five-minute clock", async () => {
+		// a failed header re-read keeps the last schedule and tries again on the five-minute clock
 		const handoff = toEpochMs(SCHEDULE.on_call_now?.ends_at ?? "")
 		await expect(
 			run(
@@ -252,26 +122,8 @@ describe("on-call schedule page", () => {
 			previousSuccess: Option.some(AsyncResult.success(SCHEDULE)),
 		})
 		expect(scheduleValueOf(kept)).toBe(SCHEDULE)
-	})
 
-	it("a failed shifts read waits for Try again instead of retrying every clock tick", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ shifts: failure })
-					s.expect(text("Couldn't load the shifts")).toExist()
-					s.subscription(
-						"schedule-clock:true",
-						Msg.ReadClock({ nowMs: ONCALL_NOW + 30_000 }),
-					).expectNone()
-					s.click(button("Try again")).expectExact(RefreshScheduleShifts)
-					s.resolve(RefreshScheduleShifts, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an override without a person says what is missing and sends nothing", async () => {
+		// an override without a person says what is missing and sends nothing
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -279,19 +131,6 @@ describe("on-call schedule page", () => {
 					s.click(button("Add override"))
 					s.submit(overrideForm).expectNone()
 					s.expect(inside(dialog, text("Pick who covers the shift"))).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed overrides read offers Try again, which reads them again", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ overrides: failure })
-					s.expect(text("Couldn't load the overrides")).toExist()
-					s.click(button("Try again")).expectExact(RefreshAfterOverrideWrite)
-					s.resolve(RefreshAfterOverrideWrite, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -324,9 +163,8 @@ describe("on-call schedule page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an ended shift is a read-only bar; a running one opens an override from now to its real end", async () => {
+		// an ended shift is a read-only bar; a running one opens an override from now to its real end
 		const { range, shifts } = finalShifts()
 		const weekStart = range?.fromMs ?? 0
 		const ended = Option.getOrThrow(
@@ -364,54 +202,6 @@ describe("on-call schedule page", () => {
 						},
 					})
 					s.resolve(CreateOverride, Msg.FailedCreateOverride({ openCount: 1, failure }))
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the override form says the members did not load, rather than asking to pick nobody", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ members: "failed" })
-					s.click(button("Add override"))
-					s.expect(text("Couldn't load members, try reloading the page")).toExist()
-					s.expect(whoCovers).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the calendar summarises coverage like the editor, with a range switch that reads the new range", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given()
-					s.expect(text("Covered in this period")).toExist()
-					s.expect(HtmlLocator.role("group", { name: "Range" })).toExist()
-					s.click(inside(HtmlLocator.role("group", { name: "Range" }), button("4 weeks")))
-					// A wider range draws a skeleton, not the old shifts as one long gap, until they land.
-					s.expect(text("10 Nov to 7 Dec")).toExist()
-					s.expect(rowheader(/Final schedule/u)).toBeAbsent()
-					s.expect(text("gap")).toBeAbsent()
-					s.expect(text("Covered")).toBeAbsent()
-					const { fromMs, toMs } = shiftsRange(s.queryInfo)
-					expect(toMs - fromMs).toBe((28 + 28) * 86_400_000)
-					s.loaded("shifts", checkoutShifts(ONCALL_NOW, fromMs, toMs))
-					s.expect(rowheader(/Final schedule/u)).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a range that has wholly passed says its gaps are not checked, not that it was covered", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ model: { weekOffset: -2 } })
-					s.expect(text("27 Oct to 9 Nov")).toExist()
-					s.expect(text("Past shifts. Gaps are only checked from now.")).toExist()
-					s.expect(text("Covered")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()

@@ -199,13 +199,17 @@ describe("privacyHitAt", () => {
 			"user.email",
 		],
 	]
-	for (const [name, snippet, kind, subject] of exposes) {
-		it(`flags ${name}`, () => {
+	it("flags each sensitive snippet with the right kind and subject", () => {
+		for (const [name, snippet, kind, subject] of exposes) {
 			const hit = hitOf(...snippet)
-			assert.strictEqual(hit?.kind, kind)
-			assert.strictEqual(hit === undefined ? undefined : Str.replaceAll("`", "")(hit.subject), subject)
-		})
-	}
+			assert.strictEqual(hit?.kind, kind, name)
+			assert.strictEqual(
+				hit === undefined ? undefined : Str.replaceAll("`", "")(hit.subject),
+				subject,
+				name,
+			)
+		}
+	})
 
 	const quiet: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
 		["token usage counts", ['span.setAttribute("gen_ai.usage.output_tokens", usage.outputTokens)']],
@@ -258,29 +262,29 @@ describe("privacyHitAt", () => {
 		["a short prefix as a call's argument", ["logger.info(token.slice(0, 12))"]],
 		["a short prefix in a template", ["logger.info(`using ${apiKey.slice(0, 6)}`)"]],
 	]
-	for (const [name, snippet] of quiet) {
-		it(`stays quiet on ${name}`, () => {
-			assert.isUndefined(hitOf(...snippet))
-		})
-	}
+	it("leaves the safe snippets unflagged", () => {
+		for (const [name, snippet] of quiet) {
+			assert.isUndefined(hitOf(...snippet), name)
+		}
+	})
 })
 
-describe("privacyHitAt on hostile input", () => {
-	it("returns quickly on a long run of whitespace", () => {
-		assert.isUndefined(hitOf(`logger.info({ ok:true${Str.repeat(10_000)(" ")}x })`))
-		assert.isUndefined(hitOf(`logger.info({ k: "v"${Str.repeat(10_000)(" ")}x })`))
-	})
+it("privacyHitAt on hostile input", () => {
+	// returns quickly on a long run of whitespace
+	assert.isUndefined(hitOf(`logger.info({ ok:true${Str.repeat(10_000)(" ")}x })`))
+	assert.isUndefined(hitOf(`logger.info({ k: "v"${Str.repeat(10_000)(" ")}x })`))
 
-	it("skips generated lines, however many", () => {
+	{
+		// skips generated lines, however many
 		const minified = `+${Str.repeat(2_000)('k:"v",')}`
 		const patch = `@@ -1,0 +1,300 @@\n${Arr.join(
 			Array.from({ length: 300 }, () => minified),
 			"\n",
 		)}`
 		assert.lengthOf(privacyFindings([{ ...file("src/bundle.js", []), patch }]), 0)
-	})
-
-	it("does not read a call opened in an earlier hunk", () => {
+	}
+	{
+		// does not read a call opened in an earlier hunk
 		const patch = Arr.join(
 			[
 				"@@ -1,1 +1,1 @@",
@@ -291,7 +295,7 @@ describe("privacyHitAt on hostile input", () => {
 			"\n",
 		)
 		assert.lengthOf(privacyFindings([{ ...file("src/a.ts", []), patch }]), 0)
-	})
+	}
 })
 
 describe("privacyFindings", () => {
@@ -361,7 +365,7 @@ describe("privacyFindings", () => {
 		)
 	})
 
-	it("skips tests, fixtures and docs", () => {
+	it("skips tests, fixtures and docs and anchors on the new-side line after context", () => {
 		const leak = ['span.setAttribute("user.email", user.email)']
 		assert.lengthOf(
 			privacyFindings([
@@ -371,9 +375,7 @@ describe("privacyFindings", () => {
 			]),
 			0,
 		)
-	})
 
-	it("anchors on the new-side line after context", () => {
 		const [finding] = privacyFindings([
 			file(
 				"src/checkout.ts",
@@ -400,9 +402,8 @@ describe("withoutReviewerOverlap", () => {
 
 	it("drops a scan finding the reviewer filed with a privacy check id on the same line", () => {
 		assert.lengthOf(withoutReviewerOverlap(scanned, [reviewer("src/a.ts", 10, "PII-01")]), 0)
-	})
 
-	it("keeps it when the reviewer's finding is on another line, file or issue", () => {
+		// keeps it when the reviewer's finding is on another line, file or issue
 		assert.lengthOf(withoutReviewerOverlap(scanned, [reviewer("src/a.ts", 11, "PII-01")]), 1)
 		assert.lengthOf(withoutReviewerOverlap(scanned, [reviewer("src/b.ts", 10, "PII-01")]), 1)
 		assert.lengthOf(withoutReviewerOverlap(scanned, [reviewer("src/a.ts", 10)]), 1)

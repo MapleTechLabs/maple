@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The screen right after Publish, and where the page is read from, as the Foldkit editor's scene
 // tests drove them.
 import { Locator } from "effect/ui/testing"
@@ -21,8 +19,8 @@ const shownAt = (publicBaseUrl: string, fixture: Fixture = LIVE, orgKey: string 
 	drawn({ ...entered(fixture).model, publicBaseUrl, orgKey }, fixture)
 
 describe("live screen", () => {
-	it("a draft reached by link says it is not public, not that it is live", () =>
-		expect(
+	it("a draft reached by link says it is not public, not that it is live", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shownAt(PR, { ...LIVE, page: statusPage({ draft: true }) })
@@ -33,10 +31,10 @@ describe("live screen", () => {
 					s.expect(role("link", { name: URL })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with a status domain: the full address to copy and open, and the next steps", () =>
-		expect(
+		// with a status domain: the full address to copy and open, and the next steps
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shownAt(PR)
@@ -51,10 +49,10 @@ describe("live screen", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("no address, copy field or open link until the org key is derived, then the page's own", () =>
-		expect(
+		// no address, copy field or open link until the org key is derived, then the page's own
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const pending = yield* shownAt(PR, LIVE, null)
@@ -69,7 +67,8 @@ describe("live screen", () => {
 					keyed.expect(role("link", { name: "Open public page" })).toHaveAttribute("href", URL)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("without a status domain: a note in place of the address, no link, and publishing still works", () => {
 		const draft = entered({ page: statusPage({ draft: true, published_at: null }) }).send(
@@ -89,8 +88,8 @@ describe("live screen", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("the header links the public page once a status domain is set", () =>
-		expect(
+	it("the header links the public page once a status domain is set", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const linked = yield* shownAt(PR, {})
@@ -101,10 +100,10 @@ describe("live screen", () => {
 						.toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an internal page is live for members in Maple: no public address and no break-glass token", () =>
-		expect(
+		// an internal page is live for members in Maple: no public address and no break-glass token
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shownAt(PR, { ...LIVE, page: statusPage({ visibility: "internal" }) })
@@ -122,7 +121,8 @@ describe("live screen", () => {
 					s.expect(role("button", { name: "Get break-glass token" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("an engineer edits the page but cannot issue a break-glass token", () => {
 		const engineer = { ...LIVE, grants: Policy.grantsOf(["org:engineer"]) }

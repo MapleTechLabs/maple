@@ -46,13 +46,15 @@ export const GET: APIRoute = async ({ site }) => {
 			Arr.join(
 				[
 					"```bash",
+					'export OTEL_SERVICE_NAME="checkout-test"',
 					`export OTEL_EXPORTER_OTLP_ENDPOINT="${EU_INGEST_URL}"`,
-					'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"',
+					'export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"',
 					"```",
 				],
 				"\n",
 			),
 
+			"Restart your instrumented app, make one request and find `checkout-test` in Services in the EU dashboard.",
 			"## Shared between regions",
 			"Your Maple login, billing (plan and usage totals, no telemetry) and the maple.dev website are run once for both regions. None of them hold the telemetry you send.",
 

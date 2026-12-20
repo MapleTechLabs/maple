@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule pages' word on alert flows: "Routed by <flow>", or that the flows could not be read. */
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"

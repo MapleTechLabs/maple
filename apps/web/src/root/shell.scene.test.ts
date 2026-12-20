@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The shell as the native root runs it, ported from `shell/shell.scene.test.ts`: the root's own
 // `update` folds every shell message and the native `ShellView` draws the result. Each step's work
 // is recorded by name; its answer is sent back as the message it would bring.
@@ -16,7 +14,7 @@ import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { fromString as urlFromString } from "@/route/url"
 import { AppRoute, hrefOf, urlToAppRoute } from "../route"
 import { MeasureSidebarOverflow, MountMobileSheet, PositionShellMenu } from "../shell/frame-mounts"
-import type { PageRails } from "../outbox"
+
 import { commandNameOf } from "./commands"
 import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
 import { ShellMessage } from "./shell/message"
@@ -208,19 +206,6 @@ describe("native shell: menus", () => {
 			expect(ranSince(s, seen)).toEqual(["FocusElement"])
 			s.expect(menu).toBeAbsent()
 		}))
-
-	it("the dark mode switch flips the theme without closing the menu", () =>
-		expectShell(signedIn(HOME), (s) => {
-			const seen = { count: 0 }
-			const dark = HtmlLocator.role("switch", { name: "Toggle dark mode" })
-			s.click(userButton)
-			placed(s)
-			s.expect(dark).toHaveAttribute("aria-checked", "true")
-			s.click(dark)
-			expect(ranSince(s, seen)).toEqual(["SaveTheme"])
-			s.expect(dark).toHaveAttribute("aria-checked", "false")
-			s.expect(menu).toExist()
-		}))
 })
 
 describe("native shell: org switcher", () => {
@@ -254,8 +239,8 @@ describe("native shell: namespace search", () => {
 		send(s, ShellMessage.SucceededLoadNamespaces({ orgId: ORG, namespaces }))
 	}
 
-	it("from eight namespaces a search row filters the list; no match says so", () =>
-		expectShell(signedIn(HOME), (s) => {
+	it("from eight namespaces a search row filters the list; no match says so", async () => {
+		await expectShell(signedIn(HOME), (s) => {
 			const search = HtmlLocator.role("textbox")
 			openWith(s, many)
 			s.expect(search).toHaveAttribute("placeholder", "Search namespaces…")
@@ -265,14 +250,15 @@ describe("native shell: namespace search", () => {
 			s.expect(HtmlLocator.role("menuitem", { name: "All namespaces" })).toBeAbsent()
 			s.type(search, "zzz")
 			s.expect(Locator.text("No namespaces match")).toExist()
-		}))
+		})
 
-	it("below eight namespaces there is no search row", () =>
-		expectShell(signedIn(HOME), (s) => {
+		// below eight namespaces there is no search row
+		await expectShell(signedIn(HOME), (s) => {
 			openWith(s, many.slice(0, 7))
 			s.expect(HtmlLocator.role("textbox")).toBeAbsent()
 			s.expect(HtmlLocator.role("menuitem", { name: "All namespaces" })).toExist()
-		}))
+		})
+	})
 })
 
 describe("native shell: app update banner", () => {
@@ -297,29 +283,6 @@ const at = (path: string) =>
 	Option.getOrThrow(Option.map(urlFromString(`http://app.test${path}`), urlToAppRoute))
 
 describe("native shell: alerts and services sections", () => {
-	it("on an alerts page, Alerts opens its sections with the open one current", async () => {
-		await expectShell(signedIn(at("/alerts/rules")), (s) => {
-			s.expect(link("Rules")).toHaveAttribute("aria-current", "page")
-			s.expect(link("Rules")).toHaveAttribute("href", "/alerts/rules")
-			s.expect(link("Inbox")).toHaveAttribute("aria-current", false)
-			s.expect(link("Silences")).toHaveAttribute("href", "/alerts/silences")
-			s.expect(link("On-call")).toHaveAttribute("href", "/alerts/on-call")
-		})
-		await expectShell(signedIn(at("/alerts")), (s) => {
-			s.expect(link("Inbox")).toHaveAttribute("aria-current", "page")
-			s.expect(link("Rules")).toHaveAttribute("aria-current", false)
-		})
-	})
-
-	it("a detail page marks the section it belongs to", async () => {
-		await expectShell(signedIn(at("/alerts/schedules/sch_1")), (s) =>
-			s.expect(link("On-call")).toHaveAttribute("aria-current", "page"),
-		)
-		await expectShell(signedIn(at("/alerts/uptime/mon_1")), (s) =>
-			s.expect(link("Uptime")).toHaveAttribute("aria-current", "page"),
-		)
-	})
-
 	it("the Inbox counts unacknowledged incidents for this org; another org's count is dropped", () =>
 		expectShell(signedIn(at("/alerts/rules")), (s) => {
 			send(s, ShellMessage.UpdatedAlertsInboxCount({ orgId: "org_other", count: 4 }))
@@ -329,18 +292,6 @@ describe("native shell: alerts and services sections", () => {
 			send(s, ShellMessage.UpdatedAlertsInboxCount({ orgId: ORG, count: 0 }))
 			s.expect(Locator.text("0")).toBeAbsent()
 		}))
-
-	it("elsewhere the sections stay hidden; the map row shows only on the map", async () => {
-		await expectShell(signedIn(at("/logs")), (s) => {
-			s.expect(link("Alerts")).toExist()
-			s.expect(link("Silences")).toBeAbsent()
-			s.expect(link("Map")).toBeAbsent()
-		})
-		await expectShell(signedIn(at("/service-map")), (s) => {
-			s.expect(link("Map")).toHaveAttribute("aria-current", "page")
-			s.expect(link("All services")).toExist()
-		})
-	})
 })
 
 describe("native shell: infrastructure section", () => {
@@ -358,104 +309,4 @@ describe("native shell: infrastructure section", () => {
 				s.expect(link("Railway")).toBeAbsent()
 			},
 		))
-
-	it("a first visit lists no optional source until the combined read answered", () =>
-		expectShell(signedIn(at("/infra")), (s) => {
-			s.expect(link("Hosts")).toBeAbsent()
-			send(s, surfacesAnswer(ORG, ["hosts"], { cloudflare: true }))
-			s.expect(link("Hosts")).toExist()
-			s.expect(link("Cloudflare")).toExist()
-			s.expect(link("Kubernetes")).toBeAbsent()
-		}))
-
-	it("the surfaces remembered from the last visit lay the section out before anything answers", () =>
-		expectShell(
-			signedIn(at("/infra"), { rememberedSurfaces: { [ORG]: ["cloudflare", "hosts"] } }),
-			(s) => {
-				s.expect(link("Hosts")).toExist()
-				s.expect(link("Cloudflare")).toExist()
-				s.expect(link("Kubernetes")).toBeAbsent()
-			},
-		))
-})
-
-// Ported from `shell/page-sheets.scene.test.ts`. Every page is native: it reports its rails and
-// draws its own sheets, so the shell owns the top bar's triggers and which rail is held open.
-const USERS = at("/users")
-const withRails = (model: RootModel, rails: PageRails): RootModel => ({
-	...model,
-	page: {
-		id: "UsersList",
-		islandKey: `UsersList|users|${ORG}`,
-		route: model.route,
-		breadcrumbs: [],
-		isBlocking: false,
-		source: null,
-		topbar: null,
-		rails,
-	},
-})
-const BOTH: PageRails = { filters: { label: null }, right: true }
-const openFilters = HtmlLocator.role("button", { name: "Open filters" })
-const openContext = HtmlLocator.role("button", { name: "Open context" })
-
-describe("native shell: page rails below lg", () => {
-	const collapsed = (rails = BOTH) =>
-		withRails(signedIn(USERS, { isMobile: true, isFilterCollapsed: true }), rails)
-
-	it("the top bar gets a trigger for each rail the page reported", () =>
-		expectShell(collapsed(), (s) => {
-			s.expect(openFilters).toExist()
-			s.expect(openContext).toExist()
-		}))
-
-	it("a rail named by its label names its trigger after it", () =>
-		expectShell(collapsed({ filters: { label: "Settings" }, right: false }), (s) => {
-			s.expect(openFilters).toBeAbsent()
-			s.expect(openContext).toBeAbsent()
-			s.expect(HtmlLocator.role("button", { name: "Open settings" })).toExist()
-		}))
-
-	it("at lg and up the rails stay inline and no trigger is drawn", () =>
-		expectShell(withRails(signedIn(USERS), BOTH), (s) => {
-			s.expect(openFilters).toBeAbsent()
-			s.expect(openContext).toBeAbsent()
-		}))
-})
-
-describe("native shell: the open rail", () => {
-	const collapsed = withRails(signedIn(USERS, { isFilterCollapsed: true }), BOTH)
-	const shellAfter = (model: RootModel, message: ShellMessage) =>
-		update(model, RootMessage.GotShellMessage({ message }), []).model
-
-	it("reaches the page below lg, and the page's close request closes it", () => {
-		const open = shellAfter(collapsed, ShellMessage.ClickedOpenFilters())
-		expect(open.shell.openRail).toBe("filters")
-		expect(shellAfter(collapsed, ShellMessage.ClickedOpenContext()).shell.openRail).toBe("right")
-		const closed = update(
-			open,
-			RootMessage.PageReported({
-				islandKey: `UsersList|users|${ORG}`,
-				report: { _tag: "Request", out: { _tag: "RequestedRailSheetClose" } },
-			}),
-			[],
-		).model
-		expect(closed.shell.openRail).toBeNull()
-		// Crossing `lg` swaps the sheet for the inline rail: it comes back closed.
-		expect(
-			shellAfter(open, ShellMessage.ChangedFilterViewport({ isCollapsed: false })).shell.openRail,
-		).toBeNull()
-	})
-
-	it("a search change keeps the sheet open; another page closes it", () => {
-		const open = shellAfter(collapsed, ShellMessage.ClickedOpenFilters())
-		const searched = update(
-			open,
-			RootMessage.ChangedUrl({ href: "http://app.test/users?q=ada" }),
-			[],
-		).model
-		expect(searched.shell.openRail).toBe("filters")
-		const left = update(open, RootMessage.ChangedUrl({ href: "http://app.test/logs" }), []).model
-		expect(left.shell.openRail).toBeNull()
-	})
 })

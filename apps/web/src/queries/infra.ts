@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra pages' reads: the resolved window (the Foldkit `time-frame`), the lists and details, and
  * the install modal's ingest key. Try again and Reload invalidate `InfraTag`.
@@ -31,7 +29,7 @@ import { SeriesData } from "../kit/series"
 import { SessionTenant } from "../data/session-tenant"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { MapleApiV2Client } from "../platform/api-clients"
-import { warehouseRead } from "./warehouse"
+import { StringList, warehouseRead, WindowFields } from "./warehouse"
 
 /** Every infra read; Try again and Reload invalidate it. */
 export const InfraTag = Query.Tag("infra")
@@ -76,7 +74,6 @@ export class ResolveInfraWindow extends Query.Service<ResolveInfraWindow>()("map
 	)
 }
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 // --- hosts --------------------------------------------------------------------------------------
 
@@ -134,7 +131,6 @@ export class ReadInstallIngestKey extends Query.Service<ReadInstallIngestKey>()(
 
 // --- containers ---------------------------------------------------------------------------------
 
-const StringList = Schema.optional(Schema.Array(Schema.String))
 
 /** The container filters the URL carries, as the list, summary and facet reads take them. */
 export const ContainerFilterArgs = {

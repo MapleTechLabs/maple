@@ -491,27 +491,7 @@ export class PlanetScaleConnectionService extends Context.Service<
 
 				const now = yield* Clock.currentTimeMillis
 				const existing = yield* selectConnection(orgId)
-				// The connection id (and so the webhook URL) survives a rebind; the old
-				// organization's webhooks would keep delivering to it.
-				if (existing !== null && existing.psOrganization !== request.organization) {
-					yield* webhooks.removeAll(existing)
-					// The old organization's databases and poll state are not the new one's: retire
-					// them so the next tick inventories the new organization before anything else.
-					yield* dbExecute((db) =>
-						db.transaction(
-							Effect.gen(function* () {
-								yield* db.run(
-									PG.update(PlanetscaleDatabases)
-										.set({ deletedAt: now, updatedAt: now })
-										.where(($) => [$.orgId.eq(orgId), $.deletedAt.isNull()]),
-								)
-								yield* db.run(
-									PG.deleteFrom(PlanetscalePollState).where(($) => [$.orgId.eq(orgId)]),
-								)
-							}),
-						),
-					)
-				}
+				const orgChanged = existing !== null && existing.psOrganization !== organization
 				const connectionId = existing?.id ?? randomUUID()
 				const managedBy = managedByForConnection(connectionId)
 
@@ -596,6 +576,12 @@ export class PlanetScaleConnectionService extends Context.Service<
 							)
 						: null
 
+				// Remove the old organization's webhooks only after target/filter validation has
+				// succeeded, and before the binding transaction retires its live database rows.
+				if (orgChanged) {
+					yield* webhooks.removeAll(existing)
+				}
+
 				const retiredTargets = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
@@ -658,6 +644,19 @@ export class PlanetScaleConnectionService extends Context.Service<
 									return yield* new IntegrationsPersistenceError({
 										message: "PlanetScale connection disappeared before rebinding",
 									})
+								}
+
+								if (orgChanged) {
+									// The old organization's databases and poll state are not the new one's: retire
+									// them atomically with the new binding so a failed bind leaves them intact.
+									yield* db.run(
+										PG.update(PlanetscaleDatabases)
+											.set({ deletedAt: now, updatedAt: now })
+											.where(($) => [$.orgId.eq(orgId), $.deletedAt.isNull()]),
+									)
+									yield* db.run(
+										PG.deleteFrom(PlanetscalePollState).where(($) => [$.orgId.eq(orgId)]),
+									)
 								}
 
 								// The Cost page's source reads this connection, and another organization's
@@ -927,6 +926,12 @@ export class PlanetScaleConnectionService extends Context.Service<
 						Effect.gen(function* () {
 							yield* db.run(
 								PG.deleteFrom(PlanetscaleConnections).where(($) => [$.id.eq(connection.id)]),
+							)
+							yield* db.run(
+								PG.deleteFrom(PlanetscaleDatabases).where(($) => [$.orgId.eq(orgId)]),
+							)
+							yield* db.run(
+								PG.deleteFrom(PlanetscalePollState).where(($) => [$.orgId.eq(orgId)]),
 							)
 							// The Cost page's source read through this connection.
 							yield* removePlanetScaleCostSources(db, orgId)

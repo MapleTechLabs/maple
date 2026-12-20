@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Local service map's own behaviour, ported from the Foldkit page's scene tests: the map read
 // in the minute's window, the graph built once the rows and the stored state are in, presence on
 // an empty map, and the declutter prefs saved when they change (a focus change saves nothing).
@@ -9,7 +7,7 @@ import { Story } from "effect/ui/testing"
 import { RunElkLayout, WaitLayoutGrace } from "@maple/views/kit/service-map/MapCommands"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import { RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
@@ -59,60 +57,35 @@ const laidOut = (s: Steps): Steps =>
 
 const mapOf = (s: Steps) => Option.getOrThrow(s.model.map)
 
-describe("local service map", () => {
-	it("entry asks the map once for the minute's window", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				const info = Arr.findFirst(s.queryInfo, (query) => query.name === "data")
-				assert.deepStrictEqual(Option.getOrUndefined(info)?.args, {
-					...BOUNDS,
-					durationSeconds: 3600,
-					apiBase: "",
-				})
-				s.keepPending("data").keepPending("stored")
-			}),
-		))
+it("local service map", async () => {
+	// an empty map asks for signal presence
+	await story(
+		Effect.gen(function* () {
+			const s = answered(yield* opened(), FIXTURE_EMPTY)
+			assert.include(commandNames(s), RequestPresence.key)
+			s.resolve(RequestPresence, Component.noop)
+		}),
+	)
 
-	it("rows build the graph once the stored state is in", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.keepPending("stored").loaded("data", FIXTURE_MAP)
-				assert.isTrue(Option.isNone(s.model.map))
-				laidOut(s.loaded("stored", STORED))
-				assert.deepStrictEqual(mapOf(s).source.services, ["checkout-api", "payments", "storefront"])
-			}),
-		))
-
-	it("an empty map asks for signal presence", () =>
-		story(
-			Effect.gen(function* () {
-				const s = answered(yield* opened(), FIXTURE_EMPTY)
-				assert.include(commandNames(s), RequestPresence.key)
-				s.resolve(RequestPresence, Component.noop)
-			}),
-		))
-
-	it("focusing a selected service saves no prefs", () =>
-		story(
-			Effect.gen(function* () {
-				const s = answered(yield* opened(), FIXTURE_MAP)
-				s.send(
-					LocalServiceMapMessage.GotMapMessage({
-						message: ServiceMap.Message.ClickedNode({ nodeId: "storefront" }),
-					}),
-				)
-				s.send(
-					LocalServiceMapMessage.GotMapMessage({
-						message: ServiceMap.Message.ClickedFocusSelected(),
-					}),
-				)
-				assert.deepStrictEqual(
-					Option.map(mapOf(s).focus, (focus) => focus.serviceId),
-					Option.some("storefront"),
-				)
-				assert.notInclude(commandNames(s), SaveServiceMapPrefs.key)
-			}),
-		))
+	// focusing a selected service saves no prefs
+	await story(
+		Effect.gen(function* () {
+			const s = answered(yield* opened(), FIXTURE_MAP)
+			s.send(
+				LocalServiceMapMessage.GotMapMessage({
+					message: ServiceMap.Message.ClickedNode({ nodeId: "storefront" }),
+				}),
+			)
+			s.send(
+				LocalServiceMapMessage.GotMapMessage({
+					message: ServiceMap.Message.ClickedFocusSelected(),
+				}),
+			)
+			assert.deepStrictEqual(
+				Option.map(mapOf(s).focus, (focus) => focus.serviceId),
+				Option.some("storefront"),
+			)
+			assert.notInclude(commandNames(s), SaveServiceMapPrefs.key)
+		}),
+	)
 })

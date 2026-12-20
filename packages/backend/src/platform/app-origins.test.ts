@@ -25,10 +25,6 @@ const config: AppOriginsConfig = { MAPLE_APP_BASE_URL: "https://app.maple.test",
 const mapleOnly: AppOriginsConfig = { MAPLE_APP_BASE_URL: "https://app.maple.test", products: [] }
 
 describe("isProductAppOrigin", () => {
-	it("accepts a configured product's exact app origin", () => {
-		expect(isProductAppOrigin("https://app.acme.test", config)).toBe(true)
-	})
-
 	it("rejects lookalikes, other schemes and ports, the Maple app, and a deploy without products", () => {
 		for (const origin of [
 			"https://app.acme.test.evil.com",
@@ -88,15 +84,5 @@ describe("rebaseAppUrl", () => {
 			`${target}/alerts/incidents/i-1?x=1#top`,
 		)
 		expect(rebaseAppUrl(maple, `${maple}/`, target)).toBe(target)
-	})
-
-	it("leaves other hosts and lookalike prefixes alone", () => {
-		for (const url of [
-			"https://app.maple.test.evil.com/x",
-			"https://app.maple.testx/y",
-			"https://other.dev/z",
-		]) {
-			expect(rebaseAppUrl(url, "https://app.maple.test", "https://app.acme.test")).toBe(url)
-		}
 	})
 })

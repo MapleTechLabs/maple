@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Grid steps: pointer and keyboard moves, and the layout write a drop sends. */
 import { Result } from "effect"
 import { behindToastContent } from "../model/kit/store"
@@ -14,7 +12,7 @@ import {
 	keyboardStep,
 	move,
 	press,
-	receiveLayoutWrite,
+	receiveBoard,
 	release,
 	retryLayoutWrite,
 	settleLayoutWrite,
@@ -80,14 +78,7 @@ export const gridUpdate = {
 			? apply($, endKeyboardMove(stateOf($), frameOf($), true))
 			: $.model,
 	/** The board changed: a settled drop clears, and a move begun on another grid ends. */
-	ChangedBoard: ($: $) =>
-		apply(
-			$,
-			cancelStaleMoves(
-				{ ...stateOf($), layoutWrite: receiveLayoutWrite($.model.layoutWrite) },
-				frameOf($),
-			),
-		),
+	ChangedBoard: ($: $) => apply($, receiveBoard(stateOf($), frameOf($))),
 	CompletedLayoutWrite: (
 		$: $,
 		{

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/kubernetes/nodes/$nodeName` draws and asks for.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -13,7 +11,7 @@ import { Navigate } from "../../../app-requests"
 import { RefreshInfra } from "../../../queries/infra"
 import { PODS_PAGE } from "../kit/k8s-fixture-data"
 import { CompleteNodeReloadSpin, NodeDetailMessage as Msg, NodeDetailPageNoDeps } from "./NodeDetailPage"
-import { NODE_NAME, NOW, SERIES, SUMMARY, WINDOW } from "./fixture-data"
+import { NODE_NAME, type NodeDetailSearch, NOW, SERIES, SUMMARY, WINDOW } from "./fixture-data"
 import { nodeDetailFixtureProps } from "./fixtures"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -22,9 +20,9 @@ const WINDOW_ANSWER = { window: WINDOW, nowMs: NOW, locale: "en-US" }
 const PODS_FAILURE = { ...toLoadFailure(new Error("boom")), message: "The pods read timed out." }
 const METRICS = ["cpu_utilization", "memory_utilization", "cpu_usage", "memory_usage", "uptime"] as const
 
-const shown = () =>
+const shown = (search: NodeDetailSearch = {}) =>
 	Effect.gen(function* () {
-		const s = yield* Story.make(NodeDetailPageNoDeps, nodeDetailFixtureProps("org_acme", {}))
+		const s = yield* Story.make(NodeDetailPageNoDeps, nodeDetailFixtureProps("org_acme", search))
 		s.loaded("chartRuntime", {})
 		s.loaded("themeColors", {})
 		s.loaded("window", WINDOW_ANSWER)
@@ -35,9 +33,9 @@ const shown = () =>
 	})
 
 /** Drawn with the window and summary answered; charts stay loading, the pods read is the test's. */
-const drawn = () =>
+const drawn = (search: NodeDetailSearch = {}) =>
 	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(NodeDetailPageNoDeps, nodeDetailFixtureProps("org_acme", {}))
+		const s = yield* HtmlScene.make(NodeDetailPageNoDeps, nodeDetailFixtureProps("org_acme", search))
 		s.loaded("window", WINDOW_ANSWER)
 		s.loaded("summary", SUMMARY)
 		s.keepPending("chartRuntime").keepPending("themeColors")
@@ -62,22 +60,67 @@ const navigatedTo = (s: Steps): string => {
 }
 
 describe("kubernetes node", () => {
-	it("reads the summary, the node's pods (200) and every stacked metric strip in the window", () =>
-		expect(
+	it("scopes pods and metric strips to the summary cluster when ?cluster= is omitted", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
 					assert.deepInclude(argsOf(s, "summary"), { nodeName: NODE_NAME, ...WINDOW })
-					assert.deepInclude(argsOf(s, "pods"), { nodeNames: [NODE_NAME], limit: 200 })
+					assert.deepInclude(argsOf(s, "pods"), {
+						nodeNames: [NODE_NAME],
+						clusters: [SUMMARY.clusterName],
+						limit: 200,
+					})
 					Arr.forEach(METRICS, (metric) =>
-						assert.deepInclude(argsOf(s, metric), { nodeName: NODE_NAME, metric }),
+						assert.deepInclude(argsOf(s, metric), {
+							nodeName: NODE_NAME,
+							clusterName: SUMMARY.clusterName,
+							metric,
+						}),
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a drag across the strips zooms the URL", () =>
-		expect(
+		// scopes summary, pods, charts and zoom URL to the cluster search param when present
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* shown({ cluster: "prod" })
+					assert.deepInclude(argsOf(s, "summary"), {
+						nodeName: NODE_NAME,
+						clusterName: "prod",
+						...WINDOW,
+					})
+					assert.deepInclude(argsOf(s, "pods"), {
+						nodeNames: [NODE_NAME],
+						clusters: ["prod"],
+						limit: 200,
+					})
+					Arr.forEach(METRICS, (metric) =>
+						assert.deepInclude(argsOf(s, metric), {
+							nodeName: NODE_NAME,
+							clusterName: "prod",
+							metric,
+						}),
+					)
+					s.send(
+						Msg.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 1, 10),
+								endMs: Date.UTC(2026, 9, 1, 11),
+							}),
+						}),
+					).expectExact(Navigate)
+					const url = navigatedTo(s)
+					assert.include(url, "cluster=prod")
+					assert.include(url, "startTime=")
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a drag across the strips zooms the URL
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
@@ -94,10 +137,10 @@ describe("kubernetes node", () => {
 					assert.include(url, "startTime=")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("shows a stat skeleton while summary is loading instead of flashing no-metrics", () =>
-		expect(
+		// shows a stat skeleton while summary is loading instead of flashing no-metrics
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(
@@ -105,21 +148,17 @@ describe("kubernetes node", () => {
 						nodeDetailFixtureProps("org_acme", {}),
 					)
 					s.loaded("window", WINDOW_ANSWER)
-					s.keepPending("summary")
-						.keepPending("pods")
-						.keepPending("chartRuntime")
-						.keepPending("themeColors")
-					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+					s.keepPending("summary").keepPending("chartRuntime").keepPending("themeColors")
 					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 					s.expect(Locator.text("No metrics arrived for this node", { exact: false })).toHaveCount(
 						0,
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("pods on the node show a skeleton while loading and the failure when the read fails", () =>
-		expect(
+		// pods on the node show a skeleton while loading and the failure when the read fails
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -129,10 +168,11 @@ describe("kubernetes node", () => {
 					s.expect(Locator.text(failureSentence(PODS_FAILURE))).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a pod row links to the pod in its namespace and the rail exposes host/log/trace pivots", () =>
-		expect(
+	it("a pod row links to the pod in its namespace and the rail exposes host/log/trace pivots", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -147,12 +187,13 @@ describe("kubernetes node", () => {
 					)
 					s.expect(HtmlLocator.role("link", { name: "Node logs" })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: "Node traces" })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: /Cluster nodes/ })).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Reload re-reads every infra read and stops its spinner", () =>
-		expect(
+		// Reload re-reads every infra read and stops its spinner
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
@@ -164,5 +205,6 @@ describe("kubernetes node", () => {
 					s.keepPending("window")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

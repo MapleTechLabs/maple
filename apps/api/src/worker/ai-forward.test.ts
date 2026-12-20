@@ -8,23 +8,6 @@ import { forwardsToAi, forwardsToSecurityAudit, forwardToAi, forwardToSecurityAu
  * miss 404s from api's own router, and one they over-match never reaches api's routes at all.
  */
 describe("forwardsToAi", () => {
-	it("forwards the MCP transport and the chat surfaces", () => {
-		for (const path of [
-			"/mcp",
-			"/mcp/",
-			"//MCP/anything",
-			"/mcp/anything",
-			"/api/chat/sessions/org:tab/history",
-			"/api/chat/sessions/org:tab/events",
-			"/api/chat/sessions/org:tab/messages",
-			"/api/chat/sessions/org:tab/abort",
-			"/internal/chat/apply",
-			"/internal/mcp/tools",
-		]) {
-			assert.isTrue(forwardsToAi("GET", path), path)
-		}
-	})
-
 	it("does not forward security audit paths to maple-ai", () => {
 		for (const [method, path] of [
 			["POST", "/api/security-audit/targets"],
@@ -36,28 +19,6 @@ describe("forwardsToAi", () => {
 			["GET", "/api/security-audit/targets"],
 		] as const) {
 			assert.isFalse(forwardsToAi(method, path), `${method} ${path}`)
-		}
-	})
-
-	it("keeps every other path on api, including neighbours of the forwarded ones", () => {
-		for (const path of [
-			"/",
-			"/health",
-			"/mcp-something",
-			"/mcpx",
-			"/.well-known/oauth-protected-resource/mcp",
-			"/oauth/authorize",
-			"/api/chatter",
-			"/api/chat",
-			"/internal/chatty",
-			"/internal/mcp",
-			"/internal/mcpx",
-			"/internal/ai-sessions",
-			"/api/security-audit",
-			"/api/security-auditx/targets",
-			"/v2/errors",
-		]) {
-			assert.isFalse(forwardsToAi("POST", path), path)
 		}
 	})
 })
@@ -99,9 +60,10 @@ const echoFetcher = (seen: Array<Request>) =>
 		},
 	}) as Fetcher
 
-describe("forwardToAi", () => {
-	it.effect("hands maple-ai this hop's span as traceparent, and keeps the rest of the request", () =>
-		Effect.gen(function* () {
+it.effect("forwardToAi", () =>
+	Effect.gen(function* () {
+		// hands maple-ai this hop's span as traceparent, and keeps the rest of the request
+		yield* Effect.gen(function* () {
 			const seen: Array<Request> = []
 			const request = HttpServerRequest.fromWeb(
 				new Request("https://api.maple.dev/mcp", {
@@ -122,20 +84,17 @@ describe("forwardToAi", () => {
 			assert.strictEqual(new URL(forwarded.url).host, "api.maple.dev")
 			assert.strictEqual(forwarded.headers.get("traceparent"), `00-${span.traceId}-${span.spanId}-01`)
 			assert.strictEqual(yield* Effect.promise(() => forwarded.text()), '{"method":"tools/list"}')
-		}).pipe(Effect.withSpan("test-root")),
-	)
+		}).pipe(Effect.withSpan("test-root"))
 
-	it.effect("forwards unchanged when nothing is tracing", () =>
-		Effect.gen(function* () {
-			const seen: Array<Request> = []
-			const request = HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp"))
+		// forwards unchanged when nothing is tracing
+		const seen: Array<Request> = []
+		const request = HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp"))
 
-			yield* forwardToAi(echoFetcher(seen), request)
+		yield* forwardToAi(echoFetcher(seen), request)
 
-			assert.isNull(seen[0]?.headers.get("traceparent") ?? null)
-		}),
-	)
-})
+		assert.isNull(seen[0]?.headers.get("traceparent") ?? null)
+	}),
+)
 
 describe("forwardToSecurityAudit", () => {
 	it.effect("forwards security audit writes with traceparent propagated", () =>

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Vercel pages' reads: the warehouse series and tables the drains fill, and the deployments
  * Vercel's API lists. The integration status is `VercelStatus` (`./integrations`), shared with the hub.

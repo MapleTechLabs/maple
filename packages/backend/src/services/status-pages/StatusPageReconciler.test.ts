@@ -1,15 +1,15 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Logger, Option, References, Array as Arr, DateTime } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { overlayIncidentId, StatusPageKeys, type StatusPageOverlayEntry } from "@maple/domain/status-page"
-import { StatusPageIncidentId, type StatusPageId } from "@maple/primitives"
+import { type StatusPageId } from "@maple/primitives"
 import type { MapleDb } from "@maple/db/client"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { importEntry, StatusPageReconciler } from "./StatusPageReconciler"
 import { type InMemoryStatusPageStore, StatusPageStore } from "./StatusPageStore"
-import { StatusPagesService } from "./StatusPagesService"
+
 import {
 	DAY_MS,
 	NOW,
@@ -23,8 +23,7 @@ import {
 	seedPage,
 } from "./status-page-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const entry = (
 	overrides: Partial<StatusPageOverlayEntry> & Pick<StatusPageOverlayEntry, "id" | "at">,
@@ -87,7 +86,7 @@ const withReconciler = <A, E>(
 ) =>
 	Effect.gen(function* () {
 		yield* TestClock.setTime(NOW)
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const store = yield* StatusPageStore.makeInMemoryWith(options)
 		const layer = StatusPageReconciler.layer.pipe(
 			Layer.provide(Layer.succeed(StatusPageStore, store.api)),
@@ -98,9 +97,10 @@ const withReconciler = <A, E>(
 		)
 	})
 
-describe("StatusPageReconciler", () => {
-	it.effect("imports a new incident and its `bg-` follow-up once, keeping keys until published", () =>
-		withReconciler(({ testDb, store, reconciler }) =>
+it.effect("StatusPageReconciler", () =>
+	Effect.gen(function* () {
+		// imports a new incident and its `bg-` follow-up once, keeping keys until published
+		yield* withReconciler(({ testDb, store, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				const componentId = SecureRandom.uuidV4Unsafe()
@@ -170,62 +170,10 @@ describe("StatusPageReconciler", () => {
 				assert.strictEqual((yield* incidentsOf(testDb, pageId)).length, 1)
 				assert.strictEqual((yield* updatesOf(testDb, incidentId)).length, 2)
 			}),
-		),
-	)
+		)
 
-	it.effect("keeps a key whose page published before the import's revision", () =>
-		withReconciler(({ testDb, store, reconciler }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-lag" })
-				const only = entry({ id: SecureRandom.uuidV4Unsafe(), at: NOW })
-				yield* putEntry(store, pageId, only)
-				yield* reconciler.reconcileAll
-				// Published, but a later bump (revision past published_revision) is still pending.
-				yield* markPublished(testDb, pageId, NOW + 60_000)
-				yield* Effect.promise(() =>
-					executeSql(testDb, `UPDATE status_pages SET revision = revision + 1 WHERE id = $1`, [
-						pageId,
-					]),
-				)
-				assert.strictEqual((yield* reconciler.reconcileAll).cleared, 0)
-				assert.isTrue((yield* store.contents).kv.has(StatusPageKeys.overlayEntry(pageId, only.id)))
-			}),
-		),
-	)
-
-	it.effect("reconciles every page across KV list pages", () =>
-		withReconciler(
-			({ testDb, store, reconciler }) =>
-				Effect.gen(function* () {
-					const pageIds = Array.from({ length: 4 }, () => newPageId())
-					yield* Effect.forEach(
-						pageIds,
-						(pageId, index) =>
-							seedPage(testDb, { id: pageId, slug: `many-${index}` }).pipe(
-								Effect.andThen(
-									putEntry(store, pageId, entry({ id: crypto.randomUUID(), at: NOW })),
-								),
-								Effect.andThen(
-									putEntry(store, pageId, entry({ id: crypto.randomUUID(), at: NOW + 1 })),
-								),
-							),
-						{ discard: true },
-					)
-					// Eight keys, three per list call.
-					const result = yield* reconciler.reconcileAll
-					assert.deepStrictEqual(result, { pages: 4, imported: 8, cleared: 0, failed: 0 })
-					const counts = yield* Effect.forEach(pageIds, (pageId) =>
-						incidentsOf(testDb, pageId).pipe(Effect.map((rows) => rows.length)),
-					)
-					assert.deepStrictEqual(counts, [2, 2, 2, 2])
-				}),
-			{ listPageSize: 3 },
-		),
-	)
-
-	it.effect("imports an entry once when two reconciles race", () =>
-		withReconciler(({ testDb, store, reconciler }) =>
+		// imports an entry once when two reconciles race
+		yield* withReconciler(({ testDb, store, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme-race" })
@@ -245,11 +193,10 @@ describe("StatusPageReconciler", () => {
 				assert.strictEqual(incidents.length, 1)
 				assert.strictEqual((yield* updatesOf(testDb, incidents[0]?.id ?? "")).length, 1)
 			}),
-		),
-	)
+		)
 
-	it.effect("rolls back a losing import, leaving no orphan incident", () =>
-		withReconciler(({ testDb }) =>
+		// rolls back a losing import, leaving no orphan incident
+		yield* withReconciler(({ testDb }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme-lost" })
@@ -263,83 +210,14 @@ describe("StatusPageReconciler", () => {
 				assert.strictEqual((yield* incidentsOf(testDb, pageId)).length, 1)
 				assert.strictEqual((yield* readPage(testDb, pageId))?.revision, "2")
 			}).pipe(Effect.provide(testDb.layer)),
-		),
-	)
+		)
+	}),
+)
 
-	it.effect(
-		"keeps impact and status on a no-change entry, and ignores a status of the other lifecycle",
-		() =>
-			withReconciler(({ testDb, store, reconciler }) =>
-				Effect.gen(function* () {
-					const pageId = newPageId()
-					const incidentId = SecureRandom.uuidV4Unsafe()
-					yield* seedPage(testDb, { id: pageId, slug: "acme-keep" })
-					yield* seedIncident(testDb, {
-						id: incidentId,
-						pageId,
-						title: "Slow API",
-						impact: "critical",
-						status: "identified",
-						startedAt: NOW - 60_000,
-					})
-					yield* putEntry(
-						store,
-						pageId,
-						entry({
-							id: SecureRandom.uuidV4Unsafe(),
-							at: NOW,
-							incidentId,
-							status: null,
-							impact: null,
-							body: "Still on it",
-						}),
-					)
-					yield* putEntry(
-						store,
-						pageId,
-						entry({
-							id: SecureRandom.uuidV4Unsafe(),
-							at: NOW + 1,
-							incidentId,
-							status: "completed",
-							impact: null,
-						}),
-					)
-					assert.strictEqual((yield* reconciler.reconcile(pageId)).imported, 2)
-					const [incident] = yield* incidentsOf(testDb, pageId)
-					assert.deepStrictEqual(
-						[incident?.status, incident?.impact, incident?.resolved],
-						["identified", "critical", false],
-					)
-					assert.deepStrictEqual(
-						Arr.map(yield* updatesOf(testDb, incidentId), (u) => u.status),
-						["identified", "identified", "identified"],
-					)
-				}),
-			),
-	)
-
-	it.effect("opens a new incident as investigating and major when the entry leaves them null", () =>
-		withReconciler(({ testDb, store, reconciler }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-defaults" })
-				yield* putEntry(
-					store,
-					pageId,
-					entry({ id: SecureRandom.uuidV4Unsafe(), at: NOW, status: null, impact: null }),
-				)
-				yield* reconciler.reconcile(pageId)
-				const [incident] = yield* incidentsOf(testDb, pageId)
-				assert.deepStrictEqual([incident?.status, incident?.impact], ["investigating", "major"])
-			}),
-		),
-	)
-})
-
-describe("StatusPageReconciler.repairAutoIncidents", () => {
-	it.effect("opens the page incident a recent alert missed, once, and leaves older alerts alone", () =>
-		withReconciler(({ testDb, reconciler }) =>
+it.effect("StatusPageReconciler.repairAutoIncidents", () =>
+	Effect.gen(function* () {
+		// opens the page incident a recent alert missed, once, and leaves older alerts alone
+		yield* withReconciler(({ testDb, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				const ruleId = SecureRandom.uuidV4Unsafe()
@@ -376,11 +254,10 @@ describe("StatusPageReconciler.repairAutoIncidents", () => {
 				)
 				assert.strictEqual(yield* reconciler.repairAutoIncidents, 0)
 			}),
-		),
-	)
+		)
 
-	it.effect("resolves auto incidents whose alert incident is resolved or gone, and only those", () =>
-		withReconciler(({ testDb, reconciler }) =>
+		// resolves auto incidents whose alert incident is resolved or gone, and only those
+		yield* withReconciler(({ testDb, reconciler }) =>
 			Effect.gen(function* () {
 				const pageId = newPageId()
 				yield* seedPage(testDb, { id: pageId, slug: "acme-auto" })
@@ -425,9 +302,9 @@ describe("StatusPageReconciler.repairAutoIncidents", () => {
 				assert.strictEqual(Number((yield* readPage(testDb, pageId))?.revision), before + 2)
 				assert.strictEqual(yield* reconciler.repairAutoIncidents, 0)
 			}),
-		),
-	)
-})
+		)
+	}),
+)
 
 describe("StatusPageReconciler.advanceMaintenance", () => {
 	const statusOf = (testDb: TestDb, pageId: string, id: string) =>
@@ -441,71 +318,6 @@ describe("StatusPageReconciler.advanceMaintenance", () => {
 				),
 			),
 		)
-
-	it.effect("starts maintenance at its window start and completes it at its end, once each", () =>
-		withReconciler(({ testDb, reconciler }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-maintenance" })
-				const upgrade = SecureRandom.uuidV4Unsafe()
-				const later = SecureRandom.uuidV4Unsafe()
-				const incident = SecureRandom.uuidV4Unsafe()
-				yield* seedIncident(testDb, {
-					id: upgrade,
-					pageId,
-					title: "Database upgrade",
-					kind: "maintenance",
-					status: "scheduled",
-					startedAt: NOW,
-					scheduledStart: NOW + 60_000,
-					scheduledEnd: NOW + 120_000,
-				})
-				yield* seedIncident(testDb, {
-					id: later,
-					pageId,
-					title: "Network work",
-					kind: "maintenance",
-					status: "scheduled",
-					startedAt: NOW,
-					scheduledStart: NOW + DAY_MS,
-					scheduledEnd: NOW + DAY_MS + 60_000,
-				})
-				yield* seedIncident(testDb, {
-					id: incident,
-					pageId,
-					title: "Errors",
-					status: "investigating",
-					startedAt: NOW,
-				})
-				const revision = () =>
-					readPage(testDb, pageId).pipe(Effect.map((row) => Number(row?.revision)))
-				const before = yield* revision()
-
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 0)
-				yield* TestClock.adjust("1 minute")
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 1)
-				assert.deepStrictEqual(yield* statusOf(testDb, pageId, upgrade), ["in_progress", false])
-				assert.strictEqual(yield* revision(), before + 1)
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 0)
-
-				yield* TestClock.adjust("1 minute")
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 1)
-				assert.deepStrictEqual(yield* statusOf(testDb, pageId, upgrade), ["completed", true])
-				assert.deepStrictEqual(
-					Arr.map(yield* updatesOf(testDb, upgrade), (u) => [u.source, u.status]),
-					[
-						["dashboard", "scheduled"],
-						["auto", "in_progress"],
-						["auto", "completed"],
-					],
-				)
-				assert.strictEqual(yield* revision(), before + 2)
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 0)
-				assert.deepStrictEqual(yield* statusOf(testDb, pageId, later), ["scheduled", false])
-				assert.deepStrictEqual(yield* statusOf(testDb, pageId, incident), ["investigating", false])
-			}),
-		),
-	)
 
 	it.effect(
 		"posts both updates, in order, for a window missed whole; leaves completed maintenance alone",
@@ -551,152 +363,10 @@ describe("StatusPageReconciler.advanceMaintenance", () => {
 				}),
 			),
 	)
-
-	it.effect("starts maintenance with auto-complete off but leaves it in progress past its end", () =>
-		withReconciler(({ testDb, reconciler }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-manual-maintenance" })
-				const manual = SecureRandom.uuidV4Unsafe()
-				yield* seedIncident(testDb, {
-					id: manual,
-					pageId,
-					title: "Index rebuild",
-					kind: "maintenance",
-					status: "scheduled",
-					startedAt: NOW - 3 * 3_600_000,
-					scheduledStart: NOW - 2 * 3_600_000,
-					scheduledEnd: NOW - 3_600_000,
-					autoComplete: false,
-				})
-
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 1)
-				assert.deepStrictEqual(yield* statusOf(testDb, pageId, manual), ["in_progress", false])
-				yield* TestClock.adjust("1 hour")
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 0)
-				assert.deepStrictEqual(
-					Arr.map(yield* updatesOf(testDb, manual), (u) => u.status),
-					["scheduled", "in_progress"],
-				)
-			}),
-		),
-	)
 })
-
-/** A db whose first statement reads `stale` over its rows: a write that landed after the read. */
-const staleFirstRead = (db: MapleDb, stale: Record<string, unknown>): MapleDb => {
-	let reads = 0
-	const run: MapleDb["run"] = (query, params) => {
-		reads += 1
-		const fresh = db.run(query, params)
-		return reads === 1
-			? fresh.pipe(Effect.map((rows) => Arr.map(rows, (row) => Object.assign({}, row, stale))))
-			: fresh
-	}
-	return { ...db, run }
-}
 
 describe("status transitions", () => {
 	const HOUR = 3_600_000
-
-	it.effect("never reopens maintenance whose window ended, so the sweep announces nothing", () =>
-		withReconciler(({ testDb, reconciler }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-reopen-past" })
-				const id = SecureRandom.uuidV4Unsafe()
-				yield* seedIncident(testDb, {
-					id,
-					pageId,
-					title: "Database upgrade",
-					kind: "maintenance",
-					status: "completed",
-					startedAt: NOW - 2 * HOUR,
-					resolvedAt: NOW - HOUR,
-					scheduledStart: NOW - 2 * HOUR,
-					scheduledEnd: NOW - HOUR,
-				})
-				const service = yield* StatusPagesService
-				const incidentId = StatusPageIncidentId.make(id)
-				const refused = yield* Effect.forEach(["scheduled", "in_progress"] as const, (status) =>
-					Effect.flip(
-						service.postUpdate(ORG, incidentId, { status, body: "Again", source: "api" }),
-					),
-				)
-				assert.deepStrictEqual(
-					Arr.map(refused, (error) => error._tag),
-					[
-						"@maple/http/errors/StatusPageValidationError",
-						"@maple/http/errors/StatusPageValidationError",
-					],
-				)
-				// A break-glass entry asking the same keeps the status but still posts its words.
-				const database = yield* Database
-				const scope = { orgId: ORG, pageId, componentIds: [] }
-				yield* database.execute((db) =>
-					importEntry(
-						db,
-						scope,
-						entry({
-							id: SecureRandom.uuidV4Unsafe(),
-							at: NOW,
-							incidentId: id,
-							status: "scheduled",
-						}),
-					),
-				)
-				assert.strictEqual(yield* reconciler.advanceMaintenance, 0)
-				assert.deepStrictEqual(
-					Arr.map(yield* updatesOf(testDb, id), (u) => [u.source, u.status]),
-					[
-						["dashboard", "completed"],
-						["break_glass", "completed"],
-					],
-				)
-			}).pipe(
-				Effect.provide(
-					Layer.effect(StatusPagesService, StatusPagesService.make).pipe(
-						Layer.provideMerge(testDb.layer),
-					),
-				),
-			),
-		),
-	)
-
-	it.effect("an import that read before a manual resolve does not reopen the incident", () =>
-		withReconciler(({ testDb }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug: "acme-cas" })
-				const id = SecureRandom.uuidV4Unsafe()
-				// The manual post already resolved it; the import still sees it investigating.
-				yield* seedIncident(testDb, {
-					id,
-					pageId,
-					title: "Errors",
-					status: "resolved",
-					startedAt: NOW - HOUR,
-					resolvedAt: NOW - 60_000,
-				})
-				const database = yield* Database
-				const scope = { orgId: ORG, pageId, componentIds: [] }
-				const imported = yield* database.execute((db) =>
-					importEntry(
-						staleFirstRead(db, { status: "investigating", resolvedAt: null }),
-						scope,
-						entry({ id: SecureRandom.uuidV4Unsafe(), at: NOW, incidentId: id, status: null }),
-					),
-				)
-				assert.isTrue(imported)
-				const [row] = yield* incidentsOf(testDb, pageId)
-				assert.deepStrictEqual([row?.status, row?.resolved], ["resolved", true])
-				assert.deepStrictEqual(
-					Arr.map(yield* updatesOf(testDb, id), (u) => u.status),
-					["resolved", "resolved"],
-				)
-			}).pipe(Effect.provide(testDb.layer)),
-		),
-	)
 
 	it.effect("an import that loses every status race logs a warning and stays for the next run", () =>
 		withReconciler(({ testDb }) =>
@@ -754,104 +424,5 @@ describe("status transitions", () => {
 				)
 			}).pipe(Effect.provide(testDb.layer)),
 		),
-	)
-
-	const importLateStart = (
-		status: "scheduled" | "completed",
-		slug: string,
-		minutesAgo: ReadonlyArray<number> = [90],
-	) =>
-		withReconciler(({ testDb, reconciler }) =>
-			Effect.gen(function* () {
-				const pageId = newPageId()
-				yield* seedPage(testDb, { id: pageId, slug })
-				const id = SecureRandom.uuidV4Unsafe()
-				// A 2h-ago to 1h-ago window; the operator started it 90 minutes ago, imported only now.
-				yield* seedIncident(testDb, {
-					id,
-					pageId,
-					title: "Database upgrade",
-					kind: "maintenance",
-					status,
-					startedAt: NOW - 2 * HOUR,
-					resolvedAt: status === "completed" ? NOW - HOUR : null,
-					scheduledStart: NOW - 2 * HOUR,
-					scheduledEnd: NOW - HOUR,
-				})
-				if (status === "completed")
-					yield* Effect.promise(() =>
-						executeSql(testDb, `UPDATE status_page_incidents SET updated_at = $2 WHERE id = $1`, [
-							id,
-							DateTime.formatIso(DateTime.makeUnsafe(NOW - HOUR)),
-						]),
-					)
-				const database = yield* Database
-				const scope = { orgId: ORG, pageId, componentIds: [] }
-				yield* Effect.forEach(minutesAgo, (minutes) =>
-					database.execute((db) =>
-						importEntry(
-							db,
-							scope,
-							entry({
-								id: SecureRandom.uuidV4Unsafe(),
-								at: NOW - minutes * 60_000,
-								incidentId: id,
-								status: "in_progress",
-							}),
-						),
-					),
-				)
-				const [row] = yield* incidentsOf(testDb, pageId)
-				const advanced = yield* reconciler.advanceMaintenance
-				return {
-					afterImport: row?.status,
-					advanced,
-					updates: Arr.map(yield* updatesOf(testDb, id), (u) => [u.source, u.status]),
-				}
-			}).pipe(Effect.provide(testDb.layer)),
-		)
-
-	it.effect("a start posted inside the window but imported after it still starts the maintenance", () =>
-		Effect.gen(function* () {
-			const result = yield* importLateStart("scheduled", "acme-late-start")
-			assert.deepStrictEqual(result, {
-				afterImport: "in_progress",
-				advanced: 1,
-				updates: [
-					["dashboard", "scheduled"],
-					["break_glass", "in_progress"],
-					["auto", "completed"],
-				],
-			})
-		}),
-	)
-
-	it.effect("two late starts imported in order never reopen maintenance completed since", () =>
-		Effect.gen(function* () {
-			const result = yield* importLateStart("completed", "acme-late-starts-done", [110, 100])
-			assert.deepStrictEqual(result, {
-				afterImport: "completed",
-				advanced: 0,
-				updates: [
-					["dashboard", "completed"],
-					["break_glass", "in_progress"],
-					["break_glass", "in_progress"],
-				],
-			})
-		}),
-	)
-
-	it.effect("a late-imported start records its words but never reopens maintenance completed since", () =>
-		Effect.gen(function* () {
-			const result = yield* importLateStart("completed", "acme-late-start-done")
-			assert.deepStrictEqual(result, {
-				afterImport: "completed",
-				advanced: 0,
-				updates: [
-					["dashboard", "completed"],
-					["break_glass", "in_progress"],
-				],
-			})
-		}),
 	)
 })

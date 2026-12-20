@@ -1,11 +1,10 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { AutomationTab } from "./AutomationTab"
+import { ErrorNotifications } from "./ErrorNotifications"
 import * as fx from "./fixture-automation"
 import { GroupingRules } from "./GroupingRules"
 
@@ -23,9 +22,8 @@ const GRANTS = [
 ] as const
 
 describe("/settings Automation grants", () => {
-	it.each(GRANTS)(
-		"%s edits the escalation policy only with `error_policy:manage`",
-		async (_name, grants) => {
+	it("edits the escalation policy only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -50,32 +48,36 @@ describe("/settings Automation grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
-	it.each(GRANTS)("%s edits the grouping rules only with `error_policy:manage`", async (_name, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(GroupingRules, {
-						orgId: "org_parity",
-						grants,
-						isKnownMember: true,
-					})
-					s.loaded("rules", fx.groupingRules())
-					const add = HtmlLocator.role("button", { name: "Add rule" })
-					if (Policy.can(grants, "error_policy:manage")) {
-						s.expect(add).toExist()
-						s.expect(Locator.text(DENIAL)).toBeAbsent()
-					} else {
-						s.expect(add).toBeDisabled()
-						s.expect(HtmlLocator.role("button", { name: "Save rules" })).toBeDisabled()
-						s.expect(Locator.text(DENIAL)).toExist()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("edits the grouping rules only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(GroupingRules, {
+							orgId: "org_parity",
+							grants,
+							isKnownMember: true,
+						})
+						s.loaded("rules", fx.groupingRules())
+						const add = HtmlLocator.role("button", { name: "Add rule" })
+						if (Policy.can(grants, "error_policy:manage")) {
+							s.expect(add).toExist()
+							s.expect(Locator.text(DENIAL)).toBeAbsent()
+						} else {
+							s.expect(add).toBeDisabled()
+							s.expect(HtmlLocator.role("button", { name: "Save rules" })).toBeDisabled()
+							s.expect(Locator.text(DENIAL)).toExist()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 
 	it("the admin-only note is for known members: a viewer whose role is unknown sees locked rules without it", async () => {
@@ -93,5 +95,35 @@ describe("/settings Automation grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	it("edits error tracking notifications only with `error_policy:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(ErrorNotifications, {
+							orgId: "org_parity",
+							grants,
+							isKnownMember: true,
+						})
+						s.loaded("policy", fx.errorNotificationPolicy())
+						s.loaded("destinations", fx.escalationDestinations())
+						const addRoute = HtmlLocator.role("button", { name: "Add environment route" })
+						if (Policy.can(grants, "error_policy:manage")) {
+							s.expect(addRoute).toExist()
+							s.expect(Locator.text(DENIAL)).toBeAbsent()
+						} else {
+							s.expect(addRoute).toBeDisabled()
+							s.expect(
+								HtmlLocator.role("button", { name: "Save notification policy" }),
+							).toBeDisabled()
+							s.expect(Locator.text(DENIAL)).toExist()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 })

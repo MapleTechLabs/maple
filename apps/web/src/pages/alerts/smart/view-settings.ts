@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Smart Alerts page's Notifications card: where pages and warnings are sent. */
 import type { AlertDestinationDocument } from "@maple/domain/http"
 import { SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"

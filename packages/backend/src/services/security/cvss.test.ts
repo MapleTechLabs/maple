@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { cvss3BaseScore, severityOfScore } from "./cvss"
 
 // Expected scores come from FIRST's CVSS 3.1 calculator.
-describe("cvss3BaseScore", () => {
-	it.each([
+it("cvss3BaseScore", () => {
+	// matches the published base scores and severities
+	for (const [vector, score, severity] of [
 		["CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", 9.8, "critical"],
 		["CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N", 6.1, "medium"],
 		["CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", 6.2, "medium"],
@@ -12,19 +13,22 @@ describe("cvss3BaseScore", () => {
 		["CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", 7.5, "high"],
 		["CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N", 1.6, "low"],
 		["CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:N", 0, "low"],
-	] as const)("%s scores %d (%s)", (vector, score, severity) => {
+	] as const) {
 		const computed = cvss3BaseScore(vector)
-		expect(computed).toBe(score)
-		expect(computed === undefined ? undefined : severityOfScore(computed)).toBe(severity)
-	})
+		expect.soft(computed, String(vector)).toBe(score)
+		expect
+			.soft(computed === undefined ? undefined : severityOfScore(computed), String(vector))
+			.toBe(severity)
+	}
 
-	it.each([
+	// rejects unsupported and incomplete vectors
+	for (const vector of [
 		"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
 		"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/C:H/I:H/A:H",
 		"CVSS:3.1/AV:X/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
 		"AV:N/AC:L/Au:N/C:P/I:P/A:P",
 		"",
-	])("rejects %j", (vector) => {
-		expect(cvss3BaseScore(vector)).toBeUndefined()
-	})
+	]) {
+		expect.soft(cvss3BaseScore(vector), String(vector)).toBeUndefined()
+	}
 })

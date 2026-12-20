@@ -42,9 +42,9 @@ Disallow:
 User-agent: CCBot
 Disallow:
 
-# Machine-readable copy of the site: every page has a markdown twin at
+# Machine-readable copy of the site: docs and selected pages have Markdown versions at
 # <path>.md, indexed at /llms.txt. Content negotiation works too —
-# `Accept: text/markdown` on any page URL returns the same source.
+# `Accept: text/markdown` on supported page URLs returns the same source.
 # https://maple.dev/llms.txt
 #
 # Machine-readable API surface:

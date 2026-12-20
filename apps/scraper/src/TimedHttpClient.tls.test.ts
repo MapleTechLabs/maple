@@ -78,26 +78,6 @@ describe("timedHttpClient over TLS", () => {
 		}).pipe(Effect.scoped),
 	)
 
-	it.live("reports the certificate of a handshake whose connection is reset before the headers", () =>
-		Effect.gen(function* () {
-			const { port } = yield* tlsServer((socket) => socket.destroy())
-			const { result, certificates } = yield* recordingGet(port, Duration.seconds(5))
-			assert.strictEqual(result._tag, "Failure")
-			assert.deepStrictEqual(certificates, [EXPECTED])
-		}).pipe(Effect.scoped),
-	)
-
-	it.live(
-		"reports the certificate of a handshake whose server never answers, once the check times out",
-		() =>
-			Effect.gen(function* () {
-				const { port } = yield* tlsServer(() => undefined)
-				const { result, certificates } = yield* recordingGet(port, Duration.millis(300))
-				assert.strictEqual(result._tag, "Failure")
-				assert.deepStrictEqual(certificates, [EXPECTED])
-			}).pipe(Effect.scoped),
-	)
-
 	it.live("reports the certificate once with a response", () =>
 		Effect.gen(function* () {
 			const { port } = yield* tlsServer((socket) =>

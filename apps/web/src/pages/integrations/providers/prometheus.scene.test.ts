@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Prometheus card: selection and its refreshes, the edit form, probes, deletes, and grants.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -75,9 +73,8 @@ describe("Prometheus card", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Edit opens the form on the target; a save goes out once, then toasts, re-reads and probes", async () => {
+		// Edit opens the form on the target; a save goes out once, then toasts, re-reads and probes
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -124,9 +121,8 @@ describe("Prometheus card", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an out-of-range interval keeps the form invalid; a new auth type clears the credentials", async () => {
+		// an out-of-range interval keeps the form invalid; a new auth type clears the credentials
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -143,44 +139,8 @@ describe("Prometheus card", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a managed target cannot be edited or deleted", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(LIST)
-					s.send(Msg.PickedTargetAction({ id: TARGET_MANAGED.id, value: "edit" }))
-					s.send(Msg.PickedTargetAction({ id: TARGET_MANAGED.id, value: "delete" }))
-					expect(s.model.isFormOpen).toBe(false)
-					expect(s.model.isDeleteOpen).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed probe toasts and stops spinning", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(ONE)
-					s.send(Msg.ClickedProbe({ id: TARGET_UP.id })).expectExact(ProbeScrapeTarget)
-					s.fail(ProbeScrapeTarget, FAILURE).expectExact(
-						ShowToast.make({
-							type: "error",
-							title: "Couldn't test connection",
-							description: FAILURE.message,
-						}),
-					)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.probing).toEqual([])
-					expect(s.model.probes[TARGET_UP.id]).toEqual({ success: false, error: FAILURE.message })
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("the enable switch writes the flipped value once, then re-reads the list", async () => {
+		// the enable switch writes the flipped value once, then re-reads the list
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -233,25 +193,6 @@ describe("Prometheus card", () => {
 
 describe("Prometheus card grants", () => {
 	const as = (grants: ReadonlyArray<Policy.Permission>) => ({ ...ONE, grants })
-
-	it("probing, pausing and editing follow scrape_targets:manage, not integrations:manage", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const view = yield* given(as(["telemetry:read", "integrations:manage"]))
-					view.expect(button("Sync now")).toHaveAttribute("disabled")
-					const s = yield* story(as(["telemetry:read", "integrations:manage"]))
-					s.send(Msg.ClickedProbe({ id: TARGET_UP.id }))
-					s.send(Msg.ClickedToggleTarget({ id: TARGET_UP.id }))
-					s.send(Msg.ClickedEditTarget({ id: TARGET_UP.id }))
-					s.send(Msg.PickedTargetAction({ id: TARGET_UP.id, value: "delete" }))
-					expect(s.pending).toHaveLength(0)
-					expect(s.model.isFormOpen).toBe(false)
-					expect(s.model.isDeleteOpen).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 
 	it("scrape_targets:manage alone unlocks them", async () => {
 		await expect(

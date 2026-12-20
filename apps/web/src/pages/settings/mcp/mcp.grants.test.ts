@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
@@ -29,13 +27,12 @@ const gatedRows = (grants: ReadonlyArray<Policy.Permission>) =>
 	] as const
 
 describe("/mcp page grants", () => {
-	it.each([
-		["an admin", ADMIN],
-		["a member", MEMBER],
-		["an analyst", ANALYST],
-	] as const)(
-		"%s sees the settings rows their permissions open, and the tab gets their grants",
-		async (_name, grants) => {
+	it("sees the settings rows their permissions open, and the tab gets their grants", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["a member", MEMBER],
+			["an analyst", ANALYST],
+		] as const) {
 			await expect(
 				scene(
 					Effect.gen(function* () {
@@ -54,12 +51,14 @@ describe("/mcp page grants", () => {
 								tab,
 								(child) => Schema.decodeUnknownSync(McpTabProps)(child.props).grants,
 							),
+							String(_name),
 						).toEqual(Option.some(grants))
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
 	it("before the session answers, no gated row shows", async () => {
 		await expect(
@@ -74,9 +73,8 @@ describe("/mcp page grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("only a viewer who sees every member's clients is told so", async () => {
+		// only a viewer who sees every member's clients is told so
 		const tabProps = (grants: ReadonlyArray<Policy.Permission>) => ({
 			orgId: "org_grants",
 			grants,

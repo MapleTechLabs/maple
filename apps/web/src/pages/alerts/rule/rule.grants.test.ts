@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Silencing a rule needs `alerts:manage`: without it the header's Silence is drawn locked with who
 // can use it, and before the session answers it is locked too. Self-hosted mode holds every permission.
 import * as Policy from "@maple/domain/policy"
@@ -57,52 +55,48 @@ const denied = (permission: Policy.Permission) =>
 	HtmlLocator.role("group", { name: Policy.denialFor(permission).message })
 const silence = HtmlLocator.role("button", { name: "Silence" })
 
-describe("alert rule grants", () => {
-	it("an analyst sees Silence locked with who can use it", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: ANALYST })
-					s.expect(silence).toBeDisabled()
-					s.expect(denied("alerts:manage")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("alert rule grants", async () => {
+	// an analyst sees Silence locked with who can use it
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: ANALYST })
+				s.expect(silence).toBeDisabled()
+				s.expect(denied("alerts:manage")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an engineer may silence the rule", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: ENGINEER })
-					s.expect(silence).toBeDisabled(false)
-					s.expect(denied("alerts:manage")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an engineer may silence the rule
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: ENGINEER })
+				s.expect(silence).toBeDisabled(false)
+				s.expect(denied("alerts:manage")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Silence stays locked until the session answers", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: undefined })
-					s.expect(silence).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// Silence stays locked until the session answers
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: undefined })
+				s.expect(silence).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("self-hosted mode reads no session and may silence", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: undefined, requiresSession: false })
-					s.expect(silence).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// self-hosted mode reads no session and may silence
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: undefined, requiresSession: false })
+				s.expect(silence).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("alert rule sync", () => {

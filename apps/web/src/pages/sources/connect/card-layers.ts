@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What a connect flow needs provided: the status reads, the popup, the integration writes and every card's own. */
 import { integrationQueryLayers } from "../../../queries/integrations"
 import { ConnectWindow } from "../../integrations/detail/connect-window"

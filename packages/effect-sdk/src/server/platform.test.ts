@@ -20,129 +20,138 @@ const baseInputs = (overrides: Partial<PlatformInputs> = {}): PlatformInputs => 
 
 describe("derivePlatformAttributes", () => {
 	it("maps node runtime to OTel process.runtime.name=nodejs", () => {
-		const attrs = derivePlatformAttributes(baseInputs({ runtime: "node" }))
-		expect(attrs["process.runtime.name"]).toBe("nodejs")
-		expect(attrs["maple.runtime"]).toBe("node")
-	})
+		{
+			const attrs = derivePlatformAttributes(baseInputs({ runtime: "node" }))
+			expect.soft(attrs["process.runtime.name"]).toBe("nodejs")
+			expect.soft(attrs["maple.runtime"]).toBe("node")
+		}
 
-	it("passes bun and deno runtimes through verbatim", () => {
-		expect(derivePlatformAttributes(baseInputs({ runtime: "bun" }))["process.runtime.name"]).toBe("bun")
-		expect(derivePlatformAttributes(baseInputs({ runtime: "deno" }))["process.runtime.name"]).toBe("deno")
-	})
+		// passes bun and deno runtimes through verbatim
+		expect
+			.soft(derivePlatformAttributes(baseInputs({ runtime: "bun" }))["process.runtime.name"])
+			.toBe("bun")
+		expect
+			.soft(derivePlatformAttributes(baseInputs({ runtime: "deno" }))["process.runtime.name"])
+			.toBe("deno")
 
-	it("maps Node platform values to OTel os.type", () => {
-		expect(derivePlatformAttributes(baseInputs({ platform: "darwin" }))["os.type"]).toBe("darwin")
-		expect(derivePlatformAttributes(baseInputs({ platform: "win32" }))["os.type"]).toBe("windows")
-		expect(derivePlatformAttributes(baseInputs({ platform: "linux" }))["os.type"]).toBe("linux")
-	})
+		// maps Node platform values to OTel os.type
+		expect.soft(derivePlatformAttributes(baseInputs({ platform: "darwin" }))["os.type"]).toBe("darwin")
+		expect.soft(derivePlatformAttributes(baseInputs({ platform: "win32" }))["os.type"]).toBe("windows")
+		expect.soft(derivePlatformAttributes(baseInputs({ platform: "linux" }))["os.type"]).toBe("linux")
 
-	it("normalizes arch names (x64 → amd64, ia32 → x86)", () => {
-		expect(derivePlatformAttributes(baseInputs({ arch: "x64" }))["host.arch"]).toBe("amd64")
-		expect(derivePlatformAttributes(baseInputs({ arch: "arm64" }))["host.arch"]).toBe("arm64")
-		expect(derivePlatformAttributes(baseInputs({ arch: "ia32" }))["host.arch"]).toBe("x86")
-	})
+		// normalizes arch names (x64 → amd64, ia32 → x86)
+		expect.soft(derivePlatformAttributes(baseInputs({ arch: "x64" }))["host.arch"]).toBe("amd64")
+		expect.soft(derivePlatformAttributes(baseInputs({ arch: "arm64" }))["host.arch"]).toBe("arm64")
+		expect.soft(derivePlatformAttributes(baseInputs({ arch: "ia32" }))["host.arch"]).toBe("x86")
 
-	it("detects AWS Lambda from AWS_LAMBDA_FUNCTION_NAME", () => {
-		const attrs = derivePlatformAttributes(
-			baseInputs({
-				runtime: "node",
-				env: {
-					AWS_LAMBDA_FUNCTION_NAME: "checkout-handler",
-					AWS_LAMBDA_FUNCTION_VERSION: "42",
-					AWS_LAMBDA_LOG_STREAM_NAME: "2026/05/02/[$LATEST]abc",
-					AWS_REGION: "eu-west-1",
-				},
-			}),
-		)
-		expect(attrs["cloud.provider"]).toBe("aws")
-		expect(attrs["cloud.platform"]).toBe("aws_lambda")
-		expect(attrs["faas.name"]).toBe("checkout-handler")
-		expect(attrs["faas.version"]).toBe("42")
-		expect(attrs["faas.instance"]).toBe("2026/05/02/[$LATEST]abc")
-		expect(attrs["cloud.region"]).toBe("eu-west-1")
-	})
-
-	it("AWS Lambda detection wins over the detected provider", () => {
-		// e.g. someone running Lambda inside a CI provider — Lambda is the
-		// runtime that matters for the dashboard.
-		const attrs = derivePlatformAttributes(
-			baseInputs({
-				provider: "vercel",
-				env: { AWS_LAMBDA_FUNCTION_NAME: "fn" },
-			}),
-		)
-		expect(attrs["cloud.platform"]).toBe("aws_lambda")
-		expect(attrs["cloud.provider"]).toBe("aws")
-	})
-
-	it("maps cloudflare_workers provider to OTel cloudflare.workers", () => {
-		const attrs = derivePlatformAttributes(
-			baseInputs({ provider: "cloudflare_workers", runtime: "workerd" }),
-		)
-		expect(attrs["cloud.provider"]).toBe("cloudflare")
-		expect(attrs["cloud.platform"]).toBe("cloudflare.workers")
+		{
+			// detects AWS Lambda from AWS_LAMBDA_FUNCTION_NAME
+			const attrs = derivePlatformAttributes(
+				baseInputs({
+					runtime: "node",
+					env: {
+						AWS_LAMBDA_FUNCTION_NAME: "checkout-handler",
+						AWS_LAMBDA_FUNCTION_VERSION: "42",
+						AWS_LAMBDA_LOG_STREAM_NAME: "2026/05/02/[$LATEST]abc",
+						AWS_REGION: "eu-west-1",
+					},
+				}),
+			)
+			expect.soft(attrs["cloud.provider"]).toBe("aws")
+			expect.soft(attrs["cloud.platform"]).toBe("aws_lambda")
+			expect.soft(attrs["faas.name"]).toBe("checkout-handler")
+			expect.soft(attrs["faas.version"]).toBe("42")
+			expect.soft(attrs["faas.instance"]).toBe("2026/05/02/[$LATEST]abc")
+			expect.soft(attrs["cloud.region"]).toBe("eu-west-1")
+		}
+		{
+			// AWS Lambda detection wins over the detected provider
+			// e.g. someone running Lambda inside a CI provider — Lambda is the
+			// runtime that matters for the dashboard.
+			const attrs = derivePlatformAttributes(
+				baseInputs({
+					provider: "vercel",
+					env: { AWS_LAMBDA_FUNCTION_NAME: "fn" },
+				}),
+			)
+			expect.soft(attrs["cloud.platform"]).toBe("aws_lambda")
+			expect.soft(attrs["cloud.provider"]).toBe("aws")
+		}
+		{
+			// maps cloudflare_workers provider to OTel cloudflare.workers
+			const attrs = derivePlatformAttributes(
+				baseInputs({ provider: "cloudflare_workers", runtime: "workerd" }),
+			)
+			expect.soft(attrs["cloud.provider"]).toBe("cloudflare")
+			expect.soft(attrs["cloud.platform"]).toBe("cloudflare.workers")
+		}
 	})
 
 	it("maps cloudflare_pages provider", () => {
-		const attrs = derivePlatformAttributes(baseInputs({ provider: "cloudflare_pages" }))
-		expect(attrs["cloud.platform"]).toBe("cloudflare.pages")
-	})
+		{
+			const attrs = derivePlatformAttributes(baseInputs({ provider: "cloudflare_pages" }))
+			expect.soft(attrs["cloud.platform"]).toBe("cloudflare.pages")
+		}
+		{
+			// workerd runtime alone (no provider) is still treated as Cloudflare Workers
+			const attrs = derivePlatformAttributes(baseInputs({ runtime: "workerd" }))
+			expect.soft(attrs["cloud.provider"]).toBe("cloudflare")
+			expect.soft(attrs["cloud.platform"]).toBe("cloudflare.workers")
+		}
+		{
+			// maps Vercel provider with region and deployment id
+			const attrs = derivePlatformAttributes(
+				baseInputs({
+					provider: "vercel",
+					env: { VERCEL_REGION: "iad1", VERCEL_DEPLOYMENT_ID: "dpl_abc" },
+				}),
+			)
+			expect.soft(attrs["cloud.provider"]).toBe("vercel")
+			expect.soft(attrs["cloud.region"]).toBe("iad1")
+			expect.soft(attrs["faas.instance"]).toBe("dpl_abc")
+		}
+		{
+			// edge-light + VERCEL env falls back to Vercel platform
+			const attrs = derivePlatformAttributes(
+				baseInputs({ runtime: "edge-light", env: { VERCEL: "1" } }),
+			)
+			expect.soft(attrs["cloud.provider"]).toBe("vercel")
+		}
+		{
+			// maps google_cloudrun provider with K_SERVICE / K_REVISION
+			const attrs = derivePlatformAttributes(
+				baseInputs({
+					provider: "google_cloudrun",
+					env: { K_SERVICE: "billing", K_REVISION: "billing-00042-abc" },
+				}),
+			)
+			expect.soft(attrs["cloud.provider"]).toBe("gcp")
+			expect.soft(attrs["cloud.platform"]).toBe("gcp_cloud_run")
+			expect.soft(attrs["faas.name"]).toBe("billing")
+			expect.soft(attrs["faas.version"]).toBe("billing-00042-abc")
+		}
+		{
+			// maps deno-deploy provider
+			const attrs = derivePlatformAttributes(
+				baseInputs({
+					provider: "deno-deploy",
+					runtime: "deno",
+					env: { DENO_REGION: "us-east1", DENO_DEPLOYMENT_ID: "abc123" },
+				}),
+			)
+			expect.soft(attrs["cloud.provider"]).toBe("deno")
+			expect.soft(attrs["cloud.platform"]).toBe("deno_deploy")
+			expect.soft(attrs["cloud.region"]).toBe("us-east1")
+			expect.soft(attrs["faas.instance"]).toBe("abc123")
+		}
 
-	it("workerd runtime alone (no provider) is still treated as Cloudflare Workers", () => {
-		const attrs = derivePlatformAttributes(baseInputs({ runtime: "workerd" }))
-		expect(attrs["cloud.provider"]).toBe("cloudflare")
-		expect(attrs["cloud.platform"]).toBe("cloudflare.workers")
-	})
-
-	it("maps Vercel provider with region and deployment id", () => {
-		const attrs = derivePlatformAttributes(
-			baseInputs({
-				provider: "vercel",
-				env: { VERCEL_REGION: "iad1", VERCEL_DEPLOYMENT_ID: "dpl_abc" },
-			}),
-		)
-		expect(attrs["cloud.provider"]).toBe("vercel")
-		expect(attrs["cloud.region"]).toBe("iad1")
-		expect(attrs["faas.instance"]).toBe("dpl_abc")
-	})
-
-	it("edge-light + VERCEL env falls back to Vercel platform", () => {
-		const attrs = derivePlatformAttributes(baseInputs({ runtime: "edge-light", env: { VERCEL: "1" } }))
-		expect(attrs["cloud.provider"]).toBe("vercel")
-	})
-
-	it("maps google_cloudrun provider with K_SERVICE / K_REVISION", () => {
-		const attrs = derivePlatformAttributes(
-			baseInputs({
-				provider: "google_cloudrun",
-				env: { K_SERVICE: "billing", K_REVISION: "billing-00042-abc" },
-			}),
-		)
-		expect(attrs["cloud.provider"]).toBe("gcp")
-		expect(attrs["cloud.platform"]).toBe("gcp_cloud_run")
-		expect(attrs["faas.name"]).toBe("billing")
-		expect(attrs["faas.version"]).toBe("billing-00042-abc")
-	})
-
-	it("maps deno-deploy provider", () => {
-		const attrs = derivePlatformAttributes(
-			baseInputs({
-				provider: "deno-deploy",
-				runtime: "deno",
-				env: { DENO_REGION: "us-east1", DENO_DEPLOYMENT_ID: "abc123" },
-			}),
-		)
-		expect(attrs["cloud.provider"]).toBe("deno")
-		expect(attrs["cloud.platform"]).toBe("deno_deploy")
-		expect(attrs["cloud.region"]).toBe("us-east1")
-		expect(attrs["faas.instance"]).toBe("abc123")
-	})
-
-	it("maps render and railway providers", () => {
-		expect(derivePlatformAttributes(baseInputs({ provider: "render" }))["cloud.platform"]).toBe("render")
-		expect(derivePlatformAttributes(baseInputs({ provider: "railway" }))["cloud.platform"]).toBe(
-			"railway",
-		)
+		// maps render and railway providers
+		expect
+			.soft(derivePlatformAttributes(baseInputs({ provider: "render" }))["cloud.platform"])
+			.toBe("render")
+		expect
+			.soft(derivePlatformAttributes(baseInputs({ provider: "railway" }))["cloud.platform"])
+			.toBe("railway")
 	})
 
 	it("returns no cloud.* when provider is unknown and not a known runtime", () => {
@@ -388,8 +397,10 @@ const cases: ReadonlyArray<DetectCase> = [
 ]
 
 describe("platformAttributesFrom", () => {
-	it.each(cases)("%s", (_name, globals, env, expected) => {
-		expect(platformAttributesFrom({ globals, env: envFromRecord(env) })).toEqual(expected)
+	it("detects the runtime and provider for each environment", () => {
+		for (const [name, globals, env, expected] of cases) {
+			expect(platformAttributesFrom({ globals, env: envFromRecord(env) }), name).toEqual(expected)
+		}
 	})
 })
 
@@ -406,32 +417,33 @@ const denyingEnv = (values: Record<string, string>, denied: ReadonlyArray<string
 		},
 	})
 
-describe("readProcessEnv", () => {
-	it("reads keys from process.env on the globals", () => {
+it("readProcessEnv", () => {
+	{
+		// reads keys from process.env on the globals
 		const env = readProcessEnv({ process: { env: { RENDER: "true", RENDER_INSTANCE_ID: "srv-1" } } })
-		expect(env("RENDER")).toBe("true")
-		expect(env("RENDER_INSTANCE_ID")).toBe("srv-1")
-		expect(env("VERCEL")).toBeUndefined()
-	})
+		expect.soft(env("RENDER")).toBe("true")
+		expect.soft(env("RENDER_INSTANCE_ID")).toBe("srv-1")
+		expect.soft(env("VERCEL")).toBeUndefined()
+	}
 
-	it("treats every key as absent without process", () => {
-		expect(readProcessEnv({})("RENDER")).toBeUndefined()
-		expect(readProcessEnv({ process: {} })("RENDER")).toBeUndefined()
-	})
+	// treats every key as absent without process
+	expect.soft(readProcessEnv({})("RENDER")).toBeUndefined()
+	expect.soft(readProcessEnv({ process: {} })("RENDER")).toBeUndefined()
 
-	it("keeps the other keys when one holds undefined", () => {
+	{
+		// keeps the other keys when one holds undefined
 		const env = readProcessEnv({ process: { env: { VERCEL: "1", AWS_REGION: undefined } } })
-		expect(env("VERCEL")).toBe("1")
-		expect(env("AWS_REGION")).toBeUndefined()
-	})
-
-	it("treats a key whose read throws as absent", () => {
+		expect.soft(env("VERCEL")).toBe("1")
+		expect.soft(env("AWS_REGION")).toBeUndefined()
+	}
+	{
+		// treats a key whose read throws as absent
 		const env = readProcessEnv({ process: { env: denyingEnv({ RENDER: "true" }, ["VERCEL"]) } })
-		expect(env("VERCEL")).toBeUndefined()
-		expect(env("RENDER")).toBe("true")
-	})
-
-	it("derives attributes end to end with a denying env, reading only up to the first provider match", () => {
+		expect.soft(env("VERCEL")).toBeUndefined()
+		expect.soft(env("RENDER")).toBe("true")
+	}
+	{
+		// derives attributes end to end with a denying env, reading only up to the first provider match
 		const read: Array<string> = []
 		const values = { DENO_DEPLOYMENT_ID: "dpl1" }
 		const env = new Proxy(denyingEnv(values, ["EO_PAGES_CI", "AWS_REGION"]), {
@@ -442,11 +454,11 @@ describe("readProcessEnv", () => {
 		})
 		const globals = { Deno: { version: { deno: "2.1.4" } }, process: { env } }
 		const attrs = platformAttributesFrom({ globals, env: readProcessEnv(globals) })
-		expect(attrs["maple.provider"]).toBe("deno-deploy")
-		expect(attrs["cloud.platform"]).toBe("deno_deploy")
-		expect(attrs["faas.instance"]).toBe("dpl1")
-		expect(read).not.toContain("EO_PAGES_CI")
-	})
+		expect.soft(attrs["maple.provider"]).toBe("deno-deploy")
+		expect.soft(attrs["cloud.platform"]).toBe("deno_deploy")
+		expect.soft(attrs["faas.instance"]).toBe("dpl1")
+		expect.soft(read).not.toContain("EO_PAGES_CI")
+	}
 })
 
 const TestProcess = Schema.Struct({
@@ -455,43 +467,44 @@ const TestProcess = Schema.Struct({
 	}),
 })
 
-describe("process.runtime.version", () => {
-	it("reports the running runtime's version", () => {
+it("process.runtime.version", () => {
+	{
+		// reports the running runtime's version
 		const attrs = getAutoPlatformAttributes()
 		// The package has no node types, so parse `process.versions` to read it.
 		const { versions } = Schema.decodeUnknownSync(TestProcess)(globalThis).process
 		const expected = detectRuntime(globalThis) === "bun" ? versions.bun : versions.node
-		expect(attrs["process.runtime.version"]).toBe(expected)
-		expect(attrs["process.runtime.version"]).not.toMatch(/^v/)
-	})
-
-	it("reads node, bun and deno versions from their own globals", () => {
+		expect.soft(attrs["process.runtime.version"]).toBe(expected)
+		expect.soft(attrs["process.runtime.version"]).not.toMatch(/^v/)
+	}
+	{
+		// reads node, bun and deno versions from their own globals
 		const fake = {
 			process: { versions: { node: "22.11.0", bun: "1.3.2" } },
 			Deno: { version: { deno: "2.1.4" } },
 		}
-		expect(readRuntimeVersion("node", fake)).toBe("22.11.0")
-		expect(readRuntimeVersion("bun", fake)).toBe("1.3.2")
-		expect(readRuntimeVersion("deno", fake)).toBe("2.1.4")
-	})
-
-	it("reports no version for workerd and edge runtimes even with a node compat shim", () => {
+		expect.soft(readRuntimeVersion("node", fake)).toBe("22.11.0")
+		expect.soft(readRuntimeVersion("bun", fake)).toBe("1.3.2")
+		expect.soft(readRuntimeVersion("deno", fake)).toBe("2.1.4")
+	}
+	{
+		// reports no version for workerd and edge runtimes even with a node compat shim
 		const fake = { process: { versions: { node: "22.11.0" } } }
-		expect(readRuntimeVersion("workerd", fake)).toBeUndefined()
-		expect(readRuntimeVersion("edge-light", fake)).toBeUndefined()
-		expect(readRuntimeVersion("fastly", fake)).toBeUndefined()
-	})
+		expect.soft(readRuntimeVersion("workerd", fake)).toBeUndefined()
+		expect.soft(readRuntimeVersion("edge-light", fake)).toBeUndefined()
+		expect.soft(readRuntimeVersion("fastly", fake)).toBeUndefined()
+	}
 
-	it("tolerates missing globals", () => {
-		expect(readRuntimeVersion("node", {})).toBeUndefined()
-		expect(readRuntimeVersion("deno", { Deno: {} })).toBeUndefined()
-		expect(
-			derivePlatformAttributes(baseInputs({ runtime: "node" }))["process.runtime.version"],
-		).toBeUndefined()
-	})
+	// tolerates missing globals
+	expect.soft(readRuntimeVersion("node", {})).toBeUndefined()
+	expect.soft(readRuntimeVersion("deno", { Deno: {} })).toBeUndefined()
+	expect
+		.soft(derivePlatformAttributes(baseInputs({ runtime: "node" }))["process.runtime.version"])
+		.toBeUndefined()
 
-	it("emits the version passed in", () => {
+	{
+		// emits the version passed in
 		const attrs = derivePlatformAttributes(baseInputs({ runtime: "node", runtimeVersion: "22.11.0" }))
-		expect(attrs["process.runtime.version"]).toBe("22.11.0")
-	})
+		expect.soft(attrs["process.runtime.version"]).toBe("22.11.0")
+	}
 })

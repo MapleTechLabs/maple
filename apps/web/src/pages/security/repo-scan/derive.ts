@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the repository scan pages read off their queries and Model, as `page/security/repo-scan/derive`. */
 import {
 	REPO_SCAN_FINDING_REASON_MAX_LENGTH,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's GitHub step: the organizations the GitHub App is installed on, each added
  * with a click. Its primary action connects one, while the org has none to pick.

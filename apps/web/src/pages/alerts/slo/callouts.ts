@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The notices that lead the SLO page: the burn first, then the spent budget, or that nothing is counted. */
 import type { AlertSeverity } from "@maple/domain/http"
 import type { V2SloStatus } from "@maple/domain/http/v2"

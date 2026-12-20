@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The billing details dialog: company name and address save together, tax IDs one by one as they
  * are added or removed. Mounted afresh on each "Edit", so the form starts from the profile on file.

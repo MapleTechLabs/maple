@@ -696,103 +696,110 @@ describeWithChdb("PromQL selector source", () => {
 	]
 
 	test("a counter with a reset, bucketed by minute", () => {
-		const req = request("requests_total")
-		const data = select(db, ORG_A, req)
-		expect(normalized(asStats(data.series))).toEqual(expected(req, counters))
-		// The reset at 1:45 (80 to 1) is one reset in the second minute: 70 to 80, then 1, then 1 to 5.
-		const routeA = Arr.filter(data.series, (s) => s.labels.route === "/a")
-		expect(
-			Arr.flatMap(routeA, (s) =>
-				Arr.map(s.buckets, (b) => [b.end - BASE_MS, b.count, b.resets, b.resetSum]),
-			),
-		).toEqual([
-			[MINUTE_MS, 4, 0, 0],
-			[2 * MINUTE_MS, 4, 1, 80],
-			[3 * MINUTE_MS, 4, 0, 0],
-			[4 * MINUTE_MS, 4, 0, 0],
-			[5 * MINUTE_MS, 4, 0, 0],
-		])
-	})
-
-	test("a counter on an unaligned grid, and raw with values", () => {
-		const unaligned = request("requests_total", [], {
-			originMs: BASE_MS + 7 * SECOND_MS,
-			widthMs: 45 * SECOND_MS,
-		})
-		expect(selected(db, ORG_A, unaligned)).toEqual(expected(unaligned, counters))
-		const raw = request("requests_total", [], { widthMs: 0, needsValues: true })
-		expect(selected(db, ORG_A, raw)).toEqual(expected(raw, counters))
-	})
-
-	test("label matchers run in the query with Prometheus semantics", () => {
-		const cases: ReadonlyArray<readonly [ReadonlyArray<Matcher>, ReadonlyArray<ExpectedSeries>]> = [
-			[[{ name: "route", op: "=", value: "/a" }], [counters[0]!]],
-			[[{ name: "route", op: "!=", value: "/a" }], [counters[1]!]],
-			[[{ name: "route", op: "=~", value: "/b|/c" }], [counters[1]!]],
-			[[{ name: "route", op: "=~", value: "/" }], []],
-			[[{ name: "route", op: "!~", value: "/a" }], [counters[1]!]],
-			[
-				[
-					{ name: "job", op: "=", value: "api" },
-					{ name: "instance", op: "=~", value: "i." },
-				],
-				counters,
-			],
-			[[{ name: "missing", op: "=", value: "" }], counters],
-			[[{ name: "telemetry_sdk_name", op: "=", value: "opentelemetry" }], []],
-		]
-		for (const [matchers, series] of cases) {
-			const req = request("requests_total", matchers)
-			expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
-			expect(sqlSeriesCount(db, ORG_A, req)).toBe(series.length)
+		{
+			const req = request("requests_total")
+			const data = select(db, ORG_A, req)
+			expect(normalized(asStats(data.series))).toEqual(expected(req, counters))
+			// The reset at 1:45 (80 to 1) is one reset in the second minute: 70 to 80, then 1, then 1 to 5.
+			const routeA = Arr.filter(data.series, (s) => s.labels.route === "/a")
+			expect(
+				Arr.flatMap(routeA, (s) =>
+					Arr.map(s.buckets, (b) => [b.end - BASE_MS, b.count, b.resets, b.resetSum]),
+				),
+			).toEqual([
+				[MINUTE_MS, 4, 0, 0],
+				[2 * MINUTE_MS, 4, 1, 80],
+				[3 * MINUTE_MS, 4, 0, 0],
+				[4 * MINUTE_MS, 4, 0, 0],
+				[5 * MINUTE_MS, 4, 0, 0],
+			])
 		}
-	})
-
-	test("another org's rows never appear", () => {
-		const req = request("requests_total", [], { widthMs: 0 })
-		const orgA = Arr.flatMap(select(db, ORG_A, req).series, (s) => Arr.map(s.buckets, (b) => b.lastV))
-		expect(Arr.every(orgA, (v) => v < 1_000)).toBe(true)
-		const orgB = select(db, ORG_B, req)
-		expect(normalized(asStats(orgB.series))).toEqual(
-			expected(req, [
-				{ labels: labels("requests_total", { route: "/a" }), samples: counterOrgB.samples },
-			]),
-		)
-	})
-
-	test("a delta sum reads as a running counter for rate functions, else as its deltas", () => {
-		const deltaLabels = labels("jobs_processed_total", { queue: "emails" })
-		for (const req of [
-			request("jobs_processed_total", [], { originMs: BASE_MS + 7 * SECOND_MS }),
-			request("jobs_processed_total", [], { widthMs: 0, needsValues: true }),
-			request("jobs_processed_total", [], { startMs: BASE_MS + 90 * SECOND_MS }),
-		]) {
-			const counter = { ...req, accumulateDeltas: true }
-			expect(selected(db, ORG_A, counter)).toEqual(
-				expected(counter, [
-					{ labels: deltaLabels, samples: accumulate(deltaSum.samples, req.startMs, req.endMs) },
+		{
+			// a counter on an unaligned grid, and raw with values
+			const unaligned = request("requests_total", [], {
+				originMs: BASE_MS + 7 * SECOND_MS,
+				widthMs: 45 * SECOND_MS,
+			})
+			expect(selected(db, ORG_A, unaligned)).toEqual(expected(unaligned, counters))
+			const raw = request("requests_total", [], { widthMs: 0, needsValues: true })
+			expect(selected(db, ORG_A, raw)).toEqual(expected(raw, counters))
+		}
+		{
+			// label matchers run in the query with Prometheus semantics
+			const cases: ReadonlyArray<readonly [ReadonlyArray<Matcher>, ReadonlyArray<ExpectedSeries>]> = [
+				[[{ name: "route", op: "=", value: "/a" }], [counters[0]!]],
+				[[{ name: "route", op: "!=", value: "/a" }], [counters[1]!]],
+				[[{ name: "route", op: "=~", value: "/b|/c" }], [counters[1]!]],
+				[[{ name: "route", op: "=~", value: "/" }], []],
+				[[{ name: "route", op: "!~", value: "/a" }], [counters[1]!]],
+				[
+					[
+						{ name: "job", op: "=", value: "api" },
+						{ name: "instance", op: "=~", value: "i." },
+					],
+					counters,
+				],
+				[[{ name: "missing", op: "=", value: "" }], counters],
+				[[{ name: "telemetry_sdk_name", op: "=", value: "opentelemetry" }], []],
+			]
+			for (const [matchers, series] of cases) {
+				const req = request("requests_total", matchers)
+				expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
+				expect(sqlSeriesCount(db, ORG_A, req)).toBe(series.length)
+			}
+		}
+		{
+			// another org's rows never appear
+			const req = request("requests_total", [], { widthMs: 0 })
+			const orgA = Arr.flatMap(select(db, ORG_A, req).series, (s) => Arr.map(s.buckets, (b) => b.lastV))
+			expect(Arr.every(orgA, (v) => v < 1_000)).toBe(true)
+			const orgB = select(db, ORG_B, req)
+			expect(normalized(asStats(orgB.series))).toEqual(
+				expected(req, [
+					{ labels: labels("requests_total", { route: "/a" }), samples: counterOrgB.samples },
 				]),
 			)
-			// The deltas as stored, whatever the read's start.
-			expect(selected(db, ORG_A, req)).toEqual(
-				expected(req, [{ labels: deltaLabels, samples: deltaSum.samples }]),
-			)
 		}
-	})
-
-	test("a gauge with gaps, and the range end is inclusive", () => {
-		const series = [{ labels: labels("queue_depth", { queue_name: "emails" }), samples: gauge.samples }]
-		// `queue_name` matches the stored key `queue.name` through the normalized-key fallback.
-		const byName: Matcher = { name: "queue_name", op: "=", value: "emails" }
-		for (const req of [
-			request("queue_depth", [byName], { widthMs: 45 * SECOND_MS }),
-			request("queue_depth", [], { widthMs: 0, needsValues: true }),
-		]) {
-			expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
+		{
+			// a delta sum reads as a running counter for rate functions, else as its deltas
+			const deltaLabels = labels("jobs_processed_total", { queue: "emails" })
+			for (const req of [
+				request("jobs_processed_total", [], { originMs: BASE_MS + 7 * SECOND_MS }),
+				request("jobs_processed_total", [], { widthMs: 0, needsValues: true }),
+				request("jobs_processed_total", [], { startMs: BASE_MS + 90 * SECOND_MS }),
+			]) {
+				const counter = { ...req, accumulateDeltas: true }
+				expect(selected(db, ORG_A, counter)).toEqual(
+					expected(counter, [
+						{
+							labels: deltaLabels,
+							samples: accumulate(deltaSum.samples, req.startMs, req.endMs),
+						},
+					]),
+				)
+				// The deltas as stored, whatever the read's start.
+				expect(selected(db, ORG_A, req)).toEqual(
+					expected(req, [{ labels: deltaLabels, samples: deltaSum.samples }]),
+				)
+			}
 		}
-		const other = request("queue_depth", [{ name: "queue_name", op: "=", value: "sms" }])
-		expect(sqlSeriesCount(db, ORG_A, other)).toBe(0)
-		expect(sqlSeriesCount(db, ORG_A, request("queue_depth", [byName]))).toBe(1)
+		{
+			// a gauge with gaps, and the range end is inclusive
+			const series = [
+				{ labels: labels("queue_depth", { queue_name: "emails" }), samples: gauge.samples },
+			]
+			// `queue_name` matches the stored key `queue.name` through the normalized-key fallback.
+			const byName: Matcher = { name: "queue_name", op: "=", value: "emails" }
+			for (const req of [
+				request("queue_depth", [byName], { widthMs: 45 * SECOND_MS }),
+				request("queue_depth", [], { widthMs: 0, needsValues: true }),
+			]) {
+				expect(selected(db, ORG_A, req)).toEqual(expected(req, series))
+			}
+			const other = request("queue_depth", [{ name: "queue_name", op: "=", value: "sms" }])
+			expect(sqlSeriesCount(db, ORG_A, other)).toBe(0)
+			expect(sqlSeriesCount(db, ORG_A, request("queue_depth", [byName]))).toBe(1)
+		}
 	})
 
 	test("an explicit histogram's buckets, count and sum", () => {
@@ -829,13 +836,11 @@ describeWithChdb("PromQL selector source", () => {
 				},
 			]),
 		)
-	})
 
-	test("a query returns one series past the cap so overflow shows", () => {
+		// a query returns one series past the cap so overflow shows
 		expect(select(db, ORG_A, request("requests_total"), 1).series).toHaveLength(2)
-	})
 
-	test("a deploy that changes service.version keeps one series", () => {
+		// a deploy that changes service.version keeps one series
 		// Inside the request window (BASE, BASE + 5m]; the start is exclusive.
 		const samples = Arr.map(every(15 * SECOND_MS, 5 * MINUTE_MS, 15 * SECOND_MS), (t, k): Sample => [
 			t,
@@ -853,9 +858,8 @@ describeWithChdb("PromQL selector source", () => {
 		const series = select(db, ORG_A, request("deploys_total")).series
 		expect(series).toHaveLength(1)
 		expect(total(Arr.flatMap(series, (s) => Arr.map(s.buckets, (b) => b.count)))).toBe(samples.length)
-	})
 
-	test("one name stored in two units reads as two metrics", () => {
+		// one name stored in two units reads as two metrics
 		const exports = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (t): Sample => [t, 1])
 		const gaugeIn = (service: string, unit: string, value: number): SumSeries => ({
 			...gauge,
@@ -888,9 +892,8 @@ describeWithChdb("PromQL selector source", () => {
 			metadata.has("request_duration_seconds"),
 			metadata.has("request_duration_milliseconds"),
 		]).toEqual([true, true])
-	})
 
-	test("attribute order does not split a series", () => {
+		// attribute order does not split a series
 		const times = every(15 * SECOND_MS, 2 * MINUTE_MS, 15 * SECOND_MS)
 		const ordered = (
 			attributes: Readonly<Record<string, string>>,
@@ -963,9 +966,8 @@ describeWithChdb("PromQL selector source", () => {
 		})
 		expect(identity(ORG_A, "metrics_gauge", "job", 2 * HOUR_MS + 750)).toContain("scrape-job")
 		expect(identity(ORG_A, "metrics_gauge", "instance", 2 * HOUR_MS + 750)).toContain("host:9090")
-	})
 
-	test("series discovery reads the label sets the selector source returns, in one query per table", () => {
+		// series discovery reads the label sets the selector source returns, in one query per table
 		const window = { startMs: BASE_MS - HOUR_MS, endMs: BASE_MS + HOUR_MS }
 		const discover = (matchers: ReadonlyArray<Matcher>) => {
 			const plans = buildSeriesLabelsQueries(matchers, window, catalogOf(db, ORG_A), {
@@ -1015,128 +1017,136 @@ describeWithChdb("PromQL selector source", () => {
 	})
 
 	test("rows whose labels resolve the same are one series", () => {
-		const times = every(15 * SECOND_MS, 2 * MINUTE_MS, 15 * SECOND_MS)
-		const part = (
-			attributes: Readonly<Record<string, string>>,
-			resource: Readonly<Record<string, string>>,
-			parity: number,
-		): SumSeries => ({
-			...counterA,
-			metric: "resolved",
-			attributes,
-			resource: { ...RESOURCE, ...resource },
-			samples: Arr.map(
-				Arr.filter(times, (_t, i) => i % 3 === parity),
-				(t): Sample => [t, t],
-			),
-		})
-		// The datapoint's host_name hides the resource's host.name; an empty datapoint value is no label.
-		insertValues(db, part({ host_name: "x", region: "" }, { "host.name": "a", region: "eu" }, 0))
-		insertValues(db, part({ host_name: "x" }, { "host.name": "b", region: "eu" }, 1))
-		insertValues(db, part({ "host.name": "x" }, { region: "eu" }, 2))
-		const series = select(db, ORG_A, request("resolved_total")).series
-		expect(Arr.map(series, (s) => s.labels)).toEqual([
-			labels("resolved_total", { host_name: "x", region: "eu" }),
-		])
-		expect(total(Arr.flatMap(series, (s) => Arr.map(s.buckets, (b) => b.count)))).toBe(times.length)
-	})
-
-	test("an le matcher filters before the series cap", () => {
-		const routes = Arr.makeBy(4, (i) => `/r${i}`)
-		for (const route of routes) {
-			insertHistogram(db, {
-				...histogram,
-				metric: "capped.duration",
-				attributes: { "http.route": route },
+		{
+			const times = every(15 * SECOND_MS, 2 * MINUTE_MS, 15 * SECOND_MS)
+			const part = (
+				attributes: Readonly<Record<string, string>>,
+				resource: Readonly<Record<string, string>>,
+				parity: number,
+			): SumSeries => ({
+				...counterA,
+				metric: "resolved",
+				attributes,
+				resource: { ...RESOURCE, ...resource },
+				samples: Arr.map(
+					Arr.filter(times, (_t, i) => i % 3 === parity),
+					(t): Sample => [t, t],
+				),
 			})
+			// The datapoint's host_name hides the resource's host.name; an empty datapoint value is no label.
+			insertValues(db, part({ host_name: "x", region: "" }, { "host.name": "a", region: "eu" }, 0))
+			insertValues(db, part({ host_name: "x" }, { "host.name": "b", region: "eu" }, 1))
+			insertValues(db, part({ "host.name": "x" }, { region: "eu" }, 2))
+			const series = select(db, ORG_A, request("resolved_total")).series
+			expect(Arr.map(series, (s) => s.labels)).toEqual([
+				labels("resolved_total", { host_name: "x", region: "eu" }),
+			])
+			expect(total(Arr.flatMap(series, (s) => Arr.map(s.buckets, (b) => b.count)))).toBe(times.length)
 		}
-		const inf = request("capped_duration_seconds_bucket", [{ name: "le", op: "=", value: "+Inf" }])
-		const rows = fetchRows(db, ORG_A, inf, 4)
-		expect(total(Arr.map(rows, (r) => r.rows.length))).toBe(routes.length)
-		expect(Arr.map(toSelectorData(inf, rows).series, (s) => s.labels.le)).toEqual(
-			Arr.map(routes, () => "+Inf"),
-		)
-		const notInf = request("capped_duration_seconds_bucket", [{ name: "le", op: "!=", value: "+Inf" }])
-		expect(total(Arr.map(fetchRows(db, ORG_A, notInf), (r) => r.rows.length))).toBe(3 * routes.length)
-		const unformatted = request("capped_duration_seconds_bucket", [{ name: "le", op: "=", value: "1" }])
-		expect(total(Arr.map(fetchRows(db, ORG_A, unformatted), (r) => r.rows.length))).toBe(0)
-		const formatted = request("capped_duration_seconds_bucket", [{ name: "le", op: "=", value: "1.0" }])
-		expect(total(Arr.map(fetchRows(db, ORG_A, formatted), (r) => r.rows.length))).toBe(routes.length)
-	})
-
-	test("discovery drops histogram rows no le matcher can match before the limit", () => {
-		const at = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (atMs, i) => ({
-			atMs,
-			counts: [i, i, i],
-			sum: i,
-		}))
-		// Two bounds each, so three bucket counts per export.
-		const timed = (metric: string, bounds: readonly [number, number]): HistogramSeries => ({
-			...histogram,
-			metric,
-			bounds,
-			exports: at,
-		})
-		// Names sort first in SQL; aaa's bounds never name 0.25, so its row alone would fill a limit of 1.
-		insertHistogram(db, timed("aaa.le", [0.1, 0.5]))
-		insertHistogram(db, timed("zzz.le", [0.25, 2]))
-		const name = { name: "__name__", op: "=~", value: "(aaa|zzz)_le_seconds_bucket" } as const
-		const found = discoverSeries(db, [name, { name: "le", op: "=", value: "0.25" }], {
-			limit: 1,
-			maxNameFilter: 10,
-		})
-		expect(Arr.map(found.series, (s) => JSON.parse(s).__name__)).toEqual(["zzz_le_seconds_bucket"])
-		// `_count` has no `le`: an empty-le matcher keeps it, a bound matcher drops it.
-		const counts = { name: "__name__", op: "=", value: "aaa_le_seconds_count" } as const
-		const options = { limit: 10, maxNameFilter: 10 }
-		expect(discoverSeries(db, [counts, { name: "le", op: "=", value: "" }], options).series).toHaveLength(
-			1,
-		)
-		expect(discoverSeries(db, [counts, { name: "le", op: "=", value: "0.1" }], options).series).toEqual(
-			[],
-		)
-	})
-
-	test("discovery filters on name and unit before the limit", () => {
-		const exports = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (t): Sample => [t, 1])
-		const unitGauge = (unit: string): SumSeries => ({
-			...gauge,
-			metric: "dual.unit",
-			unit,
-			attributes: { unit },
-			samples: exports,
-		})
-		// `ms` sorts before `s`: a name-only filter fills a limit of 1 with the millisecond row.
-		insertValues(db, unitGauge("ms"))
-		insertValues(db, unitGauge("s"))
-		const found = discoverSeries(db, [{ name: "__name__", op: "=", value: "dual_unit_seconds" }], {
-			limit: 1,
-			maxNameFilter: 10,
-		})
-		expect(Arr.map(found.series, (s) => JSON.parse(s).unit)).toEqual(["s"])
-	})
-
-	test("discovery past maxNameFilter names reads them in batches, still filtered by name", () => {
-		const exports = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (t): Sample => [t, 1])
-		for (const metric of ["zz.batch.one", "zz.batch.two", "zz.batch.three"]) {
-			insertValues(db, { ...gauge, metric, attributes: {}, samples: exports })
+		{
+			// an le matcher filters before the series cap
+			const routes = Arr.makeBy(4, (i) => `/r${i}`)
+			for (const route of routes) {
+				insertHistogram(db, {
+					...histogram,
+					metric: "capped.duration",
+					attributes: { "http.route": route },
+				})
+			}
+			const inf = request("capped_duration_seconds_bucket", [{ name: "le", op: "=", value: "+Inf" }])
+			const rows = fetchRows(db, ORG_A, inf, 4)
+			expect(total(Arr.map(rows, (r) => r.rows.length))).toBe(routes.length)
+			expect(Arr.map(toSelectorData(inf, rows).series, (s) => s.labels.le)).toEqual(
+				Arr.map(routes, () => "+Inf"),
+			)
+			const notInf = request("capped_duration_seconds_bucket", [
+				{ name: "le", op: "!=", value: "+Inf" },
+			])
+			expect(total(Arr.map(fetchRows(db, ORG_A, notInf), (r) => r.rows.length))).toBe(3 * routes.length)
+			const unformatted = request("capped_duration_seconds_bucket", [
+				{ name: "le", op: "=", value: "1" },
+			])
+			expect(total(Arr.map(fetchRows(db, ORG_A, unformatted), (r) => r.rows.length))).toBe(0)
+			const formatted = request("capped_duration_seconds_bucket", [
+				{ name: "le", op: "=", value: "1.0" },
+			])
+			expect(total(Arr.map(fetchRows(db, ORG_A, formatted), (r) => r.rows.length))).toBe(routes.length)
 		}
-		const name = [{ name: "__name__", op: "=~", value: "zz_batch_.*" }] as const
-		// Gauges named before zz.batch fill a limit of 1 when the name filter is dropped.
-		const found = discoverSeries(db, name, { limit: 1, maxNameFilter: 1 })
-		expect(Arr.map(found.series, (s) => JSON.parse(s).__name__)).toEqual([
-			"zz_batch_one",
-			"zz_batch_three",
-			"zz_batch_two",
-		])
-		expect(found.reads).toBe(3)
-		// The reads per table are capped: the first names in order, every one a real match.
-		const capped = discoverSeries(db, name, { limit: 1, maxNameFilter: 1, maxNameReads: 2 })
-		expect(capped.reads).toBe(2)
-		expect(Arr.map(capped.series, (s) => JSON.parse(s).__name__)).toEqual([
-			"zz_batch_one",
-			"zz_batch_three",
-		])
+		{
+			// discovery drops histogram rows no le matcher can match before the limit
+			const at = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (atMs, i) => ({
+				atMs,
+				counts: [i, i, i],
+				sum: i,
+			}))
+			// Two bounds each, so three bucket counts per export.
+			const timed = (metric: string, bounds: readonly [number, number]): HistogramSeries => ({
+				...histogram,
+				metric,
+				bounds,
+				exports: at,
+			})
+			// Names sort first in SQL; aaa's bounds never name 0.25, so its row alone would fill a limit of 1.
+			insertHistogram(db, timed("aaa.le", [0.1, 0.5]))
+			insertHistogram(db, timed("zzz.le", [0.25, 2]))
+			const name = { name: "__name__", op: "=~", value: "(aaa|zzz)_le_seconds_bucket" } as const
+			const found = discoverSeries(db, [name, { name: "le", op: "=", value: "0.25" }], {
+				limit: 1,
+				maxNameFilter: 10,
+			})
+			expect(Arr.map(found.series, (s) => JSON.parse(s).__name__)).toEqual(["zzz_le_seconds_bucket"])
+			// `_count` has no `le`: an empty-le matcher keeps it, a bound matcher drops it.
+			const counts = { name: "__name__", op: "=", value: "aaa_le_seconds_count" } as const
+			const options = { limit: 10, maxNameFilter: 10 }
+			expect(
+				discoverSeries(db, [counts, { name: "le", op: "=", value: "" }], options).series,
+			).toHaveLength(1)
+			expect(
+				discoverSeries(db, [counts, { name: "le", op: "=", value: "0.1" }], options).series,
+			).toEqual([])
+		}
+		{
+			// discovery filters on name and unit before the limit
+			const exports = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (t): Sample => [t, 1])
+			const unitGauge = (unit: string): SumSeries => ({
+				...gauge,
+				metric: "dual.unit",
+				unit,
+				attributes: { unit },
+				samples: exports,
+			})
+			// `ms` sorts before `s`: a name-only filter fills a limit of 1 with the millisecond row.
+			insertValues(db, unitGauge("ms"))
+			insertValues(db, unitGauge("s"))
+			const found = discoverSeries(db, [{ name: "__name__", op: "=", value: "dual_unit_seconds" }], {
+				limit: 1,
+				maxNameFilter: 10,
+			})
+			expect(Arr.map(found.series, (s) => JSON.parse(s).unit)).toEqual(["s"])
+		}
+		{
+			// discovery past maxNameFilter names reads them in batches, still filtered by name
+			const exports = Arr.map(every(15 * SECOND_MS, MINUTE_MS, 15 * SECOND_MS), (t): Sample => [t, 1])
+			for (const metric of ["zz.batch.one", "zz.batch.two", "zz.batch.three"]) {
+				insertValues(db, { ...gauge, metric, attributes: {}, samples: exports })
+			}
+			const name = [{ name: "__name__", op: "=~", value: "zz_batch_.*" }] as const
+			// Gauges named before zz.batch fill a limit of 1 when the name filter is dropped.
+			const found = discoverSeries(db, name, { limit: 1, maxNameFilter: 1 })
+			expect(Arr.map(found.series, (s) => JSON.parse(s).__name__)).toEqual([
+				"zz_batch_one",
+				"zz_batch_three",
+				"zz_batch_two",
+			])
+			expect(found.reads).toBe(3)
+			// The reads per table are capped: the first names in order, every one a real match.
+			const capped = discoverSeries(db, name, { limit: 1, maxNameFilter: 1, maxNameReads: 2 })
+			expect(capped.reads).toBe(2)
+			expect(Arr.map(capped.series, (s) => JSON.parse(s).__name__)).toEqual([
+				"zz_batch_one",
+				"zz_batch_three",
+			])
+		}
 	})
 
 	test("target_info is synthesized from the resources that report metrics", () => {
@@ -1150,9 +1160,8 @@ describeWithChdb("PromQL selector source", () => {
 		expect(Arr.map(Option.getOrThrow(podOne).buckets, (b) => (b.end - BASE_MS) / SECOND_MS)).toEqual([
 			285, 300,
 		])
-	})
 
-	test("target_info matchers read its own labels, and no other org's resources", () => {
+		// target_info matchers read its own labels, and no other org's resources
 		const names = (matchers: ReadonlyArray<Matcher>, org = ORG_T) =>
 			Arr.sort(
 				Arr.map(
@@ -1179,9 +1188,8 @@ describeWithChdb("PromQL selector source", () => {
 			matchers: [{ name: "__name__", op: "=~", value: "target_.+" }],
 		} as const
 		expect(select(db, ORG_B, byRegex).series).toEqual([])
-	})
 
-	test("a metric joins target_info on job and instance", () => {
+		// a metric joins target_info on job and instance
 		const at = BASE_MS + 3 * MINUTE_MS
 		const result = runQuery(
 			"rpc_calls_total * on (job, instance) group_left (k8s_cluster_name, service_version) target_info",
@@ -1302,297 +1310,307 @@ describeWithChdb("PromQL selector source", () => {
 	})
 
 	test("target_info reads metric_resources from where its coverage starts, and raw points before", () => {
-		const resource = (instance: string) => ({
-			"service.name": "tiers",
-			"service.instance.id": instance,
-			"deployment.zone": "west",
-		})
-		const reports = (instance: string, minutes: ReadonlyArray<number>): SumSeries => ({
-			...gauge,
-			org: ORG_TIERS,
-			metric: "tier.gauge",
-			attributes: {},
-			resource: resource(instance),
-			samples: ones(Arr.map(minutes, (m) => m * MINUTE_MS)),
-		})
-		const seconds = (offsetMs: number) => quote(Str.slice(0, 19)(chTime(offsetMs)))
-		const rollupRow = (row: {
-			readonly resource: Readonly<Record<string, string>>
-			readonly bucketMs: number
-			readonly firstMs: number
-			readonly lastMs: number
-			readonly insertedMs: number
-		}) =>
-			db.exec(
-				`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_TIERS)}, ${seconds(row.bucketMs)}, ${quote(row.resource["service.name"] ?? "")}, '', '', ${mapLiteral(row.resource)}, 1, ${quote(chTime(row.firstMs))}, ${quote(chTime(row.lastMs))}, ${seconds(row.insertedMs)})`,
-			)
-		// The views stamp their rows with the insert time, hours after these points. This row stands
-		// in for views that went live at 0:02: coverage starts with the bucket after, at 0:05.
-		rollupRow({
-			resource: {},
-			bucketMs: -HOUR_MS,
-			firstMs: -HOUR_MS,
-			lastMs: -HOUR_MS,
-			insertedMs: 2 * MINUTE_MS,
-		})
-		// In both tiers: the views wrote its rollup rows as the points went in.
-		insertValues(db, reports("live", [1, 2, 3, 6, 7, 8]))
-		// Only in the rollup, in a bucket before coverage and in one after.
-		for (const bucket of [0, 5]) {
+		{
+			const resource = (instance: string) => ({
+				"service.name": "tiers",
+				"service.instance.id": instance,
+				"deployment.zone": "west",
+			})
+			const reports = (instance: string, minutes: ReadonlyArray<number>): SumSeries => ({
+				...gauge,
+				org: ORG_TIERS,
+				metric: "tier.gauge",
+				attributes: {},
+				resource: resource(instance),
+				samples: ones(Arr.map(minutes, (m) => m * MINUTE_MS)),
+			})
+			const seconds = (offsetMs: number) => quote(Str.slice(0, 19)(chTime(offsetMs)))
+			const rollupRow = (row: {
+				readonly resource: Readonly<Record<string, string>>
+				readonly bucketMs: number
+				readonly firstMs: number
+				readonly lastMs: number
+				readonly insertedMs: number
+			}) =>
+				db.exec(
+					`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_TIERS)}, ${seconds(row.bucketMs)}, ${quote(row.resource["service.name"] ?? "")}, '', '', ${mapLiteral(row.resource)}, 1, ${quote(chTime(row.firstMs))}, ${quote(chTime(row.lastMs))}, ${seconds(row.insertedMs)})`,
+				)
+			// The views stamp their rows with the insert time, hours after these points. This row stands
+			// in for views that went live at 0:02: coverage starts with the bucket after, at 0:05.
 			rollupRow({
-				resource: resource("ghost"),
-				bucketMs: bucket * MINUTE_MS,
-				firstMs: (bucket + 2) * MINUTE_MS,
-				lastMs: (bucket + 4) * MINUTE_MS,
+				resource: {},
+				bucketMs: -HOUR_MS,
+				firstMs: -HOUR_MS,
+				lastMs: -HOUR_MS,
 				insertedMs: 2 * MINUTE_MS,
 			})
-		}
-		// Only in the raw points: its rollup rows are removed again.
-		insertValues(db, {
-			...reports("late", []),
-			samples: ones([150 * SECOND_MS, 390 * SECOND_MS]),
-		})
-		db.exec(
-			`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_TIERS)} AND ResourceAttributes['service.instance.id'] = 'late' SETTINGS mutations_sync = 2`,
-		)
-
-		const req = request("target_info", [], {
-			startMs: BASE_MS - MINUTE_MS,
-			endMs: BASE_MS + 10 * MINUTE_MS - 1,
-			widthMs: 0,
-			needsValues: true,
-		})
-		const sampleSeconds = (tier: Tier) =>
-			Rec.fromEntries(
-				Arr.map(
-					toSelectorData(req, fetchRows(db, ORG_TIERS, req, 100, tier)).series,
-					(s) =>
-						[
-							s.labels.instance ?? "",
-							Arr.map(s.buckets, (b) => (b.end - BASE_MS) / SECOND_MS),
-						] as const,
-				),
+			// In both tiers: the views wrote its rollup rows as the points went in.
+			insertValues(db, reports("live", [1, 2, 3, 6, 7, 8]))
+			// Only in the rollup, in a bucket before coverage and in one after.
+			for (const bucket of [0, 5]) {
+				rollupRow({
+					resource: resource("ghost"),
+					bucketMs: bucket * MINUTE_MS,
+					firstMs: (bucket + 2) * MINUTE_MS,
+					lastMs: (bucket + 4) * MINUTE_MS,
+					insertedMs: 2 * MINUTE_MS,
+				})
+			}
+			// Only in the raw points: its rollup rows are removed again.
+			insertValues(db, {
+				...reports("late", []),
+				samples: ones([150 * SECOND_MS, 390 * SECOND_MS]),
+			})
+			db.exec(
+				`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_TIERS)} AND ResourceAttributes['service.instance.id'] = 'late' SETTINGS mutations_sync = 2`,
 			)
-		expect(sampleSeconds("spliced")).toEqual({
-			// First and last report per bucket: raw points before 0:05, the rollup from it.
-			live: [60, 180, 360, 480],
-			// A rollup row before coverage is not read, one after it is.
-			ghost: [420, 540],
-			// Raw points are read before coverage only.
-			late: [150],
-		})
-		expect(sampleSeconds("raw")).toEqual({ live: [60, 180, 360, 480], late: [150, 390] })
-	})
 
-	test("target_info is the same from the rollup and from raw points", () => {
-		// The views wrote rows for the pods as their points went in, stamped now, so the spliced
-		// read still takes these hours from raw points. Coverage from before them moves it to the rollup.
-		const req = request("target_info", [], { widthMs: 0, needsValues: true })
-		const read = (tier: Tier) =>
-			normalized(asStats(toSelectorData(req, fetchRows(db, ORG_T, req, 100, tier)).series))
-		const beforeCoverage = read("spliced")
-		db.exec(
-			`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_T)}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))}, '', '', '', map(), 1, ${quote(chTime(-HOUR_MS))}, ${quote(chTime(-HOUR_MS))}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))})`,
-		)
-		expect(read("spliced")).toEqual(beforeCoverage)
-		expect(read("spliced")).toEqual(read("raw"))
-		expect(read("spliced")).toEqual(expected(req, targetInfoSeries))
-		// And it is the rollup that answers now: with its rows gone the pods are gone.
-		db.exec(
-			`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_T)} AND ServiceName = 'checkout' SETTINGS mutations_sync = 2`,
-		)
-		expect(Arr.map(read("spliced"), (s) => s.labels.instance)).toEqual(["host:9100"])
-		// No rollup rows at all is no coverage: raw points answer again, as for the tests around this one.
-		db.exec(
-			`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_T)} SETTINGS mutations_sync = 2`,
-		)
-		expect(read("spliced")).toEqual(expected(req, targetInfoSeries))
+			const req = request("target_info", [], {
+				startMs: BASE_MS - MINUTE_MS,
+				endMs: BASE_MS + 10 * MINUTE_MS - 1,
+				widthMs: 0,
+				needsValues: true,
+			})
+			const sampleSeconds = (tier: Tier) =>
+				Rec.fromEntries(
+					Arr.map(
+						toSelectorData(req, fetchRows(db, ORG_TIERS, req, 100, tier)).series,
+						(s) =>
+							[
+								s.labels.instance ?? "",
+								Arr.map(s.buckets, (b) => (b.end - BASE_MS) / SECOND_MS),
+							] as const,
+					),
+				)
+			expect(sampleSeconds("spliced")).toEqual({
+				// First and last report per bucket: raw points before 0:05, the rollup from it.
+				live: [60, 180, 360, 480],
+				// A rollup row before coverage is not read, one after it is.
+				ghost: [420, 540],
+				// Raw points are read before coverage only.
+				late: [150],
+			})
+			expect(sampleSeconds("raw")).toEqual({ live: [60, 180, 360, 480], late: [150, 390] })
+		}
+		{
+			// target_info is the same from the rollup and from raw points
+			// The views wrote rows for the pods as their points went in, stamped now, so the spliced
+			// read still takes these hours from raw points. Coverage from before them moves it to the rollup.
+			const req = request("target_info", [], { widthMs: 0, needsValues: true })
+			const read = (tier: Tier) =>
+				normalized(asStats(toSelectorData(req, fetchRows(db, ORG_T, req, 100, tier)).series))
+			const beforeCoverage = read("spliced")
+			db.exec(
+				`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_T)}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))}, '', '', '', map(), 1, ${quote(chTime(-HOUR_MS))}, ${quote(chTime(-HOUR_MS))}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))})`,
+			)
+			expect(read("spliced")).toEqual(beforeCoverage)
+			expect(read("spliced")).toEqual(read("raw"))
+			expect(read("spliced")).toEqual(expected(req, targetInfoSeries))
+			// And it is the rollup that answers now: with its rows gone the pods are gone.
+			db.exec(
+				`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_T)} AND ServiceName = 'checkout' SETTINGS mutations_sync = 2`,
+			)
+			expect(Arr.map(read("spliced"), (s) => s.labels.instance)).toEqual(["host:9100"])
+			// No rollup rows at all is no coverage: raw points answer again, as for the tests around this one.
+			db.exec(
+				`ALTER TABLE metric_resources DELETE WHERE OrgId = ${quote(ORG_T)} SETTINGS mutations_sync = 2`,
+			)
+			expect(read("spliced")).toEqual(expected(req, targetInfoSeries))
+		}
 	})
 
 	test("a role limited to a namespace reads target_info for that namespace only, from both tiers", () => {
-		const resource = (namespace: string, instance: string) => ({
-			"service.name": "api",
-			"service.namespace": namespace,
-			"service.instance.id": instance,
-			"deployment.zone": "west",
-		})
-		const rollupRow = (attributes: Readonly<Record<string, string>>, bucketMs: number, atMs: number) =>
-			db.exec(
-				`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_SCOPE)}, ${quote(Str.slice(0, 19)(chTime(bucketMs)))}, 'api', '', '', ${mapLiteral(attributes)}, 1, ${quote(chTime(atMs))}, ${quote(chTime(atMs))}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))})`,
-			)
-		for (const [namespace, instance] of [
-			["checkout", "a"],
-			["payments", "b"],
-		] as const) {
+		{
+			const resource = (namespace: string, instance: string) => ({
+				"service.name": "api",
+				"service.namespace": namespace,
+				"service.instance.id": instance,
+				"deployment.zone": "west",
+			})
+			const rollupRow = (
+				attributes: Readonly<Record<string, string>>,
+				bucketMs: number,
+				atMs: number,
+			) =>
+				db.exec(
+					`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_SCOPE)}, ${quote(Str.slice(0, 19)(chTime(bucketMs)))}, 'api', '', '', ${mapLiteral(attributes)}, 1, ${quote(chTime(atMs))}, ${quote(chTime(atMs))}, ${quote(Str.slice(0, 19)(chTime(-HOUR_MS)))})`,
+				)
+			for (const [namespace, instance] of [
+				["checkout", "a"],
+				["payments", "b"],
+			] as const) {
+				insertValues(db, {
+					...gauge,
+					org: ORG_SCOPE,
+					metric: "scope.gauge",
+					attributes: {},
+					resource: resource(namespace, instance),
+					samples: ones([MINUTE_MS, 2 * MINUTE_MS]),
+				})
+			}
+			const req = request("target_info", [], { widthMs: 0, needsValues: true })
+			const instances = (role?: (sql: string) => string) =>
+				Arr.sort(
+					Arr.map(
+						toSelectorData(req, fetchRows(db, ORG_SCOPE, req, 100, "spliced", role)).series,
+						(s) => s.labels.instance ?? "",
+					),
+					Order.String,
+				)
+			// The views stamped their rows now, so raw points answer for these hours.
+			expect(instances()).toEqual(["a", "b"])
+			expect(instances(limitedTo("checkout"))).toEqual(["a"])
+			expect(instances(limitedTo("payments"))).toEqual(["b"])
+			expect(instances(limitedTo("billing"))).toEqual([])
+
+			// Coverage from an hour before, in each namespace, moves the read to the rollup. A resource
+			// only the rollup holds shows it answered, and stays inside its namespace.
+			for (const namespace of ["checkout", "payments"]) {
+				rollupRow({ "service.namespace": namespace }, -HOUR_MS, -HOUR_MS)
+				rollupRow(resource(namespace, `rollup-${namespace}`), 0, 3 * MINUTE_MS)
+			}
+			expect(instances()).toEqual(["a", "b", "rollup-checkout", "rollup-payments"])
+			expect(instances(limitedTo("checkout"))).toEqual(["a", "rollup-checkout"])
+			expect(instances(limitedTo("payments"))).toEqual(["b", "rollup-payments"])
+			expect(instances(limitedTo("billing"))).toEqual([])
+		}
+		{
+			// target_info opens no raw part once coverage starts before the range
+			const DAY_MS = 24 * HOUR_MS
+			// Offsets of the UTC day before the fixtures' day: wholly in the past, and one partition.
+			const day = Math.floor(BASE_MS / DAY_MS) * DAY_MS - DAY_MS - BASE_MS
+			// One insert, so one part holds a point from before coverage and one from inside the range.
 			insertValues(db, {
 				...gauge,
-				org: ORG_SCOPE,
-				metric: "scope.gauge",
+				org: ORG_PRUNE,
+				metric: "prune.gauge",
 				attributes: {},
-				resource: resource(namespace, instance),
-				samples: ones([MINUTE_MS, 2 * MINUTE_MS]),
+				resource: { "service.name": "prune", "service.instance.id": "p1", "deployment.zone": "west" },
+				samples: ones([day + 2 * MINUTE_MS, day + DAY_MS - 10 * MINUTE_MS]),
 			})
-		}
-		const req = request("target_info", [], { widthMs: 0, needsValues: true })
-		const instances = (role?: (sql: string) => string) =>
-			Arr.sort(
-				Arr.map(
-					toSelectorData(req, fetchRows(db, ORG_SCOPE, req, 100, "spliced", role)).series,
-					(s) => s.labels.instance ?? "",
-				),
-				Order.String,
+			const req = request("target_info", [], {
+				startMs: BASE_MS + day + DAY_MS - 12 * MINUTE_MS,
+				endMs: BASE_MS + day + DAY_MS - 2 * MINUTE_MS,
+				widthMs: 0,
+				needsValues: true,
+			})
+			const [plan] = buildSelectorQueries(req, [], { orgId: OrgId.make(ORG_PRUNE), maxSeries: 100 })
+			const planned = () => plannedRows(db, Effect.runSync(plan!.compiled).sql)
+			const sampleSeconds = () =>
+				Arr.flatMap(toSelectorData(req, fetchRows(db, ORG_PRUNE, req)).series, (s) =>
+					Arr.map(s.buckets, (b) => (b.end - BASE_MS - day) / SECOND_MS),
+				)
+			const lastReport = (DAY_MS - 10 * MINUTE_MS) / SECOND_MS
+
+			// The views stamped their rows now: coverage starts after the range, so raw points answer.
+			expect(planned().metrics_gauge).toBe(2)
+			expect(sampleSeconds()).toEqual([lastReport])
+
+			// Views that went live at 0:00 of that day: coverage starts at 0:05, long before the range.
+			const liveAt = quote(Str.slice(0, 19)(chTime(day)))
+			db.exec(
+				`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_PRUNE)}, ${liveAt}, '', '', '', map(), 1, ${quote(chTime(day))}, ${quote(chTime(day))}, ${liveAt})`,
 			)
-		// The views stamped their rows now, so raw points answer for these hours.
-		expect(instances()).toEqual(["a", "b"])
-		expect(instances(limitedTo("checkout"))).toEqual(["a"])
-		expect(instances(limitedTo("payments"))).toEqual(["b"])
-		expect(instances(limitedTo("billing"))).toEqual([])
-
-		// Coverage from an hour before, in each namespace, moves the read to the rollup. A resource
-		// only the rollup holds shows it answered, and stays inside its namespace.
-		for (const namespace of ["checkout", "payments"]) {
-			rollupRow({ "service.namespace": namespace }, -HOUR_MS, -HOUR_MS)
-			rollupRow(resource(namespace, `rollup-${namespace}`), 0, 3 * MINUTE_MS)
+			// The rollup answers alone, to the same sample, and no row of a raw table is planned: the
+			// part's first point is before coverage and its last is in the range, so neither bound drops it.
+			expect(sampleSeconds()).toEqual([lastReport])
+			const after = planned()
+			const rawTables = Arr.filter(TARGET_INFO_TABLES, (table) => table !== "metric_resources")
+			expect(Arr.map(rawTables, (table) => after[table] ?? 0)).toEqual([0, 0, 0, 0])
+			expect(after.metric_resources).toBeGreaterThan(0)
 		}
-		expect(instances()).toEqual(["a", "b", "rollup-checkout", "rollup-payments"])
-		expect(instances(limitedTo("checkout"))).toEqual(["a", "rollup-checkout"])
-		expect(instances(limitedTo("payments"))).toEqual(["b", "rollup-payments"])
-		expect(instances(limitedTo("billing"))).toEqual([])
-	})
-
-	test("target_info opens no raw part once coverage starts before the range", () => {
-		const DAY_MS = 24 * HOUR_MS
-		// Offsets of the UTC day before the fixtures' day: wholly in the past, and one partition.
-		const day = Math.floor(BASE_MS / DAY_MS) * DAY_MS - DAY_MS - BASE_MS
-		// One insert, so one part holds a point from before coverage and one from inside the range.
-		insertValues(db, {
-			...gauge,
-			org: ORG_PRUNE,
-			metric: "prune.gauge",
-			attributes: {},
-			resource: { "service.name": "prune", "service.instance.id": "p1", "deployment.zone": "west" },
-			samples: ones([day + 2 * MINUTE_MS, day + DAY_MS - 10 * MINUTE_MS]),
-		})
-		const req = request("target_info", [], {
-			startMs: BASE_MS + day + DAY_MS - 12 * MINUTE_MS,
-			endMs: BASE_MS + day + DAY_MS - 2 * MINUTE_MS,
-			widthMs: 0,
-			needsValues: true,
-		})
-		const [plan] = buildSelectorQueries(req, [], { orgId: OrgId.make(ORG_PRUNE), maxSeries: 100 })
-		const planned = () => plannedRows(db, Effect.runSync(plan!.compiled).sql)
-		const sampleSeconds = () =>
-			Arr.flatMap(toSelectorData(req, fetchRows(db, ORG_PRUNE, req)).series, (s) =>
-				Arr.map(s.buckets, (b) => (b.end - BASE_MS - day) / SECOND_MS),
-			)
-		const lastReport = (DAY_MS - 10 * MINUTE_MS) / SECOND_MS
-
-		// The views stamped their rows now: coverage starts after the range, so raw points answer.
-		expect(planned().metrics_gauge).toBe(2)
-		expect(sampleSeconds()).toEqual([lastReport])
-
-		// Views that went live at 0:00 of that day: coverage starts at 0:05, long before the range.
-		const liveAt = quote(Str.slice(0, 19)(chTime(day)))
-		db.exec(
-			`INSERT INTO metric_resources (OrgId, Bucket, ServiceName, Job, Instance, ResourceAttributes, Samples, FirstSeen, LastSeen, FirstInsertedAt) VALUES (${quote(ORG_PRUNE)}, ${liveAt}, '', '', '', map(), 1, ${quote(chTime(day))}, ${quote(chTime(day))}, ${liveAt})`,
-		)
-		// The rollup answers alone, to the same sample, and no row of a raw table is planned: the
-		// part's first point is before coverage and its last is in the range, so neither bound drops it.
-		expect(sampleSeconds()).toEqual([lastReport])
-		const after = planned()
-		const rawTables = Arr.filter(TARGET_INFO_TABLES, (table) => table !== "metric_resources")
-		expect(Arr.map(rawTables, (table) => after[table] ?? 0)).toEqual([0, 0, 0, 0])
-		expect(after.metric_resources).toBeGreaterThan(0)
 	})
 
 	test("an le matcher on a series without bucket bounds filters before the series cap", () => {
-		const zones = ["a", "b", "c", "keep"]
-		const le = (value: string) => [{ name: "le", op: "=", value }] as const
-		// A resource attribute called le is a target_info label, and a datapoint one a gauge's.
-		for (const zone of zones) {
-			insertValues(db, {
-				...gauge,
-				org: ORG_LE,
-				metric: "tank.level",
-				attributes: { le: zone },
-				resource: { "service.name": "tanks", "service.instance.id": zone, le: zone },
-				samples: [[MINUTE_MS, 1]],
-			})
-		}
-		for (const zone of zones) {
-			// One series past a cap of one is an overflow the service refuses.
-			for (const metric of ["target_info", "tank_level"]) {
-				const rows = fetchRows(db, ORG_LE, request(metric, le(zone)), 1)
-				expect(total(Arr.map(rows, (r) => r.rows.length))).toBe(1)
-				expect(
-					Arr.map(toSelectorData(request(metric, le(zone)), rows).series, (s) => s.labels.le),
-				).toEqual([zone])
+		{
+			const zones = ["a", "b", "c", "keep"]
+			const le = (value: string) => [{ name: "le", op: "=", value }] as const
+			// A resource attribute called le is a target_info label, and a datapoint one a gauge's.
+			for (const zone of zones) {
+				insertValues(db, {
+					...gauge,
+					org: ORG_LE,
+					metric: "tank.level",
+					attributes: { le: zone },
+					resource: { "service.name": "tanks", "service.instance.id": zone, le: zone },
+					samples: [[MINUTE_MS, 1]],
+				})
 			}
+			for (const zone of zones) {
+				// One series past a cap of one is an overflow the service refuses.
+				for (const metric of ["target_info", "tank_level"]) {
+					const rows = fetchRows(db, ORG_LE, request(metric, le(zone)), 1)
+					expect(total(Arr.map(rows, (r) => r.rows.length))).toBe(1)
+					expect(
+						Arr.map(toSelectorData(request(metric, le(zone)), rows).series, (s) => s.labels.le),
+					).toEqual([zone])
+				}
+			}
+			expect(
+				sqlSeriesCount(db, ORG_LE, request("tank_level", [{ name: "le", op: "!=", value: "keep" }])),
+			).toBe(3)
 		}
-		expect(
-			sqlSeriesCount(db, ORG_LE, request("tank_level", [{ name: "le", op: "!=", value: "keep" }])),
-		).toBe(3)
-	})
-
-	test("an exemplar is read with its datapoint, from the range start to five minutes after its end", () => {
-		const exported = (atMs: number, exemplar: StoredExemplar) =>
+		{
+			// an exemplar is read with its datapoint, from the range start to five minutes after its end
+			const exported = (atMs: number, exemplar: StoredExemplar) =>
+				insertWithExemplars(db, {
+					table: "metrics_sum",
+					metric: "lagging.calls",
+					unit: "1",
+					attributes: {},
+					atMs,
+					exemplars: [exemplar],
+				})
+			// All three were recorded inside the five minute range; only the datapoint's time differs.
+			exported(9 * MINUTE_MS, [4 * MINUTE_MS, 1, TRACE.a, ""])
+			// The documented limits: a datapoint exported later than the lag, and one older than its exemplar.
+			exported(11 * MINUTE_MS, [4 * MINUTE_MS + SECOND_MS, 2, TRACE.b, ""])
+			exported(-MINUTE_MS, [MINUTE_MS, 3, TRACE.c, ""])
+			const found = exemplarsOf([{ name: "__name__", op: "=", value: "lagging_calls_total" }], 300)
+			expect(Arr.flatMap(found, (s) => Arr.map(s.exemplars, (e) => e.traceId))).toEqual([TRACE.a])
+		}
+		{
+			// an le matcher on a counter's exemplars filters before the series limit
+			const zones = ["a", "b", "c", "keep"]
+			for (const zone of zones) {
+				insertWithExemplars(db, {
+					table: "metrics_sum",
+					metric: "le.calls",
+					unit: "1",
+					attributes: { le: zone },
+					atMs: MINUTE_MS,
+					exemplars: [[45 * SECOND_MS, 1, TRACE.a, hexId("a", 16)]],
+				})
+			}
+			// A limit of one series: whichever sorts first must not hide the one the matcher names.
+			for (const zone of zones) {
+				const found = exemplarsOf(
+					[
+						{ name: "__name__", op: "=", value: "le_calls_total" },
+						{ name: "le", op: "=", value: zone },
+					],
+					300,
+					1,
+				)
+				expect(Arr.map(found, (s) => s.labels.le)).toEqual([zone])
+			}
+			// A histogram's exemplars belong to the datapoint: a bucket bound still selects none away.
 			insertWithExemplars(db, {
-				table: "metrics_sum",
-				metric: "lagging.calls",
-				unit: "1",
-				attributes: {},
-				atMs,
-				exemplars: [exemplar],
-			})
-		// All three were recorded inside the five minute range; only the datapoint's time differs.
-		exported(9 * MINUTE_MS, [4 * MINUTE_MS, 1, TRACE.a, ""])
-		// The documented limits: a datapoint exported later than the lag, and one older than its exemplar.
-		exported(11 * MINUTE_MS, [4 * MINUTE_MS + SECOND_MS, 2, TRACE.b, ""])
-		exported(-MINUTE_MS, [MINUTE_MS, 3, TRACE.c, ""])
-		const found = exemplarsOf([{ name: "__name__", op: "=", value: "lagging_calls_total" }], 300)
-		expect(Arr.flatMap(found, (s) => Arr.map(s.exemplars, (e) => e.traceId))).toEqual([TRACE.a])
-	})
-
-	test("an le matcher on a counter's exemplars filters before the series limit", () => {
-		const zones = ["a", "b", "c", "keep"]
-		for (const zone of zones) {
-			insertWithExemplars(db, {
-				table: "metrics_sum",
-				metric: "le.calls",
-				unit: "1",
-				attributes: { le: zone },
+				table: "metrics_histogram",
+				metric: "le.duration",
+				unit: "s",
+				attributes: { route: "/le" },
 				atMs: MINUTE_MS,
-				exemplars: [[45 * SECOND_MS, 1, TRACE.a, hexId("a", 16)]],
+				exemplars: [[40 * SECOND_MS, 3, TRACE.c, hexId("c", 16)]],
 			})
-		}
-		// A limit of one series: whichever sorts first must not hide the one the matcher names.
-		for (const zone of zones) {
-			const found = exemplarsOf(
+			const bounded = exemplarsOf(
 				[
-					{ name: "__name__", op: "=", value: "le_calls_total" },
-					{ name: "le", op: "=", value: zone },
+					{ name: "__name__", op: "=", value: "le_duration_seconds_bucket" },
+					{ name: "le", op: "=", value: "0.5" },
 				],
 				300,
-				1,
 			)
-			expect(Arr.map(found, (s) => s.labels.le)).toEqual([zone])
+			expect(bounded.length).toBeGreaterThan(0)
 		}
-		// A histogram's exemplars belong to the datapoint: a bucket bound still selects none away.
-		insertWithExemplars(db, {
-			table: "metrics_histogram",
-			metric: "le.duration",
-			unit: "s",
-			attributes: { route: "/le" },
-			atMs: MINUTE_MS,
-			exemplars: [[40 * SECOND_MS, 3, TRACE.c, hexId("c", 16)]],
-		})
-		const bounded = exemplarsOf(
-			[
-				{ name: "__name__", op: "=", value: "le_duration_seconds_bucket" },
-				{ name: "le", op: "=", value: "0.5" },
-			],
-			300,
-		)
-		expect(bounded.length).toBeGreaterThan(0)
 	})
 })

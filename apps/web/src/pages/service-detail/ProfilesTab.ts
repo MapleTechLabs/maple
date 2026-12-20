@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import * as AsyncData from "@maple/views/data/async-data"

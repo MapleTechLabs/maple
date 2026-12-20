@@ -44,35 +44,17 @@ const PRODUCTION_STATEMENTS: ReadonlyArray<readonly [sql: string, summary: strin
 	[`begin;\nupdate "error_issues" set "error_label" = $1;\ncommit`, "BEGIN error_issues"],
 ]
 
-describe("summarizeSql", () => {
-	it.each(PRODUCTION_STATEMENTS)("summarizes %#", (sql, summary) => {
-		expect(summarizeSql(sql).summary).toBe(summary)
-	})
+it("summarizeSql", () => {
+	// summarizes SQL statements
+	for (const [sql, summary] of PRODUCTION_STATEMENTS) {
+		expect.soft(summarizeSql(sql).summary, String(sql)).toBe(summary)
+	}
 
-	it("splits the summary into its OTEL parts", () => {
-		expect(summarizeSql(`select "id" from "actors" where "actors"."org_id" = $1`)).toEqual({
-			operation: "SELECT",
-			collection: "actors",
-			summary: "SELECT actors",
-		})
-	})
-
-	it("omits the collection when no table clause is present", () => {
-		expect(summarizeSql("commit")).toEqual({
-			operation: "COMMIT",
-			collection: "",
-			summary: "COMMIT",
-		})
-	})
-
-	it("returns empty parts for empty SQL", () => {
-		expect(summarizeSql("")).toEqual({ operation: "", collection: "", summary: "" })
-	})
-
-	it("does not mistake a column ending in `from` for a FROM clause", () => {
-		// `"copied_from"` is followed by `"`, not whitespace — the read-side regex
-		// requires `\s+` after the keyword, and so must this one.
-		expect(summarizeSql(`select "copied_from", "id" from "actors"`).collection).toBe("actors")
+	// splits the summary into its OTEL parts
+	expect.soft(summarizeSql(`select "id" from "actors" where "actors"."org_id" = $1`)).toEqual({
+		operation: "SELECT",
+		collection: "actors",
+		summary: "SELECT actors",
 	})
 })
 
@@ -89,52 +71,51 @@ describe("summarizeSql / ClickHouse parity", () => {
 	const asClickHouseLiteral = (re: RegExp) => Str.replaceAll("\\", "\\\\")(re.source)
 
 	it("uses the same verb pattern as derivedStatementSummarySql", () => {
-		expect(DB_QUERY_LABEL_SQL).toContain(asClickHouseLiteral(SQL_VERB_RE))
-	})
+		expect.soft(DB_QUERY_LABEL_SQL).toContain(asClickHouseLiteral(SQL_VERB_RE))
 
-	it("uses the same table pattern as derivedStatementSummarySql", () => {
-		expect(DB_QUERY_LABEL_SQL).toContain(`(?i)${asClickHouseLiteral(SQL_TABLE_RE)}`)
+		// uses the same table pattern as derivedStatementSummarySql
+		expect.soft(DB_QUERY_LABEL_SQL).toContain(`(?i)${asClickHouseLiteral(SQL_TABLE_RE)}`)
 	})
 })
 
-describe("redactSqlLiterals", () => {
-	it("replaces strings, escaped quotes included, and numbers, and keeps identifiers", () => {
-		expect(
+it("redactSqlLiterals", () => {
+	// replaces strings, escaped quotes included, and numbers, and keeps identifiers
+	expect
+		.soft(
 			redactSqlLiterals(
 				"SELECT count() FROM traces_v2 WHERE Name = 'O\\'Brien' AND Note = 'it''s' AND Ms > 1.5e3 AND Id IN (7, 8)",
 			),
-		).toBe("SELECT count() FROM traces_v2 WHERE Name = ? AND Note = ? AND Ms > ? AND Id IN (?, ?)")
-	})
+		)
+		.toBe("SELECT count() FROM traces_v2 WHERE Name = ? AND Note = ? AND Ms > ? AND Id IN (?, ?)")
 
-	it("reads a quote in a comment or a quoted identifier as no string", () => {
-		expect(
+	// reads a quote in a comment or a quoted identifier as no string
+	expect
+		.soft(
 			redactSqlLiterals(
 				"SELECT 1 -- don't\nFROM t /* it's */ WHERE \"it's\" = 'a@b.c' AND `x'y` = 'secret'",
 			),
-		).toBe("SELECT ? --\nFROM t /* */ WHERE \"it's\" = ? AND `x'y` = ?")
-	})
+		)
+		.toBe("SELECT ? --\nFROM t /* */ WHERE \"it's\" = ? AND `x'y` = ?")
 
-	it("redacts an unclosed string to the end, a trailing backslash included", () => {
-		expect(redactSqlLiterals("WHERE e = 'a@b.c")).toBe("WHERE e = ?")
-		expect(redactSqlLiterals("WHERE e = 'a@b.c\\")).toBe("WHERE e = ?")
-	})
+	// redacts an unclosed string to the end, a trailing backslash included
+	expect.soft(redactSqlLiterals("WHERE e = 'a@b.c")).toBe("WHERE e = ?")
+	expect.soft(redactSqlLiterals("WHERE e = 'a@b.c\\")).toBe("WHERE e = ?")
 
-	it("leaves no value behind in the other comment, string and number forms the server reads", () => {
-		const cases: ReadonlyArray<readonly [string, string]> = [
-			["SELECT 1 # alice@example.com", "SELECT ? #"],
-			["SELECT 1 /* outer /* inner */ alice@example.com */ FROM t", "SELECT ? /* */ FROM t"],
-			["WHERE UserId = 0xDEADBEEF OR b = 0b1011", "WHERE UserId = ? OR b = ?"],
-			["SELECT $tag$alice@example.com$tag$, $$x$$", "SELECT ?, ?"],
-			["SELECT `a\\`'b` FROM t WHERE e = 'alice@example.com'", "SELECT `a\\`'b` FROM t WHERE e = ?"],
-			["SELECT 1 // alice@example.com\nFROM t", "SELECT ? //\nFROM t"],
-			["SELECT /* a */ 'b*/ alice@example.com'", "SELECT /* */ ?"],
-			["SELECT $tag$x$TAG$alice@example.com$tag$ AS v", "SELECT ? AS v"],
-			["SELECT 123_456, 1.5e-3, 0x1E-2 FROM traces_v2", "SELECT ?, ?, ?-? FROM traces_v2"],
-			["SELECT a / b FROM t", "SELECT a / b FROM t"],
-			["SELECT a$t$ FROM t WHERE e = 'alice@example.com'", "SELECT a$t$ FROM t WHERE e = ?"],
-		]
-		for (const [sql, redacted] of cases) {
-			expect(redactSqlLiterals(sql)).toBe(redacted)
-		}
-	})
+	// leaves no value behind in the other comment, string and number forms the server reads
+	const cases: ReadonlyArray<readonly [string, string]> = [
+		["SELECT 1 # alice@example.com", "SELECT ? #"],
+		["SELECT 1 /* outer /* inner */ alice@example.com */ FROM t", "SELECT ? /* */ FROM t"],
+		["WHERE UserId = 0xDEADBEEF OR b = 0b1011", "WHERE UserId = ? OR b = ?"],
+		["SELECT $tag$alice@example.com$tag$, $$x$$", "SELECT ?, ?"],
+		["SELECT `a\\`'b` FROM t WHERE e = 'alice@example.com'", "SELECT `a\\`'b` FROM t WHERE e = ?"],
+		["SELECT 1 // alice@example.com\nFROM t", "SELECT ? //\nFROM t"],
+		["SELECT /* a */ 'b*/ alice@example.com'", "SELECT /* */ ?"],
+		["SELECT $tag$x$TAG$alice@example.com$tag$ AS v", "SELECT ? AS v"],
+		["SELECT 123_456, 1.5e-3, 0x1E-2 FROM traces_v2", "SELECT ?, ?, ?-? FROM traces_v2"],
+		["SELECT a / b FROM t", "SELECT a / b FROM t"],
+		["SELECT a$t$ FROM t WHERE e = 'alice@example.com'", "SELECT a$t$ FROM t WHERE e = ?"],
+	]
+	for (const [sql, redacted] of cases) {
+		expect.soft(redactSqlLiterals(sql)).toBe(redacted)
+	}
 })

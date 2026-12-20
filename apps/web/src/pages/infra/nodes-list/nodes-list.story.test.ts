@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/kubernetes/nodes` draws and asks for, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -60,8 +58,8 @@ const navigatedTo = (s: {
 }
 
 describe("nodes list", () => {
-	it("the window turns on the filtered, capped list and the window's facets", () =>
-		expect(
+	it("the window turns on the filtered, capped list and the window's facets", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(
@@ -78,10 +76,10 @@ describe("nodes list", () => {
 					s.keepPending("nodes").keepPending("facets")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the status scope and the search narrow the loaded fleet in the browser", () =>
-		expect(
+		// the status scope and the search narrow the loaded fleet in the browser
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(
@@ -94,10 +92,42 @@ describe("nodes list", () => {
 					s.expect(Locator.text("live-1")).toHaveCount(0)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a facet tick writes the node to the URL; Clear filters keeps only the window", () =>
-		expect(
+		// renders distinct cluster-scoped links for same-named nodes across clusters
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn([
+						node("worker-1", 0.8, { clusterName: "prod" }),
+						node("worker-1", 0.3, { clusterName: "staging" }),
+						node("worker-1", 0.1, { clusterName: "" }),
+						node("solo-1", 0.2, { clusterName: "" }),
+					])
+					s.expect(HtmlLocator.role("link", { name: /worker-1.*cluster prod/ })).toHaveAttribute(
+						"href",
+						"/infra/kubernetes/nodes/worker-1?cluster=prod",
+					)
+					s.expect(HtmlLocator.role("link", { name: /worker-1.*cluster staging/ })).toHaveAttribute(
+						"href",
+						"/infra/kubernetes/nodes/worker-1?cluster=staging",
+					)
+					s.expect(
+						Locator.and(
+							Locator.tag("a"),
+							Locator.attr("href", "/infra/kubernetes/nodes/worker-1?cluster="),
+						),
+					).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: /solo-1/ })).toHaveAttribute(
+						"href",
+						"/infra/kubernetes/nodes/solo-1?cluster=",
+					)
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a facet tick writes the node to the URL; Clear filters keeps only the window
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed([node("live-1", 0.2)], { timePreset: "1h" })
@@ -112,10 +142,10 @@ describe("nodes list", () => {
 					assert.strictEqual(navigatedTo(s), "/infra/kubernetes/nodes?timePreset=1h")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a status cell writes the status to the URL, and pressing it again leaves it", () =>
-		expect(
+		// a status cell writes the status to the URL, and pressing it again leaves it
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn([node("live-1", 0.2)])
@@ -123,10 +153,10 @@ describe("nodes list", () => {
 					assert.strictEqual(navigatedTo(s), "/infra/kubernetes/nodes?status=active")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a sort header flips the client-side order, names starting ascending", () =>
-		expect(
+		// a sort header flips the client-side order, names starting ascending
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed([node("a", 0.2)])
@@ -136,10 +166,11 @@ describe("nodes list", () => {
 					assert.deepStrictEqual(s.model.sort, { key: "nodeName", dir: "asc" })
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("retrying the table refetches only it; Reload re-reads the window and every infra read", () =>
-		expect(
+	it("retrying the table refetches only it; Reload re-reads the window and every infra read", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed([node("a", 0.2)])
@@ -154,10 +185,10 @@ describe("nodes list", () => {
 					s.keepPending("window")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org with no nodes shows the Helm setup, whose button opens the install modal", () =>
-		expect(
+		// an org with no nodes shows the Helm setup, whose button opens the install modal
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn([])
@@ -170,10 +201,10 @@ describe("nodes list", () => {
 					assert.isFalse(steps.model.isInstallOpen)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a search with no match says so, and Clear search leaves the search and status", () =>
-		expect(
+		// a search with no match says so, and Clear search leaves the search and status
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn([node("a", 0.2)], { q: "zzz", status: "active" })
@@ -185,5 +216,6 @@ describe("nodes list", () => {
 					assert.strictEqual(navigatedTo(s), "/infra/kubernetes/nodes")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import {
 	ConfigProvider,
 	Context,
@@ -15,15 +15,14 @@ import { FetchHttpClient, HttpRouter } from "effect/http"
 import { IngestKeysResponse, IsoDateTimeString, OrgId, UserId } from "@maple/domain/http"
 import type { UptimeMonitorId } from "@maple/primitives"
 import { UPTIME_CHECK_REPORT_BATCH_MAX } from "@maple/domain/uptime"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { UptimeMonitorAllowance } from "@maple/backend/services/uptime/UptimeMonitorAllowance"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { UptimeHeartbeatRouter, UptimeInternalRouter } from "./uptime-internal.http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_uptime_internal")
 const USER = Schema.decodeSync(UserId)("user_uptime_internal")
@@ -53,7 +52,7 @@ const ingestKeysStub = Layer.succeed(OrgIngestKeysService, {
 })
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const envLive = EnvTestLive.pipe(
 		Layer.provide(
 			ConfigProvider.layer(
@@ -169,120 +168,118 @@ const withHarness = (body: (harness: ReturnType<typeof makeHarness>) => Promise<
 		),
 	)
 
-describe("uptime internal routes", () => {
-	it("refuses the scraper endpoints without the internal bearer", () =>
-		withHarness(async (harness) => {
-			expect((await harness.request("GET", "/api/internal/uptime-targets")).status).toBe(401)
-			expect(
-				(await harness.request("GET", "/api/internal/uptime-targets", { token: "wrong" })).status,
-			).toBe(401)
-			expect((await harness.request("POST", "/api/internal/uptime-results", { body: [] })).status).toBe(
-				401,
-			)
-		}))
+it("uptime internal routes", async () => {
+	// refuses the scraper endpoints without the internal bearer
+	await withHarness(async (harness) => {
+		expect((await harness.request("GET", "/api/internal/uptime-targets")).status).toBe(401)
+		expect(
+			(await harness.request("GET", "/api/internal/uptime-targets", { token: "wrong" })).status,
+		).toBe(401)
+		expect((await harness.request("POST", "/api/internal/uptime-results", { body: [] })).status).toBe(401)
+	})
 
-	it("refuses a token of the internal token's length in other characters", () =>
-		withHarness(async (harness) => {
-			const token = Str.repeat("sd-token".length)("\u00e9")
-			expect((await harness.request("GET", "/api/internal/uptime-targets", { token })).status).toBe(401)
-		}))
+	// refuses a token of the internal token's length in other characters
+	await withHarness(async (harness) => {
+		const token = Str.repeat("sd-token".length)("\u00e9")
+		expect((await harness.request("GET", "/api/internal/uptime-targets", { token })).status).toBe(401)
+	})
 
-	it("refuses a results body over the size cap with 413 before decoding it", () =>
-		withHarness(async (harness) => {
-			const oversized = await harness.request("POST", "/api/internal/uptime-results", {
-				token: "sd-token",
-				body: Str.repeat(8 * 1024 * 1024)("x"),
-			})
-			expect(oversized.status).toBe(413)
-		}))
+	// refuses a results body over the size cap with 413 before decoding it
+	await withHarness(async (harness) => {
+		const oversized = await harness.request("POST", "/api/internal/uptime-results", {
+			token: "sd-token",
+			body: Str.repeat(8 * 1024 * 1024)("x"),
+		})
+		expect(oversized.status).toBe(413)
+	})
 
-	it("lists probe targets with the org's ingest key and applies reported results", () =>
-		withHarness(async (harness) => {
-			const { http } = await harness.run(createMonitors)
+	// lists probe targets with the org's ingest key and applies reported results
+	await withHarness(async (harness) => {
+		const { http } = await harness.run(createMonitors)
 
-			const listed = await harness.request("GET", "/api/internal/uptime-targets", { token: "sd-token" })
-			expect(listed.status).toBe(200)
-			const targets = JSON.parse(listed.text)
-			// Heartbeats are pinged by the job itself, never probed.
-			expect(targets).toHaveLength(1)
-			expect(targets[0]).toMatchObject({
-				id: http.id,
-				orgId: ORG,
-				intervalSeconds: 60,
-				ingestKey: `maple_pk_${ORG}`,
-				config: { _tag: "http", url: "https://api.example.com/health" },
-			})
+		const listed = await harness.request("GET", "/api/internal/uptime-targets", { token: "sd-token" })
+		expect(listed.status).toBe(200)
+		const targets = JSON.parse(listed.text)
+		// Heartbeats are pinged by the job itself, never probed.
+		expect(targets).toHaveLength(1)
+		expect(targets[0]).toMatchObject({
+			id: http.id,
+			orgId: ORG,
+			intervalSeconds: 60,
+			ingestKey: `maple_pk_${ORG}`,
+			config: { _tag: "http", url: "https://api.example.com/health" },
+		})
 
-			const malformed = await harness.request("POST", "/api/internal/uptime-results", {
-				token: "sd-token",
-				body: [{ monitorId: "nope" }],
-			})
-			expect(malformed.status).toBe(400)
+		const malformed = await harness.request("POST", "/api/internal/uptime-results", {
+			token: "sd-token",
+			body: [{ monitorId: "nope" }],
+		})
+		expect(malformed.status).toBe(400)
 
-			// One more report than a batch may hold is refused whole, nothing applied.
-			const report = {
-				monitorId: http.id,
-				checkedAt: 1_600_000_000_000,
-				ok: false,
-				durationMs: 10,
-				statusCode: 503,
-				error: "Status 503, expected 2xx",
-				traceId: null,
-			}
-			const oversized = await harness.request("POST", "/api/internal/uptime-results", {
-				token: "sd-token",
-				body: Array.from({ length: UPTIME_CHECK_REPORT_BATCH_MAX + 1 }, () => report),
-			})
-			expect(oversized.status).toBe(400)
-			expect((await harness.run(getMonitor(http.id))).state.lastCheck).toBeNull()
+		// One more report than a batch may hold is refused whole, nothing applied.
+		const report = {
+			monitorId: http.id,
+			checkedAt: 1_600_000_000_000,
+			ok: false,
+			durationMs: 10,
+			statusCode: 503,
+			error: "Status 503, expected 2xx",
+			traceId: null,
+		}
+		const oversized = await harness.request("POST", "/api/internal/uptime-results", {
+			token: "sd-token",
+			body: Array.from({ length: UPTIME_CHECK_REPORT_BATCH_MAX + 1 }, () => report),
+		})
+		expect(oversized.status).toBe(400)
+		expect((await harness.run(getMonitor(http.id))).state.lastCheck).toBeNull()
 
-			const recorded = await harness.request("POST", "/api/internal/uptime-results", {
-				token: "sd-token",
-				body: [
-					{
-						monitorId: http.id,
-						checkedAt: 1_700_000_000_000,
-						ok: false,
-						durationMs: 5000,
-						statusCode: null,
-						error: "Connection timed out",
-						traceId: "0af7651916cd43dd8448eb211c80319c",
-					},
-				],
-			})
-			expect(recorded.status).toBe(200)
-			expect(JSON.parse(recorded.text)).toEqual({ recorded: 1, applied: 1 })
+		const recorded = await harness.request("POST", "/api/internal/uptime-results", {
+			token: "sd-token",
+			body: [
+				{
+					monitorId: http.id,
+					checkedAt: 1_700_000_000_000,
+					ok: false,
+					durationMs: 5000,
+					statusCode: null,
+					error: "Connection timed out",
+					traceId: "0af7651916cd43dd8448eb211c80319c",
+				},
+			],
+		})
+		expect(recorded.status).toBe(200)
+		expect(JSON.parse(recorded.text)).toEqual({ recorded: 1, applied: 1 })
 
-			const state = await harness.run(getMonitor(http.id))
-			expect(state.state.status).toBe("down")
-			expect(state.state.lastCheck?.traceId).toBe("0af7651916cd43dd8448eb211c80319c")
-		}))
+		const state = await harness.run(getMonitor(http.id))
+		expect(state.state.status).toBe("down")
+		expect(state.state.lastCheck?.traceId).toBe("0af7651916cd43dd8448eb211c80319c")
+	})
 
-	it("records heartbeat pings and fails, and 404s unknown tokens", () =>
-		withHarness(async (harness) => {
-			const { heartbeat, token } = await harness.run(createMonitors)
-			const statusOf = () => harness.run(getMonitor(heartbeat.id))
+	// records heartbeat pings and fails, and 404s unknown tokens
+	await withHarness(async (harness) => {
+		const { heartbeat, token } = await harness.run(createMonitors)
+		const statusOf = () => harness.run(getMonitor(heartbeat.id))
 
-			const ping = await harness.request("GET", `/hb/${token}`)
-			expect(ping).toEqual({ status: 200, text: "OK" })
-			expect((await statusOf()).state.status).toBe("up")
+		const ping = await harness.request("GET", `/hb/${token}`)
+		expect(ping).toEqual({ status: 200, text: "OK" })
+		expect((await statusOf()).state.status).toBe("up")
 
-			const fail = await harness.request("POST", `/hb/${token}/fail`)
-			expect(fail).toEqual({ status: 200, text: "OK" })
-			expect((await statusOf()).state.status).toBe("down")
+		const fail = await harness.request("POST", `/hb/${token}/fail`)
+		expect(fail).toEqual({ status: 200, text: "OK" })
+		expect((await statusOf()).state.status).toBe("down")
 
-			expect((await harness.request("POST", "/hb/unknown-token-0000000000")).status).toBe(404)
-			expect((await harness.request("GET", "/hb/bad!")).status).toBe(404)
-		}))
+		expect((await harness.request("POST", "/hb/unknown-token-0000000000")).status).toBe(404)
+		expect((await harness.request("GET", "/hb/bad!")).status).toBe(404)
+	})
 
-	it("traces a heartbeat ping by its route, never its token", () =>
-		withHarness(async (harness) => {
-			const { token } = await harness.run(createMonitors)
-			await harness.request("POST", `/hb/${token}/fail`)
+	// traces a heartbeat ping by its route, never its token
+	await withHarness(async (harness) => {
+		const { token } = await harness.run(createMonitors)
+		await harness.request("POST", `/hb/${token}/fail`)
 
-			const server = Arr.filter(harness.spans, (span) => span.kind === "server")
-			expect(Arr.map(server, (span) => span.attributes.get("http.route"))).toEqual(["/hb/:token/fail"])
-			expect(server[0]?.attributes.get("url.path")).toBe("/hb/REDACTED/fail")
-			expect(JSON.stringify(Arr.map(server, (span) => [...span.attributes]))).not.toContain(token)
-		}))
+		const server = Arr.filter(harness.spans, (span) => span.kind === "server")
+		expect(Arr.map(server, (span) => span.attributes.get("http.route"))).toEqual(["/hb/:token/fail"])
+		expect(server[0]?.attributes.get("url.path")).toBe("/hb/REDACTED/fail")
+		expect(JSON.stringify(Arr.map(server, (span) => [...span.attributes]))).not.toContain(token)
+	})
 })

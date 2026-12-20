@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Effect, Exit, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { createHash } from "node:crypto"
@@ -62,51 +62,47 @@ const withReleaseServer = async (
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
-describe("provisionLibchdb", () => {
-	it("installs a verified release once and reuses the cached copy", async () => {
-		await withReleaseServer(async ({ baseUrl, cacheRoot, archive, requests }) => {
-			const release = { version: "v1.0.0", sha256: { [asset]: sha256(archive) } }
-			const first = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
-			expect(first.downloaded).toBe(true)
-			expect(readFileSync(first.path, "utf8")).toBe("fake libchdb bytes")
+it("provisionLibchdb", async () => {
+	// installs a verified release once and reuses the cached copy
+	await withReleaseServer(async ({ baseUrl, cacheRoot, archive, requests }) => {
+		const release = { version: "v1.0.0", sha256: { [asset]: sha256(archive) } }
+		const first = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
+		expect(first.downloaded).toBe(true)
+		expect(readFileSync(first.path, "utf8")).toBe("fake libchdb bytes")
 
-			const second = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
-			expect(second).toEqual({ ...first, downloaded: false })
-			expect(requests).toEqual([`/v1.0.0/${asset}`])
-			// No staging directories survive a successful install.
-			expect(readdirSync(cacheRoot)).toEqual(["v1.0.0"])
-		})
+		const second = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
+		expect(second).toEqual({ ...first, downloaded: false })
+		expect(requests).toEqual([`/v1.0.0/${asset}`])
+		// No staging directories survive a successful install.
+		expect(readdirSync(cacheRoot)).toEqual(["v1.0.0"])
 	})
 
-	it("downloads again when the cached library no longer matches its install digest", async () => {
-		await withReleaseServer(async ({ baseUrl, cacheRoot, archive, requests }) => {
-			const release = { version: "v1.0.0", sha256: { [asset]: sha256(archive) } }
-			const first = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
-			writeFileSync(first.path, "tampered")
+	// downloads again when the cached library no longer matches its install digest
+	await withReleaseServer(async ({ baseUrl, cacheRoot, archive, requests }) => {
+		const release = { version: "v1.0.0", sha256: { [asset]: sha256(archive) } }
+		const first = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
+		writeFileSync(first.path, "tampered")
 
-			const second = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
-			expect(second.downloaded).toBe(true)
-			expect(readFileSync(second.path, "utf8")).toBe("fake libchdb bytes")
-			expect(requests).toEqual([`/v1.0.0/${asset}`, `/v1.0.0/${asset}`])
-		})
+		const second = await Effect.runPromise(provision({ cacheRoot, baseUrl, release }))
+		expect(second.downloaded).toBe(true)
+		expect(readFileSync(second.path, "utf8")).toBe("fake libchdb bytes")
+		expect(requests).toEqual([`/v1.0.0/${asset}`, `/v1.0.0/${asset}`])
 	})
 
-	it("refuses an archive whose checksum does not match the pin and installs nothing", async () => {
-		await withReleaseServer(async ({ baseUrl, cacheRoot }) => {
-			const release = { version: "v1.0.0", sha256: { [asset]: Str.repeat(64)("0") } }
-			const exit = await Effect.runPromiseExit(provision({ cacheRoot, baseUrl, release }))
-			expect(Exit.isFailure(exit)).toBe(true)
-			expect(JSON.stringify(exit)).toContain("checksum mismatch")
-			expect(existsSync(join(cacheRoot, "v1.0.0"))).toBe(false)
-		})
+	// refuses an archive whose checksum does not match the pin and installs nothing
+	await withReleaseServer(async ({ baseUrl, cacheRoot }) => {
+		const release = { version: "v1.0.0", sha256: { [asset]: Str.repeat(64)("0") } }
+		const exit = await Effect.runPromiseExit(provision({ cacheRoot, baseUrl, release }))
+		expect(Exit.isFailure(exit)).toBe(true)
+		expect(JSON.stringify(exit)).toContain("checksum mismatch")
+		expect(existsSync(join(cacheRoot, "v1.0.0"))).toBe(false)
 	})
 
-	it("fails on a missing release without retrying", async () => {
-		await withReleaseServer(async ({ baseUrl, cacheRoot, requests }) => {
-			const release = { version: "v2.0.0", sha256: { [asset]: Str.repeat(64)("0") } }
-			const exit = await Effect.runPromiseExit(provision({ cacheRoot, baseUrl, release }))
-			expect(JSON.stringify(exit)).toContain("HTTP 404")
-			expect(requests).toEqual([`/v2.0.0/${asset}`])
-		})
+	// fails on a missing release without retrying
+	await withReleaseServer(async ({ baseUrl, cacheRoot, requests }) => {
+		const release = { version: "v2.0.0", sha256: { [asset]: Str.repeat(64)("0") } }
+		const exit = await Effect.runPromiseExit(provision({ cacheRoot, baseUrl, release }))
+		expect(JSON.stringify(exit)).toContain("HTTP 404")
+		expect(requests).toEqual([`/v2.0.0/${asset}`])
 	})
 })

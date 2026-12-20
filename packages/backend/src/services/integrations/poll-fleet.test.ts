@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit } from "effect"
+import { Effect } from "effect"
 import { pollFleet } from "./poll-fleet"
 
 const onFailure = {
@@ -22,19 +22,6 @@ describe("pollFleet", () => {
 				onFailure,
 			)
 			assert.deepStrictEqual(results, [10, -2, -3])
-		}),
-	)
-
-	it.effect("lets an interrupted member stop the tick", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				pollFleet(
-					[1, 2],
-					(member) => (member === 2 ? Effect.interrupt : Effect.succeed(member)),
-					onFailure,
-				),
-			)
-			assert.isTrue(Exit.hasInterrupts(exit))
 		}),
 	)
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Pure readings of the run page (Effect UI), as `page/security/run/derive`: phases, ledger, gaps, results. */
 import type {
 	SecurityAuditEvent,

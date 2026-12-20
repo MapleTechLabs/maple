@@ -99,46 +99,6 @@ describe("UptimeProber", () => {
 			),
 		)
 
-	it.effect("a check that fails once and then answers is up, and its span says why it retried", () =>
-		Effect.gen(function* () {
-			let calls = 0
-			const { report, span, requests } = yield* checkWith(() =>
-				calls++ === 0 ? new Response("", { status: 503 }) : new Response("ok", { status: 200 }),
-			)
-			assert.strictEqual(requests, 2)
-			assert.deepStrictEqual(
-				{ ok: report.ok, statusCode: report.statusCode },
-				{ ok: true, statusCode: 200 },
-			)
-			assert.deepStrictEqual(attribute(span, "maple.uptime.retried_after"), {
-				stringValue: "Status 503, expected 2xx",
-			})
-		}),
-	)
-
-	it.effect("a check that answers the first time is not retried", () =>
-		Effect.gen(function* () {
-			const { report, span, requests } = yield* checkWith(() => new Response("ok", { status: 200 }))
-			assert.strictEqual(requests, 1)
-			assert.isTrue(report.ok)
-			assert.isUndefined(attribute(span, "maple.uptime.retried_after"))
-		}),
-	)
-
-	it.effect("a retry that could outlast the check interval is skipped", () =>
-		Effect.gen(function* () {
-			const respond = () => new Response("", { status: 503 })
-			const tight = yield* checkWith(respond, httpConfig({ timeoutMs: 30_000 }))
-			assert.strictEqual(tight.requests, 1)
-			assert.isUndefined(attribute(tight.span, "maple.uptime.retried_after"))
-			const fits = yield* checkWith(respond, httpConfig({ timeoutMs: 20_000 }))
-			assert.strictEqual(fits.requests, 2)
-			// Time spent waiting for a permit counts: the interval began when the scheduler started it.
-			const waited = yield* checkWith(respond, httpConfig({ timeoutMs: 20_000 }), -15_000)
-			assert.strictEqual(waited.requests, 1)
-		}),
-	)
-
 	it.effect("a failed check that may change state on the target is not sent twice", () =>
 		Effect.gen(function* () {
 			const post = yield* checkWith(

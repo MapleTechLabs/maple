@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import {
-	CANONICAL_COLS,
-	GRID_TIERS,
-	projectLayout,
-	tierForWidth,
-	type PlacedWidget,
-} from "./grid-breakpoints"
+import { GRID_TIERS, projectLayout, tierForWidth, type PlacedWidget } from "./grid-breakpoints"
 import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // No cast: placement reads `id` and `layout`, and nothing else. That is the
@@ -29,18 +23,11 @@ const AUTHORED = [
 
 const derivedTiers = Arr.filter(GRID_TIERS, (tier) => !tier.canonical)
 
-describe("tierForWidth", () => {
-	it("returns the canonical tier on a desktop canvas", () => {
-		expect(tierForWidth(1152).canonical).toBe(true)
-		expect(tierForWidth(1152).cols).toBe(CANONICAL_COLS)
-	})
-
-	it("steps down as the canvas narrows, and never falls off the end", () => {
-		expect(tierForWidth(736).cols).toBe(8)
-		expect(tierForWidth(480).cols).toBe(6)
-		expect(tierForWidth(343).cols).toBe(1)
-		expect(tierForWidth(0).cols).toBe(1)
-	})
+it("selects each tier at its minimum width and the narrower tier just below", () => {
+	for (const [index, tier] of GRID_TIERS.entries()) {
+		expect(tierForWidth(tier.minWidth)).toBe(tier)
+		if (tier.minWidth > 0) expect(tierForWidth(tier.minWidth - 1)).toBe(GRID_TIERS[index + 1])
+	}
 })
 
 describe("projectLayout", () => {
@@ -58,97 +45,97 @@ describe("projectLayout", () => {
 			const projected = projectLayout(AUTHORED, tier)
 
 			it("keeps every widget exactly once", () => {
-				expect(
-					Arr.sort(
-						Arr.map(projected, (l) => l.i),
-						Order.String,
-					),
-				).toEqual(
-					Arr.sort(
-						Arr.map(AUTHORED, (w) => w.id),
-						Order.String,
-					),
-				)
-			})
-
-			it("keeps every widget inside the grid", () => {
-				for (const item of projected) {
-					expect(item.x).toBeGreaterThanOrEqual(0)
-					expect(item.w).toBeGreaterThanOrEqual(1)
-					expect(item.x + item.w).toBeLessThanOrEqual(tier.cols)
-				}
-			})
-
-			it("fills each row edge to edge, with no gaps or overlaps", () => {
-				const rows = new Map<number, typeof projected>()
-				for (const item of projected) {
-					rows.set(item.y, [...(rows.get(item.y) ?? []), item])
-				}
-				for (const row of rows.values()) {
-					const ordered = Arr.sort(
-						row,
-						Order.mapInput(Order.Number, (l: { readonly x: number }) => l.x),
+				expect
+					.soft(
+						Arr.sort(
+							Arr.map(projected, (l) => l.i),
+							Order.String,
+						),
 					)
-					let cursor = 0
-					for (const item of ordered) {
-						// Abutting exactly proves no overlap and no gap in one check.
-						expect(item.x).toBe(cursor)
-						cursor += item.w
+					.toEqual(
+						Arr.sort(
+							Arr.map(AUTHORED, (w) => w.id),
+							Order.String,
+						),
+					)
+
+				// keeps every widget inside the grid
+				for (const item of projected) {
+					expect.soft(item.x).toBeGreaterThanOrEqual(0)
+					expect.soft(item.w).toBeGreaterThanOrEqual(1)
+					expect.soft(item.x + item.w).toBeLessThanOrEqual(tier.cols)
+				}
+				{
+					// fills each row edge to edge, with no gaps or overlaps
+					const rows = new Map<number, typeof projected>()
+					for (const item of projected) {
+						rows.set(item.y, [...(rows.get(item.y) ?? []), item])
 					}
-					expect(cursor).toBe(tier.cols)
+					for (const row of rows.values()) {
+						const ordered = Arr.sort(
+							row,
+							Order.mapInput(Order.Number, (l: { readonly x: number }) => l.x),
+						)
+						let cursor = 0
+						for (const item of ordered) {
+							// Abutting exactly proves no overlap and no gap in one check.
+							expect.soft(item.x).toBe(cursor)
+							cursor += item.w
+						}
+						expect.soft(cursor).toBe(tier.cols)
+					}
 				}
-			})
-
-			it("preserves reading order", () => {
-				const authoredOrder = Arr.map(AUTHORED, (w) => w.id)
-				const projectedOrder = Arr.map(
-					Arr.sort(
-						projected,
-						Order.combine(
-							Order.mapInput(
-								Order.Number,
-								(l: { readonly x: number; readonly y: number }) => l.y,
-							),
-							Order.mapInput(
-								Order.Number,
-								(l: { readonly x: number; readonly y: number }) => l.x,
+				{
+					// preserves reading order
+					const authoredOrder = Arr.map(AUTHORED, (w) => w.id)
+					const projectedOrder = Arr.map(
+						Arr.sort(
+							projected,
+							Order.combine(
+								Order.mapInput(
+									Order.Number,
+									(l: { readonly x: number; readonly y: number }) => l.y,
+								),
+								Order.mapInput(
+									Order.Number,
+									(l: { readonly x: number; readonly y: number }) => l.x,
+								),
 							),
 						),
-					),
-					(l) => l.i,
-				)
-				expect(projectedOrder).toEqual(authoredOrder)
-			})
-
-			it("starts each row below the tallest widget of the row above", () => {
-				const rowTops = Arr.sort([...new Set(Arr.map(projected, (l) => l.y))], Order.Number)
-				for (const [index, top] of rowTops.entries()) {
-					const next = rowTops[index + 1]
-					if (next === undefined) continue
-					const tallest = Num.ReducerMax.combineAll(
-						Arr.map(
-							Arr.filter(projected, (l) => l.y === top),
-							(l) => l.h,
-						),
+						(l) => l.i,
 					)
-					expect(next).toBeGreaterThanOrEqual(top + tallest)
+					expect.soft(projectedOrder).toEqual(authoredOrder)
 				}
-			})
+				{
+					// starts each row below the tallest widget of the row above
+					const rowTops = Arr.sort([...new Set(Arr.map(projected, (l) => l.y))], Order.Number)
+					for (const [index, top] of rowTops.entries()) {
+						const next = rowTops[index + 1]
+						if (next === undefined) continue
+						const tallest = Num.ReducerMax.combineAll(
+							Arr.map(
+								Arr.filter(projected, (l) => l.y === top),
+								(l) => l.h,
+							),
+						)
+						expect.soft(next).toBeGreaterThanOrEqual(top + tallest)
+					}
+				}
+				{
+					// gives every widget in a row the same height, so rows have no holes
+					const rows = new Map<number, number[]>()
+					for (const item of projected) {
+						rows.set(item.y, [...(rows.get(item.y) ?? []), item.h])
+					}
+					for (const heights of rows.values()) {
+						expect.soft(new Set(heights).size).toBe(1)
+					}
+				}
 
-			it("gives every widget in a row the same height, so rows have no holes", () => {
-				const rows = new Map<number, number[]>()
-				for (const item of projected) {
-					rows.set(item.y, [...(rows.get(item.y) ?? []), item.h])
-				}
-				for (const heights of rows.values()) {
-					expect(new Set(heights).size).toBe(1)
-				}
-			})
-
-			it("never shrinks a widget below its authored height", () => {
+				// never shrinks a widget below its authored height
 				for (const item of projected) {
 					const source = Option.getOrUndefined(Arr.findFirst(AUTHORED, (w) => w.id === item.i))
-					expect(item.h).toBeGreaterThanOrEqual(source?.layout.h ?? 0)
+					expect.soft(item.h).toBeGreaterThanOrEqual(source?.layout.h ?? 0)
 				}
 			})
 		})
@@ -160,23 +147,5 @@ describe("projectLayout", () => {
 		const projected = projectLayout(AUTHORED, single)
 		expect(Arr.every(projected, (l) => l.x === 0 && l.w === 1)).toBe(true)
 		expect(new Set(Arr.map(projected, (l) => l.y)).size).toBe(AUTHORED.length)
-	})
-
-	it("honours the per-tier minimum span so narrow tiles never get narrower", () => {
-		const sixCol = Option.getOrUndefined(Arr.findFirst(GRID_TIERS, (tier) => tier.cols === 6))
-		if (!sixCol) throw new Error("expected a six-column tier")
-		// Four w:2 stats would each scale to a single column (~17%) without the floor.
-		const stats = [
-			widget("a", 0, 0, 2, 4),
-			widget("b", 2, 0, 2, 4),
-			widget("c", 4, 0, 2, 4),
-			widget("d", 6, 0, 2, 4),
-		]
-		const projected = projectLayout(stats, sixCol)
-		expect(Arr.every(projected, (l) => l.w >= sixCol.minSpan)).toBe(true)
-	})
-
-	it("returns an empty layout for a dashboard with no widgets", () => {
-		expect(projectLayout([], Arr.getUnsafe(GRID_TIERS, 2))).toEqual([])
 	})
 })

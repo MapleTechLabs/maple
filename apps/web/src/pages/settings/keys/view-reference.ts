@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab's API reference (base URL and scope families) and the pointer to OAuth clients. */
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"

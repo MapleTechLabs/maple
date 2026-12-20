@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The destination dialog's reads: chat connectors and channels, and the org's Linear connection and teams. */
 import { V2ChatConnector, V2ChatDestination } from "@maple/domain/http/v2"
 import { ChatWorkspaceId } from "@maple/primitives"

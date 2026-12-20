@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/sources/new` in an HtmlScene or a Story on fixture reads, for its scene and grants tests. */
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"

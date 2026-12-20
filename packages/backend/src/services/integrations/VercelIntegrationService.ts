@@ -26,7 +26,7 @@ import {
 	type VercelSettingsRequest,
 } from "@maple/domain/http"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
-import type { MapleDb } from "@maple/db/client"
+import { makeVercelInventory } from "./vercel/inventory"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	VercelConnections,
@@ -37,7 +37,6 @@ import {
 } from "@maple/db/tables"
 import {
 	Number as Num,
-	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -55,7 +54,7 @@ import { sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/Secret
 import { vercelTokenSlot } from "@maple/backend/platform/secret-slots"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { Env } from "@maple/backend/platform/Env"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import {
@@ -74,15 +73,7 @@ import {
 	withLease,
 } from "./poller"
 import { releaseVercelCostSources, removeVercelCostSources } from "../cost/vercel-cost-sources"
-import {
-	listDeployments,
-	listProjects,
-	listTeams,
-	VercelApiError,
-	type VercelDeploymentInfo,
-	type VercelProjectListing,
-	type VercelTeamInfo,
-} from "./vercel/api"
+import { listDeployments, listProjects, listTeams, VercelApiError, type VercelTeamInfo } from "./vercel/api"
 import { openVercelToken } from "./vercel/token"
 import {
 	makeVercelDrains,
@@ -122,7 +113,6 @@ const POLL_BUDGET = Duration.seconds(150)
 const DEPLOYMENT_LOOKBACK_MS = Num.multiply(60, 60_000)
 const INITIAL_DEPLOYMENTS_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const DEPLOYMENT_PAGES_PER_TICK = 5
-const DEPLOYMENTS_KEPT_PER_PROJECT = 50
 const ORG_CONCURRENCY = 3
 /** Connect and sync run one poll inline; what does not finish is left to the cron. */
 const SYNC_NOW_TIMEOUT = Duration.seconds(20)
@@ -199,11 +189,6 @@ const validateForwarding = (forwarding: VercelForwarding) =>
 				new IntegrationsValidationError({ message: "Pick at least one Vercel project to forward." }),
 			)
 		: Effect.void
-
-/** One entry per id; listings that page by time can repeat an item at a page edge. */
-const uniqueById = <A extends { readonly id: string }>(items: ReadonlyArray<A>) => [
-	...new Map(Arr.map(items, (item) => [item.id, item])).values(),
-]
 
 const toSummary = (row: VercelDeploymentRow) =>
 	new VercelDeploymentSummary({
@@ -324,28 +309,55 @@ export class VercelIntegrationService extends Context.Service<
 				),
 			).pipe(Effect.map((rows) => rows.length > 0))
 
-		/**
-		 * Runs `write` only while the org is connected to `teamId`. The share lock makes a concurrent
-		 * disconnect wait for it, and a disconnect that ran first leaves nothing to lock.
-		 */
-		const whileConnected = <A, E, R>(
-			orgId: OrgId,
-			teamId: string,
-			write: (db: MapleDb, connectionId: string) => Effect.Effect<A, E, R>,
-		) =>
+		const { storeProjects, storeDeployments } = makeVercelInventory(dbExecute)
+
+		/** Rolls back a failed first connect only if the row still belongs to that connect. */
+		const isCurrentFirstConnect = (connection: VercelConnectionRow) =>
+			dbExecute((db) =>
+				db.run(
+					PG.from(VercelConnections)
+						.select("id")
+						.where(($) => [
+							$.orgId.eq(connection.orgId),
+							$.id.eq(connection.id),
+							$.teamId.eq(connection.teamId),
+							$.tokenCiphertext.eq(connection.tokenCiphertext),
+							$.updatedAt.eq(connection.updatedAt),
+						])
+						.limit(1),
+				),
+			).pipe(Effect.map((rows) => rows.length > 0))
+
+		const rollbackFirstConnect = (connection: VercelConnectionRow) =>
 			dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
-						const [row] = yield* db.run(
-							PG.from(VercelConnections)
-								.select("id")
-								.where(($) => [$.orgId.eq(orgId), $.teamId.eq(teamId)])
-								.limit(1)
-								.forShare(),
+						const rows = yield* db.run(
+							PG.deleteFrom(VercelConnections)
+								.where(($) => [
+									$.orgId.eq(connection.orgId),
+									$.id.eq(connection.id),
+									$.teamId.eq(connection.teamId),
+									$.tokenCiphertext.eq(connection.tokenCiphertext),
+									$.updatedAt.eq(connection.updatedAt),
+								])
+								.returning("id", "sourceId"),
 						)
-						if (row === undefined) return false
-						yield* write(db, row.id)
-						return true
+						if (rows.length === 0) return
+						yield* deleteSourcesOf(db, connection.orgId, rows)
+						yield* removeVercelCostSources(db, connection.orgId)
+						yield* db.run(
+							PG.deleteFrom(VercelDeployments).where(($) => [
+								$.orgId.eq(connection.orgId),
+								$.connectionId.eq(connection.id),
+							]),
+						)
+						yield* db.run(
+							PG.deleteFrom(VercelProjects).where(($) => [
+								$.orgId.eq(connection.orgId),
+								$.connectionId.eq(connection.id),
+							]),
+						)
 					}),
 				),
 			)
@@ -401,147 +413,6 @@ export class VercelIntegrationService extends Context.Service<
 				...(firstError(outcomes) === null ? { drainKeyHash: keyHash } : undefined),
 				updatedAt: now,
 			})
-
-		/**
-		 * Upserts the discovered projects. Deletes the ones (and their deployments) that are gone,
-		 * but only from a complete listing: a capped one never saw the projects past the cap.
-		 */
-		const storeProjects = Effect.fn("VercelIntegrationService.storeProjects")(function* (
-			orgId: OrgId,
-			teamId: string,
-			listing: VercelProjectListing,
-			now: number,
-		) {
-			const projects = uniqueById(listing.projects)
-			yield* Effect.annotateCurrentSpan("maple.vercel.projects", projects.length)
-			return yield* whileConnected(orgId, teamId, (db, connectionId) =>
-				Effect.gen(function* () {
-					if (projects.length > 0) {
-						yield* db.run(
-							PG.insertInto(VercelProjects)
-								.values(
-									Arr.map(projects, (project) => ({
-										id: randomUUID(),
-										orgId,
-										connectionId,
-										projectId: project.id,
-										name: project.name,
-										framework: project.framework,
-										productionDeploymentId: project.productionDeploymentId,
-										createdAt: now,
-										updatedAt: now,
-									})),
-								)
-								.onConflictDoUpdate({
-									target: ["orgId", "projectId"],
-									set: (_, excluded) => ({
-										connectionId: excluded.connectionId,
-										name: excluded.name,
-										framework: excluded.framework,
-										productionDeploymentId: excluded.productionDeploymentId,
-										updatedAt: excluded.updatedAt,
-									}),
-								}),
-						)
-					}
-					if (!listing.complete) return
-					const seen = Arr.map(projects, (project) => project.id)
-					yield* db.run(
-						PG.deleteFrom(VercelProjects).where(($) => [
-							$.orgId.eq(orgId),
-							$.projectId.notIn(...seen),
-						]),
-					)
-					yield* db.run(
-						PG.deleteFrom(VercelDeployments).where(($) => [
-							$.orgId.eq(orgId),
-							$.projectId.notIn(...seen),
-						]),
-					)
-				}),
-			)
-		})
-
-		/** Upserts deployments, then keeps the newest {@link DEPLOYMENTS_KEPT_PER_PROJECT} per project. */
-		const storeDeployments = Effect.fn("VercelIntegrationService.storeDeployments")(function* (
-			orgId: OrgId,
-			teamId: string,
-			listed: ReadonlyArray<VercelDeploymentInfo>,
-			now: number,
-		) {
-			const deployments = uniqueById(listed)
-			if (deployments.length === 0) return
-			yield* whileConnected(orgId, teamId, (db, connectionId) =>
-				Effect.gen(function* () {
-					yield* db.run(
-						PG.insertInto(VercelDeployments)
-							.values(
-								Arr.map(deployments, (d) => ({
-									id: randomUUID(),
-									orgId,
-									connectionId,
-									projectId: d.projectId,
-									deploymentId: d.id,
-									url: d.url,
-									target: d.target,
-									state: d.state,
-									branch: d.branch,
-									commitSha: d.commitSha,
-									commitMessage: d.commitMessage,
-									creator: d.creator,
-									errorCode: d.errorCode,
-									errorMessage: d.errorMessage,
-									createdAtVercel: d.createdAt,
-									buildingAt: d.buildingAt,
-									readyAt: d.readyAt,
-									inspectorUrl: d.inspectorUrl,
-									updatedAt: now,
-								})),
-							)
-							.onConflictDoUpdate({
-								target: ["orgId", "deploymentId"],
-								set: (_, excluded) => ({
-									connectionId: excluded.connectionId,
-									projectId: excluded.projectId,
-									url: excluded.url,
-									target: excluded.target,
-									state: excluded.state,
-									errorCode: excluded.errorCode,
-									errorMessage: excluded.errorMessage,
-									buildingAt: excluded.buildingAt,
-									readyAt: excluded.readyAt,
-									inspectorUrl: excluded.inspectorUrl,
-									updatedAt: excluded.updatedAt,
-								}),
-							}),
-					)
-					const touched = [...new Set(Arr.map(deployments, (d) => d.projectId))]
-					const rows = yield* db.run(
-						PG.from(VercelDeployments)
-							.select("id", "projectId")
-							.where(($) => [$.orgId.eq(orgId), $.projectId.in_(...touched)])
-							.orderBy(($) => [[$.createdAtVercel, "desc"]]),
-					)
-					const kept = new Map<string, number>()
-					const stale = Arr.map(
-						Arr.filter(rows, (row) => {
-							const count = Num.increment(kept.get(row.projectId) ?? 0)
-							kept.set(row.projectId, count)
-							return count > DEPLOYMENTS_KEPT_PER_PROJECT
-						}),
-						(row) => row.id,
-					)
-					if (stale.length > 0) {
-						yield* db.run(
-							PG.deleteFrom(VercelDeployments).where(($) => [
-								$.orgId.eq(orgId),
-								$.id.in_(...stale),
-							]),
-						)
-					}
-				}),
-			)
-		})
 
 		const getStatus = Effect.fn("VercelIntegrationService.getStatus")(function* (orgId: OrgId) {
 			const connection = yield* loadConnection(orgId)
@@ -817,13 +688,14 @@ export class VercelIntegrationService extends Context.Service<
 				connectedByUserId: userId,
 				...forwarding,
 				authFailedAt: null,
+				holdUntil: null,
 				discoveredAt: now,
 				lastError: null,
 				lastErrorAt: null,
 				updatedAt: now,
 			}
 			// A reconnect keeps the connection id and so its source.
-			const connection = yield* dbExecute((db) =>
+			const { connection, isFirstConnect } = yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
 						// Held until the upsert, so a concurrent disconnect cannot delete the reused source.
@@ -835,6 +707,7 @@ export class VercelIntegrationService extends Context.Service<
 								.limit(1)
 								.forUpdate(),
 						)
+						const isFirstConnect = locked === undefined
 						const keepsTeam = locked !== undefined && locked.teamId === team.id
 						const saved = yield* upsertWithSource(
 							db,
@@ -871,7 +744,7 @@ export class VercelIntegrationService extends Context.Service<
 						yield* keepsTeam
 							? Effect.asVoid(releaseVercelCostSources(db, orgId, now))
 							: Effect.asVoid(removeVercelCostSources(db, orgId))
-						return saved
+						return { connection: saved, isFirstConnect }
 					}),
 				),
 			)
@@ -880,26 +753,64 @@ export class VercelIntegrationService extends Context.Service<
 					message: "Failed to save the Vercel connection",
 				})
 			}
-			yield* storeProjects(orgId, team.id, projects, now)
-			const ingestKey = yield* drainKey(connection, userId)
-			const reconciled = yield* Effect.result(
-				reconcileDrains(connection, token, forwarding, ingestKey, true),
+			let drainsMayExist = false
+			let drainsRemoved = false
+			let removeAttempted = false
+			yield* Effect.gen(function* () {
+				yield* storeProjects(orgId, team.id, projects, now)
+				const ingestKey = yield* drainKey(connection, userId)
+				const reconciled = yield* Effect.result(
+					reconcileDrains(connection, token, forwarding, ingestKey, true),
+				)
+				if (Result.isSuccess(reconciled)) {
+					drainsMayExist = true
+					if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
+						// Disconnected or moved team while this ran: take back what it may have created.
+						removeAttempted = true
+						drainsRemoved = yield* removeDrains(connection, token)
+					}
+				}
+				const failure = Result.isFailure(reconciled)
+					? reconciled.failure
+					: firstError(reconciled.success)
+				if (failure !== null) {
+					return yield* toDrainError(connection.teamName, ingestUrl)(failure)
+				}
+			}).pipe(
+				Effect.onError(() =>
+					Effect.gen(function* () {
+						if (!isFirstConnect) return
+						// Confirm this connect still owns the row before deleting upstream drains:
+						// a concurrent same-team reconnect adopts the drains and must not lose them.
+						const stillOwned = yield* isCurrentFirstConnect(connection).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning(
+									"Failed to verify Vercel first-connect ownership before rollback",
+									{
+										orgId,
+										error: error.message,
+									},
+								).pipe(Effect.as(false)),
+							),
+						)
+						if (!stillOwned) return
+						// Clean up any drains reconcileDrains may have created before dropping the row.
+						// If upstream removal fails, keep the connection row so pollAllOrgs can repair it.
+						if (drainsMayExist && !removeAttempted) {
+							removeAttempted = true
+							drainsRemoved = yield* removeDrains(connection, token)
+						}
+						if (!drainsMayExist || drainsRemoved) {
+							yield* rollbackFirstConnect(connection).pipe(
+								Effect.ignore({
+									log: "Warn",
+									message: "Failed to roll back Vercel first-connect row",
+								}),
+							)
+						}
+					}),
+				),
 			)
-			if (Result.isSuccess(reconciled)) {
-				if (!(yield* saveOutcomes(connection, reconciled.success, ingestKey.hash, now))) {
-					// Disconnected or moved team while this ran: take back what it may have created.
-					yield* removeDrains(connection, token)
-				}
-			}
-			const failure = Result.isFailure(reconciled) ? reconciled.failure : firstError(reconciled.success)
-			if (failure !== null) {
-				// A first connect Vercel refuses leaves nothing behind; an existing one keeps its row.
-				if (existing === null) {
-					yield* removeDrains(connection, token)
-					yield* deleteRows(orgId)
-				}
-				return yield* toDrainError(connection.teamName, ingestUrl)(failure)
-			}
 			yield* pollNow(orgId)
 			const status = yield* getStatus(orgId)
 			return previousTeamCleared || existing === null
@@ -1188,21 +1099,19 @@ export class VercelIntegrationService extends Context.Service<
 				connections,
 				(row) =>
 					pollOrg(row.orgId).pipe(
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.interrupt
-								: Effect.logWarning("vercel org poll failed", {
-										orgId: row.orgId,
-										error: summarizeCause(cause),
-									}).pipe(
-										Effect.as<VercelPollOrgSummary>({
-											orgId: row.orgId,
-											skipped: "org poll failed",
-											deploymentsUpserted: 0,
-											drainsRepaired: 0,
-											failures: 1,
-										}),
-									),
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+							Effect.logWarning("vercel org poll failed", {
+								orgId: row.orgId,
+								error: summarizeCause(cause),
+							}).pipe(
+								Effect.as<VercelPollOrgSummary>({
+									orgId: row.orgId,
+									skipped: "org poll failed",
+									deploymentsUpserted: 0,
+									drainsRepaired: 0,
+									failures: 1,
+								}),
+							),
 						),
 					),
 				{ concurrency: ORG_CONCURRENCY },
@@ -1222,13 +1131,11 @@ export class VercelIntegrationService extends Context.Service<
 		const pollNow = (orgId: OrgId) =>
 			pollOrg(orgId).pipe(
 				Effect.timeoutOption(SYNC_NOW_TIMEOUT),
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("vercel on-demand poll failed", {
-								orgId,
-								error: summarizeCause(cause),
-							}),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("vercel on-demand poll failed", {
+						orgId,
+						error: summarizeCause(cause),
+					}),
 				),
 				Effect.asVoid,
 			)

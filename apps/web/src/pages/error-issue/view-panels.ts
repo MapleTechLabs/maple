@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { ErrorIssueDocument, ErrorIssuePullRequestDocument } from "@maple/domain/http"
 import { AlertRuleId } from "@maple/primitives"
 import { Option, Schema, Array as Arr, String as Str } from "effect"

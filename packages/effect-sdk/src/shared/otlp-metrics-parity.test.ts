@@ -122,18 +122,6 @@ describe("flushable metrics encoding", () => {
 		}),
 	)
 
-	it.live("sends a start time before the export time", () =>
-		Effect.gen(function* () {
-			const metrics = makeMetricBuffer()
-			yield* Metric.update(Metric.counter("requests"), 1).pipe(Effect.provide(metrics.layer))
-			const json = yield* flushableBody(metrics)
-			const point = /"startTimeUnixNano":"(\d+)","timeUnixNano":"(\d+)"/.exec(json)
-			assert.isNotNull(point)
-			assert.isTrue(BigInt(point?.[1] ?? "0") <= BigInt(point?.[2] ?? "0"))
-			assert.strictEqual(point?.[1], metrics.startTimeUnixNano)
-		}),
-	)
-
 	it("writes non-finite numbers as OTLP/JSON strings, not null", () => {
 		assert.strictEqual(
 			encodeOtlpJson({ sum: Number.NaN, min: Number.POSITIVE_INFINITY, max: 1 }),

@@ -1,15 +1,33 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { CROSSFADE_VARIANT, type CrossfadeOptions } from "./crossfade.helpers"
-
 // `Crossfade` (Effect UI): a few states stacked in one grid cell, the shown one faded in and the rest
 // out, as `../ui/crossfade` draws it. Every layer stays mounted; hidden ones are aria-hidden.
 
-export type { CrossfadeOptions } from "./crossfade.helpers"
+/**
+ * `crossfade`: a few states stacked in one grid cell, the shown one faded in and the rest out, so
+ * a swap never blinks or shifts the layout. Every layer stays mounted; hidden ones are aria-hidden.
+ */
+
+const CROSSFADE_VARIANT = {
+	/** A glyph: the hidden one shrinks back a little (spinner into a check). */
+	glyph: {
+		layer: "transition-[opacity,scale] duration-240 ease-out",
+		hidden: "scale-[0.92] opacity-0",
+	},
+	/** Text: the hidden one blurs out; a layer's `hiddenClassName` picks the way it leaves. */
+	text: {
+		layer: "transition-[opacity,translate,filter] duration-300 ease-out",
+		hidden: "opacity-0 blur-xs",
+	},
+} as const
+
+export type CrossfadeOptions = Readonly<{
+	variant: keyof typeof CROSSFADE_VARIANT
+	as?: "span" | "div"
+	className?: string
+}>
 
 export type CrossfadeLayer<M> = Readonly<{
 	isShown: boolean

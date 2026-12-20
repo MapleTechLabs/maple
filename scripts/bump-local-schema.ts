@@ -13,9 +13,12 @@
  *   bun run local-schema:bump <slug> [--description "..."]
  *   bun run local-schema:bump --control
  */
-import { Number as Num, Schema, String as Str } from "effect"
-import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { Array as Arr, Number as Num, Schema, String as Str } from "effect"
+import { readFileSync, renameSync, writeFileSync } from "node:fs"
+import {
+	formatSchemaDeltaBlock,
+	parseSchemaDeltas,
+} from "../packages/local-server/src/schema-history-delta"
 import { schemaDigest, schemaFingerprint } from "../packages/local-server/src/store-version"
 
 // The schema, its frozen snapshots, the history derived from them and the
@@ -89,19 +92,22 @@ if (!versionMatch) fail("could not read LOCAL_SCHEMA_VERSION")
 const from = Number(versionMatch[1])
 const to = Num.increment(from)
 
-const snapshotPath = `${SNAPSHOT_DIR}/local-schema-v${to}.sql`
-if (existsSync(snapshotPath)) fail(`${snapshotPath} already exists; v${to} looks already bumped`)
+const deltasPath = `${SNAPSHOT_DIR}/local-schema-deltas.sql`
+const existingDeltas = read(deltasPath)
+if (Arr.some(parseSchemaDeltas(existingDeltas), (block) => block.version === to))
+	fail(`${deltasPath} already contains v${to}; v${to} looks already bumped`)
 
-// The identity is computed from the generated DDL directly rather than through
-// `local-schema-history.ts`, which cannot even be imported until the v{to}
-// snapshot it statically imports exists.
+const { localSchemaSnapshot } = await import("../packages/local-server/src/local-schema-history")
+const prevSql = localSchemaSnapshot(from).sql
 const currentSql = read(`${SCHEMA_DIR}/local-schema.sql`)
 const fingerprint = schemaFingerprint(currentSql)
 
-if (schemaDigest(currentSql) === schemaDigest(read(`${SNAPSHOT_DIR}/local-schema-v${from}.sql`)))
+if (schemaDigest(currentSql) === schemaDigest(prevSql))
 	fail(
 		`the generated schema still hashes to the v${from} snapshot (${fingerprint}).\nEdit the schema and run \`bun run clickhouse:schema\` before bumping.`,
 	)
+
+const deltaBlock = formatSchemaDeltaBlock(to, prevSql, currentSql)
 
 // The new row in the step table. Only the operations need a human: the clone,
 // the v{to} bootstrap and the raw-row verification are the executor's.
@@ -130,38 +136,24 @@ const plannedVersion: PlannedWrite = plan(`${SERVER_DIR}/local-schema-version.ts
 	],
 ])
 
-const plannedSnapshots: PlannedWrite = plan(`${SERVER_DIR}/local-schema-history.ts`, [
-	[
-		`import schemaV${from}Sql from "./schema/history/local-schema-v${from}.sql" with { type: "text" }`,
-		`import schemaV${from}Sql from "./schema/history/local-schema-v${from}.sql" with { type: "text" }\nimport schemaV${to}Sql from "./schema/history/local-schema-v${to}.sql" with { type: "text" }`,
-	],
-	[`\tschemaV${from}Sql,\n]`, `\tschemaV${from}Sql,\n\tschemaV${to}Sql,\n]`],
-])
-
 const plannedSteps: PlannedWrite = plan(STEPS_FILE, [[STEPS_ANCHOR, `${newRow}${STEPS_ANCHOR}`]])
 
 // Every anchor matched, so the bump is now committed to disk in one go.
-const writes: ReadonlyArray<PlannedWrite> = [
-	// The retained snapshot is the generated DDL, verbatim.
-	{ path: snapshotPath, content: currentSql },
-	plannedVersion,
-	plannedSnapshots,
-	plannedSteps,
-]
-for (const write of writes) writeFileSync(write.path, write.content)
+const separator = existingDeltas === "" || Str.endsWith("\n")(existingDeltas) ? "" : "\n"
+const nextDeltas = `${existingDeltas}${separator}${deltaBlock}`
+const tmpDeltasPath = `${deltasPath}.tmp-${process.pid}`
+writeFileSync(tmpDeltasPath, nextDeltas)
+renameSync(tmpDeltasPath, deltasPath)
 
-try {
-	execFileSync("git", ["add", "--intent-to-add", snapshotPath], { stdio: "ignore" })
-} catch {
-	// A bump outside a git checkout is still a valid bump.
-}
+const writes: ReadonlyArray<PlannedWrite> = [plannedVersion, plannedSteps]
+for (const write of writes) writeFileSync(write.path, write.content)
 
 console.log(`bumped local schema v${from} -> v${to} (${fingerprint})
 
-  ${snapshotPath}
+  ${deltasPath}  <- appended v${to} delta
   ${STEPS_FILE}  <- fill in the ${moduleId} row
 
-edited: local-schema-version.ts, local-schema-history.ts
+edited: local-schema-version.ts
 
 next:
   1. write the row's beforeBootstrap operations, plan line and dispositions (see its TODO)

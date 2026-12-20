@@ -1,9 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Railway service page on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ListRailwayServices,
@@ -13,7 +11,7 @@ import {
 } from "../../../queries/railway"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW, SERVICE_ID, type ServiceAnswers, type ServiceSearch } from "./fixture-data"
+import { NOW, type ServiceAnswers } from "./fixture-data"
 
 const chartEnv = (answers: ServiceAnswers) =>
 	answers.chartEnv === true
@@ -39,11 +37,3 @@ const serviceData = (answers: ServiceAnswers) =>
 /** The reads with the real app requests, for the shell lab's island. */
 export const serviceIslandLayers = (answers: ServiceAnswers) =>
 	[serviceData(answers), ...appRequestsLayer] as const
-
-/** The page's props for the fixture service on `search`, in UTC, on a desktop viewport. */
-export const serviceFixtureProps = (orgId: string, search: ServiceSearch) => ({
-	serviceId: SERVICE_ID,
-	search,
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
-	media: DESKTOP_MEDIA,
-})

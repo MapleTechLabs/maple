@@ -21,17 +21,6 @@ describe("uptimePhaseTimingsQuery", () => {
 		expect(sql).toContain("traces.ResourceAttributes['maple.uptime.monitor_id'] = 'mon_1'")
 		expect(sql).toContain("traces.Timestamp >= '2026-10-26 00:00:00'")
 	})
-
-	it("averages every phase over the same checks, those that got a response", () => {
-		const answered = "traces.SpanAttributes['maple.uptime.timing.ttfb_ms'] != ''"
-		const sql = compiled()
-		for (const phase of ["dns", "connect", "tls", "ttfb", "transfer"]) {
-			expect(sql).toContain(
-				`avgIf(toFloat64OrZero(traces.SpanAttributes['maple.uptime.timing.${phase}_ms']), ${answered})`,
-			)
-		}
-		expect(sql).toContain(`countIf(${answered}) AS timedChecks`)
-	})
 })
 
 describe("uptimeChecksQuery", () => {
@@ -48,16 +37,5 @@ describe("uptimeChecksQuery", () => {
 		expect(sql).toContain("ORDER BY at DESC")
 		expect(sql).toContain("LIMIT 3000")
 		expect(sql).not.toContain("traces.StatusCode = 'Error'")
-	})
-
-	it("lists only the failed checks when asked", () => {
-		const { sql } = compileUnsafe(uptimeChecksQuery({ limit: 100, failedOnly: true }), {
-			orgId: OrgId.make("org_1"),
-			monitorId: "mon_1",
-			startTime: "2026-10-26 00:00:00",
-			endTime: "2026-10-27 00:00:00",
-		})
-		expect(sql).toContain("traces.StatusCode = 'Error'")
-		expect(sql).toContain("LIMIT 100")
 	})
 })

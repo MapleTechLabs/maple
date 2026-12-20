@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Escalation chain reads: one chain, and the on-call schedules a step can page. */
 import { EscalationChainId } from "@maple/domain/http"
 import { V2EscalationChain, V2OnCallSchedule } from "@maple/domain/http/v2"

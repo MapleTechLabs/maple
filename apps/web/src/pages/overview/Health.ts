@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The service health overview: a layout-independent alert strip and a worst-first service summary. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"

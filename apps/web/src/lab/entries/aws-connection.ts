@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage } from "../../island"
 import { integrationsHubPageSpec } from "../../pages/integrations"
 import { awsLabItem, detailIslandFixturePage } from "../../pages/integrations/detail/detail-lab"

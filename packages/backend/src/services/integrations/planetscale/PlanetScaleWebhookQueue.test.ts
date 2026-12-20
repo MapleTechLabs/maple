@@ -77,80 +77,95 @@ describe("PlanetScaleWebhookQueue", () => {
 		assert.deepStrictEqual(Schema.decodeSync(PlanetScaleWebhookQueueMessage)(job), job)
 	})
 
-	it.effect("schema-encodes the internal job onto the dedicated binding", () => {
-		const sent: unknown[] = []
-		assert.isBelow(planetScaleWebhookQueueJobBytes(job), MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES)
-		return Effect.gen(function* () {
-			const queue = yield* PlanetScaleWebhookQueue
-			yield* queue.send(preparePlanetScaleWebhookJob(job))
-			assert.deepStrictEqual(sent, [job])
-		}).pipe(
-			provideQueue({
-				sendBatch: (messages) =>
-					Effect.sync(() => {
-						for (const message of messages) sent.push(message.body)
+	it.effect("schema-encodes the internal job onto the dedicated binding", () =>
+		Effect.gen(function* () {
+			{
+				const sent: unknown[] = []
+				assert.isBelow(planetScaleWebhookQueueJobBytes(job), MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES)
+				yield* Effect.gen(function* () {
+					const queue = yield* PlanetScaleWebhookQueue
+					yield* queue.send(preparePlanetScaleWebhookJob(job))
+					assert.deepStrictEqual(sent, [job])
+				}).pipe(
+					provideQueue({
+						sendBatch: (messages) =>
+							Effect.sync(() => {
+								for (const message of messages) sent.push(message.body)
+							}),
 					}),
-			}),
-		)
-	})
-
-	it.effect("maps binding rejections to the typed queue error", () => {
-		let attempts = 0
-		return Effect.gen(function* () {
-			const queue = yield* PlanetScaleWebhookQueue
-			const error = yield* queue.send(preparePlanetScaleWebhookJob(job)).pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/backend/services/planetscale/PlanetScaleWebhookQueueError")
-			assert.strictEqual(error.message, "simulated queue outage")
-			assert.strictEqual(attempts, 1)
-		}).pipe(
-			provideQueue({
-				sendBatch: () =>
-					Effect.sync(() => {
-						attempts += 1
-					}).pipe(
-						Effect.andThen(
-							Effect.fail(
-								new QueueSendError({ message: "simulated queue outage", cause: undefined }),
+				)
+			}
+			{
+				// maps binding rejections to the typed queue error
+				let attempts = 0
+				yield* Effect.gen(function* () {
+					const queue = yield* PlanetScaleWebhookQueue
+					const error = yield* queue.send(preparePlanetScaleWebhookJob(job)).pipe(Effect.flip)
+					assert.strictEqual(
+						error._tag,
+						"@maple/backend/services/planetscale/PlanetScaleWebhookQueueError",
+					)
+					assert.strictEqual(error.message, "simulated queue outage")
+					assert.strictEqual(attempts, 1)
+				}).pipe(
+					provideQueue({
+						sendBatch: () =>
+							Effect.sync(() => {
+								attempts += 1
+							}).pipe(
+								Effect.andThen(
+									Effect.fail(
+										new QueueSendError({
+											message: "simulated queue outage",
+											cause: undefined,
+										}),
+									),
+								),
 							),
-						),
-					),
-			}),
-		)
-	})
-
-	it.effect("accepts the serialized cap and rejects one byte above it", () => {
-		let attempts = 0
-		const withPayload = (payload: string): PlanetScaleWebhookJob => ({
-			...job,
-			event: {
-				...job.event,
-				data: { payload },
-			},
-		})
-		const empty = withPayload("")
-		const envelopeBytes = planetScaleWebhookQueueJobBytes(empty)
-		const atCap = withPayload(Str.repeat(MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES - envelopeBytes)("x"))
-		const oversized = withPayload(
-			Str.repeat(MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES - envelopeBytes + 1)("x"),
-		)
-		assert.strictEqual(planetScaleWebhookQueueJobBytes(atCap), MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES)
-		assert.strictEqual(
-			planetScaleWebhookQueueJobBytes(oversized),
-			MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES + 1,
-		)
-		return Effect.gen(function* () {
-			const queue = yield* PlanetScaleWebhookQueue
-			yield* queue.send(preparePlanetScaleWebhookJob(atCap))
-			const error = yield* queue.send(preparePlanetScaleWebhookJob(oversized)).pipe(Effect.flip)
-			assert.match(error.message, /queue job exceeds/)
-			assert.strictEqual(attempts, 1)
-		}).pipe(
-			provideQueue({
-				sendBatch: () =>
-					Effect.sync(() => {
-						attempts += 1
 					}),
-			}),
-		)
-	})
+				)
+			}
+			{
+				// accepts the serialized cap and rejects one byte above it
+				let attempts = 0
+				const withPayload = (payload: string): PlanetScaleWebhookJob => ({
+					...job,
+					event: {
+						...job.event,
+						data: { payload },
+					},
+				})
+				const empty = withPayload("")
+				const envelopeBytes = planetScaleWebhookQueueJobBytes(empty)
+				const atCap = withPayload(
+					Str.repeat(MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES - envelopeBytes)("x"),
+				)
+				const oversized = withPayload(
+					Str.repeat(MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES - envelopeBytes + 1)("x"),
+				)
+				assert.strictEqual(
+					planetScaleWebhookQueueJobBytes(atCap),
+					MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES,
+				)
+				assert.strictEqual(
+					planetScaleWebhookQueueJobBytes(oversized),
+					MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES + 1,
+				)
+				yield* Effect.gen(function* () {
+					const queue = yield* PlanetScaleWebhookQueue
+					yield* queue.send(preparePlanetScaleWebhookJob(atCap))
+					const error = yield* queue.send(preparePlanetScaleWebhookJob(oversized)).pipe(Effect.flip)
+					assert.match(error.message, /queue job exceeds/)
+					assert.strictEqual(attempts, 1)
+				}).pipe(
+					provideQueue({
+						sendBatch: () =>
+							Effect.sync(() => {
+								attempts += 1
+							}),
+					}),
+				)
+			}
+		}),
+	)
 })

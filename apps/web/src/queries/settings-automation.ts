@@ -1,9 +1,8 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Automation tab's reads: the escalation policy, recent deliveries, the destinations and the grouping rules. */
 import { Query } from "effect/ui"
 import {
 	AlertDestinationDocument,
+	ErrorNotificationPolicyDocument,
 	GroupingConfigDocument,
 	IssueEscalationAttemptsResponse,
 	IssueEscalationPolicyDocument,
@@ -16,7 +15,9 @@ import { LiveArgs, liveRows, liveRowsSchema, orgLiveQuery, watchedRows } from ".
 
 export const EscalationPolicyTag = Query.Tag("escalationPolicy")
 export const EscalationAttemptsTag = Query.Tag("escalationAttempts")
+export const EscalationDestinationsTag = Query.Tag("escalationDestinations")
 export const GroupingRulesTag = Query.Tag("groupingRules")
+export const ErrorNotificationPolicyTag = Query.Tag("errorNotificationPolicy")
 
 const orgArgs = { orgId: Schema.String }
 
@@ -60,7 +61,11 @@ export class ListRecentEscalations extends Query.Service<ListRecentEscalations>(
 /** The alert destinations a rule can route to, newest edit first, live. */
 export class ReadEscalationDestinations extends Query.StreamService<ReadEscalationDestinations>()(
 	"maple/ReadEscalationDestinations",
-	{ args: orgArgs, success: Schema.Array(AlertDestinationDocument) },
+	{
+		args: orgArgs,
+		success: Schema.Array(AlertDestinationDocument),
+		tags: [EscalationDestinationsTag],
+	},
 ) {
 	static readonly layer = this.toLayer(
 		orgLiveQuery((set) =>
@@ -107,6 +112,24 @@ export class ReadGroupingRules extends Query.Service<ReadGroupingRules>()("maple
 		Effect.map(
 			MapleInternalApiClient,
 			(client) => () => Effect.mapError(client.errors.getGroupingRules(), toLoadFailure),
+		),
+	)
+}
+
+export class ReadErrorNotificationPolicy extends Query.Service<ReadErrorNotificationPolicy>()(
+	"maple/ReadErrorNotificationPolicy",
+	{
+		args: orgArgs,
+		success: ErrorNotificationPolicyDocument,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [ErrorNotificationPolicyTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) => () => Effect.mapError(client.errors.getNotificationPolicy(), toLoadFailure),
 		),
 	)
 }

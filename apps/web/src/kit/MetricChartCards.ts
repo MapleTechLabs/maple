@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A detail page's grid of bucketed metric charts (Effect UI), as
  * `page/infra-integrations/kit/metric-charts`: one card per chart, two columns from `lg`,

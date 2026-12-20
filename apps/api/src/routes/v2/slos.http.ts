@@ -11,6 +11,7 @@ import {
 import type { V2Slo, V2SloAlertingParams, V2SloStatus } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
+import { toCamelKeys } from "@/routes/v2/wire-keys"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { type SloRecord, type SloStatus, SlosService } from "@maple/backend/services/slos/SlosService"
@@ -70,19 +71,7 @@ const sloAuditDiff = auditDiff({
 
 /** Wire alerting params to the service's, keeping only the fields the caller sent. */
 const alertingFromWire = (alerting: V2SloAlertingParams | undefined) =>
-	alerting === undefined
-		? undefined
-		: {
-				alerting: {
-					...(alerting.enabled === undefined ? undefined : { enabled: alerting.enabled }),
-					...(alerting.critical_destination_ids === undefined
-						? undefined
-						: { criticalDestinationIds: alerting.critical_destination_ids }),
-					...(alerting.warning_destination_ids === undefined
-						? undefined
-						: { warningDestinationIds: alerting.warning_destination_ids }),
-				},
-			}
+	alerting === undefined ? undefined : { alerting: toCamelKeys(alerting) }
 
 const requireManage = Effect.gen(function* () {
 	const tenant = yield* CurrentTenant.Context
@@ -115,21 +104,11 @@ export const HttpV2SlosLive = HttpApiBuilder.group(MapleApiV2, "slos", (handlers
 			.handle("create", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* requireManage
+					const { sli, alerting, ...rest } = payload
 					const created = yield* service.create(tenant.orgId, {
-						name: payload.name,
-						...(payload.description === undefined
-							? undefined
-							: { description: payload.description }),
-						serviceName: payload.service_name,
-						...(payload.environments === undefined
-							? undefined
-							: { environments: payload.environments }),
-						sli: sloSliFromWire(payload.sli),
-						targetPercent: payload.target_percent,
-						...(payload.window_days === undefined
-							? undefined
-							: { windowDays: payload.window_days }),
-						...alertingFromWire(payload.alerting),
+						...toCamelKeys(rest),
+						sli: sloSliFromWire(sli),
+						...alertingFromWire(alerting),
 						createdBy: tenant.userId,
 					})
 					yield* recordHttpAudit("slo.created", {
@@ -143,25 +122,11 @@ export const HttpV2SlosLive = HttpApiBuilder.group(MapleApiV2, "slos", (handlers
 				Effect.gen(function* () {
 					const tenant = yield* requireManage
 					const current = yield* service.get(tenant.orgId, params.id)
+					const { sli, alerting, ...rest } = payload
 					const updated = yield* service.update(tenant.orgId, params.id, {
-						...(payload.name === undefined ? undefined : { name: payload.name }),
-						...(payload.description === undefined
-							? undefined
-							: { description: payload.description }),
-						...(payload.service_name === undefined
-							? undefined
-							: { serviceName: payload.service_name }),
-						...(payload.environments === undefined
-							? undefined
-							: { environments: payload.environments }),
-						...(payload.sli === undefined ? undefined : { sli: sloSliFromWire(payload.sli) }),
-						...(payload.target_percent === undefined
-							? undefined
-							: { targetPercent: payload.target_percent }),
-						...(payload.window_days === undefined
-							? undefined
-							: { windowDays: payload.window_days }),
-						...alertingFromWire(payload.alerting),
+						...toCamelKeys(rest),
+						...(sli === undefined ? undefined : { sli: sloSliFromWire(sli) }),
+						...alertingFromWire(alerting),
 						updatedBy: tenant.userId,
 					})
 					yield* recordHttpAudit("slo.updated", {

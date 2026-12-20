@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
 import { Effect, Layer, Schema } from "effect"
 import {
@@ -61,63 +61,66 @@ const reviews = (fail: false | "fail" | "die" | "interrupt" = false) => {
 	return { reviewed, layer }
 }
 
-describe("cancellation reviews queue consumer", () => {
-	it.effect("reviews the queued cancellation and acks it", () => {
-		const service = reviews()
-		const delivery = message(job)
-		return Effect.gen(function* () {
-			yield* processCancellationReviewBatch(batchOf(delivery), MAX_RETRIES)
-			assert.deepStrictEqual(service.reviewed, [job])
-			assert.deepStrictEqual(delivery.calls, ["ack"])
-		}).pipe(Effect.provide(service.layer))
-	})
-
-	it.effect("retries a review that could not finish, waiting longer each attempt", () => {
-		const service = reviews("fail")
-		const first = message(job, 1)
-		const third = message(job, 3)
-		return Effect.gen(function* () {
-			yield* processCancellationReviewBatch(batchOf(first), MAX_RETRIES)
-			yield* processCancellationReviewBatch(batchOf(third), MAX_RETRIES)
-			assert.deepStrictEqual(first.calls, ["retry:60"])
-			assert.deepStrictEqual(third.calls, ["retry:240"])
-		}).pipe(Effect.provide(service.layer))
-	})
-
-	it.effect("retries a review that crashed with the same backoff, not at once", () => {
-		const service = reviews("die")
-		const second = message(job, 2)
-		return Effect.gen(function* () {
-			yield* processCancellationReviewBatch(batchOf(second), MAX_RETRIES)
-			assert.deepStrictEqual(second.calls, ["retry:120"])
-		}).pipe(Effect.provide(service.layer))
-	})
-
-	it.effect("retries an interrupted review at once, without backoff", () => {
-		const service = reviews("interrupt")
-		const third = message(job, 3)
-		return Effect.gen(function* () {
-			yield* processCancellationReviewBatch(batchOf(third), MAX_RETRIES)
-			assert.deepStrictEqual(third.calls, ["retry:default"])
-		}).pipe(Effect.provide(service.layer))
-	})
-
-	it.effect("drops a review that failed on its last attempt", () => {
-		const service = reviews("fail")
-		const last = message(job, MAX_RETRIES + 1)
-		return Effect.gen(function* () {
-			yield* processCancellationReviewBatch(batchOf(last), MAX_RETRIES)
-			assert.deepStrictEqual(last.calls, ["ack"])
-		}).pipe(Effect.provide(service.layer))
-	})
-
-	it.effect("acks a message that is not a cancellation without reviewing it", () => {
-		const service = reviews()
-		const malformed = message({ ...job, orgId: 42 })
-		return Effect.gen(function* () {
-			yield* processCancellationReviewBatch(batchOf(malformed), MAX_RETRIES)
-			assert.deepStrictEqual(service.reviewed, [])
-			assert.deepStrictEqual(malformed.calls, ["ack"])
-		}).pipe(Effect.provide(service.layer))
-	})
-})
+it.effect("cancellation reviews queue consumer", () =>
+	Effect.gen(function* () {
+		{
+			// reviews the queued cancellation and acks it
+			const service = reviews()
+			const delivery = message(job)
+			yield* Effect.gen(function* () {
+				yield* processCancellationReviewBatch(batchOf(delivery), MAX_RETRIES)
+				assert.deepStrictEqual(service.reviewed, [job])
+				assert.deepStrictEqual(delivery.calls, ["ack"])
+			}).pipe(Effect.provide(service.layer))
+		}
+		{
+			// retries a review that could not finish, waiting longer each attempt
+			const service = reviews("fail")
+			const first = message(job, 1)
+			const third = message(job, 3)
+			yield* Effect.gen(function* () {
+				yield* processCancellationReviewBatch(batchOf(first), MAX_RETRIES)
+				yield* processCancellationReviewBatch(batchOf(third), MAX_RETRIES)
+				assert.deepStrictEqual(first.calls, ["retry:60"])
+				assert.deepStrictEqual(third.calls, ["retry:240"])
+			}).pipe(Effect.provide(service.layer))
+		}
+		{
+			// retries a review that crashed with the same backoff, not at once
+			const service = reviews("die")
+			const second = message(job, 2)
+			yield* Effect.gen(function* () {
+				yield* processCancellationReviewBatch(batchOf(second), MAX_RETRIES)
+				assert.deepStrictEqual(second.calls, ["retry:120"])
+			}).pipe(Effect.provide(service.layer))
+		}
+		{
+			// retries an interrupted review at once, without backoff
+			const service = reviews("interrupt")
+			const third = message(job, 3)
+			yield* Effect.gen(function* () {
+				yield* processCancellationReviewBatch(batchOf(third), MAX_RETRIES)
+				assert.deepStrictEqual(third.calls, ["retry:default"])
+			}).pipe(Effect.provide(service.layer))
+		}
+		{
+			// drops a review that failed on its last attempt
+			const service = reviews("fail")
+			const last = message(job, MAX_RETRIES + 1)
+			yield* Effect.gen(function* () {
+				yield* processCancellationReviewBatch(batchOf(last), MAX_RETRIES)
+				assert.deepStrictEqual(last.calls, ["ack"])
+			}).pipe(Effect.provide(service.layer))
+		}
+		{
+			// acks a message that is not a cancellation without reviewing it
+			const service = reviews()
+			const malformed = message({ ...job, orgId: 42 })
+			yield* Effect.gen(function* () {
+				yield* processCancellationReviewBatch(batchOf(malformed), MAX_RETRIES)
+				assert.deepStrictEqual(service.reviewed, [])
+				assert.deepStrictEqual(malformed.calls, ["ack"])
+			}).pipe(Effect.provide(service.layer))
+		}
+	}),
+)

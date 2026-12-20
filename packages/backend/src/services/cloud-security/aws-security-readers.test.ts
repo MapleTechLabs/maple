@@ -25,51 +25,53 @@ describe("normalizeSecurityHub", () => {
 		Option.getOrUndefined(normalizeSecurityHub(finding, NOW))
 
 	it("keeps a failed control's id, requirements and status as columns", () => {
-		const finding = read({
-			...IAM6_CONTROL_FINDING,
-			Compliance: {
-				...IAM6_CONTROL_FINDING.Compliance,
-				RelatedRequirements: [...IAM6_CONTROL_FINDING.Compliance.RelatedRequirements],
-				AssociatedStandards: [...IAM6_CONTROL_FINDING.Compliance.AssociatedStandards],
-			},
-			Types: [...IAM6_CONTROL_FINDING.Types],
-			Resources: [...IAM6_CONTROL_FINDING.Resources],
-		})
-		assert.deepStrictEqual(
-			[
-				finding?.status,
-				finding?.securityControlId,
-				finding?.complianceStatus,
-				finding?.relatedRequirements,
-			],
-			["active", "IAM.6", "FAILED", [...IAM6_CONTROL_FINDING.Compliance.RelatedRequirements]],
-		)
-	})
-
-	it("reads a passed control as resolved, with its result kept", () => {
-		const finding = read({
-			...IAM6_CONTROL_FINDING,
-			Compliance: {
-				Status: "PASSED",
-				SecurityControlId: "IAM.6",
-				RelatedRequirements: ["CIS AWS Foundations Benchmark v3.0.0/1.6"],
-			},
-			Types: [...IAM6_CONTROL_FINDING.Types],
-			Resources: [...IAM6_CONTROL_FINDING.Resources],
-		})
-		assert.deepStrictEqual([finding?.status, finding?.complianceStatus], ["resolved", "PASSED"])
-	})
-
-	it("leaves the control columns empty for a finding that is not a control result", () => {
-		const finding = read({
-			...IAM6_CONTROL_FINDING,
-			Compliance: undefined,
-			Types: [...IAM6_CONTROL_FINDING.Types],
-			Resources: [...IAM6_CONTROL_FINDING.Resources],
-		})
-		assert.deepStrictEqual(
-			[finding?.securityControlId, finding?.complianceStatus, finding?.relatedRequirements],
-			[null, null, []],
-		)
+		{
+			const finding = read({
+				...IAM6_CONTROL_FINDING,
+				Compliance: {
+					...IAM6_CONTROL_FINDING.Compliance,
+					RelatedRequirements: [...IAM6_CONTROL_FINDING.Compliance.RelatedRequirements],
+					AssociatedStandards: [...IAM6_CONTROL_FINDING.Compliance.AssociatedStandards],
+				},
+				Types: [...IAM6_CONTROL_FINDING.Types],
+				Resources: [...IAM6_CONTROL_FINDING.Resources],
+			})
+			assert.deepStrictEqual(
+				[
+					finding?.status,
+					finding?.securityControlId,
+					finding?.complianceStatus,
+					finding?.relatedRequirements,
+				],
+				["active", "IAM.6", "FAILED", [...IAM6_CONTROL_FINDING.Compliance.RelatedRequirements]],
+			)
+		}
+		{
+			// reads a passed control as resolved, with its result kept
+			const finding = read({
+				...IAM6_CONTROL_FINDING,
+				Compliance: {
+					Status: "PASSED",
+					SecurityControlId: "IAM.6",
+					RelatedRequirements: ["CIS AWS Foundations Benchmark v3.0.0/1.6"],
+				},
+				Types: [...IAM6_CONTROL_FINDING.Types],
+				Resources: [...IAM6_CONTROL_FINDING.Resources],
+			})
+			assert.deepStrictEqual([finding?.status, finding?.complianceStatus], ["resolved", "PASSED"])
+		}
+		{
+			// leaves the control columns empty for a finding that is not a control result
+			const finding = read({
+				...IAM6_CONTROL_FINDING,
+				Compliance: undefined,
+				Types: [...IAM6_CONTROL_FINDING.Types],
+				Resources: [...IAM6_CONTROL_FINDING.Resources],
+			})
+			assert.deepStrictEqual(
+				[finding?.securityControlId, finding?.complianceStatus, finding?.relatedRequirements],
+				[null, null, []],
+			)
+		}
 	})
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The errors list's rows: the column header, a row and its skeleton. */
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { allowedTransitionsForAll, type ErrorIssueDocument } from "@maple/domain/http"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An infra row's parts (Effect UI), as `page/infra/kit/status`, `meta-line`, `meter-rows` and
  * `page/kit/platform-label`: the status dot and badge, the platform marks, the mono meta line and

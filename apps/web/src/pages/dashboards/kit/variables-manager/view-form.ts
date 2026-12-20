@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The open draft's form, as the Foldkit `variables-manager/view-form`. */
 import type { View } from "effect/ui"
 import { InlineCode } from "@maple/views/kit/InlineCode"

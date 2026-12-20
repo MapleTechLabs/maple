@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Members tab's view: the notice, the members and invitations sections and the three dialogs. */
 import type { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"

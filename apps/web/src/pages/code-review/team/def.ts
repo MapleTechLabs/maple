@@ -1,22 +1,19 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/team`: props, Model, messages, reads, and the Commands that answer. */
-import { Command, UiSchema } from "effect/ui"
+import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
-import { Effect, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { epochWindow } from "../model/kit/api"
 import type { PresetValue } from "../../../kit/time-controls"
 import { CodeReviewTeamSearch, CodeReviewTeamSort } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	type CodeReviewWindow,
 	GetCodeReviewTeam,
 	ResolveCodeReviewWindow,
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
+import { FrameMessageFields, reloadSpin } from "../../../kit/time-frame"
 
 export const TeamProps = nativePageProps({ search: CodeReviewTeamSearch })
 export type TeamProps = typeof TeamProps.Type
@@ -36,20 +33,12 @@ export const TeamMessage = UiSchema.TaggedEnum({
 	PickedRepository: { value: Schema.String },
 	/** The author select is never drawn here (the team is everyone); its pick changes nothing. */
 	PickedOption: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
-	ClickedResetTimeRange: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
+	...FrameMessageFields,
 })
 export type TeamMessage = typeof TeamMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompleteTeamReloadSpin = Command.make(
-	"codeReview/CompleteTeamReloadSpin",
-	{ args: { version: Schema.Number } },
-	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), TeamMessage.CompletedReloadSpin({ version })),
-)
+export const CompleteTeamReloadSpin = reloadSpin("codeReview/CompleteTeamReloadSpin", (version) => TeamMessage.CompletedReloadSpin({ version }))
 
 export const TeamModel = Schema.Struct({
 	/** Reload's count: the window re-reads up to now on each. */

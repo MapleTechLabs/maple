@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -15,32 +13,35 @@ const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
 const AUDITOR: ReadonlyArray<Policy.Permission> = [...Policy.grantsOf(["org:analyst"]), "audit_log:read"]
 
 describe("/settings Audit log grants", () => {
-	it.each([
-		["an admin", Policy.grantsOf(["org:admin"])],
-		["an engineer", Policy.grantsOf(["org:engineer"])],
-		["a member", Policy.grantsOf(["org:member"])],
-		["a custom role with audit_log:read", AUDITOR],
-	] as const)("%s opens the Audit log only with `audit_log:read`", async (_name, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						SettingsPageNoDeps,
-						settingsFixtureProps({ tab: "audit-log" }),
-					)
-					s.given(SETTINGS_PAGE_ENTRY, { session: sessionOf(grants), customer: PLAIN })
-					const heading = HtmlLocator.role("heading", { name: "Audit log", level: 1 })
-					// The nav row is the tab's button in the settings rail.
-					const row = HtmlLocator.role("button", { name: "Audit log" })
-					if (Policy.can(grants, "audit_log:read")) {
-						s.expect(heading).toExist()
-						s.expect(row).toExist()
-					} else {
-						s.expect(heading).toBeAbsent()
-						s.expect(row).toBeAbsent()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("opens the Audit log only with `audit_log:read`", async () => {
+		for (const [_name, grants] of [
+			["an admin", Policy.grantsOf(["org:admin"])],
+			["an engineer", Policy.grantsOf(["org:engineer"])],
+			["a member", Policy.grantsOf(["org:member"])],
+			["a custom role with audit_log:read", AUDITOR],
+		] as const) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(
+							SettingsPageNoDeps,
+							settingsFixtureProps({ tab: "audit-log" }),
+						)
+						s.given(SETTINGS_PAGE_ENTRY, { session: sessionOf(grants), customer: PLAIN })
+						const heading = HtmlLocator.role("heading", { name: "Audit log", level: 1 })
+						// The nav row is the tab's button in the settings rail.
+						const row = HtmlLocator.role("button", { name: "Audit log" })
+						if (Policy.can(grants, "audit_log:read")) {
+							s.expect(heading).toExist()
+							s.expect(row).toExist()
+						} else {
+							s.expect(heading).toBeAbsent()
+							s.expect(row).toBeAbsent()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 })

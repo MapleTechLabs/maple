@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/lab/time-range`: the header time range picker (Effect UI) over plain state, and a strip printing
  * the window and two fixed instants in the effective zone.

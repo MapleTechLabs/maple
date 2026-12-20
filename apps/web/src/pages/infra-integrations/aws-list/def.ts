@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AWS list's component definition: props, Model, messages and the reads. */
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -9,11 +7,10 @@ import { AsyncResult } from "effect/reactivity"
 import type { FleetRead } from "../model/aws/data"
 import { InfraAwsSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { ReadAwsFleet, ReadAwsSparks, ReadTracedServices } from "../../../queries/aws-infra"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
 import { AwsStatus } from "../../../queries/integrations"
-import { FrameFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
+import { FrameFields, FrameMessageFields, reloadSpin, windowArgs } from "../../infra/kit/Frame"
 
 export const DEFAULT_PRESET = "6h"
 
@@ -29,11 +26,7 @@ export const AwsListMessage = UiSchema.TaggedEnum({
 	ClickedScope: { scope: Schema.optional(Schema.String) },
 	ClickedRetryFleet: {},
 	ClickedRetryStatus: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type AwsListMessage = typeof AwsListMessage.Type
 

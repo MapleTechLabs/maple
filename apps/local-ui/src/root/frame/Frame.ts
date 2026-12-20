@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Local's frame around the open page: the sidebar (a sheet below `md`), the mobile header, and in
  * the content column either the page (with the stale-data notice over it) or a connection screen.

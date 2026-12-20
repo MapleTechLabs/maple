@@ -56,7 +56,8 @@ export const seriesDefinitionsOf = rowsCache((data: ReadonlyArray<Readonly<Recor
 	}
 })
 
-/** The rows, values keyed by chart key; unparseable buckets dropped. */
+/** Keep missing readings absent. The query merger already fills event counts
+ * with zero, while a formula or comparison may have no value for a bucket. */
 export const normaliseRows = (
 	data: ReadonlyArray<Readonly<Record<string, unknown>>>,
 	definitions: ReadonlyArray<SeriesDefinition>,
@@ -68,7 +69,9 @@ export const normaliseRows = (
 		const next: TimeseriesRow = { bucket, date: DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)) }
 		if (row.partial === true) next.partial = true
 		Arr.forEach(definitions, (definition) => {
-			next[definition.chartKey] = asFiniteNumber(row[definition.rawKey])
+			if (Rec.has(row, definition.rawKey) && row[definition.rawKey] != null) {
+				next[definition.chartKey] = asFiniteNumber(row[definition.rawKey])
+			}
 		})
 		return [next]
 	})
@@ -98,7 +101,7 @@ export const scaleRates = (
 		const next: TimeseriesRow = { bucket: row.bucket, date: row.date }
 		if (row.partial) next.partial = true
 		Arr.forEach(keys, (key) => {
-			next[key] = Num.divideUnsafe(asFiniteNumber(row[key]), bucketSeconds)
+			if (row[key] != null) next[key] = Num.divideUnsafe(asFiniteNumber(row[key]), bucketSeconds)
 		})
 		return next
 	})

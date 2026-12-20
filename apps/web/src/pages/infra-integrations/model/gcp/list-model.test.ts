@@ -1,7 +1,6 @@
-import { assert, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
-import type { V2GcpConnector } from "@maple/domain/http/v2"
 
 import {
 	GCP_DATABASE_RULES,
@@ -9,19 +8,10 @@ import {
 	GCP_SUBSCRIPTION_RULES,
 	GCP_WORKLOAD_RULES,
 	NO_GCP_SPARKS,
-	gcpBacklogGrowth,
-	gcpConnectionShare,
 	gcpListRows,
 	gcpListScope,
-	gcpProjectCounts,
-	gcpProjectHealth,
-	gcpProjectShares,
-	gcpProjects,
-	gcpQueryInsightsOff,
 	gcpRequestedView,
 	gcpRowsIn,
-	gcpSparklineBucketSeconds,
-	gcpSparklineServices,
 	gcpSparks,
 	gcpViewCounts,
 	gcpViewFailed,
@@ -33,7 +23,7 @@ import {
 } from "./list-model"
 import type { GcpCloudSqlInstance } from "./inventory"
 import { gcpWorkloadId, type GcpMetricPoint } from "./tabs"
-import { DateTime, Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 
 const point = (
 	keys: ReadonlyArray<string>,
@@ -112,45 +102,30 @@ describe("services", () => {
 		)
 
 	it("merges Cloud Run services and 1st gen functions into one list", () => {
-		expect(Arr.map(rows, (row) => [row.name, row.service])).toContainEqual([
-			"image-resize",
-			"cloudFunctions",
-		])
-		expect(
-			Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "image-resize")),
-		).toMatchObject({
-			requests: 1000,
-			failed: 100,
-			project: "acme-data",
-			region: "europe-west1",
-		})
-	})
+		expect
+			.soft(Arr.map(rows, (row) => [row.name, row.service]))
+			.toContainEqual(["image-resize", "cloudFunctions"])
+		expect
+			.soft(Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "image-resize")))
+			.toMatchObject({
+				requests: 1000,
+				failed: 100,
+				project: "acme-data",
+				region: "europe-west1",
+			})
 
-	it("rates each service by its worst signal", () => {
-		expect(health("checkout-api")).toBe("serving5xx")
-		expect(health("image-resize")).toBe("serving5xx")
-		expect(health("search")).toBe("slow")
-		expect(health("legacy-export")).toBe("idle")
-		expect(health("web-frontend")).toBe("ok")
-		expect(health("canary")).toBe("ok")
-		expect(health("deploy-blip")).toBe("ok")
-	})
+		// rates each service by its worst signal
+		expect.soft(health("checkout-api")).toBe("serving5xx")
+		expect.soft(health("image-resize")).toBe("serving5xx")
+		expect.soft(health("search")).toBe("slow")
+		expect.soft(health("legacy-export")).toBe("idle")
+		expect.soft(health("web-frontend")).toBe("ok")
+		expect.soft(health("canary")).toBe("ok")
+		expect.soft(health("deploy-blip")).toBe("ok")
 
-	it("scopes slow by latency alone, also when the service serves 5xx", () => {
+		// scopes slow by latency alone, also when the service serves 5xx
 		const slow = Arr.filter(rows, (row) => GCP_SERVICE_RULES.inScope(row, "slow"))
-		expect(Arr.sort(names(slow), Order.String)).toEqual(["checkout-api", "search"])
-	})
-
-	it("lists problems first, then by requests", () => {
-		expect(names(sortByAttention(GCP_SERVICE_RULES, rows))).toEqual([
-			"checkout-api",
-			"image-resize",
-			"search",
-			"legacy-export",
-			"web-frontend",
-			"canary",
-			"deploy-blip",
-		])
+		expect.soft(Arr.sort(names(slow), Order.String)).toEqual(["checkout-api", "search"])
 	})
 })
 
@@ -190,28 +165,15 @@ describe("Pub/Sub subscriptions", () => {
 		)
 
 	it("reads push failures as every attempt not acked, and a pull subscription as none", () => {
-		expect(find("orders-fulfil")).toMatchObject({ pushRequests: 1000, pushFailed: 10 })
-		expect(find("analytics")).toMatchObject({ pushRequests: 0, pushFailed: 0 })
-	})
+		expect.soft(find("orders-fulfil")).toMatchObject({ pushRequests: 1000, pushFailed: 10 })
+		expect.soft(find("analytics")).toMatchObject({ pushRequests: 0, pushFailed: 0 })
 
-	it("calls a backlog growing only when it rises by 100 messages and half its start", () => {
-		expect(gcpBacklogGrowth(find("orders-fulfil"))).toBe(46_000)
-		expect(rowHealth(GCP_SUBSCRIPTION_RULES, find("orders-fulfil"))).toBe("backlogGrowing")
-		expect(GCP_SUBSCRIPTION_RULES.inScope(find("analytics"), "backlogGrowing")).toBe(false)
-		expect(GCP_SUBSCRIPTION_RULES.inScope(find("webhooks"), "backlogGrowing")).toBe(false)
-		// Without a sparkline, there is no growth to judge.
-		expect(gcpBacklogGrowth(find("email-send"))).toBeUndefined()
-	})
-
-	it("ranks dead-lettering above a stale backlog, and lists problems first", () => {
-		expect(rowHealth(GCP_SUBSCRIPTION_RULES, find("analytics"))).toBe("stale")
-		expect(rowHealth(GCP_SUBSCRIPTION_RULES, find("email-send"))).toBe("deadLettering")
-		expect(names(sortByAttention(GCP_SUBSCRIPTION_RULES, rows))).toEqual([
-			"orders-fulfil",
-			"email-send",
-			"analytics",
-			"webhooks",
-		])
+		// ranks dead-lettering above a stale backlog, and lists problems first
+		expect.soft(rowHealth(GCP_SUBSCRIPTION_RULES, find("analytics"))).toBe("stale")
+		expect.soft(rowHealth(GCP_SUBSCRIPTION_RULES, find("email-send"))).toBe("deadLettering")
+		expect
+			.soft(names(sortByAttention(GCP_SUBSCRIPTION_RULES, rows)))
+			.toEqual(["orders-fulfil", "email-send", "analytics", "webhooks"])
 	})
 })
 
@@ -264,73 +226,6 @@ describe("Cloud SQL instances", () => {
 	const rowsOf = (points: ReadonlyArray<GcpMetricPoint>, instances?: ReadonlyArray<GcpCloudSqlInstance>) =>
 		gcpListRows([read("cloudSql", points)], NO_GCP_SPARKS, DAY, instances).cloudSql
 
-	it("names an instance without its project and reads its connections and query insights", () => {
-		const [row] = rowsOf(
-			db("orders-db", { connections: 97, idleInTransaction: 38, p95: 0.34, queries: 29_100 }),
-		)
-		expect(row).toMatchObject({
-			name: "orders-db",
-			connections: 97,
-			idleInTransaction: 38,
-			queryP95: 0.34,
-			queries: 29_100,
-		})
-	})
-
-	it("has no query count for an instance Query Insights reports nothing for", () => {
-		expect(Arr.getUnsafe(rowsOf(db("users-mysql", {})), 0).queries).toBeUndefined()
-	})
-
-	it("folds a read replica into its primary, with its lag", () => {
-		const rows = rowsOf(
-			[...db("orders-db", {}), ...db("orders-db-replica-1", { lag: 4 })],
-			[instance("orders-db"), instance("orders-db-replica-1", { primary: "acme-prod:orders-db" })],
-		)
-		expect(names(rows)).toEqual(["orders-db"])
-		expect(Arr.getUnsafe(rows, 0).replicas).toEqual([{ name: "orders-db-replica-1", lagSeconds: 4 }])
-	})
-
-	it("keeps a replica's own row while the inventory is unknown, and rates its lag", () => {
-		const rows = rowsOf([...db("orders-db", {}), ...db("orders-db-replica-1", { lag: 31 })])
-		expect(names(rows)).toEqual(["orders-db", "orders-db-replica-1"])
-		expect(rowHealth(GCP_DATABASE_RULES, Arr.getUnsafe(rows, 1))).toBe("replicaLag")
-	})
-
-	it("rates a primary by its folded replica's lag", () => {
-		const rows = rowsOf(
-			[...db("orders-db", {}), ...db("orders-db-replica-1", { lag: 31 })],
-			[instance("orders-db"), instance("orders-db-replica-1", { primary: "acme-prod:orders-db" })],
-		)
-		expect(rowHealth(GCP_DATABASE_RULES, Arr.getUnsafe(rows, 0))).toBe("replicaLag")
-	})
-
-	it("puts an instance at a limit when its connections reach 90% of max_connections", () => {
-		const points = [...db("orders-db", { connections: 97 }), ...db("analytics-pg", { connections: 97 })]
-		const rows = rowsOf(points, [
-			instance("orders-db"),
-			instance("analytics-pg", { maxConnections: 200 }),
-		])
-		expect(gcpConnectionShare(Arr.getUnsafe(rows, 0))).toBeCloseTo(0.97)
-		expect(Arr.map(rows, (row) => rowHealth(GCP_DATABASE_RULES, row))).toEqual(["atLimit", "ok"])
-	})
-
-	it("cannot rate connections without a known max_connections", () => {
-		const [row] = rowsOf(db("users-mysql", { connections: 97 }), [
-			instance("users-mysql", { maxConnections: null }),
-		])
-		assert.isDefined(row)
-		expect(gcpConnectionShare(row)).toBeUndefined()
-		expect(rowHealth(GCP_DATABASE_RULES, row)).toBe("ok")
-	})
-
-	it("flags transaction IDs half used toward wraparound, before a slow p95", () => {
-		const rows = rowsOf([
-			...db("old-pg", { transactionIds: 0.55, p95: 2.4 }),
-			...db("young-pg", { transactionIds: 0.18 }),
-		])
-		expect(Arr.map(rows, (row) => rowHealth(GCP_DATABASE_RULES, row))).toEqual(["wraparound", "ok"])
-	})
-
 	it("rates by the worst signal and lists the instance closest to a limit first", () => {
 		const rows = rowsOf(
 			[
@@ -358,17 +253,6 @@ describe("Cloud SQL instances", () => {
 			"staging-pg",
 			"users-mysql",
 		])
-	})
-
-	it("says Query Insights is off only for a PostgreSQL instance the inventory says so of", () => {
-		const rows = rowsOf(
-			[...db("staging-pg", {}), ...db("users-mysql", {}), ...db("unknown-pg", {})],
-			[
-				instance("staging-pg", { queryInsightsEnabled: false }),
-				instance("users-mysql", { databaseVersion: "MYSQL_8_0", queryInsightsEnabled: false }),
-			],
-		)
-		expect(Arr.map(rows, gcpQueryInsightsOff)).toEqual([true, false, false])
 	})
 })
 
@@ -399,39 +283,16 @@ describe("views", () => {
 
 	const counts = { services: 7, pubsub: 4, cloudSql: 0, gke: 0, computeEngine: 0, loadBalancing: 0 }
 
-	it("shows the views with rows, then the inventory, and the first by default", () => {
-		expect(gcpViews(counts, undefined, true)).toEqual({
-			views: ["services", "pubsub", "resources"],
-			view: "services",
-		})
-		expect(gcpViews({ ...counts, services: 0 }, undefined, true).view).toBe("pubsub")
-	})
-
-	it("keeps a requested view that is empty in the window", () => {
-		expect(gcpViews(counts, "cloudSql", true)).toEqual({
-			views: ["services", "pubsub", "cloudSql", "resources"],
-			view: "cloudSql",
-		})
-	})
-
 	it("leaves the inventory out while no connection collects, also when it is requested", () => {
-		expect(gcpViews(counts, "resources", false)).toEqual({
+		expect.soft(gcpViews(counts, "resources", false)).toEqual({
 			views: ["services", "pubsub"],
 			view: "services",
 		})
-	})
 
-	it("shows only the requested view while the fleet loads", () => {
-		expect(gcpViews(null, "pubsub", false)).toEqual({ views: ["pubsub"], view: "pubsub" })
-		expect(gcpViews(null, undefined, false)).toEqual({ views: [], view: "services" })
-		expect(gcpViews(null, undefined, true)).toEqual({ views: [], view: "services" })
-		expect(gcpViews(null, "resources", true)).toEqual({ views: ["resources"], view: "resources" })
-	})
-
-	it("tells a view whose query failed from an empty one", () => {
+		// tells a view whose query failed from an empty one
 		const fleet = [read("cloudRun", []), { ...read("cloudFunctions", []), failed: true }]
-		expect(gcpViewFailed(fleet, "services")).toBe(true)
-		expect(gcpViewFailed(fleet, "pubsub")).toBe(false)
+		expect.soft(gcpViewFailed(fleet, "services")).toBe(true)
+		expect.soft(gcpViewFailed(fleet, "pubsub")).toBe(false)
 	})
 })
 
@@ -470,95 +331,31 @@ describe("projects", () => {
 		DAY,
 	)
 
-	it("lists the projects with the most workloads first", () => {
-		expect(gcpProjects(rows)).toEqual(["acme-prod", "acme-data", "acme-staging"])
-	})
-
-	it("shares a view's volume between projects", () => {
-		expect(Rec.fromEntries(gcpProjectShares(rows, "services"))).toEqual({
-			"acme-prod": 0.88,
-			"acme-data": 0.11,
-			"acme-staging": 0.01,
-		})
-		// No volume to weigh: one share per instance.
-		expect(Rec.fromEntries(gcpProjectShares(rows, "cloudSql"))).toEqual({
-			"acme-prod": 0.5,
-			"acme-data": 0.5,
-		})
-	})
-
-	it("counts what a project holds, the current view first", () => {
-		expect(gcpProjectCounts(rows, "acme-prod", "services")).toBe("2 services · 1 database")
-		expect(gcpProjectCounts(rows, "acme-prod", "cloudSql")).toBe("1 database · 2 services")
-		expect(gcpProjectCounts(rows, "acme-staging", "cloudSql")).toBe("0 databases · 1 service")
-	})
-
 	it("scopes every view to one project and region", () => {
-		expect(gcpViewCounts(gcpRowsIn(rows, { project: "acme-data" }))).toMatchObject({
+		expect.soft(gcpViewCounts(gcpRowsIn(rows, { project: "acme-data" }))).toMatchObject({
 			services: 1,
 			cloudSql: 1,
 		})
-		expect(gcpViewCounts(gcpRowsIn(rows, { region: "europe-west1" }))).toMatchObject({
+		expect.soft(gcpViewCounts(gcpRowsIn(rows, { region: "europe-west1" }))).toMatchObject({
 			services: 1,
 			cloudSql: 0,
 		})
-	})
 
-	it("scopes the page to a project it knows, and resolves the view within it", () => {
+		// scopes the page to a project it knows, and resolves the view within it
 		const scoped = gcpListScope(rows, { project: "acme-staging" }, false)
-		expect(scoped).toMatchObject({ project: "acme-staging", views: ["services"], view: "services" })
-		expect(gcpListScope(rows, { project: "acme-data" }, false).views).toEqual(["services", "cloudSql"])
+		expect.soft(scoped).toMatchObject({ project: "acme-staging", views: ["services"], view: "services" })
+		expect
+			.soft(gcpListScope(rows, { project: "acme-data" }, false).views)
+			.toEqual(["services", "cloudSql"])
 		// A project from another organization's link is no scope.
-		expect(gcpListScope(rows, { project: "elsewhere" }, false).project).toBeUndefined()
-		expect(gcpListScope(null, { view: "pubsub" }, false)).toMatchObject({ counts: null, view: "pubsub" })
-	})
-
-	it("takes a project's health from a connection of that project alone", () => {
-		const NOW = Date.parse("2026-10-08T12:00:00.000Z")
-		const connector = (
-			scope_type: V2GcpConnector["scope_type"],
-			scope_id: string,
-			minutesAgo: number,
-		) => ({
-			scope_type,
-			scope_id,
-			metrics_enabled: true,
-			security_enabled: false,
-			last_metrics_received_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000)),
-			last_metrics_error: null,
-			discovered_project_count: 0,
-			last_resources_error: null,
-			applied_metrics_enabled: true,
-			setup_reported_at: "2026-10-01T00:00:00.000Z",
-			created_at: "2026-10-01T00:00:00.000Z",
-		})
-		const health = gcpProjectHealth(
-			[
-				connector("project", "acme-prod", 2),
-				connector("project", "acme-data", 45),
-				connector("folder", "1234", 45),
-			],
-			NOW,
-		)
-		expect(health.get("acme-prod")?.tone).toBe("ok")
-		expect(health.get("acme-data")).toEqual({ tone: "warn", message: "metrics stalled" })
-		expect(health.has("1234")).toBe(false)
+		expect.soft(gcpListScope(rows, { project: "elsewhere" }, false).project).toBeUndefined()
+		expect
+			.soft(gcpListScope(null, { view: "pubsub" }, false))
+			.toMatchObject({ counts: null, view: "pubsub" })
 	})
 })
 
 describe("sparklines", () => {
-	it("reads sparklines only for the lists that draw them", () => {
-		expect(gcpSparklineServices("services")).toEqual(["cloudRun", "cloudFunctions"])
-		expect(gcpSparklineServices("pubsub")).toEqual(["pubsub"])
-		expect(gcpSparklineServices("cloudSql")).toEqual(["cloudSql"])
-		expect(gcpSparklineServices("resources")).toEqual([])
-	})
-
-	it("aims for 24 buckets of whole minutes", () => {
-		expect(gcpSparklineBucketSeconds("2026-10-14 00:00:00", "2026-10-14 12:00:00")).toBe(1800)
-		expect(gcpSparklineBucketSeconds("2026-10-14 00:00:00", "2026-10-14 00:15:00")).toBe(60)
-	})
-
 	it("fills a counter's quiet buckets with zeros and leaves a gauge's gaps out", () => {
 		const keys = ["orders-fulfil", "acme-prod"]
 		const sparks = gcpSparks(

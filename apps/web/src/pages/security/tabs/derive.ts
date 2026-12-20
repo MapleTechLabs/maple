@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Pure readings of the code audit tabs' reads (Effect UI), as `page/security/tabs/derive`. */
 import type {
 	GithubIntegrationStatus,

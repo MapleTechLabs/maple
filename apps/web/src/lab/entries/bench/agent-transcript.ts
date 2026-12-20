@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { buildSessionSummary, buildSessionTurns } from "@maple/agent-sessions"
 import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"

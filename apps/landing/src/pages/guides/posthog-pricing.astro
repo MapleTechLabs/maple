@@ -9,6 +9,7 @@ import SeoHead from "../../components/SeoHead.astro";
 import "../../styles/pricing-guide.css";
 import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
+import { mapleBill as estimateUsage } from "../../lib/maple-bill";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
 const pageTitle = "PostHog Pricing: Free Tier, Per-Event and Replay Rates | Maple";
@@ -144,21 +145,24 @@ const billBars = [
 
 // The same overlap on Maple: product events and replays by count, logs by GB,
 // exceptions as error spans inside the trace allowance at about 1 KB each.
-const mapleRate = gb?.rate ?? 0.3;
+const mapleRate = gb?.rate ?? 0.15;
+const storageRate = gb?.retention?.rate ?? 0.15;
 const mapleIncluded = gb?.included ?? 100;
 const sessionRate = sessions?.rate ?? 0.002;
 const sessionsIncluded = sessions?.included ?? 5_000;
 const eventsIncluded = events?.included ?? 1_000_000;
 const eventRatePerM = events?.rate ?? 5;
 const mapleBill = (u: Usage) => {
+    const bill = estimateUsage({ logs: u.logs, traces: u.errors / 1_000_000, metrics: 0, sessions: u.replay, events: u.analytics }, offer);
     const lines = [
         { label: "Plan", calc: "Monthly price", cost: offer.price },
-        { label: "Product events", calc: u.analytics > eventsIncluded ? `${short(u.analytics)} − ${short(eventsIncluded)} included = ${short(u.analytics - eventsIncluded)} × ${money(eventRatePerM)} per million` : "Inside the 1M included", cost: (Math.max(0, u.analytics - eventsIncluded) / 1_000_000) * eventRatePerM },
-        { label: "Session replays", calc: `${num(u.replay)} − ${num(sessionsIncluded)} included = ${num(u.replay - sessionsIncluded)} × ${rateLabel(sessionRate)}`, cost: Math.max(0, u.replay - sessionsIncluded) * sessionRate },
+        { label: "Product events", calc: u.analytics > eventsIncluded ? `${short(u.analytics)} − ${short(eventsIncluded)} included = ${short(u.analytics - eventsIncluded)} × ${money(eventRatePerM)} per million` : "Inside the 1M included", cost: bill.events },
+        { label: "Session replays", calc: `${num(u.replay)} − ${num(sessionsIncluded)} included = ${num(u.replay - sessionsIncluded)} × ${rateLabel(sessionRate)}`, cost: bill.sessions },
         { label: "Errors", calc: `about ${num(u.errors / 1_000_000)} GB of error spans, inside the ${mapleIncluded} GB of traces`, cost: Math.max(0, u.errors / 1_000_000 - mapleIncluded) * mapleRate },
         { label: "Logs", calc: u.logs > mapleIncluded ? `${u.logs} GB − ${mapleIncluded} included = ${num(u.logs - mapleIncluded)} GB × ${rateLabel(mapleRate)}` : `inside the ${mapleIncluded} GB included`, cost: Math.max(0, u.logs - mapleIncluded) * mapleRate },
+        { label: "Storage", calc: `${num(cents(bill.storedGB))} extra GB-months at default retention`, cost: bill.storage },
     ].map((l) => ({ ...l, cost: cents(l.cost) }));
-    return { lines, total: cents(lines.reduce((sum, l) => sum + l.cost, 0)) };
+    return { lines, total: cents(bill.total) };
 };
 const mapleSmall = mapleBill(smallUsage);
 const mapleMid = mapleBill(midUsage);
@@ -205,7 +209,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/posthog-pricing`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -517,7 +521,7 @@ const articleJsonLd = {
                         Maple is an OpenTelemetry observability platform: traces, logs and metrics, with error tracking, browser session replay and product events on top. It overlaps with PostHog on those last three and on logs, and only those are compared here. Maple has no feature flags, experiments, surveys or data warehouse, and no mobile replay.
                     </p>
                     <p>
-                        Maple has one plan at <strong>{money(offer.price)}{offer.interval}</strong>. It includes {mapleIncluded} GB each of logs, traces and metrics, then {rateLabel(mapleRate)} per GB; {num(sessionsIncluded)} browser sessions with replay, then {rateLabel(sessionRate)} each; and {short(eventsIncluded)} product events, then {money(eventRatePerM)} per million. Errors are spans with an error status, so they bill as trace data. Replays are kept 30 days.
+                        Maple has one plan at <strong>{money(offer.price)}{offer.interval}</strong>. It includes {mapleIncluded} GB each of logs, traces and metrics, then {rateLabel(mapleRate)} per excess GB ingested and {rateLabel(storageRate)} per excess GB-month stored, plus {num(sessionsIncluded)} browser sessions with replay, then {rateLabel(sessionRate)} each; and {short(eventsIncluded)} product events, then {money(eventRatePerM)} per million. Errors are spans with an error status, so they bill as trace data. Replays are kept 30 days.
                     </p>
                     <p>
                         The same two months on Maple, which meters uncompressed OTLP bytes. Each exception is counted as an error span of about 1 KB; stack traces can make them larger. If the app also sends backend traces, they share the same 100 GB:
@@ -547,7 +551,7 @@ const articleJsonLd = {
                         <h3>Replays, errors and traces on one bill</h3>
                         <p>How the browser SDK records sessions, and how product events turn into funnels.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/pricing" class="guide-button guide-button--primary">See Maple pricing</a>
+                            <a href="/pricing?example=posthog#calculator" class="guide-button guide-button--primary">Adjust this estimate</a>
                             <a href="/docs/session-replay/browser-sdk" class="guide-button">Browser SDK and replay</a>
                             <a href="/features/product-events" class="guide-button">Product events</a>
                         </div>

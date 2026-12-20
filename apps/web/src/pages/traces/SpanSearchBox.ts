@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The traces list's span name search: root span names containing the text, as Maple Local's traces
  * search; `/` focuses it. It keeps the typed text itself, so a keystroke re-renders the box, not

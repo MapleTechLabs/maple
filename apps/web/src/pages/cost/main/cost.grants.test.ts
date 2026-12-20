@@ -1,12 +1,10 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every write on the Cost page against the permission it needs: `integrations:manage` adds,
 // replaces and removes sources and links rows to services; `slos:manage` sets budgets.
 import { HtmlLocator } from "effect/ui/html/testing"
 import { CostServiceLinkListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Effect, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { breakdown, button, given, link, NOW, run, source, sources } from "./scene"
 
 const INTEGRATIONS_DENIAL = HtmlLocator.role("group", {
@@ -53,90 +51,85 @@ const page = (grants: ReadonlyArray<Policy.Permission>) =>
 		grants,
 	})
 
-describe("cost page grants", () => {
-	it("whoever manages integrations adds, replaces and removes sources, and links rows to services", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page(INTEGRATIONS_ONLY)
-					s.expect(button("Add source")).toHaveAttribute("disabled", false)
-					s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled", false)
-					s.expect(button("Remove OpenRouter source")).toHaveAttribute("disabled", false)
-					s.expect(link("Manage AWS connection")).toExist()
-					s.expect(button("Link example-docs to a service")).toExist()
-					s.expect(button("Change the service of example-web: storefront")).toExist()
-					s.expect(INTEGRATIONS_DENIAL).toBeAbsent()
-					// Budgets are another permission's.
-					s.expect(button(/^Set budget/)).toHaveAttribute("disabled")
-					const onramp = yield* given({ sources: sources([]), grants: INTEGRATIONS_ONLY })
-					onramp.expect(button("Add a cost source")).toHaveAttribute("disabled", false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("cost page grants", async () => {
+	// whoever manages integrations adds, replaces and removes sources, and links rows to services
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page(INTEGRATIONS_ONLY)
+				s.expect(button("Add source")).toHaveAttribute("disabled", false)
+				s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled", false)
+				s.expect(button("Remove OpenRouter source")).toHaveAttribute("disabled", false)
+				s.expect(link("Manage AWS connection")).toExist()
+				s.expect(button("Link example-docs to a service")).toExist()
+				s.expect(button("Change the service of example-web: storefront")).toExist()
+				s.expect(INTEGRATIONS_DENIAL).toBeAbsent()
+				// Budgets are another permission's.
+				s.expect(button(/^Set budget/)).toHaveAttribute("disabled")
+				const onramp = yield* given({ sources: sources([]), grants: INTEGRATIONS_ONLY })
+				onramp.expect(button("Add a cost source")).toHaveAttribute("disabled", false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("whoever manages budgets sets one, and is offered no source or link write", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page(SLOS_ONLY)
-					s.expect(link("Set budget")).toHaveAttribute("href", "/cost/budgets/new")
-					s.expect(button("Add source")).toHaveAttribute("disabled")
-					s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled")
-					s.expect(button("Remove OpenRouter source")).toHaveAttribute("disabled")
-					s.expect(button("Link example-docs to a service")).toBeAbsent()
-					s.expect(button("Change the service of example-web: storefront")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// whoever manages budgets sets one, and is offered no source or link write
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page(SLOS_ONLY)
+				s.expect(link("Set budget")).toHaveAttribute("href", "/cost/budgets/new")
+				s.expect(button("Add source")).toHaveAttribute("disabled")
+				s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled")
+				s.expect(button("Remove OpenRouter source")).toHaveAttribute("disabled")
+				s.expect(button("Link example-docs to a service")).toBeAbsent()
+				s.expect(button("Change the service of example-web: storefront")).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member reads every source and link, with each write locked and who can make it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* page(VIEWER)
-					s.expect(button("Add source")).toHaveAttribute("disabled")
-					s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled")
-					s.expect(button("Remove OpenRouter source")).toHaveAttribute("disabled")
-					s.expect(button(/^Set budget/)).toHaveAttribute("disabled")
-					// Add source, Replace, Remove and Manage: each locked with the denial as its name.
-					s.expect(INTEGRATIONS_DENIAL).toHaveCount(4)
-					// The service a row counts toward shows; there is no link to make.
-					s.expect(button("Link example-docs to a service")).toBeAbsent()
-					s.expect(button("Change the service of example-web: storefront")).toBeAbsent()
-					const onramp = yield* given({ sources: sources([]), grants: VIEWER })
-					onramp.expect(button("Add a cost source")).toHaveAttribute("disabled")
-					onramp.expect(INTEGRATIONS_DENIAL).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member reads every source and link, with each write locked and who can make it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* page(VIEWER)
+				s.expect(button("Add source")).toHaveAttribute("disabled")
+				s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled")
+				s.expect(button("Remove OpenRouter source")).toHaveAttribute("disabled")
+				s.expect(button(/^Set budget/)).toHaveAttribute("disabled")
+				// Add source, Replace, Remove and Manage: each locked with the denial as its name.
+				s.expect(INTEGRATIONS_DENIAL).toHaveCount(4)
+				// The service a row counts toward shows; there is no link to make.
+				s.expect(button("Link example-docs to a service")).toBeAbsent()
+				s.expect(button("Change the service of example-web: storefront")).toBeAbsent()
+				const onramp = yield* given({ sources: sources([]), grants: VIEWER })
+				onramp.expect(button("Add a cost source")).toHaveAttribute("disabled")
+				onramp.expect(INTEGRATIONS_DENIAL).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("self-hosted has no session and holds every permission", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ sources: sources([OPENROUTER]), grants: "self-hosted" })
-					s.expect(button("Add source")).toHaveAttribute("disabled", false)
-					s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled", false)
-					s.expect(link("Set budget")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// self-hosted has no session and holds every permission
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ sources: sources([OPENROUTER]), grants: "self-hosted" })
+				s.expect(button("Add source")).toHaveAttribute("disabled", false)
+				s.expect(button("Replace OpenRouter key")).toHaveAttribute("disabled", false)
+				s.expect(link("Set budget")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("before the session answers the page offers no write and says no one is denied", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ sources: sources([OPENROUTER]), grants: null })
-					s.expect(button("Add source")).toBeAbsent()
-					s.expect(button("Replace OpenRouter key")).toBeAbsent()
-					s.expect(link(/^Set budget/)).toBeAbsent()
-					s.expect(INTEGRATIONS_DENIAL).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// before the session answers the page offers no write and says no one is denied
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given({ sources: sources([OPENROUTER]), grants: null })
+				s.expect(button("Add source")).toBeAbsent()
+				s.expect(button("Replace OpenRouter key")).toBeAbsent()
+				s.expect(link(/^Set budget/)).toBeAbsent()
+				s.expect(INTEGRATIONS_DENIAL).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

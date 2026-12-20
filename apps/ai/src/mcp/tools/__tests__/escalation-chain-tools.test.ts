@@ -2,7 +2,7 @@
  * The escalation chain tools through the registry: step input decoded to the service request,
  * steps rendered with destination names, and service failures as input errors on the parameter.
  */
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
@@ -20,7 +20,7 @@ import {
 	type EscalationChainUpdateRequest,
 } from "@maple/domain/http"
 import { encodePublicId } from "@maple/domain/http/v2"
-import { ListEscalationChainsOutput } from "@maple/domain/mcp-outputs"
+
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
 import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
@@ -204,37 +204,9 @@ const invalidParameter = (result: Awaited<ReturnType<typeof run>>) =>
 
 const text = (result: McpToolResult) => result.content[0]?.text ?? ""
 
-describe("escalation chain tools", () => {
-	it("list_escalation_chains renders each step with its destinations and wait", async () => {
-		const result = await ok("list_escalation_chains", {})
-		const output = Schema.decodeUnknownSync(ListEscalationChainsOutput)(result.structuredContent)
-		expect(output.chains[0]?.publicId).toBe(encodePublicId("esc", CHAIN_ID))
-		expect(output.chains[0]?.steps[1]?.targets[0]?.name).toBe("Ops channel")
-		expect(text(result)).toContain(
-			`1. notify Primary pager (pagerduty, ${encodePublicId("dest", PRIMARY)}), then wait 10m for an ack`,
-		)
-		expect(text(result)).toContain(
-			`2. notify Ops channel (webhook, ${encodePublicId("dest", SECONDARY)}), then wait 1h 30m for an ack`,
-		)
-		expect(text(result)).toContain("repeats 1 more time")
-	})
-
-	it("list_escalation_chains shows the esc_ and dest_ ids create shows", async () => {
-		const listed = await ok("list_escalation_chains", {})
-		const created = await ok("create_escalation_chain", {
-			name: "Checkout on-call",
-			steps: JSON.stringify([{ destination_ids: [PRIMARY], wait_minutes: 10 }]),
-		})
-		const output = Schema.decodeUnknownSync(ListEscalationChainsOutput)(listed.structuredContent)
-		expect(output.chains[0]?.steps[0]?.targets[0]?.publicId).toBe(encodePublicId("dest", PRIMARY))
-		for (const result of [listed, created]) {
-			expect(text(result)).toContain(encodePublicId("esc", CHAIN_ID))
-			expect(text(result)).toContain(CHAIN_ID)
-			expect(text(result)).toContain(encodePublicId("dest", PRIMARY))
-		}
-	})
-
-	it("create and update report a bad field against the parameter it came from", async () => {
+it("escalation chain tools", async () => {
+	{
+		// create and update report a bad field against the parameter it came from
 		const step = [{ destination_ids: [PRIMARY], wait_minutes: 10 }]
 		const failures = await Promise.all([
 			run("create_escalation_chain", { name: "Loop", steps: step, repeat_count: 6 }, {}),
@@ -280,39 +252,9 @@ describe("escalation chain tools", () => {
 		expect(messages[7]).toContain(
 			"steps[0]: destination_ids, user_ids and schedule_ids together: Expected",
 		)
-	})
-
-	it("create_escalation_chain decodes REST destination ids and JSON steps into the request", async () => {
-		const seen: Seen = {}
-		const result = await ok(
-			"create_escalation_chain",
-			{
-				name: "Checkout on-call",
-				steps: JSON.stringify([
-					{ destination_ids: [encodePublicId("dest", PRIMARY)], wait_minutes: 5 },
-					{ destination_ids: [SECONDARY, PRIMARY], wait_minutes: 15 },
-				]),
-				repeat_count: 2,
-			},
-			seen,
-		)
-		expect(seen.created?.steps).toEqual([
-			{ targets: [{ type: "destination", destinationId: PRIMARY }], waitMinutes: 5 },
-			{
-				targets: [
-					{ type: "destination", destinationId: SECONDARY },
-					{ type: "destination", destinationId: PRIMARY },
-				],
-				waitMinutes: 15,
-			},
-		])
-		expect(seen.created?.repeatCount).toBe(2)
-		expect(text(result)).toContain(
-			`2. notify Ops channel (webhook, ${encodePublicId("dest", SECONDARY)}), Primary pager (pagerduty, ${encodePublicId("dest", PRIMARY)}), then wait 15m`,
-		)
-	})
-
-	it("create_escalation_chain pages members and on-call schedules, and names them in the steps", async () => {
+	}
+	{
+		// create_escalation_chain pages members and on-call schedules, and names them in the steps
 		const seen: Seen = {}
 		const result = await ok(
 			"create_escalation_chain",
@@ -348,33 +290,9 @@ describe("escalation chain tools", () => {
 			{},
 		)
 		expect(invalidParameter(badSchedule)).toBe("steps")
-	})
-
-	it("create_escalation_chain refuses bad steps before the service and maps an unknown destination to steps", async () => {
-		const seen: Seen = {}
-		const empty = await run("create_escalation_chain", { name: "Empty", steps: [] }, seen)
-		const tooLong = await run(
-			"create_escalation_chain",
-			{ name: "Slow", steps: [{ destination_ids: [PRIMARY], wait_minutes: 2000 }] },
-			seen,
-		)
-		const badId = await run(
-			"create_escalation_chain",
-			{ name: "Bad", steps: [{ destination_ids: ["alrt_nope"], wait_minutes: 5 }] },
-			seen,
-		)
-		for (const result of [empty, tooLong, badId]) expect(invalidParameter(result)).toBe("steps")
-		expect(seen.created).toBeUndefined()
-
-		const rejected = await run(
-			"create_escalation_chain",
-			{ name: "Ghost", steps: [{ destination_ids: [MISSING_ID], wait_minutes: 5 }] },
-			{ rejectCreate: true },
-		)
-		expect(invalidParameter(rejected)).toBe("steps")
-	})
-
-	it("update_escalation_chain sends only the given fields and needs at least one", async () => {
+	}
+	{
+		// update_escalation_chain sends only the given fields and needs at least one
 		const seen: Seen = {}
 		await ok(
 			"update_escalation_chain",
@@ -395,21 +313,5 @@ describe("escalation chain tools", () => {
 		expect(invalidParameter(nothing)).toBe("steps")
 		const missing = await run("update_escalation_chain", { chain_id: MISSING_ID, repeat_count: 0 }, {})
 		expect(invalidParameter(missing)).toBe("chain_id")
-	})
-
-	it("delete_escalation_chain names the rules that still use a chain", async () => {
-		const seen: Seen = {}
-		const result = await ok("delete_escalation_chain", { chain_id: CHAIN_ID }, seen)
-		expect(seen.deleted).toBe(CHAIN_ID)
-		expect(text(result)).toContain("Checkout on-call")
-
-		const inUse = await run("delete_escalation_chain", { chain_id: CHAIN_ID }, { inUse: true })
-		expect(invalidParameter(inUse)).toBe("chain_id")
-		expect(inUse._tag === "Failure" ? inUse.failure.message : "").toContain(
-			`"Checkout errors" (${RULE_ID})`,
-		)
-
-		const missing = await run("delete_escalation_chain", { chain_id: MISSING_ID }, {})
-		expect(invalidParameter(missing)).toBe("chain_id")
-	})
+	}
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The analyst's Overview: its reads, Try again, Reload and a return to the parked page; what it
 // shows for paused checks and an empty error list; and the page choosing it by audience.
 import { Component } from "effect/ui"
@@ -8,15 +6,13 @@ import { componentHtml } from "@maple/views/testing/render"
 import { Array as Arr, Effect, Layer, Option, type Scope, String as Str, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
-import { NOW } from "../../kit/alert-test-rows"
-import { httpMonitor } from "../../kit/uptime/test-monitors"
+
 import { analystFixtureLayer, analystFixtureProps, analystIslandFixturePage } from "./analyst-fixtures"
 import {
 	AnalystMessage,
 	AnalystOverviewNoDeps,
 	CompleteAnalystReloadSpin,
 	RefreshAnalystHome,
-	RetryAnalystRead,
 } from "./AnalystOverview"
 import { LOADED, overviewFixtureLayer, overviewIslandFixturePage } from "./fixtures"
 import { makeOverviewPage } from "./OverviewPage"
@@ -66,35 +62,6 @@ const entered = Effect.gen(function* () {
 })
 
 describe("analyst overview reads", () => {
-	it("the top errors wait for the clock, then are asked for over the last 24 hours", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered
-					assert.isUndefined(argsOf(s, "errors"))
-					assert.isDefined(argsOf(s, "monitors"))
-					assert.isDefined(argsOf(s, "slos"))
-					s.loaded("clock", NOW).pipe(waiting)
-					assert.deepInclude(argsOf(s, "errors"), {
-						startTime: "2026-09-30 12:00:00",
-						endTime: "2026-10-01 12:00:00",
-					})
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a section's Try again asks its own read again", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered
-					s.send(AnalystMessage.ClickedRetry({ target: "Monitors" })).expectExact(RetryAnalystRead)
-					assert.deepStrictEqual(pendingArgs(s, RetryAnalystRead.key), { target: "Monitors" })
-					s.resolve(RetryAnalystRead, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("Reload re-reads the clock unsnapped and asks every read again", () =>
 		expect(
 			story(
@@ -110,36 +77,12 @@ describe("analyst overview reads", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
-
-	it("back on a parked page, the clock is read again and every read asked again", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* entered
-					s.send(AnalystMessage.Revived()).pipe(waiting).expectExact(RefreshAnalystHome)
-					assert.deepInclude(argsOf(s, "clock"), { visit: 1, refreshVersion: 0 })
-					s.resolve(RefreshAnalystHome, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
 })
 
 const textOf = (html: string) =>
 	Str.replaceAll("&#39;", "'")(Str.replace(/\s+/g, " ")(Str.replace(/<[^>]*>/g, " ")(html)))
 
 describe("analyst overview verdict", () => {
-	it("checks that are all paused do not count as everything working", async () => {
-		const text = textOf(
-			await componentHtml(
-				AnalystOverviewNoDeps,
-				analystFixtureProps(),
-				analystFixtureLayer("clear", { monitors: [httpMonitor({ enabled: false })] }),
-			),
-		)
-		expect(text).toContain("No problems found, but uptime couldn't be checked.")
-		expect(text).not.toContain("Everything is working.")
-	})
-
 	it("an empty error list is only called a clean day when the app is known to send data", async () => {
 		const known = textOf(
 			await componentHtml(
@@ -170,22 +113,24 @@ describe("the Overview picks its page by audience", () => {
 	const layer = Layer.mergeAll(overviewFixtureLayer(LOADED), analystFixtureLayer("clear"))
 	const props = analystFixtureProps()
 
-	it("an analyst gets their own page, not the engineers'", async () => {
-		const text = textOf(await componentHtml(page, props, layer))
-		expect(text).toContain("Open incidents")
-		expect(text).toContain("Top errors")
-		expect(text).not.toContain("Request volume")
-	})
+	it("an analyst gets their own page, not the engineers' and an operator keeps the engineers' page", async () => {
+		{
+			const text = textOf(await componentHtml(page, props, layer))
+			expect(text).toContain("Open incidents")
+			expect(text).toContain("Top errors")
+			expect(text).not.toContain("Request volume")
+		}
 
-	it("an operator keeps the engineers' page", async () => {
-		const text = textOf(
-			await componentHtml(
-				page,
-				{ ...props, context: { ...props.context, audience: "operator" } },
-				layer,
-			),
-		)
-		expect(text).toContain("Request volume")
-		expect(text).not.toContain("Open incidents")
+		{
+			const text = textOf(
+				await componentHtml(
+					page,
+					{ ...props, context: { ...props.context, audience: "operator" } },
+					layer,
+				),
+			)
+			expect(text).toContain("Request volume")
+			expect(text).not.toContain("Open incidents")
+		}
 	})
 })

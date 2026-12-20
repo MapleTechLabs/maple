@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/escalation-chains/new` and `/:chainId`: the chain editor, the chain as a column of sentence cards. */
 import { Component } from "effect/ui"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

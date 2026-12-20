@@ -19,7 +19,7 @@ import type { OrgId } from "@maple/domain/http"
 import { Cache, Duration, Effect, Exit, Layer, Option, Context, String as Str } from "effect"
 import { clerkApiFor } from "@maple/auth"
 import { Env } from "@maple/backend/platform/Env"
-import { type AppOriginsConfig, appBaseUrlOf } from "@maple/backend/platform/app-origins"
+import { type AppOriginsConfig, appBaseUrlOf, rebaseAppUrl } from "@maple/backend/platform/app-origins"
 import type { EmailBrand } from "@maple/email/brand"
 
 /** A product is set once, at creation, so an answer is reused for a while. */
@@ -46,7 +46,16 @@ export interface OrgLinks {
 export interface OrgProductServiceApi {
 	/** Never fails: an org whose metadata cannot be read in time links to Maple for that call. */
 	readonly links: (orgId: OrgId) => Effect.Effect<OrgLinks>
+	readonly deliveryLinks: ReturnType<typeof makeDeliveryLinks>
 }
+
+/** Resolve branding and the destination for links queued on the default dashboard together. */
+export const makeDeliveryLinks =
+	(links: (orgId: OrgId) => Effect.Effect<OrgLinks>, appBaseUrl: string) => (orgId: OrgId) =>
+		Effect.map(links(orgId), (product) => ({
+			...product,
+			rebase: (url: string) => rebaseAppUrl(url, appBaseUrl, product.baseUrl),
+		}))
 
 /** An org's Clerk public metadata, or none when it could not be read. */
 type MetadataReader = (orgId: OrgId) => Effect.Effect<Option.Option<unknown>>
@@ -109,7 +118,10 @@ const makeWith = (readMetadata: MetadataReader, env: AppOriginsConfig) =>
 			return linksOf(env, productId)
 		})
 
-		return { links } satisfies OrgProductServiceApi
+		return {
+			links,
+			deliveryLinks: makeDeliveryLinks(links, env.MAPLE_APP_BASE_URL),
+		} satisfies OrgProductServiceApi
 	})
 
 export class OrgProductService extends Context.Service<OrgProductService, OrgProductServiceApi>()(
@@ -148,16 +160,16 @@ export class OrgProductService extends Context.Service<OrgProductService, OrgPro
 		Layer.effect(this, makeWith(readMetadata, config))
 
 	/** Every org on fixed links, for tests. Maple's on `https://app.maple.test` by default. */
-	static readonly fixed = (links: Partial<OrgLinks> = {}) =>
-		Layer.succeed(this, {
-			links: () =>
-				Effect.succeed({
-					productId: MAPLE_PRODUCT_ID,
-					name: "Maple",
-					baseUrl: "https://app.maple.test",
-					fromName: undefined,
-					emailMarkUrl: undefined,
-					...links,
-				}),
-		})
+	static readonly fixed = (overrides: Partial<OrgLinks> = {}, appBaseUrl = "https://app.maple.test") => {
+		const links = () =>
+			Effect.succeed({
+				productId: MAPLE_PRODUCT_ID,
+				name: "Maple",
+				baseUrl: appBaseUrl,
+				fromName: undefined,
+				emailMarkUrl: undefined,
+				...overrides,
+			})
+		return Layer.succeed(this, { links, deliveryLinks: makeDeliveryLinks(links, appBaseUrl) })
+	}
 }

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The connect flow of a source not on the shared steps (Vercel): its card to connect, its overview as
  * Go live, as `page/integrations/flow`'s `genericFlow`. The status reads it follows, per integration.

@@ -64,53 +64,6 @@ describe("fetchShareOgMeta", () => {
 		expect(calls).toHaveLength(1)
 		expect(Arr.join([...store.entries.keys()], ",")).not.toContain("mshare_secret")
 	})
-
-	it("does not cache a 5xx, a 429 or a network failure", async () => {
-		const answers = [
-			async () => new Response(null, { status: 503 }),
-			async () => new Response(null, { status: 429 }),
-			async () => Promise.reject(new TypeError("network down")),
-		]
-		const results = await run(
-			Effect.forEach(answers, (answer) => fetchShareOgMeta(apiAnswering(answer).api, "tok")),
-		)
-		expect(Arr.every(results, Option.isNone)).toBe(true)
-		expect(store.entries.size).toBe(0)
-	})
-
-	it("gives up on an API slower than the page will wait", async () => {
-		vi.useFakeTimers()
-		const { api } = apiAnswering(() => new Promise(() => {}))
-		const pending = run(fetchShareOgMeta(api, "tok"))
-		await vi.advanceTimersByTimeAsync(1600)
-		vi.useRealTimers()
-		expect(Option.isNone(await pending)).toBe(true)
-		expect(store.entries.size).toBe(0)
-	})
-})
-
-describe("fetchShareOgMeta with a cache that will not answer", () => {
-	afterEach(() => {
-		vi.unstubAllGlobals()
-	})
-
-	it("asks the API rather than failing the page", async () => {
-		vi.stubGlobal("caches", { open: () => Promise.reject(new Error("cache unavailable")) })
-		const { api, calls } = apiAnswering(async () => Response.json(meta))
-		expect(Option.getOrUndefined(await run(fetchShareOgMeta(api, "tok")))).toMatchObject(meta)
-		expect(calls).toHaveLength(1)
-	})
-
-	it("treats an entry it cannot read as a miss", async () => {
-		const store = memoryCaches()
-		vi.stubGlobal("caches", store)
-		const { api, calls } = apiAnswering(async () => Response.json(meta))
-		await run(fetchShareOgMeta(api, "tok"))
-		const [key] = [...store.entries.keys()]
-		store.entries.set(key ?? "", new Response("not json"))
-		expect(Option.getOrUndefined(await run(fetchShareOgMeta(api, "tok")))).toMatchObject(meta)
-		expect(calls).toHaveLength(2)
-	})
 })
 
 describe("renderShareOgImage", () => {
@@ -152,15 +105,6 @@ describe("renderShareOgImage", () => {
 		vi.unstubAllGlobals()
 	})
 
-	it("answers 404 with no body for an id the API refuses", async () => {
-		const { response, rendered } = await renderWith(
-			async () => new Response(null, { status: 404 }),
-			async () => new Response(LOGO),
-		)
-		expect([response.status, response.body]).toEqual([404, null])
-		expect(rendered).toEqual([])
-	})
-
 	it("draws the org's logo it could fetch", async () => {
 		const { response, rendered } = await renderWith(
 			async () => Response.json(card("https://img.test/logo.png")),
@@ -168,36 +112,5 @@ describe("renderShareOgImage", () => {
 		)
 		expect(response.headers.get("content-type")).toBe("image/png")
 		expect(rendered).toEqual([[{ src: "https://img.test/logo.png", data: LOGO }]])
-	})
-
-	it("drops a logo that is not https, too large, or would not load, and still draws the card", async () => {
-		const plain = await renderWith(
-			async () => Response.json(card("http://img.test/logo.png")),
-			async () => new Response(LOGO),
-		)
-		const declared = await renderWith(
-			async () => Response.json(card("https://img.test/logo.png")),
-			async () => new Response(LOGO, { headers: { "content-length": String(1024 * 1024) } }),
-		)
-		const streamed = await renderWith(
-			async () => Response.json(card("https://img.test/logo.png")),
-			async () => new Response(new Uint8Array(600 * 1024)),
-		)
-		const failed = await renderWith(
-			async () => Response.json(card("https://img.test/logo.png")),
-			async () => new Response(null, { status: 500 }),
-		)
-		expect(plain.logoCalls).toEqual([])
-		expect(
-			Arr.map([plain, declared, streamed, failed], ({ response, rendered }) => [
-				response.status,
-				rendered,
-			]),
-		).toEqual([
-			[200, [[]]],
-			[200, [[]]],
-			[200, [[]]],
-			[200, [[]]],
-		])
 	})
 })

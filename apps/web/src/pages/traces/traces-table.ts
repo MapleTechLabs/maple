@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The traces table: its columns, rows, virtualizer, peek clicks, footer and empty states. */
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"

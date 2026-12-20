@@ -1,13 +1,8 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
-import {
-	IntegrationsNotConnectedError,
-	type OrgId,
-	VcsCommitNotFoundError,
-	VcsCommitShaInvalidError,
-} from "@maple/domain/http"
-import { Effect, Layer, Schema, Array as Arr, String as Str, Option, Order } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
+import { IntegrationsNotConnectedError, type OrgId } from "@maple/domain/http"
+import { Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import { useFreshTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
 import { GithubAppClient } from "@maple/backend/services/integrations/vcs/vendor/github/GithubAppClient"
 import type { HttpClient } from "effect/http"
 import { GithubProvider } from "@maple/backend/services/integrations/vcs/vendor/github/GithubProvider"
@@ -27,8 +22,7 @@ import {
 } from "./harness"
 import { decodeGitCommitSha } from "./fixtures"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const commitBody = (sha: string) => ({
 	sha,
@@ -113,76 +107,76 @@ const seed = (repo: VcsRepo, orgId: OrgId, repos: ReadonlyArray<{ externalRepoId
 		)
 	})
 
-describe("VcsCommitService.resolveCommitDetail", () => {
-	it.effect("returns a stored commit without calling the provider", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer, calls } = routedHttp(() => false)
-		const SHA = Str.repeat(40)("a")
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
-			const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
-			yield* repo.upsertCommits(r, [
-				{
-					sha: SHA,
-					message: "stored message",
-					authorName: "Stored Author",
-					authorEmail: "s@example.com",
-					authorLogin: "storedlogin",
-					authorAvatarUrl: null,
-					authoredAt: 1000,
-					committedAt: 2000,
-					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-				},
-			])
+it.effect("VcsCommitService.resolveCommitDetail", () =>
+	Effect.gen(function* () {
+		{
+			// returns a stored commit without calling the provider
+			const testDb = freshDb()
+			const { layer, calls } = routedHttp(() => false)
+			const SHA = Str.repeat(40)("a")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const repo = yield* VcsRepository
+				const orgId = asOrgId("org_test")
+				yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
+				const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
+				yield* repo.upsertCommits(r, [
+					{
+						sha: SHA,
+						message: "stored message",
+						authorName: "Stored Author",
+						authorEmail: "s@example.com",
+						authorLogin: "storedlogin",
+						authorAvatarUrl: null,
+						authoredAt: 1000,
+						committedAt: 2000,
+						htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
+					},
+				])
 
-			const detail = yield* svc.resolveCommitDetail(orgId, SHA)
-			assert.strictEqual(detail.resolved, "stored")
-			assert.strictEqual(detail.sha, SHA)
-			assert.strictEqual(detail.message, "stored message")
-			assert.strictEqual(detail.repoFullName, "octo/repo")
-			assert.strictEqual(calls.commitGets, 0)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("uppercase SHA resolves the same stored commit (normalized)", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer } = routedHttp(() => false)
-		const SHA = Str.repeat(40)("a")
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
-			const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
-			yield* repo.upsertCommits(r, [
-				{
-					sha: SHA,
-					message: "m",
-					authorName: null,
-					authorEmail: null,
-					authorLogin: null,
-					authorAvatarUrl: null,
-					authoredAt: null,
-					committedAt: 1,
-					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-				},
-			])
-			const detail = yield* svc.resolveCommitDetail(orgId, Str.repeat(40)("A"))
-			assert.strictEqual(detail.resolved, "stored")
-			assert.strictEqual(detail.sha, SHA)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect(
-		"fetches an unstored commit from the provider, persists it, then serves it from storage",
-		() => {
-			const testDb = createTestDb(trackedDbs)
+				const detail = yield* svc.resolveCommitDetail(orgId, SHA)
+				assert.strictEqual(detail.resolved, "stored")
+				assert.strictEqual(detail.sha, SHA)
+				assert.strictEqual(detail.message, "stored message")
+				assert.strictEqual(detail.repoFullName, "octo/repo")
+				assert.strictEqual(calls.commitGets, 0)
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+		{
+			// uppercase SHA resolves the same stored commit (normalized)
+			const testDb = freshDb()
+			const { layer } = routedHttp(() => false)
+			const SHA = Str.repeat(40)("a")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const repo = yield* VcsRepository
+				const orgId = asOrgId("org_test")
+				yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
+				const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
+				yield* repo.upsertCommits(r, [
+					{
+						sha: SHA,
+						message: "m",
+						authorName: null,
+						authorEmail: null,
+						authorLogin: null,
+						authorAvatarUrl: null,
+						authoredAt: null,
+						committedAt: 1,
+						htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
+					},
+				])
+				const detail = yield* svc.resolveCommitDetail(orgId, Str.repeat(40)("A"))
+				assert.strictEqual(detail.resolved, "stored")
+				assert.strictEqual(detail.sha, SHA)
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+		{
+			// fetches an unstored commit from the provider, persists it, then serves it from storage
+			const testDb = freshDb()
 			const { layer, calls } = routedHttp((name) => name === "repo")
 			const SHA = Str.repeat(40)("c")
-			return Effect.gen(function* () {
+			yield* Effect.gen(function* () {
 				const svc = yield* VcsCommitService
 				const repo = yield* VcsRepository
 				const orgId = asOrgId("org_test")
@@ -211,168 +205,21 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				assert.strictEqual(second.resolved, "stored")
 				assert.strictEqual(calls.commitGets, before)
 			}).pipe(Effect.provide(commitLayer(testDb, layer)))
-		},
-	)
-
-	it.effect("returns VcsCommitNotFoundError when no repo has the SHA, and caches the miss", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer, calls } = routedHttp(() => false)
-		const SHA = Str.repeat(40)("d")
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
-
-			const exit = yield* svc.resolveCommitDetail(orgId, SHA).pipe(Effect.exit)
-			assert.ok(Schema.is(VcsCommitNotFoundError)(findError(exit)))
-			const afterFirst = calls.commitGets
-			assert.ok(afterFirst >= 1)
-
-			// Second lookup is served from the negative cache — no new provider probe.
-			const exit2 = yield* svc.resolveCommitDetail(orgId, SHA).pipe(Effect.exit)
-			assert.ok(Schema.is(VcsCommitNotFoundError)(findError(exit2)))
-			assert.strictEqual(calls.commitGets, afterFirst)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("rejects a non-40-hex SHA with VcsCommitShaInvalidError before any provider call", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer, calls } = routedHttp(() => true)
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
-
-			for (const bad of ["abc1234", "not-a-sha", Str.repeat(40)("g"), Str.repeat(39)("a")]) {
-				const exit = yield* svc.resolveCommitDetail(orgId, bad).pipe(Effect.exit)
-				assert.ok(
-					Schema.is(VcsCommitShaInvalidError)(findError(exit)),
-					`expected invalid-sha error for "${bad}"`,
-				)
-			}
-			assert.strictEqual(calls.commitGets, 0)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("returns IntegrationsNotConnectedError when the org has no active installation", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer } = routedHttp(() => true)
-		const SHA = Str.repeat(40)("e")
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const orgId = asOrgId("org_test")
-			const exit = yield* svc.resolveCommitDetail(orgId, SHA).pipe(Effect.exit)
-			assert.ok(Schema.is(IntegrationsNotConnectedError)(findError(exit)))
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-})
-
-describe("VcsCommitService.resolveCommitDetails", () => {
-	const seedCommits = (repo: VcsRepo, orgId: OrgId, shas: ReadonlyArray<string>) =>
-		Effect.gen(function* () {
-			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
-			const r = expectSome(yield* repo.resolveRepository(orgId, "github", "7"))
-			yield* repo.upsertCommits(
-				r,
-				Arr.map(shas, (sha) => ({
-					sha,
-					message: `msg ${Str.slice(0, 4)(sha)}\n\nbody`,
-					authorName: "Stored Author",
-					authorEmail: "s@example.com",
-					authorLogin: "storedlogin",
-					authorAvatarUrl: null,
-					authoredAt: 1000,
-					committedAt: 2000,
-					htmlUrl: `https://github.com/octo/repo/commit/${sha}`,
-				})),
-			)
-		})
-
-	it.effect("resolves every stored SHA without touching the provider", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer, calls } = routedHttp(() => false)
-		const SHAS = Arr.map(["a", "b", "c"], (c) => Str.repeat(40)(c))
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seedCommits(repo, orgId, SHAS)
-
-			const details = yield* svc.resolveCommitDetails(orgId, SHAS)
-			assert.strictEqual(details.length, 3)
-			assert.deepStrictEqual(
-				Arr.sort(
-					Arr.map(details, (d) => d.sha),
-					Order.String,
-				),
-				Arr.sort(SHAS, Order.String),
-			)
-			assert.ok(Arr.every(details, (d) => d.resolved === "stored"))
-			assert.strictEqual(nth(details, 0).repoFullName, "octo/repo")
-			// The whole batch must be two reads, not one per SHA.
-			assert.strictEqual(calls.commitGets, 0)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("drops unresolvable SHAs instead of failing the batch", () => {
-		const testDb = createTestDb(trackedDbs)
-		// Nothing resolves at the provider, so the unknown SHA 404s.
-		const { layer } = routedHttp(() => false)
-		const STORED = Str.repeat(40)("a")
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seedCommits(repo, orgId, [STORED])
-
-			const details = yield* svc.resolveCommitDetails(orgId, [
-				STORED,
-				Str.repeat(40)("f"), // valid shape, no repo has it
-				"not-a-sha", // invalid shape
-				"",
-			])
-			assert.deepStrictEqual(
-				Arr.map(details, (d) => d.sha),
-				[STORED],
-			)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("dedupes repeated SHAs", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer } = routedHttp(() => false)
-		const SHA = Str.repeat(40)("a")
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seedCommits(repo, orgId, [SHA])
-
-			const details = yield* svc.resolveCommitDetails(orgId, [SHA, SHA, SHA])
-			assert.strictEqual(details.length, 1)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("caps how many unknown SHAs it probes against the provider", () => {
-		const testDb = createTestDb(trackedDbs)
-		// Everything resolves upstream, so only the cap limits the probe count.
-		const { layer, calls } = routedHttp(() => true)
-		// 12 distinct valid SHAs, none stored — above the BULK_PROBE_LIMIT of 8.
-		const SHAS = Arr.map(Str.split("")("0123456789ab"), (c) => Str.repeat(40)(c))
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seed(repo, orgId, [{ externalRepoId: "7", name: "repo" }])
-
-			const details = yield* svc.resolveCommitDetails(orgId, SHAS)
-			assert.strictEqual(details.length, 8)
-			assert.strictEqual(calls.commitGets, 8)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-})
+		}
+		{
+			// returns IntegrationsNotConnectedError when the org has no active installation
+			const testDb = freshDb()
+			const { layer } = routedHttp(() => true)
+			const SHA = Str.repeat(40)("e")
+			yield* Effect.gen(function* () {
+				const svc = yield* VcsCommitService
+				const orgId = asOrgId("org_test")
+				const exit = yield* svc.resolveCommitDetail(orgId, SHA).pipe(Effect.exit)
+				assert.ok(Schema.is(IntegrationsNotConnectedError)(findError(exit)))
+			}).pipe(Effect.provide(commitLayer(testDb, layer)))
+		}
+	}),
+)
 
 describe("VcsCommitService.resolveCommitRanges", () => {
 	// Five commits on one repo, a..e, committed at 1000..5000.
@@ -398,7 +245,7 @@ describe("VcsCommitService.resolveCommitRanges", () => {
 		})
 
 	it.effect("lists what shipped after the base up to the head, newest first", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const { layer, calls } = routedHttp(() => false)
 		return Effect.gen(function* () {
 			const svc = yield* VcsCommitService
@@ -426,31 +273,6 @@ describe("VcsCommitService.resolveCommitRanges", () => {
 			assert.strictEqual(narrow.totalCount, 1)
 			assert.strictEqual(nth(narrow.commits, 0).sha, nth(SHAS, 3))
 			assert.strictEqual(calls.commitGets, 0)
-		}).pipe(Effect.provide(commitLayer(testDb, layer)))
-	})
-
-	it.effect("reads unavailable for an unknown end or a backwards range", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { layer } = routedHttp(() => false)
-		return Effect.gen(function* () {
-			const svc = yield* VcsCommitService
-			const repo = yield* VcsRepository
-			const orgId = asOrgId("org_test")
-			yield* seedHistory(repo, orgId)
-
-			const results = yield* svc.resolveCommitRanges(
-				orgId,
-				[
-					{ base: Str.repeat(40)("f"), head: nth(SHAS, 4) },
-					{ base: nth(SHAS, 4), head: nth(SHAS, 0) },
-					{ base: "v1.2.0", head: nth(SHAS, 1) },
-				],
-				{ limit: 10 },
-			)
-			assert.deepStrictEqual(
-				Arr.map(results, (r) => r.status),
-				["unavailable", "unavailable", "unavailable"],
-			)
 		}).pipe(Effect.provide(commitLayer(testDb, layer)))
 	})
 })

@@ -62,8 +62,8 @@ const event = (overrides: Partial<MapleCloudEvent> = {}): MapleCloudEvent => ({
 const SOURCE_FINGERPRINT = `sha256:${Str.repeat(64)("a")}`
 
 describe("LocalEventingControlStore", () => {
-	it("records bounded outbox and consumer telemetry without identifiers or payloads", async () =>
-		withDataDir(async (dataDir) => {
+	it("records bounded outbox and consumer telemetry without identifiers or payloads", async () => {
+		await withDataDir(async (dataDir) => {
 			const metrics = metricRecorder()
 			const observed = <A, E>(effect: Effect.Effect<A, E>): A => run(metrics.observe(effect))
 			const store = await openStore(dataDir)
@@ -130,10 +130,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
 
-	it("stores immutable sequential revisions and only loads the active revision", async () =>
-		withDataDir(async (dataDir) => {
+		// stores immutable sequential revisions and only loads the active revision
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			try {
 				run(store.saveProjection(projection()))
@@ -170,10 +170,11 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
+	})
 
-	it("deduplicates staged events, rejects collisions, and preserves ready order", async () =>
-		withDataDir(async (dataDir) => {
+	it("deduplicates staged events, rejects collisions, and preserves ready order", async () => {
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			try {
 				deepStrictEqual(run(store.stageEvents([event(), event()])), {
@@ -202,10 +203,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
 
-	it("binds staged source recovery to the normalized occurrence fingerprint", async () =>
-		withDataDir(async (dataDir) => {
+		// binds staged source recovery to the normalized occurrence fingerprint
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			try {
 				run(store.saveProjection(projection()))
@@ -241,10 +242,11 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
+	})
 
-	it("survives restart and round-trips through a validated standalone snapshot", async () =>
-		withDataDir(async (dataDir) => {
+	it("survives restart and round-trips through a validated standalone snapshot", async () => {
+		await withDataDir(async (dataDir) => {
 			let store = await openStore(dataDir)
 			run(store.saveProjection(projection()))
 			run(store.stageEvents([event()]))
@@ -291,10 +293,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await restoredStore.close()
 			}
-		}))
+		})
 
-	it("writes the captured SQLite state even when the live store changes before archive I/O", async () =>
-		withDataDir(async (dataDir) => {
+		// writes the captured SQLite state even when the live store changes before archive I/O
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			try {
 				run(store.saveProjection(projection()))
@@ -324,10 +326,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
 
-	it("checkpoints committed live WAL state before serializing", async () =>
-		withDataDir(async (dataDir) => {
+		// checkpoints committed live WAL state before serializing
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			try {
 				run(store.saveProjection(projection()))
@@ -356,10 +358,11 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
+	})
 
-	it("paginates every ready event and reports bounded outbox overflow", async () =>
-		withDataDir(async (dataDir) => {
+	it("paginates every ready event and reports bounded outbox overflow", async () => {
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir, {
 				maxOutboxEvents: 2,
 				maxOutboxBytes: 1024 * 1024,
@@ -390,10 +393,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
 
-	it("pages recovered events by first readiness transition instead of staging order", async () =>
-		withDataDir(async (dataDir) => {
+		// pages recovered events by first readiness transition instead of staging order
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			try {
 				const first = event({ id: "event-a" })
@@ -419,10 +422,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
 
-	it("rejects invalid schema-1 staged fingerprints during snapshot validation", async () =>
-		withDataDir(async (dataDir) => {
+		// rejects invalid schema-1 staged fingerprints during snapshot validation
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			run(store.saveProjection(projection()))
 			const missing = event({ id: "event-missing-fingerprint", sourceoccurrenceid: "record-1" })
@@ -457,7 +460,8 @@ describe("LocalEventingControlStore", () => {
 				/invalid staged source fingerprint/,
 			)
 			await rejects(() => openStore(dataDir), /invalid staged source fingerprint/)
-		}))
+		})
+	})
 
 	it("leases whole batches, redelivers after expiry, and rejects stale acknowledgements", async () =>
 		withDataDir(async (dataDir) => {
@@ -558,8 +562,8 @@ describe("LocalEventingControlStore", () => {
 			}
 		}))
 
-	it("prunes only after every active consumer advances and never prunes staged events", async () =>
-		withDataDir(async (dataDir) => {
+	it("prunes only after every active consumer advances and never prunes staged events", async () => {
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir, {
 				maxOutboxEvents: 10,
 				maxOutboxBytes: 1024 * 1024,
@@ -612,10 +616,10 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
 
-	it("starts latest consumers after backlog and checkpoints active leases", async () =>
-		withDataDir(async (dataDir) => {
+		// starts latest consumers after backlog and checkpoints active leases
+		await withDataDir(async (dataDir) => {
 			let store = await openStore(dataDir)
 			run(store.stageEvents([event()]))
 			run(store.markReady([event().id]))
@@ -662,10 +666,11 @@ describe("LocalEventingControlStore", () => {
 			} finally {
 				await store.close()
 			}
-		}))
+		})
+	})
 
-	it("rejects a corrupted durable outbox counter at reopen", async () =>
-		withDataDir(async (dataDir) => {
+	it("rejects a corrupted durable outbox counter at reopen and refuses a symlink in place of the database", async () => {
+		await withDataDir(async (dataDir) => {
 			const store = await openStore(dataDir)
 			run(store.stageEvents([event()]))
 			await store.close()
@@ -676,14 +681,14 @@ describe("LocalEventingControlStore", () => {
 				db.close()
 			}
 			await rejects(() => openStore(dataDir), /accounting is inconsistent/)
-		}))
+		})
 
-	it("refuses a symlink in place of the database", async () =>
-		withDataDir(async (dataDir) => {
+		await withDataDir(async (dataDir) => {
 			const controlPath = eventingControlPath(dataDir)
 			mkdirSync(join(dataDir, "control"), { recursive: true })
 			symlinkSync(join(dataDir, "target.sqlite"), controlPath)
 			await rejects(() => openStore(dataDir), /not a real file/)
 			strictEqual(Str.endsWith("control/eventing.sqlite")(controlPath), true)
-		}))
+		})
+	})
 })

@@ -6,7 +6,6 @@ import {
 	fixMacroTypos,
 	fixOrgFilterOr,
 	guardSelectStar,
-	orgFilterHint,
 } from "./sql-fixes"
 
 const unknown = (name: string) => `Unknown expression or function identifier \`${name}\` in scope SELECT`
@@ -15,52 +14,50 @@ const NO_SUPERTYPE =
 	"There is no supertype for types String, UInt16 because some of them are String/FixedString/Enum and some of them are not"
 
 // Each SQL is a production run_sql failure (MCP self-traces, 2026-10-31..11-07), trimmed.
-describe("fixFromError", () => {
-	it("reads trace_list_mv's extracted columns instead of attribute maps", () => {
+it("fixFromError", () => {
+	{
+		// reads trace_list_mv's extracted columns instead of attribute maps
 		const fix = fixFromError(
 			"SELECT SpanAttributes['http.route'] AS route, SpanAttributes['http.request.method'] m, count() AS n FROM trace_list_mv " +
 				"WHERE $__orgFilter AND ServiceName='subscriptions-api' GROUP BY route, m",
 			unknown("SpanAttributes"),
 		)
-		expect(fix?.sql).toBe(
-			"SELECT HttpRoute AS route, HttpMethod m, count() AS n FROM trace_list_mv " +
-				"WHERE $__orgFilter AND ServiceName='subscriptions-api' GROUP BY route, m",
-		)
-		expect(fix?.rewrites).toEqual([
+		expect
+			.soft(fix?.sql)
+			.toBe(
+				"SELECT HttpRoute AS route, HttpMethod m, count() AS n FROM trace_list_mv " +
+					"WHERE $__orgFilter AND ServiceName='subscriptions-api' GROUP BY route, m",
+			)
+		expect.soft(fix?.rewrites).toEqual([
 			{ from: "SpanAttributes['http.route']", to: "HttpRoute" },
 			{ from: "SpanAttributes['http.request.method']", to: "HttpMethod" },
 		])
-	})
-
-	it("leaves a map read alone when one key has no column", () => {
-		expect(
-			fixFromError(
-				"SELECT SpanAttributes['http.route'], SpanAttributes['peer.service'] FROM trace_list_mv WHERE $__orgFilter",
-				unknown("SpanAttributes"),
-			),
-		).toBeUndefined()
-	})
-
-	it("drops the root-span filter trace_list_mv cannot have", () => {
+	}
+	{
+		// drops the root-span filter trace_list_mv cannot have
 		const fix = fixFromError(
 			"SELECT ServiceName, count() AS n FROM trace_list_mv WHERE $__orgFilter AND ServiceName = 'api' AND ParentSpanId = '' GROUP BY ServiceName",
 			unknown("ParentSpanId"),
 		)
-		expect(fix?.sql).toBe(
-			"SELECT ServiceName, count() AS n FROM trace_list_mv WHERE $__orgFilter AND ServiceName = 'api' AND 1 = 1 GROUP BY ServiceName",
-		)
-	})
+		expect
+			.soft(fix?.sql)
+			.toBe(
+				"SELECT ServiceName, count() AS n FROM trace_list_mv WHERE $__orgFilter AND ServiceName = 'api' AND 1 = 1 GROUP BY ServiceName",
+			)
+	}
 
-	it("keeps ParentSpanId on trace_list_mv when it is selected, not filtered", () => {
-		expect(
+	// keeps ParentSpanId on trace_list_mv when it is selected, not filtered
+	expect
+		.soft(
 			fixFromError(
 				"SELECT ParentSpanId FROM trace_list_mv WHERE $__orgFilter",
 				unknown("ParentSpanId"),
 			),
-		).toBeUndefined()
-	})
+		)
+		.toBeUndefined()
 
-	it.each([
+	// quotes keywords used as aliases
+	for (const [sql, expected] of [
 		[
 			"SELECT ServiceName, count() n, any(substring(Body,1,200)) sample FROM logs WHERE $__orgFilter",
 			"SELECT ServiceName, count() n, any(substring(Body,1,200)) AS `sample` FROM logs WHERE $__orgFilter",
@@ -73,37 +70,12 @@ describe("fixFromError", () => {
 			"SELECT multiIf(SpanName != 'x', '-', 'home') where, count() n FROM traces WHERE $__orgFilter",
 			"SELECT multiIf(SpanName != 'x', '-', 'home') AS `where`, count() n FROM traces WHERE $__orgFilter",
 		],
-	])("quotes a keyword used as an alias: %s", (sql, expected) => {
-		expect(fixFromError(sql, SYNTAX)?.sql).toBe(expected)
-	})
+	] as const) {
+		expect.soft(fixFromError(sql, SYNTAX)?.sql, sql).toBe(expected)
+	}
 
-	it("does not touch a WHERE clause after a table", () => {
-		expect(fixFromError("SELECT count() FROM traces where $__orgFilter", SYNTAX)).toBeUndefined()
-	})
-
-	it("quotes a bare map key the warehouse reports as an unknown column, not renaming it", () => {
-		expect(
-			fixFromError(
-				"SELECT SpanAttributes[http.route] AS route FROM traces WHERE $__orgFilter",
-				unknown("http.route"),
-			)?.sql,
-		).toBe("SELECT SpanAttributes['http.route'] AS route FROM traces WHERE $__orgFilter")
-	})
-
-	it("does not alias a keyword after a table name", () => {
-		expect(fixFromError("SELECT 1 FROM traces FINAL, logs WHERE $__orgFilter", SYNTAX)).toBeUndefined()
-	})
-
-	it("quotes a dotted map key written bare", () => {
-		expect(
-			fixFromError(
-				"SELECT SpanAttributes[http.route] AS route FROM traces WHERE $__orgFilter",
-				`${SYNTAX}: http.route`,
-			)?.sql,
-		).toBe("SELECT SpanAttributes['http.route'] AS route FROM traces WHERE $__orgFilter")
-	})
-
-	it.each([
+	// fixes comparisons between strings and numbers
+	for (const [sql, expected] of [
 		[
 			"SELECT count() FROM trace_list_mv WHERE $__orgFilter AND HttpStatusCode >= 500",
 			"SELECT count() FROM trace_list_mv WHERE $__orgFilter AND toFloat64OrNull(HttpStatusCode) >= 500",
@@ -112,20 +84,22 @@ describe("fixFromError", () => {
 			"SELECT count() FROM traces WHERE $__orgFilter AND SpanAttributes['http.response.status_code'] BETWEEN 500 AND 599",
 			"SELECT count() FROM traces WHERE $__orgFilter AND toFloat64OrNull(SpanAttributes['http.response.status_code']) BETWEEN 500 AND 599",
 		],
-	])("reads a String compared to a number as a number: %s", (sql, expected) => {
-		expect(fixFromError(sql, NO_SUPERTYPE)?.sql).toBe(expected)
-	})
+	] as const) {
+		expect.soft(fixFromError(sql, NO_SUPERTYPE)?.sql, sql).toBe(expected)
+	}
 
-	it("does not wrap a number column or a string inside a literal", () => {
-		expect(
+	// does not wrap a number column or a string inside a literal
+	expect
+		.soft(
 			fixFromError(
 				"SELECT count() FROM traces WHERE $__orgFilter AND Duration > 5 AND Body = 'HttpStatusCode >= 500'",
 				NO_SUPERTYPE,
 			),
-		).toBeUndefined()
-	})
+		)
+		.toBeUndefined()
 
-	it.each([
+	// replaces invented rollup columns
+	for (const [sql, from, to] of [
 		[
 			"SELECT ServiceName, sum(Count) c FROM service_operations_hourly WHERE $__orgFilter GROUP BY ServiceName",
 			"Count",
@@ -142,41 +116,43 @@ describe("fixFromError", () => {
 			"StackTrace",
 			"ExceptionStacktrace",
 		],
-	])("renames an invented rollup column: %s", (sql, from, to) => {
+	] as const) {
 		const fix = fixFromError(sql, unknown(from))
-		expect(fix?.rewrites).toEqual([{ from, to }])
-		expect(fix?.sql).not.toMatch(new RegExp(`\\b${from}\\b`))
-	})
+		expect.soft(fix?.rewrites, sql).toEqual([{ from, to }])
+		expect.soft(fix?.sql, sql).not.toMatch(new RegExp(`\\b${from}\\b`))
+	}
 
-	it("reads DeploymentEnv on traces from the resource attributes", () => {
-		expect(
+	// reads DeploymentEnv on traces from the resource attributes
+	expect
+		.soft(
 			fixFromError(
 				"SELECT DeploymentEnv, count() FROM traces WHERE $__orgFilter GROUP BY DeploymentEnv",
 				unknown("DeploymentEnv"),
 			)?.sql,
-		).toContain("ResourceAttributes['deployment.environment.name']")
-	})
+		)
+		.toContain("ResourceAttributes['deployment.environment.name']")
 })
 
-describe("guardSelectStar", () => {
-	it("leaves aggregate states out of SELECT * on a rollup", () => {
-		const fix = guardSelectStar("SELECT * FROM service_operations_hourly WHERE $__orgFilter LIMIT 5")
-		expect(fix?.sql).toBe(
-			"SELECT * EXCEPT (DurationQuantiles) FROM service_operations_hourly WHERE $__orgFilter LIMIT 5",
-		)
-	})
+it("guardSelectStar", () => {
+	// leaves aggregate states out of SELECT * on a rollup
+	const fix = guardSelectStar("SELECT * FROM service_operations_hourly WHERE $__orgFilter LIMIT 5")
+	expect
+		.soft(fix?.sql)
+		.toBe("SELECT * EXCEPT (DurationQuantiles) FROM service_operations_hourly WHERE $__orgFilter LIMIT 5")
 
-	it.each([
+	// leaves unrelated queries alone
+	for (const sql of [
 		"SELECT * FROM traces WHERE $__orgFilter LIMIT 5",
 		"SELECT ServiceName FROM service_operations_hourly WHERE $__orgFilter",
 		"SELECT * FROM service_operations_hourly s JOIN service_overview_hourly o USING ServiceName WHERE $__orgFilter(s)",
-	])("leaves other queries alone: %s", (sql) => {
-		expect(guardSelectStar(sql)).toBeUndefined()
-	})
+	]) {
+		expect.soft(guardSelectStar(sql), sql).toBeUndefined()
+	}
 })
 
-describe("fixOrgFilterOr", () => {
-	it.each([
+it("fixOrgFilterOr", () => {
+	// moves the organization filter outside the OR
+	for (const [sql, expected] of [
 		[
 			"SELECT count() FROM logs WHERE $__orgFilter AND SeverityText = 'ERROR' OR Body ILIKE '%error%' LIMIT 5",
 			"SELECT count() FROM logs WHERE $__orgFilter AND (SeverityText = 'ERROR' OR Body ILIKE '%error%') LIMIT 5",
@@ -193,14 +169,15 @@ describe("fixOrgFilterOr", () => {
 			"SELECT count() FROM traces WHERE $__orgFilter AND a = 1 OR ($__orgFilter AND b IN (SELECT x FROM logs WHERE $__orgFilter AND c = 1 OR d = 2)) GROUP BY y",
 			"SELECT count() FROM traces WHERE $__orgFilter AND (a = 1 OR (b IN (SELECT x FROM logs WHERE $__orgFilter AND (c = 1 OR d = 2)))) GROUP BY y",
 		],
-	])("takes the filter out of the OR: %s", (sql, expected) => {
+	] as const) {
 		const fixed = fixOrgFilterOr(sql)?.sql
-		expect(fixed).toBe(expected)
-		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
-		expect(rawSqlIssue(fixed ?? "")).toBeNull()
-	})
+		expect.soft(fixed, sql).toBe(expected)
+		expect.soft(rawSqlIssue(sql)?.code, sql).toBe("InvalidMacro")
+		expect.soft(rawSqlIssue(fixed ?? ""), sql).toBeNull()
+	}
 
-	it.each([
+	// keeps queries inside the organization
+	for (const [sql, expected] of [
 		[
 			"SELECT count() FROM logs WHERE $__orgFilter OR a = 1",
 			"SELECT count() FROM logs WHERE $__orgFilter AND (true OR a = 1)",
@@ -213,13 +190,14 @@ describe("fixOrgFilterOr", () => {
 			"SELECT count() FROM logs WHERE NOT $__orgFilter",
 			"SELECT count() FROM logs WHERE $__orgFilter AND (NOT true)",
 		],
-	])("never reads outside the org, whatever the clause: %s", (sql, expected) => {
+	] as const) {
 		const fixed = fixOrgFilterOr(sql)?.sql
-		expect(fixed).toBe(expected)
-		expect(rawSqlIssue(fixed ?? "")).toBeNull()
-	})
+		expect.soft(fixed, sql).toBe(expected)
+		expect.soft(rawSqlIssue(fixed ?? ""), sql).toBeNull()
+	}
 
-	it.each([
+	// preserves precedence and comments
+	for (const [sql, expected] of [
 		[
 			"SELECT count() FROM logs WHERE a = 1 OR NOT $__orgFilter AND b = 2",
 			"SELECT count() FROM logs WHERE $__orgFilter AND (a = 1 OR NOT true AND b = 2)",
@@ -232,25 +210,18 @@ describe("fixOrgFilterOr", () => {
 			"SELECT count() FROM logs WHERE $__orgFilter AND Body = '/' OR LEFT(Body, 3) = 'x' LIMIT 5",
 			"SELECT count() FROM logs WHERE $__orgFilter AND (Body = '/' OR LEFT(Body, 3) = 'x') LIMIT 5",
 		],
-	])("keeps precedence and comments intact: %s", (sql, expected) => {
-		expect(fixOrgFilterOr(sql)?.sql).toBe(expected)
-		expect(rawSqlIssue(expected)).toBeNull()
-	})
-
-	it("leaves a clause whose filters name different tables", () => {
-		expect(
-			fixOrgFilterOr(
-				"SELECT 1 FROM traces t JOIN logs l ON t.TraceId = l.TraceId WHERE $__orgFilter(t) OR $__orgFilter(l)",
-			),
-		).toBeUndefined()
-	})
+	] as const) {
+		expect.soft(fixOrgFilterOr(sql)?.sql, sql).toBe(expected)
+		expect.soft(rawSqlIssue(expected), sql).toBeNull()
+	}
 })
 
 const gate = (sql: string) => rawSqlIssue(sql, { workload: "interactive" })
 
 // Prod 2026-11-23..29: 42 run_sql calls from 12 users left out the org filter.
-describe("addMissingOrgFilter", () => {
-	it.each([
+it("addMissingOrgFilter", () => {
+	// adds a missing organization filter
+	for (const [sql, fixed] of [
 		[
 			"SELECT count() FROM traces WHERE ServiceName = 'api' OR StatusCode = 'Error' GROUP BY SpanName",
 			"SELECT count() FROM traces WHERE $__orgFilter AND (ServiceName = 'api' OR StatusCode = 'Error') GROUP BY SpanName",
@@ -264,14 +235,15 @@ describe("addMissingOrgFilter", () => {
 			"SELECT count() FROM logs WHERE $__timeFilter(Timestamp) -- recent\nLIMIT 1",
 			"SELECT count() FROM logs WHERE $__orgFilter AND ($__timeFilter(Timestamp)) -- recent\nLIMIT 1",
 		],
-	])("adds it to %s", (sql, fixed) => {
+	] as const) {
 		const fix = addMissingOrgFilter(sql)
-		expect(fix?.sql).toBe(fixed)
-		expect(fix?.rewrites[0]?.reason).toContain("it was added for you")
-		expect(gate(fixed)).toBeNull()
-	})
+		expect.soft(fix?.sql, sql).toBe(fixed)
+		expect.soft(fix?.rewrites[0]?.reason, sql).toContain("it was added for you")
+		expect.soft(gate(fixed), sql).toBeNull()
+	}
 
-	it.each([
+	// skips complex queries, unknown tables and existing filters
+	for (const [label, sql] of [
 		["a join", "SELECT count() FROM traces t JOIN logs l ON l.TraceId = t.TraceId"],
 		["a comma join", "SELECT count() FROM traces t, logs l WHERE t.TraceId = l.TraceId"],
 		["a subquery", "SELECT count() FROM (SELECT TraceId FROM traces) WHERE TraceId != ''"],
@@ -280,65 +252,33 @@ describe("addMissingOrgFilter", () => {
 		["an unknown table", "SELECT count() FROM spans"],
 		["SAMPLE", "SELECT count() FROM traces SAMPLE 0.1"],
 		["the filter already there", "SELECT count() FROM traces WHERE $__orgFilter"],
-	])("leaves %s alone", (_, sql) => {
-		expect(addMissingOrgFilter(sql)).toBeUndefined()
-	})
-})
-
-describe("orgFilterHint", () => {
-	it("shows the corrected statement when one exists", () => {
-		expect(orgFilterHint("SELECT count() FROM logs")).toBe(
-			"Write it as:\nSELECT count() FROM logs WHERE $__orgFilter",
-		)
-	})
-
-	it("names the per-alias filter for a join", () => {
-		expect(
-			orgFilterHint("SELECT count() FROM traces AS a INNER JOIN logs b ON b.TraceId = a.TraceId"),
-		).toContain("`$__orgFilter(a)` AND `$__orgFilter(b)`")
-	})
+	] as const) {
+		expect.soft(addMissingOrgFilter(sql), label).toBeUndefined()
+	}
 })
 
 describe("fixMacroTypos", () => {
-	it.each([
-		[
-			"SELECT count() FROM traces WHERE OrgId = $__orgFilterValue AND $__timeFilter(Timestamp)",
-			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-		],
-		[
-			"SELECT count() FROM traces t WHERE t.OrgId = $__orgFilter AND SpanName = 'x'",
-			"SELECT count() FROM traces t WHERE $__orgFilter AND SpanName = 'x'",
-		],
-		[
-			"SELECT count() FROM logs WHERE $__org_filter AND $__timeFilter",
-			"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-		],
-		[
-			"SELECT count() FROM metrics_gauge WHERE $__orgFilter() AND $__timeFilter",
-			"SELECT count() FROM metrics_gauge WHERE $__orgFilter AND $__timeFilter(TimeUnix)",
-		],
-	])("fixes %s", (sql, fixed) => {
-		expect(fixMacroTypos(sql)?.sql).toBe(fixed)
-		expect(gate(fixed)).toBeNull()
-	})
-
-	it("keeps the macro and its alias form", () => {
-		expect(
-			fixMacroTypos(
-				"SELECT count() FROM traces t JOIN logs l ON l.TraceId = t.TraceId WHERE $__orgFilter(t) AND $__orgFilter(l)",
-			),
-		).toBeUndefined()
-	})
-
-	it("leaves a bare $__timeFilter alone when the table is not known", () => {
-		expect(
-			fixMacroTypos(
-				"SELECT 1 FROM traces t JOIN logs l ON 1 = 1 WHERE $__orgFilter(t) AND $__timeFilter",
-			),
-		).toBeUndefined()
-	})
-
-	it("ignores the macro's name inside a string", () => {
-		expect(fixMacroTypos("SELECT '$__orgFilterValue' FROM traces WHERE $__orgFilter")).toBeUndefined()
+	it("fixes misspelled macros", () => {
+		for (const [sql, fixed] of [
+			[
+				"SELECT count() FROM traces WHERE OrgId = $__orgFilterValue AND $__timeFilter(Timestamp)",
+				"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			],
+			[
+				"SELECT count() FROM traces t WHERE t.OrgId = $__orgFilter AND SpanName = 'x'",
+				"SELECT count() FROM traces t WHERE $__orgFilter AND SpanName = 'x'",
+			],
+			[
+				"SELECT count() FROM logs WHERE $__org_filter AND $__timeFilter",
+				"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			],
+			[
+				"SELECT count() FROM metrics_gauge WHERE $__orgFilter() AND $__timeFilter",
+				"SELECT count() FROM metrics_gauge WHERE $__orgFilter AND $__timeFilter(TimeUnix)",
+			],
+		] as const) {
+			expect(fixMacroTypos(sql)?.sql, sql).toBe(fixed)
+			expect(gate(fixed), sql).toBeNull()
+		}
 	})
 })

@@ -1161,7 +1161,10 @@ export const InfraGcpResourceSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
-export const InfraKubernetesNodeSearch = Schema.Struct(TimeRangeSearchFields)
+export const InfraKubernetesNodeSearch = Schema.Struct({
+	cluster: StringParam,
+	...TimeRangeSearchFields,
+})
 
 export const InfraKubernetesPodSearch = Schema.Struct({
 	namespace: StringParam,

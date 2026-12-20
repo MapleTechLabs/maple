@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { GatedMenuEntries, GatedSwitch } from "../../../kit/GatedControl"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"

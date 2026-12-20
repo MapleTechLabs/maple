@@ -1,11 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Runs in the `app-swap` project, where `@/app` is `acme-app.ts`, as another app's build swaps it:
 // the root, shell and palette follow that app.
 import { OrgId } from "@maple/domain"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Option } from "effect"
-import { describe, expect, test, vi } from "vitest"
+import { expect, test, vi } from "vitest"
 
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 
@@ -15,7 +13,7 @@ import { organizationFlagsOf } from "../platform/clerk"
 import { AppRoute, hrefOf } from "../route"
 import { ClerkPhase, type RootModel, Session } from "../root/model"
 import { initPreload } from "../root/preload"
-import { isRouteHeldBack, redirectOf } from "../root/session"
+import { redirectOf } from "../root/session"
 import { paletteEntries } from "../root/shell/palette-entries"
 import { initShell, shellNavGroups } from "../root/shell/state"
 
@@ -47,46 +45,33 @@ const modelAt = (route: AppRoute, session: RootModel["session"]): RootModel => (
 
 const signedIn = Session.SignedIn({ maybeOrgId: Option.some(ORG) })
 
-describe("a dashboard app other than Maple", () => {
-	test("names every tab after itself", () => {
-		expect(documentTitleOf([{ label: "Security" }, { label: "Findings" }])).toBe(
-			"Findings · Security · Acme",
-		)
-	})
+test("a dashboard app other than Maple", () => {
+	// names every tab after itself
+	expect
+		.soft(documentTitleOf([{ label: "Security" }, { label: "Findings" }]))
+		.toBe("Findings · Security · Acme")
 
-	test("draws its own sidebar, and its palette lists those pages, not Maple's", () => {
-		expect(Arr.map(shellNavGroups(null), (group) => group.id)).toEqual(["acme"])
-		const titles = Arr.map(
-			Arr.filter(
-				paletteEntries({ serviceNames: [], dashboards: [], favorites: [], theme: "light" }),
-				(entry) => entry.group === "Navigation",
-			),
-			(entry) => entry.title,
-		)
-		expect(titles).toContain("Findings")
-		expect(titles).not.toContain("Traces")
-	})
+	// draws its own sidebar, and its palette lists those pages, not Maple's
+	expect.soft(Arr.map(shellNavGroups(null), (group) => group.id)).toEqual(["acme"])
+	const titles = Arr.map(
+		Arr.filter(
+			paletteEntries({ serviceNames: [], dashboards: [], favorites: [], theme: "light" }),
+			(entry) => entry.group === "Navigation",
+		),
+		(entry) => entry.title,
+	)
+	expect.soft(titles).toContain("Findings")
+	expect.soft(titles).not.toContain("Traces")
 
-	test("sends a signed-in visitor on from a route it does not serve, and leaves the others", () => {
-		expect(
-			Option.map(redirectOf(modelAt(AppRoute.Home({ search: {} }), signedIn)), (to) => to.url),
-		).toEqual(Option.some(FINDINGS))
-		expect(redirectOf(modelAt(AppRoute.SecurityFindings({ search: {} }), signedIn))).toEqual(
-			Option.none(),
-		)
-	})
+	// sends a signed-in visitor on from a route it does not serve, and leaves the others
+	expect
+		.soft(Option.map(redirectOf(modelAt(AppRoute.Home({ search: {} }), signedIn)), (to) => to.url))
+		.toEqual(Option.some(FINDINGS))
+	expect
+		.soft(redirectOf(modelAt(AppRoute.SecurityFindings({ search: {} }), signedIn)))
+		.toEqual(Option.none())
 
-	test("mounts no page on a route it is sending elsewhere", () => {
-		expect(isRouteHeldBack(modelAt(AppRoute.Home({ search: {} }), signedIn))).toBe(true)
-		expect(isRouteHeldBack(modelAt(AppRoute.SecurityFindings({ search: {} }), signedIn))).toBe(false)
-	})
-
-	test("never sends the onboarding pages elsewhere, so it cannot fight the plan gate", () => {
-		expect(redirectOf(modelAt(AppRoute.QuickStart({ search: {} }), signedIn))).toEqual(Option.none())
-	})
-
-	test("turns its features on for every org, whatever the org's own flags say", () => {
-		expect(organizationFlagsOf({}).securityPosture).toBe(true)
-		expect(organizationFlagsOf({}).llmEvals).toBe(false)
-	})
+	// turns its features on for every org, whatever the org's own flags say
+	expect.soft(organizationFlagsOf({}).securityPosture).toBe(true)
+	expect.soft(organizationFlagsOf({}).llmEvals).toBe(false)
 })

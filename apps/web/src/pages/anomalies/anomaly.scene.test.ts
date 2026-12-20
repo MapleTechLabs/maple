@@ -1,6 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
-import { AnomalyIncidentNotFoundError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -66,135 +63,97 @@ const given = (
 		return s
 	})
 
-describe("anomaly page, by role", () => {
-	it("an analyst reads the anomaly and sees Resolve, Link issue and Open investigation locked", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ANALYST)
-					s.expect(Locator.text("Not linked to an issue")).toExist()
-					s.expect(Locator.text("Details")).toExist()
-					s.expect(button("Resolve")).toBeDisabled()
-					s.expect(button("Resolve anomaly")).toBeDisabled()
-					// The rail's and the card's: both locked.
-					s.expect(disabled("Link issue")).toHaveCount(2)
-					s.expect(button("Open investigation")).toBeDisabled()
-					s.expect(denial("incidents:respond")).toExist()
-					s.expect(denial("investigations:run")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("anomaly page, by role", async () => {
+	// an analyst reads the anomaly and sees Resolve, Link issue and Open investigation locked
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(ANALYST)
+				s.expect(Locator.text("Not linked to an issue")).toExist()
+				s.expect(Locator.text("Details")).toExist()
+				s.expect(button("Resolve")).toBeDisabled()
+				s.expect(button("Resolve anomaly")).toBeDisabled()
+				// The rail's and the card's: both locked.
+				s.expect(disabled("Link issue")).toHaveCount(2)
+				s.expect(button("Open investigation")).toBeDisabled()
+				s.expect(denial("incidents:respond")).toExist()
+				s.expect(denial("investigations:run")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member is offered Resolve and an investigation", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(MEMBER)
-					s.expect(button("Resolve")).toBeDisabled(false)
-					s.expect(button("Resolve anomaly")).toBeDisabled(false)
-					s.expect(button("Open investigation")).toBeDisabled(false)
-					s.expect(Locator.text("Actions")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member is offered Resolve and an investigation
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(MEMBER)
+				s.expect(button("Resolve")).toBeDisabled(false)
+				s.expect(button("Resolve anomaly")).toBeDisabled(false)
+				s.expect(button("Open investigation")).toBeDisabled(false)
+				s.expect(Locator.text("Actions")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an analyst can open the linked issue and sees relink and unlink locked; a member can use them", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const analyst = yield* given(ANALYST, { error_issue_id: LINKED_ISSUE })
-					analyst.loadFailed("linkedIssue", toLoadFailure(new Error("down")))
-					analyst.expect(HtmlLocator.role("link", { name: "Open issue" })).toExist()
-					analyst.expect(button("Link a different issue")).toBeDisabled()
-					analyst.expect(button("Unlink issue")).toBeDisabled()
-					analyst.expect(denial("incidents:respond")).toExist()
-					const member = yield* given(MEMBER, { error_issue_id: LINKED_ISSUE })
-					member.loadFailed("linkedIssue", toLoadFailure(new Error("down")))
-					member.expect(button("Link a different issue")).toBeDisabled(false)
-					member.expect(button("Unlink issue")).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an analyst can open the linked issue and sees relink and unlink locked; a member can use them
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const analyst = yield* given(ANALYST, { error_issue_id: LINKED_ISSUE })
+				analyst.loadFailed("linkedIssue", toLoadFailure(new Error("down")))
+				analyst.expect(HtmlLocator.role("link", { name: "Open issue" })).toExist()
+				analyst.expect(button("Link a different issue")).toBeDisabled()
+				analyst.expect(button("Unlink issue")).toBeDisabled()
+				analyst.expect(denial("incidents:respond")).toExist()
+				const member = yield* given(MEMBER, { error_issue_id: LINKED_ISSUE })
+				member.loadFailed("linkedIssue", toLoadFailure(new Error("down")))
+				member.expect(button("Link a different issue")).toBeDisabled(false)
+				member.expect(button("Unlink issue")).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("on the no-card trial, a member is asked for a card while an analyst still sees the permission denial", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const member = yield* given(MEMBER, {}, { aiCardGate: "trial" })
-					member.expect(HtmlLocator.role("link", { name: "Add card to use AI" })).toExist()
-					member.expect(button("Open investigation")).toBeAbsent()
-					// The denial wins: a card would not let an analyst start one.
-					const analyst = yield* given(ANALYST, {}, { aiCardGate: "trial" })
-					analyst.expect(HtmlLocator.role("link", { name: "Add card to use AI" })).toBeAbsent()
-					analyst.expect(button("Open investigation")).toBeDisabled()
-					analyst.expect(denial("investigations:run")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// on the no-card trial, a member is asked for a card while an analyst still sees the permission denial
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const member = yield* given(MEMBER, {}, { aiCardGate: "trial" })
+				member.expect(HtmlLocator.role("link", { name: "Add card to use AI" })).toExist()
+				member.expect(button("Open investigation")).toBeAbsent()
+				// The denial wins: a card would not let an analyst start one.
+				const analyst = yield* given(ANALYST, {}, { aiCardGate: "trial" })
+				analyst.expect(HtmlLocator.role("link", { name: "Add card to use AI" })).toBeAbsent()
+				analyst.expect(button("Open investigation")).toBeDisabled()
+				analyst.expect(denial("investigations:run")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("anomaly page states", () => {
-	it("a typed 404 is the not-found body, linking back to every anomaly; other failures the error state", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(AnomalyPageNoDeps, anomalyFixtureProps("org_acme"))
-					s.given(MODEL, {})
-					s.expectMount(themed)
-					s.loadFailed(
-						"incident",
-						toLoadFailure(
-							new AnomalyIncidentNotFoundError({
-								message: "Anomaly incident not found",
-								incidentId: ANOMALY_ID,
-							}),
-						),
-					)
-					s.expect(Locator.text("Anomaly not found")).toExist()
-					// It may be resolved: the way back lists every anomaly, not only open ones.
-					s.expect(HtmlLocator.role("link", { name: /Back to anomalies/ })).toHaveAttribute(
-						"href",
-						"/alerts?signal=anomaly&anomalyStatus=all",
-					)
-					const failed = yield* HtmlScene.make(AnomalyPageNoDeps, anomalyFixtureProps("org_acme"))
-					failed.given(MODEL, {})
-					failed.expectMount(themed)
-					failed.loadFailed("incident", toLoadFailure(new Error("down")))
-					failed.expect(Locator.text("Couldn't load anomaly")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("anomaly page states", async () => {
+	// an open incident that went quiet reads as stale once the clock moves on
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const fresh = yield* given(MEMBER)
+				fresh.expect(Locator.text("Stale · last seen")).toBeAbsent()
+				const later = yield* given(MEMBER, {}, { nowMs: ANOMALY_NOW + 30 * 86_400_000 })
+				later.expect(Locator.text("Stale · last seen")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an open incident that went quiet reads as stale once the clock moves on", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const fresh = yield* given(MEMBER)
-					fresh.expect(Locator.text("Stale · last seen")).toBeAbsent()
-					const later = yield* given(MEMBER, {}, { nowMs: ANOMALY_NOW + 30 * 86_400_000 })
-					later.expect(Locator.text("Stale · last seen")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("each grouped error fingerprint renders once", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(MEMBER, ERROR_SPIKE)
-					s.expect(Locator.text("Grouped errors · 2")).toExist()
-					// The second fingerprint's last value appears in its one row only.
-					s.expect(Locator.text("19 occurrences / 30m")).toHaveCount(1)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// each grouped error fingerprint renders once
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* given(MEMBER, ERROR_SPIKE)
+				s.expect(Locator.text("Grouped errors · 2")).toExist()
+				// The second fingerprint's last value appears in its one row only.
+				s.expect(Locator.text("19 occurrences / 30m")).toHaveCount(1)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("anomaly link dialog", () => {

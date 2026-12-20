@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The session page's props, Model and messages. */
 import { UiSchema } from "effect/ui"
 import { AiSessionSpanCursor } from "@maple/domain/http"

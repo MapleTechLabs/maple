@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What Local's root does outside its Model: the URL, storage, the theme, the server probe. */
 import { Command, Component, Query } from "effect/ui"
 import { writeLocalStorage } from "@maple/ui/lib/local-storage"

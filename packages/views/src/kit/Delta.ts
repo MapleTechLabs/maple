@@ -1,10 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { type DeltaBaseOptions, relativeChange } from "./delta.helpers"
 import {
 	deltaBadStyles,
 	deltaEmptyStyles,
@@ -13,10 +10,30 @@ import {
 	deltaStyles,
 	deltaSuffixStyles,
 } from "./delta.styles"
-
 // `Delta` (Effect UI): the change against a previous window, an arrow and a percent, as `../ui/delta`.
 
-export { relativeChange } from "./delta.helpers"
+// Change against a previous window.
+
+/** Relative change from `previous` to `current`, or null when there is no baseline. */
+import * as Num from "effect/Number"
+export const relativeChange = (current: number, previous: number): number | null =>
+	!Number.isFinite(previous) || previous <= 0 || !Number.isFinite(current)
+		? null
+		: Num.divideUnsafe(Num.subtract(current, previous), previous)
+
+interface DeltaBaseOptions {
+	readonly ratio?: number | null
+	readonly current?: number
+	readonly previous?: number
+	/** For metrics where down is good (error rate, latency). */
+	readonly invert?: boolean
+	readonly flatThreshold?: number
+	readonly format?: (magnitude: number) => string
+	readonly muteWorse?: boolean
+	/** What the change is measured against, for the hover text. Default "the previous period". */
+	readonly comparedWith?: string
+	readonly className?: string
+}
 
 export type DeltaOptions<M> = DeltaBaseOptions & Readonly<{ suffix?: View.Content<M> | string | undefined }>
 

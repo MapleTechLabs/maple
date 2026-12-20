@@ -99,9 +99,10 @@ describe("describeGranularity", () => {
 	})
 })
 
-describe("resource engine", () => {
-	it.effect("refuses a list whose limit needs more calls than the budget, before any call", () =>
-		Effect.gen(function* () {
+it.effect("resource engine", () =>
+	Effect.gen(function* () {
+		{
+			// refuses a list whose limit needs more calls than the budget, before any call
 			const base = resource(5)
 			const pages = base.pages
 			// The API filters the time field itself, so only the list's own pages cost calls.
@@ -124,11 +125,9 @@ describe("resource engine", () => {
 			expect(error._tag).toBe("@maple/data-sources/Limit")
 			expect(error.message).toContain("101 API calls")
 			expect(pages).toHaveLength(0)
-		}),
-	)
-
-	it.effect("refuses a field on count instead of ignoring it", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a field on count instead of ignoring it
 			const { def } = resource(5)
 			const error = yield* Effect.flip(
 				run(
@@ -139,11 +138,9 @@ describe("resource engine", () => {
 			)
 			expect(error._tag).toBe("@maple/data-sources/Validation")
 			expect(error.message).toContain("count_distinct")
-		}),
-	)
-
-	it.effect("measures sum, avg, min, max and distinct values, with an all-null group", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// measures sum, avg, min, max and distinct values, with an all-null group
 			const rows: ReadonlyArray<ResourceRow> = [
 				...Arr.map([1, 2, 3, 4], (amount, i) => ({
 					id: `a${i}`,
@@ -206,11 +203,9 @@ describe("resource engine", () => {
 				["a", 4],
 				["b", 0],
 			])
-		}),
-	)
-
-	it.effect("refuses a time grid over the bucket limit before building it", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// refuses a time grid over the bucket limit before building it
 			const { def, pages } = resource(5)
 			const query = {
 				_tag: "resource",
@@ -222,11 +217,9 @@ describe("resource engine", () => {
 			expect(error._tag).toBe("@maple/data-sources/Limit")
 			expect(error.message).toContain("7776000 time buckets")
 			expect(pages).toHaveLength(0)
-		}),
-	)
-
-	it.effect("reads one row past a full last page to prove the end when there is no total", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// reads one row past a full last page to prove the end when there is no total
 			const { def, pages } = resource(20)
 			const table = yield* run(def, BY_KIND, TWO_PAGES)
 			expect(table.rows).toEqual([{ kind: "a", count: 20 }])
@@ -235,14 +228,12 @@ describe("resource engine", () => {
 				[10, 10],
 				[20, 1],
 			])
-		}),
-	)
-
-	it.effect("still refuses when the probe finds more rows than the scan budget read", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// still refuses when the probe finds more rows than the scan budget read
 			const { def } = resource(21)
 			const error = yield* Effect.flip(run(def, BY_KIND, TWO_PAGES))
 			expect(error.message).toContain("without reaching the end")
-		}),
-	)
-})
+		}
+	}),
+)

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Virtualizer } from "@tanstack/virtual-core"

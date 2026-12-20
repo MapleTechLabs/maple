@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { createSign, generateKeyPairSync } from "node:crypto"
 import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -19,8 +19,7 @@ import { McpConnectionsService } from "@maple/backend/services/auth/McpConnectio
 import { HttpV2McpConnectionsLive } from "./mcp-connections.http"
 import { HttpV2AuditLogLive } from "./audit-log.http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_mcp_connections")
 const ME = Schema.decodeSync(UserId)("user_member")
@@ -87,7 +86,7 @@ const seedConnection = (db: TestDb, familyId: string, user: UserId, clientName: 
 	})
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -152,8 +151,9 @@ const makeHarness = () => {
 	return { request, key, seed, dispose: () => Promise.all([dispose(), runtime.dispose()]) }
 }
 
-describe("v2 mcp connections", () => {
-	it("lists all connections for an admin and only their own for a signed-in member", async () => {
+it("v2 mcp connections", async () => {
+	{
+		// lists all connections for an admin and only their own for a signed-in member
 		const harness = makeHarness()
 		try {
 			await harness.seed()
@@ -180,9 +180,9 @@ describe("v2 mcp connections", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("lets a signed-in member revoke only their own connection and audits it", async () => {
+	}
+	{
+		// lets a signed-in member revoke only their own connection and audits it
 		const harness = makeHarness()
 		try {
 			await harness.seed()
@@ -218,9 +218,9 @@ describe("v2 mcp connections", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("refuses a non-admin API key on personal MCP connections", async () => {
+	}
+	{
+		// refuses a non-admin API key on personal MCP connections
 		const harness = makeHarness()
 		try {
 			await harness.seed()
@@ -243,5 +243,5 @@ describe("v2 mcp connections", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

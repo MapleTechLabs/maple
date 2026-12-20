@@ -1,7 +1,7 @@
 import type { AlertDestinationRow } from "@maple/db/tables"
 import { AlertDestinationId, parseTeamsWorkflowWebhookUrl, teamsWebhookUrlProblem } from "@maple/domain/http"
 import { OrgId } from "@maple/primitives"
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { Option, Schema, String as Str } from "effect"
 import type { DispatchContext } from "../context"
 import type { RenderInput, SecretConfigOf } from "../Transport"
@@ -76,52 +76,48 @@ const render = (overrides: Partial<RenderInput<typeof config>> = {}) =>
 
 const cardOf = (body: string) => JSON.parse(body).attachments[0].content
 
-describe("parseTeamsWorkflowWebhookUrl", () => {
-	it("reads the workflow from a Workflows webhook URL", () => {
-		assert.deepStrictEqual(
-			parseTeamsWorkflowWebhookUrl(`  ${WEBHOOK_URL} `),
-			Option.some({ workflowId: "9f8e7d6c5b4a39281706f5e4d3c2b1a0" }),
-		)
-	})
+it("parseTeamsWorkflowWebhookUrl", () => {
+	// reads the workflow from a Workflows webhook URL
+	assert.deepStrictEqual(
+		parseTeamsWorkflowWebhookUrl(`  ${WEBHOOK_URL} `),
+		Option.some({ workflowId: "9f8e7d6c5b4a39281706f5e4d3c2b1a0" }),
+	)
 
-	it("rejects URLs that are not a signed Workflows trigger on the Power Platform host", () => {
-		const rejected = [
-			Str.replace("https://", "http://")(WEBHOOK_URL),
-			Str.replace("&sig=s1gn4ture", "")(WEBHOOK_URL),
-			Str.replace("/paths/invoke", "/paths/other")(WEBHOOK_URL),
-			Str.replace(":443", ":8443")(WEBHOOK_URL),
-			Str.replace("https://", "https://user:pass@")(WEBHOOK_URL),
-			Str.replace(
-				".environment.api.powerplatform.com",
-				".environment.api.powerplatform.com.evil.test",
-			)(WEBHOOK_URL),
-			`https://evil.test/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x&h=.environment.api.powerplatform.com`,
-			"https://environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x",
-			"not a url",
-		]
-		for (const raw of rejected) assert.isTrue(Option.isNone(parseTeamsWorkflowWebhookUrl(raw)), raw)
-	})
+	// rejects URLs that are not a signed Workflows trigger on the Power Platform host
+	const rejected = [
+		Str.replace("https://", "http://")(WEBHOOK_URL),
+		Str.replace("&sig=s1gn4ture", "")(WEBHOOK_URL),
+		Str.replace("/paths/invoke", "/paths/other")(WEBHOOK_URL),
+		Str.replace(":443", ":8443")(WEBHOOK_URL),
+		Str.replace("https://", "https://user:pass@")(WEBHOOK_URL),
+		Str.replace(
+			".environment.api.powerplatform.com",
+			".environment.api.powerplatform.com.evil.test",
+		)(WEBHOOK_URL),
+		`https://evil.test/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x&h=.environment.api.powerplatform.com`,
+		"https://environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x",
+		"not a url",
+	]
+	for (const raw of rejected) assert.isTrue(Option.isNone(parseTeamsWorkflowWebhookUrl(raw)), raw)
 
-	it("names the two retired URL kinds people still paste", () => {
-		assert.strictEqual(
-			teamsWebhookUrlProblem(
-				"https://contoso.webhook.office.com/webhookb2/abc@def/IncomingWebhook/x/y",
-			),
-			"retired-connector",
-		)
-		assert.strictEqual(
-			teamsWebhookUrlProblem(
-				"https://prod-12.westeurope.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke?sig=x",
-			),
-			"retired-logic-apps",
-		)
-		assert.strictEqual(teamsWebhookUrlProblem("https://example.test/hook"), "invalid")
-		assert.isNull(teamsWebhookUrlProblem(WEBHOOK_URL))
-	})
+	// names the two retired URL kinds people still paste
+	assert.strictEqual(
+		teamsWebhookUrlProblem("https://contoso.webhook.office.com/webhookb2/abc@def/IncomingWebhook/x/y"),
+		"retired-connector",
+	)
+	assert.strictEqual(
+		teamsWebhookUrlProblem(
+			"https://prod-12.westeurope.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke?sig=x",
+		),
+		"retired-logic-apps",
+	)
+	assert.strictEqual(teamsWebhookUrlProblem("https://example.test/hook"), "invalid")
+	assert.isNull(teamsWebhookUrlProblem(WEBHOOK_URL))
 })
 
-describe("microsoftTeamsTransport.render", () => {
-	it("posts an Adaptive Card message to the configured flow through the SSRF guard", () => {
+it("microsoftTeamsTransport.render", () => {
+	{
+		// posts an Adaptive Card message to the configured flow through the SSRF guard
 		const spec = render()
 		assert.strictEqual(spec.url, WEBHOOK_URL)
 		assert.isTrue(spec.guarded)
@@ -131,9 +127,9 @@ describe("microsoftTeamsTransport.render", () => {
 		assert.strictEqual(body.attachments[0].contentType, "application/vnd.microsoft.card.adaptive")
 		assert.isNull(body.attachments[0].contentUrl)
 		assert.strictEqual(body.attachments[0].content.type, "AdaptiveCard")
-	})
-
-	it("shows the alert's state in the header band and the facts", () => {
+	}
+	{
+		// shows the alert's state in the header band and the facts
 		const styleAndStatus = (overrides: Partial<DispatchContext>) => {
 			const card = cardOf(render({ context: { ...context, ...overrides } }).body)
 			const facts = card.body.find((block: { type: string }) => block.type === "FactSet").facts
@@ -143,9 +139,9 @@ describe("microsoftTeamsTransport.render", () => {
 		assert.deepStrictEqual(styleAndStatus({ severity: "warning" }), ["warning", "Triggered"])
 		assert.deepStrictEqual(styleAndStatus({ eventType: "resolve" }), ["good", "Resolved"])
 		assert.deepStrictEqual(styleAndStatus({ eventType: "test" }), ["accent", "Test"])
-	})
-
-	it("links to the alert and to Maple AI", () => {
+	}
+	{
+		// links to the alert and to Maple AI
 		const card = cardOf(render().body)
 		assert.deepStrictEqual(card.actions, [
 			{ type: "Action.OpenUrl", title: "Open in Maple", url: LINK },
@@ -157,27 +153,27 @@ describe("microsoftTeamsTransport.render", () => {
 			altText: `${context.ruleName} over the alert window`,
 			size: "Stretch",
 		})
-	})
-
-	it("keeps a rule name or group from turning into Markdown links or emphasis", () => {
+	}
+	{
+		// keeps a rule name or group from turning into Markdown links or emphasis
 		const card = cardOf(render().body)
 		const title: string = card.body[0].items[0].text
 		assert.include(title, "\\[errors\\](https://evil.test) \\*rate\\*")
 		const facts = card.body.find((block: { type: string }) => block.type === "FactSet").facts
 		assert.deepInclude(facts, { title: "Group", value: "checkout\\_api" })
-	})
-
-	it("passes a template's Markdown body through and drops the built-in facts", () => {
+	}
+	{
+		// passes a template's Markdown body through and drops the built-in facts
 		const card = cardOf(
 			render({ templated: { title: "Checkout is down", body: "**Page** the [owner](https://x.test)" } })
 				.body,
 		)
 		assert.strictEqual(card.body[1].text, "**Page** the [owner](https://x.test)")
 		assert.isUndefined(card.body.find((block: { type: string }) => block.type === "FactSet"))
-	})
-
-	it("stays under Teams' 28 KB message limit with a maximal template", () => {
+	}
+	{
+		// stays under Teams' 28 KB message limit with a maximal template
 		const spec = render({ templated: { title: Str.repeat(4000)("t"), body: Str.repeat(4000)("b") } })
 		assert.isBelow(new TextEncoder().encode(spec.body).length, 28 * 1024)
-	})
+	}
 })

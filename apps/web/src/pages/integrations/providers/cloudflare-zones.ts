@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * "Manage zones": which of each connected account's zones Maple collects, as
  * `page/infra-integrations/cloudflare/integration/view-cloudflare-zones`.

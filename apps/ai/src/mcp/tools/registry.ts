@@ -4,7 +4,7 @@
  * read. A public `tools/call` loads one tool instead (`tool-modules.generated.ts`, `tool-lookup.ts`).
  */
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { Context, Random, Number as Num, Effect, Result, Schema, Array as Arr } from "effect"
+import { Effect, Result, Schema, Array as Arr } from "effect"
 import { registerAddDashboardWidgetTool } from "./add-dashboard-widget"
 import { registerDescribeWarehouseTablesTool } from "./describe-warehouse-tables"
 import { registerComparePeriodsTool } from "./compare-periods"
@@ -154,8 +154,6 @@ import {
 	normalizeFor,
 	resolveToolCall,
 } from "./registry-core"
-
-const liveRandom = Context.get(Context.empty(), Random.Random)
 
 export { inputSchemaOf, type MapleToolCatalogEntry, toInputSchema, toOutputSchema } from "./registry-core"
 
@@ -360,18 +358,6 @@ const titlesByName = new Map(Arr.map(mapleToolDefinitions, ({ name, title }) => 
 
 /** A tool's human title ("Search Repository Checkout"), or undefined for a name outside the registry. */
 export const mapleToolTitle = (name: string): string | undefined => titlesByName.get(name)
-
-const phrasesByName = new Map(Arr.map(mapleToolDefinitions, ({ name, phrases }) => [name, phrases]))
-
-/**
- * One of a tool's {@link McpToolPhrases}, at random, or undefined for a name outside the
- * registry. Picked once, when the call is declared: the event log keeps it, so every re-render of
- * the same call shows the same words.
- */
-export const mapleToolPhrase = (name: string): string | undefined => {
-	const phrases = phrasesByName.get(name)
-	return phrases?.[Math.floor(Num.multiply(liveRandom.nextDoubleUnsafe(), phrases.length))]
-}
 
 /** The catalog as one surface sees it. What a surface cannot see, it cannot call either. */
 export const mapleToolCatalogFor = (surface: McpToolSurface): ReadonlyArray<MapleToolCatalogEntry> =>

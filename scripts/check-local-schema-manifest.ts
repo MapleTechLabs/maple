@@ -1,12 +1,14 @@
 import { Number as Num, Effect, Result, Schema, Array as Arr, String as Str } from "effect"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import {
 	LOCAL_CONTROL_SCHEMA_HISTORY,
 	LOCAL_SCHEMA_HISTORY_TIP,
 	localSchemaHistory,
 	localSchemaIdentity,
+	localSchemaSnapshot,
 } from "../packages/local-server/src/local-schema-history"
+import { reconstructSchemaVersions } from "../packages/local-server/src/schema-history-delta"
 import { LOCAL_CONTROL_SCHEMA_VERSION } from "../packages/local-server/src/local-schema-version"
 import { execFileSync } from "node:child_process"
 import {
@@ -104,20 +106,42 @@ const gitShow = (path: string): string =>
 if (baseRefExists) {
 	// Every snapshot the base branch shipped must stay byte-identical: each one
 	// defines a historical identity that stores and journals already carry.
-	const baseSnapshots = execFileSync(
-		"git",
-		["ls-tree", "--name-only", baseRef, "--", `${SNAPSHOT_DIR}/`, `${LEGACY_SNAPSHOT_DIR}/`],
-		{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+	const baseFiles = Arr.filter(
+		Str.split("\n")(
+			Str.trim(
+				execFileSync(
+					"git",
+					["ls-tree", "--name-only", baseRef, "--", `${SNAPSHOT_DIR}/`, `${LEGACY_SNAPSHOT_DIR}/`],
+					{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+				),
+			),
+		),
+		(path) => path !== "",
 	)
-	const shipped = Arr.filter(Str.split("\n")(Str.trim(baseSnapshots)), (path) =>
-		/\/local-schema-v\d+\.sql$/.test(path),
-	)
-	for (const path of shipped) {
-		const current = `${SNAPSHOT_DIR}/${path.slice(Num.increment(path.lastIndexOf("/")))}`
-		if (!existsSync(current) || readFileSync(current, "utf8") !== gitShow(path))
-			fail(
-				`the shipped local schema snapshot ${path} changed or disappeared; snapshots are append-only`,
-			)
+	const deltasPath = `${SNAPSHOT_DIR}/local-schema-deltas.sql`
+	const v1Path = `${SNAPSHOT_DIR}/local-schema-v1.sql`
+	if (baseFiles.includes(deltasPath)) {
+		const baseV1 = gitShow(v1Path)
+		const baseDeltas = gitShow(deltasPath)
+		const currentDeltas = readFileSync(deltasPath, "utf8")
+		if (readFileSync(v1Path, "utf8") !== baseV1 || !Str.startsWith(baseDeltas)(currentDeltas))
+			fail("local schema delta history changed or truncated previously shipped entries; history is append-only")
+		const baseVersions = reconstructSchemaVersions(baseV1, baseDeltas)
+		for (const [index, expectedSql] of baseVersions.entries()) {
+			const version = Num.increment(index)
+			if (version > LOCAL_SCHEMA_HISTORY_TIP || localSchemaSnapshot(version).sql !== expectedSql)
+				fail(`the shipped local schema snapshot v${version} changed or disappeared; snapshots are append-only`)
+		}
+	} else {
+		const shipped = Arr.filter(baseFiles, (path) => /\/local-schema-v\d+\.sql$/.test(path))
+		for (const path of shipped) {
+			const match = /\/local-schema-v(\d+)\.sql$/.exec(path)
+			const version = match?.[1] !== undefined ? Number(match[1]) : 0
+			if (version < 1 || version > LOCAL_SCHEMA_HISTORY_TIP || localSchemaSnapshot(version).sql !== gitShow(path))
+				fail(
+					`the shipped local schema snapshot ${path} changed or disappeared; snapshots are append-only`,
+				)
+		}
 	}
 
 	try {

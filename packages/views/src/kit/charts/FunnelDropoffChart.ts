@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
@@ -393,7 +391,7 @@ const Header = <M>(
 
 export const FunnelDropoffChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & FunnelChartInputs) => {
 	const { model, onMessage } = options
-	const { steps, legend } = toSteps(options.data, pickValueField(options.data))
+	const { steps, legend } = toSteps(options.data, pickValueField(options.data), options.rowKind)
 	if (steps.length === 0 || (steps[0]?.value ?? 0) <= 0)
 		return ChartNoData(h, { className: options.className })
 	const hover = Option.match(model.activeKey, { onNone: () => null, onSome: Number })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A panel's scope chips (Effect UI), as the Foldkit `cloudflare/zone/view-scope`. */
 import type { Html } from "effect/ui/html"
 import { HStack } from "@maple/views/kit/Stack"

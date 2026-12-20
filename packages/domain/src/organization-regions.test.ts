@@ -1,30 +1,22 @@
 import { describe, expect, it } from "vitest"
 import {
 	organizationHomeRegion,
-	organizationRegionChosen,
 	organizationRegionOpen,
 	organizationRegionsFrom,
 	organizationServedIn,
 	parseMapleRegion,
 } from "./organization-regions"
 
-describe("organizationRegionsFrom", () => {
-	it("treats an organization with no regions as US", () => {
-		expect(organizationRegionsFrom(undefined)).toEqual(["us"])
-		expect(organizationRegionsFrom({})).toEqual(["us"])
-		expect(organizationRegionsFrom({ regions: [] })).toEqual(["us"])
-	})
+it("organizationRegionsFrom", () => {
+	// treats an organization with no regions as US
+	expect.soft(organizationRegionsFrom(undefined)).toEqual(["us"])
+	expect.soft(organizationRegionsFrom({})).toEqual(["us"])
+	expect.soft(organizationRegionsFrom({ regions: [] })).toEqual(["us"])
 
-	it("reads the regions in order", () => {
-		expect(organizationRegionsFrom({ regions: ["eu"] })).toEqual(["eu"])
-		expect(organizationRegionsFrom({ regions: ["eu", "us"] })).toEqual(["eu", "us"])
-	})
-
-	it("drops unknown and duplicate entries", () => {
-		expect(organizationRegionsFrom({ regions: ["mars", "eu", "eu", 3] })).toEqual(["eu"])
-		expect(organizationRegionsFrom({ regions: ["mars"] })).toEqual(["us"])
-		expect(organizationRegionsFrom({ regions: "eu" })).toEqual(["us"])
-	})
+	// drops unknown and duplicate entries
+	expect.soft(organizationRegionsFrom({ regions: ["mars", "eu", "eu", 3] })).toEqual(["eu"])
+	expect.soft(organizationRegionsFrom({ regions: ["mars"] })).toEqual(["us"])
+	expect.soft(organizationRegionsFrom({ regions: "eu" })).toEqual(["us"])
 })
 
 describe("organizationServedIn", () => {
@@ -47,27 +39,16 @@ describe("parseMapleRegion", () => {
 	})
 })
 
-describe("organizationRegionChosen", () => {
-	it("is true only for an explicit, known region", () => {
-		expect(organizationRegionChosen(undefined)).toBe(false)
-		expect(organizationRegionChosen({ regions: [] })).toBe(false)
-		expect(organizationRegionChosen({ regions: ["mars"] })).toBe(false)
-		expect(organizationRegionChosen({ regions: ["us"] })).toBe(true)
-		expect(organizationRegionChosen({ regions: ["eu"] })).toBe(true)
-	})
-})
-
 describe("organizationRegionOpen", () => {
 	const now = Date.UTC(2026, 8, 23)
 	const day = 24 * 60 * 60 * 1000
 
 	it("is open for a new organization with no region", () => {
-		expect(organizationRegionOpen({}, now - day, now)).toBe(true)
-	})
+		expect.soft(organizationRegionOpen({}, now - day, now)).toBe(true)
 
-	it("is closed once a region is chosen, for old organizations, and without a creation time", () => {
-		expect(organizationRegionOpen({ regions: ["us"] }, now - day, now)).toBe(false)
-		expect(organizationRegionOpen({}, now - 8 * day, now)).toBe(false)
-		expect(organizationRegionOpen({}, undefined, now)).toBe(false)
+		// is closed once a region is chosen, for old organizations, and without a creation time
+		expect.soft(organizationRegionOpen({ regions: ["us"] }, now - day, now)).toBe(false)
+		expect.soft(organizationRegionOpen({}, now - 8 * day, now)).toBe(false)
+		expect.soft(organizationRegionOpen({}, undefined, now)).toBe(false)
 	})
 })

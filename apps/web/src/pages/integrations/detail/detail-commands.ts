@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The detail page's writes: the shared disconnect, finishing an OAuth return, and product events. */
 import { Command } from "effect/ui"
 import { GithubSelectInstallationRequest } from "@maple/domain/http"

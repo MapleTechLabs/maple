@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The incident page's derivations: the incident and its rule from the live rows, and what it sends. */
 import {
 	AlertFlowId,

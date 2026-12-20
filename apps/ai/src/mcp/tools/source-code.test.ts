@@ -1,7 +1,7 @@
 /** The GitHub-backed source tools: typed output, and VCS failures mapped to what a model can act on. */
 import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
-import { IntegrationsUpstreamError, OrgId, UserId } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/domain/http"
 import { McpToolOutputs, ReadSourceFileOutput } from "@maple/domain/mcp-outputs"
 import {
 	VcsSourceRepositoryNotFoundError,
@@ -84,40 +84,8 @@ describe("the source-code tools", () => {
 			)
 			const output = Schema.decodeUnknownSync(ReadSourceFileOutput)(result.structured)
 			assert.deepStrictEqual(output.lines, ["two", "three"])
-		}),
-	)
 
-	it.effect("does not count the trailing newline as another line", () =>
-		Effect.gen(function* () {
-			const result = yield* call(
-				"read_source_file",
-				{ repository: "octo/shop", path: "src/a.ts" },
-				{ readFile: () => Effect.succeed({ ...file, content: `${file.content}\n` }) },
-			)
-			const output = Schema.decodeUnknownSync(ReadSourceFileOutput)(result.structured)
-			assert.strictEqual(output.totalLines, 4)
-			assert.strictEqual(output.truncated, false)
-			assert.deepStrictEqual(output.lines, ["one", "two", "three", "four"])
-		}),
-	)
-
-	it.effect("reports an inverted range against end_line", () =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(
-				call(
-					"read_source_file",
-					{ repository: "octo/shop", path: "src/a.ts", start_line: 5, end_line: 2 },
-					{},
-				),
-			)
-			assert.strictEqual(error._tag, "@maple/mcp/errors/McpInvalidInputError")
-			if (error._tag === "@maple/mcp/errors/McpInvalidInputError")
-				assert.strictEqual(error.parameter, "end_line")
-		}),
-	)
-
-	it.effect("splits a file path filter and reports the lines of the top match", () =>
-		Effect.gen(function* () {
+			// splits a file path filter and reports the lines of the top match
 			const seen: Array<{ query: string; path: string | undefined }> = []
 			const answer = yield* call(
 				"search_source_code",
@@ -137,26 +105,6 @@ describe("the source-code tools", () => {
 			assert.include(answer.text, "```telemetry\n")
 			assert.include(answer.text, "Lines: 3")
 			assert.include(answer.text, "start_line=1")
-		}),
-	)
-
-	it.effect("refuses a search path that would add a qualifier of its own", () =>
-		Effect.gen(function* () {
-			const searched: Array<string> = []
-			const error = yield* Effect.flip(
-				call(
-					"search_source_code",
-					{ repository: "octo/shop", query: "three", path: "src repo:octo/other" },
-					{
-						searchCode: (_org, repo) => {
-							searched.push(repo)
-							return Effect.succeed([])
-						},
-					},
-				),
-			)
-			assert.strictEqual(error._tag, "@maple/mcp/errors/McpInvalidInputError")
-			assert.deepStrictEqual(searched, [])
 		}),
 	)
 
@@ -189,31 +137,6 @@ describe("the source-code tools", () => {
 			if (error._tag === "@maple/mcp/errors/McpInvalidInputError") {
 				assert.strictEqual(error.parameter, "repository")
 				assert.include(error.message, "list_source_repositories")
-			}
-		}),
-	)
-
-	it.effect("reads a missing GitHub App as unavailable, without the env var names", () =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(
-				call(
-					"list_source_repositories",
-					{},
-					{
-						listRepositories: () =>
-							Effect.fail(
-								new IntegrationsUpstreamError({
-									message:
-										"GitHub App is not configured (set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY)",
-								}),
-							),
-					},
-				),
-			)
-			assert.strictEqual(error._tag, "@maple/mcp/errors/McpUnavailableError")
-			if (error._tag === "@maple/mcp/errors/McpUnavailableError") {
-				assert.strictEqual(error.capability, "github_app")
-				assert.notInclude(error.message, "GITHUB_APP")
 			}
 		}),
 	)

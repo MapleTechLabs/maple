@@ -3,7 +3,7 @@
  * their names, both id forms, and the occurrence count a new error's first notification waits for.
  */
 import { Number as Num, Effect, Option, Array as Arr } from "effect"
-import type { ErrorNotificationPolicyDocument, OrgId } from "@maple/domain/http"
+import type { AlertDestinationId, ErrorNotificationPolicyDocument, OrgId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import type { ErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
@@ -37,20 +37,26 @@ export const policyOutput = Effect.fn("McpTool.errorNotificationPolicyOutput")(f
 			(d) => [d.id, d],
 		),
 	)
+	const mapDestination = (id: AlertDestinationId) => {
+		const found = byId.get(id)
+		return {
+			id,
+			publicId: encodePublicId(PublicIdPrefixes.alertDestination, id),
+			name: found?.name ?? null,
+			type: found?.type ?? null,
+			enabled: found?.enabled ?? false,
+		}
+	}
 	const output: PolicyOutput = {
 		enabled: policy.enabled,
 		destinationIds: policy.destinationIds,
 		...(Option.isNone(lookup) ? { destinationNamesUnavailable: true } : undefined),
-		destinations: Arr.map(policy.destinationIds, (id) => {
-			const found = byId.get(id)
-			return {
-				id,
-				publicId: encodePublicId(PublicIdPrefixes.alertDestination, id),
-				name: found?.name ?? null,
-				type: found?.type ?? null,
-				enabled: found?.enabled ?? false,
-			}
-		}),
+		destinations: Arr.map(policy.destinationIds, mapDestination),
+		environmentRoutes: Arr.map(policy.environmentRoutes, (route) => ({
+			environments: route.environments,
+			destinationIds: route.destinationIds,
+			destinations: Arr.map(route.destinationIds, mapDestination),
+		})),
 		notifyOnFirstSeen: policy.notifyOnFirstSeen,
 		notifyOnRegression: policy.notifyOnRegression,
 		notifyOnResolve: policy.notifyOnResolve,
@@ -84,6 +90,29 @@ export const renderPolicy = (title: string, output: PolicyOutput): ToolDoc => ({
 							Arr.map(output.destinations, (d) =>
 								destinationLabel(d, output.destinationNamesUnavailable === true),
 							),
+							"; ",
+						),
+			],
+			[
+				"Environment routes",
+				output.environmentRoutes.length === 0
+					? "none (default destinations apply to all environments)"
+					: Arr.join(
+							Arr.map(output.environmentRoutes, (route) => {
+								const dests =
+									route.destinations.length === 0
+										? "default destinations"
+										: Arr.join(
+												Arr.map(route.destinations, (d) =>
+													destinationLabel(
+														d,
+														output.destinationNamesUnavailable === true,
+													),
+												),
+												", ",
+											)
+								return `${Arr.join(route.environments, ", ")} -> ${dests}`
+							}),
 							"; ",
 						),
 			],

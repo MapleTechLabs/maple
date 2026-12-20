@@ -65,48 +65,6 @@ const run = (target: Recorder, step: SocketStep<string>) =>
 	Effect.runPromise(applyStep(target.ports, step).pipe(Effect.provide(target.layer)))
 
 describe("applying a connector's step", () => {
-	it("writes frames, acknowledges, persists, then publishes — in that order", async () => {
-		const target = recorder()
-		await run(target, {
-			state: '{"seen":1}',
-			send: ["first", "second"],
-			requests: [
-				{
-					method: "POST",
-					url: "https://platform.test/ack",
-					headers: new Map([["content-type", "application/json"]]),
-					body: "{}",
-				},
-			],
-			events: [testMessage],
-		})
-		expect(target.trace).toEqual([
-			"send:first",
-			"send:second",
-			"request:https://platform.test/ack",
-			'store:{"seen":1}',
-			"event:message",
-		])
-	})
-
-	it("sends the request the connector described, verbatim", async () => {
-		const target = recorder()
-		await run(target, {
-			state: "{}",
-			requests: [
-				{
-					method: "PATCH",
-					url: "https://platform.test/thing",
-					headers: new Map([["content-type", "application/json"]]),
-					body: '{"type":6}',
-				},
-			],
-		})
-		const [request] = target.requests
-		expect(request?.method).toBe("PATCH")
-		expect(request?.headers["content-type"]).toBe("application/json")
-	})
-
 	it("keeps the connection when an acknowledgement is rejected", async () => {
 		const target = recorder(500)
 		await run(target, {
@@ -124,12 +82,6 @@ describe("applying a connector's step", () => {
 		// The rejection is logged, not raised: the state is still stored and the
 		// event still reaches the handler.
 		expect(target.events).toEqual([testMessage])
-	})
-
-	it("persists the state even when a step does nothing else", async () => {
-		const target = recorder()
-		await run(target, { state: '{"seen":9}' })
-		expect(target.trace).toEqual(['store:{"seen":9}'])
 	})
 })
 

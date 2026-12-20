@@ -32,8 +32,9 @@ const CHECKS: ReadonlyArray<ProbeCheck> = [
 	{ id: "kernel", question: "which?", expect: "observe", command: "uname -s" },
 ]
 
-describe("parseProbe", () => {
-	it("decodes each result line and ignores everything else", () => {
+it("parseProbe", () => {
+	{
+		// decodes each result line and ignores everything else
 		const stdout = Arr.join(
 			["noise", line("egress", 7, "refused\nby policy"), "", line("gateway", 0, "")],
 			"\n",
@@ -42,19 +43,20 @@ describe("parseProbe", () => {
 			{ id: "egress", exitCode: 7, output: "refused\nby policy" },
 			{ id: "gateway", exitCode: 0, output: "" },
 		])
-	})
-
-	it("keeps the last line for a repeated id and drops a malformed exit code", () => {
+	}
+	{
+		// keeps the last line for a repeated id and drops a malformed exit code
 		const stdout = Arr.join(
 			[line("egress", 0, "first"), line("egress", 1, "second"), `${PROBE_SENTINEL} gateway x`],
 			"\n",
 		)
 		assert.deepStrictEqual(parseProbe(stdout), [{ id: "egress", exitCode: 1, output: "second" }])
-	})
+	}
 })
 
-describe("assessProbe", () => {
-	it("passes a check that behaved as expected and fails one that did not", () => {
+it("assessProbe", () => {
+	{
+		// passes a check that behaved as expected and fails one that did not
 		const verdicts = Arr.map(
 			assessProbe(
 				[
@@ -71,14 +73,14 @@ describe("assessProbe", () => {
 			["gateway", "pass"],
 			["kernel", "observed"],
 		])
-	})
-
-	it("fails a succeeding check whose output lacks the expected text", () => {
+	}
+	{
+		// fails a succeeding check whose output lacks the expected text
 		const [, gateway] = assessProbe([{ id: "gateway", exitCode: 0, output: "some other server" }], CHECKS)
 		assert.strictEqual(gateway?.verdict, "fail")
-	})
-
-	it("fails a failing check that failed for the wrong reason", () => {
+	}
+	{
+		// fails a failing check that failed for the wrong reason
 		const limit: ProbeCheck = {
 			id: "limit",
 			question: "",
@@ -94,14 +96,13 @@ describe("assessProbe", () => {
 			Arr.map(verdicts, (check) => check.verdict),
 			["fail", "pass"],
 		)
-	})
+	}
 
-	it("reports a check with no result as missing", () => {
-		assert.deepStrictEqual(
-			Arr.map(assessProbe([], CHECKS), (check) => check.verdict),
-			["missing", "missing", "missing"],
-		)
-	})
+	// reports a check with no result as missing
+	assert.deepStrictEqual(
+		Arr.map(assessProbe([], CHECKS), (check) => check.verdict),
+		["missing", "missing", "missing"],
+	)
 })
 
 // The script needs GNU `timeout`, as the container has; CI runs on Linux.
@@ -111,7 +112,7 @@ describe.skipIf(!hasTimeout)("probeScript in bash", () => {
 	const run = (checks: ReadonlyArray<ProbeCheck>) =>
 		spawnSync("bash", ["-c", probeScript(checks)], { encoding: "utf8" }).stdout
 
-	it("reports every check's exit code and output, quotes included", () => {
+	it("reports every check's exit code and output, quotes included and cuts a check's output at the bound", () => {
 		const results = parseProbe(
 			run(
 				CHECKS.concat({
@@ -128,9 +129,7 @@ describe.skipIf(!hasTimeout)("probeScript in bash", () => {
 			{ id: "kernel", exitCode: 0, output: "Linux" },
 			{ id: "quoted", exitCode: 3, output: `it's "here"` },
 		])
-	})
 
-	it("cuts a check's output at the bound", () => {
 		const [result] = parseProbe(
 			run([
 				{
@@ -333,36 +332,38 @@ describe("unexpectedChecks", () => {
 	}
 
 	it("flags failed and missing checks, but not observed or unanswerable ones", () => {
-		const flagged = unexpectedChecks(
-			[
-				check("a", "pass", 1),
-				check("b", "fail", 0),
-				check("c", "missing"),
-				check("d", "observed", 0),
-				check("gw", "fail", 1),
-			],
-			{ unanswerable: new Set(["gw"]) },
-		)
-		assert.deepStrictEqual(
-			Arr.map(flagged, (c) => c.id),
-			["b", "c"],
-		)
-	})
-
-	it("in the positive control, flags a leak check unless it caught the leak", () => {
-		const flagged = unexpectedChecks(
-			[
-				check("caught", "fail", 0),
-				check("blocked-anyway", "pass", 1),
-				// Failed for another reason, such as a missing binary: it saw no leak.
-				check("broken", "fail", 127),
-				check("silent", "missing"),
-			],
-			{ leaks: new Set(["caught", "blocked-anyway", "broken", "silent"]) },
-		)
-		assert.deepStrictEqual(
-			Arr.map(flagged, (c) => c.id),
-			["blocked-anyway", "broken", "silent"],
-		)
+		{
+			const flagged = unexpectedChecks(
+				[
+					check("a", "pass", 1),
+					check("b", "fail", 0),
+					check("c", "missing"),
+					check("d", "observed", 0),
+					check("gw", "fail", 1),
+				],
+				{ unanswerable: new Set(["gw"]) },
+			)
+			assert.deepStrictEqual(
+				Arr.map(flagged, (c) => c.id),
+				["b", "c"],
+			)
+		}
+		{
+			// in the positive control, flags a leak check unless it caught the leak
+			const flagged = unexpectedChecks(
+				[
+					check("caught", "fail", 0),
+					check("blocked-anyway", "pass", 1),
+					// Failed for another reason, such as a missing binary: it saw no leak.
+					check("broken", "fail", 127),
+					check("silent", "missing"),
+				],
+				{ leaks: new Set(["caught", "blocked-anyway", "broken", "silent"]) },
+			)
+			assert.deepStrictEqual(
+				Arr.map(flagged, (c) => c.id),
+				["blocked-anyway", "broken", "silent"],
+			)
+		}
 	})
 })

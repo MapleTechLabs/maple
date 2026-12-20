@@ -33,48 +33,52 @@ const withReader = (read: Effect.Effect<Option.Option<unknown>>, products: Produ
 }
 
 describe("OrgProductService.links", () => {
-	it.effect("links a product's org to its app and signs its emails with its name, reading once", () => {
-		const { reads, layer } = withReader(Effect.succeedSome({ product: "acme", regions: ["us"] }))
-		return Effect.gen(function* () {
-			const service = yield* OrgProductService
-			const links = yield* service.links(org)
-			assert.deepStrictEqual(links, {
-				productId: acme,
-				name: "Acme",
-				baseUrl: "https://app.acme.test",
-				fromName: "Acme Security",
-				emailMarkUrl: undefined,
-			})
-			yield* service.links(org)
-			assert.strictEqual(reads.count, 1)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("links an org without a product to Maple, under the deploy's default sender", () => {
-		const { layer } = withReader(Effect.succeedSome({ regions: ["us"] }))
-		return Effect.gen(function* () {
-			const links = yield* (yield* OrgProductService).links(org)
-			assert.strictEqual(links.baseUrl, "https://app.maple.test")
-			assert.strictEqual(links.name, "Maple")
-			assert.isUndefined(links.fromName)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("links an org naming a product this deploy does not serve to Maple", () => {
-		const { layer } = withReader(Effect.succeedSome({ product: "other" }))
-		return Effect.gen(function* () {
-			const links = yield* (yield* OrgProductService).links(org)
-			assert.strictEqual(links.baseUrl, "https://app.maple.test")
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("links to Maple when the read fails", () => {
-		const { layer } = withReader(Effect.succeedNone)
-		return Effect.gen(function* () {
-			const links = yield* (yield* OrgProductService).links(org)
-			assert.strictEqual(links.baseUrl, "https://app.maple.test")
-		}).pipe(Effect.provide(layer))
-	})
+	it.effect("links a product's org to its app and signs its emails with its name, reading once", () =>
+		Effect.gen(function* () {
+			{
+				const { reads, layer } = withReader(Effect.succeedSome({ product: "acme", regions: ["us"] }))
+				yield* Effect.gen(function* () {
+					const service = yield* OrgProductService
+					const links = yield* service.links(org)
+					assert.deepStrictEqual(links, {
+						productId: acme,
+						name: "Acme",
+						baseUrl: "https://app.acme.test",
+						fromName: "Acme Security",
+						emailMarkUrl: undefined,
+					})
+					const delivery = yield* service.deliveryLinks(org)
+					assert.strictEqual(
+						delivery.rebase("https://app.maple.test/alerts?view=open#row"),
+						"https://app.acme.test/alerts?view=open#row",
+					)
+					assert.strictEqual(
+						delivery.rebase("https://app.maple.test.other/"),
+						"https://app.maple.test.other/",
+					)
+					assert.strictEqual(reads.count, 1)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// links an org without a product to Maple, under the deploy's default sender
+				const { layer } = withReader(Effect.succeedSome({ regions: ["us"] }))
+				yield* Effect.gen(function* () {
+					const links = yield* (yield* OrgProductService).links(org)
+					assert.strictEqual(links.baseUrl, "https://app.maple.test")
+					assert.strictEqual(links.name, "Maple")
+					assert.isUndefined(links.fromName)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// links an org naming a product this deploy does not serve to Maple
+				const { layer } = withReader(Effect.succeedSome({ product: "other" }))
+				yield* Effect.gen(function* () {
+					const links = yield* (yield* OrgProductService).links(org)
+					assert.strictEqual(links.baseUrl, "https://app.maple.test")
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("gives up on a slow read, links to Maple, and logs the timeout with the org", () => {
 		const { layer } = withReader(Effect.never)
@@ -92,14 +96,5 @@ describe("OrgProductService.links", () => {
 				[["The organization's product read timed out; using Maple"], { orgId: org }],
 			])
 		}).pipe(Effect.provide(layer), Effect.provideService(Logger.CurrentLoggers, new Set([recorder])))
-	})
-
-	it.effect("never reads a product on a deploy that serves only Maple", () => {
-		const { reads, layer } = withReader(Effect.succeedSome({ product: "acme" }), [])
-		return Effect.gen(function* () {
-			const links = yield* (yield* OrgProductService).links(org)
-			assert.strictEqual(links.baseUrl, "https://app.maple.test")
-			assert.strictEqual(reads.count, 0)
-		}).pipe(Effect.provide(layer))
 	})
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
@@ -31,87 +29,87 @@ const entered = (isEnabled: boolean) =>
 		return s
 	})
 
-describe("Clerk sign-in", () => {
-	it("off previews only Clerk's card shows", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered(false)
-					s.expect(keyField).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("Clerk sign-in", async () => {
+	// off previews only Clerk's card shows
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* entered(false)
+				s.expect(keyField).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("on a preview the access key buys a ticket, and the page reopens sign-in with it", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered(true)
-					s.type(keyField, "  secret-key ")
-						.submit(form)
-						.expectExact(RequestPreviewTicket.make({ key: "secret-key" }))
-						.expect(HtmlLocator.role("button", { name: "Sign in to preview" }))
-						.toHaveAttribute("data-loading", "")
-						.expect(keyField)
-						.toBeDisabled()
-						.resolve(
-							RequestPreviewTicket,
-							ClerkSignInMessage.SucceededRequestPreviewTicket({ ticket: "tkt_1" }),
-						)
-						.expectExact(
-							LeaveForUrl.make({ url: "/sign-in?__clerk_ticket=tkt_1&redirect_url=%2Ftraces" }),
-						)
-						.resolve(LeaveForUrl, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// on a preview the access key buys a ticket, and the page reopens sign-in with it
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* entered(true)
+				s.type(keyField, "  secret-key ")
+					.submit(form)
+					.expectExact(RequestPreviewTicket.make({ key: "secret-key" }))
+					.expect(HtmlLocator.role("button", { name: "Sign in to preview" }))
+					.toHaveAttribute("data-loading", "")
+					.expect(keyField)
+					.toBeDisabled()
+					.resolve(
+						RequestPreviewTicket,
+						ClerkSignInMessage.SucceededRequestPreviewTicket({ ticket: "tkt_1" }),
+					)
+					.expectExact(
+						LeaveForUrl.make({ url: "/sign-in?__clerk_ticket=tkt_1&redirect_url=%2Ftraces" }),
+					)
+					.resolve(LeaveForUrl, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a refused key shows the API's message and the form can be sent again", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered(true)
-					s.type(keyField, "wrong")
-						.submit(form)
-						.resolve(
-							RequestPreviewTicket,
-							ClerkSignInMessage.FailedRequestPreviewTicket({
-								message: "Invalid preview access key",
-							}),
-						)
-						.expect(HtmlLocator.role("alert"))
-						.toHaveText("Invalid preview access key")
-						.expect(keyField)
-						.toHaveAttribute("aria-invalid", "true")
-						.submit(form)
-						.expectExact(RequestPreviewTicket.make({ key: "wrong" }))
-						.resolve(
-							RequestPreviewTicket,
-							ClerkSignInMessage.FailedRequestPreviewTicket({
-								message: "Invalid preview access key",
-							}),
-						)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a refused key shows the API's message and the form can be sent again
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* entered(true)
+				s.type(keyField, "wrong")
+					.submit(form)
+					.resolve(
+						RequestPreviewTicket,
+						ClerkSignInMessage.FailedRequestPreviewTicket({
+							message: "Invalid preview access key",
+						}),
+					)
+					.expect(HtmlLocator.role("alert"))
+					.toHaveText("Invalid preview access key")
+					.expect(keyField)
+					.toHaveAttribute("aria-invalid", "true")
+					.submit(form)
+					.expectExact(RequestPreviewTicket.make({ key: "wrong" }))
+					.resolve(
+						RequestPreviewTicket,
+						ClerkSignInMessage.FailedRequestPreviewTicket({
+							message: "Invalid preview access key",
+						}),
+					)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a second submit while the ticket is requested starts nothing", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* entered(true)
-					s.type(keyField, "key")
-						.submit(form)
-						.keepPending(RequestPreviewTicket)
-						.submit(form)
-						.expectExact(RequestPreviewTicket)
-						.resolve(
-							RequestPreviewTicket,
-							ClerkSignInMessage.FailedRequestPreviewTicket({ message: "Down" }),
-						)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a second submit while the ticket is requested starts nothing
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* entered(true)
+				s.type(keyField, "key")
+					.submit(form)
+					.keepPending(RequestPreviewTicket)
+					.submit(form)
+					.expectExact(RequestPreviewTicket)
+					.resolve(
+						RequestPreviewTicket,
+						ClerkSignInMessage.FailedRequestPreviewTicket({ message: "Down" }),
+					)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("Clerk sign-in for another product's app", () => {

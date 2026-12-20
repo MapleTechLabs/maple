@@ -176,17 +176,68 @@ describe("WebAnalyticsDigestService.runTick", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("sends to every subscriber on a self-hosted deployment", () => {
-		const { sends, layer } = makeHarness()
+	it.effect("claim re-checks webAnalyticsEnabled and webAnalyticsLastSentAt before sending", () => {
+		const sends: string[] = []
+		const emailStub = Layer.succeed(EmailService, {
+			isConfigured: true,
+			send: (to) => Effect.sync(() => void sends.push(to)),
+		})
+		const testDb = createTestDb(createdDbs)
+		const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
+		let mutated = false
+		const racingDirectory = Layer.mock(OrgMembershipService)({
+			directory: "clerk",
+			orgGrants: () =>
+				Effect.gen(function* () {
+					if (!mutated) {
+						mutated = true
+						// Simulate concurrent opt-out and concurrent send landing between selectEnabled and claim.
+						const database = yield* Database
+						yield* database.execute((db) =>
+							db.run(
+								PG.update(DigestSubscriptions)
+									.set({ webAnalyticsEnabled: false, webAnalyticsOptedOutAt: TICK_MS })
+									.where(($) => [$.userId.eq("user-opted-out-race")]),
+							),
+						)
+						yield* database.execute((db) =>
+							db.run(
+								PG.update(DigestSubscriptions)
+									.set({ webAnalyticsLastSentAt: TICK_MS })
+									.where(($) => [$.userId.eq("user-sent-race")]),
+							),
+						)
+					}
+					return new Map([
+						[UserId.make("user-opted-out-race"), Policy.grantsOf(["org:admin"])],
+						[UserId.make("user-sent-race"), Policy.grantsOf(["org:admin"])],
+						[UserId.make("user-eligible-race"), Policy.grantsOf(["org:admin"])],
+					])
+				}).pipe(Effect.provide(testDb.layer), Effect.orDie),
+		})
+		const layer = Layer.effect(WebAnalyticsDigestService, WebAnalyticsDigestService.make).pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					emailStub,
+					OrgProductService.layer,
+					warehouse,
+					Layer.succeed(EdgeCacheService, makeEdgeCacheService(makeMemoryBackend())),
+					racingDirectory,
+				),
+			),
+			Layer.provideMerge(base),
+		)
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(TICK_MS)
-			yield* seedSub("a@example.com", "user-a")
-			yield* seedSub("b@example.com", "user-b")
+			yield* seedSub("opted-out@example.com", "user-opted-out-race")
+			yield* seedSub("already-sent@example.com", "user-sent-race")
+			yield* seedSub("eligible@example.com", "user-eligible-race")
 
 			const digest = yield* WebAnalyticsDigestService
-			yield* digest.runTick()
+			const result = yield* digest.runTick()
 
-			assert.deepStrictEqual(sends.sort(), ["a@example.com", "b@example.com"])
+			assert.deepStrictEqual(sends, ["eligible@example.com"])
+			assert.strictEqual(result.sentCount, 1)
 		}).pipe(Effect.provide(layer))
 	})
 })

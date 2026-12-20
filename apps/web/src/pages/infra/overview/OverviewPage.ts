@@ -1,21 +1,18 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra`: every source's health, what needs a look first (Effect UI). One instance per org. */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Number as Num, Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ReadInfraSurfaces, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, ReadInfraSurfaces } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	type InfraWindow,
 	ReadInstallIngestKey,
@@ -26,10 +23,10 @@ import { ReadInfraPresence, ReadInfraSource, RetryInfraOverview } from "../../..
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -49,11 +46,7 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 const Msg = OverviewMessage
 
@@ -128,24 +121,13 @@ export const OverviewPageNoDeps = OverviewDef.make({
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteOverviewReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: () => [reportBreadcrumbs([{ label: "Infrastructure", isPageHeading: true }])],
 	view: (h, model) => {
@@ -182,10 +164,7 @@ export const OverviewPageNoDeps = OverviewDef.make({
 						window: windowOf(queries.window),
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 				},
 				[

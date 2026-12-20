@@ -101,102 +101,109 @@ describeWithChdb("span and freshness reads on chDB", () => {
 		)
 
 	test("a span is found without a time hint, with its row, both attribute maps and platform", async () => {
-		const output = toSpanInspectOutput(
-			await onStore(spanDetail({ traceId: TRACE, spanId: SPAN })),
-			Option.none(),
-		)
-		// A match, not an exact shape: the read may carry more (events, links, scope) and the
-		// output passes it through.
-		expect(output).toMatchObject({
-			found: true,
-			traceId: TRACE,
-			spanId: SPAN,
-			spanName: "GET /cart/:id",
-			rawSpanName: "GET",
-			serviceName: "checkout",
-			spanKind: "Server",
-			durationMs: 250,
-			startTime: ts(AT_MS),
-			statusCode: "Error",
-			statusMessage: "upstream timed out",
-			platform: { _tag: "cloud", provider: "aws", region: "eu-west-1" },
-			attributes: { "http.route": "/cart/:id", "http.response.status_code": "504" },
-			resourceAttributes: {
-				"service.name": "checkout",
-				"cloud.provider": "aws",
-				"cloud.region": "eu-west-1",
-			},
-		})
-	})
-
-	test("flags and dropped counts the row does not carry are left out, never printed as null", async () => {
-		const read = await onStore(spanDetail({ traceId: TRACE, spanId: SPAN }))
-		const unknown = toSpanInspectOutput(
-			{
-				...read,
-				flags: null,
-				droppedAttributesCount: null,
-				droppedEventsCount: null,
-				droppedLinksCount: null,
-			},
-			Option.none(),
-		)
-		const FIELDS = [
-			"flags",
-			"sampledFlag",
-			"parentIsRemote",
-			"droppedAttributesCount",
-			"droppedEventsCount",
-			"droppedLinksCount",
-		]
-		expect(Arr.filter(FIELDS, (field) => field in unknown)).toEqual([])
-		const known = toSpanInspectOutput(
-			{
-				...read,
+		{
+			const output = toSpanInspectOutput(
+				await onStore(spanDetail({ traceId: TRACE, spanId: SPAN })),
+				Option.none(),
+			)
+			// A match, not an exact shape: the read may carry more (events, links, scope) and the
+			// output passes it through.
+			expect(output).toMatchObject({
+				found: true,
+				traceId: TRACE,
+				spanId: SPAN,
+				spanName: "GET /cart/:id",
+				rawSpanName: "GET",
+				serviceName: "checkout",
+				spanKind: "Server",
+				durationMs: 250,
+				startTime: ts(AT_MS),
+				statusCode: "Error",
+				statusMessage: "upstream timed out",
+				platform: { _tag: "cloud", provider: "aws", region: "eu-west-1" },
+				attributes: { "http.route": "/cart/:id", "http.response.status_code": "504" },
+				resourceAttributes: {
+					"service.name": "checkout",
+					"cloud.provider": "aws",
+					"cloud.region": "eu-west-1",
+				},
+			})
+		}
+		{
+			// flags and dropped counts the row does not carry are left out, never printed as null
+			const read = await onStore(spanDetail({ traceId: TRACE, spanId: SPAN }))
+			const unknown = toSpanInspectOutput(
+				{
+					...read,
+					flags: null,
+					droppedAttributesCount: null,
+					droppedEventsCount: null,
+					droppedLinksCount: null,
+				},
+				Option.none(),
+			)
+			const FIELDS = [
+				"flags",
+				"sampledFlag",
+				"parentIsRemote",
+				"droppedAttributesCount",
+				"droppedEventsCount",
+				"droppedLinksCount",
+			]
+			expect(Arr.filter(FIELDS, (field) => field in unknown)).toEqual([])
+			const known = toSpanInspectOutput(
+				{
+					...read,
+					flags: 0x301,
+					droppedAttributesCount: 12,
+					droppedEventsCount: 0,
+					droppedLinksCount: null,
+				},
+				Option.none(),
+			)
+			expect(known).toMatchObject({
 				flags: 0x301,
+				sampledFlag: true,
+				parentIsRemote: true,
 				droppedAttributesCount: 12,
 				droppedEventsCount: 0,
-				droppedLinksCount: null,
-			},
-			Option.none(),
-		)
-		expect(known).toMatchObject({
-			flags: 0x301,
-			sampledFlag: true,
-			parentIsRemote: true,
-			droppedAttributesCount: 12,
-			droppedEventsCount: 0,
-		})
-		expect("droppedLinksCount" in known).toBe(false)
-	})
-
-	test("a hint far from the span still finds it, and says the read was widened", async () => {
-		const at = seconds(AT_MS - 48 * HOUR_MS)
-		const output = toSpanInspectOutput(
-			await onStore(
-				spanDetail({
-					traceId: TRACE,
-					spanId: SPAN,
-					timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe(AT_MS - 48 * HOUR_MS)),
-				}),
-			),
-			Option.some(at),
-		)
-		expect(output).toMatchObject({ found: true, serviceName: "checkout", timestamp: at, widened: true })
-	})
-
-	test("a span id the trace does not hold is not found", async () => {
-		const output = toSpanInspectOutput(
-			await onStore(spanDetail({ traceId: TRACE, spanId: "ffffffffffffffff" })),
-			Option.none(),
-		)
-		expect(output).toEqual({
-			found: false,
-			traceId: TRACE,
-			spanId: "ffffffffffffffff",
-			attributes: {},
-			resourceAttributes: {},
-		})
+			})
+			expect("droppedLinksCount" in known).toBe(false)
+		}
+		{
+			// a hint far from the span still finds it, and says the read was widened
+			const at = seconds(AT_MS - 48 * HOUR_MS)
+			const output = toSpanInspectOutput(
+				await onStore(
+					spanDetail({
+						traceId: TRACE,
+						spanId: SPAN,
+						timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe(AT_MS - 48 * HOUR_MS)),
+					}),
+				),
+				Option.some(at),
+			)
+			expect(output).toMatchObject({
+				found: true,
+				serviceName: "checkout",
+				timestamp: at,
+				widened: true,
+			})
+		}
+		{
+			// a span id the trace does not hold is not found
+			const output = toSpanInspectOutput(
+				await onStore(spanDetail({ traceId: TRACE, spanId: "ffffffffffffffff" })),
+				Option.none(),
+			)
+			expect(output).toEqual({
+				found: false,
+				traceId: TRACE,
+				spanId: "ffffffffffffffff",
+				attributes: {},
+				resourceAttributes: {},
+			})
+		}
 	})
 
 	test("freshness tells a receiving signal from a stalled one and one never sent", async () => {
@@ -263,9 +270,8 @@ describe("span output", () => {
 		expect(output).not.toHaveProperty("spanAttributes")
 		expect(output).not.toHaveProperty("span")
 		expect(output).not.toHaveProperty("widened")
-	})
 
-	test("the table lists the span row, then each attribute map sorted by key", () => {
+		// the table lists the span row, then each attribute map sorted by key
 		const text = renderSections(
 			spanView.table?.({
 				...toSpanInspectOutput(

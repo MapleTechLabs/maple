@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Email preferences tab: the weekly ops and web analytics digests this user gets for the active org. */
 import type { DigestSubscriptionResponse } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"

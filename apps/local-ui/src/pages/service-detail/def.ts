@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Local service detail page's Model, messages and reads (`LocalServiceDetailPage.ts` draws
  * it): one service's stats, golden signals, operations, throughput by operation and profile.

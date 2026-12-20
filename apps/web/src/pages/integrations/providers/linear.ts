@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Linear's card on `/integrations?integration=linear`, as `page/integrations/view-linear` and
  * `update-linear`: the connect card, then the workspace with its feature switches, each saved at once.

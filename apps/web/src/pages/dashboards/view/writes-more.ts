@@ -1,11 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The view's group edits, layout commits and JSON export. */
 import { DashboardDocument } from "@maple/domain/http"
 import { Command } from "effect/ui"
 import { Number as Num, Clock, Effect, Random, Schema } from "effect"
 import type { OrgCollections } from "../../../data/collections/org-collections"
-import { generateWidgetId, withLayouts } from "../model/kit/layout"
+import { commitLayouts, generateWidgetId } from "../model/kit/layout"
 import { downloadPortable } from "../model/kit/portable"
 import { errorMessageOf, mutateDashboard, readDocument } from "../model/kit/store"
 import { applySectionEdit, SectionEdit } from "./lib/section-edit"
@@ -72,10 +70,8 @@ export class UpdateBoardLayouts extends Command.Service<UpdateBoardLayouts>()(
 			(provide) =>
 				({ orgId, dashboardId, generation, layouts }) =>
 					provide(
-						mutateDashboard(
-							orgId,
-							dashboardId,
-							(document, nowIso) => withLayouts(document, layouts, nowIso) ?? document,
+						mutateDashboard(orgId, dashboardId, (document, nowIso) =>
+							commitLayouts(document, layouts, nowIso),
 						),
 					).pipe(
 						Effect.mapError((error) => errorMessageOf(error)),

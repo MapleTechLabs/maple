@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The loaded trace: the anatomy strip over the view tabs, the span panel beside them, the log sheet. */
 import { Component, Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"

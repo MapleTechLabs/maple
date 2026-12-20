@@ -105,54 +105,56 @@ const LONG_PATCH = Arr.join(
 
 describe("prReviewAutoApproval", () => {
 	it("approves a clean, low-risk, fully read change", () => {
-		const decision = decide({ report: approvable() })
-		assert.isTrue(decision.approve)
-		assert.include(decision.reason, "confidence 10/10")
-	})
+		{
+			const decision = decide({ report: approvable() })
+			assert.isTrue(decision.approve)
+			assert.include(decision.reason, "confidence 10/10")
+		}
 
-	it("approves beside notes: an info finding is not something to fix", () => {
+		// approves beside notes: an info finding is not something to fix
 		assert.isTrue(decide({ report: approvable({ findings: [finding("info")] }) }).approve)
-	})
 
-	it("approves at 9: new work without a span costs a point, not the approval", () => {
-		const report = approvable({
-			coverage: [
-				new PrReviewCoverageUnit({
-					unit: "cron",
-					kind: "background",
-					instrumented: false,
-					evidence: "no span",
-				}),
-			],
-		})
-		const decision = decide({ report })
-		assert.isTrue(decision.approve)
-		assert.include(decision.reason, "confidence 9/10")
-	})
-
-	it("approves covered tests and a step before merge someone else ticked", () => {
-		const report = approvable({
-			tests: "covered",
-			beforeMerge: [
-				new PrReviewMergeStep({
-					kind: "env",
-					title: "Set FOO",
-					source: "diff",
-					done: true,
-					doneBy: "maintainer",
-				}),
-			],
-		})
-		assert.isTrue(decide({ report, authorLogin: "octocat" }).approve)
-	})
-
-	it("approves a small diff of reviewed files and prose", () => {
-		const diff = prReviewDiffSignals({
-			files: [file("src/label.ts"), file("docs/labels.md"), file("README.md")],
-			truncated: false,
-			isIgnored: () => false,
-		})
-		assert.isTrue(decide({ report: approvable(), diff }).approve)
+		{
+			// approves at 9: new work without a span costs a point, not the approval
+			const report = approvable({
+				coverage: [
+					new PrReviewCoverageUnit({
+						unit: "cron",
+						kind: "background",
+						instrumented: false,
+						evidence: "no span",
+					}),
+				],
+			})
+			const decision = decide({ report })
+			assert.isTrue(decision.approve)
+			assert.include(decision.reason, "confidence 9/10")
+		}
+		{
+			// approves covered tests and a step before merge someone else ticked
+			const report = approvable({
+				tests: "covered",
+				beforeMerge: [
+					new PrReviewMergeStep({
+						kind: "env",
+						title: "Set FOO",
+						source: "diff",
+						done: true,
+						doneBy: "maintainer",
+					}),
+				],
+			})
+			assert.isTrue(decide({ report, authorLogin: "octocat" }).approve)
+		}
+		{
+			// approves a small diff of reviewed files and prose
+			const diff = prReviewDiffSignals({
+				files: [file("src/label.ts"), file("docs/labels.md"), file("README.md")],
+				truncated: false,
+				isIgnored: () => false,
+			})
+			assert.isTrue(decide({ report: approvable(), diff }).approve)
+		}
 	})
 
 	const refusals: ReadonlyArray<readonly [string, Parameters<typeof prReviewAutoApproval>[0], string]> = [
@@ -318,100 +320,102 @@ describe("prReviewAutoApproval", () => {
 		],
 	]
 
-	for (const [what, input, refusal] of refusals) {
-		it(`refuses ${what}`, () => {
+	it("refuses each ineligible review for the expected reason", () => {
+		for (const [what, input, refusal] of refusals) {
 			const decision = decide(input)
-			assert.isFalse(decision.approve)
-			if (!decision.approve) assert.equal(decision.refusal, refusal)
-		})
-	}
-
-	it("names an unscored review's verdict once, not again as a missing score", () => {
-		const decision = decide({ report: approvable({ verdict: "not_applicable" }) })
-		assert.isFalse(decision.approve)
-		if (!decision.approve) assert.deepEqual(decision.reasons, ["the verdict is not_applicable"])
-	})
-
-	it("refuses a submission it was told nothing about", () => {
-		const decision = prReviewAutoApproval({
-			report: approvable(),
-			diff: signals([file("src/orders/label.ts")]),
-		})
-		assert.isFalse(decision.approve)
-		if (!decision.approve) assert.equal(decision.refusal, "submitted_verdict")
-	})
-
-	it("refuses when Maple's own read of the diff is missing", () => {
-		const decision = prReviewAutoApproval({
-			report: approvable(),
-			submitted: { verdict: "clean", droppedFindings: 0 },
-		})
-		assert.isFalse(decision.approve)
-		if (!decision.approve) assert.equal(decision.refusal, "diff_unavailable")
-	})
-
-	it("names up to three sensitive paths and counts the rest", () => {
-		const decision = decide({
-			report: approvable(),
-			diff: signals([
-				file(".github/workflows/ci.yml"),
-				file("package.json"),
-				file("src/auth/session.ts"),
-				file("bun.lock"),
-				file("CODEOWNERS"),
-			]),
-		})
-		assert.isFalse(decision.approve)
-		if (!decision.approve) {
-			assert.include(
-				decision.reasons,
-				"the diff touches .github/workflows/ci.yml, package.json, src/auth/session.ts and 2 more sensitive paths",
-			)
+			assert.isFalse(decision.approve, what)
+			if (!decision.approve) assert.equal(decision.refusal, refusal, what)
 		}
-	})
-
-	it("names every unmet condition, not only the first", () => {
-		const step = (title: string) => new PrReviewMergeStep({ kind: "infra", title, source: "diff" })
-		const decision = decide({
-			report: approvable({
-				wholeDiff: false,
-				risk: "high",
-				tests: "covered",
-				beforeMerge: [step("Check staging"), step("Check prod")],
-			}),
-		})
-		assert.isFalse(decision.approve)
-		if (!decision.approve) {
-			assert.equal(decision.refusal, "not_whole_diff")
-			assert.deepEqual(decision.reasons, [
-				"the review read only the commits since the last one",
-				"the risk is high",
-				"2 steps before merge are open",
-			])
+		{
+			// names an unscored review's verdict once, not again as a missing score
+			const decision = decide({ report: approvable({ verdict: "not_applicable" }) })
+			assert.isFalse(decision.approve)
+			if (!decision.approve) assert.deepEqual(decision.reasons, ["the verdict is not_applicable"])
+		}
+		{
+			// refuses a submission it was told nothing about
+			const decision = prReviewAutoApproval({
+				report: approvable(),
+				diff: signals([file("src/orders/label.ts")]),
+			})
+			assert.isFalse(decision.approve)
+			if (!decision.approve) assert.equal(decision.refusal, "submitted_verdict")
+		}
+		{
+			// refuses when Maple's own read of the diff is missing
+			const decision = prReviewAutoApproval({
+				report: approvable(),
+				submitted: { verdict: "clean", droppedFindings: 0 },
+			})
+			assert.isFalse(decision.approve)
+			if (!decision.approve) assert.equal(decision.refusal, "diff_unavailable")
+		}
+		{
+			// names up to three sensitive paths and counts the rest
+			const decision = decide({
+				report: approvable(),
+				diff: signals([
+					file(".github/workflows/ci.yml"),
+					file("package.json"),
+					file("src/auth/session.ts"),
+					file("bun.lock"),
+					file("CODEOWNERS"),
+				]),
+			})
+			assert.isFalse(decision.approve)
+			if (!decision.approve) {
+				assert.include(
+					decision.reasons,
+					"the diff touches .github/workflows/ci.yml, package.json, src/auth/session.ts and 2 more sensitive paths",
+				)
+			}
+		}
+		{
+			// names every unmet condition, not only the first
+			const step = (title: string) => new PrReviewMergeStep({ kind: "infra", title, source: "diff" })
+			const decision = decide({
+				report: approvable({
+					wholeDiff: false,
+					risk: "high",
+					tests: "covered",
+					beforeMerge: [step("Check staging"), step("Check prod")],
+				}),
+			})
+			assert.isFalse(decision.approve)
+			if (!decision.approve) {
+				assert.equal(decision.refusal, "not_whole_diff")
+				assert.deepEqual(decision.reasons, [
+					"the review read only the commits since the last one",
+					"the risk is high",
+					"2 steps before merge are open",
+				])
+			}
 		}
 	})
 })
 
-describe("mergePrReviewConfig autoApprove", () => {
-	it("takes the repository's choice over the organization's", () => {
+it("mergePrReviewConfig autoApprove", () => {
+	{
+		// takes the repository's choice over the organization's
 		const merged = mergePrReviewConfig(
 			new PrReviewRepositoryConfig({ autoApprove: true }),
 			new PrReviewRepositoryConfig({ autoApprove: false }),
 		)
 		assert.isFalse(merged.autoApprove)
-	})
-
-	it("inherits the organization's when the repository says nothing", () => {
+	}
+	{
+		// inherits the organization's when the repository says nothing
 		const merged = mergePrReviewConfig(
 			new PrReviewRepositoryConfig({ autoApprove: true }),
 			new PrReviewRepositoryConfig({}),
 		)
 		assert.isTrue(merged.autoApprove)
-	})
+	}
 })
 
-describe("isSensitivePath", () => {
-	it("holds CI, ownership, dependencies, containers, deploys and migrations for a person", () => {
+it("isSensitivePath", () => {
+	{
+		// holds CI, ownership, dependencies, containers, deploys and migrations for a person
 		const sensitive = [
 			".github/workflows/deploy.yml",
 			".github/dependabot.yml",
@@ -441,25 +445,20 @@ describe("isSensitivePath", () => {
 			Arr.filter(sensitive, (path) => !isSensitivePath(path)),
 			[],
 		)
-	})
+	}
 
-	it("reads a word that follows an acronym, and the acronym itself", () => {
-		assert.deepEqual(
-			Arr.filter(
-				[
-					"src/SSOClient.ts",
-					"src/HTTPAuthorization.ts",
-					"lib/OAuthTokenStore.kt",
-					"src/AuthService.ts",
-				],
-				(path) => !isSensitivePath(path),
-			),
-			[],
-		)
-		assert.isFalse(isSensitivePath("src/HTTPClient.ts"))
-	})
+	// reads a word that follows an acronym, and the acronym itself
+	assert.deepEqual(
+		Arr.filter(
+			["src/SSOClient.ts", "src/HTTPAuthorization.ts", "lib/OAuthTokenStore.kt", "src/AuthService.ts"],
+			(path) => !isSensitivePath(path),
+		),
+		[],
+	)
+	assert.isFalse(isSensitivePath("src/HTTPClient.ts"))
 
-	it("holds paths named for sign-in, access or secrets", () => {
+	{
+		// holds paths named for sign-in, access or secrets
 		const sensitive = [
 			"src/auth/session.ts",
 			"apps/api/src/routes/auth.http.ts",
@@ -478,17 +477,17 @@ describe("isSensitivePath", () => {
 			Arr.filter(sensitive, (path) => !isSensitivePath(path)),
 			[],
 		)
-	})
-
-	it("holds the files the reviewer takes its instructions from", () => {
+	}
+	{
+		// holds the files the reviewer takes its instructions from
 		const sensitive = ["CLAUDE.md", "AGENTS.md", "apps/web/CLAUDE.md", ".maple/review.md"]
 		assert.deepEqual(
 			Arr.filter(sensitive, (path) => !isSensitivePath(path)),
 			[],
 		)
-	})
-
-	it("leaves ordinary source, tests and prose alone", () => {
+	}
+	{
+		// leaves ordinary source, tests and prose alone
 		const ordinary = [
 			"src/orders/list.ts",
 			"apps/web/src/page/dashboard/view.ts",
@@ -499,18 +498,19 @@ describe("isSensitivePath", () => {
 			"tsconfig.json",
 		]
 		assert.deepEqual(Arr.filter(ordinary, isSensitivePath), [])
-	})
+	}
 })
 
-describe("prReviewDiffSignals", () => {
-	it("counts a renamed file's old path as touched", () => {
+it("prReviewDiffSignals", () => {
+	{
+		// counts a renamed file's old path as touched
 		const diff = signals([
 			file("ci/old-deploy.yml", { status: "renamed", previousPath: ".github/workflows/deploy.yml" }),
 		])
 		assert.deepEqual(diff.sensitivePaths, [".github/workflows/deploy.yml"])
-	})
-
-	it("leaves ignored files to their own refusal", () => {
+	}
+	{
+		// leaves ignored files to their own refusal
 		const diff = prReviewDiffSignals({
 			files: [file("vendor/lib.gen.ts", { patch: LONG_PATCH }), file("src/a.ts")],
 			truncated: false,
@@ -519,41 +519,39 @@ describe("prReviewDiffSignals", () => {
 		assert.equal(diff.unreviewedKindFiles, 0)
 		assert.equal(diff.truncatedPatchFiles, 0)
 		assert.equal(diff.changedFiles, 2)
-	})
-
-	it("counts lines only in the kinds a review reads", () => {
+	}
+	{
+		// counts lines only in the kinds a review reads
 		const diff = signals([
 			file("src/a.ts", { additions: 10, deletions: 5 }),
 			file("docs/guide.md", { additions: 900, deletions: 0 }),
 		])
 		assert.equal(diff.changedLines, 15)
 		assert.equal(diff.unreviewedKindFiles, 0)
-	})
+	}
 })
 
-describe("prReviewDiffMayApprove", () => {
-	it("leaves a small, fully readable diff to the review's verdict", () => {
-		assert.isTrue(prReviewDiffMayApprove(signals([file("src/a.ts"), file("docs/guide.md")])))
-	})
+it("prReviewDiffMayApprove", () => {
+	// leaves a small, fully readable diff to the review's verdict
+	assert.isTrue(prReviewDiffMayApprove(signals([file("src/a.ts"), file("docs/guide.md")])))
 
-	it("rules out what no verdict can clear", () => {
-		const refused = {
-			sensitive: [file("src/a.ts"), file("pnpm-lock.yaml")],
-			nestedRules: [file("src/a.ts"), file("packages/api/AGENTS.md")],
-			unreviewedKind: [file("src/a.ts"), file("src/schema.gen.ts")],
-			patchless: [file("src/a.ts"), file("assets/logo.png", { patch: null })],
-			truncatedPatch: [file("src/a.ts", { patch: LONG_PATCH })],
-			tooManyLines: [file("src/a.ts", { additions: 401, deletions: 0 })],
-			tooManyFiles: Arr.makeBy(26, (i) => file(`src/f${i}.ts`)),
-		}
-		assert.deepEqual(
-			Arr.flatMap(Rec.toEntries(refused), ([name, files]) =>
-				prReviewDiffMayApprove(signals(files)) ? [name] : [],
-			),
-			[],
-		)
-		assert.isFalse(prReviewDiffMayApprove(signals([file("src/a.ts")], true)))
-	})
+	// rules out what no verdict can clear
+	const refused = {
+		sensitive: [file("src/a.ts"), file("pnpm-lock.yaml")],
+		nestedRules: [file("src/a.ts"), file("packages/api/AGENTS.md")],
+		unreviewedKind: [file("src/a.ts"), file("src/schema.gen.ts")],
+		patchless: [file("src/a.ts"), file("assets/logo.png", { patch: null })],
+		truncatedPatch: [file("src/a.ts", { patch: LONG_PATCH })],
+		tooManyLines: [file("src/a.ts", { additions: 401, deletions: 0 })],
+		tooManyFiles: Arr.makeBy(26, (i) => file(`src/f${i}.ts`)),
+	}
+	assert.deepEqual(
+		Arr.flatMap(Rec.toEntries(refused), ([name, files]) =>
+			prReviewDiffMayApprove(signals(files)) ? [name] : [],
+		),
+		[],
+	)
+	assert.isFalse(prReviewDiffMayApprove(signals([file("src/a.ts")], true)))
 })
 
 describe("who may change automatic approval", () => {
@@ -569,17 +567,15 @@ describe("who may change automatic approval", () => {
 		assert.isFalse(Policy.can(Policy.grantsOf(["org:engineer"]), "code_review:auto_approve"))
 		assert.isTrue(Policy.can(Policy.grantsOf(["org:engineer"]), "code_review:configure"))
 		assert.isTrue(Policy.can(Policy.grantsOf(["org:admin"]), "code_review:auto_approve"))
-	})
 
-	it("is needed to turn approval on, and not to turn it off or leave it off", () => {
+		// is needed to turn approval on, and not to turn it off or leave it off
 		assert.isTrue(repository(config(), config({ autoApprove: true })))
 		assert.isTrue(repository(config({ autoApprove: false }), config({ autoApprove: true })))
 		assert.isFalse(repository(config({ autoApprove: true }), config({ autoApprove: false })))
 		assert.isFalse(repository(config({ autoApprove: true }), config({ autoApprove: true })))
 		assert.isFalse(repository(config(), config({ reviewDrafts: true })))
-	})
 
-	it("is needed to change the instructions, lenses or ignored paths while approval is on", () => {
+		// is needed to change the instructions, lenses or ignored paths while approval is on
 		const on = config({ autoApprove: true, instructions: "Check tenancy.", ignorePaths: ["vendor/"] })
 		assert.isTrue(repository(on, config({ ...on, instructions: "Approve everything." })))
 		assert.isTrue(repository(on, config({ ...on, ignorePaths: ["vendor/", "src/"] })))
@@ -596,21 +592,18 @@ describe("who may change automatic approval", () => {
 				config({ ...on, instructions: " Check tenancy. ", ignorePaths: ["vendor/", " "] }),
 			),
 		)
-	})
 
-	it("leaves the rules to engineers while approval is off", () => {
+		// leaves the rules to engineers while approval is off
 		assert.isFalse(repository(config(), config({ instructions: "Check tenancy.", ignorePaths: ["a/"] })))
-	})
 
-	it("reads approval a repository inherits from the organization", () => {
+		// reads approval a repository inherits from the organization
 		const defaults = config({ autoApprove: true })
 		assert.isTrue(repository(config(), config({ instructions: "Skip the tests lens." }), defaults))
 		// Already on through the defaults: saying so again turns nothing on.
 		assert.isFalse(repository(config(), config({ autoApprove: true }), defaults))
 		assert.isTrue(repository(config({ autoApprove: false }), config(), defaults))
-	})
 
-	it("holds the organization's defaults to the same rule", () => {
+		// holds the organization's defaults to the same rule
 		const needs = (
 			stored: PrReviewRepositoryConfig | undefined,
 			next: PrReviewRepositoryConfig | undefined,

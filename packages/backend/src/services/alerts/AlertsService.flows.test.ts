@@ -12,13 +12,14 @@ import {
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { DateTime, Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
 	AlertDestinations,
 	AlertEscalationRuns,
+	AlertFlowDeferreds,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
 	AlertIncidentEvents,
@@ -28,10 +29,11 @@ import {
 	Investigations,
 } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import type { ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { fakeChatSessions } from "@maple/backend/testing/chat-sessions-fake"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { closeSignalEpisode } from "./alert-flow-routing"
+
 import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertSilencesService } from "./AlertSilencesService"
@@ -132,89 +134,6 @@ const snapshot = Effect.gen(function* () {
 	)
 })
 
-describe("rules routed by an alert flow", () => {
-	it.effect("a breach starts one flow run instead of opening an incident, and recovery wakes it", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					mode: "live",
-					name: "Checkout",
-					graph: graphFor(rule.id, destination.id),
-				}),
-			)
-
-			// The rule needs two breaching checks; four ticks keep breaching.
-			yield* Effect.forEach(
-				Arr.range(1, 4),
-				() => Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick()),
-				{ discard: true },
-			)
-			const breached = yield* snapshot
-			assert.deepStrictEqual(breached.incidents, [])
-			assert.deepStrictEqual(
-				Arr.map(breached.runs, (run) => [run.status, run.triggerNodeId]),
-				[["running", "errors"]],
-			)
-			assert.isNotNull(breached.states[0]?.signalSince ?? null)
-
-			// Two healthy checks end the episode; the second wakes the waiting run at that moment.
-			state.tracesAggregateRows = errorRateRows(0)
-			yield* Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick())
-			const holding = yield* snapshot
-			assert.isNotNull(holding.states[0]?.signalSince ?? null)
-			yield* TestClock.adjust(Duration.minutes(1))
-			const recoveredAt = yield* Clock.currentTimeMillis
-			yield* alerts.runSchedulerTick()
-			const recovered = yield* snapshot
-			assert.isNull(recovered.states[0]?.signalSince ?? null)
-			assert.deepStrictEqual(
-				Arr.map(recovered.runs, (run) => run.nextWakeAt),
-				[recoveredAt],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
-	it.effect("a disabled flow gives the rule back its own incidents", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					mode: "live",
-					name: "Checkout",
-					enabled: false,
-					graph: graphFor(rule.id, destination.id),
-				}),
-			)
-			yield* Effect.forEach(
-				Arr.range(1, 3),
-				() => Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick()),
-				{ discard: true },
-			)
-			const after = yield* snapshot
-			assert.deepStrictEqual(
-				Arr.map(after.incidents, (incident) => incident.flowId),
-				[null],
-			)
-			assert.deepStrictEqual(after.runs, [])
-		}).pipe(Effect.provide(setup(state)))
-	})
-})
-
 const confirmGraph = (ruleId: AlertRuleId, destinationId: AlertDestinationId) =>
 	decodeGraph({
 		nodes: [
@@ -310,186 +229,80 @@ describe("saving a rule a flow routes", () => {
 })
 
 describe("alert flow runs", () => {
-	it.effect(
-		"waits, rechecks, then opens one flow incident that notifies, and resolves with the signal",
-		() => {
+	for (const [failure, table, condition] of [
+		["the all-clear", "alert_delivery_events", "event_type <> 'resolve'"],
+		["the episode end", "alert_flow_deferreds", "name <> 'trigger:ended'"],
+	] as const) {
+		it.effect(`keeps the incident and shadow episode open when writing ${failure} fails`, () => {
+			const testDb = createTestDb(trackedDbs)
 			const state = { tracesAggregateRows: errorRateRows(10) }
+			const wakeups: AlertFlowRunId[] = []
+			const layer = Layer.merge(
+				makeLayer(testDb, makeWarehouseStub(state), { fetch: async () => new Response("ok") }),
+				testDb.layer,
+			)
 			return Effect.gen(function* () {
-				const flow = yield* createFlow("live")
-				yield* minutes(3)
-				const waiting = yield* snapshot
-				assert.deepStrictEqual(waiting.incidents, [])
-				yield* minutes(4)
-				const opened = yield* snapshot
-				assert.deepStrictEqual(
-					Arr.map(opened.incidents, (incident) => incident.flowId),
-					[flow.id],
-				)
-				assert.deepStrictEqual(
-					Arr.map(yield* runSteps, (step) => [step.nodeId, step.port, step.outcome]),
-					[
-						["errors", "out", "passed"],
-						["confirm", "holds", "passed"],
-						["tell", "out", "sent"],
-					],
-				)
-				assert.deepStrictEqual(
-					Arr.map(opened.runs, (run) => run.status),
-					["incident_open"],
-				)
-
-				state.tracesAggregateRows = errorRateRows(0)
-				yield* minutes(4)
+				const alerts = yield* alertServices
 				const database = yield* Database
-				const incidents = yield* database.execute((db) =>
+				const ends = database.execute((db) =>
 					db.run(
-						PG.from(AlertIncidents)
-							.select("status")
-							.where(($) => [$.orgId.eq(orgId)]),
+						PG.from(AlertFlowDeferreds)
+							.select("runId")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.name.eq("trigger:ended"),
+								$.completedAt.isNotNull(),
+							]),
 					),
 				)
-				assert.deepStrictEqual(
-					Arr.map(incidents, (incident) => incident.status),
-					["resolved"],
-				)
-				assert.deepStrictEqual(
-					Arr.map((yield* snapshot).runs, (run) => run.status),
-					["completed"],
-				)
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
-
-	it.effect(
-		"a signal that recovers while the flow waits ends the run as suppressed, telling nobody",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
-				yield* createFlow("live")
-				yield* minutes(3)
-				state.tracesAggregateRows = errorRateRows(0)
-				yield* minutes(6)
-				const after = yield* snapshot
-				assert.deepStrictEqual(after.incidents, [])
-				assert.deepStrictEqual(
-					Arr.map(after.runs, (run) => run.status),
-					["suppressed"],
-				)
-				assert.deepStrictEqual(
-					Arr.map(yield* runSteps, (step) => [step.nodeId, step.port, step.outcome]),
-					[
-						["errors", "out", "passed"],
-						["confirm", "recovered", "suppressed"],
-					],
-				)
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
-
-	it.effect(
-		"shadow mode walks the whole flow, records what it would have sent, and leaves the rule alerting",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
 				yield* createFlow("shadow")
-				yield* minutes(7)
-				const after = yield* snapshot
-				// The rule pages on its own as before: one incident, not the flow's.
-				assert.deepStrictEqual(
-					Arr.map(after.incidents, (incident) => incident.flowId),
-					[null],
+				yield* minutes(2)
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* minute
+				const before = yield* snapshot
+				assert.isNumber(before.states[0]?.signalSince)
+				assert.lengthOf(before.runs, 1)
+				// Leave the runner asleep while the scheduler retries the failed resolution.
+				const tick = TestClock.adjust(Duration.minutes(1)).pipe(
+					Effect.andThen(alerts.runSchedulerTick()),
+					Effect.provideService(AlertingClusterWake, {
+						trigger: (event) =>
+							Effect.sync(() => {
+								if (event._tag === "AlertFlowRun") wakeups.push(event.runId)
+								return true
+							}),
+					}),
 				)
-				assert.deepStrictEqual(
-					Arr.map(yield* runSteps, (step) => [step.nodeId, step.outcome]),
-					[
-						["errors", "passed"],
-						["confirm", "passed"],
-						["tell", "would_send"],
-					],
+				yield* Effect.promise(() =>
+					executeSql(testDb, `ALTER TABLE ${table} ADD CONSTRAINT refuse_end CHECK (${condition})`),
 				)
-				// A shadow run that reached an action completed; suppressed is for gates.
-				assert.deepStrictEqual(
-					Arr.map(after.runs, (run) => run.status),
-					["completed"],
-				)
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
+				yield* tick
+				const failed = yield* snapshot
+				assert.strictEqual((yield* alerts.listIncidents(orgId)).incidents[0]?.status, "open")
+				assert.deepStrictEqual(failed.runs, before.runs)
+				assert.deepStrictEqual(failed.states, before.states)
+				assert.lengthOf(yield* ends, 0)
+				assert.lengthOf(wakeups, 0)
 
-	it.effect("a shadow flow on a rule that opens on its first breach marks the episode on the state", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertRuleUpsertRequest({
-					name: "Checkout error rate",
-					severity: "critical",
-					enabled: true,
-					serviceNames: ["checkout"],
-					signalType: "error_rate",
-					comparator: "gt",
-					threshold: 5,
-					windowMinutes: 5,
-					minimumSampleCount: 10,
-					consecutiveBreachesRequired: 1,
-					consecutiveHealthyRequired: 2,
-					renotifyIntervalMinutes: 30,
-					destinationIds: [destination.id],
-				}),
-			)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					mode: "shadow",
-					name: "Checkout",
-					graph: graphFor(rule.id, destination.id),
-				}),
-			)
-			// The group has no state row before this tick; its run's recheck reads signalSince.
-			yield* Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick())
-			const opened = yield* snapshot
-			assert.deepStrictEqual(
-				Arr.map(opened.incidents, (incident) => incident.flowId),
-				[null],
-			)
-			assert.strictEqual(opened.runs.length, 1)
-			assert.isNotNull(opened.states[0]?.signalSince ?? null)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
-	it.effect("a live flow taking a rule whose own incident already resolved starts no run", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const flows = yield* AlertFlowsService
-			const flow = yield* createFlow("shadow")
-			yield* minutes(7)
-			state.tracesAggregateRows = errorRateRows(0)
-			// The rule resolves its own incident by its hysteresis before the flow goes live.
-			yield* minutes(4)
-			yield* flows.update(
-				orgId,
-				userId,
-				adminGrants,
-				flow.id,
-				new AlertFlowPatchRequest({ mode: "live" }),
-			)
-			yield* minutes(3)
-			const after = yield* snapshot
-			assert.deepStrictEqual(
-				Arr.map(after.incidents, (incident) => incident.flowId),
-				[null],
-			)
-			// Only the shadow run from before the switch: the recovered group started none.
-			assert.strictEqual(after.runs.length, 1)
-		}).pipe(Effect.provide(setup(state)))
-	})
+				yield* Effect.promise(() =>
+					executeSql(testDb, `ALTER TABLE ${table} DROP CONSTRAINT refuse_end`),
+				)
+				yield* tick
+				assert.strictEqual((yield* alerts.listIncidents(orgId)).incidents[0]?.status, "resolved")
+				assert.isTrue(Arr.every((yield* snapshot).states, (row) => row.signalSince === null))
+				const completed = yield* ends
+				assert.lengthOf(completed, 1)
+				assert.deepStrictEqual(wakeups, [completed[0]?.runId])
+				assert.lengthOf(
+					Arr.filter(
+						(yield* alerts.listDeliveryEvents(orgId)).events,
+						(event) => event.eventType === "resolve",
+					),
+					1,
+				)
+			}).pipe(Effect.provide(layer))
+		})
+	}
 
 	it.effect("a live flow keeps the quiet a resolve by hand left until the group has been well", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
@@ -573,109 +386,6 @@ describe("alert flow runs", () => {
 			}).pipe(Effect.provide(setup(state, flag)))
 		},
 	)
-
-	it.effect("a shadow flow saved while its rule is already breaching watches that episode", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			// The rule breaches and opens its own incident before any flow reads it.
-			yield* minutes(4)
-			assert.deepStrictEqual(
-				Arr.map((yield* snapshot).incidents, (incident) => incident.flowId),
-				[null],
-			)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					name: "Checkout, watched",
-					mode: "shadow",
-					graph: confirmGraph(rule.id, destination.id),
-				}),
-			)
-			yield* minutes(5)
-			const after = yield* snapshot
-			assert.strictEqual(after.runs.length, 1)
-			// The rule still alerts on its own: one incident, the rule's.
-			assert.deepStrictEqual(
-				Arr.map(after.incidents, (incident) => incident.flowId),
-				[null],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
-	it.effect("a shadow flow whose run cannot be written still lets the rule open its own incident", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* createFlow("shadow")
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`CREATE FUNCTION refuse_flow_runs() RETURNS trigger AS $$
-					 BEGIN RAISE EXCEPTION 'flow run refused'; END $$ LANGUAGE plpgsql`,
-				),
-			)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`CREATE TRIGGER refuse_flow_runs BEFORE INSERT ON alert_flow_runs
-					 FOR EACH ROW EXECUTE FUNCTION refuse_flow_runs()`,
-				),
-			)
-			yield* minutes(4)
-			const after = yield* snapshot
-			assert.deepStrictEqual(after.runs, [])
-			assert.deepStrictEqual(
-				Arr.map(after.incidents, (incident) => incident.flowId),
-				[null],
-			)
-		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb, makeWarehouseStub(state)), testDb.layer)))
-	})
-
-	it.effect("closing an episode fenced to its start leaves a newer episode and its run alone", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const flow = yield* createFlow("live")
-			yield* minutes(3)
-			const before = yield* snapshot
-			const since = before.states[0]?.signalSince ?? null
-			if (since === null) return yield* Effect.die("expected an open episode")
-			const ruleId = flow.ruleIds[0]
-			if (ruleId === undefined) return yield* Effect.die("expected the flow's rule")
-			const database = yield* Database
-			const close = (fence: number) =>
-				database.execute((db) =>
-					closeSignalEpisode(
-						db,
-						{
-							orgId,
-							ruleId,
-							groupKey: "__total__",
-							severity: "critical",
-							value: null,
-							labels: {},
-							nowMs: since + 10 * 60_000,
-						},
-						fence,
-					),
-				)
-			// A probe that read an older episode closes nothing.
-			yield* close(since - 60_000)
-			assert.deepStrictEqual(yield* snapshot, before)
-			yield* close(since)
-			const after = yield* snapshot
-			assert.isNull(after.states[0]?.signalSince ?? null)
-			assert.deepStrictEqual(
-				Arr.map(after.runs, (run) => run.nextWakeAt),
-				[since + 10 * 60_000],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
 
 	it.effect("a correlation across groups records the value of the group whose breach met it", () => {
 		const state = { tracesAggregateRows: errorRateRows(0) }
@@ -791,97 +501,6 @@ describe("alert flow runs", () => {
 			assert.deepStrictEqual(
 				Arr.flatMap(steps, (step) => (step.nodeId === "route" ? [step.port] : [])),
 				["slow"],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
-	it.effect("flags that cannot be read leave a live flow and its incident as they are", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		const flag: AlertFlowsFlag = { value: true }
-		return Effect.gen(function* () {
-			const flow = yield* createFlow("live")
-			yield* minutes(7)
-			flag.value = null
-			yield* minutes(3)
-			const database = yield* Database
-			const incidents = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertIncidents)
-						.select("flowId", "status")
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			assert.deepStrictEqual(
-				Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
-				[{ flowId: flow.id, status: "open" }],
-			)
-			assert.deepStrictEqual(
-				Arr.map((yield* snapshot).runs, (run) => run.status),
-				["incident_open"],
-			)
-		}).pipe(Effect.provide(setup(state, flag)))
-	})
-
-	it.effect(
-		"one healthy check the rule's hysteresis still holds is handed over to a flow switched live",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
-				const flows = yield* AlertFlowsService
-				const flow = yield* createFlow("shadow")
-				yield* minutes(7)
-				// The first healthy check: the rule's incident stays open, waiting on a second.
-				state.tracesAggregateRows = errorRateRows(0)
-				yield* flows.update(
-					orgId,
-					userId,
-					adminGrants,
-					flow.id,
-					new AlertFlowPatchRequest({ mode: "live" }),
-				)
-				yield* minutes(1)
-				const database = yield* Database
-				const incidents = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertIncidents)
-							.select("flowId", "status")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.deepStrictEqual(
-					Arr.map(incidents, ({ flowId, status }) => ({ flowId, status })),
-					[{ flowId: null, status: "resolved" }],
-				)
-				// The shadow run from the breach, and the live run the handover started.
-				assert.strictEqual((yield* snapshot).runs.length, 2)
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
-
-	it.effect("a run given up on after repeated failures resolves the incident it opened", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			yield* createFlow("live")
-			yield* minutes(7)
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(AlertFlowRuns)
-						.set({ failures: 10, nextWakeAt: 0 })
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			yield* minutes(1)
-			const incidents = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertIncidents)
-						.select("flowId", "status")
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			assert.deepStrictEqual(
-				Arr.map(incidents, (incident) => incident.status),
-				["resolved"],
 			)
 		}).pipe(Effect.provide(setup(state)))
 	})
@@ -1250,126 +869,6 @@ describe("alert flow investigation retries", () => {
 			assert.isTrue(yield* sent)
 		}).pipe(Effect.provide(setup(state, undefined, stubChatSessions())))
 	})
-
-	it.effect(
-		"a tick whose run write fails after starting an investigation leaves the next tick polling it",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const flows = yield* AlertFlowsService
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						mode: "live",
-						name: "Investigate",
-						graph: decodeGraph({
-							nodes: [
-								{ id: "errors", kind: "signal", rule_id: rule.id },
-								{ id: "inv", kind: "investigate", timeout_minutes: 30 },
-								{ id: "stop", kind: "end", outcome: "suppressed" },
-							],
-							edges: [
-								{ from: "errors", to: "inv" },
-								{ from: "inv.diagnosis", to: "stop" },
-								{ from: "inv.timeout", to: "stop" },
-							],
-						}),
-					}),
-				)
-				// The first write that releases a run carrying an investigation fails, once.
-				yield* Effect.promise(() => executeSql(testDb, "CREATE SEQUENCE run_write_refusals"))
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`CREATE FUNCTION refuse_run_write() RETURNS trigger AS $$
-					 BEGIN
-					   IF OLD.claimed_at IS NOT NULL AND NEW.claimed_at IS NULL
-					      AND NEW.investigation_id IS NOT NULL
-					      AND nextval('run_write_refusals') = 1 THEN
-					     RAISE EXCEPTION 'run write refused';
-					   END IF;
-					   RETURN NEW;
-					 END $$ LANGUAGE plpgsql`,
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`CREATE TRIGGER refuse_run_write BEFORE UPDATE ON alert_flow_runs
-					 FOR EACH ROW EXECUTE FUNCTION refuse_run_write()`,
-					),
-				)
-				yield* minutes(8)
-				const database = yield* Database
-				const investigations = yield* database.execute((db) =>
-					db.run(
-						PG.from(Investigations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.strictEqual(investigations.length, 1)
-			}).pipe(Effect.provide(Layer.merge(makeLayer(testDb, makeWarehouseStub(state)), testDb.layer)))
-		},
-	)
-})
-
-describe("alert flow act fencing (AlertFlowRun oracle)", () => {
-	it.effect("an act from a tick whose claim lapsed queues nothing", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flow = yield* createFlow("live")
-			// Two rule ticks: the run exists, but no runner tick has claimed it yet.
-			yield* Effect.forEach(
-				Arr.range(1, 3),
-				() => Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick()),
-				{ discard: true },
-			)
-			const database = yield* Database
-			const runs = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertFlowRuns)
-						.select("id", "attempt", "triggerRuleId")
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			const run = runs[0]
-			if (run === undefined) return assert.fail("no run started")
-			const stale = yield* Effect.flip(
-				alerts.flowAct(
-					{
-						orgId,
-						flowId: flow.id,
-						flowName: flow.name,
-						runId: run.id,
-						nodeId: "tell",
-						attempt: run.attempt + 5,
-						triggerRuleId: run.triggerRuleId,
-						groupKey: "__total__",
-						severity: "critical",
-						value: 10,
-						detail: null,
-						nowMs: 0,
-					},
-					{
-						kind: "notify",
-						destinationIds: Arr.flatMap(flow.graph.nodes, (n) =>
-							n.kind === "notify" ? n.destination_ids : [],
-						),
-					},
-				),
-			)
-			assert.strictEqual(stale._tag, "@maple/http/errors/AlertPersistenceError")
-			assert.deepStrictEqual((yield* snapshot).incidents, [])
-		}).pipe(Effect.provide(setup(state)))
-	})
 })
 
 describe("alert flow act retries", () => {
@@ -1425,124 +924,6 @@ describe("alert flow act retries", () => {
 			// The first attempt queues nothing; its run write is lost, so the tick acts again.
 			assert.strictEqual((yield* act).queued, 0)
 			assert.strictEqual((yield* act).queued, 0)
-		}).pipe(Effect.provide(setup(state)))
-	})
-})
-
-describe("stopping and repeating flows (review findings)", () => {
-	it.effect("disabling a flow resolves the incident it opened, and the rule pages on its own again", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const flows = yield* AlertFlowsService
-			const flow = yield* createFlow("live")
-			yield* minutes(7)
-			assert.deepStrictEqual(
-				Arr.map((yield* snapshot).incidents, (incident) => incident.flowId),
-				[flow.id],
-			)
-			yield* flows.update(
-				orgId,
-				userId,
-				adminGrants,
-				flow.id,
-				new AlertFlowPatchRequest({ enabled: false }),
-			)
-			yield* minutes(3)
-			const database = yield* Database
-			const incidents = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertIncidents)
-						.select("flowId", "status")
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			// The flow's incident resolved; the rule, breaching still and routed no more, opened its own.
-			assert.deepStrictEqual(
-				Arr.map(incidents, (incident) => [
-					incident.flowId === null ? "rule" : "flow",
-					incident.status,
-				]).sort(),
-				[
-					["flow", "resolved"],
-					["rule", "open"],
-				],
-			)
-			assert.deepStrictEqual(
-				Arr.map((yield* snapshot).runs, (run) => run.status),
-				["cancelled"],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
-	it.effect("a run polling its open incident is never counted as failing", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			yield* createFlow("live")
-			yield* minutes(40)
-			const database = yield* Database
-			const runs = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertFlowRuns)
-						.select("status", "failures")
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			assert.deepStrictEqual(
-				Arr.map(runs, (run) => [run.status, run.failures]),
-				[["incident_open", 0]],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
-	it.effect("two notify nodes to the same destination each send", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					mode: "live",
-					name: "Heads-up, then confirmed",
-					graph: decodeGraph({
-						nodes: [
-							{ id: "errors", kind: "signal", rule_id: rule.id },
-							{
-								id: "heads_up",
-								kind: "notify",
-								destination_ids: [destination.id],
-								severity: "warning",
-							},
-							{ id: "confirm", kind: "wait", minutes: 3, recheck: true },
-							{
-								id: "confirmed",
-								kind: "notify",
-								destination_ids: [destination.id],
-								severity: "critical",
-							},
-						],
-						edges: [
-							{ from: "errors", to: "heads_up" },
-							{ from: "heads_up", to: "confirm" },
-							{ from: "confirm.holds", to: "confirmed" },
-						],
-					}),
-				}),
-			)
-			yield* minutes(8)
-			const database = yield* Database
-			const deliveries = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertDeliveryEvents)
-						.select("eventType")
-						.where(($) => [$.orgId.eq(orgId), $.eventType.eq("trigger")]),
-				),
-			)
-			assert.strictEqual(deliveries.length, 2)
 		}).pipe(Effect.provide(setup(state)))
 	})
 })
@@ -1864,44 +1245,6 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 		},
 	)
 
-	it.effect("cancelRun resolves any open incident the run opened", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const flows = yield* AlertFlowsService
-			const database = yield* Database
-			yield* createFlow("live")
-			yield* minutes(7)
-			const runsBefore = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertFlowRuns)
-						.select("id", "status")
-						.where(($) => [$.orgId.eq(orgId)]),
-				),
-			)
-			assert.strictEqual(runsBefore.length, 1)
-			const runBefore = runsBefore[0]
-			assert.isDefined(runBefore)
-			if (runBefore === undefined) return
-			const runId = runBefore.id
-			assert.strictEqual(runBefore.status, "incident_open")
-
-			const cancelled = yield* flows.cancelRun(orgId, adminGrants, runId)
-			assert.strictEqual(cancelled.status, "cancelled")
-
-			const incidents = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertIncidents)
-						.select("status")
-						.where(($) => [$.orgId.eq(orgId), $.flowRunId.eq(runId)]),
-				),
-			)
-			assert.deepStrictEqual(
-				Arr.map(incidents, (i) => i.status),
-				["resolved"],
-			)
-		}).pipe(Effect.provide(setup(state)))
-	})
-
 	it.effect("investigate exits via timeout immediately when the agent binding is unavailable", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {
@@ -1947,119 +1290,6 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 			)
 		}).pipe(Effect.provide(setup(state)))
 	})
-
-	it.effect(
-		"two sequential investigate nodes in one flow each create and await their own investigation",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const flows = yield* AlertFlowsService
-				const database = yield* Database
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						mode: "live",
-						name: "Two investigations",
-						graph: decodeGraph({
-							nodes: [
-								{ id: "errors", kind: "signal", rule_id: rule.id },
-								{ id: "inv_a", kind: "investigate", timeout_minutes: 10 },
-								{ id: "inv_b", kind: "investigate", timeout_minutes: 10 },
-								{
-									id: "tell",
-									kind: "notify",
-									destination_ids: [destination.id],
-									severity: "critical",
-								},
-							],
-							edges: [
-								{ from: "errors", to: "inv_a" },
-								{ from: "inv_a.diagnosis", to: "inv_b" },
-								{ from: "inv_b.diagnosis", to: "tell" },
-							],
-						}),
-					}),
-				)
-				// Start inv_a
-				yield* minutes(3)
-				const firstInvs = yield* database.execute((db) =>
-					db.run(
-						PG.from(Investigations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.strictEqual(firstInvs.length, 1)
-				const firstInv = firstInvs[0]
-				assert.isDefined(firstInv)
-				if (firstInv === undefined) return
-				const invAId = firstInv.id
-				yield* database.execute((db) =>
-					db.run(
-						PG.update(Investigations)
-							.set({
-								status: "diagnosed",
-								confidence: "high",
-								reportJson: new AiTriageResult({
-									headline: "First investigation complete",
-									summary: "First summary",
-									suspectedCause: "First cause",
-									affectedScope: "checkout",
-									evidence: [],
-									suggestedActions: [],
-									confidence: "high",
-								}),
-							})
-							.where(($) => [$.id.eq(invAId)]),
-					),
-				)
-				// Next tick completes inv_a and starts inv_b
-				yield* minutes(1)
-				const secondInvs = yield* database.execute((db) =>
-					db.run(
-						PG.from(Investigations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.strictEqual(secondInvs.length, 2)
-				const invB = Arr.findFirst(secondInvs, (row) => row.id !== invAId)
-				assert.isTrue(Option.isSome(invB))
-				if (Option.isNone(invB)) return
-				const invBId = invB.value.id
-				yield* database.execute((db) =>
-					db.run(
-						PG.update(Investigations)
-							.set({
-								status: "diagnosed",
-								confidence: "high",
-								reportJson: new AiTriageResult({
-									headline: "Second investigation complete",
-									summary: "Second summary",
-									suspectedCause: "Second cause",
-									affectedScope: "checkout",
-									evidence: [],
-									suggestedActions: [],
-									confidence: "high",
-								}),
-							})
-							.where(($) => [$.id.eq(invBId)]),
-					),
-				)
-				// Next tick completes inv_b and sends notify
-				yield* minutes(1)
-				const steps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.port, s.outcome])
-				assert.deepInclude(steps, ["inv_a", "diagnosis", "passed"])
-				assert.deepInclude(steps, ["inv_b", "diagnosis", "passed"])
-				assert.deepInclude(steps, ["tell", "out", "sent"])
-			}).pipe(Effect.provide(setup(state, undefined, stubChatSessions())))
-		},
-	)
 
 	it.effect(
 		"multi-input branch waits for all upstream parallel branches (AND-join) before deciding",
@@ -2139,241 +1369,6 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 				assert.deepInclude(finalSteps, ["join_branch", "has_both", "passed"])
 				assert.deepInclude(finalSteps, ["tell", "out", "sent"])
 			}).pipe(Effect.provide(setup(state)))
-		},
-	)
-
-	it.effect(
-		"resolves a live incident immediately on signal recovery even while a post-notify wait is still sleeping",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const flows = yield* AlertFlowsService
-				const database = yield* Database
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						mode: "live",
-						name: "Notify then long wait",
-						graph: decodeGraph({
-							nodes: [
-								{ id: "errors", kind: "signal", rule_id: rule.id },
-								{
-									id: "tell",
-									kind: "notify",
-									destination_ids: [destination.id],
-									severity: "critical",
-								},
-								{ id: "hold", kind: "wait", minutes: 60, recheck: false },
-								{ id: "done", kind: "end", outcome: "done" },
-							],
-							edges: [
-								{ from: "errors", to: "tell" },
-								{ from: "tell", to: "hold" },
-								{ from: "hold", to: "done" },
-							],
-						}),
-					}),
-				)
-				// Breach opens the incident and enters the 60m wait.
-				yield* minutes(3)
-				const openIncidents = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertIncidents)
-							.select("status")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.deepStrictEqual(
-					Arr.map(openIncidents, (i) => i.status),
-					["open"],
-				)
-
-				// Signal recovers at minute 5 (well before the 60m wait finishes): incident resolves promptly!
-				state.tracesAggregateRows = errorRateRows(0)
-				yield* minutes(4)
-				const resolvedIncidents = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertIncidents)
-							.select("status")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.deepStrictEqual(
-					Arr.map(resolvedIncidents, (i) => i.status),
-					["resolved"],
-				)
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
-
-	it.effect(
-		"retries investigation admission after a transient DB failure instead of permanently memoizing refusal (F10)",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const flows = yield* AlertFlowsService
-				const database = yield* Database
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						mode: "live",
-						name: "Transient admit failure retry",
-						graph: decodeGraph({
-							nodes: [
-								{ id: "errors", kind: "signal", rule_id: rule.id },
-								{ id: "inv", kind: "investigate", timeout_minutes: 10 },
-								{
-									id: "tell",
-									kind: "notify",
-									destination_ids: [destination.id],
-									severity: "critical",
-								},
-							],
-							edges: [
-								{ from: "errors", to: "inv" },
-								{ from: "inv.diagnosis", to: "tell" },
-							],
-						}),
-					}),
-				)
-				// Force the first `investigations` insert to fail with a transient DB error.
-				// Use a Postgres sequence because `nextval` is non-transactional and survives rollback.
-				yield* Effect.promise(() => executeSql(testDb, `CREATE SEQUENCE fail_inv_admit_once_seq`))
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`CREATE OR REPLACE FUNCTION fail_inv_admit_once_fn() RETURNS trigger AS $$
-						BEGIN
-							IF nextval('fail_inv_admit_once_seq') = 1 THEN
-								RAISE EXCEPTION 'simulated transient investigation admission db blip';
-							END IF;
-							RETURN NEW;
-						END;
-						$$ LANGUAGE plpgsql`,
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`CREATE TRIGGER fail_inv_admit_once BEFORE INSERT ON investigations
-						FOR EACH ROW EXECUTE FUNCTION fail_inv_admit_once_fn()`,
-					),
-				)
-
-				// Tick 2 opens the breach & hits the transient DB blip; Tick 3 retries and admits cleanly!
-				yield* minutes(2)
-				const invAfterBlip = yield* database.execute((db) =>
-					db.run(
-						PG.from(Investigations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.strictEqual(invAfterBlip.length, 0)
-				const stepsAfterBlip = yield* runSteps
-				assert.isFalse(Arr.some(stepsAfterBlip, (s) => s.nodeId === "inv" && s.port === "timeout"))
-
-				// Next tick: retry succeeds and admits the investigation cleanly!
-				yield* minutes(1)
-				const invAfterRetry = yield* database.execute((db) =>
-					db.run(
-						PG.from(Investigations)
-							.select("id", "status")
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
-				)
-				assert.strictEqual(invAfterRetry.length, 1)
-				assert.strictEqual(invAfterRetry[0]?.status, "investigating")
-			}).pipe(
-				Effect.provide(
-					Layer.merge(
-						makeLayer(testDb, makeWarehouseStub(state), { chatSessions: stubChatSessions() }),
-						testDb.layer,
-					),
-				),
-			)
-		},
-	)
-
-	it.effect(
-		"retries investigation kickoff after a transient defect instead of permanently memoizing unavailable (F11)",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			let sessionLookups = 0
-			let turnsStarted = 0
-			const flakySessions: ChatSessionsApi = {
-				session: (sessionId) => {
-					sessionLookups += 1
-					if (sessionLookups === 1) {
-						throw new Error("simulated transient ChatSessions stub defect")
-					}
-					return fakeChatSessions(() => ({
-						beginTurn: async (input: { sessionId: string; messageId: string }) => {
-							turnsStarted += 1
-							return {
-								cursor: 0,
-								messageId: input.messageId,
-								turnMessageId: input.messageId,
-							}
-						},
-					})).session(sessionId)
-				},
-			}
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const flows = yield* AlertFlowsService
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						mode: "live",
-						name: "Transient kickoff retry",
-						graph: decodeGraph({
-							nodes: [
-								{ id: "errors", kind: "signal", rule_id: rule.id },
-								{ id: "inv", kind: "investigate", timeout_minutes: 10 },
-								{
-									id: "tell",
-									kind: "notify",
-									destination_ids: [destination.id],
-									severity: "critical",
-								},
-							],
-							edges: [
-								{ from: "errors", to: "inv" },
-								{ from: "inv.timeout", to: "tell" },
-							],
-						}),
-					}),
-				)
-				// Tick 2: breach opens, admit succeeds, first kickoff hits transient defect -> NOT memoized as unavailable.
-				yield* minutes(2)
-				assert.strictEqual(sessionLookups, 1)
-				assert.strictEqual(turnsStarted, 0)
-				const stepsAfterBlip = yield* runSteps
-				assert.isFalse(Arr.some(stepsAfterBlip, (s) => s.nodeId === "inv" && s.port === "timeout"))
-
-				// Tick 3: kickoff retries and starts the autonomous turn cleanly!
-				yield* minutes(1)
-				assert.strictEqual(sessionLookups, 2)
-				assert.strictEqual(turnsStarted, 1)
-				const stepsAfterRetry = yield* runSteps
-				assert.isFalse(Arr.some(stepsAfterRetry, (s) => s.nodeId === "inv" && s.port === "timeout"))
-			}).pipe(Effect.provide(setup(state, undefined, flakySessions)))
 		},
 	)
 

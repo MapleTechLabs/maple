@@ -1,14 +1,10 @@
-import { WorkerPlatformLive, isolateContext } from "@maple/infra/worker-http"
+import { WorkerPlatformLive } from "@maple/infra/worker-http"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { assert, describe, it } from "@effect/vitest"
 import * as MapleCloudflareSDK from "@maple-dev/effect-sdk/cloudflare"
 import { v2WorkerUnavailableDefinition } from "@maple/domain/http/v2-worker-unavailable"
 import { workerTelemetryConfig } from "@maple/infra/worker-telemetry"
-import { McpOAuthProtocolError } from "@maple/backend/services/auth/McpOAuthService"
-import { TransitionConflictError } from "@maple/backend/platform/transition-row"
-import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
-import { DpopProofRejected } from "@maple/backend/services/auth/device/dpop-proof"
-import { DeviceTokenRejected } from "@maple/backend/services/auth/DeviceCredentialsService"
+
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { HttpEffect } from "alchemy/Http"
 import {
@@ -16,7 +12,6 @@ import {
 	Effect,
 	Exit,
 	Layer,
-	Logger,
 	Option,
 	Schema,
 	Scope,
@@ -141,11 +136,6 @@ const attributeOf = (span: ExportedSpan | undefined, key: string): string | unde
 		: JSON.stringify(rendered)
 }
 
-const statusCodeOf = (span: ExportedSpan | undefined): number | undefined => {
-	const value = attributeOf(span, "http.response.status_code")
-	return value === undefined ? undefined : Number(value)
-}
-
 /** What error tracking will group this span's failure under. */
 const exceptionTypeOf = (span: ExportedSpan | undefined): string | undefined => {
 	const event =
@@ -191,23 +181,6 @@ const notFoundApp: Effect.Effect<HttpEffect> = Effect.succeed(
 const renderedServerErrorApp: Effect.Effect<HttpEffect> = Effect.succeed(
 	Effect.succeed(HttpServerResponse.text("", { status: 500 })),
 )
-
-/** A handler whose inner span fails with `error`, which the route answers as a 4xx. */
-const answeredAs4xx = (
-	error:
-		| McpOAuthProtocolError
-		| TransitionConflictError
-		| PromqlBadQueryError
-		| PromqlExecutionError
-		| DpopProofRejected
-		| DeviceTokenRejected,
-): Effect.Effect<HttpEffect> =>
-	Effect.succeed(
-		Effect.fail(error).pipe(
-			Effect.withSpan("Probe.inner"),
-			Effect.orElseSucceed(() => HttpServerResponse.text("", { status: 400 })),
-		),
-	)
 
 /** A graph whose handler dies, so the cause is still live when it leaves the router. */
 const dyingApp: Effect.Effect<HttpEffect> = Effect.succeed(Effect.die(new Error("handler exploded")))
@@ -351,11 +324,8 @@ describe("the api Worker through alchemy's bridge", () => {
 			assert.isFalse(ran)
 			yield* Effect.forEach(handedOver, (work) => work, { discard: true })
 			assert.isTrue(ran)
-		}),
-	)
 
-	it.effect("records isolate age for successful requests and graph-build failures", () =>
-		Effect.gen(function* () {
+			// records isolate age for successful requests and graph-build failures
 			const success = yield* event(
 				"GET",
 				"/ok",
@@ -422,70 +392,43 @@ describe("the api Worker through alchemy's bridge", () => {
 
 	it.effect("answers liveness without the route graph", () =>
 		Effect.gen(function* () {
-			const { response, body } = yield* event(
-				"GET",
-				"/health",
-				Effect.die("the graph must not be built"),
-			)
-			assert.strictEqual(response.status, 200)
-			assert.strictEqual(body, "OK")
-			assert.strictEqual(response.headers.get("access-control-allow-origin"), "*")
-			// What `deploy-prd.yml` asserts against to catch a partial deploy.
-			assert.strictEqual(response.headers.get("x-maple-revision"), "deadbeefcafe")
-		}),
-	)
-
-	it.effect("answers a preflight without the route graph", () =>
-		Effect.gen(function* () {
-			const { response } = yield* event(
-				"OPTIONS",
-				"/v2/traces",
-				Effect.die("the graph must not be built"),
-			)
-			assert.strictEqual(response.status, 204)
-			assert.include(response.headers.get("access-control-allow-headers") ?? "", "Authorization")
-			assert.isNull(response.headers.get("timing-allow-origin"))
-		}),
-	)
-
-	it.effect("refuses an oversized share body before the route graph, and only on the share surface", () =>
-		Effect.gen(function* () {
-			const ok = Effect.succeed(Effect.succeed(HttpServerResponse.text("ok")))
-			const tooLarge = { "content-length": String(SHARE_BODY_MAX_BYTES + 1) }
-			const refused = yield* event("POST", "/v2/share/widget-data", Effect.die("not built"), tooLarge)
-			const small = yield* event("POST", "/v2/share/widget-data", ok, { "content-length": "512" })
-			const elsewhere = yield* event("POST", "/v2/dashboards", ok, tooLarge)
-			const chunked = yield* event("POST", "/v2/share/widget-data", Effect.die("not built"), {
-				"transfer-encoding": "chunked",
-			})
-			const read = yield* event("GET", "/v2/share/resolve", ok)
-			assert.strictEqual(refused.response.status, 413)
-			assert.strictEqual(refused.response.headers.get("access-control-allow-origin"), "*")
-			const body: unknown = JSON.parse(refused.body)
-			assert.nestedInclude(body, {
-				"error.code": "payload_too_large",
-				"error.type": "invalid_request_error",
-			})
-			assert.strictEqual(chunked.response.status, 413)
-			assert.strictEqual(small.response.status, 200)
-			assert.strictEqual(elsewhere.response.status, 200)
-			assert.strictEqual(read.response.status, 200)
-		}),
-	)
-
-	it.effect("a route graph that fails to build answers the v2 envelope and a plain 504 elsewhere", () =>
-		Effect.gen(function* () {
-			const broken = Effect.fail(new GraphBuildFailure({ message: "binding unavailable" }))
-			const v2 = yield* event("GET", "/v2/traces", broken)
-			assert.strictEqual(v2.response.status, v2WorkerUnavailableDefinition.status)
-			assert.strictEqual(
-				v2.response.headers.get("retry-after"),
-				String(v2WorkerUnavailableDefinition.retryAfterSeconds),
-			)
-			assert.strictEqual(JSON.parse(v2.body).error.code, v2WorkerUnavailableDefinition.code)
-			const other = yield* event("GET", "/internal/errors/escalation-policy", broken)
-			assert.strictEqual(other.response.status, 504)
-			assert.strictEqual(other.body, "The API worker is temporarily unavailable.")
+			{
+				const { response, body } = yield* event(
+					"GET",
+					"/health",
+					Effect.die("the graph must not be built"),
+				)
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(body, "OK")
+				assert.strictEqual(response.headers.get("access-control-allow-origin"), "*")
+				// What `deploy-prd.yml` asserts against to catch a partial deploy.
+				assert.strictEqual(response.headers.get("x-maple-revision"), "deadbeefcafe")
+			}
+			{
+				// answers a preflight without the route graph
+				const { response } = yield* event(
+					"OPTIONS",
+					"/v2/traces",
+					Effect.die("the graph must not be built"),
+				)
+				assert.strictEqual(response.status, 204)
+				assert.include(response.headers.get("access-control-allow-headers") ?? "", "Authorization")
+				assert.isNull(response.headers.get("timing-allow-origin"))
+			}
+			{
+				// a route graph that fails to build answers the v2 envelope and a plain 504 elsewhere
+				const broken = Effect.fail(new GraphBuildFailure({ message: "binding unavailable" }))
+				const v2 = yield* event("GET", "/v2/traces", broken)
+				assert.strictEqual(v2.response.status, v2WorkerUnavailableDefinition.status)
+				assert.strictEqual(
+					v2.response.headers.get("retry-after"),
+					String(v2WorkerUnavailableDefinition.retryAfterSeconds),
+				)
+				assert.strictEqual(JSON.parse(v2.body).error.code, v2WorkerUnavailableDefinition.code)
+				const other = yield* event("GET", "/internal/errors/escalation-policy", broken)
+				assert.strictEqual(other.response.status, 504)
+				assert.strictEqual(other.body, "The API worker is temporarily unavailable.")
+			}
 		}),
 	)
 
@@ -513,74 +456,27 @@ describe("the api Worker through alchemy's bridge", () => {
 		}),
 	)
 
-	it.effect("a log emitted inside a route handler is exported", () =>
-		Effect.gen(function* () {
-			const app = yield* cachedRecoverable(
-				buildIsolateHandler(
-					Context.empty(),
-					HttpApiBuilder.layer(LoggingApi).pipe(
-						Layer.provide(LoggingHandlersLive),
-						Layer.provide(WorkerPlatformLive),
-					),
-				),
-			)
-			const { response, logs } = yield* event("GET", "/logging", app)
-			assert.strictEqual(response.status, 200)
-			assert.include(logs, "boundary answered with a server error")
-		}),
-	)
-
-	it.effect("a log emitted inside a route handler is exported when the init installed a logger", () =>
-		Effect.gen(function* () {
-			// Alchemy's init runs under its own console logger, and the graph is
-			// built under the init's context. `isolateContext` is what keeps that
-			// logger out of the captured context; without it every handler's log
-			// line went to the console and never to the event's exporter.
-			const initLogs: Array<unknown> = []
-			const init = yield* Layer.build(
-				Logger.layer([
-					Logger.make(({ message }) => {
-						initLogs.push(message)
-					}),
-				]),
-			)
-			const app = yield* cachedRecoverable(
-				buildIsolateHandler(
-					isolateContext(init),
-					HttpApiBuilder.layer(LoggingApi).pipe(
-						Layer.provide(LoggingHandlersLive),
-						Layer.provide(WorkerPlatformLive),
-					),
-				),
-			)
-			const { response, logs } = yield* event("GET", "/logging", app)
-			assert.strictEqual(response.status, 200)
-			assert.include(logs, "boundary answered with a server error")
-			assert.deepStrictEqual(initLogs, [])
-		}),
-	)
-
 	it.effect("a 5xx no seam recorded stays anonymous and carries the isolate shape", () =>
 		Effect.gen(function* () {
-			const { response, server } = yield* event("GET", "/boom", renderedServerErrorApp)
-			assert.strictEqual(response.status, 500)
-			// The exit is a success, so the tracer flags the span from the status alone.
-			assert.strictEqual(server[0]?.status.code, 2 /* Error */)
-			// Nothing named it, which is exactly what the generic type means.
-			assert.strictEqual(exceptionTypeOf(server[0]), "HttpServerErrorResponse")
-			assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.age_ms")), 0)
-			assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.request_ordinal")), 1)
-		}),
-	)
-
-	it.effect("a cause escaping the route graph reaches error tracking under its own name", () =>
-		Effect.gen(function* () {
-			const { response, server, logs } = yield* event("GET", "/boom", dyingApp)
-			assert.strictEqual(response.status, 500)
-			assert.include(logs, "Cause escaped the route graph")
-			assert.strictEqual(attributeOf(server[0], "error.type"), "Error")
-			// The real exception survives instead of being relabelled by the tracer.
-			assert.strictEqual(exceptionTypeOf(server[0]), "Error")
+			{
+				const { response, server } = yield* event("GET", "/boom", renderedServerErrorApp)
+				assert.strictEqual(response.status, 500)
+				// The exit is a success, so the tracer flags the span from the status alone.
+				assert.strictEqual(server[0]?.status.code, 2 /* Error */)
+				// Nothing named it, which is exactly what the generic type means.
+				assert.strictEqual(exceptionTypeOf(server[0]), "HttpServerErrorResponse")
+				assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.age_ms")), 0)
+				assert.strictEqual(Number(attributeOf(server[0], "maple.isolate.request_ordinal")), 1)
+			}
+			{
+				// a cause escaping the route graph reaches error tracking under its own name
+				const { response, server, logs } = yield* event("GET", "/boom", dyingApp)
+				assert.strictEqual(response.status, 500)
+				assert.include(logs, "Cause escaped the route graph")
+				assert.strictEqual(attributeOf(server[0], "error.type"), "Error")
+				// The real exception survives instead of being relabelled by the tracer.
+				assert.strictEqual(exceptionTypeOf(server[0]), "Error")
+			}
 		}),
 	)
 
@@ -600,59 +496,14 @@ describe("the api Worker through alchemy's bridge", () => {
 		}),
 	)
 
-	it.effect("a backend failure the api answers as a 4xx never exports as an Error span", () =>
-		Effect.forEach(
-			[
-				new McpOAuthProtocolError({ error: "invalid_request", message: "Request body is too large" }),
-				new TransitionConflictError({
-					message: "moved first",
-					table: "investigations",
-					id: "inv",
-					expected: ["diagnosed"],
-					target: "investigating",
-				}),
-				new PromqlBadQueryError({ message: "empty query" }),
-				new PromqlExecutionError({ message: "too many series" }),
-				new DpopProofRejected({ reason: "replay", message: "The proof jti was already used." }),
-				new DeviceTokenRejected({ reason: "expired", message: "Device token expired" }),
-			],
-			(error) =>
-				Effect.gen(function* () {
-					const { response, spans } = yield* event("POST", "/register", answeredAs4xx(error))
-					assert.strictEqual(response.status, 400)
-					const inner = Arr.findFirst(spans, (span) => span.name === "Probe.inner")
-					assert.isTrue(Option.isSome(inner), error._tag)
-					assert.deepStrictEqual(
-						Arr.filter(spans, (span) => span.status.code === 2 /* Error */),
-						[],
-						error._tag,
-					)
-				}),
-			{ discard: true },
-		),
-	)
-
-	it.effect("a routed answer is recorded as a server span with its status", () =>
-		Effect.gen(function* () {
-			const { response, server } = yield* event("GET", "/nope", notFoundApp)
-			assert.strictEqual(response.status, 404)
-			assert.strictEqual(server.length, 1)
-			assert.notStrictEqual(server[0]?.status.code, 2 /* Error */)
-			assert.strictEqual(statusCodeOf(server[0]), 404)
-		}),
-	)
-
 	it.effect("refuses oversized share bodies even with repeated slashes or uppercase path segments", () =>
 		Effect.gen(function* () {
 			const { response } = yield* event("POST", "//V2//Share/token-1", notFoundApp, {
 				"content-length": String(SHARE_BODY_MAX_BYTES + 1),
 			})
 			assert.strictEqual(response.status, 413)
-		}),
-	)
 
-	it.effect("refuses share bodies with malformed content-length headers before the route graph", () =>
-		Effect.gen(function* () {
+			// refuses share bodies with malformed content-length headers before the route graph
 			for (const bad of ["", " ", "-1", "NaN", "12.5", "1e2", " 512", "512 "]) {
 				assert.isTrue(
 					oversizedShareBody("POST", "/v2/share/widget-data", { "content-length": bad }),

@@ -200,9 +200,8 @@ describeWithChdb("profile hotspots", () => {
 				["scrape", 0, 600],
 			],
 		})
-	})
 
-	test("reads only the samples linked to the trace", () => {
+		// reads only the samples linked to the trace
 		expect(hotspots({ traceId: TRACE })).toEqual({
 			totalValue: 500,
 			functions: [
@@ -212,9 +211,8 @@ describeWithChdb("profile hotspots", () => {
 				["scrape", 0, 200],
 			],
 		})
-	})
 
-	test("narrows to one process", () => {
+		// narrows to one process
 		expect(selfOf({ instance: "i-2" })).toEqual({
 			totalValue: 500,
 			self: [
@@ -222,53 +220,54 @@ describeWithChdb("profile hotspots", () => {
 				["gc", 200],
 			],
 		})
-	})
 
-	test("narrows to a pod (a resource attribute) and to a thread (a sample attribute)", () => {
-		const pod = { key: CH.PROFILE_POD_ATTRIBUTE, value: "pod-a" }
-		const worker = { key: CH.PROFILE_THREAD_ATTRIBUTE, value: "worker-1" }
-		expect(selfOf({ attributes: [pod] })).toEqual({
-			totalValue: 500,
-			self: [
-				["parse", 400],
-				["render", 100],
-			],
-		})
-		expect(selfOf({ attributes: [worker] })).toEqual({ totalValue: 300, self: [["parse", 300]] })
-		// Every pair has to match: no row is on pod-a and on worker-1.
-		expect(selfOf({ attributes: [pod, worker] })).toEqual({ totalValue: 0, self: [] })
-	})
-
-	test("a quote or a backslash in an attribute or a function name is data, not SQL", () => {
-		const hostile = ["x' OR 1 = 1 --", "pod-a\\", "\\' OR 1 = 1 --"]
-		for (const value of hostile) {
-			expect(selfOf({ attributes: [{ key: CH.PROFILE_POD_ATTRIBUTE, value }] }).totalValue).toBe(0)
-			expect(selfOf({ attributes: [{ key: value, value: "pod-a" }] }).totalValue).toBe(0)
-			expect(selfOf({ functionName: value }).totalValue).toBe(0)
+		{
+			// narrows to a pod (a resource attribute) and to a thread (a sample attribute)
+			const pod = { key: CH.PROFILE_POD_ATTRIBUTE, value: "pod-a" }
+			const worker = { key: CH.PROFILE_THREAD_ATTRIBUTE, value: "worker-1" }
+			expect(selfOf({ attributes: [pod] })).toEqual({
+				totalValue: 500,
+				self: [
+					["parse", 400],
+					["render", 100],
+				],
+			})
+			expect(selfOf({ attributes: [worker] })).toEqual({ totalValue: 300, self: [["parse", 300]] })
+			// Every pair has to match: no row is on pod-a and on worker-1.
+			expect(selfOf({ attributes: [pod, worker] })).toEqual({ totalValue: 0, self: [] })
 		}
-	})
-
-	test("reads the stacks of one span", () => {
-		const input = read({ spanIds: [SPAN] })
-		expect(Arr.map(heaviestStacks(input, undefined, 10), (stack) => [stack.frames, stack.value])).toEqual(
-			[[["main", "worker", "parse"], 300]],
-		)
-	})
-
-	test("reads only the stacks a function is on, and who called it", () => {
-		const input = read({ functionName: "parse" })
-		// The total is the function's own: `render` and `gc` stacks are not read at all.
-		expect(input.totalValue).toBe(800)
-		expect(Arr.map(input.stacks, (stack) => [stack.frames, stack.value])).toEqual([
-			[["main", "handle", "parse"], 500],
-			[["main", "worker", "parse"], 300],
-		])
-		const { total, callers } = callersOf(input, "parse", 10)
-		expect(total).toBe(800)
-		expect(Arr.map(callers, (caller) => [caller.name, caller.file, caller.value])).toEqual([
-			["handle", "src/handle.ts", 500],
-			["worker", "src/worker.ts", 300],
-		])
+		{
+			// a quote or a backslash in an attribute or a function name is data, not SQL
+			const hostile = ["x' OR 1 = 1 --", "pod-a\\", "\\' OR 1 = 1 --"]
+			for (const value of hostile) {
+				expect(selfOf({ attributes: [{ key: CH.PROFILE_POD_ATTRIBUTE, value }] }).totalValue).toBe(0)
+				expect(selfOf({ attributes: [{ key: value, value: "pod-a" }] }).totalValue).toBe(0)
+				expect(selfOf({ functionName: value }).totalValue).toBe(0)
+			}
+		}
+		{
+			// reads the stacks of one span
+			const input = read({ spanIds: [SPAN] })
+			expect(
+				Arr.map(heaviestStacks(input, undefined, 10), (stack) => [stack.frames, stack.value]),
+			).toEqual([[["main", "worker", "parse"], 300]])
+		}
+		{
+			// reads only the stacks a function is on, and who called it
+			const input = read({ functionName: "parse" })
+			// The total is the function's own: `render` and `gc` stacks are not read at all.
+			expect(input.totalValue).toBe(800)
+			expect(Arr.map(input.stacks, (stack) => [stack.frames, stack.value])).toEqual([
+				[["main", "handle", "parse"], 500],
+				[["main", "worker", "parse"], 300],
+			])
+			const { total, callers } = callersOf(input, "parse", 10)
+			expect(total).toBe(800)
+			expect(Arr.map(callers, (caller) => [caller.name, caller.file, caller.value])).toEqual([
+				["handle", "src/handle.ts", 500],
+				["worker", "src/worker.ts", 300],
+			])
+		}
 	})
 
 	test("compares two releases by each function's share of its release", () => {

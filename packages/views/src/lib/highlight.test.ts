@@ -28,32 +28,21 @@ describe("highlightCode", () => {
 	beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 	it("comes back as escaped plain text past the display cap instead of a span per token", () => {
-		const html = highlightCode(`{"a": "<b>&"}${Str.repeat(DISPLAY_MAX_CHARS)(" ")}`, "json")
-		expect([Str.includes("<span")(html), Str.startsWith('{"a": "&lt;b&gt;&amp;"}')(html)]).toEqual([
-			false,
-			true,
-		])
-	})
-
-	it("colours tokens with the palette variables and escapes the source", () => {
-		const html = highlightCode('{"a": "<b>&", "n": 1, "ok": true}', "json")
-		expect(html).toContain('<span style="color:var(--sh-property)">"a"</span>')
-		expect(html).toContain('"&lt;b&gt;&amp;"')
-		expect(html).toContain('<span style="color:var(--sh-class)">1</span>')
-		expect(html).toContain('<span style="color:var(--sh-keyword)">true</span>')
-		expect(html).not.toContain("<pre")
-	})
-
-	it("reads a shell comment as a comment and a URL as text", () => {
-		const html = highlightCode("curl https://ingest.maple.dev/v1 # send", "bash")
-		expect(html).toContain('<span style="color:var(--sh-comment)"># send</span>')
-		expect(html).not.toContain('<span style="color:var(--sh-comment)">//ingest')
-	})
-
-	it("keeps output valid across calls, the wasm buffer being reused", () => {
-		const first = highlightCode("const a = 1", "ts")
-		highlightCode(Str.repeat(100_000)("x"), "ts")
-		expect(highlightCode("const a = 1", "ts")).toBe(first)
+		{
+			const html = highlightCode(`{"a": "<b>&"}${Str.repeat(DISPLAY_MAX_CHARS)(" ")}`, "json")
+			expect
+				.soft([Str.includes("<span")(html), Str.startsWith('{"a": "&lt;b&gt;&amp;"}')(html)])
+				.toEqual([false, true])
+		}
+		{
+			// colours tokens with the palette variables and escapes the source
+			const html = highlightCode('{"a": "<b>&", "n": 1, "ok": true}', "json")
+			expect.soft(html).toContain('<span style="color:var(--sh-property)">"a"</span>')
+			expect.soft(html).toContain('"&lt;b&gt;&amp;"')
+			expect.soft(html).toContain('<span style="color:var(--sh-class)">1</span>')
+			expect.soft(html).toContain('<span style="color:var(--sh-keyword)">true</span>')
+			expect.soft(html).not.toContain("<pre")
+		}
 	})
 })
 

@@ -23,6 +23,10 @@ export interface QueryRunResult {
 	queryId: string
 	queryName: string
 	source: string
+	/** Grouped results can have a real group literally named "all". */
+	grouped?: boolean
+	/** Uppercase references used by a successfully evaluated formula. */
+	readonly operandNames?: ReadonlyArray<string>
 	status: "success" | "error"
 	error: string | null
 	warnings: string[]
@@ -128,29 +132,28 @@ function compileFormula(expression: string): {
 		"/": 2,
 	} satisfies Record<FormulaOperator, number>
 
-	let previousToken: FormulaToken | null = null
+	let needsOperand = true
+	const invalid = { rpn: [], identifiers: [], error: "Invalid formula expression" }
 
 	for (const token of tokenized.tokens) {
-		if (token.type === "number") {
+		// Check infix order before rewriting to RPN. A misplaced operator such
+		// as "A B +" can otherwise produce a perfectly valid stack program.
+		if (token.type === "number" || token.type === "identifier") {
+			if (!needsOperand) return invalid
+			if (token.type === "identifier") identifiers.add(token.value)
 			output.push(token)
-			previousToken = token
-			continue
-		}
-
-		if (token.type === "identifier") {
-			identifiers.add(token.value)
-			output.push(token)
-			previousToken = token
+			needsOperand = false
 			continue
 		}
 
 		if (token.type === "leftParen") {
+			if (!needsOperand) return invalid
 			operatorStack.push(token)
-			previousToken = token
 			continue
 		}
 
 		if (token.type === "rightParen") {
+			if (needsOperand) return invalid
 			let foundLeftParen = false
 
 			for (let top = operatorStack.pop(); top !== undefined; top = operatorStack.pop()) {
@@ -172,21 +175,16 @@ function compileFormula(expression: string): {
 				}
 			}
 
-			previousToken = token
 			continue
 		}
 
 		if (token.type === "operator") {
-			const isUnaryContext =
-				token.value === "-" &&
-				(!previousToken || previousToken.type === "operator" || previousToken.type === "leftParen")
-
-			if (isUnaryContext) {
+			if (needsOperand) {
+				if (token.value !== "-") return invalid
 				// Unary minus: high-precedence single-operand operator. Push it
 				// directly onto the operator stack without popping any pending
 				// binary operator — its operand hasn't been read yet.
 				operatorStack.push({ type: "unary", value: "u-" })
-				previousToken = token
 				continue
 			}
 
@@ -209,10 +207,11 @@ function compileFormula(expression: string): {
 			}
 
 			operatorStack.push(token)
-			previousToken = token
+			needsOperand = true
 		}
 	}
 
+	if (needsOperand) return invalid
 	for (let top = operatorStack.pop(); top !== undefined; top = operatorStack.pop()) {
 		if (top.type === "leftParen" || top.type === "rightParen") {
 			return {
@@ -341,7 +340,9 @@ function aggregateByBucket(points: TimeseriesPoint[]): Map<string, number> {
 	return aggregated
 }
 
-function listIntersectedBuckets(bucketMaps: Map<string, number>[]): string[] {
+function listIntersectedBuckets(
+	bucketMaps: Array<ReadonlyMap<string, number> | ReadonlySet<string>>,
+): string[] {
 	const [first, ...rest] = bucketMaps
 	if (first === undefined) {
 		return []
@@ -352,7 +353,7 @@ function listIntersectedBuckets(bucketMaps: Map<string, number>[]): string[] {
 	).sort()
 }
 
-function listUnionBuckets(bucketMaps: Map<string, number>[]): string[] {
+function listUnionBuckets(bucketMaps: Iterable<ReadonlyMap<string, number> | ReadonlySet<string>>): string[] {
 	const bucketSet = new Set<string>()
 
 	for (const bucketMap of bucketMaps) {
@@ -381,6 +382,7 @@ function formatBucketWarning(reason: string, buckets: string[]): string {
 export function buildFormulaResults(
 	formulas: FormulaDraft[],
 	queryResults: QueryRunResult[],
+	options?: { readonly includeEmptyBuckets?: boolean },
 ): QueryRunResult[] {
 	if (formulas.length === 0) {
 		return []
@@ -388,16 +390,23 @@ export function buildFormulaResults(
 
 	const formulaResults: QueryRunResult[] = []
 	const seriesByAlias = new Map<string, Map<string, number>>()
+	const grids = options?.includeEmptyBuckets ? new Map<string, Set<string>>() : undefined
 
 	for (const result of queryResults) {
 		if (result.status !== "success") {
 			continue
 		}
 
-		seriesByAlias.set(Str.toUpperCase(result.queryName), aggregateByBucket(result.data))
+		const alias = Str.toUpperCase(result.queryName)
+		seriesByAlias.set(alias, aggregateByBucket(result.data))
+		grids?.set(alias, new Set(Arr.map(result.data, (point) => point.bucket)))
 	}
 
-	const allBuckets = listUnionBuckets([...seriesByAlias.values()])
+	const allBuckets = listUnionBuckets(seriesByAlias.values())
+	// A constant shares every query boundary, even where no query reported a value.
+	// Snapshot the source grids before a formula can replace an alias.
+	const sourceGrids = grids === undefined ? [] : [...grids.values()]
+	let constantGrid: string[] | undefined
 
 	for (const formula of formulas) {
 		const alias = Str.toUpperCase(formula.name)
@@ -461,14 +470,21 @@ export function buildFormulaResults(
 		const eligibleBuckets =
 			referencedBucketMaps.length === 0 ? allBuckets : listIntersectedBuckets(referencedBucketMaps)
 
-		const eligibleBucketSet = new Set(eligibleBuckets)
-		const missingOperandBuckets =
-			referencedBucketMaps.length === 0
+		// In chart mode the empty points distinguish missing readings from
+		// timestamps that only a finer-grained operand was scheduled to report.
+		const operands =
+			grids === undefined
 				? []
 				: Arr.filter(
-						listUnionBuckets(referencedBucketMaps),
-						(bucket) => !eligibleBucketSet.has(bucket),
+						Arr.map(compiled.identifiers, (id) => grids.get(id)),
+						(grid): grid is Set<string> => grid !== undefined,
 					)
+		const sharedGrid = operands.length === 0 ? undefined : listIntersectedBuckets(operands)
+		const eligibleBucketSet = new Set(eligibleBuckets)
+		const missingOperandBuckets = Arr.filter(
+			sharedGrid ?? listUnionBuckets(referencedBucketMaps),
+			(bucket) => !eligibleBucketSet.has(bucket),
+		)
 
 		const warnings: string[] = []
 		if (missingOperandBuckets.length > 0) {
@@ -572,14 +588,28 @@ export function buildFormulaResults(
 			continue
 		}
 
+		// Charts need a row for a skipped bucket even when all operands are
+		// hidden. Only insert it on the grid shared by every operand. Keep
+		// empty points out of the evaluator and inspector's numeric inputs.
+		let points = data
+		if (grids !== undefined) {
+			const buckets = sharedGrid ?? (constantGrid ??= listUnionBuckets(sourceGrids))
+			grids.set(alias, new Set(buckets))
+			if (buckets.length > data.length) {
+				const byBucket = new Map(Arr.map(data, (point) => [point.bucket, point] as const))
+				points = Arr.map(buckets, (bucket) => byBucket.get(bucket) ?? { bucket, series: {} })
+			}
+		}
+
 		formulaResults.push({
 			queryId: formula.id,
 			queryName: formula.name,
 			source: "formula",
+			operandNames: compiled.identifiers,
 			status: "success",
 			error: null,
 			warnings,
-			data,
+			data: points,
 		})
 
 		seriesByAlias.set(alias, aggregateByBucket(data))

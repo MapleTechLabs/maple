@@ -1,14 +1,21 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
+import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { StatusLabelBaseOptions } from "./status-label.helpers"
 import { StatusDot } from "./StatusDot"
 import { Typography } from "./Typography"
-
 // `StatusLabel` (Effect UI): a state as a tone dot and its word in the tone's ink, as
 // `../ui/status-label` draws it.
+
+// `StatusLabel`: a state as a tone dot and its word in the tone's ink, for a status in a row or header.
+
+type StatusLabelBaseOptions = Readonly<{
+	tone: Tone
+	/** Medium weight, for a state that wants a look now (firing, error). */
+	strong?: boolean
+	/** `2xs` beside a dense row's other chips. */
+	size?: "xs" | "2xs"
+	className?: string | undefined
+}>
 
 export type StatusLabelOptions = StatusLabelBaseOptions
 

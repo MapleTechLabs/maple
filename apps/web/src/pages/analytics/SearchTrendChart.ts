@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr } from "effect"
 import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"

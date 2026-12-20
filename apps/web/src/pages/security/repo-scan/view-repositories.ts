@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The connected repositories (Effect UI), each with its latest scan, open findings of the page's kind and Scan now. */
 import type { RepoScanRepository, RepoScanSummary } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"

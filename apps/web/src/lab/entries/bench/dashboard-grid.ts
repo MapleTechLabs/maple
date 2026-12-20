@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { defineNativePage } from "../../../island"
 import { dashboardViewSpec } from "../../../pages/dashboards/view"

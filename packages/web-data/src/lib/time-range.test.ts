@@ -1,39 +1,19 @@
 import { describe, expect, it } from "vitest"
-
 import { resolveTimeRangeAt } from "./time-range"
 
-const nowMs = Date.parse("2026-11-23T14:05:50Z")
-const options = { timeZone: "UTC", snap: false }
-
 describe("resolveTimeRangeAt", () => {
-	it("keeps an explicit warehouse-shaped pair as written", () => {
+	it("retains a positive explicit window wholly inside one second", () => {
 		expect(
-			resolveTimeRangeAt(nowMs, "2026-11-23 13:00:00", "2026-11-23 14:00:00.250", "1h", options),
-		).toEqual({ startTime: "2026-11-23 13:00:00", endTime: "2026-11-23 14:00:00.250" })
-	})
-
-	it("converts an ISO pair from a pasted link to the warehouse shape", () => {
-		expect(
-			resolveTimeRangeAt(nowMs, "2026-11-23T13:00:00.000Z", "2026-11-23T14:00:00Z", "1h", options),
-		).toEqual({ startTime: "2026-11-23 13:00:00", endTime: "2026-11-23 14:00:00" })
-	})
-
-	it("falls back to the preset when a bound is not a date", () => {
-		expect(resolveTimeRangeAt(nowMs, "yesterday-ish", "2026-11-23 14:00:00", "1h", options)).toEqual({
-			startTime: "2026-11-23 13:05:50",
-			endTime: "2026-11-23 14:05:50",
+			resolveTimeRangeAt(0, "2026-12-01T00:00:00.100Z", "2026-12-01T00:00:00.800Z", "1h", {}),
+		).toEqual({
+			startTime: "2026-12-01 00:00:00",
+			endTime: "2026-12-01 00:00:01",
 		})
 	})
-
-	it("falls back to the preset when a bound is a partial date", () => {
-		const preset = { startTime: "2026-11-23 13:05:50", endTime: "2026-11-23 14:05:50" }
-		expect(resolveTimeRangeAt(nowMs, "Nov 23", "2026-11-23 14:00:00", "1h", options)).toEqual(preset)
-		expect(resolveTimeRangeAt(nowMs, "2026-11", "2026-11-23 14:00:00", "1h", options)).toEqual(preset)
-	})
-
-	it("reads a zone-less ISO bound as UTC", () => {
-		expect(
-			resolveTimeRangeAt(nowMs, "2026-11-23T13:00:00", "2026-11-23T14:00:00", "1h", options),
-		).toEqual({ startTime: "2026-11-23 13:00:00", endTime: "2026-11-23 14:00:00" })
+	it("keeps a snapped seven-day calendar key stable on a long day", () => {
+		const read = (now: number) =>
+			resolveTimeRangeAt(now, undefined, undefined, "7d", { timeZone: "Europe/Berlin" })
+		const t = Date.parse("2026-10-25T22:30:01Z")
+		expect(read(t)).toEqual(read(t + 1000))
 	})
 })

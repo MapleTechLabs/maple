@@ -6,11 +6,13 @@
 import { signalNodesForRule, startTokens, type FlowRunContext } from "@maple/alerting-core/flows"
 import type { AlertFlowGraph, AlertFlowMode } from "@maple/domain/alert-flows"
 import type { AlertFlowId, AlertFlowRunId, AlertRuleId, AlertSeverity, OrgId } from "@maple/domain/http"
+import type { InvestigationId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlows, AlertRuleStates } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import { Array as Arr, Effect, Exit, Option, Order } from "effect"
-import { TriggerEndedDeferred } from "./alert-flow-workflow"
+import { diagnosisReadyDeferred, TriggerEndedDeferred } from "./alert-flow-workflow"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { completeDeferredForActiveRuns, lockFlowGroupSlot } from "./pg-workflow-engine"
 
 /** An enabled flow as the rule tick needs it: which rules it routes and what a run starts on. */
@@ -109,25 +111,33 @@ export const openSignalEpisode = (
 					$.groupKey.eq(episode.groupKey),
 				]),
 		)
-		yield* Effect.forEach(flows, (flow) => startFlowRun(db, flow, episode, makeRunId), { discard: true })
+		const started = yield* Effect.forEach(flows, (flow) => startFlowRun(db, flow, episode, makeRunId))
+		const runIds: Array<AlertFlowRunId> = Arr.getSomes(started)
 		// Wake active runs on these flows so any `correlate` node waiting on this sibling rule checks promptly.
 		if (Arr.isReadonlyArrayNonEmpty(flows)) {
 			const flowIds = Arr.map(flows, (flow) => flow.id)
-			yield* db.run(
+			const woken = yield* db.run(
 				PG.update(AlertFlowRuns)
 					.set({ nextWakeAt: episode.nowMs, updatedAt: episode.nowMs })
 					.where(($) => [
 						$.orgId.eq(episode.orgId),
 						$.flowId.in_(...flowIds),
 						$.status.in_("running", "incident_open"),
-					]),
+					])
+					.returning("id"),
 			)
+			for (const row of woken) {
+				runIds.push(row.id)
+			}
 		}
+		return Arr.dedupe(runIds)
 	})
 
 /**
  * One run of `flow` for an episode, starting at the episode's start. A run already active for the
  * group (the other signal of a correlation, or an older episode still finishing) keeps the slot.
+ * Returns `Option.some(runId)` when a new run was inserted; callers wake `AlertFlowRunEntity`
+ * AFTER the enclosing transaction commits via `wakeFlowRunsAfterCommit`.
  */
 export const startFlowRun = (
 	db: MapleDb,
@@ -136,7 +146,7 @@ export const startFlowRun = (
 	makeRunId: () => AlertFlowRunId,
 ) =>
 	Option.match(Arr.head(signalNodesForRule(flow.graph, episode.ruleId)), {
-		onNone: () => Effect.void,
+		onNone: () => Effect.succeed(Option.none<AlertFlowRunId>()),
 		onSome: (node) => {
 			const context: FlowRunContext = {
 				trigger: {
@@ -150,11 +160,12 @@ export const startFlowRun = (
 				gather: {},
 				diagnosis: null,
 			}
+			const runId = makeRunId()
 			return db
 				.run(
 					PG.insertInto(AlertFlowRuns)
 						.values({
-							id: makeRunId(),
+							id: runId,
 							orgId: episode.orgId,
 							flowId: flow.id,
 							version: flow.version,
@@ -178,11 +189,76 @@ export const startFlowRun = (
 							endedAt: null,
 							updatedAt: episode.nowMs,
 						})
-						.onConflictDoNothing(),
+						.onConflictDoNothing()
+						.returning("id"),
 				)
-				.pipe(Effect.asVoid)
+				.pipe(
+					Effect.map((inserted) =>
+						inserted.length > 0 ? Option.some(runId) : Option.none<AlertFlowRunId>(),
+					),
+				)
 		},
 	})
+
+/**
+ * Best-effort immediate cluster wakes for newly inserted or woken flow runs. Must only be called
+ * AFTER the database transaction that wrote the rows has committed.
+ */
+export const wakeFlowRunsAfterCommit = (orgId: OrgId, runIds: ReadonlyArray<AlertFlowRunId>) =>
+	Arr.isReadonlyArrayEmpty(runIds)
+		? Effect.void
+		: Effect.gen(function* () {
+				const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isNone(alertingCluster)) return
+				yield* Effect.forEach(
+					runIds,
+					(runId) =>
+						alertingCluster.value
+							.trigger({
+								_tag: "AlertFlowRun",
+								orgId,
+								runId,
+								immediate: true,
+							})
+							.pipe(
+								Effect.ignore({
+									log: "Warn",
+									message: "Failed to wake AlertFlowRunEntity after commit",
+								}),
+							),
+					{ concurrency: 4, discard: true },
+				)
+			})
+
+/** Record the wake durably so an in-flight tick cannot replace it with its poll ceiling. */
+export const recordDiagnosisReady = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	investigationId: InvestigationId,
+	nowMs: number,
+) {
+	const woken = yield* db.run(
+		PG.update(AlertFlowRuns)
+			.set({ nextWakeAt: nowMs, updatedAt: nowMs })
+			.where(($) => [
+				$.orgId.eq(orgId),
+				$.investigationId.eq(investigationId),
+				$.status.in_("running", "incident_open"),
+			])
+			.returning("id"),
+	)
+	const runIds = Arr.map(woken, (row) => row.id)
+	if (Arr.isReadonlyArrayNonEmpty(runIds)) {
+		yield* completeDeferredForActiveRuns(db, {
+			orgId,
+			runIds,
+			deferred: diagnosisReadyDeferred(investigationId),
+			exit: Exit.succeed({ submittedAtMs: nowMs }),
+			nowMs,
+		})
+	}
+	return runIds
+})
 
 export const setSignalSeverity = (db: MapleDb, episode: SignalEpisode) =>
 	db.run(
@@ -218,7 +294,7 @@ export const closeSignalEpisode = (
 				])
 				.returning("groupKey"),
 		)
-		if (since !== null && Arr.isReadonlyArrayEmpty(closed)) return
+		if (since !== null && Arr.isReadonlyArrayEmpty(closed)) return [] as ReadonlyArray<AlertFlowRunId>
 		const woken = yield* db.run(
 			PG.update(AlertFlowRuns)
 				.set({ nextWakeAt: episode.nowMs })
@@ -230,13 +306,15 @@ export const closeSignalEpisode = (
 				])
 				.returning("id"),
 		)
+		const runIds = Arr.map(woken, (row) => row.id)
 		yield* completeDeferredForActiveRuns(db, {
 			orgId: episode.orgId,
-			runIds: Arr.map(woken, (row) => row.id),
+			runIds,
 			deferred: TriggerEndedDeferred,
 			exit: Exit.succeed({ endedAtMs: episode.nowMs, ...(note === null ? undefined : { note }) }),
 			nowMs: episode.nowMs,
 		})
+		return runIds
 	})
 
 /**

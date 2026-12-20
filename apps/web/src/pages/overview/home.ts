@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { CostSourcesResponse, GithubIntegrationStatus } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"

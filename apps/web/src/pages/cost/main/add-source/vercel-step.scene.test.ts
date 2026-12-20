@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { VercelCostStatus } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -55,9 +53,8 @@ describe("the Vercel step", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an org with no Vercel team is sent to connect one, and a rejected token to its connection", async () => {
+		// an org with no Vercel team is sent to connect one, and a rejected token to its connection
 		const cases = [
 			{
 				given: status({ team: null }),
@@ -112,9 +109,8 @@ describe("the Vercel step", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an add Vercel refuses stays in the step with the reason, and the same click asks again", async () => {
+		// an add Vercel refuses stays in the step with the reason, and the same click asks again
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -179,9 +175,8 @@ describe("the Vercel step", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("reads the connection anew each time it opens, and a failed read says so and asks again on Try again", async () => {
+		// reads the connection anew each time it opens, and a failed read says so and asks again on Try again
 		await expect(
 			run(
 				Effect.gen(function* () {

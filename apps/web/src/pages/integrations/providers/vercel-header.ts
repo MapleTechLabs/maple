@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Vercel's part of the integration header while connected, as `view-vercel`'s `vercelHeaderStatus`
  * and `vercelHeaderActions`: the health chip with the team and sync times, then Sync now (its own

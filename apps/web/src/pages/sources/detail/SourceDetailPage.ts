@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sources/$sourceId` (Effect UI): one source's overview, setup or connection, and settings. The
  * header pauses, resumes, rolls and deletes; an integration source's Connection tab is the

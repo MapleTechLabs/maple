@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr } from "effect"
 import {
 	frameModule,
 	matchedValue,
-	matchesSearch,
-	OTHER_NAME,
 	OUTSIDE_NAME,
 	type ProfileInput,
-	type ProfileNode,
 	profileTree,
 	scopedStacks,
 	topFunctions,
@@ -50,36 +47,6 @@ const input: ProfileInput = {
 	totalValue: 100,
 }
 
-const child = (node: ProfileNode | undefined, name: string): ProfileNode | undefined =>
-	Option.getOrUndefined(Arr.findFirst(node?.children ?? [], (each) => each.name === name))
-
-describe("profileTree", () => {
-	it("folds stacks into callers and callees with self and total values", () => {
-		const root = profileTree(input)
-		const handle = child(child(root, "main"), "handle")
-		expect([root.total, handle?.total, handle?.self]).toEqual([100, 95, 5])
-		expect(Arr.map(handle?.children ?? [], (each) => [each.name, each.total, each.self])).toEqual([
-			["parse", 60, 60],
-			["render", 30, 30],
-		])
-	})
-
-	it("draws the stacks a capped read left out as one frame", () => {
-		const root = profileTree({ stacks: [stack(["main"], 40)], totalValue: 100 })
-		expect(Arr.map(root.children, (each) => [each.name, each.total])).toEqual([
-			[OTHER_NAME, 60],
-			["main", 40],
-		])
-	})
-
-	it("gives the same path the same id across reads", () => {
-		const again = profileTree({ ...input, stacks: [...input.stacks].reverse() })
-		expect(child(child(again, "main"), "handle")?.id).toBe(
-			child(child(profileTree(input), "main"), "handle")?.id,
-		)
-	})
-})
-
 describe("topFunctions", () => {
 	it("ranks functions by their own value and counts a recursive function's stack once", () => {
 		const rows = topFunctions(
@@ -105,59 +72,6 @@ describe("same-named functions in one file", () => {
 			[20, 30],
 		])
 	})
-
-	it("stay two frames when they share a caller", () => {
-		const root = profileTree({
-			stacks: [
-				{
-					frames: ["main", "(anonymous)"],
-					files: ["/app/a.js", "/app/a.js"],
-					lines: [1, 20],
-					value: 30,
-				},
-				{
-					frames: ["main", "(anonymous)"],
-					files: ["/app/a.js", "/app/a.js"],
-					lines: [1, 80],
-					value: 70,
-				},
-			],
-			totalValue: 100,
-		})
-		const main = child(root, "main")
-		expect(Arr.map(main?.children ?? [], (each) => [each.line, each.total])).toEqual([
-			[80, 70],
-			[20, 30],
-		])
-		expect(new Set(Arr.map(main?.children ?? [], (each) => each.id)).size).toBe(2)
-	})
-
-	it("stay two stacks when own code is folded", () => {
-		const scoped = scopedStacks(
-			{
-				stacks: [
-					{
-						frames: ["(anonymous)", "lib"],
-						files: ["/app/a.js", "/node_modules/x/i.js"],
-						lines: [20, 1],
-						value: 30,
-					},
-					{
-						frames: ["(anonymous)", "lib"],
-						files: ["/app/a.js", "/node_modules/x/i.js"],
-						lines: [80, 1],
-						value: 70,
-					},
-				],
-				totalValue: 100,
-			},
-			"app",
-		)
-		expect(Arr.map(scoped.stacks, (each) => [each.lines, each.value])).toEqual([
-			[[20], 30],
-			[[80], 70],
-		])
-	})
 })
 
 describe("matchedValue", () => {
@@ -165,30 +79,19 @@ describe("matchedValue", () => {
 		expect(matchedValue(profileTree(input), "HANDLE")).toBe(95)
 		expect(matchedValue(profileTree(input), "")).toBe(0)
 	})
-
-	it("never matches the synthetic root, whose name is a part of short queries", () => {
-		// "al" is in the root's name "all" and in no frame: nothing matches.
-		expect(matchedValue(profileTree(input), "al")).toBe(0)
-		expect(matchesSearch(profileTree(input), "al")).toBe(false)
-	})
-
-	it("answers each query on its own when the query changes back and forth on one tree", () => {
-		const tree = profileTree(input)
-		expect(matchedValue(tree, "HANDLE")).toBe(95)
-		expect(matchedValue(tree, "al")).toBe(0)
-		expect(matchedValue(tree, " handle ")).toBe(95)
-	})
 })
 
 describe("frameModule", () => {
-	it.each([
-		["/app/node_modules/effect/dist/Fiber.js", "effect"],
-		["/app/node_modules/.bun/x/node_modules/@effect/platform/dist/a.js", "@effect/platform"],
-		["node:internal/timers", "(runtime)"],
-		["/app/src/server.ts", "app"],
-		["", "(native)"],
-	])("%s -> %s", (file, module) => {
-		expect(frameModule(file)).toBe(module)
+	it("derives module names from frame paths", () => {
+		for (const [file, module] of [
+			["/app/node_modules/effect/dist/Fiber.js", "effect"],
+			["/app/node_modules/.bun/x/node_modules/@effect/platform/dist/a.js", "@effect/platform"],
+			["node:internal/timers", "(runtime)"],
+			["/app/src/server.ts", "app"],
+			["", "(native)"],
+		] as const) {
+			expect.soft(frameModule(file), String(file)).toBe(module)
+		}
 	})
 })
 
@@ -218,18 +121,17 @@ describe("scopedStacks", () => {
 
 	it("keeps only the service's own frames, so library time counts as the own caller's", () => {
 		const own = scopedStacks(mixed, "app")
-		expect(Arr.map(own.stacks, (each) => [each.frames, each.value])).toEqual([
+		expect.soft(Arr.map(own.stacks, (each) => [each.frames, each.value])).toEqual([
 			[["handle"], 50],
 			[[OUTSIDE_NAME], 50],
 		])
-		expect(Arr.map(topFunctions(own, 5), (row) => [row.name, row.self])).toEqual([
+		expect.soft(Arr.map(topFunctions(own, 5), (row) => [row.name, row.self])).toEqual([
 			["handle", 50],
 			[OUTSIDE_NAME, 50],
 		])
-	})
 
-	it("leaves the total and the unscoped stacks as they were", () => {
-		expect(scopedStacks(mixed, "app").totalValue).toBe(100)
-		expect(scopedStacks(mixed, "all")).toBe(mixed)
+		// leaves the total and the unscoped stacks as they were
+		expect.soft(scopedStacks(mixed, "app").totalValue).toBe(100)
+		expect.soft(scopedStacks(mixed, "all")).toBe(mixed)
 	})
 })

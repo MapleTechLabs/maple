@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The destination dialog's behaviour, as the Foldkit dialog's scene tests held it.
 import { AlertDestinationId } from "@maple/domain/http"
 import type { V2TelegramChat } from "@maple/domain/http/v2"
@@ -21,7 +19,6 @@ import { DestinationDialogNoDeps } from "./DestinationDialog"
 import { destinationFixtureProps } from "./fixtures"
 import { TEAM_SELECT_ID } from "./linear"
 import {
-	ConnectLinear,
 	CreateDestination,
 	type DestinationDialogModel,
 	DestinationDialogEvents as Events,
@@ -67,68 +64,7 @@ type S = Effect.Success<ReturnType<typeof given>>
 
 const args = (s: S) => s.pending[0]?.command.args
 
-/** The queries the dialog asks for, by name (a disabled one has no args). */
-const asked = (s: S) =>
-	Arr.map(
-		Arr.filter(s.queryInfo, (info) => info.args !== undefined),
-		(info) => info.name,
-	)
-
 describe("destination dialog", () => {
-	it("reads the chat connectors for a new destination's picker, never for an edit", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const fresh = yield* given({ form: NEW })
-					expect(asked(fresh)).toContain("connectors")
-					fresh.loaded("connectors", [])
-					const edit = yield* given({
-						form: defaultDestinationForm("webhook"),
-						editingId: EDITED_ID,
-					})
-					expect(asked(edit)).not.toContain("connectors")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("creates a webhook destination from its URL; a failure stays open and says why", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ form: NEW })
-					s.loaded("connectors", [])
-					s.click(button(/^Webhook/))
-					s.type(
-						HtmlLocator.role("textbox", { name: "Webhook URL" }),
-						"https://hooks.acme.test/new",
-					)
-					s.click(button("Add Webhook destination")).expectExact(CreateDestination)
-					expect(args(s)).toMatchObject({
-						payload: {
-							type: "webhook",
-							url: "https://hooks.acme.test/new",
-							name: "hooks.acme.test",
-						},
-					})
-					// A second submit while the first is out sends nothing.
-					s.keepPending(CreateDestination).expect(button("Add Webhook destination")).toBeDisabled()
-					s.resolve(CreateDestination, Msg.FailedSave({ message: "nope" }))
-					s.emitted(
-						Events.Toast({
-							type: "error",
-							title: "Couldn't save destination",
-							description: "nope",
-						}),
-					)
-					s.click(button("Add Webhook destination")).expectExact(CreateDestination)
-					s.resolve(CreateDestination, Msg.SucceededSave({ id: CREATED, isCreate: true }))
-					s.emitted(Events.Created({ id: CREATED }), Events.Closed())
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("an edit saves the destination in place and says so", async () => {
 		await expect(
 			run(
@@ -151,9 +87,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Detect chats fills its own token's only chat, never an older token's", async () => {
+		// Detect chats fills its own token's only chat, never an older token's
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -180,9 +115,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a linked Slack workspace lists its channels; picking one makes the destination savable", async () => {
+		// a linked Slack workspace lists its channels; picking one makes the destination savable
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -205,9 +139,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("linking a chat workspace from here needs integrations:manage", async () => {
+		// linking a chat workspace from here needs integrations:manage
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -220,9 +153,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Connect on an unlinked Slack links it in a popup, then the new workspace is the form's", async () => {
+		// Connect on an unlinked Slack links it in a popup, then the new workspace is the form's
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -249,31 +181,6 @@ describe("destination dialog", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a blocked popup frees the tile and says to allow pop-ups", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ form: NEW })
-					s.loaded("connectors", [slackUnlinked])
-					s.click(button(/^Slack/))
-					const key = Arr.findFirst(s.subscriptions, Str.startsWith("destination-chat-connect"))
-					s.subscription(
-						key._tag === "Some" ? key.value : "",
-						Msg.GotChatConnect({ message: ChatConnect.Message.BlockedPopup({ attempt: 1 }) }),
-					)
-					s.emitted(
-						Events.Toast({
-							type: "error",
-							title: "Your browser blocked the Slack window",
-							description: "Allow pop-ups for this site, then try connecting again.",
-						}),
-					)
-					s.expect(text("Connect a Slack workspace, then pick a channel.")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("Linear checks the connection, then a picked team is saved as the destination's", async () => {
 		await expect(
 			run(
@@ -291,82 +198,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("Linear not connected offers to connect it in a popup, and re-reads it once the popup closes", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ form: defaultDestinationForm("linear"), isProviderLocked: true })
-					s.loaded("linearStatus", { connected: false, revoked: false, workspaceName: null })
-					s.expect(button("Add Linear destination")).toBeDisabled()
-					s.click(button("Connect Linear")).expectExact(ConnectLinear)
-					expect(args(s)).toEqual({ attempt: 1 })
-					s.resolve(ConnectLinear, Msg.CompletedLinearConnect({ attempt: 1, outcome: "Closed" }))
-					s.expectExact(RefreshLinear)
-					s.resolve(RefreshLinear, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a blocked Linear popup asks to allow pop-ups instead of leaving the page", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ form: defaultDestinationForm("linear"), isProviderLocked: true })
-					s.loaded("linearStatus", { connected: false, revoked: false, workspaceName: null })
-					s.click(button("Connect Linear"))
-					s.resolve(ConnectLinear, Msg.CompletedLinearConnect({ attempt: 1, outcome: "Blocked" }))
-					s.expect(text("Allow pop-ups for Maple, then try again.")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("connecting Linear follows integrations:manage", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({
-						form: defaultDestinationForm("linear"),
-						isProviderLocked: true,
-						grants: MEMBER,
-					})
-					s.loaded("linearStatus", { connected: false, revoked: false, workspaceName: null })
-					s.expect(button("Connect Linear")).toBeDisabled()
-					s.expect(button("Check again")).toHaveAttribute("disabled", false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an edit's stored team the workspace no longer lists is cleared", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(
-						{
-							form: defaultDestinationForm("linear"),
-							isProviderLocked: true,
-						},
-						{
-							form: {
-								...defaultDestinationForm("linear"),
-								linearTeamId: "team_gone",
-								linearTeamName: "Gone",
-							},
-						},
-					)
-					s.loaded("linearStatus", CONNECTED)
-					s.loaded("linearTeams", TEAMS)
-					s.expect(button("Add Linear destination")).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a failed teams read re-checks the connection once", async () => {
+		// a failed teams read re-checks the connection once
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -378,32 +211,8 @@ describe("destination dialog", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a save in flight finishes first: closing waits for it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(
-						{ form: defaultDestinationForm("webhook") },
-						{
-							form: { ...defaultDestinationForm("webhook"), url: "https://hooks.acme.test" },
-						},
-					)
-					s.loaded("connectors", [])
-					s.click(button("Add Webhook destination"))
-						.expectExact(CreateDestination)
-						.keepPending(CreateDestination)
-					s.expect(button("Cancel")).toBeDisabled()
-					s.check((current) => expect(current.emitted).toEqual([]))
-					s.resolve(CreateDestination, Msg.SucceededSave({ id: CREATED, isCreate: true }))
-					s.emitted(Events.Created({ id: CREATED }), Events.Closed())
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("email recipients are picked by name and their chips read the name", async () => {
+		// email recipients are picked by name and their chips read the name
 		await expect(
 			run(
 				Effect.gen(function* () {

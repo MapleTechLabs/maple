@@ -2,6 +2,7 @@ import { record } from "rrweb"
 import { consentRevokedAt } from "../identity/consent"
 import { BLOCK_SELECTOR } from "../privacy-markers"
 import { clearPendingChunk, PENDING_CHUNK_KEY } from "../session/pending-chunk"
+import { onceTeardown } from "../session/teardown"
 import { isReplayHalted, markActivity, markReplayHalted, nextChunkSeq } from "../session/session"
 import { isJsonObject } from "../platform/json"
 import { mayUseStorage } from "../platform/persistence"
@@ -71,7 +72,7 @@ function warnExhausted(sessionId: string): void {
 
 function warnOversized(sessionId: string): void {
 	console.warn(
-		`[maple] session replay ${sessionId} stopped: the page's DOM snapshot is larger than ${MAX_BUFFER_BYTES} bytes (metadata and events continue)`,
+		`[maple] session replay ${sessionId} stopped: the page's DOM snapshot exceeds the recording limit (metadata and events continue)`,
 	)
 }
 
@@ -207,6 +208,8 @@ function recordOptions(config: IngestConfig) {
 export interface Recorder {
 	stop: () => void
 	flush: (keepalive?: boolean) => Promise<void>
+	/** Detach capture now and finish the final flush, including any queued behind an upload. */
+	flushAndStop: (keepalive: boolean) => Promise<void>
 	getClickCount: () => number
 }
 
@@ -214,7 +217,7 @@ export interface Recorder {
 // unloading document is torn down before it resolves, so the chunk waits in
 // sessionStorage (this tab, this origin, like the session record) for the next
 // recorder start of its session: the next page load, or this page shown again.
-// A keepalive flush holds under FLUSH_BYTES of events, which bounds what is stored.
+// The capture buffer bounds what is stored, including a keepalive-only checkpoint.
 //
 // An earlier page's chunk is sent only to its own session and only this young:
 // consent withdrawn by a reload is never seen as a revoke, and must not be
@@ -312,6 +315,23 @@ function sendPendingChunk(config: IngestConfig, sessionId: string): void {
  */
 type UploadOutcome = BlobPostOutcome | "dropped" | "handed-off"
 
+/** Budget exhaustion belongs to the session, even if the recorder that sent the chunk stopped. */
+async function postChunk(
+	config: IngestConfig,
+	meta: ChunkMeta,
+	body: Uint8Array,
+	keepalive: boolean,
+): Promise<BlobPostOutcome> {
+	// A buffered drain or an earlier page's final upload may have answered during compression.
+	if (isReplayHalted(meta.sessionId)) return "exhausted"
+	const outcome = await postSessionBlob(config, meta, body, keepalive)
+	if (outcome === "exhausted" && !isReplayHalted(meta.sessionId)) {
+		markReplayHalted(meta.sessionId)
+		warnExhausted(meta.sessionId)
+	}
+	return outcome
+}
+
 /**
  * Claim a seq and upload one chunk. The seq is monotonic across reloads
  * (persisted on the session record), so a refresh continues the sequence
@@ -361,7 +381,7 @@ function postBeforeUnload(
 	if (!release) return undefined
 	// The POST below reserves again synchronously, before anything else can run.
 	release()
-	return postSessionBlob(config, meta, gzipped, true)
+	return postChunk(config, meta, gzipped, true)
 }
 
 async function compressAndPost(
@@ -401,7 +421,7 @@ async function compressAndPost(
 		// Gone: a later recorder start already sent it, or a revoke discarded it.
 		if (!takePending(meta)) return "handed-off"
 	}
-	return postSessionBlob(config, meta, gzipped, keepalive)
+	return postChunk(config, meta, gzipped, keepalive)
 }
 
 /** Serialized events awaiting upload, with what a flush needs to know about each. */
@@ -424,14 +444,19 @@ function sliceBuffer(buffer: EventBuffer, start: number, end = buffer.parts.leng
 	}
 }
 
-const NOOP_RECORDER: Recorder = { stop: () => {}, flush: async () => {}, getClickCount: () => 0 }
+const NOOP_RECORDER: Recorder = {
+	stop: () => {},
+	flush: async () => {},
+	flushAndStop: async () => {},
+	getClickCount: () => 0,
+}
 
 /** What a backoff returns to once its deadline passes: whether the stream still waits for a snapshot. */
 type StreamState = "Recording" | "AwaitingSnapshot"
 
 /**
- * Where a streaming recorder stands. `AwaitingSnapshot` keeps nothing until the
- * next snapshot's Meta; `BackingOff` holds uploads until `until`, then resumes
+ * Where a streaming recorder stands. `AwaitingSnapshot` may retain one checkpoint
+ * for keepalive until the next Meta. `BackingOff` holds uploads until `until`, then resumes
  * `resume`. `Halted` (ingest refused, or an unrecordable DOM) and `Stopped`
  * (consent revoke) are terminal.
  */
@@ -449,7 +474,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	// flushing is a cheap `join` instead of re-stringifying the whole buffer
 	// (which stalls the main thread for hundreds of ms on full snapshots).
 	let buffer = emptyBuffer()
-	// Halted once ingest answers 413 or the DOM proved too large to snapshot: every
+	// Halted once ingest reports budget exhaustion or the DOM proved too large to snapshot: every
 	// further chunk is wasted, while the lifecycle (heartbeats, the `ended` row,
 	// distilled events) carries on. Without it one long session posted a rejected
 	// chunk every 5s for the rest of the page's life.
@@ -460,6 +485,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	let resnapshotTimer: ReturnType<typeof setTimeout> | undefined
 	let lastResnapshotAt = Number.NEGATIVE_INFINITY
 	let retriesInARow = 0
+	let finishingAt: number | undefined
 
 	/** The state now: a backoff whose deadline passed has resumed. */
 	const current = (): CaptureState => {
@@ -480,6 +506,11 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	}
 
 	const isHidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden"
+
+	const cancelResnapshot = (): void => {
+		if (resnapshotTimer !== undefined) clearTimeout(resnapshotTimer)
+		resnapshotTimer = undefined
+	}
 
 	const takeResnapshot = (): void => {
 		resnapshotTimer = undefined
@@ -506,7 +537,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	const dropAndResnapshot = (): void => {
 		buffer = emptyBuffer()
 		setStream("AwaitingSnapshot")
-		if (resnapshotTimer !== undefined) return
+		if (finishingAt !== undefined || resnapshotTimer !== undefined) return
 		const wait = Math.max(0, lastResnapshotAt + MIN_RESNAPSHOT_MS - Date.now())
 		resnapshotTimer = setTimeout(takeResnapshot, wait)
 	}
@@ -517,23 +548,27 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	 * it has one; otherwise drop it and take a fresh snapshot.
 	 */
 	const onChunkLost = (): void => {
-		if (isTerminal()) return
+		if (streamState() !== "Recording") return
 		const metaAt = buffer.types.lastIndexOf(META)
 		if (metaAt >= 0) buffer = sliceBuffer(buffer, metaAt)
 		else dropAndResnapshot()
 	}
 
-	const halt = (warn: (sessionId: string) => void): void => {
-		if (isTerminal()) return
-		warn(sessionId)
-		markReplayHalted(sessionId)
-		haltCapture()
-	}
-
 	const upload = async (keepalive: boolean): Promise<void> => {
 		// A stopped recorder must not upload, ever: `stop()` is the consent-revoke
 		// path, which discards rather than sends. A page going away overrides a backoff.
-		if (isTerminal() || (!keepalive && current()._tag === "BackingOff")) return
+		if (isTerminal() || (!keepalive && current()._tag !== "Recording")) return
+		// Repeated hides can leave one large upload pending. The final flush
+		// can still take the last checkpoint because producers are detached.
+		if (
+			finishingAt === undefined &&
+			inflightBytes > MAX_INFLIGHT_BYTES &&
+			streamState() === "AwaitingSnapshot"
+		)
+			return
+		// A final flush can wait behind a previous upload across a consent change.
+		if (finishingAt !== undefined && consentRevokedAt() >= finishingAt) return
+		if (isReplayHalted(sessionId)) return haltCapture()
 		// A trailing Meta waits for its FullSnapshot: a chunk never ends between the two.
 		const cut = buffer.types.at(-1) === META ? buffer.parts.length - 1 : buffer.parts.length
 		if (cut === 0) return
@@ -576,8 +611,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 			if (resume !== undefined) state = { _tag: "BackingOff", until, resume }
 		}
 		// The transport already warned, and stops the channel for the rest of the page.
-		if (outcome === "refused") haltCapture()
-		else if (outcome === "exhausted") halt(warnExhausted)
+		if (outcome === "refused" || outcome === "exhausted") haltCapture()
 		else if (outcome !== "accepted" && outcome !== "handed-off") onChunkLost()
 	}
 
@@ -585,9 +619,15 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	// outcome is known, so no stored chunk depends on a snapshot ingest lost. A
 	// page going away (keepalive) cannot wait and sends at once.
 	let inFlight: Promise<void> | undefined
+	const keepalives = new Set<Promise<void>>()
 	let flushAgain = false
 	const flush = (keepalive = false): Promise<void> => {
-		if (keepalive) return upload(true)
+		if (keepalive) {
+			// A visibility change may start this POST just before pagehide finalizes capture.
+			const sent = upload(true)
+			keepalives.add(sent)
+			return sent.finally(() => keepalives.delete(sent))
+		}
 		if (inFlight) {
 			flushAgain = true
 			return inFlight
@@ -608,11 +648,12 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 
 	// Assigned once rrweb is started below; `flush` may need it before then only
 	// in theory (nothing is buffered before the first emit), so a no-op default.
-	let teardown: () => void = () => {}
+	let detach: () => void = () => {}
 	const haltCapture = (): void => {
 		if (isTerminal()) return
 		state = { _tag: "Halted" }
-		teardown()
+		buffer = emptyBuffer()
+		if (finishingAt === undefined) detach()
 	}
 	const belongs = sessionGate(sessionId)
 	// Before `record()`: rrweb proxies whatever is on the prototypes when it starts.
@@ -620,7 +661,7 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 
 	const stopRecord = record({
 		emit: (event: unknown) => {
-			if (isTerminal() || !isRrwebEvent(event) || !belongs(event)) return
+			if (finishingAt !== undefined || isTerminal() || !isRrwebEvent(event) || !belongs(event)) return
 			scrubMetaHref(event)
 			if (isClick(event)) clickCount++
 
@@ -634,21 +675,35 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 
 			// After a gap, incremental events are useless until the next snapshot,
 			// which rrweb always opens with a Meta event.
-			if (streamState() === "AwaitingSnapshot" && event.type !== META) return
+			if (streamState() === "AwaitingSnapshot") {
+				if (event.type !== META) return
+				buffer = emptyBuffer()
+			}
 			setStream("Recording")
 
+			// A snapshot must fit on its own with its Meta and the JSON array framing.
+			// Retrying a larger DOM immediately would hit the same upload cap forever.
+			const metaBytes = buffer.types.at(-1) === META ? (buffer.parts.at(-1)?.length ?? 0) + 1 : 0
+			const oversized = event.type === FULL_SNAPSHOT && metaBytes + json.length + 2 > MAX_INFLIGHT_BYTES
+			// A keepalive can compress or store a checkpoint too large for streaming.
+			// Keep just this checkout in the same bounded buffer until the next Meta.
+			if (oversized) buffer = metaBytes > 0 ? sliceBuffer(buffer, -1) : emptyBuffer()
 			if (buffer.bytes + json.length > MAX_BUFFER_BYTES) {
 				warnBufferDropped(buffer.bytes + json.length, MAX_BUFFER_BYTES)
 				if (event.type !== FULL_SNAPSHOT) {
 					dropAndResnapshot()
 					return
 				}
-				// Re-snapshotting the same DOM would emit another over-cap event, so an
-				// oversized snapshot waits for the next checkout, and a few end recording.
+				// The DOM may shrink by the next natural checkout. Only snapshots
+				// beyond the recording buffer count against the session limit.
 				buffer = emptyBuffer()
 				setStream("AwaitingSnapshot")
-				oversizedSnapshots++
-				if (oversizedSnapshots >= MAX_OVERSIZED_SNAPSHOTS) halt(warnOversized)
+				cancelResnapshot()
+				if (json.length > MAX_BUFFER_BYTES && ++oversizedSnapshots >= MAX_OVERSIZED_SNAPSHOTS) {
+					warnOversized(sessionId)
+					markReplayHalted(sessionId)
+					haltCapture()
+				}
 				return
 			}
 
@@ -656,7 +711,10 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 			buffer.types.push(event.type)
 			buffer.timestamps.push(event.timestamp)
 			buffer.bytes += json.length
-			if (buffer.bytes >= FLUSH_BYTES && event.type !== META) void flush()
+			if (oversized) {
+				setStream("AwaitingSnapshot")
+				cancelResnapshot()
+			} else if (buffer.bytes >= FLUSH_BYTES && event.type !== META) void flush()
 		},
 		...recordOptions(config),
 		checkoutEveryNms: CHECKOUT_EVERY_MS,
@@ -687,29 +745,42 @@ export function startRecording(config: IngestConfig, sessionId: string): Recorde
 	}
 	const flushTimer = setInterval(scheduleFlush, FLUSH_INTERVAL_MS)
 
-	// Shared by consent revoke and halting: end rrweb, cancel pending flush work,
-	// drop the buffer. Runs once, on the first move to a terminal state.
-	teardown = () => {
+	// Stop all producers synchronously. A normal final flush still needs the buffer.
+	detach = () => {
 		clearInterval(flushTimer)
-		if (resnapshotTimer !== undefined) clearTimeout(resnapshotTimer)
-		resnapshotTimer = undefined
+		cancelResnapshot()
 		if (idleHandle !== undefined && typeof cancelIdleCallback === "function") {
 			cancelIdleCallback(idleHandle)
 			idleHandle = undefined
 		}
-		// Nothing may be uploaded from here on, so the buffer is dead weight,
-		// and on a revoke it is dead weight holding recorded user data.
-		buffer = emptyBuffer()
 		stopRecord?.()
 		unwatchPageThrows()
 	}
 
+	const stop = (): void => {
+		const wasLive = !isTerminal()
+		state = { _tag: "Stopped" }
+		buffer = emptyBuffer()
+		if (wasLive && finishingAt === undefined) detach()
+	}
 	return {
-		stop: () => {
-			const wasLive = !isTerminal()
-			state = { _tag: "Stopped" }
-			if (wasLive) teardown()
-		},
+		stop,
+		flushAndStop: onceTeardown(async (_, keepalive) => {
+			// A halt can detach capture while earlier uploads are still pending.
+			const pending = [...keepalives]
+			if (inFlight) pending.push(inFlight)
+			if (!isTerminal()) {
+				finishingAt = Date.now()
+				detach()
+				pending.push(flush(keepalive))
+			}
+			try {
+				const uploads = await Promise.allSettled(pending)
+				for (const result of uploads) if (result.status === "rejected") throw result.reason
+			} finally {
+				stop()
+			}
+		}),
 		flush,
 		getClickCount: () => clickCount,
 	}
@@ -847,7 +918,7 @@ export function startBufferedRecording(config: IngestConfig, sessionId: string):
 			if (stopped) return
 			// Each call claims its chunk seq synchronously, so these stay ahead of
 			// whatever the streaming recorder that follows uploads.
-			const outcomes = await Promise.all(
+			await Promise.all(
 				pending.map((segment) =>
 					uploadChunk(
 						config,
@@ -862,11 +933,6 @@ export function startBufferedRecording(config: IngestConfig, sessionId: string):
 					),
 				),
 			)
-			// The streaming recorder that follows would only meet the same 413.
-			if (outcomes.includes("exhausted")) {
-				warnExhausted(sessionId)
-				markReplayHalted(sessionId)
-			}
 		},
 		stop,
 		getClickCount: () => clickCount,

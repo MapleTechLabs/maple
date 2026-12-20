@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 3): 300 repositories, the
 // switcher's scope, Scan now and its polling.
 import { DependencyScanPersistenceError } from "@maple/domain/http"

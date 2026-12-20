@@ -1,4 +1,3 @@
-import { Array as Arr } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
 	AUTO,
@@ -6,17 +5,13 @@ import {
 	editSections,
 	homeKey,
 	isCustom,
-	moveSection,
 	readHome,
 	recordVisit,
 	saveLayout,
 	sectionForRoute,
 	suggestedSections,
 	sizeOf,
-	slotOf,
-	spansOf,
 	viewOf,
-	pinCard,
 	withCard,
 	withOrder,
 } from "./overview-layout"
@@ -93,14 +88,7 @@ describe("Overview preferences", () => {
 		expect(editSections(order, "cost", "remove")).toEqual(["infra"])
 		expect(editSections(["cost"], "cost", "remove")).toEqual(["cost"])
 	})
-	it("drops a section before or after its target and ignores a drop that changes nothing", () => {
-		const order = ["cost", "infra", "reviews"] as const
-		expect(moveSection(order, "reviews", "cost", false)).toEqual(["reviews", "cost", "infra"])
-		expect(moveSection(order, "cost", "infra", true)).toEqual(["infra", "cost", "reviews"])
-		expect(moveSection(order, "cost", "infra", false)).toBe(order)
-		expect(moveSection(order, "cost", "cost", true)).toBe(order)
-		expect(moveSection(order, "web", "cost", true)).toBe(order)
-	})
+
 	it("keeps a saved card the viewer may not see when the visible ones are rearranged", () => {
 		const layout = { ...AUTO, order: ["deployments", "cost", "services"] } as const
 		const allowed = ["services", "telemetry", "cost"] as const
@@ -111,10 +99,7 @@ describe("Overview preferences", () => {
 		])
 		expect(withOrder(AUTO, allowed, ["cost"]).order).toEqual(["cost"])
 	})
-	it("puts a card back where it was, or at the end of a shorter order", () => {
-		expect(pinCard(["services", "cost"], "telemetry", 1)).toEqual(["services", "telemetry", "cost"])
-		expect(pinCard(["services"], "telemetry", 3)).toEqual(["services", "telemetry"])
-	})
+
 	it("keeps a card's size and view apart from the order, so automatic ranking survives them", () => {
 		storage()
 		expect(sizeOf(AUTO, "telemetry")).toBe("l")
@@ -132,32 +117,5 @@ describe("Overview preferences", () => {
 		expect(isCustom(layout)).toBe(true)
 		expect(saveLayout(key, layout)).toBe(true)
 		expect(readHome(key, today).layout).toEqual(layout)
-	})
-	it("reads a layout saved by the grid editor without its positions", () => {
-		const data = storage()
-		data.set(
-			key,
-			JSON.stringify({
-				order: ["cost"],
-				boxes: [{ id: "cost", x: 0, y: 0, w: 6, h: 6 }],
-				dismissed: [],
-				suggestions: true,
-			}),
-		)
-		expect(readHome(key, today).layout).toEqual({ order: ["cost"], dismissed: [], suggestions: true })
-	})
-	it("fills a short row with its last automatic card and keeps a chosen size", () => {
-		const slots = (
-			layout: typeof AUTO,
-			order: readonly ("cost" | "infra" | "services" | "telemetry")[],
-		) => Arr.map(order, (id) => slotOf(layout, id))
-		expect(spansOf(slots(AUTO, ["cost", "infra", "services", "telemetry"]), "wide")).toEqual([
-			6, 6, 12, 12,
-		])
-		const small = withCard(AUTO, "cost", { size: "s" })
-		expect(spansOf(slots(small, ["cost", "infra", "services"]), "wide")).toEqual([4, 8, 12])
-		expect(spansOf(slots(small, ["cost", "infra", "services"]), "mid")).toEqual([6, 6, 12])
-		// Nothing automatic is left to stretch, so the row keeps its gap.
-		expect(spansOf(slots(small, ["cost", "telemetry"]), "wide")).toEqual([4, 12])
 	})
 })

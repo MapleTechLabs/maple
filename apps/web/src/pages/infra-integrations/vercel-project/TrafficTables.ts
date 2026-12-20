@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The traffic tab's tables (Effect UI): the breakdown by one log attribute and the top error logs. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

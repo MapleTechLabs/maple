@@ -21,7 +21,14 @@ import {
 } from "./pricing-offer"
 
 /** The Autumn features a page's data is billed under. */
-export type MeterId = "traces" | "logs" | "metrics" | "browser_sessions" | "product_events" | "ai_credits"
+export type MeterId =
+	| "traces"
+	| "logs"
+	| "metrics"
+	| "browser_sessions"
+	| "product_events"
+	| "ai_credits"
+	| "uptime_monitors"
 
 export interface FeaturePlan {
 	/** Empty when the feature has no meter of its own. */
@@ -67,6 +74,7 @@ export const meterLine = (a: Allotment): string =>
  */
 const billedAs = (plan: FeaturePlan, meters: ReadonlyArray<Allotment>): string => {
 	const lines = [
+		...(plan.meters.includes("uptime_monitors") ? [m.feat_plan_uptime_rate()] : []),
 		...Arr.map(meters, meterLine),
 		...(Arr.some(plan.meters, (id) => id === "ai_credits") &&
 		!Arr.some(meters, (a) => a.featureId === "ai_credits")

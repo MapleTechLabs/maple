@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/railway`: Railway services, or the connect card while no token is saved. */
 import { Component, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -12,7 +10,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { Tooltip, TooltipPortal } from "@maple/views/kit/Tooltip"
 import type { RailwayIntegrationStatus } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Duration, Schema, Stream } from "effect"
+import { Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { filterServices, formatVcpu, hasConfiguredLimits, SortKey, unsyncedEnvironments } from "./derive"
@@ -22,24 +20,23 @@ import { providerBrand } from "../../../kit/providers"
 import { nextSort, sortStateOf } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraRailwaySearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { AvgPeakContent } from "../../../kit/InfraCells"
 import { SearchToolbar } from "../../../kit/InfraListParts"
 import { IntegrationConnectCta, IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { RailwayStatus } from "../../../queries/integrations"
 import { ListRailwayServices, RefreshRailway, RefreshRailwayStatus } from "../../../queries/railway"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -60,11 +57,7 @@ export const RailwayListMessage = UiSchema.TaggedEnum({
 	ChangedSearch: { value: Schema.String },
 	ClickedClearSearch: {},
 	ClickedSort: { key: SortKey },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	ClickedRetryServices: {},
 	/** While the list is empty (and the status while environments sync). */
 	TickedEmptyRefresh: { includeStatus: Schema.Boolean },
@@ -277,24 +270,13 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 		ClickedSort: ($, { key }) =>
 			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["displayName"] }) }),
 		// The window re-reads up to now; a custom range cannot move, so its read refetches too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshRailway.make({}))
-				.run(CompleteRailwayReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: RailwayListMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshRailway.make({})],
+			completeSpin: (version) => CompleteRailwayReloadSpin.make({ version }),
+		}),
 		ClickedRetryServices: ($) => $.run(RefreshRailway.make({})),
 		TickedEmptyRefresh: ($, { includeStatus }) =>
 			includeStatus
@@ -341,10 +323,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 					window,
 					isReloading: model.isReloading,
 					isFailed: false,
-					onReset: RailwayListMessage.ClickedResetTimeRange(),
-					onReload: RailwayListMessage.ClickedReload(),
-					onPick: (patch) => RailwayListMessage.PickedTimeRange({ patch }),
-					onReject: (maxRangeSeconds) => RailwayListMessage.RejectedTimeRange({ maxRangeSeconds }),
+					messages: RailwayListMessage,
 				}),
 			},
 			[StatusView(h, { search, model, clock }, h.queries.status, h.queries.services)],

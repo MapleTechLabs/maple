@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The "When ... where ..." half of the sentence: signals and conditions. */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The detail view's part of the integrations page: a step's effects as Commands, the popup,
  * callback and relay subscriptions, and the view under the integration's header.

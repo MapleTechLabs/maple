@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
@@ -41,8 +39,8 @@ const typed = (draft: ConnectionDraft, fields: Partial<ConnectionDraft["fields"]
 })
 
 describe("SSO & SCIM tab", () => {
-	it("a member reads the settings but cannot change them", () =>
-		run(
+	it("a member reads the settings but cannot change them", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.connectedSsoDocument(), MEMBER)
 				s.send(Msg.ClickedAddDomain()).expectNone()
@@ -54,10 +52,10 @@ describe("SSO & SCIM tab", () => {
 				expect(s.model.draft).toBeNull()
 				expect(s.model.isAddOnOpen).toBe(false)
 			}),
-		))
+		)
 
-	it("requiring SSO asks first; the confirm sends it and closes", () =>
-		run(
+		// requiring SSO asks first; the confirm sends it and closes
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab()
 				s.send(Msg.ToggledEnforcement()).expectNone()
@@ -72,10 +70,10 @@ describe("SSO & SCIM tab", () => {
 				expect(s.model.isEnforceOpen).toBe(false)
 				expect(s.model.pending).toBeNull()
 			}),
-		))
+		)
 
-	it("turning enforcement off needs no confirm", () =>
-		run(
+		// turning enforcement off needs no confirm
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(
 					fx.ssoDocument({
@@ -89,10 +87,10 @@ describe("SSO & SCIM tab", () => {
 				s.resolve(WriteSso, Msg.SucceededWrite({ action: "unenforce" }))
 				toasted(s, "SSO is no longer required")
 			}),
-		))
+		)
 
-	it("a pending domain is verified from its record or its row menu, one write at a time", () =>
-		run(
+		// a pending domain is verified from its record or its row menu, one write at a time
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.ssoDocument({ domains: [fx.PENDING_DOMAIN] }))
 				s.send(Msg.ClickedVerifyDomain({ domain: "acme.dev" })).expectExact(WriteSso)
@@ -116,10 +114,10 @@ describe("SSO & SCIM tab", () => {
 				toasted(s, "Domain removed")
 				expect(s.model.isRemoveDomainOpen).toBe(false)
 			}),
-		))
+		)
 
-	it("a pasted URL is added as its domain, and the toast names it", () =>
-		run(
+		// a pasted URL is added as its domain, and the toast names it
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.ssoDocument())
 				s.send(Msg.ClickedAddDomain())
@@ -131,10 +129,10 @@ describe("SSO & SCIM tab", () => {
 				expect(s.model.isAddDomainOpen).toBe(false)
 				expect(s.model.domainDraft).toBe("")
 			}),
-		))
+		)
 
-	it("the SCIM token shows once and leaves the Model when its dialog closes", () =>
-		run(
+		// the SCIM token shows once and leaves the Model when its dialog closes
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab()
 				s.send(Msg.ClickedSetUpScim()).expectExact(IssueScimToken)
@@ -148,10 +146,11 @@ describe("SSO & SCIM tab", () => {
 				s.send(Msg.ClosedToken())
 				expect(s.model.issuedToken).toBeNull()
 			}),
-		))
+		)
+	})
 
-	it("role mappings save in row order with the picked roles", () =>
-		run(
+	it("role mappings save in row order with the picked roles", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.mappableSsoDocument())
 				s.send(Msg.ClickedAddMapping())
@@ -179,10 +178,10 @@ describe("SSO & SCIM tab", () => {
 				toasted(s, "Role mappings saved")
 				expect(s.model.mappings).toBeNull()
 			}),
-		))
+		)
 
-	it("two rows on one group cannot be saved", () =>
-		run(
+		// two rows on one group cannot be saved
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.mappableSsoDocument())
 				s.send(Msg.ClickedAddMapping())
@@ -192,26 +191,27 @@ describe("SSO & SCIM tab", () => {
 				s.send(Msg.ClickedSaveMappings()).expectNone()
 				expect(s.model.pending).toBeNull()
 			}),
-		))
+		)
 
-	it("a SAML draft needs a metadata URL, or the manual fields and a certificate on create", () => {
+		// a SAML draft needs a metadata URL, or the manual fields and a certificate on create
 		const named = typed(newDraft(fx.ssoDocument({ domains: [fx.VERIFIED_DOMAIN] })), { name: "Okta" })
-		expect(Option.isNone(requestOf(named))).toBe(true)
-		expect(
-			Option.getOrNull(requestOf(typed(named, { metadataUrl: "https://acme.okta.com/metadata" }))),
-		).toMatchObject({ domains: ["acme.com"], saml: { metadataUrl: "https://acme.okta.com/metadata" } })
+		expect.soft(Option.isNone(requestOf(named))).toBe(true)
+		expect
+			.soft(
+				Option.getOrNull(requestOf(typed(named, { metadataUrl: "https://acme.okta.com/metadata" }))),
+			)
+			.toMatchObject({ domains: ["acme.com"], saml: { metadataUrl: "https://acme.okta.com/metadata" } })
 		const manual = typed(
 			{ ...named, samlMode: "manual" },
 			{ ssoUrl: "https://acme.okta.com/sso", entityId: "acme" },
 		)
-		expect(Option.isNone(requestOf(manual))).toBe(true)
+		expect.soft(Option.isNone(requestOf(manual))).toBe(true)
 		// A disabled submit names what is missing.
-		expect(draftProblem(manual)).toBe("Add the IdP signing certificate.")
-		expect(draftProblem(typed(manual, { certificate: "CERT" }))).toBeNull()
-	})
+		expect.soft(draftProblem(manual)).toBe("Add the IdP signing certificate.")
+		expect.soft(draftProblem(typed(manual, { certificate: "CERT" }))).toBeNull()
 
-	it("connecting sends the draft's request and closes the dialog", () =>
-		run(
+		// connecting sends the draft's request and closes the dialog
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.ssoDocument({ domains: [fx.VERIFIED_DOMAIN] }))
 				s.send(Msg.ClickedConnect())
@@ -227,10 +227,10 @@ describe("SSO & SCIM tab", () => {
 				toasted(s, "Identity provider connected")
 				expect(s.model.draft).toBeNull()
 			}),
-		))
+		)
 
-	it("an org that left Enterprise can still rotate the SCIM token", () =>
-		run(
+		// an org that left Enterprise can still rotate the SCIM token
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.lapsedSsoDocument())
 				s.send(Msg.ClickedRotateToken())
@@ -245,10 +245,10 @@ describe("SSO & SCIM tab", () => {
 				expect(s.model.isRotateOpen).toBe(false)
 				expect(s.model.issuedToken).toBe("scim_new")
 			}),
-		))
+		)
 
-	it("a failed member list loads again when the break-glass dialog opens", () =>
-		run(
+		// a failed member list loads again when the break-glass dialog opens
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(SsoTab, {
 					orgId: "org_parity",
@@ -262,10 +262,11 @@ describe("SSO & SCIM tab", () => {
 				s.resolve(RefreshSso, Component.noop)
 				expect(s.model.isBypassOpen).toBe(true)
 			}),
-		))
+		)
+	})
 
-	it("a break-glass member is added from the pick", () =>
-		run(
+	it("a break-glass member is added from the pick", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.fullSsoDocument())
 				s.send(Msg.ClickedAddBypass()).expectNone()
@@ -277,10 +278,10 @@ describe("SSO & SCIM tab", () => {
 				toasted(s, "Break-glass member added")
 				expect(s.model.isBypassOpen).toBe(false)
 			}),
-		))
+		)
 
-	it("an admin buys the SSO add-on through a confirm; with a card on file the customer reads again", () =>
-		run(
+		// an admin buys the SSO add-on through a confirm; with a card on file the customer reads again
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(fx.ssoDocument({ ssoEntitled: false, scimEntitled: false }))
 				s.send(Msg.ClickedAddAddOn({ addOn: "sso" }))
@@ -292,10 +293,10 @@ describe("SSO & SCIM tab", () => {
 				s.resolve(RefreshCustomer, Component.noop)
 				expect(s.model.isAddOnOpen).toBe(false)
 			}),
-		))
+		)
 
-	it("SCIM is its own add-on, and without a card on file checkout follows", () =>
-		run(
+		// SCIM is its own add-on, and without a card on file checkout follows
+		await run(
 			Effect.gen(function* () {
 				const s = yield* tab(
 					fx.ssoDocument({
@@ -311,5 +312,6 @@ describe("SSO & SCIM tab", () => {
 				expect(argsOf(s)).toEqual({ url: "https://checkout.stripe.test/c", addOn: "scim" })
 				s.resolve(OpenSsoAddOnCheckout, Component.noop)
 			}),
-		))
+		)
+	})
 })

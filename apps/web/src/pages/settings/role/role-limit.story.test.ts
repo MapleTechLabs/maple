@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit role editor's namespace-limit scene tests, on the native page: same steps, same checks.
 // Messages go through a Story; what the page then draws is checked in an HtmlScene over its Model.
 import * as Policy from "@maple/domain/policy"
@@ -48,9 +46,8 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("it cannot be saved until a namespace is chosen, then sends the namespaces and no telemetry tick", async () => {
+		// it cannot be saved until a namespace is chosen, then sends the namespaces and no telemetry tick
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -70,9 +67,8 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a permission that needs every namespace cannot be ticked while the limit is on", async () => {
+		// a permission that needs every namespace cannot be ticked while the limit is on
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -83,9 +79,8 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("opens with the limit on, its namespaces chosen and nothing unsaved", async () => {
+		// opens with the limit on, its namespaces chosen and nothing unsaved
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -98,9 +93,8 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("another namespace is one unsaved change, and saving it ends the change", async () => {
+		// another namespace is one unsaved change, and saving it ends the change
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -141,9 +135,8 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("turning the limit on and off again puts every tick back", async () => {
+		// turning the limit on and off again puts every tick back
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -155,10 +148,9 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	// Nothing was set aside, so nothing comes back: a role that never read telemetry does not start to.
-	it("turning the limit on and off on a role with no telemetry leaves it without any", async () => {
+		// Nothing was set aside, so nothing comes back: a role that never read telemetry does not start to.
+		// turning the limit on and off on a role with no telemetry leaves it without any
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -170,10 +162,9 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	// Read telemetry was ticked only for Run raw SQL: it still goes when SQL does, after a round trip.
-	it("a tick that was only implied is still only implied after the limit is turned on and off", async () => {
+		// Read telemetry was ticked only for Run raw SQL: it still goes when SQL does, after a round trip.
+		// a tick that was only implied is still only implied after the limit is turned on and off
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -185,9 +176,8 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a namespace the list does not know is added by typing its exact name", async () => {
+		// a namespace the list does not know is added by typing its exact name
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -202,19 +192,15 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	// What could not be a namespace (the empty "not reported" entry, `it's`) is not offered.
-	it("offers only namespaces a role can name", () => {
-		expect(namespaceChoices(ctxOf(CHECKOUT.id, { typedNamespace: "it's" }))).toEqual([
-			"checkout",
-			"payments",
-			"search",
-		])
-		expect(namespaceChoices(ctxOf(CHECKOUT.id, { typedNamespace: " audit " }))).toContain("audit")
-	})
+		// What could not be a namespace (the empty "not reported" entry, `it's`) is not offered.
+		// offers only namespaces a role can name
+		expect
+			.soft(namespaceChoices(ctxOf(CHECKOUT.id, { typedNamespace: "it's" })))
+			.toEqual(["checkout", "payments", "search"])
+		expect.soft(namespaceChoices(ctxOf(CHECKOUT.id, { typedNamespace: " audit " }))).toContain("audit")
 
-	it("Discard puts the limit back as saved", async () => {
+		// Discard puts the limit back as saved
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -245,12 +231,11 @@ describe("a role limited to namespaces", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("says so when the namespace list could not be read, and keeps the role's own", () => {
+		// says so when the namespace list could not be read, and keeps the role's own
 		const ctx = ctxOf(CHECKOUT.id, {}, AsyncResult.failure(Cause.fail(toLoadFailure(new Error("down")))))
-		expect(isNamespaceListFailed(ctx)).toBe(true)
-		expect(currentDraft(ctx).namespaces).toEqual(["checkout"])
-		expect(namespaceChoices(ctx)).toEqual(["checkout"])
+		expect.soft(isNamespaceListFailed(ctx)).toBe(true)
+		expect.soft(currentDraft(ctx).namespaces).toEqual(["checkout"])
+		expect.soft(namespaceChoices(ctx)).toEqual(["checkout"])
 	})
 })

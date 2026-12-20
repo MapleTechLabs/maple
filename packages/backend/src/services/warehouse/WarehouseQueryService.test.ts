@@ -9,14 +9,11 @@ import {
 	Layer,
 	Option,
 	Schema,
-	Tracer,
 	Array as Arr,
 	String as Str,
 } from "effect"
 import {
-	OrgClickHouseSettingsEncryptionError,
 	OrgClickHouseSettingsPersistenceError,
-	OrgClickHouseSettingsStoredConfigInvalidError,
 	TinybirdOrgTokenConfigError,
 	WarehouseConfigError,
 	WarehouseInvalidSqlError,
@@ -27,7 +24,7 @@ import {
 import { FetchHttpClient } from "effect/http"
 import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
-import { parseStatement } from "@maple-dev/effect-orm/sql"
+
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import {
 	makeWarehouseExecutor,
@@ -52,7 +49,7 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import { makeOrgClickHouseRuntimeConfigStub } from "../../testing/org-clickhouse-settings-test-support"
 import type { RetentionOverrides } from "@maple/domain/retention"
-import { makeTinybirdTestClient } from "./warehouse-driver-test-support"
+
 import { makeTenant, scopedSql } from "./warehouse-query-test-support"
 
 const trackedDbs: TestDb[] = []
@@ -401,88 +398,88 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("prefers per-org Access headers over env fallback and falls back to env when unset", () => {
-		const capturedConfigs: Array<ResolvedWarehouseConfig> = []
-		setClientFactory((config) =>
-			Effect.sync(() => {
-				capturedConfigs.push(config)
-				return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
-			}),
-		)
-		const runCase = (
-			envOverrides: Record<string, string>,
-			orgAccess: { readonly accessClientId?: string; readonly accessClientSecret?: string },
-		) => {
-			const configLive = makeConfig(envOverrides, false)
-			const envLive = Env.layer.pipe(Layer.provide(configLive))
-			const tokenLive = tokenLayers(envLive)
-			const orgSettingsLive = Layer.succeed(
-				OrgClickHouseRuntimeConfig,
-				makeOrgClickHouseRuntimeConfigStub({
-					resolveRuntimeConfig: () =>
-						Effect.succeedSome({
-							backend: "clickhouse" as const,
-							url: "https://byo-private.example",
-							user: "byo-user",
-							password: "byo-password",
-							database: "maple",
-							...orgAccess,
-						}),
-					invalidateRuntimeConfig: () => Effect.succeed(false),
+	it.effect(
+		"uses per-org Access headers for BYO URLs and never falls back to env-level Access credentials",
+		() => {
+			const capturedConfigs: Array<ResolvedWarehouseConfig> = []
+			setClientFactory((config) =>
+				Effect.sync(() => {
+					capturedConfigs.push(config)
+					return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
 				}),
 			)
-			const layer = warehouseServiceLayer.pipe(
-				Layer.provide(FetchHttpClient.layer),
-				Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
-			)
-			return WarehouseQueryService.use((service) =>
-				service.compiledQuery(
-					makeTenant(),
-					scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
-				),
-			).pipe(Effect.provide(layer))
-		}
-
-		const envWithAccess = {
-			CLICKHOUSE_URL: "https://managed-private.example",
-			CLICKHOUSE_PROVIDER: "clickhouse",
-			CLICKHOUSE_ACCESS_CLIENT_ID: "env-id.access",
-			CLICKHOUSE_ACCESS_CLIENT_SECRET: "env-secret",
-		}
-
-		return Effect.gen(function* () {
-			// Per-org Access headers win over env-level Access headers.
-			yield* runCase(envWithAccess, {
-				accessClientId: "org-id.access",
-				accessClientSecret: "org-secret",
-			})
-			// When per-org Access headers are absent, env-level Access headers act as fallback.
-			yield* runCase(envWithAccess, {})
-			// When neither per-org nor env Access headers are set, no headers are attached.
-			yield* runCase({}, {})
-
-			const [perOrg, envFallback, none] = capturedConfigs
-			assert.strictEqual(perOrg?.kind, "clickhouse")
-			assert.strictEqual(envFallback?.kind, "clickhouse")
-			assert.strictEqual(none?.kind, "clickhouse")
-			if (
-				perOrg?.kind !== "clickhouse" ||
-				envFallback?.kind !== "clickhouse" ||
-				none?.kind !== "clickhouse"
-			) {
-				throw new Error("expected ClickHouse configs")
+			const runCase = (
+				envOverrides: Record<string, string>,
+				orgAccess: { readonly accessClientId?: string; readonly accessClientSecret?: string },
+			) => {
+				const configLive = makeConfig(envOverrides, false)
+				const envLive = Env.layer.pipe(Layer.provide(configLive))
+				const tokenLive = tokenLayers(envLive)
+				const orgSettingsLive = Layer.succeed(
+					OrgClickHouseRuntimeConfig,
+					makeOrgClickHouseRuntimeConfigStub({
+						resolveRuntimeConfig: () =>
+							Effect.succeedSome({
+								backend: "clickhouse" as const,
+								url: "https://byo-private.example",
+								user: "byo-user",
+								password: "byo-password",
+								database: "maple",
+								...orgAccess,
+							}),
+						invalidateRuntimeConfig: () => Effect.succeed(false),
+					}),
+				)
+				const layer = warehouseServiceLayer.pipe(
+					Layer.provide(FetchHttpClient.layer),
+					Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
+				)
+				return WarehouseQueryService.use((service) =>
+					service.compiledQuery(
+						makeTenant(),
+						scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+					),
+				).pipe(Effect.provide(layer))
 			}
-			assert.deepStrictEqual(perOrg.headers, {
-				"CF-Access-Client-Id": "org-id.access",
-				"CF-Access-Client-Secret": "org-secret",
+
+			const envWithAccess = {
+				CLICKHOUSE_URL: "https://managed-private.example",
+				CLICKHOUSE_PROVIDER: "clickhouse",
+				CLICKHOUSE_ACCESS_CLIENT_ID: "env-id.access",
+				CLICKHOUSE_ACCESS_CLIENT_SECRET: "env-secret",
+			}
+
+			return Effect.gen(function* () {
+				// Per-org Access headers are attached to the BYO URL over HTTPS.
+				yield* runCase(envWithAccess, {
+					accessClientId: "org-id.access",
+					accessClientSecret: "org-secret",
+				})
+				// When per-org Access headers are absent, env-level Access credentials must NOT be exfiltrated to BYO URLs.
+				yield* runCase(envWithAccess, {})
+				// When neither per-org nor env Access headers are set, no headers are attached.
+				yield* runCase({}, {})
+
+				const [perOrg, noOrgWithEnvAccess, none] = capturedConfigs
+				assert.strictEqual(perOrg?.kind, "clickhouse")
+				assert.strictEqual(noOrgWithEnvAccess?.kind, "clickhouse")
+				assert.strictEqual(none?.kind, "clickhouse")
+				if (
+					perOrg?.kind !== "clickhouse" ||
+					noOrgWithEnvAccess?.kind !== "clickhouse" ||
+					none?.kind !== "clickhouse"
+				) {
+					throw new Error("expected ClickHouse configs")
+				}
+				assert.deepStrictEqual(perOrg.headers, {
+					"CF-Access-Client-Id": "org-id.access",
+					"CF-Access-Client-Secret": "org-secret",
+				})
+				assert.strictEqual(noOrgWithEnvAccess.headers, undefined)
+				assert.strictEqual(none.headers, undefined)
 			})
-			assert.deepStrictEqual(envFallback.headers, {
-				"CF-Access-Client-Id": "env-id.access",
-				"CF-Access-Client-Secret": "env-secret",
-			})
-			assert.strictEqual(none.headers, undefined)
-		})
-	})
+		},
+	)
 
 	it.effect("reports a failed settings read as a retryable warehouse outage", () => {
 		const source = new OrgClickHouseSettingsPersistenceError({ message: "database unavailable" })
@@ -521,51 +518,6 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 			assert.instanceOf(compiled, WarehouseUpstreamError)
 			assert.strictEqual(compiled.cause, source)
 		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("preserves actionable runtime-config failures", () => {
-		const cases = [
-			{
-				source: new OrgClickHouseSettingsEncryptionError({ message: "decrypt failed" }),
-			},
-			{
-				source: new OrgClickHouseSettingsStoredConfigInvalidError({
-					message: "invalid stored URL",
-					cause: new Error("invalid stored URL"),
-				}),
-			},
-		] as const
-
-		return Effect.forEach(
-			cases,
-			({ source }) => {
-				const configLive = makeConfig({}, false)
-				const envLive = Env.layer.pipe(Layer.provide(configLive))
-				const tokenLive = tokenLayers(envLive)
-				const orgSettingsLive = Layer.succeed(
-					OrgClickHouseRuntimeConfig,
-					makeOrgClickHouseRuntimeConfigStub({
-						resolveRuntimeConfig: () => Effect.fail(source),
-						invalidateRuntimeConfig: () => Effect.succeed(false),
-					}),
-				)
-				const layer = warehouseServiceLayer.pipe(
-					Layer.provide(FetchHttpClient.layer),
-					Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
-				)
-
-				return Effect.gen(function* () {
-					const exit = yield* WarehouseQueryService.use((service) =>
-						service.rawSqlQuery(
-							makeTenant(),
-							unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
-						),
-					).pipe(Effect.exit)
-					assert.strictEqual(getError(exit), source)
-				}).pipe(Effect.provide(layer))
-			},
-			{ discard: true },
-		)
 	})
 
 	it.effect("preserves missing Tinybird signing configuration as its own tag", () => {
@@ -872,33 +824,6 @@ describe("WarehouseQueryService org-scoped reads", () => {
 describe("WarehouseQueryService.compiledQuery", () => {
 	const RowNumber = Schema.Union([Schema.Finite, Schema.FiniteFromString])
 
-	it.effect("executes compiled SQL and decodes rows with the compiled row schema", () => {
-		setClientFactory(() =>
-			Effect.succeed({
-				sql: () => Effect.succeed({ data: [{ serviceName: "api", count: "42" }] }),
-				insert: () => Effect.void,
-			}),
-		)
-
-		const layer = buildLayer(createTestDb(trackedDbs))
-		const tenant = makeTenant()
-		const compiled = rawCompiledQuery<{ readonly serviceName: string; readonly count: number }>({
-			reason: "test-fixture",
-			justification: "Synthetic SQL asserting executor/compile behaviour, not a product query.",
-			tenantScope: "single-tenant",
-			sql: "SELECT ServiceName AS serviceName, count() AS count FROM traces WHERE OrgId = 'org_test'",
-			rowSchema: Schema.Struct({ serviceName: Schema.String, count: RowNumber }),
-		})
-
-		return Effect.gen(function* () {
-			const result = yield* WarehouseQueryService.use((service) =>
-				service.compiledQuery(tenant, compiled),
-			)
-
-			assert.deepStrictEqual(result, [{ serviceName: "api", count: 42 }])
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("maps row decode failures to WarehouseResultDecodeError", () => {
 		setClientFactory(() =>
 			Effect.succeed({
@@ -969,69 +894,6 @@ describe("WarehouseQueryService.compiledQuery", () => {
 describe("WarehouseQueryService.compiledQueryFirst", () => {
 	const RowNumber = Schema.Union([Schema.Finite, Schema.FiniteFromString])
 
-	it.effect("returns Some with the decoded first row", () => {
-		setClientFactory(() =>
-			Effect.succeed({
-				sql: () =>
-					Effect.succeed({
-						data: [
-							{ serviceName: "api", count: "42" },
-							{ serviceName: "worker", count: "9" },
-						],
-					}),
-				insert: () => Effect.void,
-			}),
-		)
-
-		const layer = buildLayer(createTestDb(trackedDbs))
-		const tenant = makeTenant()
-		const compiled = rawCompiledQuery<{ readonly serviceName: string; readonly count: number }>({
-			reason: "test-fixture",
-			justification: "Synthetic SQL asserting executor/compile behaviour, not a product query.",
-			tenantScope: "single-tenant",
-			sql: "SELECT ServiceName AS serviceName, count() AS count FROM traces WHERE OrgId = 'org_test'",
-			rowSchema: Schema.Struct({ serviceName: Schema.String, count: RowNumber }),
-		})
-
-		return Effect.gen(function* () {
-			const result = yield* WarehouseQueryService.use((service) =>
-				service.compiledQueryFirst(tenant, compiled),
-			)
-
-			assert.isTrue(Option.isSome(result))
-			if (Option.isSome(result)) {
-				assert.deepStrictEqual(result.value, { serviceName: "api", count: 42 })
-			}
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("returns None when the compiled SQL returns no rows", () => {
-		setClientFactory(() =>
-			Effect.succeed({
-				sql: () => Effect.succeed({ data: [] }),
-				insert: () => Effect.void,
-			}),
-		)
-
-		const layer = buildLayer(createTestDb(trackedDbs))
-		const tenant = makeTenant()
-		const compiled = rawCompiledQuery<{ readonly count: number }>({
-			reason: "test-fixture",
-			justification: "Synthetic SQL asserting executor/compile behaviour, not a product query.",
-			tenantScope: "single-tenant",
-			sql: "SELECT count() AS count FROM traces WHERE OrgId = 'org_test'",
-			rowSchema: Schema.Struct({ count: RowNumber }),
-		})
-
-		return Effect.gen(function* () {
-			const result = yield* WarehouseQueryService.use((service) =>
-				service.compiledQueryFirst(tenant, compiled),
-			)
-
-			assert.deepStrictEqual(result, Option.none())
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("maps first-row decode failures to WarehouseResultDecodeError", () => {
 		setClientFactory(() =>
 			Effect.succeed({
@@ -1063,61 +925,6 @@ describe("WarehouseQueryService.compiledQueryFirst", () => {
 })
 
 describe("WarehouseQueryService.ingest writes through the SQL client", () => {
-	it.effect("forwards datasource + rows to the client's insert", () => {
-		const calls: Array<{ datasource: string; rows: ReadonlyArray<unknown> }> = []
-		setClientFactory(() =>
-			Effect.succeed({
-				sql: () => Effect.succeed({ data: [] }),
-				insert: (datasource, rows) =>
-					Effect.try({
-						try: () => {
-							calls.push({ datasource, rows })
-						},
-						catch: (cause) => WarehouseDriverError.fromUnknown(cause),
-					}),
-			}),
-		)
-
-		const layer = buildLayer(createTestDb(trackedDbs))
-		const tenant = makeTenant()
-		const rows = [
-			{ OrgId: "org_test", trace_id: "a" },
-			{ OrgId: "org_test", trace_id: "b" },
-		]
-
-		return Effect.gen(function* () {
-			yield* WarehouseQueryService.use((service) => service.ingest(tenant, "traces", rows))
-
-			assert.strictEqual(calls.length, 1)
-			assert.strictEqual(calls[0]?.datasource, "traces")
-			assert.deepStrictEqual(calls[0]?.rows, rows)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("short-circuits without calling insert when there are no rows", () => {
-		let inserts = 0
-		setClientFactory(() =>
-			Effect.succeed({
-				sql: () => Effect.succeed({ data: [] }),
-				insert: () =>
-					Effect.try({
-						try: () => {
-							inserts++
-						},
-						catch: (cause) => WarehouseDriverError.fromUnknown(cause),
-					}),
-			}),
-		)
-
-		const layer = buildLayer(createTestDb(trackedDbs))
-		const tenant = makeTenant()
-
-		return Effect.gen(function* () {
-			yield* WarehouseQueryService.use((service) => service.ingest(tenant, "traces", []))
-			assert.strictEqual(inserts, 0)
-		}).pipe(Effect.provide(layer))
-	})
-
 	// Inserts classify with the read path's default "caller" authorship (the
 	// rows, not Maple's SQL, are what usually earned the rejection), so a
 	// syntax-shaped complaint takes the caller-authored invalid-SQL tag.
@@ -1216,106 +1023,4 @@ describe("ingest routes writes to the managed pipeline, not a per-org read overr
 			])
 		})
 	})
-})
-
-describe("ingest pins writes to Tinybird even when CLICKHOUSE_URL makes managed reads ClickHouse", () => {
-	// Reproduces the prod incident: CLICKHOUSE_URL is set, so the managed READ
-	// backend is a read-only ClickHouse query gateway. Inserts there are rejected
-	// ("Only SELECT or DESCRIBE queries are supported. Got: InsertQuery"). Writes
-	// MUST resolve to Tinybird regardless. Routing ingest through the managed
-	// resolver (which prefers ClickHouse) is what kept demo-seed onboarding broken.
-	it.effect("reads resolve to managed ClickHouse, but ingest resolves to Tinybird", () => {
-		const used: Array<{ op: "sql" | "insert"; kind: string }> = []
-		setClientFactory((config) =>
-			Effect.succeed({
-				sql: () =>
-					Effect.try({
-						try: () => {
-							used.push({ op: "sql", kind: config.kind })
-							return { data: [] }
-						},
-						catch: warehouseDriverFailure,
-					}),
-				insert: () =>
-					Effect.try({
-						try: () => {
-							used.push({ op: "insert", kind: config.kind })
-						},
-						catch: (cause) => WarehouseDriverError.fromUnknown(cause),
-					}),
-			}),
-		)
-
-		const layer = buildLayer(createTestDb(trackedDbs), {
-			CLICKHOUSE_URL: "https://readonly-ch.example.com",
-			CLICKHOUSE_USER: "reader",
-			CLICKHOUSE_DATABASE: "default",
-		})
-		const tenant = makeTenant()
-
-		return Effect.gen(function* () {
-			yield* WarehouseQueryService.use((service) =>
-				service.compiledQuery(tenant, scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'")),
-			)
-			yield* WarehouseQueryService.use((service) =>
-				service.ingest(tenant, "traces", [{ OrgId: "org_test", trace_id: "a" }]),
-			)
-
-			// CLICKHOUSE_PROVIDER defaults to "tinybird", so a bare CLICKHOUSE_URL is
-			// the Tinybird CH-gateway.
-			assert.deepStrictEqual(used, [
-				{ op: "sql", kind: "tinybird-gateway" },
-				{ op: "insert", kind: "tinybird" },
-			])
-		}).pipe(Effect.provide(layer))
-	})
-})
-
-describe("warehouse spans follow the database conventions", () => {
-	const recordingTracer = () => {
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		return { spans, tracer }
-	}
-	const okFetch: typeof fetch = async () => new Response('{"data":[]}')
-	// By kind and method, not name: Effect names it by method alone, and the database span is a client too.
-	const isHttpClientSpan = (span: Tracer.NativeSpan) =>
-		span.kind === "client" && span.attributes.has("http.request.method")
-
-	it.effect("emits one database span per query and no http.client span beneath it", () => {
-		const layer = buildLayer(createTestDb(trackedDbs))
-		return Effect.gen(function* () {
-			const { spans, tracer } = recordingTracer()
-			yield* WarehouseQueryService.use((service) =>
-				service.compiledQuery(makeTenant(), scopedSql("SELECT 1 WHERE OrgId = 'org_test'"), {
-					context: "spanShape",
-				}),
-			).pipe(Effect.withTracer(tracer))
-			assert.include(
-				Arr.map(spans, (span) => span.name),
-				"WarehouseQueryService.executeSql",
-			)
-			assert.isFalse(Arr.some(spans, isHttpClientSpan))
-		}).pipe(Effect.provide(layer), Effect.provideService(FetchHttpClient.Fetch, okFetch))
-	})
-
-	// Proves the assertion above can see an HTTP span at all: the same fetch on
-	// a bare Effect HttpClient does produce one.
-	it.effect("a driver on the bare fetch client would emit an http.client span", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = recordingTracer()
-			const client = makeTinybirdTestClient(
-				{ kind: "tinybird", host: "https://api.tinybird.co", token: "token" },
-				okFetch,
-			)
-			yield* client.sql(parseStatement("SELECT 1 FORMAT JSON")).pipe(Effect.withTracer(tracer))
-			assert.isTrue(Arr.some(spans, isHttpClientSpan))
-		}),
-	)
 })

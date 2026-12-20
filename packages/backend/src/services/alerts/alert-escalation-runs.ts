@@ -1,3 +1,4 @@
+import { nextIncidentEventTime } from "./alert-incident-event-time"
 /**
  * Escalation runs: one incident's walk through a chain. The alert scheduler starts a run in the
  * transaction that opens or escalates an incident, and advances due runs between evaluation and
@@ -246,7 +247,6 @@ export const selectEscalationWork = (db: MapleDb, nowMs: number, limit = ESCALAT
 				stepIndex: $.stepIndex,
 				passIndex: $.passIndex,
 				nextStepAt: $.nextStepAt,
-				payloadJson: $.payloadJson,
 				stepsSent: $.stepsSent,
 				ruleId: $.i.ruleId,
 				groupKey: $.i.groupKey,
@@ -528,7 +528,7 @@ const atPosition = (row: EscalationWorkRow, set: RunUpdate) =>
 			$.passIndex.eq(row.passIndex),
 			$.nextStepAt.eq(row.nextStepAt),
 		])
-		.returning("id")
+		.returning("payloadJson")
 
 export interface ApplyEscalationPlanInput {
 	readonly row: EscalationWorkRow
@@ -550,7 +550,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 	Effect.gen(function* () {
 		const { row, plan, nowMs } = input
 		const write = (set: RunUpdate) =>
-			db.run(atPosition(row, { ...set, updatedAt: nowMs })).pipe(Effect.map((rows) => rows.length > 0))
+			db.run(atPosition(row, { ...set, updatedAt: nowMs })).pipe(Effect.map((rows) => rows[0]))
 		switch (plan.kind) {
 			case "wait":
 				return "idle" satisfies EscalationApplyOutcome
@@ -567,7 +567,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 				// committed, the step is not sent and the next tick ends or pauses the run.
 				const firing = yield* db.run(
 					PG.from(AlertIncidents)
-						.select("id")
+						.select("id", "firstTriggeredAt")
 						.where(($) => [
 							$.id.eq(row.incidentId),
 							$.orgId.eq(row.orgId),
@@ -576,7 +576,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 						])
 						.forUpdate(),
 				)
-				if (firing.length === 0) return "lost" satisfies EscalationApplyOutcome
+				if (!Arr.isReadonlyArrayNonEmpty(firing)) return "lost" satisfies EscalationApplyOutcome
 				const enabledIds = Arr.filter(stepDestinationIds(plan.step), (id) => input.enabled.has(id))
 				const recipients = input.recipients ?? []
 				// A step that reaches nobody is not counted as sent, and the pass moves straight on.
@@ -604,6 +604,13 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 				const gapScheduleNames = input.gapScheduleNames ?? []
 				// Also when admins stood in: the step's own people were still not reached.
 				if (nobody || input.lastResort === true || Arr.isReadonlyArrayNonEmpty(gapScheduleNames)) {
+					const createdAt = yield* nextIncidentEventTime(
+						db,
+						row.orgId,
+						row.incidentId,
+						nowMs,
+						firing[0].firstTriggeredAt,
+					)
 					yield* db.run(
 						PG.insertInto(AlertIncidentEvents).values({
 							id: decodeIncidentEventId(input.makeDeliveryId()),
@@ -616,7 +623,7 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 							detail: Arr.isReadonlyArrayNonEmpty(gapScheduleNames)
 								? Arr.join(Arr.dedupe(gapScheduleNames), ", ")
 								: null,
-							createdAt: nowMs,
+							createdAt,
 						}),
 					)
 				}
@@ -635,8 +642,10 @@ export const applyEscalationPlan = (db: MapleDb, input: ApplyEscalationPlanInput
 						plan.next.kind === "exhausted" ? "ended" : "skipped"
 					return reachedNobody
 				}
+				// An inherited chain can change severity without moving. Use the payload
+				// returned by the winning update, including any refresh since selection.
 				const payload = {
-					...row.payloadJson,
+					...moved.payloadJson,
 					sentAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 					escalation: {
 						chainId: row.chainId,

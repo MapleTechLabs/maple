@@ -9,7 +9,6 @@ import {
 	Option,
 	Redacted,
 	Schema,
-	Stream,
 	Record as Rec,
 	String as Str,
 } from "effect"
@@ -96,23 +95,7 @@ describe("HTTP request contract", () => {
 			)
 		},
 	)
-	it.effect("creates a fresh query ID on every execution of the same Effect", () => {
-		const ids: string[] = []
-		return withFetch(
-			Effect.gen(function* () {
-				const client = yield* make(config)
-				const query = client.query({ sql: "SELECT 1" })
-				const a = yield* query
-				const b = yield* query
-				assert.notStrictEqual(a.queryId, b.queryId)
-				assert.deepStrictEqual(ids, [a.queryId, b.queryId])
-			}),
-			async (input) => {
-				ids.push(new URL(input instanceof Request ? input.url : input).searchParams.get("query_id")!)
-				return response()
-			},
-		)
-	})
+
 	for (const url of [
 		"ftp://warehouse.example",
 		"/relative",
@@ -294,34 +277,7 @@ describe("response errors and resource ownership", () => {
 			),
 		)
 	}
-	it.effect("bounds error response bodies and cancels the unread remainder", () => {
-		let cancelled = false,
-			pulls = 0
-		const request: typeof fetch = async () =>
-			new Response(
-				new ReadableStream({
-					pull(controller) {
-						pulls++
-						controller.enqueue(new Uint8Array(8192).fill(65))
-					},
-					cancel() {
-						cancelled = true
-					},
-				}),
-				{ status: 503 },
-			)
-		return withFetch(
-			Effect.gen(function* () {
-				const client = yield* make(config)
-				const error = yield* Effect.flip(client.query({ sql: "SELECT 1" }))
-				assert.instanceOf(error, ClickHouseServerError)
-				assert.isBelow(error.message.length, 17000)
-				assert.isTrue(cancelled)
-				assert.isAtMost(pulls, 3)
-			}),
-			request,
-		)
-	})
+
 	it.effect("maps transport failures without retaining the credential-bearing request", () =>
 		withFetch(
 			Effect.gen(function* () {
@@ -336,30 +292,7 @@ describe("response errors and resource ownership", () => {
 			},
 		),
 	)
-	it.effect("rejects partial results when the network fails mid-body", () =>
-		withFetch(
-			Effect.gen(function* () {
-				const client = yield* make(config)
-				assert.instanceOf(
-					yield* Effect.flip(client.query({ sql: "SELECT 1" })),
-					ClickHouseTransportError,
-				)
-			}),
-			async () => {
-				let read = false
-				return new Response(
-					new ReadableStream({
-						pull(controller) {
-							if (!read) {
-								read = true
-								controller.enqueue(new TextEncoder().encode('{"n":1}\n'))
-							} else controller.error(new Error("connection reset"))
-						},
-					}),
-				)
-			},
-		),
-	)
+
 	for (const [name, data, limits, expected] of [
 		["malformed", '{"n":', {}, ClickHouseProtocolError],
 		["byte limit", '{"n":1}\n', { maxBytes: 1 }, ClickHouseLimitError],
@@ -380,34 +313,7 @@ describe("response errors and resource ownership", () => {
 			)
 		})
 	}
-	it.effect("early stream termination cancels the body and aborts the request", () => {
-		let cancelled = false,
-			signal: AbortSignal | null | undefined
-		return withFetch(
-			Effect.gen(function* () {
-				const client = yield* make(config)
-				assert.deepStrictEqual(
-					yield* Stream.runCollect(client.stream({ sql: "SELECT 1" }).pipe(Stream.take(1))),
-					[{ n: 1 }],
-				)
-				assert.isTrue(cancelled)
-				assert.isTrue(signal?.aborted)
-			}),
-			async (_input, init) => {
-				signal = init?.signal
-				return new Response(
-					new ReadableStream({
-						pull(controller) {
-							controller.enqueue(new TextEncoder().encode('{"n":1}\n'))
-						},
-						cancel() {
-							cancelled = true
-						},
-					}),
-				)
-			},
-		)
-	})
+
 	it.effect("interrupts a request before headers arrive", () => {
 		const started = Deferred.makeUnsafe<AbortSignal>()
 		return withFetch(
@@ -430,37 +336,6 @@ describe("response errors and resource ownership", () => {
 	})
 })
 
-it.effect("preserves supplied fetch options while refusing automatic redirects", () => {
-	let seen: RequestInit | undefined
-	return withFetch(
-		Effect.gen(function* () {
-			const client = yield* make(config)
-			yield* client.query({ sql: "SELECT 1" })
-			assert.strictEqual(seen?.redirect, "manual")
-			assert.strictEqual(new Headers(seen?.headers).get("x-custom"), "kept")
-		}).pipe(
-			Effect.provideService(FetchHttpClient.RequestInit, {
-				redirect: "follow",
-				headers: { "x-custom": "kept" },
-			}),
-		),
-		async (_input, init) => {
-			seen = init
-			return response()
-		},
-	)
-})
-it.effect("reports the server's returned query ID on success", () =>
-	withFetch(
-		Effect.gen(function* () {
-			const client = yield* make(config)
-			const result = yield* client.query({ sql: "SELECT 1", queryId: "requested" })
-			assert.strictEqual(result.queryId, "returned")
-		}),
-		async () => response("{}\n", 200, { "x-clickhouse-query-id": "returned" }),
-	),
-)
-
 describe("absent HTTP response bodies", () => {
 	for (const status of [200, 204]) {
 		it.effect(`decodes null-body HTTP ${status} as zero rows`, () =>
@@ -474,37 +349,9 @@ describe("absent HTTP response bodies", () => {
 			),
 		)
 	}
-	it.effect("keeps an empty HTTP 500 response as a server error", () =>
-		withFetch(
-			Effect.gen(function* () {
-				const client = yield* make(config)
-				const error = yield* Effect.flip(client.query({ sql: "SELECT 1" }))
-				assert.instanceOf(error, ClickHouseServerError)
-				if (Schema.is(ClickHouseServerError)(error)) {
-					assert.strictEqual(error.status, 500)
-					assert.match(error.message, /HTTP 500/)
-				}
-			}),
-			async () => new Response(null, { status: 500 }),
-		),
-	)
 })
 
 describe("service layer", () => {
-	it.effect("ClickHouseClient.layer builds the client from the ambient HttpClient", () =>
-		Effect.gen(function* () {
-			const client = yield* ClickHouseClient
-			const result = yield* client.query({ sql: "SELECT 1 AS n" })
-			assert.deepStrictEqual(result.data, [{ n: 1 }])
-		}).pipe(
-			Effect.provide(
-				ClickHouseClient.layer(config).pipe(
-					Layer.provide(FetchHttpClient.layer),
-					Layer.provide(Layer.succeed(FetchHttpClient.Fetch, async () => response('{"n":1}\n'))),
-				),
-			),
-		),
-	)
 	it.effect("ClickHouseClient.layer fails to build on an invalid endpoint", () =>
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(

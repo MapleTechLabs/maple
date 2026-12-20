@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The measured canvas: the root grid, then each group's active tab, each cell holding its tile. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { GridItem, Layout } from "@maple/grid-engine"

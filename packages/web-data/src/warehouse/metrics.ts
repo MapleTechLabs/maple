@@ -2,31 +2,28 @@ import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { ListMetricsRequest, MetricName, MetricsSummaryRequest, ServiceName } from "@maple/domain/http"
 import { metricTemporalities, type MetricTemporality } from "@maple/domain/tinybird/metric-temporality"
-import { MapleInternalHttp } from "./warehouse-services"
 import {
 	WarehouseDateTimeString,
 	decodeInput,
 	executeQueryEngine,
 	extractAttributeValues,
-	runWarehouseQuery,
 	wireString,
 } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
 const MetricTypeSchema = Schema.Literals(QUERY_BUILDER_METRIC_TYPES)
 
 const ListMetricsInputSchema = Schema.Struct({
+	...ListMetricsRequest.fields,
 	limit: Schema.optional(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1000)),
 	),
 	offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-	service: Schema.optional(ServiceName),
 	metricType: Schema.optional(MetricTypeSchema),
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
-	search: Schema.optional(Schema.String),
-	exactName: Schema.optional(Schema.String),
 })
 
 export type ListMetricsInput = (typeof ListMetricsInputSchema)["Encoded"]
@@ -73,21 +70,13 @@ const listMetricsEffect = Effect.fn("QueryEngine.listMetrics")(function* ({
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 
-	const result = yield* runWarehouseQuery("listMetrics", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.listMetrics({
-				payload: new ListMetricsRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					limit: input.limit,
-					offset: input.offset,
-					service: input.service,
-					metricType: input.metricType,
-					search: input.search,
-					exactName: input.exactName,
-				}),
-			})
+	const result = yield* runInternalHttp("listMetrics", (client) =>
+		client.queryEngine.listMetrics({
+			payload: new ListMetricsRequest({
+				...input,
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+			}),
 		}),
 	)
 
@@ -183,16 +172,13 @@ const getMetricsSummaryEffect = Effect.fn("QueryEngine.getMetricsSummary")(funct
 
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
-	const result = yield* runWarehouseQuery("metricsSummary", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.metricsSummary({
-				payload: new MetricsSummaryRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					service: input.service,
-				}),
-			})
+	const result = yield* runInternalHttp("metricsSummary", (client) =>
+		client.queryEngine.metricsSummary({
+			payload: new MetricsSummaryRequest({
+				...input,
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+			}),
 		}),
 	)
 

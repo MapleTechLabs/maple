@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/pull-requests`: every reviewed pull request in a window, sortable and searchable. */
 import { type CodeReviewListResponse, VcsRepositoryId } from "@maple/domain/http"
 import { Component, Subscription } from "effect/ui"
@@ -17,10 +15,9 @@ import { draftQuery, syncedDraft } from "../kit/search"
 import { urlSortPatch } from "../../../kit/table-sort"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { AiCardNotice } from "../../../kit/AiCardGate"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import {
 	GetCodeReviewAnalytics,
 	GetCodeReviewDetail,
@@ -55,6 +52,7 @@ import {
 } from "./def"
 import { ReviewTable, type Sort } from "./view-table"
 import { successValueOf as valueOf } from "../../../queries/result"
+import { frameHandlers } from "../../../kit/time-frame"
 
 /** How often the list refetches while a review is queued or running. */
 const POLL = Duration.seconds(5)
@@ -164,19 +162,13 @@ const update: Update = {
 	PickedRepository: ($, { value }) => navigate($, { repo: isRepositoryId(value) ? value : undefined }),
 	PickedAuthor: ($, { value }) => navigate($, { author: value === ALL ? undefined : value }),
 	PickedStatus: ($, { value }) => navigate($, { status: isStatus(value) ? value : undefined }),
-	PickedTimeRange: ($, { patch }) => navigate($, patch),
-	RejectedTimeRange: ($, { maxRangeSeconds }) =>
-		$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
-	ClickedResetTimeRange: ($) =>
-		navigate($, { timePreset: DEFAULT_PRESET, startTime: undefined, endTime: undefined }),
-	ClickedReload: ($) => {
-		const refreshVersion = Num.increment($.model.refreshVersion)
-		return $.evolve({ refreshVersion, isReloading: true }).run(
-			CompletePullRequestsReloadSpin.make({ version: refreshVersion }),
-		)
-	},
-	CompletedReloadSpin: ($, { version }) =>
-		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+	...frameHandlers({
+		message: Msg,
+		defaultPreset: DEFAULT_PRESET,
+		navigate: go,
+		completeSpin: (version) => CompletePullRequestsReloadSpin.make({ version }),
+		onRangeModel: { limit: PAGE },
+	}),
 	ChangedSearchDraft: ($, { value }) => {
 		const searchGeneration = Num.increment($.model.searchGeneration)
 		return $.evolve({ searchDraft: value, searchGeneration }).run(

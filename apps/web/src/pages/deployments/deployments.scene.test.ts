@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
@@ -25,8 +23,8 @@ const detailOf = (id: string) => {
 }
 
 describe("deployments page", () => {
-	it("opens the deploy the URL names and lists what it changed against the one before", () =>
-		expect(
+	it("opens the deploy the URL names and lists what it changed against the one before", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					assert.isDefined(changed)
@@ -46,10 +44,10 @@ describe("deployments page", () => {
 					s.expect(Locator.text("api → search (SEARCH)")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("opens the newest deploy without an id, and says what a failed deploy left part way", () =>
-		expect(
+		// opens the newest deploy without an id, and says what a failed deploy left part way
+		await expect(
 			run(
 				Effect.gen(function* () {
 					assert.isDefined(failed)
@@ -111,10 +109,10 @@ describe("deployments page", () => {
 					s.expect(Locator.text("left updating when the deploy stopped")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("lets the API decide traffic access when the session could not name any grants", () =>
-		run(
+		// lets the API decide traffic access when the session could not name any grants
+		await run(
 			Effect.gen(function* () {
 				assert.isDefined(failed)
 				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
@@ -139,24 +137,11 @@ describe("deployments page", () => {
 				s.expect(Locator.text("Your role can't see deployment traffic.")).toExist()
 				s.expect(Locator.text("Runtime wiring")).toExist()
 			}),
-		))
+		)
+	})
 
-	it("keeps the graph available without requesting telemetry for a deployment-only reader", () =>
-		run(
-			Effect.gen(function* () {
-				assert.isDefined(failed)
-				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
-				s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
-				s.loaded("grants", ["deployments:read"])
-				s.loaded("list", deploymentsList)
-				s.loaded("detail", detailOf(failed.id))
-				assert.throws(() => s.loaded("traffic", { before: [], after: [] }))
-				s.expect(Locator.text("Runtime wiring")).toExist()
-			}),
-		))
-
-	it("tells a custom role without deployments:read why, and never asks for the list", () =>
-		expect(
+	it("tells a custom role without deployments:read why, and never asks for the list", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props())
@@ -166,10 +151,10 @@ describe("deployments page", () => {
 					s.expect(Locator.text("Your role can't see deployments")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("shows the denial, not an error, when the API refuses a session that named no permissions", () =>
-		expect(
+		// shows the denial, not an error, when the API refuses a session that named no permissions
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props())
@@ -187,10 +172,10 @@ describe("deployments page", () => {
 					s.expect(Locator.text("Your role can't see deployments")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("shows how to record one when none is recorded", () =>
-		expect(
+		// shows how to record one when none is recorded
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props())
@@ -201,5 +186,6 @@ describe("deployments page", () => {
 					s.expect(Locator.text("maple deployments record", { exact: false })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

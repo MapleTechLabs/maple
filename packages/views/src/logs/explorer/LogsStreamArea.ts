@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The logs explorer's main panel (Effect UI), as `./view`'s `streamView`: the mode toggle and the
  * list's columns, wrap and density, then the virtualized stream (paged as the reader nears its

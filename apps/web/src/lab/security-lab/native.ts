@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What every native Security lab shares: its states by name and the hosted product's envelope. */
 import { Array as Arr, Option } from "effect"
 import type { NativePageEnvelope } from "../../context"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** An integration's detail header and its Connect button, as `page/integrations/view-header` and `view`. */
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { View } from "effect/ui"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { DEFAULT_STATUS_PAGE_THEME, resolveStatusPageTheme } from "@maple/domain/status-page"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"

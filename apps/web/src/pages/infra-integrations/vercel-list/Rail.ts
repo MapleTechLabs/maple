@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `VercelOverviewRail` (Effect UI): the team, its drains, the deploys in the window and where its audit events are. */
 import type { Html } from "effect/ui/html"
 import type { VercelDeploymentSummary } from "@maple/domain/http"

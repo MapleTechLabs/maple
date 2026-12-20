@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import type { AlertMaintenanceWindowId } from "@maple/domain/http"

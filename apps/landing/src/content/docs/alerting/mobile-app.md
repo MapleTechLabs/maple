@@ -6,7 +6,7 @@ order: 4.8
 navLabel: "Mobile app"
 ---
 
-**Maple Companion** is Maple's iOS-only iPhone app (requires iOS 18 or later). It puts on-call on your phone: pages arrive as push notifications you can acknowledge without unlocking, the on-call schedule shows who has each rotation, and widgets keep what is paging you on the Home and Lock Screen. It also shows open incidents, service health, and error issues. Dashboards, query building, and settings stay on the web.
+**Maple Companion** is Maple's iOS-only iPhone app (requires iOS 18 or later). It puts on-call on your phone: pages arrive as push notifications you can acknowledge without unlocking, the on-call schedule shows who has each rotation, and widgets keep what is paging you on the Home and Lock Screen. It also shows open incidents, service health, and error issues. You can read dashboards on your phone. Use the web app to build or edit dashboards, write queries and change organization settings.
 
 ## Install and sign in
 

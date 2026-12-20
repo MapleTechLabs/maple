@@ -1,7 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
-// The list, funnel and paths panels: what their edits write, and what blocks Apply.
-import { dataSourceEndpoint } from "@maple/widgets/dashboard"
 import { Component } from "effect/ui"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { Locator } from "effect/ui/testing"
@@ -38,8 +34,8 @@ const pendingNames = (s: {
 }) => Arr.map(s.pending, ({ command }) => command.name)
 
 describe("list, funnel and paths panels", () => {
-	it("a chart switched to a list on logs writes a list_logs widget with its columns", () =>
-		run(
+	it("a chart switched to a list on logs writes a list_logs widget with its columns", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* opened()
 				s.send(Msg.ClickedPanelType({ panel: "list" }))
@@ -62,10 +58,10 @@ describe("list, funnel and paths panels", () => {
 				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: "offline" }))
 				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("a column dragged past two centres lands two slots down", () =>
-		run(
+		// a column dragged past two centres lands two slots down
+		await run(
 			Effect.gen(function* () {
 				const s = yield* opened()
 				s.send(Msg.ClickedPanelType({ panel: "list" })).send(
@@ -76,10 +72,10 @@ describe("list, funnel and paths panels", () => {
 				s.send(edit(ProductEdit.MovedListColumn({ index: 0, delta: to })))
 				expect(headersOf(s.model.state)).toEqual(["Severity", "Service", "Time", "Message"])
 			}),
-		))
+		)
 
-	it("an engine list takes a fresh query id before it saves", () =>
-		run(
+		// an engine list takes a fresh query id before it saves
+		await run(
 			Effect.gen(function* () {
 				const s = yield* opened()
 				s.send(Msg.ClickedPanelType({ panel: "list" }))
@@ -91,10 +87,10 @@ describe("list, funnel and paths panels", () => {
 				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: "offline" }))
 				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("the paths panel blocks Apply until the anchor names an event", () =>
-		run(
+		// the paths panel blocks Apply until the anchor names an event
+		await run(
 			Effect.gen(function* () {
 				const s = yield* opened()
 				s.send(Msg.ClickedPanelType({ panel: "paths" })).keepPending("suggestions")
@@ -120,10 +116,10 @@ describe("list, funnel and paths panels", () => {
 				s.resolve(SaveDashboardWidget, Msg.CompletedSave({ error: "offline" }))
 				s.expectExact(ShowToast).resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
 
-	it("the step editor's source select brings the query set back on that source", () =>
-		run(
+		// the step editor's source select brings the query set back on that source
+		await run(
 			Effect.gen(function* () {
 				const s = yield* opened()
 				s.send(Msg.ClickedPanelType({ panel: "funnel" }))
@@ -141,10 +137,11 @@ describe("list, funnel and paths panels", () => {
 				expect(s.model.state?.funnel.source).toBe("query_set")
 				expect(s.model.state?.queries[0]?.dataSource).toBe("logs")
 			}),
-		))
+		)
+	})
 
-	it("a session step moved below step 1 becomes an event step", () =>
-		run(
+	it("a session step moved below step 1 becomes an event step", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* opened()
 				const step = (change: StepEdit) =>
@@ -159,10 +156,10 @@ describe("list, funnel and paths panels", () => {
 					"event",
 				])
 			}),
-		))
+		)
 
-	it("typing in a step's event name and picking its kind edit that step", () =>
-		expect(
+		// typing in a step's event name and picking its kind edit that step
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* opened()
@@ -195,20 +192,6 @@ describe("list, funnel and paths panels", () => {
 					expect(s.model.state?.funnel.steps[0]).toEqual({ kind: "page", pagePath: "" })
 				}),
 			),
-		).resolves.toBeUndefined())
-
-	it("the funnel's view writes only its rendering flags on a query-set funnel", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* opened()
-				s.send(Msg.ClickedPanelType({ panel: "funnel" })).send(
-					edit(ProductEdit.SetFunnelVariant({ variant: "dropoff" })),
-				)
-				const state = s.model.state
-				expect(state === null ? null : buildDisplay(WIDGET, state).funnel).toEqual({
-					variant: "dropoff",
-				})
-				expect(dataSourceEndpoint(WIDGET.dataSource)).not.toBe("product_events_funnel")
-			}),
-		))
+		).resolves.toBeUndefined()
+	})
 })

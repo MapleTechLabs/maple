@@ -59,9 +59,8 @@ describeWithChdb("the units a metric declared in a window", () => {
 
 	test("keeps both units of a service that changed its unit, newest first, and no blank one", async () => {
 		expect(await units("checkout")).toEqual(["s", "ms"])
-	})
 
-	test("lists every service's units when no service is asked for", async () => {
+		// lists every service's units when no service is asked for
 		expect(await units()).toEqual(["s", "ms", "us"])
 	})
 })

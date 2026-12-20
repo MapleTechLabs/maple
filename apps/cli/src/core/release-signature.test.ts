@@ -37,42 +37,39 @@ const SIGNATURE = signB64(MANIFEST, key.privateKey)
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url))
 
-describe("verifyReleaseManifest", () => {
-	it("accepts a valid signature over the exact bytes", async () => {
-		strictEqual(await Effect.runPromise(verifyReleaseManifest(MANIFEST, SIGNATURE, key.spki)), "verified")
-		// The `.sig` asset ends in a newline.
-		strictEqual(
-			await Effect.runPromise(verifyReleaseManifest(MANIFEST, `${SIGNATURE}\n`, key.spki)),
-			"verified",
-		)
-	})
+it("verifyReleaseManifest", async () => {
+	// accepts a valid signature over the exact bytes
+	strictEqual(await Effect.runPromise(verifyReleaseManifest(MANIFEST, SIGNATURE, key.spki)), "verified")
+	// The `.sig` asset ends in a newline.
+	strictEqual(
+		await Effect.runPromise(verifyReleaseManifest(MANIFEST, `${SIGNATURE}\n`, key.spki)),
+		"verified",
+	)
 
-	it("rejects a tampered manifest", async () => {
+	{
+		// rejects a tampered manifest
 		const tampered = new TextEncoder().encode(`${Str.replace(/^8/, "9")(HASH)}  ${BUNDLE}\n`)
 		const error = await Effect.runPromise(
 			Effect.flip(verifyReleaseManifest(tampered, SIGNATURE, key.spki)),
 		)
 		strictEqual(error._tag, "@maple/cli/ReleaseSignatureInvalid")
 		ok(error._tag === "@maple/cli/ReleaseSignatureInvalid" && error.reason === "mismatch")
-	})
-
-	it("rejects a signature from another key", async () => {
+	}
+	{
+		// rejects a signature from another key
 		const error = await Effect.runPromise(
 			Effect.flip(verifyReleaseManifest(MANIFEST, SIGNATURE, keypair().spki)),
 		)
 		strictEqual(error._tag, "@maple/cli/ReleaseSignatureInvalid")
-	})
+	}
 
-	it("fails on a missing signature once a key is embedded", async () => {
-		for (const missing of [undefined, "", "  \n"]) {
-			const error = await Effect.runPromise(
-				Effect.flip(verifyReleaseManifest(MANIFEST, missing, key.spki)),
-			)
-			strictEqual(error._tag, "@maple/cli/ReleaseSignatureMissing")
-		}
-	})
-
-	it("rejects a malformed signature or public key", async () => {
+	// fails on a missing signature once a key is embedded
+	for (const missing of [undefined, "", "  \n"]) {
+		const error = await Effect.runPromise(Effect.flip(verifyReleaseManifest(MANIFEST, missing, key.spki)))
+		strictEqual(error._tag, "@maple/cli/ReleaseSignatureMissing")
+	}
+	{
+		// rejects a malformed signature or public key
 		const badSig = await Effect.runPromise(
 			Effect.flip(verifyReleaseManifest(MANIFEST, "not base64!", key.spki)),
 		)
@@ -90,12 +87,11 @@ describe("verifyReleaseManifest", () => {
 					badKey.reason === "malformed-public-key",
 			)
 		}
-	})
+	}
 
-	it("skips verification while no key is embedded", async () => {
-		strictEqual(await Effect.runPromise(verifyReleaseManifest(MANIFEST, undefined, "")), "unconfigured")
-		strictEqual(await Effect.runPromise(verifyReleaseManifest(MANIFEST, "junk", "")), "unconfigured")
-	})
+	// skips verification while no key is embedded
+	strictEqual(await Effect.runPromise(verifyReleaseManifest(MANIFEST, undefined, "")), "unconfigured")
+	strictEqual(await Effect.runPromise(verifyReleaseManifest(MANIFEST, "junk", "")), "unconfigured")
 })
 
 describe("releaseChecksum", () => {
@@ -108,103 +104,97 @@ describe("releaseChecksum", () => {
 	}
 
 	it("returns the checksum of an authenticated manifest", async () => {
-		const result = await Effect.runPromise(releaseChecksum(input))
-		strictEqual(result.sha256, HASH)
-		strictEqual(result.signature, "verified")
-	})
-
-	it("rejects a validly signed manifest for another bundle", async () => {
-		const other = manifestFor("maple-v1.0.0-aarch64-apple-darwin.tar.gz")
-		const error = await Effect.runPromise(
-			Effect.flip(
-				releaseChecksum({ ...input, manifest: other, signature: signB64(other, key.privateKey) }),
-			),
-		)
-		strictEqual(error._tag, "@maple/cli/ReleaseManifestInvalid")
-		ok(Str.includes("maple-v1.0.0")(error.message))
-	})
-
-	it("requires a signed manifest to name its bundle", async () => {
-		const bare = new TextEncoder().encode(`${HASH}\n`)
-		const error = await Effect.runPromise(
-			Effect.flip(
-				releaseChecksum({ ...input, manifest: bare, signature: signB64(bare, key.privateKey) }),
-			),
-		)
-		strictEqual(error._tag, "@maple/cli/ReleaseManifestInvalid")
-	})
-
-	it("accepts a bare pre-signing manifest while no key is embedded", async () => {
-		const bare = new TextEncoder().encode(`${HASH}\n`)
-		const result = await Effect.runPromise(
-			releaseChecksum({ ...input, manifest: bare, signature: undefined, publicKey: "" }),
-		)
-		strictEqual(result.sha256, HASH)
-		strictEqual(result.signature, "unconfigured")
-	})
-
-	it("skips the signature, not the manifest, with the escape hatch", async () => {
-		const result = await Effect.runPromise(
-			releaseChecksum({ ...input, signature: undefined, skipSignature: true }),
-		)
-		strictEqual(result.signature, "skipped")
-		strictEqual(result.sha256, HASH)
-		const wrongBundle = await Effect.runPromise(
-			Effect.flip(
-				releaseChecksum({ ...input, bundleName: "maple-v9.9.9-x.tar.gz", skipSignature: true }),
-			),
-		)
-		strictEqual(wrongBundle._tag, "@maple/cli/ReleaseManifestInvalid")
-	})
-})
-
-describe("parseChecksumManifest", () => {
-	it("reads sha256sum text and binary lines", async () => {
-		const text = await Effect.runPromise(parseChecksumManifest(`${Str.toUpperCase(HASH)}  ${BUNDLE}\r\n`))
-		strictEqual(text.sha256, HASH)
-		strictEqual(text.fileName, BUNDLE)
-		strictEqual((await Effect.runPromise(parseChecksumManifest(`${HASH} *${BUNDLE}`))).fileName, BUNDLE)
-	})
-
-	it("rejects anything but one sha256 line", async () => {
-		for (const bad of ["", "abc  x.tar.gz", `${HASH}  a\n${HASH}  b\n`]) {
-			const error = await Effect.runPromise(Effect.flip(parseChecksumManifest(bad)))
+		{
+			const result = await Effect.runPromise(releaseChecksum(input))
+			strictEqual(result.sha256, HASH)
+			strictEqual(result.signature, "verified")
+		}
+		{
+			// rejects a validly signed manifest for another bundle
+			const other = manifestFor("maple-v1.0.0-aarch64-apple-darwin.tar.gz")
+			const error = await Effect.runPromise(
+				Effect.flip(
+					releaseChecksum({ ...input, manifest: other, signature: signB64(other, key.privateKey) }),
+				),
+			)
 			strictEqual(error._tag, "@maple/cli/ReleaseManifestInvalid")
+			ok(Str.includes("maple-v1.0.0")(error.message))
+		}
+		{
+			// requires a signed manifest to name its bundle
+			const bare = new TextEncoder().encode(`${HASH}\n`)
+			const error = await Effect.runPromise(
+				Effect.flip(
+					releaseChecksum({ ...input, manifest: bare, signature: signB64(bare, key.privateKey) }),
+				),
+			)
+			strictEqual(error._tag, "@maple/cli/ReleaseManifestInvalid")
+		}
+		{
+			// accepts a bare pre-signing manifest while no key is embedded
+			const bare = new TextEncoder().encode(`${HASH}\n`)
+			const result = await Effect.runPromise(
+				releaseChecksum({ ...input, manifest: bare, signature: undefined, publicKey: "" }),
+			)
+			strictEqual(result.sha256, HASH)
+			strictEqual(result.signature, "unconfigured")
+		}
+		{
+			// skips the signature, not the manifest, with the escape hatch
+			const result = await Effect.runPromise(
+				releaseChecksum({ ...input, signature: undefined, skipSignature: true }),
+			)
+			strictEqual(result.signature, "skipped")
+			strictEqual(result.sha256, HASH)
+			const wrongBundle = await Effect.runPromise(
+				Effect.flip(
+					releaseChecksum({ ...input, bundleName: "maple-v9.9.9-x.tar.gz", skipSignature: true }),
+				),
+			)
+			strictEqual(wrongBundle._tag, "@maple/cli/ReleaseManifestInvalid")
 		}
 	})
 })
 
-describe("user-facing text", () => {
-	it("names the escape hatch only for signature failures", async () => {
-		const missing = await Effect.runPromise(
-			Effect.flip(verifyReleaseManifest(MANIFEST, undefined, key.spki)),
-		)
-		ok(Str.includes("--insecure-skip-signature")(releaseVerificationFailure(missing, BUNDLE)))
-		const manifest = await Effect.runPromise(Effect.flip(parseChecksumManifest("nope")))
-		ok(!Str.includes("--insecure-skip-signature")(releaseVerificationFailure(manifest, BUNDLE)))
-	})
+it("parseChecksumManifest", async () => {
+	// reads sha256sum text and binary lines
+	const text = await Effect.runPromise(parseChecksumManifest(`${Str.toUpperCase(HASH)}  ${BUNDLE}\r\n`))
+	strictEqual(text.sha256, HASH)
+	strictEqual(text.fileName, BUNDLE)
+	strictEqual((await Effect.runPromise(parseChecksumManifest(`${HASH} *${BUNDLE}`))).fileName, BUNDLE)
 
-	it("prints a notice only when the signature was not checked", () => {
-		strictEqual(releaseSignatureNotice("verified"), undefined)
-		ok(Str.includes("no release public key")(releaseSignatureNotice("unconfigured") ?? ""))
-		ok(Str.includes("--insecure-skip-signature")(releaseSignatureNotice("skipped") ?? ""))
-	})
+	// rejects anything but one sha256 line
+	for (const bad of ["", "abc  x.tar.gz", `${HASH}  a\n${HASH}  b\n`]) {
+		const error = await Effect.runPromise(Effect.flip(parseChecksumManifest(bad)))
+		strictEqual(error._tag, "@maple/cli/ReleaseManifestInvalid")
+	}
 })
 
-describe("embedded release public key", () => {
-	it("matches scripts/install.sh", () => {
-		// oxlint-disable-next-line test-slop/no-source-text-assertions -- the shell installer embeds the same key; no shared source.
-		const installer = installerPublicKey(readFileSync(join(REPO_ROOT, "scripts/install.sh"), "utf8"))
-		strictEqual(installer, MAPLE_RELEASE_PUBLIC_KEY)
-	})
+it("user-facing text", async () => {
+	// names the escape hatch only for signature failures
+	const missing = await Effect.runPromise(Effect.flip(verifyReleaseManifest(MANIFEST, undefined, key.spki)))
+	ok(Str.includes("--insecure-skip-signature")(releaseVerificationFailure(missing, BUNDLE)))
+	const manifest = await Effect.runPromise(Effect.flip(parseChecksumManifest("nope")))
+	ok(!Str.includes("--insecure-skip-signature")(releaseVerificationFailure(manifest, BUNDLE)))
 
-	it("is an Ed25519 key", async () => {
-		const error = await Effect.runPromise(
-			Effect.flip(verifyReleaseManifest(MANIFEST, SIGNATURE, MAPLE_RELEASE_PUBLIC_KEY)),
-		)
-		// A throwaway signature must be a mismatch, never a malformed key.
-		ok(error._tag === "@maple/cli/ReleaseSignatureInvalid" && error.reason === "mismatch")
-	})
+	// prints a notice only when the signature was not checked
+	strictEqual(releaseSignatureNotice("verified"), undefined)
+	ok(Str.includes("no release public key")(releaseSignatureNotice("unconfigured") ?? ""))
+	ok(Str.includes("--insecure-skip-signature")(releaseSignatureNotice("skipped") ?? ""))
+})
+
+it("embedded release public key", async () => {
+	// matches scripts/install.sh
+	// oxlint-disable-next-line test-slop/no-source-text-assertions -- the shell installer embeds the same key; no shared source.
+	const installer = installerPublicKey(readFileSync(join(REPO_ROOT, "scripts/install.sh"), "utf8"))
+	strictEqual(installer, MAPLE_RELEASE_PUBLIC_KEY)
+
+	// is an Ed25519 key
+	const error = await Effect.runPromise(
+		Effect.flip(verifyReleaseManifest(MANIFEST, SIGNATURE, MAPLE_RELEASE_PUBLIC_KEY)),
+	)
+	// A throwaway signature must be a mismatch, never a malformed key.
+	ok(error._tag === "@maple/cli/ReleaseSignatureInvalid" && error.reason === "mismatch")
 })
 
 describe("scripts/sign-local-release.ts", () => {
@@ -217,73 +207,77 @@ describe("scripts/sign-local-release.ts", () => {
 	}
 
 	it("round-trips through the binary's verifier", async () => {
-		const outcome = await Effect.runPromise(signReleaseManifest(signing))
-		strictEqual(outcome.warning, undefined)
-		const result = await Effect.runPromise(
-			releaseChecksum({
-				manifest: MANIFEST,
-				signature: outcome.signature,
-				bundleName: BUNDLE,
-				skipSignature: false,
-				publicKey: key.spki,
-			}),
-		)
-		strictEqual(result.signature, "verified")
-	})
-
-	it("refuses a key that does not match the embedded public key", async () => {
-		const error = await Effect.runPromise(
-			Effect.flip(signReleaseManifest({ ...signing, privateKeyPem: keypair().privatePem })),
-		)
-		ok(Str.includes("does not match")(error.message))
-	})
-
-	it("fails a publishing run without the secret once a key is embedded", async () => {
-		const error = await Effect.runPromise(
-			Effect.flip(signReleaseManifest({ ...signing, privateKeyPem: undefined })),
-		)
-		ok(Str.includes("MAPLE_RELEASE_SIGNING_KEY is not set")(error.message))
-		const notRequired = await Effect.runPromise(
-			signReleaseManifest({ ...signing, privateKeyPem: undefined, required: false }),
-		)
-		strictEqual(notRequired.signature, undefined)
-	})
-
-	it("publishes unsigned with a warning before the key is provisioned", async () => {
-		const outcome = await Effect.runPromise(
-			signReleaseManifest({
-				...signing,
-				privateKeyPem: "",
-				embeddedPublicKey: "",
-				installerPublicKey: "",
-			}),
-		)
-		strictEqual(outcome.signature, undefined)
-		ok(outcome.warning !== undefined)
-	})
-
-	it("refuses installer drift, bare manifests, and non-Ed25519 keys", async () => {
-		const drift = await Effect.runPromise(
-			Effect.flip(signReleaseManifest({ ...signing, installerPublicKey: "" })),
-		)
-		ok(Str.includes("differ")(drift.message))
-		const bare = await Effect.runPromise(
-			Effect.flip(signReleaseManifest({ ...signing, manifest: new TextEncoder().encode(`${HASH}\n`) })),
-		)
-		ok(Str.includes("must name its bundle")(bare.message))
-		const rsaPem = generateKeyPairSync("rsa", { modulusLength: 2048 })
-			.privateKey.export({ format: "pem", type: "pkcs8" })
-			.toString()
-		const rsa = await Effect.runPromise(
-			Effect.flip(signReleaseManifest({ ...signing, privateKeyPem: rsaPem })),
-		)
-		ok(Str.includes("expected ed25519")(rsa.message))
-		const junk = await Effect.runPromise(
-			Effect.flip(
-				signReleaseManifest({ ...signing, privateKeyPem: "-----BEGIN PRIVATE KEY-----\nnope" }),
-			),
-		)
-		ok(Str.includes("not a valid PEM")(junk.message))
+		{
+			const outcome = await Effect.runPromise(signReleaseManifest(signing))
+			strictEqual(outcome.warning, undefined)
+			const result = await Effect.runPromise(
+				releaseChecksum({
+					manifest: MANIFEST,
+					signature: outcome.signature,
+					bundleName: BUNDLE,
+					skipSignature: false,
+					publicKey: key.spki,
+				}),
+			)
+			strictEqual(result.signature, "verified")
+		}
+		{
+			// refuses a key that does not match the embedded public key
+			const error = await Effect.runPromise(
+				Effect.flip(signReleaseManifest({ ...signing, privateKeyPem: keypair().privatePem })),
+			)
+			ok(Str.includes("does not match")(error.message))
+		}
+		{
+			// fails a publishing run without the secret once a key is embedded
+			const error = await Effect.runPromise(
+				Effect.flip(signReleaseManifest({ ...signing, privateKeyPem: undefined })),
+			)
+			ok(Str.includes("MAPLE_RELEASE_SIGNING_KEY is not set")(error.message))
+			const notRequired = await Effect.runPromise(
+				signReleaseManifest({ ...signing, privateKeyPem: undefined, required: false }),
+			)
+			strictEqual(notRequired.signature, undefined)
+		}
+		{
+			// publishes unsigned with a warning before the key is provisioned
+			const outcome = await Effect.runPromise(
+				signReleaseManifest({
+					...signing,
+					privateKeyPem: "",
+					embeddedPublicKey: "",
+					installerPublicKey: "",
+				}),
+			)
+			strictEqual(outcome.signature, undefined)
+			ok(outcome.warning !== undefined)
+		}
+		{
+			// refuses installer drift, bare manifests, and non-Ed25519 keys
+			const drift = await Effect.runPromise(
+				Effect.flip(signReleaseManifest({ ...signing, installerPublicKey: "" })),
+			)
+			ok(Str.includes("differ")(drift.message))
+			const bare = await Effect.runPromise(
+				Effect.flip(
+					signReleaseManifest({ ...signing, manifest: new TextEncoder().encode(`${HASH}\n`) }),
+				),
+			)
+			ok(Str.includes("must name its bundle")(bare.message))
+			const rsaPem = generateKeyPairSync("rsa", { modulusLength: 2048 })
+				.privateKey.export({ format: "pem", type: "pkcs8" })
+				.toString()
+			const rsa = await Effect.runPromise(
+				Effect.flip(signReleaseManifest({ ...signing, privateKeyPem: rsaPem })),
+			)
+			ok(Str.includes("expected ed25519")(rsa.message))
+			const junk = await Effect.runPromise(
+				Effect.flip(
+					signReleaseManifest({ ...signing, privateKeyPem: "-----BEGIN PRIVATE KEY-----\nnope" }),
+				),
+			)
+			ok(Str.includes("not a valid PEM")(junk.message))
+		}
 	})
 
 	it("CLI: a non-publishing run without the secret warns and writes no .sig", () => {

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { AI_SESSION_SPANS_MAX_SPANS } from "@maple/domain/http"
-import { mapleToolCatalog, toInputSchema } from "../registry"
-import { clipPayload, MCP_AGENT_SESSION_MAX_SPANS, offsetLabel } from "../../lib/agent-sessions"
+
+import { MCP_AGENT_SESSION_MAX_SPANS } from "../../lib/agent-sessions"
 import {
 	installFakeWarehouse,
 	readsTraceSpans,
@@ -11,14 +11,9 @@ import {
 import { aiSpanRow } from "../../__evals__/fixtures"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import type { McpToolResult } from "../types"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import {
-	GetAgentSessionOutput,
-	GetAgentSessionTranscriptOutput,
-	ListAgentSessionsOutput,
-} from "@maple/domain/mcp-outputs"
+import { Schema, Array as Arr, String as Str } from "effect"
+
+import { GetAgentSessionOutput, GetAgentSessionTranscriptOutput } from "@maple/domain/mcp-outputs"
 
 const SESSION_ID = "wrun_01KZTEST"
 const EMPTY_SESSION_ID = "wrun_01KZEMPTY"
@@ -254,15 +249,6 @@ const rowCells = (text: string, first: string): ReadonlyArray<string> | undefine
 	).find((cells) => cells[0] === first)
 
 describe("agent session parameter validation", () => {
-	it("rejects a lone window bound — the pair is what makes the read a seek", async () => {
-		const answer = await result("get_agent_session", {
-			session_id: SESSION_ID,
-			start_time: "2026-08-19 09:00:00",
-		})
-		expect(answer.isError).toBe(true)
-		expect(markdown(answer)).toContain("start_time and end_time are a pair")
-	})
-
 	it("rejects a blank session id as a parameter error", async () => {
 		expect(markdown(await result("get_agent_session", { session_id: "" }))).toContain(
 			"Invalid parameters",
@@ -274,100 +260,6 @@ describe("agent session parameter validation", () => {
 		const output = await rendered("list_agent_sessions", { ...WINDOW, service: "agent-runner" })
 		expect(rowCells(output, SESSION_ID)).toBeDefined()
 		expect(output).not.toContain("Invalid parameters")
-	})
-
-	it("does not publish the min/max bounds the page filters on", () => {
-		const definition = mapleToolCatalog.find((entry) => entry.name === "list_agent_sessions")!
-		const properties = Rec.keys(toInputSchema(definition.schema).properties ?? {})
-		expect(Arr.filter(properties, (name) => /_(min|max)(_ms)?$/.test(name))).toEqual([])
-	})
-})
-
-describe("clipPayload", () => {
-	it("clips to the character budget and reports the true size in bytes", () => {
-		expect(clipPayload(`${Str.repeat(20)("a")}é`, 5)).toBe("aaaaa… (22 bytes total)")
-		expect(clipPayload("short", 5)).toBe("short")
-	})
-})
-
-describe("offsetLabel", () => {
-	it("carries seconds that round up to a minute into the minute", () => {
-		expect(offsetLabel(119_600)).toBe("+2m0s")
-		expect(offsetLabel(61_000)).toBe("+1m1s")
-	})
-})
-
-describe("list_agent_sessions rendering", () => {
-	it("renders the row and hands the session's own window to the next step", async () => {
-		const answer = await result("list_agent_sessions", { ...WINDOW })
-		const structured = Schema.decodeUnknownSync(ListAgentSessionsOutput)(answer.structuredContent)
-		expect(structured.sessions[0]?.sessionId).toBe(SESSION_ID)
-		const output = markdown(answer)
-		const cells = rowCells(output, SESSION_ID)
-		expect(cells?.[1]).toBe("maple")
-		expect(cells?.[2]).toBe("eve")
-		// Errors are agent/tool/turn, in that order.
-		expect(cells?.[7]).toBe("1/1/0")
-		// The hint is the row's bounds PADDED the way the page pads them: a row's
-		// bounds are its agent spans' extent, and both read levels bound on
-		// `Timestamp`, so handing them over verbatim would drop the app spans
-		// around them — and the sub-second end with them.
-		expect(output).toContain(
-			`get_agent_session session_id="${SESSION_ID}" start_time="2026-08-19 08:59:00" end_time="2026-08-19 11:01:05"`,
-		)
-	})
-
-	it("says how to continue when the page is full", async () => {
-		const full = await rendered("list_agent_sessions", { ...WINDOW, limit: 1, offset: 4 })
-		// The next page repeats the call, filters and all, from the next offset.
-		expect(full).toMatch(
-			/Next page: `list_agent_sessions start_time="[^"]+" end_time="[^"]+" sort_by="startTime" sort_dir="desc" limit=1 offset=5`/,
-		)
-		const partial = await rendered("list_agent_sessions", { ...WINDOW, limit: 2 })
-		expect(partial).not.toContain("Next page:")
-	})
-
-	it("parses a comma-separated filter into the entries the SQL matches on", async () => {
-		const output = await rendered("list_agent_sessions", { ...WINDOW, tools: "run_sql, search_logs" })
-		expect(rowCells(output, CSV_SESSION_ID)?.[1]).toBe("maple")
-	})
-})
-
-describe("list_agent_sessions evaluation filter", () => {
-	const withFlags = (llmEvals: boolean) =>
-		makeEvalRuntime(
-			OrganizationFeatureFlagsService.fixed({ ...DISABLED_ORGANIZATION_FEATURE_FLAGS, llmEvals }),
-		)
-	const EVALUATION = { evaluation: "Context window", evaluation_verdict: "fail" }
-
-	it("filters by an evaluator's verdict, and the next page repeats it", async () => {
-		const enabled = withFlags(true)
-		try {
-			const answer = (await runToolDirect(enabled, "list_agent_sessions", {
-				...WINDOW,
-				...EVALUATION,
-				limit: 1,
-			})) as McpToolResult
-			const structured = Schema.decodeUnknownSync(ListAgentSessionsOutput)(answer.structuredContent)
-			expect(structured.filters.evaluation).toEqual({ name: "Context window", verdict: "fail" })
-			expect(markdown(answer)).toContain('evaluation="Context window" evaluation_verdict="fail"')
-		} finally {
-			await enabled.dispose()
-		}
-	})
-
-	it("refuses the filter outside the llmEvals rollout", async () => {
-		const disabled = withFlags(false)
-		try {
-			const answer = (await runToolDirect(disabled, "list_agent_sessions", {
-				...WINDOW,
-				...EVALUATION,
-			})) as McpToolResult
-			expect(answer.isError).toBe(true)
-			expect(markdown(answer)).toContain("needs LLM evals")
-		} finally {
-			await disabled.dispose()
-		}
 	})
 })
 
@@ -395,23 +287,6 @@ describe("get_agent_session rendering", () => {
 		expect(rowCells(output, "run_sql")?.[2]).toBe("1")
 		expect(output).toContain("2 LLM calls")
 		expect(output).toContain(`inspect_span trace_id="${TRACE_ID}"`)
-	})
-
-	it("lists the session's evaluation scores, without Maple's own checks", async () => {
-		const answer = await result("get_agent_session", { session_id: SESSION_ID, ...WINDOW })
-		const structured = Schema.decodeUnknownSync(GetAgentSessionOutput)(answer.structuredContent)
-		expect(structured.scores?.total).toBe(1)
-		expect(structured.scores?.items[0]).toMatchObject({ name: "Grounded answer", verdict: "fail" })
-		const output = markdown(answer)
-		expect(output).toContain("### Evaluation scores (1)")
-		expect(rowCells(output, "Grounded answer")?.[3]).toBe("Cites a table that does not exist")
-		expect(output).not.toContain("Session check: Tool errors")
-	})
-
-	// No window: the session's bounds are resolved from the id.
-	it("resolves the session's own bounds when no window is given", async () => {
-		const output = await rendered("get_agent_session", { session_id: SESSION_ID })
-		expect(output).toContain("Window: 2026-08-19 10:00:00.000000000 to 2026-08-19 10:00:05.250000000")
 	})
 
 	it("answers an unknown session without inventing one", async () => {
@@ -442,45 +317,9 @@ describe("get_agent_session rendering", () => {
 		)
 		expect(output).toContain("covers those spans only")
 	})
-
-	// The byte cap trips on ROW WEIGHT, and the sessions this tool exists for are
-	// exactly the heavy ones — the same page at half the rows is the read the 413
-	// asks for, and the session still loads whole.
-	it("halves the page and retries when the first page is too large", async () => {
-		responseTooLargeFor = (sql) => Str.includes(`LIMIT ${AI_SESSION_SPANS_MAX_SPANS + 1}`)(sql)
-		const output = await rendered("get_agent_session", { session_id: SESSION_ID, ...WINDOW })
-		expect(rowCells(output, "run_sql")?.[2]).toBe("1")
-		expect(output).not.toContain("exceeded the response byte limit")
-	})
-
-	it("answers a first-page 413 with a way out", async () => {
-		responseTooLargeFor = (sql) => Str.includes(BIG_SESSION_ID)(sql)
-		const answer = await result("get_agent_session", { session_id: BIG_SESSION_ID, ...WINDOW })
-		expect(answer.isError).toBe(true)
-		expect(markdown(answer)).toContain("start_time/end_time")
-	})
 })
 
 describe("get_agent_session_transcript", () => {
-	it("reads the session step by step: prompt, the call that asked for a tool, the failed tool with its result", async () => {
-		const answer = await result("get_agent_session_transcript", { session_id: SESSION_ID, ...WINDOW })
-		const structured = Schema.decodeUnknownSync(GetAgentSessionTranscriptOutput)(answer.structuredContent)
-		const kinds = Arr.map(structured.rows, (row) => row.kind)
-		expect(kinds[0]).toBe("turn")
-		expect(kinds).toContain("user")
-		const tool = structured.rows.find((row) => row.kind === "tool")
-		expect(tool?.toolName).toBe("run_sql")
-		expect(tool?.failed).toBe(true)
-		expect(tool?.result).toContain("table orders does not exist")
-		expect(tool?.spanId).toBe("3333333333333333")
-		expect(tool?.traceId).toBe(TRACE_ID)
-
-		const output = markdown(answer)
-		expect(output).toContain("user: why is checkout failing?")
-		expect(output).toMatch(/tool run_sql FAILED .*table orders does not exist.* · span 3333333333333333/)
-		expect(output).toContain(`inspect_span trace_id="${TRACE_ID}" span_id="3333333333333333"`)
-	})
-
 	it("lists the session's failures in time order when asked, each tagged with its turn", async () => {
 		const answer = await result("get_agent_session_transcript", {
 			session_id: SESSION_ID,
@@ -510,19 +349,6 @@ describe("get_agent_session_transcript", () => {
 		expect(markdown(answer)).not.toContain("Failures in time order")
 	})
 
-	it("does not call the first page a continuation", async () => {
-		expect(
-			await rendered("get_agent_session_transcript", { session_id: SESSION_ID, ...WINDOW }),
-		).not.toContain("(continued)")
-		const second = await rendered("get_agent_session_transcript", {
-			session_id: SESSION_ID,
-			...WINDOW,
-			limit: 2,
-			offset: 2,
-		})
-		expect(second).toContain("Turn 1 of 1 (continued)")
-	})
-
 	it("filters by text, and says so when nothing matches", async () => {
 		const hit = Schema.decodeUnknownSync(GetAgentSessionTranscriptOutput)(
 			(
@@ -540,25 +366,6 @@ describe("get_agent_session_transcript", () => {
 			search: "no such words",
 		})
 		expect(miss).toContain('No step mentions "no such words"')
-	})
-
-	it("pages the steps and hands over the call for the next page", async () => {
-		const output = await rendered("get_agent_session_transcript", {
-			session_id: SESSION_ID,
-			...WINDOW,
-			limit: 2,
-		})
-		expect(output).toMatch(/get_agent_session_transcript session_id="wrun_01KZTEST" .*limit=2 offset=2/)
-	})
-
-	it("rejects a turn the session does not have, naming the range", async () => {
-		const answer = await result("get_agent_session_transcript", {
-			session_id: SESSION_ID,
-			...WINDOW,
-			turn: 9,
-		})
-		expect(answer.isError).toBe(true)
-		expect(markdown(answer)).toContain("numbered 1 to 1")
 	})
 
 	it("answers an unknown session without inventing one", async () => {

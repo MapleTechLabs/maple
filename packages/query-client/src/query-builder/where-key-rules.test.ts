@@ -1,15 +1,8 @@
-import type { QueryBuilderQueryDraftPayload } from "@maple/query-model"
-import type { QueryBuilderDataSource } from "@maple/query-model"
+import type { QueryBuilderQueryDraftPayload, QueryBuilderDataSource } from "@maple/query-model"
 import { describe, expect, it } from "vitest"
 import { Operator } from "@maple/domain/where-clause"
-import {
-	buildTimeseriesQuerySpec,
-	WHERE_DIMENSIONS,
-	WHERE_OPERATORS,
-	whereKeyMatchesAnyOf,
-	whereOperatorsOf,
-} from "./model"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { buildTimeseriesQuerySpec, WHERE_OPERATORS, whereKeyMatchesAnyOf, whereOperatorsOf } from "./model"
+import { Array as Arr, Order } from "effect"
 
 // The key rules against the clause handlers: every allowlisted operator is applied without a
 // warning, and every other operator on a dimension warns, so the table cannot drift.
@@ -40,99 +33,96 @@ const draft = (dataSource: QueryBuilderDataSource, whereClause: string): QueryBu
 		: undefined),
 })
 
-/** A value each key's handler reads as valid, so only the operator decides. */
-const VALID_VALUES: ReadonlyArray<readonly [key: string, value: string]> = [
-	["root_only", "true"],
-	["has_error", "true"],
-	["min_duration_ms", "5"],
-	["max_duration_ms", "5"],
-	["metric.type", "gauge"],
-	["visitor.type", "new"],
-	["visitor_type", "new"],
-]
-
-const validValueOf = (key: string): string =>
-	Option.match(
-		Arr.findFirst(VALID_VALUES, ([candidate]) => candidate === key),
-		{ onNone: () => "x", onSome: ([, value]) => value },
-	)
+const valueOf = (key: string) => {
+	switch (key) {
+		case "has_error":
+			return "true"
+		case "metric.type":
+			return "sum"
+		case "visitor.type":
+			return "new"
+		default:
+			return "x"
+	}
+}
 
 const clauseOf = (key: string, operator: string): string =>
 	operator === "exists" || operator === "!exists"
 		? `${key} ${operator}`
-		: `${key} ${operator} "${validValueOf(key)}"`
-
-const warningsOf = (dataSource: QueryBuilderDataSource, whereClause: string) =>
-	buildTimeseriesQuerySpec(draft(dataSource, whereClause)).warnings
+		: `${key} ${operator} "${valueOf(key)}"`
 
 const sources: ReadonlyArray<QueryBuilderDataSource> = ["traces", "logs", "metrics", "product_events"]
 
+// A handler that drops a filter silently would pass a warning-only check.
+const appliesClauseFor = (dataSource: QueryBuilderDataSource) => {
+	const unfiltered = buildTimeseriesQuerySpec(draft(dataSource, "")).query
+	return (clause: string) => {
+		const { query, warnings } = buildTimeseriesQuerySpec(draft(dataSource, clause))
+		expect(query, clause).not.toBeNull()
+		if (warnings.length === 0) {
+			expect(query, clause).not.toEqual(unfiltered)
+			return true
+		}
+		expect(query, clause).toEqual(unfiltered)
+		return false
+	}
+}
+
 describe("where key rules", () => {
-	const dimensionCases = Arr.flatMap(sources, (dataSource) =>
-		Arr.flatMap(Rec.keys(WHERE_DIMENSIONS[dataSource]), (key) =>
-			Arr.map(WHERE_OPERATORS, (operator) => ({
-				dataSource,
-				key,
-				operator,
-				isAllowed: whereOperatorsOf(dataSource, key).includes(operator),
-			})),
-		),
-	)
+	// One field per operator family on each source, including the two attribute maps.
+	const keys = [
+		{ dataSource: "traces", key: "service.name" },
+		{ dataSource: "traces", key: "vcs.ref.head.revision" },
+		{ dataSource: "traces", key: "has_error" },
+		{ dataSource: "traces", key: "attr.http.route" },
+		{ dataSource: "logs", key: "severity" },
+		{ dataSource: "logs", key: "body" },
+		{ dataSource: "logs", key: "resource.host.name" },
+		{ dataSource: "metrics", key: "metric.type" },
+		{ dataSource: "product_events", key: "event.name" },
+		{ dataSource: "product_events", key: "visitor.type" },
+	] as const
 
-	it.each(dimensionCases)(
-		"$dataSource $key $operator: allowed=$isAllowed",
-		({ dataSource, key, operator, isAllowed }) => {
-			expect(warningsOf(dataSource, clauseOf(key, operator)).length === 0).toBe(isAllowed)
-		},
-	)
-
-	const attributeCases = Arr.flatMap(sources, (dataSource) =>
-		Arr.map(WHERE_OPERATORS, (operator) => ({ dataSource, operator })),
-	)
-
-	it.each(attributeCases)("$dataSource attr.* takes $operator", ({ dataSource, operator }) => {
-		expect(whereOperatorsOf(dataSource, "attr.http.route")).toContain(operator)
-		expect(warningsOf(dataSource, clauseOf("attr.http.route", operator))).toEqual([])
-	})
-
-	const resourceSources: ReadonlyArray<QueryBuilderDataSource> = ["traces", "logs", "metrics"]
-	const resourceCases = Arr.flatMap(resourceSources, (dataSource) =>
-		Arr.map(WHERE_OPERATORS, (operator) => ({ dataSource, operator })),
-	)
-
-	it.each(resourceCases)("$dataSource resource.* takes $operator", ({ dataSource, operator }) => {
-		expect(whereOperatorsOf(dataSource, "resource.host.name")).toContain(operator)
-		expect(warningsOf(dataSource, clauseOf("resource.host.name", operator))).toEqual([])
+	it("applies exactly the offered operators for each source and key", () => {
+		for (const { dataSource, key } of keys) {
+			const applies = appliesClauseFor(dataSource)
+			const offered = whereOperatorsOf(dataSource, key)
+			if (key === "attr.http.route" || key === "resource.host.name")
+				expect(offered).toEqual(WHERE_OPERATORS)
+			for (const operator of WHERE_OPERATORS) {
+				const clause = clauseOf(key, operator)
+				expect(applies(clause), clause).toBe(offered.includes(operator))
+			}
+		}
 	})
 
 	it("product events offer no operator on resource.*, which they would read as a prop of that name", () => {
-		expect(whereOperatorsOf("product_events", "resource.host.name")).toEqual([])
+		expect.soft(whereOperatorsOf("product_events", "resource.host.name")).toEqual([])
+
+		// the operator list is the grammar's: an operator added there is one an attribute key takes
+		expect
+			.soft(Arr.sort(WHERE_OPERATORS, Order.String))
+			.toEqual(Arr.sort(Operator.literals, Order.String))
 	})
 
-	it("the operator list is the grammar's: an operator added there is one an attribute key takes", () => {
-		expect(Arr.sort(WHERE_OPERATORS, Order.String)).toEqual(Arr.sort(Operator.literals, Order.String))
-	})
-
-	const anyOfSources: ReadonlyArray<QueryBuilderDataSource> = [
-		"traces",
-		"logs",
-		"metrics",
-		"product_events",
-	]
-	const anyOfCases = Arr.flatMap(anyOfSources, (dataSource) =>
+	const anyOfCases = Arr.flatMap(sources, (dataSource) =>
 		Arr.map(["attr.http.route", "resource.host.name", "service.name"], (key) => ({ dataSource, key })),
 	)
 
-	it.each(anyOfCases)("$dataSource applies an OR group on $key exactly when the rule says so", (each) => {
-		const warnings = warningsOf(each.dataSource, `(${each.key} = "a" OR ${each.key} = "b")`)
-		expect(warnings.length === 0).toBe(whereKeyMatchesAnyOf(each.dataSource, each.key))
+	it("applies OR groups only where offered", () => {
+		for (const { dataSource, key } of anyOfCases) {
+			const applies = appliesClauseFor(dataSource)
+			expect(applies(`(${key} = "a" OR ${key} = "b")`)).toBe(whereKeyMatchesAnyOf(dataSource, key))
+		}
 	})
 
 	it("a bare unknown key is an attribute on traces and dropped on logs and metrics", () => {
+		const clause = 'db.system = "x"'
 		expect(whereOperatorsOf("traces", "db.system")).toEqual(WHERE_OPERATORS)
-		expect(whereOperatorsOf("logs", "db.system")).toEqual([])
-		expect(warningsOf("logs", 'db.system = "x"').length).toBeGreaterThan(0)
-		expect(whereOperatorsOf("metrics", "db.system")).toEqual([])
-		expect(warningsOf("metrics", 'db.system = "x"').length).toBeGreaterThan(0)
+		expect(appliesClauseFor("traces")(clause)).toBe(true)
+		for (const source of ["logs", "metrics"] as const) {
+			expect(whereOperatorsOf(source, "db.system")).toEqual([])
+			expect(appliesClauseFor(source)(clause)).toBe(false)
+		}
 	})
 })

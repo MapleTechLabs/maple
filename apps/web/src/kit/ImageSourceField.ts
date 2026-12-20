@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An image a user uploads or links (a logo, a favicon). The field previews it and opens the dialog;
  * the dialog takes a picked or dropped file, or an https link. The parent owns the value, the

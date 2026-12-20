@@ -1,10 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command, type Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Duration, Effect, Option, Schema, Stream } from "effect"
-import { OPEN_DELAY } from "./hover-card.helpers"
 import { hoverCardContentStyles, hoverCardPositionerStyles } from "./hover-card.styles"
 import { anchoredPopup } from "./overlay/anchored"
 import { containTriggerEscape, popupId, portalId, triggerId } from "./overlay/popup-state.helpers"
@@ -19,11 +16,12 @@ import {
 	presenceEvents,
 	stateAttributes,
 } from "./presence"
-
 // Base UI `PreviewCard` (Effect UI), as `../ui/hover-card`: opens after the pointer rests on a
 // trigger (600 ms), closes after it leaves trigger and card (300 ms). It owns `isOpen`. One card
 // can serve many triggers (a table's commit cells), anchored to the last one entered. A
 // non-interactive card is a readout: the pointer passes through it, and it closes on leave.
+
+const OPEN_DELAY = Duration.millis(600)
 
 export const HoverCardProps = Schema.Struct({
 	id: Schema.String,

@@ -35,6 +35,7 @@ import {
 	type VcsRepo,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewMergeSteps, PrReviews, type PrReviewRow } from "@maple/db/tables"
 import {
@@ -51,8 +52,9 @@ import {
 	Schema,
 } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { PollersClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { makeRepoUpstream } from "./repo-upstream"
@@ -101,6 +103,7 @@ export {
 	renderReviewMarkdown,
 	renderCheckSummary,
 	renderSummaryComment,
+	renderReopenReply,
 	clampSummary,
 	buildPublication,
 	providerApprovalRefusal,
@@ -121,6 +124,16 @@ export interface PrReviewServiceApi {
 		orgId: OrgId,
 		job: PullRequestEventJob,
 	) => Effect.Effect<PrReviewTriggerOutcome>
+	/**
+	 * Marks a still-queued deferred review failed after cluster retry exhaustion, leaving rows
+	 * that already started, completed, or were superseded untouched.
+	 */
+	readonly settleExhaustedDeferredReview: (
+		orgId: OrgId,
+		repositoryId: VcsRepositoryId,
+		prNumber: number,
+		headSha: GitCommitSha,
+	) => Effect.Effect<void, PrReviewPersistenceError>
 	readonly getReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
@@ -288,45 +301,78 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				Effect.gen(function* () {
 					const config = yield* repositories.getEffectivePrReviewConfig(orgId, repositoryId)
 					if (config.postMergeCheck === false) return
-					const latest = yield* database.execute((db) =>
-						db.run(
-							PG.from(PrReviews)
-								.select("id", "postMergeStatus")
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.repositoryId.eq(repositoryId),
-									$.number.eq(merge.number),
-									$.status.eq("completed"),
-									$.telemetryJson.isNotNull(),
-								])
-								.orderBy(($) => [[$.finishedAt, "desc"]])
-								.limit(1),
+					const dueAt = Num.sum(merge.mergedAtMs, Duration.toMillis(POST_MERGE_FIRST_LOOK))
+					// Serialize per PR so concurrent merge webhooks and late review submissions
+					// never schedule two post-merge evaluations (or post duplicate comments).
+					const scheduled = yield* database.execute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								yield* db.execute(
+									Orm.sql`select pg_advisory_xact_lock(hashtext(${`${orgId}:${repositoryId}:${merge.number}`}), hashtext('pr_review_post_merge'))`,
+								)
+								const alreadyScheduled = yield* db.run(
+									PG.from(PrReviews)
+										.select("id")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.repositoryId.eq(repositoryId),
+											$.number.eq(merge.number),
+											$.postMergeStatus.isNotNull(),
+										])
+										.limit(1),
+								)
+								if (alreadyScheduled.length > 0) return undefined
+								const latest = yield* db.run(
+									PG.from(PrReviews)
+										.select("id", "commentAttempt")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.repositoryId.eq(repositoryId),
+											$.number.eq(merge.number),
+											$.status.eq("completed"),
+											$.telemetryJson.isNotNull(),
+										])
+										.orderBy(($) => [[$.finishedAt, "desc"]])
+										.limit(1),
+								)
+								const row = latest[0]
+								if (row === undefined) return undefined
+								const updated = yield* db.run(
+									PG.update(PrReviews)
+										.set({
+											mergeCommitSha: merge.mergeCommitSha,
+											postMergeStatus: "waiting",
+											postMergeAfter: dueAt,
+											updatedAt: nowMs,
+										})
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(row.id),
+											$.commentAttempt.eq(row.commentAttempt),
+											$.postMergeStatus.isNull(),
+										])
+										.returning("id"),
+								)
+								return updated.length === 0 ? undefined : row
+							}),
 						),
 					)
-					const row = latest[0]
-					if (row === undefined || row.postMergeStatus !== null) return
-					yield* database.execute((db) =>
-						db.run(
-							PG.update(PrReviews)
-								.set({
-									mergeCommitSha: merge.mergeCommitSha,
-									postMergeStatus: "waiting",
-									postMergeAfter: Num.sum(
-										merge.mergedAtMs,
-										Duration.toMillis(POST_MERGE_FIRST_LOOK),
-									),
-									updatedAt: nowMs,
-								})
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(row.id),
-									$.postMergeStatus.isNull(),
-								]),
-						),
-					)
-					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", row.id)
+					if (scheduled === undefined) return
+					const pollersWake = yield* Effect.serviceOption(PollersClusterWake)
+					if (Option.isSome(pollersWake)) {
+						yield* pollersWake.value
+							.trigger({
+								_tag: "PostMergeReview",
+								orgId,
+								reviewId: scheduled.id,
+								commentAttempt: scheduled.commentAttempt,
+								dueAt,
+							})
+							.pipe(Effect.timeout("5 seconds"))
+					}
+					yield* Effect.annotateCurrentSpan("maple.pr_review.post_merge_scheduled", scheduled.id)
 				}).pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("[PrReview] could not schedule the post-merge look").pipe(
 							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 						),
@@ -393,7 +439,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 									? [{ name: item.name, path: item.path, line: item.line }]
 									: [],
 							),
-							Effect.catchCause(() => Effect.succeed([])),
+							Effect.catchCauseFilter(nonInterruptCause, () => Effect.succeed([])),
 						),
 					{ concurrency: 4 },
 				)
@@ -805,9 +851,13 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						"maple.pr_review.checklist.updated": Arr.flatten(updated).length,
 					})
 				}).pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("[PrReview] could not record ticked before-merge steps").pipe(
-							Effect.annotateLogs({ orgId, number: job.number, cause: summarizeCause(cause) }),
+							Effect.annotateLogs({
+								orgId,
+								number: job.number,
+								cause: summarizeCause(cause),
+							}),
 						),
 					),
 					Effect.withSpan("PrReviewService.onMergeStepsTicked"),
@@ -871,30 +921,32 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Effect.onExit((exit) => (Exit.isSuccess(exit) && exit.value ? Effect.void : release)),
 					)
 				}).pipe(
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logWarning("[PrReview] could not post the open before-merge steps").pipe(
 							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
 						),
 					),
 				)
 
-			const { onPullRequestEvent, onCiApproved, reviewNow } = yield* makeReviewAdmission({
-				dbExecute,
-				repositories,
-				upstream,
-				updates,
-				provider,
-				kickoff,
-				history,
-				schedulePostMerge,
-				remindOpenMergeSteps,
-			})
+			const { onPullRequestEvent, onCiApproved, reviewNow, settleExhaustedDeferredReview } =
+				yield* makeReviewAdmission({
+					dbExecute,
+					repositories,
+					upstream,
+					updates,
+					provider,
+					kickoff,
+					history,
+					schedulePostMerge,
+					remindOpenMergeSteps,
+				})
 			return {
 				reviewTarget,
 				reviewModel,
 				onPullRequestEvent,
 				reviewNow,
 				onCiApproved,
+				settleExhaustedDeferredReview,
 				onMergeStepsTicked,
 				getReview,
 				submitReview,

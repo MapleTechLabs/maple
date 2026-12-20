@@ -1,4 +1,4 @@
-// @effect-diagnostics experimentalApiUsage:off
+import { canvases, isSameCanvases, waitForPaint, pixelSum } from "./test-canvas"
 import { Mount, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { DateTime, Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
@@ -182,38 +182,16 @@ afterEach(async () => {
 	document.head.querySelectorAll("style").forEach((style) => style.remove())
 })
 
-/** The chart's canvases: the library draws its layers (plot, axes, focus) on stacked canvases. */
-const canvases = () =>
-	Arr.fromIterable(document.querySelectorAll<HTMLCanvasElement>(".ts-chart-surface canvas"))
-
-/** One canvas's pixels as one number, 0 for a blank canvas. */
-const canvasSum = (canvas: HTMLCanvasElement): number => {
-	const context = canvas.getContext("2d")
-	if (context === null || canvas.width === 0 || canvas.height === 0) return 0
-	const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
-	return Arr.reduce(Arr.fromIterable(data), 0, (sum, value, index) => sum + value * ((index % 997) + 1))
-}
-
-/** The same canvas elements, not equal copies: the chart was updated, not remounted. */
-const isSameCanvases = (drawn: ReadonlyArray<HTMLCanvasElement>) => {
-	const now = canvases()
-	return now.length === drawn.length && Arr.every(now, (canvas, index) => canvas === drawn[index])
-}
-
-/** Every layer's pixels as one number, 0 when nothing is drawn. */
-const pixelSum = (): number => Arr.reduce(canvases(), 0, (sum, canvas) => sum + canvasSum(canvas))
-
 const box = () => document.getElementById("box")
 
 describe("charts in the browser", () => {
 	for (const kind of ["timeseries", "histogram", "heatmap"] as const) {
 		test(`${kind}: draws, redraws the same canvas on new data, and follows its container's width`, async () => {
 			start(kind)
-			await vi.waitFor(() => expect(pixelSum()).toBeGreaterThan(0), { timeout: 5000 })
+			const before = await waitForPaint()
 			const drawn = canvases()
-			const before = pixelSum()
 			document.getElementById("next")?.click()
-			await vi.waitFor(() => expect(pixelSum()).not.toBe(before), { timeout: 5000 })
+			await waitForPaint(before)
 			// Updated in place: the library kept its canvases.
 			expect(isSameCanvases(drawn)).toBe(true)
 			const width = () => drawn[0]?.getBoundingClientRect().width ?? 0
@@ -254,7 +232,7 @@ describe("charts in the browser", () => {
 
 	test("hovering a bar shows the view's tooltip body in the library's tooltip shell", async () => {
 		start("histogram")
-		await vi.waitFor(() => expect(pixelSum()).toBeGreaterThan(0), { timeout: 5000 })
+		await waitForPaint()
 		const surface = document.querySelector<HTMLElement>(".ts-chart-surface")
 		const plot = document.querySelector<HTMLElement>("[data-chart-plot]")
 		await vi.waitFor(() => expect(plot?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0))

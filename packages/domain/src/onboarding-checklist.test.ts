@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	emptyOnboardingChecklistInputs,
 	evaluateOnboardingChecklist,
@@ -26,8 +26,9 @@ const allDone: OnboardingChecklistInputs = {
 	supportChannelCreated: true,
 }
 
-describe("evaluateOnboardingChecklist", () => {
-	it("always reports every step, in order", () => {
+it("evaluateOnboardingChecklist", () => {
+	{
+		// always reports every step, in order
 		const report = evaluateOnboardingChecklist(
 			{
 				...emptyOnboardingChecklistInputs({ orgCreatedAtMs: CREATED, rewardClaimedAtMs: null }),
@@ -35,49 +36,51 @@ describe("evaluateOnboardingChecklist", () => {
 			},
 			NOW,
 		)
-		expect(Arr.map(report.steps, (step) => step.id)).toEqual([...ONBOARDING_CHECKLIST_STEP_IDS])
-		expect(report.status).toBe("in_progress")
-		expect(report.completedCount).toBe(0)
-		expect(report.totalCount).toBe(5)
-		expect(report.deadlineAtMs).toBe(CREATED + ONBOARDING_REWARD_WINDOW_MS)
-	})
+		expect.soft(Arr.map(report.steps, (step) => step.id)).toEqual([...ONBOARDING_CHECKLIST_STEP_IDS])
+		expect.soft(report.status).toBe("in_progress")
+		expect.soft(report.completedCount).toBe(0)
+		expect.soft(report.totalCount).toBe(5)
+		expect.soft(report.deadlineAtMs).toBe(CREATED + ONBOARDING_REWARD_WINDOW_MS)
+	}
 
-	it("is claimable only when every step is done inside the window", () => {
-		expect(evaluateOnboardingChecklist(allDone, NOW).status).toBe("claimable")
-		expect(evaluateOnboardingChecklist({ ...allDone, mcpKeyUsed: false }, NOW).status).toBe("in_progress")
-		// The card is the first step: the reward discounts a paid plan, and the trial has none.
-		expect(evaluateOnboardingChecklist({ ...allDone, cardAdded: false }, NOW).status).toBe("in_progress")
-	})
+	// is claimable only when every step is done inside the window
+	expect.soft(evaluateOnboardingChecklist(allDone, NOW).status).toBe("claimable")
+	expect
+		.soft(evaluateOnboardingChecklist({ ...allDone, mcpKeyUsed: false }, NOW).status)
+		.toBe("in_progress")
+	// The card is the first step: the reward discounts a paid plan, and the trial has none.
+	expect.soft(evaluateOnboardingChecklist({ ...allDone, cardAdded: false }, NOW).status).toBe("in_progress")
 
-	it("treats the deadline itself as inside the window", () => {
+	{
+		// treats the deadline itself as inside the window
 		const deadline = CREATED + ONBOARDING_REWARD_WINDOW_MS
-		expect(evaluateOnboardingChecklist(allDone, deadline).status).toBe("claimable")
-		expect(evaluateOnboardingChecklist(allDone, deadline + 1).status).toBe("expired")
-	})
-
-	it("keeps the reward window open for 14 days", () => {
+		expect.soft(evaluateOnboardingChecklist(allDone, deadline).status).toBe("claimable")
+		expect.soft(evaluateOnboardingChecklist(allDone, deadline + 1).status).toBe("expired")
+	}
+	{
+		// keeps the reward window open for 14 days
 		const DAY_MS = 24 * 60 * 60 * 1000
-		expect(evaluateOnboardingChecklist(allDone, CREATED + 13 * DAY_MS).status).toBe("claimable")
-		expect(evaluateOnboardingChecklist(allDone, CREATED + 15 * DAY_MS).status).toBe("expired")
-	})
-
-	it("expires an org whose age is unknown rather than rewarding it", () => {
+		expect.soft(evaluateOnboardingChecklist(allDone, CREATED + 13 * DAY_MS).status).toBe("claimable")
+		expect.soft(evaluateOnboardingChecklist(allDone, CREATED + 15 * DAY_MS).status).toBe("expired")
+	}
+	{
+		// expires an org whose age is unknown rather than rewarding it
 		const report = evaluateOnboardingChecklist({ ...allDone, orgCreatedAtMs: null }, NOW)
-		expect(report.status).toBe("expired")
-		expect(report.deadlineAtMs).toBeNull()
-	})
-
-	it("keeps a claim final even after the window closes", () => {
+		expect.soft(report.status).toBe("expired")
+		expect.soft(report.deadlineAtMs).toBeNull()
+	}
+	{
+		// keeps a claim final even after the window closes
 		const claimedAt = CREATED + 60_000
 		const report = evaluateOnboardingChecklist(
 			{ ...allDone, rewardClaimedAtMs: claimedAt },
 			CREATED + 10 * ONBOARDING_REWARD_WINDOW_MS,
 		)
-		expect(report.status).toBe("claimed")
-		expect(report.claimedAtMs).toBe(claimedAt)
-	})
-
-	it("needs both a rule and a destination for the alert step", () => {
+		expect.soft(report.status).toBe("claimed")
+		expect.soft(report.claimedAtMs).toBe(claimedAt)
+	}
+	{
+		// needs both a rule and a destination for the alert step
 		const step = (inputs: OnboardingChecklistInputs) =>
 			Option.getOrUndefined(
 				Arr.findFirst(
@@ -85,12 +88,12 @@ describe("evaluateOnboardingChecklist", () => {
 					(s) => s.id === "create_alert_rule",
 				),
 			)?.completed
-		expect(step({ ...allDone, alertDestinationCount: 0 })).toBe(false)
-		expect(step({ ...allDone, alertRuleCount: 0 })).toBe(false)
-		expect(step(allDone)).toBe(true)
-	})
-
-	it("counts a teammate only beyond the founding member", () => {
+		expect.soft(step({ ...allDone, alertDestinationCount: 0 })).toBe(false)
+		expect.soft(step({ ...allDone, alertRuleCount: 0 })).toBe(false)
+		expect.soft(step(allDone)).toBe(true)
+	}
+	{
+		// counts a teammate only beyond the founding member
 		const step = (memberCount: number) =>
 			Option.getOrUndefined(
 				Arr.findFirst(
@@ -98,27 +101,27 @@ describe("evaluateOnboardingChecklist", () => {
 					(s) => s.id === "invite_teammate",
 				),
 			)?.completed
-		expect(step(1)).toBe(false)
-		expect(step(2)).toBe(true)
-	})
-
-	it("offers code review right after GitHub, completed once a repository is reviewed, never required", () => {
+		expect.soft(step(1)).toBe(false)
+		expect.soft(step(2)).toBe(true)
+	}
+	{
+		// offers code review right after GitHub, completed once a repository is reviewed, never required
 		const ids = Arr.map(evaluateOnboardingChecklist(allDone, NOW).steps, (s) => s.id)
-		expect(ids.indexOf("review_pull_requests")).toBe(ids.indexOf("connect_github") + 1)
+		expect.soft(ids.indexOf("review_pull_requests")).toBe(ids.indexOf("connect_github") + 1)
 		const off = evaluateOnboardingChecklist({ ...allDone, prReviewEnabled: false }, NOW)
-		expect(Arr.findFirst(off.steps, (s) => s.id === "review_pull_requests")).toEqual(
-			Option.some({ id: "review_pull_requests", completed: false, optional: true }),
-		)
-		expect(off.status).toBe("claimable")
-	})
-
-	it("shows the Slack step only where channels can be created, and never requires it", () => {
+		expect
+			.soft(Arr.findFirst(off.steps, (s) => s.id === "review_pull_requests"))
+			.toEqual(Option.some({ id: "review_pull_requests", completed: false, optional: true }))
+		expect.soft(off.status).toBe("claimable")
+	}
+	{
+		// shows the Slack step only where channels can be created, and never requires it
 		const ids = (inputs: OnboardingChecklistInputs) =>
 			Arr.map(evaluateOnboardingChecklist(inputs, NOW).steps, (s) => s.id)
-		expect(ids({ ...allDone, supportChannelAvailable: false })).not.toContain("join_slack_channel")
-		expect(ids(allDone).at(-1)).toBe("join_slack_channel")
+		expect.soft(ids({ ...allDone, supportChannelAvailable: false })).not.toContain("join_slack_channel")
+		expect.soft(ids(allDone).at(-1)).toBe("join_slack_channel")
 		const withoutChannel = evaluateOnboardingChecklist({ ...allDone, supportChannelCreated: false }, NOW)
-		expect(withoutChannel.status).toBe("claimable")
-		expect(withoutChannel.totalCount).toBe(5)
-	})
+		expect.soft(withoutChannel.status).toBe("claimable")
+		expect.soft(withoutChannel.totalCount).toBe(5)
+	}
 })

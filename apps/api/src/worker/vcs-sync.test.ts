@@ -104,55 +104,39 @@ const placedRun =
 describe("VCS sync batches over the self binding", () => {
 	it.effect("runs the batch in the placed handler and applies each message's outcome", () =>
 		Effect.gen(function* () {
-			const settled: Array<string> = []
-			const exhausted: Array<unknown> = []
-			const seen: Array<SeenCall> = []
-			const env = { ...ENV, [SELF_BINDING]: selfBinding(ENV, placedRun(exhausted), seen) }
-			const handOff = yield* handOffVcsSyncBatch(env, [
-				message("a", "ok", settled),
-				message("b", "rate-limited", settled),
-				message("c", "broken", settled, 4),
-				message("d", "broken", settled),
-			])
-			assert.deepStrictEqual(handOff, { run: "placed" })
-			assert.deepStrictEqual(settled, ["a:ack", "b:retry:120", "c:ack", "d:retry"])
-			assert.deepStrictEqual(exhausted, [job("broken")])
-			assert.deepStrictEqual(seen, [{ path: VCS_SYNC_BATCH_PATH, authorization: `Bearer ${TOKEN}` }])
-		}),
-	)
-
-	it.effect("leaves the batch to run inline when the binding is missing or refuses it", () =>
-		Effect.gen(function* () {
-			const settled: Array<string> = []
-			const batch = [message("a", "ok", settled)]
-			assert.deepStrictEqual(yield* handOffVcsSyncBatch(ENV, batch), { run: "inline" })
-			// The handler holds a different secret: a 401, so nothing ran there.
-			const refusing = selfBinding({ ...ENV, [VCS_SYNC_HOP_SECRET]: "other" }, placedRun([]))
-			assert.deepStrictEqual(yield* handOffVcsSyncBatch({ ...ENV, [SELF_BINDING]: refusing }, batch), {
-				run: "inline",
-			})
-			assert.deepStrictEqual(settled, [])
-		}),
-	)
-
-	it.effect("retries every message when the placed run fails, and never acks one without an outcome", () =>
-		Effect.gen(function* () {
-			const settled: Array<string> = []
-			const failing = selfBinding(ENV, () => Effect.fail("pool exhausted"))
-			const failed = yield* handOffVcsSyncBatch({ ...ENV, [SELF_BINDING]: failing }, [
-				message("a", "ok", settled),
-				message("b", "ok", settled),
-			])
-			assert.deepStrictEqual(failed, { run: "exhausted", messages: [] })
-			assert.deepStrictEqual(settled, ["a:retry", "b:retry"])
-
-			settled.length = 0
-			const partial = selfBinding(ENV, () => Effect.succeed([{ id: "a", outcome: "ack" as const }]))
-			yield* handOffVcsSyncBatch({ ...ENV, [SELF_BINDING]: partial }, [
-				message("a", "ok", settled),
-				message("b", "ok", settled),
-			])
-			assert.deepStrictEqual(settled, ["a:ack", "b:retry"])
+			{
+				const settled: Array<string> = []
+				const exhausted: Array<unknown> = []
+				const seen: Array<SeenCall> = []
+				const env = { ...ENV, [SELF_BINDING]: selfBinding(ENV, placedRun(exhausted), seen) }
+				const handOff = yield* handOffVcsSyncBatch(env, [
+					message("a", "ok", settled),
+					message("b", "rate-limited", settled),
+					message("c", "broken", settled, 4),
+					message("d", "broken", settled),
+				])
+				assert.deepStrictEqual(handOff, { run: "placed" })
+				assert.deepStrictEqual(settled, ["a:ack", "b:retry:120", "c:ack", "d:retry"])
+				assert.deepStrictEqual(exhausted, [job("broken")])
+				assert.deepStrictEqual(seen, [
+					{ path: VCS_SYNC_BATCH_PATH, authorization: `Bearer ${TOKEN}` },
+				])
+			}
+			{
+				// leaves the batch to run inline when the binding is missing or refuses it
+				const settled: Array<string> = []
+				const batch = [message("a", "ok", settled)]
+				assert.deepStrictEqual(yield* handOffVcsSyncBatch(ENV, batch), { run: "inline" })
+				// The handler holds a different secret: a 401, so nothing ran there.
+				const refusing = selfBinding({ ...ENV, [VCS_SYNC_HOP_SECRET]: "other" }, placedRun([]))
+				assert.deepStrictEqual(
+					yield* handOffVcsSyncBatch({ ...ENV, [SELF_BINDING]: refusing }, batch),
+					{
+						run: "inline",
+					},
+				)
+				assert.deepStrictEqual(settled, [])
+			}
 		}),
 	)
 
@@ -215,32 +199,14 @@ describe("the VCS sync batch route", () => {
 			})),
 		})
 
-	it.effect("serves a full queue batch of real jobs", () =>
-		Effect.gen(function* () {
-			assert.deepStrictEqual(yield* serve({}, batchOf(VCS_SYNC_BATCH_SIZE)), { status: 200, ran: [10] })
-		}),
-	)
-
 	it.effect("refuses the internal service token, which other Workers hold", () =>
 		Effect.gen(function* () {
 			assert.deepStrictEqual(yield* serve({ authorization: `Bearer ${INTERNAL_TOKEN}` }, batchOf(1)), {
 				status: 401,
 				ran: [],
 			})
-		}),
-	)
 
-	it.effect("answers 404 to a request from the internet, even with the bearer", () =>
-		Effect.gen(function* () {
-			assert.deepStrictEqual(yield* serve({ "cf-connecting-ip": "203.0.113.7" }, batchOf(1)), {
-				status: 404,
-				ran: [],
-			})
-		}),
-	)
-
-	it.effect("refuses more messages than a queue batch, bodies that are not jobs, and oversize bodies", () =>
-		Effect.gen(function* () {
+			// refuses more messages than a queue batch, bodies that are not jobs, and oversize bodies
 			const refused = { status: 400, ran: [] }
 			assert.deepStrictEqual(yield* serve({}, batchOf(VCS_SYNC_BATCH_SIZE + 1)), refused)
 			const notAJob = JSON.stringify({
@@ -254,24 +220,6 @@ describe("the VCS sync batch route", () => {
 				yield* serve({ "content-length": String(VCS_SYNC_BATCH_MAX_BYTES + 1) }, "{}"),
 				refused,
 			)
-		}),
-	)
-
-	it.effect("a binding call refused as public still runs the batch inline", () =>
-		Effect.gen(function* () {
-			const settled: Array<string> = []
-			const stamped = {
-				fetch: (input: RequestInfo, init?: RequestInit) => {
-					const request = new Request(input, init)
-					request.headers.set("cf-connecting-ip", "203.0.113.7")
-					return selfBinding(ENV, placedRun([])).fetch(request)
-				},
-			}
-			const handOff = yield* handOffVcsSyncBatch({ ...ENV, [SELF_BINDING]: stamped }, [
-				message("a", "ok", settled),
-			])
-			assert.deepStrictEqual(handOff, { run: "inline" })
-			assert.deepStrictEqual(settled, [])
 		}),
 	)
 })

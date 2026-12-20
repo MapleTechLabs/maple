@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Security audit log scene tests, on the Effect UI page: what is asked before the session
 // answers, the refusal, the rows and their detail, the filters in the URL, Load more and the detection link.
 import {
@@ -77,8 +75,8 @@ const firstFrom = (provider: string) =>
 	Option.getOrThrow(Arr.findFirst(PAGE.events, (event) => event.provider === provider))
 
 describe("security audit log", () => {
-	it("nothing is asked of the API until the session says who is looking", () =>
-		expect(
+	it("nothing is asked of the API until the session says who is looking", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(AuditLogPageNoDeps, props())
@@ -87,10 +85,10 @@ describe("security audit log", () => {
 					s.keepPending("clock")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a self-hosted install has one role, so the first page is asked for on entry", () =>
-		expect(
+		// a self-hosted install has one role, so the first page is asked for on entry
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(AuditLogPageNoDeps, props({}, false))
@@ -99,10 +97,10 @@ describe("security audit log", () => {
 					assert.deepStrictEqual(s.queries.events._tag, "Success")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an engineer is told the log is for admins and nothing is asked of the API", () =>
-		expect(
+		// an engineer is told the log is for admins and nothing is asked of the API
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AuditLogPageNoDeps, props())
@@ -114,11 +112,11 @@ describe("security audit log", () => {
 					s.keepPending("clock")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	// A session that could not be read is "unknown", not "member": an admin must not be locked out.
-	it("a session that could not be read asks the API, and the API's refusal is what locks the page", () =>
-		expect(
+		// A session that could not be read is "unknown", not "member": an admin must not be locked out.
+		// a session that could not be read asks the API, and the API's refusal is what locks the page
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AuditLogPageNoDeps, props())
@@ -142,10 +140,10 @@ describe("security audit log", () => {
 					refused.keepPending("clock").keepPending("sources")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("lists who did what, marks a refusal with its reason and groups the events by day", () =>
-		expect(
+		// lists who did what, marks a refusal with its reason and groups the events by day
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* scene()
@@ -165,10 +163,11 @@ describe("security audit log", () => {
 					s.expect(inTable("Google Cloud")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a log with no refusals shows no refusal mark; an unknown outcome or category shows as itself", () =>
-		expect(
+	it("a log with no refusals shows no refusal mark; an unknown outcome or category shows as itself", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const calm = yield* scene({
@@ -185,10 +184,10 @@ describe("security audit log", () => {
 					odd.expect(inTable("throttled")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("opening an event shows what was recorded about it, and closing hides it", () =>
-		expect(
+		// opening an event shows what was recorded about it, and closing hides it
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const event = firstFrom("maple")
@@ -205,10 +204,10 @@ describe("security audit log", () => {
 					s.expect(Locator.text("Payload")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("another platform's event id is text, and its detail names the account on it", () =>
-		expect(
+		// another platform's event id is text, and its detail names the account on it
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const vercel = firstFrom("vercel")
@@ -220,12 +219,13 @@ describe("security audit log", () => {
 					s.expect(Locator.text("acme-prod")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("security audit log filters and paging", () => {
-	it("a filter change goes to the URL, and choosing All drops it", () =>
-		expect(
+	it("a filter change goes to the URL, and choosing All drops it", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -241,10 +241,10 @@ describe("security audit log filters and paging", () => {
 					filtered.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the platform filter goes to the URL like the others", () =>
-		expect(
+		// the platform filter goes to the URL like the others
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -253,10 +253,10 @@ describe("security audit log filters and paging", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the actor filter applies on Enter, trimmed, and not while typing", () =>
-		expect(
+		// the actor filter applies on Enter, trimmed, and not while typing
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -266,10 +266,10 @@ describe("security audit log filters and paging", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an actor typed but not applied survives a change of another filter", () =>
-		expect(
+		// an actor typed but not applied survives a change of another filter
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -279,10 +279,10 @@ describe("security audit log filters and paging", () => {
 					expect(s.model.actorDraft).toBe("ada@acme.test")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("load more continues from the last event shown and appends what comes back", () =>
-		expect(
+		// load more continues from the last event shown and appends what comes back
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -300,10 +300,10 @@ describe("security audit log filters and paging", () => {
 					}
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an event repeated across a page boundary shows once", () =>
-		expect(
+		// an event repeated across a page boundary shows once
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -314,12 +314,13 @@ describe("security audit log filters and paging", () => {
 					else assert.fail("the list should have read")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	const alertLink = link("Alert on these events")
 
-	it("the filters on screen open the detection editor prefilled with them", () =>
-		expect(
+	it("the filters on screen open the detection editor prefilled with them", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* scene(PAGE, {
@@ -333,11 +334,11 @@ describe("security audit log filters and paging", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	// A detection cannot name a person: the actor is left out, and the control says it counts everyone.
-	it("an actor filter is not carried into a detection, and the control says so", () =>
-		expect(
+		// A detection cannot name a person: the actor is left out, and the control says it counts everyone.
+		// an actor filter is not carried into a detection, and the control says so
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* scene(PAGE, { outcome: "denied", actor: "ada@acme.test" })
@@ -348,10 +349,10 @@ describe("security audit log filters and paging", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with no filter a detection can hold, there is nothing to alert on from here", () =>
-		expect(
+		// with no filter a detection can hold, there is nothing to alert on from here
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const any = link(/Alert on these events/u)
@@ -364,10 +365,10 @@ describe("security audit log filters and paging", () => {
 					unknown.expect(any).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an empty log says what will show up; an empty filter result offers to clear the filters", () =>
-		expect(
+		// an empty log says what will show up; an empty filter result offers to clear the filters
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const empty = yield* scene(noAuditEvents)
@@ -377,10 +378,10 @@ describe("security audit log filters and paging", () => {
 					filtered.expect(button("Clear filters")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed first page says so, and trying again reads the log again", () =>
-		expect(
+		// a failed first page says so, and trying again reads the log again
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AuditLogPageNoDeps, props())
@@ -401,5 +402,6 @@ describe("security audit log filters and paging", () => {
 					s.expect(table).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

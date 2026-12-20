@@ -18,9 +18,12 @@ import * as Redacted from "effect/Redacted"
 import { AwsRegionMismatchError, resolveAwsRegion } from "@maple/infra/aws"
 import { withSecretGuard } from "@maple/infra/secret-guard"
 import {
+	AlertingWorker,
 	ApiWorker,
 	AuditArchiveBucket,
 	AiWorker,
+	OrgEraserWorker,
+	PollersWorker,
 	SandboxWorker,
 	SecurityAuditWorker,
 	declareStatusDomainsOrigin,
@@ -35,13 +38,13 @@ import {
 	type MapleStackContext,
 	parseMapleDeploymentEffect,
 	prdOrigin,
-	refMapleDbHyperdrives,
 	resolveMapleDomains,
 	shouldMintShadowToken,
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
 import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
+import { INGEST_APPEND_TOKEN } from "@maple/domain/tinybird/ingest-token"
 import { IngestRoleMembership, mapleDbProviders } from "@maple/infra/ingest-role-membership"
 import { deployedDomains, type MapleProfile, resolveMapleProfile } from "@maple/infra/profile"
 import * as Acm from "@maple/infra/acm"
@@ -55,6 +58,8 @@ import {
 	uploadWorkerSourceMaps,
 } from "@maple/infra/self-source-maps"
 import { selfRecordDeploys } from "@maple/infra/self-deployments"
+import { declareSelfMonitoring } from "@maple/infra/self-monitoring"
+import { currentTinybirdRevision, TinybirdDeployment, tinybirdProviders } from "@maple/infra/tinybird"
 import MapleAiLive, { MapleAi } from "./apps/ai/src/worker.ts"
 import Alerting from "./apps/alerting/src/worker.ts"
 import Pollers from "./apps/pollers/src/worker.ts"
@@ -189,9 +194,8 @@ const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch)
 	})
 
 /**
- * prd's `main` branch (its deploy applies migrations) and the ECS services' roles. On EU, also a
- * role and a Hyperdrive config per consumer on the role's direct origin; US prd looks up its
- * dashboard configs by id.
+ * prd's `main` branch (its deploy applies migrations), the ECS services' roles, and declared
+ * per-consumer PlanetScale roles + Hyperdrive configs sized from `profile.dbPools`.
  */
 const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile) =>
 	Effect.gen(function* () {
@@ -230,12 +234,10 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 			ingest,
 			electric: electricRole && { id: electricRole.id, url: electricRole.connectionUrl },
 		}
-		if (profile.database === "ref")
-			return { ...resources, hyperdrives: refMapleDbHyperdrives(stage) } satisfies MapleDbResources
-		if (profile.database !== "declared")
+		if (profile.database !== "declared" || profile.dbPools === undefined)
 			return { ...resources, hyperdrives: undefined } satisfies MapleDbResources
 		// Distinct ids on purpose: alchemy keys state by id alone, across resource types.
-		const hyperdrive = (consumer: MapleDbConsumer) =>
+		const hyperdrive = (consumer: MapleDbConsumer, originConnectionLimit: number) =>
 			Effect.gen(function* () {
 				const role = yield* Planetscale.PostgresRole(`db-${consumer}-role`, {
 					database,
@@ -246,16 +248,23 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 					name: resolveWorkerName(`db-${consumer}`, stage, region),
 					origin: role.origin,
 					caching: { disabled: true },
-					// EU cluster max_connections=25, shared with Electric and the gateway.
-					originConnectionLimit: 8,
+					originConnectionLimit,
 				})
 			})
-		// alerting and pollers share the background config; the rest share api's (docs/infra.md).
-		const api = yield* hyperdrive("api")
-		const alerting = yield* hyperdrive("alerting")
+		const { dbPools } = profile
+		const api = yield* hyperdrive("api", dbPools.api)
+		const ai = dbPools.ai === undefined ? undefined : yield* hyperdrive("ai", dbPools.ai)
+		const alerting = yield* hyperdrive("alerting", dbPools.alerting)
+		const pollers =
+			dbPools.pollers === undefined ? undefined : yield* hyperdrive("pollers", dbPools.pollers)
 		return {
 			...resources,
-			hyperdrives: { ...sharedHyperdrive(api), alerting, pollers: alerting },
+			hyperdrives: {
+				...sharedHyperdrive(api),
+				...(ai === undefined ? undefined : { ai }),
+				alerting,
+				pollers: pollers ?? alerting,
+			},
 		} satisfies MapleDbResources
 	})
 
@@ -286,8 +295,14 @@ const MapleStackLive = Layer.effect(
 		const shadowToken = shouldMintShadowToken(deployment, MAPLE_SHADOW_PHASE)
 			? yield* Alchemy.makeRandom("SmartAlertsServiceToken")
 			: undefined
+		const clusterTriggerSecrets = {
+			alerting: yield* Alchemy.makeRandom("AlertingClusterSecret"),
+			pollers: yield* Alchemy.makeRandom("PollersClusterSecret"),
+			orgEraser: yield* Alchemy.makeRandom("OrgEraserClusterSecret"),
+		}
 		const context: MapleStackContext = {
 			...(shadowToken === undefined ? undefined : { shadowToken }),
+			clusterTriggerSecrets,
 			...deployment,
 			domains,
 			profile,
@@ -353,8 +368,10 @@ const providers =
 		),
 		// Previews only; prd and dev deploys carry no NEON_API_KEY.
 		Layer.provideMerge(!isDevServer && process.env.NEON_API_KEY ? Neon.providers() : Layer.empty),
+		// Warehouse schema deploy and scoped append-token resolution (non-dev deploys).
+		Layer.provideMerge(isDevServer ? Layer.empty : tinybirdProviders),
 		Layer.provideMerge(Portless.providers()),
-		// Uploads web's source maps; inert without the prd-only key.
+		// Uploads web & Worker source maps and reconciles self-monitoring rules/monitors.
 		Layer.provideMerge(selfMapleProviders),
 	)
 
@@ -384,6 +401,22 @@ export default Alchemy.Stack(
 			})
 		}
 
+		// Warehouse schema deploy (when `MAPLE_TINYBIRD_ALCHEMY_DEPLOY=1`) and scoped append token
+		// resolution, ordered ahead of the ingest fleet at apply time.
+		const warehouse =
+			!isDevServer && profile.deploys.ingest
+				? yield* TinybirdDeployment("maple-warehouse", {
+						host: yield* requiredPlain("TINYBIRD_HOST"),
+						projectDir: import.meta.dirname,
+						revision: yield* currentTinybirdRevision,
+						deploySchema:
+							(yield* optionalPlain("MAPLE_TINYBIRD_ALCHEMY_DEPLOY"))
+								.MAPLE_TINYBIRD_ALCHEMY_DEPLOY === "1",
+						allowDestructive: stage.kind === "pr",
+						appendTokenName: INGEST_APPEND_TOKEN,
+					})
+				: undefined
+
 		// Every stage that deploys a fleet has its hostname and a declared database (profile.test.ts).
 		const ingest =
 			profile.deploys.ingest && domains.ingest && db
@@ -393,6 +426,9 @@ export default Alchemy.Stack(
 						hostname: domains.ingest,
 						profile,
 						dbLogin: db.ingest,
+						...(warehouse === undefined
+							? undefined
+							: { tinybirdAppendToken: warehouse.appendToken }),
 					})
 				: undefined
 
@@ -407,6 +443,9 @@ export default Alchemy.Stack(
 		// where alchemy would bind it as a secret.
 		if (profile.database === "managed") yield* ManagedMapleDb
 
+		const uploadMaps = (fqn: string, service: string, worker: Cloudflare.Worker) =>
+			isDevServer ? Effect.void : uploadWorkerSourceMaps({ fqn, service, after: worker.versionId })
+
 		// Yielded before ai and api, which bind it as `SANDBOX`.
 		const sandbox = profile.deploys.sandbox ? yield* MapleSandbox : undefined
 		// Yielded before api, which binds it. The Live layer registers the chat Durable
@@ -416,25 +455,47 @@ export default Alchemy.Stack(
 			sandbox === undefined ? withLive : Effect.provideService(withLive, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("ai", ai)
+		yield* uploadMaps("ai", "maple-ai", ai)
 		// Dedicated security-audit Worker: hosts SecurityAuditWorkflow and `/api/security-audit/*` writes/settings.
 		const securityAudit = yield* sandbox === undefined
 			? SecurityAudit
 			: Effect.provideService(SecurityAudit, SandboxWorker, sandbox)
 		yield* serveWorker("security-audit", securityAudit)
+		yield* uploadMaps("security-audit", "maple-security-audit", securityAudit)
+
+		// Yielded before api so api can bind private Service Bindings for immediate Effect Cluster wakes.
+		const alerting = yield* Effect.provideService(Alerting, AiWorker, ai)
+		yield* serveWorker("alerting", alerting)
+		yield* uploadMaps("alerting", "alerting", alerting)
+
+		// Third-party integration pollers, syncs and digests, split out of alerting.
+		const pollers = yield* Pollers
+		yield* serveWorker("pollers", pollers)
+		yield* uploadMaps("pollers", "pollers", pollers)
+
+		// Erases deleted orgs' data via Effect Cluster; never served publicly, it alone holds the warehouse delete token.
+		const orgEraser = yield* OrgEraser
+		yield* uploadMaps("org-eraser", "org-eraser", orgEraser)
+
 		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
 		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe(
 			Effect.provideService(SecurityAuditWorker, securityAudit),
+			Effect.provideService(AlertingWorker, alerting),
+			Effect.provideService(PollersWorker, pollers),
+			Effect.provideService(OrgEraserWorker, orgEraser),
 			(withWorkers) =>
 				sandbox === undefined
 					? withWorkers
 					: Effect.provideService(withWorkers, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("api", api)
+		yield* uploadMaps("api", "maple-api", api)
 
 		// Sole consumer of the audit queue: writes the write-once copy, then feeds api's
 		// warehouse consumer. The bucket is yielded here so its retention read stays out of Worker init.
 		yield* AuditArchiveBucket
-		yield* AuditArchiveWorker
+		const auditArchive = yield* AuditArchiveWorker
+		yield* uploadMaps("audit-archive", "audit-archive", auditArchive)
 
 		// prd's electric-sync reads `ELECTRIC_URL` from the secret store, so its cutover is
 		// separate; a preview's points at this one. Electric runs in ingest's VPC, hence `ingest &&`.
@@ -447,6 +508,7 @@ export default Alchemy.Stack(
 						profile,
 						network: ingest.network,
 						dbLogin: db.electric,
+						cloudflareRanges: ingest.cloudflareRanges,
 					})
 				: undefined
 
@@ -468,10 +530,12 @@ export default Alchemy.Stack(
 
 		const electricSync = yield* ElectricSync
 		yield* serveWorker("electric-sync", electricSync)
+		yield* uploadMaps("electric-sync", "electric-sync", electricSync)
 
 		// Public status pages, served from edge storage alone so they outlive a Maple outage.
 		const statusWorker = yield* StatusWorker
 		yield* serveWorker("status", statusWorker)
+		yield* uploadMaps("status", "status", statusWorker)
 		// Custom domains' CNAME target and the zone's fallback origin: one per zone, owned by US prd.
 		if (!isDevServer && stage.kind === "prd" && region === "us") yield* declareStatusDomainsOrigin
 
@@ -494,24 +558,14 @@ export default Alchemy.Stack(
 
 		const localUi = sharedApps ? yield* LocalUi : undefined
 
-		const alerting = yield* Effect.provideService(Alerting, AiWorker, ai)
-		yield* serveWorker("alerting", alerting)
-		if (!isDevServer)
-			yield* uploadWorkerSourceMaps({ fqn: "alerting", service: "alerting", after: alerting.versionId })
-
-		// Third-party integration pollers, syncs and digests, split out of alerting.
-		const pollers = yield* Pollers
-		yield* serveWorker("pollers", pollers)
-		if (!isDevServer)
-			yield* uploadWorkerSourceMaps({ fqn: "pollers", service: "pollers", after: pollers.versionId })
-
-		// Erases deleted orgs' data on a cron; never served, it alone holds the warehouse delete token.
-		const orgEraser = yield* OrgEraser
-
 		// Chat-platform ingress. Its Live layer registers its Durable Object classes.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		const chatBot = yield* Effect.provide(ChatBot, ChatBotLive)
 		yield* serveWorker("chat-bot", chatBot)
+		yield* uploadMaps("chat-bot", "maple-chat-bot", chatBot)
+
+		// Maple's own prd alert rules and uptime monitors via `@maple-dev/alchemy` (inert without MAPLE_OPS_API_KEY).
+		if (!isDevServer) yield* declareSelfMonitoring({ stage, region, domains })
 
 		// Dev only. Non-Worker processes get their port from the route; Workers bind
 		// theirs in `precreate`, so their route follows the Worker.
@@ -573,6 +627,7 @@ export default Alchemy.Stack(
 			"@maple/infra/MapleStageError": asConfigError,
 			"@maple/infra/AwsRegionMismatchError": asConfigError,
 			"@maple/infra/CloudflareRangesError": asConfigError,
+			"@maple/infra/TinybirdDeployError": asConfigError,
 		}),
 	),
 )

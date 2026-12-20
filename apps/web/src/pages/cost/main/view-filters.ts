@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's filter rail (one checkbox section per dimension) and the toolbar above the chart. */
 import { cn } from "@maple/ui/lib/utils"
 import { ActiveFilterChips } from "@maple/views/kit/filters/ActiveFilterChips"

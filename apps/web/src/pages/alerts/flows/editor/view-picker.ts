@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The step picker, in the inspector's place: a search over the step kinds its anchor takes. */
 import { type AlertFlowGraph, alertFlowOutputPorts } from "@maple/domain/alert-flows"
 import type { View } from "effect/ui"

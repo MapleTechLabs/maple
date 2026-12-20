@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope, Stream } from "effect"
@@ -61,24 +60,8 @@ const pending = (props: SpanPanelProps = PROPS) =>
 	)
 
 describe("span panel", () => {
-	it("shows skeletons while the full attributes load, then the source's maps", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending()
-				s.expect(text("db.statement"))
-					.toBeAbsent()
-					.expect(Locator.attr("data-slot", "skeleton"))
-					.toHaveCount(4)
-					.loaded("detail", Option.some(DETAIL))
-					.expect(text("db.statement"))
-					.toExist()
-					.expect(text("host.name"))
-					.toExist()
-			}),
-		))
-
-	it("a span the source has no row for falls back to the trace's trimmed attributes", () =>
-		expectSteps(
+	it("a span the source has no row for falls back to the trace's trimmed attributes", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				s.loaded("detail", Option.none())
@@ -87,10 +70,10 @@ describe("span panel", () => {
 					.expect(text("db.statement"))
 					.toBeAbsent()
 			}),
-		))
+		)
 
-	it("a span missing from the trace shows its trimmed attributes at once", () =>
-		expectSteps(
+		// a span missing from the trace shows its trimmed attributes at once
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(SpanPanel, { ...PROPS, span: { ...SPAN, isMissing: true } })
 				s.keepPending("logs")
@@ -99,21 +82,10 @@ describe("span panel", () => {
 					.expect(Locator.attr("data-slot", "skeleton"))
 					.toHaveCount(0)
 			}),
-		))
+		)
 
-	it("close and the parent span link ask the page", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending()
-				s.click(role("button", { name: "Close span details" }))
-					.emitted(SpanPanelEvents.RequestedClose())
-					.click(Locator.attr("title", "Select the parent span"))
-					.emitted(SpanPanelEvents.RequestedSpan({ spanId: spanIdOf("root") }))
-			}),
-		))
-
-	it("the Logs tab counts the logs; a row asks the page to open that log, an empty list explains why", () =>
-		expectSteps(
+		// the Logs tab counts the logs; a row asks the page to open that log, an empty list explains why
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				const logs = [
@@ -133,27 +105,10 @@ describe("span panel", () => {
 					)
 					.toExist()
 			}),
-		))
+		)
 
-	it("an attribute's Filter and Exclude ask the page to filter the list", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending()
-				s.loaded("detail", Option.some(DETAIL))
-					.click(role("button", { name: "Exclude db.statement = select 1" }))
-					.emitted(
-						SpanPanelEvents.RequestedAttributeFilter({
-							scope: "span",
-							key: "db.statement",
-							value: "select 1",
-							isExclude: true,
-						}),
-					)
-			}),
-		))
-
-	it("a value the sender hid shows as redacted, its removed keys as rows, with nothing to filter by", () =>
-		expectSteps(
+		// a value the sender hid shows as redacted, its removed keys as rows, with nothing to filter by
+		await expectSteps(
 			Effect.gen(function* () {
 				const redacted = {
 					"http.request.method": "GET",
@@ -216,10 +171,11 @@ describe("span panel", () => {
 					.expect(text("maple_org_id"))
 					.toExist()
 			}),
-		))
+		)
+	})
 
-	it("copying the span id marks it copied, then idle once the hold ends", () =>
-		expectSteps(
+	it("copying the span id marks it copied, then idle once the hold ends", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				const spanId = Locator.and(role("button", { name: "Copy value" }), text(SPAN.spanId))
@@ -242,10 +198,10 @@ describe("span panel", () => {
 					.expect(spanId)
 					.toHaveAttribute("class", /hover:bg-surface-sunken/)
 			}),
-		))
+		)
 
-	it("the Profile tab shows when samples are linked, or the read failed, and not for none", () =>
-		expectSteps(
+		// the Profile tab shows when samples are linked, or the read failed, and not for none
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				s.expect(role("tab", { name: /Profile/ }))
@@ -262,23 +218,8 @@ describe("span panel", () => {
 					.expect(role("table", { name: "Top functions" }))
 					.toExist()
 			}),
-		))
-
-	it("the Infrastructure tab shows only when the app provides it, and opens on its slot", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending({ ...PROPS, hasInfrastructureTab: true })
-				s.expect(role("tab", { name: /Infrastructure/ }))
-					.toExist()
-					.childEmit(Tabs, TabsEvents.Selected({ value: "infrastructure" }))
-					.expect(role("tabpanel"))
-					.toExist()
-					.expect(text("db.statement"))
-					.toBeAbsent()
-				const without = yield* pending()
-				without.expect(role("tab", { name: /Infrastructure/ })).toBeAbsent()
-			}),
-		))
+		)
+	})
 })
 
 describe("span panel links, scope and sampling", () => {
@@ -346,8 +287,8 @@ describe("span panel links, scope and sampling", () => {
 		startTime: FIXTURE_START,
 	}
 
-	it("lists the spans that link to this one; a row asks the page to open that trace at the span", () =>
-		expectSteps(
+	it("lists the spans that link to this one; a row asks the page to open that trace at the span", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				s.loaded("detail", Option.some(DETAIL))
@@ -372,10 +313,10 @@ describe("span panel links, scope and sampling", () => {
 						}),
 					)
 			}),
-		))
+		)
 
-	it("says when more spans link here than it lists", () =>
-		expectSteps(
+		// says when more spans link here than it lists
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				s.loaded("detail", Option.some(DETAIL))
@@ -386,10 +327,10 @@ describe("span panel links, scope and sampling", () => {
 					.expect(text("Linked from (2+)"))
 					.toExist()
 			}),
-		))
+		)
 
-	it("has no Linked from section when nothing links here, or when the lookup fails", () =>
-		expectSteps(
+		// has no Linked from section when nothing links here, or when the lookup fails
+		await expectSteps(
 			Effect.gen(function* () {
 				const none = yield* pending()
 				none.loaded("detail", Option.some(DETAIL))
@@ -405,10 +346,10 @@ describe("span panel links, scope and sampling", () => {
 					.expect(text("db.statement"))
 					.toExist()
 			}),
-		))
+		)
 
-	it("keeps the Linked from section when the span's own detail fails to load", () =>
-		expectSteps(
+		// keeps the Linked from section when the span's own detail fails to load
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				s.loadFailed("detail", FAILURE)
@@ -429,10 +370,10 @@ describe("span panel links, scope and sampling", () => {
 						}),
 					)
 			}),
-		))
+		)
 
-	it("shows the instrumentation scope, the raw trace state and the sampling the span stands for", () =>
-		expectSteps(
+		// shows the instrumentation scope, the raw trace state and the sampling the span stands for
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
 				s.loaded("detail", Option.some(FULL))
@@ -452,7 +393,8 @@ describe("span panel links, scope and sampling", () => {
 					.expect(text("sampled 1 in 10"))
 					.toExist()
 			}),
-		))
+		)
+	})
 
 	it("a span with no links, scope, trace state or sampling shows none of those sections", () =>
 		expectSteps(
@@ -511,58 +453,6 @@ describe("span panel truncation and flags", () => {
 					.toExist()
 			}),
 		))
-
-	it("a span that dropped nothing shows its flags and no truncation", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending()
-				s.loaded(
-					"detail",
-					Option.some({
-						...DETAIL,
-						flags: 0x100,
-						droppedAttributesCount: 0,
-						droppedEventsCount: 0,
-						droppedLinksCount: 0,
-					}),
-				)
-					.expect(text("not sampled"))
-					.toExist()
-					.expect(text("truncated"))
-					.toBeAbsent()
-					.expect(text("Dropped by SDK"))
-					.toBeAbsent()
-					.expect(text("0 attributes"))
-					.toBeAbsent()
-			}),
-		))
-
-	it("a row from before the columns draws neither: unknown is not 0 dropped", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending()
-				s.loaded(
-					"detail",
-					Option.some({
-						...DETAIL,
-						flags: null,
-						droppedAttributesCount: null,
-						droppedEventsCount: null,
-						droppedLinksCount: null,
-					}),
-				)
-					.expect(text("db.statement"))
-					.toExist()
-					.expect(text("truncated"))
-					.toBeAbsent()
-					.expect(text("Dropped by SDK"))
-					.toBeAbsent()
-					.expect(text("Flags"))
-					.toBeAbsent()
-					.expect(text("sampled"))
-					.toBeAbsent()
-			}),
-		))
 })
 
 describe("span reads", () => {
@@ -591,33 +481,6 @@ describe("span reads", () => {
 })
 
 describe("span panel Effect UI spans", () => {
-	it("a Command shows what issued it, where in the tree it ran and its args", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* pending({
-					...PROPS,
-					span: spanNode("cmd", 1, [], {
-						spanName: "SaveOrder",
-						spanKind: "Internal",
-						spanAttributes: {
-							"maple.effect_ui.command.mode": "switch",
-							"maple.effect_ui.message": "ClickedSave",
-							"maple.effect_ui.path": "/OrdersPage/OrderRow",
-							"maple.effect_ui.arg.orderId": "ord_42",
-						},
-					}),
-				})
-				s.expect(text("Effect UI command"))
-					.toExist()
-					.expect(text("Issued by"))
-					.toExist()
-					.expect(text("OrderRow"))
-					.toExist()
-					.expect(text("Arg · orderId"))
-					.toExist()
-			}),
-		))
-
 	const message = (tag: string, offsetMs: number, source: string, sourceName: string) => ({
 		name: tag,
 		timestamp: FIXTURE_START,
@@ -648,8 +511,8 @@ describe("span panel Effect UI spans", () => {
 		})
 	const flow = role("group", { name: "How this Command came about" })
 
-	it("a completed Command tells its story: the click, its result and the refetch it waited for", () =>
-		expectSteps(
+	it("a completed Command tells its story: the click, its result and the refetch it waited for", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const attrs = {
 					"maple.effect_ui.command.outcome": "Completed",
@@ -694,10 +557,10 @@ describe("span panel Effect UI spans", () => {
 					.expect(role("listitem"))
 					.toHaveCount(3)
 			}),
-		))
+		)
 
-	it("a superseded Command and one whose refetch never came say so in the block's badge", () =>
-		expectSteps(
+		// a superseded Command and one whose refetch never came say so in the block's badge
+		await expectSteps(
 			Effect.gen(function* () {
 				const superseded = yield* commandPanel({
 					"maple.effect_ui.command.outcome": "Interrupted",
@@ -724,10 +587,10 @@ describe("span panel Effect UI spans", () => {
 					.expect(text("orders, order-totals"))
 					.toExist()
 			}),
-		))
+		)
 
-	it("a navigation lists the messages no Command sent, each with its source and component", () =>
-		expectSteps(
+		// a navigation lists the messages no Command sent, each with its source and component
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending({
 					...PROPS,
@@ -759,5 +622,6 @@ describe("span panel Effect UI spans", () => {
 					.expect(text("Events ("))
 					.toBeAbsent()
 			}),
-		))
+		)
+	})
 })

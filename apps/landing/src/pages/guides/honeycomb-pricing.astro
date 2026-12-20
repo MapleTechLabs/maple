@@ -10,6 +10,7 @@ import "../../styles/pricing-guide.css";
 import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { highlight } from "../../lib/guide-highlight";
+import { mapleBill as estimateUsage } from "../../lib/maple-bill";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
 const pageTitle = "Honeycomb Pricing: Event Tiers, Free Plan and Limits | Maple";
@@ -63,17 +64,17 @@ const workloads = [
 const [small, mid, large] = workloads;
 
 // The same workloads on Maple: 1 KB per span or log record, 0.1 KB per metric data point.
-const mapleRate = gb?.rate ?? 0.3;
+const mapleRate = gb?.rate ?? 0.15;
+const storageRate = gb?.retention?.rate ?? 0.15;
 const mapleIncluded = gb?.included ?? 100;
-const over = (gbs: number) => Math.max(0, gbs - mapleIncluded) * mapleRate;
 const maple = workloads.map((w) => {
     const traceGb = w.spans + w.spanEvents; // a span event adds about 1 KB to its span
     const logGb = w.logs;
     const metricGb = w.points * 0.1;
-    return { id: w.id, traceGb, logGb, metricGb, cost: offer.price + over(traceGb) + over(logGb) + over(metricGb) };
+    const bill = estimateUsage({ traces: traceGb, logs: logGb, metrics: metricGb }, offer);
+    return { id: w.id, traceGb, logGb, metricGb, cost: bill.total, storage: bill.storage };
 });
-// Event size at which $3.00 per million events equals Maple's per-GB rate.
-const breakEvenKb = Math.round((RATE / mapleRate) * 1_000) / 1_000;
+
 
 const filterConfig = `receivers:
   otlp:
@@ -150,7 +151,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/honeycomb-pricing`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -383,7 +384,7 @@ const articleJsonLd = {
                     <p class="guide-eyebrow"><span>06</span> · Maple</p>
                     <h2>Maple pricing for the same workloads</h2>
                     <p>
-                        Maple is an OpenTelemetry observability platform. Like Honeycomb it charges nothing per seat. It meters bytes instead of events: one plan at <strong>{money(offer.price)}{offer.interval}</strong> with {mapleIncluded} GB each of logs, traces and metrics included, then {rateLabel(mapleRate)} per GB for each signal. Logs and traces are kept 30 days and metrics 90.
+                        Maple is an OpenTelemetry observability platform. Like Honeycomb it charges nothing per seat. It meters bytes instead of events: one plan at <strong>{money(offer.price)}{offer.interval}</strong> with {mapleIncluded} GB each of logs, traces and metrics included, then {rateLabel(mapleRate)} per excess GB ingested and {rateLabel(storageRate)} per excess GB-month stored. Logs and traces are kept 30 days and metrics 90.
                     </p>
                     <p>
                         To compare, this table assumes 1 KB per span or log record and 0.1 KB per metric data point. Span events and links travel inside their span, so this table adds 1 KB for each span event instead of counting it as a separate event. Maple meters uncompressed OTLP bytes.
@@ -401,10 +402,10 @@ const articleJsonLd = {
                         </table>
                     </div>
                     <p>
-                        The larger team's Maple bill is {money(offer.price)} plus {num(maple[2].traceGb - mapleIncluded)} GB of traces over the included {mapleIncluded} at {rateLabel(mapleRate)}. Its logs and metrics stay inside their allowances.
+                        The larger team's Maple bill is {money(offer.price)} plus {num(maple[2].traceGb - mapleIncluded)} GB of traces over the included {mapleIncluded} at {rateLabel(mapleRate)} per GB and {usd(maple[2].storage)} for storage. Its logs and metrics stay inside their allowances.
                     </p>
                     <p>
-                        The size of an event decides which model is cheaper. At $3.00 per million events and {rateLabel(mapleRate)} per GB, the two rates meet at an average of <strong>{breakEvenKb} KB per event</strong>. Teams that send fewer, wider events of more than {breakEvenKb} KB pay less per event on Honeycomb; teams with many small spans and log lines pay less on Maple. The included allowances shift that line at low volume.
+                        Span size and retention both affect this comparison. Wider spans and longer retention raise the Maple estimate. Use your own decoded OTLP volume and retention period before choosing a plan.
                     </p>
                     <p>
                         Honeycomb is the better fit in several cases. The small team pays nothing on Honeycomb's Free plan and {money(offer.price)} on Maple, which has no free cloud plan. Honeycomb keeps events for 60 days against Maple's 30, and BubbleUp is built for finding what sets a slow slice of requests apart. Maple adds session replay and an error inbox on the same plan, and its source is available to self-host.
@@ -415,7 +416,7 @@ const articleJsonLd = {
                         <h3>Send the same OpenTelemetry data to both</h3>
                         <p>Add a second exporter to the Collector above and compare a few days of usage on each.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/pricing" class="guide-button guide-button--primary">See Maple pricing</a>
+                            <a href="/pricing?example=honeycomb#calculator" class="guide-button guide-button--primary">Adjust this estimate</a>
                             <a href="/compare/honeycomb" class="guide-button">Maple vs Honeycomb</a>
                             <a href="/docs/reference/ingest" class="guide-button">Ingest API docs</a>
                         </div>

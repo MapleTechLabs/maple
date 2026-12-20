@@ -226,185 +226,196 @@ const shopProd = {
 
 describe("v2 data sources over HTTP", () => {
 	it("refuses every call from an org outside the dataSources rollout", async () => {
-		const harness = makeHarness(createdDbs, makeSource(), DISABLED_ORGANIZATION_FEATURE_FLAGS)
-		const admin = await harness.adminKey()
-		const one = `${BASE}/${encodePublicId(PublicIdPrefixes.dataSource, "018f2b3c-4d5e-6f70-8192-a3b4c5d6e7f8")}`
-		for (const [method, path, body] of [
-			["GET", BASE, undefined],
-			["POST", BASE, shopProd],
-			["GET", one, undefined],
-			["PATCH", one, { name: "renamed" }],
-			["DELETE", one, undefined],
-			["POST", `${one}/test`, undefined],
-			["POST", `${one}/catalog/refresh`, undefined],
-			["GET", `${one}/catalog`, undefined],
-			["PATCH", `${one}/catalog/entries/shop.payments`, { note: "x" }],
-		] as const) {
-			const response = await harness.request(method, path, admin, body)
-			expect(response.status).toBe(403)
-			expect(response.body.error.code).toBe("data_sources_disabled")
+		{
+			const harness = makeHarness(createdDbs, makeSource(), DISABLED_ORGANIZATION_FEATURE_FLAGS)
+			const admin = await harness.adminKey()
+			const one = `${BASE}/${encodePublicId(PublicIdPrefixes.dataSource, "018f2b3c-4d5e-6f70-8192-a3b4c5d6e7f8")}`
+			for (const [method, path, body] of [
+				["GET", BASE, undefined],
+				["POST", BASE, shopProd],
+				["GET", one, undefined],
+				["PATCH", one, { name: "renamed" }],
+				["DELETE", one, undefined],
+				["POST", `${one}/test`, undefined],
+				["POST", `${one}/catalog/refresh`, undefined],
+				["GET", `${one}/catalog`, undefined],
+				["PATCH", `${one}/catalog/entries/shop.payments`, { note: "x" }],
+			] as const) {
+				const response = await harness.request(method, path, admin, body)
+				expect(response.status).toBe(403)
+				expect(response.body.error.code).toBe("data_sources_disabled")
+			}
+			await harness.dispose()
 		}
-		await harness.dispose()
-	})
+		{
+			// lets members read and only engineers and admins connect, and never returns the secret
+			const harness = makeHarness(createdDbs, makeSource())
+			const [admin, member] = [await harness.adminKey(), await harness.memberKey()]
 
-	it("lets members read and only engineers and admins connect, and never returns the secret", async () => {
-		const harness = makeHarness(createdDbs, makeSource())
-		const [admin, member] = [await harness.adminKey(), await harness.memberKey()]
+			expect((await harness.request("GET", BASE, member)).body).toMatchObject({
+				object: "list",
+				data: [],
+			})
 
-		expect((await harness.request("GET", BASE, member)).body).toMatchObject({ object: "list", data: [] })
+			const denied = await harness.request("POST", BASE, member, shopProd)
+			expect(denied.status).toBe(403)
+			expect(denied.body.error.code).toBe("insufficient_permissions")
 
-		const denied = await harness.request("POST", BASE, member, shopProd)
-		expect(denied.status).toBe(403)
-		expect(denied.body.error.code).toBe("insufficient_permissions")
+			const created = await harness.request("POST", BASE, admin, shopProd)
+			expect(created.status).toBe(200)
+			expect(created.body).toMatchObject({
+				id: expect.stringMatching(/^dsrc_/),
+				object: "data_source",
+				name: "shop-prod",
+				kind: "clickhouse",
+				environment: "production",
+				agent_access: true,
+				agent_pii: false,
+				supports_pii_redaction: false,
+				connection: {
+					type: "clickhouse",
+					url: "https://ch.example.com:8443",
+					user: "reader",
+					database: "shop",
+				},
+				secret_hint: "9f2c",
+				status: "ok",
+				catalog_entry_count: 2,
+				catalog_error: null,
+				warnings: ["This user can write"],
+			})
 
-		const created = await harness.request("POST", BASE, admin, shopProd)
-		expect(created.status).toBe(200)
-		expect(created.body).toMatchObject({
-			id: expect.stringMatching(/^dsrc_/),
-			object: "data_source",
-			name: "shop-prod",
-			kind: "clickhouse",
-			environment: "production",
-			agent_access: true,
-			agent_pii: false,
-			supports_pii_redaction: false,
-			connection: {
-				type: "clickhouse",
-				url: "https://ch.example.com:8443",
-				user: "reader",
-				database: "shop",
-			},
-			secret_hint: "9f2c",
-			status: "ok",
-			catalog_entry_count: 2,
-			catalog_error: null,
-			warnings: ["This user can write"],
-		})
+			const path = `${BASE}/${created.body.id}`
+			const reads = [
+				created,
+				await harness.request("GET", BASE, member),
+				await harness.request("GET", path, member),
+				await harness.request("GET", `${path}/catalog`, member),
+				await harness.request("PATCH", path, admin, { description: "Orders, payments, refunds" }),
+			]
+			for (const response of reads) expect(response.text).not.toContain(PASSWORD)
+			// Only a changed connection is tested again, so only it carries the test's warnings.
+			expect(reads[4]?.body.warnings).toEqual([])
+			const reconnected = await harness.request("PATCH", path, admin, {
+				connection: { ...shopProd.connection, password: "n3w" },
+			})
+			expect(reconnected.body.warnings).toEqual(["This user can write"])
 
-		const path = `${BASE}/${created.body.id}`
-		const reads = [
-			created,
-			await harness.request("GET", BASE, member),
-			await harness.request("GET", path, member),
-			await harness.request("GET", `${path}/catalog`, member),
-			await harness.request("PATCH", path, admin, { description: "Orders, payments, refunds" }),
-		]
-		for (const response of reads) expect(response.text).not.toContain(PASSWORD)
-		// Only a changed connection is tested again, so only it carries the test's warnings.
-		expect(reads[4]?.body.warnings).toEqual([])
-		const reconnected = await harness.request("PATCH", path, admin, {
-			connection: { ...shopProd.connection, password: "n3w" },
-		})
-		expect(reconnected.body.warnings).toEqual(["This user can write"])
-
-		for (const [method, suffix, body] of [
-			["PATCH", "", { description: "x" }],
-			["DELETE", "", undefined],
-			["POST", "/test", undefined],
-			["POST", "/catalog/refresh", undefined],
-			["PATCH", "/catalog/entries/shop.orders", { exposed: false }],
-		] as const) {
-			expect((await harness.request(method, `${path}${suffix}`, member, body)).status).toBe(403)
+			for (const [method, suffix, body] of [
+				["PATCH", "", { description: "x" }],
+				["DELETE", "", undefined],
+				["POST", "/test", undefined],
+				["POST", "/catalog/refresh", undefined],
+				["PATCH", "/catalog/entries/shop.orders", { exposed: false }],
+			] as const) {
+				expect((await harness.request(method, `${path}${suffix}`, member, body)).status).toBe(403)
+			}
+			await harness.dispose()
 		}
-		await harness.dispose()
 	})
 
 	it("names the bad field and shows the source's own error", async () => {
-		const source = makeSource()
-		const harness = makeHarness(createdDbs, source)
-		const admin = await harness.adminKey()
+		{
+			const source = makeSource()
+			const harness = makeHarness(createdDbs, source)
+			const admin = await harness.adminKey()
 
-		const noDescription = await harness.request("POST", BASE, admin, { ...shopProd, description: "" })
-		expect(noDescription.status).toBe(400)
-		expect(noDescription.body.error.param).toContain("description")
+			const noDescription = await harness.request("POST", BASE, admin, { ...shopProd, description: "" })
+			expect(noDescription.status).toBe(400)
+			expect(noDescription.body.error.param).toContain("description")
 
-		const badSlug = await harness.request("POST", BASE, admin, { ...shopProd, name: "Shop Prod" })
-		expect(badSlug.status).toBe(400)
-		expect(badSlug.body.error.param).toContain("name")
+			const badSlug = await harness.request("POST", BASE, admin, { ...shopProd, name: "Shop Prod" })
+			expect(badSlug.status).toBe(400)
+			expect(badSlug.body.error.param).toContain("name")
 
-		source.testFails = true
-		const refused = await harness.request("POST", BASE, admin, shopProd)
-		expect(refused.status).toBe(400)
-		expect(refused.body.error).toMatchObject({
-			param: "connection",
-			message: "Could not connect: connection refused",
-		})
-		expect((await harness.request("GET", BASE, admin)).body.data).toEqual([])
+			source.testFails = true
+			const refused = await harness.request("POST", BASE, admin, shopProd)
+			expect(refused.status).toBe(400)
+			expect(refused.body.error).toMatchObject({
+				param: "connection",
+				message: "Could not connect: connection refused",
+			})
+			expect((await harness.request("GET", BASE, admin)).body.data).toEqual([])
 
-		const noDriver = await harness.request("POST", BASE, admin, {
-			...shopProd,
-			name: "clerk-prod",
-			connection: { type: "clerk", secret_key: "sk_live_abc" },
-		})
-		expect(noDriver.status).toBe(400)
-		expect(noDriver.body.error.message).toBe("This deployment cannot query clerk sources")
+			const noDriver = await harness.request("POST", BASE, admin, {
+				...shopProd,
+				name: "clerk-prod",
+				connection: { type: "clerk", secret_key: "sk_live_abc" },
+			})
+			expect(noDriver.status).toBe(400)
+			expect(noDriver.body.error.message).toBe("This deployment cannot query clerk sources")
 
-		source.testFails = false
-		await harness.request("POST", BASE, admin, shopProd)
-		const duplicate = await harness.request("POST", BASE, admin, shopProd)
-		expect(duplicate.body.error).toMatchObject({ code: "data_source_invalid", param: "name" })
+			source.testFails = false
+			await harness.request("POST", BASE, admin, shopProd)
+			const duplicate = await harness.request("POST", BASE, admin, shopProd)
+			expect(duplicate.body.error).toMatchObject({ code: "data_source_invalid", param: "name" })
 
-		// A wrong stored config is a request to fix, not a source that did not answer.
-		const stored = (await harness.request("GET", BASE, admin)).body.data[0]
-		source.catalogFails = "config"
-		const misconfigured = await harness.request("POST", `${BASE}/${stored.id}/catalog/refresh`, admin)
-		expect(misconfigured.status).toBe(400)
-		expect(misconfigured.body.error).toMatchObject({
-			code: "data_source_invalid",
-			param: "connection",
-			recovery: "fix_request",
-		})
-		source.catalogFails = "refused"
-		const refusedRefresh = await harness.request("POST", `${BASE}/${stored.id}/catalog/refresh`, admin)
-		expect(refusedRefresh.status).toBe(422)
-		expect(refusedRefresh.body.error).toMatchObject({
-			code: "data_source_unreachable",
-			recovery: "reconnect",
-		})
-		// `Retry-After: 0` from the source still answers a 429 with a wait of at least a second.
-		source.catalogFails = "rate_limited"
-		const limited = await harness.request("POST", `${BASE}/${stored.id}/catalog/refresh`, admin)
-		expect(limited.status).toBe(429)
-		expect(limited.body.error).toMatchObject({ retry_after_seconds: 1 })
-		await harness.dispose()
-	})
+			// A wrong stored config is a request to fix, not a source that did not answer.
+			const stored = (await harness.request("GET", BASE, admin)).body.data[0]
+			source.catalogFails = "config"
+			const misconfigured = await harness.request("POST", `${BASE}/${stored.id}/catalog/refresh`, admin)
+			expect(misconfigured.status).toBe(400)
+			expect(misconfigured.body.error).toMatchObject({
+				code: "data_source_invalid",
+				param: "connection",
+				recovery: "fix_request",
+			})
+			source.catalogFails = "refused"
+			const refusedRefresh = await harness.request(
+				"POST",
+				`${BASE}/${stored.id}/catalog/refresh`,
+				admin,
+			)
+			expect(refusedRefresh.status).toBe(422)
+			expect(refusedRefresh.body.error).toMatchObject({
+				code: "data_source_unreachable",
+				recovery: "reconnect",
+			})
+			// `Retry-After: 0` from the source still answers a 429 with a wait of at least a second.
+			source.catalogFails = "rate_limited"
+			const limited = await harness.request("POST", `${BASE}/${stored.id}/catalog/refresh`, admin)
+			expect(limited.status).toBe(429)
+			expect(limited.body.error).toMatchObject({ retry_after_seconds: 1 })
+			await harness.dispose()
+		}
+		{
+			// tests, records secret rotation without the value, and deletes
+			const source = makeSource()
+			const harness = makeHarness(createdDbs, source)
+			const admin = await harness.adminKey()
+			const path = `${BASE}/${(await harness.request("POST", BASE, admin, shopProd)).body.id}`
 
-	it("tests, records secret rotation without the value, and deletes", async () => {
-		const source = makeSource()
-		const harness = makeHarness(createdDbs, source)
-		const admin = await harness.adminKey()
-		const path = `${BASE}/${(await harness.request("POST", BASE, admin, shopProd)).body.id}`
+			const ok = await harness.request("POST", `${path}/test`, admin)
+			expect(ok.body).toMatchObject({
+				object: "data_source_test",
+				ok: true,
+				warnings: ["This user can write"],
+				error: null,
+			})
+			source.testFails = true
+			const failed = await harness.request("POST", `${path}/test`, admin)
+			expect(failed.body).toMatchObject({ ok: false, error: "connection refused" })
+			expect((await harness.request("GET", path, admin)).body).toMatchObject({
+				status: "error",
+				last_error: "connection refused",
+			})
 
-		const ok = await harness.request("POST", `${path}/test`, admin)
-		expect(ok.body).toMatchObject({
-			object: "data_source_test",
-			ok: true,
-			warnings: ["This user can write"],
-			error: null,
-		})
-		source.testFails = true
-		const failed = await harness.request("POST", `${path}/test`, admin)
-		expect(failed.body).toMatchObject({ ok: false, error: "connection refused" })
-		expect((await harness.request("GET", path, admin)).body).toMatchObject({
-			status: "error",
-			last_error: "connection refused",
-		})
+			source.testFails = false
+			const connection = { ...shopProd.connection, password: ROTATED }
+			const rotated = await harness.request("PATCH", path, admin, { connection })
+			expect(rotated.body.secret_hint).toBe("77ab")
+			const [entry] = await harness.auditEntries("data_source.updated")
+			expect(entry?.metadata).toMatchObject({ secret_changed: true })
+			expect(JSON.stringify(entry)).not.toContain(ROTATED)
 
-		source.testFails = false
-		const connection = { ...shopProd.connection, password: ROTATED }
-		const rotated = await harness.request("PATCH", path, admin, { connection })
-		expect(rotated.body.secret_hint).toBe("77ab")
-		const [entry] = await harness.auditEntries("data_source.updated")
-		expect(entry?.metadata).toMatchObject({ secret_changed: true })
-		expect(JSON.stringify(entry)).not.toContain(ROTATED)
-
-		expect((await harness.request("DELETE", path, admin)).body).toMatchObject({
-			object: "data_source",
-			deleted: true,
-		})
-		expect((await harness.request("GET", path, admin)).status).toBe(404)
-		expect(await harness.auditEntries("data_source.deleted")).toHaveLength(1)
-		await harness.dispose()
+			expect((await harness.request("DELETE", path, admin)).body).toMatchObject({
+				object: "data_source",
+				deleted: true,
+			})
+			expect((await harness.request("GET", path, admin)).status).toBe(404)
+			expect(await harness.auditEntries("data_source.deleted")).toHaveLength(1)
+			await harness.dispose()
+		}
 	})
 
 	it("keeps catalog curation across a refresh", async () => {

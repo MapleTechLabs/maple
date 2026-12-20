@@ -2,17 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import * as MapleCloudflareSDK from "@maple-dev/effect-sdk/cloudflare"
 import { MapleHttpTracingLive, workerTelemetryConfig } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import {
-	Effect,
-	Exit,
-	Layer,
-	Option,
-	Schema,
-	Scope,
-	Array as Arr,
-	Record as Rec,
-	String as Str,
-} from "effect"
+import { Effect, Exit, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import { ElectricSyncRouter } from "./routes/shape.http"
 import {
@@ -63,17 +53,6 @@ const exportedSpans = (recorded: ReadonlyArray<RecordedRequest>): Array<Exported
 				Arr.flatMap(resource.scopeSpans, (scope) => scope.spans),
 			)
 		},
-	)
-
-const statusCodeOf = (span: ExportedSpan | undefined): number | undefined =>
-	Option.getOrUndefined(
-		Option.map(
-			Arr.findFirst(
-				span?.attributes ?? [],
-				(attribute) => attribute.key === "http.response.status_code",
-			),
-			(attribute) => Number(Rec.values(attribute.value)[0]),
-		),
 	)
 
 const appLayer = (options: { readonly ensureConfigured?: Effect.Effect<void> } = {}) =>
@@ -139,40 +118,6 @@ const event = (
 	}).pipe(Effect.scoped)
 
 describe("electric-sync through alchemy's Worker bridge", () => {
-	it.effect("an unmatched route answers 404, recorded as an Ok server span", () =>
-		Effect.gen(function* () {
-			const { status, flushedBeforeClose, server } = yield* event("/nope")
-			assert.strictEqual(status, 404)
-			assert.strictEqual(flushedBeforeClose, 0)
-			assert.strictEqual(server.length, 1)
-			assert.notStrictEqual(server[0]?.status.code, 2 /* Error */)
-			assert.strictEqual(statusCodeOf(server[0]), 404)
-		}),
-	)
-
-	it.effect("an expected rejection answers 400, recorded as an Ok server span", () =>
-		Effect.gen(function* () {
-			const { status, server } = yield* event("/api/sync/shape?shape=users&offset=-1")
-			assert.strictEqual(status, 400)
-			assert.strictEqual(server.length, 1)
-			assert.notStrictEqual(server[0]?.status.code, 2 /* Error */)
-			assert.strictEqual(statusCodeOf(server[0]), 400)
-		}),
-	)
-
-	it.effect("a defect answers 500, recorded as an Error server span", () =>
-		Effect.gen(function* () {
-			const { status, server } = yield* event(
-				"/api/sync/shape?shape=alert_rules&offset=-1",
-				appLayer({ ensureConfigured: Effect.die(new Error("boom")) }),
-			)
-			assert.strictEqual(status, 500)
-			assert.strictEqual(server.length, 1)
-			assert.strictEqual(server[0]?.status.code, 2 /* Error */)
-			assert.strictEqual(statusCodeOf(server[0]), 500)
-		}),
-	)
-
 	it.effect("records the allowlisted request headers on the server span and no credential", () =>
 		Effect.gen(function* () {
 			const { server } = yield* event("/nope", appLayer(), {

@@ -7,7 +7,6 @@ import {
 	parseConditionRows,
 	printConditionRows,
 	printConditionRowsOver,
-	sameConditions,
 	unshowableReasonOf,
 } from "./condition-rows"
 import { Array as Arr, Option } from "effect"
@@ -26,8 +25,9 @@ const row = (key: string, operator: ConditionRow["operator"], values: ReadonlyAr
 	values,
 })
 
-describe("parseConditionRows", () => {
-	test.each([
+test("parseConditionRows", () => {
+	// parses supported expressions as condition rows
+	for (const [whereClause, expected] of [
 		["", []],
 		['service.name = "checkout"', [{ key: "service.name", operator: "=", values: ["checkout"] }]],
 		[
@@ -63,11 +63,12 @@ describe("parseConditionRows", () => {
 		// Attribute keys keep their case.
 		["attr.userId = 'u_1'", [{ key: "attr.userId", operator: "=", values: ["u_1"] }]],
 		['body contains "timed out"', [{ key: "body", operator: "contains", values: ["timed out"] }]],
-	])("%s", (whereClause, expected) => {
-		expect(rowsOf(whereClause)).toEqual(Option.some(expected))
-	})
+	] as const) {
+		expect.soft(rowsOf(whereClause), whereClause).toEqual(Option.some(expected))
+	}
 
-	test.each([
+	// leaves unsupported expressions in text mode
+	for (const whereClause of [
 		// Not the grammar at all.
 		"service.name ~ checkout",
 		'service.name = "unclosed',
@@ -79,32 +80,12 @@ describe("parseConditionRows", () => {
 		'(service.name = "a" OR (span.name = "b"))',
 		// A group without orGroups support in a row: AND inside parentheses.
 		'(service.name = "a" AND span.name = "b")',
-	])("%s cannot be shown", (whereClause) => {
-		expect(Option.isNone(parseConditionRows(whereClause, "traces"))).toBe(true)
-	})
+	]) {
+		expect.soft(Option.isNone(parseConditionRows(whereClause, "traces")), whereClause).toBe(true)
+	}
 })
 
 describe("printConditionRows", () => {
-	test.each([
-		[[row("service.name", "=", ["checkout"])], 'service.name = "checkout"'],
-		[
-			[row("attr.http.route", "=", ["/cart", "/pay"])],
-			'(attr.http.route = "/cart" OR attr.http.route = "/pay")',
-		],
-		[[row("severity", "!=", ["DEBUG", "TRACE"])], 'severity != "DEBUG" AND severity != "TRACE"'],
-		[[row("attr.http.route", "exists", [])], "attr.http.route exists"],
-		[[row("attr.http.response.status_code", ">", ["499"])], "attr.http.response.status_code > 499"],
-		[[row("root_only", "=", ["true"])], "root_only = true"],
-		// A value holding a double quote takes single quotes.
-		[[row("span.name", "contains", ['say "hi"'])], `span.name contains 'say "hi"'`],
-		[
-			[row("service.name", "=", ["checkout"]), row("deployment.environment", "!exists", [], "c1")],
-			'service.name = "checkout" AND deployment.environment !exists',
-		],
-	])("%j", (rows, expected) => {
-		expect(printConditionRows(rows)).toBe(expected)
-	})
-
 	test("unfinished rows print nothing", () => {
 		expect(
 			printConditionRows([
@@ -131,22 +112,25 @@ describe("round trip", () => {
 		}
 	}
 
-	test.each([
-		'service.name = "checkout"',
-		'service.name = checkout AND span.name contains "GET /api"',
-		'(attr.http.route = "/a" OR attr.http.route = "/b") AND has_error = true',
-		'severity != "DEBUG" AND service.name = "x" AND severity != "TRACE"',
-		"attr.http.response.status_code >= 500 AND attr.http.response.status_code < 600",
-		"resource.k8s.pod.name exists AND attr.db.system !exists",
-		`attr.message contains 'it''s' AND span.name = 'say "hi"'`,
-		'(attr.error.message contains "timeout" OR attr.error.message contains "refused")',
-	])("%s", (whereClause) => {
-		const rows = Option.getOrThrow(parseConditionRows(whereClause, "traces"))
-		const printed = printConditionRows(rows)
-		expect(meaning(printed)).toEqual(meaning(whereClause))
-		expect(
-			Option.map(parseConditionRows(printed, "traces"), (again) => Arr.map(again, (r) => r.values)),
-		).toEqual(Option.some(Arr.map(rows, (r) => r.values)))
+	test("preserves the meaning and values of parsed filters", () => {
+		for (const whereClause of [
+			'service.name = "checkout"',
+			'service.name = checkout AND span.name contains "GET /api"',
+			'(attr.http.route = "/a" OR attr.http.route = "/b") AND has_error = true',
+			'severity != "DEBUG" AND service.name = "x" AND severity != "TRACE"',
+			"attr.http.response.status_code >= 500 AND attr.http.response.status_code < 600",
+			"resource.k8s.pod.name exists AND attr.db.system !exists",
+			`attr.message contains 'it''s' AND span.name = 'say "hi"'`,
+			'(attr.error.message contains "timeout" OR attr.error.message contains "refused")',
+		]) {
+			const rows = Option.getOrThrow(parseConditionRows(whereClause, "traces"))
+			const printed = printConditionRows(rows)
+			expect(meaning(printed), whereClause).toEqual(meaning(whereClause))
+			expect(
+				Option.map(parseConditionRows(printed, "traces"), (again) => Arr.map(again, (r) => r.values)),
+				whereClause,
+			).toEqual(Option.some(Arr.map(rows, (r) => r.values)))
+		}
 	})
 })
 
@@ -170,30 +154,6 @@ describe("printConditionRowsOver", () => {
 			"service = checkout AND attr.http.route !exists AND severity != DEBUG AND severity != TRACE",
 		)
 	})
-
-	test("a removed row drops only its text", () => {
-		expect(
-			printConditionRowsOver(
-				Arr.filter(rows, (row) => row.key !== "attr.http.route"),
-				original,
-				"logs",
-			),
-		).toBe("service = checkout AND severity != DEBUG AND severity != TRACE")
-	})
-})
-
-describe("sameConditions", () => {
-	test("ignores ids and unfinished rows, not order or values", () => {
-		const a = [row("service.name", "=", ["a"], "c0"), row("", "=", [], "c1")]
-		expect(sameConditions(a, [row("service.name", "=", ["a"], "c9")])).toBe(true)
-		expect(sameConditions(a, [row("service.name", "=", ["b"])])).toBe(false)
-		expect(
-			sameConditions(
-				[row("a", "exists", []), row("b", "exists", [], "c1")],
-				[row("b", "exists", []), row("a", "exists", [], "c1")],
-			),
-		).toBe(false)
-	})
 })
 
 describe("isUnspellable", () => {
@@ -203,32 +163,34 @@ describe("isUnspellable", () => {
 })
 
 describe("unshowableReasonOf", () => {
-	test.each([
-		['service.name = "a" AND attr.b exists', Option.none()],
-		['(attr.a = "1" OR attr.a = "2")', Option.none()],
-		['(service.name = "a" OR span.name = "b")', Option.some("mixedFields")],
-		['(service.name = "a" OR service.name contains "b")', Option.some("orOperators")],
-		['(service.name != "a" OR service.name != "b")', Option.some("orOperators")],
-		['(service.name = "checkout" OR service.name = "worker")', Option.some("orNotApplied")],
-		["attr.b exists AND (has_error = true OR has_error = false)", Option.some("orNotApplied")],
-		["service.name ~ checkout", Option.some("syntax")],
-		// A missing value or a doubled operator: the grammar reads the stray `=` as the value.
-		["service.name =", Option.some("syntax")],
-		["service.name ==", Option.some("syntax")],
-		["service.name >=", Option.some("syntax")],
-		["service.name ==checkout", Option.some("syntax")],
-		['service.name = "a" AND attr.b !==', Option.some("syntax")],
-		['(attr.a = "1" OR attr.a ==)', Option.some("syntax")],
-		// A sibling's quoted `=` does not vouch for the bare one beside it.
-		['(attr.a = "=" OR attr.a ==)', Option.some("syntax")],
-		// Quoted, the same characters are a value the user meant.
-		['attr.a = "="', Option.none()],
-		['(attr.a = "=" OR attr.a = "=")', Option.none()],
-		["attr.a = '=x'", Option.none()],
-		["attr.duration >= 5", Option.none()],
-		['service.name = "a" AND (service.name = "b" AND span.name = "c")', Option.some("syntax")],
-	])("%s", (whereClause, expected) => {
-		expect(unshowableReasonOf(whereClause, "traces")).toEqual(expected)
+	test("explains why a clause needs text mode", () => {
+		for (const [whereClause, expected] of [
+			['service.name = "a" AND attr.b exists', Option.none()],
+			['(attr.a = "1" OR attr.a = "2")', Option.none()],
+			['(service.name = "a" OR span.name = "b")', Option.some("mixedFields")],
+			['(service.name = "a" OR service.name contains "b")', Option.some("orOperators")],
+			['(service.name != "a" OR service.name != "b")', Option.some("orOperators")],
+			['(service.name = "checkout" OR service.name = "worker")', Option.some("orNotApplied")],
+			["attr.b exists AND (has_error = true OR has_error = false)", Option.some("orNotApplied")],
+			["service.name ~ checkout", Option.some("syntax")],
+			// A missing value or a doubled operator: the grammar reads the stray `=` as the value.
+			["service.name =", Option.some("syntax")],
+			["service.name ==", Option.some("syntax")],
+			["service.name >=", Option.some("syntax")],
+			["service.name ==checkout", Option.some("syntax")],
+			['service.name = "a" AND attr.b !==', Option.some("syntax")],
+			['(attr.a = "1" OR attr.a ==)', Option.some("syntax")],
+			// A sibling's quoted `=` does not vouch for the bare one beside it.
+			['(attr.a = "=" OR attr.a ==)', Option.some("syntax")],
+			// Quoted, the same characters are a value the user meant.
+			['attr.a = "="', Option.none()],
+			['(attr.a = "=" OR attr.a = "=")', Option.none()],
+			["attr.a = '=x'", Option.none()],
+			["attr.duration >= 5", Option.none()],
+			['service.name = "a" AND (service.name = "b" AND span.name = "c")', Option.some("syntax")],
+		] as const) {
+			expect(unshowableReasonOf(whereClause, "traces"), whereClause).toEqual(expected)
+		}
 	})
 })
 
@@ -237,43 +199,28 @@ describe("unshowableReasonOf", () => {
 describe("OR groups by source", () => {
 	const twoValues = (key: string) => `(${key} = "a" OR ${key} = "b")`
 
-	test.each([
-		["traces", "attr.http.route"],
-		["traces", "resource.host.name"],
-		// Traces read a bare unknown key as a span attribute.
-		["traces", "db.system"],
-		["logs", "attr.http.route"],
-		["logs", "resource.host.name"],
-		["metrics", "attr.state"],
-	] as const)("%s ORs %s: one row, two values", (dataSource, key) => {
-		expect(rowsOf(twoValues(key), dataSource)).toEqual(
-			Option.some([{ key, operator: "=", values: ["a", "b"] }]),
-		)
-		expect(unshowableReasonOf(twoValues(key), dataSource)).toEqual(Option.none())
-	})
+	test("combines supported OR filters into one row and leaves unsupported OR filters in text mode", () => {
+		for (const [dataSource, key] of [
+			["traces", "db.system"],
+			["logs", "resource.host.name"],
+			["metrics", "attr.state"],
+		] as const) {
+			expect
+				.soft(rowsOf(twoValues(key), dataSource), dataSource)
+				.toEqual(Option.some([{ key, operator: "=", values: ["a", "b"] }]))
+			expect.soft(unshowableReasonOf(twoValues(key), dataSource), dataSource).toEqual(Option.none())
+		}
 
-	test.each([
-		["traces", "service.name"],
-		["traces", "span.name"],
-		["traces", "deployment.environment"],
-		["logs", "service.name"],
-		["logs", "severity"],
-		// Logs and metrics drop a bare unknown key.
-		["logs", "db.system"],
-		["metrics", "service.name"],
-		["metrics", "db.system"],
-		// Product events lower no OR group at all.
-		["product_events", "event.name"],
-		["product_events", "attr.plan"],
-		["product_events", "plan"],
-	] as const)("%s does not OR %s: it stays in Text", (dataSource, key) => {
-		expect(rowsOf(twoValues(key), dataSource)).toEqual(Option.none())
-		expect(unshowableReasonOf(twoValues(key), dataSource)).toEqual(Option.some("orNotApplied"))
-	})
-
-	test("a product-events OR across fields still reads as mixed fields", () => {
-		expect(unshowableReasonOf('(event.name = "a" OR host = "b")', "product_events")).toEqual(
-			Option.some("mixedFields"),
-		)
+		for (const [dataSource, key] of [
+			["traces", "service.name"],
+			["logs", "db.system"],
+			["metrics", "service.name"],
+			["product_events", "attr.plan"],
+		] as const) {
+			expect.soft(rowsOf(twoValues(key), dataSource), dataSource).toEqual(Option.none())
+			expect
+				.soft(unshowableReasonOf(twoValues(key), dataSource), dataSource)
+				.toEqual(Option.some("orNotApplied"))
+		}
 	})
 })

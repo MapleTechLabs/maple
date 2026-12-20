@@ -3,23 +3,25 @@ import { enumValues, mapClickHouseType, pickTimeField, wideNumber } from "./type
 import { parseGrants, grantWarnings } from "./test-connection"
 
 describe("mapClickHouseType", () => {
-	it.each([
-		["String", "string"],
-		["LowCardinality(Nullable(String))", "string"],
-		["Enum8('a' = 1)", "string"],
-		["UUID", "string"],
-		["UInt64", "number"],
-		["Nullable(Decimal(12, 2))", "number"],
-		["Float64", "number"],
-		["Bool", "boolean"],
-		["DateTime64(9, 'UTC')", "timestamp"],
-		["Nullable(Date32)", "timestamp"],
-		["Map(String, String)", "json"],
-		["Array(UInt8)", "json"],
-		["JSON", "json"],
-		["AggregateFunction(uniq, String)", "unknown"],
-	] as const)("%s -> %s", (native, mapped) => {
-		expect(mapClickHouseType(native)).toBe(mapped)
+	it("maps native ClickHouse types", () => {
+		for (const [native, mapped] of [
+			["String", "string"],
+			["LowCardinality(Nullable(String))", "string"],
+			["Enum8('a' = 1)", "string"],
+			["UUID", "string"],
+			["UInt64", "number"],
+			["Nullable(Decimal(12, 2))", "number"],
+			["Float64", "number"],
+			["Bool", "boolean"],
+			["DateTime64(9, 'UTC')", "timestamp"],
+			["Nullable(Date32)", "timestamp"],
+			["Map(String, String)", "json"],
+			["Array(UInt8)", "json"],
+			["JSON", "json"],
+			["AggregateFunction(uniq, String)", "unknown"],
+		] as const) {
+			expect(mapClickHouseType(native), String(native)).toBe(mapped)
+		}
 	})
 })
 

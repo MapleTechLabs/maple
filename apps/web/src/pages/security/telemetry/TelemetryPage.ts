@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/security/exposure` and `/security/runtimes` (Effect UI) as one page: telemetry the org already
  * sends, so no code-audit plan gates them. Each tab reads its own endpoint the first time it shows,

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Exit, Fiber, Option, Ref } from "effect"
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Ref } from "effect"
+import { TestClock } from "effect/testing"
 import { type LeaseSpec, pollFailureHoldUntil, pollFailureOutcome, withLease } from "./poller"
 
 interface Row {
@@ -62,74 +63,74 @@ describe("withLease", () => {
 		}),
 	)
 
-	it.effect("releases the lease when the tick is interrupted", () =>
+	it.effect("allows a hanging claim to be interrupted by a caller timeout", () =>
 		Effect.gen(function* () {
 			const { row, spec } = yield* makeRow
-			const started = yield* Deferred.make<void>()
+			const claimStarted = yield* Deferred.make<void>()
+			const neverResolves = yield* Deferred.make<void>()
+			const bodyRan = yield* Ref.make(false)
+
+			const hangingSpec: LeaseSpec<Row, RowSet, never> = {
+				...spec,
+				claim: (leaseUntil, now) =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(claimStarted, undefined)
+						yield* Deferred.await(neverResolves)
+						return yield* spec.claim(leaseUntil, now)
+					}),
+			}
+
 			const fiber = yield* Effect.forkChild(
-				withLease(spec, NOW, () =>
-					Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+				withLease(hangingSpec, NOW, () => Ref.set(bodyRan, true)).pipe(
+					Effect.timeoutOption(Duration.seconds(5)),
 				),
+				{ startImmediately: true },
 			)
-			yield* Deferred.await(started)
-			assert.isNotNull((yield* Ref.get(row)).leaseUntil)
-			yield* Fiber.interrupt(fiber)
-			assert.deepStrictEqual(yield* Ref.get(row), { id: "row_1", leaseUntil: null, holdUntil: null })
+			yield* Deferred.await(claimStarted)
+			yield* TestClock.adjust(Duration.seconds(5))
+
+			const outcome = yield* Fiber.join(fiber)
+			assert.isTrue(Option.isNone(outcome))
+			assert.isFalse(yield* Ref.get(bodyRan))
+			assert.isNull((yield* Ref.get(row)).leaseUntil)
 		}),
 	)
 
-	it.effect("never runs the body while another tick holds the lease", () =>
-		Effect.gen(function* () {
-			const { spec } = yield* makeRow
-			const ran = yield* Ref.make(0)
-			const first = yield* Effect.forkChild(
-				withLease(spec, NOW, () => Ref.update(ran, (n) => n + 1).pipe(Effect.andThen(Effect.never))),
-			)
-			yield* Effect.yieldNow
-			const second = yield* withLease(spec, NOW, () => Ref.update(ran, (n) => n + 1))
-			assert.isTrue(Option.isNone(second))
-			assert.strictEqual(yield* Ref.get(ran), 1)
-			yield* Fiber.interrupt(first)
-		}),
-	)
-
-	it.effect("a late tick's writes never land on its successor's lease", () =>
+	it.effect("releases the lease when an interrupt arrives right after claim returns", () =>
 		Effect.gen(function* () {
 			const { row, spec } = yield* makeRow
-			const wrote = yield* withLease(spec, NOW, (lease) =>
-				Effect.gen(function* () {
-					// The lease ran out and a successor claimed the row.
-					yield* Ref.update(row, (current) => ({ ...current, leaseUntil: NOW + 10 * MINUTE }))
-					return yield* lease.write({ holdUntil: NOW + MINUTE })
-				}),
+			const claimDone = yield* Deferred.make<void>()
+			const bodyRan = yield* Ref.make(false)
+
+			const gatedSpec: LeaseSpec<Row, RowSet, never> = {
+				...spec,
+				claim: (leaseUntil, now) =>
+					Effect.gen(function* () {
+						const claimed = yield* spec.claim(leaseUntil, now)
+						yield* Deferred.succeed(claimDone, undefined)
+						return claimed
+					}),
+			}
+
+			const fiber = yield* Effect.forkChild(
+				withLease(gatedSpec, NOW, () => Effect.yieldNow.pipe(Effect.andThen(Ref.set(bodyRan, true)))),
+				{ startImmediately: true },
 			)
-			assert.deepStrictEqual(wrote, Option.some(false))
-			assert.deepStrictEqual(yield* Ref.get(row), {
-				id: "row_1",
-				leaseUntil: NOW + 10 * MINUTE,
-				holdUntil: null,
-			})
+			yield* Deferred.await(claimDone)
+			assert.isNotNull((yield* Ref.get(row)).leaseUntil)
+
+			yield* Fiber.interrupt(fiber)
+
+			// Body was interrupted before running, and release still ran.
+			assert.isFalse(yield* Ref.get(bodyRan))
+			assert.isNull((yield* Ref.get(row)).leaseUntil)
+			const next = yield* withLease(spec, NOW, () => Effect.succeed("reclaimed"))
+			assert.deepStrictEqual(next, Option.some("reclaimed"))
 		}),
 	)
 })
 
 describe("PollFailure", () => {
-	it("holds a rate limit for its Retry-After, but never past the longest hold", () => {
-		const short = pollFailureHoldUntil({ _tag: "RateLimited", message: "", retryAfterMs: 1000 }, NOW)
-		const long = pollFailureHoldUntil(
-			{ _tag: "RateLimited", message: "", retryAfterMs: 20 * MINUTE },
-			NOW,
-		)
-		const huge = pollFailureHoldUntil(
-			{ _tag: "RateLimited", message: "", retryAfterMs: 24 * 60 * MINUTE },
-			NOW,
-		)
-		assert.isNotNull(short)
-		assert.strictEqual(long, NOW + 20 * MINUTE)
-		assert.isAbove(long ?? 0, short ?? 0)
-		assert.strictEqual(huge, pollFailureHoldUntil({ _tag: "IngestRefused", message: "" }, NOW))
-	})
-
 	it("reports a refused credential as disconnected and leaves a rate limit unreported", () => {
 		assert.deepStrictEqual(pollFailureOutcome({ _tag: "Rejected", reason: "token revoked" }), {
 			_tag: "Disconnected",

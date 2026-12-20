@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime form's own pieces: the kind picker, the test panel and the notices over the action bar. */
 import type { V2UptimeMonitorTestResult } from "@maple/domain/http/v2"
 import { TONE_TEXT } from "@maple/ui/lib/tone"

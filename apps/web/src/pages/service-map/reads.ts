@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { DB_NODE_PREFIX, parseDbNodeId } from "@maple/views/service-map/graph/service-map-utils"
 import type * as ServiceMap from "@maple/views/service-map/map/service-map"

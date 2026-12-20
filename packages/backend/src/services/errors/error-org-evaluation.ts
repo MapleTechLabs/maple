@@ -27,7 +27,6 @@ import {
 	ErrorIssueVerifications,
 	ErrorNotificationPolicies,
 	ErrorTickStates,
-	IssueEscalations,
 } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
 import {
@@ -56,6 +55,7 @@ import {
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { toPgText } from "@maple/backend/platform/pg-text"
 import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
+import { deleteIssueEscalations } from "@maple/backend/services/alerts/issue-escalation-rows"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { StackSymbolicator } from "@maple/backend/services/sourcemaps/StackSymbolicator"
@@ -63,7 +63,9 @@ import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
+import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
+import { issueFingerprintHashes } from "./issue-fingerprints"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
 
@@ -110,6 +112,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const fixVerification = yield* IssueFixVerificationService
 	const defaultPolicy = policies.defaultNotificationPolicy
 	const parsePolicyDestinations = policies.parseNotificationDestinationIds
+	const parsePolicyEnvironmentRoutes = policies.parseNotificationEnvironmentRoutes
 	const warehouse = yield* WarehouseQueryService
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
@@ -324,7 +327,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					.set({ claimToken: null, claimExpiresAt: null, updatedAt: nowMs })
 					.where(($) => [$.orgId.eq(orgId), $.claimToken.eq(claimToken)]),
 			),
-		).pipe(Effect.ignore)
+		).pipe(Effect.ignore({ log: "Warn", message: "Failed to release error tick claim" }))
 
 	const processOrg = Effect.fn("ErrorsService.processOrg")(function* (
 		orgId: OrgId,
@@ -350,7 +353,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		yield* Effect.annotateCurrentSpan({ windowStartMs, windowEndMs: tickWindow.windowEndMs })
 		const tenant = systemTenant(orgId, SYSTEM_USER_ID)
 		const preamble = yield* loadOrgTickPreamble(orgId, nowMs).pipe(
-			Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+			Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
 		)
 		// The actor exists after an org's first tick, so the insert path is a
 		// once-per-org cost rather than a per-tick round-trip.
@@ -358,7 +361,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			preamble.actorRow !== null
 				? actorRowToDocument(preamble.actorRow)
 				: yield* ensureSystemActor(orgId).pipe(
-						Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+						Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
 					)
 		const policy = preamble.policyRow ?? defaultPolicy(orgId, nowMs)
 
@@ -367,7 +370,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			nowMs,
 			preamble.expiredLeases,
 			systemActor,
-		).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 
 		const woken = yield* Effect.forEach(preamble.wakeCandidates, (row) =>
 			applyTransition(orgId, systemActor.id, row, SYSTEM_WORKFLOW_MOVES.wake.to, {
@@ -379,7 +382,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				skipLostTransition(row.id, "snooze_wakeup"),
 				Effect.map((applied) => applied === true),
 			),
-		).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 		const issuesReopened = Arr.filter(woken, (applied) => applied).length
 
 		const scanWindow = (endMs: number) =>
@@ -399,7 +402,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					})
 					.pipe(
 						Effect.mapError(makePersistenceError),
-						Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+						Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
 					)
 			})
 
@@ -474,7 +477,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						])
 						.returning("orgId"),
 				),
-			).pipe(Effect.tapError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+			).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
 			if (deferred.length > 0) {
 				yield* Effect.annotateCurrentSpan("maple.errors.scan_deferred", true)
 				return {
@@ -616,6 +619,104 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					},
 				)
 
+		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
+		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
+
+		// Query ClickHouse for triggering deployment environments for any fingerprint that does
+		// not already have an open incident, independently of open-time notification flags so
+		// later resolve notifications still have the incident's recorded environments.
+		const environmentsByHash = new Map<string, ReadonlyArray<ErrorEnvironmentObservation>>()
+		if (rows.length > 0) {
+			const allHashes = Arr.dedupe(Arr.map(rows, (row) => row.fingerprintHash))
+			const openHashes = yield* dbExecute((db) =>
+				Effect.forEach(Arr.chunksOf(allHashes, 500), (chunk) =>
+					Effect.all([
+						db.run(
+							PG.from(ErrorIssues)
+								.innerJoin(ErrorIssueStates, "state", (issue, state) =>
+									PG.and(state.orgId.eq(issue.orgId), state.issueId.eq(issue.id)),
+								)
+								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.kind.eq("error"),
+									$.fingerprintHash.in_(...chunk),
+									$.state.openIncidentId.isNotNull(),
+								]),
+						),
+						db.run(
+							PG.from(ErrorIssueFingerprints)
+								.innerJoin(ErrorIssueStates, "state", (alias, state) =>
+									PG.and(state.orgId.eq(alias.orgId), state.issueId.eq(alias.issueId)),
+								)
+								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.fingerprintHash.in_(...chunk),
+									$.state.openIncidentId.isNotNull(),
+								]),
+						),
+					]).pipe(
+						Effect.map(([primaryOpen, aliasOpen]) => [
+							...Arr.map(primaryOpen, (row) => row.fingerprintHash),
+							...Arr.map(aliasOpen, (row) => row.fingerprintHash),
+						]),
+					),
+				).pipe(Effect.map((lists) => new Set(Arr.flatten(lists)))),
+			).pipe(
+				Effect.catch((error) =>
+					Effect.as(
+						Effect.logWarning("Error tick open-incident prefilter failed").pipe(
+							Effect.annotateLogs({ orgId, cause: describeCause(error) }),
+						),
+						new Set<string>(),
+					),
+				),
+			)
+			const candidateHashes = Arr.filter(allHashes, (hash) => !openHashes.has(hash))
+			if (candidateHashes.length > 0) {
+				const envRows = yield* Effect.forEach(Arr.chunksOf(candidateHashes, 500), (chunk) =>
+					warehouse
+						.compiledQuery(
+							tenant,
+							CH.compile(CH.errorTickEnvironmentsQuery({ fingerprintHashes: chunk }), {
+								orgId,
+								startTime: DateTime.makeUnsafe(windowStartMs),
+								endTime: DateTime.makeUnsafe(windowEndMs),
+							}),
+							{ profile: "list", context: "errorTickEnvironments" },
+						)
+						.pipe(
+							Effect.catch((error) =>
+								Effect.as(
+									Effect.logWarning("Error tick environment read failed").pipe(
+										Effect.annotateLogs({ orgId, cause: error.message }),
+									),
+									[],
+								),
+							),
+						),
+				).pipe(Effect.map(Arr.flatten))
+				for (const raw of envRows) {
+					const observation: ErrorEnvironmentObservation = {
+						deploymentEnv: toPgText(raw.deploymentEnv),
+						count: raw.count,
+						serviceVersions: Arr.isArray(raw.serviceVersions)
+							? Arr.filter(
+									Arr.map(raw.serviceVersions, (version) => String(version)),
+									(version) => version !== "",
+								)
+							: [],
+					}
+					const prior = environmentsByHash.get(raw.fingerprintHash) ?? []
+					environmentsByHash.set(
+						raw.fingerprintHash,
+						mergeEnvironmentObservations(prior, [observation]),
+					)
+				}
+			}
+		}
+
 		const persistence = yield* dbExecute((db) =>
 			persistErrorTickWindow(db, {
 				orgId,
@@ -633,12 +734,14 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					errorLabel: row.errorLabel,
 					topFrame: row.topFrame,
 					serviceVersions: row.serviceVersions,
+					environmentObservations: environmentsByHash.get(row.fingerprintHash) ?? [],
 					count: row.count,
 					firstSeenMs: row.firstSeenMs,
 					lastSeenMs: row.lastSeenMs,
 				})),
 				policy,
-				destinationIds: parsePolicyDestinations(policy.destinationIdsJson),
+				destinationIds: policyDestinations,
+				environmentRoutes: policyEnvironmentRoutes,
 				windowEndMs,
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,
@@ -695,27 +798,53 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				),
 			)
 			if (verifyingIssues.length > 0) {
+				const ownedByIssue = yield* dbExecute((db) =>
+					issueFingerprintHashes(db, orgId, verifyingIssues),
+				)
 				const observationsByFingerprint = new Map(Arr.map(rows, (row) => [row.fingerprintHash, row]))
 				yield* Effect.forEach(
 					verifyingIssues,
 					(issue) => {
-						const observed = observationsByFingerprint.get(issue.fingerprintHash)
-						if (observed === undefined) return Effect.void
-						return fixVerification
-							.refuteOnPostMergeOccurrence(orgId, issue.id, observed, nowMs)
-							.pipe(
-								Effect.catch((error) =>
-									Effect.logWarning(
-										"[FixVerification] post-merge refutation check failed",
-									).pipe(
-										Effect.annotateLogs({
-											orgId,
-											issueId: issue.id,
-											error: error.message,
-										}),
+						const hashes = ownedByIssue.get(issue.id) ?? [issue.fingerprintHash]
+						const matched = Arr.flatMap(hashes, (hash) => {
+							const observedRow = observationsByFingerprint.get(hash)
+							return observedRow === undefined ? [] : [observedRow]
+						})
+						// Check each matching fingerprint independently so a pre-merge alias
+						// observation cannot pull `firstSeenMs` before `mergedAt` and hide a
+						// post-merge primary observation in the same tick window.
+						const checkMatched = (index: number): Effect.Effect<void> => {
+							const observedRow = matched[index]
+							if (observedRow === undefined) return Effect.void
+							return fixVerification
+								.refuteOnPostMergeOccurrence(
+									orgId,
+									issue.id,
+									{
+										firstSeenMs: observedRow.firstSeenMs,
+										serviceVersions: observedRow.serviceVersions,
+									},
+									nowMs,
+								)
+								.pipe(
+									Effect.catch((error) =>
+										Effect.logWarning(
+											"[FixVerification] post-merge refutation check failed",
+										).pipe(
+											Effect.annotateLogs({
+												orgId,
+												issueId: issue.id,
+												error: error.message,
+											}),
+											Effect.as(false),
+										),
 									),
-								),
-							)
+									Effect.flatMap((refuted) =>
+										refuted ? Effect.void : checkMatched(Num.increment(index)),
+									),
+								)
+						}
+						return checkMatched(0)
 					},
 					{ discard: true },
 				)
@@ -724,29 +853,32 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 
 		// The authoritative state and notification outbox are committed above.
 		// Starting the agent remains best-effort and runs only after that commit.
-		yield* Effect.forEach(persistence.pendingTriages, (pending) =>
-			maybeEnqueueTriage({
-				orgId,
-				incidentKind: "error",
-				incidentId: pending.incidentId,
-				issueId: pending.issueId,
-				context: {
-					reason: pending.reason,
-					severity: pending.severity,
-					serviceName: pending.row.serviceName,
-					exceptionType: pending.row.exceptionType,
-					exceptionMessage: pending.row.exceptionMessage,
-					errorLabel: pending.row.errorLabel,
-					topFrame: pending.row.topFrame,
-					fingerprintHash: pending.row.fingerprintHash,
-					occurrenceCount: pending.row.count,
-					startedAtMs: pending.row.firstSeenMs,
-					endedAtMs: pending.row.lastSeenMs,
-				},
-			}).pipe(
-				Effect.provideService(Database, database),
-				Effect.provideService(InvestigationStarter, starter),
-			),
+		yield* Effect.forEach(
+			persistence.pendingTriages,
+			(pending) =>
+				maybeEnqueueTriage({
+					orgId,
+					incidentKind: "error",
+					incidentId: pending.incidentId,
+					issueId: pending.issueId,
+					context: {
+						reason: pending.reason,
+						severity: pending.severity,
+						serviceName: pending.row.serviceName,
+						exceptionType: pending.row.exceptionType,
+						exceptionMessage: pending.row.exceptionMessage,
+						errorLabel: pending.row.errorLabel,
+						topFrame: pending.row.topFrame,
+						fingerprintHash: pending.row.fingerprintHash,
+						occurrenceCount: pending.row.count,
+						startedAtMs: pending.row.firstSeenMs,
+						endedAtMs: pending.row.lastSeenMs,
+					},
+				}).pipe(
+					Effect.provideService(Database, database),
+					Effect.provideService(InvestigationStarter, starter),
+				),
+			{ discard: true },
 		)
 
 		const issuesTouched = persistence.issuesTouched
@@ -851,112 +983,119 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.limit(500),
 				),
 			)
-			if (toDelete.length > 0) {
-				const ids = Arr.map(toDelete, (r) => r.id)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIncidents).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueStates).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueEvents).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				// Rows that only mean something next to their issue. No FK cascades exist,
-				// so each is deleted here. Investigations are left: each keys a chat session
-				// whose storage only the AI worker can release.
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueVerifications).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssuePullRequests).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(IssueEscalations).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
-					),
-				)
-				// The issues merged into a purged one get back what they brought, as an unmerge
-				// hands it back: their own hash is their primary again, the rest their aliases.
-				const freed = yield* dbExecute((db) =>
-					db.run(
-						PG.from(ErrorIssues)
-							.select("id", "fingerprintHash")
-							.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
-					),
-				)
-				yield* Effect.forEach(
-					freed,
-					(issue) =>
-						dbExecute((db) =>
-							Effect.andThen(
-								db.run(
+			const deletedCounts = yield* Effect.forEach(
+				Arr.chunksOf(
+					Arr.map(toDelete, (r) => r.id),
+					100,
+				),
+				(chunk) =>
+					dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								const locked = yield* db.run(
+									PG.from(ErrorIssues)
+										.select("id")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.in_(...chunk),
+											$.archivedAt.isNotNull(),
+											$.archivedAt.lt(archivedCutoff),
+											$.lastSeenAt.lt(archivedCutoff),
+										])
+										.orderBy(["id", "asc"])
+										.forUpdate({ skipLocked: true }),
+								)
+								if (locked.length === 0) return 0
+								const ids = Arr.map(locked, (r) => r.id)
+								yield* db.run(
+									PG.deleteFrom(ErrorIncidents).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* db.run(
+									PG.deleteFrom(ErrorIssueStates).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* db.run(
+									PG.deleteFrom(ErrorIssueEvents).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								// Rows that only mean something next to their issue. No FK cascades exist,
+								// so each is deleted here. Investigations are left: each keys a chat session
+								// whose storage only the AI worker can release.
+								yield* db.run(
+									PG.deleteFrom(ErrorIssueVerifications).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* db.run(
+									PG.deleteFrom(ErrorIssuePullRequests).where(($) => [
+										$.orgId.eq(orgId),
+										$.issueId.in_(...ids),
+									]),
+								)
+								yield* deleteIssueEscalations(db, orgId, ids)
+								// The issues merged into a purged one get back what they brought, as an unmerge
+								// hands it back: their own hash is their primary again, the rest their aliases.
+								const freed = yield* db.run(
+									PG.from(ErrorIssues)
+										.select("id", "fingerprintHash")
+										.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
+								)
+								yield* Effect.forEach(
+									freed,
+									(issue) =>
+										Effect.andThen(
+											db.run(
+												PG.deleteFrom(ErrorIssueFingerprints).where(($) => [
+													$.orgId.eq(orgId),
+													$.originIssueId.eq(issue.id),
+													$.fingerprintHash.eq(issue.fingerprintHash),
+												]),
+											),
+											db.run(
+												PG.update(ErrorIssueFingerprints)
+													.set({ issueId: issue.id, originIssueId: null })
+													.where(($) => [
+														$.orgId.eq(orgId),
+														$.originIssueId.eq(issue.id),
+													]),
+											),
+										),
+									{ discard: true },
+								)
+								// Whatever the purged issues still own stops landing anywhere.
+								yield* db.run(
 									PG.deleteFrom(ErrorIssueFingerprints).where(($) => [
 										$.orgId.eq(orgId),
-										$.originIssueId.eq(issue.id),
-										$.fingerprintHash.eq(issue.fingerprintHash),
+										$.issueId.in_(...ids),
 									]),
-								),
-								db.run(
-									PG.update(ErrorIssueFingerprints)
-										.set({ issueId: issue.id, originIssueId: null })
-										.where(($) => [$.orgId.eq(orgId), $.originIssueId.eq(issue.id)]),
-								),
-							),
+								)
+								yield* db.run(
+									PG.update(ErrorIssues)
+										.set({ mergedIntoIssueId: null, updatedAt: nowMs })
+										.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
+								)
+								const deleted = yield* db.run(
+									PG.deleteFrom(ErrorIssues)
+										.where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)])
+										.returning("id"),
+								)
+								return deleted.length
+							}),
 						),
-					{ discard: true },
-				)
-				// Whatever the purged issues still own stops landing anywhere.
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(ErrorIssueFingerprints).where(($) => [
-							$.orgId.eq(orgId),
-							$.issueId.in_(...ids),
-						]),
 					),
-				)
-				yield* dbExecute((db) =>
-					db.run(
-						PG.update(ErrorIssues)
-							.set({ mergedIntoIssueId: null, updatedAt: nowMs })
-							.where(($) => [$.orgId.eq(orgId), $.mergedIntoIssueId.in_(...ids)]),
-					),
-				)
-				yield* dbExecute((db) =>
-					db.run(PG.deleteFrom(ErrorIssues).where(($) => [$.orgId.eq(orgId), $.id.in_(...ids)])),
-				)
-			}
+			)
+			const issuesDeleted = Arr.reduce(deletedCounts, 0, (acc, count) => Num.sum(acc, count))
 			return {
 				issuesArchived: Num.sum(archivedRows.length, staleFingerprintRows.length),
-				issuesDeleted: toDelete.length,
+				issuesDeleted,
 			}
 		})
 		const { issuesArchived, issuesDeleted } = runRetention

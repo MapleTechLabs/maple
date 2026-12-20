@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
 import { Array as Arr, Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
@@ -11,7 +11,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SourceMapFiles, type SourceMapFileRow } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { SourceMapReader } from "./SourceMapReader"
 import { SourceMapService } from "./SourceMapService"
 import {
@@ -21,8 +21,7 @@ import {
 	SYMBOLICATION_MAX_MAP_BYTES,
 } from "./StackSymbolicator"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_symbolicator")
 const DEBUG_ID = "6c5e2b1a-1f2e-4d3c-8b7a-0123456789ab"
@@ -129,7 +128,7 @@ const makeHarness = () => {
 					),
 			})),
 		),
-	).pipe(Layer.provideMerge(createTestDb(createdDbs).layer), Layer.provide(sourceMapBucketLayer(bucket)))
+	).pipe(Layer.provideMerge(freshDb().layer), Layer.provide(sourceMapBucketLayer(bucket)))
 	const layer = Layer.effect(StackSymbolicator, StackSymbolicator.make).pipe(Layer.provideMerge(sourceMaps))
 	return { state, layer, objects }
 }
@@ -155,70 +154,78 @@ const joinedLoad = <A>(state: BucketState, run: Effect.Effect<A>) =>
 	})
 
 describe("StackSymbolicator", () => {
-	it.effect("resolves a frame through the map its debug id names, whatever the file is called", () => {
-		const { layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/renamed-later.js",
-				debugId: DEBUG_ID,
-			})
+	it.effect("resolves a frame through the map its debug id names, whatever the file is called", () =>
+		Effect.gen(function* () {
+			{
+				const { layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/renamed-later.js",
+						debugId: DEBUG_ID,
+					})
 
-			const stack = yield* symbolicator.symbolicate(
-				request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }),
-			)
-			assert.deepStrictEqual(stack, { status: "resolved", frames: [RESOLVED_FRAME], missing: [] })
-		}).pipe(Effect.provide(layer))
-	})
+					const stack = yield* symbolicator.symbolicate(
+						request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }),
+					)
+					assert.deepStrictEqual(stack, {
+						status: "resolved",
+						frames: [RESOLVED_FRAME],
+						missing: [],
+					})
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// falls back to service, version and path, and marks the file used
+				const { layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const release = { serviceName: "shop-web", version: "2.4.0" }
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						...release,
+					})
 
-	it.effect("falls back to service, version and path, and marks the file used", () => {
-		const { layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const release = { serviceName: "shop-web", version: "2.4.0" }
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				...release,
-			})
+					const otherVersion = yield* symbolicator.symbolicate(
+						request({ serviceName: "shop-web", serviceVersion: "2.3.0" }),
+					)
+					assert.strictEqual(otherVersion.status, "missing_map")
+					assert.deepStrictEqual(otherVersion.missing, [BUNDLE_URL])
 
-			const otherVersion = yield* symbolicator.symbolicate(
-				request({ serviceName: "shop-web", serviceVersion: "2.3.0" }),
-			)
-			assert.strictEqual(otherVersion.status, "missing_map")
-			assert.deepStrictEqual(otherVersion.missing, [BUNDLE_URL])
+					const stack = yield* symbolicator.symbolicate(
+						request({ serviceName: "shop-web", serviceVersion: "2.4.0" }),
+					)
+					assert.deepStrictEqual(stack.frames, [RESOLVED_FRAME])
+					const [row] = yield* sourceMaps.list(ORG, { limit: 1, offset: 0 })
+					assert.isNotNull(row?.lastUsedAt ?? null)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// parses a map once and serves later stacks from the cache
+				const { state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
 
-			const stack = yield* symbolicator.symbolicate(
-				request({ serviceName: "shop-web", serviceVersion: "2.4.0" }),
-			)
-			assert.deepStrictEqual(stack.frames, [RESOLVED_FRAME])
-			const [row] = yield* sourceMaps.list(ORG, { limit: 1, offset: 0 })
-			assert.isNotNull(row?.lastUsedAt ?? null)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("parses a map once and serves later stacks from the cache", () => {
-		const { state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
-
-			const first = yield* symbolicator.symbolicate(withDebugId)
-			const second = yield* symbolicator.symbolicate(withDebugId)
-			assert.strictEqual(state.reads, 1)
-			assert.deepStrictEqual(second, first)
-			assert.strictEqual(second.status, "resolved")
-		}).pipe(Effect.provide(layer))
-	})
+					const first = yield* symbolicator.symbolicate(withDebugId)
+					const second = yield* symbolicator.symbolicate(withDebugId)
+					assert.strictEqual(state.reads, 1)
+					assert.deepStrictEqual(second, first)
+					assert.strictEqual(second.status, "resolved")
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("remembers a URL with no map for five minutes, then finds a late upload", () => {
 		const { layer } = makeHarness()
@@ -250,86 +257,95 @@ describe("StackSymbolicator", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("leaves frames unresolved when the bucket fails, and tries again next time", () => {
-		const { state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
+	it.effect("leaves frames unresolved when the bucket fails, and tries again next time", () =>
+		Effect.gen(function* () {
+			{
+				const { state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
 
-			state.failReads = true
-			const failed = yield* symbolicator.symbolicate(withDebugId)
-			assert.strictEqual(failed.status, "missing_map")
-			assert.deepStrictEqual(
-				Arr.map(failed.frames, (frame) => [frame.file, frame.line, frame.resolved]),
-				[[BUNDLE_URL, 1, false]],
-			)
+					state.failReads = true
+					const failed = yield* symbolicator.symbolicate(withDebugId)
+					assert.strictEqual(failed.status, "missing_map")
+					assert.deepStrictEqual(
+						Arr.map(failed.frames, (frame) => [frame.file, frame.line, frame.resolved]),
+						[[BUNDLE_URL, 1, false]],
+					)
 
-			state.failReads = false
-			assert.strictEqual((yield* symbolicator.symbolicate(withDebugId)).status, "resolved")
-		}).pipe(Effect.provide(layer))
-	})
+					state.failReads = false
+					assert.strictEqual((yield* symbolicator.symbolicate(withDebugId)).status, "resolved")
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// answers a stack with no JavaScript files without looking anything up
+				const unreachable = Layer.succeed(SourceMapReader, {
+					hasAny: () => Effect.die("hasAny"),
+					findForFrames: () => Effect.die("findForFrames"),
+					load: () => Effect.die("load"),
+					touch: () => Effect.die("touch"),
+				})
+				yield* Effect.gen(function* () {
+					const symbolicator = yield* StackSymbolicator
+					const python = yield* symbolicator.symbolicate(
+						request({
+							stacktrace:
+								'Traceback (most recent call last):\n  File "app.py", line 3, in <module>',
+						}),
+					)
+					assert.deepStrictEqual(python, { status: "not_applicable", frames: [], missing: [] })
+					const java = yield* symbolicator.symbolicate(
+						request({
+							stacktrace:
+								"java.lang.IllegalStateException\n\tat com.shop.Cart.add(Cart.java:42)",
+						}),
+					)
+					assert.strictEqual(java.status, "not_applicable")
+					assert.deepStrictEqual(java.missing, [])
+				}).pipe(
+					Effect.provide(
+						Layer.effect(StackSymbolicator, StackSymbolicator.make).pipe(
+							Layer.provide(unreachable),
+						),
+					),
+				)
+			}
+			{
+				// skips a map over the symbolication limit, leaving its frames unresolved
+				const { state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const row = yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					// Records the file as over the limit without building one that large.
+					const database = yield* Database
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(SourceMapFiles)
+								.set({ sizeBytes: SYMBOLICATION_MAX_MAP_BYTES + 1 })
+								.where(($) => [$.id.eq(row.id)]),
+						),
+					)
 
-	it.effect("answers a stack with no JavaScript files without looking anything up", () => {
-		const unreachable = Layer.succeed(SourceMapReader, {
-			hasAny: () => Effect.die("hasAny"),
-			findForFrames: () => Effect.die("findForFrames"),
-			load: () => Effect.die("load"),
-			touch: () => Effect.die("touch"),
-		})
-		return Effect.gen(function* () {
-			const symbolicator = yield* StackSymbolicator
-			const python = yield* symbolicator.symbolicate(
-				request({
-					stacktrace: 'Traceback (most recent call last):\n  File "app.py", line 3, in <module>',
-				}),
-			)
-			assert.deepStrictEqual(python, { status: "not_applicable", frames: [], missing: [] })
-			const java = yield* symbolicator.symbolicate(
-				request({
-					stacktrace: "java.lang.IllegalStateException\n\tat com.shop.Cart.add(Cart.java:42)",
-				}),
-			)
-			assert.strictEqual(java.status, "not_applicable")
-			assert.deepStrictEqual(java.missing, [])
-		}).pipe(
-			Effect.provide(
-				Layer.effect(StackSymbolicator, StackSymbolicator.make).pipe(Layer.provide(unreachable)),
-			),
-		)
-	})
-	it.effect("skips a map over the symbolication limit, leaving its frames unresolved", () => {
-		const { state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const row = yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			// Records the file as over the limit without building one that large.
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(SourceMapFiles)
-						.set({ sizeBytes: SYMBOLICATION_MAX_MAP_BYTES + 1 })
-						.where(($) => [$.id.eq(row.id)]),
-				),
-			)
-
-			const stack = yield* symbolicator.symbolicate(
-				request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }),
-			)
-			assert.strictEqual(stack.status, "missing_map")
-			assert.strictEqual(state.reads, 0)
-		}).pipe(Effect.provide(layer))
-	})
+					const stack = yield* symbolicator.symbolicate(
+						request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }),
+					)
+					assert.strictEqual(stack.status, "missing_map")
+					assert.strictEqual(state.reads, 0)
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("looks nothing up for an org with no maps, and notices its first upload", () => {
 		const { state, layer } = makeHarness()
@@ -435,266 +451,289 @@ describe("StackSymbolicator", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	it.effect("says when a map read failed", () => {
-		const { state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
-			state.failReads = true
-			const failed = yield* symbolicator.symbolicateWithOutcome(withDebugId)
-			assert.isTrue(failed.lookupFailed)
-			state.failReads = false
-			const ok = yield* symbolicator.symbolicateWithOutcome(withDebugId)
-			assert.deepStrictEqual([ok.lookupFailed, ok.stack.status], [false, "resolved"])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("keeps two builds with their own debug ids on one release path apart", () => {
-		const { layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const OTHER_DEBUG_ID = "7d6f3c2b-2a3f-4e4d-9c8b-123456789abc"
-			const release = {
-				serviceName: "shop-web",
-				version: "2.4.0",
-				minifiedPath: "assets/index-Bx81.js",
-			}
-			yield* sourceMaps.upload(ORG, { bytes: mapBytes(), debugId: DEBUG_ID, ...release })
-			// The second build maps the same position to line 11 (`AAUAA` is [0, 0, +10, 0, 0]).
-			yield* sourceMaps.upload(ORG, { bytes: mapBytes("AAUAA"), debugId: OTHER_DEBUG_ID, ...release })
-			assert.strictEqual((yield* sourceMaps.list(ORG, { limit: 10, offset: 0 })).length, 2)
-
-			const lineFor = (debugId: string) =>
-				Effect.map(
-					symbolicator.symbolicate(
-						request({
-							serviceName: "shop-web",
-							serviceVersion: "2.4.0",
-							debugIds: new Map([[BUNDLE_URL, debugId]]),
-						}),
-					),
-					(stack) => stack.frames[0]?.line,
-				)
-			assert.strictEqual(yield* lineFor(DEBUG_ID), 7)
-			assert.strictEqual(yield* lineFor(OTHER_DEBUG_ID), 11)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("records use only for a map that resolved a frame", () => {
-		const { layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			// Line 5 has no mapping: the map loads but resolves nothing.
-			const unmapped = yield* symbolicator.symbolicate(
-				request({
-					stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:5:1)`,
-					debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]),
-				}),
-			)
-			assert.strictEqual(unmapped.status, "missing_map")
-			const [untouched] = yield* sourceMaps.list(ORG, { limit: 1, offset: 0 })
-			assert.isNull(untouched?.lastUsedAt ?? null)
-
-			yield* symbolicator.symbolicate(request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }))
-			const [touched] = yield* sourceMaps.list(ORG, { limit: 1, offset: 0 })
-			assert.isNotNull(touched?.lastUsedAt ?? null)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("loads no more maps for one stack than its memory budget", () => {
-		const { state, layer } = makeHarness()
-		const OTHER_ID = "7d6f3c2b-2a3f-4e4d-9c8b-1234567890ab"
-		const OTHER_URL = "https://shop.example.com/assets/chunk-Zz91.js"
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const database = yield* Database
-			const rows = yield* Effect.forEach(
-				[
-					["assets/index-Bx81.js", DEBUG_ID],
-					["assets/chunk-Zz91.js", OTHER_ID],
-				] as const,
-				([minifiedPath, debugId]) =>
-					sourceMaps.upload(ORG, { bytes: mapBytes(), minifiedPath, debugId }),
-			)
-			// Each estimated at 36 MiB: one fits the 64 MiB budget, two do not.
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(SourceMapFiles)
-						.set({ sizeBytes: 6 * 1024 * 1024 })
-						.where(($) => [
-							PG.inList(
-								$.id,
-								Arr.map(rows, (row) => row.id),
-							),
-						]),
-				),
-			)
-			const stack = yield* symbolicator.symbolicate(
-				request({
-					stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)\n    at b (${OTHER_URL}:1:1)`,
-					debugIds: new Map([
-						[BUNDLE_URL, DEBUG_ID],
-						[OTHER_URL, OTHER_ID],
-					]),
-				}),
-			)
-			assert.deepStrictEqual(
-				Arr.map(stack.frames, (frame) => frame.resolved),
-				[true, false],
-			)
-			assert.strictEqual(state.reads, 1)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("counts a matched map whose object is gone as a failed read", () => {
-		const { objects, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const row = yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			// Replaced or deleted between the lookup and the read: the row is there, its bytes are not.
-			objects.delete(row.objectKey)
-			const outcome = yield* symbolicator.symbolicateWithOutcome(
-				request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }),
-			)
-			assert.deepStrictEqual([outcome.stack.status, outcome.lookupFailed], ["missing_map", true])
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("looks up a URL with no JS extension when the SDK recorded its debug id", () => {
-		const { layer } = makeHarness()
-		const BLOB_URL = "blob:https://shop.example.com/0f3a9c1e-6b2d-4e8f-9a7c-1d2e3f4a5b6c"
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, { bytes: mapBytes(), minifiedPath: "worker.js", debugId: DEBUG_ID })
-			const stacktrace = `TypeError: boom\n    at a (${BLOB_URL}:1:1)`
-			const withId = yield* symbolicator.symbolicate(
-				request({ stacktrace, debugIds: new Map([[BLOB_URL, DEBUG_ID]]) }),
-			)
-			assert.deepStrictEqual(
-				Arr.map(withId.frames, (frame) => [frame.file, frame.line]),
-				[["src/app.ts", 7]],
-			)
-			const without = yield* symbolicator.symbolicate(request({ stacktrace }))
-			assert.isFalse(without.frames[0]?.resolved ?? true)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("looks a bundle up once for a whole batch of its stacks", () => {
-		const { state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				serviceName: "shop-web",
-				version: "2.4.0",
-			})
-			const lookupMemo = new Map<string, SourceMapFileRow>()
-			const stacks = yield* Effect.forEach(
-				Arr.makeBy(200, () =>
-					request({ serviceName: "shop-web", serviceVersion: "2.4.0", lookupMemo }),
-				),
-				(req) => symbolicator.symbolicate(req),
-				{ concurrency: 4 },
-			)
-			assert.isTrue(Arr.every(stacks, (stack) => stack.status === "resolved"))
-			assert.isAtMost(state.lookups, 4)
-			assert.strictEqual(state.reads, 1)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("looks again when a batch's remembered map was replaced since", () => {
-		const { objects, state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const release = {
-				serviceName: "shop-web",
-				version: "2.4.0",
-				minifiedPath: "assets/index-Bx81.js",
-			}
-			const first = yield* sourceMaps.upload(ORG, { bytes: mapBytes(), ...release })
-			const lookupMemo = new Map<string, SourceMapFileRow>()
-			const req = request({ serviceName: "shop-web", serviceVersion: "2.4.0", lookupMemo })
-			const withFirst = yield* symbolicator.symbolicateWithOutcome(req)
-			assert.strictEqual(withFirst.stack.frames[0]?.line, 7)
-			// Replaced, and the old map dropped from this isolate's parsed cache by a bigger one.
-			yield* sourceMaps.upload(ORG, { bytes: mapBytes("AAUAA"), ...release })
-			assert.isFalse(objects.has(first.objectKey))
-			const replacedAndEvicted = Arr.makeBy(9, (i) => `assets/filler-${i}.js`)
-			yield* Effect.forEach(replacedAndEvicted, (minifiedPath, i) =>
-				Effect.andThen(
-					sourceMaps.upload(ORG, {
+	it.effect("says when a map read failed", () =>
+		Effect.gen(function* () {
+			{
+				const { state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
 						bytes: mapBytes(),
-						minifiedPath,
-						debugId: `00000000-0000-4000-8000-00000000000${i}`,
-					}),
-					(row) =>
-						symbolicator.symbolicate(
-							request({
-								stacktrace: `TypeError: boom\n    at a (https://shop.example.com/${minifiedPath}:1:1)`,
-								debugIds: new Map([
-									[`https://shop.example.com/${minifiedPath}`, row.debugId ?? ""],
-								]),
-							}),
-						),
-				),
-			)
-			const stale = yield* symbolicator.symbolicateWithOutcome(req)
-			assert.deepStrictEqual([stale.stack.status, stale.lookupFailed], ["missing_map", true])
-			const lookupsBefore = state.lookups
-			const fresh = yield* symbolicator.symbolicateWithOutcome(req)
-			assert.strictEqual(fresh.stack.frames[0]?.line, 11)
-			assert.strictEqual(state.lookups, lookupsBefore + 1)
-		}).pipe(Effect.provide(layer))
-	})
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
+					state.failReads = true
+					const failed = yield* symbolicator.symbolicateWithOutcome(withDebugId)
+					assert.isTrue(failed.lookupFailed)
+					state.failReads = false
+					const ok = yield* symbolicator.symbolicateWithOutcome(withDebugId)
+					assert.deepStrictEqual([ok.lookupFailed, ok.stack.status], [false, "resolved"])
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// keeps two builds with their own debug ids on one release path apart
+				const { layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const OTHER_DEBUG_ID = "7d6f3c2b-2a3f-4e4d-9c8b-123456789abc"
+					const release = {
+						serviceName: "shop-web",
+						version: "2.4.0",
+						minifiedPath: "assets/index-Bx81.js",
+					}
+					yield* sourceMaps.upload(ORG, { bytes: mapBytes(), debugId: DEBUG_ID, ...release })
+					// The second build maps the same position to line 11 (`AAUAA` is [0, 0, +10, 0, 0]).
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes("AAUAA"),
+						debugId: OTHER_DEBUG_ID,
+						...release,
+					})
+					assert.strictEqual((yield* sourceMaps.list(ORG, { limit: 10, offset: 0 })).length, 2)
 
-	it.effect("parses a map over the cache budget once, keeping it as the only entry", () => {
-		const { state, layer } = makeHarness()
-		return Effect.gen(function* () {
-			const sourceMaps = yield* SourceMapService
-			const symbolicator = yield* StackSymbolicator
-			const database = yield* Database
-			const row = yield* sourceMaps.upload(ORG, {
-				bytes: mapBytes(),
-				minifiedPath: "assets/index-Bx81.js",
-				debugId: DEBUG_ID,
-			})
-			// 7 MiB estimates to 42 MiB, over the 40 MiB cache budget.
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(SourceMapFiles)
-						.set({ sizeBytes: 7 * 1024 * 1024 })
-						.where(($) => [PG.inList($.id, [row.id])]),
-				),
-			)
-			const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
-			yield* symbolicator.symbolicate(withDebugId)
-			yield* symbolicator.symbolicate(withDebugId)
-			assert.strictEqual(state.reads, 1)
-		}).pipe(Effect.provide(layer))
-	})
+					const lineFor = (debugId: string) =>
+						Effect.map(
+							symbolicator.symbolicate(
+								request({
+									serviceName: "shop-web",
+									serviceVersion: "2.4.0",
+									debugIds: new Map([[BUNDLE_URL, debugId]]),
+								}),
+							),
+							(stack) => stack.frames[0]?.line,
+						)
+					assert.strictEqual(yield* lineFor(DEBUG_ID), 7)
+					assert.strictEqual(yield* lineFor(OTHER_DEBUG_ID), 11)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// records use only for a map that resolved a frame
+				const { layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					// Line 5 has no mapping: the map loads but resolves nothing.
+					const unmapped = yield* symbolicator.symbolicate(
+						request({
+							stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:5:1)`,
+							debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]),
+						}),
+					)
+					assert.strictEqual(unmapped.status, "missing_map")
+					const [untouched] = yield* sourceMaps.list(ORG, { limit: 1, offset: 0 })
+					assert.isNull(untouched?.lastUsedAt ?? null)
+
+					yield* symbolicator.symbolicate(request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }))
+					const [touched] = yield* sourceMaps.list(ORG, { limit: 1, offset: 0 })
+					assert.isNotNull(touched?.lastUsedAt ?? null)
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
+
+	it.effect("loads no more maps for one stack than its memory budget", () =>
+		Effect.gen(function* () {
+			{
+				const { state, layer } = makeHarness()
+				const OTHER_ID = "7d6f3c2b-2a3f-4e4d-9c8b-1234567890ab"
+				const OTHER_URL = "https://shop.example.com/assets/chunk-Zz91.js"
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const database = yield* Database
+					const rows = yield* Effect.forEach(
+						[
+							["assets/index-Bx81.js", DEBUG_ID],
+							["assets/chunk-Zz91.js", OTHER_ID],
+						] as const,
+						([minifiedPath, debugId]) =>
+							sourceMaps.upload(ORG, { bytes: mapBytes(), minifiedPath, debugId }),
+					)
+					// Each estimated at 36 MiB: one fits the 64 MiB budget, two do not.
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(SourceMapFiles)
+								.set({ sizeBytes: 6 * 1024 * 1024 })
+								.where(($) => [
+									PG.inList(
+										$.id,
+										Arr.map(rows, (row) => row.id),
+									),
+								]),
+						),
+					)
+					const stack = yield* symbolicator.symbolicate(
+						request({
+							stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)\n    at b (${OTHER_URL}:1:1)`,
+							debugIds: new Map([
+								[BUNDLE_URL, DEBUG_ID],
+								[OTHER_URL, OTHER_ID],
+							]),
+						}),
+					)
+					assert.deepStrictEqual(
+						Arr.map(stack.frames, (frame) => frame.resolved),
+						[true, false],
+					)
+					assert.strictEqual(state.reads, 1)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// counts a matched map whose object is gone as a failed read
+				const { objects, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const row = yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					// Replaced or deleted between the lookup and the read: the row is there, its bytes are not.
+					objects.delete(row.objectKey)
+					const outcome = yield* symbolicator.symbolicateWithOutcome(
+						request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) }),
+					)
+					assert.deepStrictEqual(
+						[outcome.stack.status, outcome.lookupFailed],
+						["missing_map", true],
+					)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// looks up a URL with no JS extension when the SDK recorded its debug id
+				const { layer } = makeHarness()
+				const BLOB_URL = "blob:https://shop.example.com/0f3a9c1e-6b2d-4e8f-9a7c-1d2e3f4a5b6c"
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "worker.js",
+						debugId: DEBUG_ID,
+					})
+					const stacktrace = `TypeError: boom\n    at a (${BLOB_URL}:1:1)`
+					const withId = yield* symbolicator.symbolicate(
+						request({ stacktrace, debugIds: new Map([[BLOB_URL, DEBUG_ID]]) }),
+					)
+					assert.deepStrictEqual(
+						Arr.map(withId.frames, (frame) => [frame.file, frame.line]),
+						[["src/app.ts", 7]],
+					)
+					const without = yield* symbolicator.symbolicate(request({ stacktrace }))
+					assert.isFalse(without.frames[0]?.resolved ?? true)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// looks a bundle up once for a whole batch of its stacks
+				const { state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						serviceName: "shop-web",
+						version: "2.4.0",
+					})
+					const lookupMemo = new Map<string, SourceMapFileRow>()
+					const stacks = yield* Effect.forEach(
+						Arr.makeBy(200, () =>
+							request({ serviceName: "shop-web", serviceVersion: "2.4.0", lookupMemo }),
+						),
+						(req) => symbolicator.symbolicate(req),
+						{ concurrency: 4 },
+					)
+					assert.isTrue(Arr.every(stacks, (stack) => stack.status === "resolved"))
+					assert.isAtMost(state.lookups, 4)
+					assert.strictEqual(state.reads, 1)
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
+
+	it.effect("looks again when a batch's remembered map was replaced since", () =>
+		Effect.gen(function* () {
+			{
+				const { objects, state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const release = {
+						serviceName: "shop-web",
+						version: "2.4.0",
+						minifiedPath: "assets/index-Bx81.js",
+					}
+					const first = yield* sourceMaps.upload(ORG, { bytes: mapBytes(), ...release })
+					const lookupMemo = new Map<string, SourceMapFileRow>()
+					const req = request({ serviceName: "shop-web", serviceVersion: "2.4.0", lookupMemo })
+					const withFirst = yield* symbolicator.symbolicateWithOutcome(req)
+					assert.strictEqual(withFirst.stack.frames[0]?.line, 7)
+					// Replaced, and the old map dropped from this isolate's parsed cache by a bigger one.
+					yield* sourceMaps.upload(ORG, { bytes: mapBytes("AAUAA"), ...release })
+					assert.isFalse(objects.has(first.objectKey))
+					const replacedAndEvicted = Arr.makeBy(9, (i) => `assets/filler-${i}.js`)
+					yield* Effect.forEach(replacedAndEvicted, (minifiedPath, i) =>
+						Effect.andThen(
+							sourceMaps.upload(ORG, {
+								bytes: mapBytes(),
+								minifiedPath,
+								debugId: `00000000-0000-4000-8000-00000000000${i}`,
+							}),
+							(row) =>
+								symbolicator.symbolicate(
+									request({
+										stacktrace: `TypeError: boom\n    at a (https://shop.example.com/${minifiedPath}:1:1)`,
+										debugIds: new Map([
+											[`https://shop.example.com/${minifiedPath}`, row.debugId ?? ""],
+										]),
+									}),
+								),
+						),
+					)
+					const stale = yield* symbolicator.symbolicateWithOutcome(req)
+					assert.deepStrictEqual([stale.stack.status, stale.lookupFailed], ["missing_map", true])
+					const lookupsBefore = state.lookups
+					const fresh = yield* symbolicator.symbolicateWithOutcome(req)
+					assert.strictEqual(fresh.stack.frames[0]?.line, 11)
+					assert.strictEqual(state.lookups, lookupsBefore + 1)
+				}).pipe(Effect.provide(layer))
+			}
+			{
+				// parses a map over the cache budget once, keeping it as the only entry
+				const { state, layer } = makeHarness()
+				yield* Effect.gen(function* () {
+					const sourceMaps = yield* SourceMapService
+					const symbolicator = yield* StackSymbolicator
+					const database = yield* Database
+					const row = yield* sourceMaps.upload(ORG, {
+						bytes: mapBytes(),
+						minifiedPath: "assets/index-Bx81.js",
+						debugId: DEBUG_ID,
+					})
+					// 7 MiB estimates to 42 MiB, over the 40 MiB cache budget.
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(SourceMapFiles)
+								.set({ sizeBytes: 7 * 1024 * 1024 })
+								.where(($) => [PG.inList($.id, [row.id])]),
+						),
+					)
+					const withDebugId = request({ debugIds: new Map([[BUNDLE_URL, DEBUG_ID]]) })
+					yield* symbolicator.symbolicate(withDebugId)
+					yield* symbolicator.symbolicate(withDebugId)
+					assert.strictEqual(state.reads, 1)
+				}).pipe(Effect.provide(layer))
+			}
+		}),
+	)
 
 	it.effect("leaves a map over the budget unloaded without crowding out a later small one", () => {
 		const { state, layer } = makeHarness()

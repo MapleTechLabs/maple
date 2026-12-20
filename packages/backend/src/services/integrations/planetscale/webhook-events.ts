@@ -27,9 +27,19 @@ import {
 	PlanetscaleEvents,
 	type ErrorIssueRow,
 } from "@maple/db/tables"
-import { DateTime, Number as Num, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Option,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
-import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseApi, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
 import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
 import { applyIssueReopen } from "@maple/backend/services/errors/issue-reopen"
@@ -575,12 +585,10 @@ export interface InsertPlanetScaleEventInput {
  * because the read path keys on `databaseName` anyway, and the webhook payload
  * carries only the name.
  */
-export const insertPlanetScaleEvent: (
+const insertEvent = Effect.fn("PlanetScaleWebhookEvents.insertEvent")(function* (
+	database: DatabaseApi,
 	input: InsertPlanetScaleEventInput,
-) => Effect.Effect<{ readonly inserted: boolean }, DatabaseError, Database> = Effect.fn(
-	"PlanetScaleWebhookEvents.insertEvent",
-)(function* (input: InsertPlanetScaleEventInput) {
-	const database = yield* Database
+): Effect.fn.Return<{ readonly inserted: boolean }, DatabaseError> {
 	return yield* database.execute((db) =>
 		Effect.gen(function* () {
 			const known = yield* db.run(
@@ -652,12 +660,10 @@ export interface UpsertPlanetScaleIssueResult {
  * delivery. The event receipt makes redelivery idempotent; the fingerprint
  * groups distinct source occurrences into the same issue.
  */
-export const upsertPlanetScaleIssue: (
+const upsertIssue = Effect.fn("PlanetScaleWebhookEvents.upsertIssue")(function* (
+	database: DatabaseApi,
 	input: UpsertPlanetScaleIssueInput,
-) => Effect.Effect<UpsertPlanetScaleIssueResult, DatabaseError, Database> = Effect.fn(
-	"PlanetScaleWebhookEvents.upsertIssue",
-)(function* (input: UpsertPlanetScaleIssueInput) {
-	const database = yield* Database
+): Effect.fn.Return<UpsertPlanetScaleIssueResult, DatabaseError> {
 	const databaseName = input.payload.database ?? "unknown"
 	const fingerprintHash = planetScaleIssueFingerprint(databaseName, input.payload.event)
 	const serviceName = `planetscale/${databaseName}`
@@ -831,3 +837,22 @@ export const upsertPlanetScaleIssue: (
 			),
 		)
 })
+
+/** The poller and queue share the timeline dedupe rules. Only the queue records issue receipts. */
+export class PlanetScaleWebhookEvents extends Context.Service<PlanetScaleWebhookEvents>()(
+	"@maple/backend/services/integrations/PlanetScaleWebhookEvents",
+	{
+		make: Effect.gen(function* () {
+			const database = yield* Database
+			return {
+				append: (input: InsertPlanetScaleEventInput) => insertEvent(database, input),
+				upsertIssue: (input: UpsertPlanetScaleIssueInput) => upsertIssue(database, input),
+			}
+		}),
+	},
+) {}
+
+export const insertPlanetScaleEvent = (input: InsertPlanetScaleEventInput) =>
+	Effect.flatMap(PlanetScaleWebhookEvents.make, (events) => events.append(input))
+export const upsertPlanetScaleIssue = (input: UpsertPlanetScaleIssueInput) =>
+	Effect.flatMap(PlanetScaleWebhookEvents.make, (events) => events.upsertIssue(input))

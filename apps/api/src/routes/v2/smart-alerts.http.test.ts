@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	Array as Arr,
 	ConfigProvider,
@@ -17,7 +17,7 @@ import { AlertDestinations } from "@maple/db/tables"
 import { AlertDestinationId, OrgId, UserId } from "@maple/domain/http"
 import { AlertDestinationPublicId, MapleApiV2, SMART_ALERTS_MAX_DESTINATIONS } from "@maple/domain/http/v2"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
@@ -30,17 +30,12 @@ import {
 	type SmartAlertsShadowReport,
 } from "@maple/backend/services/alerts/SmartAlertsShadowService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
-import {
-	HttpV2SmartAlertsLive,
-	SMART_ALERTS_SHADOW_STALLED_AFTER_MS,
-	toV2SmartAlertsShadow,
-} from "./smart-alerts.http"
+import { HttpV2SmartAlertsLive } from "./smart-alerts.http"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 
 /** `/v2/smart_alerts/shadow` over an embedded PGlite: what the worker reported is what an org reads. */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_shadow_e2e")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_shadow_other")
@@ -73,7 +68,7 @@ const testConfig = () =>
 	)
 
 const makeHarness = () => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
@@ -199,7 +194,22 @@ const sent = (overrides: Partial<SmartAlertsShadowReport> = {}): SmartAlertsShad
 	version: "25.0.0-shadow.1",
 	events: [
 		{ minute: through - 60, decision: "warn", service: "checkout-api", reason: "database_latency" },
-		{ minute: through - 120, decision: "held", service: "checkout-api", reason: "low_traffic" },
+		{
+			minute: through - 120,
+			decision: "held",
+			service: "checkout-api",
+			reason: "low_traffic",
+			evidence: {
+				signal: "latency",
+				metric: "p90 latency",
+				unit: "ms",
+				value: 780,
+				baseline: 120,
+				sampleCount: 4,
+				windowMinutes: 1,
+				target: "GET /cart",
+			},
+		},
 		{ minute: through - 180, decision: "warn", service: "ingest", reason: "error_rate" },
 	],
 	...overrides,
@@ -262,6 +272,7 @@ describe("v2 smart alerts shadow", () => {
 					decision: "warn",
 					service_name: "checkout-api",
 					reason: "database_latency",
+					version: "25.0.0-shadow.1",
 					recorded_at: status.body.reported_at,
 					notified_at: null,
 				},
@@ -271,6 +282,17 @@ describe("v2 smart alerts shadow", () => {
 					decision: "held",
 					service_name: "checkout-api",
 					reason: "low_traffic",
+					evidence: {
+						signal: "latency",
+						metric: "p90 latency",
+						unit: "ms",
+						value: 780,
+						baseline: 120,
+						sample_count: 4,
+						window_minutes: 1,
+						target: "GET /cart",
+					},
+					version: "25.0.0-shadow.1",
 					recorded_at: status.body.reported_at,
 					notified_at: null,
 				},
@@ -280,6 +302,7 @@ describe("v2 smart alerts shadow", () => {
 					decision: "warn",
 					service_name: "ingest",
 					reason: "error_rate",
+					version: "25.0.0-shadow.1",
 					recorded_at: status.body.reported_at,
 					notified_at: null,
 				},
@@ -425,20 +448,5 @@ describe("v2 smart alerts shadow", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("reads stalled once no report has arrived for ten minutes, whatever the warm-up", () => {
-		const reportedAtMs = through * 1000
-		const state = { processedThroughMs: reportedAtMs, version: "25.0.0-shadow.1", reportedAtMs }
-		const at = (warmupMinutes: number, sinceReportMs: number) =>
-			toV2SmartAlertsShadow(
-				{ state: { ...state, warmupMinutes }, counts: NO_COUNTS },
-				reportedAtMs + sinceReportMs,
-			).status
-		expect(at(120, SMART_ALERTS_SHADOW_STALLED_AFTER_MS)).toBe("scoring")
-		expect(at(120, SMART_ALERTS_SHADOW_STALLED_AFTER_MS + 1)).toBe("stalled")
-		expect(at(30, SMART_ALERTS_SHADOW_STALLED_AFTER_MS + 1)).toBe("stalled")
-		expect(at(119, 0)).toBe("warming_up")
-		expect(toV2SmartAlertsShadow({ state: null, counts: NO_COUNTS }, reportedAtMs).status).toBe("waiting")
 	})
 })

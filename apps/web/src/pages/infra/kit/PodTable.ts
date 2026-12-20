@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The pods table (Effect UI), as `page/infra/kubernetes/pod-table`: shared by the pods list, a
  * node's and a workload's pods, and the worst-case lab.

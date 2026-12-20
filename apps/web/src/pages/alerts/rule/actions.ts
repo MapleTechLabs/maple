@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the rule page's actions send: an investigation's seed, a silence's scope, a rail bucket's span. */
 import * as Num from "effect/Number"
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"

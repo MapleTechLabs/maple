@@ -20,9 +20,8 @@ import {
 	DataSourceProductionCallLimit,
 	DataSourceSqlQueryLimit,
 	McpToolsRateLimit,
-	RateLimitBindingError,
-	type RateLimiter,
 } from "@maple/backend/platform/bindings"
+import { bindDataSourceRateLimits, rateLimiterAdapter } from "@maple/backend/platform/cloudflare-adapters"
 import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
@@ -31,10 +30,6 @@ import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
 } from "@maple/backend/services/auth/McpToolRateLimiter"
-import {
-	DATA_SOURCE_CALL_LIMITS,
-	DATA_SOURCE_SQL_QUERY_LIMIT,
-} from "@maple/backend/services/data-sources/DataSourceCallBudgetLive"
 
 const bindClients = Effect.gen(function* () {
 	// `MAPLE_DB` in the stage's flavor. The agents read and write the same
@@ -52,21 +47,8 @@ const bindClients = Effect.gen(function* () {
 			namespaceId: 2026082901,
 			simple: { limit: MCP_TOOLS_RATE_LIMIT_REQUESTS, period: MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS },
 		}),
-		// Maple's share of each connected Clerk instance's API limit, keyed by data source id.
-		// Shared by every worker that queries sources, so the namespace ids must match across them.
-		dataSourceProductionCallLimit: yield* Cloudflare.RateLimit("DATA_SOURCE_PRODUCTION_CALL_LIMITER", {
-			namespaceId: 2026110801,
-			simple: DATA_SOURCE_CALL_LIMITS.production,
-		}),
-		dataSourceDevelopmentCallLimit: yield* Cloudflare.RateLimit("DATA_SOURCE_DEVELOPMENT_CALL_LIMITER", {
-			namespaceId: 2026110802,
-			simple: DATA_SOURCE_CALL_LIMITS.development,
-		}),
-		// Queries Maple sends one connected ClickHouse, keyed by data source id. Shared the same way.
-		dataSourceSqlQueryLimit: yield* Cloudflare.RateLimit("DATA_SOURCE_SQL_QUERY_LIMITER", {
-			namespaceId: 2026111801,
-			simple: DATA_SOURCE_SQL_QUERY_LIMIT,
-		}),
+		// Shared data-source rate limiters (identical namespaceIds across api and ai).
+		...(yield* bindDataSourceRateLimits),
 		// Audited tool calls send here after the response, as api's requests do; api consumes it.
 		auditEvents: yield* Cloudflare.Queues.WriteQueue(AuditIntakeQueue),
 	}
@@ -130,18 +112,7 @@ export const AiBindingsLive = Layer.mergeAll(
 	BoundAiClients.layer,
 )
 
-const limiter = (client: Cloudflare.Workers.RateLimitClient): RateLimiter => ({
-	limit: (key) =>
-		dischargeRuntimeContext(client.limit({ key })).pipe(
-			Effect.mapError(
-				(error) =>
-					new RateLimitBindingError({
-						message: "Cloudflare rate-limit binding call failed",
-						cause: error.cause,
-					}),
-			),
-		),
-})
+const limiter = rateLimiterAdapter
 
 /**
  * The ports a graph outside a request still needs: a chat turn or an approval in the Durable

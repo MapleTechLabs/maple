@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/supabase/$projectRef`: one project's health, traffic, callers and Postgres; a new ref is a new instance. */
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -25,14 +23,13 @@ import { PROVIDERS } from "../../../kit/providers"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraSupabaseProjectSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 import { RelativeTime } from "../../../kit/RelativeTime"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import type { SparkWindow } from "../../../kit/WindowSparkline"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ResolveInfraWindow } from "../../../queries/infra"
@@ -51,10 +48,10 @@ import {
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../../infra/kit/Frame"
@@ -79,11 +76,7 @@ export type Search = SupabaseProjectProps["search"]
 export const SupabaseProjectMessage = UiSchema.TaggedEnum({
 	ClickedRetry: { section: ProjectSection },
 	ClickedToggleTopPaths: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 })
@@ -323,26 +316,14 @@ export const SupabaseProjectPageNoDeps = SupabaseProjectDef.make({
 		ClickedRetry: ($, { section }) => $.run(RetrySupabaseProjectSection.make({ section })),
 		ClickedToggleTopPaths: ($) => $.evolve({ isTopPathsOpen: !$.model.isTopPathsOpen }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshSupabaseProject.make({}))
-				.run(CompleteSupabaseProjectReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(navigate($.props.projectRef, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigate($.props.projectRef, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: SupabaseProjectProps,
+			message: SupabaseProjectMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props.projectRef, search),
+			reload: () => [RefreshSupabaseProject.make({})],
+			completeSpin: (version) => CompleteSupabaseProjectReloadSpin.make({ version }),
+		}),
 		GotLinkedCursor: ($, { message }) =>
 			LinkedCursorMessage.match(message, {
 				CompletedMountLinkedCursor: () => $.model,
@@ -407,10 +388,7 @@ export const SupabaseProjectPageNoDeps = SupabaseProjectDef.make({
 			window: frame,
 			isReloading: model.isReloading,
 			isFailed: false,
-			onReset: SupabaseProjectMessage.ClickedResetTimeRange(),
-			onReload: SupabaseProjectMessage.ClickedReload(),
-			onPick: (patch) => SupabaseProjectMessage.PickedTimeRange({ patch }),
-			onReject: (maxRangeSeconds) => SupabaseProjectMessage.RejectedTimeRange({ maxRangeSeconds }),
+			messages: SupabaseProjectMessage,
 		})
 		return h.div.class("contents").children(
 			DashboardPage(

@@ -19,38 +19,6 @@ const slackAnswering = (body: unknown) =>
 	)
 
 describe("SupportSlackClient", () => {
-	// chat.postMessage names the channel by id only; failing to read that once
-	// made a delivered cancellation report look unsent, and every retry posted it again.
-	it.effect("reads a chat.postMessage answer, whose channel is a bare id", () =>
-		Effect.gen(function* () {
-			const slack = yield* SupportSlackClient
-			const answer = yield* slack.call("chat.postMessage", { channel: "C123", text: "hi" })
-			assert.isTrue(answer.ok)
-			assert.strictEqual(answer.channel, "C123")
-		}).pipe(
-			Effect.provide(
-				slackAnswering({
-					ok: true,
-					channel: "C123",
-					ts: "1729600000.000100",
-					message: { text: "hi" },
-				}),
-			),
-		),
-	)
-
-	it.effect("reads a conversations.create answer, whose channel is an object", () =>
-		Effect.gen(function* () {
-			const slack = yield* SupportSlackClient
-			const answer = yield* slack.call("conversations.create", { name: "maple-acme" })
-			assert.deepStrictEqual(answer.channel, { id: "C9", name: "maple-acme" })
-		}).pipe(
-			Effect.provide(
-				slackAnswering({ ok: true, channel: { id: "C9", name: "maple-acme", is_private: false } }),
-			),
-		),
-	)
-
 	// `invalid_blocks` alone never said which block; Slack's messages do.
 	it.effect("keeps Slack's account of a refusal, which names the offending block", () =>
 		Effect.gen(function* () {

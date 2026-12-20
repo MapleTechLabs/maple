@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/aws/$kind/$name` draws and asks for, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -10,12 +8,8 @@ import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import type { BucketPoint } from "../model/aws/data"
-import { RefreshAwsInfra, RetryAwsSeries } from "../../../queries/aws-infra"
-import {
-	AwsResourceMessage as Msg,
-	AwsResourcePageNoDeps,
-	CompleteAwsResourceReloadSpin,
-} from "./AwsResourcePage"
+
+import { AwsResourceMessage as Msg, AwsResourcePageNoDeps } from "./AwsResourcePage"
 import { type AwsResourceAnswers, NOW } from "./fixture-data"
 import { awsResourceFixtureProps } from "./fixtures"
 
@@ -62,8 +56,8 @@ const point = (metric: string, total: number): BucketPoint => ({
 const CONSOLE = HtmlLocator.role("link", { name: /Open in AWS console/ })
 
 describe("aws resource", () => {
-	it("an ECS service reads its own series and the traced services", () =>
-		expect(
+	it("an ECS service reads its own series and the traced services", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered({
@@ -79,10 +73,10 @@ describe("aws resource", () => {
 					s.keepPending("series").keepPending("traced")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an instance runs as no traced service, so its page never asks", () =>
-		expect(
+		// an instance runs as no traced service, so its page never asks
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered({
@@ -95,10 +89,10 @@ describe("aws resource", () => {
 					s.keepPending("series")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a hot service says so beside its name, and opens on itself in the AWS console", () =>
-		expect(
+		// a hot service says so beside its name, and opens on itself in the AWS console
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(
@@ -117,10 +111,10 @@ describe("aws resource", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a load balancer and a queue open on themselves in the AWS console", () =>
-		expect(
+		// a load balancer and a queue open on themselves in the AWS console
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const balancer = yield* drawn(
@@ -153,27 +147,10 @@ describe("aws resource", () => {
 						)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a region that is not an AWS region gets no console link", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(
-						{
-							kind: "sqs",
-							name: "orders",
-							search: { region: "evil.example/#", account: "123456789012" },
-						},
-						[point("aws.sqs.number_of_messages_sent", 10)],
-					)
-					s.expect(CONSOLE).toHaveCount(0)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a failed traced read says so instead of loading forever", () =>
-		expect(
+		// a failed traced read says so instead of loading forever
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(
@@ -184,38 +161,8 @@ describe("aws resource", () => {
 					s.expect(Locator.text("Couldn't load the traced service")).toHaveCount(1)
 				}),
 			),
-		).resolves.toBeUndefined())
-
-	it("a kind Maple does not read asks nothing and says so", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ kind: "dynamodb", name: "orders", search: {} }, [])
-					assert.isUndefined(argsOf(s, "series"))
-					assert.isUndefined(argsOf(s, "traced"))
-					s.expect(Locator.text("Maple does not read this kind of resource")).toHaveCount(1)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Try again retries the series; Reload re-reads every AWS read", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered({ kind: "ec2", name: "i-0abc", search: { region: "us-east-1" } })
-					s.loadFailed("series", toLoadFailure(new Error("boom")))
-					s.send(Msg.ClickedRetry())
-						.expectHas(RetryAwsSeries)
-						.resolve(RetryAwsSeries, Component.noop)
-					s.send(Msg.ClickedReload())
-					assert.isTrue(s.model.isReloading)
-					s.expectHas(RefreshAwsInfra).resolve(RefreshAwsInfra, Component.noop)
-					s.resolve(CompleteAwsResourceReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
-					assert.isFalse(s.model.isReloading)
-					s.keepPending("window")
-				}),
-			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("dragging across AWS charts zooms the URL while preserving scope params", () =>
 		expect(

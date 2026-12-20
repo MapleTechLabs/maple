@@ -6,6 +6,7 @@
  * refusing any request arriving from the internet (`cf-connecting-ip`).
  */
 import { createHash, timingSafeEqual } from "node:crypto"
+import type { Fetcher } from "@cloudflare/workers-types"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
 	Number as Num,
@@ -14,6 +15,7 @@ import {
 	Effect,
 	Option,
 	Predicate,
+	Record as Rec,
 	Redacted,
 	Schema,
 	Stream,
@@ -267,8 +269,8 @@ export const authorizeWebSelfHop = (
 		authorization: request.headers.get("authorization"),
 		method: request.method,
 		pathname: new URL(request.url).pathname,
-		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
-		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
+		...(Option.match(Option.fromUndefinedOr(options.expectedMethod), { onNone: () => undefined, onSome: (expectedMethod) => ({ expectedMethod }) })),
+		...(Option.match(Option.fromUndefinedOr(options.expectedPath), { onNone: () => undefined, onSome: (expectedPath) => ({ expectedPath }) })),
 	})
 
 /** {@link authorizeSelfHop} for an Effect `HttpServerRequest` (Workers using `HttpServerRequest`). */
@@ -290,8 +292,117 @@ export const authorizeServerSelfHop = (
 		cfConnectingIp: request.headers["cf-connecting-ip"],
 		authorization: request.headers["authorization"],
 		method: request.method,
-		...(pathname === undefined ? undefined : { pathname }),
-		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
-		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
+		...(Option.match(Option.fromUndefinedOr(pathname), { onNone: () => undefined, onSome: (pathname) => ({ pathname }) })),
+		...(Option.match(Option.fromUndefinedOr(options.expectedMethod), { onNone: () => undefined, onSome: (expectedMethod) => ({ expectedMethod }) })),
+		...(Option.match(Option.fromUndefinedOr(options.expectedPath), { onNone: () => undefined, onSome: (expectedPath) => ({ expectedPath }) })),
 	})
 }
+
+/** Failure returned by {@link dispatchPlacedTick} when the placed tick did not answer 204. */
+export class SelfHopTickError extends Schema.TaggedError<SelfHopTickError>()(
+	"@maple/infra/SelfHopTickError",
+	{
+		message: Schema.String,
+		status: Schema.optionalKey(Schema.Number),
+		ray: Schema.optionalKey(Schema.String),
+		body: Schema.optionalKey(Schema.String),
+		failure: Schema.optionalKey(Schema.String),
+		cause: Schema.optionalKey(Schema.Defect()),
+	},
+) {}
+
+export interface DispatchPlacedTickOptions {
+	readonly env: Record<string, unknown>
+	readonly bindingName: string
+	readonly secretName: string
+	readonly tickUrl: string
+	readonly spanPrefix: string
+	readonly tickLabel: string
+	readonly cron: string
+	readonly lane: string
+	readonly extraParams?: Readonly<Record<string, string>>
+}
+
+/**
+ * Shared placed-tick self-hop dispatcher for cron Workers (`alerting`, `pollers`).
+ * Succeeds on 204, fails with `SelfHopUnavailable` when nothing ran in the placed handler,
+ * or fails with `SelfHopTickError` after recording bounded diagnostic span attributes.
+ */
+export const dispatchPlacedTick = Effect.fnUntraced(function* (options: DispatchPlacedTickOptions) {
+	yield* Effect.annotateCurrentSpan(`maple.${options.spanPrefix}.lane`, options.lane)
+	let request = HttpClientRequest.post(options.tickUrl).pipe(
+		HttpClientRequest.setUrlParam("cron", options.cron),
+		HttpClientRequest.setUrlParam("lane", options.lane),
+	)
+	if (options.extraParams !== undefined) {
+		for (const [key, value] of Rec.toEntries(options.extraParams)) {
+			request = HttpClientRequest.setUrlParam(request, key, value)
+		}
+	}
+	const response = yield* dispatchSelfHop({
+		env: options.env,
+		bindingName: options.bindingName,
+		secretName: options.secretName,
+		request,
+		refusedStatuses: [401, 404],
+	}).pipe(
+		Effect.catchTag("@maple/infra/SelfHopTransportError", (error) =>
+			Effect.annotateCurrentSpan(
+				`maple.${options.spanPrefix}.tick_failure`,
+				error.failure,
+			).pipe(
+				Effect.andThen(
+					Effect.fail(
+						new SelfHopTickError({
+							message: `Placed ${options.tickLabel} request failed`,
+							failure: error.failure,
+							...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
+						}),
+					),
+				),
+			),
+		),
+	)
+	if (response.status === 204) return
+	const ray = response.headers["cf-ray"]
+	const body = yield* readBoundedFailureBody(response)
+	yield* Effect.annotateCurrentSpan({
+		"http.response.status_code": response.status,
+		...(Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ [`maple.${options.spanPrefix}.tick_ray`]: ray }) })),
+		...(body === "" ? undefined : { [`maple.${options.spanPrefix}.tick_body`]: body }),
+	})
+	return yield* new SelfHopTickError({
+		message: `Placed ${options.tickLabel} answered ${response.status}`,
+		status: response.status,
+		...(Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
+		...(body === "" ? undefined : { body }),
+	})
+})
+
+export interface AuthorizePlacedTickOptions<Lane extends string> {
+	readonly env: Record<string, unknown>
+	readonly secretName: string
+	readonly expectedPath: string
+	readonly isLaneOf: (cron: string, lane: string) => lane is Lane
+}
+
+/** Validates a placed-tick request against self-hop auth and the Worker's cron/lane schedule. */
+export const authorizePlacedTick = <Lane extends string>(
+	request: Request,
+	options: AuthorizePlacedTickOptions<Lane>,
+) =>
+	Effect.gen(function* () {
+		yield* authorizeWebSelfHop(request, {
+			env: options.env,
+			secretName: options.secretName,
+			expectedMethod: "POST",
+			expectedPath: options.expectedPath,
+		})
+		const url = new URL(request.url)
+		const cron = url.searchParams.get("cron")
+		const lane = url.searchParams.get("lane")
+		if (cron === null || lane === null || !options.isLaneOf(cron, lane)) {
+			return yield* new SelfHopRefused({ message: "Unknown cron or lane", status: 400 })
+		}
+		return { cron, lane, url }
+	})

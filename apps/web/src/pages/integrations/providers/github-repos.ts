@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * GitHub's repositories on its card, as `page/integrations/view-github-repos`: the synced list with
  * each repository's tracked branch picker, the removed ones, and their two confirmations.

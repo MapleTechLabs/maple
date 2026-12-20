@@ -1,12 +1,11 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Deferred, Effect, Fiber, Layer, Result, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, SourceId, UserId } from "@maple/domain/http"
 import { EdgeCacheService } from "@maple/cache"
 import { DEFAULT_RETENTION_DAYS, RETENTION_SIGNALS } from "@maple/domain/retention"
 import {
-	cleanupTestDbs,
-	createTestDb,
+	useFreshTestDb,
 	executeSql,
 	insertTestSource,
 	makeSwitchableDatabase,
@@ -25,8 +24,7 @@ import {
 	RetentionService,
 } from "./RetentionService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_retention")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_elsewhere")
@@ -35,7 +33,7 @@ const BEN = Schema.decodeSync(UserId)("user_ben")
 const decodeSourceId = Schema.decodeSync(SourceId)
 
 const withDb = <A, E>(run: (db: TestDb) => Effect.Effect<A, E, RetentionService>) => {
-	const db = createTestDb(trackedDbs)
+	const db = freshDb()
 	return run(db).pipe(
 		Effect.provide(
 			RetentionService.layer.pipe(
@@ -52,7 +50,7 @@ const withSwitchableDb = <A, E>(
 		db: TestDb,
 	) => Effect.Effect<A, E, RetentionService>,
 ) => {
-	const db = createTestDb(trackedDbs)
+	const db = freshDb()
 	const database = makeSwitchableDatabase(db)
 	return run(database.state, db).pipe(
 		Effect.provide(
@@ -83,192 +81,191 @@ const source = (db: TestDb, orgId: OrgId, platform: string) =>
 
 describe("RetentionService", () => {
 	it.effect("an organization that set nothing keeps the defaults, and reads reach as far", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const policy = yield* retention.get(ORG)
-				assert.deepStrictEqual(policy.overrides, {})
-				assert.deepStrictEqual(policy.days, DEFAULT_RETENTION_DAYS)
-				assert.deepStrictEqual(policy.readHorizonDays, DEFAULT_RETENTION_DAYS)
-				assert.deepStrictEqual(policy.sources, [])
-			}),
-		),
-	)
+		Effect.gen(function* () {
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const policy = yield* retention.get(ORG)
+					assert.deepStrictEqual(policy.overrides, {})
+					assert.deepStrictEqual(policy.days, DEFAULT_RETENTION_DAYS)
+					assert.deepStrictEqual(policy.readHorizonDays, DEFAULT_RETENTION_DAYS)
+					assert.deepStrictEqual(policy.sources, [])
+				}),
+			)
 
-	it.effect("an organization's period replaces the default for that signal only", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const policy = yield* retention.setOrganization(ORG, ANA, { traces: 60, logs: 7 })
-				assert.deepStrictEqual(policy.days, { ...DEFAULT_RETENTION_DAYS, traces: 60, logs: 7 })
-				assert.deepStrictEqual(policy.readHorizonDays, policy.days)
-				assert.deepStrictEqual(yield* retention.get(ORG), policy)
-			}),
-		),
-	)
+			// an organization's period replaces the default for that signal only
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const policy = yield* retention.setOrganization(ORG, ANA, { traces: 60, logs: 7 })
+					assert.deepStrictEqual(policy.days, { ...DEFAULT_RETENTION_DAYS, traces: 60, logs: 7 })
+					assert.deepStrictEqual(policy.readHorizonDays, policy.days)
+					assert.deepStrictEqual(yield* retention.get(ORG), policy)
+				}),
+			)
 
-	it.effect("setting again replaces the earlier periods instead of merging into them", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				yield* retention.setOrganization(ORG, ANA, { traces: 60, logs: 7 })
-				const policy = yield* retention.setOrganization(ORG, ANA, { metrics: 365 })
-				assert.deepStrictEqual(policy.overrides, { metrics: 365 })
-				assert.deepStrictEqual(policy.days, { ...DEFAULT_RETENTION_DAYS, metrics: 365 })
-			}),
-		),
-	)
+			// setting again replaces the earlier periods instead of merging into them
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					yield* retention.setOrganization(ORG, ANA, { traces: 60, logs: 7 })
+					const policy = yield* retention.setOrganization(ORG, ANA, { metrics: 365 })
+					assert.deepStrictEqual(policy.overrides, { metrics: 365 })
+					assert.deepStrictEqual(policy.days, { ...DEFAULT_RETENTION_DAYS, metrics: 365 })
+				}),
+			)
 
-	it.effect("a source keeps its own period for the signals it sets and inherits the rest", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const debug = yield* source(db, ORG, "nodejs")
-				yield* source(db, ORG, "python")
-				yield* retention.setOrganization(ORG, ANA, { traces: 60 })
-				const policy = yield* retention.setSource(ORG, ANA, debug, { traces: 3, logs: 90 })
-				assert.deepStrictEqual(policy.sources, [
-					{
-						sourceId: debug,
-						overrides: { traces: 3, logs: 90 },
-						days: { ...DEFAULT_RETENTION_DAYS, traces: 3, logs: 90 },
-					},
-				])
-				// The organization's own periods are unchanged by one source.
-				assert.deepStrictEqual(policy.days, { ...DEFAULT_RETENTION_DAYS, traces: 60 })
-			}),
-		),
-	)
+			// a source keeps its own period for the signals it sets and inherits the rest
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const debug = yield* source(db, ORG, "nodejs")
+					yield* source(db, ORG, "python")
+					yield* retention.setOrganization(ORG, ANA, { traces: 60 })
+					const policy = yield* retention.setSource(ORG, ANA, debug, { traces: 3, logs: 90 })
+					assert.deepStrictEqual(policy.sources, [
+						{
+							sourceId: debug,
+							overrides: { traces: 3, logs: 90 },
+							days: { ...DEFAULT_RETENTION_DAYS, traces: 3, logs: 90 },
+						},
+					])
+					// The organization's own periods are unchanged by one source.
+					assert.deepStrictEqual(policy.days, { ...DEFAULT_RETENTION_DAYS, traces: 60 })
+				}),
+			)
 
-	it.effect("reads reach as far as the longest source, and no shorter than the organization", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const short = yield* source(db, ORG, "nodejs")
-				const long = yield* source(db, ORG, "python")
-				yield* retention.setSource(ORG, ANA, short, { traces: 3 })
-				const policy = yield* retention.setSource(ORG, ANA, long, { logs: 365 })
-				assert.strictEqual(policy.readHorizonDays.traces, DEFAULT_RETENTION_DAYS.traces)
-				assert.strictEqual(policy.readHorizonDays.logs, 365)
-			}),
-		),
-	)
+			// reads reach as far as the longest source, and no shorter than the organization
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const short = yield* source(db, ORG, "nodejs")
+					const long = yield* source(db, ORG, "python")
+					yield* retention.setSource(ORG, ANA, short, { traces: 3 })
+					const policy = yield* retention.setSource(ORG, ANA, long, { logs: 365 })
+					assert.strictEqual(policy.readHorizonDays.traces, DEFAULT_RETENTION_DAYS.traces)
+					assert.strictEqual(policy.readHorizonDays.logs, 365)
+				}),
+			)
 
-	it.effect("clearing a source's periods makes it inherit again", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const debug = yield* source(db, ORG, "nodejs")
-				yield* retention.setSource(ORG, ANA, debug, { logs: 365 })
-				const policy = yield* retention.setSource(ORG, ANA, debug, {})
-				assert.deepStrictEqual(policy.sources, [])
-				assert.deepStrictEqual(policy.readHorizonDays, DEFAULT_RETENTION_DAYS)
-			}),
-		),
+			// clearing a source's periods makes it inherit again
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const debug = yield* source(db, ORG, "nodejs")
+					yield* retention.setSource(ORG, ANA, debug, { logs: 365 })
+					const policy = yield* retention.setSource(ORG, ANA, debug, {})
+					assert.deepStrictEqual(policy.sources, [])
+					assert.deepStrictEqual(policy.readHorizonDays, DEFAULT_RETENTION_DAYS)
+				}),
+			)
+		}),
 	)
 
 	it.effect("another organization's source cannot be changed, and its periods stay out of the policy", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const theirs = yield* source(db, OTHER_ORG, "nodejs")
-				yield* retention.setSource(OTHER_ORG, ANA, theirs, { traces: 365 })
-				yield* retention.setOrganization(OTHER_ORG, ANA, { logs: 365 })
+		Effect.gen(function* () {
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const theirs = yield* source(db, OTHER_ORG, "nodejs")
+					yield* retention.setSource(OTHER_ORG, ANA, theirs, { traces: 365 })
+					yield* retention.setOrganization(OTHER_ORG, ANA, { logs: 365 })
 
-				const refused = yield* Effect.result(retention.setSource(ORG, ANA, theirs, { traces: 3 }))
-				assert.isTrue(Result.isFailure(refused))
-				if (Result.isFailure(refused))
-					assert.strictEqual(refused.failure._tag, "@maple/http/errors/SourceNotFoundError")
+					const refused = yield* Effect.result(retention.setSource(ORG, ANA, theirs, { traces: 3 }))
+					assert.isTrue(Result.isFailure(refused))
+					if (Result.isFailure(refused))
+						assert.strictEqual(refused.failure._tag, "@maple/http/errors/SourceNotFoundError")
 
-				const policy = yield* retention.get(ORG)
-				assert.deepStrictEqual(policy.days, DEFAULT_RETENTION_DAYS)
-				assert.deepStrictEqual(policy.readHorizonDays, DEFAULT_RETENTION_DAYS)
-				const stored = yield* Effect.promise(() =>
-					queryFirstRow<{ retention_days: unknown }>(
-						db,
-						"SELECT retention_days FROM sources WHERE id = $1",
-						[theirs],
-					),
-				)
-				assert.deepStrictEqual(stored?.retention_days, { traces: 365 })
-			}),
-		),
-	)
-
-	it.effect("two concurrent edits of different signals both land, each with what it changed from", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const [traces, logs] = yield* Effect.all(
-					[
-						retention.updateOrganization(ORG, ANA, (current) => ({ ...current, traces: 7 })),
-						retention.updateOrganization(ORG, ANA, (current) => ({ ...current, logs: 90 })),
-					],
-					{ concurrency: 2 },
-				)
-				const policy = yield* retention.get(ORG)
-				assert.deepStrictEqual(policy.overrides, { traces: 7, logs: 90 })
-				// Whichever ran second saw the first one's write.
-				assert.isTrue(traces.before.logs === 90 || logs.before.traces === 7)
-			}),
-		),
-	)
-
-	it.effect("refuses a period that cannot be stored, as a bad request and without writing", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const debug = yield* source(db, ORG, "nodejs")
-				yield* retention.setOrganization(ORG, ANA, { logs: 730 })
-				// Off-list and fractional periods cannot be typed here; `RetentionOverrides` refuses them
-				// at decode (domain retention.test.ts). Session replays and product events keep their default.
-				const replays = yield* Effect.result(retention.setOrganization(ORG, ANA, { sessions: 90 }))
-				const events = yield* Effect.result(retention.setSource(ORG, ANA, debug, { events: 730 }))
-				assert.deepStrictEqual(
-					Arr.map([replays, events], (refused) =>
-						Result.isFailure(refused) ? refused.failure._tag : "stored",
-					),
-					[
-						"@maple/http/retention/RetentionInvalidError",
-						"@maple/http/retention/RetentionInvalidError",
-					],
-				)
-				const policy = yield* retention.get(ORG)
-				assert.deepStrictEqual(policy.overrides, { logs: 730 })
-				assert.deepStrictEqual(policy.sources, [])
-			}),
-		),
-	)
-
-	it.effect("a write that changes nothing leaves the stored row and who changed it alone", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				yield* retention.setOrganization(ORG, ANA, { traces: 60 })
-				const updatedBy = () =>
-					Effect.promise(() =>
-						db.pglite.query<{ updated_by: string }>(
-							"SELECT updated_by FROM org_retention_policies WHERE org_id = $1",
-							[ORG],
+					const policy = yield* retention.get(ORG)
+					assert.deepStrictEqual(policy.days, DEFAULT_RETENTION_DAYS)
+					assert.deepStrictEqual(policy.readHorizonDays, DEFAULT_RETENTION_DAYS)
+					const stored = yield* Effect.promise(() =>
+						queryFirstRow<{ retention_days: unknown }>(
+							db,
+							"SELECT retention_days FROM sources WHERE id = $1",
+							[theirs],
 						),
-					).pipe(Effect.map((rows) => Arr.map(rows.rows, (row) => row.updated_by)))
-				const written = yield* retention.updateOrganization(ORG, BEN, (current) => ({ ...current }))
-				assert.strictEqual(written.changed, false)
-				assert.deepStrictEqual(written.policy.overrides, { traces: 60 })
-				assert.deepStrictEqual(yield* updatedBy(), [ANA])
-			}),
-		),
-	)
+					)
+					assert.deepStrictEqual(stored?.retention_days, { traces: 365 })
+				}),
+			)
 
-	it.effect("a write that sets nothing on an untouched organization leaves it unbounded", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const written = yield* retention.updateOrganization(ORG, ANA, () => ({}))
-				assert.strictEqual(written.changed, false)
-				assert.deepStrictEqual(yield* retention.readHorizon(ORG), DEFAULT_READ_HORIZON)
-			}),
-		),
+			// two concurrent edits of different signals both land, each with what it changed from
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const [traces, logs] = yield* Effect.all(
+						[
+							retention.updateOrganization(ORG, ANA, (current) => ({ ...current, traces: 7 })),
+							retention.updateOrganization(ORG, ANA, (current) => ({ ...current, logs: 90 })),
+						],
+						{ concurrency: 2 },
+					)
+					const policy = yield* retention.get(ORG)
+					assert.deepStrictEqual(policy.overrides, { traces: 7, logs: 90 })
+					// Whichever ran second saw the first one's write.
+					assert.isTrue(traces.before.logs === 90 || logs.before.traces === 7)
+				}),
+			)
+
+			// refuses a period that cannot be stored, as a bad request and without writing
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const debug = yield* source(db, ORG, "nodejs")
+					yield* retention.setOrganization(ORG, ANA, { logs: 730 })
+					// Off-list and fractional periods cannot be typed here; `RetentionOverrides` refuses them
+					// at decode (domain retention.test.ts). Session replays and product events keep their default.
+					const replays = yield* Effect.result(
+						retention.setOrganization(ORG, ANA, { sessions: 90 }),
+					)
+					const events = yield* Effect.result(retention.setSource(ORG, ANA, debug, { events: 730 }))
+					assert.deepStrictEqual(
+						Arr.map([replays, events], (refused) =>
+							Result.isFailure(refused) ? refused.failure._tag : "stored",
+						),
+						[
+							"@maple/http/retention/RetentionInvalidError",
+							"@maple/http/retention/RetentionInvalidError",
+						],
+					)
+					const policy = yield* retention.get(ORG)
+					assert.deepStrictEqual(policy.overrides, { logs: 730 })
+					assert.deepStrictEqual(policy.sources, [])
+				}),
+			)
+
+			// a write that changes nothing leaves the stored row and who changed it alone
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					yield* retention.setOrganization(ORG, ANA, { traces: 60 })
+					const updatedBy = () =>
+						Effect.promise(() =>
+							db.pglite.query<{ updated_by: string }>(
+								"SELECT updated_by FROM org_retention_policies WHERE org_id = $1",
+								[ORG],
+							),
+						).pipe(Effect.map((rows) => Arr.map(rows.rows, (row) => row.updated_by)))
+					const written = yield* retention.updateOrganization(ORG, BEN, (current) => ({
+						...current,
+					}))
+					assert.strictEqual(written.changed, false)
+					assert.deepStrictEqual(written.policy.overrides, { traces: 60 })
+					assert.deepStrictEqual(yield* updatedBy(), [ANA])
+				}),
+			)
+
+			// a write that sets nothing on an untouched organization leaves it unbounded
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const written = yield* retention.updateOrganization(ORG, ANA, () => ({}))
+					assert.strictEqual(written.changed, false)
+					assert.deepStrictEqual(yield* retention.readHorizon(ORG), DEFAULT_READ_HORIZON)
+				}),
+			)
+		}),
 	)
 
 	it.effect("records who last changed the organization's periods", () =>
@@ -293,92 +290,90 @@ describe("RetentionService", () => {
 
 describe("RetentionService.readHorizon", () => {
 	it.effect("reads a stored period off the list as the gateway stamps it, without failing other orgs", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const elsewhere = yield* source(db, OTHER_ORG, "nodejs")
-				yield* Effect.promise(() =>
-					executeSql(
-						db,
-						`INSERT INTO org_retention_policies (org_id, retention_days, created_at, updated_at)
+		Effect.gen(function* () {
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const elsewhere = yield* source(db, OTHER_ORG, "nodejs")
+					yield* Effect.promise(() =>
+						executeSql(
+							db,
+							`INSERT INTO org_retention_policies (org_id, retention_days, created_at, updated_at)
 						 VALUES ($1, '{"traces": 45, "logs": 9000}'::jsonb, now(), now())`,
-						[ORG],
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						db,
-						`UPDATE sources SET retention_days = '{"metrics": 400}'::jsonb WHERE id = $1`,
-						[elsewhere],
-					),
-				)
-				// 45 rounds up to 60; 9000 is past the longest period, so logs inherit.
-				assert.deepStrictEqual((yield* retention.get(ORG)).overrides, { traces: 60 })
-				assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
-					days: { ...DEFAULT_RETENTION_DAYS, traces: 60 },
-					configured: RETENTION_SIGNALS,
-				})
-				assert.deepStrictEqual(yield* retention.readHorizon(OTHER_ORG), {
-					days: { ...DEFAULT_RETENTION_DAYS, metrics: 730 },
-					configured: RETENTION_SIGNALS,
-				})
-			}),
-		),
-	)
+							[ORG],
+						),
+					)
+					yield* Effect.promise(() =>
+						executeSql(
+							db,
+							`UPDATE sources SET retention_days = '{"metrics": 400}'::jsonb WHERE id = $1`,
+							[elsewhere],
+						),
+					)
+					// 45 rounds up to 60; 9000 is past the longest period, so logs inherit.
+					assert.deepStrictEqual((yield* retention.get(ORG)).overrides, { traces: 60 })
+					assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
+						days: { ...DEFAULT_RETENTION_DAYS, traces: 60 },
+						configured: RETENTION_SIGNALS,
+					})
+					assert.deepStrictEqual(yield* retention.readHorizon(OTHER_ORG), {
+						days: { ...DEFAULT_RETENTION_DAYS, metrics: 730 },
+						configured: RETENTION_SIGNALS,
+					})
+				}),
+			)
 
-	it.effect("an organization that set nothing reads the defaults, with no signal bounded", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				assert.deepStrictEqual(yield* retention.readHorizon(ORG), DEFAULT_READ_HORIZON)
-			}),
-		),
-	)
+			// an organization that set nothing reads the defaults, with no signal bounded
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					assert.deepStrictEqual(yield* retention.readHorizon(ORG), DEFAULT_READ_HORIZON)
+				}),
+			)
 
-	it.effect("bounds every signal once the organization or a source set any period", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const debug = yield* source(db, ORG, "nodejs")
-				yield* retention.setOrganization(ORG, ANA, { logs: 7 })
-				yield* retention.setSource(ORG, ANA, debug, { traces: 90, profiles: 3 })
-				assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
-					// A source that keeps profiles for less does not pull the read in.
-					days: { ...DEFAULT_RETENTION_DAYS, logs: 7, traces: 90 },
-					configured: RETENTION_SIGNALS,
-				})
-				assert.deepStrictEqual(yield* retention.readHorizon(OTHER_ORG), DEFAULT_READ_HORIZON)
-			}),
-		),
-	)
+			// bounds every signal once the organization or a source set any period
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const debug = yield* source(db, ORG, "nodejs")
+					yield* retention.setOrganization(ORG, ANA, { logs: 7 })
+					yield* retention.setSource(ORG, ANA, debug, { traces: 90, profiles: 3 })
+					assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
+						// A source that keeps profiles for less does not pull the read in.
+						days: { ...DEFAULT_RETENTION_DAYS, logs: 7, traces: 90 },
+						configured: RETENTION_SIGNALS,
+					})
+					assert.deepStrictEqual(yield* retention.readHorizon(OTHER_ORG), DEFAULT_READ_HORIZON)
+				}),
+			)
 
-	it.effect("an organization period returned to the default still bounds reads at the default", () =>
-		withDb(() =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				yield* retention.setOrganization(ORG, ANA, { logs: 90 })
-				yield* retention.setOrganization(ORG, ANA, {})
-				assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
-					days: DEFAULT_RETENTION_DAYS,
-					configured: RETENTION_SIGNALS,
-				})
-			}),
-		),
-	)
+			// an organization period returned to the default still bounds reads at the default
+			yield* withDb(() =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					yield* retention.setOrganization(ORG, ANA, { logs: 90 })
+					yield* retention.setOrganization(ORG, ANA, {})
+					assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
+						days: DEFAULT_RETENTION_DAYS,
+						configured: RETENTION_SIGNALS,
+					})
+				}),
+			)
 
-	it.effect("a source that inherits again leaves reads bounded at the organization's periods", () =>
-		withDb((db) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				const debug = yield* source(db, ORG, "nodejs")
-				yield* retention.setSource(ORG, ANA, debug, { logs: 180 })
-				yield* retention.setSource(ORG, ANA, debug, {})
-				assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
-					days: DEFAULT_RETENTION_DAYS,
-					configured: RETENTION_SIGNALS,
-				})
-			}),
-		),
+			// a source that inherits again leaves reads bounded at the organization's periods
+			yield* withDb((db) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					const debug = yield* source(db, ORG, "nodejs")
+					yield* retention.setSource(ORG, ANA, debug, { logs: 180 })
+					yield* retention.setSource(ORG, ANA, debug, {})
+					assert.deepStrictEqual(yield* retention.readHorizon(ORG), {
+						days: DEFAULT_RETENTION_DAYS,
+						configured: RETENTION_SIGNALS,
+					})
+				}),
+			)
+		}),
 	)
 
 	it.effect("answers from its cache instead of reading the policy again", () =>
@@ -560,7 +555,7 @@ describe("RetentionService.readHorizon", () => {
 
 	/** Instances over one database and one shared cache, each as a new isolate would build it. */
 	const isolates = () => {
-		const db = createTestDb(trackedDbs)
+		const db = freshDb()
 		const database = makeSwitchableDatabase(db)
 		const on = <A, E>(effect: Effect.Effect<A, E, RetentionService>) =>
 			effect.pipe(
@@ -580,41 +575,46 @@ describe("RetentionService.readHorizon", () => {
 	}
 	const readHorizon = RetentionService.use((retention) => retention.readHorizon(ORG))
 
-	it.effect("a fresh instance takes the horizon from the shared cache, without the policy read", () => {
-		const { on, database } = isolates()
-		return Effect.gen(function* () {
-			yield* on(RetentionService.use((retention) => retention.setOrganization(ORG, ANA, { traces: 7 })))
-			const first = yield* on(readHorizon)
-			// With Postgres gone, only the shared cache can still answer 7.
-			database.down = true
-			const second = yield* on(readHorizon)
-			assert.strictEqual(first.days.traces, 7)
-			assert.deepStrictEqual(second, first)
-		})
-	})
+	it.effect("a fresh instance takes the horizon from the shared cache, without the policy read", () =>
+		Effect.gen(function* () {
+			{
+				const { on, database } = isolates()
 
-	it.effect("a write drops the shared horizon, so the next fresh instance reads the new period", () => {
-		const { on } = isolates()
-		return Effect.gen(function* () {
-			const before = yield* on(readHorizon)
-			yield* on(RetentionService.use((retention) => retention.setOrganization(ORG, ANA, { traces: 7 })))
-			const after = yield* on(readHorizon)
-			assert.strictEqual(before.days.traces, DEFAULT_RETENTION_DAYS.traces)
-			assert.strictEqual(after.days.traces, 7)
-		})
-	})
-
-	it.effect("keeps a period it wrote when the policies cannot be read afterwards", () =>
-		withSwitchableDb((database) =>
-			Effect.gen(function* () {
-				const retention = yield* RetentionService
-				// No read came before the write, so the isolate holds nothing else yet.
-				yield* retention.setOrganization(ORG, ANA, { traces: 7 })
+				yield* on(
+					RetentionService.use((retention) => retention.setOrganization(ORG, ANA, { traces: 7 })),
+				)
+				const first = yield* on(readHorizon)
+				// With Postgres gone, only the shared cache can still answer 7.
 				database.down = true
-				assert.deepStrictEqual((yield* retention.readHorizon(ORG)).configured, RETENTION_SIGNALS)
-				assert.deepStrictEqual(yield* retention.readHorizon(OTHER_ORG), DEFAULT_READ_HORIZON)
-			}),
-		),
+				const second = yield* on(readHorizon)
+				assert.strictEqual(first.days.traces, 7)
+				assert.deepStrictEqual(second, first)
+			}
+			{
+				// a write drops the shared horizon, so the next fresh instance reads the new period
+				const { on } = isolates()
+
+				const before = yield* on(readHorizon)
+				yield* on(
+					RetentionService.use((retention) => retention.setOrganization(ORG, ANA, { traces: 7 })),
+				)
+				const after = yield* on(readHorizon)
+				assert.strictEqual(before.days.traces, DEFAULT_RETENTION_DAYS.traces)
+				assert.strictEqual(after.days.traces, 7)
+			}
+
+			// keeps a period it wrote when the policies cannot be read afterwards
+			yield* withSwitchableDb((database) =>
+				Effect.gen(function* () {
+					const retention = yield* RetentionService
+					// No read came before the write, so the isolate holds nothing else yet.
+					yield* retention.setOrganization(ORG, ANA, { traces: 7 })
+					database.down = true
+					assert.deepStrictEqual((yield* retention.readHorizon(ORG)).configured, RETENTION_SIGNALS)
+					assert.deepStrictEqual(yield* retention.readHorizon(OTHER_ORG), DEFAULT_READ_HORIZON)
+				}),
+			)
+		}),
 	)
 
 	it.effect("keeps a period it wrote when a load returns an older snapshot", () =>

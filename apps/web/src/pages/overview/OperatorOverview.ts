@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/` for an engineer: active alerts and the sections this viewer follows. */
 import { Component, Mount, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"

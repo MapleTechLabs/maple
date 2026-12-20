@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add-source dialog's Google Cloud step: a connection whose read-only account queries the org's
  * Cloud Billing export to BigQuery, the export table's id, and the grants that let it.

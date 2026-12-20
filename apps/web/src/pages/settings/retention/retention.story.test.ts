@@ -1,10 +1,8 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { retentionPolicy, retentionSources } from "./fixture-retention"
 import {
@@ -44,53 +42,53 @@ const pick = (s: Effect.Success<ReturnType<typeof loaded>>, signal: "traces" | "
 	s.resolve(ReadRetentionClock, Msg.ReadClock({ nowMs: NOW }))
 }
 
-describe("Retention tab", () => {
-	it("save sends only what changed, and picking the default clears the override", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* loaded(ADMIN, 60)
-				pick(s, "logs", "30")
-				pick(s, "traces", "90")
-				expect(changedSignals(s)).toEqual(["traces", "logs"])
-				s.send(Msg.ClickedSave()).expectExact(SaveRetention)
-				expect(argsOf(s)).toEqual({ orgId: "org_parity", payload: { traces: 90, logs: null } })
-				const saved = retentionPolicy()
-				s.resolve(SaveRetention, Msg.SavedRetention({ policy: saved }))
-				expect(argsOf(s)).toMatchObject({ type: "success", title: "Retention saved" })
-				s.resolve(ShowToast, Component.noop)
-				expect(s.model.edits).toBeNull()
-			}),
-		))
+it("Retention tab", async () => {
+	// save sends only what changed, and picking the default clears the override
+	await run(
+		Effect.gen(function* () {
+			const s = yield* loaded(ADMIN, 60)
+			pick(s, "logs", "30")
+			pick(s, "traces", "90")
+			expect(changedSignals(s)).toEqual(["traces", "logs"])
+			s.send(Msg.ClickedSave()).expectExact(SaveRetention)
+			expect(argsOf(s)).toEqual({ orgId: "org_parity", payload: { traces: 90, logs: null } })
+			const saved = retentionPolicy()
+			s.resolve(SaveRetention, Msg.SavedRetention({ policy: saved }))
+			expect(argsOf(s)).toMatchObject({ type: "success", title: "Retention saved" })
+			s.resolve(ShowToast, Component.noop)
+			expect(s.model.edits).toBeNull()
+		}),
+	)
 
-	it("discard goes back to what is stored", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				pick(s, "logs", "7")
-				expect(changedSignals(s)).toEqual(["logs"])
-				s.send(Msg.ClickedDiscard())
-				expect(changedSignals(s)).toEqual([])
-			}),
-		))
+	// discard goes back to what is stored
+	await run(
+		Effect.gen(function* () {
+			const s = yield* loaded()
+			pick(s, "logs", "7")
+			expect(changedSignals(s)).toEqual(["logs"])
+			s.send(Msg.ClickedDiscard())
+			expect(changedSignals(s)).toEqual([])
+		}),
+	)
 
-	it("a retry after a failed refresh keeps the periods picked but not saved", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* loaded()
-				pick(s, "logs", "7")
-				s.send(Msg.ClickedRetry()).expectExact(RetryRetention)
-				s.resolve(RetryRetention, Component.noop)
-				expect(changedSignals(s)).toEqual(["logs"])
-			}),
-		))
+	// a retry after a failed refresh keeps the periods picked but not saved
+	await run(
+		Effect.gen(function* () {
+			const s = yield* loaded()
+			pick(s, "logs", "7")
+			s.send(Msg.ClickedRetry()).expectExact(RetryRetention)
+			s.resolve(RetryRetention, Component.noop)
+			expect(changedSignals(s)).toEqual(["logs"])
+		}),
+	)
 
-	it("without Manage retention the periods are read only and saving does nothing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* loaded(MEMBER)
-				s.send(Msg.ChangedPeriod({ signal: "logs", value: "7" })).expectNone()
-				expect(s.model.edits).toBeNull()
-				s.send(Msg.ClickedSave()).expectNone()
-			}),
-		))
+	// without Manage retention the periods are read only and saving does nothing
+	await run(
+		Effect.gen(function* () {
+			const s = yield* loaded(MEMBER)
+			s.send(Msg.ChangedPeriod({ signal: "logs", value: "7" })).expectNone()
+			expect(s.model.edits).toBeNull()
+			s.send(Msg.ClickedSave()).expectNone()
+		}),
+	)
 })

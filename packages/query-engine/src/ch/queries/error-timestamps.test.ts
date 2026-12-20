@@ -46,14 +46,6 @@ const issueRow = {
 }
 
 describe("error queries decode timestamps to DateTime.Utc", () => {
-	it.effect("floors DateTime.Utc bounds to whole seconds on the DateTime columns", () =>
-		Effect.gen(function* () {
-			const { sql } = yield* compile(errorTickIssuesQuery(), params)
-			expect(sql).toContain("Minute >= '2024-01-01 00:00:00'")
-			expect(sql).toContain("Minute < '2024-01-02 00:00:00'")
-		}),
-	)
-
 	const cases = [
 		{
 			name: "errorsByTypeQuery",

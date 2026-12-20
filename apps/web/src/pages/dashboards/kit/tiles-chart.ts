@@ -1,11 +1,8 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // BOUNDARY: chart tiles render whatever their endpoint answered; rows are untyped query results.
 import { AreaChart } from "@maple/views/kit/charts/AreaChart"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
 import { hiddenChartKeys } from "@maple/views/charts/timeseries-legend"
-import { bucketBarSeries } from "@maple/views/charts/bar-chart"
-import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
+import { bucketBarSeries, hoistedBarSeries } from "@maple/views/charts/bar-chart"
 import * as Chart from "@maple/views/charts/chart"
 import { type ChartRuntime, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
 import { FunnelChart } from "@maple/views/kit/charts/FunnelChart"
@@ -38,7 +35,12 @@ import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
 import { Number as Num, Array as Arr, Option, Predicate, Record as Rec } from "effect"
-import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
+import {
+	dataSourceEndpoint,
+	dataSourceQuerySet,
+	dataSourceTransform,
+	PRODUCT_EVENTS_FUNNEL_ENDPOINT,
+} from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { chartFrameClass } from "@maple/views/kit/ChartFrame"
@@ -73,7 +75,7 @@ export const CHART_WIDGETS = {
 /** Converted rows by source rows, so a chart re-rendered over the same answer gets the same array. */
 const primitiveCache = new WeakMap<Rows, ReadonlyArray<Primitive>>()
 
-const primitiveRows = (rows: Rows): ReadonlyArray<Primitive> => {
+export const primitiveRows = (rows: Rows): ReadonlyArray<Primitive> => {
 	const cached = primitiveCache.get(rows)
 	if (cached !== undefined) return cached
 	const converted = toPrimitiveRows(rows)
@@ -87,17 +89,12 @@ const toPrimitiveRows = (rows: Rows): ReadonlyArray<Primitive> =>
 			Arr.flatMap(
 				Rec.toEntries(row),
 				([key, value]): ReadonlyArray<readonly [string, string | number | boolean]> =>
-					typeof value === "string" || typeof value === "boolean"
+					// Keep the bucket but omit missing readings so chart gaps survive.
+					typeof value === "string" ||
+					typeof value === "boolean" ||
+					(typeof value === "number" && Number.isFinite(value))
 						? [[key, value] as const]
-						: // A null or NaN reading is plotted as 0, the key kept in place.
-							typeof value === "number" || value === null
-							? [
-									[
-										key,
-										typeof value === "number" && Number.isFinite(value) ? value : 0,
-									] as const,
-								]
-							: [],
+						: [],
 			),
 		),
 	)
@@ -203,6 +200,14 @@ const withOverlays = <M>(
 		onNone: () => chart,
 		onSome: (drawn) => PlotLayers(h, chart, drawn.layers(ctx.chart)),
 	})
+
+export const breakdownRowKindOf = (source: unknown) => {
+	// The renderer sees the transformed rows. Both transforms supply category names.
+	const transform = dataSourceTransform(source)
+	if (transform?.fieldMap?.name !== undefined || transform?.flattenSeries !== undefined) return "breakdown"
+	const kind = dataSourceQuerySet(source)?.resultShape
+	return kind === "timeseries" || kind === "breakdown" ? kind : undefined
+}
 
 const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
 	const display = widget.display
@@ -373,6 +378,7 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 				unit: display.unit,
 				showStepPercent: display.funnel?.showStepPercent,
 				isSingleHue: isStepFunnel(widget.dataSource),
+				rowKind: breakdownRowKindOf(widget.dataSource),
 			}
 			return display.funnel?.variant === "dropoff"
 				? FunnelDropoffChart(h, { ...common, ...inputs })
@@ -382,7 +388,13 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 			return PathsChart(h, { ...common, data, className, direction: display.paths?.direction })
 
 		case "hbar":
-			return HbarChart(h, { ...common, data, className, unit: display.unit })
+			return HbarChart(h, {
+				...common,
+				data,
+				className,
+				unit: display.unit,
+				rowKind: breakdownRowKindOf(widget.dataSource),
+			})
 	}
 }
 
@@ -460,7 +472,7 @@ const headerReadoutOf = (
 	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
 	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
 	const row = scaled[Num.decrement(closedCount)]
-	if (row === undefined) return undefined
+	if (row === undefined || !Arr.some(keys, (key) => row[key] != null)) return undefined
 	const total = Arr.reduce(keys, 0, (sum, key) => Num.sum(sum, asFiniteNumber(row[key])))
 	return formatValueByUnit(total, widget.display.unit)
 }
@@ -492,12 +504,8 @@ export const chartWidgetTile = <M>(
 					? undefined
 					: serviceLegend(chartId, data, theme, ctx.timeZone, ctx.nowMs)
 				: category === "bar"
-					? Arr.map(hoistedSeries(bucketBarSeries(primitiveRows(data)), theme), (item) =>
-							item.label === OTHER_LABEL
-								? { ...item, color: resolveColor(theme, "--muted-foreground") }
-								: item,
-						)
-					: hoistedSeries(data, theme)
+					? hoistedBarSeries(primitiveRows(data), theme)
+					: hoistedSeries(primitiveRows(data), theme)
 	const legendItems =
 		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true
 			? Arr.reverse(rawLegendItems)

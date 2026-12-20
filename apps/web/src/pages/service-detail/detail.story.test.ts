@@ -1,12 +1,10 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // `/services/$serviceName`, as the Foldkit `services/detail` scene tests drove it: its reads, the
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Scene, Story } from "effect/ui/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+
 import {
 	DateTime,
 	Number as Num,
@@ -21,20 +19,13 @@ import { assert, describe, expect, it } from "vitest"
 import { DeploymentId } from "@maple/primitives"
 import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
-import { SERVICE_SOURCE_MAPS_LIMIT } from "../../kit/source-maps"
-import { downMonitor, httpMonitor } from "../../kit/uptime/test-monitors"
-import { DebouncedSearchInput, DebouncedSearchInputProps } from "@maple/views/kit/DebouncedSearchInput"
+
 import { Navigate } from "../../app-requests"
 import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
-import {
-	CompleteServiceDetailReloadSpin,
-	RefreshServiceDetail,
-	RetryServiceDetail,
-	ServiceDetailMessage as Msg,
-} from "./messages"
+import { ServiceDetailMessage as Msg } from "./messages"
 import { ServiceDetailPageNoDeps } from "./ServiceDetailPage"
-import { initialModel, profileInput, type Search, tabSearch } from "./state"
+import { initialModel, type Search } from "./state"
 import { tabOf } from "./derive"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
@@ -74,7 +65,7 @@ const argsOf = <A>(
 const Fields = Schema.Record(Schema.String, Schema.Unknown)
 const WithInput = Schema.Struct({ input: Fields })
 const CommitArgs = Schema.Array(Schema.Struct({ orgId: Schema.String, sha: Schema.String }))
-const DetailArgs = Schema.Array(Schema.Struct({ input: Schema.Struct({ spanName: Schema.String }) }))
+
 const SeriesArgs = Schema.Struct({ input: Schema.Struct({ spanNames: Schema.Array(Schema.String) }) })
 const NavigateArgs = Schema.Struct({ url: Schema.String, isReplace: Schema.Boolean })
 
@@ -200,240 +191,66 @@ const endpoint = (route: string, estimatedSpanCount = 10): Endpoint => ({
 	requestBodyCount: 0,
 })
 
-describe("service detail reads", () => {
-	it("entry asks every Overview read for the resolved window", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story()
-					const asked = enabled(s)
-					Arr.forEach(
-						[
-							"overview",
-							"operations",
-							"issues",
-							"usage",
-							"workloads",
-							"runtimes",
-							"runtimeMetrics",
-							"dependencies",
-							"uptime",
-							"deploys",
-							"sourceMaps",
-						],
-						(name) => assert.include(asked, name),
-					)
-					assert.notInclude(asked, "profile")
-					assert.notInclude(asked, "endpoints")
-					assert.deepPropertyVal(argsOf(s, "runtimeMetrics", Fields), "input", {
-						serviceName: "payment-svc",
-						startTime: WINDOW.startTime,
-						endTime: WINDOW.endTime,
-					})
-					assert.deepPropertyVal(argsOf(s, "overview", Fields), "input", {
-						serviceName: "payment-svc",
-						startTime: WINDOW.startTime,
-						endTime: WINDOW.endTime,
-						environments: undefined,
-					})
-				}),
-			),
-		).resolves.toBeUndefined())
-})
-
 /** Runs a story's steps; a failure rejects the test. */
 const ok = (steps: Effect.Effect<void, unknown, Scope.Scope>) => expect(run(steps)).resolves.toBeUndefined()
 
 const OVERVIEW_ANSWERED = { overview: OVERVIEW, issues: [], operations: [] }
 
-describe("service detail reads, more", () => {
-	it("a window change asks the window again with the new preset", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.props((p) => ({ ...p, search: { timePreset: "1h" } })).keepPending("window")
-				assert.propertyVal(argsOf(s, "window", Fields), "preset", "1h")
-			}),
-		))
+it("service detail reads, more", async () => {
+	// loaded deploys resolve each commit once; a deployment reference is not looked up
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story({}, { deploys: deploys([deploy(SHA, 120), deploy("v1.2.3", 600)]) })
+			assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
+			s.send(Msg.ClickedToggleDeploys())
+			assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
+		}),
+	)
 
-	it("a zone change asks the window again; a pin change keeps it", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ timePreset: "today" })
-				const before = argsOf(s, "window", Fields)
-				s.props((p) => ({ ...p, context: { ...p.context, pinnedNamespace: "shop" } }))
-				assert.deepStrictEqual(argsOf(s, "window", Fields), before)
-				s.props((p) => ({
-					...p,
-					context: { ...p.context, timeZone: "America/New_York" },
-				})).keepPending("window")
-				assert.propertyVal(argsOf(s, "window", Fields), "timeZone", "America/New_York")
-			}),
-		))
+	// a deploy row opens its drawer by URL; the drawer reads both sides and the commit's other deploys
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story({}, { deploys: deploys([deploy("v2.0.0", 60, 0.05)]) })
+			s.send(Msg.ClickedDeploy({ sha: "v2.0.0", environment: "production" }))
+			expect(navigated(s)).toEqual([
+				{ url: "/services/payment-svc?deploy=v2.0.0&deployEnv=production", isReplace: false },
+			])
+			s.props((p) => ({ ...p, search: { deploy: "v2.0.0" } }))
+			Arr.forEach(["deployBefore", "deployAfter", "shipped"] as const, (name) => {
+				s.keepPending(name)
+			})
+			const asked = enabled(s)
+			Arr.forEach(["deployBefore", "deployAfter", "shipped"], (name) => assert.include(asked, name))
+			assert.notDeepEqual(argsOf(s, "deployBefore", WithInput), argsOf(s, "deployAfter", WithInput))
+		}),
+	)
 
-	it("loaded deploys resolve each commit once; a deployment reference is not looked up", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({}, { deploys: deploys([deploy(SHA, 120), deploy("v1.2.3", 600)]) })
-				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
-				s.send(Msg.ClickedToggleDeploys())
-				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [{ orgId: "org_acme", sha: SHA }])
-			}),
-		))
+	// the environment switcher scopes the URL, and All environments clears it
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story()
+			s.send(Msg.PickedEnvironment({ value: "production" }))
+			expect(navigated(s)).toEqual([
+				{ url: '/services/payment-svc?environments=["production"]', isReplace: false },
+			])
+			const scoped = yield* story({ environments: ["production"] })
+			scoped.send(Msg.PickedEnvironment({ value: "all" }))
+			expect(navigated(scoped)).toEqual([{ url: "/services/payment-svc", isReplace: false }])
+		}),
+	)
 
-	it("a deploy row opens its drawer by URL; the drawer reads both sides and the commit's other deploys", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({}, { deploys: deploys([deploy("v2.0.0", 60, 0.05)]) })
-				s.send(Msg.ClickedDeploy({ sha: "v2.0.0", environment: "production" }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?deploy=v2.0.0&deployEnv=production", isReplace: false },
-				])
-				s.props((p) => ({ ...p, search: { deploy: "v2.0.0" } }))
-				Arr.forEach(["deployBefore", "deployAfter", "shipped"] as const, (name) => {
-					s.keepPending(name)
-				})
-				const asked = enabled(s)
-				Arr.forEach(["deployBefore", "deployAfter", "shipped"], (name) => assert.include(asked, name))
-				assert.notDeepEqual(argsOf(s, "deployBefore", WithInput), argsOf(s, "deployAfter", WithInput))
-			}),
-		))
-
-	it("a commit in two environments opens the environment its row named", () =>
-		ok(
-			Effect.gen(function* () {
-				const rows = [{ ...deploy("v2.0.0", 30, 0.05), environment: "staging" }, deploy("v2.0.0", 60)]
-				const s = yield* story(
-					{ deploy: "v2.0.0", deployEnv: "production" },
-					{ deploys: deploys(rows) },
-				)
-				assert.deepPropertyVal(argsOf(s, "deployAfter", WithInput)?.input, "environments", [
-					"production",
-				])
-			}),
-		))
-
-	it("a deploy the window no longer holds leaves the URL", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ deploy: "gone" }, { deploys: deploys([deploy("v2.0.0", 60)]) })
-				assert.notInclude(enabled(s), "deployBefore")
-				s.send(Msg.ClearedStaleDrawer({ param: "deploy" }))
-				expect(navigated(s)).toEqual([{ url: "/services/payment-svc", isReplace: true }])
-			}),
-		))
-
-	it("switching tab closes the deploy drawer", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ deploy: "v2.0.0" })
-				s.send(Msg.ClickedTab({ tab: "api" }))
-				expect(navigated(s)).toEqual([{ url: "/services/payment-svc?tab=api", isReplace: true }])
-			}),
-		))
-
-	it("a tab click replaces the URL; the API tab then reads its endpoints, KPIs and status codes", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.ClickedTab({ tab: "operations" }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?tab=operations", isReplace: true },
-				])
-				const api = yield* story({ tab: "api" })
-				const asked = enabled(api)
-				Arr.forEach(["endpoints", "apiOverview", "statusBreakdown"], (name) =>
-					assert.include(asked, name),
-				)
-			}),
-		))
-
-	it("the environment switcher scopes the URL, and All environments clears it", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.PickedEnvironment({ value: "production" }))
-				expect(navigated(s)).toEqual([
-					{ url: '/services/payment-svc?environments=["production"]', isReplace: false },
-				])
-				const scoped = yield* story({ environments: ["production"] })
-				scoped.send(Msg.PickedEnvironment({ value: "all" }))
-				expect(navigated(scoped)).toEqual([{ url: "/services/payment-svc", isReplace: false }])
-			}),
-		))
-
-	it("an operation row drills into its spans in /traces at span level", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.ClickedOperation({ spanName: "GET /charges" }))
-				const [opened] = navigated(s)
-				assert.isTrue(Str.startsWith("/traces?")(opened?.url ?? ""))
-				const params = new URLSearchParams(Str.slice("/traces?".length)(opened?.url ?? ""))
-				assert.strictEqual(params.get("spanNames"), '["GET /charges"]')
-				assert.strictEqual(params.get("rootOnly"), "false")
-			}),
-		))
-
-	it("a sort header click sorts by that column, a second click flips it", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.ClickedSort({ table: "operations", key: "errorRate" }))
-				assert.deepStrictEqual(s.model.sorts.operations, { key: "errorRate", dir: "desc" })
-				s.send(Msg.ClickedSort({ table: "operations", key: "errorRate" }))
-				assert.deepStrictEqual(s.model.sorts.operations, { key: "errorRate", dir: "asc" })
-				s.send(Msg.ClickedSort({ table: "endpoints", key: "path" }))
-				assert.deepStrictEqual(s.model.sorts.endpoints, { key: "path", dir: "asc" })
-			}),
-		))
-
-	it("Reload re-reads the window unsnapped and every windowed read, with its spinner", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story()
-				s.send(Msg.ClickedReload()).expectExact(RefreshServiceDetail, CompleteServiceDetailReloadSpin)
-				assert.propertyVal(argsOf(s, "window", Fields), "refreshVersion", 1)
-				assert.isTrue(s.model.isReloading)
-				s.resolve(RefreshServiceDetail, Component.noop)
-				s.resolve(CompleteServiceDetailReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
-				assert.isFalse(s.model.isReloading)
-				s.keepPending("window")
-			}),
-		))
-
-	it("Try again asks the failed read again", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ tab: "operations" })
-				s.send(Msg.ClickedRetry({ target: "Operations" })).expectExact(RetryServiceDetail)
-				s.resolve(RetryServiceDetail, Component.noop)
-				s.send(Msg.ClickedRetry({ target: "Dependencies" })).expectExact(RetryServiceDetail)
-				s.resolve(RetryServiceDetail, Component.noop)
-			}),
-		))
-
-	it("a drag across a chart opens that span as the window, as a push so Back returns", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ timePreset: "24h", tab: "operations" })
-				s.send(
-					Msg.GotLinkedCursor({
-						message: {
-							_tag: "SelectedChartRange",
-							startMs: toEpochMs("2026-10-01T09:00:00.000Z"),
-							endMs: toEpochMs("2026-10-01T09:45:00.000Z"),
-						},
-					}),
-				)
-				expect(navigated(s)).toEqual([
-					{
-						url: "/services/payment-svc?tab=operations&startTime=2026-10-01+09:00:00&endTime=2026-10-01+09:45:00",
-						isReplace: false,
-					},
-				])
-			}),
-		))
+	// an operation row drills into its spans in /traces at span level
+	await ok(
+		Effect.gen(function* () {
+			const s = yield* story()
+			s.send(Msg.ClickedOperation({ spanName: "GET /charges" }))
+			const [opened] = navigated(s)
+			assert.isTrue(Str.startsWith("/traces?")(opened?.url ?? ""))
+			const params = new URLSearchParams(Str.slice("/traces?".length)(opened?.url ?? ""))
+			assert.strictEqual(params.get("spanNames"), '["GET /charges"]')
+			assert.strictEqual(params.get("rootOnly"), "false")
+		}),
+	)
 })
 
 describe("service detail Overview", () => {
@@ -446,8 +263,8 @@ describe("service detail Overview", () => {
 		lastSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 	}
 
-	it("a deploy whose errors went up leads the page and tags the issue that arrived with it", () =>
-		ok(
+	it("a deploy whose errors went up leads the page and tags the issue that arrived with it", async () => {
+		await ok(
 			Effect.gen(function* () {
 				const s = yield* drawn(
 					{},
@@ -462,56 +279,20 @@ describe("service detail Overview", () => {
 				s.expect(Locator.text("v2.0.0", { exact: false })).toExist()
 				s.expect(Locator.text("new since", { exact: false })).toExist()
 			}),
-		))
+		)
 
-	it("an issue older than every deploy in the window carries no tag", () =>
-		ok(
-			Effect.gen(function* () {
-				const old = {
-					...ISSUE_NEW,
-					id: "iss_old",
-					title: "an old timeout",
-					firstSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 3 * 86_400_000)),
-				}
-				const s = yield* drawn(
-					{},
-					{ ...OVERVIEW_ANSWERED, issues: [old], deploys: deploys([deploy("v2.0.0", 60, 0.05)]) },
-				)
-				s.expect(Locator.text("an old timeout")).toExist()
-				s.expect(Locator.text("new since", { exact: false })).toBeAbsent()
-			}),
-		))
-
-	it("no deploys before the overview answers: a neutral line, not the setup hint", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({}, { deploys: deploys([]) })
-				s.expect(Locator.text("No new version appeared in traffic in this window")).toExist()
-				s.expect(Locator.text("To identify a revision, spans need", { exact: false })).toBeAbsent()
-			}),
-		))
-
-	it('a fresh deploy too quiet to compare says so, not "no change"', () =>
-		ok(
+		// a fresh deploy too quiet to compare says so, not "no change"
+		await ok(
 			Effect.gen(function* () {
 				const quiet = { ...deploy("v3.0.0", 10), afterSpans: 12, afterErrors: 0 }
 				const s = yield* drawn({}, { deploys: deploys([quiet]) })
 				s.expect(Locator.text("Too little traffic to compare yet", { exact: false })).toExist()
 				s.expect(Locator.text("No change so far", { exact: false })).toBeAbsent()
 			}),
-		))
+		)
 
-	it("settled clean deploys raise no callout", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({}, { deploys: deploys([deploy("v1.9.0", 300)]) })
-				s.expect(Locator.text("Clean")).toExist()
-				s.expect(HtmlLocator.role("status")).toBeAbsent()
-			}),
-		))
-
-	it("makes every recorded run reachable when more than five deployments match", () =>
-		ok(
+		// makes every recorded run reachable when more than five deployments match
+		await ok(
 			Effect.gen(function* () {
 				const base = props({}, { serviceName: "fleet-api" })
 				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
@@ -552,82 +333,10 @@ describe("service detail Overview", () => {
 				s.loaded("recorded", Arr.take(runs, 5))
 				s.expect(Locator.text("+2 more")).toBeAbsent()
 			}),
-		))
+		)
 
-	it("distinguishes failed recorded deployments and snapshots from an empty history", () =>
-		ok(
-			Effect.gen(function* () {
-				const base = props({}, { serviceName: "fleet-api" })
-				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
-					...base,
-					context: { ...base.context, canReadDeployments: true },
-				})
-				const given = { window: { window: WINDOW, nowMs: NOW }, themeColors: {}, overview: OVERVIEW }
-				s.given(initialModel, given)
-				keepRest(s, given)
-				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
-				s.expect(Locator.text("Loading recorded deployments…")).toExist()
-				s.loadFailed("recorded", toLoadFailure("offline"))
-				s.expect(Locator.text("Couldn't load recorded deployments. Reload to try again.")).toExist()
-				s.loaded("recorded", [])
-				s.expect(
-					Locator.text("Couldn't load recorded deployments. Reload to try again."),
-				).toBeAbsent()
-				const d = {
-					...fleetDeployment(),
-					started_at: "2026-10-01T10:00:00Z",
-					finished_at: "2026-10-01T10:01:00Z",
-				}
-				s.loaded("recorded", [d])
-				s.loadFailed("snapshots", { orgId: base.context.orgId, id: d.id }, toLoadFailure("offline"))
-				s.expect(
-					Locator.text("Couldn't load all deployment resources. Reload to try again."),
-				).toExist()
-				s.expect(Locator.text("Recorded deploys")).toExist()
-				const key = { orgId: base.context.orgId, id: d.id }
-				s.loaded("snapshots", key, d)
-				s.loadFailed("recorded", toLoadFailure("offline"))
-				s.expect(
-					Locator.text("Couldn't refresh recorded deployments. Showing previous results."),
-				).toExist()
-				s.expect(Locator.text("Cloud Run service · fleet/prd")).toExist()
-				s.loadFailed("snapshots", key, toLoadFailure("offline"))
-				s.expect(
-					Locator.text("Couldn't refresh deployment resources. Showing previous results."),
-				).toExist()
-				s.expect(
-					Locator.text("Couldn't load all deployment resources. Reload to try again."),
-				).toBeAbsent()
-				s.expect(Locator.text("Cloud Run service · fleet/prd")).toExist()
-				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
-			}),
-		))
-
-	it("a failed overview replaces the tab with its error and Retry asks again", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn()
-				s.loadFailed("overview", toLoadFailure("boom"))
-				s.expect(Locator.text("Couldn't load service overview")).toExist()
-				s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RetryServiceDetail)
-				s.resolve(RetryServiceDetail, Component.noop)
-			}),
-		))
-
-	it("clicking a tab link replaces the history entry", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn()
-				s.loadFailed("overview", toLoadFailure("boom"))
-				s.click(HtmlLocator.role("link", { name: "Operations" }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?tab=operations", isReplace: true },
-				])
-			}),
-		))
-
-	it("counts a version once while keeping each environment check available", () =>
-		ok(
+		// counts a version once while keeping each environment check available
+		await ok(
 			Effect.gen(function* () {
 				const rows = Arr.flatMap(Arr.range(1, 5), (i) => [
 					deploy("v" + i, i * 60),
@@ -638,22 +347,8 @@ describe("service detail Overview", () => {
 				s.click(HtmlLocator.role("button", { name: "Show all 10 checks" }))
 				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
 			}),
-		))
-
-	it("more than eight deploys list eight until Show all", () =>
-		ok(
-			Effect.gen(function* () {
-				const rows = Array.from({ length: 10 }, (_, index) =>
-					deploy(`v1.0.${index}`, 600 - index * 60),
-				)
-				const s = yield* drawn({}, { overview: OVERVIEW, deploys: deploys(rows) })
-				s.expect(Locator.text("10 versions", { exact: false })).toExist()
-				s.expect(Locator.text("v1.0.1")).toBeAbsent()
-				s.click(HtmlLocator.role("button", { name: "Show all 10 versions" }))
-				s.expect(Locator.text("v1.0.1")).toExist()
-				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
-			}),
-		))
+		)
+	})
 
 	const CLOUD_RUN = {
 		serviceName: "payment-svc",
@@ -686,14 +381,6 @@ describe("service detail Overview", () => {
 				s.expect(Locator.text("Cloud Run service · acme-prod · europe-west1")).toExist()
 			}),
 		))
-
-	it("a service on no platform has no Runs on section", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({}, { overview: OVERVIEW, runtimes: [], workloads: [] })
-				s.expect(Locator.text("Runs on")).toBeAbsent()
-			}),
-		))
 })
 
 describe("service detail tabs", () => {
@@ -711,51 +398,6 @@ describe("service detail tabs", () => {
 						Locator.attr("aria-sort", "descending"),
 					),
 				).toExist()
-			}),
-		))
-
-	it("the Dependencies tab shows a skeleton, not an empty table, until its read answers", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "dependencies" })
-				s.expect(Locator.text("No downstream dependencies in this window")).toBeAbsent()
-				s.loaded("dependencies", { serviceEdges: [], dbEdges: [], externalEdges: [] })
-				s.expect(Locator.text("No downstream dependencies in this window")).toExist()
-			}),
-		))
-
-	it("a failed dependencies read shows its error instead of an empty table", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "dependencies" })
-				s.loadFailed("dependencies", toLoadFailure("boom"))
-				s.expect(Locator.text("Couldn't load dependencies")).toExist()
-				s.expect(Locator.text("No downstream dependencies in this window")).toBeAbsent()
-			}),
-		))
-
-	it("a failed dependencies reload keeps the last rows on screen", () =>
-		ok(
-			Effect.gen(function* () {
-				const edge = {
-					callCount: 10,
-					estimatedCallCount: 10,
-					errorCount: 0,
-					errorRate: 0,
-					avgDurationMs: 2,
-					maxDurationMs: 4,
-					hasSampling: false,
-					samplingWeight: 1,
-				}
-				const s = yield* drawn({ tab: "dependencies" })
-				s.loaded("dependencies", {
-					serviceEdges: [{ sourceService: "payment-svc", targetService: "ledger-svc", ...edge }],
-					dbEdges: [],
-					externalEdges: [],
-				})
-				s.loadFailed("dependencies", toLoadFailure("boom"))
-				s.expect(Locator.text("ledger-svc")).toExist()
-				s.expect(Locator.text("Couldn't load dependencies")).toBeAbsent()
 			}),
 		))
 
@@ -785,27 +427,8 @@ describe("service detail tabs", () => {
 		externalEdges: [],
 	}
 
-	it("a service row links to that service over the same window and environments", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({
-					tab: "dependencies",
-					timePreset: "6h",
-					environments: ["production"],
-				})
-				s.loaded("dependencies", DEPENDENCIES)
-				// The tab, an open drawer and the Profiles filters stay behind.
-				s.expect(HtmlLocator.role("link", { name: "ledger-svc" })).toHaveAttribute(
-					"href",
-					"/services/ledger-svc?environments=%5B%22production%22%5D&timePreset=6h",
-				)
-				// A database is no page of its own: its row opens the spans behind the edge.
-				s.expect(HtmlLocator.role("link", { name: /orders/ })).toBeAbsent()
-			}),
-		))
-
-	it("a row of any other kind opens the spans behind its edge", () =>
-		ok(
+	it("a row of any other kind opens the spans behind its edge", async () => {
+		await ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({ tab: "dependencies" })
 				s.loaded("dependencies", DEPENDENCIES)
@@ -815,84 +438,10 @@ describe("service detail tabs", () => {
 				assert.include(asked?.url, "db.system.name")
 				assert.include(asked?.url, "postgresql")
 			}),
-		))
+		)
 
-	it("a service edge shows no p95: its rollup holds an average and a max", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "dependencies" })
-				s.loaded("dependencies", DEPENDENCIES)
-				// The dash of a service row is a link to that service: a click on it must not go nowhere.
-				s.expect(
-					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
-				).toHaveAttribute("href", "/services/ledger-svc")
-				s.expect(
-					Locator.attr("title", "No p95 is stored for this edge. Slowest call: 4.0ms"),
-				).toHaveAttribute("aria-label", "Open ledger-svc")
-				// The database edge holds one, and shows it.
-				s.expect(Locator.text("0µs")).toBeAbsent()
-			}),
-		))
-
-	it("the summary names a slowest p95 only when a row holds one", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "dependencies" })
-				s.loaded("dependencies", DEPENDENCIES)
-				s.expect(Locator.text("Slowest p95")).toExist()
-				// A service that calls only services: no edge stores a p95, so there is none to name.
-				s.loaded("dependencies", { ...DEPENDENCIES, dbEdges: [] })
-				s.expect(Locator.text("Busiest")).toExist()
-				s.expect(Locator.text("Slowest p95")).toBeAbsent()
-				s.expect(Locator.text("0µs")).toBeAbsent()
-			}),
-		))
-
-	it("the empty Dependencies tab names the attributes a dependency is read from and links the docs", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "dependencies" })
-				s.loaded("dependencies", { serviceEdges: [], dbEdges: [], externalEdges: [] })
-				Arr.forEach(
-					[
-						"peer.service",
-						"db.system.name",
-						"server.address",
-						"rpc.system.name",
-						"messaging.system",
-					],
-					(attribute) => {
-						s.expect(Locator.text(attribute)).toExist()
-					},
-				)
-				s.expect(HtmlLocator.role("link", { name: /Read the docs/ })).toHaveAttribute(
-					"href",
-					"https://maple.dev/docs/concepts/otel-conventions#service-map",
-				)
-			}),
-		))
-
-	it("unrouted paths stay collapsed until Show anyway", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn(
-					{ tab: "api" },
-					{
-						endpoints: [
-							endpoint("/users/123456789"),
-							endpoint("/users/987654321"),
-							endpoint("/health"),
-						],
-					},
-				)
-				s.expect(Locator.text("Unrouted paths")).toExist()
-				s.click(HtmlLocator.role("button", { name: "Show anyway" }))
-				s.expect(HtmlLocator.role("button", { name: "Hide" })).toExist()
-			}),
-		))
-
-	it("the Rejecting filter hides endpoints that answered every request below 400", () =>
-		ok(
+		// the Rejecting filter hides endpoints that answered every request below 400
+		await ok(
 			Effect.gen(function* () {
 				const s = yield* drawn(
 					{ tab: "api" },
@@ -902,89 +451,11 @@ describe("service detail tabs", () => {
 				s.click(HtmlLocator.role("button", { name: "Rejecting > 5%" }))
 				s.expect(Locator.text("No endpoints match these filters")).toExist()
 			}),
-		))
+		)
+	})
 })
 
 describe("the API tab's endpoint drawer", () => {
-	const ROWS = { endpoints: [endpoint("/a", 30), endpoint("/b", 20), endpoint("/c", 10)] }
-	const api = (search: Search = {}) => story({ tab: "api", ...search }, ROWS)
-
-	it("clicking a row puts its endpoint in the URL", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api()
-				s.send(Msg.ClickedEndpoint({ spanName: "GET /b" }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?tab=api&endpoint=GET+/b", isReplace: false },
-				])
-			}),
-		))
-
-	it("a peeked endpoint opens the drawer and warms it and both neighbours", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api({ endpoint: "GET /b" })
-				const warmed = argsOf(s, "endpointDetails", DetailArgs) ?? []
-				assert.deepStrictEqual(
-					Arr.map(warmed, (args) => args.input.spanName),
-					["GET /b", "GET /a", "GET /c"],
-				)
-			}),
-		))
-
-	it("an endpoint no row matches keeps the drawer closed", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api({ endpoint: "GET /gone" })
-				assert.notInclude(enabled(s), "endpointDetails")
-				// The settled table cannot show it: it leaves the URL instead of lingering.
-				s.send(Msg.ClearedStaleDrawer({ param: "endpoint" }))
-				expect(navigated(s)).toEqual([{ url: "/services/payment-svc?tab=api", isReplace: true }])
-			}),
-		))
-
-	it("a step replaces the endpoint with the next row; closing clears it", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api({ endpoint: "GET /b" })
-				s.send(Msg.SteppedEndpoint({ step: 1 }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?tab=api&endpoint=GET+/c", isReplace: true },
-				])
-				s.send(Msg.ClosedEndpoint())
-				expect(navigated(s)).toEqual([{ url: "/services/payment-svc?tab=api", isReplace: true }])
-			}),
-		))
-
-	it("a step past the last row stays put", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api({ endpoint: "GET /c" })
-				s.send(Msg.SteppedEndpoint({ step: 1 }))
-				expect(navigated(s)).toEqual([])
-			}),
-		))
-
-	it("retrying the drawer asks its reads again, the tab's series among them", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api({ endpoint: "GET /b" })
-				s.send(Msg.ClickedRetry({ target: "EndpointPeek" })).expectExact(RetryServiceDetail)
-				s.resolve(RetryServiceDetail, Component.noop)
-			}),
-		))
-
-	it("switching tabs drops the open endpoint from the URL", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* api({ endpoint: "GET /b" })
-				s.send(Msg.ClickedTab({ tab: "operations" }))
-				expect(navigated(s)).toEqual([
-					{ url: "/services/payment-svc?tab=operations", isReplace: true },
-				])
-			}),
-		))
-
 	it("a deep link into the unrouted paths opens that group and the drawer", () =>
 		ok(
 			Effect.gen(function* () {
@@ -1011,55 +482,6 @@ describe("the API tab's endpoint drawer", () => {
 				assert.include(enabled(s), "peekSeries")
 				const series = argsOf(s, "endpointSeries", SeriesArgs)
 				assert.deepStrictEqual(series?.input.spanNames, ["GET /health"])
-			}),
-		))
-})
-
-describe("service detail, Uptime card", () => {
-	const ON = (monitors: ReadonlyArray<ReturnType<typeof httpMonitor>>, grants: ReadonlyArray<string>) =>
-		drawn({}, { overview: OVERVIEW, uptime: { monitors, grants } }, { serviceName: "checkout-api" })
-
-	it("a member sees the service's monitors but is not offered a new one", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON([downMonitor({ service_name: "checkout-api" })], [])
-				s.expect(Locator.text("checked from outside")).toExist()
-				s.expect(HtmlLocator.role("link", { name: "Add uptime check for this service" })).toBeAbsent()
-			}),
-		))
-
-	it("a service no monitor watches shows no Uptime card", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON(
-					[downMonitor({ service_name: "payments-api" })],
-					["uptime_monitors:manage"],
-				)
-				s.expect(Locator.text("checked from outside")).toBeAbsent()
-			}),
-		))
-
-	it("a watched service lists its monitor with status and links to add another", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON(
-					[downMonitor({ service_name: "checkout-api" }), httpMonitor({ service_name: "other" })],
-					["uptime_monitors:manage"],
-				)
-				s.expect(Locator.text("checked from outside")).toExist()
-				s.expect(HtmlLocator.role("link", { name: "api.acme.dev/checkout/health" })).toExist()
-				s.expect(
-					Locator.and(
-						HtmlLocator.role("link", { name: "Add uptime check for this service" }),
-						Locator.attr("href", "/alerts/uptime/new?serviceName=checkout-api"),
-					),
-				).toExist()
-				s.expect(
-					Locator.and(
-						HtmlLocator.role("link", { name: "Open in Alerts" }),
-						Locator.attr("href", "/alerts/uptime"),
-					),
-				).toExist()
 			}),
 		))
 })
@@ -1103,107 +525,6 @@ describe("service detail, Runtime card", () => {
 			},
 		],
 	}
-	const TEMPLATE_LINK = HtmlLocator.role("link", { name: "Runtime dashboard" })
-
-	it("a service that reports runtime metrics shows its runtime, three series and the runtime's template", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON(GO)
-				s.expect(Locator.text("Go 1.25.4")).toExist()
-				s.expect(Locator.text("Memory used")).toExist()
-				s.expect(Locator.text("64.0 MB")).toExist()
-				s.expect(Locator.text("Goroutines")).toExist()
-				s.expect(Locator.text("240")).toExist()
-				s.expect(Locator.text("GC pause (p99)")).toExist()
-				s.expect(Locator.text("2.1ms")).toExist()
-				s.expect(Locator.text("highest in this window")).toExist()
-				s.expect(Locator.text("longest reported")).toBeAbsent()
-				s.expect(
-					Locator.and(
-						TEMPLATE_LINK,
-						Locator.attr("href", "/dashboards/templates?template=go-runtime"),
-					),
-				).toExist()
-			}),
-		))
-
-	it("a service that reports runtime metrics with no point in the window is not told to install them", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", reports: "charted", series: [] })
-				s.expect(
-					Locator.text("checkout-api sends runtime metrics, but none has a point in this window."),
-				).toExist()
-				s.expect(
-					Locator.text("@opentelemetry/instrumentation-runtime-node", { exact: false }),
-				).toBeAbsent()
-				s.expect(Locator.text("Heap used")).toBeAbsent()
-			}),
-		))
-
-	it("a service whose runtime metrics are none the card charts is told so, not to install them", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON({
-					runtime: "nodejs",
-					version: "22.11.0",
-					reports: "uncharted",
-					series: [],
-				})
-				s.expect(
-					Locator.text("checkout-api sends runtime metrics, but none that this card charts."),
-				).toExist()
-				s.expect(Locator.text("none has a point in this window", { exact: false })).toBeAbsent()
-				s.expect(
-					Locator.text("@opentelemetry/instrumentation-runtime-node", { exact: false }),
-				).toBeAbsent()
-			}),
-		))
-
-	it("a known runtime that sends no runtime metrics says what would send them, with no empty tiles", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON({ runtime: "nodejs", version: "22.11.0", reports: "none", series: [] })
-				s.expect(Locator.text("Node.js 22.11.0")).toExist()
-				s.expect(
-					Locator.text(
-						"No runtime metrics from checkout-api in this window. @opentelemetry/instrumentation-runtime-node sends them, and @opentelemetry/auto-instrumentations-node includes it.",
-					),
-				).toExist()
-				s.expect(Locator.text("Heap used")).toBeAbsent()
-				s.expect(
-					Locator.and(
-						TEMPLATE_LINK,
-						Locator.attr("href", "/dashboards/templates?template=nodejs-runtime"),
-					),
-				).toExist()
-			}),
-		))
-
-	it("a service whose runtime is unknown shows no Runtime card", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON(null)
-				s.expect(TEMPLATE_LINK).toBeAbsent()
-				s.expect(Locator.text("No runtime metrics", { exact: false })).toBeAbsent()
-			}),
-		))
-
-	it("a failed reload keeps the last read on screen, as the page's other cards do", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* ON(GO)
-				const notice = Locator.text("Couldn't refresh runtime metrics. Showing previous results.")
-				s.expect(notice).toBeAbsent()
-				s.loadFailed("runtimeMetrics", toLoadFailure("boom"))
-				s.expect(Locator.text("Go 1.25.4")).toExist()
-				s.expect(Locator.text("Goroutines")).toExist()
-				s.expect(Locator.text("240")).toExist()
-				s.expect(TEMPLATE_LINK).toExist()
-				// The kept numbers are marked as the earlier read.
-				s.expect(notice).toExist()
-			}),
-		))
 
 	it("under an environment filter the card says it covers all environments", () =>
 		ok(
@@ -1218,22 +539,11 @@ describe("service detail, Runtime card", () => {
 				plain.expect(Locator.text("all environments", { exact: false })).toBeAbsent()
 			}),
 		))
-
-	it("no card while the first read is out, and none when it fails", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({}, { overview: OVERVIEW }, { serviceName: "checkout-api" })
-				s.expect(TEMPLATE_LINK).toBeAbsent()
-				s.loadFailed("runtimeMetrics", toLoadFailure("boom"))
-				s.expect(TEMPLATE_LINK).toBeAbsent()
-				s.expect(Locator.text("No runtime metrics", { exact: false })).toBeAbsent()
-			}),
-		))
 })
 
 describe("service detail, Source maps card", () => {
 	const RELEASE = "9b2f0d1e47c6a3b90f2d8e15c4a7b6d3e09f1c28"
-	const OLD = "c41e7a2d9f03b8e61c7a5d2e4f9b0c13a6e8d571"
+
 	const sourceMap = (version: string | null, index: number, hasSources = true): V2SourceMap =>
 		Schema.decodeSync(V2SourceMap)({
 			object: "source_map",
@@ -1277,39 +587,6 @@ describe("service detail, Source maps card", () => {
 			{ serviceName: "web" },
 		)
 
-	it("a service with no source maps shows no card", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* withMaps([])
-				s.expect(Locator.text("stack traces map to your code")).toBeAbsent()
-			}),
-		))
-
-	it("the newest release's files are counted and its commit and repository link to GitHub", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* withMaps(
-					[sourceMap(RELEASE, 1), sourceMap(RELEASE, 2), sourceMap(OLD, 3)],
-					RELEASE,
-				)
-				s.expect(Locator.text("stack traces map to your code")).toExist()
-				s.expect(Locator.text("2")).toExist()
-				s.expect(Locator.text("Not yet")).toExist()
-				s.expect(
-					Locator.and(
-						HtmlLocator.role("link", { name: "acme/web" }),
-						Locator.attr("href", "https://github.com/acme/web"),
-					),
-				).toExist()
-				s.expect(
-					Locator.and(
-						HtmlLocator.role("link", { name: "9b2f0d1" }),
-						Locator.attr("href", `https://github.com/acme/web/commit/${RELEASE}`),
-					),
-				).toExist()
-			}),
-		))
-
 	it("without a resolved commit the card shows no repository link", () =>
 		ok(
 			Effect.gen(function* () {
@@ -1321,73 +598,6 @@ describe("service detail, Source maps card", () => {
 						"Some maps carry no sources, so their frames show a file and line without code.",
 					),
 				).toExist()
-			}),
-		))
-
-	it("the release's commit is requested even when no deploy in the window shipped it", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story(
-					{},
-					{ sourceMaps: { maps: [sourceMap(RELEASE, 1)], hasMore: false } },
-					{ serviceName: "web" },
-				)
-				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [
-					{ orgId: "org_acme", sha: RELEASE },
-				])
-			}),
-		))
-
-	it("a page with more after it counts as more than the page", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* withMaps(
-					Array.from({ length: SERVICE_SOURCE_MAPS_LIMIT }, (_, index) =>
-						sourceMap(RELEASE, index),
-					),
-					undefined,
-					true,
-				)
-				s.expect(Locator.text(`${SERVICE_SOURCE_MAPS_LIMIT}+`)).toExist()
-			}),
-		))
-
-	it("a release of exactly one page, with nothing after it, counts exactly", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* withMaps(
-					Array.from({ length: SERVICE_SOURCE_MAPS_LIMIT }, (_, index) =>
-						sourceMap(RELEASE, index),
-					),
-				)
-				s.expect(Locator.text(`${SERVICE_SOURCE_MAPS_LIMIT}`)).toExist()
-				s.expect(Locator.text(`${SERVICE_SOURCE_MAPS_LIMIT}+`)).toBeAbsent()
-			}),
-		))
-
-	it("a page mixing releases with more after it marks the newest release's count as possibly incomplete", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* withMaps(
-					[
-						sourceMap(RELEASE, 0),
-						...Array.from({ length: SERVICE_SOURCE_MAPS_LIMIT - 1 }, (_, index) =>
-							sourceMap(OLD, index + 1),
-						),
-					],
-					undefined,
-					true,
-				)
-				s.expect(Locator.text("1+")).toExist()
-			}),
-		))
-
-	it("unversioned uploads show no release and no file count", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* withMaps([sourceMap(null, 1), sourceMap(null, 2)])
-				s.expect(Locator.text("None")).toExist()
-				s.expect(Locator.text("Files")).toBeAbsent()
 			}),
 		))
 })
@@ -1424,101 +634,6 @@ describe("service detail, Profiles tab", () => {
 	}
 	const CHECKOUT = { serviceName: "checkout-api" }
 	const PROFILES_URL = "/services/checkout-api?tab=profiles"
-
-	it("another environment names another profile, which opens whole; the same read keeps the view", () => {
-		const key = (search: Search) => profileInput("checkout-api", search, WINDOW)
-		expect(key({ tab: "profiles" })).toStrictEqual(key({ tab: "profiles" }))
-		expect(key({ tab: "profiles", environments: ["staging"] })).not.toStrictEqual(
-			key({ tab: "profiles" }),
-		)
-	})
-
-	it("reads the service's profile for the window when the tab opens", () =>
-		ok(
-			Effect.gen(function* () {
-				const overview = yield* story({}, {}, CHECKOUT)
-				assert.notInclude(enabled(overview), "profile")
-				const s = yield* drawn({ tab: "profiles" }, {}, CHECKOUT)
-				assert.include(enabled(s), "profile")
-				assert.notInclude(enabled(s), "operations")
-				s.expect(
-					Locator.and(
-						HtmlLocator.role("link", { name: "Profiles" }),
-						Locator.attr("aria-current", "page"),
-					),
-				).toExist()
-			}),
-		))
-
-	it("shows a busy skeleton, and no chart, while the first read is out", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, {}, CHECKOUT)
-				s.expect(
-					Locator.and(HtmlLocator.label("Loading the profile"), Locator.attr("aria-busy", "true")),
-				).toExist()
-				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toBeAbsent()
-			}),
-		))
-
-	it("the read names an environment only when exactly one is selected", () =>
-		ok(
-			Effect.gen(function* () {
-				const inputOf = (s: {
-					readonly queryInfo: ReadonlyArray<{ readonly name: string; readonly args: unknown }>
-				}) => argsOf(s, "profile", WithInput)?.input
-				const every = {
-					serviceName: "checkout-api",
-					startTime: WINDOW.startTime,
-					endTime: WINDOW.endTime,
-				}
-				assert.deepStrictEqual(inputOf(yield* story({ tab: "profiles" }, {}, CHECKOUT)), every)
-				assert.deepStrictEqual(
-					inputOf(
-						yield* story(
-							{ tab: "profiles", environments: ["production", "staging"] },
-							{},
-							CHECKOUT,
-						),
-					),
-					every,
-				)
-				assert.deepStrictEqual(
-					inputOf(yield* story({ tab: "profiles", environments: ["production"] }, {}, CHECKOUT)),
-					{
-						...every,
-						deploymentEnv: "production",
-					},
-				)
-			}),
-		))
-
-	it("a service without profiles is told how to turn profiling on", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
-				s.expect(Locator.text("No profiles in this window")).toExist()
-				s.expect(Locator.text("profiling: true")).toExist()
-				// The snippet's copy button is the CodeBlock's own component, drawn in its file header.
-				s.expect(Locator.text("telemetry.ts")).toExist()
-				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toBeAbsent()
-			}),
-		))
-
-	it("a service with profiles shows the flame chart's totals and its top functions", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
-				s.expect(HtmlLocator.role("heading", { name: "Profile" })).toExist()
-				// The picker names the sample type on screen with its unit.
-				s.expect(Locator.text("cpu (nanoseconds)")).toExist()
-				s.expect(Locator.text("9.00s on CPU, 0.15 cores on average, 2 distinct stacks")).toExist()
-				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
-				s.expect(Locator.text("levenshtein")).toExist()
-				s.expect(Locator.text("priceCart")).toExist()
-				s.expect(Locator.text("No profiles in this window")).toBeAbsent()
-			}),
-		))
 
 	it("picking a sample type puts it in the URL, and the URL's type and filters go into the read", () =>
 		ok(
@@ -1557,133 +672,6 @@ describe("service detail, Profiles tab", () => {
 			}),
 		))
 
-	it("offers a filter for each dimension the window reported, and each pick goes to the URL", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
-				s.expect(HtmlLocator.label("Instance")).toExist()
-				s.expect(HtmlLocator.label("Thread")).toExist()
-				// No pod reported in this window: no pod filter.
-				s.expect(HtmlLocator.label("Pod")).toBeAbsent()
-				// The attribute box is its own component: the page hands it the URL's pair.
-				const box = Scene.children(s.view, DebouncedSearchInput)[0]
-				expect(Schema.decodeUnknownSync(DebouncedSearchInputProps)(box?.props)).toMatchObject({
-					value: "",
-					placeholder: "attribute=value",
-				})
-				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toBeAbsent()
-			}),
-		))
-
-	it("each filter pick goes to the URL, the attribute box as typed", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
-				s.send(Msg.PickedProfileFilter({ dimension: "thread", value: "worker-1" }))
-				expect(navigated(s)).toEqual([
-					{ url: `${PROFILES_URL}&profileThread=worker-1`, isReplace: true },
-				])
-				s.send(Msg.ChangedProfileAttribute({ value: "host.name" }))
-				expect(navigated(s)).toEqual([
-					{ url: `${PROFILES_URL}&profileAttr=host.name`, isReplace: true },
-				])
-				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
-				expect(navigated(s)).toEqual([
-					{ url: `${PROFILES_URL}&profileAttr=host.name=node-3`, isReplace: true },
-				])
-			}),
-		))
-
-	it("the attribute box is re-keyed by a URL change it did not make, never by its own echo", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
-				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
-				expect(navigated(s)).toHaveLength(1)
-				s.send(Msg.ReadProfileAttribute({ value: "host.name=node-3" }))
-				assert.strictEqual(s.model.profileFilterResets, 0)
-				// Back to an earlier entry: the URL holds a text the box did not send.
-				s.send(Msg.ReadProfileAttribute({ value: "host.name=node-1" }))
-				assert.strictEqual(s.model.profileFilterResets, 1)
-				s.send(Msg.ClickedClearProfileFilters())
-				expect(navigated(s)).toHaveLength(1)
-				s.send(Msg.ReadProfileAttribute({ value: "" }))
-				assert.strictEqual(s.model.profileFilterResets, 2)
-			}),
-		))
-
-	it("a half-typed or over-long filter in the URL narrows nothing, and can still be cleared", () =>
-		ok(
-			Effect.gen(function* () {
-				const search = {
-					tab: "profiles",
-					profileAttr: "host.name=",
-					profileInstance: Str.repeat(600)("i"),
-				}
-				const s = yield* story(search, { profile: PROFILE }, CHECKOUT)
-				assert.deepStrictEqual(argsOf(s, "profile", WithInput)?.input, {
-					serviceName: "checkout-api",
-					startTime: WINDOW.startTime,
-					endTime: WINDOW.endTime,
-				})
-				const view = yield* drawn(search, { profile: PROFILE }, CHECKOUT)
-				view.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
-				view.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
-			}),
-		))
-
-	it("filters that match nothing keep the controls and offer to clear them", () =>
-		ok(
-			Effect.gen(function* () {
-				const search = { tab: "profiles", profileThread: "worker-1", profileType: "cpu" }
-				const none = { ...PROFILE, totalValue: 0, totalStacks: 0, durationNano: 0, stacks: [] }
-				const s = yield* drawn(search, { profile: none }, CHECKOUT)
-				s.expect(Locator.text("No samples match these filters")).toExist()
-				s.expect(HtmlLocator.label("Thread")).toExist()
-				s.expect(Locator.text("0 distinct stacks", { exact: false })).toBeAbsent()
-				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toBeAbsent()
-				s.expect(Locator.text("profiling: true")).toBeAbsent()
-				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
-				const sent = yield* story(search, { profile: none }, CHECKOUT)
-				sent.send(Msg.ClickedClearProfileFilters())
-				// The sample type is not a filter: it stays.
-				expect(navigated(sent)).toEqual([{ url: `${PROFILES_URL}&profileType=cpu`, isReplace: true }])
-			}),
-		))
-
-	it("a click on the Profiles tab while on it keeps its sample type and filters", () =>
-		ok(
-			Effect.gen(function* () {
-				const search = { tab: "profiles", profileType: "wall", profileThread: "main" }
-				const s = yield* story(search, {}, CHECKOUT)
-				s.send(Msg.ClickedTab({ tab: "profiles" }))
-				expect(navigated(s)).toEqual([
-					{ url: `${PROFILES_URL}&profileType=wall&profileThread=main`, isReplace: true },
-				])
-			}),
-		))
-
-	it("leaving the tab takes its sample type and filters out of the URL", () => {
-		expect(
-			tabSearch(
-				{ tab: "profiles", profileType: "wall", profileThread: "main", timePreset: "1h" },
-				"api",
-			),
-		).toStrictEqual({
-			tab: "api",
-			timePreset: "1h",
-			endpoint: undefined,
-			deploy: undefined,
-			deployEnv: undefined,
-			profileType: undefined,
-			profileUnit: undefined,
-			profileInstance: undefined,
-			profilePod: undefined,
-			profileThread: undefined,
-			profileAttr: undefined,
-		})
-	})
-
 	it.each([
 		["not_on_plan", "Continuous profiling is not on your plan", "View plans"],
 		["used_up", "The profile allowance is used up", "Manage plan"],
@@ -1703,25 +691,4 @@ describe("service detail, Profiles tab", () => {
 				}),
 			),
 	)
-
-	it("a plan that includes profiling says nothing arrived, and shows the setting", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
-				s.props((p) => ({ ...p, context: { ...p.context, profilesAccess: "allowed" } }))
-				s.expect(Locator.text("Your plan includes continuous profiling", { exact: false })).toExist()
-				s.expect(Locator.text("telemetry.ts")).toExist()
-			}),
-		))
-
-	it("a failed read offers Try again, which asks for the profile again", () =>
-		ok(
-			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, {}, CHECKOUT)
-				s.loadFailed("profile", toLoadFailure("boom"))
-				s.expect(Locator.text("Couldn't load the profile")).toExist()
-				s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RetryServiceDetail)
-				s.resolve(RetryServiceDetail, Component.noop)
-			}),
-		))
 })

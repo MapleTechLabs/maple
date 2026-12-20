@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
@@ -16,14 +14,13 @@ const TRIAGE_ONLY: ReadonlyArray<Policy.Permission> = [...ANALYST, "ai_triage:co
 const BOTH: ReadonlyArray<Policy.Permission> = [...ANALYST, "llm_keys:manage", "ai_triage:configure"]
 
 describe("/settings AI grants", () => {
-	it.each([
-		["the key's permission alone", KEYS_ONLY],
-		["auto-triage's permission alone", TRIAGE_ONLY],
-		["both", BOTH],
-		["an admin", Policy.grantsOf(["org:admin"])],
-	] as const)(
-		"with %s the provider follows llm_keys:manage and auto-triage follows ai_triage:configure",
-		async (_name, grants) => {
+	it("checks provider and auto-triage permissions separately", async () => {
+		for (const [_name, grants] of [
+			["the key's permission alone", KEYS_ONLY],
+			["auto-triage's permission alone", TRIAGE_ONLY],
+			["both", BOTH],
+			["an admin", Policy.grantsOf(["org:admin"])],
+		] as const) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -53,9 +50,10 @@ describe("/settings AI grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
 	it("Add to plan is a plan change: locked without billing:manage", async () => {
 		await expect(

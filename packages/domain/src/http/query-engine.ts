@@ -3980,6 +3980,7 @@ export class PodDetailSummaryResponse extends Schema.Class<PodDetailSummaryRespo
 			podName: Schema.String,
 			namespace: Schema.String,
 			nodeName: Schema.String,
+			clusterName: Schema.optionalKey(Schema.String),
 			deploymentName: Schema.String,
 			statefulsetName: Schema.String,
 			daemonsetName: Schema.String,
@@ -4122,6 +4123,8 @@ export class NodeDetailSummaryRequest extends Schema.Class<NodeDetailSummaryRequ
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
 	nodeName: Schema.String,
+	/** Optional narrowing — node names collide across clusters (`""` matches untagged telemetry). */
+	clusterName: Schema.optional(Schema.String),
 }) {}
 
 export class NodeDetailSummaryResponse extends Schema.Class<NodeDetailSummaryResponse>(
@@ -4130,6 +4133,7 @@ export class NodeDetailSummaryResponse extends Schema.Class<NodeDetailSummaryRes
 	data: Schema.NullOr(
 		Schema.Struct({
 			nodeName: Schema.String,
+			clusterName: Schema.optionalKey(Schema.String),
 			nodeUid: Schema.String,
 			kubeletVersion: Schema.String,
 			containerRuntime: Schema.String,
@@ -4148,6 +4152,8 @@ export class NodeInfraTimeseriesRequest extends Schema.Class<NodeInfraTimeseries
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
 	nodeName: Schema.String,
+	/** Optional narrowing — node names collide across clusters (`""` matches untagged telemetry). */
+	clusterName: Schema.optional(Schema.String),
 	metric: Schema.Literals(["cpu_usage", "cpu_utilization", "memory_usage", "memory_utilization", "uptime"]),
 	bucketSeconds: Schema.optional(BucketSeconds),
 }) {}

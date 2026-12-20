@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The audit log's quiet states (Effect UI): refused, nothing recorded yet, and the footnote under the list. */
 import * as Policy from "@maple/domain/policy"
 import type { Html } from "effect/ui/html"

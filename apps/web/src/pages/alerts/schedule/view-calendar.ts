@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The schedule page's body: who left, the coverage calendar and the upcoming overrides. */
 import { uncoveredIntervals } from "@maple/alerting-core/oncall"
 import type { V2OnCallOverride, V2OnCallSchedule, V2OnCallShift, V2OnCallShifts } from "@maple/domain/http/v2"

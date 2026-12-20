@@ -82,34 +82,34 @@ describe("parseGoogleChatWebhookUrl", () => {
 		)
 	})
 
-	it.each([
-		["another host", "https://evil.test/v1/spaces/AAAA/messages?key=k&token=t"],
-		["plain http", "http://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token=t"],
-		["no token", "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k"],
-		["an empty token", "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token="],
-		["a space link", "https://chat.google.com/room/AAAA"],
-		["not a URL", "secret-token"],
-	])("rejects %s", (_label, url) => {
-		assert.isTrue(Option.isNone(parseGoogleChatWebhookUrl(url)))
+	it("rejects malformed or foreign webhook URLs", () => {
+		for (const [_label, url] of [
+			["another host", "https://evil.test/v1/spaces/AAAA/messages?key=k&token=t"],
+			["plain http", "http://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token=t"],
+			["no token", "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k"],
+			["an empty token", "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=k&token="],
+			["a space link", "https://chat.google.com/room/AAAA"],
+			["not a URL", "secret-token"],
+		] as const) {
+			assert.isTrue(Option.isNone(parseGoogleChatWebhookUrl(url)))
+		}
 	})
 })
 
-describe("googleChatTransport.render", () => {
-	it("posts to the webhook, replying in the alert's thread", () => {
+it("googleChatTransport.render", () => {
+	{
+		// posts to the webhook, replying in the alert's thread
 		const url = new URL(render().url)
 		assert.strictEqual(url.searchParams.get("token"), "secret-token")
 		assert.strictEqual(url.searchParams.get("messageReplyOption"), "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD")
 		assert.strictEqual(JSON.parse(render().body).thread.threadKey, "org_1:rule_1:checkout")
-	})
+	}
 
-	it("passes the delivery's idempotency key as messages.create's requestId", () => {
-		assert.strictEqual(
-			new URL(render().url).searchParams.get("requestId"),
-			deliveryIdempotencyKey(context),
-		)
-	})
+	// passes the delivery's idempotency key as messages.create's requestId
+	assert.strictEqual(new URL(render().url).searchParams.get("requestId"), deliveryIdempotencyKey(context))
 
-	it("escapes alert values inside the card's HTML text", () => {
+	{
+		// escapes alert values inside the card's HTML text
 		const widgets = widgetsOf(render({ context: { ...context, groupKey: "a<b>&c" } }).body)
 		const texts = widgets.flatMap(
 			(widget: { textParagraph?: { text: string }; decoratedText?: { text: string } }) =>
@@ -117,9 +117,9 @@ describe("googleChatTransport.render", () => {
 		)
 		assert.include(texts, "a&lt;b&gt;&amp;c")
 		assert.isFalse(texts.some((text: string) => Str.includes("a<b>")(text)))
-	})
-
-	it("carries the chart and both links", () => {
+	}
+	{
+		// carries the chart and both links
 		const widgets = widgetsOf(render().body)
 		const image = widgets.find((widget: { image?: unknown }) => widget.image !== undefined)
 		assert.strictEqual(image.image.imageUrl, "https://web.localhost/alerts/chart/abc.png")
@@ -130,9 +130,9 @@ describe("googleChatTransport.render", () => {
 			),
 			["https://web.localhost/alerts/rule_1", "https://web.localhost/chat?alert=rule_1"],
 		)
-	})
-
-	it("uses a rule's template as the title and body, without the detail rows", () => {
+	}
+	{
+		// uses a rule's template as the title and body, without the detail rows
 		const body = JSON.parse(
 			render({ templated: { title: "Custom title", body: "line <1>\nline 2" } }).body,
 		)
@@ -143,9 +143,9 @@ describe("googleChatTransport.render", () => {
 		assert.isFalse(
 			widgets.some((widget: { decoratedText?: unknown }) => widget.decoratedText !== undefined),
 		)
-	})
-
-	it("renders a template's bold and http links, and nothing else", () => {
+	}
+	{
+		// renders a template's bold and http links, and nothing else
 		const body = JSON.parse(
 			render({
 				templated: {
@@ -158,16 +158,15 @@ describe("googleChatTransport.render", () => {
 			body.cardsV2[0].card.sections[0].widgets[0].textParagraph.text,
 			'<b>checkout</b> &gt; 5% <a href="https://docs.test/r">runbook</a> [x](javascript:alert(1))',
 		)
-	})
-
-	it("does not let a rule name mention the whole space", () => {
+	}
+	{
+		// does not let a rule name mention the whole space
 		const body = JSON.parse(render({ context: { ...context, ruleName: "<users/all> checkout" } }).body)
 		assert.notInclude(body.fallbackText, "<users/all>")
 		assert.include(body.fallbackText, "checkout")
-	})
+	}
 
-	it("says what a revoked or deleted webhook means", () => {
-		assert.include(googleChatTransport.describeStatus?.(404) ?? "", "no longer exists")
-		assert.isNull(googleChatTransport.describeStatus?.(500) ?? null)
-	})
+	// says what a revoked or deleted webhook means
+	assert.include(googleChatTransport.describeStatus?.(404) ?? "", "no longer exists")
+	assert.isNull(googleChatTransport.describeStatus?.(500) ?? null)
 })

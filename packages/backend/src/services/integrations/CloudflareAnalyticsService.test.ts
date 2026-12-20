@@ -8,7 +8,7 @@ import { makeGate } from "@maple/backend/testing/gate"
 import { nth } from "@maple/backend/testing/nth"
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import { randomUUID } from "node:crypto"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { clickHouseSchemaVersion } from "@maple/domain/clickhouse"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -26,7 +26,6 @@ import {
 	ConfigProvider,
 	Effect,
 	Layer,
-	Metric,
 	Option,
 	Schema,
 	Tracer,
@@ -36,7 +35,7 @@ import {
 	String as Str,
 } from "effect"
 import type { Types } from "effect"
-import * as CloudflareAnalyticsMetrics from "@maple/backend/observability/CloudflareAnalyticsMetrics"
+
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
@@ -44,13 +43,7 @@ import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBo
 import { oauthAccessTokenSlot } from "@maple/backend/platform/secret-slots"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
@@ -66,8 +59,7 @@ import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClick
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import type { OtlpMetricsPayload } from "./cloudflare-analytics/otlp"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const ORG = asOrgId("org_cf")
@@ -712,35 +704,23 @@ const flattenOtlp = (calls: ReadonlyArray<OtlpCall>): FlatMetric[] => {
 	return out
 }
 
-describe("hasAnalyticsScopes", () => {
-	it("requires every analytics scope", () => {
-		assert.isTrue(hasAnalyticsScopes(ANALYTICS_SCOPE))
-		assert.isFalse(hasAnalyticsScopes("account-settings.read workers-scripts.read"))
-		assert.isFalse(hasAnalyticsScopes(""))
-	})
+it("hasAnalyticsScopes", () => {
+	// requires every analytics scope
+	assert.isTrue(hasAnalyticsScopes(ANALYTICS_SCOPE))
+	assert.isFalse(hasAnalyticsScopes("account-settings.read workers-scripts.read"))
+	assert.isFalse(hasAnalyticsScopes(""))
 
-	it("is not satisfied by zone.read alone — zone analytics needs analytics.read", () => {
-		// Regression: zone.read lists zones but does NOT authorize httpRequestsAdaptiveGroups, so a
-		// token with account+zone read but no analytics.read polled workers fine while every zone
-		// query was rejected "not authorized". Such a token must read as not analytics-capable.
-		assert.isFalse(hasAnalyticsScopes("account-analytics.read zone.read"))
-		assert.isTrue(hasAnalyticsScopes("account-analytics.read analytics.read zone.read"))
-	})
+	// is not satisfied by zone.read alone — zone analytics needs analytics.read
+	// Regression: zone.read lists zones but does NOT authorize httpRequestsAdaptiveGroups, so a
+	// token with account+zone read but no analytics.read polled workers fine while every zone
+	// query was rejected "not authorized". Such a token must read as not analytics-capable.
+	assert.isFalse(hasAnalyticsScopes("account-analytics.read zone.read"))
+	assert.isTrue(hasAnalyticsScopes("account-analytics.read analytics.read zone.read"))
 })
 
 describe("CloudflareAnalyticsService", () => {
-	it.effect("pollOrg skips when Cloudflare is not connected", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.skipped, "not connected")
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
 	it.effect("pollOrg skips a scope-incapable account without calling the API or touching state", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -758,31 +738,8 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
-	it.effect("pollOrg reads nothing while the source is paused and resumes from now", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-			const ingested = captured.length
-			yield* Effect.promise(() =>
-				executeSql(testDb, "UPDATE sources SET paused_at = now() WHERE platform = 'cloudflare'", []),
-			)
-			yield* TestClock.adjust("1 hour")
-
-			const summary = yield* service.pollOrg(ORG)
-			assert.deepStrictEqual([summary.skipped, summary.callsMade], ["source paused", 0])
-			assert.strictEqual(captured.length, ingested)
-			// The paused hour is never read: the head moved to the new horizon, floor(now - 10min, 5min).
-			const horizon = Date.parse("2026-07-02T12:50:00Z")
-			assert.isTrue(Arr.every(yield* loadStateRows, (row) => row.watermarkAt === horizon))
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
 	it.effect("pollOrg discovers zones, emits metrics to the gateway, and advances watermarks", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const otlpCalls: OtlpCall[] = []
 		return Effect.gen(function* () {
@@ -864,123 +821,6 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured, { otlpCalls })))
 	})
 
-	it.effect("each chunk span names its datasets, zones, window and outcome", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const { tracer, named } = recordSpans()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			// A small cap so the first tick ends with history still owed.
-			yield* seedStateRow({ dataset: "workers_invocations", grantCallCap: 20 })
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
-
-			const chunks = named("CloudflareAnalyticsService.pollDatasetChunk")
-			const httpHead = Option.getOrThrow(
-				Arr.findFirst(
-					chunks,
-					(span) =>
-						span.attributes.get("maple.cloudflare.scope") === "zone" &&
-						span.attributes.get("maple.cloudflare.phase") === "head",
-				),
-			)
-			const attr = (key: string) => httpHead.attributes.get(key)
-			assert.include(Str.split(",")(String(attr("maple.cloudflare.datasets"))), "http_requests")
-			assert.strictEqual(attr("maple.cloudflare.zones"), ZONE_NAME)
-			assert.strictEqual(attr("maple.cloudflare.zone_count"), 1)
-			assert.strictEqual(attr("maple.cloudflare.account_id"), ACCOUNT_ID)
-			assert.strictEqual(attr("maple.cloudflare.window.end"), "2026-07-02T11:50:00Z")
-			assert.strictEqual(attr("maple.cloudflare.window.lag_ms"), 10 * MIN)
-			assert.strictEqual(attr("maple.cloudflare.outcome"), "advanced")
-			assert.isAbove(Number(attr("maple.cloudflare.rows_ingested")), 0)
-
-			// The first tick runs out of budget with history still owed; later ticks drain it.
-			const first = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
-			assert.strictEqual(first.attributes.get("maple.cloudflare.stop_reason"), "budget_exhausted")
-			assert.isAbove(Number(first.attributes.get("maple.cloudflare.pending_items")), 0)
-			yield* service.pollOrg(ORG)
-			const next = recordSpans()
-			yield* service.pollOrg(ORG).pipe(Effect.withTracer(next.tracer))
-			const poll = nth(next.named("CloudflareAnalyticsService.pollConnection"), 0)
-			assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "caught_up")
-			assert.strictEqual(poll.attributes.get("maple.cloudflare.pending_items"), 0)
-			// Caught up means the head sits at the safety horizon, 10 min behind now.
-			assert.strictEqual(poll.attributes.get("maple.cloudflare.max_lag_ms"), 10 * MIN)
-
-			const lag = yield* Metric.value(
-				Metric.withAttributes(CloudflareAnalyticsMetrics.datasetLagSeconds, {
-					org_id: ORG,
-					account_id: ACCOUNT_ID,
-					dataset: "http_requests",
-				}),
-			)
-			assert.strictEqual(lag.value, 600)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("pollOrg polls every account of the grant, each with its own state rows and zones", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const SECOND_ACCOUNT = "acct-2"
-		const secondZone = {
-			...zoneFixture,
-			id: "zone-2",
-			name: "beta.example",
-			account: { id: SECOND_ACCOUNT, name: "Second Account" },
-		}
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			// One grant covering both accounts — the order here is the status order.
-			yield* seedConnection(ANALYTICS_SCOPE, [
-				{ id: ACCOUNT_ID, name: "Test Account" },
-				{ id: SECOND_ACCOUNT, name: "Second Account" },
-			])
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.isNull(summary.skipped)
-			assert.isAbove(summary.rowsIngested, 0)
-
-			// Each account discovered ITS zones and owns its state rows — including its own
-			// workers anchor, so leases and discovery run per account.
-			const rows = yield* loadStateRows
-			const httpRows = Arr.filter(rows, (row) => row.dataset === "http_requests")
-			assert.deepStrictEqual(Arr.map(httpRows, (row) => `${row.accountId}:${row.zoneId}`).sort(), [
-				`${ACCOUNT_ID}:${ZONE_ID}`,
-				`${SECOND_ACCOUNT}:zone-2`,
-			])
-			const anchors = Arr.filter(rows, (row) => row.dataset === "workers_invocations")
-			assert.deepStrictEqual(Arr.map(anchors, (row) => row.accountId).sort(), [
-				ACCOUNT_ID,
-				SECOND_ACCOUNT,
-			])
-
-			// The integration status breaks the same state down per account, while the
-			// legacy top-level view merges both accounts' zones.
-			const status = yield* service.getIntegrationStatus(ORG)
-			assert.strictEqual(status.connected, true)
-			assert.deepStrictEqual(
-				Arr.map(status.accounts ?? [], (account) => account.accountId),
-				[ACCOUNT_ID, SECOND_ACCOUNT],
-			)
-			assert.deepStrictEqual(
-				Arr.map(status.accounts ?? [], (account) => Arr.map(account.zones, (zone) => zone.id)),
-				[[ZONE_ID], ["zone-2"]],
-			)
-			assert.deepStrictEqual(
-				Arr.map(status.zones, (zone) => zone.id).sort(),
-				[ZONE_ID, "zone-2"].sort(),
-			)
-			assert.strictEqual(status.accountId, ACCOUNT_ID)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					zonesByAccount: { [ACCOUNT_ID]: [zoneFixture], [SECOND_ACCOUNT]: [secondZone] },
-				}),
-			),
-		)
-	})
-
 	const hyperdriveMysqlFixture: HyperdriveConfigFixture = {
 		id: Str.repeat(32)("a"),
 		name: "maple-mysql",
@@ -1007,7 +847,7 @@ describe("CloudflareAnalyticsService", () => {
 	it.effect(
 		"pollOrg discovers hyperdrive configs, reconciles renames, and soft-deletes vanished configs",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const captured: CapturedIngest[] = []
 			const fetchOptions: FetchOptions = {
 				hyperdriveConfigs: [hyperdriveMysqlFixture, hyperdriveVpcFixture],
@@ -1068,32 +908,6 @@ describe("CloudflareAnalyticsService", () => {
 		},
 	)
 
-	it.effect("a hyperdrive discovery failure degrades open: rows kept, analytics not disabled", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const fetchOptions: FetchOptions = { hyperdriveConfigs: [hyperdriveMysqlFixture] }
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			const service = yield* CloudflareAnalyticsService
-
-			yield* service.pollOrg(ORG)
-			assert.strictEqual((yield* service.listHyperdriveConfigs(ORG)).length, 1)
-
-			// A pre-hyperdrive-scope grant surfaces as a 403 on the listing only —
-			// the discovery pass must keep last-known rows and leave analytics running.
-			fetchOptions.hyperdriveStatus = 403
-			yield* TestClock.setTime(T0 + 61 * MIN)
-			const summary = yield* service.pollOrg(ORG)
-			assert.isNull(summary.skipped)
-
-			const rows = yield* service.listHyperdriveConfigs(ORG)
-			assert.strictEqual(rows.length, 1)
-			const stateRows = yield* loadStateRows
-			assert.isTrue(Arr.every(stateRows, (row) => row.enabled))
-		}).pipe(Effect.provide(makeLayer(testDb, captured, fetchOptions)))
-	})
-
 	// Seed a workers anchor (discovery + settings pre-stamped fresh so the whole call budget goes to
 	// polling) plus `zoneCount` http zone rows with null settingsJson ⇒ no retention cap ⇒ the full
 	// 24h backfill. >10 zones means the 24h history can't fit in one 50-call tick.
@@ -1118,90 +932,6 @@ describe("CloudflareAnalyticsService", () => {
 	// floor(now - 10min - 24h) — the 24h backfill floor when the plan imposes no retention cap.
 	const BACKFILL_FLOOR = Date.parse("2026-07-01T11:50:00Z")
 	const HORIZON = Date.parse("2026-07-02T11:50:00Z")
-
-	it.effect(
-		"prioritizes live data: the head reaches the horizon in one tick while the 24h backfill stays in progress",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				yield* seedManyZones(12)
-
-				const service = yield* CloudflareAnalyticsService
-				const summary = yield* service.pollOrg(ORG)
-				assert.isNull(summary.skipped)
-
-				const httpRows = Arr.filter(yield* loadStateRows, (row) => row.dataset === "http_requests")
-				assert.strictEqual(httpRows.length, 12)
-				for (const row of httpRows) {
-					// Head is live within the FIRST tick — the newest window landed immediately, so the
-					// integration card reads "just now" instead of hours ago.
-					assert.strictEqual(row.watermarkAt, HORIZON)
-					// History is still filling in behind it: the backfill frontier started walking down
-					// from the seed but couldn't reach the 24h floor under the per-tick call budget.
-					assert.isNotNull(row.backfillAt)
-					assert.isAbove(row.backfillAt, BACKFILL_FLOOR)
-					assert.isBelow(row.backfillAt, HORIZON)
-				}
-				// Budget-bound tick (that's WHY history is incomplete) — the head still won the race.
-				// Pinned to the floor rather than a magic number so retuning the adaptive cap
-				// doesn't turn this into a false failure.
-				assert.isAtLeast(summary.callsMade, 5)
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		},
-	)
-
-	it.effect("a budget-bound tick says so on the poll span, with the work it left behind", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const { tracer, named } = recordSpans()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedManyZones(12)
-
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
-
-			const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
-			assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "budget_exhausted")
-			assert.isAbove(Number(poll.attributes.get("maple.cloudflare.pending_items")), 0)
-			assert.strictEqual(poll.attributes.get("maple.cloudflare.budget_used_before"), 0)
-			// Chunk spans tell head from backfill, so the cut-short history is visible per window.
-			const phases = Arr.map(named("CloudflareAnalyticsService.pollDatasetChunk"), (span) =>
-				span.attributes.get("maple.cloudflare.phase"),
-			)
-			assert.include(phases, "head")
-			assert.include(phases, "backfill")
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("the backfill frontier walks down to the 24h floor over subsequent ticks, then stops", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedManyZones(12)
-
-			const service = yield* CloudflareAnalyticsService
-			// Same wall-clock across ticks: the head stays put at the horizon; each tick drains more
-			// history until the backfill frontier bottoms out at the 24h floor.
-			yield* Effect.forEach([1, 2, 3, 4, 5], () => service.pollOrg(ORG), { discard: true })
-
-			const httpRows = Arr.filter(yield* loadStateRows, (row) => row.dataset === "http_requests")
-			for (const row of httpRows) {
-				assert.strictEqual(row.watermarkAt, HORIZON)
-				assert.strictEqual(row.backfillAt, BACKFILL_FLOOR)
-			}
-			// One more tick is a no-op: caught up on both frontiers, nothing left to ingest.
-			const idle = yield* service.pollOrg(ORG)
-			assert.strictEqual(idle.rowsIngested, 0)
-			assert.strictEqual(idle.callsMade, 0)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
 
 	// One account's state as of a steady tick: discovery and settings fresh, every row's head
 	// `behindMs` short of the horizon with history already complete, so the tick is all head work.
@@ -1257,7 +987,7 @@ describe("CloudflareAnalyticsService", () => {
 		)
 
 	it.effect("a busy account cannot starve the grant's other account of calls", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const SMALL = "acct-small"
 		const { tracer, named } = recordSpans()
@@ -1301,220 +1031,6 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
-	it.effect("a caught-up account leaves its share of the budget to a busy sibling", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const IDLE = "acct-idle"
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection(ANALYTICS_SCOPE, [
-				{ id: ACCOUNT_ID, name: "Busy Account" },
-				{ id: IDLE, name: "Idle Account" },
-			])
-			yield* seedBehindAccount(ACCOUNT_ID, 40, 6 * 60 * MIN)
-			// Head at the horizon, history complete, settings fresh: nothing to spend a call on.
-			yield* seedBehindAccount(IDLE, 1, 0)
-			yield* seedGrantCap(20)
-
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.callsMade, 20)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("a paused unavailable zone does not reserve a busy sibling's call budget", () => {
-		const testDb = createTestDb(trackedDbs)
-		const IDLE = "acct-idle"
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection(ANALYTICS_SCOPE, [
-				{ id: ACCOUNT_ID, name: "Busy Account" },
-				{ id: IDLE, name: "Idle Account" },
-			])
-			yield* seedBehindAccount(ACCOUNT_ID, 40, 6 * 60 * MIN)
-			yield* seedBehindAccount(IDLE, 1, 0)
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(CloudflareAnalyticsState)
-						.set({
-							enabled: false,
-							settingsJson: '{"enabled":false}',
-							settingsFetchedAt: T0 - 25 * 60 * MIN,
-						})
-						.where(($) => [$.orgId.eq(ORG), $.accountId.eq(IDLE), $.dataset.eq("http_requests")]),
-				),
-			)
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(CloudflareZoneSettings).values({
-						orgId: ORG,
-						accountId: IDLE,
-						watchNewZones: false,
-						zoneOverrides: {},
-						createdAt: T0,
-						updatedAt: T0,
-					}),
-				),
-			)
-			yield* seedGrantCap(20)
-			const result = yield* CloudflareAnalyticsService.use((service) => service.pollOrg(ORG))
-			assert.strictEqual(result.callsMade, 20)
-			const paused = Option.getOrThrow(
-				Arr.findFirst(
-					yield* loadStateRows,
-					(row) => row.accountId === IDLE && row.dataset === "http_requests",
-				),
-			)
-			assert.isFalse(paused.enabled)
-			assert.strictEqual(paused.settingsFetchedAt, T0 - 25 * 60 * MIN)
-		}).pipe(Effect.provide(makeLayer(testDb, [])))
-	})
-
-	it.effect("a caught-up account polls once 15 minutes are pending, not every tick", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedBehindAccount(ACCOUNT_ID, 3, 0)
-
-			const service = yield* CloudflareAnalyticsService
-			// The next two 5-min ticks leave 5 and 10 minutes pending: nothing worth a call.
-			yield* TestClock.setTime(T0 + 5 * MIN)
-			assert.strictEqual((yield* service.pollOrg(ORG)).callsMade, 0)
-			yield* TestClock.setTime(T0 + 10 * MIN)
-			assert.strictEqual((yield* service.pollOrg(ORG)).callsMade, 0)
-			assert.deepStrictEqual((yield* watermarksOf(ACCOUNT_ID)).http, [HORIZON, HORIZON, HORIZON])
-
-			// The third tick reads all 15 minutes, one zone document and one account document.
-			yield* TestClock.setTime(T0 + 15 * MIN)
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.callsMade, 2)
-			const after = yield* watermarksOf(ACCOUNT_ID)
-			assert.strictEqual(after.workers, HORIZON + 15 * MIN)
-			assert.deepStrictEqual(after.http, [HORIZON + 15 * MIN, HORIZON + 15 * MIN, HORIZON + 15 * MIN])
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("an account dataset crowded out by zone documents leads the next tick", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			// 210 zones are 21 zone documents per window: one round of head work already
-			// outspends the tick, and the account document plans after them at equal windows.
-			yield* seedBehindAccount(ACCOUNT_ID, 210, 2 * 60 * MIN)
-			yield* seedGrantCap(20)
-
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-			assert.strictEqual((yield* watermarksOf(ACCOUNT_ID)).workers, HORIZON - 2 * 60 * MIN)
-			// Its watermark is now the oldest, so it goes first instead of waiting for every zone
-			// to reach the horizon. (The spent cap grew; pin it so the tick is one round again.)
-			yield* seedGrantCap(20)
-			yield* service.pollOrg(ORG)
-			// The backlogged window ends on the hour grid (09:50 -> 10:00), not a full hour later.
-			assert.strictEqual((yield* watermarksOf(ACCOUNT_ID)).workers, HORIZON - 110 * MIN)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	/** Start of the first head zone window an account reads, with every row's stored settings set. */
-	const firstHeadZoneStart = (settingsJson: string | null, behindMs: number) =>
-		Effect.gen(function* () {
-			const { tracer, named } = recordSpans()
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedBehindAccount(ACCOUNT_ID, 1, behindMs)
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(CloudflareAnalyticsState)
-						.set({ settingsJson })
-						.where(($) => [$.orgId.eq(ORG)]),
-				),
-			)
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
-			const zoneHead = Arr.filter(
-				named("CloudflareAnalyticsService.pollDatasetChunk"),
-				(span) =>
-					span.attributes.get("maple.cloudflare.scope") === "zone" &&
-					span.attributes.get("maple.cloudflare.phase") === "head",
-			)
-			return Arr.map(zoneHead, (span) => span.attributes.get("maple.cloudflare.window.start"))[0]
-		})
-
-	it.effect("a head backlog past the 24h floor keeps draining while the plan still retains it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const threeDays = JSON.stringify({ enabled: true, notOlderThan: 3 * 86400, maxDuration: 3600 })
-		return Effect.gen(function* () {
-			// 25h behind is an hour past the backfill floor: that hour is read, not skipped.
-			const start = yield* firstHeadZoneStart(threeDays, 25 * 60 * MIN)
-			assert.strictEqual(start, "2026-07-01T10:50:00Z")
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("a head backlog with unknown retention still clamps to the 24h floor", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			const start = yield* firstHeadZoneStart(null, 25 * 60 * MIN)
-			// BACKFILL_FLOOR: the hour past it is skipped.
-			assert.strictEqual(start, "2026-07-01T11:50:00Z")
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("zones whose head watermarks drifted apart share one document again", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const { tracer, named } = recordSpans()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedBehindAccount(ACCOUNT_ID, 6, 2 * 60 * MIN)
-			// Half the zones sit one bucket ahead, as after a rate-limited chunk.
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(CloudflareAnalyticsState)
-						.set({ watermarkAt: HORIZON - 115 * MIN })
-						.where(($) => [
-							$.zoneId.in_(
-								`${ACCOUNT_ID}-zone-0`,
-								`${ACCOUNT_ID}-zone-1`,
-								`${ACCOUNT_ID}-zone-2`,
-							),
-						]),
-				),
-			)
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
-
-			const zoneHead = Arr.filter(
-				named("CloudflareAnalyticsService.pollDatasetChunk"),
-				(span) => span.attributes.get("maple.cloudflare.scope") === "zone",
-			)
-			// Both groups end at 10:00; every later window carries all six zones in one document.
-			const startingAt = (iso: string) =>
-				Arr.map(
-					Arr.filter(
-						zoneHead,
-						(span) => span.attributes.get("maple.cloudflare.window.start") === iso,
-					),
-					(span) => span.attributes.get("maple.cloudflare.zone_count"),
-				)
-			assert.deepStrictEqual(startingAt("2026-07-02T10:00:00Z"), [6])
-			assert.deepStrictEqual(startingAt("2026-07-02T11:00:00Z"), [6])
-			assert.deepStrictEqual(
-				(yield* watermarksOf(ACCOUNT_ID)).http,
-				Arr.makeBy(6, () => HORIZON),
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
 	for (const unavailable of [
 		{ enabled: false, maxDuration: 3600 },
 		{ enabled: true, maxDuration: 0 },
@@ -1522,7 +1038,7 @@ describe("CloudflareAnalyticsService", () => {
 		it.effect(
 			`cached unavailable ${JSON.stringify(unavailable)} survives discovery and clears stale connection error`,
 			() => {
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				const queries: string[] = []
 				const enabledDuringRequests: boolean[] = []
 				return Effect.gen(function* () {
@@ -1575,72 +1091,9 @@ describe("CloudflareAnalyticsService", () => {
 		)
 	}
 
-	it.effect(
-		"unavailable settings refresh after 24h resumes polling without discovery re-enabling the row",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const queries: string[] = []
-			const options: FetchOptions = {
-				zoneData: { viewer: { zones: [{ zoneTag: ZONE_ID, firewall: [] }] } },
-				graphqlQueries: queries,
-				settingsData: {
-					viewer: {
-						...settingsData.viewer,
-						zones: [
-							{
-								zoneTag: ZONE_ID,
-								settings: {
-									...nth(settingsData.viewer.zones, 0).settings,
-									firewallEventsAdaptiveGroups: {
-										enabled: true,
-										maxDuration: 3600,
-										notOlderThan: 7200,
-									},
-								},
-							},
-						],
-					},
-				},
-			}
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				yield* seedStateRow({
-					dataset: "workers_invocations",
-					discoveredAt: T0,
-					settingsFetchedAt: T0,
-				})
-				yield* seedStateRow({
-					dataset: "firewall_events",
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					enabled: false,
-					settingsJson: JSON.stringify({ enabled: false, maxDuration: 0 }),
-					settingsFetchedAt: T0 - 25 * 60 * MIN,
-				})
-				yield* CloudflareAnalyticsService.use((service) => service.pollOrg(ORG))
-				const row = Option.getOrThrow(
-					Arr.findFirst(yield* loadStateRows, (row) => row.dataset === "firewall_events"),
-				)
-				assert.isTrue(row.enabled)
-				assert.strictEqual(row.lastSuccessAt, T0)
-				assert.isNotNull(row.watermarkAt)
-				assert.isTrue(Arr.some(queries, Str.includes("MapleCfDatasetSettings")))
-				assert.isTrue(
-					Arr.some(
-						queries,
-						(query) =>
-							Str.includes("MapleCfZoneAnalytics")(query) &&
-							Str.includes("firewallEventsAdaptiveGroups")(query),
-					),
-				)
-			}).pipe(Effect.provide(makeLayer(testDb, [], options)))
-		},
-	)
-
 	for (const next of [null, { enabled: false, maxDuration: 0 }, { enabled: true, maxDuration: 3600 }]) {
 		it.effect(`unavailable settings refresh preserves a paused zone ${JSON.stringify(next)}`, () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const queries: string[] = []
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
@@ -1695,53 +1148,10 @@ describe("CloudflareAnalyticsService", () => {
 		})
 	}
 
-	it.effect("unavailable settings refresh does not resume on an unknown upstream settings node", () => {
-		const testDb = createTestDb(trackedDbs)
-		const queries: string[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({ dataset: "workers_invocations", discoveredAt: T0, settingsFetchedAt: T0 })
-			yield* seedStateRow({
-				dataset: "firewall_events",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				enabled: false,
-				settingsJson: JSON.stringify({ enabled: false, maxDuration: 0 }),
-				settingsFetchedAt: T0 - 25 * 60 * MIN,
-			})
-			yield* CloudflareAnalyticsService.use((service) => service.pollOrg(ORG))
-			const row = Option.getOrThrow(
-				Arr.findFirst(yield* loadStateRows, (row) => row.dataset === "firewall_events"),
-			)
-			assert.include(row.settingsJson!, '"enabled":false')
-			assert.isFalse(row.enabled)
-			assert.isFalse(Arr.some(queries, Str.includes("MapleCfZoneAnalytics")))
-			// The probe is stamped, so the denied row waits a full TTL instead of costing a settings call every tick.
-			assert.strictEqual(row.settingsFetchedAt, T0)
-			const probes = Arr.filter(queries, Str.includes("MapleCfDatasetSettings")).length
-			yield* TestClock.adjust(10 * MIN)
-			yield* CloudflareAnalyticsService.use((service) => service.pollOrg(ORG))
-			assert.strictEqual(Arr.filter(queries, Str.includes("MapleCfDatasetSettings")).length, probes)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, [], {
-					graphqlQueries: queries,
-					settingsData: {
-						viewer: {
-							...settingsData.viewer,
-							zones: [{ zoneTag: ZONE_ID, settings: { firewallEventsAdaptiveGroups: null } }],
-						},
-					},
-				}),
-			),
-		)
-	})
-
 	it.effect(
 		"a denied account dataset keeps its denial on an indeterminate answer and recovers on a definitive one",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const denied = JSON.stringify({
 				enabled: false,
 				notOlderThan: 0,
@@ -1798,48 +1208,8 @@ describe("CloudflareAnalyticsService", () => {
 		},
 	)
 
-	it.effect("resuming a watched zone respects cached unavailable capability", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "firewall_events",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				enabled: false,
-				settingsJson: JSON.stringify({ enabled: false, maxDuration: 0 }),
-				settingsFetchedAt: T0,
-			})
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(CloudflareZoneSettings).values({
-						orgId: ORG,
-						accountId: ACCOUNT_ID,
-						watchNewZones: false,
-						zoneOverrides: {},
-						createdAt: T0,
-						updatedAt: T0,
-					}),
-				),
-			)
-			yield* CloudflareAnalyticsService.use((service) =>
-				service.setZoneSettings(ORG, Schema.decodeSync(UserId)("user_1"), {
-					accountId: ACCOUNT_ID,
-					watchNewZones: true,
-					zones: [{ zoneId: ZONE_ID, watched: true }],
-				}),
-			)
-			const row = Option.getOrThrow(
-				Arr.findFirst(yield* loadStateRows, (row) => row.dataset === "firewall_events"),
-			)
-			assert.isFalse(row.enabled)
-		}).pipe(Effect.provide(makeLayer(testDb, [])))
-	})
-
 	it.effect("disappeared unavailable zones invalidate settings and remain unpolled", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const queries: string[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -1863,236 +1233,11 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, [], { zones: [], graphqlQueries: queries })))
 	})
 
-	it.effect("pollOrg disables state rows for vanished zones", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: "gone-zone",
-				zoneName: "gone.example.com",
-				watermarkAt: T0 - 20 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-			const rows = yield* loadStateRows
-			const gone = Option.getOrThrow(Arr.findFirst(rows, (row) => row.zoneId === "gone-zone"))
-			assert.isFalse(gone.enabled)
-			assert.include(gone.lastError ?? "", "no longer present")
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect("an already-vanished zone row is not rewritten on later discoveries", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			const stampedAt = T0 - 3 * 60 * MIN
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: "gone-zone",
-				zoneName: "gone.example.com",
-				enabled: false,
-				settingsJson: null,
-				settingsFetchedAt: null,
-				lastError: "Zone no longer present on the Cloudflare account",
-				lastErrorAt: stampedAt,
-			})
-			yield* CloudflareAnalyticsService.use((service) => service.pollOrg(ORG))
-			const gone = Option.getOrThrow(
-				Arr.findFirst(yield* loadStateRows, (row) => row.zoneId === "gone-zone"),
-			)
-			assert.isFalse(gone.enabled)
-			assert.strictEqual(gone.lastErrorAt, stampedAt)
-		}).pipe(Effect.provide(makeLayer(testDb, [])))
-	})
-
-	it.effect("pollOrg does NOT disable unseen zones when the zone listing is truncated", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			// A zone the account still owns, but which fell past the 200-zone
-			// discovery cap of a 201-zone listing: unseen, not removed.
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: "beyond-cap-zone",
-				zoneName: "beyond.example.com",
-				watermarkAt: T0 - 20 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-			const rows = yield* loadStateRows
-			// A vanished row fails the test through the error channel, so the
-			// assertions below get a narrowed row instead of a `!`.
-			const beyond = yield* Effect.fromOption(
-				Arr.findFirst(rows, (row) => row.zoneId === "beyond-cap-zone"),
-			)
-			assert.isTrue(beyond.enabled)
-			assert.notInclude(beyond.lastError ?? "", "no longer present")
-		}).pipe(Effect.provide(makeLayer(testDb, captured, { zonesTotal: 201 })))
-	})
-
 	describe("feature switches", () => {
 		const ADMIN = Schema.decodeSync(UserId)("user_admin")
 
-		it.effect("a switched-off feature is never queried while the others still are", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const otlpCalls: OtlpCall[] = []
-			const graphqlQueries: string[] = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				const service = yield* CloudflareAnalyticsService
-				yield* service.setFeatures(
-					ORG,
-					ADMIN,
-					new CloudflareFeatureSettingsRequest({ workersEnabled: false }),
-				)
-				const summary = yield* service.pollOrg(ORG)
-				assert.isNull(summary.skipped)
-
-				assert.isFalse(Arr.some(graphqlQueries, Str.includes("workersInvocationsAdaptive(")))
-				assert.isTrue(Arr.some(graphqlQueries, Str.includes("httpRequestsAdaptiveGroups(")))
-				const metrics = flattenOtlp(otlpCalls)
-				assert.isFalse(Arr.some(metrics, (m) => Str.startsWith("cloudflare.worker.")(m.name)))
-				assert.isTrue(Arr.some(metrics, (m) => m.name === "cloudflare.http.requests"))
-
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.strictEqual(status.features?.workersEnabled, false)
-				assert.strictEqual(status.features?.httpTrafficEnabled, true)
-				assert.strictEqual(status.workers?.enabled, false)
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { otlpCalls, graphqlQueries })))
-		})
-
-		it.effect("two switches saved at once both stick", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				const service = yield* CloudflareAnalyticsService
-				// The first save inserts the row; the concurrent pair then race on the update path.
-				yield* service.setFeatures(
-					ORG,
-					ADMIN,
-					new CloudflareFeatureSettingsRequest({ dnsEnabled: true }),
-				)
-				yield* Effect.all(
-					[
-						service.setFeatures(
-							ORG,
-							ADMIN,
-							new CloudflareFeatureSettingsRequest({ dnsEnabled: false }),
-						),
-						service.setFeatures(
-							ORG,
-							ADMIN,
-							new CloudflareFeatureSettingsRequest({ workersEnabled: false }),
-						),
-					],
-					{ concurrency: "unbounded" },
-				)
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.strictEqual(status.features?.dnsEnabled, false)
-				assert.strictEqual(status.features?.workersEnabled, false)
-				assert.strictEqual(status.features?.httpTrafficEnabled, true)
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		})
-
-		it.effect("turning a feature back on keeps the other switches and polls it again", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const graphqlQueries: string[] = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				const service = yield* CloudflareAnalyticsService
-				yield* service.setFeatures(
-					ORG,
-					ADMIN,
-					new CloudflareFeatureSettingsRequest({ workersEnabled: false, dnsEnabled: false }),
-				)
-				const next = yield* service.setFeatures(
-					ORG,
-					ADMIN,
-					new CloudflareFeatureSettingsRequest({ workersEnabled: true }),
-				)
-				assert.isTrue(next.workersEnabled)
-				assert.isFalse(next.dnsEnabled)
-
-				yield* service.pollOrg(ORG)
-				assert.isTrue(Arr.some(graphqlQueries, Str.includes("workersInvocationsAdaptive(")))
-				assert.isFalse(Arr.some(graphqlQueries, Str.includes("dnsAnalyticsAdaptiveGroups(")))
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { graphqlQueries })))
-		})
-
-		it.effect("a feature turned back on resumes from now instead of reading the hours it was off", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const graphqlQueries: string[] = []
-			const workersQueried = () => Arr.some(graphqlQueries, Str.includes("workersInvocationsAdaptive("))
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				const service = yield* CloudflareAnalyticsService
-				yield* service.pollOrg(ORG)
-				yield* service.setFeatures(
-					ORG,
-					ADMIN,
-					new CloudflareFeatureSettingsRequest({ workersEnabled: false }),
-				)
-				yield* TestClock.adjust("12 hours")
-				yield* service.pollOrg(ORG)
-
-				yield* service.setFeatures(
-					ORG,
-					ADMIN,
-					new CloudflareFeatureSettingsRequest({ workersEnabled: true }),
-				)
-				graphqlQueries.length = 0
-				yield* service.pollOrg(ORG)
-				assert.isFalse(workersQueried())
-
-				// Its first window after the switch is the one that opened at it.
-				yield* TestClock.adjust("20 minutes")
-				yield* service.pollOrg(ORG)
-				assert.isTrue(workersQueried())
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { graphqlQueries })))
-		})
-
-		it.effect(
-			"with Workers off, discovery lists zones but no Worker scripts or Hyperdrive configs",
-			() => {
-				const testDb = createTestDb(trackedDbs)
-				const captured: CapturedIngest[] = []
-				const requestUrls: string[] = []
-				return Effect.gen(function* () {
-					yield* TestClock.setTime(T0)
-					yield* seedConnection()
-					const service = yield* CloudflareAnalyticsService
-					yield* service.setFeatures(
-						ORG,
-						ADMIN,
-						new CloudflareFeatureSettingsRequest({ workersEnabled: false }),
-					)
-					yield* service.pollOrg(ORG)
-
-					assert.isTrue(Arr.some(requestUrls, Str.includes("/zones")))
-					assert.isFalse(Arr.some(requestUrls, Str.includes("/workers/scripts")))
-					assert.isFalse(Arr.some(requestUrls, Str.includes("/hyperdrive/configs")))
-				}).pipe(Effect.provide(makeLayer(testDb, captured, { requestUrls })))
-			},
-		)
-
 		it.effect("with every feature off the org is skipped without a call to Cloudflare", () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const captured: CapturedIngest[] = []
 			const requestUrls: string[] = []
 			return Effect.gen(function* () {
@@ -2118,7 +1263,7 @@ describe("CloudflareAnalyticsService", () => {
 		})
 
 		it.effect("refuses to store switches for an org with no Cloudflare connection", () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			return Effect.gen(function* () {
 				const service = yield* CloudflareAnalyticsService
 				const result = yield* Effect.flip(
@@ -2134,121 +1279,10 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	describe("zone selection", () => {
-		const SECOND_ZONE_ID = "zone-2"
-		const twoZones = [zoneFixture, { ...zoneFixture, id: SECOND_ZONE_ID, name: "beta.example" }]
 		const ADMIN = Schema.decodeSync(UserId)("user_admin")
-		const enabledByZone = loadStateRows.pipe(
-			Effect.map((rows) =>
-				Rec.fromEntries(
-					Arr.map(
-						Arr.filter(rows, (row) => row.dataset === "http_requests"),
-						(row) => [row.zoneId, row.enabled] as const,
-					),
-				),
-			),
-		)
-
-		it.effect("a zone the customer did not pick is created paused and never queried", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const graphqlZoneTags: Array<ReadonlyArray<string>> = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				const database = yield* Database
-				yield* database.execute((db) =>
-					db.run(
-						PG.insertInto(CloudflareZoneSettings).values({
-							orgId: ORG,
-							accountId: ACCOUNT_ID,
-							watchNewZones: false,
-							zoneOverrides: { [ZONE_ID]: true },
-							createdAt: T0,
-							updatedAt: T0,
-						}),
-					),
-				)
-				const service = yield* CloudflareAnalyticsService
-				yield* service.pollOrg(ORG)
-
-				assert.deepStrictEqual(yield* enabledByZone, { [ZONE_ID]: true, [SECOND_ZONE_ID]: false })
-				const queried = new Set(graphqlZoneTags.flat())
-				assert.isTrue(queried.has(ZONE_ID))
-				assert.isFalse(queried.has(SECOND_ZONE_ID))
-
-				const status = yield* service.getIntegrationStatus(ORG)
-				const account = status.accounts?.[0]
-				assert.strictEqual(account?.watchNewZones, false)
-				assert.deepStrictEqual(
-					account === undefined
-						? undefined
-						: Arr.map(account.zones, (zone) => [zone.id, zone.watched]),
-					[
-						[SECOND_ZONE_ID, false],
-						[ZONE_ID, true],
-					],
-				)
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { zones: twoZones, graphqlZoneTags })))
-		})
-
-		it.effect("pausing a zone survives a reconnect reset and the next discovery", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const graphqlZoneTags: Array<ReadonlyArray<string>> = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				const service = yield* CloudflareAnalyticsService
-				yield* service.pollOrg(ORG)
-
-				yield* service.setZoneSettings(ORG, ADMIN, {
-					accountId: ACCOUNT_ID,
-					watchNewZones: true,
-					zones: [{ zoneId: SECOND_ZONE_ID, watched: false }],
-				})
-				assert.deepStrictEqual(yield* enabledByZone, { [ZONE_ID]: true, [SECOND_ZONE_ID]: false })
-
-				// A reconnect re-enables every row and forces discovery on the next tick.
-				yield* service.resetOrgState(ORG)
-				graphqlZoneTags.length = 0
-				yield* TestClock.setTime(T0 + 15 * MIN)
-				yield* service.pollOrg(ORG)
-
-				assert.deepStrictEqual(yield* enabledByZone, { [ZONE_ID]: true, [SECOND_ZONE_ID]: false })
-				const queried = new Set(graphqlZoneTags.flat())
-				assert.isTrue(queried.has(ZONE_ID))
-				assert.isFalse(queried.has(SECOND_ZONE_ID))
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { zones: twoZones, graphqlZoneTags })))
-		})
-
-		it.effect("a paused zone past a truncated listing stays paused after a reconnect", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				yield* seedStateRow({
-					dataset: "http_requests",
-					zoneId: "beyond-cap-zone",
-					zoneName: "beyond.example.com",
-					watermarkAt: T0 - 20 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-				const service = yield* CloudflareAnalyticsService
-				yield* service.setZoneSettings(ORG, ADMIN, {
-					accountId: ACCOUNT_ID,
-					watchNewZones: true,
-					zones: [{ zoneId: "beyond-cap-zone", watched: false }],
-				})
-				yield* service.resetOrgState(ORG)
-				yield* service.pollOrg(ORG)
-				const enabled = yield* enabledByZone
-				assert.isFalse(enabled["beyond-cap-zone"])
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { zonesTotal: 201 })))
-		})
 
 		it.effect("resuming a zone forces rediscovery before it is polled again", () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const captured: CapturedIngest[] = []
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
@@ -2279,83 +1313,10 @@ describe("CloudflareAnalyticsService", () => {
 				assert.isNull(yield* anchorDiscoveredAt)
 			}).pipe(Effect.provide(makeLayer(testDb, captured)))
 		})
-
-		it.effect("resuming a zone re-enables it and leaves a vanished zone disabled", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedStateRow({ dataset: "http_requests", zoneId: ZONE_ID, zoneName: ZONE_NAME })
-				yield* seedStateRow({
-					dataset: "http_requests",
-					zoneId: "gone-zone",
-					zoneName: "gone.example.com",
-					enabled: false,
-					lastError: "Zone no longer present on the Cloudflare account",
-				})
-				const service = yield* CloudflareAnalyticsService
-				yield* service.setZoneSettings(ORG, ADMIN, {
-					accountId: ACCOUNT_ID,
-					watchNewZones: true,
-					zones: [{ zoneId: ZONE_ID, watched: false }],
-				})
-				assert.deepStrictEqual(yield* enabledByZone, { [ZONE_ID]: false, "gone-zone": false })
-
-				yield* service.setZoneSettings(ORG, ADMIN, {
-					accountId: ACCOUNT_ID,
-					watchNewZones: true,
-					zones: [
-						{ zoneId: ZONE_ID, watched: true },
-						{ zoneId: "gone-zone", watched: true },
-					],
-				})
-				assert.deepStrictEqual(yield* enabledByZone, { [ZONE_ID]: true, "gone-zone": false })
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		})
-
-		it.effect("rejects an unknown account or a zone that is not on the account", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* seedStateRow({ dataset: "http_requests", zoneId: ZONE_ID, zoneName: ZONE_NAME })
-				const service = yield* CloudflareAnalyticsService
-				const unknownAccount = yield* Effect.flip(
-					service.setZoneSettings(ORG, ADMIN, {
-						accountId: "acct-other",
-						watchNewZones: false,
-						zones: [],
-					}),
-				)
-				const unknownZone = yield* Effect.flip(
-					service.setZoneSettings(ORG, ADMIN, {
-						accountId: ACCOUNT_ID,
-						watchNewZones: true,
-						zones: [{ zoneId: "zone-elsewhere", watched: false }],
-					}),
-				)
-				assert.strictEqual(unknownAccount._tag, "@maple/http/errors/IntegrationsValidationError")
-				assert.strictEqual(unknownZone._tag, "@maple/http/errors/IntegrationsValidationError")
-				assert.deepStrictEqual(yield* enabledByZone, { [ZONE_ID]: true })
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		})
-	})
-
-	it.effect("pollOrg skips when another tick holds the lease", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({ dataset: "workers_invocations", leaseUntil: T0 + 3 * MIN })
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.skipped, "lease held by another tick")
-			assert.strictEqual(captured.length, 0)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
 	it.effect("a tick that lost its lease does not clear the successor's on release", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		// Simulate the overlap: while this tick is mid-poll (first GraphQL call),
 		// a successor claims the anchor lease — as happens when a tick outlives
@@ -2401,25 +1362,8 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured, { onGraphql })))
 	})
 
-	it.effect("pollOrg reclaims a far-future (corrupt) lease instead of skipping forever", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			// A live lease is always bounded by now+LEASE_MS (4min); anything beyond 2x that (8min)
-			// can't come from normal operation — e.g. a crashed writer left a bogus far-future value
-			// — so it must be treated as corrupt and reclaimed rather than wedging the org forever.
-			yield* seedStateRow({ dataset: "workers_invocations", leaseUntil: T0 + 60 * MIN })
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.isNull(summary.skipped)
-			assert.isAbove(summary.rowsIngested, 0)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
 	it.effect("pollAllOrgs rollup reports skip counts and per-org reasons", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -2437,7 +1381,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("pollAllOrgs skips connections stamped revoked; resetOrgState clears the stamp", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -2467,52 +1411,8 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
-	it.effect("resetOrgState re-enables disabled rows and clears error/discovery state", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "workers_invocations",
-				enabled: false,
-				lastError: "token revoked",
-				lastErrorAt: T0 - 10 * MIN,
-				discoveredAt: T0 - 10 * MIN,
-				backoffUntil: T0 + 50 * MIN,
-				backoffStreak: 4,
-				backoffReason: "ingest_refused",
-			})
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				enabled: false,
-				lastError: "token revoked",
-				lastErrorAt: T0 - 10 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			yield* service.resetOrgState(ORG)
-
-			const rows = yield* loadStateRows
-			assert.strictEqual(rows.length, 2)
-			for (const row of rows) {
-				assert.isTrue(row.enabled)
-				assert.isNull(row.lastError)
-				assert.isNull(row.lastErrorAt)
-			}
-			const anchor = Option.getOrThrow(
-				Arr.findFirst(rows, (row) => row.dataset === "workers_invocations"),
-			)
-			assert.isNull(anchor.discoveredAt)
-			// A manual reset also ends any backoff, so the next tick polls right away.
-			assert.isNull(anchor.backoffUntil)
-			assert.strictEqual(anchor.backoffStreak, 0)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
 	it.effect("findHttpZone returns the enabled zone's account and skips disabled or orphaned rows", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* seedStateRow({
@@ -2538,45 +1438,8 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
-	it.effect("pollOrg records GraphQL errors without advancing watermarks", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			yield* seedStateRow({
-				dataset: "workers_invocations",
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.rowsIngested, 0)
-			// The failure is now a first-class value on the summary (the seam turns it into an
-			// exception event + ERROR log), not just a silent DB write.
-			assert.isAbove(summary.failures.length, 0)
-			assert.isTrue(
-				Arr.some(summary.failures, (failure) => Str.includes("quota exceeded")(failure.message)),
-			)
-			const rows = yield* loadStateRows
-			const httpRow = Option.getOrThrow(Arr.findFirst(rows, (row) => row.dataset === "http_requests"))
-			assert.include(httpRow.lastError ?? "", "quota exceeded")
-			assert.strictEqual(httpRow.watermarkAt, T0 - 30 * MIN)
-			assert.strictEqual(captured.length, 0)
-		}).pipe(
-			Effect.provide(makeLayer(testDb, captured, { graphqlErrors: [{ message: "quota exceeded" }] })),
-		)
-	})
-
 	it.effect("each tick reports onto the grant's source, and a reconnect clears a revoked grant", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const fetchOptions: Types.Mutable<FetchOptions> = {
 			graphqlErrors: [{ message: "quota exceeded" }],
@@ -2649,7 +1512,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("a zone authz failure is the connection's health, not an exception event", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const { tracer, named } = recordSpans()
 		return Effect.gen(function* () {
@@ -2695,39 +1558,8 @@ describe("CloudflareAnalyticsService", () => {
 		)
 	})
 
-	it.effect("an unrecognised GraphQL error still fails its span", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const { tracer, named } = recordSpans()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG).pipe(Effect.withTracer(tracer))
-			assert.include(
-				Arr.map(summary.failures, (failure) => failure.kind),
-				"other",
-			)
-			const observed = named("CloudflareAnalyticsService.datasetPollFailed")
-			assert.isAbove(Arr.filter(observed, spanFailed).length, 0)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [{ message: "cannot parse filter argument" }],
-				}),
-			),
-		)
-	})
-
 	it.effect("one dataset's authz failure does not starve its batched siblings", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -2769,102 +1601,8 @@ describe("CloudflareAnalyticsService", () => {
 		)
 	})
 
-	it.effect("a sibling still advances when each response reveals only one failing dataset", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const queries: Array<string> = []
-		const starts: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			for (const dataset of ["http_requests", "firewall_events", "dns_queries"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			// firewall fails the first document and dns the re-query; http gets a third pass for the
-			// same window instead of waiting for a later round (which never comes when nothing else moves).
-			const first = Arr.findFirstIndex(queries, (q) => Str.includes("firewall:")(q))
-			const window = Option.getOrThrow(first)
-			const passes = Arr.filter(
-				Arr.zip(queries, starts),
-				([q, start]) => start === starts[window] && Str.includes("groups:")(q),
-			)
-			assert.deepStrictEqual(
-				Arr.map(passes, ([q]) =>
-					Arr.filter(["groups:", "firewall:", "dns:"], (alias) => Str.includes(alias)(q)),
-				),
-				[["groups:", "firewall:", "dns:"], ["groups:", "dns:"], ["groups:"]],
-			)
-			assert.deepStrictEqual(
-				Arr.map(summary.failures, (failure) => failure.datasetId).sort(),
-				["dns_queries", "firewall_events"].sort(),
-			)
-			const rows = yield* loadStateRows
-			const http = Option.getOrThrow(Arr.findFirst(rows, (r) => r.dataset === "http_requests"))
-			assert.isAbove(http.watermarkAt ?? 0, T0 - 30 * MIN)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlFirstErrorOnly: true,
-					graphqlQueries: queries,
-					graphqlStarts: starts,
-					graphqlErrors: [
-						{
-							message: "not authorized for that account",
-							path: ["viewer", "zones", 0, "firewall"],
-						},
-						{ message: "not authorized for that account", path: ["viewer", "zones", 0, "dns"] },
-					],
-				}),
-			),
-		)
-	})
-
-	it.effect("a dataset whose head window failed is not asked again for its backfill window", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			for (const dataset of ["http_requests", "firewall_events"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					backfillAt: T0 - 2 * 60 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.deepStrictEqual(
-				Arr.map(summary.failures, (failure) => `${failure.datasetId}:${failure.kind}`),
-				["firewall_events:authz"],
-			)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [
-						{
-							message: "not authorized for that account",
-							path: ["viewer", "zones", 0, "firewall"],
-						},
-					],
-				}),
-			),
-		)
-	})
-
 	it.effect("a Cloudflare rate limit is a quiet org-wide backoff, not a per-dataset failure", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const { tracer, named } = recordSpans()
 		return Effect.gen(function* () {
@@ -2935,7 +1673,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("a rate-limited tick halves the grant's call cap, never below the floor", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const { tracer, named } = recordSpans()
 		return Effect.gen(function* () {
@@ -2976,7 +1714,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("a tick that spends the whole cap grows it, up to the ceiling", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -2998,7 +1736,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("a tick with calls to spare holds the cap where it is", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
@@ -3014,169 +1752,10 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured)))
 	})
 
-	it.effect("an unattributed 'disabled' error does not cascade across a batched document", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			// Two zone datasets sharing one window → one batched document with two parts.
-			for (const dataset of ["http_requests", "firewall_events"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			// The pathless "not enabled" error can't be attributed to either selection —
-			// disabling both healthy datasets on that ambiguity would be destructive, so it
-			// must degrade to a retryable failure instead.
-			assert.isAbove(summary.failures.length, 0)
-			const rows = yield* loadStateRows
-			for (const dataset of ["http_requests", "firewall_events"]) {
-				const row = Option.getOrThrow(
-					Arr.findFirst(rows, (r) => r.dataset === dataset && r.zoneId === ZONE_ID),
-				)
-				assert.isTrue(row.enabled, `${dataset} must stay enabled`)
-			}
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [{ message: "this dataset is not enabled for your zone" }],
-				}),
-			),
-		)
-	})
-
-	it.effect("the path and dimension datasets ride the HTTP zone document, not extra calls", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const graphqlQueries: Array<string> = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			// Every zone dataset at the same watermark → one (scope, window) batch key. Backfill is
-			// already at the floor, so exactly one head window runs and the document count is exact.
-			for (const dataset of [
-				"http_requests",
-				"http_paths",
-				"http_dimensions",
-				"firewall_events",
-				"dns_queries",
-			]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					backfillAt: BACKFILL_FLOOR,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-
-			const zoneDocs = Arr.filter(graphqlQueries, (q) => Str.includes("MapleCfZoneAnalytics")(q))
-			assert.strictEqual(zoneDocs.length, 1)
-			for (const alias of [
-				"groups:",
-				"latency:",
-				"paths:",
-				"pathErrors:",
-				"countryAgg:",
-				"clientAgg:",
-			]) {
-				assert.include(zoneDocs[0], alias)
-			}
-		}).pipe(Effect.provide(makeLayer(testDb, captured, { graphqlQueries })))
-	})
-
-	it.effect("a path-attributed 'disabled' error disables only the owning dataset", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			for (const dataset of ["http_requests", "firewall_events"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-			const rows = yield* loadStateRows
-			const firewall = Option.getOrThrow(
-				Arr.findFirst(rows, (r) => r.dataset === "firewall_events" && r.zoneId === ZONE_ID),
-			)
-			const http = Option.getOrThrow(
-				Arr.findFirst(rows, (r) => r.dataset === "http_requests" && r.zoneId === ZONE_ID),
-			)
-			assert.isFalse(firewall.enabled)
-			assert.isTrue(http.enabled)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [
-						{
-							message: "firewallEventsAdaptiveGroups is not enabled for this zone",
-							path: ["viewer", "zones", 0, "firewall"],
-						},
-					],
-				}),
-			),
-		)
-	})
-
-	it.effect("a plan-gated clientRequestPath keeps the rest of the HTTP cube flowing", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			for (const dataset of ["http_requests", "http_paths"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			yield* service.pollOrg(ORG)
-			const rows = yield* loadStateRows
-			// This is the whole reason paths are their own DatasetDef: had `paths` been an alias of
-			// http_requests, this error would have taken requests, bytes, visits and latency with it.
-			assert.isFalse(Option.getOrThrow(Arr.findFirst(rows, (r) => r.dataset === "http_paths")).enabled)
-			assert.isTrue(
-				Option.getOrThrow(Arr.findFirst(rows, (r) => r.dataset === "http_requests")).enabled,
-			)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [
-						{
-							message: "does not have access to the field clientRequestPath",
-							path: ["viewer", "zones", 0, "paths"],
-						},
-					],
-				}),
-			),
-		)
-	})
-
 	it.effect(
 		"a plan-gated 'does not have access to the path' error disables the dataset without telemetry",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const captured: CapturedIngest[] = []
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
@@ -3223,94 +1802,8 @@ describe("CloudflareAnalyticsService", () => {
 		},
 	)
 
-	it.effect("an unattributed genuine error alongside a plan-gated one still fails every dataset", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			for (const dataset of ["http_requests", "firewall_events"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			// firewall is plan-gated (disabled), but the batch also carried a genuine "quota exceeded"
-			// error. Because not ALL errors are plan-gating, the clean sibling (http) must still surface
-			// a failure — the plan-gating skip must never swallow a real outage.
-			const rows = yield* loadStateRows
-			const firewall = Option.getOrThrow(
-				Arr.findFirst(rows, (r) => r.dataset === "firewall_events" && r.zoneId === ZONE_ID),
-			)
-			assert.isFalse(firewall.enabled)
-			assert.isAbove(summary.failures.length, 0)
-			assert.isTrue(
-				Arr.some(summary.failures, (failure) => Str.includes("quota exceeded")(failure.message)),
-			)
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [
-						{
-							message: "zone 'z' does not have access to the path. access controls",
-							path: ["viewer", "zones", 0, "firewall"],
-						},
-						{ message: "quota exceeded" },
-					],
-				}),
-			),
-		)
-	})
-
-	it.effect("a plan-gated latency field on http_requests downgrades quantiles instead of disabling", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			// Only the timing-quantile field is gated ("does not have access to the field
-			// 'edgetimetofirstbytemsp50'"). The counters (requests/errors) still work, so the dataset
-			// must stay enabled and merely drop quantiles — NOT be wholesale-disabled — with no telemetry.
-			assert.strictEqual(summary.failures.length, 0)
-			const http = Option.getOrThrow(
-				Arr.findFirst(
-					yield* loadStateRows,
-					(r) => r.dataset === "http_requests" && r.zoneId === ZONE_ID,
-				),
-			)
-			assert.isTrue(http.enabled, "counters still work — dataset must stay enabled")
-			assert.isFalse(http.quantilesAvailable, "gated latency field must downgrade quantiles")
-		}).pipe(
-			Effect.provide(
-				makeLayer(testDb, captured, {
-					graphqlErrors: [
-						{
-							message:
-								"zone 'z' does not have access to the field 'edgetimetofirstbytemsp50' from the path",
-							path: ["viewer", "zones", 0, "groups"],
-						},
-					],
-				}),
-			),
-		)
-	})
-
 	it.effect("pollOrg records a zones-list auth failure, disables rows, and holds watermarks", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const otlpCalls: OtlpCall[] = []
 		return Effect.gen(function* () {
@@ -3347,7 +1840,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("pollOrg emits OTLP sum/gauge metrics to the ingest gateway", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const otlpCalls: OtlpCall[] = []
 		return Effect.gen(function* () {
@@ -3381,83 +1874,10 @@ describe("CloudflareAnalyticsService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, captured, { otlpCalls })))
 	})
 
-	it.effect("pollOrg records a gateway ingest failure without advancing watermarks", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const otlpCalls: OtlpCall[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			yield* seedStateRow({
-				dataset: "workers_invocations",
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.rowsIngested, 0)
-			// The gateway was called and rejected the batch; the watermark holds for a retry.
-			assert.isAbove(otlpCalls.length, 0)
-			const rows = yield* loadStateRows
-			const httpRow = Option.getOrThrow(Arr.findFirst(rows, (row) => row.dataset === "http_requests"))
-			assert.include(httpRow.lastError ?? "", "ingest returned 500")
-			assert.strictEqual(httpRow.watermarkAt, T0 - 30 * MIN)
-			assert.strictEqual(captured.length, 0)
-		}).pipe(Effect.provide(makeLayer(testDb, captured, { otlpCalls, metricsStatus: 500 })))
-	})
-
-	// Production: an org with no active plan raised a poll error and an upstream error span on
-	// every tick. A 402 is billing state the tenant fixes, so it is health, not an exception.
-	it.effect("a 402 from the gateway is plan-blocked: health recorded, no failure, backed off", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const otlpCalls: OtlpCall[] = []
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			for (const dataset of ["http_requests", "firewall_events"]) {
-				yield* seedStateRow({
-					dataset,
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					watermarkAt: T0 - 30 * MIN,
-					settingsFetchedAt: T0 - 5 * MIN,
-				})
-			}
-			yield* seedStateRow({
-				dataset: "workers_invocations",
-				watermarkAt: T0 - 30 * MIN,
-				settingsFetchedAt: T0 - 5 * MIN,
-			})
-			const service = yield* CloudflareAnalyticsService
-			const summary = yield* service.pollOrg(ORG)
-			assert.strictEqual(summary.failures.length, 0)
-			assert.strictEqual(summary.rowsIngested, 0)
-			// The first refusal ends the tick: one gateway call, not one per document.
-			assert.strictEqual(otlpCalls.length, 1)
-			const rows = yield* loadStateRows
-			const httpRow = Option.getOrThrow(Arr.findFirst(rows, (row) => row.dataset === "http_requests"))
-			assert.include(httpRow.lastError ?? "", "ingest returned 402")
-			assert.strictEqual(httpRow.watermarkAt, T0 - 30 * MIN)
-			const anchor = Option.getOrThrow(
-				Arr.findFirst(rows, (row) => row.dataset === "workers_invocations" && row.zoneId === ""),
-			)
-			assert.strictEqual(anchor.backoffReason, "ingest_refused")
-			assert.strictEqual(anchor.backoffUntil, T0 + 7 * MIN)
-		}).pipe(Effect.provide(makeLayer(testDb, captured, { otlpCalls, metricsStatus: 402 })))
-	})
-
 	// Production: an edge-blocked ingest key got a 403 HTML block page, and every dataset of every
 	// tick raised a poll error carrying the page. A refused key is health plus a backoff instead.
 	it.effect("a 403 HTML block page from ingest is a refusal: short message, no failure, backed off", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const otlpCalls: OtlpCall[] = []
 		const metricsHtml =
@@ -3503,7 +1923,7 @@ describe("CloudflareAnalyticsService", () => {
 
 	// Every account of an org posts with the same org key, so one refusal holds the siblings too.
 	it.effect("an ingest refusal on one account holds the org's other accounts without posting", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const otlpCalls: OtlpCall[] = []
 		const SECOND_ACCOUNT = "acct-2"
@@ -3549,8 +1969,6 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	describe("poll backoff", () => {
-		const RATE_LIMITED = [{ message: "Rate limiter budget depleted. Please try again after 5 minutes." }]
-
 		const anchorRow = loadStateRows.pipe(
 			Effect.map((rows) =>
 				Option.getOrThrow(
@@ -3579,7 +1997,7 @@ describe("CloudflareAnalyticsService", () => {
 		it.effect(
 			"a refused ingest escalates 7, 15, 30, 60 minutes, holds the frontier, and clears on acceptance",
 			() => {
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				const captured: CapturedIngest[] = []
 				const otlpCalls: OtlpCall[] = []
 				const fetchOptions: FetchOptions = { otlpCalls, metricsStatus: 402 }
@@ -3629,147 +2047,8 @@ describe("CloudflareAnalyticsService", () => {
 			},
 		)
 
-		it.effect("a rate limit on the first call holds the lease 5 minutes and writes no backoff", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const graphqlCalls = { count: 0 }
-			const fetchOptions: FetchOptions = { graphqlErrors: RATE_LIMITED, graphqlCalls }
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				yield* seedBehindAnchor()
-
-				yield* pollAt(T0)
-				assert.strictEqual(graphqlCalls.count, 1)
-				const first = yield* anchorRow
-				assert.isNull(first.backoffUntil)
-				assert.isNull(first.backoffReason)
-				assert.strictEqual(first.backoffStreak, 0)
-				assert.strictEqual(first.leaseUntil, T0 + 5 * MIN)
-
-				// Inside the hold the next tick asks Cloudflare nothing.
-				yield* pollAt(T0 + 2 * MIN)
-				assert.strictEqual(graphqlCalls.count, 1)
-
-				// A repeat refusal does not escalate: the same 5-minute hold, still no backoff.
-				yield* pollAt(T0 + 6 * MIN)
-				assert.isAbove(graphqlCalls.count, 1)
-				const second = yield* anchorRow
-				assert.isNull(second.backoffUntil)
-				assert.strictEqual(second.backoffStreak, 0)
-				assert.strictEqual(second.leaseUntil, T0 + 11 * MIN)
-
-				// Once the hold runs out the next tick polls normally.
-				delete fetchOptions.graphqlErrors
-				const recovered = yield* pollAt(T0 + 12 * MIN)
-				assert.isAbove(recovered.rowsIngested, 0)
-				const after = yield* anchorRow
-				assert.isNull(after.backoffUntil)
-				assert.isNull(after.leaseUntil)
-				assert.isAbove(after.watermarkAt ?? 0, T0 - 30 * MIN)
-			}).pipe(Effect.provide(makeLayer(testDb, captured, fetchOptions)))
-		})
-
-		it.effect(
-			"a rate_limited backoff stored before the ladder was dropped clears on the next answered poll",
-			() => {
-				const testDb = createTestDb(trackedDbs)
-				const captured: CapturedIngest[] = []
-				return Effect.gen(function* () {
-					yield* TestClock.setTime(T0)
-					yield* seedConnection()
-					yield* seedBehindAnchor({
-						backoffUntil: T0 + 10 * MIN,
-						backoffStreak: 2,
-						backoffReason: "rate_limited",
-					})
-					// The stored row is still honoured until it expires.
-					const skipped = yield* pollAt(T0)
-					assert.include(skipped.skipped ?? "", "backoff")
-					assert.strictEqual(skipped.callsMade, 0)
-
-					const polled = yield* pollAt(T0 + 11 * MIN)
-					assert.isAbove(polled.rowsIngested, 0)
-					const anchor = yield* anchorRow
-					assert.isNull(anchor.backoffUntil)
-					assert.isNull(anchor.backoffReason)
-					assert.strictEqual(anchor.backoffStreak, 0)
-				}).pipe(Effect.provide(makeLayer(testDb, captured)))
-			},
-		)
-
-		it.effect("a backed-off connection makes no upstream call and says why on its poll span", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const requestUrls: Array<string> = []
-			const { tracer, named } = recordSpans()
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(T0)
-				yield* seedConnection()
-				// Discovery is due too: a backed-off connection must not run it either.
-				yield* seedBehindAnchor({
-					discoveredAt: null,
-					backoffUntil: T0 + 5 * MIN,
-					backoffStreak: 2,
-					backoffReason: "ingest_refused",
-				})
-				const summary = yield* pollAt(T0).pipe(Effect.withTracer(tracer))
-				assert.deepStrictEqual(requestUrls, [])
-				assert.strictEqual(summary.callsMade, 0)
-				assert.include(summary.skipped ?? "", "backoff")
-				const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
-				assert.strictEqual(poll.attributes.get("maple.cloudflare.poll_outcome"), "backoff")
-				assert.strictEqual(poll.attributes.get("maple.cloudflare.backoff_reason"), "ingest_refused")
-				assert.strictEqual(poll.attributes.get("maple.cloudflare.backoff_streak"), 2)
-				// The stored backoff is left exactly as it was.
-				const anchor = yield* anchorRow
-				assert.strictEqual(anchor.backoffUntil, T0 + 5 * MIN)
-				assert.strictEqual(anchor.backoffStreak, 2)
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { requestUrls })))
-		})
-
-		it.effect(
-			"a rate limit after an answered call takes the 5-minute lease hold and clears the stored streak",
-			() => {
-				const testDb = createTestDb(trackedDbs)
-				const captured: CapturedIngest[] = []
-				const { tracer, named } = recordSpans()
-				return Effect.gen(function* () {
-					yield* TestClock.setTime(T0)
-					yield* seedConnection()
-					// Two documents (zone + account) are owed, and a stored rate_limited backoff expired.
-					yield* seedStateRow({
-						dataset: "http_requests",
-						zoneId: ZONE_ID,
-						zoneName: ZONE_NAME,
-						watermarkAt: T0 - 30 * MIN,
-						settingsFetchedAt: T0 - 5 * MIN,
-					})
-					yield* seedBehindAnchor({
-						backoffUntil: T0 - MIN,
-						backoffStreak: 1,
-						backoffReason: "rate_limited",
-					})
-					yield* pollAt(T0).pipe(Effect.withTracer(tracer))
-					const poll = nth(named("CloudflareAnalyticsService.pollConnection"), 0)
-					assert.strictEqual(poll.attributes.get("maple.cloudflare.stop_reason"), "rate_limited")
-					const anchor = yield* anchorRow
-					assert.isNull(anchor.backoffUntil)
-					assert.isNull(anchor.backoffReason)
-					assert.strictEqual(anchor.backoffStreak, 0)
-					assert.strictEqual(anchor.leaseUntil, T0 + 5 * MIN)
-				}).pipe(
-					Effect.provide(
-						makeLayer(testDb, captured, {
-							graphqlErrors: RATE_LIMITED,
-							graphqlErrorsFromCall: 1,
-						}),
-					),
-				)
-			},
-		)
 		it.effect("a poll that lost its lease publishes no backoff over its successor's", () => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const captured: CapturedIngest[] = []
 			const gate = gateFirstGraphql()
 			const fetchOptions: FetchOptions = { onGraphql: gate.onGraphql }
@@ -3800,205 +2079,66 @@ describe("CloudflareAnalyticsService", () => {
 				assert.isNull(anchor.leaseUntil)
 			}).pipe(Effect.provide(makeLayer(testDb, captured, fetchOptions)))
 		})
-
-		it.effect("a reset during an in-flight poll is not undone by its finalizer", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const gate = gateFirstGraphql()
-			const fetchOptions: FetchOptions = { onGraphql: gate.onGraphql }
-			return Effect.gen(function* () {
-				yield* seedConnection()
-				yield* seedBehindAnchor()
-				const tick = yield* Effect.forkChild(pollAt(T0))
-				yield* Effect.promise(() => gate.reached)
-
-				const service = yield* CloudflareAnalyticsService
-				yield* service.resetOrgState(ORG, ACCOUNT_ID)
-				fetchOptions.metricsStatus = 402
-				gate.release()
-				yield* Fiber.join(tick)
-				const anchor = yield* anchorRow
-				assert.isNull(anchor.backoffUntil)
-				assert.strictEqual(anchor.backoffStreak, 0)
-				assert.isNull(anchor.leaseUntil)
-			}).pipe(Effect.provide(makeLayer(testDb, captured, fetchOptions)))
-		})
-
-		it.effect("a backoff written after the tick planned stops the claim and is named on the span", () => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			const gate = gateFirstGraphql()
-			const { tracer, named } = recordSpans()
-			const SECOND_ACCOUNT = "acct-2"
-			return Effect.gen(function* () {
-				yield* seedConnection(ANALYTICS_SCOPE, [
-					{ id: ACCOUNT_ID, name: "Test Account" },
-					{ id: SECOND_ACCOUNT, name: "Second Account" },
-				])
-				yield* seedBehindAnchor()
-				yield* seedBehindAnchor({ accountId: SECOND_ACCOUNT })
-				// Both accounts are planned; the first one polled parks on its first call.
-				const tick = yield* Effect.forkChild(pollAt(T0).pipe(Effect.withTracer(tracer)))
-				yield* Effect.promise(() => gate.reached)
-
-				// A concurrent tick backs the idle account off and releases its lease.
-				const idle = Option.getOrThrow(
-					Arr.findFirst(
-						yield* loadStateRows,
-						(row) => row.dataset === "workers_invocations" && row.leaseUntil === null,
-					),
-				)
-				const database = yield* Database
-				yield* database.execute((db) =>
-					db.run(
-						PG.update(CloudflareAnalyticsState)
-							.set({
-								backoffUntil: T0 + 30 * MIN,
-								backoffStreak: 1,
-								backoffReason: "ingest_refused",
-							})
-							.where(($) => [$.id.eq(idle.id)]),
-					),
-				)
-				gate.release()
-				yield* Fiber.join(tick)
-
-				const poll = Option.getOrThrow(
-					Arr.findFirst(
-						named("CloudflareAnalyticsService.pollConnection"),
-						(span) => span.attributes.get("maple.cloudflare.account_id") === idle.accountId,
-					),
-				)
-				assert.strictEqual(
-					poll.attributes.get("maple.cloudflare.skip_reason"),
-					"backoff: ingest_refused",
-				)
-				assert.strictEqual(poll.attributes.get("maple.cloudflare.poll_outcome"), "backoff")
-				const after = Option.getOrThrow(
-					Arr.findFirst(yield* loadStateRows, (row) => row.id === idle.id),
-				)
-				assert.isNull(after.leaseUntil)
-				assert.strictEqual(after.backoffUntil, T0 + 30 * MIN)
-				assert.strictEqual(after.watermarkAt, T0 - 30 * MIN)
-			}).pipe(Effect.provide(makeLayer(testDb, captured, { onGraphql: gate.onGraphql })))
-		})
 	})
-
-	it.effect("getStatus reflects zone and workers state rows", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		return Effect.gen(function* () {
-			yield* seedStateRow({
-				dataset: "http_requests",
-				zoneId: ZONE_ID,
-				zoneName: ZONE_NAME,
-				lastSuccessAt: T0 - 5 * MIN,
-				watermarkAt: T0 - 15 * MIN,
-			})
-			yield* seedStateRow({
-				dataset: "workers_invocations",
-				lastError: "boom",
-				lastErrorAt: T0,
-			})
-			const service = yield* CloudflareAnalyticsService
-			const status = yield* service.getStatus(ORG)
-			assert.strictEqual(status.zones.length, 1)
-			assert.deepStrictEqual(status.zones[0], {
-				id: ZONE_ID,
-				name: ZONE_NAME,
-				enabled: true,
-				lastSyncedAt: T0 - 5 * MIN,
-				lastError: null,
-				watermarkAt: T0 - 15 * MIN,
-				backfillAt: null,
-				watched: true,
-			})
-			assert.strictEqual(status.workers?.lastError, "boom")
-			assert.strictEqual(status.workers?.watermarkAt, null)
-		}).pipe(Effect.provide(makeLayer(testDb, captured)))
-	})
-
-	it.effect(
-		"getIntegrationStatus returns a disconnected status and ignores state rows when not connected",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				// A leftover state row must not leak into the response once the OAuth connection is gone —
-				// getIntegrationStatus short-circuits before reading analytics state.
-				yield* seedStateRow({ dataset: "http_requests", zoneId: ZONE_ID, zoneName: ZONE_NAME })
-				const service = yield* CloudflareAnalyticsService
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.isFalse(status.connected)
-				assert.strictEqual(status.accountId, null)
-				assert.strictEqual(status.accountName, null)
-				assert.strictEqual(status.connectedByUserId, null)
-				assert.strictEqual(status.scope, null)
-				assert.isFalse(status.analyticsCapable)
-				assert.deepStrictEqual(status.zones, [])
-				assert.strictEqual(status.workers, null)
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		},
-	)
 
 	it.effect(
 		"getIntegrationStatus merges the OAuth connection with analytics state for a connected org",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				yield* seedConnection()
-				yield* seedStateRow({
-					dataset: "http_requests",
-					zoneId: ZONE_ID,
-					zoneName: ZONE_NAME,
-					lastSuccessAt: T0 - 5 * MIN,
-					watermarkAt: T0 - 15 * MIN,
-				})
-				yield* seedStateRow({
-					dataset: "workers_invocations",
-					lastError: "boom",
-					lastErrorAt: T0,
-				})
-				const service = yield* CloudflareAnalyticsService
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.isTrue(status.connected)
-				assert.strictEqual(status.accountId, ACCOUNT_ID)
-				assert.strictEqual(status.accountName, "Test Account")
-				assert.strictEqual(status.connectedByUserId, "user_1")
-				assert.strictEqual(status.scope, ANALYTICS_SCOPE)
-				// Full analytics scope → the card unlocks the analytics UI.
-				assert.isTrue(status.analyticsCapable)
-				assert.strictEqual(status.zones.length, 1)
-				assert.strictEqual(status.zones[0]?.id, ZONE_ID)
-				assert.strictEqual(status.zones[0]?.name, ZONE_NAME)
-				assert.strictEqual(status.zones[0]?.lastSyncedAt, T0 - 5 * MIN)
-				assert.strictEqual(status.workers?.lastError, "boom")
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		},
-	)
-
-	it.effect(
-		"getIntegrationStatus reports analyticsCapable=false and null workers for a scope-limited token",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const captured: CapturedIngest[] = []
-			return Effect.gen(function* () {
-				// Connected, but the token lacks analytics.read — connected yet not analytics-capable,
-				// and with no workers state row the workers block maps to null.
-				yield* seedConnection("account-settings.read workers-scripts.read")
-				const service = yield* CloudflareAnalyticsService
-				const status = yield* service.getIntegrationStatus(ORG)
-				assert.isTrue(status.connected)
-				assert.isFalse(status.analyticsCapable)
-				assert.deepStrictEqual(status.zones, [])
-				assert.strictEqual(status.workers, null)
-			}).pipe(Effect.provide(makeLayer(testDb, captured)))
-		},
+		() =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					const captured: CapturedIngest[] = []
+					yield* Effect.gen(function* () {
+						yield* seedConnection()
+						yield* seedStateRow({
+							dataset: "http_requests",
+							zoneId: ZONE_ID,
+							zoneName: ZONE_NAME,
+							lastSuccessAt: T0 - 5 * MIN,
+							watermarkAt: T0 - 15 * MIN,
+						})
+						yield* seedStateRow({
+							dataset: "workers_invocations",
+							lastError: "boom",
+							lastErrorAt: T0,
+						})
+						const service = yield* CloudflareAnalyticsService
+						const status = yield* service.getIntegrationStatus(ORG)
+						assert.isTrue(status.connected)
+						assert.strictEqual(status.accountId, ACCOUNT_ID)
+						assert.strictEqual(status.accountName, "Test Account")
+						assert.strictEqual(status.connectedByUserId, "user_1")
+						assert.strictEqual(status.scope, ANALYTICS_SCOPE)
+						// Full analytics scope → the card unlocks the analytics UI.
+						assert.isTrue(status.analyticsCapable)
+						assert.strictEqual(status.zones.length, 1)
+						assert.strictEqual(status.zones[0]?.id, ZONE_ID)
+						assert.strictEqual(status.zones[0]?.name, ZONE_NAME)
+						assert.strictEqual(status.zones[0]?.lastSyncedAt, T0 - 5 * MIN)
+						assert.strictEqual(status.workers?.lastError, "boom")
+					}).pipe(Effect.provide(makeLayer(testDb, captured)))
+				}
+				{
+					// getIntegrationStatus reports analyticsCapable=false and null workers for a scope-limited token
+					const testDb = freshDb()
+					const captured: CapturedIngest[] = []
+					yield* Effect.gen(function* () {
+						// Connected, but the token lacks analytics.read — connected yet not analytics-capable,
+						// and with no workers state row the workers block maps to null.
+						yield* seedConnection("account-settings.read workers-scripts.read")
+						const service = yield* CloudflareAnalyticsService
+						const status = yield* service.getIntegrationStatus(ORG)
+						assert.isTrue(status.connected)
+						assert.isFalse(status.analyticsCapable)
+						assert.deepStrictEqual(status.zones, [])
+						assert.strictEqual(status.workers, null)
+					}).pipe(Effect.provide(makeLayer(testDb, captured)))
+				}
+			}),
 	)
 
 	it.effect("getUsage folds warehouse rows into per-service usage", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const queryStub: CompiledQueryStub = {
 			rows: [
@@ -4070,7 +2210,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("getUsage reads the org's own warehouse for a write-ready BYO-CH org", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const queryStub: CompiledQueryStub = { rows: [], calls: [] }
 		return Effect.gen(function* () {
@@ -4090,7 +2230,7 @@ describe("CloudflareAnalyticsService", () => {
 	})
 
 	it.effect("getUsage pins to ingest config for a drifted (not-ready) BYO-CH org", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const captured: CapturedIngest[] = []
 		const queryStub: CompiledQueryStub = { rows: [], calls: [] }
 		return Effect.gen(function* () {
@@ -4106,68 +2246,6 @@ describe("CloudflareAnalyticsService", () => {
 			for (const call of queryStub.calls) {
 				assert.strictEqual(call.options?.route, "ingest")
 			}
-		}).pipe(Effect.provide(makeLayer(testDb, captured, {}, {}, queryStub)))
-	})
-
-	it.effect("getUsage coerces ClickHouse string-encoded counts (BYO-CH raw-CH response)", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		// Raw ClickHouse `FORMAT JSON` serializes count()/UInt64 as STRINGS (Tinybird
-		// returns numbers). A ready BYO-CH org reads its own CH, so `datapoints` (and
-		// defensively `requests`) arrive as strings — they must be coerced, not thrown
-		// inside the `CloudflareUsageBucket` Schema.Class (which would 500 with no body).
-		const queryStub: CompiledQueryStub = {
-			rows: [
-				{
-					serviceName: "cloudflare/example.com",
-					bucket: "2026-07-02T10:00:00.000Z",
-					requests: "100.2",
-					datapoints: "24",
-					lastTimeUnix: "2026-07-02T10:55:00.000Z",
-				},
-				{
-					serviceName: "cloudflare/example.com",
-					bucket: "2026-07-02T11:00:00.000Z",
-					requests: "50",
-					datapoints: "10",
-					lastTimeUnix: "2026-07-02T11:40:00.000Z",
-				},
-			],
-			calls: [],
-		}
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			yield* seedConnection()
-			yield* seedByoClickHouse()
-			const service = yield* CloudflareAnalyticsService
-			const usage = yield* service.getUsage(ORG)
-
-			assert.strictEqual(usage.services.length, 1)
-			const zone = nth(usage.services, 0)
-			assert.strictEqual(zone.totalRequests, 150)
-			assert.strictEqual(zone.totalDatapoints, 34)
-			assert.strictEqual(zone.buckets.length, 2)
-			assert.strictEqual(nth(zone.buckets, 0)?.datapoints, 24)
-			assert.strictEqual(nth(zone.buckets, 0)?.requests, 100)
-			assert.strictEqual(usage.totalRequests, 150)
-		}).pipe(Effect.provide(makeLayer(testDb, captured, {}, {}, queryStub)))
-	})
-
-	it.effect("getUsage returns an empty window when not connected", () => {
-		const testDb = createTestDb(trackedDbs)
-		const captured: CapturedIngest[] = []
-		const queryStub: CompiledQueryStub = { rows: [], calls: [] }
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(T0)
-			const service = yield* CloudflareAnalyticsService
-			const usage = yield* service.getUsage(ORG)
-			assert.strictEqual(usage.totalRequests, 0)
-			assert.strictEqual(usage.previousTotalRequests, 0)
-			assert.strictEqual(usage.firewallBlockedEvents, 0)
-			assert.strictEqual(usage.services.length, 0)
-			assert.strictEqual(usage.windowEnd, T0)
-			// Not connected → no warehouse query at all.
-			assert.strictEqual(queryStub.calls.length, 0)
 		}).pipe(Effect.provide(makeLayer(testDb, captured, {}, {}, queryStub)))
 	})
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit repository scan scene tests on the Effect UI page: what each state shows, the
 // filters, Scan now and its polling, and triage in the finding's sheet.
 import {
@@ -125,8 +123,8 @@ const repositories = HtmlLocator.role("table", { name: "Repositories" })
 const inRepositories = (locator: Locator.Locator) => Locator.inside(repositories, locator)
 
 describe("security repository scan pages", () => {
-	it("entering reads the repositories and the page's kind of findings", () =>
-		expect(
+	it("entering reads the repositories and the page's kind of findings", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(RepoScanPageNoDeps, propsOf("misconfiguration"))
@@ -142,10 +140,10 @@ describe("security repository scan pages", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("outside the securityPosture rollout nothing is read and the page says so", () =>
-		expect(
+		// outside the securityPosture rollout nothing is read and the page says so
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(RepoScanPageNoDeps, propsOf("secret", false))
@@ -156,10 +154,10 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("Secret scanning is not enabled for this organization")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("while loading, the rail shows and the content is busy", () =>
-		expect(
+		// while loading, the rail shows and the content is busy
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(RepoScanPageNoDeps, propsOf("secret"))
@@ -170,10 +168,10 @@ describe("security repository scan pages", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed read shows the error with a retry that reads again", () =>
-		expect(
+		// a failed read shows the error with a retry that reads again
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(RepoScanPageNoDeps, propsOf("misconfiguration"))
@@ -188,10 +186,10 @@ describe("security repository scan pages", () => {
 					s.resolve(RetryRepoScan, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with no connected repository, the page is the GitHub on-ramp", () =>
-		expect(
+		// with no connected repository, the page is the GitHub on-ramp
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ repositories: noRepositories, findings: noFindings })
@@ -202,10 +200,10 @@ describe("security repository scan pages", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("secrets list open findings worst first with the commit that added them", () =>
-		expect(
+		// secrets list open findings worst first with the commit that added them
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -220,10 +218,11 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("Private key")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("the repositories table says how each repository was last scanned", () =>
-		expect(
+	it("the repositories table says how each repository was last scanned", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -232,10 +231,10 @@ describe("security repository scan pages", () => {
 					s.expect(inRepositories(Locator.text("No open secrets"))).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a never scanned repository and a failed scan are not called clean", () =>
-		expect(
+		// a never scanned repository and a failed scan are not called clean
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ repositories: unscannedOf(NOW), findings: noFindings })
@@ -245,10 +244,10 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("No secrets found")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("every repository scanned with nothing open shows the calm clean state", () =>
-		expect(
+		// every repository scanned with nothing open shows the calm clean state
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({
@@ -259,10 +258,10 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("No misconfigurations found")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("misconfigurations name the check, the resource and the file type", () =>
-		expect(
+		// misconfigurations name the check, the resource and the file type
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ kind: "misconfiguration" })
@@ -273,10 +272,10 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("Privileged container")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the status filter shows fixed findings, and All shows every one", () =>
-		expect(
+		// the status filter shows fixed findings, and All shows every one
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const fixed = yield* drawn({ kind: "misconfiguration" }, { status: "fixed" })
@@ -292,10 +291,10 @@ describe("security repository scan pages", () => {
 					assert.deepStrictEqual([s.model.status, s.model.shownRows], ["fixed", 100])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the repository filter keeps one repository's findings and drops the repository name", () =>
-		expect(
+		// the repository filter keeps one repository's findings and drops the repository name
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ kind: "misconfiguration" }, { repository: PAYMENTS })
@@ -303,10 +302,11 @@ describe("security repository scan pages", () => {
 					s.expect(Locator.text("S3 Access block should block public ACL")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("Scan now requests a scan, shows it queued, and polls until a newer scan finishes", () =>
-		expect(
+	it("Scan now requests a scan, shows it queued, and polls until a newer scan finishes", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* storied()
@@ -363,10 +363,10 @@ describe("security repository scan pages", () => {
 					assert.deepStrictEqual(s.model.pendingScans, [])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a pending scan stops polling after five minutes", () =>
-		expect(
+		// a pending scan stops polling after five minutes
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* storied()
@@ -377,10 +377,10 @@ describe("security repository scan pages", () => {
 					assert.deepStrictEqual(s.model.pendingScans, [])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a refused Scan now says why and leaves nothing pending", () =>
-		expect(
+		// a refused Scan now says why and leaves nothing pending
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* storied()
@@ -404,10 +404,10 @@ describe("security repository scan pages", () => {
 					assert.deepStrictEqual([s.model.pendingScans, s.model.requestingScans], [[], []])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("without a repository sandbox there is no Scan now, and the page says results are not updated", () =>
-		expect(
+		// without a repository sandbox there is no Scan now, and the page says results are not updated
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ repositories: noSandboxOf(NOW) })
@@ -419,10 +419,11 @@ describe("security repository scan pages", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("secret scans that left history unread say so", () =>
-		expect(
+	it("secret scans that left history unread say so and the footnote says only the tracked branch is scanned", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ repositories: partialScansOf(NOW) })
@@ -431,10 +432,9 @@ describe("security repository scan pages", () => {
 					s.expect(inRepositories(Locator.text("secret scan paused"))).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the footnote says only the tracked branch is scanned", () =>
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ kind: "misconfiguration" })
@@ -443,7 +443,8 @@ describe("security repository scan pages", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 const openSheet = (findingId = FINDING_IDS.awsKey): Partial<RepoScanModel> => ({
@@ -451,134 +452,127 @@ const openSheet = (findingId = FINDING_IDS.awsKey): Partial<RepoScanModel> => ({
 	isSheetOpen: true,
 })
 
-describe("security repository scan finding sheet", () => {
-	it("a secret's sheet says to rotate it and links the file at the commit that added it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const finding = Arr.getUnsafe(secretsOf(NOW).findings, 0)
-					const s = yield* drawn({}, openSheet())
-					s.expect(HtmlLocator.role("dialog")).toExist()
-					s.expect(Locator.text("Revoke and rotate the credential", { exact: false })).toExist()
-					s.expect(HtmlLocator.role("link", { name: "config/deploy.env:3" })).toHaveAttribute(
-						"href",
-						fileHrefOf(finding) ?? "",
-					)
-					s.expect(HtmlLocator.role("button", { name: "Accept risk" })).toExist()
-					expect(fileHrefOf(finding)).toBe(
-						`https://github.com/acme/payments-api/blob/${finding.commitSha}/config/deploy.env#L3`,
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security repository scan finding sheet", async () => {
+	// a secret's sheet says to rotate it and links the file at the commit that added it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const finding = Arr.getUnsafe(secretsOf(NOW).findings, 0)
+				const s = yield* drawn({}, openSheet())
+				s.expect(HtmlLocator.role("dialog")).toExist()
+				s.expect(Locator.text("Revoke and rotate the credential", { exact: false })).toExist()
+				s.expect(HtmlLocator.role("link", { name: "config/deploy.env:3" })).toHaveAttribute(
+					"href",
+					fileHrefOf(finding) ?? "",
+				)
+				s.expect(HtmlLocator.role("button", { name: "Accept risk" })).toExist()
+				expect(fileHrefOf(finding)).toBe(
+					`https://github.com/acme/payments-api/blob/${finding.commitSha}/config/deploy.env#L3`,
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a misconfiguration's sheet shows the resolution and links the check", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ kind: "misconfiguration" }, openSheet(FINDING_IDS.publicBucket))
-					s.expect(
-						Locator.text("Enable blocking any PUT calls with a public ACL specified."),
-					).toExist()
-					s.expect(HtmlLocator.role("link", { name: "AWS-0086" })).toHaveAttribute(
-						"href",
-						"https://avd.aquasec.com/misconfig/aws-0086",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a misconfiguration's sheet shows the resolution and links the check
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn({ kind: "misconfiguration" }, openSheet(FINDING_IDS.publicBucket))
+				s.expect(Locator.text("Enable blocking any PUT calls with a public ACL specified.")).toExist()
+				s.expect(HtmlLocator.role("link", { name: "AWS-0086" })).toHaveAttribute(
+					"href",
+					"https://avd.aquasec.com/misconfig/aws-0086",
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("clicking a finding opens its sheet with a fresh reason", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied()
-					s.send(Msg.ChangedReason({ value: "stale" }))
-					s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
-					assert.deepStrictEqual(
-						[s.model.selectedId, s.model.isSheetOpen, s.model.reason.value],
-						[FINDING_IDS.awsKey, true, ""],
-					)
-					s.send(Msg.ClosedSheet())
-					assert.isFalse(s.model.isSheetOpen)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// clicking a finding opens its sheet with a fresh reason
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				s.send(Msg.ChangedReason({ value: "stale" }))
+				s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
+				assert.deepStrictEqual(
+					[s.model.selectedId, s.model.isSheetOpen, s.model.reason.value],
+					[FINDING_IDS.awsKey, true, ""],
+				)
+				s.send(Msg.ClosedSheet())
+				assert.isFalse(s.model.isSheetOpen)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Dismiss needs a reason, then writes the status with it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied()
-					s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
-					s.send(Msg.ClickedTriage({ status: "dismissed" })).expectNone()
-					const refused = yield* drawn({}, { ...openSheet(), isReasonSubmitted: true })
-					refused
-						.expect(Locator.text("Add a reason. It is shown on the finding with your name."))
-						.toExist()
-					s.send(Msg.ChangedReason({ value: "Revoked on 11-20" }))
-					s.send(Msg.ClickedTriage({ status: "dismissed" })).expectExact(UpdateRepoScanFinding)
-					expect(argsFor(s, "repoScan/Triage")).toEqual({
-						findingId: FINDING_IDS.awsKey,
-						status: "dismissed",
-						reason: "Revoked on 11-20",
-					})
-					s.fail(UpdateRepoScanFinding, forbiddenFailure)
-					s.expectExact(ShowToast)
-					expect(argsFor(s, "app/ShowToast")).toMatchObject({
-						type: "error",
-						title: forbiddenFailure.title,
-						description: forbiddenFailure.message,
-					})
-					s.resolve(ShowToast, Component.noop)
-					assert.isNull(s.model.savingStatus)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// Dismiss needs a reason, then writes the status with it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
+				s.send(Msg.ClickedTriage({ status: "dismissed" })).expectNone()
+				const refused = yield* drawn({}, { ...openSheet(), isReasonSubmitted: true })
+				refused
+					.expect(Locator.text("Add a reason. It is shown on the finding with your name."))
+					.toExist()
+				s.send(Msg.ChangedReason({ value: "Revoked on 11-20" }))
+				s.send(Msg.ClickedTriage({ status: "dismissed" })).expectExact(UpdateRepoScanFinding)
+				expect(argsFor(s, "repoScan/Triage")).toEqual({
+					findingId: FINDING_IDS.awsKey,
+					status: "dismissed",
+					reason: "Revoked on 11-20",
+				})
+				s.fail(UpdateRepoScanFinding, forbiddenFailure)
+				s.expectExact(ShowToast)
+				expect(argsFor(s, "app/ShowToast")).toMatchObject({
+					type: "error",
+					title: forbiddenFailure.title,
+					description: forbiddenFailure.message,
+				})
+				s.resolve(ShowToast, Component.noop)
+				assert.isNull(s.model.savingStatus)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a dismissed finding shows its reason and is reopened without one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const sheet = yield* drawn(
-						{},
-						{ status: "dismissed", ...openSheet(FINDING_IDS.privateKey) },
-					)
-					sheet
-						.expect(
-							Locator.text("Throwaway key for the TLS test fixtures, never used outside CI."),
-						)
-						.toExist()
-					sheet.expect(HtmlLocator.role("button", { name: "Reopen" })).toExist()
-					const s = yield* storied()
-					s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.privateKey }))
-					s.send(Msg.ClickedTriage({ status: "open" })).expectExact(UpdateRepoScanFinding)
-					expect(argsFor(s, "repoScan/Triage")).toEqual({
-						findingId: FINDING_IDS.privateKey,
-						status: "open",
-						reason: "",
-					})
-					s.fail(UpdateRepoScanFinding, forbiddenFailure)
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a dismissed finding shows its reason and is reopened without one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const sheet = yield* drawn({}, { status: "dismissed", ...openSheet(FINDING_IDS.privateKey) })
+				sheet
+					.expect(Locator.text("Throwaway key for the TLS test fixtures, never used outside CI."))
+					.toExist()
+				sheet.expect(HtmlLocator.role("button", { name: "Reopen" })).toExist()
+				const s = yield* storied()
+				s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.privateKey }))
+				s.send(Msg.ClickedTriage({ status: "open" })).expectExact(UpdateRepoScanFinding)
+				expect(argsFor(s, "repoScan/Triage")).toEqual({
+					findingId: FINDING_IDS.privateKey,
+					status: "open",
+					reason: "",
+				})
+				s.fail(UpdateRepoScanFinding, forbiddenFailure)
+				s.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a saved triage says what changed and clears the reason", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const finding = Arr.getUnsafe(secretsOf(NOW).findings, 0)
-					const s = yield* storied()
-					s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
-					s.send(Msg.ChangedReason({ value: "Test account" }))
-					s.send(Msg.ClickedTriage({ status: "accepted_risk" })).expectExact(UpdateRepoScanFinding)
-					s.resolve(UpdateRepoScanFinding, { ...finding, status: "accepted_risk" })
-					s.expectExact(ShowToast)
-					expect(argsFor(s, "app/ShowToast")).toMatchObject({ title: "Marked accepted risk" })
-					s.resolve(ShowToast, Component.noop)
-					assert.deepStrictEqual([s.model.reason.value, s.model.savingStatus], ["", null])
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a saved triage says what changed and clears the reason
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const finding = Arr.getUnsafe(secretsOf(NOW).findings, 0)
+				const s = yield* storied()
+				s.send(Msg.ClickedFinding({ findingId: FINDING_IDS.awsKey }))
+				s.send(Msg.ChangedReason({ value: "Test account" }))
+				s.send(Msg.ClickedTriage({ status: "accepted_risk" })).expectExact(UpdateRepoScanFinding)
+				s.resolve(UpdateRepoScanFinding, { ...finding, status: "accepted_risk" })
+				s.expectExact(ShowToast)
+				expect(argsFor(s, "app/ShowToast")).toMatchObject({ title: "Marked accepted risk" })
+				s.resolve(ShowToast, Component.noop)
+				assert.deepStrictEqual([s.model.reason.value, s.model.savingStatus], ["", null])
+			}),
+		),
+	).resolves.toBeUndefined()
 })

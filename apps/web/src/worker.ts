@@ -7,6 +7,7 @@ import {
 	ApiWorker,
 	MapleStack,
 	mapleSiteProps,
+	optionalDomain,
 	prdOrigin,
 	resolveDeploymentEnvironment,
 	resolveRegionAppUrls,
@@ -16,7 +17,7 @@ import { siteBuildMemo } from "@maple/infra/worker-build"
 import { commitSha, plainFrom, selfObservabilityEnv } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Schema, Option } from "effect"
+import { Effect, Schema } from "effect"
 import { API_PROXY_PREFIX } from "./api-proxy.ts"
 import { ASSET_HEADER_RULES } from "./document-headers.ts"
 import { WORKER_FIRST_PATHS } from "./worker-first.ts"
@@ -41,10 +42,7 @@ const props = Effect.gen(function* () {
 		},
 		memo: siteBuildMemo(),
 		workersDev: true,
-		...Option.match(Option.fromUndefinedOr(domains.web), {
-			onNone: () => undefined,
-			onSome: (web) => ({ domain: web }),
-		}),
+		...optionalDomain(domains.web),
 		env: {
 			// Share previews go over the service binding, which still needs an absolute URL.
 			...(urls.api === "" ? undefined : { MAPLE_API_BASE_URL: urls.api }),

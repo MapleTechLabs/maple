@@ -427,7 +427,7 @@ export const interruptFlowRunsForFlow = (
 		readonly resolveIncident: boolean
 		readonly nowMs: number
 	},
-): Effect.Effect<void, MapleDbError> =>
+): Effect.Effect<ReadonlyArray<AlertFlowRunId>, MapleDbError> =>
 	Effect.gen(function* () {
 		const storedJson = yield* encodeInterruptExitJsonString(
 			Exit.succeed({ reason: options.reason, resolveIncident: options.resolveIncident }),
@@ -451,6 +451,16 @@ export const interruptFlowRunsForFlow = (
 				  and flow_id = ${options.flowId}
 				  and status in ('running', 'incident_open')`,
 		)
+		const rows = yield* db.run(
+			PG.from(AlertFlowRuns)
+				.select("id")
+				.where(($) => [
+					$.orgId.eq(options.orgId),
+					$.flowId.eq(options.flowId),
+					$.status.in_("running", "incident_open"),
+				]),
+		)
+		return Arr.map(rows, (row) => row.id)
 	})
 
 const RawInterruptSignalDeferred = DurableDeferred.make(INTERRUPT_SIGNAL_NAME, {

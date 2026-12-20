@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The status pages area's reads, as queries keyed by org. */
 import { StatusPageId } from "@maple/domain"
 import { StatusPagePublicSnapshot } from "@maple/domain/status-page"

@@ -1,0 +1,273 @@
+---
+import Layout from "../layouts/Layout.astro"
+import Nav from "../components/Nav.astro"
+import Footer from "../components/Footer.astro"
+import SeoHead from "../components/SeoHead.astro"
+import { DPA_REQUEST_URL } from "../lib/compliance"
+import { buttonVariants } from "@maple/views/kit/button.styles"
+
+const title = "Move one service to Maple | Migration checklist and evaluation brief"
+const description =
+	"Run a parallel OpenTelemetry pilot, compare costs at equal retention, test alerts and decide whether to switch."
+const guides = [
+	[
+		"Datadog",
+		"datadog",
+		"Keep the Agent and existing monitors running. Compare indexed spans with indexed spans. Check how sampling and log exclusions affect each count.",
+	],
+	[
+		"Grafana Cloud",
+		"grafana-cloud",
+		"Keep Alloy’s existing destinations. Add a second OTLP exporter for the pilot service. Match scrape intervals and check one PromQL alert against the original.",
+	],
+	[
+		"PostHog",
+		"posthog",
+		"Start with one consented test cohort. Map distinct IDs and event names, verify one funnel and one linked replay, and keep flags and experiments in place. Check masking before recording.",
+	],
+	[
+		"Honeycomb",
+		"honeycomb",
+		"Match the dataset, sample rate and time window. Compare counts and latency for a known route, including the attributes you use to group slow requests.",
+	],
+	[
+		"Sentry",
+		"sentry",
+		"Capture one test exception in staging. Check its release, stack and trace in both tools. Keep existing issue routing until the on-call owner signs off.",
+	],
+]
+---
+
+<Layout title={title} description={description} alternates={["en"]}>
+	<SeoHead title={title} description={description} />
+	<Nav />
+	<main class="mx-auto max-w-5xl px-6 pb-24 pt-32">
+		<header class="max-w-3xl">
+			<p class="font-mono text-xs uppercase tracking-widest text-primary">Migration checklist</p>
+			<h1 class="mt-5 font-display text-5xl font-semibold leading-tight tracking-tight md:text-7xl">
+				Try Maple with one service.
+			</h1>
+			<p class="mt-5 text-lg leading-relaxed text-fg-muted">{description}</p>
+			<div class="mt-7 flex flex-wrap gap-3">
+				<a class={buttonVariants({ size: "lg" })} href="/docs/getting-started/quickstart">
+					Send a test request
+				</a>
+				<a class={buttonVariants({ variant: "outline", size: "lg" })} href="#evaluation">
+					Evaluation brief ↓
+				</a>
+			</div>
+		</header>
+		<section>
+			<h2>Before you switch</h2>
+			<ol class="grid gap-6 md:grid-cols-2">
+				<li>
+					<h3>01 · Set a baseline</h3>Pick an owner, one service and a representative 24-hour
+					window. Record requests, spans, errors, p95, decoded GB and retention. Agree on acceptable
+					differences before the test.
+				</li>
+				<li>
+					<h3>02 · Send a second copy</h3>Choose a <a href="/eu">region</a>.{" "}
+					<a href="https://app.maple.dev/sign-up">Create a Cloud account</a>, set{" "}
+					<a href="/docs/reference/billing">spending caps</a> and add Maple to your collector’s
+					exporters. Preserve redaction, sampling and the old destination. Check both queues for
+					drops.
+				</li>
+				<li>
+					<h3>03 · Reproduce a failure</h3>Send a known staging request. Compare the trace ID, span
+					count, logs and duration. Replay one alert in a test channel and check recovery. Keep
+					production paging with the original provider.{" "}
+					<a href="/#how-it-works">See a checkout example</a>.
+				</li>
+				<li>
+					<h3>04 · Decide and document</h3>Compare <a href="/pricing#calculator">monthly costs</a>{" "}
+					at equal coverage, including storage, add-ons and overlap. Switch one route at a time
+					after sign-off. To roll back, restore the previous exporter list, verify delivery and
+					revoke the pilot key. Keep old history until its retention window closes.
+				</li>
+			</ol>
+		</section>
+		<section>
+			<h2>What to check with your current provider</h2>
+			<p class="mb-6 text-sm">
+				If you plan to consolidate several tools, <a href="/alternatives">find candidates across vendor guides</a>
+				and <a href="/compare">compare how each platform bills</a> before starting the pilot.
+			</p>
+			{guides.map(([name, slug, steps]) => (
+				<div
+					id={slug}
+					class="grid scroll-mt-24 gap-3 border-t border-border py-5 md:grid-cols-[12rem_1fr]"
+				>
+					<h3>{name}</h3>
+					<div>
+						{steps} <a href={`/guides/${slug}-pricing`}>See the worked bill →</a>
+						{slug === "posthog" && (
+							<a class="ml-2" href="/blog/fix-your-posthog-bill">
+								Browser setup →
+							</a>
+						)}
+					</div>
+				</div>
+			))}
+		</section>
+		<section id="evaluation" class="scroll-mt-24">
+			<h2>Maple evaluation brief</h2>
+			<p class="mb-6 text-sm">
+				20 December 2026 · <a href="/contact">Maple team</a> ·{" "}
+				<a href="#evaluation" data-print>
+					Print or save as PDF
+				</a>
+			</p>
+			<p>
+				Maple accepts OpenTelemetry over OTLP and stores telemetry in ClickHouse. Engineers can follow
+				requests across traces, logs and replays.{" "}
+				<a href="/customers/superwall">Read how Superwall uses Maple</a>.
+			</p>
+			<div class="my-7 overflow-x-auto" tabindex="0" role="region" aria-label="Deployment comparison">
+				<table class="w-full text-left text-sm">
+					<thead>
+						<tr>
+							<th>Deployment</th>
+							<th>Access and network</th>
+							<th>Alerts and MCP</th>
+							<th>Default retention</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<th>
+								<a href="/docs/local-mode">Local</a>
+							</th>
+							<td>
+								No account. Loopback with web UI or bundled UI via <code>--offline</code>.
+							</td>
+							<td>No hosted alerting or MCP</td>
+							<td>Logs and traces 30 days, metrics 90</td>
+						</tr>
+						<tr>
+							<th>
+								<a href="/docs/self-hosting">Docker</a>
+							</th>
+							<td>
+								One shared access token and a separate ingest key. You manage network access,
+								disk and backups.
+							</td>
+							<td>Same as Local</td>
+							<td>Same as Local</td>
+						</tr>
+						<tr>
+							<th>
+								<a href="/pricing">Cloud</a>
+							</th>
+							<td>Team accounts and roles. US or EU endpoints over HTTPS.</td>
+							<td>Managed alerts and OAuth MCP</td>
+							<td>
+								30, 30 and 90 days respectively.{" "}
+								<a href="/docs/reference/retention">Configurable</a>.
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="grid gap-6 md:grid-cols-2">
+				<div>
+					<h3>Access and cost</h3>Cloud starts at $39/month plus usage. The 14-day trial needs no
+					card to start. SSO and SCIM are $100/month each on Startup. Check the{" "}
+					<a href="/docs/reference/billing">full rate card</a>.
+				</div>
+				<div>
+					<h3>Data and AI</h3>
+					<a href="/eu">EU hosting</a> keeps telemetry and hosted model processing in the EU. Login
+					and billing are shared. Maple AI needs a card during trial. Review what your own{" "}
+					<a href="/docs/reference/mcp">MCP client</a> sends to its model provider separately.
+				</div>
+				<div>
+					<h3>Procurement</h3>SOC 2 Type II and ISO 27001 audits are in progress. Review{" "}
+					<a href="/security">security controls</a>, <a href={DPA_REQUEST_URL}>request a DPA</a> and
+					check <a href="https://status.maple.dev/">service status</a>.
+				</div>
+				<div>
+					<h3>Support and planning</h3>Email <a href="mailto:hello@maple.dev">hello@maple.dev</a> or{" "}
+					<a
+						data-track="cta_click"
+						data-track-location="pilot"
+						href="https://cal.com/david-granzin/30min?overlayCalendar=true"
+					>
+						plan a migration
+					</a>{" "}
+					with the founder. Bring volumes and retention for a 30-minute review of region, cost,
+					success criteria and rollback.
+				</div>
+			</div>
+		</section>
+	</main>
+	<Footer />
+</Layout>
+<script>
+	document.querySelector("[data-print]")?.addEventListener("click", (event) => {
+		event.preventDefault()
+		window.print()
+	})
+</script>
+<style>
+	section {
+		margin-top: 3rem;
+		padding-top: 2rem;
+		border-top: 1px solid var(--border);
+		color: var(--fg-muted);
+		line-height: 1.65;
+	}
+	h2,
+	h3,
+	th {
+		color: var(--foreground);
+		font-weight: 600;
+	}
+	h2 {
+		font-size: clamp(1.6rem, 4vw, 2.1rem);
+		line-height: 1.2;
+		margin-bottom: 1.5rem;
+		letter-spacing: -0.03em;
+	}
+	h3 {
+		margin-bottom: 0.4rem;
+	}
+	section a {
+		color: var(--primary);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	th,
+	td {
+		border-bottom: 1px solid var(--border);
+		padding: 12px 16px 12px 0;
+		min-width: 8rem;
+		vertical-align: top;
+	}
+	@media print {
+		:global(body > :not(main)),
+		main > :not(#evaluation),
+		[data-print] {
+			display: none !important;
+		}
+		main,
+		section {
+			padding: 0;
+			margin: 0;
+			border: 0;
+			font-size: 10pt;
+		}
+		section,
+		section * {
+			color: black !important;
+			background: white !important;
+		}
+		section .grid {
+			grid-template-columns: 1fr 1fr;
+		}
+		th,
+		td {
+			min-width: 0;
+			font-size: 9pt;
+		}
+	}
+</style>

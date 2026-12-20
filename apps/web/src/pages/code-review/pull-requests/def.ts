@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/pull-requests`: props, Model, messages, reads, and the Commands that answer. */
 import {
 	type CodeReviewAnalyticsQuery,
@@ -11,14 +9,12 @@ import {
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Duration, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SEARCH_DEBOUNCE_MS } from "../kit/search"
 import type { PresetValue } from "../../../kit/time-controls"
 import { CodeReviewPullRequestsSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
-import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	type CodeReviewWindow,
 	CodeReviewListTag,
@@ -27,6 +23,7 @@ import {
 	ResolveCodeReviewWindow,
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
+import { FrameMessageFields, reloadSpin } from "../../../kit/time-frame"
 
 export const PullRequestsProps = nativePageProps({ search: CodeReviewPullRequestsSearch })
 export type PullRequestsProps = typeof PullRequestsProps.Type
@@ -60,11 +57,7 @@ export const PullRequestsMessage = UiSchema.TaggedEnum({
 	PickedRepository: { value: Schema.String },
 	PickedAuthor: { value: Schema.String },
 	PickedStatus: { value: Schema.String },
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
-	ClickedResetTimeRange: {},
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
+	...FrameMessageFields,
 	ChangedSearchDraft: { value: Schema.String },
 	ElapsedSearchDebounce: { generation: Schema.Number },
 	/** The URL's `q` changed (or the page entered): the draft follows it unless it already means it. */
@@ -75,12 +68,7 @@ export const PullRequestsMessage = UiSchema.TaggedEnum({
 export type PullRequestsMessage = typeof PullRequestsMessage.Type
 
 /** How long Reload shows its spinner. */
-export const CompletePullRequestsReloadSpin = Command.make(
-	"codeReview/CompletePullRequestsReloadSpin",
-	{ args: { version: Schema.Number } },
-	({ version }) =>
-		Effect.as(Effect.sleep(RELOAD_SPIN), PullRequestsMessage.CompletedReloadSpin({ version })),
-)
+export const CompletePullRequestsReloadSpin = reloadSpin("codeReview/CompletePullRequestsReloadSpin", (version) => PullRequestsMessage.CompletedReloadSpin({ version }))
 
 /** The search box's debounce; a newer keystroke bumps the generation. */
 export const WaitPullRequestsSearchDebounce = Command.make(

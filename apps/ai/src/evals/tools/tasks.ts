@@ -4,8 +4,7 @@
  * Ported tasks come from the old selection suites and the CLI's former eval list; their targets now list
  * every acceptable answer instead of one exact argument object. New tasks are negative cases (no
  * tool fits, a read must not mutate, an ambiguous destructive request) and near-miss phrasings,
- * after BFCL's irrelevance category and MCP-Bench's fuzzy tasks. `tasks.test.ts` checks every
- * target against the live tool schemas, so a rename breaks that test instead of these scores.
+ * after BFCL's irrelevance category and MCP-Bench's fuzzy tasks.
  *
  * Tier: ported tasks were at ceiling, so they are `regression`; new ones start as `capability`
  * and move once they pass every trial on every target model.

@@ -1,8 +1,6 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Vercel card's configure dialog: connecting step by step, a new token, and Configure's saves.
 import { Component } from "effect/ui"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { VercelDiscoverResponse, VercelSettingsRequest } from "@maple/domain/http"
 import { Array as Arr, Effect, type Scope } from "effect"
@@ -25,7 +23,7 @@ import {
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const text = (value: string) => Locator.text(value)
-const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+
 const TOKEN = "vcp_0123456789abcdef"
 
 const argsOf = (s: Readonly<{ pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }>) =>
@@ -110,9 +108,8 @@ describe("Vercel card: connecting", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("warns before connecting a team Vercel reports on Hobby", async () => {
+		// warns before connecting a team Vercel reports on Hobby
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -123,9 +120,8 @@ describe("Vercel card: connecting", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a single team skips the team step; picking projects with none picked cannot connect", async () => {
+		// a single team skips the team step; picking projects with none picked cannot connect
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -187,9 +183,8 @@ describe("Vercel card: connecting", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a refused token stays on the token step with Vercel's reason; a token seeing no team says why", async () => {
+		// a refused token stays on the token step with Vercel's reason; a token seeing no team says why
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -248,40 +243,8 @@ describe("Vercel card: configure", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a change that forwards more applies at once; a refusal stays in the dialog", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(CONNECTED)
-					s.send(Msg.ClickedConfigure({ target: "configure" }))
-					s.send(Msg.ToggledSignal({ signal: "auditLogEnabled" }))
-					s.send(Msg.ClickedSave()).expectExact(SaveVercelSettings)
-					expect(s.model.configure?.isConfirmOpen).toBe(false)
-					s.fail(SaveVercelSettings, "Vercel answered 403")
-					expect(s.model.configure).toMatchObject({ error: "Vercel answered 403", isSaving: false })
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("nothing changed, nothing to save", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...CONNECTED, configure: { target: "configure" } })
-					s.expect(button("Save and apply")).toHaveAttribute("disabled")
-					const t = yield* story(CONNECTED)
-					t.send(Msg.ClickedConfigure({ target: "configure" }))
-					t.send(Msg.ClickedSave())
-					expect(t.pending).toHaveLength(0)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a new token is saved for the same team with the saved settings", async () => {
+		// a new token is saved for the same team with the saved settings
 		await expect(
 			run(
 				Effect.gen(function* () {

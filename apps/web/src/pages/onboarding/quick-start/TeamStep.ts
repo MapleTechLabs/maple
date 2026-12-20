@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The team step (the tools Maple plugs into, then teammates; every part optional) and its preview of
  * where Maple shows up. As `page/onboarding/quick-start-team-view`.

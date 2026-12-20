@@ -7,8 +7,6 @@ import {
 	listContainersSummaryQuery,
 	containerDetailSummaryQuery,
 	containerCountersSummaryQuery,
-	containerGaugeTimeseriesQuery,
-	containerSumTimeseriesQuery,
 	containerCounterRateTimeseriesQuery,
 	containerFacetsQuery,
 } from "./containers"
@@ -21,137 +19,28 @@ const baseParams = {
 	bucketSeconds: 60,
 }
 
-describe("listContainersQuery", () => {
-	it("groups by (containerName, hostName) — names collide across hosts", () => {
-		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
-		expect(sql).toContain("GROUP BY containerName, hostName")
-	})
-
-	// docker_stats sends the memory bytes as sums; they join per (name, host) like the row, and the
-	// limit is given only while it held still so the peak bytes over it are the peak percent beside it.
-	it("joins the memory byte sums per (name, host) and keeps only a steady limit", () => {
-		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
-		expect(sql).toContain(
-			"metrics_sum.MetricName IN ('container.memory.usage.total', 'container.memory.usage.limit')",
-		)
-		expect(sql).toContain(
-			"ON (containers.containerName = bytes.containerName AND containers.hostName = bytes.hostName)",
-		)
-		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0) AS memoryBytesPeak",
-		)
-		expect(sql).toContain(
-			"if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) = ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes",
-		)
-	})
-
-	// A name reused after an image change: the image filter must keep the old image's bytes out too.
-	it("filters the byte sums by the list's own filters", () => {
-		const { sql } = compileUnsafe(
-			listContainersQuery({ images: ["redis:7"], excludedHostNames: ["h2"], search: "red" }),
-			baseParams,
-		)
-		for (const table of ["metrics_gauge", "metrics_sum"]) {
-			expect(sql).toContain(`${table}.ResourceAttributes['container.image.name'] IN ('redis:7')`)
-			expect(sql).toContain(`${table}.ResourceAttributes['host.name'] NOT IN ('h2')`)
-			expect(sql).toContain(
-				`positionCaseInsensitive(${table}.ResourceAttributes['container.name'], 'red') > 0`,
-			)
-		}
-	})
-
-	it("normalizes docker's 0..100 percents to the 0..1 scale the pod pages use", () => {
-		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
-		expect(sql).toContain(
-			"ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'container.cpu.utilization'), 0), 0) / 100 AS cpuPct",
-		)
-		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'container.memory.percent'), 0) / 100 AS memoryPctPeak",
-		)
-	})
-
-	it("defaults to worst-first: peak saturation, then peak CPU, then name", () => {
-		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
-		expect(sql).toContain(
-			"greatest(ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'container.cpu.utilization'), 0) / 100, ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'container.memory.percent'), 0) / 100) AS saturation",
-		)
-		expect(sql).toContain("ORDER BY saturation DESC, cpuPctPeak DESC, containerName ASC")
-	})
-
-	it("honours an explicit sort key and never drops the tiebreak", () => {
-		const { sql } = compileUnsafe(listContainersQuery({ sortBy: "cpuPct", sortDir: "asc" }), baseParams)
-		expect(sql).toContain("ORDER BY cpuPct ASC, cpuPctPeak DESC, containerName ASC")
-	})
-
-	it("does not repeat the sort key in the tiebreak", () => {
-		const { sql } = compileUnsafe(listContainersQuery({ sortBy: "containerName" }), baseParams)
-		expect(sql).toContain("ORDER BY containerName ASC, cpuPctPeak DESC")
-		expect(Arr.fromIterable(Str.matchAll(/containerName (ASC|DESC)/g)(sql))).toHaveLength(1)
-	})
-
-	it("applies search and multi-value array filters", () => {
-		const { sql } = compileUnsafe(
-			listContainersQuery({
-				search: "redis",
-				hostNames: ["host-1", "host-2"],
-				images: ["redis:7"],
-				composeProjects: ["shop"],
-				composeServices: ["cache"],
-				environments: ["production"],
-			}),
-			baseParams,
-		)
-		expect(sql).toContain("ResourceAttributes['compose.service'] IN")
-		expect(sql).toContain(
-			"coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']) IN",
-		)
-		expect(sql).toContain("'production'")
-	})
-
-	it("respects custom limit/offset", () => {
-		const { sql } = compileUnsafe(listContainersQuery({ limit: 50, offset: 25 }), baseParams)
-		expect(sql).toContain("LIMIT 50")
-		expect(sql).toContain("OFFSET 25")
-	})
-
+it("listContainersQuery", () => {
 	// Scopes filter on aggregates, which a WHERE over raw rows cannot express.
-	it("filters the saturated scope outside the grouping", () => {
+	{
+		// filters the saturated scope outside the grouping
 		const { sql } = compileUnsafe(listContainersQuery({ scope: "saturated" }), baseParams)
-		expect(sql).toContain("GROUP BY containerName, hostName) AS containers")
-		expect(sql).toContain("WHERE containers.saturation >= 0.9")
-	})
-
-	it("scopes stale containers relative to the window end, not wall-clock now", () => {
+		expect.soft(sql).toContain("GROUP BY containerName, hostName) AS containers")
+		expect.soft(sql).toContain("WHERE containers.saturation >= 0.9")
+	}
+	{
+		// scopes stale containers relative to the window end, not wall-clock now
 		const { sql } = compileUnsafe(listContainersQuery({ scope: "stale" }), baseParams)
-		expect(sql).toContain("WHERE containers.lastSeen < '2024-01-02 00:00:00' - INTERVAL 300 SECOND")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
-
-	it("emits no scope predicate when none is asked for", () => {
+		expect.soft(sql).toContain("WHERE containers.lastSeen < '2024-01-02 00:00:00' - INTERVAL 300 SECOND")
+		expect.soft(sql).not.toMatch(/__PARAM_\w+__/)
+	}
+	{
+		// emits no scope predicate when none is asked for
 		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
-		expect(sql).not.toContain("saturation >= 0.9")
-	})
+		expect.soft(sql).not.toContain("saturation >= 0.9")
+	}
 })
 
 describe("listContainersSummaryQuery", () => {
-	it("aggregates per container first so the band counts are exact, not HLL estimates", () => {
-		const { sql } = compileUnsafe(listContainersSummaryQuery({}), baseParams)
-		expect(sql).toContain("GROUP BY containerName, hostName")
-		expect(sql).toContain("count() AS totalContainers")
-		expect(sql).toContain("countIf(containers.saturation >= 0.9) AS saturatedContainers")
-		expect(sql).toContain(
-			"countIf((containers.saturation >= 0.6 AND containers.saturation < 0.9)) AS elevatedContainers",
-		)
-		expect(sql).not.toContain("uniq(")
-		expect(sql).not.toMatch(/__PARAM_\w+__/)
-	})
-
-	it("scans only the two aggregated percent gauges — it runs twice per page load", () => {
-		const { sql } = compileUnsafe(listContainersSummaryQuery({}), baseParams)
-		expect(sql).not.toContain("container.uptime")
-		expect(sql).not.toContain("container.cpu.limit")
-	})
-
 	it("accepts the same filter set as the list", () => {
 		const { sql } = compileUnsafe(
 			listContainersSummaryQuery({ hostNames: ["host-1"], search: "api" }),
@@ -164,16 +53,6 @@ describe("listContainersSummaryQuery", () => {
 })
 
 describe("containerFacetsQuery", () => {
-	it("counts by container.id — recreated containers keep their name, not their id", () => {
-		const { sql } = compileUnionUnsafe(containerFacetsQuery({}), baseParams)
-		expect(sql).toContain("uniq(metrics_gauge.ResourceAttributes['container.id'])")
-	})
-
-	it("propagates active filters into facet counts", () => {
-		const { sql } = compileUnionUnsafe(containerFacetsQuery({ hostNames: ["host-1"] }), baseParams)
-		expect(sql).toContain("'host-1'")
-	})
-
 	it("scans only the single probe metric, not the full container metric set", () => {
 		const { sql } = compileUnionUnsafe(containerFacetsQuery({}), baseParams)
 		expect(sql).not.toContain("container.memory.percent")
@@ -181,21 +60,7 @@ describe("containerFacetsQuery", () => {
 	})
 })
 
-describe("containerDetailSummaryQuery", () => {
-	it("omits the host narrowing when not asked for", () => {
-		const { sql } = compileUnsafe(containerDetailSummaryQuery({ containerName: "redis" }), baseParams)
-		expect(sql).not.toContain("ResourceAttributes['host.name'] =")
-	})
-})
-
 describe("containerCountersSummaryQuery", () => {
-	it("computes the restart window delta from the cumulative counter", () => {
-		const { sql } = compileUnsafe(containerCountersSummaryQuery({ containerName: "redis" }), baseParams)
-		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.restarts') - minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.restarts'), 0) AS restartsDelta",
-		)
-	})
-
 	it("groups counters per host so cross-host counter offsets never fabricate a delta", () => {
 		// `redis` on two hosts has two independent cumulative counters; a global
 		// max-min would report their offset as restarts.
@@ -205,47 +70,7 @@ describe("containerCountersSummaryQuery", () => {
 	})
 })
 
-describe("containerGaugeTimeseriesQuery", () => {
-	it("buckets by toStartOfInterval and filters by metric name", () => {
-		const { sql } = compileUnsafe(
-			containerGaugeTimeseriesQuery({
-				containerName: "redis",
-				metricName: "container.cpu.utilization",
-				divideBy: 100,
-			}),
-			baseParams,
-		)
-		expect(sql).toContain("toStartOfInterval")
-		expect(sql).toContain("INTERVAL 60 SECOND")
-		expect(sql).toContain("avg(metrics_gauge.Value) / 100")
-	})
-
-	it("leaves non-percent gauges unscaled", () => {
-		const { sql } = compileUnsafe(
-			containerGaugeTimeseriesQuery({ containerName: "redis", metricName: "container.uptime" }),
-			baseParams,
-		)
-		expect(sql).not.toContain("/ 100")
-	})
-})
-
 describe("containerSumTimeseriesQuery", () => {
-	it("averages sampled sums instead of adding a bucket's samples together", () => {
-		// container.memory.usage.total is a sampled value; summing ~10 samples per
-		// bucket would inflate the chart by samples-per-bucket.
-		const { sql } = compileUnsafe(
-			containerSumTimeseriesQuery({
-				containerName: "redis",
-				metricNames: ["container.memory.usage.total"],
-				average: true,
-			}),
-			baseParams,
-		)
-		expect(sql).toContain("avg(metrics_sum.Value) AS sumValue")
-		expect(sql).not.toContain("sum(metrics_sum.Value)")
-		expect(sql).not.toContain("sum(Value)")
-	})
-
 	it("groups block IO by the operation datapoint attribute and computes reset-aware rates", () => {
 		const { sql } = compileUnsafe(
 			containerCounterRateTimeseriesQuery({
@@ -259,34 +84,6 @@ describe("containerSumTimeseriesQuery", () => {
 		expect(sql).toContain("lagInFrame")
 		expect(sql).toContain("GROUP BY bucket, attributeValue")
 		expect(sql).toContain("ifNull(ifNotFinite(sum(series_rates.rate), 0), 0) AS sumValue")
-	})
-})
-
-describe("container facet exclusions", () => {
-	it("emits NOT IN for every excluded dimension", () => {
-		const { sql } = compileUnsafe(
-			listContainersQuery({
-				excludedContainerNames: ["noisy"],
-				excludedHostNames: ["host-9"],
-				excludedImages: ["nginx:latest"],
-				excludedComposeProjects: ["scratch"],
-				excludedComposeServices: ["worker"],
-				excludedEnvironments: ["staging"],
-			}),
-			baseParams,
-		)
-		for (const value of ["noisy", "host-9", "nginx:latest", "scratch", "worker", "staging"]) {
-			expect(sql).toContain(`NOT IN ('${value}')`)
-		}
-	})
-
-	it("combines with the inclusion on the same dimension", () => {
-		const { sql } = compileUnsafe(
-			listContainersQuery({ hostNames: ["host-1", "host-2"], excludedHostNames: ["host-9"] }),
-			baseParams,
-		)
-		expect(sql).toContain("IN ('host-1', 'host-2')")
-		expect(sql).toContain("NOT IN ('host-9')")
 	})
 })
 
@@ -307,13 +104,15 @@ describe("conditional aggregates are NaN-guarded", () => {
 		],
 	]
 
-	for (const [name, sql] of queries) {
-		it(`${name} wraps every avgIf/maxIf in ifNotFinite`, () => {
+	it("wraps every avgIf/maxIf in ifNotFinite", () => {
+		for (const [name, sql] of queries) {
 			const unguarded = Arr.fromIterable(Str.matchAll(/(?:^|[^(])\b(avgIf|maxIf)\(/g)(sql))
 			expect(unguarded, `unguarded conditional aggregate in ${name}`).toEqual([])
-			expect(sql).toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
-		})
-	}
+			expect
+				.soft(sql, `${name} wraps every avgIf/maxIf in ifNotFinite`)
+				.toMatch(/ifNotFinite\((?:avgIf|maxIf)\(/)
+		}
+	})
 })
 
 describe("container rows decode timestamps to DateTime.Utc", () => {

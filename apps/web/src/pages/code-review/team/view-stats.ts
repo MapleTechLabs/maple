@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Team tab's headline strip and highlights (Effect UI). */
 import type { CodeReviewTeamMember, CodeReviewTeamTotals } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"

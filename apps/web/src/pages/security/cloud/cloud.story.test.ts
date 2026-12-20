@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Cloud scene tests, on the Effect UI page: the setup states, the service notices, the
 // list and its filters in the URL, how findings arrive, Try again and one finding's detail.
 import { CLOUD_FINDING_SOURCE_SPECS } from "@maple/domain/cloud-security"
@@ -102,8 +100,8 @@ const story = (search: SecurityCloudSearch = {}) =>
 	})
 
 describe("security cloud findings: setup and notices", () => {
-	it("an org with no cloud is pointed at connecting AWS or Google Cloud", () =>
-		expect(
+	it("an org with no cloud is pointed at connecting AWS or Google Cloud", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(noConnectionOverview)
@@ -119,10 +117,10 @@ describe("security cloud findings: setup and notices", () => {
 					s.expect(table).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org with only Google Cloud is told to turn on Security findings, or to run its setup again", () =>
-		expect(
+		// an org with only Google Cloud is told to turn on Security findings, or to run its setup again
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const connector = hrefOf(AppRoute.Integrations({ search: { integration: "gcp" } }))
@@ -135,10 +133,10 @@ describe("security cloud findings: setup and notices", () => {
 					asked.expect(link("Get the updated setup")).toHaveAttribute("href", connector)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("AWS findings still list while the Google Cloud connector waits for its setup", () =>
-		expect(
+		// AWS findings still list while the Google Cloud connector waits for its setup
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(awsWithGcpRequestedOverview(NOW), cloudFindingsOf(NOW))
@@ -146,10 +144,10 @@ describe("security cloud findings: setup and notices", () => {
 					s.expect(text("Run the Google Cloud setup again to read its findings")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a connection that does not ask for the module, or is not granted it yet, says what to do", () =>
-		expect(
+		// a connection that does not ask for the module, or is not granted it yet, says what to do
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const manage = hrefOf(AppRoute.Integrations({ search: { integration: "aws" } }))
@@ -161,10 +159,10 @@ describe("security cloud findings: setup and notices", () => {
 					asked.expect(link("Get the updated stack")).toHaveAttribute("href", manage)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Security Command Center not activated or refused says so for the scope", () =>
-		expect(
+		// Security Command Center not activated or refused says so for the scope
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const off = yield* listed(gcpNotActivatedOverview(NOW))
@@ -185,10 +183,11 @@ describe("security cloud findings: setup and notices", () => {
 						)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a service that is off in a region is named, with where to turn it on", () =>
-		expect(
+	it("a service that is off in a region is named, with where to turn it on", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(populatedOverview(NOW), cloudFindingsOf(NOW))
@@ -199,10 +198,10 @@ describe("security cloud findings: setup and notices", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failing or refused service shows the error it reported", () =>
-		expect(
+		// a failing or refused service shows the error it reported
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(failingOverview(NOW))
@@ -214,10 +213,10 @@ describe("security cloud findings: setup and notices", () => {
 					s.expect(Locator.text("No active findings", { exact: true })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("before the first read an empty list says it is waiting, filtered or not", () =>
-		expect(
+		// before the first read an empty list says it is waiting, filtered or not
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(firstReadPendingOverview)
@@ -230,10 +229,10 @@ describe("security cloud findings: setup and notices", () => {
 					filtered.expect(text("No findings match these filters")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("no active finding anywhere reads as all clear", () =>
-		expect(
+		// no active finding anywhere reads as all clear
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(allClearOverview(NOW))
@@ -241,12 +240,13 @@ describe("security cloud findings: setup and notices", () => {
 					s.expect(text("No findings match these filters")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("security cloud findings: the list", () => {
-	it("findings from both clouds list together, each with its cloud", () =>
-		expect(
+	it("findings from both clouds list together, each with its cloud", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(mixedOverview(NOW), mixedFindingsOf(NOW))
@@ -257,10 +257,10 @@ describe("security cloud findings: the list", () => {
 					s.expect(HtmlLocator.role("combobox", { name: "Cloud" })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the cloud filter sends providers, and narrows the sources offered", () =>
-		expect(
+		// the cloud filter sends providers, and narrows the sources offered
+		await expect(
 			run(
 				Effect.gen(function* () {
 					expect(listRequestOf({ provider: "gcp" })).toEqual({ providers: ["gcp"] })
@@ -285,10 +285,10 @@ describe("security cloud findings: the list", () => {
 					s.expect(HtmlLocator.role("option", { name: "GuardDuty" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("one cloud connected offers no cloud filter", () =>
-		expect(
+		// one cloud connected offers no cloud filter
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(gcpOnlyOverview(NOW), gcpFindingsOf(NOW))
@@ -296,10 +296,10 @@ describe("security cloud findings: the list", () => {
 					s.expect(text("Live: findings arrive as Google Cloud reports them.")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("findings list with the services their resource serves, and a link to each finding", () =>
-		expect(
+		// findings list with the services their resource serves, and a link to each finding
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const page = cloudFindingsOf(NOW)
@@ -314,10 +314,10 @@ describe("security cloud findings: the list", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a page read without telemetry says so instead of claiming no service is affected", () =>
-		expect(
+		// a page read without telemetry says so instead of claiming no service is affected
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const page = cloudFindingsOf(NOW)
@@ -334,10 +334,11 @@ describe("security cloud findings: the list", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("says which services' findings arrive live, and that the rest are polled", () =>
-		expect(
+	it("says which services' findings arrive live, and that the rest are polled", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const polled = allClearOverview(NOW)
@@ -379,10 +380,10 @@ describe("security cloud findings: the list", () => {
 					stale.expect(checked).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a severity tile and the filters move the URL; the request drops values it has no name for", () =>
-		expect(
+		// a severity tile and the filters move the URL; the request drops values it has no name for
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -406,10 +407,10 @@ describe("security cloud findings: the list", () => {
 					})
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a search longer than the API takes is cut to it, not dropped", () =>
-		expect(
+		// a search longer than the API takes is cut to it, not dropped
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const long = Str.repeat(250)("x")
@@ -421,10 +422,10 @@ describe("security cloud findings: the list", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a filter picked while a search is only typed puts the box back to the applied search", () =>
-		expect(
+		// a filter picked while a search is only typed puts the box back to the applied search
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
@@ -434,10 +435,11 @@ describe("security cloud findings: the list", () => {
 					expect(s.model.searchDraft).toBeNull()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a list that failed to load reads again on retry", () =>
-		expect(
+	it("a list that failed to load reads again on retry and the rail lists Cloud and marks it open", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(CloudPageNoDeps, props("list", {}, {}))
@@ -455,10 +457,9 @@ describe("security cloud findings: the list", () => {
 					s.expect(table).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the rail lists Cloud and marks it open", () =>
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* listed(populatedOverview(NOW), cloudFindingsOf(NOW))
@@ -471,7 +472,8 @@ describe("security cloud findings: the list", () => {
 					).toHaveAttribute("href", listUrl({}))
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 /** A finding's page with the clock and the overview answered. */
@@ -483,58 +485,56 @@ const findingScene = (overview: CloudSecurityOverviewResponse, search: SecurityC
 		return s
 	})
 
-describe("security cloud findings: one finding", () => {
-	it("a finding shows its resource, affected services and the way to it in the AWS console", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const detail = cloudFindingDetailOf(NOW)
-					const s = yield* findingScene(populatedOverview(NOW), CLOUD_DETAIL_SEARCH)
-					s.loaded("detail", detail)
-					s.expect(
-						HtmlLocator.role("heading", { name: new RegExp(detail.finding.title) }),
-					).toExist()
-					s.expect(text("i-0c3f9a2b1d4e5f678")).toExist()
-					s.expect(link(/Open in AWS console/)).toHaveAttribute("href", detail.finding.consoleUrl)
-					s.expect(link("checkout-api")).toHaveAttribute(
-						"href",
-						hrefOf(AppRoute.Service({ serviceName: "checkout-api", search: {} })),
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security cloud findings: one finding", async () => {
+	// a finding shows its resource, affected services and the way to it in the AWS console
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const detail = cloudFindingDetailOf(NOW)
+				const s = yield* findingScene(populatedOverview(NOW), CLOUD_DETAIL_SEARCH)
+				s.loaded("detail", detail)
+				s.expect(HtmlLocator.role("heading", { name: new RegExp(detail.finding.title) })).toExist()
+				s.expect(text("i-0c3f9a2b1d4e5f678")).toExist()
+				s.expect(link(/Open in AWS console/)).toHaveAttribute("href", detail.finding.consoleUrl)
+				s.expect(link("checkout-api")).toHaveAttribute(
+					"href",
+					hrefOf(AppRoute.Service({ serviceName: "checkout-api", search: {} })),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a Google Cloud finding opens in the Google Cloud console", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const detail = gcpFindingDetailOf(NOW)
-					const s = yield* findingScene(gcpOnlyOverview(NOW), GCP_DETAIL_SEARCH)
-					s.loaded("detail", detail)
-					s.expect(link(/Open in Google Cloud console/)).toHaveAttribute(
-						"href",
-						detail.finding.consoleUrl,
-					)
-					s.expect(link(/Open in AWS console/)).toBeAbsent()
-					s.expect(Locator.text("Project", { exact: true })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a Google Cloud finding opens in the Google Cloud console
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const detail = gcpFindingDetailOf(NOW)
+				const s = yield* findingScene(gcpOnlyOverview(NOW), GCP_DETAIL_SEARCH)
+				s.loaded("detail", detail)
+				s.expect(link(/Open in Google Cloud console/)).toHaveAttribute(
+					"href",
+					detail.finding.consoleUrl,
+				)
+				s.expect(link(/Open in AWS console/)).toBeAbsent()
+				s.expect(Locator.text("Project", { exact: true })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a finding the store no longer has, or an incomplete link, says so", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const gone = yield* findingScene(populatedOverview(NOW), CLOUD_DETAIL_SEARCH)
-					gone.loadFailed(
-						"detail",
-						toLoadFailure(new CloudFindingNotFoundError({ message: "No such finding." })),
-					)
-					gone.expect(text("This finding is not here")).toExist()
-					// An incomplete link names no finding: nothing is asked for.
-					const incomplete = yield* findingScene(populatedOverview(NOW), { id: "f-1" })
-					incomplete.expect(text("This finding is not here")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a finding the store no longer has, or an incomplete link, says so
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const gone = yield* findingScene(populatedOverview(NOW), CLOUD_DETAIL_SEARCH)
+				gone.loadFailed(
+					"detail",
+					toLoadFailure(new CloudFindingNotFoundError({ message: "No such finding." })),
+				)
+				gone.expect(text("This finding is not here")).toExist()
+				// An incomplete link names no finding: nothing is asked for.
+				const incomplete = yield* findingScene(populatedOverview(NOW), { id: "f-1" })
+				incomplete.expect(text("This finding is not here")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

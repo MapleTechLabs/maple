@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root (Effect UI): one component on `#app` that owns the session, the route, the shell
  * and the open page, and mounts every registered page as a keyed child.

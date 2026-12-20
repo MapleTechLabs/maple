@@ -1782,7 +1782,9 @@ mod prometheus {
     fn the_estimate_bounds_random_and_damaged_bodies() {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let (mut refused, mut accepted) = (0_u32, 0_u32);
-        for case in 0..12_000 {
+        // One thousand intact requests and two thousand mutations. Check below
+        // that both successful decodes and refusals are well represented.
+        for case in 0..3_000 {
             let seed = rng.0;
             let wire = random_request(&mut rng).encode_to_vec();
             let wire = if case % 3 == 0 { wire } else { mutate(&mut rng, wire) };

@@ -49,53 +49,52 @@ const organization = {
 }
 
 describe("ClerkApi.run", () => {
-	it.effect("runs the operation with the secret key, under the client span the service map reads", () =>
+	it.effect("fakeClerk", () =>
 		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const { api, authorizations } = fakeClerk(() => json(200, organization))
+			{
+				// runs the operation with the secret key, under the client span the service map reads
+				const { spans, tracer } = makeRecordingTracer()
+				const { api, authorizations } = fakeClerk(() => json(200, organization))
 
-			const org = yield* api
-				.run(Clerk.getOrganization({ organization_id: "org_test" }))
-				.pipe(Effect.withTracer(tracer))
+				const org = yield* api
+					.run(Clerk.getOrganization({ organization_id: "org_test" }))
+					.pipe(Effect.withTracer(tracer))
 
-			assert.strictEqual(org.name, "Maple")
-			assert.deepStrictEqual(authorizations, ["Bearer sk_test_fake"])
-			const span = Option.getOrUndefined(
-				Arr.findFirst(
-					spans,
-					(candidate) => candidate.attributes.get("server.address") === "api.clerk.com",
-				),
-			)
-			assert.isDefined(span)
-			assert.strictEqual(span.kind, "client")
-			assert.strictEqual(span.attributes.get("peer.service"), "clerk")
-		}),
-	)
+				assert.strictEqual(org.name, "Maple")
+				assert.deepStrictEqual(authorizations, ["Bearer sk_test_fake"])
+				const span = Option.getOrUndefined(
+					Arr.findFirst(
+						spans,
+						(candidate) => candidate.attributes.get("server.address") === "api.clerk.com",
+					),
+				)
+				assert.isDefined(span)
+				assert.strictEqual(span.kind, "client")
+				assert.strictEqual(span.attributes.get("peer.service"), "clerk")
+			}
+			{
+				// keeps Clerk's status and message on an error answer
+				const { api } = fakeClerk(() =>
+					json(404, { errors: [{ code: "resource_not_found", message: "not found" }] }),
+				)
 
-	it.effect("keeps Clerk's status and message on an error answer", () =>
-		Effect.gen(function* () {
-			const { api } = fakeClerk(() =>
-				json(404, { errors: [{ code: "resource_not_found", message: "not found" }] }),
-			)
+				const error = yield* Effect.flip(api.run(Clerk.getUser({ user_id: "user_gone" })))
 
-			const error = yield* Effect.flip(api.run(Clerk.getUser({ user_id: "user_gone" })))
+				assert.instanceOf(error, ClerkRequestError)
+				assert.strictEqual(error.status, 404)
+				assert.strictEqual(error.message, "not found")
+			}
+			{
+				// makes one attempt, so a create whose answer was lost is never replayed
+				const { api, authorizations } = fakeClerk(() =>
+					json(503, { errors: [{ code: "unavailable", message: "try later" }] }),
+				)
 
-			assert.instanceOf(error, ClerkRequestError)
-			assert.strictEqual(error.status, 404)
-			assert.strictEqual(error.message, "not found")
-		}),
-	)
+				const error = yield* Effect.flip(api.run(Clerk.createOrganization({ name: "Acme" })))
 
-	it.effect("makes one attempt, so a create whose answer was lost is never replayed", () =>
-		Effect.gen(function* () {
-			const { api, authorizations } = fakeClerk(() =>
-				json(503, { errors: [{ code: "unavailable", message: "try later" }] }),
-			)
-
-			const error = yield* Effect.flip(api.run(Clerk.createOrganization({ name: "Acme" })))
-
-			assert.strictEqual(error.status, 503)
-			assert.strictEqual(authorizations.length, 1)
+				assert.strictEqual(error.status, 503)
+				assert.strictEqual(authorizations.length, 1)
+			}
 		}),
 	)
 

@@ -24,9 +24,9 @@ This replaces the previous `@maple/query-engine/sql-catalog` and
 coverage checks live in `packages/query-engine/src/benchmark/`; integration
 fixtures live in `packages/query-engine-integrations/src/benchmark/`. The shared
 `apps/api/scripts/query-bench/catalog.ts` composes them for both the CLI and the
-ClickHouse analyzer sweep. Decoder, tenant-scope, routing, and SQL snapshot checks
-remain in place. Every named case is analyzed, including cases sharing a SQL
-fingerprint but carrying different decoder metadata.
+ClickHouse analyzer sweep. The catalog tests check decoding, tenant scope, and
+routing. The sweep analyzes every named case, including cases that share a SQL
+fingerprint and carry different decoder metadata.
 
 ## Measure a change
 

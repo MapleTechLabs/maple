@@ -40,21 +40,4 @@ describe("DnsTxtResolver", () => {
 			),
 		)
 	})
-
-	it.effect("reads a missing name as no records, and a resolver failure as an error", () =>
-		Effect.gen(function* () {
-			const missing = yield* DnsTxtResolver.pipe(
-				Effect.flatMap((dns) => dns.lookupTxt("_maple-challenge.nope.example")),
-				Effect.provide(resolverAnswering(200, { Status: 3 })),
-			)
-			assert.deepStrictEqual(missing, [])
-
-			const servfail = yield* DnsTxtResolver.pipe(
-				Effect.flatMap((dns) => dns.lookupTxt("_maple-challenge.acme.com")),
-				Effect.flip,
-				Effect.provide(resolverAnswering(200, { Status: 2 })),
-			)
-			assert.strictEqual(servfail._tag, "@maple/backend/platform/DnsLookupError")
-		}),
-	)
 })

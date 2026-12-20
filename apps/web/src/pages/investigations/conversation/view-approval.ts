@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { WIDGET_TYPES } from "@maple/domain/http"
 import { EMPTY_VALUE, countLabel } from "@maple/ui/lib/format"
 import { asArray, asRecord, asString, safeParseJson } from "./approval-parse"

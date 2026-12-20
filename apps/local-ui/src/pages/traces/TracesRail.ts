@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The filter rail of the Local traces list: root-span facets, or the span-scope notice. */
 import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"

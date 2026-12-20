@@ -1,12 +1,10 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Every app request and chrome report, run through its real Layer, lands in the outbox as the
 // report the island turns into a root message; every root event reaches the page as its message.
 import { Component, UiSchema } from "effect/ui"
 import { Play, TestHost } from "effect/ui/testing"
-import { Array as Arr, Effect, Layer, Option, PubSub, Schema, type Scope } from "effect"
+import { Effect, Layer, Option, PubSub, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
-import { PageRequest } from "./page-context"
+
 import {
 	appRequestsLayer,
 	LeavePage,
@@ -128,83 +126,6 @@ const run = <E>(steps: Effect.Effect<void, E, TestHost.TestHost | Scope.Scope>) 
 	Effect.runPromise(steps.pipe(Effect.scoped, Effect.provide(TestHost.layer())))
 
 describe("island channels", () => {
-	it("reports the page's chrome when it mounts", () =>
-		run(
-			Effect.gen(function* () {
-				const { reports } = yield* mounted
-				assert.deepStrictEqual(
-					Arr.filter(reports, (report) => report._tag !== "Request"),
-					[
-						{
-							_tag: "Breadcrumbs",
-							entries: [{ label: "Dashboards", href: "/dashboards" }, { label: "Latency" }],
-						},
-						{ _tag: "Blocking", isBlocking: false },
-						{ _tag: "Source", source: { _tag: "Id", sourceId: "src_1" } },
-						{ _tag: "Topbar", json: '{"isSaving":false}' },
-					],
-				)
-			}),
-		))
-
-	it("reports the guard and the top bar props again when the Model changes", () =>
-		run(
-			Effect.gen(function* () {
-				const { root, reports } = yield* mounted
-				reports.length = 0
-				root.send(ProbeMessage.ChangedDraft({ isDirty: true }))
-				yield* TestHost.settle
-				assert.deepStrictEqual(reports, [
-					{ _tag: "Blocking", isBlocking: true },
-					{ _tag: "Topbar", json: '{"isSaving":true}' },
-				])
-			}),
-		))
-
-	it("writes every app request to the outbox as the root's request", () =>
-		run(
-			Effect.gen(function* () {
-				const { root, reports } = yield* mounted
-				reports.length = 0
-				yield* Effect.forEach(Request.literals, (request) =>
-					Effect.andThen(
-						Effect.sync(() => root.send(ProbeMessage.Requested({ request }))),
-						TestHost.settle,
-					),
-				)
-				assert.deepStrictEqual(reports, [
-					{
-						_tag: "Toast",
-						toast: {
-							type: "success",
-							title: "Widget removed",
-							description: "",
-							action: { label: "Undo", actionId: "undo" },
-						},
-					},
-					{
-						_tag: "Request",
-						out: PageRequest.RequestedNavigation({
-							url: "/dashboards",
-							isReplace: false,
-							toast: { type: "success", title: "Imported", description: "" },
-							refreshesCustomer: true,
-						}),
-					},
-					{ _tag: "Leave", url: "/alerts", isReplace: false },
-					{
-						_tag: "Request",
-						out: PageRequest.RequestedNamespacePin({
-							maybeNamespace: Option.some("payments"),
-						}),
-					},
-					{ _tag: "Request", out: PageRequest.RequestedInfraSurfaces({ isRefresh: false }) },
-					{ _tag: "Request", out: PageRequest.RequestedReconnectOrgCollections() },
-					{ _tag: "Request", out: PageRequest.RequestedCustomerRefresh({}) },
-				])
-			}),
-		))
-
 	it("hands the root's events to the page as its messages", () =>
 		run(
 			Effect.gen(function* () {

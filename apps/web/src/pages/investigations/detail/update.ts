@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The investigation page's update and subscriptions. */
 import { Command, Subscription } from "effect/ui"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"

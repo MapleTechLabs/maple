@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { Subscription, UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Number as Num, Array as Arr, Effect, Fiber, Layer, Schema, Stream } from "effect"
@@ -25,6 +24,14 @@ const CSS = `
 
 const HostMessage = UiSchema.TaggedEnum({ OpenedLog: { index: Schema.Number }, ReceivedBatch: {} })
 
+let batchListenerReady = false
+const batchBus = new EventTarget()
+const addBatchListener = batchBus.addEventListener.bind(batchBus)
+batchBus.addEventListener = (...args: Parameters<EventTarget["addEventListener"]>) => {
+	batchListenerReady = true
+	return addBatchListener(...args)
+}
+
 const Host = Html.component({
 	name: "LogsStreamHost",
 	model: Schema.Struct({ opened: Schema.Array(Schema.Number), batch: Schema.Number }),
@@ -34,7 +41,9 @@ const Host = Html.component({
 	subscriptions: () => [
 		Subscription.make(
 			"LogBatches",
-			Stream.map(Stream.fromEventListener(window, "test-log-batch"), () => HostMessage.ReceivedBatch()),
+			Stream.map(Stream.fromEventListener(batchBus, "test-log-batch"), () =>
+				HostMessage.ReceivedBatch(),
+			),
 		),
 	],
 	update: {
@@ -78,6 +87,7 @@ const start = () => {
 
 afterEach(async () => {
 	await Effect.runPromise(Effect.forEach(launched.splice(0), Fiber.interrupt, { discard: true }))
+	batchListenerReady = false
 	document.body.replaceChildren()
 	document.head.querySelectorAll("style").forEach((style) => style.remove())
 })
@@ -100,12 +110,13 @@ describe("logs stream in the browser", () => {
 		await vi.waitFor(() => expect(logHeight()).toBeGreaterThan(ROWS.length * 30))
 		const original = scroller()
 		expect(rowItem(0)?.textContent).toContain("Synthetic wide log row 0:")
-		window.dispatchEvent(new Event("test-log-batch"))
+		await vi.waitFor(() => expect(batchListenerReady).toBe(true))
+		batchBus.dispatchEvent(new Event("test-log-batch"))
 		await vi.waitFor(() => expect(logHeight()).toBe(0))
 		expect(renderedIndices()).toEqual([])
 		expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
 		document.getElementById("frame")?.style.setProperty("height", "175.5px")
-		window.dispatchEvent(new Event("test-log-batch"))
+		batchBus.dispatchEvent(new Event("test-log-batch"))
 		await vi.waitFor(() => expect(rowItem(0)?.textContent).toContain("Synthetic wide log row 17:"))
 		expect(scroller()).toBe(original)
 		expect(document.querySelector('[aria-busy="true"]')).toBeNull()

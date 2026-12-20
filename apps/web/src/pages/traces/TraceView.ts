@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One trace: the anatomy strip, the error callout, product events, the Waterfall / Timeline / Flow
  * tabs and the selected span's panel. The route page frames it as `/traces/$traceId`; the list's

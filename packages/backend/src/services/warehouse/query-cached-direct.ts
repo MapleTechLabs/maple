@@ -10,12 +10,13 @@ import {
 	type QueryEngineDirectError,
 } from "@maple/query-engine/runtime"
 import type { WarehouseQueryServiceApi } from "./WarehouseQueryService"
-import { effectiveDataScopeKey } from "./data-scope"
+import { defaultCacheScopeFor, providePinnedRetentionHorizon, type ResolvedCacheScope } from "./data-scope"
 import { recordCacheOutcome, recordExecuteDuration } from "./query-cache-telemetry"
 
 export const makeCachedDirect = (
 	warehouse: Pick<WarehouseQueryServiceApi, "warmRoute">,
 	edgeCache: EdgeCacheServiceApi,
+	resolveCacheScope: (tenant: TenantContext) => Effect.Effect<ResolvedCacheScope> = defaultCacheScopeFor,
 ) =>
 	Effect.fn("QueryEngineService.cachedDirect")(function* <A, E extends QueryEngineDirectError>(
 		tenant: TenantContext,
@@ -39,8 +40,8 @@ export const makeCachedDirect = (
 				// Warm-up is best effort. A real failure still surfaces from the compute.
 				yield* warehouse.warmRoute(tenant)
 				const policy = resolveDirectRouteCachePolicy(policyInput)
-				const dataScopeKey = yield* effectiveDataScopeKey(tenant)
-				const key = buildDirectRouteCacheKey(tenant.orgId, dataScopeKey, routeName, payload, policy)
+				const scope = yield* resolveCacheScope(tenant)
+				const key = buildDirectRouteCacheKey(tenant.orgId, scope.key, routeName, payload, policy)
 				const { value, hit } = yield* edgeCache.getOrCompute(
 					{
 						bucket: "qe-direct",
@@ -48,7 +49,7 @@ export const makeCachedDirect = (
 						ttlSeconds: ttlSecondsFor ?? policy.ttlSeconds,
 						...(schema === undefined ? undefined : { schema }),
 					},
-					effect,
+					providePinnedRetentionHorizon(scope.retention)(effect),
 				)
 				yield* recordCacheOutcome(hit)
 				yield* Effect.annotateCurrentSpan({

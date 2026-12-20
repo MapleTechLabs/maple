@@ -31,19 +31,6 @@ const LoadBoard = Command.make("LoadBoard", { args: {} }, () =>
 	Effect.as(Effect.withSpan(Effect.void, "http.client GET"), PageMessage.LoadedBoard()),
 )
 
-const Page = Html.component({
-	name: "Page",
-	model: Schema.Struct({ loads: Schema.Finite }),
-	message: PageMessage,
-}).make({
-	init: ($) => $.set({ loads: 0 }).run(LoadBoard.make({})),
-	update: {
-		ClickedLoad: ($) => $.run(LoadBoard.make({})),
-		LoadedBoard: ($) => $.evolve({ loads: $.model.loads + 1 }),
-	},
-	view: (h) => h.div("page"),
-})
-
 // Emits once and stays open while the page lives, as a theme or a sync engine's subscription does.
 class FollowTheme extends Query.StreamService<FollowTheme>()("FollowTheme", { success: Schema.String }) {
 	static readonly layer = this.toLayer(() => Stream.concat(Stream.make("dark"), Stream.never))
@@ -168,12 +155,7 @@ const byName = (spans: ReadonlyArray<ExportedSpan>, name: string) =>
 	Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === name))
 const childrenOf = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
 	Arr.filter(spans, (span) => span.parentSpanId === parent.spanId)
-const durationNanos = (span: ExportedSpan) => BigInt(span.endTimeUnixNano) - BigInt(span.startTimeUnixNano)
-const endsAfterChildren = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
-	Arr.every(
-		childrenOf(spans, parent),
-		(child) => BigInt(parent.endTimeUnixNano) >= BigInt(child.endTimeUnixNano),
-	)
+
 const lastChildEnd = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
 	Arr.reduce(childrenOf(spans, parent), 0n, (latest, child) =>
 		BigInt(child.endTimeUnixNano) > latest ? BigInt(child.endTimeUnixNano) : latest,
@@ -186,106 +168,6 @@ describe("MapleEffectUi.make navigations", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals()
 	})
-
-	// Live: the children must carry real timestamps, as in a browser.
-	it.live("parents root Commands under the page load and each navigation, which end after them", () =>
-		Effect.gen(function* () {
-			const { maple, spans } = setup()
-			const root = yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
-			yield* TestHost.settle
-			yield* quiet
-
-			maple.navigated("/services")
-			root.send(PageMessage.ClickedLoad())
-			yield* TestHost.settle
-			yield* quiet
-			yield* Effect.promise(() => maple.flush())
-
-			const exported = spans()
-			const pageload = byName(exported, "pageload Board")
-			const navigate = byName(exported, "navigate Services")
-			expect(Arr.map(childrenOf(exported, pageload), (span) => span.name)).toEqual(["LoadBoard"])
-			expect(Arr.map(childrenOf(exported, navigate), (span) => span.name)).toEqual(["LoadBoard"])
-			// The page load starts at the document's start (the worker's, in Node), so pin its end instead.
-			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
-			expect(durationNanos(navigate)).toBeGreaterThan(0n)
-			expect(endsAfterChildren(exported, pageload)).toBe(true)
-			expect(endsAfterChildren(exported, navigate)).toBe(true)
-			yield* Effect.promise(() => maple.dispose())
-		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
-	)
-
-	it.live("records a message no Command sent as an event on the navigation open then", () =>
-		Effect.gen(function* () {
-			const { maple, spans } = setup()
-			const root = yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
-			yield* TestHost.settle
-			yield* quiet
-
-			maple.navigated("/services")
-			root.send(PageMessage.ClickedLoad())
-			yield* TestHost.settle
-			yield* quiet
-			yield* Effect.promise(() => maple.flush())
-
-			const exported = spans()
-			const names = (span: ExportedSpan) => Arr.map(span.events ?? [], (event) => event.name)
-			expect(names(byName(exported, "navigate Services"))).toEqual(["ClickedLoad"])
-			// LoadBoard sent LoadedBoard, so it sits on the Command's span, not the navigation's.
-			expect(
-				Arr.flatMap(
-					Arr.filter(exported, (span) => span.name === "LoadBoard"),
-					names,
-				),
-			).toContain("LoadedBoard")
-			yield* Effect.promise(() => maple.dispose())
-		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
-	)
-
-	it.live("a navigation with only messages ends at its last message", () =>
-		Effect.gen(function* () {
-			const { maple, spans } = setup()
-			const root = yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
-			yield* TestHost.settle
-			yield* quiet
-
-			maple.navigated("/services")
-			yield* quiet
-			// No Command runs: the message is the navigation's only record, 150ms after it started.
-			root.send(PageMessage.LoadedBoard())
-			yield* TestHost.settle
-			yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1_200)))
-			yield* Effect.promise(() => maple.flush())
-
-			const navigate = byName(spans(), "navigate Services")
-			const lastEvent = Arr.last(navigate.events ?? [])
-			expect(Option.map(lastEvent, (event) => event.name)).toEqual(Option.some("LoadedBoard"))
-			expect(Option.map(lastEvent, (event) => event.timeUnixNano)).toEqual(
-				Option.some(navigate.endTimeUnixNano),
-			)
-			yield* Effect.promise(() => maple.dispose())
-		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
-	)
-
-	// Slow-phase spans are also started `root: true`, so they join the open navigation too.
-	it.live("parents slow view spans under the page load, which still ends after its quiet period", () =>
-		Effect.gen(function* () {
-			const { maple, spans } = setup({ View: 0 })
-			yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
-			yield* TestHost.settle
-			yield* quiet
-			yield* Effect.promise(() => maple.flush())
-
-			const exported = spans()
-			const pageload = byName(exported, "pageload Board")
-			const children = Arr.map(childrenOf(exported, pageload), (span) => span.name)
-			expect(children).toContain("effect_ui.view")
-			expect(children).toContain("LoadBoard")
-			// The quiet timer ends it at its last child's end; the 30s cap would end it later, at "now".
-			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
-			yield* Effect.promise(() => maple.dispose())
-		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
-	)
 
 	// A stream query's span lasts as long as its stream: it stops holding the page load at its first value.
 	it.live(

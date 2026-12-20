@@ -1,11 +1,9 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers`: every service that answers MCP requests. One instance per org; search changes arrive as props. */
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { resolveColor } from "@maple/views/charts/theme-colors"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Number as Num, Schema } from "effect"
+import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { McpServersSearch } from "../../route/search"
 import { appRequestsLayer, Navigate } from "../../app-requests"
@@ -19,6 +17,7 @@ import { ChartsReady, matchRead, PageLoading, TimeActions } from "./Parts"
 import { DEFAULT_MCP_PRESET, hrefOfView, type Search, windowArgs, windowSearch } from "./shared"
 import { NoServersState } from "./States"
 import { MCP_CHART_TOKENS } from "./view-data"
+import { quietFrameHandlers } from "../../kit/time-frame"
 
 export const McpServersProps = nativePageProps({ search: McpServersSearch })
 export type McpServersProps = typeof McpServersProps.Type
@@ -78,25 +77,13 @@ export const McpServersPageNoDeps = McpServersDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false }),
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its read.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshMcp.make({}))
-				.run(CompleteMcpServersReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(
-				navigate({
-					...$.props.search,
-					startTime: undefined,
-					endTime: undefined,
-					timePreset: DEFAULT_MCP_PRESET,
-				}),
-			),
-		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
-		RejectedTimeRange: ($) => $.model,
+		...quietFrameHandlers({
+			message: McpServersMessage,
+			defaultPreset: DEFAULT_MCP_PRESET,
+			navigate: navigate,
+			reload: () => [RefreshMcp.make({})],
+			completeSpin: (version) => CompleteMcpServersReloadSpin.make({ version }),
+		}),
 		ClickedOpenServer: ($, { service }) =>
 			$.run(
 				Navigate.make({

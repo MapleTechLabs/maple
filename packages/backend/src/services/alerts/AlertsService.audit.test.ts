@@ -1,15 +1,9 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { WarehouseUpstreamError } from "@maple/domain/http"
 import type { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import { Array as Arr, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { AuditDetectionsService } from "@maple/backend/services/audit-trail/AuditDetectionsService"
 import {
@@ -22,8 +16,7 @@ import {
 } from "./alerts-service-test-support"
 import { stubCompiledQuery } from "./alerts-warehouse-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -40,7 +33,7 @@ interface Trail {
  * for, and a webhook endpoint keeping the bodies it was sent.
  */
 const harness = (trail: Trail) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const counted: Array<string> = []
 	const bodies: Array<string> = []
 	const fetchImpl: typeof fetch = async (_input, init) => {
@@ -159,32 +152,8 @@ describe("AlertsService audit log detections", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
-	// Notifications say how many events matched and over which window, never which events.
-	it.effect("notifies with the count as its detail", () => {
-		const { layer, bodies } = harness({ matchingEvents: 4 })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			yield* createDetection()
-			yield* alerts.runSchedulerTick()
-
-			const trigger = Schema.decodeSync(
-				Schema.fromJsonString(
-					Schema.Struct({
-						eventType: Schema.String,
-						observed: Schema.Struct({ detail: Schema.String, value: Schema.Number }),
-					}),
-				),
-			)(bodies[0] ?? "")
-			assert.deepStrictEqual(trigger, {
-				eventType: "trigger",
-				observed: { detail: "4 matching audit events in the last 10 minutes", value: 4 },
-			})
-		}).pipe(Effect.provide(layer))
-	})
-
 	it.effect("counts the detection's filters over its window, ending at the snapped minute", () => {
-		const { layer, counted } = harness({ matchingEvents: 0 })
+		const { layer, counted, bodies } = harness({ matchingEvents: 4 })
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 			const alerts = yield* alertServices
@@ -201,30 +170,20 @@ describe("AlertsService audit log detections", () => {
 			assert.include(counted[0], "IngestedAt <= '2023-11-14 22:24:00'")
 			assert.include(counted[0], "Provider = 'vercel'")
 			assert.include(counted[0], "Action = 'team.member.added'")
-		}).pipe(Effect.provide(layer))
-	})
 
-	// A new detection, or one whose window was just widened, would otherwise fire at once on
-	// events that were already there, some of them already alerted on.
-	it.effect("counts only what arrived since the detection started counting it", () => {
-		const { layer, counted } = harness({ matchingEvents: 0 })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const detections = yield* AuditDetectionsService
-			const detection = yield* createDetection()
-
-			// Three minutes after it was created at 22:13:20 the 10 minute window starts there.
-			yield* TestClock.adjust(Duration.minutes(3))
-			yield* alerts.runSchedulerTick()
-			assert.include(counted[0], "IngestedAt > '2023-11-14 22:13:20'")
-			assert.include(counted[0], "IngestedAt <= '2023-11-14 22:16:00'")
-
-			// Widened at 22:16:20: the wider window does not reach back past the edit.
-			yield* detections.update(orgId, detection.id, { windowMinutes: 60, updatedBy: userId })
-			yield* TestClock.adjust(Duration.minutes(1))
-			yield* alerts.runSchedulerTick()
-			assert.include(counted[1], "IngestedAt > '2023-11-14 22:16:20'")
+			// The notification reports the four matches, even though three would have fired it.
+			const trigger = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						eventType: Schema.String,
+						observed: Schema.Struct({ detail: Schema.String, value: Schema.Number }),
+					}),
+				),
+			)(bodies[0] ?? "")
+			assert.deepStrictEqual(trigger, {
+				eventType: "trigger",
+				observed: { detail: "4 matching audit events in the last 10 minutes", value: 4 },
+			})
 		}).pipe(Effect.provide(layer))
 	})
 

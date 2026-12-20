@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An install as data, drawn (Effect UI) as `page/kit/install-recipe`: the tool picker when there is
  * more than one recipe, then the picked recipe's steps, the key masked until revealed. The caller

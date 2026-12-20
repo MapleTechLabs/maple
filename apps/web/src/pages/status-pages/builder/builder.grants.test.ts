@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator } from "effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
@@ -19,41 +17,57 @@ const PRESETS = [
 ] as const
 
 describe("status page builder grants", () => {
-	it.each(PRESETS)("%s: the builder follows status_pages:edit", (preset, canEdit) =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const grants = Policy.grantsOf([preset])
-					const s = yield* drawn(entered([httpMonitor()], { grants }).model, [httpMonitor()], {
-						grants,
-					})
-					s.expect(role("button", { name: "Publish page" }))[canEdit ? "toExist" : "toBeAbsent"]()
-					s.expect(role("link", { name: "Back to status pages" }))[
-						canEdit ? "toBeAbsent" : "toExist"
-					]()
-					s.expect(role("link", { name: "Change method" }))[canEdit ? "toExist" : "toBeAbsent"]()
-				}),
-			),
-		).resolves.toBeUndefined(),
-	)
+	it("the builder follows status_pages:edit", async () => {
+		for (const [preset, canEdit] of PRESETS) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const grants = Policy.grantsOf([preset])
+						const s = yield* drawn(entered([httpMonitor()], { grants }).model, [httpMonitor()], {
+							grants,
+						})
+						s.expect(role("button", { name: "Publish page" }))[
+							canEdit ? "toExist" : "toBeAbsent"
+						]()
+						s.expect(role("link", { name: "Back to status pages" }))[
+							canEdit ? "toBeAbsent" : "toExist"
+						]()
+						s.expect(role("link", { name: "Change method" }))[
+							canEdit ? "toExist" : "toBeAbsent"
+						]()
+					}),
+				),
+				String(preset),
+			).resolves.toBeUndefined()
+		}
+	})
 
-	it.each(PRESETS)("%s: the method choice follows status_pages:edit", (preset, canEdit) =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const grants = Policy.grantsOf([preset])
-					const story = entered([httpMonitor()], { grants, setup: null })
-					const s = yield* drawn(story.model, [httpMonitor()], { grants, setup: null })
-					s.expect(role("link", { name: "Get the prompt" }))[canEdit ? "toExist" : "toBeAbsent"]()
-				}),
-			),
-		).resolves.toBeUndefined(),
-	)
+	it("the method choice follows status_pages:edit", async () => {
+		for (const [preset, canEdit] of PRESETS) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const grants = Policy.grantsOf([preset])
+						const story = entered([httpMonitor()], { grants, setup: null })
+						const s = yield* drawn(story.model, [httpMonitor()], { grants, setup: null })
+						s.expect(role("link", { name: "Get the prompt" }))[
+							canEdit ? "toExist" : "toBeAbsent"
+						]()
+					}),
+				),
+				String(preset),
+			).resolves.toBeUndefined()
+		}
+	})
 
-	it.each(PRESETS)("%s: Publish sends a create only with status_pages:edit", (preset, canEdit) => {
-		const s = named(entered([httpMonitor()], { grants: Policy.grantsOf([preset]) })).send(
-			Msg.ClickedSubmit({ mode: "publish" }),
-		)
-		expect(pendingNames(s).includes("statusPageBuilder/CreatePage")).toBe(canEdit)
+	it("Publish sends a create only with status_pages:edit", () => {
+		for (const [preset, canEdit] of PRESETS) {
+			const s = named(entered([httpMonitor()], { grants: Policy.grantsOf([preset]) })).send(
+				Msg.ClickedSubmit({ mode: "publish" }),
+			)
+			expect
+				.soft(pendingNames(s).includes("statusPageBuilder/CreatePage"), String(preset))
+				.toBe(canEdit)
+		}
 	})
 })

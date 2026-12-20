@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sources/new` in onboarding's connect drawer (`host: "drawer"`), as
  * `page/onboarding/quick-start-drawer-view`: the sheet's header holds the source's mark, title (the

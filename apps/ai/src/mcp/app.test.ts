@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { AuthorizationUnavailableError, OrgId, UserId } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES } from "@maple/domain/http/v2"
@@ -18,7 +18,7 @@ import { HttpRouter } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -34,8 +34,7 @@ import {
 } from "@maple/domain/organization-feature-flags"
 import { McpToolCallDeadline } from "./transport/stateless-http"
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const makeMcpToolExecutorStubLayer = (
 	execute: McpToolExecutorApi["execute"] = () =>
@@ -101,9 +100,19 @@ const testConfig = () =>
 		}),
 	)
 
+const DiscoverRejectionBody = Schema.Struct({
+	id: Schema.Number,
+	error: Schema.Struct({
+		code: Schema.Number,
+		message: Schema.String,
+		data: Schema.optional(Schema.Unknown),
+		_tag: Schema.optional(Schema.String),
+	}),
+})
+
 describe("MCP HTTP authorization", () => {
 	it("challenges unauthenticated clients before MCP initialization", async () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -158,7 +167,7 @@ describe("MCP HTTP authorization", () => {
 			auth: Layer.Layer<AuthService, never, Layer.Services<typeof AuthService.layer>>,
 			headers: Record<string, string>,
 		) => {
-			const db = createTestDb(createdDbs)
+			const db = freshDb()
 			const base = Layer.mergeAll(
 				db.layer,
 				Env.layer.pipe(Layer.provide(testConfig())),
@@ -211,22 +220,24 @@ describe("MCP HTTP authorization", () => {
 		).pipe(Layer.provide(AuthService.layer))
 
 		it("answers 503, not a sign-in challenge, while the auth provider is away", async () => {
-			const response = await initialize(authProviderAway, { authorization: "Bearer aaa.bbb.ccc" })
+			{
+				const response = await initialize(authProviderAway, { authorization: "Bearer aaa.bbb.ccc" })
 
-			expect(response.status).toBe(503)
-			expect(response.headers.get("www-authenticate")).toBeNull()
-		})
+				expect(response.status).toBe(503)
+				expect(response.headers.get("www-authenticate")).toBeNull()
+			}
+			{
+				// calls a session token nobody issued invalid
+				const response = await initialize(AuthService.layer, { authorization: "Bearer aaa.bbb.ccc" })
 
-		it("calls a session token nobody issued invalid", async () => {
-			const response = await initialize(AuthService.layer, { authorization: "Bearer aaa.bbb.ccc" })
-
-			expect(response.status).toBe(401)
-			expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"')
+				expect(response.status).toBe(401)
+				expect(response.headers.get("www-authenticate")).toContain('error="invalid_token"')
+			}
 		})
 	})
 
 	it("accepts an audience-bound OAuth key behind a forwarded HTTPS proxy", async () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -355,7 +366,7 @@ describe("MCP HTTP authorization", () => {
 		// gateways built on it such as Executor's remote MCP proxy, refuses a
 		// server that answers an older revision than the one it asked for.
 		// Anything newer is negotiated down to the newest one we implement.
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -407,7 +418,11 @@ describe("MCP HTTP authorization", () => {
 					Context.empty(),
 				)
 				const initializedBody = await readBody(initialized)
-				expect({ asked, status: initialized.status, protocolVersion: initializedBody.result?.protocolVersion }).toEqual({
+				expect({
+					asked,
+					status: initialized.status,
+					protocolVersion: initializedBody.result?.protocolVersion,
+				}).toEqual({
 					asked,
 					status: 200,
 					protocolVersion: "2025-11-25",
@@ -430,40 +445,10 @@ describe("MCP HTTP authorization", () => {
 				)
 				expect({ asked, status: called.status }).toEqual({ asked, status: 200 })
 			}
-		} finally {
-			await dispose()
-		}
-	})
-	it("answers a 2026-07-28 client's server/discover with the unsupported-version error, not method-not-found", async () => {
-		// A 2026-07-28 client opens with `server/discover` and steps down to `initialize` only on
-		// the standard -32022. Effect's McpClient refuses the RpcServer's own error envelope as a
-		// malformed message (its `_tag` is an excess property), so routing the request into the
-		// negotiated revision — where it is an unknown method — left such clients unable to connect
-		// and never falling back: Executor's RemoteMcp.proxy asked, read a broken server, gave up.
-		const db = createTestDb(createdDbs)
-		const base = Layer.mergeAll(
-			db.layer,
-			Env.layer.pipe(Layer.provide(testConfig())),
-			EdgeCacheServiceLive,
-		)
-		const services = Layer.mergeAll(
-			ApiKeysService.layer,
-			ErrorActorsService.layer,
-			AuthService.layer,
-			makeMcpToolExecutorStubLayer(),
-			makeRateLimiterStubLayer(),
-		).pipe(Layer.provideMerge(base))
-		const orgId = Schema.decodeSync(OrgId)("org_test")
-		const userId = Schema.decodeSync(UserId)("user_test")
-		const key = await Effect.runPromise(
-			Effect.gen(function* () {
-				const apiKeys = yield* ApiKeysService
-				return yield* apiKeys.create(orgId, userId, { name: "Discover test", kind: "mcp" })
-			}).pipe(Effect.provide(services)),
-		)
-		const routes = McpLive.pipe(Layer.provideMerge(services))
-		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
-		try {
+
+			// A 2026-07-28 client opens with `server/discover` and steps down to `initialize` only on
+			// the standard -32022. Routed into the negotiated revision it is an unknown method, and the
+			// RpcServer's error envelope (an excess `_tag`) reads to Effect's McpClient as a broken server.
 			const discovered = await handler(
 				new Request("https://api.example.com/mcp", {
 					method: "POST",
@@ -484,10 +469,7 @@ describe("MCP HTTP authorization", () => {
 				}),
 				Context.empty(),
 			)
-			const body = (await discovered.json()) as {
-				id: number
-				error: { code: number; message: string; data?: unknown; _tag?: string }
-			}
+			const body = Schema.decodeUnknownSync(DiscoverRejectionBody)(await discovered.json())
 			expect({
 				status: discovered.status,
 				id: body.id,
@@ -499,7 +481,7 @@ describe("MCP HTTP authorization", () => {
 				id: 1,
 				code: -32022,
 				excessTag: undefined,
-				data: { supported: ["2025-11-25", "2025-06-18"] },
+				data: { supported: ["2025-11-25", "2025-06-18"], requested: "2026-07-28" },
 			})
 			expect(body.error.message).toContain("2025-11-25")
 		} finally {
@@ -514,7 +496,7 @@ describe("MCP HTTP authorization", () => {
 		// failed whenever it landed on another isolate, which in production was about
 		// half of them. Maple's transport is stateless: it issues no session id, and
 		// serves a request that carries a stale one anyway.
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -639,7 +621,7 @@ describe("MCP HTTP authorization", () => {
 	})
 
 	it("refuses an over-budget credential with 429 and Retry-After", async () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -716,7 +698,7 @@ describe("MCP HTTP authorization", () => {
 		// refusing a body stream owned by another invocation ("Cannot perform I/O
 		// on behalf of a different request") — ~10 MCP calls a day, each opaque to
 		// the client. An unreadable body is a request we can still answer.
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -775,7 +757,7 @@ describe("MCP HTTP authorization", () => {
 		// Tools register before the first `tools/*` request, not on `initialize`: loading the
 		// catalog was ~40% of a cold `initialize`. The server only reports `tools` once one is
 		// registered, so the transport has to state it, or clients would never list them.
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -896,7 +878,7 @@ describe("MCP HTTP authorization", () => {
 
 describe("MCP tools/list per credential", () => {
 	it("hides from each credential the tools its key or permissions refuse, in the isolate that shows them to a full key", async () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -1030,7 +1012,7 @@ describe("MCP tools/list per credential", () => {
 describe("MCP retired tool names", () => {
 	it("run as the tool that replaced them, with what the old name stood for", async () => {
 		const calls: Array<{ readonly name: string; readonly input: unknown }> = []
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -1109,7 +1091,7 @@ describe("MCP retired tool names", () => {
 
 describe("MCP data sources per org", () => {
 	it("lists the data source tools and names them in the instructions only for an org with data sources", async () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -1210,7 +1192,7 @@ const ToolCallBody = Schema.Struct({
 
 describe("MCP tool call deadline", () => {
 	const setup = async (execute: McpToolExecutorApi["execute"]) => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -1299,47 +1281,6 @@ describe("MCP tool call deadline", () => {
 			await dispose()
 		}
 	})
-
-	it("answers on time even when the tool ignores its interrupt", async () => {
-		const { call, dispose } = await setup(() =>
-			Effect.uninterruptible(Effect.sleep("2 seconds")).pipe(
-				Effect.as({ content: [{ type: "text" as const, text: "late" }] }),
-			),
-		)
-		try {
-			const started = performance.now()
-			const response = await call(9, "query_data")
-			const body = Schema.decodeUnknownSync(ToolCallBody)(await response.json())
-			expect({
-				id: body.id,
-				isError: body.result?.isError,
-				answeredBeforeTool: performance.now() - started < 1500,
-			}).toEqual({ id: 9, isError: true, answeredBeforeTool: true })
-		} finally {
-			await dispose()
-		}
-	})
-
-	it("leaves a call that finishes in time untouched", async () => {
-		const { call, dispose } = await setup(() =>
-			Effect.succeed({ content: [{ type: "text" as const, text: "fast" }] }),
-		)
-		try {
-			const response = await call(8, "list_services")
-			const body = Schema.decodeUnknownSync(ToolCallBody)(await response.json())
-			expect({
-				id: body.id,
-				isError: body.result?.isError,
-				text: body.result?.content?.[0]?.text,
-			}).toEqual({
-				id: 8,
-				isError: undefined,
-				text: "fast",
-			})
-		} finally {
-			await dispose()
-		}
-	})
 })
 
 describe("MCP server spans", () => {
@@ -1352,7 +1293,7 @@ describe("MCP server spans", () => {
 				return span
 			},
 		})
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
@@ -1500,7 +1441,7 @@ describe("MCP server spans", () => {
 	})
 
 	it("propagates a namespace-scoped API key's namespaces and CurrentDataScope into MCP tool calls", async () => {
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),

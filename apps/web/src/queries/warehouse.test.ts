@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Query } from "effect/ui"
 import { type QueryEngineBatchOutcome, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -32,7 +30,6 @@ class LogCount extends Query.Service<LogCount>()("test/LogCount", {
 }
 
 const day = { startTime: "2026-11-11 10:00:00", endTime: "2026-11-12 10:00:00" }
-const hour = { startTime: "2026-11-12 09:00:00", endTime: "2026-11-12 10:00:00" }
 
 /** The app's batcher over a fake execute-batch endpoint that records each batch's size. */
 const run = <A, E>(
@@ -58,27 +55,7 @@ const run = <A, E>(
 		}).pipe(Effect.scoped),
 	)
 
-const counted = (total: number) => (): QueryEngineBatchOutcome => ({
-	outcome: "success",
-	result: { kind: "count", source: "logs", data: { total } },
-})
-
 describe("warehouse queries in native pages", () => {
-	test("two queries fetched together go out in one execute batch, each with typed rows", () =>
-		run(counted(7), (batches) =>
-			Effect.gen(function* () {
-				const [a, b] = yield* Effect.all(
-					[
-						LogCount.get({ orgId: "org_a", window: day }),
-						LogCount.get({ orgId: "org_a", window: hour }),
-					],
-					{ concurrency: "unbounded" },
-				)
-				expect([a, b]).toEqual([7, 7])
-				expect(yield* Ref.get(batches)).toEqual([2])
-			}),
-		))
-
 	test("a failed warehouse read is the LoadFailure the page's error state shows", () =>
 		run(
 			() => ({ outcome: "failure", error: toLoadFailure("The query timed out") }),

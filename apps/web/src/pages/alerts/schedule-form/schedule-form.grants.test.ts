@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Effect } from "effect"
@@ -27,7 +25,7 @@ describe("schedule form grants", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a member editing is sent back to the schedule", async () => {
+	it("a member editing is sent back to the schedule and an engineer may create", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -41,9 +39,7 @@ describe("schedule form grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("an engineer may create", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {

@@ -3,7 +3,7 @@ import { AlertFlowRunId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AlertFlowRuns, AlertFlows, AlertRuleStates, type AlertFlowRunRow } from "@maple/db/tables"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { startFlowRun } from "./alert-flow-routing"
 import { lockFlowGroupSlot } from "./pg-workflow-engine"
 import type { AlertRuntimeApi } from "./AlertRuntime"
@@ -35,7 +35,8 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 			)
 			const state = states[0]
 			const episodeStart = state?.signalSince ?? null
-			if (episodeStart === null || episodeStart === completedRun.startedAt) return
+			if (episodeStart === null || episodeStart === completedRun.startedAt)
+				return Option.none<AlertFlowRunRow["id"]>()
 			const flows = yield* db.run(
 				PG.from(AlertFlows)
 					.select("id", "version", "mode", "graphJson", "enabled")
@@ -43,8 +44,8 @@ export const makeFlowCompletion = (dbExecute: FlowDbExecute, runtime: AlertRunti
 					.limit(1),
 			)
 			const flow = flows[0]
-			if (flow === undefined || !flow.enabled) return
-			yield* startFlowRun(
+			if (flow === undefined || !flow.enabled) return Option.none<AlertFlowRunRow["id"]>()
+			return yield* startFlowRun(
 				db,
 				{
 					id: flow.id,

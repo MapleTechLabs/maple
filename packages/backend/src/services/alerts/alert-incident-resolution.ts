@@ -8,8 +8,13 @@ import {
 	UNGROUPED_GROUP_KEY,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import type { MapleDb } from "@maple/db/client"
-import { AlertIncidentEvents, AlertIncidents, type AlertIncidentRow, AlertRuleStates } from "@maple/db/tables"
+import {
+	AlertIncidentEvents,
+	AlertIncidents,
+	type AlertIncidentRow,
+	AlertRules,
+	AlertRuleStates,
+} from "@maple/db/tables"
 import {
 	Number as Num,
 	Array as Arr,
@@ -18,16 +23,19 @@ import {
 	HashMap,
 	HashSet,
 	Metric,
+	Option,
 	Ref,
 	Result,
 	Schema,
 } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { resolveForAlertIncident } from "@maple/backend/services/status-pages/auto-incidents"
-import { closeSignalEpisodes } from "./alert-flow-routing"
+import { makeResolveRouting, retireAlertGroups, type RetiredIncidents } from "./alert-stale-groups"
 import { IncidentResolvedDeferred } from "./alert-flow-workflow"
+import { nextIncidentEventTime } from "./alert-incident-event-time"
 import { completeFlowDeferred } from "./pg-workflow-engine"
 import { makePersistenceError } from "./alert-persistence"
 import type { IncidentPushBudget } from "./alert-push-budget"
@@ -38,8 +46,7 @@ import type { makeAlertRulePersistence } from "./AlertRulesService"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import { manualResolveNote, SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
 import type { LivenessVerdict } from "./telemetry-liveness"
-import type { AlertIncidentNotifications, NotificationPreread } from "./alert-incident-notifications"
-import { selectActiveSilences } from "./alert-silence-store"
+import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import {
 	afterHold,
@@ -48,10 +55,8 @@ import {
 	isolate,
 	makeSyntheticResolveEvaluation,
 	ruleForResolve,
-	toldNobody,
 	type EvaluatedRule,
 	type LivenessGateDecision,
-	type PreparedIncidentDelivery,
 	type RuleClaim,
 } from "./alert-service-shared"
 
@@ -91,89 +96,64 @@ export const makeAlertIncidentResolution = (options: {
 		decideLivenessGate,
 		recordHold,
 	} = ruleClaims
-	const {
-		syncStatusPages,
-		pagedDestinationsQuery,
-		pagedDestinationsByIncidentQuery,
-		toDestinationSet,
-		incidentPagedDestinations,
-		prepareIncidentDeliveries,
-		prepareIncidentNotification,
-		readResolvePreread,
-		buildIncidentDeliveries,
-		matchSilence,
-		findActiveSilence,
-		insertIncidentDeliveries,
-		queueIncidentNotifications,
-		pushQueuedNotification,
-	} = notifications
+	const { syncStatusPages, pushQueuedNotification } = notifications
 	const now = runtime.now
 	const makeUuid = () => runtime.makeUuid()
 	const dbExecute = makeDbExecute(database, "AlertsService", makePersistenceError)
 
-	/**
-	 * What follows an incident resolved outside a check, once its row says so: its status
-	 * page, its hold metric and the all-clear. A flap-suppressed incident announces nothing.
-	 */
-	const announceResolved = Effect.fn("AlertsService.announceResolved")(function* (
+	// The outbox is durable. Phone and status-page updates follow commit.
+	const announceResolved = (
 		orgId: OrgId,
 		normalized: NormalizedRule,
-		incident: AlertIncidentRow,
-		evaluation: EvaluatedRule,
+		outcome: RetiredIncidents[number],
 		timestamp: number,
 		pushBudget: IncidentPushBudget | null,
-		/** The all-clear rows, when the caller already wrote them with the resolve. */
-		queued?: ReadonlyArray<PreparedIncidentDelivery>,
-	) {
-		if (incident.holdReason !== null) {
-			yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
-		}
-		const flapPaged = toldNobody(incident)
-			? yield* incidentPagedDestinations(orgId, incident.id)
-			: undefined
-		if (flapPaged !== undefined && flapPaged.size === 0) {
-			yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
-				Effect.annotateLogs({ ruleId: normalized.id, incidentId: incident.id }),
+	) => {
+		const ruleId = normalized.id
+		return Effect.gen(function* () {
+			if (outcome.incident.holdReason !== null) {
+				yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
+			}
+			if (outcome.flapPaged !== undefined && outcome.flapPaged.size === 0) {
+				yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
+					Effect.annotateLogs({
+						ruleId,
+						incidentId: outcome.incident.id,
+						groupKey: outcome.incident.groupKey ?? UNGROUPED_GROUP_KEY,
+					}),
+				)
+			} else {
+				yield* pushQueuedNotification(
+					orgId,
+					outcome.resolveRule,
+					outcome.resolvedIncident,
+					outcome.evaluation,
+					"resolve",
+					timestamp,
+					pushBudget,
+					outcome.silenceId,
+					outcome.owed,
+					afterHold(outcome.incident, outcome.heldForMs),
+				)
+			}
+			yield* syncStatusPages(
+				normalized.signalType,
+				{ orgId, alertIncidentId: outcome.incident.id },
+				(db) =>
+					resolveForAlertIncident(db, {
+						orgId,
+						alertIncidentId: outcome.incident.id,
+						at: timestamp,
+					}),
 			)
-		} else {
-			// A held incident still tells the phone it was waiting on data, not that a value recovered.
-			const heldForMs = incident.heldSince === null ? 0 : Num.subtract(timestamp, incident.heldSince)
-			const resolveRule = ruleForResolve(normalized, incident)
-			const silence = yield* findActiveSilence(
+		}).pipe(
+			isolate("Failed to announce a resolved incident", {
 				orgId,
-				resolveRule,
-				incident.groupKey,
-				incident.labelsJson,
-				timestamp,
-			)
-			yield* queueIncidentNotifications(
-				orgId,
-				resolveRule,
-				{
-					...incident,
-					status: "resolved",
-					resolvedAt: timestamp,
-					holdReason: null,
-					heldSince: null,
-					...clearedAcknowledgement,
-					updatedAt: timestamp,
-				},
-				evaluation,
-				"resolve",
-				timestamp,
-				pushBudget,
-				silence,
-				afterHold(incident, heldForMs),
-				// Already written: nothing more to insert, the phone still hears it.
-				queued === undefined ? undefined : [],
-				flapPaged,
-			)
-		}
-		yield* syncStatusPages(normalized.signalType, { orgId, alertIncidentId: incident.id }, (db) =>
-			resolveForAlertIncident(db, { orgId, alertIncidentId: incident.id, at: timestamp }),
+				ruleId,
+				incidentId: outcome.incident.id,
+			}),
 		)
-	})
-
+	}
 	/**
 	 * Resolves an open incident and sends its all-clear. A person's resolve (`actor`) is recorded
 	 * and keeps the group quiet until it has been well; an alert flow's resolve is neither.
@@ -210,9 +190,11 @@ export const makeAlertIncidentResolution = (options: {
 		})
 		if (incident.status !== "open") return yield* alreadyResolved
 		const timestamp = yield* now
+		const resolvedAt = Num.ReducerMax.combine(timestamp, incident.firstTriggeredAt)
 		const note = opts.note
 		// The all-clear is prepared before anything changes and written with the resolve, so an
 		// incident is never left resolved here and still firing in a pager.
+		const routing = makeResolveRouting(notifications, orgId, timestamp)
 		const allClear = yield* Effect.gen(function* () {
 			const ruleRow = yield* requireRuleRow(orgId, incident.ruleId)
 			const normalized = yield* normalizeRuleRow(ruleRow)
@@ -228,31 +210,25 @@ export const makeAlertIncidentResolution = (options: {
 				incident.flowId === null
 					? atSeverity
 					: { ...atSeverity, name: incident.ruleName, destinationIds: [] }
-			const silence = yield* findActiveSilence(
-				orgId,
+			const item = {
+				incident,
 				resolveRule,
-				incident.groupKey,
-				incident.labelsJson,
-				timestamp,
-			)
-			const deliveries = yield* prepareIncidentDeliveries(
-				orgId,
-				resolveRule,
-				{
+				evaluation,
+				heldForMs:
+					incident.heldSince === null ? 0 : Num.max(0, Num.subtract(timestamp, incident.heldSince)),
+				resolvedIncident: {
 					...incident,
 					status: "resolved",
-					resolvedAt: timestamp,
+					resolvedAt,
 					holdReason: null,
 					heldSince: null,
 					...clearedAcknowledgement,
 					updatedAt: timestamp,
-				},
-				evaluation,
-				"resolve",
-				timestamp,
-				silence?.id ?? (incident.silencedAt !== null ? incident.silenceId : null),
-			)
-			return { normalized, evaluation, deliveries }
+				} satisfies AlertIncidentRow,
+			}
+			const before = yield* dbExecute((db) => routing.readRouting(db, [item]))
+			const prepared = yield* routing.prepare(item, before)
+			return { normalized, prepared }
 		}).pipe(
 			Effect.mapError((error) =>
 				Schema.is(AlertPersistenceError)(error)
@@ -270,7 +246,7 @@ export const makeAlertIncidentResolution = (options: {
 						PG.update(AlertIncidents)
 							.set({
 								status: "resolved",
-								resolvedAt: timestamp,
+								resolvedAt,
 								holdReason: null,
 								heldSince: null,
 								silencedAt: null,
@@ -282,174 +258,110 @@ export const makeAlertIncidentResolution = (options: {
 							.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId), $.status.eq("open")])
 							.returning(),
 					)
-					if (rows.length > 0) {
-						// A person's resolve names them; the engine's (a handover, a flow's end) keeps its
-						// reason on the timeline, since the all-clear carrying it may not be delivered.
-						yield* db.run(
-							PG.insertInto(AlertIncidentEvents).values({
-								id: decodeAlertIncidentEventIdSync(makeUuid()),
-								orgId,
-								incidentId,
-								type: "resolved",
-								actorUserId: actor === null ? null : actor.userId,
-								actorName: actor === null ? null : actor.name,
-								source: actor === null ? null : actor.source,
-								detail: actor === null ? note : null,
-								createdAt: timestamp,
-							}),
-						)
-						// Read under the resolve's lock: an incident that told nobody still owes the
-						// all-clear to each destination a page reached before it committed.
-						const owed = !toldNobody(rows[0] ?? incident)
-							? allClear.deliveries
-							: yield* db.run(pagedDestinationsQuery(orgId, incidentId)).pipe(
-									Effect.map(toDestinationSet),
-									Effect.map((paged) =>
-										Arr.filter(allClear.deliveries, (delivery) =>
-											paged.has(delivery.destinationId),
-										),
-									),
-								)
-						if (owed.length > 0) yield* insertIncidentDeliveries(db, owed)
-						if (incident.flowRunId !== null) {
-							yield* completeFlowDeferred(db, {
-								orgId,
-								runId: incident.flowRunId,
-								deferred: IncidentResolvedDeferred,
-								exit: Exit.succeed({ resolvedAtMs: timestamp }),
-								nowMs: timestamp,
-							})
-						}
+					if (!Arr.isReadonlyArrayNonEmpty(rows)) return yield* alreadyResolved
+					// The UPDATE holds the incident lock. An ack could have committed
+					// while we prepared the all-clear.
+					const eventTime = yield* nextIncidentEventTime(
+						db,
+						orgId,
+						incidentId,
+						timestamp,
+						incident.firstTriggeredAt,
+					)
+					// A person's resolve names them; the engine's (a handover, a flow's end) keeps its
+					// reason on the timeline, since the all-clear carrying it may not be delivered.
+					yield* db.run(
+						PG.insertInto(AlertIncidentEvents).values({
+							id: decodeAlertIncidentEventIdSync(makeUuid()),
+							orgId,
+							incidentId,
+							type: "resolved",
+							actorUserId: actor === null ? null : actor.userId,
+							actorName: actor === null ? null : actor.name,
+							source: actor === null ? null : actor.source,
+							detail: actor === null ? note : null,
+							createdAt: eventTime,
+						}),
+					)
+					const [outcome] = yield* routing.queue(db, [allClear.prepared])
+					if (incident.flowRunId !== null) {
+						yield* completeFlowDeferred(db, {
+							orgId,
+							runId: incident.flowRunId,
+							deferred: IncidentResolvedDeferred,
+							exit: Exit.succeed({ resolvedAtMs: resolvedAt }),
+							nowMs: timestamp,
+						})
 					}
-					return rows
+					return { row: rows[0], outcome }
 				}),
 			),
 		)
-		const resolvedRow = resolved[0]
-		if (resolvedRow === undefined) return yield* alreadyResolved
+		if (incident.flowRunId !== null) {
+			const alertingCluster = yield* Effect.serviceOption(AlertingClusterWake)
+			if (Option.isSome(alertingCluster)) {
+				yield* alertingCluster.value
+					.trigger({
+						_tag: "AlertFlowRun",
+						orgId,
+						runId: incident.flowRunId,
+						immediate: true,
+					})
+					.pipe(
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to wake AlertFlowRunEntity after incident resolution",
+						}),
+					)
+			}
+		}
 		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, 1)
-		// What is left tells status pages and phones: best effort, logged when it fails.
-		yield* announceResolved(
-			orgId,
-			allClear.normalized,
-			incident,
-			allClear.evaluation,
-			timestamp,
-			null,
-			allClear.deliveries,
-		).pipe(isolate("A hand-resolved incident could not be announced", { incidentId }))
-		return rowToIncidentDocument(resolvedRow)
+		yield* announceResolved(orgId, allClear.normalized, resolved.outcome, resolvedAt, null)
+		return rowToIncidentDocument(resolved.row)
 	})
 
 	const resolveIncident = (orgId: OrgId, incidentId: AlertIncidentId, actor: AlertIncidentActor) =>
 		closeIncident(orgId, incidentId, { actor, note: manualResolveNote(actor.name) })
 
-	const resolveStaleIncidents = Effect.fn("AlertsService.resolveStaleIncidents")(function* (
+	const announceRetiredIncidents = Effect.fn("AlertsService.announceRetiredIncidents")(function* (
 		orgId: OrgId,
-		ruleId: AlertRuleId,
 		normalized: NormalizedRule,
-		opts: {
-			readonly staleGroupKeys?: HashSet.HashSet<string>
-			readonly resolveAll?: boolean
-			/** Absent on the rule-edit paths, which are one user action. */
-			readonly pushBudget?: IncidentPushBudget
-		},
+		retired: RetiredIncidents,
+		timestamp: number,
+		pushBudget: IncidentPushBudget | null,
 	) {
-		yield* Effect.annotateCurrentSpan({ orgId, "maple.alert.rule_id": ruleId })
-		const openIncidents = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AlertIncidents)
-					.select()
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.ruleId.eq(ruleId),
-						$.status.eq("open"),
-						$.flowId.isNull(),
-					]),
+		if (retired.length === 0) return
+		yield* Effect.forEach(
+			retired,
+			(outcome) => announceResolved(orgId, normalized, outcome, timestamp, pushBudget),
+			{ concurrency: ORPHAN_PREPARE_CONCURRENCY, discard: true },
+		)
+		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, retired.length)
+		yield* Metric.update(AlertingMetrics.staleIncidentsResolvedTotal, retired.length)
+	})
+
+	const resolveDisabledRule = Effect.fn("AlertsService.resolveDisabledRule")(function* (
+		orgId: OrgId,
+		normalized: NormalizedRule,
+		pushBudget: IncidentPushBudget,
+	) {
+		const result = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					// A sweep can outlive the disabled rule it read. Recheck under the edit lock.
+					const [disabled] = yield* db.run(
+						PG.from(AlertRules)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(normalized.id), $.enabled.eq(false)])
+							.forUpdate(),
+					)
+					if (!disabled) return null
+					return yield* retireAlertGroups(db, orgId, normalized, "all", now, notifications)
+				}),
 			),
 		)
-
-		const toResolve = opts.resolveAll
-			? openIncidents
-			: Arr.filter(
-					openIncidents,
-					(i) =>
-						i.groupKey != null &&
-						(opts.staleGroupKeys ? HashSet.has(opts.staleGroupKeys, i.groupKey) : false),
-				)
-
-		// Routed groups have no incident of their own: end their episodes so flows resolve theirs.
-		const staleKeys = opts.resolveAll
-			? ("all" as const)
-			: opts.staleGroupKeys === undefined
-				? []
-				: Arr.fromIterable(opts.staleGroupKeys)
-		const closedAt = yield* now
-		yield* dbExecute((db) => closeSignalEpisodes(db, orgId, ruleId, staleKeys, closedAt))
-
-		if (toResolve.length === 0) return
-
-		const timestamp = yield* now
-		const syntheticEvaluation = makeSyntheticResolveEvaluation(
-			normalized,
-			"Auto-resolved: rule configuration changed",
-		)
-		const staleGroupKeys = Arr.map(toResolve, (i) => i.groupKey ?? UNGROUPED_GROUP_KEY)
-
-		// Same guards as resolveOrphanedGroupIncidents: `status = 'open'` plus
-		// RETURNING skips an incident resolved since the select (no second
-		// all-clear), and a flap-suppressed incident gets no resolve notification.
-		const resolveOutcomes = yield* Effect.forEach(toResolve, (incident) =>
-			Effect.gen(function* () {
-				// A hold is a sub-state of open; a config-driven resolve ends it too.
-				const resolved = yield* dbExecute((db) =>
-					db.run(
-						PG.update(AlertIncidents)
-							.set({
-								status: "resolved",
-								resolvedAt: timestamp,
-								holdReason: null,
-								heldSince: null,
-								silencedAt: null,
-								...clearedAcknowledgement,
-								updatedAt: timestamp,
-							})
-							.where(($) => [$.id.eq(incident.id), $.status.eq("open")])
-							.returning("id"),
-					),
-				)
-				if (resolved.length === 0) return false
-				yield* announceResolved(
-					orgId,
-					normalized,
-					incident,
-					syntheticEvaluation,
-					timestamp,
-					opts.pushBudget ?? null,
-				)
-				return true
-			}),
-		)
-
-		if (opts.resolveAll) {
-			yield* dbExecute((db) =>
-				db.run(PG.deleteFrom(AlertRuleStates).where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId)])),
-			)
-		} else if (staleGroupKeys.length > 0) {
-			yield* dbExecute((db) =>
-				db.run(
-					PG.deleteFrom(AlertRuleStates).where(($) => [
-						$.orgId.eq(orgId),
-						$.ruleId.eq(ruleId),
-						$.groupKey.in_(...staleGroupKeys),
-					]),
-				),
-			)
-		}
-
-		const resolvedCount = Arr.countBy(resolveOutcomes, (ok) => ok)
-		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, resolvedCount)
-		yield* Metric.update(AlertingMetrics.staleIncidentsResolvedTotal, resolvedCount)
+		if (result)
+			yield* announceRetiredIncidents(orgId, normalized, result.retired, result.timestamp, pushBudget)
 	})
 
 	const resolveOrphanedGroupIncidents = Effect.fn("AlertsService.resolveOrphanedGroupIncidents")(function* (
@@ -527,7 +439,7 @@ export const makeAlertIncidentResolution = (options: {
 					timestamp,
 				)
 				if (gate.kind === "hold") {
-					yield* recordHold(incident, gate, liveness, timestamp, null)
+					yield* recordHold(incident, gate, liveness, timestamp, claim)
 					return Result.failVoid
 				}
 				return Result.succeed({ incident, gate, note: null })
@@ -542,7 +454,7 @@ export const makeAlertIncidentResolution = (options: {
 		// all-clear from the delivery worker, whose late-page check waits on the resolve's lock.
 		const items = Arr.map(candidates, ({ incident, gate, note }) => ({
 			incident,
-			gate,
+			heldForMs: gate.heldForMs,
 			resolveRule: ruleForResolve(normalized, incident),
 			evaluation: {
 				...makeSyntheticResolveEvaluation(
@@ -554,95 +466,18 @@ export const makeAlertIncidentResolution = (options: {
 			resolvedIncident: {
 				...incident,
 				status: "resolved",
-				resolvedAt: timestamp,
+				resolvedAt: Num.max(timestamp, incident.firstTriggeredAt),
 				holdReason: null,
 				heldSince: null,
 				...clearedAcknowledgement,
 				updatedAt: timestamp,
 			} satisfies AlertIncidentRow,
 		}))
-		type Item = (typeof items)[number]
-		const readRouting = (db: MapleDb, batch: Arr.NonEmptyReadonlyArray<Item>) =>
-			Effect.gen(function* () {
-				const preread = yield* readResolvePreread(
-					db,
-					orgId,
-					Arr.map(batch, (item) => item.incident.id),
-					Arr.flatMap(batch, (item) => item.resolveRule.destinationIds),
-				)
-				const flapIds = Arr.map(
-					Arr.filter(batch, (item) => toldNobody(item.incident)),
-					(item) => item.incident.id,
-				)
-				const pagedRows = Arr.isReadonlyArrayNonEmpty(flapIds)
-					? yield* db.run(pagedDestinationsByIncidentQuery(orgId, flapIds))
-					: []
-				const silences = yield* selectActiveSilences(db, orgId, timestamp)
-				return {
-					preread,
-					pagedByIncident: Arr.groupBy(pagedRows, (row) => row.incidentId ?? ""),
-					silences,
-				}
-			})
-		type Routing = Effect.Success<ReturnType<typeof readRouting>>
-		// A flap-suppressed incident owes its all-clear only where a page reached.
-		const route = (item: Item, routing: Routing, payload: PreparedIncidentDelivery["payload"]) => {
-			const silence = matchSilence(
-				routing.silences,
-				item.resolveRule,
-				item.incident.groupKey,
-				item.incident.labelsJson,
-			)
-			// A resolve of an incident whose page a silence still owes tells nobody new.
-			const silenceId =
-				silence?.id ?? (item.incident.silencedAt !== null ? item.incident.silenceId : null)
-			const flapPaged = toldNobody(item.incident)
-				? toDestinationSet(routing.pagedByIncident[item.incident.id] ?? [])
-				: undefined
-			const deliveries = buildIncidentDeliveries(
-				orgId,
-				item.resolveRule,
-				item.incident.id,
-				"resolve",
-				timestamp,
-				silenceId,
-				payload,
-				routing.preread.priorDeliveries[item.incident.id] ?? [],
-				routing.preread.destinations,
-			)
-			const owed =
-				flapPaged === undefined
-					? deliveries
-					: Arr.filter(deliveries, (delivery) => flapPaged.has(delivery.destinationId))
-			return { silenceId, flapPaged, owed }
-		}
-		const noPreread: NotificationPreread = { priorDeliveries: {}, destinations: new Map() }
-		const allClearPayload = (item: Item, withChart: boolean) =>
-			prepareIncidentNotification(
-				orgId,
-				item.resolveRule,
-				item.resolvedIncident,
-				item.evaluation,
-				"resolve",
-				timestamp,
-				null,
-				true,
-				noPreread,
-				withChart,
-			).pipe(Effect.map((notification) => notification.payload))
-
-		const before = yield* dbExecute((db) => readRouting(db, items))
-		const prepared = yield* Effect.forEach(
-			items,
-			(item) =>
-				Effect.map(
-					route(item, before, {}).owed.length > 0
-						? allClearPayload(item, true)
-						: Effect.succeed(null),
-					(payload) => ({ ...item, payload }),
-				),
-			{ concurrency: ORPHAN_PREPARE_CONCURRENCY },
-		)
+		const routing = makeResolveRouting(notifications, orgId, timestamp)
+		const before = yield* dbExecute((db) => routing.readRouting(db, items))
+		const prepared = yield* Effect.forEach(items, (item) => routing.prepare(item, before), {
+			concurrency: ORPHAN_PREPARE_CONCURRENCY,
+		})
 
 		// One fenced transaction resolves the batch, queues its all-clears and drops its state
 		// rows, so a lost claim writes none of it. RETURNING skips an incident resolved since the
@@ -652,15 +487,18 @@ export const makeAlertIncidentResolution = (options: {
 			Effect.gen(function* () {
 				const resolvedRows = yield* db.run(
 					PG.update(AlertIncidents)
-						.set({
+						.set(($) => ({
 							status: "resolved",
-							resolvedAt: timestamp,
+							resolvedAt: PG.greatest(
+								$.firstTriggeredAt,
+								PG.typedValue(AlertIncidents.columns.firstTriggeredAt, timestamp),
+							),
 							holdReason: null,
 							heldSince: null,
 							silencedAt: null,
 							...clearedAcknowledgement,
 							updatedAt: timestamp,
-						})
+						}))
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.id.in_(...Arr.map(prepared, (p) => p.incident.id)),
@@ -670,23 +508,8 @@ export const makeAlertIncidentResolution = (options: {
 				)
 				const resolvedIds = new Set(Arr.map(resolvedRows, (row) => row.id))
 				const resolved = Arr.filter(prepared, (p) => resolvedIds.has(p.incident.id))
-				if (!Arr.isReadonlyArrayNonEmpty(resolved)) return []
-				const routing = yield* readRouting(db, resolved)
-				const outcomes = yield* Effect.forEach(resolved, (p) =>
-					Effect.gen(function* () {
-						const probe = route(p, routing, {})
-						const payload =
-							p.payload === null && probe.owed.length > 0
-								? yield* allClearPayload(p, false)
-								: p.payload
-						const routed = route(p, routing, payload ?? {})
-						return { ...p, ...routed, owed: payload === null ? [] : routed.owed }
-					}),
-				)
-				yield* insertIncidentDeliveries(
-					db,
-					Arr.flatMap(outcomes, (o) => o.owed),
-				)
+				if (!Arr.isArrayNonEmpty(resolved)) return []
+				const outcomes = yield* routing.queue(db, resolved)
 				yield* db.run(
 					PG.deleteFrom(AlertRuleStates).where(($) => [
 						$.orgId.eq(orgId),
@@ -700,59 +523,16 @@ export const makeAlertIncidentResolution = (options: {
 			}),
 		)
 
-		// Phones and status pages hear after the commit, best effort, as before.
-		yield* Effect.forEach(
-			written,
-			(outcome) =>
-				Effect.gen(function* () {
-					if (outcome.incident.holdReason !== null) {
-						yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
-					}
-					if (outcome.flapPaged !== undefined && outcome.flapPaged.size === 0) {
-						yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
-							Effect.annotateLogs({
-								ruleId,
-								incidentId: outcome.incident.id,
-								groupKey: outcome.incident.groupKey ?? UNGROUPED_GROUP_KEY,
-							}),
-						)
-					} else {
-						yield* pushQueuedNotification(
-							orgId,
-							outcome.resolveRule,
-							outcome.resolvedIncident,
-							outcome.evaluation,
-							"resolve",
-							timestamp,
-							pushBudget,
-							outcome.silenceId,
-							outcome.owed,
-							afterHold(outcome.incident, outcome.gate.heldForMs),
-						)
-					}
-					yield* syncStatusPages(
-						normalized.signalType,
-						{ orgId, alertIncidentId: outcome.incident.id },
-						(db) =>
-							resolveForAlertIncident(db, {
-								orgId,
-								alertIncidentId: outcome.incident.id,
-								at: timestamp,
-							}),
-					)
-				}),
-			{ concurrency: ORPHAN_PREPARE_CONCURRENCY, discard: true },
-		)
+		yield* announceRetiredIncidents(orgId, normalized, written, timestamp, pushBudget)
 
-		// Counts what resolved, not what was a candidate: an out-of-band resolve is not counted.
-		yield* Metric.update(AlertingMetrics.incidentsResolvedTotal, written.length)
-		yield* Metric.update(AlertingMetrics.staleIncidentsResolvedTotal, written.length)
 		yield* Effect.annotateCurrentSpan({ "maple.alert.orphans_resolved": written.length })
 	})
 	return {
+		announceResolved,
 		closeIncident,
 		resolveIncident,
-		resolveStaleIncidents,
+		resolveDisabledRule,
+		announceRetiredIncidents,
 		resolveOrphanedGroupIncidents,
 	} as const
 }

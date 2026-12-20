@@ -7,7 +7,7 @@
  * is a value in, a value out, which is what makes the Discord/Telegram
  * output assertable without any HTTP stub.
  */
-import { DateTime, Option, pipe, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Option, pipe, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import type { AlertDestinationType, AlertEventType } from "@maple/domain/http"
 import type { DispatchContext } from "./delivery/context"
@@ -167,6 +167,153 @@ const escapeTelegramHtml = (value: string): string =>
 
 /** Telegram's hard cap on `sendMessage.text`. */
 const TELEGRAM_TEXT_LIMIT = 4096
+const TELEGRAM_TITLE_LIMIT = 512
+const TELEGRAM_DETAIL_LIMIT = 512
+const TELEGRAM_FOOTER_LIMIT = 512
+
+const TELEGRAM_OPEN_TAG_RE = /^<([a-z][a-z0-9-]*)(?:\s[^>]*)?>/i
+const TELEGRAM_CLOSE_TAG_RE = /^<\/([a-z][a-z0-9-]*)>/i
+const TELEGRAM_ENTITY_RE = /^&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/
+
+const isHighSurrogate = Num.between({ minimum: 0xd800, maximum: 0xdbff })
+const isLowSurrogate = Num.between({ minimum: 0xdc00, maximum: 0xdfff })
+
+/** Plain-text truncation that never splits a UTF-16 surrogate pair. */
+const truncatePlainForTelegram = (value: string, maxLength: number): string => {
+	if (value.length <= maxLength) return value
+	if (maxLength <= 0) return ""
+	if (maxLength === 1) return "…"
+	let cut = Num.decrement(maxLength)
+	const prevCode = Str.charCodeAt(Num.decrement(cut))(value)
+	if (cut > 0 && Option.isSome(prevCode) && isHighSurrogate(prevCode.value)) {
+		cut = Num.decrement(cut)
+	}
+	return `${Str.slice(0, cut)(value)}…`
+}
+
+/**
+ * HTML-aware safety cap for Telegram's `parse_mode: "HTML"`.
+ * Never slices inside an HTML tag (`<...>`) or entity (`&...;`), never splits a
+ * UTF-16 surrogate pair, drops any trailing empty open tags at the cut boundary,
+ * and closes remaining open tags in LIFO order within `maxLength`.
+ */
+export const truncateTelegramHtml = (html: string, maxLength: number): string => {
+	if (html.length <= maxLength) return html
+	if (maxLength <= 0) return ""
+
+	const emitted: Array<{ readonly text: string; readonly isOpenTag: boolean }> = []
+	const openTags: Array<string> = []
+	let outLen = 0
+	let closingLen = 0
+	let index = 0
+
+	while (index < html.length) {
+		const ch = html[index]
+		let token: string
+		let openTagName: string | null = null
+		let closeTagName: string | null = null
+
+		if (ch === "<") {
+			const tail = Str.slice(index)(html)
+			const closeMatch = TELEGRAM_CLOSE_TAG_RE.exec(tail)
+			if (closeMatch !== null) {
+				token = closeMatch[0]
+				closeTagName = Str.toLowerCase(closeMatch[1] ?? "")
+			} else {
+				const openMatch = TELEGRAM_OPEN_TAG_RE.exec(tail)
+				if (openMatch !== null) {
+					token = openMatch[0]
+					openTagName = Str.toLowerCase(openMatch[1] ?? "")
+				} else {
+					token = ch
+				}
+			}
+		} else if (ch === "&") {
+			const entityMatch = TELEGRAM_ENTITY_RE.exec(Str.slice(index)(html))
+			token = entityMatch !== null ? entityMatch[0] : ch
+		} else {
+			const code = Str.charCodeAt(index)(html)
+			const nextIndex = Num.increment(index)
+			const nextCode = Str.charCodeAt(nextIndex)(html)
+			token =
+				Option.isSome(code) &&
+				isHighSurrogate(code.value) &&
+				Option.isSome(nextCode) &&
+				isLowSurrogate(nextCode.value)
+					? Str.slice(index, Num.sum(index, 2))(html)
+					: Str.slice(index, nextIndex)(html)
+		}
+
+		const topOpen = openTags.length > 0 ? openTags[Num.decrement(openTags.length)] : undefined
+		const matchesTop = closeTagName !== null && topOpen === closeTagName
+		const nextClosingLen =
+			openTagName !== null
+				? Num.sum(closingLen, Num.sum(openTagName.length, 3))
+				: matchesTop && closeTagName !== null
+					? Num.subtract(closingLen, Num.sum(closeTagName.length, 3))
+					: closingLen
+
+		if (Num.sum(Num.sum(outLen, token.length), Num.sum(1, nextClosingLen)) > maxLength) {
+			break
+		}
+
+		emitted.push({ text: token, isOpenTag: openTagName !== null })
+		outLen = Num.sum(outLen, token.length)
+		if (openTagName !== null) {
+			openTags.push(openTagName)
+			closingLen = nextClosingLen
+		} else if (matchesTop) {
+			openTags.pop()
+			closingLen = nextClosingLen
+		}
+		index = Num.sum(index, token.length)
+	}
+
+	// Avoid leaving an empty open tag right before the ellipsis (e.g. `<b>…</b>` or `<a href="...">…</a>`).
+	while (emitted.length > 0 && emitted[Num.decrement(emitted.length)]?.isOpenTag === true) {
+		const popped = emitted.pop()
+		const poppedTag = openTags.pop()
+		if (popped !== undefined) outLen = Num.subtract(outLen, popped.text.length)
+		if (poppedTag !== undefined) closingLen = Num.subtract(closingLen, Num.sum(poppedTag.length, 3))
+	}
+
+	const closingSuffix = Arr.join(
+		Arr.map(Arr.reverse(openTags), (tag) => `</${tag}>`),
+		"",
+	)
+	const prefix = Arr.join(
+		Arr.map(emitted, (entry) => entry.text),
+		"",
+	)
+	return Num.sum(outLen, Num.sum(1, closingLen)) <= maxLength ? `${prefix}…${closingSuffix}` : closingSuffix
+}
+
+/**
+ * Truncates a raw (un-escaped) string BEFORE HTML escaping/wrapping so the rendered
+ * Telegram HTML fits within `budget` without cutting mid-tag or mid-entity.
+ */
+const fitRawToTelegramHtmlBudget = (
+	raw: string,
+	render: (value: string) => string,
+	budget: number,
+): string => {
+	if (budget <= 0) return ""
+	const full = render(raw)
+	if (full.length <= budget) return full
+	let lo = 0
+	let hi = raw.length
+	while (lo < hi) {
+		const mid = Math.ceil(Num.divideUnsafe(Num.sum(lo, hi), 2))
+		const candidate = render(truncatePlainForTelegram(raw, mid))
+		if (candidate.length <= budget) {
+			lo = mid
+		} else {
+			hi = Num.decrement(mid)
+		}
+	}
+	const fitted = render(truncatePlainForTelegram(raw, lo))
+	return fitted.length <= budget ? fitted : truncateTelegramHtml(fitted, budget)
+}
 
 const telegramFooter = (
 	context: Pick<DispatchContext, "sentAtMs" | "incidentId" | "sparkline">,
@@ -176,7 +323,7 @@ const telegramFooter = (
 	if (context.sparkline) parts.push(`<code>${escapeTelegramHtml(context.sparkline)}</code>`)
 	if (context.incidentId) parts.push(`Incident <code>${escapeTelegramHtml(context.incidentId)}</code>`)
 	if (context.sentAtMs != null) parts.push(DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs)))
-	return Arr.join(parts, "  \u{00B7}  ")
+	return truncateTelegramHtml(Arr.join(parts, "  \u{00B7}  "), TELEGRAM_FOOTER_LIMIT)
 }
 
 const telegramDetailLine = (
@@ -190,24 +337,51 @@ const telegramDetailLine = (
 		`<b>Severity</b> ${escapeTelegramHtml(formatSeverityLabel(context.severity))}`,
 		`<b>Window</b> ${escapeTelegramHtml(formatRuleWindow(context))}`,
 	]
-	if (group != null) parts.push(`<b>Group</b> <code>${escapeTelegramHtml(group)}</code>`)
-	return Arr.join(parts, "  \u{00B7}  ")
+	if (group != null) {
+		const baseLen = Arr.join(parts, "  \u{00B7}  ").length
+		const groupBudget = Num.ReducerMax.combine(
+			0,
+			Num.subtract(TELEGRAM_DETAIL_LIMIT, Num.sum(baseLen, 5)),
+		)
+		const renderedGroup = fitRawToTelegramHtmlBudget(
+			group,
+			(value) => `<b>Group</b> <code>${escapeTelegramHtml(value)}</code>`,
+			groupBudget,
+		)
+		if (renderedGroup.length > 0) parts.push(renderedGroup)
+	}
+	return truncateTelegramHtml(Arr.join(parts, "  \u{00B7}  "), TELEGRAM_DETAIL_LIMIT)
 }
 
 const telegramBody = (title: string, lines: ReadonlyArray<string>): string =>
-	truncate(Arr.join([title, "", ...lines], "\n"), TELEGRAM_TEXT_LIMIT)
+	truncateTelegramHtml(Arr.join([title, "", ...lines], "\n"), TELEGRAM_TEXT_LIMIT)
 
 /** No link arguments: Telegram carries both links in the inline keyboard. */
 export const buildTelegramText = (context: DispatchContext, productName = "Maple"): string => {
+	const emoji = eventTypeEmoji(context.eventType)
 	const title = hasSignalHeadline(context.signalType)
-		? `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(formatAlertHeadline(context))}</b>`
-		: `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(context.ruleName)}</b>: ${escapeTelegramHtml(formatEventTypeLabel(context.eventType))}`
-	return telegramBody(title, [
-		escapeTelegramHtml(buildSummaryLine(context, (value) => value)),
-		"",
-		telegramDetailLine(context),
-		telegramFooter(context, productName),
-	])
+		? fitRawToTelegramHtmlBudget(
+				formatAlertHeadline(context),
+				(headline) => `${emoji} <b>${escapeTelegramHtml(headline)}</b>`,
+				TELEGRAM_TITLE_LIMIT,
+			)
+		: fitRawToTelegramHtmlBudget(
+				context.ruleName,
+				(ruleName) =>
+					`${emoji} <b>${escapeTelegramHtml(ruleName)}</b>: ${escapeTelegramHtml(formatEventTypeLabel(context.eventType))}`,
+				TELEGRAM_TITLE_LIMIT,
+			)
+	const detail = telegramDetailLine(context)
+	const footer = telegramFooter(context, productName)
+	// Reserve room for title, detail, footer, and the 5 joining newlines (`title\n\nsummary\n\ndetail\nfooter`).
+	const reserved = Num.sum(Num.sum(title.length, detail.length), Num.sum(footer.length, 5))
+	const summaryBudget = Num.ReducerMax.combine(0, Num.subtract(TELEGRAM_TEXT_LIMIT, reserved))
+	const summary = fitRawToTelegramHtmlBudget(
+		buildSummaryLine(context, (value) => value),
+		escapeTelegramHtml,
+		summaryBudget,
+	)
+	return telegramBody(title, [summary, "", detail, footer])
 }
 
 /**
@@ -233,12 +407,19 @@ export const buildTelegramTextFromTemplate = (
 	body: string,
 	context: Pick<DispatchContext, "sentAtMs" | "incidentId" | "sparkline">,
 	productName = "Maple",
-): string =>
-	telegramBody(`<b>${escapeTelegramHtml(title)}</b>`, [
-		markdownToTelegramHtml(body),
-		"",
-		telegramFooter(context, productName),
-	])
+): string => {
+	const renderedTitle = fitRawToTelegramHtmlBudget(
+		title,
+		(value) => `<b>${escapeTelegramHtml(value)}</b>`,
+		TELEGRAM_TITLE_LIMIT,
+	)
+	const footer = telegramFooter(context, productName)
+	// Reserve room for title, footer, and the 4 joining newlines (`title\n\nbody\n\nfooter`).
+	const reserved = Num.sum(Num.sum(renderedTitle.length, footer.length), 4)
+	const bodyBudget = Num.ReducerMax.combine(0, Num.subtract(TELEGRAM_TEXT_LIMIT, reserved))
+	const renderedBody = fitRawToTelegramHtmlBudget(body, markdownToTelegramHtml, bodyBudget)
+	return telegramBody(renderedTitle, [renderedBody, "", footer])
+}
 
 /**
  * The subset of {@link DispatchContext} the templating layer reads. Narrowed so

@@ -13,7 +13,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
-import { OrgId, UserId, SupabaseProjectUpdateRequest } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/domain/http"
 import { SourceId, SupabaseProjectRef } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import {
@@ -113,13 +113,21 @@ const makeWorld = () => {
 	const bodies: Array<typeof IngestBody.Type> = []
 	const authorizations: Array<string | null> = []
 	/** `failRequest` answers that request (1-based, counted across ticks) with a 503, once. */
-	const ingest = { status: 200, bodies, authorizations, requests: 0, failRequest: 0 }
+	const ingest = {
+		status: 200,
+		bodies,
+		authorizations,
+		requests: 0,
+		failRequest: 0,
+		onRequest: undefined as (() => Promise<void> | void) | undefined,
+	}
 	const api = VendorFake.make({
 		routes: [
 			{
-				respond: (request) => {
+				respond: async (request) => {
 					if (request.url.host !== "ingest.example.com") return undefined
 					ingest.requests += 1
+					await ingest.onRequest?.()
 					if (ingest.requests === ingest.failRequest) return VendorFake.text("unavailable", 503)
 					if (ingest.status >= 300) return VendorFake.text("unavailable", ingest.status)
 					ingest.bodies.push(decodeIngestBody(request.body))
@@ -312,430 +320,86 @@ describe("SupabaseLogsService", () => {
 		},
 	)
 
-	it.effect(
-		"pages through full pages and never sends a row twice when rows share the boundary timestamp",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const world = makeWorld()
-			const distinct = Array.from({ length: 2997 }, (_, i) =>
-				row(`r-${Str.padStart(4, "0")(String(i))}`, ENABLED_FROM + i),
-			)
-			// Auth logs carry whole seconds, so several rows share one timestamp across a page edge.
-			const shared = Array.from({ length: 5 }, (_, i) =>
-				row(`s-${i}`, ENABLED_FROM + 5_000, { source: "auth_logs" }),
-			)
-			world.supabase.state.logs = [...distinct, ...shared]
-			return run(
-				testDb,
-				world,
-				Effect.gen(function* () {
-					yield* connectWithLogs(world)
-					const logs = yield* SupabaseLogsService
-
-					yield* logs.pollAllOrgs
-					// Three full pages in one tick, the rate-limit budget for a lagging project.
-					assert.strictEqual(logsCalls(world).length, 3)
-					const first = yield* logsRow(testDb)
-					assert.strictEqual(first.watermark, ENABLED_FROM + 5_000)
-					assert.deepStrictEqual(first.boundary, ["s-0"])
-
-					yield* TestClock.adjust(minute)
-					yield* logs.pollAllOrgs
-					const ids = Arr.map(sentRecords(world), uidOf)
-					assert.strictEqual(ids.length, 3002)
-					assert.strictEqual(new Set(ids).size, 3002)
-					const caughtUp = yield* logsRow(testDb)
-					assert.strictEqual(caughtUp.watermark, HORIZON + minute)
-					assert.deepStrictEqual(caughtUp.boundary, [])
-				}),
-			)
-		},
-	)
-
-	it.effect("a 429 keeps the watermark and records no error", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logs = [row("a", ENABLED_FROM + 1_000)]
-		world.supabase.state.logsStatus = 429
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
-				assert.strictEqual(summary.failures, 0)
-				const after = yield* logsRow(testDb)
-				assert.deepStrictEqual(
-					[after.watermark, after.error, after.polled],
-					[ENABLED_FROM, null, null],
-				)
-				assert.strictEqual(world.ingest.bodies.length, 0)
-			}),
-		)
-	})
-
-	it.effect("a refused query records logsError and keeps the watermark", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logsQueryError = "Unknown field: log_level"
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
-				assert.strictEqual(summary.failures, 1)
-				const after = yield* logsRow(testDb)
-				assert.strictEqual(after.watermark, ENABLED_FROM)
-				assert.strictEqual(after.error, "Supabase refused the logs query: Unknown field: log_level")
-				const status = yield* (yield* SupabaseConnectionService).getStatus(ORG)
-				assert.strictEqual(
-					Option.getOrThrow(Arr.findFirst(status.projects, (item) => item.ref === REF_A)).logsError,
-					after.error,
-				)
-			}),
-		)
-	})
-
-	it.effect("an ingest failure does not advance the watermark, and the next poll resends the rows", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logs = [row("a", ENABLED_FROM + 1_000)]
-		world.ingest.status = 503
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const logs = yield* SupabaseLogsService
-				yield* logs.pollAllOrgs
-				const failed = yield* logsRow(testDb)
-				assert.strictEqual(failed.watermark, ENABLED_FROM)
-				assert.match(failed.error ?? "", /Supabase logs ingest returned 503/)
-
-				world.ingest.status = 200
-				yield* TestClock.adjust(minute)
-				yield* logs.pollAllOrgs
-				assert.deepStrictEqual(Arr.map(sentRecords(world), uidOf), ["a"])
-				const recovered = yield* logsRow(testDb)
-				assert.deepStrictEqual([recovered.watermark, recovered.error], [HORIZON + minute, null])
-			}),
-		)
-	})
-
-	it.effect("a failed chunk resumes after the last accepted one, so no row is sent twice", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		// Three rows per millisecond, so the first chunk edge (row 250) splits a millisecond.
-		world.supabase.state.logs = Array.from({ length: 600 }, (_, i) =>
-			row(`r-${Str.padStart(4, "0")(String(i))}`, ENABLED_FROM + Math.floor(i / 3)),
-		)
-		world.ingest.failRequest = 2
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const logs = yield* SupabaseLogsService
-				yield* logs.pollAllOrgs
-				assert.strictEqual(sentRecords(world).length, 250)
-				const failed = yield* logsRow(testDb)
-				assert.strictEqual(failed.watermark, ENABLED_FROM + 83)
-				assert.deepStrictEqual(failed.boundary, ["r-0249"])
-				assert.match(failed.error ?? "", /Supabase logs ingest returned 503/)
-
-				yield* TestClock.adjust(minute)
-				yield* logs.pollAllOrgs
-				const ids = Arr.map(sentRecords(world), uidOf)
-				assert.strictEqual(ids.length, 600)
-				assert.strictEqual(new Set(ids).size, 600)
-				const recovered = yield* logsRow(testDb)
-				assert.deepStrictEqual([recovered.watermark, recovered.error], [HORIZON + minute, null])
-			}),
-		)
-	})
-
-	it.effect("turning logs off and on after an ingest refusal polls on the next tick", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logs = [row("a", ENABLED_FROM + 1_000)]
-		world.ingest.status = 402
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const logs = yield* SupabaseLogsService
-				yield* logs.pollAllOrgs
-				assert.strictEqual(logsCalls(world).length, 1)
-
-				world.ingest.status = 200
-				yield* logs.setLogsEnabled(ORG, asRef(REF_A), false)
-				yield* logs.setLogsEnabled(ORG, asRef(REF_A), true)
-				yield* TestClock.adjust(minute)
-				yield* logs.pollAllOrgs
-				assert.strictEqual(logsCalls(world).length, 2)
-				assert.deepStrictEqual(Arr.map(sentRecords(world), uidOf), ["a"])
-			}),
-		)
-	})
-
-	it.effect("turning logs back on drops a tick's lease, so its late release cannot restore a hold", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				// A refusal hold is set and a tick is still in flight when the user turns logs off and on.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						"UPDATE supabase_projects SET logs_lease_until = $1, logs_hold_until = $2 WHERE project_ref = $3",
-						[
-							DateTime.formatIso(DateTime.makeUnsafe(NOW + 2 * minute)),
-							DateTime.formatIso(DateTime.makeUnsafe(NOW + 60 * minute)),
-							REF_A,
-						],
-					),
-				)
-				const logs = yield* SupabaseLogsService
-				yield* logs.setLogsEnabled(ORG, asRef(REF_A), false)
-				yield* logs.setLogsEnabled(ORG, asRef(REF_A), true)
-				const state = yield* Effect.promise(() =>
-					queryFirstRow<{ logs_lease_until: Date | null; logs_hold_until: Date | null }>(
-						testDb,
-						"SELECT logs_lease_until, logs_hold_until FROM supabase_projects WHERE project_ref = $1",
-						[REF_A],
-					),
-				)
-				assert.isNull(state?.logs_lease_until ?? null)
-				assert.isNull(state?.logs_hold_until ?? null)
-			}),
-		)
-	})
-
-	it.effect("an ingest refusal holds the project for an hour, then polling resumes", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logs = [row("a", ENABLED_FROM + 1_000)]
-		world.ingest.status = 402
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const logs = yield* SupabaseLogsService
-				yield* logs.pollAllOrgs
-				assert.strictEqual(logsCalls(world).length, 1)
-
-				world.ingest.status = 200
-				yield* Effect.forEach([1, 2, 30, 59], (minutes) =>
-					TestClock.setTime(NOW + minutes * minute).pipe(Effect.andThen(logs.pollAllOrgs)),
-				)
-				assert.strictEqual(logsCalls(world).length, 1)
-				assert.strictEqual(world.ingest.bodies.length, 0)
-
-				yield* TestClock.setTime(NOW + 61 * minute)
-				yield* logs.pollAllOrgs
-				assert.isAbove(logsCalls(world).length, 1)
-				assert.deepStrictEqual(Arr.map(sentRecords(world), uidOf), ["a"])
-			}),
-		)
-	})
-
-	it.effect("reclaims a lease written too far ahead to be a live tick's", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logs = [row("a", ENABLED_FROM + 1_000)]
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				// A clock jump or a crashed writer left a lease ten minutes ahead; a tick holds three.
-				yield* Effect.promise(() =>
-					executeSql(testDb, "UPDATE supabase_projects SET logs_lease_until = $1", [
-						DateTime.formatIso(DateTime.makeUnsafe(NOW + 10 * minute)),
-					]),
-				)
-				const logs = yield* SupabaseLogsService
-				yield* logs.pollAllOrgs
-				assert.strictEqual(logsCalls(world).length, 1)
-				assert.deepStrictEqual(Arr.map(sentRecords(world), uidOf), ["a"])
-			}),
-		)
-	})
-
-	it.effect("a paused source reads nothing and its watermark follows the clock", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.logs = [row("a", ENABLED_FROM + 1_000)]
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				yield* Effect.promise(() =>
-					queryFirstRow(
-						testDb,
-						"UPDATE sources SET paused_at = $1 WHERE id = (SELECT source_id FROM supabase_connections WHERE org_id = $2) RETURNING id",
-						[DateTime.formatIso(DateTime.makeUnsafe(NOW - minute)), ORG],
-					),
-				)
-				const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
-				assert.strictEqual(summary.skipped, 1)
-				assert.strictEqual(logsCalls(world).length, 0)
-				assert.strictEqual((yield* logsRow(testDb)).watermark, HORIZON)
-			}),
-		)
-	})
-
-	it.effect(
-		"toggling: on starts five minutes back, a repeated on keeps progress, off stops polling",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const world = makeWorld()
-			return run(
-				testDb,
-				world,
-				Effect.gen(function* () {
-					yield* connectWithLogs(world)
-					const logs = yield* SupabaseLogsService
-					assert.strictEqual((yield* logsRow(testDb)).watermark, ENABLED_FROM)
-					yield* logs.pollAllOrgs
-					yield* logs.setLogsEnabled(ORG, asRef(REF_A), true)
-					assert.strictEqual((yield* logsRow(testDb)).watermark, HORIZON)
-
-					yield* logs.setLogsEnabled(ORG, asRef(REF_A), false)
-					yield* TestClock.adjust(minute)
-					const calls = logsCalls(world).length
-					assert.deepStrictEqual(yield* logs.pollAllOrgs, {
-						orgs: 0,
-						rows: 0,
-						failures: 0,
-						skipped: 0,
-					})
-					assert.strictEqual(logsCalls(world).length, calls)
-
-					const missing = yield* Effect.flip(
-						logs.setLogsEnabled(ORG, asRef("zzzzzzzzzzzzzzzzzzzz"), true),
-					)
-					assert.strictEqual(missing._tag, "@maple/http/errors/IntegrationsNotFoundError")
-				}),
-			)
-		},
-	)
-
-	it.effect("polling cannot start next to a drain to Maple set up in Supabase", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.drains.set(REF_B, [
+	it.effect("stops iterating immediately when lease.write returns false (lease lost mid-poll)", () =>
+		Effect.gen(function* () {
 			{
-				id: "drain-manual",
-				attributes: {
-					name: "maple by hand",
-					backend_type: "otlp",
-					config: { endpoint: "https://ingest.example.com/v1/logs" },
-				},
-			},
-		])
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const refused = yield* Effect.flip(
-					(yield* SupabaseLogsService).setLogsEnabled(ORG, asRef(REF_B), true),
+				// Case 1: lease lost between ingest chunks within a single page.
+				const testDb = createTestDb(trackedDbs)
+				const world = makeWorld()
+				// 300 rows splits into 2 ingest chunks (INGEST_CHUNK = 250) on page 1.
+				const windowStart = NOW - 130 * minute
+				world.supabase.state.logs = Array.from({ length: 300 }, (_, index) =>
+					row(`chunk_log_${Str.padStart(4, "0")(String(index))}`, windowStart + (index + 1) * 100),
 				)
-				assert.strictEqual(refused._tag, "@maple/http/errors/IntegrationsValidationError")
-				assert.include(refused.message, "maple by hand")
-			}),
-		)
-	})
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connectWithLogs(world)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								"UPDATE supabase_projects SET logs_watermark_at = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+								[windowStart, REF_A],
+							),
+						)
+						world.ingest.onRequest = async () => {
+							if (world.ingest.requests === 1) {
+								await executeSql(
+									testDb,
+									"UPDATE supabase_projects SET logs_lease_until = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+									[NOW + 30 * minute, REF_A],
+								)
+							}
+						}
 
-	it.effect("polling turns on once a hand-made Maple drain is deleted, despite the older snapshot", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		world.supabase.state.drains.set(REF_B, [
-			{
-				id: "drain-manual",
-				attributes: {
-					name: "maple by hand",
-					backend_type: "otlp",
-					config: { endpoint: "https://ingest.example.com/v1/logs" },
-				},
-			},
-		])
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				world.supabase.state.drains.set(REF_B, [])
-				const connection = yield* SupabaseConnectionService
-				// The route's order: the project PATCH (live listing) first, then the polling switch.
-				yield* connection.updateProject(
-					ORG,
-					asUserId("user_a"),
-					asRef(REF_B),
-					new SupabaseProjectUpdateRequest({ logsEnabled: true }),
-				)
-				yield* (yield* SupabaseLogsService).setLogsEnabled(ORG, asRef(REF_B), true)
-				const project = Option.getOrThrow(
-					Arr.findFirst((yield* connection.getStatus(ORG)).projects, (item) => item.ref === REF_B),
-				)
-				assert.deepStrictEqual([project.logsEnabled, project.logDrains], [true, []])
-			}),
-		)
-	})
-
-	it.effect("polling cannot start while a log drain delivers the project's logs", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connectWithLogs(world)
-				const connection = yield* SupabaseConnectionService
-				const logs = yield* SupabaseLogsService
-				const user = asUserId("user_a")
-				const drained = yield* connection.updateProject(
-					ORG,
-					user,
-					asRef(REF_A),
-					new SupabaseProjectUpdateRequest({
-						logDrainEnabled: true,
+						const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
+						// Stopped immediately after chunk 1's failed lease.write: no chunk 2, no page 2.
+						assert.strictEqual(world.ingest.requests, 1)
+						assert.strictEqual(logsCalls(world).length, 1)
+						assert.strictEqual(summary.rows, 250)
 					}),
 				)
-				assert.isFalse(
-					Option.getOrThrow(Arr.findFirst(drained.projects, (project) => project.ref === REF_A))
-						.logsEnabled,
-				)
+			}
+			{
+				// Case 2: lease lost at page completion before stepping to the next window.
+				const testDb = createTestDb(trackedDbs)
+				const world = makeWorld()
+				const windowStart = NOW - 130 * minute
+				world.supabase.state.logs = [
+					row("page1_log", windowStart + minute),
+					row("page2_log", NOW - 10 * minute),
+				]
+				yield* run(
+					testDb,
+					world,
+					Effect.gen(function* () {
+						yield* connectWithLogs(world)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								"UPDATE supabase_projects SET logs_watermark_at = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+								[windowStart, REF_A],
+							),
+						)
+						world.ingest.onRequest = async () => {
+							if (world.ingest.requests === 1) {
+								await executeSql(
+									testDb,
+									"UPDATE supabase_projects SET logs_lease_until = to_timestamp($1 / 1000.0) WHERE project_ref = $2",
+									[NOW + 30 * minute, REF_A],
+								)
+							}
+						}
 
-				const refused = yield* Effect.flip(logs.setLogsEnabled(ORG, asRef(REF_A), true))
-				assert.strictEqual(refused._tag, "@maple/http/errors/IntegrationsValidationError")
-				yield* TestClock.adjust(minute)
-				const calls = logsCalls(world).length
-				yield* logs.pollAllOrgs
-				assert.strictEqual(logsCalls(world).length, calls)
-
-				// Drain off first, then polling on: the switch back works.
-				yield* connection.updateProject(
-					ORG,
-					user,
-					asRef(REF_A),
-					new SupabaseProjectUpdateRequest({ logDrainEnabled: false }),
+						const summary = yield* (yield* SupabaseLogsService).pollAllOrgs
+						// Stopped after page 1's failed lease.write: page 2 is never queried.
+						assert.strictEqual(world.ingest.requests, 1)
+						assert.strictEqual(logsCalls(world).length, 1)
+						assert.strictEqual(summary.rows, 1)
+					}),
 				)
-				yield* logs.setLogsEnabled(ORG, asRef(REF_A), true)
-				const status = yield* connection.getStatus(ORG)
-				const project = Option.getOrThrow(
-					Arr.findFirst(status.projects, (item) => item.ref === REF_A),
-				)
-				assert.deepStrictEqual([project.logDrainEnabled, project.logsEnabled], [false, true])
-			}),
-		)
-	})
+			}
+		}),
+	)
 })

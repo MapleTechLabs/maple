@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The 3D viewport's fixtures, for its model and scene tests: two services, their world records. */
 import { IsoDateTimeString, serviceBuildingId, WorldDocument, WorldEntityRecord } from "@maple/domain/http"
 import * as ToggleGroup from "@maple/views/kit/toggle-group.helpers"

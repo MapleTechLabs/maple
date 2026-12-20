@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import { UPTIME_MONITOR_BREADCRUMBS, UptimeMonitorProps } from "./def"
 import { UptimeMonitorPage } from "./UptimeMonitorPage"

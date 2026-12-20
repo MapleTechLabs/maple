@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alerts hub's update: the clock, filters, the Inbox keys and the row menus; outcomes in `./update-outcomes`. */
 import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { Number as Num, Array as Arr, Option } from "effect"

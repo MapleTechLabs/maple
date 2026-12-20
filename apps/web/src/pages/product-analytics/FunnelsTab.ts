@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Funnels tab: the step editor, then how many reached each step and where the rest went. */
 import {
 	FUNNEL_EMPTY_GROUP_LABEL,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Compliance scene tests, on the Effect UI page.
 import { SecurityAuditTargetId } from "@maple/domain/security-audit"
 import {
@@ -56,8 +54,8 @@ const row = (id: RegExp) => HtmlLocator.role("row", { name: id })
 const soc2Table = HtmlLocator.role("table", { name: "SOC 2 controls" })
 
 describe("security compliance", () => {
-	it("another framework in the URL reads its controls and keeps the summary", () =>
-		expectRun(
+	it("another framework in the URL reads its controls and keeps the summary", async () => {
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* Story.make(CompliancePageNoDeps, props)
 				s.loaded("summary", populatedSummary(NOW))
@@ -66,19 +64,19 @@ describe("security compliance", () => {
 				assert.strictEqual(s.queries.summary._tag, "Success")
 				s.loaded("controls", populatedControlsPage(NOW))
 			}),
-		))
+		)
 
-	it("while the reads are out, no table shows", () =>
-		expectRun(
+		// while the reads are out, no table shows
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(CompliancePageNoDeps, props)
 				s.keepPending("summary").keepPending("controls")
 				s.expect(soc2Table).toBeAbsent()
 			}),
-		))
+		)
 
-	it("controls list with their status and evidence linking to the finding pages", () =>
-		expectRun(
+		// controls list with their status and evidence linking to the finding pages
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* drawn(populatedSummary(NOW), populatedControlsPage(NOW))
 				s.expect(text("not an audit or a certification")).toExist()
@@ -128,10 +126,10 @@ describe("security compliance", () => {
 				s.expect(row(/CC7\.2/)).toHaveText(/GuardDuty is enabled \(supporting, not enough alone\)/)
 				s.expect(text("Why CIS AWS shows no evidence yet")).toBeAbsent()
 			}),
-		))
+		)
 
-	it("each framework is a tab linking to its URL, and Compliance sits in the Security rail", () =>
-		expectRun(
+		// each framework is a tab linking to its URL, and Compliance sits in the Security rail
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* drawn(populatedSummary(NOW), populatedControlsPage(NOW))
 				s.expect(HtmlLocator.role("link", { name: /ISO 27001/ })).toHaveAttribute(
@@ -143,10 +141,10 @@ describe("security compliance", () => {
 					hrefOf(AppRoute.SecurityCompliance({ search: {} })),
 				)
 			}),
-		))
+		)
 
-	it("says where evidence comes from with nothing connected, and names a source that could not be read", () =>
-		expectRun(
+		// says where evidence comes from with nothing connected, and names a source that could not be read
+		await expectRun(
 			Effect.gen(function* () {
 				const empty = yield* drawn(nothingConnectedSummary(NOW), nothingConnectedControls(NOW))
 				empty.expect(text("No sources connected yet")).toExist()
@@ -156,19 +154,20 @@ describe("security compliance", () => {
 				partial.expect(row(/CC7\.2/)).toHaveText(/Not read this time: Cloud accounts/)
 				partial.expect(row(/CC6\.1/)).toHaveText(/Failing/)
 			}),
-		))
+		)
 
-	it("CIS AWS says why it has no evidence when only earlier CIS versions report", () =>
-		expectRun(
+		// CIS AWS says why it has no evidence when only earlier CIS versions report
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* drawn(populatedSummary(NOW), cisEarlierVersionsPage(NOW))
 				s.expect(text("Why CIS AWS shows no evidence yet")).toExist()
 				s.expect(text("only CIS AWS v1.2.0 or v1.4.0")).toExist()
 			}),
-		))
+		)
+	})
 
-	it("Export CSV saves the shown framework once, and a failed export says so", () =>
-		expectRun(
+	it("Export CSV saves the shown framework once, and a failed export says so", async () => {
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* drawn(populatedSummary(NOW), populatedControlsPage(NOW))
 				s.click(HtmlLocator.role("button", { name: "Export CSV" })).expectExact(ExportComplianceCsv)
@@ -181,10 +180,10 @@ describe("security compliance", () => {
 				s.expect(text("Export failed. Try again.")).toExist()
 				assert.strictEqual(exportFileName("cis_aws", NOW), "maple-cis_aws-readiness-2026-12-01.csv")
 			}),
-		))
+		)
 
-	it("a second export while one runs sends nothing", () =>
-		expectRun(
+		// a second export while one runs sends nothing
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* Story.make(CompliancePageNoDeps, props)
 				s.loaded("summary", populatedSummary(NOW))
@@ -194,10 +193,10 @@ describe("security compliance", () => {
 				s.resolve(ExportComplianceCsv, Msg.CompletedExport({ isSaved: true }))
 				assert.deepStrictEqual(s.model, { exportState: "idle", exportFramework: "soc2" })
 			}),
-		))
+		)
 
-	it("an org outside the rollout is told so, and a viewer without access is told who can open it", () =>
-		expectRun(
+		// an org outside the rollout is told so, and a viewer without access is told who can open it
+		await expectRun(
 			Effect.gen(function* () {
 				const off = yield* failed(
 					toLoadFailure(new ComplianceDisabledError({ message: "Not enabled" })),
@@ -209,10 +208,10 @@ describe("security compliance", () => {
 				)
 				refused.expect(text("Compliance is visible to org admins and engineers only")).toExist()
 			}),
-		))
+		)
 
-	it("a failed read is an error that retries into the controls", () =>
-		expectRun(
+		// a failed read is an error that retries into the controls
+		await expectRun(
 			Effect.gen(function* () {
 				const s = yield* failed(
 					toLoadFailure(new CompliancePersistenceError({ message: "Database unavailable" })),
@@ -225,5 +224,6 @@ describe("security compliance", () => {
 				s.loaded("controls", populatedControlsPage(NOW))
 				s.expect(soc2Table).toExist()
 			}),
-		))
+		)
+	})
 })

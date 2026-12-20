@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
@@ -77,18 +77,16 @@ const devicesAs = async (role: string) => {
 	return { status: response.status, asked }
 }
 
-describe("GET /internal/device-security/devices", () => {
-	it("reads the caller's own org for engineers and admins", async () => {
-		for (const role of ["org:engineer", "org:admin"]) {
-			const answer = await devicesAs(role)
-			expect(answer).toEqual({ status: 200, asked: [ORG_ID] })
-		}
-	})
+it("GET /internal/device-security/devices", async () => {
+	// reads the caller's own org for engineers and admins
+	for (const role of ["org:engineer", "org:admin"]) {
+		const answer = await devicesAs(role)
+		expect(answer).toEqual({ status: 200, asked: [ORG_ID] })
+	}
 
-	it("refuses members and analysts before reading anything", async () => {
-		for (const role of ["org:member", "org:analyst"]) {
-			const answer = await devicesAs(role)
-			expect(answer).toEqual({ status: 403, asked: [] })
-		}
-	})
+	// refuses members and analysts before reading anything
+	for (const role of ["org:member", "org:analyst"]) {
+		const answer = await devicesAs(role)
+		expect(answer).toEqual({ status: 403, asked: [] })
+	}
 })

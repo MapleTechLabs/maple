@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The log sheet's markup (Effect UI), as `../log-sheet/view-*` draws it: the hero, the meta strip,
  * the error banner, the trace timeline, the surrounding logs and the raw JSON.

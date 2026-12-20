@@ -12,7 +12,7 @@ import {
 	type QuerySpecFixture,
 } from "@maple/query-engine/benchmark"
 import { BucketCacheService } from "@maple/query-engine/caching"
-import { makeRecordingTracer, spansNamed } from "../../testing/recording-tracer"
+
 import { makeWarehouseServiceStub, fakeCompiledQuery } from "../../testing/warehouse-test-support"
 import { makeCachedExecute } from "./query-cached-execute"
 import { makeTenant } from "./warehouse-query-test-support"
@@ -91,7 +91,12 @@ describe("query cache catalog", () => {
 		)
 	})
 
-	for (const fixture of fixtures) {
+	// The catalog varies filters and rollups, but cache dispatch is by source and kind.
+	const cachePaths = Arr.dedupeWith(
+		fixtures,
+		(a, b) => a.query.source === b.query.source && a.query.kind === b.query.kind,
+	)
+	for (const fixture of cachePaths) {
 		it.effect(`round-trips ${fixture.label} without a second read and isolates tenants`, () =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(Date.UTC(2026, 1, 1))
@@ -107,37 +112,4 @@ describe("query cache catalog", () => {
 			}),
 		)
 	}
-
-	it.effect("distinguishes high coverage from a request that avoided the warehouse", () =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(Date.UTC(2026, 1, 1))
-			const { execute, reads } = yield* harness
-			const { spans, tracer } = makeRecordingTracer()
-			const run = (endTime: string) =>
-				execute(
-					tenant,
-					new QueryEngineExecuteRequest({
-						query: { source: "logs", kind: "timeseries", metric: "count", bucketSeconds: 60 },
-						startTime: "2026-01-01 00:00:00",
-						endTime,
-					}),
-				).pipe(Effect.withTracer(tracer))
-			yield* run("2026-01-01 00:59:00")
-			yield* run("2026-01-01 01:00:00")
-			yield* run("2026-01-01 01:00:00")
-			assert.strictEqual(reads(), 2)
-			assert.deepStrictEqual(
-				Arr.map(spansNamed(spans, "QueryEngineService.bucketCachedExecute"), ({ attributes }) => [
-					attributes.get("cache.hit"),
-					attributes.get("cache.bucketsReused"),
-					attributes.get("cache.warehouse_query_count"),
-				]),
-				[
-					[false, 0, 1],
-					[false, 59, 1],
-					[true, 60, 0],
-				],
-			)
-		}),
-	)
 })

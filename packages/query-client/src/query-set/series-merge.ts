@@ -9,8 +9,9 @@
  * commented at its site.
  */
 
+import { claimSeriesName } from "../series-name"
 import type { QueryRunResult, TimeseriesPoint } from "../formula-results"
-import { isEngineUngroupedKey } from "../group-key"
+import { ENGINE_UNGROUPED_GROUP_KEY, isEngineUngroupedKey } from "../group-key"
 import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** A point carries data when its `series` map is non-empty. */
@@ -81,18 +82,19 @@ export function toSeriesDescriptor(
 	seriesLabel: string
 } {
 	const normalizedGroupName = Str.trim(rawGroupName) || "unnamed"
-	const isAllGroup = isEngineUngroupedKey(normalizedGroupName)
+	const isAllGroup = !result.grouped && isEngineUngroupedKey(normalizedGroupName)
 	const isFormulaSelfNamed = result.source === "formula" && normalizedGroupName === displayName
 
 	if (isAllGroup || isFormulaSelfNamed) {
 		return {
-			stableGroupKey: "__all__",
-			seriesLabel: displayName,
+			stableGroupKey: ENGINE_UNGROUPED_GROUP_KEY,
+			seriesLabel: Str.trim(displayName) || "unnamed",
 		}
 	}
 
 	return {
-		stableGroupKey: normalizedGroupName,
+		// Trimming is for display only. Distinct warehouse groups can share a label.
+		stableGroupKey: rawGroupName,
 		seriesLabel: singleQuery ? normalizedGroupName : `${displayName}: ${normalizedGroupName}`,
 	}
 }
@@ -126,22 +128,6 @@ export function mergeQueryRunResults(
 	const seriesNames: string[] = []
 	const suffix = options?.seriesSuffix ?? ""
 
-	const uniqueName = (base: string): string => {
-		if (!usedSeriesNames.has(base)) {
-			usedSeriesNames.add(base)
-			return base
-		}
-
-		let suffix = 2
-		while (usedSeriesNames.has(`${base} (${suffix})`)) {
-			suffix = Num.increment(suffix)
-		}
-
-		const next = `${base} (${suffix})`
-		usedSeriesNames.add(next)
-		return next
-	}
-
 	// A single plotted query labels its series by group name alone; two or more
 	// prefix the query's display name, or "500" from one query and "500" from
 	// another would collide into one column.
@@ -161,6 +147,7 @@ export function mergeQueryRunResults(
 		}
 
 		const preferredName = displayNameById.get(result.queryId) ?? result.queryName
+		const querySeriesNames: string[] = []
 
 		for (const point of result.data) {
 			const row = rowsByBucket.get(point.bucket) ?? { bucket: point.bucket }
@@ -172,13 +159,16 @@ export function mergeQueryRunResults(
 					}
 
 					const descriptor = toSeriesDescriptor(result, preferredName, groupName, singleQuery)
-					const stableKey = `${result.queryId}::${descriptor.stableGroupKey}`
+					// The ID and group name can both contain "::". Prefixing the ID's
+					// length keeps their boundary unambiguous in both periods.
+					const stableKey = `${result.queryId.length}:${result.queryId}${descriptor.stableGroupKey}`
 					let seriesName = seriesNameByStableKey.get(stableKey)
 
-					if (!seriesName) {
-						seriesName = uniqueName(`${descriptor.seriesLabel}${suffix}`)
+					if (seriesName === undefined) {
+						seriesName = claimSeriesName(usedSeriesNames, `${descriptor.seriesLabel}${suffix}`)
 						seriesNameByStableKey.set(stableKey, seriesName)
 						seriesNames.push(seriesName)
+						querySeriesNames.push(seriesName)
 					}
 
 					row[seriesName] = value
@@ -186,14 +176,15 @@ export function mergeQueryRunResults(
 			}
 			rowsByBucket.set(point.bucket, row)
 		}
-	}
 
-	// Zero-fill: a chart library reading `undefined` for a series in one bucket
-	// draws a gap, which reads as missing data rather than as no events.
-	for (const row of rowsByBucket.values()) {
-		for (const seriesName of seriesNames) {
-			if (typeof row[seriesName] !== "number") {
-				row[seriesName] = 0
+		// Fill absent groups only on this query's own grid. Another query may
+		// have a finer interval, and a skipped formula has no numeric value.
+		if (result.source === "formula") continue
+		for (const point of result.data) {
+			const row = rowsByBucket.get(point.bucket)
+			if (row === undefined) continue
+			for (const seriesName of querySeriesNames) {
+				if (typeof row[seriesName] !== "number") row[seriesName] = 0
 			}
 		}
 	}
@@ -205,7 +196,8 @@ export function mergeQueryRunResults(
 	}
 }
 
-/** Flatten one or more merged sets (current, previous) into sorted rows. */
+/** Keep the fill policy of each window. A bucket outside the other window
+ * has no comparison value, even when that window contains counts. */
 export function combineRows(
 	mergedSets: ReadonlyArray<{
 		rowsByBucket: Map<string, Record<string, string | number>>
@@ -213,24 +205,11 @@ export function combineRows(
 	}>,
 ): Array<Record<string, string | number>> {
 	const rowsByBucket = new Map<string, Record<string, string | number>>()
-	const allSeriesNames = new Set<string>()
 
 	for (const merged of mergedSets) {
-		for (const seriesName of merged.seriesNames) {
-			allSeriesNames.add(seriesName)
-		}
-
 		for (const [bucket, row] of merged.rowsByBucket.entries()) {
 			const existing = rowsByBucket.get(bucket) ?? { bucket }
 			rowsByBucket.set(bucket, { ...existing, ...row })
-		}
-	}
-
-	for (const row of rowsByBucket.values()) {
-		for (const seriesName of allSeriesNames) {
-			if (typeof row[seriesName] !== "number") {
-				row[seriesName] = 0
-			}
 		}
 	}
 
@@ -272,19 +251,22 @@ export function appendPercentChangeSeries(
 	currentSeriesByStableKey: Map<string, string>,
 	previousSeriesByStableKey: Map<string, string>,
 ): void {
+	const usedSeriesNames = new Set([
+		...currentSeriesByStableKey.values(),
+		...previousSeriesByStableKey.values(),
+	])
 	for (const [stableKey, currentSeriesName] of currentSeriesByStableKey.entries()) {
 		const previousSeriesName = previousSeriesByStableKey.get(stableKey)
-		if (!previousSeriesName) {
+		if (previousSeriesName === undefined) {
 			continue
 		}
 
-		const deltaSeriesName = `${currentSeriesName} (%Δ)`
+		const deltaSeriesName = claimSeriesName(usedSeriesNames, `${currentSeriesName} (%Δ)`)
 		for (const row of rows) {
-			const current = row[currentSeriesName]
-			const previous = row[previousSeriesName]
-
-			const currentValue = typeof current === "number" && Number.isFinite(current) ? current : 0
-			const previousValue = typeof previous === "number" && Number.isFinite(previous) ? previous : 0
+			const currentValue = row[currentSeriesName]
+			const previousValue = row[previousSeriesName]
+			if (typeof currentValue !== "number" || !Number.isFinite(currentValue)) continue
+			if (typeof previousValue !== "number" || !Number.isFinite(previousValue)) continue
 
 			// prev=0 & cur=0 is genuinely "unchanged"; prev=0 & cur>0 has no
 			// meaningful percent — omit the point (gap) instead of fabricating 0%.

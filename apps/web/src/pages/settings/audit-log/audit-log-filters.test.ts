@@ -8,24 +8,25 @@ import {
 	parseAuditLookup,
 } from "./audit-log-filters"
 
-describe("parseAuditLogSearch", () => {
-	it("reads every filter from the search params", () => {
+it("parseAuditLogSearch", () => {
+	{
+		// reads every filter from the search params
 		const filters = parseAuditLogSearch({
 			range: "7d",
 			actor: "user_abc",
 			actor_type: "api_key",
 			outcome: "denied",
 		})
-		expect(filters).toEqual({
+		expect.soft(filters).toEqual({
 			range: { kind: "preset", preset: "7d" },
 			actorId: "user_abc",
 			actorType: "api_key",
 			outcome: "denied",
 		})
-		expect(hasAuditLogFilters(filters)).toBe(true)
-	})
-
-	it("drops hand-edited values the API would reject instead of failing the page", () => {
+		expect.soft(hasAuditLogFilters(filters)).toBe(true)
+	}
+	{
+		// drops hand-edited values the API would reject instead of failing the page
 		const filters = parseAuditLogSearch({
 			range: "forever",
 			since: "yesterday",
@@ -34,44 +35,44 @@ describe("parseAuditLogSearch", () => {
 			actor_type: "robot",
 			outcome: "maybe",
 		})
-		expect(filters.range).toEqual({ kind: "all" })
-		expect(filters.actorId).toBeUndefined()
-		expect(filters.actorType).toBeUndefined()
-		expect(filters.outcome).toBeUndefined()
-		expect(hasAuditLogFilters(filters)).toBe(false)
-	})
+		expect.soft(filters.range).toEqual({ kind: "all" })
+		expect.soft(filters.actorId).toBeUndefined()
+		expect.soft(filters.actorType).toBeUndefined()
+		expect.soft(filters.outcome).toBeUndefined()
+		expect.soft(hasAuditLogFilters(filters)).toBe(false)
+	}
 
-	it("keeps user, API key and agent actor ids", () => {
-		for (const actor of ["user_2fj3K9dLqWm8xYbT", "key_aXwpxqBkqtYwtBtmsGbR41", "actor_4CzLmR1pTx"]) {
-			expect(parseAuditLogSearch({ actor }).actorId).toBe(actor)
-		}
-	})
+	// keeps user, API key and agent actor ids
+	for (const actor of ["user_2fj3K9dLqWm8xYbT", "key_aXwpxqBkqtYwtBtmsGbR41", "actor_4CzLmR1pTx"]) {
+		expect.soft(parseAuditLogSearch({ actor }).actorId).toBe(actor)
+	}
 
-	it("drops actor ids the app never writes", () => {
-		for (const actor of [
-			"user_abc|2026-01-01T00:00:00Z",
-			"dash_abc",
-			"user_",
-			"bob",
-			"key_abc def",
-			"user_abc/../x",
-		]) {
-			expect(parseAuditLogSearch({ actor }).actorId).toBeUndefined()
-		}
-	})
+	// drops actor ids the app never writes
+	for (const actor of [
+		"user_abc|2026-01-01T00:00:00Z",
+		"dash_abc",
+		"user_",
+		"bob",
+		"key_abc def",
+		"user_abc/../x",
+	]) {
+		expect.soft(parseAuditLogSearch({ actor }).actorId).toBeUndefined()
+	}
 
-	it("treats a since/until pair as a fixed range", () => {
-		expect(
+	// treats a since/until pair as a fixed range
+	expect
+		.soft(
 			parseAuditLogSearch({ since: "2026-10-01T00:00:00.000Z", until: "2026-10-02T00:00:00.000Z" })
 				.range,
-		).toEqual({ kind: "custom", since: "2026-10-01T00:00:00.000Z", until: "2026-10-02T00:00:00.000Z" })
-	})
+		)
+		.toEqual({ kind: "custom", since: "2026-10-01T00:00:00.000Z", until: "2026-10-02T00:00:00.000Z" })
 })
 
-describe("auditLogSearchFrom", () => {
-	it("clears the params of filters that were unset", () => {
+it("auditLogSearchFrom", () => {
+	{
+		// clears the params of filters that were unset
 		const search = auditLogSearchFrom({ range: { kind: "preset", preset: "24h" } })
-		expect(search).toEqual({
+		expect.soft(search).toEqual({
 			range: "24h",
 			since: undefined,
 			until: undefined,
@@ -79,9 +80,9 @@ describe("auditLogSearchFrom", () => {
 			actor_type: undefined,
 			outcome: undefined,
 		})
-	})
-
-	it("round-trips through the search params", () => {
+	}
+	{
+		// round-trips through the search params
 		const search = {
 			since: "2026-10-01T00:00:00.000Z",
 			until: "2026-10-02T00:00:00.000Z",
@@ -89,12 +90,13 @@ describe("auditLogSearchFrom", () => {
 			actor_type: "api_key",
 			outcome: "allowed",
 		}
-		expect(auditLogSearchFrom(parseAuditLogSearch(search))).toEqual({ range: undefined, ...search })
-	})
+		expect.soft(auditLogSearchFrom(parseAuditLogSearch(search))).toEqual({ range: undefined, ...search })
+	}
 })
 
-describe("the resource, action, request and kind filters", () => {
-	it("keeps known values and round-trips them through the URL", () => {
+it("the resource, action, request and kind filters", () => {
+	{
+		// keeps known values and round-trips them through the URL
 		const search = {
 			kind: "access",
 			resource_type: "dashboard",
@@ -104,7 +106,7 @@ describe("the resource, action, request and kind filters", () => {
 			request: "8f2c1a9d4b7e3f60",
 		}
 		const filters = parseAuditLogSearch(search)
-		expect(filters).toMatchObject({
+		expect.soft(filters).toMatchObject({
 			kind: "access",
 			resourceType: "dashboard",
 			action: "dashboard.updated",
@@ -112,22 +114,22 @@ describe("the resource, action, request and kind filters", () => {
 			affectedUserId: "user_2fj3K9dLqWm8xYbT",
 			requestId: "8f2c1a9d4b7e3f60",
 		})
-		expect(auditLogSearchFrom(filters)).toMatchObject(search)
-	})
-
-	it("drops unknown resource types and actions, and leaves the default kind out of the URL", () => {
+		expect.soft(auditLogSearchFrom(filters)).toMatchObject(search)
+	}
+	{
+		// drops unknown resource types and actions, and leaves the default kind out of the URL
 		const filters = parseAuditLogSearch({
 			kind: "changes",
 			resource_type: "spaceship",
 			action: "dashboard.launched",
 			request: "not-a-ray",
 		})
-		expect(filters.kind).toBeUndefined()
-		expect(filters.resourceType).toBeUndefined()
-		expect(filters.action).toBeUndefined()
-		expect(filters.requestId).toBeUndefined()
-		expect(auditLogSearchFrom(filters).kind).toBeUndefined()
-	})
+		expect.soft(filters.kind).toBeUndefined()
+		expect.soft(filters.resourceType).toBeUndefined()
+		expect.soft(filters.action).toBeUndefined()
+		expect.soft(filters.requestId).toBeUndefined()
+		expect.soft(auditLogSearchFrom(filters).kind).toBeUndefined()
+	}
 })
 
 describe("parseAuditLookup", () => {

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rail's writes: which are in flight, their toasts, and what a severity pick asks first. */
 import { allowedTransitionsForAll, type WorkflowState } from "@maple/domain/http"
 import { Number as Num, Array as Arr, Option } from "effect"

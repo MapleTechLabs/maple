@@ -501,93 +501,95 @@ const seedThree = Effect.gen(function* () {
 describe("AuditLogService.layerMemory", () => {
 	it.effect("round-trips a recorded entry and lists newest first", () =>
 		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* seedThree
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* seedThree
 
-			const rows = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(Arr.map(rows, (row) => row.action)).toEqual([
-				"error_issue.state_change",
-				"alert_rule.updated",
-				"dashboard.created",
-			])
+				const rows = yield* audit.list(ORG, { limit: 10, offset: 0 })
+				expect(Arr.map(rows, (row) => row.action)).toEqual([
+					"error_issue.state_change",
+					"alert_rule.updated",
+					"dashboard.created",
+				])
 
-			const oldest = at(rows, 2)
-			expect(oldest.actorType).toBe("user")
-			expect(oldest.userId).toBe(USER)
-			expect(oldest.source).toBe("dashboard")
-			expect(oldest.resourceType).toBe("dashboard")
-			expect(oldest.resourceId).toBe(encodePublicId(PublicIdPrefixes.dashboard, DASHBOARD_ID))
-			expect(oldest.metadata).toEqual({ name: "First" })
+				const oldest = at(rows, 2)
+				expect(oldest.actorType).toBe("user")
+				expect(oldest.userId).toBe(USER)
+				expect(oldest.source).toBe("dashboard")
+				expect(oldest.resourceType).toBe("dashboard")
+				expect(oldest.resourceId).toBe(encodePublicId(PublicIdPrefixes.dashboard, DASHBOARD_ID))
+				expect(oldest.metadata).toEqual({ name: "First" })
 
-			const newest = at(rows, 0)
-			expect(newest.actorType).toBe("agent")
-			expect(newest.actorLabel).toBe("triage-bot")
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
-	)
+				const newest = at(rows, 0)
+				expect(newest.actorType).toBe("agent")
+				expect(newest.actorLabel).toBe("triage-bot")
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
 
-	it.effect("filters by actor type and outcome, and pages newest-first", () =>
-		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* seedThree
-			yield* audit.record({
-				orgId: ORG,
-				actor: { type: "user", userId: USER },
-				source: "dashboard",
-				action: "alert_rule.deleted",
-				outcome: "denied",
-				denialReason: "missing role: admin",
-			})
+			// filters by actor type and outcome, and pages newest-first
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* seedThree
+				yield* audit.record({
+					orgId: ORG,
+					actor: { type: "user", userId: USER },
+					source: "dashboard",
+					action: "alert_rule.deleted",
+					outcome: "denied",
+					denialReason: "missing role: admin",
+				})
 
-			const apiKeyRows = yield* audit.list(ORG, { actorType: "api_key", limit: 10, offset: 0 })
-			expect(Arr.map(apiKeyRows, (row) => row.action)).toEqual(["alert_rule.updated"])
-			expect(yield* audit.list(ORG, { actorType: "system", limit: 10, offset: 0 })).toEqual([])
+				const apiKeyRows = yield* audit.list(ORG, { actorType: "api_key", limit: 10, offset: 0 })
+				expect(Arr.map(apiKeyRows, (row) => row.action)).toEqual(["alert_rule.updated"])
+				expect(yield* audit.list(ORG, { actorType: "system", limit: 10, offset: 0 })).toEqual([])
 
-			const denied = yield* audit.list(ORG, { outcome: "denied", limit: 10, offset: 0 })
-			expect(Arr.map(denied, (row) => row.action)).toEqual(["alert_rule.deleted"])
-			expect(at(denied, 0).denialReason).toBe("missing role: admin")
+				const denied = yield* audit.list(ORG, { outcome: "denied", limit: 10, offset: 0 })
+				expect(Arr.map(denied, (row) => row.action)).toEqual(["alert_rule.deleted"])
+				expect(at(denied, 0).denialReason).toBe("missing role: admin")
 
-			const secondPage = yield* audit.list(ORG, { limit: 2, offset: 2 })
-			expect(Arr.map(secondPage, (row) => row.action)).toEqual([
-				"alert_rule.updated",
-				"dashboard.created",
-			])
+				const secondPage = yield* audit.list(ORG, { limit: 2, offset: 2 })
+				expect(Arr.map(secondPage, (row) => row.action)).toEqual([
+					"alert_rule.updated",
+					"dashboard.created",
+				])
 
-			const firstTwo = yield* audit.list(ORG, { limit: 2, offset: 0 })
-			const boundary = at(firstTwo, 1)
-			const keysetPage = yield* audit.list(ORG, {
-				limit: 2,
-				offset: 0,
-				before: { occurredAtMs: boundary.occurredAt.getTime(), id: boundary.id },
-			})
-			expect(Arr.map(keysetPage, (row) => row.action)).toEqual([
-				"alert_rule.updated",
-				"dashboard.created",
-			])
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
-	)
+				const firstTwo = yield* audit.list(ORG, { limit: 2, offset: 0 })
+				const boundary = at(firstTwo, 1)
+				const keysetPage = yield* audit.list(ORG, {
+					limit: 2,
+					offset: 0,
+					before: { occurredAtMs: boundary.occurredAt.getTime(), id: boundary.id },
+				})
+				expect(Arr.map(keysetPage, (row) => row.action)).toEqual([
+					"alert_rule.updated",
+					"dashboard.created",
+				])
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
 
-	it.effect("stores update diffs and filters by changed field", () =>
-		Effect.gen(function* () {
-			const audit = yield* AuditLogService
-			yield* seedThree
-			yield* audit.record({
-				orgId: ORG,
-				actor: { type: "user", userId: USER },
-				source: "dashboard",
-				action: "dashboard.updated",
-				changes: { fields: ["name"], before: { name: "a" }, after: { name: "b" } },
-			})
+			// stores update diffs and filters by changed field
+			yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* seedThree
+				yield* audit.record({
+					orgId: ORG,
+					actor: { type: "user", userId: USER },
+					source: "dashboard",
+					action: "dashboard.updated",
+					changes: { fields: ["name"], before: { name: "a" }, after: { name: "b" } },
+				})
 
-			const rows = yield* audit.list(ORG, { changedField: "name", limit: 10, offset: 0 })
-			expect(Arr.map(rows, (row) => row.action)).toEqual(["dashboard.updated"])
-			expect(at(rows, 0).changedFields).toEqual(["name"])
-			expect(at(rows, 0).changes).toEqual({
-				fields: ["name"],
-				before: { name: "a" },
-				after: { name: "b" },
-			})
-			expect(yield* audit.list(ORG, { changedField: "description", limit: 10, offset: 0 })).toEqual([])
-		}).pipe(Effect.provide(AuditLogService.layerMemory)),
+				const rows = yield* audit.list(ORG, { changedField: "name", limit: 10, offset: 0 })
+				expect(Arr.map(rows, (row) => row.action)).toEqual(["dashboard.updated"])
+				expect(at(rows, 0).changedFields).toEqual(["name"])
+				expect(at(rows, 0).changes).toEqual({
+					fields: ["name"],
+					before: { name: "a" },
+					after: { name: "b" },
+				})
+				expect(yield* audit.list(ORG, { changedField: "description", limit: 10, offset: 0 })).toEqual(
+					[],
+				)
+			}).pipe(Effect.provide(AuditLogService.layerMemory))
+		}),
 	)
 
 	it.effect("leaves out access entries before the limit, so changes behind many reads still list", () =>
@@ -710,89 +712,81 @@ describe("AuditLogService.layerMemory", () => {
 
 		it.effect("attributes an API-key request to the key and preserves its frozen label", () =>
 			Effect.gen(function* () {
-				const row = yield* recordAs({
-					type: "api_key",
-					apiKeyId: API_KEY,
-					label: "Deploy bot",
-					source: "api",
-				})
-				expect(row.actorType).toBe("api_key")
-				expect(row.source).toBe("api")
-				expect(row.apiKeyId).toBe(API_KEY)
-				expect(row.actorLabel).toBe("Deploy bot")
-			}),
-		)
+				{
+					const row = yield* recordAs({
+						type: "api_key",
+						apiKeyId: API_KEY,
+						label: "Deploy bot",
+						source: "api",
+					})
+					expect(row.actorType).toBe("api_key")
+					expect(row.source).toBe("api")
+					expect(row.apiKeyId).toBe(API_KEY)
+					expect(row.actorLabel).toBe("Deploy bot")
+				}
+				{
+					// preserves a device credential's label on mutations
+					const row = yield* recordAs({
+						type: "user",
+						label: "Device credential",
+						source: "api",
+						client: "mobile",
+					})
+					expect(row.actorType).toBe("user")
+					expect(row.source).toBe("api")
+					expect(row.actorLabel).toBe("Device credential")
+				}
+				{
+					// stamps impersonation metadata onto mutations
+					const impersonatedTenant = new CurrentTenant.TenantSchema({
+						orgId: ORG,
+						userId: USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "clerk",
+						impersonation: { actorId: "user_support", sessionId: "sess_imp_1" },
+					})
+					const withoutCallerMeta = yield* recordAs(
+						{ type: "user", source: "dashboard" },
+						{ tenant: impersonatedTenant },
+					)
+					expect(withoutCallerMeta.metadata).toEqual({
+						impersonator_id: "user_support",
+						impersonation_session_id: "sess_imp_1",
+					})
 
-		it.effect("preserves a device credential's label on mutations", () =>
-			Effect.gen(function* () {
-				const row = yield* recordAs({
-					type: "user",
-					label: "Device credential",
-					source: "api",
-					client: "mobile",
-				})
-				expect(row.actorType).toBe("user")
-				expect(row.source).toBe("api")
-				expect(row.actorLabel).toBe("Device credential")
-			}),
-		)
-
-		it.effect("stamps impersonation metadata onto mutations", () =>
-			Effect.gen(function* () {
-				const impersonatedTenant = new CurrentTenant.TenantSchema({
-					orgId: ORG,
-					userId: USER,
-					roles: [],
-					permissions: Policy.grantsOf([]),
-					authMode: "clerk",
-					impersonation: { actorId: "user_support", sessionId: "sess_imp_1" },
-				})
-				const withoutCallerMeta = yield* recordAs(
-					{ type: "user", source: "dashboard" },
-					{ tenant: impersonatedTenant },
-				)
-				expect(withoutCallerMeta.metadata).toEqual({
-					impersonator_id: "user_support",
-					impersonation_session_id: "sess_imp_1",
-				})
-
-				const withCallerMeta = yield* recordAs(
-					{ type: "user", source: "dashboard" },
-					{ tenant: impersonatedTenant, metadata: { name: "First" } },
-				)
-				expect(withCallerMeta.metadata).toEqual({
-					name: "First",
-					impersonator_id: "user_support",
-					impersonation_session_id: "sess_imp_1",
-				})
-			}),
-		)
-
-		it.effect("records the MCP surface rather than assuming a dashboard session", () =>
-			Effect.gen(function* () {
-				const row = yield* recordAs({ type: "api_key", source: "mcp" })
-				expect(row.source).toBe("mcp")
-				expect(row.actorType).toBe("api_key")
-			}),
-		)
-
-		it.effect("records Maple's own internal-token actions as system", () =>
-			Effect.gen(function* () {
-				const row = yield* recordAs({ type: "system", source: "system" })
-				expect(row.actorType).toBe("system")
-				expect(row.source).toBe("system")
-				expect(row.userId).toBeNull()
-			}),
-		)
-
-		it.effect("falls back to the tenant user when no middleware set the reference", () =>
-			Effect.gen(function* () {
-				const row = yield* recordAs(undefined)
-				expect(row.actorType).toBe("user")
-				expect(row.source).toBe("dashboard")
-				expect(row.userId).toBe(USER)
-				expect(row.apiKeyId).toBeNull()
-				expect(row.actorId).toBeNull()
+					const withCallerMeta = yield* recordAs(
+						{ type: "user", source: "dashboard" },
+						{ tenant: impersonatedTenant, metadata: { name: "First" } },
+					)
+					expect(withCallerMeta.metadata).toEqual({
+						name: "First",
+						impersonator_id: "user_support",
+						impersonation_session_id: "sess_imp_1",
+					})
+				}
+				{
+					// records the MCP surface rather than assuming a dashboard session
+					const row = yield* recordAs({ type: "api_key", source: "mcp" })
+					expect(row.source).toBe("mcp")
+					expect(row.actorType).toBe("api_key")
+				}
+				{
+					// records Maple's own internal-token actions as system
+					const row = yield* recordAs({ type: "system", source: "system" })
+					expect(row.actorType).toBe("system")
+					expect(row.source).toBe("system")
+					expect(row.userId).toBeNull()
+				}
+				{
+					// falls back to the tenant user when no middleware set the reference
+					const row = yield* recordAs(undefined)
+					expect(row.actorType).toBe("user")
+					expect(row.source).toBe("dashboard")
+					expect(row.userId).toBe(USER)
+					expect(row.apiKeyId).toBeNull()
+					expect(row.actorId).toBeNull()
+				}
 			}),
 		)
 	})

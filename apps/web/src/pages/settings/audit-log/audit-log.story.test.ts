@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -67,20 +65,19 @@ const navigatedTo = (s: {
 }) => argsOf(s)
 
 describe("Audit log tab", () => {
-	it("the list reads the URL's filters, a rolling window as its length", () => {
-		expect(requestOf(parseAuditLogSearch({ outcome: "denied" }))).toEqual({
+	it("the list reads the URL's filters, a rolling window as its length", async () => {
+		expect.soft(requestOf(parseAuditLogSearch({ outcome: "denied" }))).toEqual({
 			kind: "changes",
 			outcome: "denied",
 		})
-		expect(requestOf(parseAuditLogSearch({ range: "24h" }))).toEqual({
+		expect.soft(requestOf(parseAuditLogSearch({ range: "24h" }))).toEqual({
 			kind: "changes",
 			presetMs: 86_400_000,
 		})
-		expect(requestOf(parseAuditLogSearch({ kind: "access" }))).toEqual({ kind: "access" })
-	})
+		expect.soft(requestOf(parseAuditLogSearch({ kind: "access" }))).toEqual({ kind: "access" })
 
-	it("a filter click replaces the URL's audit params, keeping the tab", () =>
-		run(
+		// a filter click replaces the URL's audit params, keeping the tab
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedActorType({ value: "api_key" })).expectExact(Navigate)
@@ -90,10 +87,10 @@ describe("Audit log tab", () => {
 				})
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
 
-	it("the list opens on changes, and the kind switch writes access or all to the URL", () =>
-		run(
+		// the list opens on changes, and the kind switch writes access or all to the URL
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ClickedKind({ value: "access" })).expectExact(Navigate)
@@ -103,10 +100,10 @@ describe("Audit log tab", () => {
 				expect(navigatedTo(s)).toMatchObject({ url: "/settings/audit-log" })
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
 
-	it("a pasted id becomes the filter it stands for; anything else says what the lookup takes", () =>
-		run(
+		// a pasted id becomes the filter it stands for; anything else says what the lookup takes
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ChangedLookup({ value: "nonsense" }))
@@ -119,20 +116,20 @@ describe("Audit log tab", () => {
 				expect(s.model.lookup).toBe("")
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
 
-	it("removing the resource type drops the action that belongs to it", () =>
-		run(
+		// removing the resource type drops the action that belongs to it
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded({ resource_type: "dashboard", action: "dashboard.updated" })
 				s.send(Msg.RemovedFilter({ key: "resourceType" })).expectExact(Navigate)
 				expect(navigatedTo(s)).toMatchObject({ url: "/settings/audit-log" })
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
 
-	it("an applied custom range lands in the URL as UTC instants", () =>
-		run(
+		// an applied custom range lands in the URL as UTC instants
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded()
 				s.send(Msg.ChangedDateOpen({ open: true }))
@@ -148,10 +145,11 @@ describe("Audit log tab", () => {
 				expect(s.model.isDateOpen).toBe(false)
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
+	})
 
-	it("Filter beside the actor lists that actor's entries of any type; beside the action, its resource type too", () =>
-		run(
+	it("Filter beside the actor lists that actor's entries of any type; beside the action, its resource type too", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* loaded({ actor_type: "api_key" })
 				s.send(Msg.ClickedPivot({ key: "actorId", value: "user_ada" })).expectExact(Navigate)
@@ -163,10 +161,10 @@ describe("Audit log tab", () => {
 				})
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
 
-	it("Filter from a shared entry link leaves that link's one-minute window", () =>
-		run(
+		// Filter from a shared entry link leaves that link's one-minute window
+		await run(
 			Effect.gen(function* () {
 				const linked = AUDIT_ENTRIES[1]!
 				const s = yield* loaded(linkedSearchOf(linked))
@@ -177,10 +175,10 @@ describe("Audit log tab", () => {
 				expect(navigatedTo(s)).toMatchObject({ url: "/settings/audit-log?kind=all&request=req_1" })
 				s.resolve(Navigate, Component.noop)
 			}),
-		))
+		)
 
-	it("a shared entry link opens that entry and scrolls to it, once", () =>
-		run(
+		// a shared entry link opens that entry and scrolls to it, once
+		await run(
 			Effect.gen(function* () {
 				const linked = AUDIT_ENTRIES[1]!
 				const s = yield* loaded(linkedSearchOf(linked))
@@ -190,10 +188,10 @@ describe("Audit log tab", () => {
 				expect(s.model.revealed).toBe(linked.id)
 				s.resolve(ScrollToAuditEntry, Component.noop)
 			}),
-		))
+		)
 
-	it("Load more asks for the next page, and the list waits on it", () =>
-		run(
+		// Load more asks for the next page, and the list waits on it
+		await run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(AuditLogTab, props())
 				s.loaded("members", [...AUDIT_MEMBERS])
@@ -204,9 +202,9 @@ describe("Audit log tab", () => {
 				expect(listOf(s.queries.entries)?.entries).toHaveLength(AUDIT_ENTRIES.length)
 				expect(listOf(s.queries.entries)?.hasMore).toBe(false)
 			}),
-		))
+		)
 
-	it("the Person filter names the selected member from the org's memberships", async () => {
+		// the Person filter names the selected member from the org's memberships
 		await expect(
 			run(
 				Effect.gen(function* () {

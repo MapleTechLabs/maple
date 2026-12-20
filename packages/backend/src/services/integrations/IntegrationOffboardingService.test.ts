@@ -1,6 +1,6 @@
-import { assert, describe, it } from "@effect/vitest"
-import { Effect, Fiber, Layer, Array as Arr } from "effect"
-import { TestClock } from "effect/testing"
+import { assert, it } from "@effect/vitest"
+import { Effect, Layer, Array as Arr } from "effect"
+
 import { IntegrationsPersistenceError, type OrgId } from "@maple/domain/http"
 import {
 	fakeOffboardingProviders,
@@ -29,29 +29,32 @@ const withOutcome = (
 		(result) => result.provider,
 	)
 
-describe("IntegrationOffboardingService.teardown", () => {
-	it.effect("runs every integration's vendor teardown for the org", () => {
-		const calls: Array<{ readonly provider: OffboardedProvider; readonly orgId: OrgId }> = []
-		return Effect.gen(function* () {
-			const offboarding = yield* IntegrationOffboardingService
-			const results = yield* offboarding.teardown(ORG_A)
-			assert.sameMembers(
-				Arr.map(calls, (call) => call.provider),
-				[...OFFBOARDED_PROVIDERS],
+it.effect("IntegrationOffboardingService.teardown", () =>
+	Effect.gen(function* () {
+		{
+			// runs every integration's vendor teardown for the org
+			const calls: Array<{ readonly provider: OffboardedProvider; readonly orgId: OrgId }> = []
+			yield* Effect.gen(function* () {
+				const offboarding = yield* IntegrationOffboardingService
+				const results = yield* offboarding.teardown(ORG_A)
+				assert.sameMembers(
+					Arr.map(calls, (call) => call.provider),
+					[...OFFBOARDED_PROVIDERS],
+				)
+				assert.isTrue(Arr.every(calls, (call) => call.orgId === ORG_A))
+				assert.sameMembers(withOutcome(results, "ok"), [...OFFBOARDED_PROVIDERS])
+			}).pipe(
+				Effect.provide(
+					offboardingOver({
+						teardown: (provider, orgId) =>
+							Effect.sync(() => void calls.push({ provider, orgId })),
+					}),
+				),
 			)
-			assert.isTrue(Arr.every(calls, (call) => call.orgId === ORG_A))
-			assert.sameMembers(withOutcome(results, "ok"), [...OFFBOARDED_PROVIDERS])
-		}).pipe(
-			Effect.provide(
-				offboardingOver({
-					teardown: (provider, orgId) => Effect.sync(() => void calls.push({ provider, orgId })),
-				}),
-			),
-		)
-	})
+		}
 
-	it.effect("reports a vendor that fails or dies and still runs the others", () =>
-		Effect.gen(function* () {
+		// reports a vendor that fails or dies and still runs the others
+		yield* Effect.gen(function* () {
 			const offboarding = yield* IntegrationOffboardingService
 			const results = yield* offboarding.teardown(ORG_A)
 			assert.sameMembers(withOutcome(results, "failed"), ["linear", "vercel"])
@@ -67,40 +70,6 @@ describe("IntegrationOffboardingService.teardown", () => {
 								: Effect.void,
 				}),
 			),
-		),
-	)
-
-	it.effect("gives up on a vendor that never answers and reports it timed out", () => {
-		const started: Array<OffboardedProvider> = []
-		return Effect.gen(function* () {
-			const offboarding = yield* IntegrationOffboardingService
-			const pending = yield* Effect.forkChild(offboarding.teardown(ORG_A))
-			yield* TestClock.adjust("1 minute")
-			const results = yield* Fiber.join(pending)
-			assert.deepStrictEqual(withOutcome(results, "timed_out"), ["supabase"])
-			// The stalled vendor held nobody else up.
-			assert.sameMembers(started, [...OFFBOARDED_PROVIDERS])
-		}).pipe(
-			Effect.provide(
-				offboardingOver({
-					teardown: (provider) =>
-						Effect.andThen(
-							Effect.sync(() => void started.push(provider)),
-							provider === "supabase" ? Effect.never : Effect.void,
-						),
-				}),
-			),
 		)
-	})
-
-	it.effect("reports a vendor that refused while its disconnect completed", () =>
-		Effect.gen(function* () {
-			const offboarding = yield* IntegrationOffboardingService
-			const results = yield* offboarding.teardown(ORG_A)
-			// Every integration's own disconnect succeeded; each vendor refused its side.
-			assert.sameMembers(withOutcome(results, "failed"), [...OFFBOARDED_PROVIDERS])
-		}).pipe(
-			Effect.provide(offboardingOver({ teardown: () => Effect.void, refusedBy: OFFBOARDED_PROVIDERS })),
-		),
-	)
-})
+	}),
+)

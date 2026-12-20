@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/settings/ingestion/rules/new` and `/:id`: the rule as a sentence, its preview and its impact. */
 import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
@@ -29,49 +27,55 @@ const scene = (grants: ReadonlyArray<Policy.Permission>) =>
 	})
 
 describe("/settings Retention grants", () => {
-	it.each([
-		["an admin", ADMIN],
-		["a member", MEMBER],
-		["a custom role with retention:manage", [...ANALYST, "retention:manage"] as const],
-	] as const)("%s changes a period only with `retention:manage`", async (_name, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scene(grants)
-					const logs = HtmlLocator.role("combobox", { name: "Logs" })
-					if (Policy.can(grants, "retention:manage")) {
-						s.expect(logs).toExist()
-						s.expect(Locator.text(READ_ONLY_NOTE)).toBeAbsent()
-					} else {
-						s.expect(logs).toBeDisabled()
-						s.expect(Locator.text(READ_ONLY_NOTE)).toExist()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("changes a period only with `retention:manage`", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["a member", MEMBER],
+			["a custom role with retention:manage", [...ANALYST, "retention:manage"] as const],
+		] as const) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* scene(grants)
+						const logs = HtmlLocator.role("combobox", { name: "Logs" })
+						if (Policy.can(grants, "retention:manage")) {
+							s.expect(logs).toExist()
+							s.expect(Locator.text(READ_ONLY_NOTE)).toBeAbsent()
+						} else {
+							s.expect(logs).toBeDisabled()
+							s.expect(Locator.text(READ_ONLY_NOTE)).toExist()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 
-	it.each([
-		["an admin", ADMIN],
-		["an analyst", ANALYST],
-		["a custom role with sources:manage", [...ANALYST, "sources:manage"] as const],
-	] as const)("%s is pointed at a source's settings only with `sources:manage`", async (_name, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scene(grants)
-					const link = HtmlLocator.role("link", { name: "checkout-api" })
-					const pointer = Locator.text("from its Settings tab", { exact: false })
-					if (Policy.can(grants, "sources:manage")) {
-						s.expect(link).toExist()
-						s.expect(pointer).toExist()
-					} else {
-						s.expect(link).toBeAbsent()
-						s.expect(Locator.text("checkout-api")).toExist()
-						s.expect(pointer).toBeAbsent()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("is pointed at a source's settings only with `sources:manage`", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["an analyst", ANALYST],
+			["a custom role with sources:manage", [...ANALYST, "sources:manage"] as const],
+		] as const) {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* scene(grants)
+						const link = HtmlLocator.role("link", { name: "checkout-api" })
+						const pointer = Locator.text("from its Settings tab", { exact: false })
+						if (Policy.can(grants, "sources:manage")) {
+							s.expect(link).toExist()
+							s.expect(pointer).toExist()
+						} else {
+							s.expect(link).toBeAbsent()
+							s.expect(Locator.text("checkout-api")).toExist()
+							s.expect(pointer).toBeAbsent()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 })

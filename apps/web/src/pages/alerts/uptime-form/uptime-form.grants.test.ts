@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect } from "effect"
@@ -34,7 +32,7 @@ describe("uptime form grants", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("a member editing is sent back to the monitor", async () => {
+	it("a member editing is sent back to the monitor and self-hosted mode has no session and may create", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -45,9 +43,7 @@ describe("uptime form grants", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("self-hosted mode has no session and may create", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {

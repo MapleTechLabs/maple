@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Detections scene tests, on the Effect UI page: what is asked of the API, the writes
 // and their toasts, the delete dialog and the edit navigation.
 import {
@@ -45,8 +43,8 @@ const adminsOnly = Locator.text("Your role can't see or change detections")
 const inTable = (value: string) => Locator.inside(table, Locator.text(value))
 
 describe("security detections", () => {
-	it("asks nothing of the API until the session says who is looking", () =>
-		expect(
+	it("asks nothing of the API until the session says who is looking", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(DetectionsPageNoDeps, props)
@@ -54,10 +52,10 @@ describe("security detections", () => {
 					s.keepPending("grants")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a self-hosted install has one role, so the list is asked for on entry", () =>
-		expect(
+		// a self-hosted install has one role, so the list is asked for on entry
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(
@@ -68,10 +66,10 @@ describe("security detections", () => {
 					assert.deepStrictEqual(s.queries.list._tag, "Success")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an engineer is told detections are for admins and nothing is asked of the API", () =>
-		expect(
+		// an engineer is told detections are for admins and nothing is asked of the API
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -82,11 +80,11 @@ describe("security detections", () => {
 					s.expect(HtmlLocator.role("link", { name: "New detection" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	// A session that could not be read is "unknown", not "member": an admin must not be locked out.
-	it("a session that could not be read asks the API, and the API's refusal is what locks the page", () =>
-		expect(
+		// A session that could not be read is "unknown", not "member": an admin must not be locked out.
+		// a session that could not be read asks the API, and the API's refusal is what locks the page
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -107,10 +105,10 @@ describe("security detections", () => {
 					refused.expect(HtmlLocator.role("button", { name: "Try again" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a row says what the detection counts, when it fires, how severe and who is told", () =>
-		expect(
+		// a row says what the detection counts, when it fires, how severe and who is told
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -131,10 +129,11 @@ describe("security detections", () => {
 					s.expect(inTable("Notifies no one")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("reads filters by name, an exact action as written, every event, and a detection that notifies no one", () =>
-		expect(
+	it("reads filters by name, an exact action as written, every event, and a detection that notifies no one", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -153,10 +152,10 @@ describe("security detections", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the switch shows whether a detection is on, and names what a press would do", () =>
-		expect(
+		// the switch shows whether a detection is on, and names what a press would do
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -169,10 +168,10 @@ describe("security detections", () => {
 					).toHaveAttribute("aria-checked", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the switch saves on toggle, and settles once the list read again says what is stored", () =>
-		expect(
+		// the switch saves on toggle, and settles once the list read again says what is stored
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const detection = named("Role changes on Vercel")
@@ -193,10 +192,10 @@ describe("security detections", () => {
 					assert.deepStrictEqual(s.model.togglingIds, [])
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a toggle the API refuses leaves the detection as it was and says why", () =>
-		expect(
+		// a toggle the API refuses leaves the detection as it was and says why
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const detection = named("Role changes on Vercel")
@@ -216,10 +215,10 @@ describe("security detections", () => {
 					s.resolve(ShowToast, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("delete asks first, and says the detection's incidents go with it", () =>
-		expect(
+		// delete asks first, and says the detection's incidents go with it
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -242,10 +241,11 @@ describe("security detections", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a confirmed delete toasts once the list read again leaves the detection out", () =>
-		expect(
+	it("a confirmed delete toasts once the list read again leaves the detection out", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const detection = named("Burst of refused requests")
@@ -271,10 +271,10 @@ describe("security detections", () => {
 					s.resolve(ShowToast, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a delete the API refuses keeps the dialog open and says why", () =>
-		expect(
+		// a delete the API refuses keeps the dialog open and says why
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const detection = named("Burst of refused requests")
@@ -298,10 +298,10 @@ describe("security detections", () => {
 					s.resolve(ShowToast, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("edit opens the editor on that detection", () =>
-		expect(
+		// edit opens the editor on that detection
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const detection = named("Burst of refused requests")
@@ -317,10 +317,10 @@ describe("security detections", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with no detections the page offers the ready-made ones, each opening the editor filled in", () =>
-		expect(
+		// with no detections the page offers the ready-made ones, each opening the editor filled in
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DetectionsPageNoDeps, props)
@@ -343,7 +343,8 @@ describe("security detections", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("a failed load says so, and trying again reads the list again", () =>
 		expect(

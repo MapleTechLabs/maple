@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * What a native page asks the app for, one silent Command per `PageRequest` case. In the
  * island phase they write to the page's `Outbox`; after the root swap the same Commands are

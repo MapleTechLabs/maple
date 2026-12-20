@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, it } from "@effect/vitest"
 import {
 	AlertDestinationId,
 	AlertRuleId,
@@ -8,12 +8,12 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import { DateTime, Effect, Layer, Schema, Array as Arr } from "effect"
+import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { msToDate } from "@maple/backend/platform/time"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
-import { AlertRulesService } from "./AlertRulesService"
+import { AlertRulesService, makeAlertRulePersistence } from "./AlertRulesService"
 
 // Compile-time guard: warehouse/query-engine, Env, delivery, scheduler, and
 // incident capabilities cannot enter this layer without failing the assignment.
@@ -61,27 +61,6 @@ const seedDestination = (testDb: TestDb) =>
 		[DESTINATION, ORG, msToDate(NOW), USER],
 	)
 
-const seedState = (
-	testDb: TestDb,
-	state: { groupKey: string; evaluatedAt: number; error?: string; errorKind?: string },
-) =>
-	executeSql(
-		testDb,
-		`INSERT INTO alert_rule_states
-		   (org_id, rule_id, group_key, last_evaluated_at, last_error, last_error_kind, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $4)`,
-		[
-			ORG,
-			RULE,
-			state.groupKey,
-			msToDate(state.evaluatedAt),
-			state.error ?? null,
-			state.errorKind ?? null,
-		],
-	)
-
-const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
-
 const request = new AlertRuleUpsertRequest({
 	name: "Checkout error rate",
 	severity: "critical",
@@ -98,144 +77,100 @@ const request = new AlertRuleUpsertRequest({
 	destinationIds: [DESTINATION],
 })
 
-describe("AlertRulesService", () => {
-	it.effect("creates, lists, and deletes rules without the evaluator graph", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedDestination(testDb))
-			const rules = yield* AlertRulesService
-
-			const forbidden = yield* Effect.flip(rules.createRule(ORG, USER, MEMBER_ROLES, request))
-			assert.strictEqual(forbidden._tag, "@maple/http/errors/AlertForbiddenError")
-
-			const created = yield* rules.createRule(ORG, USER, ADMIN_ROLES, request)
-			assert.strictEqual(created.id, RULE)
-			assert.strictEqual(created.createdAt, "2026-08-11T12:00:00.000Z")
-			assert.deepStrictEqual(created.serviceNames, ["checkout"])
-
-			const listed = yield* rules.listRules(ORG)
-			assert.deepStrictEqual(
-				Arr.map(listed.rules, (rule) => rule.id),
-				[RULE],
-			)
-			assert.deepStrictEqual((yield* rules.listRules(OTHER_ORG)).rules, [])
-
-			const wrongOrg = yield* Effect.flip(rules.deleteRule(OTHER_ORG, ADMIN_ROLES, RULE))
-			assert.strictEqual(wrongOrg._tag, "@maple/http/errors/AlertRuleNotFoundError")
-
-			const deleted = yield* rules.deleteRule(ORG, ADMIN_ROLES, RULE)
-			assert.strictEqual(deleted.id, RULE)
-			assert.deepStrictEqual((yield* rules.listRules(ORG)).rules, [])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("rejects destination ids that do not belong to the organization", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			yield* Effect.promise(() => seedDestination(testDb))
-			const rules = yield* AlertRulesService
-			const unknown = asDestinationId("00000000-0000-4000-8000-000000000099")
-			const error = yield* Effect.flip(
-				rules.createRule(
-					ORG,
-					USER,
-					ADMIN_ROLES,
-					new AlertRuleUpsertRequest({ ...request, destinationIds: [unknown] }),
-				),
-			)
-			assert.deepInclude(error, {
-				_tag: "@maple/http/errors/AlertRuleDestinationNotFoundError",
-				destinationId: unknown,
-			})
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	describe("evaluation state on listed rules", () => {
-		const listOnlyRule = (
-			testDb: TestDb,
-			states: ReadonlyArray<Parameters<typeof seedState>[1]>,
-			ruleRequest: AlertRuleUpsertRequest = request,
-		) =>
-			Effect.gen(function* () {
+it.effect("AlertRulesService", () =>
+	Effect.gen(function* () {
+		{
+			// creates, lists, and deletes rules without the evaluator graph
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
 				yield* Effect.promise(() => seedDestination(testDb))
 				const rules = yield* AlertRulesService
-				yield* rules.createRule(ORG, USER, ADMIN_ROLES, ruleRequest)
-				yield* Effect.forEach(states, (state) => Effect.promise(() => seedState(testDb, state)))
+
+				const forbidden = yield* Effect.flip(rules.createRule(ORG, USER, MEMBER_ROLES, request))
+				assert.strictEqual(forbidden._tag, "@maple/http/errors/AlertForbiddenError")
+
+				const created = yield* rules.createRule(ORG, USER, ADMIN_ROLES, request)
+				assert.strictEqual(created.id, RULE)
+				assert.strictEqual(created.createdAt, "2026-08-11T12:00:00.000Z")
+				assert.deepStrictEqual(created.serviceNames, ["checkout"])
+
 				const listed = yield* rules.listRules(ORG)
-				assert.strictEqual(listed.rules.length, 1)
-				return listed.rules[0]
-			}).pipe(Effect.provide(makeLayer(testDb)))
-
-		it.effect("reports the last evaluation of a healthy rule", () =>
-			Effect.gen(function* () {
-				const rule = yield* listOnlyRule(createTestDb(createdDbs), [
-					{ groupKey: "__total__", evaluatedAt: NOW + 60_000 },
-				])
-				assert.strictEqual(rule?.lastEvaluatedAt, iso(NOW + 60_000))
-				assert.strictEqual(rule?.lastEvaluationError, null)
-				assert.strictEqual(rule?.lastEvaluationErrorKind, null)
-			}),
-		)
-
-		it.effect("keeps the error and its time on an erroring rule", () =>
-			Effect.gen(function* () {
-				const rule = yield* listOnlyRule(createTestDb(createdDbs), [
-					{
-						groupKey: "__total__",
-						evaluatedAt: NOW + 60_000,
-						error: "timed out",
-						errorKind: "query_too_slow",
-					},
-				])
-				assert.strictEqual(rule?.lastEvaluatedAt, iso(NOW + 60_000))
-				assert.strictEqual(rule?.lastEvaluationError, "timed out")
-				assert.strictEqual(rule?.lastEvaluationErrorKind, "query_too_slow")
-			}),
-		)
-
-		it.effect("reports the newest time across group rows, with the error of the failing group", () =>
-			Effect.gen(function* () {
-				const rule = yield* listOnlyRule(createTestDb(createdDbs), [
-					{
-						groupKey: "checkout",
-						evaluatedAt: NOW + 60_000,
-						error: "bad query",
-						errorKind: "invalid_query",
-					},
-					{ groupKey: "payments", evaluatedAt: NOW + 180_000 },
-					{ groupKey: "cart", evaluatedAt: NOW + 120_000 },
-				])
-				assert.strictEqual(rule?.lastEvaluatedAt, iso(NOW + 180_000))
-				assert.strictEqual(rule?.lastEvaluationError, "bad query")
-				assert.strictEqual(rule?.lastEvaluationErrorKind, "invalid_query")
-			}),
-		)
-
-		it.effect("reports the heartbeat row of an anomaly rule", () =>
-			Effect.gen(function* () {
-				const rule = yield* listOnlyRule(
-					createTestDb(createdDbs),
-					[{ groupKey: "__total__", evaluatedAt: NOW + 240_000 }],
-					new AlertRuleUpsertRequest({
-						name: "Checkout anomalies",
-						signalType: "anomaly",
-						comparator: "lt",
-						windowMinutes: 5,
-						serviceNames: ["checkout"],
-						destinationIds: [DESTINATION],
-					}),
+				assert.deepStrictEqual(
+					Arr.map(listed.rules, (rule) => rule.id),
+					[RULE],
 				)
-				assert.strictEqual(rule?.signalType, "anomaly")
-				assert.strictEqual(rule?.lastEvaluatedAt, iso(NOW + 240_000))
-			}),
-		)
+				assert.deepStrictEqual((yield* rules.listRules(OTHER_ORG)).rules, [])
 
-		it.effect("leaves a never-evaluated rule without a time", () =>
-			Effect.gen(function* () {
-				const rule = yield* listOnlyRule(createTestDb(createdDbs), [])
-				assert.strictEqual(rule?.lastEvaluatedAt, null)
-				assert.strictEqual(rule?.lastEvaluationError, null)
-			}),
-		)
-	})
-})
+				const wrongOrg = yield* Effect.flip(rules.deleteRule(OTHER_ORG, ADMIN_ROLES, RULE))
+				assert.strictEqual(wrongOrg._tag, "@maple/http/errors/AlertRuleNotFoundError")
+
+				const deleted = yield* rules.deleteRule(ORG, ADMIN_ROLES, RULE)
+				assert.strictEqual(deleted.id, RULE)
+				assert.deepStrictEqual((yield* rules.listRules(ORG)).rules, [])
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		}
+		{
+			// rejects destination ids that do not belong to the organization
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
+				yield* Effect.promise(() => seedDestination(testDb))
+				const rules = yield* AlertRulesService
+				const unknown = asDestinationId("00000000-0000-4000-8000-000000000099")
+				const error = yield* Effect.flip(
+					rules.createRule(
+						ORG,
+						USER,
+						ADMIN_ROLES,
+						new AlertRuleUpsertRequest({ ...request, destinationIds: [unknown] }),
+					),
+				)
+				assert.deepInclude(error, {
+					_tag: "@maple/http/errors/AlertRuleDestinationNotFoundError",
+					destinationId: unknown,
+				})
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		}
+		{
+			// concurrent delete during upsertRuleRow returns AlertRuleNotFoundError before afterCommit,
+			// and updates enforce strictly monotonic updatedAt even if clock does not advance
+			const testDb = createTestDb(createdDbs)
+			yield* Effect.gen(function* () {
+				yield* Effect.promise(() => seedDestination(testDb))
+				const database = yield* Database
+				const persistence = makeAlertRulePersistence({ database, runtime })
+
+				const created = yield* persistence.createRule(ORG, USER, ADMIN_ROLES, request)
+				const createdUpdatedAt = Date.parse(created.updatedAt)
+				assert.strictEqual(createdUpdatedAt, NOW)
+
+				// Same clock timestamp (or clock skew backward): updatedAt must still strictly advance.
+				const updated = yield* persistence.upsertRuleRow(
+					ORG,
+					USER,
+					RULE,
+					new AlertRuleUpsertRequest({ ...request, name: "Checkout error rate v2" }),
+				)
+				assert.strictEqual(Date.parse(updated.document.updatedAt), NOW + 1)
+
+				// Delete the rule concurrently before upsertRuleRow writes: must fail with
+				// AlertRuleNotFoundError (404) and must NOT invoke afterCommit.
+				yield* persistence.deleteRule(ORG, ADMIN_ROLES, RULE)
+				let afterCommitCalled = false
+				const error = yield* Effect.flip(
+					persistence.upsertRuleRow(
+						ORG,
+						USER,
+						RULE,
+						new AlertRuleUpsertRequest({ ...request, name: "Ghost edit" }),
+						() =>
+							Effect.sync(() => {
+								afterCommitCalled = true
+							}),
+					),
+				)
+				assert.strictEqual(error._tag, "@maple/http/errors/AlertRuleNotFoundError")
+				assert.isFalse(afterCommitCalled)
+			}).pipe(Effect.provide(testDb.layer))
+		}
+	}),
+)

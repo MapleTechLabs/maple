@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The app's one tooltip (Effect UI), as `../ui/tooltip-host`: any element carrying `tooltipTrigger`
  * (`./TooltipTrigger`) opens it, through events delegated on `document`, so stateless views get

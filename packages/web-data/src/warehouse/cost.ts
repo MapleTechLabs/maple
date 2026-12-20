@@ -3,8 +3,8 @@
 
 import { Effect } from "effect"
 import { CostBreakdownRequest, CostTimeseriesRequest, CostTotalsRequest } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { decodeInput, runWarehouseQuery } from "./effect-utils"
+import { decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 export type GetCostTotalsInput = typeof CostTotalsRequest.Encoded
 export type GetCostTimeseriesInput = typeof CostTimeseriesRequest.Encoded
@@ -16,12 +16,7 @@ export const getCostTotals = Effect.fn("QueryEngine.getCostTotals")(function* ({
 	data: GetCostTotalsInput
 }) {
 	const payload = yield* decodeInput(CostTotalsRequest, data, "getCostTotals")
-	return yield* runWarehouseQuery("costTotals", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.costTotals({ payload })
-		}),
-	)
+	return yield* runInternalHttp("costTotals", (client) => client.queryEngine.costTotals({ payload }))
 })
 
 export const getCostTimeseries = Effect.fn("QueryEngine.getCostTimeseries")(function* ({
@@ -30,11 +25,8 @@ export const getCostTimeseries = Effect.fn("QueryEngine.getCostTimeseries")(func
 	data: GetCostTimeseriesInput
 }) {
 	const payload = yield* decodeInput(CostTimeseriesRequest, data, "getCostTimeseries")
-	return yield* runWarehouseQuery("costTimeseries", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.costTimeseries({ payload })
-		}),
+	return yield* runInternalHttp("costTimeseries", (client) =>
+		client.queryEngine.costTimeseries({ payload }),
 	)
 })
 
@@ -44,20 +36,10 @@ export const getCostBreakdown = Effect.fn("QueryEngine.getCostBreakdown")(functi
 	data: GetCostBreakdownInput
 }) {
 	const payload = yield* decodeInput(CostBreakdownRequest, data, "getCostBreakdown")
-	return yield* runWarehouseQuery("costBreakdown", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.costBreakdown({ payload })
-		}),
-	)
+	return yield* runInternalHttp("costBreakdown", (client) => client.queryEngine.costBreakdown({ payload }))
 })
 
 /** Every cost source of the org and how far its sync is; no window. */
 export const getCostSources = Effect.fn("QueryEngine.getCostSources")(function* () {
-	return yield* runWarehouseQuery("costSources", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.costSources()
-		}),
-	)
+	return yield* runInternalHttp("costSources", (client) => client.queryEngine.costSources())
 })

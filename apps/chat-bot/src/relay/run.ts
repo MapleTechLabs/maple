@@ -29,10 +29,7 @@ import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { resolveChatIdentity } from "@maple/backend/services/integrations/chat-identity-rows"
-import {
-	forgetChatWorkspace,
-	resolveChatWorkspace,
-} from "@maple/backend/services/integrations/chat-workspace-rows"
+import { ChatWorkspaceRows } from "@maple/backend/services/integrations/chat-workspace-rows"
 import { optionalSecret, optionalSetting, resolveConnectorConfig } from "../config.ts"
 import { decodeRelayTurnCheckpoint, settleRelayedTurn, type SettleOutcome } from "./settle.ts"
 import {
@@ -184,8 +181,8 @@ const lookupWorkspace = (
 		withDatabase(
 			host.env,
 			Effect.gen(function* () {
-				const database = yield* Database
-				const workspace = yield* resolveChatWorkspace(database, connectorId, workspaceId, keyring)
+				const workspaces = yield* ChatWorkspaceRows.make
+				const workspace = yield* workspaces.resolve(connectorId, workspaceId, keyring)
 				if (Option.isNone(workspace)) return Option.none<ResolvedWorkspace>()
 				const credentials = workspace.value.credentials
 				// Nothing to link with, or nobody asked: one query.
@@ -198,6 +195,7 @@ const lookupWorkspace = (
 						credentials,
 					})
 				}
+				const database = yield* Database
 				const identity = yield* resolveChatIdentity(
 					database,
 					workspace.value.orgId,
@@ -304,7 +302,9 @@ const ports = (
 	forgetWorkspace: (connectorId, workspaceId) =>
 		withDatabase(
 			host.env,
-			Effect.flatMap(Database, (database) => forgetChatWorkspace(database, connectorId, workspaceId)),
+			Effect.flatMap(ChatWorkspaceRows.make, (workspaces) =>
+				workspaces.forget(connectorId, workspaceId),
+			),
 		).pipe(
 			Effect.flatMap((forgotten) =>
 				forgotten

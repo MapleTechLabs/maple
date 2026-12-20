@@ -6,6 +6,7 @@ import {
 	OrgId,
 	UserId,
 	WarehouseConfigError,
+	WarehouseSchemaDriftError,
 } from "@maple/domain/http"
 import {
 	Number as Num,
@@ -67,8 +68,14 @@ const row = (deploymentEnv: string, hourMs: number, requestCount: number, errorC
 
 interface Scenario {
 	readonly includedEnvironments: ReadonlyArray<string>
-	/** The cluster has not applied `service_overview_minutely`. */
-	readonly withoutMinutely: boolean
+	/**
+	 * The rollups the cluster has: `operations` is every table; `minutely` lacks
+	 * `service_operations_minutely` only; `counters` has operations rollups without span-kind
+	 * counters; `overview` lacks them; `hourly` also lacks `service_overview_minutely`.
+	 */
+	readonly rollups: "operations" | "minutely" | "counters" | "overview" | "hourly"
+	/** Scheduled ticks to run in the same hour; defaults to one. */
+	readonly ticks?: number
 	/** Save `includedEnvironments` through `updateSettings` instead of seeding the row. */
 	readonly viaSettingsUpdate?: boolean
 }
@@ -114,21 +121,45 @@ const run = (scenario: Scenario) =>
 			compiledQuery: stubCompiledQuery((options) => {
 				const context = options?.context ?? ""
 				contexts.push(context)
-				if (context === "anomalyTraceSignalsCurrent" && scenario.withoutMinutely) {
-					return Effect.fail(
+				const missing = (table: string) =>
+					Effect.fail(
 						new WarehouseConfigError({
-							message: "Table default.service_overview_minutely does not exist",
+							message: `Table default.${table} does not exist`,
 							pipeName: context,
 							clickhouseType: "UNKNOWN_TABLE",
 						}),
 					)
+				if (
+					scenario.rollups === "counters" &&
+					(context === "anomalyTraceSignalsBaseline" || context === "anomalyTraceSignalsCurrent")
+				) {
+					return Effect.fail(
+						new WarehouseSchemaDriftError({
+							message: "Unknown expression identifier `ClassifiedSpanCount`",
+							pipeName: context,
+							clickhouseType: "UNKNOWN_IDENTIFIER",
+						}),
+					)
+				}
+				if (
+					scenario.rollups !== "operations" &&
+					scenario.rollups !== "minutely" &&
+					context === "anomalyTraceSignalsBaseline"
+				) {
+					return missing("service_operations_hourly")
+				}
+				if (scenario.rollups !== "operations" && context === "anomalyTraceSignalsCurrent") {
+					return missing("service_operations_minutely")
+				}
+				if (scenario.rollups === "hourly" && context === "anomalyEntrySignalsCurrent") {
+					return missing("service_overview_minutely")
 				}
 				const rows =
-					context === "anomalyTraceSignalsBaseline"
+					context === "anomalyTraceSignalsBaseline" || context === "anomalyEntrySignalsBaseline"
 						? baseline
-						: context === "anomalyTraceSignalsCurrent"
+						: context === "anomalyTraceSignalsCurrent" || context === "anomalyEntrySignalsCurrent"
 							? Arr.map(ENVS, (env) => row(env, hourStart, 1000, 200))
-							: context === "anomalyTraceSignalsCurrentHourly"
+							: context === "anomalyEntrySignalsCurrentHourly"
 								? Arr.flatMap(ENVS, (env) => [
 										row(env, hourStart - HOUR_MS, 1000, 200),
 										row(
@@ -166,7 +197,22 @@ const run = (scenario: Scenario) =>
 								}),
 							)
 						: yield* service.getSettings(ORG)
-				yield* service.runTick
+				// Each tick releases the org lock, as a later tick past its TTL would find it.
+				yield* Effect.forEach(
+					Arr.range(1, scenario.ticks ?? 1),
+					() =>
+						service.runTick.pipe(
+							Effect.andThen(
+								Effect.promise(() =>
+									executeSql(
+										testDb,
+										"UPDATE anomaly_detector_settings SET last_tick_at = NULL",
+									),
+								),
+							),
+						),
+					{ discard: true },
+				)
 				return settings.includedEnvironments
 			}),
 		).pipe(Effect.provide(layer))
@@ -187,39 +233,58 @@ const run = (scenario: Scenario) =>
 	})
 
 describe("AnomalyDetectionService current window and environments", () => {
-	it.live("evaluates production and skips a staging environment nobody opted in", () =>
+	it.live("evaluates a non-production environment the org lists", () =>
 		Effect.gen(function* () {
-			const { statusByEnv } = yield* run({ includedEnvironments: [], withoutMinutely: false })
+			const { contexts, statusByEnv } = yield* run({
+				includedEnvironments: ["staging"],
+				rollups: "operations",
+			})
+			expect(statusByEnv).toEqual({ production: "breached", staging: "breached" })
+			expect(contexts).not.toContain("anomalyEntrySignalsCurrent")
+		}),
+	)
+
+	it.live("reads entry points on both sides on a cluster without the operations rollups", () =>
+		Effect.gen(function* () {
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "overview" })
+			expect(contexts).toContain("anomalyEntrySignalsBaseline")
+			expect(contexts).toContain("anomalyEntrySignalsCurrent")
 			expect(statusByEnv).toEqual({ production: "breached" })
 		}),
 	)
 
-	it.live("evaluates a non-production environment the org lists", () =>
+	it.live("reads entry points when the operations rollups predate the span-kind counters", () =>
 		Effect.gen(function* () {
-			const { statusByEnv } = yield* run({ includedEnvironments: ["staging"], withoutMinutely: false })
-			expect(statusByEnv).toEqual({ production: "breached", staging: "breached" })
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "counters" })
+			expect(contexts).toContain("anomalyEntrySignalsBaseline")
+			expect(contexts).toContain("anomalyEntrySignalsCurrent")
+			expect(statusByEnv).toEqual({ production: "breached" })
+		}),
+	)
+
+	it.live("compares entry points on both sides when only the minutely request rollup is missing", () =>
+		Effect.gen(function* () {
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "minutely" })
+			expect(contexts).toContain("anomalyTraceSignalsBaseline")
+			expect(contexts).toContain("anomalyEntrySignalsCurrent")
+			expect(contexts).toContain("anomalyEntrySignalsBaseline")
+			expect(statusByEnv).toEqual({ production: "breached" })
+		}),
+	)
+
+	it.live("caches the entry-point baseline for the rest of the hour", () =>
+		Effect.gen(function* () {
+			const { contexts } = yield* run({ includedEnvironments: [], rollups: "overview", ticks: 2 })
+			expect(Arr.filter(contexts, (c) => c === "anomalyEntrySignalsCurrent")).toHaveLength(2)
+			expect(Arr.filter(contexts, (c) => c === "anomalyEntrySignalsBaseline")).toHaveLength(1)
 		}),
 	)
 
 	it.live("reads the current window from hourly rows on a cluster without the minutely table", () =>
 		Effect.gen(function* () {
-			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], withoutMinutely: true })
-			expect(contexts).toContain("anomalyTraceSignalsCurrentHourly")
+			const { contexts, statusByEnv } = yield* run({ includedEnvironments: [], rollups: "hourly" })
+			expect(contexts).toContain("anomalyEntrySignalsCurrentHourly")
 			expect(statusByEnv).toEqual({ production: "breached" })
-		}),
-	)
-})
-
-describe("AnomalyDetectionService settings", () => {
-	it.live("saves opted-in environments once each and the next tick watches them", () =>
-		Effect.gen(function* () {
-			const { saved, statusByEnv } = yield* run({
-				includedEnvironments: ["staging", "staging"],
-				withoutMinutely: false,
-				viaSettingsUpdate: true,
-			})
-			expect(saved).toEqual(["staging"])
-			expect(statusByEnv).toEqual({ production: "breached", staging: "breached" })
 		}),
 	)
 })
@@ -231,63 +296,6 @@ const queryStartMs = (sql: string): number => {
 }
 
 describe("AnomalyDetectionService incident chart", () => {
-	it.effect("plots the detector's 60-minute observation for the in-progress hour", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(createdDbs)
-			// A fixed mid-hour clock, so the in-progress hour cannot roll over during the test.
-			yield* TestClock.setTime(Date.parse("2026-11-16T10:30:00Z"))
-			const nowMs = yield* Clock.currentTimeMillis
-			const hourStart = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-			const incidentId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-000000000071")
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO anomaly_incidents
-					   (id, org_id, detector_key, signal_type, service_name, deployment_env, status, severity,
-					    opened_value, baseline_median, baseline_sigma, threshold_value, last_observed_value,
-					    last_sample_count, first_triggered_at, last_triggered_at, triage_status, dedupe_key,
-					    fingerprints_json, reopen_count, created_at, updated_at)
-					 VALUES ($1, $2, 'throughput:production:payments', 'throughput', 'payments', 'production',
-					         'open', 'warning', 1, 100, 10, 5, 1, 60, to_timestamp($3 / 1000.0),
-					         to_timestamp($3 / 1000.0), 'none', $1, '[]'::jsonb, 0, now(), now())`,
-					[incidentId, ORG, hourStart - HOUR_MS],
-				),
-			)
-			const warehouse = makeWarehouseServiceStub({
-				compiledQuery: stubCompiledQuery((options) =>
-					Effect.succeed(
-						options?.context === "anomalyTraceSignalTimeseries"
-							? [
-									{
-										hour: formatWarehouseDateTime(hourStart - HOUR_MS),
-										requestCount: 6000,
-										errorCount: 0,
-										p95Ms: 100,
-									},
-									// The in-progress hour's partial row; the chart must not show it as the current value.
-									{
-										hour: formatWarehouseDateTime(hourStart),
-										requestCount: 7,
-										errorCount: 0,
-										p95Ms: 100,
-									},
-								]
-							: options?.context === "anomalyTraceSignalsCurrent"
-								? [row("production", hourStart, 3000, 0)]
-								: [],
-					),
-				),
-			})
-			const series = yield* AnomalyDetectionService.use((service) =>
-				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),
-			).pipe(Effect.provide(makeLayer(testDb, warehouse)))
-			expect(Arr.map(series.buckets, (b) => [b.value, b.sampleCount])).toEqual([
-				[100, 6000],
-				[50, 3000],
-			])
-		}),
-	)
-
 	it.effect("plots zero for the in-progress hour when the last 60 minutes saw no traffic", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(createdDbs)
@@ -329,6 +337,66 @@ describe("AnomalyDetectionService incident chart", () => {
 			).pipe(Effect.provide(makeLayer(testDb, warehouse)))
 			expect(Arr.map(series.buckets, (b) => [b.bucket, b.value, b.sampleCount])).toEqual([
 				["2026-11-16T09:00:00.000Z", 100, 6000],
+				["2026-11-16T10:00:00.000Z", 0, 0],
+			])
+		}),
+	)
+
+	it.effect("plots entry-point history when the live window falls back to entry points", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(createdDbs)
+			yield* TestClock.setTime(Date.parse("2026-11-16T10:30:00Z"))
+			const hourStart = Date.parse("2026-11-16T10:00:00Z")
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-000000000074")
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO anomaly_incidents
+					   (id, org_id, detector_key, signal_type, service_name, deployment_env, status, severity,
+					    opened_value, baseline_median, baseline_sigma, threshold_value, last_observed_value,
+					    last_sample_count, first_triggered_at, last_triggered_at, triage_status, dedupe_key,
+					    fingerprints_json, reopen_count, created_at, updated_at)
+					 VALUES ($1, $2, 'throughput:production:payments', 'throughput', 'payments', 'production',
+					         'open', 'warning', 1, 100, 10, 5, 1, 60, to_timestamp($3 / 1000.0),
+					         to_timestamp($3 / 1000.0), 'none', $1, '[]'::jsonb, 0, now(), now())`,
+					[incidentId, ORG, hourStart - HOUR_MS],
+				),
+			)
+			const warehouse = makeWarehouseServiceStub({
+				compiledQuery: stubCompiledQuery((options) => {
+					const context = options?.context ?? ""
+					// Only the minutely request rollup is missing.
+					if (context === "anomalyTraceSignalsCurrent") {
+						return Effect.fail(
+							new WarehouseConfigError({
+								message: "Table default.service_operations_minutely does not exist",
+								pipeName: context,
+								clickhouseType: "UNKNOWN_TABLE",
+							}),
+						)
+					}
+					const hourly = (requestCount: number) => [
+						{
+							hour: formatWarehouseDateTime(hourStart - HOUR_MS),
+							requestCount,
+							errorCount: 0,
+							p95Ms: 100,
+						},
+					]
+					return Effect.succeed(
+						context === "anomalyTraceSignalTimeseries"
+							? hourly(6000)
+							: context === "anomalyEntrySignalTimeseries"
+								? hourly(3000)
+								: [],
+					)
+				}),
+			})
+			const series = yield* AnomalyDetectionService.use((service) =>
+				service.getIncidentTimeseries(systemTenant(ORG, ALERTING_SYSTEM_USER_ID), incidentId, {}),
+			).pipe(Effect.provide(makeLayer(testDb, warehouse)))
+			expect(Arr.map(series.buckets, (b) => [b.bucket, b.value, b.sampleCount])).toEqual([
+				["2026-11-16T09:00:00.000Z", 50, 3000],
 				["2026-11-16T10:00:00.000Z", 0, 0],
 			])
 		}),

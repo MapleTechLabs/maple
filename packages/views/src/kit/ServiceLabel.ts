@@ -1,17 +1,31 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import type { ServiceLabelBaseOptions } from "./service-label.helpers"
 import { MiddleTruncate } from "./MiddleTruncate"
 import { HStack } from "./Stack"
 import { Typography } from "./Typography"
 import { ServiceDot } from "./Values"
-
+import { type TypographySize, type TypographyTone, type TypographyWeight } from "./typography.helpers"
+import { type ServiceDotSize } from "./values.helpers"
 // `ServiceLabel` (Effect UI): a service as every page names it, its colour dot then its name, as
 // `../ui/service-label`. A name too long for its lane truncates and keeps the whole name in `title`.
 
-export type { ServiceLabelTruncate } from "./service-label.helpers"
+// Every page names a service the same way: its colour dot, then its name in the surrounding
+// face. A name too long for its lane truncates and keeps the whole name in `title`.
+
+export type ServiceLabelTruncate = "end" | "middle" | "none"
+
+type ServiceLabelBaseOptions = Readonly<{
+	serviceName: string
+	/** The dot's size; `lg` sits beside a page title. */
+	dot?: ServiceDotSize
+	size?: TypographySize
+	tone?: TypographyTone
+	weight?: TypographyWeight
+	/** `end` (the default) ellipsizes the tail, `middle` keeps the tail readable, `none` never cuts. */
+	truncate?: ServiceLabelTruncate
+	/** Layout only: the lane's width, `shrink-0`, margins. */
+	className?: string
+}>
 
 export type ServiceLabelOptions = ServiceLabelBaseOptions
 

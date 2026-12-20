@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** One row of the Rules section: its status, headroom, seven days of incidents and where it routes. */
 import { GridListRow } from "../../../kit/GridListRow"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"

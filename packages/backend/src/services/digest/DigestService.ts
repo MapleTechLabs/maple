@@ -18,7 +18,6 @@ import {
 	Number as Num,
 	Clock,
 	Array as Arr,
-	Cause,
 	DateTime,
 	Effect,
 	Layer,
@@ -53,7 +52,7 @@ import * as CH from "@maple/query-engine/ch"
 import { lastDigestActivity } from "./digest-schedule"
 import { resolveOrgName } from "./resolve-org-name"
 import { verifyUnsubscribeToken } from "./unsubscribe-token"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { runWeeklyDigestTick } from "./weekly-digest-tick"
 import { type ClerkApi, type ClerkApiServices, clerkApiFor } from "@maple/auth"
@@ -380,11 +379,17 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 							target: ["orgId", "userId"],
 							set: {
 								email: input.email,
-								enabled: input.enabled !== false,
-								// The subscriber turning the digest off is the one signal the
-								// Clerk reconciliation must not overwrite; stamp it here so it
-								// can tell an opt-out from a member it disabled itself.
-								optedOutAt: input.enabled === false ? now : null,
+								// Only touched when sent, so updating schedule or webAnalyticsEnabled
+								// never re-enables an opted-out ops digest or clears optedOutAt.
+								...(input.enabled != null
+									? {
+											enabled: input.enabled,
+											// The subscriber turning the digest off is the one signal the
+											// Clerk reconciliation must not overwrite; stamp it here so it
+											// can tell an opt-out from a member it disabled itself.
+											optedOutAt: input.enabled ? null : now,
+										}
+									: undefined),
 								...(input.dayOfWeek != null ? { dayOfWeek: input.dayOfWeek } : undefined),
 								...(input.sendHour != null ? { sendHour: input.sendHour } : undefined),
 								...(input.timezone != null ? { timezone: input.timezone } : undefined),
@@ -1070,12 +1075,10 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			}
 
 			yield* ensureSubscriptions().pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning("Failed to seed digest subscriptions").pipe(
-								Effect.annotateLogs({ error: summarizeCause(cause) }),
-							),
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+					Effect.logWarning("Failed to seed digest subscriptions").pipe(
+						Effect.annotateLogs({ error: summarizeCause(cause) }),
+					),
 				),
 			)
 
@@ -1097,7 +1100,9 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 								.set({ lastAttemptedAt: nowMs })
 								.where(($) => [
 									PG.inList($.id, ids),
+									$.enabled.eq(true),
 									PG.or($.lastAttemptedAt.isNull(), $.lastAttemptedAt.lte(cutoffMs)),
+									PG.or($.lastSentAt.isNull(), $.lastSentAt.lte(cutoffMs)),
 								])
 								.returning("id"),
 						),

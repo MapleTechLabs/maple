@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The region step, first for an org created without a region. This region continues here; the other
  * moves onboarding there. As `page/onboarding/quick-start-region-view`.

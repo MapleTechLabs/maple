@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit finding scene tests, on the Effect UI page: the record, triage and its reason, the
 // keyboard, and the not-found, failed and admins-only states.
 import { SecurityAuditForbiddenError, SecurityAuditFindingNotFoundError } from "@maple/domain/http"
@@ -59,8 +57,8 @@ const drawn = (seed: Partial<FindingModel> = {}) =>
 const button = (name: string) => HtmlLocator.role("button", { name })
 
 describe("security finding", () => {
-	it("a confirmed finding shows its record, exploit and fix", () =>
-		expect(
+	it("a confirmed finding shows its record, exploit and fix", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -69,10 +67,10 @@ describe("security finding", () => {
 					s.expect(Locator.text("How to fix it")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("dismissing needs a reason before anything is sent, then sends it and says so", () =>
-		expect(
+		// dismissing needs a reason before anything is sent, then sends it and says so
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered
@@ -116,10 +114,10 @@ describe("security finding", () => {
 						.toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a refused triage keeps the form and says why", () =>
-		expect(
+		// a refused triage keeps the form and says why
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const failure = toLoadFailure(new Error("The finding could not be updated"))
@@ -138,10 +136,10 @@ describe("security finding", () => {
 					assert.isFalse(s.model.isSaving)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("every triage option is reachable from the keyboard and selectable", () =>
-		expect(
+		// every triage option is reachable from the keyboard and selectable
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -151,10 +149,10 @@ describe("security finding", () => {
 					s.expect(button("Open")).toHaveAttribute("aria-pressed", "false")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the status the finding already has is not written again", () =>
-		expect(
+		// the status the finding already has is not written again
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* entered
@@ -162,10 +160,10 @@ describe("security finding", () => {
 					s.send(Msg.SubmittedTriage()).expectNone()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed targets read shows the error with a retry, not a removed target", () =>
-		expect(
+		// a failed targets read shows the error with a retry, not a removed target
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(makeFindingPage(), props)
@@ -179,10 +177,11 @@ describe("security finding", () => {
 						.resolve(RetryFinding, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("an unknown target or finding renders not found with a way back to the findings", () =>
-		expect(
+	it("an unknown target or finding renders not found with a way back to the findings", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const gone = yield* HtmlScene.make(makeFindingPage(), props)
@@ -212,10 +211,10 @@ describe("security finding", () => {
 					refused.expect(Locator.text("Couldn't load the finding")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a member sees the admins-only state instead of the record", () =>
-		expect(
+		// a member sees the admins-only state instead of the record
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(makeFindingPage(), props)
@@ -228,5 +227,6 @@ describe("security finding", () => {
 					s.expect(Locator.text("How to fix it")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

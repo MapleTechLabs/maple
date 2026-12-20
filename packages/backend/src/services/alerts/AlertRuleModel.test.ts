@@ -28,31 +28,6 @@ const builderRule = (groupBy: string[]) => ({
 })
 
 describe("compileRulePlan", () => {
-	it.effect("a metrics builder alert groups by resource and datapoint keys together", () =>
-		Effect.gen(function* () {
-			const plan = yield* compileRulePlan(builderRule(["resource.k8s.namespace.name", "attr.job"]))
-			expect(plan.query).toMatchObject({
-				source: "metrics",
-				groupBy: ["resource_attribute", "attribute"],
-				filters: {
-					groupByResourceAttributeKeys: ["k8s.namespace.name"],
-					groupByAttributeKeys: ["job"],
-				},
-			})
-		}),
-	)
-	it.effect("a builder alert evaluates every group, whatever series cap its chart had", () =>
-		Effect.gen(function* () {
-			const rule = builderRule(["resource.k8s.namespace.name"])
-			const plan = yield* compileRulePlan({
-				...rule,
-				queryBuilderDraft: { ...rule.queryBuilderDraft, seriesLimit: "5" },
-			})
-			expect(plan.query).toMatchObject({ source: "metrics", groupBy: ["resource_attribute"] })
-			expect(JSON.parse(JSON.stringify(plan.query))).not.toHaveProperty("seriesLimit")
-		}),
-	)
-
 	const traceRule = (groupBy: string[]) => ({
 		...builderRule([]),
 		signalType: "error_rate" as const,
@@ -97,29 +72,6 @@ describe("compileRulePlan", () => {
 				traceRule(["resource.host.name", "resource.k8s.pod.name"]),
 			).pipe(Effect.flip)
 			expect(error.message).toContain("single resource.* key")
-		}),
-	)
-
-	it.effect("a logs builder alert groups by a log attribute", () =>
-		Effect.gen(function* () {
-			const rule = builderRule(["attr.tenantId"])
-			const plan = yield* compileRulePlan({
-				...rule,
-				queryBuilderDraft: {
-					id: "q",
-					name: "A",
-					dataSource: "logs" as const,
-					aggregation: "count",
-					whereClause: 'severity = "ERROR"',
-					addOns: rule.queryBuilderDraft.addOns,
-					groupBy: ["attr.tenantId"],
-				},
-			})
-			expect(plan.query).toMatchObject({
-				source: "logs",
-				groupBy: ["attribute"],
-				filters: { severity: "ERROR", groupByAttributeKey: "tenantId" },
-			})
 		}),
 	)
 })

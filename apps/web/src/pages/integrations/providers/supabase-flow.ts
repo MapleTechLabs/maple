@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Supabase in `/sources/new`'s flow (Effect UI), as `supabase/integration/flow-supabase` and the
  * Connect step of `view-flow-supabase`: authorize an organization, pick projects, watch data land.

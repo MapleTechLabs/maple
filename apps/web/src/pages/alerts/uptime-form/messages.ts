@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The uptime form's messages, and the writes that answer with them. */
 import { UptimeMonitorId } from "@maple/domain"
 import { AlertDestinationId } from "@maple/domain/http"

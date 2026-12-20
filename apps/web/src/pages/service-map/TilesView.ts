@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate } from "@maple/ui/lib/format"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Layer } from "@maple/views/kit/Layer"

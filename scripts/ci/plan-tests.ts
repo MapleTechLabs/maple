@@ -36,7 +36,8 @@ const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
 	["@maple/api", 4.1],
 	["@maple/backend", 3.2],
-	["@maple/ai", 1.1],
+	// Run 50492083283 took 234s for 124 AI files. Keep the suite sharded on cold runs.
+	["@maple/ai", 1.9],
 	["@maple/views", 0.33],
 	["@maple/query-engine", 0.56],
 	["@maple/ui", 0.4],
@@ -164,20 +165,26 @@ export const discoverWorkspaces = async (files: ReadonlyArray<string>): Promise<
 
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/
 
+// These files are only collected with CLICKHOUSE_E2E or TINYBIRD_LOCAL_E2E
+// enabled. The ordinary package lanes set neither. This only sizes shards.
+const WAREHOUSE_E2E = /^(?:packages\/backend|apps\/api)\/.*\.(?:clickhouse|tinybird)\.e2e\.test\.ts$/
+
 export const suitesOf = (workspaces: ReadonlyArray<Workspace>, files: ReadonlyArray<string>): Array<Suite> =>
 	workspaces
 		// apps/ingest is Rust and has its own workflow.
 		.filter((w) => w.testScript !== undefined && w.directory !== "apps/ingest")
 		.map((w) => ({
 			name: w.name,
-			files: files.filter((f) => f.startsWith(`${w.directory}/`) && TEST_FILE.test(f)).length,
+			files: files.filter(
+				(f) => f.startsWith(`${w.directory}/`) && TEST_FILE.test(f) && !WAREHOUSE_E2E.test(f),
+			).length,
 			vitest: w.testScript?.includes("vitest run") ?? false,
 			browserWorkspace: w.browser ? w.directory : "",
 		}))
 
 /**
- * Workspaces whose tests a diff can change: the owners of changed files, the
- * `$TURBO_ROOT$` inputs a test task declares, and everything depending on them.
+ * Source changes reach owners, declared repo-root readers and all dependents.
+ * Test entry points only reach their owners and declared readers.
  * `undefined` means "all": a changed file outside every workspace may be read by any.
  */
 export const affectedWorkspaces = (
@@ -185,13 +192,18 @@ export const affectedWorkspaces = (
 	changed: ReadonlyArray<string>,
 	rootInputs: ReadonlyArray<readonly [workspace: string, glob: string]>,
 ): ReadonlySet<string> | undefined => {
+	// Test entry points are local to the runner. A dependent consumes the
+	// workspace's code, including shared test helpers, but never its test cases.
+	const testOnly = new Set<string>()
 	const owners = new Set<string>()
 	for (const file of changed) {
 		if (INERT.some((re) => re.test(file))) continue
-		for (const [workspace, glob] of rootInputs) if (new Bun.Glob(glob).match(file)) owners.add(workspace)
+		const affected = TEST_FILE.test(file) ? testOnly : owners
+		for (const [workspace, glob] of rootInputs)
+			if (new Bun.Glob(glob).match(file)) affected.add(workspace)
 		const owner = workspaces.find((w) => file.startsWith(`${w.directory}/`))
 		if (owner === undefined) return undefined
-		owners.add(owner.name)
+		affected.add(owner.name)
 	}
 	const dependents = new Map<string, Array<string>>()
 	for (const w of workspaces)
@@ -204,6 +216,7 @@ export const affectedWorkspaces = (
 			queue.push(next)
 		}
 	}
+	for (const name of testOnly) owners.add(name)
 	return owners
 }
 

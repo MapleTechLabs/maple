@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Supabase pages' shared pieces (Effect UI), as `supabase/connect`, `health` and `panel`: the
  * connect on-ramp, a project's health pill, and the panels' links, rows skeleton and load states.

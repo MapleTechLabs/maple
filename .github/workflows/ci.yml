@@ -98,6 +98,8 @@ jobs:
                         - 'patches/**'
                         - 'test/**'
                         - 'apps/!(ingest|ios)/**'
+                        # The Effect audit scans TypeScript sources in every app.
+                        - 'apps/*/src/**/*.{ts,tsx,mts,cts}'
                         - 'examples/**'
                         - 'packages/**'
                         - 'lib/**'
@@ -418,6 +420,10 @@ jobs:
             - name: Test Effect architecture audit and scoring CLI
               if: ${{ matrix.shard == 'quality' }}
               run: bun test scripts/effect-audit.test.ts
+
+            - name: Enforce Effect architecture scores and write attribution
+              if: ${{ matrix.shard == 'quality' }}
+              run: bun run audit:effect --score --check
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
@@ -861,8 +867,9 @@ jobs:
                         mkdir -p "$TMPDIR"
                         bun run apps/cli/test/native-projector-modules.ts "$GITHUB_WORKSPACE/dist"
 
+                  # The migration itself can take 300s. Allow time for setup, reopen and verification.
                   - name: Run native local-store migration and reopen probe
-                    timeout-minutes: 4
+                    timeout-minutes: 7
                     env:
                         KEEP_ROOT: "1"
                         TMPDIR: ${{ runner.temp }}/maple-native-migration

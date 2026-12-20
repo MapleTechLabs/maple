@@ -239,8 +239,9 @@ describe("/internal/integrations picker lists", () => {
 	})
 })
 
-describe("/internal/integrations/oauth/complete", () => {
-	it("lets a member finish linking their own chat account", async () => {
+it("/internal/integrations/oauth/complete", async () => {
+	{
+		// lets a member finish linking their own chat account
 		const harness = makeHarness("org:member")
 		const response = await harness.completeOAuth("chat_identity")
 		expect([response.status, response.body.chat]).toEqual([
@@ -249,9 +250,9 @@ describe("/internal/integrations/oauth/complete", () => {
 		])
 		expect(harness.completed).toEqual(["identity"])
 		await harness.dispose()
-	})
-
-	it("refuses a member finishing a workspace install, before redeeming it", async () => {
+	}
+	{
+		// refuses a member finishing a workspace install, before redeeming it
 		const harness = makeHarness("org:member")
 		const response = await harness.completeOAuth("chat_install")
 		expect([response.status, asFailure(response.body)._tag]).toEqual([
@@ -260,9 +261,9 @@ describe("/internal/integrations/oauth/complete", () => {
 		])
 		expect(harness.completed).toEqual([])
 		await harness.dispose()
-	})
-
-	it("lets a member who manages integrations finish a workspace install", async () => {
+	}
+	{
+		// lets a member who manages integrations finish a workspace install
 		const harness = makeHarness("org:engineer")
 		const response = await harness.completeOAuth("chat_install")
 		expect([response.status, response.body.chat]).toEqual([
@@ -271,5 +272,5 @@ describe("/internal/integrations/oauth/complete", () => {
 		])
 		expect(harness.completed).toEqual(["install"])
 		await harness.dispose()
-	})
+	}
 })

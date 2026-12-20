@@ -840,7 +840,14 @@ function resolveCycleServiceIds(
 	return undefined
 }
 
-export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: number }): ScoreReport {
+export function scoreAudit(
+	input: ScoreAuditInput,
+	options?: { readonly limit?: number | undefined; readonly snapshot?: string | undefined },
+): ScoreReport {
+	const inspect =
+		options?.snapshot === undefined
+			? "bun run audit:effect"
+			: `bun run audit:effect --snapshot ${shellQuote(options.snapshot)}`
 	// Build the base graph first so findings from raw `--json` reports (which omit `serviceId`)
 	// can resolve their owning service IDs deterministically before scoring.
 	const rawIndex = indexGraph(
@@ -927,10 +934,10 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 		})
 		const followUpCommand =
 			rule === "direct-storage"
-				? "bun run audit:effect --graph issues"
+				? `${inspect} --graph issues`
 				: resolvedService
-					? `bun run audit:effect --focus ${shellQuote(resolvedService.id)}`
-					: "bun run audit:effect --graph issues"
+					? `${inspect} --focus ${shellQuote(resolvedService.id)}`
+					: `${inspect} --graph issues`
 		reasons.push({
 			id: `hard:${finding.rule}:${finding.serviceId ?? finding.file}:${finding.line}`,
 			tier: "hard",
@@ -1009,7 +1016,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				table: entry.table,
 				domains: entry.directDomains,
 				sites: entry.directWriters.map((w) => `${w.serviceName} (${w.domain}): ${w.site}`),
-				followUpCommand: `bun run audit:effect --graph writes --search ${shellQuote(entry.table)}`,
+				followUpCommand: `${inspect} --graph writes --search ${shellQuote(entry.table)}`,
 			},
 		})
 	}
@@ -1280,7 +1287,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 					? { domains: hotspot.crossBusinessDomains }
 					: undefined),
 				sites: [`${hotspot.file}:${hotspot.line}`],
-				followUpCommand: `bun run audit:effect --focus ${shellQuote(hotspot.id)}`,
+				followUpCommand: `${inspect} --focus ${shellQuote(hotspot.id)}`,
 			},
 		})
 	}
@@ -1304,7 +1311,7 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				serviceId: sprawl.id,
 				domains: sprawl.crossBusinessDomains,
 				sites: [`${sprawl.file}:${sprawl.line}`],
-				followUpCommand: `bun run audit:effect --focus ${shellQuote(sprawl.id)}`,
+				followUpCommand: `${inspect} --focus ${shellQuote(sprawl.id)}`,
 			},
 		})
 	}
@@ -1453,7 +1460,10 @@ export function scoreAudit(input: ScoreAuditInput, options?: { readonly limit?: 
 				sites: unattributedList
 					.slice(0, 6)
 					.map((w) => `${w.operation} ${w.table} at ${w.file}:${w.line}`),
-				followUpCommand: "bun run audit:effect --json",
+				followUpCommand:
+					options?.snapshot === undefined
+						? "bun run audit:effect --json"
+						: `cat -- ${shellQuote(options.snapshot)}`,
 			},
 		})
 	}
@@ -2397,7 +2407,7 @@ const WriteSchema = Schema.Struct({
 	callChain: Schema.optionalKey(Schema.Array(SiteSchema)),
 })
 
-const AuditReportBaselineSchema = Schema.Struct({
+export const AuditReportSchema = Schema.Struct({
 	files: Schema.Number,
 	services: Schema.Array(
 		Schema.Struct({
@@ -2438,7 +2448,7 @@ const AuditReportBaselineSchema = Schema.Struct({
 })
 
 const decodeScoreBaseline = Schema.decodeUnknownResult(ScoreReportBaselineSchema)
-const decodeAuditBaseline = Schema.decodeUnknownResult(AuditReportBaselineSchema)
+const decodeAuditBaseline = Schema.decodeUnknownResult(AuditReportSchema)
 
 export type ParseBaselineOutcome =
 	| { readonly ok: true; readonly report: ScoreReport }

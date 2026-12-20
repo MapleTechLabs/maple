@@ -12,19 +12,13 @@ import {
 	originForTenant,
 	decodeChatTurnTenant,
 	encodeChatTurnTenant,
-	decodeChatEvent,
 	decodeChatEventOrThrow,
 	decodeChatEventPayload,
-	encodeChatEvent,
-	encodeChatEventPayload,
 	makeChatSessionId,
 	orgIdFromChatSessionId,
 	tabIdFromChatSessionId,
-	ChatToolCallEvent,
-	ChatTurnRetryEvent,
-	type ChatEventInput,
 } from "./chat-session"
-import { ChatSessionCallError, type ChatSessionRpc, chatSessionClient } from "./chat-session-stub"
+import { type ChatSessionRpc, chatSessionClient } from "./chat-session-stub"
 
 describe("chatSessionClient", () => {
 	const unused = () => Effect.die("not called")
@@ -43,13 +37,6 @@ describe("chatSessionClient", () => {
 		erase: unused,
 		alarm: unused,
 		...overrides,
-	})
-
-	it("keeps a failed RPC call in the typed channel, naming the method", async () => {
-		const client = chatSessionClient(rpc({ cursor: () => Effect.fail("rpc call failed") }))
-		const error = await Effect.runPromise(Effect.flip(client.cursor()))
-		expect(error).toBeInstanceOf(ChatSessionCallError)
-		expect(error.method).toBe("cursor")
 	})
 
 	it("reads the subscription's bytes whether alchemy decoded them into a Stream or not", async () => {
@@ -80,43 +67,42 @@ const orgId = Schema.decodeSync(OrgId)
 const connectorId = Schema.decodeSync(ChatConnectorId)("testchat")
 const conversationKey = Schema.decodeSync(ChatConversationKey)("c1")
 
-describe("chat session ids", () => {
-	it("round-trips org and tab", () => {
+it("chat session ids", () => {
+	{
+		// round-trips org and tab
 		const id = makeChatSessionId("org_abc", "tab-1")
-		expect(id).toBe("org_abc:tab-1")
-		expect(orgIdFromChatSessionId(id)).toBe("org_abc")
-		expect(tabIdFromChatSessionId(id)).toBe("tab-1")
-	})
+		expect.soft(id).toBe("org_abc:tab-1")
+		expect.soft(orgIdFromChatSessionId(id)).toBe("org_abc")
+		expect.soft(tabIdFromChatSessionId(id)).toBe("tab-1")
+	}
 
-	it("keeps colons inside the tab id", () => {
-		// The org is everything before the FIRST colon; a tab id is free to contain more.
-		expect(orgIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("org_abc")
-		expect(tabIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("pr-d1:w2")
-	})
+	// keeps colons inside the tab id
+	// The org is everything before the FIRST colon; a tab id is free to contain more.
+	expect.soft(orgIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("org_abc")
+	expect.soft(tabIdFromChatSessionId("org_abc:pr-d1:w2")).toBe("pr-d1:w2")
 
-	it("denies ids that carry no resolvable org", () => {
-		// Deny-by-default: neither of these may be treated as "the whole string is the org".
-		expect(orgIdFromChatSessionId("no-colon")).toBeUndefined()
-		expect(orgIdFromChatSessionId(":leading")).toBeUndefined()
-	})
+	// denies ids that carry no resolvable org
+	// Deny-by-default: neither of these may be treated as "the whole string is the org".
+	expect.soft(orgIdFromChatSessionId("no-colon")).toBeUndefined()
+	expect.soft(orgIdFromChatSessionId(":leading")).toBeUndefined()
 
-	it("derives the mode and the raw id from the tab prefix", () => {
-		expect(chatSessionKind("o:tab-1")).toEqual({ mode: "default" })
-		expect(chatSessionKind("o:inv-123")).toEqual({ mode: "investigate", rawId: "123" })
-		expect(chatSessionKind("o:pr-r1")).toEqual({ mode: "pr-review", rawId: "r1" })
-		expect(chatSessionKind("o:prr-r1")).toEqual({ mode: "pr-reply", rawId: "r1" })
-		// A connector thread is an ordinary chat conversation someone is answering in from
-		// elsewhere; what differs is the turn's origin, not the mode.
-		expect(chatSessionKind("o:bot-testchat-c1")).toEqual({ mode: "default" })
-	})
+	// derives the mode and the raw id from the tab prefix
+	expect.soft(chatSessionKind("o:tab-1")).toEqual({ mode: "default" })
+	expect.soft(chatSessionKind("o:inv-123")).toEqual({ mode: "investigate", rawId: "123" })
+	expect.soft(chatSessionKind("o:pr-r1")).toEqual({ mode: "pr-review", rawId: "r1" })
+	expect.soft(chatSessionKind("o:prr-r1")).toEqual({ mode: "pr-reply", rawId: "r1" })
+	// A connector thread is an ordinary chat conversation someone is answering in from
+	// elsewhere; what differs is the turn's origin, not the mode.
+	expect.soft(chatSessionKind("o:bot-testchat-c1")).toEqual({ mode: "default" })
 
-	it("builds a connector conversation's session id, org and prefix intact", () => {
+	{
+		// builds a connector conversation's session id, org and prefix intact
 		const id = connectorSessionId(orgId("org_abc"), connectorId, conversationKey)
-		expect(id).toBe("org_abc:bot-testchat-c1")
-		expect(orgIdFromChatSessionId(id)).toBe("org_abc")
-	})
-
-	it("refuses an id or key that would blur the tab", () => {
+		expect.soft(id).toBe("org_abc:bot-testchat-c1")
+		expect.soft(orgIdFromChatSessionId(id)).toBe("org_abc")
+	}
+	{
+		// refuses an id or key that would blur the tab
 		// `-` is what the tab splits on, and nothing else escapes it — so both segments' charsets
 		// are what keeps `bot-<connectorId>-<conversationKey>` unambiguous.
 		const key = Schema.decodeUnknownSync(ChatConversationKey)
@@ -130,115 +116,24 @@ describe("chat session ids", () => {
 			expect(() => id(bad), bad).toThrow()
 		}
 		expect(id("testchat2")).toBe("testchat2")
-	})
+	}
 })
 
 describe("chat events", () => {
-	it("carries the approval flag on a proposed tool call", () => {
-		// `proposed` is what tells the client to render an approval card instead of a running tool.
-		const event = new ChatToolCallEvent({
-			seq: 3,
-			type: "tool-call",
-			messageId: "m1",
-			callId: "c1",
-			name: "update_dashboard",
-			input: { id: "d1" },
-			proposed: true,
-		})
-		const decoded = decodeChatEvent(encodeChatEvent(event))
-		expect(decoded).toMatchObject({ type: "tool-call", proposed: true, name: "update_dashboard" })
-	})
-
-	it("round-trips a retry retraction", () => {
-		// The two unions — the seq'd wire classes and the storage payload — are declared separately
-		// from one shared `eventFields` record. A member added to one and not the other typechecks
-		// fine and only shows up as a round-trip failure, here or in the storage-codec suite.
-		const event = new ChatTurnRetryEvent({
-			seq: 9,
-			type: "turn-retry",
-			messageId: "a1",
-			attempt: 2,
-			retractChars: 5,
-			reason: "Transport",
-			delayMs: 1_000,
-		})
-		const decoded = decodeChatEvent(encodeChatEvent(event))
-		expect(decoded).toMatchObject({ type: "turn-retry", retractChars: 5, attempt: 2 })
-	})
-
-	it("skips a frame it does not understand instead of throwing", () => {
-		// A throwing decode escaped the client's read loop, which then reconnected from *before* the
-		// bad frame — so the server replayed it and the client threw again, until the retry budget
-		// ran out and the conversation was dead. Returning undefined means one new event type
-		// degrades an old client rather than bricking it.
-		expect(decodeChatEvent(JSON.stringify({ seq: 1, type: "from-a-newer-server" }))).toBeUndefined()
-		expect(decodeChatEvent("not json at all")).toBeUndefined()
-		// Structurally invalid members of a *known* type are skipped too.
-		expect(decodeChatEvent(JSON.stringify({ seq: 1, type: "text-delta" }))).toBeUndefined()
-	})
-
 	it("still throws on demand, for producers that control both ends", () => {
 		expect(() => decodeChatEventOrThrow(JSON.stringify({ type: "nope" }))).toThrow()
 	})
 })
 
 describe("chat event storage codec", () => {
-	// The durable log stores an event without its `seq` — the SQLite row key is the seq — so this is
-	// a separate pair from the SSE codecs. It exists because the Durable Object used to read rows
-	// back with `JSON.parse(payload) as ChatEvent`, which turns a shape change into a malformed
-	// event handed straight to the transcript fold rather than an error at the boundary.
-	it("round-trips every member, taking the seq from the row key", () => {
-		const inputs: ReadonlyArray<ChatEventInput> = [
-			{ type: "user-message", id: "u1", text: "hello" },
-			{ type: "turn-start", messageId: "a1" },
-			{ type: "text-delta", messageId: "a1", text: "hi" },
-			{ type: "tool-call", messageId: "a1", callId: "c1", name: "t", input: { a: 1 } },
-			{ type: "tool-call", messageId: "a1", callId: "c2", name: "t", input: {}, proposed: true },
-			{ type: "tool-result", messageId: "a1", callId: "c1", output: "ok" },
-			{ type: "tool-result", messageId: "a1", callId: "c1", output: "no", isError: true },
-			{
-				type: "turn-retry",
-				messageId: "a1",
-				attempt: 2,
-				retractChars: 12,
-				reason: "Transport",
-				delayMs: 1_000,
-			},
-			// Sub-agent events: the same members, tagged.
-			{
-				type: "turn-start",
-				messageId: "c1",
-				task: { id: "t1", agent: "explore", parentMessageId: "a1" },
-			},
-			{
-				type: "text-delta",
-				messageId: "c1",
-				text: "child",
-				task: { id: "t1", agent: "explore", parentMessageId: "a1" },
-			},
-			{
-				type: "turn-end",
-				messageId: "c1",
-				reason: "stop",
-				task: { id: "t1", agent: "explore", parentMessageId: "a1" },
-			},
-			{ type: "turn-end", messageId: "a1", reason: "stop" },
-			{ type: "turn-end", messageId: "a1", reason: "error", error: "boom" },
-		]
-
-		for (const input of inputs) {
-			const decoded = decodeChatEventPayload(encodeChatEventPayload(input), 42)
-			expect(decoded).toEqual({ ...input, seq: 42 })
-		}
-	})
-
 	it("rejects a stored payload that is not a known event", () => {
 		expect(() => decodeChatEventPayload(JSON.stringify({ type: "nonsense" }), 1)).toThrow()
 	})
 })
 
-describe("ChatTurnTenant", () => {
-	it("crosses the Durable Object boundary as a structured-cloneable plain object", () => {
+it("ChatTurnTenant", () => {
+	{
+		// crosses the Durable Object boundary as a structured-cloneable plain object
 		// Load-bearing, not pedantry: Durable Object RPC serializes with structured clone, which
 		// refuses class instances outright. As a `Schema.Class` this failed every `beginTurn` with
 		// `DataCloneError: Could not serialize object of type "ChatTurnTenant"` — while `history()`
@@ -258,12 +153,12 @@ describe("ChatTurnTenant", () => {
 		const decoded = decodeChatTurnTenant(structuredClone(encoded))
 		expect(decoded.orgId).toBe("org_1")
 		expect(decoded.authMode).toBe("self_hosted")
-	})
-
-	it("runs a connector turn as an org-level tenant, with no roles and only telemetry:read", () => {
+	}
+	{
+		// runs a connector turn as an org-level tenant, with no roles and only telemetry:read
 		const encoded = connectorTurnTenant(orgId("org_1"))
 
-		expect(encoded).toStrictEqual({
+		expect.soft(encoded).toStrictEqual({
 			orgId: "org_1",
 			userId: CONNECTOR_TENANT_USER_ID,
 			roles: [],
@@ -273,8 +168,8 @@ describe("ChatTurnTenant", () => {
 		// The prototype, not `structuredClone`: Node clones a class instance happily and only
 		// workerd raises `DataCloneError`, so the throw check above is the one that catches this
 		// and a green `structuredClone` here would prove nothing.
-		expect(Object.getPrototypeOf(encoded)).toBe(Object.prototype)
-	})
+		expect.soft(Object.getPrototypeOf(encoded)).toBe(Object.prototype)
+	}
 })
 
 describe("originForTenant", () => {

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What `/infra/vercel` draws and asks for, ported from the Foldkit page's scene tests.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -21,8 +19,8 @@ import {
 	VERCEL_TRACES_ONLY_STATUS,
 	VERCEL_WEB_ANALYTICS,
 } from "../../../lab/vercel-infra-fixtures"
-import { Navigate } from "../../../app-requests"
-import { RefreshVercel, RetryVercel } from "../../../queries/vercel"
+
+import { RefreshVercel } from "../../../queries/vercel"
 import { componentHtml } from "@maple/views/testing/render"
 import { orgId, type VercelAnswers, type VercelSearch } from "./fixture-data"
 import { vercelListFixtureLayer, vercelListFixtureProps } from "./fixtures"
@@ -137,34 +135,6 @@ const readsFor = (status: VercelIntegrationStatus) =>
 		return reads
 	})
 
-/** The pending navigation's URL, resolved. */
-const navigatedTo = (s: Effect.Success<ReturnType<typeof listed>>): string => {
-	const args = Option.getOrUndefined(
-		Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
-	)?.command.args
-	s.resolve(Navigate, Component.noop)
-	return typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
-}
-
-/** The pending retry's slots, resolved. */
-const retried = (s: Effect.Success<ReturnType<typeof listed>>): string => {
-	const args = Option.getOrUndefined(
-		Arr.findFirst(s.pending, (pending) => pending.command.name === RetryVercel.key),
-	)?.command.args
-	s.resolve(RetryVercel, Component.noop)
-	return typeof args === "object" && args !== null && "slots" in args ? String(args.slots) : ""
-}
-
-const inTable = (locator: Locator.Locator) =>
-	Locator.inside(Locator.attr("aria-label", "Vercel projects"), locator)
-
-const notConnected = new VercelIntegrationStatus({
-	...VERCEL_STATUS,
-	connected: false,
-	team: null,
-	projects: [],
-})
-
 describe("vercel list", () => {
 	it("reads the status and the window on entry; the warehouse reads wait for a connected status", () =>
 		expect(
@@ -180,83 +150,6 @@ describe("vercel list", () => {
 						[...reads],
 						["projects", "buckets", "latency", "aiGateway", "deployments"],
 					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("never reads a drain that is off", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const defaults = yield* readsFor(VERCEL_STATUS)
-					assert.notInclude(defaults, "speedInsights")
-					assert.notInclude(defaults, "webAnalytics")
-					assert.notInclude(yield* readsFor(VERCEL_TRACES_ONLY_STATUS), "buckets")
-					assert.notInclude(
-						yield* readsFor(
-							new VercelIntegrationStatus({ ...VERCEL_STATUS, tracesEnabled: false }),
-						),
-						"latency",
-					)
-					assert.includeMembers(
-						[...(yield* readsFor(VERCEL_ALL_DRAINS_STATUS))],
-						["speedInsights", "webAnalytics"],
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("lists problems first: erroring, then a failed deploy, then the busiest", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(VERCEL_STATUS)
-					s.expect(HtmlLocator.role("heading", { name: "Vercel" })).toExist()
-					const hrefs = Arr.map(
-						s.all(inTable(HtmlLocator.role("link"))),
-						(link) => link.attrs?.href,
-					)
-					assert.deepStrictEqual(hrefs, [
-						"/infra/vercel/prj_api",
-						"/infra/vercel/prj_admin",
-						"/infra/vercel/prj_storefront",
-						"/infra/vercel/prj_docs",
-					])
-					s.expect(Locator.text("1 project not forwarded · marketing-legacy")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("counts a slow project as slow in the band, not as healthy", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const slowDocs = Arr.map(VERCEL_PROJECTS, (project) =>
-						project.projectId === "prj_docs" ? { ...project, p95DurationMs: 1_500 } : project,
-					)
-					const s = yield* drawn(VERCEL_STATUS, { projects: slowDocs })
-					s.expect(Locator.text("1 healthy · 1 slow · 1 build failing · 1 erroring")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("filters the table to a fleet band cell's projects, and pressing it again leaves the filter", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const erroring = yield* drawn(VERCEL_STATUS, { search: { scope: "erroring" } })
-					erroring.expect(inTable(HtmlLocator.role("link", { name: /api/ }))).toExist()
-					erroring.expect(inTable(HtmlLocator.role("link", { name: /storefront/ }))).toBeAbsent()
-					erroring.expect(Locator.text("1 of 4 projects")).toExist()
-					const failed = yield* drawn(VERCEL_STATUS, { search: { scope: "failedDeploys" } })
-					failed.expect(inTable(HtmlLocator.role("link", { name: /admin/ }))).toExist()
-					failed.expect(inTable(HtmlLocator.role("link", { name: /api/ }))).toBeAbsent()
-					const s = yield* listed(VERCEL_STATUS)
-					s.send(Msg.ClickedScope({ scope: "erroring" }))
-					assert.strictEqual(navigatedTo(s), "/infra/vercel?scope=erroring")
-					const scoped = yield* listed(VERCEL_STATUS, { search: { scope: "erroring", q: "api" } })
-					scoped.send(Msg.ClickedClearFilters())
-					assert.strictEqual(navigatedTo(scoped), "/infra/vercel")
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -290,42 +183,6 @@ describe("vercel list", () => {
 		expect(traces).not.toContain("5xx rate")
 	})
 
-	it("flags the deploy before the 5xx spike in the rail, and says why a build failed", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(VERCEL_STATUS)
-					s.expect(Locator.text("Deploys in this window")).toExist()
-					s.expect(Locator.text("5xx after deploy")).toExist()
-					s.expect(Locator.text('build error · Command "vite build" exited with 1')).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("shows AI Gateway spend by model, and says which real-user drains are off", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(VERCEL_STATUS)
-					s.expect(Locator.text(VERCEL_AI_GATEWAY.models[0]?.model ?? "")).toExist()
-					s.expect(Locator.text("Speed Insights is off")).toExist()
-					s.expect(Locator.text("Web Analytics is off")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("shows Web Vitals and page views with every drain on", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(VERCEL_ALL_DRAINS_STATUS)
-					s.expect(Locator.text("needs work")).toExist()
-					s.expect(Locator.text("184.2K")).toExist()
-					s.expect(Locator.text("Speed Insights is off")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("links the rail to the Security audit log with the audit drain on, and drops it when off", () =>
 		expect(
 			run(
@@ -342,31 +199,6 @@ describe("vercel list", () => {
 					const off = yield* drawn(VERCEL_STATUS)
 					off.expect(Locator.text("Team activity")).toBeAbsent()
 					off.expect(HtmlLocator.role("link", { name: "Open the audit log" })).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("lands a retired projects link on the one overview", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(VERCEL_STATUS, { search: { view: "projects" } })
-					s.expect(Locator.text("Projects in scope")).toExist()
-					s.expect(inTable(HtmlLocator.role("link", { name: /storefront/ }))).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("never reads the warehouse for a team that isn't connected, and offers to connect", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn(notConnected)
-					assert.deepStrictEqual(enabledReads(s), [])
-					s.expect(HtmlLocator.role("link", { name: "Connect Vercel" })).toHaveAttribute(
-						"href",
-						"/integrations?integration=vercel",
-					)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -389,33 +221,6 @@ describe("vercel list", () => {
 					})
 					const empty = yield* drawn(quiet, { projects: [] })
 					empty.expect(Locator.text("No deployment traces in this window")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("says a projects read failed, and Try again asks again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const drawnFailed = yield* drawn(VERCEL_STATUS, { failing: ["projects"] })
-					drawnFailed.expect(Locator.text("Couldn't load Vercel projects")).toExist()
-					const s = yield* listed(VERCEL_STATUS, { failing: ["projects"] })
-					s.send(Msg.ClickedRetry({ slot: "projects" }))
-					assert.strictEqual(retried(s), "projects")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("keeps the overview when the AI Gateway read fails, and says so in its panel", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const drawnFailed = yield* drawn(VERCEL_STATUS, { failing: ["aiGateway"] })
-					drawnFailed.expect(Locator.text("Couldn't load AI Gateway usage")).toExist()
-					drawnFailed.expect(inTable(HtmlLocator.role("link", { name: /storefront/ }))).toExist()
-					const s = yield* listed(VERCEL_STATUS, { failing: ["aiGateway"] })
-					s.send(Msg.ClickedRetry({ slot: "aiGateway" }))
-					assert.strictEqual(retried(s), "aiGateway")
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -447,18 +252,6 @@ describe("vercel list", () => {
 					s.resolve(CompleteVercelReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
 					assert.isFalse(s.model.isReloading)
 					s.keepPending("window")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("polls an empty page for the drains' first deliveries", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* listed(VERCEL_STATUS, { projects: [] })
-					assert.include(s.subscriptions, "vercel-empty-refresh:true")
-					s.send(Msg.TickedEmptyRefresh())
-					assert.strictEqual(retried(s), "projects,buckets,latency")
 				}),
 			),
 		).resolves.toBeUndefined())

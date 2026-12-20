@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { OrgSupportChannels, type OrgSupportChannelRow } from "@maple/db/tables"
+import { OrgSupportChannels } from "@maple/db/tables"
 import type { OrgId, UserId, TenantContext } from "@maple/domain/http"
 import {
 	SupportChannelBusyError,
@@ -17,7 +17,6 @@ import {
 	Option,
 	Result,
 	Schedule,
-	Stream,
 	String as Str,
 } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -25,6 +24,12 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import {
+	makeSupportChannelReads,
+	persistenceError,
+	type SupportChannelView,
+	toActive,
+} from "./SupportChannelReads"
 import { SupportSlackClient } from "./SupportSlackClient"
 
 /** Slack reads `<…>` as a mention or link and `&` as an entity, so a customer's text is escaped. */
@@ -64,31 +69,7 @@ const CREATE_TIMEOUT_MS = Num.multiply(60, 1000)
 /** `name_taken` retries before giving up; each adds a numeric suffix. */
 const MAX_NAME_ATTEMPTS = 5
 
-/** Pages of the bot's own channels to search when adopting one; 200 per page. */
-const MAX_CHANNEL_PAGES = 10
-
-/** `users.conversations` arguments; `cursor` only after the first page. */
-type UsersConversationsArgs = {
-	types: string
-	exclude_archived: boolean
-	limit: number
-	cursor?: string
-}
-
-interface SlackChannelRef {
-	readonly id: string
-	readonly name: string
-}
-
-export type SupportChannelView =
-	| { readonly status: "unavailable" }
-	| { readonly status: "not_created" }
-	| {
-			readonly status: "active"
-			readonly channelId: string
-			readonly channelName: string
-			readonly createdAtMs: number
-	  }
+export type { SupportChannelView } from "./SupportChannelReads"
 
 export type ActiveSupportChannel = Extract<SupportChannelView, { status: "active" }>
 
@@ -123,23 +104,6 @@ export interface SupportChannelServiceApi {
 	) => Effect.Effect<void, SupportChannelUnavailableError>
 }
 
-const toActive = (row: OrgSupportChannelRow): SupportChannelView =>
-	row.slackChannelId !== null && row.slackChannelName !== null
-		? {
-				status: "active",
-				channelId: row.slackChannelId,
-				channelName: row.slackChannelName,
-				createdAtMs: row.createdAt,
-			}
-		: { status: "not_created" }
-
-const persistenceError = (operation: string) => (cause: unknown) =>
-	new SupportChannelUnavailableError({
-		message: "Support channel persistence failed",
-		operation,
-		cause,
-	})
-
 const make = Effect.gen(function* () {
 	const database = yield* Database
 	const dbExecute = (operation: string) =>
@@ -149,23 +113,7 @@ const make = Effect.gen(function* () {
 	const organizations = yield* OrganizationService
 	const random = yield* SecureRandom.SecureRandom
 
-	const findRow = (orgId: OrgId) =>
-		dbExecute("find")((db) =>
-			db.run(
-				PG.from(OrgSupportChannels)
-					.select()
-					.where(($) => [$.orgId.eq(orgId)]),
-			),
-		).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])))
-
-	const retrieve = Effect.fn("SupportChannelService.retrieve")(function* (orgId: OrgId) {
-		if (!slack.configured) return { status: "unavailable" } satisfies SupportChannelView
-		const row = yield* findRow(orgId)
-		return Option.match(row, {
-			onNone: (): SupportChannelView => ({ status: "not_created" }),
-			onSome: toActive,
-		})
-	})
+	const { find, retrieve } = makeSupportChannelReads(database, slack.configured)
 
 	/**
 	 * Insert the reservation row, or take over a stale one. Answers the reservation id this call
@@ -228,57 +176,12 @@ const make = Effect.gen(function* () {
 						.where(ownedBy(orgId, reservationId)),
 				),
 			)
-			.pipe(Effect.ignore)
-
-	/**
-	 * A channel the bot itself made that no org has recorded: left behind when a create timed out after
-	 * Slack accepted it, or a request died before saving. Nobody was invited to it and nothing was
-	 * posted, so it is safe to adopt instead of stepping to a suffixed name.
-	 */
-	const findUnrecordedChannel = Effect.fn("SupportChannelService.findUnrecordedChannel")(function* (
-		name: string,
-	) {
-		// Only channels the bot created: it can be a member of other channels in the workspace,
-		// and a name alone would let an org name steer an invite into one of those.
-		const botUserId = (yield* slack.call("auth.test", {})).user_id
-		if (botUserId === undefined) return Option.none<SlackChannelRef>()
-		// Pages stop at the first page holding a match; the stream is read lazily.
-		const match = yield* Stream.paginate({ page: 0, cursor: "" }, ({ page, cursor }) => {
-			const args: UsersConversationsArgs = {
-				types: "public_channel",
-				exclude_archived: true,
-				limit: 200,
-				...(cursor !== "" ? { cursor } : undefined),
-			}
-			return slack.call("users.conversations", args).pipe(
-				Effect.map((response) => {
-					const found = Arr.findFirst(
-						response.channels ?? [],
-						(channel) => channel.name === name && channel.creator === botUserId,
-					)
-					const next = response.response_metadata?.next_cursor ?? ""
-					const more =
-						Option.isNone(found) && next !== "" && Num.increment(page) < MAX_CHANNEL_PAGES
-					return [
-						Option.toArray(found),
-						more ? Option.some({ page: Num.increment(page), cursor: next }) : Option.none(),
-					] as const
+			.pipe(
+				Effect.ignore({
+					log: "Warn",
+					message: "Failed to release support channel reservation",
 				}),
 			)
-		}).pipe(Stream.runHead)
-		if (Option.isNone(match)) return Option.none<SlackChannelRef>()
-
-		const recorded = yield* dbExecute("findUnrecordedChannel")((db) =>
-			db.run(
-				PG.from(OrgSupportChannels)
-					.select("orgId")
-					.where(($) => [$.slackChannelId.eq(match.value.id)]),
-			),
-		)
-		return recorded.length === 0
-			? Option.some<SlackChannelRef>(match.value)
-			: Option.none<SlackChannelRef>()
-	})
 
 	/** `conversations.create`, stepping past names another channel already holds. */
 	const createSlackChannel = Effect.fn("SupportChannelService.createSlackChannel")(function* (
@@ -293,17 +196,14 @@ const make = Effect.gen(function* () {
 			(attempt) => {
 				const name = supportChannelName(orgName, orgId, attempt)
 				return slack.call("conversations.create", { name, is_private: false }).pipe(
-					Effect.asSome,
+					Effect.map((created) =>
+						typeof created.channel === "object"
+							? Result.succeed(created.channel)
+							: Result.failVoid,
+					),
 					Effect.catchTag("@maple/backend/support/SupportSlackRefusedError", (refused) =>
 						refused.error === "name_taken"
-							? findUnrecordedChannel(name).pipe(
-									Effect.catchTag("@maple/backend/support/SupportSlackRefusedError", () =>
-										Effect.succeed(Option.none<SlackChannelRef>()),
-									),
-									Effect.map((adopted) =>
-										Option.map(adopted, (channel) => ({ ok: true, channel })),
-									),
-								)
+							? Effect.succeed(Result.failVoid)
 							: Effect.fail(
 									new SupportChannelUnavailableError({
 										message: refused.message,
@@ -311,11 +211,6 @@ const make = Effect.gen(function* () {
 										slackError: refused.error,
 									}),
 								),
-					),
-					Effect.map((created) =>
-						Option.isSome(created) && typeof created.value.channel === "object"
-							? Result.succeed(created.value.channel)
-							: Result.failVoid,
 					),
 				)
 			},
@@ -329,51 +224,37 @@ const make = Effect.gen(function* () {
 	})
 
 	/** Bring the Maple team in and say hello. Best-effort: the channel is usable without either. */
-	const prepareChannel = Effect.fn("SupportChannelService.prepareChannel")(
-		function* (channelId: string, orgName: string | null) {
-			if (slack.teamUserIds.length > 0) {
-				yield* slack
-					.call("conversations.invite", {
-						channel: channelId,
-						users: Arr.join(slack.teamUserIds, ","),
-					})
-					.pipe(
-						Effect.tapError((error) =>
-							Effect.logWarning("Support channel team invite failed", error),
-						),
-						Effect.ignore,
-					)
-			}
+	const prepareChannel = Effect.fn("SupportChannelService.prepareChannel")(function* (
+		channelId: string,
+		orgName: string | null,
+	) {
+		if (slack.teamUserIds.length > 0) {
 			yield* slack
-				.call("chat.postMessage", {
+				.call("conversations.invite", {
 					channel: channelId,
-					text: `This is ${orgName === null ? "your team" : escapeSlackText(orgName)}'s shared channel with the Maple team. Ask us anything here: setup, bugs, billing or feature requests.`,
+					users: Arr.join(slack.teamUserIds, ","),
 				})
-				.pipe(
-					Effect.tapError((error) =>
-						Effect.logWarning("Support channel welcome message failed", error),
-					),
-				)
-		},
-		(effect) => Effect.ignore(effect),
-	)
+				.pipe(Effect.ignore({ log: "Warn", message: "Support channel team invite failed" }))
+		}
+		yield* slack
+			.call("chat.postMessage", {
+				channel: channelId,
+				text: `This is ${orgName === null ? "your team" : escapeSlackText(orgName)}'s shared channel with the Maple team. Ask us anything here: setup, bugs, billing or feature requests.`,
+			})
+			.pipe(Effect.ignore({ log: "Warn", message: "Support channel welcome message failed" }))
+	})
 
 	const ensureChannel = Effect.fn("SupportChannelService.ensureChannel")(function* (
 		orgId: OrgId,
 		userId: UserId,
 	) {
-		const existing = yield* findRow(orgId)
-		if (Option.isSome(existing)) {
-			const view = toActive(existing.value)
-			if (view.status === "active") return { view, created: false }
-		}
+		const existing = yield* find(orgId)
+		if (existing.status === "active") return { view: existing, created: false }
 		const reservation = yield* reserve(orgId, userId)
 		if (Option.isNone(reservation)) {
 			// Lost the race: the winner may have finished between our read and our insert.
-			const row = yield* findRow(orgId)
-			const view = Option.map(row, toActive)
-			if (Option.isSome(view) && view.value.status === "active")
-				return { view: view.value, created: false }
+			const view = yield* find(orgId)
+			if (view.status === "active") return { view, created: false }
 			return yield* new SupportChannelBusyError({
 				message: `Support channel for ${orgId} is being created`,
 			})
@@ -398,7 +279,7 @@ const make = Effect.gen(function* () {
 								),
 						}),
 					),
-				).pipe(Effect.tapError(() => releaseReservation(orgId, reservationId)))
+				).pipe(Effect.onError(() => releaseReservation(orgId, reservationId)))
 				yield* Effect.annotateCurrentSpan({ "maple.support_channel.id": channel.id })
 				const now = yield* Clock.currentTimeMillis
 				const [row] = yield* dbExecute("finalize")((db) =>

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Paths tab: what people did in the steps after (or before) one event or page. */
 import {
 	PATHS_MAX_BRANCHES,

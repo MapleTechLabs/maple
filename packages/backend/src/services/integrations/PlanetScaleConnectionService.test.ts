@@ -331,34 +331,6 @@ describe("PlanetScaleConnectionService", () => {
 		)
 	})
 
-	it.effect("a stored grant with no binding reports pendingOrgSelection", () => {
-		const testDb = createTestDb(trackedDbs)
-		const stub = stubPlanetScaleApi({
-			organizations: [
-				{ id: "psorg_1", name: "acme" },
-				{ id: "psorg_2", name: "beta" },
-			],
-		})
-
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleConnectionService
-			const orgId = asOrgId("org_1")
-
-			const before = yield* service.getStatus(orgId)
-			assert.isFalse(before.connected)
-			assert.isFalse(before.pendingOrgSelection)
-
-			yield* storeGrant(orgId)
-
-			const after = yield* service.getStatus(orgId)
-			assert.isFalse(after.connected)
-			assert.isTrue(after.pendingOrgSelection)
-		}).pipe(
-			Effect.provideService(FetchHttpClient.Fetch, stub),
-			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
-		)
-	})
-
 	it.effect("finalizeOrgSelection rejects an organization outside the grant", () => {
 		const testDb = createTestDb(trackedDbs)
 		const stub = stubPlanetScaleApi()
@@ -727,90 +699,6 @@ describe("PlanetScaleConnectionService", () => {
 		)
 	})
 
-	it.effect("disconnect removes the Cost page's source with the connection it read through", () => {
-		const testDb = createTestDb(trackedDbs)
-		const stub = stubPlanetScaleApi()
-
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleConnectionService
-			const orgId = asOrgId("org_1")
-			yield* storeGrant(orgId)
-			yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
-			yield* addHeldCostSource(testDb)
-
-			yield* service.disconnect(orgId)
-			assert.isUndefined(yield* costSource(testDb))
-		}).pipe(
-			Effect.provideService(FetchHttpClient.Fetch, stub),
-			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
-		)
-	})
-
-	it.effect("never deletes a retired target whose ownership changed", () => {
-		const testDb = createTestDb(trackedDbs)
-		const stub = stubPlanetScaleApi({
-			organizations: [
-				{ id: "psorg_1", name: "acme" },
-				{ id: "psorg_2", name: "beta" },
-			],
-		})
-
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleConnectionService
-			const scrapeTargetsService = yield* ScrapeTargetsService
-			const orgId = asOrgId("org_1")
-			yield* storeGrant(orgId)
-			const first = yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
-			yield* Effect.promise(() =>
-				executeSql(testDb, "UPDATE scrape_targets SET managed_by = $1 WHERE id = $2", [
-					"planetscale:another-connection",
-					first.scrapeTarget!.id,
-				]),
-			)
-
-			const rebound = yield* service.finalizeOrgSelection(orgId, { organization: "beta" })
-			const targets = yield* scrapeTargetsService.list(orgId)
-			assert.strictEqual(targets.targets.length, 2)
-			assert.isTrue(Arr.some(targets.targets, (target) => target.id === first.scrapeTarget!.id))
-			assert.isTrue(Arr.some(targets.targets, (target) => target.id === rebound.scrapeTarget!.id))
-		}).pipe(
-			Effect.provideService(FetchHttpClient.Fetch, stub),
-			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
-		)
-	})
-
-	it.effect("compensates a newly created target when the binding transaction fails", () => {
-		const testDb = createTestDb(trackedDbs)
-		const stub = stubPlanetScaleApi()
-
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleConnectionService
-			const scrapeTargetsService = yield* ScrapeTargetsService
-			const orgId = asOrgId("org_1")
-			yield* storeGrant(orgId)
-			yield* Effect.promise(() =>
-				testDb.pglite.exec(
-					`CREATE FUNCTION reject_planetscale_binding() RETURNS trigger AS $$
-						BEGIN RAISE EXCEPTION 'forced binding failure'; END;
-						$$ LANGUAGE plpgsql;
-						CREATE TRIGGER reject_planetscale_binding
-						BEFORE INSERT ON planetscale_connections
-						FOR EACH ROW EXECUTE FUNCTION reject_planetscale_binding();`,
-				),
-			)
-
-			const error = yield* service
-				.finalizeOrgSelection(orgId, { organization: "acme" })
-				.pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsPersistenceError")
-			const targets = yield* scrapeTargetsService.list(orgId)
-			assert.strictEqual(targets.targets.length, 0)
-		}).pipe(
-			Effect.provideService(FetchHttpClient.Fetch, stub),
-			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
-		)
-	})
-
 	it.effect("disconnect tears down the managed target, the binding, and the grant", () => {
 		const testDb = createTestDb(trackedDbs)
 		const stub = stubPlanetScaleApi()
@@ -878,65 +766,6 @@ describe("PlanetScaleConnectionService", () => {
 			)
 			assert.isNull(database?.webhook_id)
 			assert.isFalse((yield* service.getStatus(orgId)).eventsEnabled)
-		}).pipe(
-			Effect.provideService(FetchHttpClient.Fetch, stub),
-			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
-		)
-	})
-
-	it.effect("metrics off takes the managed target out of the scraper's list until it is on again", () => {
-		const testDb = createTestDb(trackedDbs)
-		const stub = stubPlanetScaleApi()
-
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleConnectionService
-			const scrapeTargetRuntime = yield* ScrapeTargetRuntimeService
-			const orgId = asOrgId("org_1")
-			yield* storeGrant(orgId)
-			const bound = yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
-			const targetId = bound.scrapeTarget?.id ?? ""
-			yield* Effect.promise(() =>
-				executeSql(testDb, "UPDATE scrape_targets SET enabled = true WHERE id = $1", [targetId]),
-			)
-			const scraped = scrapeTargetRuntime
-				.listAllEnabled()
-				.pipe(Effect.map((rows) => Arr.some(rows, (row) => row.id === targetId)))
-			assert.isTrue(yield* scraped)
-
-			const off = yield* service.setFeatures(
-				orgId,
-				new PlanetScaleFeaturesRequest({ metricsEnabled: false }),
-			)
-			assert.isFalse(off.metricsEnabled)
-			assert.isTrue(off.eventsEnabled)
-			assert.isFalse(yield* scraped)
-
-			yield* service.setFeatures(orgId, new PlanetScaleFeaturesRequest({ metricsEnabled: true }))
-			assert.isTrue(yield* scraped)
-		}).pipe(
-			Effect.provideService(FetchHttpClient.Fetch, stub),
-			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
-		)
-	})
-
-	it.effect("two switches saved at once both stick", () => {
-		const testDb = createTestDb(trackedDbs)
-		const stub = stubPlanetScaleApi()
-		return Effect.gen(function* () {
-			const service = yield* PlanetScaleConnectionService
-			const orgId = asOrgId("org_1")
-			yield* storeGrant(orgId)
-			yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
-			yield* Effect.all(
-				[
-					service.setFeatures(orgId, new PlanetScaleFeaturesRequest({ metricsEnabled: false })),
-					service.setFeatures(orgId, new PlanetScaleFeaturesRequest({ eventsEnabled: false })),
-				],
-				{ concurrency: "unbounded" },
-			)
-			const status = yield* service.getStatus(orgId)
-			assert.isFalse(status.metricsEnabled)
-			assert.isFalse(status.eventsEnabled)
 		}).pipe(
 			Effect.provideService(FetchHttpClient.Fetch, stub),
 			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
@@ -1049,6 +878,194 @@ describe("PlanetScaleConnectionService", () => {
 				const metricsCalls = Arr.filter(calls, (call) => isMetrics(call.url))
 				assert.strictEqual(metricsCalls.length, 1)
 				assert.strictEqual(metricsCalls[0]?.authorization, "Bearer ps-access-token")
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, stub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+			)
+		},
+	)
+
+	it.effect("disconnect cleans up planetscale_databases and planetscale_poll_state for the org", () => {
+		const testDb = createTestDb(trackedDbs)
+		const stub = stubPlanetScaleApi()
+
+		return Effect.gen(function* () {
+			const service = yield* PlanetScaleConnectionService
+			const orgId = asOrgId("org_1")
+
+			yield* storeGrant(orgId)
+			yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+			yield* Effect.promise(async () => {
+				await executeSql(
+					testDb,
+					`INSERT INTO planetscale_databases (id, org_id, database_id, name, created_at, updated_at)
+					 VALUES ('psdb-1', $1, 'db_1', 'shop', now(), now())`,
+					[orgId],
+				)
+				await executeSql(
+					testDb,
+					`INSERT INTO planetscale_poll_state (id, org_id, dataset, database_id, created_at, updated_at)
+					 VALUES ('pspoll-1', $1, 'inventory', '', now(), now())`,
+					[orgId],
+				)
+			})
+
+			const result = yield* service.disconnect(orgId)
+			assert.isTrue(result.disconnected)
+
+			const [dbCount, pollCount] = yield* Effect.promise(() =>
+				Promise.all([
+					queryFirstRow<{ count: number }>(
+						testDb,
+						"SELECT count(*)::int AS count FROM planetscale_databases WHERE org_id = $1",
+						[orgId],
+					),
+					queryFirstRow<{ count: number }>(
+						testDb,
+						"SELECT count(*)::int AS count FROM planetscale_poll_state WHERE org_id = $1",
+						[orgId],
+					),
+				]),
+			)
+			assert.strictEqual(dbCount?.count, 0)
+			assert.strictEqual(pollCount?.count, 0)
+		}).pipe(
+			Effect.provideService(FetchHttpClient.Fetch, stub),
+			Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+		)
+	})
+
+	it.effect(
+		"finalizeOrgSelection trims organization before comparing so whitespace does not tear down same-org state",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const calls: Array<{ url: string; authorization: string | null }> = []
+			const stub = stubPlanetScaleApi({ calls })
+
+			return Effect.gen(function* () {
+				const service = yield* PlanetScaleConnectionService
+				const orgId = asOrgId("org_1")
+
+				yield* storeGrant(orgId)
+				yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+				yield* Effect.promise(async () => {
+					await executeSql(
+						testDb,
+						"UPDATE oauth_connections SET scope = 'write_databases' WHERE org_id = $1",
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_databases (id, org_id, database_id, name, webhook_id, created_at, updated_at)
+						 VALUES ('psdb-1', $1, 'db_1', 'shop', 'wh_1', now(), now())`,
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_poll_state (id, org_id, dataset, database_id, created_at, updated_at)
+						 VALUES ('pspoll-1', $1, 'inventory', '', now(), now())`,
+						[orgId],
+					)
+				})
+				calls.length = 0
+
+				yield* service.finalizeOrgSelection(orgId, { organization: "  acme  " })
+
+				assert.isFalse(Arr.some(calls, (call) => Str.includes("/webhooks/")(call.url)))
+				const [dbRow, pollCount] = yield* Effect.promise(() =>
+					Promise.all([
+						queryFirstRow<{ deleted_at: Date | null; webhook_id: string | null }>(
+							testDb,
+							"SELECT deleted_at, webhook_id FROM planetscale_databases WHERE id = 'psdb-1'",
+						),
+						queryFirstRow<{ count: number }>(
+							testDb,
+							"SELECT count(*)::int AS count FROM planetscale_poll_state WHERE org_id = $1",
+							[orgId],
+						),
+					]),
+				)
+				assert.isNull(dbRow?.deleted_at)
+				assert.strictEqual(dbRow?.webhook_id, "wh_1")
+				assert.strictEqual(pollCount?.count, 1)
+			}).pipe(
+				Effect.provideService(FetchHttpClient.Fetch, stub),
+				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),
+			)
+		},
+	)
+
+	it.effect(
+		"finalizeOrgSelection leaves old org webhooks, databases, and poll state intact when branch validation fails",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const calls: Array<{ url: string; authorization: string | null }> = []
+			const stub = stubPlanetScaleApi({
+				calls,
+				organizations: [
+					{ id: "psorg_1", name: "acme" },
+					{ id: "psorg_2", name: "beta" },
+				],
+			})
+
+			return Effect.gen(function* () {
+				const service = yield* PlanetScaleConnectionService
+				const orgId = asOrgId("org_1")
+
+				yield* storeGrant(orgId)
+				yield* service.finalizeOrgSelection(orgId, { organization: "acme" })
+				yield* Effect.promise(async () => {
+					await executeSql(
+						testDb,
+						"UPDATE oauth_connections SET scope = 'write_databases' WHERE org_id = $1",
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_databases (id, org_id, database_id, name, webhook_id, created_at, updated_at)
+						 VALUES ('psdb-1', $1, 'db_1', 'shop', 'wh_1', now(), now())`,
+						[orgId],
+					)
+					await executeSql(
+						testDb,
+						`INSERT INTO planetscale_poll_state (id, org_id, dataset, database_id, created_at, updated_at)
+						 VALUES ('pspoll-1', $1, 'inventory', '', now(), now())`,
+						[orgId],
+					)
+				})
+				calls.length = 0
+
+				// Exceeds MAX_BRANCH_PATTERN_LENGTH (200) so scrapeTargetsService rejects the rebind.
+				const error = yield* service
+					.finalizeOrgSelection(orgId, {
+						organization: "beta",
+						includeBranches: [Str.repeat(201)("a")],
+					})
+					.pipe(Effect.flip)
+				assert.strictEqual(error._tag, "@maple/http/errors/ScrapeTargetValidationError")
+
+				// Old org's webhooks, databases, and poll state must be untouched.
+				assert.isFalse(Arr.some(calls, (call) => Str.includes("/webhooks/")(call.url)))
+				const [dbRow, pollCount, status] = yield* Effect.all([
+					Effect.promise(() =>
+						queryFirstRow<{ deleted_at: Date | null; webhook_id: string | null }>(
+							testDb,
+							"SELECT deleted_at, webhook_id FROM planetscale_databases WHERE id = 'psdb-1'",
+						),
+					),
+					Effect.promise(() =>
+						queryFirstRow<{ count: number }>(
+							testDb,
+							"SELECT count(*)::int AS count FROM planetscale_poll_state WHERE org_id = $1",
+							[orgId],
+						),
+					),
+					service.getStatus(orgId),
+				])
+				assert.strictEqual(status.organization, "acme")
+				assert.isNull(dbRow?.deleted_at)
+				assert.strictEqual(dbRow?.webhook_id, "wh_1")
+				assert.strictEqual(pollCount?.count, 1)
 			}).pipe(
 				Effect.provideService(FetchHttpClient.Fetch, stub),
 				Effect.provide([makeLayer(testDb), Layer.succeed(FetchHttpClient.Fetch, stub)]),

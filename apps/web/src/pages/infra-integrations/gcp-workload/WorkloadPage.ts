@@ -1,7 +1,4 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/gcp/$service/$name`: one workload, or a Cloud SQL instance; each is its own instance. */
-import * as Num from "effect/Number"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import * as Chart from "@maple/views/kit/charts/Chart"
@@ -12,10 +9,9 @@ import { gcpWorkloadLocation, gcpWorkloadName, gcpWorkloadProject } from "../mod
 import { AppRoute, hrefOf } from "../../../route"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadGcpFleet, ReadGcpResources, RefreshGcpInfra } from "../../../queries/gcp-infra"
 import {
@@ -27,7 +23,7 @@ import {
 	RetryGcpStatementSpans,
 } from "../../../queries/gcp-workload"
 import { ResolveInfraWindow } from "../../../queries/infra"
-import { FrameControls, initFrame, pickedSearch, resetSearch, windowOf } from "../../infra/kit/Frame"
+import { FrameControls, frameHandlers, initFrame, windowOf } from "../../infra/kit/Frame"
 import { failureOf, valueOf } from "../../infra/kit/results"
 import {
 	CompleteWorkloadReloadSpin,
@@ -35,7 +31,7 @@ import {
 	serviceOf,
 	WorkloadDef,
 	WorkloadMessage as Msg,
-	type WorkloadProps,
+	WorkloadProps,
 	type WorkloadSearch,
 } from "./def"
 import { keysOf, pageOf, peekOf, statementsOf } from "./derive"
@@ -98,24 +94,14 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			$.run(navigate($.props, { ...$.props.search, peek: queryHash })),
 		ClosedQueryPeek: ($) => $.run(navigate($.props, { ...$.props.search, peek: undefined }, true)),
 		ClickedRetryStatementSpans: ($) => $.run(RetryGcpStatementSpans.make({})),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshGcpInfra.make({}))
-				.run(CompleteWorkloadReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: WorkloadProps,
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props, search),
+			reload: () => [RefreshGcpInfra.make({})],
+			completeSpin: (version) => CompleteWorkloadReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [reportBreadcrumbs(breadcrumbsOf($.props)), reportSource(platformSource("gcp"))],
 	view: (h, model) => {
@@ -188,10 +174,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 						window: resolved,
 						isReloading: model.isReloading,
 						isFailed: isMetricsFailed(timeseries, data),
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 					rightPanel: WorkloadRail(h, {
 						service,

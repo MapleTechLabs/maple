@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
@@ -19,14 +17,13 @@ const WAREHOUSE: ReadonlyArray<Policy.Permission> = [...Policy.grantsOf(["org:me
 const LOCKED = "Needs the Bring your own cloud add-on"
 
 describe("/settings Data platform grants", () => {
-	it.each([
-		["an admin", Policy.grantsOf(["org:admin"])],
-		["an engineer", Policy.grantsOf(["org:engineer"])],
-		["a member", Policy.grantsOf(["org:member"])],
-		["a custom role with warehouse:manage", WAREHOUSE],
-	] as const)(
-		"%s opens Data platform only with `warehouse:manage` and the add-on",
-		async (_name, grants) => {
+	it("opens Data platform only with `warehouse:manage` and the add-on", async () => {
+		for (const [_name, grants] of [
+			["an admin", Policy.grantsOf(["org:admin"])],
+			["an engineer", Policy.grantsOf(["org:engineer"])],
+			["a member", Policy.grantsOf(["org:member"])],
+			["a custom role with warehouse:manage", WAREHOUSE],
+		] as const) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -54,7 +51,8 @@ describe("/settings Data platform grants", () => {
 						else without.expect(Locator.text(LOCKED)).toBeAbsent()
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 })

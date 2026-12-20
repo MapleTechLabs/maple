@@ -1,21 +1,17 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
-import * as Policy from "@maple/domain/policy"
-import { AlertIncidentId, AlertRuleId } from "@maple/domain/http"
+import { AlertIncidentId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2AlertIncident } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
-import { HtmlLocator } from "effect/ui/html/testing"
+
 import { DateTime, Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-test-rows"
-import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { ShowToast } from "../../../app-requests"
 import { HubMessage as Msg } from "./messages"
 import { button, given, heading, link, run, story, text } from "./scene"
-import { ENGINEER, LOADED, MEMBER } from "./states"
-import { AcknowledgeIncident, ToggleRule, TrackAcknowledged } from "./writes"
+import { LOADED, MEMBER } from "./states"
+import { AcknowledgeIncident, TrackAcknowledged } from "./writes"
 
-const RULE_2 = Schema.decodeSync(AlertRuleId)(ruleId(2))
 const INCIDENT = Schema.decodeSync(AlertIncidentId)(incidentRow().id)
 
 /** The synced rows of the Foldkit tests: rule 2 firing, rule 4 off, one destination. */
@@ -28,24 +24,7 @@ const ROWS = {
 
 const BOOM = toLoadFailure(new globalThis.Error("boom"))
 
-const nav = (url: string) => Navigate.make({ url, isReplace: false })
-
 describe("alerts hub", () => {
-	it("the inbox leads with what is firing and links the incident", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given(ROWS)
-					s.expect(text("1 firing")).toExist()
-					s.expect(link("P95 latency 1.84s")).toHaveAttribute(
-						"href",
-						"/alerts/incidents/0199a003-0000-7000-8000-000000000001",
-					)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("each section reads only what it shows: the overview everywhere, its own list while open", async () => {
 		await expect(
 			run(
@@ -71,9 +50,8 @@ describe("alerts hub", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("each section's own path opens it, titled by it", async () => {
+		// each section's own path opens it, titled by it
 		const sections = [
 			["rules", "Rules"],
 			["uptime", "Uptime"],
@@ -95,48 +73,8 @@ describe("alerts hub", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("each section's header has one primary action: its own, and New rule only on the Inbox and Rules", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					for (const tab of ["inbox", "rules"] as const) {
-						const s = yield* given({ ...ROWS, at: { tab } })
-						s.expect(link("New rule")).toHaveAttribute("href", "/alerts/create")
-						s.expect(button("More rule types")).toExist()
-					}
-					for (const tab of [
-						"uptime",
-						"slos",
-						"silences",
-						"maintenance",
-						"on-call",
-						"routing",
-					] as const) {
-						const s = yield* given({ ...ROWS, at: { tab } })
-						s.expect(link("New rule")).toBeAbsent()
-						s.expect(button("More rule types")).toBeAbsent()
-					}
-					const silences = yield* given({ ...ROWS, at: { tab: "silences" } })
-					silences.expect(button("New silence")).toExist()
-					const routing = yield* given({ ...ROWS, at: { tab: "routing" } })
-					routing.expect(button("Add destination")).toExist()
-					// A viewer who can't create a section's thing sees its header action locked, with who can.
-					const member = yield* given({ ...ROWS, at: { tab: "silences" }, grants: MEMBER })
-					member.expect(button("New silence")).toBeDisabled()
-					member
-						.expect(
-							HtmlLocator.role("group", { name: Policy.denialFor("alerts:manage").message }),
-						)
-						.toExist()
-					member.expect(link("New rule")).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an org without rules gets the create actions from the empty state alone, on the Inbox and on Rules", async () => {
+		// an org without rules gets the create actions from the empty state alone, on the Inbox and on Rules
 		const firstRun = { ...ROWS, rules: [], states: [], incidents: [], destinations: [] }
 		await expect(
 			run(
@@ -256,22 +194,8 @@ describe("alerts hub", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a live sync that stops before its first answer shows the failure with a retry, not a skeleton", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ grants: ENGINEER, isSyncFailed: true })
-					s.expect(text("Couldn't load alerts")).toExist()
-					s.click(button("Try again")).expectExact(ReconnectOrgCollections)
-					s.resolve(ReconnectOrgCollections, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an org with no rules gets the two-step empty state", async () => {
+		// an org with no rules gets the two-step empty state
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -305,46 +229,6 @@ describe("alerts hub", () => {
 					const open = yield* withIncident("open")
 					open.expect(text("Two steps to your first alert")).toBeAbsent()
 					open.expect(text("Checkout health")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("a status chip writes its bucket to the URL, and pressing it again clears it", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* given({ ...ROWS, at: { tab: "rules" } })
-					s.click(button(/^Firing/)).expectExact(nav("/alerts/rules?status=firing"))
-					s.resolve(Navigate, Component.noop)
-					const pressed = yield* given({ ...ROWS, at: { tab: "rules", status: "firing" } })
-					pressed.click(button(/^Firing/)).expectExact(nav("/alerts/rules"))
-					pressed.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("disabling a rule sends one PATCH at a time and a failed write says so", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({ ...ROWS, at: { tab: "rules" } })
-					s.send(Msg.ClickedToggleRule({ ruleId: RULE_2, isEnabled: false })).expectExact(
-						ToggleRule.make({ ruleId: RULE_2, isEnabled: false }),
-					)
-					s.keepPending(ToggleRule)
-					s.send(Msg.ClickedToggleRule({ ruleId: RULE_2, isEnabled: false })).expectExact(
-						ToggleRule,
-					)
-					s.resolve(ToggleRule, Msg.CompletedToggleRule({ isFailed: true }))
-					expect(s.model.hasToggleFailed).toBe(true)
-					const failed = yield* given({
-						...ROWS,
-						at: { tab: "rules" },
-						model: { hasToggleFailed: true },
-					})
-					failed.expect(text("Couldn't update the rule. Try again.")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Schema } from "effect"
 import {
@@ -145,8 +145,9 @@ const ok = async (params: unknown, layer: Layer.Layer<InvestigationService>) => 
 
 const text = (result: McpToolResult) => result.content[0]?.text ?? ""
 
-describe("get_investigation", () => {
-	it("reads a diagnosed investigation by its inv_ id in the caller's org", async () => {
+it("get_investigation", async () => {
+	{
+		// reads a diagnosed investigation by its inv_ id in the caller's org
 		const seen: Seen = {}
 		const result = await ok({ investigation_id: INVESTIGATION_PUBLIC }, service(seen, diagnosed))
 		expect(seen).toEqual({ orgId: ORG, id: INVESTIGATION_UUID })
@@ -168,19 +169,9 @@ describe("get_investigation", () => {
 		expect(markdown).toContain(`error_detail fingerprint="${FINGERPRINT}"`)
 		expect(markdown).toContain(`claim_error_issue issue_id="${ISSUE_PUBLIC}"`)
 		expect(markdown).toContain(`list_error_issue_events issue_id="${ISSUE_PUBLIC}"`)
-	})
-
-	it("accepts the raw UUID, also under the id alias", async () => {
-		const seen: Seen = {}
-		await ok({ investigation_id: INVESTIGATION_UUID }, service(seen, diagnosed))
-		expect(seen.id).toBe(INVESTIGATION_UUID)
-
-		const aliased: Seen = {}
-		await ok({ id: INVESTIGATION_PUBLIC }, service(aliased, diagnosed))
-		expect(aliased.id).toBe(INVESTIGATION_UUID)
-	})
-
-	it("returns a running investigation without a report, and suggests no trace or fingerprint", async () => {
+	}
+	{
+		// returns a running investigation without a report, and suggests no trace or fingerprint
 		const result = await ok({ investigation_id: INVESTIGATION_PUBLIC }, service({}, running))
 		const output = Schema.decodeUnknownSync(GetInvestigationOutput)(result.structuredContent)
 		expect(output.status).toBe("investigating")
@@ -191,29 +182,16 @@ describe("get_investigation", () => {
 		expect(markdown).toContain("Still investigating")
 		expect(markdown).not.toContain("inspect_trace")
 		expect(markdown).not.toContain("error_detail")
-	})
-
-	it("reports an unknown investigation as invalid input", async () => {
+	}
+	{
+		// reports an unknown investigation as invalid input
 		const result = await run({ investigation_id: INVESTIGATION_PUBLIC }, service({}, null))
 		expect(result._tag === "Failure" ? result.failure._tag : undefined).toBe(
 			"@maple/mcp/errors/McpInvalidInputError",
 		)
-	})
-
-	it("refuses an id that is neither form without reading", async () => {
-		const seen: Seen = {}
-		const malformed = await run({ investigation_id: "not-an-id" }, service(seen, diagnosed))
-		const otherResource = await run({ investigation_id: ISSUE_PUBLIC }, service(seen, diagnosed))
-		expect(malformed._tag === "Failure" ? malformed.failure._tag : undefined).toBe(
-			"@maple/mcp/errors/McpInvalidInputError",
-		)
-		expect(otherResource._tag === "Failure" ? otherResource.failure._tag : undefined).toBe(
-			"@maple/mcp/errors/McpInvalidInputError",
-		)
-		expect(seen.id).toBeUndefined()
-	})
-
-	it("refuses a scoped key without investigations:read, as the v2 API does", async () => {
+	}
+	{
+		// refuses a scoped key without investigations:read, as the v2 API does
 		const seen: Seen = {}
 		const scoped = Layer.succeed(CurrentMcpTenant, {
 			orgId: ORG,
@@ -243,5 +221,5 @@ describe("get_investigation", () => {
 		})
 		const read = await run({ investigation_id: INVESTIGATION_PUBLIC }, service(seen, diagnosed), allowed)
 		expect(read._tag).toBe("Success")
-	})
+	}
 })

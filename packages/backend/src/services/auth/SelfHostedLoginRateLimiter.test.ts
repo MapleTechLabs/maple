@@ -64,26 +64,27 @@ describe("SelfHostedLoginRateLimiter", () => {
 
 	it.effect("refuses when the binding says the client is over its limit", () =>
 		Effect.gen(function* () {
-			const limiter = yield* SelfHostedLoginRateLimiter
-			const refused = yield* Effect.flip(limiter.check("203.0.113.7"))
-			expect(refused.retryAfterSeconds).toBe(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
-		}).pipe(Effect.provide(withBinding({ limit: () => Effect.succeed({ success: false }) }))),
-	)
+			yield* Effect.gen(function* () {
+				const limiter = yield* SelfHostedLoginRateLimiter
+				const refused = yield* Effect.flip(limiter.check("203.0.113.7"))
+				expect(refused.retryAfterSeconds).toBe(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
+			}).pipe(Effect.provide(withBinding({ limit: () => Effect.succeed({ success: false }) })))
 
-	it.effect("falls back to the in-process limit when the binding fails", () =>
-		Effect.gen(function* () {
-			const limiter = yield* SelfHostedLoginRateLimiter
-			yield* spend("203.0.113.7", SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS)
-			const refused = yield* Effect.flip(limiter.check("203.0.113.7"))
-			expect(refused._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
-		}).pipe(
-			Effect.provide(
-				withBinding({
-					limit: () =>
-						Effect.fail(new RateLimitBindingError({ message: "down", cause: undefined })),
-				}),
-			),
-		),
+			// falls back to the in-process limit when the binding fails
+			yield* Effect.gen(function* () {
+				const limiter = yield* SelfHostedLoginRateLimiter
+				yield* spend("203.0.113.7", SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS)
+				const refused = yield* Effect.flip(limiter.check("203.0.113.7"))
+				expect(refused._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+			}).pipe(
+				Effect.provide(
+					withBinding({
+						limit: () =>
+							Effect.fail(new RateLimitBindingError({ message: "down", cause: undefined })),
+					}),
+				),
+			)
+		}),
 	)
 
 	it.effect(

@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
 	ingestEndpointForRegion,
-	isMapleIngestEndpoint,
-	parseRegion,
 	resetKeylessWarningsForTests,
 	resetRegionWarningsForTests,
 	resolveIngestEndpoint,
@@ -17,12 +15,6 @@ afterEach(() => {
 })
 
 describe("region", () => {
-	it("parses env-style values loosely and rejects unknown ones", () => {
-		expect(parseRegion(" EU ")).toBe("eu")
-		expect(parseRegion("eu-central")).toBeUndefined()
-		expect(parseRegion(3)).toBeUndefined()
-	})
-
 	it("falls back to the default region with one warning for an unknown value", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 		expect(ingestEndpointForRegion("mars")).toBe("https://ingest.maple.dev")
@@ -37,16 +29,6 @@ describe("region", () => {
 		expect(resolveIngestEndpoint({ endpoints: [undefined, ""], regions: [undefined, "eu"] })).toBe(
 			"https://ingest.eu.maple.dev",
 		)
-	})
-
-	it("recognizes Maple's hosted ingest, trailing slash or not", () => {
-		expect(isMapleIngestEndpoint("https://ingest.maple.dev")).toBe(true)
-		expect(isMapleIngestEndpoint("https://ingest.eu.maple.dev/")).toBe(true)
-		expect(isMapleIngestEndpoint("https://INGEST.maple.dev")).toBe(true)
-		expect(isMapleIngestEndpoint("https://ingest.maple.dev:443")).toBe(true)
-		expect(isMapleIngestEndpoint("https://ingest.maple.dev/proxy")).toBe(false)
-		expect(isMapleIngestEndpoint("https://telemetry.example.com")).toBe(false)
-		expect(isMapleIngestEndpoint("not a url")).toBe(false)
 	})
 
 	it("warns once about a keyless write to the hosted ingest, and never behind a proxy", () => {

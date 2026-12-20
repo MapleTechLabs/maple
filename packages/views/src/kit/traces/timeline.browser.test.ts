@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { BrowserHost, Html } from "effect/ui/html"
 import { Array as Arr, Effect, Fiber, Layer, Schema, String as Str } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"

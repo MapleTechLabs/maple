@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the hub's views and update read: the reads settled into plain values, and the derived overview. */
 import type { AlertDeliveryEventDocument, AlertDestinationDocument } from "@maple/domain/http"
 import type {

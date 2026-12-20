@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The sources list's body: three groups in one table, the toolbar over it and the empty states. */
 import type { V2Source } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"

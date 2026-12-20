@@ -112,7 +112,7 @@ const stars = await getGitHubStars();
 
             <!-- Col 5: Alternatives. English-only roundups, like /eu: bare hrefs, not l(). -->
             <div>
-                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_alternatives()}</h2>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4"><a href={"/alternatives"} class="hover:text-primary">{m.footer_alternatives()}</a></h2>
                 <ul class="space-y-2">
                     <li><a href="/alternatives/datadog" class="text-fg-muted text-xs hover:text-foreground">{m.footer_datadog_alternatives()}</a></li>
                     <li><a href="/alternatives/sentry" class="text-fg-muted text-xs hover:text-foreground">{m.footer_sentry_alternatives()}</a></li>
@@ -144,7 +144,7 @@ const stars = await getGitHubStars();
                     <li><a href="/best-open-source-observability-tools" class="text-fg-muted text-xs hover:text-foreground">{m.footer_best_tools()}</a></li>
                 </ul>
 
-                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6">{m.nav_use_cases()}</h2>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6"><a href={l("/use-cases")} class="hover:text-primary">{m.nav_use_cases()}</a></h2>
                 <ul class="space-y-2">
                     {useCases.map((useCase) => (
                         <li><a href={useCasePath(locale, useCase.slug)} class="text-fg-muted text-xs hover:text-foreground">{useCase.navLabel()}</a></li>

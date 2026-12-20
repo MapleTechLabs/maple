@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
 	ConfigProvider,
@@ -16,7 +16,7 @@ import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, StatusPagePublicId, UptimeMonitorPublicId } from "@maple/domain/http/v2"
 import { UptimeMonitorId, StatusPageId } from "@maple/primitives"
 import { StatusPageKeys, statusPageAddress, utcDay } from "@maple/domain/status-page"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
 import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
 import { cleanupRows } from "@maple/backend/services/status-pages/status-page-test-support"
@@ -58,8 +58,7 @@ const customDomainsLayer = (cnameTarget: string | null = "status-domains.maple.t
 
 /** `/v2/status_pages` and `/v2/status_page_incidents` over an embedded PGlite with the real service. */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_status_pages_e2e")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_status_pages_other")
@@ -102,7 +101,7 @@ const makeHarness = (
 	customDomains: ReturnType<typeof customDomainsLayer> = customDomainsLayer(),
 	store?: Layer.Layer<StatusPageStore>,
 ) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(

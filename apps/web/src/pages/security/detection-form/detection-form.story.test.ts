@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit detection editor scene tests, on the Effect UI page: the session first, the form a
 // link or a template fills, the bounds, the save and its answer, the destinations and a missing detection.
 import {
@@ -101,222 +99,221 @@ const SaveArgs = Schema.Struct({
 /** What a save sends once `s` asked for one. */
 const sentPayload = (s: Pending) => Schema.decodeUnknownSync(SaveArgs)(argsOf(s))
 
-describe("security detection editor: access", () => {
-	it("nothing is asked of the API until the session says who is looking", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						DetectionFormPageNoDeps,
-						props({ detectionId: VERCEL_ROLES?.id }),
-					)
-					assert.throws(() => s.loaded("existing", LIST))
-					s.expect(createButton).toBeAbsent()
-					s.expect(adminsOnly).toBeAbsent()
-					s.keepPending("grants").keepPending("destinations")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security detection editor: access", async () => {
+	// nothing is asked of the API until the session says who is looking
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					DetectionFormPageNoDeps,
+					props({ detectionId: VERCEL_ROLES?.id }),
+				)
+				assert.throws(() => s.loaded("existing", LIST))
+				s.expect(createButton).toBeAbsent()
+				s.expect(adminsOnly).toBeAbsent()
+				s.keepPending("grants").keepPending("destinations")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an engineer is told the editor is for admins and gets no form", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						DetectionFormPageNoDeps,
-						props({ detectionId: VERCEL_ROLES?.id }),
-					)
-					s.loaded("grants", ENGINEER)
-					assert.throws(() => s.loaded("existing", LIST))
-					s.expect(adminsOnly).toExist()
-					s.expect(saveButton).toBeAbsent()
-					s.expect(HtmlLocator.role("link", { name: "Back to detections" })).toHaveAttribute(
-						"href",
-						"/security/detections",
-					)
-					s.keepPending("destinations")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an engineer is told the editor is for admins and gets no form
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					DetectionFormPageNoDeps,
+					props({ detectionId: VERCEL_ROLES?.id }),
+				)
+				s.loaded("grants", ENGINEER)
+				assert.throws(() => s.loaded("existing", LIST))
+				s.expect(adminsOnly).toExist()
+				s.expect(saveButton).toBeAbsent()
+				s.expect(HtmlLocator.role("link", { name: "Back to detections" })).toHaveAttribute(
+					"href",
+					"/security/detections",
+				)
+				s.keepPending("destinations")
+			}),
+		),
+	).resolves.toBeUndefined()
 
 	// A failed session read answers with no grants at all: the form opens, and the API decides.
-	it("a session that could not be read opens the form, and the API's refusal is what locks it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(DetectionFormPageNoDeps, props())
-					s.loaded("grants", null)
-					s.loaded("destinations", DESTINATIONS)
-					typeIn(s, "name", "Any")
-					s.expect(createButton).toExist()
-					s.click(createButton).expectExact(SaveDetection)
-					s.fail(
-						SaveDetection,
-						toLoadFailure(
-							new AuditTrailForbiddenError({
-								message: "Only org admins can read the audit log.",
-							}),
-						),
-					)
-					s.expect(adminsOnly).toExist()
-					s.expect(createButton).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a session that could not be read opens the form, and the API's refusal is what locks it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(DetectionFormPageNoDeps, props())
+				s.loaded("grants", null)
+				s.loaded("destinations", DESTINATIONS)
+				typeIn(s, "name", "Any")
+				s.expect(createButton).toExist()
+				s.click(createButton).expectExact(SaveDetection)
+				s.fail(
+					SaveDetection,
+					toLoadFailure(
+						new AuditTrailForbiddenError({
+							message: "Only org admins can read the audit log.",
+						}),
+					),
+				)
+				s.expect(adminsOnly).toExist()
+				s.expect(createButton).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a detection the org no longer has, or an id that is not one, says so", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const gone = yield* HtmlScene.make(
-						DetectionFormPageNoDeps,
-						props({ detectionId: VERCEL_ROLES?.id }),
-					)
-					gone.loaded("grants", ADMIN)
-					gone.loaded("destinations", DESTINATIONS)
-					gone.loaded("existing", { detections: [] })
-					gone.expect(Locator.text("Detection not found")).toExist()
-					gone.expect(saveButton).toBeAbsent()
-					const mistyped = yield* HtmlScene.make(
-						DetectionFormPageNoDeps,
-						props({ detectionId: "not-an-id" }),
-					)
-					mistyped.loaded("grants", ADMIN)
-					mistyped.loaded("destinations", DESTINATIONS)
-					assert.throws(() => mistyped.loaded("existing", LIST))
-					mistyped.expect(Locator.text("Detection not found")).toExist()
-					mistyped.expect(HtmlLocator.role("heading", { name: "New detection" })).toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a detection the org no longer has, or an id that is not one, says so
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const gone = yield* HtmlScene.make(
+					DetectionFormPageNoDeps,
+					props({ detectionId: VERCEL_ROLES?.id }),
+				)
+				gone.loaded("grants", ADMIN)
+				gone.loaded("destinations", DESTINATIONS)
+				gone.loaded("existing", { detections: [] })
+				gone.expect(Locator.text("Detection not found")).toExist()
+				gone.expect(saveButton).toBeAbsent()
+				const mistyped = yield* HtmlScene.make(
+					DetectionFormPageNoDeps,
+					props({ detectionId: "not-an-id" }),
+				)
+				mistyped.loaded("grants", ADMIN)
+				mistyped.loaded("destinations", DESTINATIONS)
+				assert.throws(() => mistyped.loaded("existing", LIST))
+				mistyped.expect(Locator.text("Detection not found")).toExist()
+				mistyped.expect(HtmlLocator.role("heading", { name: "New detection" })).toBeAbsent()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("security detection editor: the form", () => {
-	it("a new detection counts every event, says what is missing and cannot be created", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* freshScene()
-					s.expect(HtmlLocator.role("heading", { name: "New detection" })).toExist()
-					s.expect(Locator.text("Every audit event")).toExist()
-					s.expect(issues).toHaveText("Fix before saving: Name the detection.")
-					s.expect(createButton).toHaveAttribute("disabled")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security detection editor: the form", async () => {
+	// a new detection counts every event, says what is missing and cannot be created
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* freshScene()
+				s.expect(HtmlLocator.role("heading", { name: "New detection" })).toExist()
+				s.expect(Locator.text("Every audit event")).toExist()
+				s.expect(issues).toHaveText("Fix before saving: Name the detection.")
+				s.expect(createButton).toHaveAttribute("disabled")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a ready-made detection opens filled in, and nothing is created by opening it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* freshScene({ template: "sign_in" })
-					s.expect(button("Critical")).toHaveAttribute("aria-pressed", "true")
-					s.expect(
-						Locator.text("Fires on 5 or more in 10 minutes. Checked every minute."),
-					).toExist()
-					s.expect(Locator.text("Ready to save")).toExist()
-					s.click(createButton).expectExact(SaveDetection)
-					expect(sentPayload(s).payload).toMatchObject({
-						name: "Repeated sign-in failures",
-						filters: { category: "authentication", outcome: "failure" },
-						threshold: 5,
-						windowMinutes: 10,
-						severity: "critical",
-					})
-					s.fail(SaveDetection, INVALID_FAILURE)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a ready-made detection opens filled in, and nothing is created by opening it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* freshScene({ template: "sign_in" })
+				s.expect(button("Critical")).toHaveAttribute("aria-pressed", "true")
+				s.expect(Locator.text("Fires on 5 or more in 10 minutes. Checked every minute.")).toExist()
+				s.expect(Locator.text("Ready to save")).toExist()
+				s.click(createButton).expectExact(SaveDetection)
+				expect(sentPayload(s).payload).toMatchObject({
+					name: "Repeated sign-in failures",
+					filters: { category: "authentication", outcome: "failure" },
+					threshold: 5,
+					windowMinutes: 10,
+					severity: "critical",
+				})
+				s.fail(SaveDetection, INVALID_FAILURE)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the audit log's filters prefill what it counts, and nothing else", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* fresh({
-						provider: "vercel",
-						category: "credential",
-						outcome: "denied",
-						action: " project.env-var.created ",
-					})
-					// The name is left to the viewer: nothing is sent until it is typed.
-					s.send(Msg.ClickedSave()).expectNone()
-					s.send(Msg.ChangedText({ field: "name", value: "Env vars" }))
-					s.send(Msg.ClickedSave()).expectExact(SaveDetection)
-					expect(sentPayload(s).payload.filters).toEqual({
-						provider: "vercel",
-						category: "credential",
-						outcome: "denied",
-						action: "project.env-var.created",
-					})
-					s.fail(SaveDetection, INVALID_FAILURE)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the audit log's filters prefill what it counts, and nothing else
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* fresh({
+					provider: "vercel",
+					category: "credential",
+					outcome: "denied",
+					action: " project.env-var.created ",
+				})
+				// The name is left to the viewer: nothing is sent until it is typed.
+				s.send(Msg.ClickedSave()).expectNone()
+				s.send(Msg.ChangedText({ field: "name", value: "Env vars" }))
+				s.send(Msg.ClickedSave()).expectExact(SaveDetection)
+				expect(sentPayload(s).payload.filters).toEqual({
+					provider: "vercel",
+					category: "credential",
+					outcome: "denied",
+					action: "project.env-var.created",
+				})
+				s.fail(SaveDetection, INVALID_FAILURE)
+			}),
+		),
+	).resolves.toBeUndefined()
 
 	// The URL is anyone's to write: a value the API has no name for counts as "Any" and is never sent.
-	it("a prefill value this build does not know is dropped", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* fresh({
-						provider: "okta",
-						category: "licensing",
-						outcome: "throttled",
-						template: "nope",
-					})
-					s.send(Msg.ChangedText({ field: "name", value: "Odd" }))
-					s.send(Msg.ClickedSave()).expectExact(SaveDetection)
-					expect(sentPayload(s).payload.filters).toEqual({})
-					s.fail(SaveDetection, INVALID_FAILURE)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a prefill value this build does not know is dropped
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* fresh({
+					provider: "okta",
+					category: "licensing",
+					outcome: "throttled",
+					template: "nope",
+				})
+				s.send(Msg.ChangedText({ field: "name", value: "Odd" }))
+				s.send(Msg.ClickedSave()).expectExact(SaveDetection)
+				expect(sentPayload(s).payload.filters).toEqual({})
+				s.fail(SaveDetection, INVALID_FAILURE)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the count and the window are held to the bounds the API takes", () => {
+	{
+		// the count and the window are held to the bounds the API takes
 		const named = { ...emptyForm(), name: "Refusals" }
 		const issuesOf = (fields: Partial<typeof named>) => formIssues({ ...named, ...fields })
-		expect(issuesOf({})).toEqual([])
-		expect(issuesOf({ threshold: "0" })).toEqual(["Set a count from 1 to 100,000."])
-		expect(issuesOf({ threshold: "100001" })).toEqual(["Set a count from 1 to 100,000."])
-		expect(issuesOf({ threshold: "2.5" })).toEqual(["Set a count from 1 to 100,000."])
-		expect(issuesOf({ threshold: "100000", windowMinutes: "1440" })).toEqual([])
-		expect(issuesOf({ windowMinutes: "4" })).toEqual(["Set a window from 5 to 1,440 minutes."])
-		expect(issuesOf({ windowMinutes: "1441" })).toEqual(["Set a window from 5 to 1,440 minutes."])
-		expect(issuesOf({ windowMinutes: "" })).toEqual(["Set a window from 5 to 1,440 minutes."])
-	})
-
-	it("a name or an action longer than the API takes blocks saving", () => {
+		expect.soft(issuesOf({})).toEqual([])
+		expect.soft(issuesOf({ threshold: "0" })).toEqual(["Set a count from 1 to 100,000."])
+		expect.soft(issuesOf({ threshold: "100001" })).toEqual(["Set a count from 1 to 100,000."])
+		expect.soft(issuesOf({ threshold: "2.5" })).toEqual(["Set a count from 1 to 100,000."])
+		expect.soft(issuesOf({ threshold: "100000", windowMinutes: "1440" })).toEqual([])
+		expect.soft(issuesOf({ windowMinutes: "4" })).toEqual(["Set a window from 5 to 1,440 minutes."])
+		expect.soft(issuesOf({ windowMinutes: "1441" })).toEqual(["Set a window from 5 to 1,440 minutes."])
+		expect.soft(issuesOf({ windowMinutes: "" })).toEqual(["Set a window from 5 to 1,440 minutes."])
+	}
+	{
+		// a name or an action longer than the API takes blocks saving
 		const named = { ...emptyForm(), name: "Refusals" }
-		expect(formIssues({ ...named, name: Str.repeat(120)("a") })).toEqual([])
-		expect(formIssues({ ...named, name: Str.repeat(121)("a") })).toEqual([
-			"Keep the name to 120 characters.",
-		])
-		expect(formIssues({ ...named, name: "   " })).toEqual(["Name the detection."])
-		expect(formIssues({ ...named, action: Str.repeat(256)("a") })).toEqual([])
-		expect(formIssues({ ...named, action: Str.repeat(257)("a") })).toEqual([
-			"Keep the action to 256 characters.",
-		])
-	})
+		expect.soft(formIssues({ ...named, name: Str.repeat(120)("a") })).toEqual([])
+		expect
+			.soft(formIssues({ ...named, name: Str.repeat(121)("a") }))
+			.toEqual(["Keep the name to 120 characters."])
+		expect.soft(formIssues({ ...named, name: "   " })).toEqual(["Name the detection."])
+		expect.soft(formIssues({ ...named, action: Str.repeat(256)("a") })).toEqual([])
+		expect
+			.soft(formIssues({ ...named, action: Str.repeat(257)("a") }))
+			.toEqual(["Keep the action to 256 characters."])
+	}
 
-	it("a window out of bounds is named in the bar and the button stays off until it is fixed", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* freshScene({ template: "refused" })
-					typeIn(s, "windowMinutes", "2")
-					s.expect(issues).toHaveText("Fix before saving: Set a window from 5 to 1,440 minutes.")
-					s.expect(createButton).toHaveAttribute("disabled")
-					typeIn(s, "windowMinutes", "30")
-					s.expect(Locator.text("Ready to save")).toExist()
-					s.expect(createButton).toHaveAttribute("disabled", false)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a window out of bounds is named in the bar and the button stays off until it is fixed
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* freshScene({ template: "refused" })
+				typeIn(s, "windowMinutes", "2")
+				s.expect(issues).toHaveText("Fix before saving: Set a window from 5 to 1,440 minutes.")
+				s.expect(createButton).toHaveAttribute("disabled")
+				typeIn(s, "windowMinutes", "30")
+				s.expect(Locator.text("Ready to save")).toExist()
+				s.expect(createButton).toHaveAttribute("disabled", false)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("security detection editor: saving", () => {
-	it("creating sends the form as the API takes it and goes back to the list on its answer", () =>
-		expect(
+	it("creating sends the form as the API takes it and goes back to the list on its answer", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* freshScene()
@@ -349,10 +346,10 @@ describe("security detection editor: saving", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("editing reads the detection, fills the form from it and saves the change to that detection", () =>
-		expect(
+		// editing reads the detection, fills the form from it and saves the change to that detection
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const detection = VERCEL_ROLES
@@ -386,11 +383,11 @@ describe("security detection editor: saving", () => {
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	// A duplicate name, an unknown destination and the per-org cap all come back as this error.
-	it("a save the API calls invalid stays on the form, shows its message, and a change takes it off", () =>
-		expect(
+		// A duplicate name, an unknown destination and the per-org cap all come back as this error.
+		// a save the API calls invalid stays on the form, shows its message, and a change takes it off
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* freshScene({ template: "refused" })
@@ -404,10 +401,10 @@ describe("security detection editor: saving", () => {
 					s.expect(Locator.text(INVALID)).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a save in flight is not sent twice", () =>
-		expect(
+		// a save in flight is not sent twice
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* fresh({ template: "refused" })
@@ -418,10 +415,11 @@ describe("security detection editor: saving", () => {
 					s.fail(SaveDetection, INVALID_FAILURE)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("the destinations it notifies are picked from the org's and can be removed", () =>
-		expect(
+	it("the destinations it notifies are picked from the org's and can be removed", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* fresh({ template: "refused" })
@@ -441,10 +439,10 @@ describe("security detection editor: saving", () => {
 						.toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("starting from a ready-made detection keeps a name already typed, and a template's name follows the next", () =>
-		expect(
+		// starting from a ready-made detection keeps a name already typed, and a template's name follows the next
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* fresh()
@@ -464,10 +462,10 @@ describe("security detection editor: saving", () => {
 					expect(switched.model.form?.name).toBe("Burst of refused requests")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("going back to a blank detection undoes what the template set and keeps what was typed", () =>
-		expect(
+		// going back to a blank detection undoes what the template set and keeps what was typed
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const blank = { ...emptyForm(), name: "Key churn" }
@@ -483,5 +481,6 @@ describe("security detection editor: saving", () => {
 					expect(byHand.model.form?.outcome).toBe("denied")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

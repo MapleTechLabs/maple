@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The recommendation page's view: the issue's sentence, what changes, the fix, and the rail. */
 import type { V2Recommendation } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"

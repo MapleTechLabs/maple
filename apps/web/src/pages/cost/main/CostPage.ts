@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/cost`: what the org's cloud and AI accounts billed each day, by provider and service. */
 import { Component } from "effect/ui"
 import type { CostSourceSummary } from "@maple/domain/http"

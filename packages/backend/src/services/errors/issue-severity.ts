@@ -18,6 +18,7 @@ import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { Actors, ErrorIssueEvents, ErrorIssues, IssueEscalations } from "@maple/db/tables"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TRIAGE_AGENT_NAME } from "@maple/domain/system-agents"
+import { AlertingClusterWake } from "@maple/backend/platform/cluster-wake"
 import { currentTxid } from "@maple/backend/platform/electric-txid"
 import { ensureAgentActorRow } from "./agent-actor-row"
 
@@ -113,7 +114,13 @@ export interface IssueSeverityWrite {
 export const writeIssueSeverity = (
 	db: TriageSeverityDb,
 	write: IssueSeverityWrite,
-): Effect.Effect<ReadonlyArray<{ readonly txid: string }>, MapleDbError> =>
+): Effect.Effect<
+	{
+		readonly rows: ReadonlyArray<{ readonly txid: string }>
+		readonly escalationId: IssueEscalationId | null
+	},
+	MapleDbError
+> =>
 	Effect.gen(function* () {
 		const { orgId, issueId, severity, from, timestamp } = write
 		const rows = yield* db.run(
@@ -133,7 +140,7 @@ export const writeIssueSeverity = (
 				])
 				.returning(() => ({ txid: currentTxid })),
 		)
-		if (rows.length === 0) return rows
+		if (rows.length === 0) return { rows, escalationId: null }
 		if (from !== severity) {
 			yield* db.run(
 				PG.insertInto(ErrorIssueEvents)
@@ -152,8 +159,9 @@ export const writeIssueSeverity = (
 			)
 		}
 		const reason = severity === null ? null : escalationReasonFor(from, severity)
+		let escalationId: IssueEscalationId | null = null
 		if (severity !== null && reason !== null) {
-			yield* db.run(
+			const inserted = yield* db.run(
 				PG.insertInto(IssueEscalations)
 					.values({
 						id: write.escalation.id,
@@ -173,11 +181,33 @@ export const writeIssueSeverity = (
 						createdAt: timestamp,
 						processedAt: null,
 					})
-					.onConflictDoNothing(),
+					.onConflictDoNothing()
+					.returning("id"),
 			)
+			if (inserted[0] !== undefined) {
+				escalationId = inserted[0].id
+			}
 		}
-		return rows
+		return { rows, escalationId }
 	})
+
+/**
+ * Dispatches an `IssueEscalation` cluster wake AFTER the enclosing severity transaction commits,
+ * so the entity always reads the committed row and never holds a DB connection across the RPC.
+ */
+export const wakeIssueEscalationAfterCommit = (orgId: OrgId, escalationId: IssueEscalationId | null) =>
+	escalationId === null
+		? Effect.void
+		: Effect.gen(function* () {
+				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+				if (Option.isSome(alertingWake)) {
+					yield* alertingWake.value.trigger({
+						_tag: "IssueEscalation",
+						orgId,
+						escalationId,
+					})
+				}
+			})
 
 const ensureTriageAgentActor = (
 	db: TriageSeverityDb,
@@ -219,6 +249,7 @@ export interface ApplyTriageSeverityInput {
 export interface ApplyTriageSeverityOutcome {
 	readonly applied: boolean
 	readonly actorId: ActorId | null
+	readonly escalationId: IssueEscalationId | null
 }
 
 /**
@@ -238,7 +269,7 @@ export const applyTriageSeverity = (
 				.limit(1),
 		)
 		const issue = issueRows[0]
-		if (issue === undefined) return { applied: false, actorId: null }
+		if (issue === undefined) return { applied: false, actorId: null, escalationId: null }
 
 		const actorId = yield* ensureTriageAgentActor(db, input.orgId, input.timestamp)
 
@@ -246,16 +277,16 @@ export const applyTriageSeverity = (
 		// overwrite one that was. The actor is still returned so the caller can record
 		// that triage ran on the issue's timeline.
 		const severity = input.severity
-		if (severity === undefined) return { applied: false, actorId }
+		if (severity === undefined) return { applied: false, actorId, escalationId: null }
 
 		const from = issue.severity ?? null
 
 		if (issue.severitySource === "manual") {
-			return { applied: false, actorId }
+			return { applied: false, actorId, escalationId: null }
 		}
 
 		// Deterministic ids, so a retried diagnosis writes its event and escalation once.
-		const updated = yield* writeIssueSeverity(db, {
+		const { rows: updated, escalationId } = yield* writeIssueSeverity(db, {
 			orgId: input.orgId,
 			issueId: input.issueId,
 			actorId,
@@ -282,7 +313,7 @@ export const applyTriageSeverity = (
 			},
 		})
 		if (updated.length === 0) {
-			return { applied: false, actorId }
+			return { applied: false, actorId, escalationId: null }
 		}
 
 		yield* db.run(
@@ -291,7 +322,7 @@ export const applyTriageSeverity = (
 				.where(($) => [$.id.eq(actorId)]),
 		)
 
-		return { applied: true, actorId }
+		return { applied: true, actorId, escalationId }
 	})
 
 export interface ApplyClassifierSeverityInput {

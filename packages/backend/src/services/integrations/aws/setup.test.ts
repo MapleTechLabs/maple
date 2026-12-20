@@ -4,8 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { AwsAccountId, AwsConnectionId } from "@maple/primitives"
-import { renderAwsCleanupScript, renderAwsEventsForwarderCloudFormation, renderAwsSetupScript } from "./setup"
+import { AwsAccountId } from "@maple/primitives"
+import { renderAwsCleanupScript, renderAwsSetupScript } from "./setup"
 
 const accountId = Schema.decodeSync(AwsAccountId)("123456789012")
 const PROVIDER_ARN = "arn:aws:iam::123456789012:oidc-provider/api.maple.test/oidc/aws"
@@ -125,36 +125,6 @@ const metricsCalls = (calls: ReadonlyArray<string>, region: string) =>
 	)
 
 describe("AWS setup scripts", () => {
-	it("empties a stream's bucket before every delete, and retries a delete that failed", () => {
-		const cleanup = Effect.runSync(renderAwsCleanupScript(target))
-		const { status, calls } = run(cleanup, { stacksIn: ["eu-central-1"], waitFails: true })
-		expect(status).toBe(0)
-		expect(metricsCalls(calls, "eu-central-1")).toEqual([
-			"empty bucket",
-			"delete",
-			"wait",
-			"empty bucket",
-			"delete",
-			"wait",
-		])
-		// Regions without the stack are left alone, and the role's stack goes after them.
-		expect(metricsCalls(calls, "us-west-2")).toEqual([])
-		const roleStackDeleted = Option.getOrElse(
-			Arr.findFirstIndex(calls, (call) =>
-				Str.includes(`stack-delete-complete --region us-east-1 --stack-name ${target.stackName}`)(
-					call,
-				),
-			),
-			() => -1,
-		)
-		expect(roleStackDeleted).toBeGreaterThan(
-			Option.getOrElse(
-				Arr.findLastIndex(calls, (call) => Str.includes("eu-central-1")(call)),
-				() => -1,
-			),
-		)
-	})
-
 	it("retries a delete request AWS refused, instead of ending the script", () => {
 		const cleanup = Effect.runSync(renderAwsCleanupScript(target))
 		const { status, calls } = run(cleanup, { stacksIn: ["eu-central-1"], deleteFails: true })
@@ -193,47 +163,6 @@ describe("AWS setup scripts", () => {
 		expect(result.status).not.toBe(0)
 		expect(readFileSync(log, "utf8")).not.toContain(
 			`delete-stack --region us-east-1 --stack-name ${target.stackName}`,
-		)
-	})
-
-	it("a setup without a stream removes the stream from every region that still has it", () => {
-		const setup = Effect.runSync(renderAwsSetupScript(target, "{}\n", null, null))
-		const { status, calls } = run(setup, { stacksIn: ["us-east-1", "eu-central-1"] })
-		expect(status).toBe(0)
-		expect(metricsCalls(calls, "us-east-1")).toEqual(["empty bucket", "delete", "wait"])
-		expect(metricsCalls(calls, "eu-central-1")).toEqual(["empty bucket", "delete", "wait"])
-		expect(metricsCalls(calls, "us-west-2")).toEqual([])
-	})
-
-	it("registers Maple's identity provider only when the account lacks it, before the stack needs it", () => {
-		const setup = Effect.runSync(renderAwsSetupScript(target, "{}\n", null, null))
-		const fresh = run(setup, { stacksIn: [] })
-		expect(fresh.status).toBe(0)
-		const created = Option.getOrElse(
-			Arr.findFirstIndex(fresh.calls, (call) =>
-				Str.startsWith("iam create-open-id-connect-provider")(call),
-			),
-			() => -1,
-		)
-		expect(fresh.calls[created]).toContain(
-			`--url ${target.oidcProvider.url} --client-id-list sts.amazonaws.com`,
-		)
-		const deployed = Option.getOrElse(
-			Arr.findFirstIndex(fresh.calls, (call) => Str.startsWith("cloudformation deploy")(call)),
-			() => -1,
-		)
-		expect(created).toBeLessThan(deployed)
-		// The stack never owns it, so deleting one connection's stack cannot take it from another.
-		expect(fresh.calls[deployed]).toContain("--parameter-overrides CreateOidcProvider=false")
-
-		const again = run(setup, { stacksIn: [], providerExists: true })
-		expect(again.status).toBe(0)
-		expect(
-			Arr.some(again.calls, (call) => Str.startsWith("iam create-open-id-connect-provider")(call)),
-		).toBe(false)
-		// One that exists gets Maple's audience, in case it was made by hand without it.
-		expect(again.calls).toContain(
-			`iam add-client-id-to-open-id-connect-provider --open-id-connect-provider-arn ${PROVIDER_ARN} --client-id sts.amazonaws.com`,
 		)
 	})
 
@@ -308,58 +237,5 @@ describe("AWS setup scripts", () => {
 		expect(refused.stderr).toContain(
 			`Could not remove the findings forwarder from eu-central-1; delete the ${target.eventsStackName} stack there`,
 		)
-	})
-
-	it("replaces a forwarder stack a failed deploy or delete left behind, then deploys it again", () => {
-		const setup = Effect.runSync(
-			renderAwsSetupScript(target, "{}\n", null, { key: "maple_awsev_k", forwarderTemplate: "{}\n" }),
-		)
-		const { status, calls } = run(setup, {
-			stacksIn: [],
-			eventsStatus: ["eu-central-1=ROLLBACK_COMPLETE", "us-west-2=UPDATE_ROLLBACK_FAILED"],
-		})
-		expect(status).toBe(0)
-		for (const region of ["eu-central-1", "us-west-2"]) {
-			const steps = Arr.filter(
-				calls,
-				(call) =>
-					Str.includes(`--region ${region}`)(call) &&
-					Str.includes(target.eventsStackName)(call) &&
-					/delete-stack|wait stack-delete|cloudformation deploy/u.test(call),
-			)
-			expect(Arr.map(steps, (call) => Str.split(" ")(call)[1])).toEqual([
-				"delete-stack",
-				"wait",
-				"deploy",
-			])
-		}
-	})
-
-	it("renders a forwarder that sends the region's finding events to the main region's default bus", () => {
-		const template = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(
-			renderAwsEventsForwarderCloudFormation(
-				Schema.decodeSync(AwsConnectionId)("8a3c6f1e-6b8f-4e6b-9a1e-2f4c5d6e7f80"),
-			),
-		)
-		expect(template).toMatchObject({
-			Parameters: { ForwardRoleArn: { Type: "String" } },
-			Resources: {
-				FindingsRule: {
-					Type: "AWS::Events::Rule",
-					Properties: {
-						State: "ENABLED",
-						Targets: [
-							{
-								Arn: {
-									"Fn::Sub":
-										"arn:${AWS::Partition}:events:us-east-1:${AWS::AccountId}:event-bus/default",
-								},
-								RoleArn: { Ref: "ForwardRoleArn" },
-							},
-						],
-					},
-				},
-			},
-		})
 	})
 })

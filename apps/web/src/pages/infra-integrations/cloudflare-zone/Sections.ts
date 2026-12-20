@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The DNS and security sections (Effect UI), as the Foldkit `cloudflare/zone/view-sections`. */
 import { HStack } from "@maple/views/kit/Stack"
 import type { View } from "effect/ui"

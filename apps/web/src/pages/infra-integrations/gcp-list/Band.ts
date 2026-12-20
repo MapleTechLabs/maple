@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Google Cloud views' health bands (Effect UI), as the Foldkit `gcp/list/view-band`. */
 import {
 	rowHealth,

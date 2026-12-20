@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
@@ -23,14 +21,13 @@ const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
 const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
 
 describe("/settings Domains grants", () => {
-	it.each([
-		["an admin", ADMIN],
-		["an engineer", ENGINEER],
-		["a member", MEMBER],
-		["a custom role with organization:manage", ORG_KEEPER],
-	] as const)(
-		"%s opens Verified domains and its Add domain only with `organization:manage`",
-		async (_name, grants) => {
+	it("opens Verified domains and its Add domain only with `organization:manage`", async () => {
+		for (const [_name, grants] of [
+			["an admin", ADMIN],
+			["an engineer", ENGINEER],
+			["a member", MEMBER],
+			["a custom role with organization:manage", ORG_KEEPER],
+		] as const) {
 			await expect(
 				scene(
 					Effect.gen(function* () {
@@ -56,9 +53,10 @@ describe("/settings Domains grants", () => {
 						}
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
 	it("Add domain waits in the header until the organization is known", async () => {
 		await expect(

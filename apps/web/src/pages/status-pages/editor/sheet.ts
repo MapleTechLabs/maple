@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** What the side sheet shows: kept as the last incident or Add while it animates out. */
 import { Array as Arr, Option } from "effect"
 import type { EditorModel } from "./model"

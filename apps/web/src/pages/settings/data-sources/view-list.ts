@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { DATA_SOURCE_KINDS, type DataSourceKind } from "@maple/domain/data-sources"
 import type { V2DataSource } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"

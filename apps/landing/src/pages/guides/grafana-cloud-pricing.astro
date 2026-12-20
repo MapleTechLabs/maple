@@ -9,6 +9,7 @@ import SeoHead from "../../components/SeoHead.astro";
 import "../../styles/pricing-guide.css";
 import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
+import { mapleBill as estimateUsage } from "../../lib/maple-bill";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
 const pageTitle = "Grafana Cloud Pricing: Free Tier, Pro Rates and Worked Bills | Maple";
@@ -109,21 +110,24 @@ const billBars = [
 const retainShare = cents((midUsage.logsGb + midUsage.tracesGb) * pro.gbRetain);
 
 // The mid-sized workload on Maple: metrics estimated at 0.1 KB per data point.
-const mapleRate = gb?.rate ?? 0.3;
+const mapleRate = gb?.rate ?? 0.15;
+const storageRate = gb?.retention?.rate ?? 0.15;
 const mapleIncluded = gb?.included ?? 100;
 const metricGb = (seriesK: number, dpm: number) => Math.round(seriesK * 1_000 * dpm * 60 * 24 * 30 * 0.1) / 1_000_000;
 const mapleBill = (dpm: number) => {
+    const bill = estimateUsage({ logs: midUsage.logsGb, traces: midUsage.tracesGb, metrics: metricGb(midUsage.seriesK, dpm) }, offer);
     const lines = [
         { label: "Plan", calc: "Monthly price", cost: offer.price },
         { label: "Logs", calc: `${midUsage.logsGb} GB − ${mapleIncluded} included = ${midUsage.logsGb - mapleIncluded} GB × ${rateLabel(mapleRate)}`, cost: Math.max(0, midUsage.logsGb - mapleIncluded) * mapleRate },
         { label: "Traces", calc: `${midUsage.tracesGb} GB − ${mapleIncluded} included = ${midUsage.tracesGb - mapleIncluded} GB × ${rateLabel(mapleRate)}`, cost: Math.max(0, midUsage.tracesGb - mapleIncluded) * mapleRate },
         { label: "Metrics", calc: `${num(metricGb(midUsage.seriesK, dpm))} GB − ${mapleIncluded} included = ${num(cents(metricGb(midUsage.seriesK, dpm) - mapleIncluded))} GB × ${rateLabel(mapleRate)}`, cost: Math.max(0, metricGb(midUsage.seriesK, dpm) - mapleIncluded) * mapleRate },
+        { label: "Storage", calc: `${num(cents(bill.storedGB))} extra GB-months at default retention`, cost: bill.storage },
     ].map((l) => ({ ...l, cost: cents(l.cost) }));
-    return { lines, total: cents(lines.reduce((sum, l) => sum + l.cost, 0)) };
+    return { lines, total: cents(bill.total) };
 };
 const maple = mapleBill(1);
 // Sensitivity: the same metrics at three times the bytes per data point.
-const mapleHigh = cents(maple.total + (Math.max(0, metricGb(midUsage.seriesK, 1) * 3 - mapleIncluded) - Math.max(0, metricGb(midUsage.seriesK, 1) - mapleIncluded)) * mapleRate);
+const mapleHigh = mapleBill(3).total;
 const mapleScrape = mapleBill(2);
 
 const faqs = [
@@ -168,7 +172,7 @@ const articleJsonLd = {
         name: "Maple",
         logo: { "@type": "ImageObject", url: `${siteUrl}/logo192.png` },
     },
-    mainEntityOfPage: `${siteUrl}/guides/grafana-cloud-pricing`,
+    mainEntityOfPage: new URL(Astro.url.pathname, siteUrl).href,
 };
 ---
 
@@ -450,7 +454,7 @@ const articleJsonLd = {
                     <p class="guide-eyebrow"><span>06</span> · Maple</p>
                     <h2>Maple pricing for the same workload</h2>
                     <p>
-                        Maple is an OpenTelemetry observability platform. It has one plan at <strong>{money(offer.price)}{offer.interval}</strong> with {mapleIncluded} GB each of logs, traces and metrics included, then {rateLabel(mapleRate)} per GB for each signal. There is no per-user, per-series or per-host charge. Logs and traces are kept 30 days and metrics 90.
+                        Maple is an OpenTelemetry observability platform. It has one plan at <strong>{money(offer.price)}{offer.interval}</strong> with {mapleIncluded} GB each of logs, traces and metrics included, then {rateLabel(mapleRate)} per excess GB ingested and {rateLabel(storageRate)} per excess GB-month stored. There is no per-user, per-series or per-host charge. Logs and traces are kept 30 days and metrics 90.
                     </p>
                     <p>
                         The mid-sized team on Maple, which meters uncompressed OTLP bytes, with metrics estimated at 0.1 KB per data point. At 1 DPM, 40,000 series send {num(40_000 * 60 * 24 * 30)} data points a month:
@@ -480,7 +484,7 @@ const articleJsonLd = {
                         <h3>Price your own month</h3>
                         <p>The calculator prices Grafana Cloud and Maple on the same sliders, and the compare page goes feature by feature.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/pricing" class="guide-button guide-button--primary">See Maple pricing</a>
+                            <a href="/pricing?example=grafana-cloud#calculator" class="guide-button guide-button--primary">Adjust this estimate</a>
                             <a href="/compare/grafana" class="guide-button">Maple vs Grafana</a>
                             <a href="/docs/getting-started/quickstart" class="guide-button">Quickstart</a>
                         </div>

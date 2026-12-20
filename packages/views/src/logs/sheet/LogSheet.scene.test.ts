@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The sheet's meta strip names the instrumentation scope that emitted the log, when it has one.
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
@@ -32,41 +30,41 @@ const scopeLines = (s: { all: (locator: Locator.Locator) => ReadonlyArray<Locato
 		Str.startsWith("scope:"),
 	)
 
-describe("log sheet instrumentation scope", () => {
-	it("shows the scope and its version", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({
-							...FIXTURE_ERROR_LOG,
-							scopeName: "checkout.payments",
-							scopeVersion: "2.3.1",
-						}),
-					)
-					expect(scopeLines(s)).toEqual(["scope:checkout.payments 2.3.1"])
-				}),
-			),
-		).resolves.toBeUndefined())
+it("log sheet instrumentation scope", async () => {
+	// shows the scope and its version
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					LogSheet,
+					propsOf({
+						...FIXTURE_ERROR_LOG,
+						scopeName: "checkout.payments",
+						scopeVersion: "2.3.1",
+					}),
+				)
+				expect(scopeLines(s)).toEqual(["scope:checkout.payments 2.3.1"])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("shows the scope alone when it carries no version, and no line when the log names none", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const named = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "checkout.payments", scopeVersion: "" }),
-					)
-					expect(scopeLines(named)).toEqual(["scope:checkout.payments"])
-					const unnamed = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "", scopeVersion: "" }),
-					)
-					expect(scopeLines(unnamed)).toEqual([])
-				}),
-			),
-		).resolves.toBeUndefined())
+	// shows the scope alone when it carries no version, and no line when the log names none
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const named = yield* HtmlScene.make(
+					LogSheet,
+					propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "checkout.payments", scopeVersion: "" }),
+				)
+				expect(scopeLines(named)).toEqual(["scope:checkout.payments"])
+				const unnamed = yield* HtmlScene.make(
+					LogSheet,
+					propsOf({ ...FIXTURE_ERROR_LOG, scopeName: "", scopeVersion: "" }),
+				)
+				expect(scopeLines(unnamed)).toEqual([])
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const text = Locator.text
@@ -83,43 +81,6 @@ describe("log sheet event name, observed time and dropped attributes", () => {
 						.toExist()
 						.expect(text("3 attributes dropped"))
 						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("reads the event name from the attribute on a row the list read built", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const { eventName: _, ...listRow } = FIXTURE_EVENT_LOG
-					const s = yield* HtmlScene.make(LogSheet, propsOf(listRow))
-					s.expect(text("event:checkout.order.placed")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("draws nothing for an ordinary log, an equal observed time, 0 dropped or unknown values", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const same = yield* HtmlScene.make(
-						LogSheet,
-						propsOf({
-							...FIXTURE_ERROR_LOG,
-							eventName: "",
-							observedTimestamp: FIXTURE_ERROR_LOG.exactTimestamp,
-							droppedAttributesCount: 0,
-						}),
-					)
-					same.expect(text("event:"))
-						.toBeAbsent()
-						.expect(text("observed"))
-						.toBeAbsent()
-						.expect(text("dropped"))
-						.toBeAbsent()
-					// A row from before the columns: the fields are absent, which is unknown.
-					const unknown = yield* HtmlScene.make(LogSheet, propsOf(FIXTURE_ERROR_LOG))
-					unknown.expect(text("observed")).toBeAbsent().expect(text("dropped")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

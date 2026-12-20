@@ -4,7 +4,7 @@ import { SandboxRunCheckoutPending, SandboxRunUnavailable } from "@maple/domain/
 import { OrgId, UserId } from "@maple/primitives"
 import { SandboxSpawnError } from "@maple/backend/services/sandbox/contract"
 import { Effect, Schema } from "effect"
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import type { McpToolResult } from "../mcp/tools/types"
 import { MAX_CHECKOUT_WAITS, withSandboxBreaker } from "./sandbox-breaker"
@@ -61,8 +61,9 @@ const scripted = (answers: ReadonlyArray<McpToolResult>, calls: string[], prepar
 const grep = (executor: McpToolExecutorApi, repository = "octo/shop") =>
 	executor.execute(tenant, "sandbox_grep", { repository, pattern: "x" }, "chat")
 
-describe("withSandboxBreaker", () => {
-	it("refuses further sandbox calls for a repository once its sandbox is unavailable", async () => {
+it("withSandboxBreaker", async () => {
+	{
+		// refuses further sandbox calls for a repository once its sandbox is unavailable
 		const calls: string[] = []
 		const results = await Effect.runPromise(
 			Effect.gen(function* () {
@@ -78,9 +79,9 @@ describe("withSandboxBreaker", () => {
 		assert.include(Arr.getUnsafe(Arr.getUnsafe(results, 1).content, 0).text, "read_source_file")
 		// Another repository has its own sandbox.
 		assert.strictEqual(results[2], ok)
-	})
-
-	it("gives up on a checkout after missing its clone wait twice in a row", async () => {
+	}
+	{
+		// gives up on a checkout after missing its clone wait twice in a row
 		const calls: string[] = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -92,9 +93,9 @@ describe("withSandboxBreaker", () => {
 			}),
 		)
 		assert.strictEqual(calls.length, 2 + MAX_CHECKOUT_WAITS)
-	})
-
-	it("does not let a ready ref reset the missed waits of a ref still cloning", async () => {
+	}
+	{
+		// does not let a ready ref reset the missed waits of a ref still cloning
 		const calls: string[] = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -116,9 +117,9 @@ describe("withSandboxBreaker", () => {
 		)
 		// The second missed wait on abc123 trips the repository, so the last call never runs.
 		assert.strictEqual(calls.length, 3)
-	})
-
-	it("counts a branch and its SHA waiting on one clone against the same budget", async () => {
+	}
+	{
+		// counts a branch and its SHA waiting on one clone against the same budget
 		const calls: string[] = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -138,9 +139,9 @@ describe("withSandboxBreaker", () => {
 			}),
 		)
 		assert.strictEqual(calls.length, MAX_CHECKOUT_WAITS)
-	})
-
-	it("stays down when a call that started before the trip succeeds after it", async () => {
+	}
+	{
+		// stays down when a call that started before the trip succeeds after it
 		const calls: string[] = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -150,9 +151,9 @@ describe("withSandboxBreaker", () => {
 			}),
 		)
 		assert.strictEqual(calls.length, 2)
-	})
-
-	it("leaves other tools alone", async () => {
+	}
+	{
+		// leaves other tools alone
 		const calls: string[] = []
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -162,9 +163,9 @@ describe("withSandboxBreaker", () => {
 			}),
 		)
 		assert.deepStrictEqual(calls, ["sandbox_grep", "read_source_file"])
-	})
-
-	it("trips on a kickoff clone the sandbox could not start, but not on one still running", async () => {
+	}
+	{
+		// trips on a kickoff clone the sandbox could not start, but not on one still running
 		const run = (cause: unknown) => {
 			const calls: string[] = []
 			return Effect.runPromise(
@@ -177,5 +178,5 @@ describe("withSandboxBreaker", () => {
 		}
 		assert.strictEqual(await run(new SandboxRunUnavailable({ message: "HTTP error! status: 500" })), 0)
 		assert.strictEqual(await run(new SandboxRunCheckoutPending({ message: "still cloning" })), 1)
-	})
+	}
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit code audit tabs scene tests, on the Effect UI page: what is read and when, the gates,
 // the findings filters and their URL, the search debounce, runs, spend and the dialogs' outcomes.
 import { SecurityAuditDisabledError, SecurityAuditForbiddenError } from "@maple/domain/http"
@@ -119,260 +117,254 @@ const drawn = (
 /** `ALL` without some reads, which stay unanswered. */
 const without = <const K extends ReadonlyArray<keyof typeof ALL>>(...keys: K) => Struct.omit(ALL, keys)
 
-describe("security code tabs: reads", () => {
-	it("entry reads the targets, the runs, the settings and the GitHub installation; findings wait for the targets", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(TabsPageNoDeps, props("overview"))
-					s.resolve(ReadSecurityClock, Msg.ReadClock({ nowMs: NOW }))
-					assert.throws(() => s.loaded("findings", FINDINGS))
-					assert.throws(() => s.loaded("targetRuns", TARGET_RUNS))
-					s.loaded("targets", TARGETS)
-					s.loaded("runs", RUNS)
-					s.loaded("settings", SETTINGS)
-					s.loaded("githubStatus", githubStatusOf())
-					s.loaded("findings", FINDINGS)
-					s.loaded("targetRuns", TARGET_RUNS)
-					s.loaded("latestRuns", LATEST)
-					s.keepPending("grants")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security code tabs: reads", async () => {
+	// entry reads the targets, the runs, the settings and the GitHub installation; findings wait for the targets
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(TabsPageNoDeps, props("overview"))
+				s.resolve(ReadSecurityClock, Msg.ReadClock({ nowMs: NOW }))
+				assert.throws(() => s.loaded("findings", FINDINGS))
+				assert.throws(() => s.loaded("targetRuns", TARGET_RUNS))
+				s.loaded("targets", TARGETS)
+				s.loaded("runs", RUNS)
+				s.loaded("settings", SETTINGS)
+				s.loaded("githubStatus", githubStatusOf())
+				s.loaded("findings", FINDINGS)
+				s.loaded("targetRuns", TARGET_RUNS)
+				s.loaded("latestRuns", LATEST)
+				s.keepPending("grants")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the targets answer reads every target's findings and own runs, and each one's latest run", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					assert.deepStrictEqual(
-						Rec.keys(
-							s.queries.findings._tag === "Success" ? s.queries.findings.value.byTarget : {},
-						),
-						TARGET_IDS,
-					)
-					assert.strictEqual(s.queries.latestRuns._tag, "Success")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the targets answer reads every target's findings and own runs, and each one's latest run
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				assert.deepStrictEqual(
+					Rec.keys(s.queries.findings._tag === "Success" ? s.queries.findings.value.byTarget : {}),
+					TARGET_IDS,
+				)
+				assert.strictEqual(s.queries.latestRuns._tag, "Success")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a tab change keeps the instance and reads nothing again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.props(props("findings"))
-					s.expectNone()
-					s.props(props("runs"))
-					s.expectNone()
-					assert.strictEqual(s.queries.targets._tag, "Success")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a tab change keeps the instance and reads nothing again
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.props(props("findings"))
+				s.expectNone()
+				s.props(props("runs"))
+				s.expectNone()
+				assert.strictEqual(s.queries.targets._tag, "Success")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Try again reads every tab's data again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(Msg.ClickedRetry()).expectExact(RetryTabs)
-					s.resolve(RetryTabs, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// Try again reads every tab's data again
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(Msg.ClickedRetry()).expectExact(RetryTabs)
+				s.resolve(RetryTabs, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("security code tabs: live runs", () => {
-	it("a poll reads the runs and the spend again", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(Msg.TickedPoll()).expectExact(PollRuns)
-					s.resolve(PollRuns, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security code tabs: live runs", async () => {
+	// a poll reads the runs and the spend again
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(Msg.TickedPoll()).expectExact(PollRuns)
+				s.resolve(PollRuns, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a run that leaves the live set re-reads the findings; one that joins it does not", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					const live = Option.getOrThrow(Arr.head(RUNS.runs)).id
-					s.send(Msg.SawLiveRuns({ runIds: [live] })).expectNone()
-					s.send(Msg.SawLiveRuns({ runIds: [] })).expectExact(RefreshFinished)
-					s.resolve(RefreshFinished, Component.noop)
-					assert.deepStrictEqual(s.model.liveRunIds, [])
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a run that leaves the live set re-reads the findings; one that joins it does not
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const live = Option.getOrThrow(Arr.head(RUNS.runs)).id
+				s.send(Msg.SawLiveRuns({ runIds: [live] })).expectNone()
+				s.send(Msg.SawLiveRuns({ runIds: [] })).expectExact(RefreshFinished)
+				s.resolve(RefreshFinished, Component.noop)
+				assert.deepStrictEqual(s.model.liveRunIds, [])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Start run opens the run it started", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("runs")
-					const targetId = Option.getOrThrow(Arr.head(TARGET_IDS))
-					s.send(Msg.ClickedStartRun({ targetId })).expectExact(StartSecurityRun)
-					// A second click while it starts does nothing.
-					s.keepPending(StartSecurityRun).send(Msg.ClickedStartRun({ targetId }))
-					const started = Option.getOrThrow(Arr.head(RUNS.runs))
-					s.resolve(StartSecurityRun, started).expectExact(Navigate)
-					assert.deepStrictEqual(argsOf(s), {
-						url: `/security/code/runs/${started.id}`,
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-					assert.strictEqual(s.model.startingTargetId, null)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// Start run opens the run it started
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("runs")
+				const targetId = Option.getOrThrow(Arr.head(TARGET_IDS))
+				s.send(Msg.ClickedStartRun({ targetId })).expectExact(StartSecurityRun)
+				// A second click while it starts does nothing.
+				s.keepPending(StartSecurityRun).send(Msg.ClickedStartRun({ targetId }))
+				const started = Option.getOrThrow(Arr.head(RUNS.runs))
+				s.resolve(StartSecurityRun, started).expectExact(Navigate)
+				assert.deepStrictEqual(argsOf(s), {
+					url: `/security/code/runs/${started.id}`,
+					isReplace: false,
+				})
+				s.resolve(Navigate, Component.noop)
+				assert.strictEqual(s.model.startingTargetId, null)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a refused start says why and frees the button", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const failure = toLoadFailure(new Error("Spend limit reached"))
-					const s = yield* entered("runs")
-					s.send(Msg.ClickedStartRun({ targetId: Option.getOrThrow(Arr.head(TARGET_IDS)) }))
-					s.fail(StartSecurityRun, failure).expectExact(ShowToast)
-					assert.deepStrictEqual(argsOf(s), {
-						type: "error",
-						title: failure.title,
-						description: failure.message,
-					})
-					s.resolve(ShowToast, Component.noop)
-					assert.strictEqual(s.model.startingTargetId, null)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a refused start says why and frees the button
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const failure = toLoadFailure(new Error("Spend limit reached"))
+				const s = yield* entered("runs")
+				s.send(Msg.ClickedStartRun({ targetId: Option.getOrThrow(Arr.head(TARGET_IDS)) }))
+				s.fail(StartSecurityRun, failure).expectExact(ShowToast)
+				assert.deepStrictEqual(argsOf(s), {
+					type: "error",
+					title: failure.title,
+					description: failure.message,
+				})
+				s.resolve(ShowToast, Component.noop)
+				assert.strictEqual(s.model.startingTargetId, null)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("security code tabs: findings filters", () => {
-	it("the search box commits to the URL after the debounce, and only the last keystroke does", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("findings")
-					s.send(Msg.ChangedSearchDraft({ value: "exp" })).expectExact(WaitSecuritySearchDebounce)
-					s.keepPending(WaitSecuritySearchDebounce)
-					s.send(Msg.ChangedSearchDraft({ value: "exports " }))
-					// The first keystroke's debounce is stale: nothing.
-					s.resolve(WaitSecuritySearchDebounce, elapsed(1)).expectExact(WaitSecuritySearchDebounce)
-					s.resolve(WaitSecuritySearchDebounce, elapsed(2)).expectExact(Navigate)
-					assert.deepStrictEqual(argsOf(s), { url: findingsUrl({ q: "exports" }), isReplace: true })
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security code tabs: findings filters", async () => {
+	// the search box commits to the URL after the debounce, and only the last keystroke does
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("findings")
+				s.send(Msg.ChangedSearchDraft({ value: "exp" })).expectExact(WaitSecuritySearchDebounce)
+				s.keepPending(WaitSecuritySearchDebounce)
+				s.send(Msg.ChangedSearchDraft({ value: "exports " }))
+				// The first keystroke's debounce is stale: nothing.
+				s.resolve(WaitSecuritySearchDebounce, elapsed(1)).expectExact(WaitSecuritySearchDebounce)
+				s.resolve(WaitSecuritySearchDebounce, elapsed(2)).expectExact(Navigate)
+				assert.deepStrictEqual(argsOf(s), { url: findingsUrl({ q: "exports" }), isReplace: true })
+				s.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a search typed just before leaving Findings does not navigate back to it", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("findings")
-					s.send(Msg.ChangedSearchDraft({ value: "exports" })).expectExact(
-						WaitSecuritySearchDebounce,
-					)
-					s.keepPending(WaitSecuritySearchDebounce)
-					s.props(props("runs"))
-					s.resolve(WaitSecuritySearchDebounce, elapsed(1)).expectNone()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a search typed just before leaving Findings does not navigate back to it
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("findings")
+				s.send(Msg.ChangedSearchDraft({ value: "exports" })).expectExact(WaitSecuritySearchDebounce)
+				s.keepPending(WaitSecuritySearchDebounce)
+				s.props(props("runs"))
+				s.resolve(WaitSecuritySearchDebounce, elapsed(1)).expectNone()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a severity or status picked within the search debounce keeps what was typed", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("findings")
-					s.send(Msg.ChangedSearchDraft({ value: "exports" })).expectExact(
-						WaitSecuritySearchDebounce,
-					)
-					s.keepPending(WaitSecuritySearchDebounce)
-					s.send(Msg.PickedSeverity({ bucket: "high" })).expectExact(
-						WaitSecuritySearchDebounce,
-						Navigate,
-					)
-					assert.deepStrictEqual(argsFor(s, "app/Navigate"), {
-						url: findingsUrl({ q: "exports", severity: "high" }),
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-					s.send(Msg.PickedStatus({ status: "fixed" })).expectExact(
-						WaitSecuritySearchDebounce,
-						Navigate,
-					)
-					assert.deepStrictEqual(argsFor(s, "app/Navigate"), {
-						url: findingsUrl({ q: "exports", status: "fixed" }),
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-					// The URL caught up, so the debounce has nothing left to commit.
-					s.props(props("findings", { q: "exports", status: "fixed" }))
-					s.resolve(WaitSecuritySearchDebounce, elapsed(1)).expectNone()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a severity or status picked within the search debounce keeps what was typed
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("findings")
+				s.send(Msg.ChangedSearchDraft({ value: "exports" })).expectExact(WaitSecuritySearchDebounce)
+				s.keepPending(WaitSecuritySearchDebounce)
+				s.send(Msg.PickedSeverity({ bucket: "high" })).expectExact(
+					WaitSecuritySearchDebounce,
+					Navigate,
+				)
+				assert.deepStrictEqual(argsFor(s, "app/Navigate"), {
+					url: findingsUrl({ q: "exports", severity: "high" }),
+					isReplace: false,
+				})
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.PickedStatus({ status: "fixed" })).expectExact(
+					WaitSecuritySearchDebounce,
+					Navigate,
+				)
+				assert.deepStrictEqual(argsFor(s, "app/Navigate"), {
+					url: findingsUrl({ q: "exports", status: "fixed" }),
+					isReplace: false,
+				})
+				s.resolve(Navigate, Component.noop)
+				// The URL caught up, so the debounce has nothing left to commit.
+				s.props(props("findings", { q: "exports", status: "fixed" }))
+				s.resolve(WaitSecuritySearchDebounce, elapsed(1)).expectNone()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("clearing the filters keeps the status tab", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("findings", { status: "fixed", q: "exports", target: "x" })
-					assert.strictEqual(s.model.searchDraft, "exports")
-					s.send(Msg.ClickedClearFilters()).expectExact(Navigate)
-					assert.deepStrictEqual(argsOf(s), {
-						url: findingsUrl({ status: "fixed" }),
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-					assert.strictEqual(s.model.searchDraft, "")
-				}),
-			),
-		).resolves.toBeUndefined())
+	// clearing the filters keeps the status tab
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("findings", { status: "fixed", q: "exports", target: "x" })
+				assert.strictEqual(s.model.searchDraft, "exports")
+				s.send(Msg.ClickedClearFilters()).expectExact(Navigate)
+				assert.deepStrictEqual(argsOf(s), {
+					url: findingsUrl({ status: "fixed" }),
+					isReplace: false,
+				})
+				s.resolve(Navigate, Component.noop)
+				assert.strictEqual(s.model.searchDraft, "")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("rejected findings show unfolded whether the URL or the switch asked for them", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("findings")
-					assert.deepStrictEqual(s.model.collapsed, ["rejected"])
-					s.send(Msg.ToggledShowRejected()).expectExact(Navigate)
-					assert.deepStrictEqual(argsOf(s), {
-						url: findingsUrl({ rejected: true }),
-						isReplace: false,
-					})
-					s.resolve(Navigate, Component.noop)
-					s.send(Msg.ChangedRouteRejected({ rejected: true }))
-					assert.deepStrictEqual(s.model.collapsed, [])
-					const fromUrl = yield* Story.make(TabsPageNoDeps, props("findings", { rejected: true }))
-					fromUrl.resolve(ReadSecurityClock, Msg.ReadClock({ nowMs: NOW }))
-					assert.deepStrictEqual(fromUrl.model.collapsed, [])
-					Arr.forEach(["grants", "targets", "runs", "settings", "githubStatus"] as const, (name) =>
-						fromUrl.keepPending(name),
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// rejected findings show unfolded whether the URL or the switch asked for them
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("findings")
+				assert.deepStrictEqual(s.model.collapsed, ["rejected"])
+				s.send(Msg.ToggledShowRejected()).expectExact(Navigate)
+				assert.deepStrictEqual(argsOf(s), {
+					url: findingsUrl({ rejected: true }),
+					isReplace: false,
+				})
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedRouteRejected({ rejected: true }))
+				assert.deepStrictEqual(s.model.collapsed, [])
+				const fromUrl = yield* Story.make(TabsPageNoDeps, props("findings", { rejected: true }))
+				fromUrl.resolve(ReadSecurityClock, Msg.ReadClock({ nowMs: NOW }))
+				assert.deepStrictEqual(fromUrl.model.collapsed, [])
+				Arr.forEach(["grants", "targets", "runs", "settings", "githubStatus"] as const, (name) =>
+					fromUrl.keepPending(name),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the Runs target select narrows the runs through the URL", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered("runs")
-					s.send(Msg.PickedRunsTarget({ value: "all" })).expectExact(Navigate)
-					assert.deepStrictEqual(argsOf(s), { url: "/security/code/runs", isReplace: false })
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the Runs target select narrows the runs through the URL
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered("runs")
+				s.send(Msg.PickedRunsTarget({ value: "all" })).expectExact(Navigate)
+				assert.deepStrictEqual(argsOf(s), { url: "/security/code/runs", isReplace: false })
+				s.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("security code tabs: what each tab shows", () => {
-	it("an org outside the rollout sees the not-enabled state, not an error", () =>
-		expect(
+	it("an org outside the rollout sees the not-enabled state, not an error", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(makeTabsPage(), props("overview"))
@@ -392,10 +384,10 @@ describe("security code tabs: what each tab shows", () => {
 					s.expect(HtmlLocator.role("button", { name: "Try again" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org outside the securityAudit rollout is told so without reading the audit API", () =>
-		expect(
+		// an org outside the securityAudit rollout is told so without reading the audit API
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const base = props("overview")
@@ -414,10 +406,10 @@ describe("security code tabs: what each tab shows", () => {
 					s.expect(Locator.text("Security audits are not enabled for this organization")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a refused findings read is gated, the targets still show", () =>
-		expect(
+		// a refused findings read is gated, the targets still show
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn("overview", {
@@ -433,10 +425,10 @@ describe("security code tabs: what each tab shows", () => {
 					s.expect(Locator.text("Your role can't open Security")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("one target's failed findings read leaves the other targets' counts; a 403 on one gates the list", () =>
-		expect(
+		// one target's failed findings read leaves the other targets' counts; a 403 on one gates the list
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const [failing] = TARGET_IDS
@@ -478,10 +470,11 @@ describe("security code tabs: what each tab shows", () => {
 					expectLeads(gated)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("coverage reads as unknown, not unmapped, until the latest runs are in; then it sums them", () =>
-		expect(
+	it("coverage reads as unknown, not unmapped, until the latest runs are in; then it sums them", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const pending = yield* drawn("overview", without("latestRuns"))
@@ -500,10 +493,10 @@ describe("security code tabs: what each tab shows", () => {
 					noRuns.expect(Locator.text("Not mapped")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the Overview counts open leads and resolved findings, and links to them", () =>
-		expect(
+		// the Overview counts open leads and resolved findings, and links to them
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn("overview", ALL)
@@ -515,10 +508,10 @@ describe("security code tabs: what each tab shows", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the Overview shows this month's spend against the org's limit", () =>
-		expect(
+		// the Overview shows this month's spend against the org's limit
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn("overview", ALL)
@@ -526,10 +519,10 @@ describe("security code tabs: what each tab shows", () => {
 					s.expect(HtmlLocator.role("button", { name: "Spend & models" })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a member sees Add target, Spend & models and Edit limit locked", () =>
-		expect(
+		// a member sees Add target, Spend & models and Edit limit locked
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn("overview", { ...ALL, grants: MEMBER })
@@ -538,10 +531,10 @@ describe("security code tabs: what each tab shows", () => {
 					s.expect(HtmlLocator.role("button", { name: "Add target" })).toBeDisabled()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("targets that fail to load show the error with a retry on the Findings tab", () =>
-		expect(
+		// targets that fail to load show the error with a retry on the Findings tab
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(makeTabsPage(), props("findings"))
@@ -556,10 +549,10 @@ describe("security code tabs: what each tab shows", () => {
 					s.expect(HtmlLocator.role("button", { name: "Try again" })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with no target, Findings hides its filters and Runs offers Add target", () =>
-		expect(
+		// with no target, Findings hides its filters and Runs offers Add target
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const empty = {
@@ -577,7 +570,8 @@ describe("security code tabs: what each tab shows", () => {
 					runs.expect(HtmlLocator.role("combobox", { name: "Target" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("an empty status tab reads as filtered, with Clear filters, only when a filter besides the status is set", () =>
 		expect(
@@ -597,74 +591,74 @@ describe("security code tabs: what each tab shows", () => {
 		).resolves.toBeUndefined())
 })
 
-describe("security code tabs: dialogs", () => {
-	it("Add target opens the dialog afresh, and an added target with a run opens that run", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(Msg.ClickedAddTarget())
-					assert.isTrue(s.model.isAddTargetOpen)
-					assert.strictEqual(s.model.dialogGeneration, 1)
-					const target = Option.getOrThrow(Arr.head(TARGETS.targets))
-					const started = Option.getOrThrow(Arr.head(RUNS.runs))
-					s.send(Msg.AddedTarget({ target, run: started })).expectExact(Navigate)
-					assert.deepStrictEqual(argsOf(s), {
-						url: `/security/code/runs/${started.id}`,
-						isReplace: false,
-						toast: {
-							type: "success",
-							title: `${target.repository} added`,
-							description: "The first run has started.",
-						},
-					})
-					s.resolve(Navigate, Component.noop)
-					assert.isFalse(s.model.isAddTargetOpen)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a target added without a run says how to start one, or why its run did not start", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					const target = Option.getOrThrow(Arr.head(TARGETS.targets))
-					s.send(Msg.AddedTarget({ target, run: null })).expectExact(ShowToast)
-					assert.deepStrictEqual(argsOf(s), {
+it("security code tabs: dialogs", async () => {
+	// Add target opens the dialog afresh, and an added target with a run opens that run
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(Msg.ClickedAddTarget())
+				assert.isTrue(s.model.isAddTargetOpen)
+				assert.strictEqual(s.model.dialogGeneration, 1)
+				const target = Option.getOrThrow(Arr.head(TARGETS.targets))
+				const started = Option.getOrThrow(Arr.head(RUNS.runs))
+				s.send(Msg.AddedTarget({ target, run: started })).expectExact(Navigate)
+				assert.deepStrictEqual(argsOf(s), {
+					url: `/security/code/runs/${started.id}`,
+					isReplace: false,
+					toast: {
 						type: "success",
 						title: `${target.repository} added`,
-						description: "Start a run from the Runs tab.",
-					})
-					s.resolve(ShowToast, Component.noop)
-					const failure = toLoadFailure(new Error("Credits used up"))
-					s.send(Msg.AddedTargetWithoutRun({ target, failure })).expectExact(ShowToast)
-					assert.deepStrictEqual(argsOf(s), {
-						type: "error",
-						title: `${target.repository} added, but the first run did not start`,
-						description: failure.message,
-					})
-					s.resolve(ShowToast, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+						description: "The first run has started.",
+					},
+				})
+				s.resolve(Navigate, Component.noop)
+				assert.isFalse(s.model.isAddTargetOpen)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("Spend & models opens only once the settings are in, and a save says so", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* entered()
-					s.send(Msg.ClickedSpendAndModels())
-					assert.isTrue(s.model.isSpendOpen)
-					s.send(Msg.SavedSpend({ settings: SETTINGS })).expectExact(ShowToast)
-					assert.deepStrictEqual(argsOf(s), {
-						type: "success",
-						title: "Spend & models saved",
-						description: "New runs use them; running audits check the limit before each agent.",
-					})
-					s.resolve(ShowToast, Component.noop)
-					assert.isFalse(s.model.isSpendOpen)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a target added without a run says how to start one, or why its run did not start
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				const target = Option.getOrThrow(Arr.head(TARGETS.targets))
+				s.send(Msg.AddedTarget({ target, run: null })).expectExact(ShowToast)
+				assert.deepStrictEqual(argsOf(s), {
+					type: "success",
+					title: `${target.repository} added`,
+					description: "Start a run from the Runs tab.",
+				})
+				s.resolve(ShowToast, Component.noop)
+				const failure = toLoadFailure(new Error("Credits used up"))
+				s.send(Msg.AddedTargetWithoutRun({ target, failure })).expectExact(ShowToast)
+				assert.deepStrictEqual(argsOf(s), {
+					type: "error",
+					title: `${target.repository} added, but the first run did not start`,
+					description: failure.message,
+				})
+				s.resolve(ShowToast, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// Spend & models opens only once the settings are in, and a save says so
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(Msg.ClickedSpendAndModels())
+				assert.isTrue(s.model.isSpendOpen)
+				s.send(Msg.SavedSpend({ settings: SETTINGS })).expectExact(ShowToast)
+				assert.deepStrictEqual(argsOf(s), {
+					type: "success",
+					title: "Spend & models saved",
+					description: "New runs use them; running audits check the limit before each agent.",
+				})
+				s.resolve(ShowToast, Component.noop)
+				assert.isFalse(s.model.isSpendOpen)
+			}),
+		),
+	).resolves.toBeUndefined()
 })

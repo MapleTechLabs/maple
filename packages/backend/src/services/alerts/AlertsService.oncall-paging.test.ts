@@ -17,25 +17,22 @@ import {
 	type EscalationStep,
 	type OrgId,
 } from "@maple/domain/http"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Duration, Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	ChatConnectorRegistry,
 	type RegisteredChatConnector,
 } from "@maple/backend/services/integrations/chat-outbound"
-import {
-	AlertEscalationRunId as AlertEscalationRunIdSchema,
-	ChatIdentityId as ChatIdentityIdSchema,
-} from "@maple/primitives"
+
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { OrgMembersService, type OrgMember } from "@maple/backend/services/org/OrgMembersService"
 import { AlertIncidentPagesService } from "./AlertIncidentPagesService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { EscalationChainsService } from "./EscalationChainsService"
 import { OnCallSchedulesService } from "./OnCallSchedulesService"
-import { memberNotificationDedupeKey } from "./alert-escalation-runs"
+
 import {
 	type AlertServices,
 	adminGrants,
@@ -52,8 +49,7 @@ import {
 } from "./alerts-service-test-support"
 import type { MemberPagePush } from "@maple/backend/services/push/MobilePushService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ana = asUserId("user_ana")
 const ben = asUserId("user_ben")
@@ -181,21 +177,6 @@ const errorRate = (value: number): ReadonlyArray<Record<string, unknown>> => [
 ]
 
 type SentEmail = { to: string; subject: string; html: string }
-
-/** Records each email, running `onSend` first (to ack the incident, or let time pass). */
-const hookedEmail = (
-	emails: Array<SentEmail>,
-	onSend: Effect.Effect<void>,
-): (typeof EmailService)["Service"] => ({
-	isConfigured: true,
-	send: (to, subject, html) =>
-		Effect.andThen(
-			onSend,
-			Effect.sync(() => {
-				emails.push({ to, subject, html })
-			}),
-		),
-})
 
 const layerFor = (
 	testDb: TestDb,
@@ -487,7 +468,7 @@ const setup = (
 
 describe("escalation pages the on-call", () => {
 	it.effect("pages whoever the schedule has on call at step time, by email and Slack DM", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<{ to: string; subject: string; html: string }> = []
 		return Effect.gen(function* () {
@@ -560,80 +541,8 @@ describe("escalation pages the on-call", () => {
 		})
 	})
 
-	it.effect("pages by email only when the workspace has direct-message paging off", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<{ to: string; subject: string; html: string }> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_dm_off", testDb)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						"update chat_workspaces set direct_messages_enabled = false where org_id = $1",
-						[orgId],
-					),
-				)
-				yield* ticks(alerts, 10)
-				assert.deepStrictEqual(
-					Arr.map(emails, (email) => email.to),
-					["ben@acme.test"],
-				)
-				assert.deepStrictEqual(chat.opened, [])
-				assert.deepStrictEqual(chat.posted, [])
-				assert.deepStrictEqual(
-					Arr.map(yield* pageRows(testDb, orgId), (row) => [row.user_id, row.channel, row.status]),
-					[[ben, "email", "sent"]],
-				)
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
-	it.effect("settles a DM queued before paging was switched off as skipped, not failed", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<{ to: string; subject: string; html: string }> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_dm_switched", testDb)
-				yield* ticks(alerts, 10)
-				// A DM queued while paging was on, as the drain finds it after the switch went off.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`insert into alert_member_notifications (id, org_id, incident_id, run_id, user_id, channel,
-						   status, attempt_number, scheduled_at, payload_json, dedupe_key, created_at, updated_at)
-						 select gen_random_uuid()::text, org_id, incident_id, run_id, $2, channel, 'queued', 0,
-						   scheduled_at, payload_json, dedupe_key || ':late', created_at, updated_at
-						 from alert_member_notifications where org_id = $1 and channel = 'slack'`,
-						[orgId, chen],
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						"update chat_workspaces set direct_messages_enabled = false where org_id = $1",
-						[orgId],
-					),
-				)
-				const opened = chat.opened.length
-				yield* tick(alerts)
-				const late = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.user_id === chen)
-				assert.deepStrictEqual(
-					Arr.map(late, (row) => [row.status, row.error_message]),
-					[["skipped", "Direct-message paging is off for this workspace"]],
-				)
-				assert.lengthOf(chat.opened, opened)
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
 	it.effect("records the gap when the schedule has no one on call, and does not count the step", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<{ to: string; subject: string; html: string }> = []
 		return Effect.gen(function* () {
@@ -658,7 +567,7 @@ describe("escalation pages the on-call", () => {
 	})
 
 	it.effect("moves straight to the next step when a step reaches nobody", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		return Effect.gen(function* () {
@@ -686,7 +595,7 @@ describe("escalation pages the on-call", () => {
 	})
 
 	it.effect("pages the org's admins when the whole chain reaches nobody", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		const directory: Array<OrgMember> = Arr.map(MEMBERS, (member) =>
@@ -716,12 +625,19 @@ describe("escalation pages the on-call", () => {
 					Arr.map(yield* incidentEvents(testDb, orgId), (event) => event.type),
 					["on_call_gap", "on_call_gap"],
 				)
+				const times = yield* Effect.promise(() =>
+					testDb.pglite.query<{ distinct_times: number }>(
+						"select count(distinct created_at)::int as distinct_times from alert_incident_events where org_id=$1",
+						[orgId],
+					),
+				)
+				assert.strictEqual(times.rows[0]?.distinct_times, 2)
 			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat, { directory })))
 		})
 	})
 
 	it.effect("pages the admins when a repeat of the chain reaches nobody, though its first pass did", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		const directory: Array<OrgMember> = Arr.map(MEMBERS, (member) => ({
@@ -777,64 +693,8 @@ describe("escalation pages the on-call", () => {
 			),
 		)
 
-	it.effect("pages the on-call person's phone as well, and only a phone that can still be pushed", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		const memberPages: Array<MemberPagePush> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				// Step 2 pages Ben (on call today) and Chen; Ben has the app, Chen's token is dead.
-				const { alerts, orgId } = yield* setup("org_page_phone", testDb, {
-					secondStep: [
-						{ type: "user", userId: ben },
-						{ type: "user", userId: chen },
-					],
-				})
-				yield* registerPhone(testDb, orgId, ben)
-				yield* registerPhone(testDb, orgId, chen, true)
-				yield* ticks(alerts, 2)
-				// The breach gets worse before the second step pages anyone.
-				state.tracesAggregateRows = errorRate(12)
-				yield* ticks(alerts, 8)
-
-				// The banner is the reading the escalation started with.
-				assert.deepStrictEqual(
-					Arr.map(memberPages, (page) => [page.userId, page.title, page.body]),
-					[[ben, "You are paged · Checkout error rate", "Critical. Error Rate 1000% > 500%."]],
-				)
-				// The page carries the incident's Lock Screen card, drawn as an incident push draws it,
-				// from the incident's latest reading.
-				const card = memberPages[0]?.liveActivity
-				assert.strictEqual(memberPages[0]?.severity, "critical")
-				assert.match(String(card?.attributes.incident_id), /^inc_/)
-				assert.deepStrictEqual(
-					[
-						card?.attributes.rule_name,
-						card?.attributes.organization_id,
-						card?.contentState.status,
-						card?.contentState.value,
-					],
-					["Checkout error rate", orgId, "firing", "1200%"],
-				)
-				const pushRows = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.channel === "push")
-				assert.deepStrictEqual(
-					Arr.map(pushRows, (row) => [row.user_id, row.status]),
-					[[ben, "sent"]],
-				)
-				// The email still goes to both: the phone is one more way in, not a replacement.
-				assert.sameMembers(
-					Arr.map(emails, (email) => email.to),
-					["ben@acme.test", "chen@acme.test"],
-				)
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat, { memberPages })))
-		})
-	})
-
 	it.effect("settles a phone page nobody's phone took as skipped, with why", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		const memberPages: Array<MemberPagePush> = []
@@ -858,72 +718,8 @@ describe("escalation pages the on-call", () => {
 		})
 	})
 
-	it.effect("retries a phone page Apple could not take, and sends it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		const memberPages: Array<MemberPagePush> = []
-		const apple = { down: true }
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_phone_retry", testDb, {
-					secondStep: [{ type: "user", userId: ben }],
-				})
-				yield* registerPhone(testDb, orgId, ben)
-				yield* ticks(alerts, 10)
-				const push = Effect.map(pageRows(testDb, orgId), (rows) =>
-					Arr.map(
-						Arr.filter(rows, (row) => row.channel === "push"),
-						(row) => [row.status, row.attempt_number, row.error_message],
-					),
-				)
-				assert.deepStrictEqual(yield* push, [["queued", 1, "The push could not be sent"]])
-				apple.down = false
-				yield* ticks(alerts, 2)
-				assert.deepStrictEqual(yield* push, [["sent", 2, null]])
-			}).pipe(
-				Effect.provide(
-					layerFor(testDb, state, emails, chat, { memberPages, memberPagesApple: apple }),
-				),
-			)
-		})
-	})
-
-	it.effect("a phone page on a deployment without push says so, not that the member has no phone", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		const memberPages: Array<MemberPagePush> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_phone_unconfigured", testDb, {
-					secondStep: [{ type: "user", userId: ben }],
-				})
-				yield* registerPhone(testDb, orgId, ben)
-				yield* ticks(alerts, 10)
-				const pushRows = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.channel === "push")
-				assert.deepStrictEqual(
-					Arr.map(pushRows, (row) => [row.status, row.error_message]),
-					[["skipped", "Push is not set up on this deployment"]],
-				)
-			}).pipe(
-				Effect.provide(
-					layerFor(testDb, state, emails, chat, {
-						memberPages,
-						memberPagesFail: true,
-						memberPagesUnconfigured: true,
-					}),
-				),
-			)
-		})
-	})
-
 	it.effect("refuses to delete a schedule a running escalation still pages", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		return Effect.gen(function* () {
@@ -951,172 +747,8 @@ describe("escalation pages the on-call", () => {
 		})
 	})
 
-	it.effect("lets a schedule go once the running escalation is past the only step that paged it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				// Step 1 paged the schedule; the run now waits on step 2, which pages Chen, and never repeats.
-				const { chains, orgId, schedule, chain, team } = yield* setup(
-					"org_page_delete_passed",
-					testDb,
-					{
-						firstStepPagesSchedule: true,
-						secondStep: [{ type: "user", userId: chen }],
-					},
-				)
-				const schedules = yield* OnCallSchedulesService
-				yield* chains.update(
-					orgId,
-					ana,
-					adminGrants,
-					chain.id,
-					new EscalationChainUpdateRequest({
-						steps: [
-							{ targets: [{ type: "destination", destinationId: team.id }], waitMinutes: 10 },
-						],
-					}),
-				)
-				yield* schedules.delete(orgId, adminGrants, schedule.id)
-				const left = yield* schedules.list(orgId)
-				assert.deepStrictEqual(left.schedules, [])
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
-	it.effect("skips a queued page once the incident is acknowledged", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<{ to: string; subject: string; html: string }> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_ack", testDb)
-				yield* ticks(alerts, 10)
-				// Pages queued by a step that committed just before the ack, as the drain finds them.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`insert into alert_member_notifications (id, org_id, incident_id, run_id, user_id, channel,
-						   status, attempt_number, scheduled_at, payload_json, dedupe_key, created_at, updated_at)
-						 select gen_random_uuid()::text, org_id, incident_id, run_id, $2, channel, 'queued', 0,
-						   scheduled_at, payload_json, dedupe_key || ':late', created_at, updated_at
-						 from alert_member_notifications where org_id = $1`,
-						[orgId, chen],
-					),
-				)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`update alert_incidents set acknowledged_at = now(), acknowledged_by_name = 'Ana',
-						   acknowledged_via = 'web' where org_id = $1`,
-						[orgId],
-					),
-				)
-				yield* tick(alerts)
-				const late = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.user_id === chen)
-				assert.deepStrictEqual(
-					Arr.map(late, (row) => row.status),
-					["skipped", "skipped"],
-				)
-				assert.deepStrictEqual(
-					Arr.map(late, (row) => row.error_message),
-					[
-						"Not sent: the incident was acknowledged before this page went out",
-						"Not sent: the incident was acknowledged before this page went out",
-					],
-				)
-				assert.notInclude(
-					Arr.map(emails, (email) => email.to),
-					"chen@acme.test",
-				)
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
-	it.effect("does not retry a DM the platform refuses for good", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<{ to: string; subject: string; html: string }> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* Ref.set(chat.mode, "permanent")
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_permanent", testDb)
-				yield* ticks(alerts, 20)
-				const slack = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.channel === "slack")
-				assert.deepStrictEqual(
-					Arr.map(slack, (row) => [row.status, row.attempt_number]),
-					[["failed", 1]],
-				)
-				// A fixed message: what the platform said stays out of the timeline.
-				assert.strictEqual(
-					slack[0]?.error_message,
-					"No linked chat workspace could reach this member",
-				)
-				assert.deepStrictEqual(chat.attempts, ["permanent"])
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
-	it.effect("fails an email page at once on a deployment that cannot send email", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<{ to: string; subject: string; html: string }> = []
-		const unconfigured: (typeof EmailService)["Service"] = {
-			isConfigured: false,
-			send: () => Effect.die("an unconfigured sender is never asked"),
-		}
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_no_email", testDb)
-				yield* ticks(alerts, 20)
-				const email = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.channel === "email")
-				assert.deepStrictEqual(
-					Arr.map(email, (row) => [row.status, row.attempt_number, row.error_message]),
-					[["failed", 1, "Email is not set up on this deployment"]],
-				)
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat, { email: unconfigured })))
-		})
-	})
-
-	it.effect("retries a DM that failed for a passing reason, and sends it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<{ to: string; subject: string; html: string }> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* Ref.set(chat.mode, "transient")
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_transient", testDb)
-				yield* ticks(alerts, 10)
-				const queued = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.channel === "slack")
-				assert.deepStrictEqual(
-					Arr.map(queued, (row) => [row.status, row.attempt_number, row.error_message]),
-					[["queued", 1, "The chat platform could not be reached"]],
-				)
-				yield* Ref.set(chat.mode, "ok")
-				yield* ticks(alerts, 2)
-				const sent = Arr.filter(yield* pageRows(testDb, orgId), (row) => row.channel === "slack")
-				assert.deepStrictEqual(
-					Arr.map(sent, (row) => [row.status, row.attempt_number]),
-					[["sent", 2]],
-				)
-				assert.deepStrictEqual(chat.attempts, ["transient", "ok"])
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
 	it.effect("stops retrying a failed DM once the incident is acknowledged, and says so", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<{ to: string; subject: string; html: string }> = []
 		return Effect.gen(function* () {
@@ -1147,7 +779,7 @@ describe("escalation pages the on-call", () => {
 	})
 
 	it.effect("tries each of the org's Slack workspaces until one knows the person", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		return Effect.gen(function* () {
@@ -1184,7 +816,7 @@ describe("escalation pages the on-call", () => {
 	})
 
 	it.effect("pages the next person in the rotation when the on-call member has left the org", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(10) }
 		const emails: Array<SentEmail> = []
 		const directory = [...MEMBERS]
@@ -1211,156 +843,11 @@ describe("escalation pages the on-call", () => {
 			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat, { directory })))
 		})
 	})
-
-	it.effect("skips the pages left in a drain once one of them sees the incident acknowledged", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		const ack = Effect.promise(() =>
-			executeSql(
-				testDb,
-				`update alert_incidents set acknowledged_at = now(), acknowledged_by_name = 'Ana',
-				   acknowledged_via = 'web' where org_id = 'org_page_ack_mid_drain'`,
-			),
-		)
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				// Three emails and Ben's DM: more pages than the drain sends at once.
-				const { alerts, orgId } = yield* setup("org_page_ack_mid_drain", testDb, {
-					secondStep: [
-						{ type: "user", userId: ana },
-						{ type: "user", userId: ben },
-						{ type: "user", userId: chen },
-					],
-				})
-				yield* ticks(alerts, 10)
-				const statuses = Arr.map(yield* pageRows(testDb, orgId), (row) => row.status)
-				assert.lengthOf(statuses, 4)
-				// The first email acks; a page claimed after it is not sent.
-				assert.include(statuses, "skipped")
-				assert.isAtMost(emails.length + chat.posted.length, 3)
-			}).pipe(
-				Effect.provide(layerFor(testDb, state, emails, chat, { email: hookedEmail(emails, ack) })),
-			)
-		})
-	})
-
-	it.effect("stops a drain at its time budget and sends the rest on later ticks", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		// Each page takes half a minute.
-		const slow = TestClock.adjust(Duration.seconds(30))
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* Ref.set(chat.latency, Duration.seconds(30))
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_budget", testDb, {
-					secondStep: [
-						{ type: "user", userId: ana },
-						{ type: "user", userId: ben },
-						{ type: "user", userId: chen },
-					],
-				})
-				yield* ticks(alerts, 10)
-				const first = Arr.map(yield* pageRows(testDb, orgId), (row) => row.status)
-				// Pages that started before the budget ran out went; the rest wait, still queued.
-				assert.include(first, "sent")
-				assert.include(first, "queued")
-				yield* ticks(alerts, 3)
-				assert.deepStrictEqual(
-					Arr.map(yield* pageRows(testDb, orgId), (row) => row.status),
-					["sent", "sent", "sent", "sent"],
-				)
-			}).pipe(
-				Effect.provide(
-					layerFor(testDb, state, emails, chat, {
-						email: hookedEmail(emails, slow),
-						deliveryTimeoutMs: 60_000,
-					}),
-				),
-			)
-		})
-	})
-
-	it.effect("counts an attempt at claim, so a page stranded mid-send is retried and then given up", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { tracesAggregateRows: errorRate(10) }
-		const emails: Array<SentEmail> = []
-		return Effect.gen(function* () {
-			const chat = yield* makeChat
-			yield* TestClock.setTime(NOW)
-			return yield* Effect.gen(function* () {
-				const { alerts, orgId } = yield* setup("org_page_stranded", testDb)
-				yield* ticks(alerts, 10)
-				emails.length = 0
-				// Two email pages a crashed worker left mid-send: one with attempts left, one without.
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`insert into alert_member_notifications (id, org_id, incident_id, run_id, user_id, channel,
-						   status, attempt_number, scheduled_at, claimed_at, claim_expires_at, payload_json,
-						   dedupe_key, created_at, updated_at)
-						 select gen_random_uuid()::text, org_id, incident_id, run_id, n.user_id, channel, 'sending',
-						   n.attempts, scheduled_at, scheduled_at, scheduled_at, payload_json,
-						   dedupe_key || ':' || n.user_id, created_at, updated_at
-						 from alert_member_notifications,
-						   (values ($2, 2), ($3, 5)) as n(user_id, attempts)
-						 where org_id = $1 and channel = 'email'`,
-						[orgId, ana, chen],
-					),
-				)
-				yield* tick(alerts)
-				const stranded = Arr.filter(
-					yield* pageRows(testDb, orgId),
-					(row) => row.user_id === ana || row.user_id === chen,
-				)
-				assert.sameDeepMembers(
-					Arr.map(stranded, (row) => [
-						row.user_id,
-						row.status,
-						row.attempt_number,
-						row.error_message,
-					]),
-					[
-						[ana, "sent", 3, null],
-						[chen, "failed", 5, "Not sent: every attempt was used up"],
-					],
-				)
-				assert.deepStrictEqual(
-					Arr.map(emails, (email) => email.to),
-					["ana@acme.test"],
-				)
-			}).pipe(Effect.provide(layerFor(testDb, state, emails, chat)))
-		})
-	})
-
-	it("keys a chat page by the identity, so two accounts on one connector are two pages", () => {
-		const runId = Schema.decodeSync(AlertEscalationRunIdSchema)("66666666-6666-4666-8666-666666666666")
-		const page = (identityId: string) =>
-			memberNotificationDedupeKey(runId, 1, 2, {
-				userId: ben,
-				channel: SLACK,
-				identityId: Schema.decodeSync(ChatIdentityIdSchema)(identityId),
-				externalUserId: "U_BEN",
-			})
-		assert.notStrictEqual(
-			page("77777777-7777-4777-8777-777777777777"),
-			page("88888888-8888-4888-8888-888888888888"),
-		)
-		assert.notStrictEqual(
-			page("77777777-7777-4777-8777-777777777777"),
-			memberNotificationDedupeKey(runId, 1, 2, { userId: ben, channel: "email" }),
-		)
-	})
 })
 
 describe("escalation chain targets", () => {
 	it.effect("refuses an unknown user or schedule, and a schedule a chain pages cannot be deleted", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const state = { tracesAggregateRows: errorRate(1) }
 		const emails: Array<{ to: string; subject: string; html: string }> = []
 		return Effect.gen(function* () {

@@ -16,6 +16,7 @@ import type {
 import { MapleApiV2, paginateArray, paginateOffsetQuery, timestamp } from "@maple/domain/http/v2"
 import { Array as Arr, Effect } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { toCamelKeys } from "@/routes/v2/wire-keys"
 import { AlertFlowsService } from "@maple/backend/services/alerts/AlertFlowsService"
 import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
 
@@ -135,15 +136,7 @@ export const HttpV2AlertFlowsLive = HttpApiBuilder.group(MapleApiV2, "alertFlows
 						tenant.orgId,
 						tenant.userId,
 						tenant.permissions,
-						new AlertFlowUpsertRequest({
-							name: payload.name,
-							graph: payload.graph,
-							...(payload.description === undefined
-								? undefined
-								: { description: payload.description }),
-							...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-							...(payload.mode === undefined ? undefined : { mode: payload.mode }),
-						}),
+						new AlertFlowUpsertRequest(toCamelKeys(payload)),
 					)
 					yield* recordHttpAudit("alert_flow.created", {
 						resourceId: created.id,
@@ -164,15 +157,7 @@ export const HttpV2AlertFlowsLive = HttpApiBuilder.group(MapleApiV2, "alertFlows
 						tenant.userId,
 						tenant.permissions,
 						params.id,
-						new AlertFlowPatchRequest({
-							...(payload.name === undefined ? undefined : { name: payload.name }),
-							...(payload.description === undefined
-								? undefined
-								: { description: payload.description }),
-							...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-							...(payload.mode === undefined ? undefined : { mode: payload.mode }),
-							...(payload.graph === undefined ? undefined : { graph: payload.graph }),
-						}),
+						new AlertFlowPatchRequest(toCamelKeys(payload)),
 					)
 					yield* recordHttpAudit("alert_flow.updated", {
 						resourceId: updated.id,

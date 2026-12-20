@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
 import { DashboardVariableSchema } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "effect/ui"

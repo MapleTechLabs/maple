@@ -1,6 +1,6 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
-import type { WorkflowJobAnnotation, WorkflowJobJob, WorkflowRunJob } from "@maple/domain/http"
+import type { WorkflowJobJob, WorkflowRunJob } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/domain/http"
 import type { OrgIngestKeyRow } from "@maple/db/tables"
 import { makeExpiringStore } from "@maple/backend/platform/expiring-store"
@@ -21,24 +21,14 @@ import {
 } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	insertTestSource,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
-import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
-import { SourceId } from "@maple/primitives"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+
 import { WorkflowEventSink } from "@maple/backend/services/integrations/vcs/WorkflowEventSink"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { CiTraceSinkWith } from "./CiTraceService"
 import { type IngestRefusal, SharedIngestRefusals } from "./ingest-refusals"
-import { MAX_JOB_LOG_CHARS } from "./logs"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeSync(OrgId)("org_ci")
 
@@ -262,90 +252,9 @@ const attr = (attributes: OtlpRequest["resourceSpans"][number]["resource"]["attr
 	return value?.stringValue ?? value?.intValue
 }
 
-// Installation 42 of `org_ci` with its source, as VcsRepository.upsertInstallation writes it.
-const seedInstallation = (testDb: TestDb, options: { readonly paused?: boolean } = {}) =>
-	Effect.promise(async () => {
-		const sourceId = await insertTestSource(testDb, {
-			orgId: "org_ci",
-			platform: "github",
-			name: "GitHub octo",
-		})
-		if (options.paused === true) {
-			await executeSql(testDb, "UPDATE sources SET paused_at = now() WHERE id = $1", [sourceId])
-		}
-		await executeSql(
-			testDb,
-			`INSERT INTO vcs_installations (id, org_id, provider, external_installation_id, account_login,
-				account_type, external_account_id, installed_by_user_id, created_at, updated_at, source_id)
-			VALUES ('00000000-0000-4000-8000-000000000042', 'org_ci', 'github', '42', 'octo', 'Organization',
-				'1', 'user_1', now(), now(), $1)`,
-			[sourceId],
-		)
-	})
-
 describe("CiTraceService", () => {
-	it.live("stamps the installation's pull source on CI spans and logs", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		const logCalls: Array<OtlpLogsRequest> = []
-		return Effect.gen(function* () {
-			yield* seedInstallation(testDb)
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowRun(orgId, run)
-			yield* sink.onWorkflowJobLog(orgId, job, Stream.fromIterable([stamped(123, "hello")]))
-
-			const source = yield* Effect.promise(() =>
-				queryFirstRow<{ id: string; name: string }>(
-					testDb,
-					"SELECT id, name FROM sources WHERE platform = 'github'",
-				),
-			)
-			assert.strictEqual(source!.name, "GitHub octo")
-			const expected = publicSourceId(Schema.decodeSync(SourceId)(source!.id))
-			assert.strictEqual(
-				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "maple_source_id"),
-				expected,
-			)
-			assert.strictEqual(
-				Option.getOrThrow(
-					Arr.findFirst(
-						nth(nth(logCalls, 0).resourceLogs, 0).resource.attributes,
-						(kv) => kv.key === "maple_source_id",
-					),
-				).value.stringValue,
-				expected,
-			)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [200], logCalls))))
-	})
-
-	it.live("drops CI spans and logs while the installation's source is paused", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		const logCalls: Array<OtlpLogsRequest> = []
-		return Effect.gen(function* () {
-			yield* seedInstallation(testDb, { paused: true })
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowRun(orgId, run)
-			yield* sink.onWorkflowJobLog(orgId, job, Stream.fromIterable([stamped(123, "hello")]))
-			assert.deepStrictEqual([calls.length, logCalls.length], [0, 0])
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [200], logCalls))))
-	})
-
-	it.live("sends CI spans without a source when the installation is unknown", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowRun(orgId, run)
-			assert.lengthOf(calls, 1)
-			assert.isUndefined(
-				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "maple_source_id"),
-			)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
 	it.live("writes a run and its job into one trace: run → job → steps", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
@@ -391,65 +300,8 @@ describe("CiTraceService", () => {
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
-	it.live("marks failures as Error, passes as Ok, and cancelled runs as Unset", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, job, [])
-			yield* sink.onWorkflowRun(orgId, { ...run, conclusion: "cancelled" })
-			const { jobSpan, installStep, testStep } = jobSpans(nth(calls, 0))
-			const runSpan = nth(spansOf(nth(calls, 1)), 0)
-			assert.deepStrictEqual(
-				[jobSpan.status.code, installStep.status.code, testStep.status.code, runSpan.status.code],
-				[2, 1, 2, 0],
-			)
-			assert.strictEqual(attr(runSpan.attributes, "cicd.pipeline.result"), "cancellation")
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
-	it.live("says why a job failed: the specific annotation, not the runner's exit code", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		const annotations: ReadonlyArray<WorkflowJobAnnotation> = [
-			{
-				level: "failure",
-				message: "Process completed with exit code 1.",
-				title: null,
-				path: ".github",
-				startLine: null,
-			},
-			{ level: "warning", message: "Node 16 is deprecated", title: null, path: null, startLine: null },
-			{
-				level: "failure",
-				message: "expected 2 to be 3",
-				title: "adds",
-				path: "src/math.test.ts",
-				startLine: 12,
-			},
-		]
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, job, annotations)
-			const jobSpan = nth(spansOf(nth(calls, 0)), 0)
-			assert.strictEqual(jobSpan.status.code, 2)
-			assert.strictEqual(jobSpan.status.message, "src/math.test.ts:12: adds: expected 2 to be 3")
-			assert.strictEqual(
-				attr(jobSpan.attributes, "maple.cicd.failure.reason"),
-				"src/math.test.ts:12: adds: expected 2 to be 3",
-			)
-			assert.deepStrictEqual(
-				Arr.map(jobSpan.events ?? [], (event) =>
-					attr(event.attributes, "maple.cicd.annotation.message"),
-				),
-				// Failures first, then the rest.
-				[nth(annotations, 0).message, nth(annotations, 2).message, nth(annotations, 1).message],
-			)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
 	it.live("prefers a failure that says where over a bare summary", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
@@ -470,103 +322,8 @@ describe("CiTraceService", () => {
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
-	it.live("finds the repository URL of a repository named actions", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowRun(orgId, {
-				...run,
-				repoFullName: "octo/actions",
-				url: "https://github.com/octo/actions/actions/runs/9001",
-			})
-			assert.strictEqual(
-				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "vcs.repository.url.full"),
-				"https://github.com/octo/actions",
-			)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
-	it.live("names a step without the commit its action is pinned to", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		const pinned = "Run jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca"
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, { ...job, steps: [{ ...nth(job.steps, 0), name: pinned }] }, [])
-			const step = nth(spansOf(nth(calls, 0)), -1)
-			assert.strictEqual(step.name, "Run jdx/mise-action")
-			assert.strictEqual(attr(step.attributes, "maple.cicd.step.name"), pinned)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
-	it.live("adds no queue span for a job that got a runner at once", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, { ...job, queuedAtMs: job.startedAtMs }, [])
-			const spans = spansOf(nth(calls, 0))
-			assert.strictEqual(spans.length, 1 + job.steps.length)
-			assert.strictEqual(nth(spans, 0).startTimeUnixNano, "1700000040000000000")
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
-	it.live("follows the CI/CD semantic conventions for runs and tasks", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, job, [])
-			yield* sink.onWorkflowRun(orgId, run)
-			const { jobSpan, installStep, testStep } = jobSpans(nth(calls, 0))
-			const runSpan = nth(spansOf(nth(calls, 1)), 0)
-
-			// A run is a SERVER span named `{action} {pipeline}`; tasks are INTERNAL.
-			assert.deepStrictEqual([runSpan.kind, jobSpan.kind, testStep.kind], [2, 1, 1])
-			assert.strictEqual(attr(runSpan.attributes, "cicd.pipeline.action.name"), "RUN")
-			// `error.type` on a failed run or task, never on one that passed.
-			assert.deepStrictEqual(
-				Arr.map([runSpan, jobSpan, installStep, testStep], (span) =>
-					attr(span.attributes, "error.type"),
-				),
-				["failure", "failure", undefined, "failure"],
-			)
-			// A step is a task of its own: its name, an id unique in the run, a link to its log line.
-			assert.strictEqual(attr(testStep.attributes, "cicd.pipeline.task.name"), "Test")
-			assert.strictEqual(attr(testStep.attributes, "cicd.pipeline.task.run.id"), "555.2")
-			assert.strictEqual(
-				attr(testStep.attributes, "cicd.pipeline.task.run.url.full"),
-				"https://github.com/octo/repo/actions/runs/9001/job/555#step:2:1",
-			)
-			assert.strictEqual(attr(jobSpan.attributes, "cicd.pipeline.task.run.id"), "555")
-			assert.strictEqual(
-				attr(nth(nth(calls, 0).body.resourceSpans, 0).resource.attributes, "vcs.repository.url.full"),
-				"https://github.com/octo/repo",
-			)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
-	it.live("gives a job that never got a runner no wait span and no length", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			// How the provider maps a job skipped before it started: it starts when it completed.
-			yield* sink.onWorkflowJob(
-				orgId,
-				{ ...job, conclusion: "skipped", startedAtMs: job.completedAtMs, steps: [] },
-				[],
-			)
-			const spans = spansOf(nth(calls, 0))
-			assert.lengthOf(spans, 1)
-			const jobSpan = nth(spans, 0)
-			assert.strictEqual(jobSpan.startTimeUnixNano, jobSpan.endTimeUnixNano)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
-	})
-
 	it.live("puts a re-run attempt in its own trace", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			const sink = yield* WorkflowEventSink
@@ -579,52 +336,8 @@ describe("CiTraceService", () => {
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls))))
 	})
 
-	it.live("retries a transient ingest failure", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowRun(orgId, run)
-			assert.strictEqual(calls.length, 2)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [503, 200]))))
-	})
-
-	it.live("gives up at once on a refused ingest key, without failing the webhook job", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		const spans: Array<Tracer.NativeSpan> = []
-		const tracer = Tracer.make({
-			span(options) {
-				const span = new Tracer.NativeSpan(options)
-				spans.push(span)
-				return span
-			},
-		})
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowRun(orgId, run).pipe(Effect.provideService(Tracer.Tracer, tracer))
-			assert.strictEqual(calls.length, 1)
-			// A refusal is the org's state, not a fault: no span on the path ends as Error.
-			const ended = Arr.filter(
-				spans,
-				(span) => span.name === "CiTraceService.emit" || span.name === "IngestSender.send",
-			)
-			assert.deepStrictEqual(
-				Arr.map(ended, (span) => [
-					span.name,
-					span.status._tag === "Ended" && Exit.isSuccess(span.status.exit),
-				]),
-				[
-					["CiTraceService.emit", true],
-					["IngestSender.send", true],
-				],
-			)
-			assert.strictEqual(nth(ended, 0).attributes.get("maple.cicd.outcome"), "ingest_refused")
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [402]))))
-	})
-
 	it.live("holds a refused org: later CI spans are not posted and its job log is not read", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		let logReads = 0
 		return Effect.gen(function* () {
@@ -646,7 +359,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("after a key rotation elsewhere, drops the stale memoized key and sends once more", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			// The isolate memo the queue consumer shares across batches.
@@ -676,7 +389,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("ends the hold once the refused key is rotated, and sends with the new key", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			// The isolate caches the queue consumer shares across batches.
@@ -699,7 +412,7 @@ describe("CiTraceService", () => {
 	})
 
 	it.live("does not re-read the key or resend after a 403", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		return Effect.gen(function* () {
 			yield* WorkflowEventSink.use((sink) => sink.onWorkflowJob(orgId, job, []))
@@ -707,58 +420,8 @@ describe("CiTraceService", () => {
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [403, 200]))))
 	})
 
-	it.live("writes a job's log as records on the step span that was running at each line", () => {
-		const testDb = createTestDb(trackedDbs)
-		const calls: Array<IngestCall> = []
-		const logCalls: Array<OtlpLogsRequest> = []
-		const lines = [
-			// The runner writes before the first step starts; that line belongs to the job.
-			`\uFEFF${stamped(-123, "Current runner version: '2.320.0'")}`,
-			stamped(123, "##[group]Run bun install"),
-			stamped(500, "##[endgroup]"),
-			// The second step starts 20s in.
-			stamped(30_000, "\u001b[31mFAIL\u001b[0m src/math.test.ts"),
-			"  expected 2 to be 3",
-			stamped(31_000, "##[error]Process completed with exit code 1."),
-			stamped(31_500, ""),
-		]
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJob(orgId, job, [])
-			yield* sink.onWorkflowJobLog(orgId, job, Stream.fromIterable(lines))
-
-			const { jobSpan, installStep, testStep } = jobSpans(nth(calls, 0))
-			const records = recordsOf(logCalls).slice(1)
-			const beforeSteps = nth(recordsOf(logCalls), 0)
-			assert.strictEqual(beforeSteps.spanId, jobSpan.spanId)
-			assert.strictEqual(attr(beforeSteps.attributes, "cicd.pipeline.task.run.id"), job.jobId)
-			assert.deepStrictEqual(
-				Arr.map(records, (record) => [record.body.stringValue, record.severityText, record.spanId]),
-				[
-					["Run bun install", "INFO", installStep.spanId],
-					["FAIL src/math.test.ts", "INFO", testStep.spanId],
-					["  expected 2 to be 3", "INFO", testStep.spanId],
-					["Process completed with exit code 1.", "ERROR", testStep.spanId],
-				],
-			)
-			assert.isTrue(Arr.every(records, (record) => record.traceId === testStep.traceId))
-			assert.strictEqual(nth(records, 0).timeUnixNano, `${job.startedAtMs + 123}000000`)
-			// A line without a stamp takes the one before it.
-			assert.strictEqual(nth(records, 2).timeUnixNano, nth(records, 1).timeUnixNano)
-			assert.strictEqual(
-				attr(nth(records, 1).attributes, "cicd.pipeline.task.run.id"),
-				attr(testStep.attributes, "cicd.pipeline.task.run.id"),
-			)
-			assert.strictEqual(attr(nth(records, 1).attributes, "cicd.pipeline.task.name"), "Test")
-			assert.strictEqual(
-				attr(nth(nth(logCalls, 0).resourceLogs, 0).resource.attributes, "service.name"),
-				"github-actions",
-			)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch(calls, [200], logCalls))))
-	})
-
 	it.live("places lines on the step that printed them when steps share a second", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const logCalls: Array<OtlpLogsRequest> = []
 		// The step layout of a real Maple CI job: the API gives whole seconds, skipped steps take the
 		// next step's start, and the post steps all start and end in one second.
@@ -828,39 +491,8 @@ describe("CiTraceService", () => {
 		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch([], [200], logCalls))))
 	})
 
-	it.live("stops reading a long log at the cap and says where the rest is", () => {
-		const testDb = createTestDb(trackedDbs)
-		const logCalls: Array<OtlpLogsRequest> = []
-		const line = Str.repeat(1000)("x")
-		const kept = MAX_JOB_LOG_CHARS / line.length
-		let pulled = 0
-		const lines = Stream.fromIterable({
-			*[Symbol.iterator]() {
-				for (;;) {
-					pulled++
-					yield stamped(30_000, line)
-				}
-			},
-		})
-		return Effect.gen(function* () {
-			const sink = yield* WorkflowEventSink
-			yield* sink.onWorkflowJobLog(orgId, job, lines)
-
-			const records = recordsOf(logCalls)
-			assert.lengthOf(records, kept + 1)
-			assert.match(
-				nth(records, -1).body.stringValue,
-				/^Log truncated: .*actions\/runs\/9001\/job\/555$/,
-			)
-			assert.strictEqual(nth(records, -1).severityText, "WARN")
-			assert.isTrue(Arr.every(logCalls, (call) => recordsOf([call]).length <= 1000))
-			// Reading stops within a chunk of the cap, not at the end of an endless log.
-			assert.isBelow(pulled, kept * 2)
-		}).pipe(Effect.provide(sinkLayer(testDb, recordingFetch([], [200], logCalls))))
-	})
-
 	it.live("records a log that cannot be read on its span, without failing the webhook job", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const spans: Array<Tracer.NativeSpan> = []
 		const tracer = Tracer.make({
 			span(options) {

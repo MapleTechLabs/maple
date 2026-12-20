@@ -1,5 +1,5 @@
 import { at } from "../../testing/indexed"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -14,18 +14,10 @@ import * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiKeysService } from "./ApiKeysService"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ORG_A, ORG_B, USER_A, USER_B } from "@maple/backend/testing/test-two-orgs"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const makeConfig = () =>
 	ConfigProvider.layer(
@@ -63,76 +55,80 @@ const countKeys = (testDb: TestDb, orgId: string) =>
 	)
 
 describe("ApiKeysService.roll", () => {
-	it.effect("revokes the old key and issues a new active key inheriting name/kind", () => {
-		const testDb = createTestDb(trackedDbs)
+	it.effect("revokes the old key and issues a new active key inheriting name/kind", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const orgId = asOrgId("org_a")
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const orgId = asOrgId("org_a")
 
-			const created = yield* svc.create(orgId, asUserId("user_a"), {
-				name: "CI/CD Pipeline",
-				description: "deploys",
-				kind: "mcp",
-			})
-			assert.match(created.txid ?? "", /^\d+$/)
+					const created = yield* svc.create(orgId, asUserId("user_a"), {
+						name: "CI/CD Pipeline",
+						description: "deploys",
+						kind: "mcp",
+					})
+					assert.match(created.txid ?? "", /^\d+$/)
 
-			const rolled = yield* svc.roll(orgId, asUserId("user_b"), created.id, {
-				createdByEmail: "roller@example.com",
-			})
+					const rolled = yield* svc.roll(orgId, asUserId("user_b"), created.id, {
+						createdByEmail: "roller@example.com",
+					})
 
-			// New, distinct key that inherits identity but gets a fresh secret/prefix.
-			assert.notStrictEqual(rolled.id, created.id)
-			assert.strictEqual(rolled.name, created.name)
-			assert.strictEqual(rolled.kind, "mcp")
-			assert.notStrictEqual(rolled.keyPrefix, created.keyPrefix)
-			assert.notStrictEqual(rolled.secret, created.secret)
-			assert.strictEqual(rolled.revoked, false)
-			assert.strictEqual(rolled.lastUsedAt, null)
-			assert.strictEqual(rolled.expiresAt, null)
-			assert.match(rolled.txid ?? "", /^\d+$/)
+					// New, distinct key that inherits identity but gets a fresh secret/prefix.
+					assert.notStrictEqual(rolled.id, created.id)
+					assert.strictEqual(rolled.name, created.name)
+					assert.strictEqual(rolled.kind, "mcp")
+					assert.notStrictEqual(rolled.keyPrefix, created.keyPrefix)
+					assert.notStrictEqual(rolled.secret, created.secret)
+					assert.strictEqual(rolled.revoked, false)
+					assert.strictEqual(rolled.lastUsedAt, null)
+					assert.strictEqual(rolled.expiresAt, null)
+					assert.match(rolled.txid ?? "", /^\d+$/)
 
-			const { keys } = yield* svc.list(orgId)
-			const oldRow = Option.getOrUndefined(Arr.findFirst(keys, (k) => k.id === created.id))
-			const newRow = Option.getOrUndefined(Arr.findFirst(keys, (k) => k.id === rolled.id))
+					const { keys } = yield* svc.list(orgId)
+					const oldRow = Option.getOrUndefined(Arr.findFirst(keys, (k) => k.id === created.id))
+					const newRow = Option.getOrUndefined(Arr.findFirst(keys, (k) => k.id === rolled.id))
 
-			assert.isDefined(oldRow)
-			assert.strictEqual(oldRow?.revoked, true)
-			assert.isNumber(oldRow?.revokedAt)
-			assert.isDefined(newRow)
-			assert.strictEqual(newRow?.revoked, false)
+					assert.isDefined(oldRow)
+					assert.strictEqual(oldRow?.revoked, true)
+					assert.isNumber(oldRow?.revokedAt)
+					assert.isDefined(newRow)
+					assert.strictEqual(newRow?.revoked, false)
 
-			const resolvedNew = yield* svc.resolveByKey(rolled.secret)
-			const resolvedOld = yield* svc.resolveByKey(created.secret)
-			assert.isTrue(Option.isSome(resolvedNew))
-			if (Option.isSome(resolvedNew)) {
-				assert.strictEqual(resolvedNew.value.keyId, rolled.id)
-				assert.strictEqual(resolvedNew.value.kind, "mcp")
+					const resolvedNew = yield* svc.resolveByKey(rolled.secret)
+					const resolvedOld = yield* svc.resolveByKey(created.secret)
+					assert.isTrue(Option.isSome(resolvedNew))
+					if (Option.isSome(resolvedNew)) {
+						assert.strictEqual(resolvedNew.value.keyId, rolled.id)
+						assert.strictEqual(resolvedNew.value.kind, "mcp")
+					}
+					assert.deepStrictEqual(resolvedOld, Option.none())
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-			assert.deepStrictEqual(resolvedOld, Option.none())
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+			{
+				// fails to roll an already-revoked key
+				const testDb = freshDb()
 
-	it.effect("fails to roll an already-revoked key", () => {
-		const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const orgId = asOrgId("org_a")
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const orgId = asOrgId("org_a")
+					const created = yield* svc.create(orgId, asUserId("user_a"), { name: "temp" })
+					yield* svc.revoke(orgId, created.id)
 
-			const created = yield* svc.create(orgId, asUserId("user_a"), { name: "temp" })
-			yield* svc.revoke(orgId, created.id)
+					const exit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), created.id, {}))
 
-			const exit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), created.id, {}))
-
-			assert.isTrue(Exit.isFailure(exit))
-			const failure = Option.getOrUndefined(Exit.findErrorOption(exit))
-			assert.instanceOf(failure, ApiKeyNotFoundError)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.isTrue(Exit.isFailure(exit))
+					const failure = Option.getOrUndefined(Exit.findErrorOption(exit))
+					assert.instanceOf(failure, ApiKeyNotFoundError)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
 	it.effect("refuses to roll an expired key and leaves it untouched", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const svc = yield* ApiKeysService
@@ -151,102 +147,96 @@ describe("ApiKeysService.roll", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("carries the source key's expiry onto its successor", () => {
-		const testDb = createTestDb(trackedDbs)
+	it.effect("carries the source key's expiry onto its successor", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const orgId = asOrgId("org_a")
-			const created = yield* svc.create(orgId, asUserId("user_a"), {
-				name: "expiring",
-				expiresInSeconds: 3600,
-			})
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const orgId = asOrgId("org_a")
+					const created = yield* svc.create(orgId, asUserId("user_a"), {
+						name: "expiring",
+						expiresInSeconds: 3600,
+					})
 
-			const rolled = yield* svc.roll(orgId, asUserId("user_a"), created.id, {})
+					const rolled = yield* svc.roll(orgId, asUserId("user_a"), created.id, {})
 
-			assert.strictEqual(rolled.expiresAt, created.expiresAt)
-			const stored = yield* svc.get(orgId, rolled.id)
-			assert.strictEqual(stored.expiresAt, created.expiresAt)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.strictEqual(rolled.expiresAt, created.expiresAt)
+					const stored = yield* svc.get(orgId, rolled.id)
+					assert.strictEqual(stored.expiresAt, created.expiresAt)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// stores no expiry past the ceiling a caller sets, whatever lifetime was asked for
+				const testDb = freshDb()
 
-	it.effect("stores no expiry past the ceiling a caller sets, whatever lifetime was asked for", () => {
-		const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const now = yield* Clock.currentTimeMillis
+					const ceiling = now + 60_000
+					const longer = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "longer",
+						expiresInSeconds: 3600,
+						expiresAtCeiling: ceiling,
+					})
+					const unset = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "unset",
+						expiresAtCeiling: ceiling,
+					})
+					const shorter = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "shorter",
+						expiresInSeconds: 30,
+						expiresAtCeiling: ceiling,
+					})
+					assert.strictEqual(longer.expiresAt, ceiling)
+					assert.strictEqual(unset.expiresAt, ceiling)
+					assert.strictEqual(shorter.expiresAt, now + 30_000)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses to roll an MCP OAuth access key or a device key
+				const testDb = freshDb()
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const now = yield* Clock.currentTimeMillis
-			const ceiling = now + 60_000
-			const longer = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "longer",
-				expiresInSeconds: 3600,
-				expiresAtCeiling: ceiling,
-			})
-			const unset = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "unset",
-				expiresAtCeiling: ceiling,
-			})
-			const shorter = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "shorter",
-				expiresInSeconds: 30,
-				expiresAtCeiling: ceiling,
-			})
-			assert.strictEqual(longer.expiresAt, ceiling)
-			assert.strictEqual(unset.expiresAt, ceiling)
-			assert.strictEqual(shorter.expiresAt, now + 30_000)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const orgId = asOrgId("org_a")
+					const oauth = yield* svc.create(orgId, asUserId("user_a"), {
+						name: "oauth access",
+						kind: "mcp",
+						metadataJson: { source: "maple_mcp_oauth", roles: [], clientId: "c", resource: "r" },
+					})
+					const device = yield* svc.replaceDeviceKey(orgId, asUserId("user_a"), {
+						deviceId: "device-1",
+						name: "widget",
+						scopes: [],
+						expiresInSeconds: 3600,
+						pinned: { roles: [] },
+					})
 
-	it.effect("holds the ceiling when time passes between a caller's check and the insert", () => {
-		const testDb = createTestDb(trackedDbs)
+					const oauthExit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), oauth.id, {}))
+					const deviceExit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), device.id, {}))
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			// The caller checked a 60 s lifetime against a key with exactly 60 s left.
-			const ceiling = (yield* Clock.currentTimeMillis) + 60_000
-			yield* TestClock.adjust("5 seconds")
-			const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "boundary",
-				expiresInSeconds: 60,
-				expiresAtCeiling: ceiling,
-			})
-			assert.strictEqual(created.expiresAt, ceiling)
-			const stored = yield* svc.get(asOrgId("org_a"), created.id)
-			assert.strictEqual(stored.expiresAt, ceiling)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("refuses to roll an MCP OAuth access key or a device key", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const orgId = asOrgId("org_a")
-			const oauth = yield* svc.create(orgId, asUserId("user_a"), {
-				name: "oauth access",
-				kind: "mcp",
-				metadataJson: { source: "maple_mcp_oauth", roles: [], clientId: "c", resource: "r" },
-			})
-			const device = yield* svc.replaceDeviceKey(orgId, asUserId("user_a"), {
-				deviceId: "device-1",
-				name: "widget",
-				scopes: [],
-				expiresInSeconds: 3600,
-				pinned: { roles: [] },
-			})
-
-			const oauthExit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), oauth.id, {}))
-			const deviceExit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), device.id, {}))
-
-			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(oauthExit)), ApiKeyNotFoundError)
-			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(deviceExit)), ApiKeyNotFoundError)
-			const counts = yield* countKeys(testDb, orgId)
-			assert.deepStrictEqual({ total: counts?.total, active: counts?.active }, { total: 2, active: 2 })
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(oauthExit)),
+						ApiKeyNotFoundError,
+					)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(deviceExit)),
+						ApiKeyNotFoundError,
+					)
+					const counts = yield* countKeys(testDb, orgId)
+					assert.deepStrictEqual(
+						{ total: counts?.total, active: counts?.active },
+						{ total: 2, active: 2 },
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
 	it.effect("still revokes an expired key", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const svc = yield* ApiKeysService
@@ -272,73 +262,79 @@ describe("ApiKeysService.roll", () => {
 	 * insert a successor — two live keys from one roll/roll race, and a live
 	 * successor for a key a concurrent revoke had already retired.
 	 */
-	describe("concurrency barriers", () => {
-		it.effect("roll vs roll: only one successor is ever created", () => {
-			const testDb = createTestDb(trackedDbs)
+	it.effect("concurrency barriers", () =>
+		Effect.gen(function* () {
+			{
+				// roll vs roll: only one successor is ever created
+				const testDb = freshDb()
 
-			return Effect.gen(function* () {
-				const svc = yield* ApiKeysService
-				const orgId = asOrgId("org_roll_race")
-				const created = yield* svc.create(orgId, asUserId("user_a"), { name: "contended" })
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const orgId = asOrgId("org_roll_race")
+					const created = yield* svc.create(orgId, asUserId("user_a"), { name: "contended" })
 
-				const exits = yield* Effect.all(
-					[
-						Effect.exit(svc.roll(orgId, asUserId("user_a"), created.id, {})),
-						Effect.exit(svc.roll(orgId, asUserId("user_b"), created.id, {})),
-					],
-					{ concurrency: 2 },
-				)
+					const exits = yield* Effect.all(
+						[
+							Effect.exit(svc.roll(orgId, asUserId("user_a"), created.id, {})),
+							Effect.exit(svc.roll(orgId, asUserId("user_b"), created.id, {})),
+						],
+						{ concurrency: 2 },
+					)
 
-				const succeeded = Arr.filter(exits, Exit.isSuccess)
-				assert.strictEqual(succeeded.length, 1, "exactly one roll may win the source row")
-				const losers = Arr.filter(exits, Exit.isFailure)
-				assert.strictEqual(losers.length, 1)
-				assert.instanceOf(
-					Option.getOrUndefined(Exit.findErrorOption(at(losers, 0))),
-					ApiKeyNotFoundError,
-				)
+					const succeeded = Arr.filter(exits, Exit.isSuccess)
+					assert.strictEqual(succeeded.length, 1, "exactly one roll may win the source row")
+					const losers = Arr.filter(exits, Exit.isFailure)
+					assert.strictEqual(losers.length, 1)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(at(losers, 0))),
+						ApiKeyNotFoundError,
+					)
 
-				const counts = yield* countKeys(testDb, orgId)
-				assert.deepStrictEqual(
-					{ total: counts?.total, active: counts?.active },
-					{ total: 2, active: 1 },
-					"one successor, and the source is revoked",
-				)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
+					const counts = yield* countKeys(testDb, orgId)
+					assert.deepStrictEqual(
+						{ total: counts?.total, active: counts?.active },
+						{ total: 2, active: 1 },
+						"one successor, and the source is revoked",
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// revoke vs roll: a revoked key never gets a successor
+				const testDb = freshDb()
 
-		it.effect("revoke vs roll: a revoked key never gets a successor", () => {
-			const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const orgId = asOrgId("org_revoke_race")
+					const created = yield* svc.create(orgId, asUserId("user_a"), { name: "contended" })
 
-			return Effect.gen(function* () {
-				const svc = yield* ApiKeysService
-				const orgId = asOrgId("org_revoke_race")
-				const created = yield* svc.create(orgId, asUserId("user_a"), { name: "contended" })
+					const [revoked, rollExit] = yield* Effect.all(
+						[
+							svc.revoke(orgId, created.id),
+							Effect.exit(svc.roll(orgId, asUserId("user_b"), created.id, {})),
+						],
+						{ concurrency: 2 },
+					)
 
-				const [revoked, rollExit] = yield* Effect.all(
-					[
-						svc.revoke(orgId, created.id),
-						Effect.exit(svc.roll(orgId, asUserId("user_b"), created.id, {})),
-					],
-					{ concurrency: 2 },
-				)
+					assert.strictEqual(revoked.revoked, true)
+					assert.isTrue(Exit.isFailure(rollExit), "the roll must lose to the committed revoke")
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(rollExit)),
+						ApiKeyNotFoundError,
+					)
 
-				assert.strictEqual(revoked.revoked, true)
-				assert.isTrue(Exit.isFailure(rollExit), "the roll must lose to the committed revoke")
-				assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(rollExit)), ApiKeyNotFoundError)
-
-				const counts = yield* countKeys(testDb, orgId)
-				assert.deepStrictEqual(
-					{ total: counts?.total, active: counts?.active },
-					{ total: 1, active: 0 },
-					"no successor row exists for the revoked key",
-				)
-			}).pipe(Effect.provide(makeLayer(testDb)))
-		})
-	})
+					const counts = yield* countKeys(testDb, orgId)
+					assert.deepStrictEqual(
+						{ total: counts?.total, active: counts?.active },
+						{ total: 1, active: 0 },
+						"no successor row exists for the revoked key",
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
 	it.effect("returns a reconciliation txid when revoking", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const svc = yield* ApiKeysService
@@ -371,7 +367,7 @@ describe("ApiKeysService.touchLastUsed", () => {
 		)
 
 	it.effect("skips the write within the heartbeat window, on a warm and a cold isolate", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const svc = yield* ApiKeysService
@@ -456,118 +452,131 @@ describe("ApiKeysService across orgs", () => {
 			)
 		})
 
-	it.effect("cannot roll another org's key", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const { keyA, keyB } = yield* seedBoth
+	it.effect("cannot roll another org's key and cannot revoke or read another org's key", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const { keyA, keyB } = yield* seedBoth
 
-			expectNotFound(yield* Effect.exit(svc.roll(ORG_B, USER_B, keyA.id, {})))
+					expectNotFound(yield* Effect.exit(svc.roll(ORG_B, USER_B, keyA.id, {})))
 
-			yield* assertUntouched(keyA, ORG_A)
-			yield* assertUntouched(keyB, ORG_B)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					yield* assertUntouched(keyA, ORG_A)
+					yield* assertUntouched(keyB, ORG_B)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
 
-	it.effect("cannot revoke or read another org's key", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const { keyA, keyB } = yield* seedBoth
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const { keyA, keyB } = yield* seedBoth
 
-			expectNotFound(yield* Effect.exit(svc.revoke(ORG_B, keyA.id)))
-			expectNotFound(yield* Effect.exit(svc.get(ORG_B, keyA.id)))
+					expectNotFound(yield* Effect.exit(svc.revoke(ORG_B, keyA.id)))
+					expectNotFound(yield* Effect.exit(svc.get(ORG_B, keyA.id)))
 
-			yield* assertUntouched(keyA, ORG_A)
-			yield* assertUntouched(keyB, ORG_B)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					yield* assertUntouched(keyA, ORG_A)
+					yield* assertUntouched(keyB, ORG_B)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 })
 
 describe("ApiKeysService.resolveByKey pinned authority", () => {
 	const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
 
-	it.effect("resolves a custom-role key with the permissions pinned at mint", () => {
-		const testDb = createTestDb(trackedDbs)
+	it.effect("resolves a custom-role key with the permissions pinned at mint", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const pinned = pinAuthority({
-				roles: [customRole],
-				permissions: ["telemetry:read", "alerts:manage"],
-			})
-			const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "custom mcp",
-				kind: "mcp",
-				metadataJson: { source: "maple_mcp", ...pinned },
-			})
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const pinned = pinAuthority({
+						roles: [customRole],
+						permissions: ["telemetry:read", "alerts:manage"],
+					})
+					const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "custom mcp",
+						kind: "mcp",
+						metadataJson: { source: "maple_mcp", ...pinned },
+					})
 
-			const resolved = yield* svc.resolveByKey(created.secret)
+					const resolved = yield* svc.resolveByKey(created.secret)
 
-			assert.isTrue(Option.isSome(resolved))
-			if (Option.isSome(resolved)) {
-				assert.deepStrictEqual(resolved.value.roles, [customRole])
-				assert.sameMembers([...resolved.value.permissions], ["telemetry:read", "alerts:manage"])
+					assert.isTrue(Option.isSome(resolved))
+					if (Option.isSome(resolved)) {
+						assert.deepStrictEqual(resolved.value.roles, [customRole])
+						assert.sameMembers(
+							[...resolved.value.permissions],
+							["telemetry:read", "alerts:manage"],
+						)
+					}
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+			{
+				// gives a custom-role key without pinned codes nothing, and an unpinned key everything
+				const testDb = freshDb()
 
-	it.effect("gives a custom-role key without pinned codes nothing, and an unpinned key everything", () => {
-		const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const bare = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "custom without codes",
+						kind: "mcp",
+						metadataJson: { source: "maple_mcp", roles: [customRole] },
+					})
+					const unpinned = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "automation",
+					})
 
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const bare = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "custom without codes",
-				kind: "mcp",
-				metadataJson: { source: "maple_mcp", roles: [customRole] },
-			})
-			const unpinned = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), { name: "automation" })
+					const bareResolved = yield* svc.resolveByKey(bare.secret)
+					const unpinnedResolved = yield* svc.resolveByKey(unpinned.secret)
 
-			const bareResolved = yield* svc.resolveByKey(bare.secret)
-			const unpinnedResolved = yield* svc.resolveByKey(unpinned.secret)
-
-			assert.deepStrictEqual(
-				Option.map(bareResolved, (key) => key.permissions),
-				Option.some([]),
-			)
-			assert.deepStrictEqual(
-				Option.map(unpinnedResolved, (key) => key.permissions),
-				Option.some(Policy.allPermissions),
-			)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("preserves pinned namespaces on a namespace-scoped custom-role key", () => {
-		const testDb = createTestDb(trackedDbs)
-
-		return Effect.gen(function* () {
-			const svc = yield* ApiKeysService
-			const pinned = pinAuthority({
-				roles: [customRole],
-				permissions: [Policy.SCOPED_READ],
-				namespaces: ["payments", "checkout", "payments"],
-			})
-			const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
-				name: "scoped custom",
-				kind: "standard",
-				scopes: ["traces:read"],
-				metadataJson: { source: "maple_api_key", ...pinned },
-			})
-
-			const resolved = yield* svc.resolveByKey(created.secret)
-
-			assert.isTrue(Option.isSome(resolved))
-			if (Option.isSome(resolved)) {
-				assert.deepStrictEqual(resolved.value.namespaces, ["checkout", "payments"])
+					assert.deepStrictEqual(
+						Option.map(bareResolved, (key) => key.permissions),
+						Option.some([]),
+					)
+					assert.deepStrictEqual(
+						Option.map(unpinnedResolved, (key) => key.permissions),
+						Option.some(Policy.allPermissions),
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+			{
+				// preserves pinned namespaces on a namespace-scoped custom-role key
+				const testDb = freshDb()
+
+				yield* Effect.gen(function* () {
+					const svc = yield* ApiKeysService
+					const pinned = pinAuthority({
+						roles: [customRole],
+						permissions: [Policy.SCOPED_READ],
+						namespaces: ["payments", "checkout", "payments"],
+					})
+					const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+						name: "scoped custom",
+						kind: "standard",
+						scopes: ["traces:read"],
+						metadataJson: { source: "maple_api_key", ...pinned },
+					})
+
+					const resolved = yield* svc.resolveByKey(created.secret)
+
+					assert.isTrue(Option.isSome(resolved))
+					if (Option.isSome(resolved)) {
+						assert.deepStrictEqual(resolved.value.namespaces, ["checkout", "payments"])
+					}
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 })
 
 describe("ApiKeysService device key ownership", () => {
 	it.effect("scopes device key replacement and revocation to the owning user", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 
 		return Effect.gen(function* () {
 			const svc = yield* ApiKeysService
@@ -614,7 +623,7 @@ describe("ApiKeysService device key ownership", () => {
 	})
 
 	it.effect("getManageable hides device and MCP OAuth keys behind ApiKeyNotFoundError", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const svc = yield* ApiKeysService
 			const standard = yield* svc.create(ORG_A, USER_A, { name: "standard-key" })

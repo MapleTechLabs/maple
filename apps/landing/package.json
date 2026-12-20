@@ -9,6 +9,7 @@
 		"screenshots:status-pages": "bun scripts/screenshots/status-pages.ts",
 		"screenshots:product-analytics": "bun scripts/screenshots/product-analytics-guides.ts",
 		"check:lightbox": "bun scripts/lightbox-check.ts",
+		"check:seo": "bun scripts/internal-link-graph.ts",
 		"dev": "bun run --silent sync:cli && bun run --silent sync:shots && exec env -u CLAUDECODE astro dev --port ${PORT:-3391} --host ${HOST:-127.0.0.1}",
 		"sync:i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy url baseLocale && astro sync",
 		"sync:shots": "bun scripts/shot-variants.ts",
@@ -54,7 +55,6 @@
 		"sharp": "0.35.6",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:",
-		"woff2-encoder": "^2.0.0",
-		"yaml": "2.9.1"
+		"woff2-encoder": "^2.0.0"
 	}
 }

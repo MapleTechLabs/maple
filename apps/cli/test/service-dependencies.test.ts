@@ -193,60 +193,61 @@ describeWithChdb("service dependencies", () => {
 	}
 
 	test("what a service calls, by kind and busiest first, from the rollups", async () => {
-		const result = await read({ timeRange: sealedWindow })
-		expect(facts(result.outbound)).toEqual(OUTBOUND)
-		// The default direction asks for no callers.
-		expect(result.inbound).toEqual([])
-	})
+		{
+			const result = await read({ timeRange: sealedWindow })
+			expect(facts(result.outbound)).toEqual(OUTBOUND)
+			// The default direction asks for no callers.
+			expect(result.inbound).toEqual([])
+		}
 
-	test("the same spans read from raw traces give the same list", async () => {
+		// the same spans read from raw traces give the same list
 		expect(facts((await read({ timeRange: liveWindow })).outbound)).toEqual(OUTBOUND)
-	})
 
-	test("a window over sealed and partial hours counts each call once", async () => {
-		const result = await read({ timeRange: bothWindow, direction: "both" })
-		expect(Arr.map(result.outbound, (row) => `${row.name} x${row.callCount}`)).toEqual([
-			"orders x6",
-			"inventory x4",
-			"api.stripe.com x4",
-			"redis x2",
-			"shop.Cart x2",
-			"orders x2",
-		])
-		expect(Arr.map(result.inbound, (row) => `${row.name} x${row.callCount}`)).toEqual(["web x2"])
-	})
+		{
+			// a window over sealed and partial hours counts each call once
+			const result = await read({ timeRange: bothWindow, direction: "both" })
+			expect(Arr.map(result.outbound, (row) => `${row.name} x${row.callCount}`)).toEqual([
+				"orders x6",
+				"inventory x4",
+				"api.stripe.com x4",
+				"redis x2",
+				"shop.Cart x2",
+				"orders x2",
+			])
+			expect(Arr.map(result.inbound, (row) => `${row.name} x${row.callCount}`)).toEqual(["web x2"])
+		}
+		{
+			// error rate and latency: a percentile only where the rollup holds one
+			const { outbound } = await read({ timeRange: sealedWindow })
+			const [postgres, inventory, stripe] = outbound
+			expect(postgres?.errorRate).toBeCloseTo(1 / 3, 5)
+			expect(postgres?.avgDurationMs).toBeCloseTo(5, 3)
+			expect(postgres?.p95DurationMs).toBeCloseTo(5, 1)
+			expect(postgres?.maxDurationMs).toBe(5)
+			expect(stripe?.p95DurationMs).toBeCloseTo(5, 1)
+			// A service edge is timed by the callee's span, and its rollup stores a sum and a max.
+			expect(inventory?.errorRate).toBe(0.5)
+			expect(inventory?.avgDurationMs).toBeCloseTo(1, 3)
+			expect(inventory?.maxDurationMs).toBe(1)
+			expect(inventory?.p95DurationMs).toBeNull()
+		}
+		{
+			// who calls a service, with and without what it calls
+			const both = await read({ timeRange: sealedWindow, direction: "both" })
+			expect(facts(both.outbound)).toEqual(OUTBOUND)
+			expect(facts(both.inbound)).toEqual(INBOUND)
+			const inbound = await read({ timeRange: liveWindow, direction: "inbound" })
+			expect(inbound.outbound).toEqual([])
+			expect(facts(inbound.inbound)).toEqual(INBOUND)
+		}
+		{
+			// a blank service has no dependencies, not the whole org's
+			const result = await read({ service: "", timeRange: sealedWindow, direction: "both" })
+			expect(result.outbound).toEqual([])
+			expect(result.inbound).toEqual([])
+		}
 
-	test("error rate and latency: a percentile only where the rollup holds one", async () => {
-		const { outbound } = await read({ timeRange: sealedWindow })
-		const [postgres, inventory, stripe] = outbound
-		expect(postgres?.errorRate).toBeCloseTo(1 / 3, 5)
-		expect(postgres?.avgDurationMs).toBeCloseTo(5, 3)
-		expect(postgres?.p95DurationMs).toBeCloseTo(5, 1)
-		expect(postgres?.maxDurationMs).toBe(5)
-		expect(stripe?.p95DurationMs).toBeCloseTo(5, 1)
-		// A service edge is timed by the callee's span, and its rollup stores a sum and a max.
-		expect(inventory?.errorRate).toBe(0.5)
-		expect(inventory?.avgDurationMs).toBeCloseTo(1, 3)
-		expect(inventory?.maxDurationMs).toBe(1)
-		expect(inventory?.p95DurationMs).toBeNull()
-	})
-
-	test("who calls a service, with and without what it calls", async () => {
-		const both = await read({ timeRange: sealedWindow, direction: "both" })
-		expect(facts(both.outbound)).toEqual(OUTBOUND)
-		expect(facts(both.inbound)).toEqual(INBOUND)
-		const inbound = await read({ timeRange: liveWindow, direction: "inbound" })
-		expect(inbound.outbound).toEqual([])
-		expect(facts(inbound.inbound)).toEqual(INBOUND)
-	})
-
-	test("a blank service has no dependencies, not the whole org's", async () => {
-		const result = await read({ service: "", timeRange: sealedWindow, direction: "both" })
-		expect(result.outbound).toEqual([])
-		expect(result.inbound).toEqual([])
-	})
-
-	test("a read under its row limit says nothing was cut", async () => {
+		// a read under its row limit says nothing was cut
 		expect((await read({ timeRange: sealedWindow, direction: "both" })).capped).toBe(false)
 	})
 

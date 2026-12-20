@@ -20,6 +20,7 @@ import {
 import { solveChatTurn } from "../chat-turn"
 import { evalModel, hasEvalCredentials } from "../model"
 import { renderSummary, runSettings, runSuite, selectTasks } from "../runner"
+import { validateTasks } from "./validate-tasks"
 import { grade } from "../targets"
 import { seedWorld, worldRules } from "../world"
 import { infraFixtureRules } from "../../mcp/__evals__/infra-world"
@@ -55,6 +56,7 @@ describe.skipIf(!hasEvalCredentials())("tool-use eval", () => {
 		async () => {
 			const settings = runSettings()
 			const tasks = selectTasks(TOOL_TASKS, settings)
+			validateTasks(tasks)
 			const runtime = rt
 			const toolExecutor = executor
 			if (runtime === undefined || toolExecutor === undefined)

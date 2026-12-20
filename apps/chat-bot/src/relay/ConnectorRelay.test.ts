@@ -168,77 +168,77 @@ const deployment = () => {
 	}
 }
 
-describe("remembering the conversations the bot opened", () => {
-	it("records a thread the platform gave its own address on the object that will answer in it", () =>
-		Effect.gen(function* () {
-			const fleet = deployment()
-			// The mention arrived in the channel, and the connector opened `thread_7` for it.
-			const ports = fleet.ports("testchat:workspace-1:channel-1", message)
+it("remembering the conversations the bot opened", async () => {
+	// records a thread the platform gave its own address on the object that will answer in it
+	await Effect.gen(function* () {
+		const fleet = deployment()
+		// The mention arrived in the channel, and the connector opened `thread_7` for it.
+		const ports = fleet.ports("testchat:workspace-1:channel-1", message)
 
-			yield* ports.rememberConversation(conversation("thread_7"))
+		yield* ports.rememberConversation(conversation("thread_7"))
 
-			// Not on the channel's object, where nothing will ever ask about it…
-			expect([...(fleet.objects.get("testchat:workspace-1:channel-1")?.stored ?? [])]).toEqual([])
-			// …but on the thread's, which is where the follow-up will arrive.
-			expect([...(fleet.objects.get("testchat:workspace-1:thread_7")?.stored ?? [])]).toEqual([
-				["opened:thread_7", expect.any(Number)],
-			])
-		}).pipe(Effect.runPromise))
+		// Not on the channel's object, where nothing will ever ask about it…
+		expect([...(fleet.objects.get("testchat:workspace-1:channel-1")?.stored ?? [])]).toEqual([])
+		// …but on the thread's, which is where the follow-up will arrive.
+		expect([...(fleet.objects.get("testchat:workspace-1:thread_7")?.stored ?? [])]).toEqual([
+			["opened:thread_7", expect.any(Number)],
+		])
+	}).pipe(Effect.runPromise)
 
-	it("answers for the conversation that was recorded, and only that one", () =>
-		Effect.gen(function* () {
-			const fleet = deployment()
-			const name = "testchat:workspace-1:channel-1"
-			// A platform that puts a thread INSIDE a channel: both conversations are this object's,
-			// so a flag rather than a key would make the first one speak for the second.
-			const here = { ...message, channelId: "channel-1" }
-			const ports = fleet.ports(name, here)
+	// answers for the conversation that was recorded, and only that one
+	await Effect.gen(function* () {
+		const fleet = deployment()
+		const name = "testchat:workspace-1:channel-1"
+		// A platform that puts a thread INSIDE a channel: both conversations are this object's,
+		// so a flag rather than a key would make the first one speak for the second.
+		const here = { ...message, channelId: "channel-1" }
+		const ports = fleet.ports(name, here)
 
-			yield* ports.rememberConversation({
-				conversationKey: conversationKey("thread_a"),
-				target: { workspaceId: "workspace-1", channelId: "channel-1", threadId: "thread_a" },
-				opened: true,
-			})
+		yield* ports.rememberConversation({
+			conversationKey: conversationKey("thread_a"),
+			target: { workspaceId: "workspace-1", channelId: "channel-1", threadId: "thread_a" },
+			opened: true,
+		})
 
-			expect(yield* ports.ownsConversation(conversationKey("thread_a"))).toBe(true)
-			expect(yield* ports.ownsConversation(conversationKey("thread_b"))).toBe(false)
-		}).pipe(Effect.runPromise))
+		expect(yield* ports.ownsConversation(conversationKey("thread_a"))).toBe(true)
+		expect(yield* ports.ownsConversation(conversationKey("thread_b"))).toBe(false)
+	}).pipe(Effect.runPromise)
 
-	it("reports a write that did not land, rather than losing it to a console", () =>
-		Effect.gen(function* () {
-			// The turn logs this and answers anyway. It is still the one failure that makes a bot
-			// answer mentions here and nothing else, so it has to reach the turn to be logged there.
-			const broken = objectState()
-			broken.storage.put = () => Promise.reject(new Error("storage unavailable"))
-			const relay = relayOn(broken)
-			const here = { ...message, channelId: "channel-1" }
+	// reports a write that did not land, rather than losing it to a console
+	await Effect.gen(function* () {
+		// The turn logs this and answers anyway. It is still the one failure that makes a bot
+		// answer mentions here and nothing else, so it has to reach the turn to be logged there.
+		const broken = objectState()
+		broken.storage.put = () => Promise.reject(new Error("storage unavailable"))
+		const relay = relayOn(broken)
+		const here = { ...message, channelId: "channel-1" }
 
-			const error = yield* Effect.flip(
-				relay.relayPorts(here).rememberConversation(conversation("channel-1", "thread_a")),
-			)
+		const error = yield* Effect.flip(
+			relay.relayPorts(here).rememberConversation(conversation("channel-1", "thread_a")),
+		)
 
-			expect(error._tag).toBe("@maple/chat-bot/ConversationNotRecorded")
-			expect(error.conversationKey).toBe("thread_a")
-		}).pipe(Effect.runPromise))
+		expect(error._tag).toBe("@maple/chat-bot/ConversationNotRecorded")
+		expect(error.conversationKey).toBe("thread_a")
+	}).pipe(Effect.runPromise)
 
-	it("survives a deployment that binds no relay namespace at all", () =>
-		Effect.gen(function* () {
-			// Nothing to write to, and the turn this rides on is somebody's question: the answer must
-			// still be given, at the cost of the follow-ups after it.
-			const relay = relayOn(objectState())
-			const ports = relay.relayPorts(message)
+	// survives a deployment that binds no relay namespace at all
+	await Effect.gen(function* () {
+		// Nothing to write to, and the turn this rides on is somebody's question: the answer must
+		// still be given, at the cost of the follow-ups after it.
+		const relay = relayOn(objectState())
+		const ports = relay.relayPorts(message)
 
-			yield* ports.rememberConversation(conversation("thread_7"))
+		yield* ports.rememberConversation(conversation("thread_7"))
 
-			expect(yield* ports.ownsConversation(conversationKey("thread_7"))).toBe(false)
-		}).pipe(Effect.runPromise))
+		expect(yield* ports.ownsConversation(conversationKey("thread_7"))).toBe(false)
+	}).pipe(Effect.runPromise)
 })
 
 describe("opened markers lapse", () => {
 	const lapsedAt = () => DateTime.nowUnsafe().epochMilliseconds - OPENED_MARKER_TTL_MS - 60_000
 
-	it("stops answering unaddressed in a conversation whose marker lapsed", () =>
-		Effect.gen(function* () {
+	it("stops answering unaddressed in a conversation whose marker lapsed", async () => {
+		await Effect.gen(function* () {
 			const state = objectState()
 			state.stored.set("opened:thread_old", lapsedAt())
 			state.stored.set("opened:thread_new", DateTime.nowUnsafe().epochMilliseconds)
@@ -246,19 +246,19 @@ describe("opened markers lapse", () => {
 
 			expect(yield* ports.ownsConversation(conversationKey("thread_old"))).toBe(false)
 			expect(yield* ports.ownsConversation(conversationKey("thread_new"))).toBe(true)
-		}).pipe(Effect.runPromise))
+		}).pipe(Effect.runPromise)
 
-	it("keeps a marker from before markers held a time, stamping it on read", () =>
-		Effect.gen(function* () {
+		// keeps a marker from before markers held a time, stamping it on read
+		await Effect.gen(function* () {
 			const state = objectState()
 			state.stored.set("opened:thread_legacy", true)
 			const ports = relayOn(state).relayPorts(message)
 
 			expect(yield* ports.ownsConversation(conversationKey("thread_legacy"))).toBe(true)
 			expect(state.stored.get("opened:thread_legacy")).toEqual(expect.any(Number))
-		}).pipe(Effect.runPromise))
+		}).pipe(Effect.runPromise)
 
-	it("deletes lapsed markers once the keep-alive lapses, and keeps live ones", async () => {
+		// deletes lapsed markers once the keep-alive lapses, and keeps live ones
 		const state = objectState()
 		state.stored.set("opened:thread_old", lapsedAt())
 		state.stored.set("opened:thread_new", DateTime.nowUnsafe().epochMilliseconds)
@@ -291,8 +291,9 @@ const TURN_KEY = "turn:org_1:bot-testchat-thread_7:a1"
 // own timeout, rather than inside whichever test touches it first.
 beforeAll(() => import("./run.ts"), 60_000)
 
-describe("turn jobs", () => {
-	it("does nothing for a job whose turn was already forgotten", async () => {
+it("turn jobs", async () => {
+	{
+		// does nothing for a job whose turn was already forgotten
 		const state = objectState()
 		state.stored.set("opened:thread_7", true)
 		await Effect.runPromise(relayOn(state).turnDue(TURN_KEY))
@@ -300,9 +301,9 @@ describe("turn jobs", () => {
 		expect(state.pending).toEqual([])
 		expect([...state.turnJobs]).toEqual([])
 		expect([...state.stored]).toEqual([["opened:thread_7", true]])
-	})
-
-	it("only revisits a turn this activation is still relaying, and drops it and its job when the turn ends", async () => {
+	}
+	{
+		// only revisits a turn this activation is still relaying, and drops it and its job when the turn ends
 		const state = objectState()
 		let finish = () => {}
 		const finished = new Promise<void>((resolve) => {
@@ -333,9 +334,9 @@ describe("turn jobs", () => {
 		expect(run.settled).toEqual([])
 		expect([...state.stored]).toEqual([])
 		expect([...state.turnJobs]).toEqual([])
-	})
-
-	it("keeps a handed-off turn's checkpoint, and settles it on its next job", async () => {
+	}
+	{
+		// keeps a handed-off turn's checkpoint, and settles it on its next job
 		const state = objectState()
 		const run = heavy({
 			settle: "done",
@@ -355,9 +356,9 @@ describe("turn jobs", () => {
 		await Effect.runPromise(relay.turnDue(TURN_KEY))
 		expect(run.settled).toEqual([checkpoint()])
 		expect([...state.stored]).toEqual([])
-	})
-
-	it("settles an evicted turn, and drops it and its job once settled", async () => {
+	}
+	{
+		// settles an evicted turn, and drops it and its job once settled
 		const state = objectState()
 		const run = heavy({ settle: "done" })
 		state.stored.set(TURN_KEY, checkpoint())
@@ -366,9 +367,9 @@ describe("turn jobs", () => {
 		expect(run.settled).toEqual([checkpoint()])
 		expect([...state.stored]).toEqual([])
 		expect([...state.turnJobs]).toEqual([])
-	})
-
-	it("keeps a turn the session is still running, and comes back for it", async () => {
+	}
+	{
+		// keeps a turn the session is still running, and comes back for it
 		const state = objectState()
 		const run = heavy({ settle: "pending" })
 		state.stored.set(TURN_KEY, checkpoint())
@@ -380,20 +381,21 @@ describe("turn jobs", () => {
 		expect(run.settled).toEqual([checkpoint(), checkpoint()])
 		expect([...state.stored.keys()]).toEqual([TURN_KEY])
 		expect(state.turnJobs.get(TURN_KEY)).toBe(2)
-	})
-
-	it("drops a turn checkpoint it can no longer read", async () => {
+	}
+	{
+		// drops a turn checkpoint it can no longer read
 		// One an older build wrote: dropped rather than thrown on.
 		const state = objectState()
 		state.stored.set(TURN_KEY, { sessionId: "org_1:bot-testchat-thread_7" })
 		await Effect.runPromise(relayOn(state).turnDue(TURN_KEY))
 
 		expect([...state.stored]).toEqual([])
-	})
+	}
 })
 
-describe("the keep-alive", () => {
-	it("is not pushed back, however busy the conversation", async () => {
+it("the keep-alive", async () => {
+	{
+		// is not pushed back, however busy the conversation
 		// Events under 30s apart would otherwise postpone it indefinitely.
 		const state = objectState()
 		const relay = relayOn(state, heavy({ event: () => Promise.resolve() }).load)
@@ -403,9 +405,9 @@ describe("the keep-alive", () => {
 		await Promise.all(state.pending)
 
 		expect(state.keepAlive.scheduled).toBe(1)
-	})
-
-	it("re-arms while a turn runs, lapses once none does, and arms again for the next event", async () => {
+	}
+	{
+		// re-arms while a turn runs, lapses once none does, and arms again for the next event
 		const state = objectState()
 		let finish = () => {}
 		const finished = new Promise<void>((resolve) => {
@@ -424,9 +426,9 @@ describe("the keep-alive", () => {
 
 		await Effect.runPromise(relay.deliver(message))
 		expect(state.keepAlive.scheduled).toBe(3)
-	})
-
-	it("arms again on the next event after a schedule that failed", async () => {
+	}
+	{
+		// arms again on the next event after a schedule that failed
 		const state = objectState()
 		const relay = relayOn(state, heavy({ event: () => Promise.resolve() }).load)
 		const working = state.ledger.keepAlive
@@ -443,11 +445,12 @@ describe("the keep-alive", () => {
 		await Promise.all(state.pending)
 
 		expect(state.keepAlive.scheduled).toBe(1)
-	})
+	}
 })
 
-describe("a job racing the end of its turn", () => {
-	it("does not settle a turn that finished after the job read its checkpoint", async () => {
+it("a job racing the end of its turn", async () => {
+	{
+		// does not settle a turn that finished after the job read its checkpoint
 		const state = objectState()
 		let finish = () => {}
 		const finished = new Promise<void>((resolve) => {
@@ -486,9 +489,9 @@ describe("a job racing the end of its turn", () => {
 		expect(run.settled).toEqual([])
 		expect([...state.stored]).toEqual([])
 		expect([...state.turnJobs]).toEqual([])
-	})
-
-	it("settles a turn whose forget failed, rather than revisiting it forever", async () => {
+	}
+	{
+		// settles a turn whose forget failed, rather than revisiting it forever
 		const state = objectState()
 		let recordedTurn = () => {}
 		const recorded = new Promise<void>((resolve) => {
@@ -522,5 +525,5 @@ describe("a job racing the end of its turn", () => {
 
 		expect(run.settled).toEqual([checkpoint()])
 		expect([...state.stored]).toEqual([])
-	})
+	}
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Google Cloud infra pages' reads: the fleet, its sparklines and the resource inventory. The
  * connection is `GcpStatus` (`integrations.ts`). Reload invalidates `GcpInfraTag`; the list's polls

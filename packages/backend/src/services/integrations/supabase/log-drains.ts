@@ -8,16 +8,11 @@ import {
 } from "@maple/domain/http"
 import type { SourceId, SupabaseConnectionId, SupabaseProjectRef } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import {
-	Sources,
-	SupabaseProjects,
-	type SupabaseConnectionRow,
-	type SupabaseProjectRow,
-} from "@maple/db/tables"
-import { Cause, Effect, Number as Num, Option, Redacted, Ref, String as Str, Array as Arr } from "effect"
+import { SupabaseProjects, type SupabaseConnectionRow, type SupabaseProjectRow } from "@maple/db/tables"
+import { Effect, Number as Num, Option, Redacted, Ref, String as Str, Array as Arr } from "effect"
 import type { HttpClient } from "effect/http"
 import type { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { nonInterruptCause, summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { toUpstreamError } from "@maple/backend/services/auth/oauth/connection-helpers"
 import type { SourcesService } from "@maple/backend/services/org/SourcesService"
@@ -31,11 +26,14 @@ import {
 	type SupabaseLogDrain,
 } from "./api"
 import { SUPABASE_LOG_PROJECT_REF_ATTRIBUTE, SUPABASE_SERVICE_NAME } from "@maple/query-engine-integrations"
+import { deleteTokenSources } from "@maple/backend/services/org/source-mutations"
 
 const DRAIN_MISSING = "The log drain was removed in Supabase. Turn it off and on again to recreate it."
 const DRAIN_SOURCE_DELETED =
 	"The Maple source this log drain sends as was deleted. Turn it off and on again to recreate it."
 const DRAIN_CONCURRENCY = 3
+/** A pending enable (`logDrainEnabled=true, logDrainId=null`) older than this is treated as abandoned. */
+const PENDING_ENABLE_LEASE_MS = Num.multiply(2, 60_000)
 /**
  * Marks the drains one Maple org on one deployment creates, so a drain it lost track of is never
  * taken for a hand-made one, and another org's or deployment's drain is never taken for its own.
@@ -79,27 +77,19 @@ export const makeSupabaseDrains = ({
 
 	/** Drain token sources are `token` kind, so the integration source sweep never reaches them. */
 	const deleteDrainSource = (orgId: OrgId, sourceId: SourceId) =>
-		dbExecute((db) =>
-			db.run(
-				PG.deleteFrom(Sources).where(($) => [
-					$.orgId.eq(orgId),
-					$.id.eq(sourceId),
-					$.kind.eq("token"),
-				]),
-			),
-		).pipe(Effect.asVoid)
+		dbExecute((db) => deleteTokenSources(db, orgId, [sourceId]))
 
 	/** Cleanup on a path that already failed or is best effort: log, never fail. */
-	const bestEffort = (what: string, orgId: OrgId, ref: string) =>
-		Effect.catchCause((cause: Cause.Cause<unknown>) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logWarning(`supabase ${what} failed`, {
-						orgId,
-						ref,
-						error: summarizeCause(cause),
-					}),
-		)
+	const bestEffort =
+		(what: string, orgId: OrgId, ref: string) =>
+		<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A | void, never, R> =>
+			Effect.catchCauseFilter(effect, nonInterruptCause, (cause) =>
+				Effect.logWarning(`supabase ${what} failed`, {
+					orgId,
+					ref,
+					error: summarizeCause(cause),
+				}),
+			)
 
 	const deleteUpstreamDrain = (orgId: OrgId, ref: SupabaseProjectRef, drainId: string) =>
 		withSupabase(orgId, (accessToken) =>
@@ -225,33 +215,62 @@ export const makeSupabaseDrains = ({
 			})
 		}
 		// What is left of a drain flagged broken goes first, so a re-enable never leaves two.
-		yield* teardownDrain(orgId, project, now)
+		// Skip teardown on a cleanly disabled or already-pending row so a concurrent enable
+		// cannot clear an in-flight enable's pending flag before its own claim runs.
+		if (
+			project.logDrainId !== null ||
+			project.logDrainSourceId !== null ||
+			project.logDrainError !== null
+		) {
+			yield* teardownDrain(orgId, project, now)
+		}
+		const claimStamp = Num.ReducerMax.combine(now, Num.increment(project.logDrainsCheckedAt ?? 0))
+		const staleCutoff = Num.subtract(now, PENDING_ENABLE_LEASE_MS)
+		// Mark the drain pending using `logDrainsCheckedAt` (owned exclusively by log-drains, so
+		// discovery/metrics/scrape-target writes to `updatedAt` cannot invalidate the claim or
+		// extend its lease). A concurrent enable loses this CAS, and a disable clears
+		// `logDrainEnabled` so the final write fails its condition and undoes.
+		const claimed = yield* dbExecute((db) =>
+			db.run(
+				PG.update(SupabaseProjects)
+					.set({
+						logDrainEnabled: true,
+						logDrainError: null,
+						logDrainsCheckedAt: claimStamp,
+						updatedAt: now,
+					})
+					.where(($) => [
+						$.id.eq(project.id),
+						$.logDrainId.isNull(),
+						PG.or(
+							$.logDrainEnabled.eq(false),
+							$.logDrainsCheckedAt.isNull(),
+							$.logDrainsCheckedAt.lt(staleCutoff),
+						),
+					])
+					.returning("id"),
+			),
+		)
+		// Another enable is already in flight or stored its drain first.
+		if (claimed.length === 0) return
+		const releasePending = dbExecute((db) =>
+			db.run(
+				PG.update(SupabaseProjects)
+					.set({ logDrainEnabled: false, updatedAt: now })
+					.where(($) => [
+						$.id.eq(project.id),
+						$.logDrainId.isNull(),
+						$.logDrainsCheckedAt.eq(claimStamp),
+					]),
+			),
+		).pipe(bestEffort("pending drain release", orgId, ref))
 		yield* deleteOrphanDrains(
 			project,
 			Arr.map(
 				Arr.filter(existing, (drain) => drain.managedByMaple),
 				(drain) => drain.id,
 			),
-		)
-		// Mark the drain pending: a disable that lands before the final write clears the mark,
-		// and the final write then fails its condition and undoes the drain.
-		const claimed = yield* dbExecute((db) =>
-			db.run(
-				PG.update(SupabaseProjects)
-					.set({ logDrainEnabled: true, logDrainError: null, updatedAt: now })
-					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()])
-					.returning("id"),
-			),
-		)
-		// Another enable stored its drain first.
-		if (claimed.length === 0) return
-		const releasePending = dbExecute((db) =>
-			db.run(
-				PG.update(SupabaseProjects)
-					.set({ logDrainEnabled: false, updatedAt: now })
-					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull()]),
-			),
-		).pipe(bestEffort("pending drain release", orgId, ref))
+		).pipe(Effect.onError(() => releasePending))
 		const minted = yield* sources
 			.create(orgId, userId, {
 				name: Str.slice(0, 100)(`Supabase logs: ${project.name}`),
@@ -343,7 +362,12 @@ export const makeSupabaseDrains = ({
 						logsError: null,
 						updatedAt: now,
 					})
-					.where(($) => [$.id.eq(project.id), $.logDrainId.isNull(), $.logDrainEnabled.eq(true)])
+					.where(($) => [
+						$.id.eq(project.id),
+						$.logDrainId.isNull(),
+						$.logDrainEnabled.eq(true),
+						$.logDrainsCheckedAt.eq(claimStamp),
+					])
 					.returning("id"),
 			),
 		).pipe(Effect.onError(() => Effect.andThen(undo, releasePending)))
@@ -373,22 +397,27 @@ export const makeSupabaseDrains = ({
 					const drains = Arr.map(listed.value, (drain) =>
 						summarizeDrain(orgId, drain, row.logDrainId),
 					)
-					const drainError = !row.logDrainEnabled
-						? null
-						: row.logDrainSourceId === null
-							? DRAIN_SOURCE_DELETED
-							: Arr.some(drains, (drain) => drain.id === row.logDrainId)
-								? null
-								: DRAIN_MISSING
+					// Pending enable (`logDrainEnabled && logDrainId === null`) is still in flight;
+					// skip error classification so discovery does not stamp it as missing/deleted.
+					const drainError =
+						!row.logDrainEnabled || row.logDrainId === null
+							? null
+							: row.logDrainSourceId === null
+								? DRAIN_SOURCE_DELETED
+								: Arr.some(drains, (drain) => drain.id === row.logDrainId)
+									? null
+									: DRAIN_MISSING
 					// Skipped if an enable or disable landed since the read: its write is newer.
+					// Leave `logDrainsCheckedAt` and `updatedAt` alone on a pending enable so its
+					// claim stamp and lease age stay intact.
+					const pending = row.logDrainEnabled && row.logDrainId === null
 					yield* dbExecute((db) =>
 						db.run(
 							PG.update(SupabaseProjects)
 								.set({
 									logDrainsJson: drains,
-									logDrainsCheckedAt: now,
 									logDrainError: drainError,
-									updatedAt: now,
+									...(pending ? undefined : { logDrainsCheckedAt: now, updatedAt: now }),
 								})
 								.where(($) => [
 									$.id.eq(row.id),
@@ -401,18 +430,16 @@ export const makeSupabaseDrains = ({
 					)
 				}).pipe(
 					// Free-plan or paused projects may refuse the listing; that is not a discovery failure.
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Ref.update(failures, Num.increment).pipe(
-									Effect.andThen(
-										Effect.logDebug("supabase log drain listing failed", {
-											orgId,
-											ref: row.projectRef,
-											error: summarizeCause(cause),
-										}),
-									),
-								),
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
+						Ref.update(failures, Num.increment).pipe(
+							Effect.andThen(
+								Effect.logDebug("supabase log drain listing failed", {
+									orgId,
+									ref: row.projectRef,
+									error: summarizeCause(cause),
+								}),
+							),
+						),
 					),
 				),
 			{ concurrency: DRAIN_CONCURRENCY, discard: true },

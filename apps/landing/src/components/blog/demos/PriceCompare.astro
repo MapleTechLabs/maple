@@ -3,13 +3,17 @@
 // its own classes and none is a bare p/table: the article's prose rules would restyle those.
 // Prices: PostHog's published tiers and Maple's Startup plan, checked November 2026.
 
+import { getOffer } from "../../../lib/pricing-offer";
+import { mapleBill } from "../../../lib/maple-bill";
+
+const estimate = mapleBill({ logs: 0, traces: 0, metrics: 0, events: 5_000_000, sessions: 20_000 }, await getOffer());
 const rows = [
-	{ label: "5M events from signed-in users", posthog: 560, maple: 20 },
-	{ label: "20k session replays", posthog: 67.5, maple: 30 },
-	{ label: "Base plan", posthog: 0, maple: 39 },
+	{ label: "5M events from signed-in users", posthog: 560, maple: estimate.events },
+	{ label: "20k session replays", posthog: 67.5, maple: estimate.sessions },
+	{ label: "Base plan", posthog: 0, maple: estimate.plan },
 ];
 const posthogTotal = rows.reduce((sum, row) => sum + row.posthog, 0);
-const mapleTotal = rows.reduce((sum, row) => sum + row.maple, 0);
+const mapleTotal = estimate.total;
 const ratio = Math.round(posthogTotal / mapleTotal);
 const money = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
 const mapleWidth = `${((mapleTotal / posthogTotal) * 100).toFixed(1)}%`;

@@ -21,6 +21,7 @@ export const NODE_NAME = "ip-10-0-1-12.ec2.internal"
 
 export const SUMMARY: NonNullable<NodeSummary> = {
 	nodeName: NODE_NAME,
+	clusterName: "prod",
 	nodeUid: "4b1f0c2e-9d1a-4c55-8f0e-1d2b3c4d5e6f",
 	kubeletVersion: "v1.31.0-eks",
 	containerRuntime: "containerd://1.7.11",
@@ -68,7 +69,10 @@ export const NODE_DETAIL_STATES: ReadonlyArray<readonly [string, NodeDetailAnswe
 	["summary-failed", { ...LOADED, summary: { failed: FAILURE } }],
 	[
 		"bare-summary",
-		{ ...LOADED, summary: { ok: { ...SUMMARY, kubeletVersion: "", containerRuntime: "" } } },
+		{
+			...LOADED,
+			summary: { ok: { ...SUMMARY, clusterName: "", kubeletVersion: "", containerRuntime: "" } },
+		},
 	],
 	["pods-failed", { ...LOADED, pods: { failed: FAILURE } }],
 	["pods-loading", { summary: LOADED.summary, series: LOADED.series }],

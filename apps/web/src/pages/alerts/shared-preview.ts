@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A rule preview query's result as the rule chart reads it, as `page/alerts/shared/preview`'s `previewStateOf`. */
 import type { AlertRulePreviewResponse } from "@maple/domain/http"
 import { Cause, Option } from "effect"

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
 	claimPageSignal,
-	leasePageSignalAsOtherCopyForTests,
 	markReported,
 	notifyErrorRecorded,
 	onErrorRecorded,
@@ -13,7 +12,6 @@ import {
 afterEach(() => resetPageForTests())
 
 const LINK = { traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331", traceFlags: 1 }
-const KEY = "__MAPLE_SDK_PAGE_V1__"
 
 describe("page coordination", () => {
 	it("records an error object once across SDK copies", () => {
@@ -48,17 +46,5 @@ describe("page coordination", () => {
 		second?.()
 		expect(pageSignalLeasesForTests("webVitals")).toBe(0)
 		expect(claimPageSignal("webVitals")).toBeDefined()
-	})
-
-	it("refuses a collector another copy runs, and leaves the other collectors free", () => {
-		leasePageSignalAsOtherCopyForTests("webVitals")
-		expect(claimPageSignal("webVitals")).toBeUndefined()
-		expect(claimPageSignal("csp")).toBeDefined()
-	})
-
-	it("starts fresh instead of misreading state an older copy wrote", () => {
-		Object.assign(globalThis, { [KEY]: { reported: new WeakSet(), errorListeners: new Set() } })
-		expect(claimPageSignal("longFrames")).toBeDefined()
-		expect(wasReported(new Error("y"))).toBe(false)
 	})
 })

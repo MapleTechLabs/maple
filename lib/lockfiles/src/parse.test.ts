@@ -17,8 +17,9 @@ const failure = (path: string, content: string) =>
 const summary = (parsed: ParsedLockfile): ReadonlyArray<string> =>
 	Arr.map(parsed.packages, (p) => `${p.name}@${p.version}:${p.relation}`)
 
-describe("lockfileKindOf / isIgnoredLockfilePath", () => {
-	it.each([
+it("lockfileKindOf / isIgnoredLockfilePath", () => {
+	// identifies lockfile formats by path
+	for (const [path, kind] of [
 		["package-lock.json", "package-lock"],
 		["apps/web/npm-shrinkwrap.json", "package-lock"],
 		["pnpm-lock.yaml", "pnpm-lock"],
@@ -31,11 +32,12 @@ describe("lockfileKindOf / isIgnoredLockfilePath", () => {
 		["package.json", undefined],
 		["cargo.lock", undefined],
 		["yarn.lock.bak", undefined],
-	])("%s is %s", (path, kind) => {
-		expect(lockfileKindOf(path)).toBe(kind)
-	})
+	] as const) {
+		expect.soft(lockfileKindOf(path), path).toBe(kind)
+	}
 
-	it.each([
+	// ignores vendored lockfiles
+	for (const [path, ignored] of [
 		["node_modules/x/package-lock.json", true],
 		["a/vendor/go.mod", true],
 		["pkg/testdata/go.sum", true],
@@ -44,25 +46,24 @@ describe("lockfileKindOf / isIgnoredLockfilePath", () => {
 		[".git/x/Cargo.lock", true],
 		["apps/web/package-lock.json", false],
 		["vendored/go.mod", false],
-	])("%s ignored: %s", (path, ignored) => {
-		expect(isIgnoredLockfilePath(path)).toBe(ignored)
-	})
+	] as const) {
+		expect.soft(isIgnoredLockfilePath(path), path).toBe(ignored)
+	}
 })
 
-describe("unsupported and malformed input", () => {
-	it("rejects bun.lockb with the text-lockfile instruction", async () => {
-		const error = await failure("bun.lockb", "\u0000binary")
-		expect(error._tag).toBe("@maple/lockfiles/LockfileUnsupportedError")
-		expect(error.message).toContain("bun install --save-text-lockfile")
-	})
+it("unsupported and malformed input", async () => {
+	// rejects bun.lockb with the text-lockfile instruction
+	const error = await failure("bun.lockb", "\u0000binary")
+	expect(error._tag).toBe("@maple/lockfiles/LockfileUnsupportedError")
+	expect(error.message).toContain("bun install --save-text-lockfile")
 
-	it("rejects files that are not lockfiles", async () => {
-		expect((await failure("requirements.txt", "flask==1.0"))._tag).toBe(
-			"@maple/lockfiles/LockfileUnsupportedError",
-		)
-	})
+	// rejects files that are not lockfiles
+	expect((await failure("requirements.txt", "flask==1.0"))._tag).toBe(
+		"@maple/lockfiles/LockfileUnsupportedError",
+	)
 
-	it.each([
+	// reports invalid files as parse failures
+	for (const [path, content] of [
 		["package-lock.json", "{ not json"],
 		["package-lock.json", '{"packages": {"node_modules/a": {"version": 1}}}'],
 		["pnpm-lock.yaml", "packages: [unclosed"],
@@ -76,192 +77,194 @@ describe("unsupported and malformed input", () => {
 		["go.sum", "github.com/a/b v1.0.0\n"],
 		["Cargo.lock", '[[package]]\nname = "a"\nversion = '],
 		["Cargo.lock", '[[package]]\nversion = "1.0.0"\n'],
-	])("%s: %j fails with LockfileParseError", async (path, content) => {
+	] as const) {
 		const error = await failure(path, content)
-		expect(error._tag).toBe("@maple/lockfiles/LockfileParseError")
-		expect(error.path).toBe(path)
-	})
+		expect(error._tag, path).toBe("@maple/lockfiles/LockfileParseError")
+		expect(error.path, path).toBe(path)
+	}
 
-	it("names the yarn.lock entry the parser could not read, without echoing its range", async () => {
-		const missingVersion = await failure(
-			"yarn.lock",
-			'lodash@https://user:secret@host/lodash.tgz:\n  resolved "x"\n',
-		)
-		const notAnEntry = await failure("yarn.lock", 'a@^1:\n  version "1.0.0"\n<<<<<<< HEAD\n')
-		expect([missingVersion.message, notAnEntry.message]).toEqual([
-			"yarn.lock entry for lodash at line 1 has no version line",
-			"yarn.lock line 3 is neither an entry nor a field: <<<<<<< HEAD",
-		])
-	})
+	// names the yarn.lock entry the parser could not read, without echoing its range
+	const missingVersion = await failure(
+		"yarn.lock",
+		'lodash@https://user:secret@host/lodash.tgz:\n  resolved "x"\n',
+	)
+	const notAnEntry = await failure("yarn.lock", 'a@^1:\n  version "1.0.0"\n<<<<<<< HEAD\n')
+	expect([missingVersion.message, notAnEntry.message]).toEqual([
+		"yarn.lock entry for lodash at line 1 has no version line",
+		"yarn.lock line 3 is neither an entry nor a field: <<<<<<< HEAD",
+	])
 })
 
 describe("npm lockfile details", () => {
 	it("package-lock v3: scoped and nested names, link entries skipped, aliases use the real name", async () => {
-		const lock = {
-			lockfileVersion: 3,
-			packages: {
-				"": { dependencies: { "@types/node": "^20", alias: "npm:left-pad@1.3.0" } },
-				"node_modules/@types/node": { version: "20.1.0" },
-				"node_modules/@types/node/node_modules/undici-types": { version: "5.26.5" },
-				"node_modules/alias": { name: "left-pad", version: "1.3.0" },
-				"node_modules/local": { resolved: "packages/local", link: true },
-			},
+		{
+			const lock = {
+				lockfileVersion: 3,
+				packages: {
+					"": { dependencies: { "@types/node": "^20", alias: "npm:left-pad@1.3.0" } },
+					"node_modules/@types/node": { version: "20.1.0" },
+					"node_modules/@types/node/node_modules/undici-types": { version: "5.26.5" },
+					"node_modules/alias": { name: "left-pad", version: "1.3.0" },
+					"node_modules/local": { resolved: "packages/local", link: true },
+				},
+			}
+			expect(summary(await parse("package-lock.json", JSON.stringify(lock)))).toEqual([
+				"@types/node@20.1.0:direct",
+				"left-pad@1.3.0:direct",
+				"undici-types@5.26.5:transitive",
+			])
 		}
-		expect(summary(await parse("package-lock.json", JSON.stringify(lock)))).toEqual([
-			"@types/node@20.1.0:direct",
-			"left-pad@1.3.0:direct",
-			"undici-types@5.26.5:transitive",
-		])
-	})
-
-	it("pnpm: v5 and v6 keys with peer suffixes and scopes", async () => {
-		const v5 = Arr.join(
-			[
-				"lockfileVersion: 5.4",
-				"dependencies:",
-				"  '@emotion/react': 11.0.0_react@18.2.0",
-				"packages:",
-				"  /@emotion/react/11.0.0_react@18.2.0:",
-				"    dev: false",
-				"  /string_decoder/1.1.1:",
-				"    dev: true",
-				"  /react/18.2.0: {}",
-			],
-			"\n",
-		)
-		expect(summary(await parse("pnpm-lock.yaml", v5))).toEqual([
-			"@emotion/react@11.0.0:direct",
-			"react@18.2.0:transitive",
-			"string_decoder@1.1.1:dev",
-		])
-		const v6 = Arr.join(
-			[
-				"lockfileVersion: '6.0'",
-				"devDependencies:",
-				"  '@testing-library/react':",
-				"    specifier: ^14",
-				"    version: 14.0.0(react-dom@18.2.0)(react@18.2.0)",
-				"packages:",
-				"  /@testing-library/react@14.0.0(react-dom@18.2.0)(react@18.2.0):",
-				"    dev: true",
-			],
-			"\n",
-		)
-		expect(summary(await parse("pnpm-lock.yaml", v6))).toEqual(["@testing-library/react@14.0.0:dev"])
-	})
-
-	it("pnpm v9: snapshots peer suffixes collapse onto the package", async () => {
-		const v9 = Arr.join(
-			[
-				"lockfileVersion: '9.0'",
-				"importers:",
-				"  .:",
-				"    dependencies:",
-				"      '@tanstack/react-query':",
-				"        specifier: ^5",
-				"        version: 5.0.0(react@18.2.0)",
-				"      local:",
-				"        specifier: link:../local",
-				"        version: link:../local",
-				"packages:",
-				"  '@tanstack/react-query@5.0.0':",
-				"    resolution: {integrity: sha512-x}",
-				"  react@18.2.0:",
-				"    resolution: {integrity: sha512-y}",
-				"snapshots:",
-				"  '@tanstack/react-query@5.0.0(react@18.2.0)':",
-				"    dependencies:",
-				"      react: 18.2.0",
-				"  react@18.2.0: {}",
-			],
-			"\n",
-		)
-		expect(summary(await parse("pnpm-lock.yaml", v9))).toEqual([
-			"@tanstack/react-query@5.0.0:direct",
-			"react@18.2.0:transitive",
-		])
-	})
-
-	it("yarn v1: scoped multi-specifier headers, aliases and git entries", async () => {
-		const lock = Arr.join(
-			[
-				"# yarn lockfile v1",
-				"",
-				'"@babel/code-frame@^7.0.0", "@babel/code-frame@^7.10.4":',
-				'  version "7.12.13"',
-				'  resolved "https://registry.yarnpkg.com/@babel/code-frame/-/code-frame-7.12.13.tgz"',
-				"",
-				'"pad@npm:left-pad@1.3.0":',
-				'  version "1.3.0"',
-				"",
-				'"mylib@github:me/mylib#abc":',
-				'  version "0.1.0"',
-			],
-			"\n",
-		)
-		const parsed = await parse("yarn.lock", lock, {
-			"package.json": JSON.stringify({
-				devDependencies: { "@babel/code-frame": "^7.10.4" },
-				dependencies: { pad: "npm:left-pad@1.3.0" },
-			}),
-		})
-		expect(summary(parsed)).toEqual(["@babel/code-frame@7.12.13:dev", "left-pad@1.3.0:direct"])
-		expect(parsed.warnings).toEqual(["skipped 1 non-registry packages (git, tarball or local)"])
+		{
+			// pnpm: v5 and v6 keys with peer suffixes and scopes
+			const v5 = Arr.join(
+				[
+					"lockfileVersion: 5.4",
+					"dependencies:",
+					"  '@emotion/react': 11.0.0_react@18.2.0",
+					"packages:",
+					"  /@emotion/react/11.0.0_react@18.2.0:",
+					"    dev: false",
+					"  /string_decoder/1.1.1:",
+					"    dev: true",
+					"  /react/18.2.0: {}",
+				],
+				"\n",
+			)
+			expect(summary(await parse("pnpm-lock.yaml", v5))).toEqual([
+				"@emotion/react@11.0.0:direct",
+				"react@18.2.0:transitive",
+				"string_decoder@1.1.1:dev",
+			])
+			const v6 = Arr.join(
+				[
+					"lockfileVersion: '6.0'",
+					"devDependencies:",
+					"  '@testing-library/react':",
+					"    specifier: ^14",
+					"    version: 14.0.0(react-dom@18.2.0)(react@18.2.0)",
+					"packages:",
+					"  /@testing-library/react@14.0.0(react-dom@18.2.0)(react@18.2.0):",
+					"    dev: true",
+				],
+				"\n",
+			)
+			expect(summary(await parse("pnpm-lock.yaml", v6))).toEqual(["@testing-library/react@14.0.0:dev"])
+		}
+		{
+			// pnpm v9: snapshots peer suffixes collapse onto the package
+			const v9 = Arr.join(
+				[
+					"lockfileVersion: '9.0'",
+					"importers:",
+					"  .:",
+					"    dependencies:",
+					"      '@tanstack/react-query':",
+					"        specifier: ^5",
+					"        version: 5.0.0(react@18.2.0)",
+					"      local:",
+					"        specifier: link:../local",
+					"        version: link:../local",
+					"packages:",
+					"  '@tanstack/react-query@5.0.0':",
+					"    resolution: {integrity: sha512-x}",
+					"  react@18.2.0:",
+					"    resolution: {integrity: sha512-y}",
+					"snapshots:",
+					"  '@tanstack/react-query@5.0.0(react@18.2.0)':",
+					"    dependencies:",
+					"      react: 18.2.0",
+					"  react@18.2.0: {}",
+				],
+				"\n",
+			)
+			expect(summary(await parse("pnpm-lock.yaml", v9))).toEqual([
+				"@tanstack/react-query@5.0.0:direct",
+				"react@18.2.0:transitive",
+			])
+		}
+		{
+			// yarn v1: scoped multi-specifier headers, aliases and git entries
+			const lock = Arr.join(
+				[
+					"# yarn lockfile v1",
+					"",
+					'"@babel/code-frame@^7.0.0", "@babel/code-frame@^7.10.4":',
+					'  version "7.12.13"',
+					'  resolved "https://registry.yarnpkg.com/@babel/code-frame/-/code-frame-7.12.13.tgz"',
+					"",
+					'"pad@npm:left-pad@1.3.0":',
+					'  version "1.3.0"',
+					"",
+					'"mylib@github:me/mylib#abc":',
+					'  version "0.1.0"',
+				],
+				"\n",
+			)
+			const parsed = await parse("yarn.lock", lock, {
+				"package.json": JSON.stringify({
+					devDependencies: { "@babel/code-frame": "^7.10.4" },
+					dependencies: { pad: "npm:left-pad@1.3.0" },
+				}),
+			})
+			expect(summary(parsed)).toEqual(["@babel/code-frame@7.12.13:dev", "left-pad@1.3.0:direct"])
+			expect(parsed.warnings).toEqual(["skipped 1 non-registry packages (git, tarball or local)"])
+		}
 	})
 
 	it("yarn v1 rewritten by npm: quoted field names", async () => {
-		const lock = Arr.join(
-			[
-				"# yarn lockfile v1",
-				"",
-				'"@babel/code-frame@^7.0.0", "@babel/code-frame@^7.8.3":',
-				'  "integrity" "sha512-a9gx=="',
-				'  "resolved" "https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.8.3.tgz"',
-				'  "version" "7.8.3"',
-				"  dependencies:",
-				'    "@babel/highlight" "^7.8.3"',
-			],
-			"\n",
-		)
-		expect(summary(await parse("yarn.lock", lock))).toEqual(["@babel/code-frame@7.8.3:unknown"])
-	})
-
-	it("yarn berry: an entry left twice by a merge is read, not rejected", async () => {
-		const entry = ['"ms@npm:^2.1.3":', "  version: 2.1.3", '  resolution: "ms@npm:2.1.3"']
-		const lock = Arr.join(["__metadata:", "  version: 8", ...entry, ...entry], "\n")
-		expect(summary(await parse("yarn.lock", lock))).toEqual(["ms@2.1.3:unknown"])
-	})
-
-	it("yarn berry: patch entries resolve to the underlying npm version, workspaces are skipped", async () => {
-		const lock = Arr.join(
-			[
-				"__metadata:",
-				"  version: 8",
-				'"resolve@npm:^1.20.0":',
-				"  version: 1.22.8",
-				'  resolution: "resolve@npm:1.22.8"',
-				'"resolve@patch:resolve@npm%3A^1.20.0#optional!builtin<compat/resolve>":',
-				"  version: 1.22.8",
-				'  resolution: "resolve@patch:resolve@npm%3A1.22.8#optional!builtin<compat/resolve>::version=1.22.8&hash=c3c19d"',
-				'"@scope/pkg@npm:2.0.0":',
-				"  version: 2.0.0",
-				'  resolution: "@scope/pkg@npm:2.0.0"',
-				'"app@workspace:.":',
-				"  version: 0.0.0-use.local",
-				'  resolution: "app@workspace:."',
-			],
-			"\n",
-		)
-		const parsed = await parse("yarn.lock", lock, {
-			"package.json": JSON.stringify({ name: "app", dependencies: { resolve: "^1.20.0" } }),
-		})
-		expect(parsed.kind).toBe("yarn-berry")
-		expect(summary(parsed)).toEqual(["@scope/pkg@2.0.0:transitive", "resolve@1.22.8:direct"])
-		expect(parsed.warnings).toEqual([])
-	})
-
-	it("bun.lock: JSONC trailing commas outside strings, comma-bracket text inside strings kept", async () => {
-		const lock = `{
+		{
+			const lock = Arr.join(
+				[
+					"# yarn lockfile v1",
+					"",
+					'"@babel/code-frame@^7.0.0", "@babel/code-frame@^7.8.3":',
+					'  "integrity" "sha512-a9gx=="',
+					'  "resolved" "https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.8.3.tgz"',
+					'  "version" "7.8.3"',
+					"  dependencies:",
+					'    "@babel/highlight" "^7.8.3"',
+				],
+				"\n",
+			)
+			expect(summary(await parse("yarn.lock", lock))).toEqual(["@babel/code-frame@7.8.3:unknown"])
+		}
+		{
+			// yarn berry: an entry left twice by a merge is read, not rejected
+			const entry = ['"ms@npm:^2.1.3":', "  version: 2.1.3", '  resolution: "ms@npm:2.1.3"']
+			const lock = Arr.join(["__metadata:", "  version: 8", ...entry, ...entry], "\n")
+			expect(summary(await parse("yarn.lock", lock))).toEqual(["ms@2.1.3:unknown"])
+		}
+		{
+			// yarn berry: patch entries resolve to the underlying npm version, workspaces are skipped
+			const lock = Arr.join(
+				[
+					"__metadata:",
+					"  version: 8",
+					'"resolve@npm:^1.20.0":',
+					"  version: 1.22.8",
+					'  resolution: "resolve@npm:1.22.8"',
+					'"resolve@patch:resolve@npm%3A^1.20.0#optional!builtin<compat/resolve>":',
+					"  version: 1.22.8",
+					'  resolution: "resolve@patch:resolve@npm%3A1.22.8#optional!builtin<compat/resolve>::version=1.22.8&hash=c3c19d"',
+					'"@scope/pkg@npm:2.0.0":',
+					"  version: 2.0.0",
+					'  resolution: "@scope/pkg@npm:2.0.0"',
+					'"app@workspace:.":',
+					"  version: 0.0.0-use.local",
+					'  resolution: "app@workspace:."',
+				],
+				"\n",
+			)
+			const parsed = await parse("yarn.lock", lock, {
+				"package.json": JSON.stringify({ name: "app", dependencies: { resolve: "^1.20.0" } }),
+			})
+			expect(parsed.kind).toBe("yarn-berry")
+			expect(summary(parsed)).toEqual(["@scope/pkg@2.0.0:transitive", "resolve@1.22.8:direct"])
+			expect(parsed.warnings).toEqual([])
+		}
+		{
+			// bun.lock: JSONC trailing commas outside strings, comma-bracket text inside strings kept
+			const lock = `{
   "lockfileVersion": 1,
   "workspaces": { "": { "name": "app", "dependencies": { "@scope/a": "^1", }, }, },
   "packages": {
@@ -270,13 +273,13 @@ describe("npm lockfile details", () => {
     "c": ["c@github:me/c#abc", {}],
   },
 }`
-		const parsed = await parse("bun.lock", lock)
-		expect(summary(parsed)).toEqual(["@scope/a@1.0.0:direct", "b@2.0.0:transitive"])
-		expect(parsed.warnings).toEqual(["skipped 1 non-registry packages (git, tarball or local)"])
-	})
-
-	it("bun.lock: a byte order mark and comments, which Bun reads, parse; comment text inside strings is kept", async () => {
-		const lock = `\uFEFF{
+			const parsed = await parse("bun.lock", lock)
+			expect(summary(parsed)).toEqual(["@scope/a@1.0.0:direct", "b@2.0.0:transitive"])
+			expect(parsed.warnings).toEqual(["skipped 1 non-registry packages (git, tarball or local)"])
+		}
+		{
+			// bun.lock: a byte order mark and comments, which Bun reads, parse; comment text inside strings is kept
+			const lock = `\uFEFF{
   // written by hand
   "lockfileVersion": 1, /* the text format */
   "workspaces": { "": { "name": "app", "dependencies": { "a": "^1" } } },
@@ -284,18 +287,19 @@ describe("npm lockfile details", () => {
     "a": ["a@1.0.0", "", {}, "sha512-//x/*y*/"], // trailing
   },
 }`
-		const parsed = await parse("bun.lock", lock)
-		expect(summary(parsed)).toEqual(["a@1.0.0:direct"])
-	})
-
-	it("package-lock.json with a byte order mark parses", async () => {
-		const lock = {
-			lockfileVersion: 3,
-			packages: { "": { dependencies: { a: "^1" } }, "node_modules/a": { version: "1.0.0" } },
+			const parsed = await parse("bun.lock", lock)
+			expect(summary(parsed)).toEqual(["a@1.0.0:direct"])
 		}
-		expect(summary(await parse("package-lock.json", `\uFEFF${JSON.stringify(lock)}`))).toEqual([
-			"a@1.0.0:direct",
-		])
+		{
+			// package-lock.json with a byte order mark parses
+			const lock = {
+				lockfileVersion: 3,
+				packages: { "": { dependencies: { a: "^1" } }, "node_modules/a": { version: "1.0.0" } },
+			}
+			expect(summary(await parse("package-lock.json", `\uFEFF${JSON.stringify(lock)}`))).toEqual([
+				"a@1.0.0:direct",
+			])
+		}
 	})
 
 	it("deduplicates by name and version, keeping the strongest relation", async () => {
@@ -316,8 +320,9 @@ describe("npm lockfile details", () => {
 	})
 })
 
-describe("pnpm 11 multi-document lockfiles", () => {
-	it("reads every document, the package manager's env document and the project's", async () => {
+it("pnpm 11 multi-document lockfiles", async () => {
+	{
+		// reads every document, the package manager's env document and the project's
 		const lock = Arr.join(
 			[
 				"---",
@@ -349,9 +354,9 @@ describe("pnpm 11 multi-document lockfiles", () => {
 		expect(summary(await parse("pnpm-lock.yaml", lock))).toEqual(
 			expect.arrayContaining(["lodash@4.17.15:direct", "pnpm@11.0.0:transitive"]),
 		)
-	})
-
-	it("reads snapshot keys past 1024 chars and a snapshot a merge left twice", async () => {
+	}
+	{
+		// reads snapshot keys past 1024 chars and a snapshot a merge left twice
 		const longKey = `zep@1.0.7${Str.repeat(120)("(peer@1.0.0)")}`
 		const lock = Arr.join(
 			[
@@ -371,7 +376,7 @@ describe("pnpm 11 multi-document lockfiles", () => {
 			"vitest@5.0.3:dev",
 			"zep@1.0.7:transitive",
 		])
-	})
+	}
 })
 
 describe("parse spans", () => {
@@ -499,8 +504,9 @@ describe("go.mod replace precedence", () => {
 	})
 })
 
-describe("Go and Cargo details", () => {
-	it("go.mod: single-line requires, local replacements dropped, versioned replacements scoped", async () => {
+it("Go and Cargo details", async () => {
+	{
+		// go.mod: single-line requires, local replacements dropped, versioned replacements scoped
 		const mod = Arr.join(
 			[
 				"module example.com/app",
@@ -534,9 +540,9 @@ describe("Go and Cargo details", () => {
 		])
 		expect(parsed.warnings).toEqual(["github.com/local/x is replaced by a local directory"])
 		expect(Arr.every(parsed.packages, (p) => p.ecosystem === "Go")).toBe(true)
-	})
-
-	it("go.sum: keeps module zip lines only", async () => {
+	}
+	{
+		// go.sum: keeps module zip lines only
 		const sum = Arr.join(
 			[
 				"github.com/a/b v1.2.3 h1:abc=",
@@ -546,9 +552,9 @@ describe("Go and Cargo details", () => {
 			"\n",
 		)
 		expect(summary(await parse("go.sum", sum))).toEqual(["github.com/a/b@v1.2.3:unknown"])
-	})
-
-	it("Cargo.lock: v1 style versioned member deps, git and path packages skipped", async () => {
+	}
+	{
+		// Cargo.lock: v1 style versioned member deps, git and path packages skipped
 		const lock = Arr.join(
 			[
 				"[[package]]",
@@ -580,5 +586,5 @@ describe("Go and Cargo details", () => {
 		const parsed = await parse("Cargo.lock", lock)
 		expect(summary(parsed)).toEqual(["serde@0.9.0:transitive", "serde@1.0.100:direct"])
 		expect(parsed.warnings).toEqual(["skipped 1 git, path or alternate-registry packages"])
-	})
+	}
 })

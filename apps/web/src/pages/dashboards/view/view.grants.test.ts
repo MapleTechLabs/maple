@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // A custom role reads every board, but edits and shares only with the permission the API checks.
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -48,32 +46,32 @@ const over = (
 		return s
 	})
 
-describe("a dashboard for a role without dashboards:edit", () => {
-	it("reads the board with Edit, rename and the first widget locked, naming the permission", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* over(READER)
-					s.expect(role("button", { name: "Edit dashboard" })).toBeDisabled()
-					s.expect(role("button", { name: "Add your first widget" })).toBeDisabled()
-					s.expect(role("group", { name: Policy.denialFor("dashboards:edit").message })).toExist()
-					s.expect(role("button", { name: "Checkout" })).toHaveAttribute("aria-disabled", "true")
-				}),
-			),
-		).resolves.toBeUndefined())
+it("a dashboard for a role without dashboards:edit", async () => {
+	// reads the board with Edit, rename and the first widget locked, naming the permission
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* over(READER)
+				s.expect(role("button", { name: "Edit dashboard" })).toBeDisabled()
+				s.expect(role("button", { name: "Add your first widget" })).toBeDisabled()
+				s.expect(role("group", { name: Policy.denialFor("dashboards:edit").message })).toExist()
+				s.expect(role("button", { name: "Checkout" })).toHaveAttribute("aria-disabled", "true")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an edit link opens the board in view mode; a role with dashboards:edit gets edit mode", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const reader = yield* over(READER, { search: { mode: "edit" } })
-					reader.expect(role("button", { name: "Edit dashboard" })).toExist()
-					reader.expect(role("button", { name: "Add widget" })).toBeAbsent()
-					const editor = yield* over(EDITOR_NO_SHARE, { search: { mode: "edit" } })
-					editor.expect(role("button", { name: "Done editing" })).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// an edit link opens the board in view mode; a role with dashboards:edit gets edit mode
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const reader = yield* over(READER, { search: { mode: "edit" } })
+				reader.expect(role("button", { name: "Edit dashboard" })).toExist()
+				reader.expect(role("button", { name: "Add widget" })).toBeAbsent()
+				const editor = yield* over(EDITOR_NO_SHARE, { search: { mode: "edit" } })
+				editor.expect(role("button", { name: "Done editing" })).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 describe("sharing a dashboard", () => {

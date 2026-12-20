@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One agent tool's reads (`/agent-sessions/tools/$tool`): its totals for the window alone, its error
  * groups, the sessions that ran it, and an open group's facts and sample pages.

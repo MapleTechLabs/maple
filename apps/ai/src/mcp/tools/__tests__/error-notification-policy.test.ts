@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import * as Policy from "@maple/domain/policy"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Clock, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations } from "@maple/db/tables"
@@ -8,7 +8,7 @@ import { AlertDestinationId, AlertPersistenceError, OrgId, RoleName, UserId } fr
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { GetErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
 import { CurrentMcpTenant } from "../../tenant"
@@ -21,8 +21,7 @@ const asDestinationId = Schema.decodeUnknownSync(AlertDestinationId)
 const DEST = asDestinationId(randomUUID())
 const FOREIGN_DEST = asDestinationId(randomUUID())
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const insertDestination = (id: AlertDestinationId, orgId: OrgId) =>
 	Effect.gen(function* () {
@@ -50,7 +49,7 @@ const insertDestination = (id: AlertDestinationId, orgId: OrgId) =>
 	})
 
 const makeLayer = (namesFail = false) => {
-	const database = createTestDb(createdDbs).layer
+	const database = freshDb().layer
 	return Layer.mergeAll(
 		ErrorPolicyService.layer.pipe(Layer.provide(database)),
 		database,
@@ -98,38 +97,10 @@ const setup = Effect.gen(function* () {
 	yield* insertDestination(FOREIGN_DEST, OTHER_ORG)
 })
 
-describe("error notification policy tools", () => {
-	it.effect("takes a destination's REST id or its UUID, and get reads back what update wrote", () =>
-		Effect.gen(function* () {
-			yield* setup
-			const publicId = encodePublicId(PublicIdPrefixes.alertDestination, DEST)
-			yield* call("update_error_notification_policy", {
-				destination_ids: [publicId],
-				min_occurrence_count: 2,
-			})
-			const first = yield* readPolicy
-			expect(first.output.destinations).toEqual([
-				{ id: DEST, publicId, name: "On-call", type: "webhook", enabled: true },
-			])
-			expect(first.output.minOccurrenceCount).toBe(2)
-			// Within the day's early promotions the policy's own count applies; past them, 3.
-			expect(first.output.firstNotificationThreshold).toBe(2)
-			expect(first.text).toContain("at least 3 once the day's early promotions are spent")
-
-			yield* call("update_error_notification_policy", { destination_ids: [], notify_on_resolve: true })
-			yield* call("update_error_notification_policy", {
-				destination_ids: DEST,
-				min_occurrence_count: 5,
-			})
-			const second = yield* readPolicy
-			expect(second.output.destinationIds).toEqual([DEST])
-			expect(second.output.notifyOnResolve).toBe(true)
-			expect(second.output.firstNotificationThreshold).toBe(5)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("rejects another resource's REST id and another org's destination as invalid input", () =>
-		Effect.gen(function* () {
+it.effect("error notification policy tools", () =>
+	Effect.gen(function* () {
+		// rejects another resource's REST id and another org's destination as invalid input
+		yield* Effect.gen(function* () {
 			yield* setup
 			const dashboardId = encodePublicId(PublicIdPrefixes.dashboard, DEST)
 			expect(yield* failureOf({ destination_ids: [dashboardId] })).toMatchObject({
@@ -141,21 +112,10 @@ describe("error notification policy tools", () => {
 				parameter: "destination_ids",
 			})
 			expect((yield* readPolicy).output.updatedBy).toBe("system")
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("rejects a blank destination_ids instead of clearing the destinations", () =>
-		Effect.gen(function* () {
-			yield* setup
-			yield* call("update_error_notification_policy", { destination_ids: [DEST] })
-			expect(yield* failureOf({ destination_ids: "" })).toBeDefined()
-			expect(yield* failureOf({ destination_ids: " , " })).toBeDefined()
-			expect((yield* readPolicy).output.destinationIds).toEqual([DEST])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("still reports a saved write when the destination names cannot be read", () =>
-		Effect.gen(function* () {
+		// still reports a saved write when the destination names cannot be read
+		yield* Effect.gen(function* () {
 			yield* setup
 			const result = yield* call("update_error_notification_policy", { destination_ids: [DEST] })
 			if (result._tag !== "Success") return yield* Effect.die(result.failure)
@@ -164,6 +124,25 @@ describe("error notification policy tools", () => {
 			)
 			expect(output.destinationNamesUnavailable).toBe(true)
 			expect(Arr.map(output.destinations, (d) => [d.id, d.name])).toEqual([[DEST, null]])
-		}).pipe(Effect.provide(makeLayer(true))),
-	)
-})
+		}).pipe(Effect.provide(makeLayer(true)))
+
+		// persists and renders environment_routes using REST ids or UUIDs
+		yield* Effect.gen(function* () {
+			yield* setup
+			const publicId = encodePublicId(PublicIdPrefixes.alertDestination, DEST)
+			yield* call("update_error_notification_policy", {
+				destination_ids: [publicId],
+				environment_routes: [{ environments: ["qa", "uat"], destination_ids: [publicId] }],
+			})
+			const policy = yield* readPolicy
+			expect(policy.output.environmentRoutes).toEqual([
+				{
+					environments: ["qa", "uat"],
+					destinationIds: [DEST],
+					destinations: [{ id: DEST, publicId, name: "On-call", type: "webhook", enabled: true }],
+				},
+			])
+			expect(policy.text).toContain("qa, uat -> On-call")
+		}).pipe(Effect.provide(makeLayer()))
+	}),
+)

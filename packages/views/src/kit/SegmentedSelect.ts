@@ -1,17 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import {
-	MULTI_ICON_SLOT,
-	MULTI_SELECTED_ITEM,
-	SEGMENT_ITEM,
-	SEGMENT_LABEL,
-	SEGMENT_PILL,
-	XS_ITEM,
-} from "./segmented-select.helpers"
 import { segmentItemHeight } from "./toggle.helpers"
 import {
 	toggleGroupHorizontalStyles,
@@ -24,9 +14,24 @@ import { Icon } from "./Icon"
 import { LockedControl } from "./LockedControl"
 import { styleText } from "./style-text"
 import { TogglePrimitive } from "./Toggle"
-
 // Segmented selects (Effect UI), as `../ui/segmented-select`: outline toggles in a row, one value
 // or several. Stateless: the value is the caller's (often the URL).
+
+const MULTI_SELECTED_ITEM =
+	"border-primary-a4 data-pressed:border-primary-a4 data-pressed:bg-primary-a2 data-pressed:text-foreground hover:bg-primary-a2 active:bg-primary-a2 dark:hover:bg-primary-a2 dark:active:bg-primary-a2"
+
+const MULTI_ICON_SLOT = "flex size-3.5 shrink-0 items-center justify-center"
+
+const SEGMENT_LABEL =
+	"inline-flex flex-col after:invisible after:h-0 after:overflow-hidden after:font-medium after:content-[attr(data-label)]"
+
+const SEGMENT_ITEM =
+	"data-pressed:border-transparent data-pressed:bg-transparent data-pressed:shadow-none dark:data-pressed:bg-transparent"
+
+const SEGMENT_PILL =
+	"-z-10 absolute inset-0 rounded-md border border-border-raised bg-background shadow-raised dark:bg-input"
+
+const XS_ITEM = "text-2xs sm:text-2xs"
 
 export type MultiSegmentedOption<T extends string, M> = Readonly<{
 	value: T

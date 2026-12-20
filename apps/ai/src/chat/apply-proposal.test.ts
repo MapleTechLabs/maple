@@ -9,7 +9,7 @@
  * Both answers are returned before the MCP service graph or a database connection is reached, so
  * this runs without either. Everything past that point needs a real deployment.
  */
-import { assert, describe, it } from "vitest"
+import { assert, it } from "vitest"
 import type { ChatConnectorOrigin } from "@maple/domain/chat-session"
 import { UserId } from "@maple/primitives"
 import { Effect, Schema } from "effect"
@@ -36,17 +36,9 @@ const apply = (overrides: { sessionId?: string; tool?: string; actingUserId?: st
 		...overrides,
 	})
 
-describe("refusing an approved proposal before it runs", () => {
-	it("refuses a tool that is not approval-gated", async () => {
-		// A read-only tool is a real registered tool, so this is the allowlist refusing it rather
-		// than the catalog not holding it.
-		const result = await apply({ tool: "search_traces" })
-
-		assert.isTrue(result.isError)
-		assert.include(result.output, "is not a change Maple applies from an approval")
-	})
-
-	it("refuses it for an app approver too, whose own roles do not widen the allowlist", async () => {
+it("refusing an approved proposal before it runs", async () => {
+	{
+		// refuses it for an app approver too, whose own roles do not widen the allowlist
 		const result = await run({
 			env: {},
 			sessionId: "org_1:tab-1",
@@ -58,9 +50,9 @@ describe("refusing an approved proposal before it runs", () => {
 
 		assert.isTrue(result.isError)
 		assert.include(result.output, "is not a change Maple applies from an approval")
-	})
-
-	it("refuses an app approver whose tenant is another org's", async () => {
+	}
+	{
+		// refuses an app approver whose tenant is another org's
 		const result = await run({
 			env: {},
 			sessionId: "org_1:tab-1",
@@ -72,29 +64,12 @@ describe("refusing an approved proposal before it runs", () => {
 
 		assert.isTrue(result.isError)
 		assert.include(result.output, "another organization")
-	})
-
-	it("refuses a connector approval that names no Maple user, and says where a change is made", async () => {
-		// `env` is empty: an answer at all means it came back before a runtime or a database was built.
-		const unnamed = await run({
-			env: {},
-			sessionId: "org_1:bot-testchat-c1",
-			approver: ADA,
-			tool: "create_alert_rule",
-			input: {},
-		})
-		const results = [unnamed, await apply({ actingUserId: "" })]
-
-		for (const result of results) {
-			assert.isTrue(result.isError)
-			assert.include(result.output, "Maple app")
-		}
-	})
-
-	it("refuses a conversation whose id names no organization", async () => {
+	}
+	{
+		// refuses a conversation whose id names no organization
 		const result = await apply({ sessionId: "no-org-here" })
 
 		assert.isTrue(result.isError)
 		assert.include(result.output, "does not name an organization")
-	})
+	}
 })

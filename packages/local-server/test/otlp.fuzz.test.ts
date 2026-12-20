@@ -424,35 +424,33 @@ const oneWrongValue = <T>(arb: Gen.Arbitrary<T>) =>
 		return replaceAt(body, Arr.getUnsafe(all, pick % all.length), bad)
 	})
 
-describe("OTLP protobuf ingest", () => {
-	it("encodes every span of a well-formed request into rows that fit the traces columns", () => {
-		Gen.assert(
-			valid.traces,
-			(request) => {
-				const decoded = Result.getOrThrow(decodeTraceRequest(encodeTraceRequest(request)))
-				assertRowsFit(() => encodeTraces(decoded))
-			},
-			{ runs: 300 },
-		)
-	})
+it("OTLP protobuf ingest", () => {
+	// encodes every span of a well-formed request into rows that fit the traces columns
+	Gen.assert(
+		valid.traces,
+		(request) => {
+			const decoded = Result.getOrThrow(decodeTraceRequest(encodeTraceRequest(request)))
+			assertRowsFit(() => encodeTraces(decoded))
+		},
+		{ runs: 300 },
+	)
 
-	it("turns arbitrary bytes into a decode error or rows that fit", () => {
-		Gen.assert(
-			Gen.bytes({ maxLength: 256 }),
-			(bytes) => {
-				for (const [decode, encode] of [
-					[decodeTraceRequest, encodeTraces],
-					[decodeLogsRequest, encodeLogs],
-					[decodeMetricsRequest, encodeMetrics],
-				] as const) {
-					const decoded = decode(bytes)
-					if (Result.isFailure(decoded)) continue // OtlpDecodeFailed: a 400
-					assertRowsFit(() => encode(decoded.success))
-				}
-			},
-			{ runs: 500 },
-		)
-	})
+	// turns arbitrary bytes into a decode error or rows that fit
+	Gen.assert(
+		Gen.bytes({ maxLength: 256 }),
+		(bytes) => {
+			for (const [decode, encode] of [
+				[decodeTraceRequest, encodeTraces],
+				[decodeLogsRequest, encodeLogs],
+				[decodeMetricsRequest, encodeMetrics],
+			] as const) {
+				const decoded = decode(bytes)
+				if (Result.isFailure(decoded)) continue // OtlpDecodeFailed: a 400
+				assertRowsFit(() => encode(decoded.success))
+			}
+		},
+		{ runs: 500 },
+	)
 })
 
 /** The JSON ingest path: a 400 at the shape check, or rows that fit. */
@@ -474,17 +472,14 @@ describe("OTLP JSON ingest", () => {
 
 	it("rejects a malformed trace body at the boundary or stores rows that fit", () => {
 		Gen.assert(mangled.traces, (body) => ingestJson("traces", body), { runs: 1000 })
-	})
 
-	it("rejects a malformed log body at the boundary or stores rows that fit", () => {
+		// rejects a malformed log body at the boundary or stores rows that fit
 		Gen.assert(mangled.logs, (body) => ingestJson("logs", body), { runs: 1000 })
-	})
 
-	it("rejects a malformed metrics body at the boundary or stores rows that fit", () => {
+		// rejects a malformed metrics body at the boundary or stores rows that fit
 		Gen.assert(mangled.metrics, (body) => ingestJson("metrics", body), { runs: 1000 })
-	})
 
-	it("stores every well-formed metrics body as rows that fit", () => {
+		// stores every well-formed metrics body as rows that fit
 		Gen.assert(
 			valid.metrics,
 			(body) => {
@@ -493,9 +488,8 @@ describe("OTLP JSON ingest", () => {
 			},
 			{ runs: 500 },
 		)
-	})
 
-	it("accepts every well-formed body the protobuf path would", () => {
+		// accepts every well-formed body the protobuf path would
 		Gen.assert(
 			Gen.all([valid.traces, valid.logs]),
 			([traces, logs]) => {
@@ -504,9 +498,8 @@ describe("OTLP JSON ingest", () => {
 			},
 			{ runs: 300 },
 		)
-	})
 
-	it("survives any JSON value as a body", () => {
+		// survives any JSON value as a body
 		Gen.assert(
 			Gen.jsonValue,
 			(body) => {

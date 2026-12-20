@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Ingestion tab's reads: the last hour's services (the connection check), the ingest key pair,
  * the ingest rules with their 24h stats and suggestions, and the attribute keys the mapping dialog offers.

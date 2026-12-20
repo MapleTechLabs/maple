@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Settings > Advanced: the page as one document to copy, and for admins an editor that applies it. */
 import type { StatusPageConfigChanges } from "@maple/domain/http/v2"
 import { failureMessage } from "@maple/views/data/load-failure"

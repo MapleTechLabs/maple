@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
@@ -18,9 +16,8 @@ const form = (provider: CredentialProvider, isReplacing = false) =>
 describe("the credential step", () => {
 	// The tracer exports a Command's args named like an id (`...Id`) and redacts the rest by default:
 	// the save's secret must travel under neither road, and no event of the step carries it.
-	it.each(["openrouter", "cloudflare", "anthropic", "openai", "morph"] as const)(
-		"saving a %s credential sends it under no arg the tracer exports",
-		async (provider) => {
+	it("saving a credential sends it under no arg the tracer exports", async () => {
+		for (const provider of ["openrouter", "cloudflare", "anthropic", "openai", "morph"] as const) {
 			await expect(
 				run(
 					Effect.gen(function* () {
@@ -28,8 +25,8 @@ describe("the credential step", () => {
 						s.type(FIELD, "secret-0f1e2d3c4b5a")
 						s.click(button("Add source")).expectExact(SaveCostCredential)
 						const args = s.pending[0]?.command.args ?? {}
-						expect(Arr.filter(Rec.keys(args), Str.endsWith("Id"))).toEqual([])
-						expect(args).toEqual({ provider, secret: "secret-0f1e2d3c4b5a" })
+						expect(Arr.filter(Rec.keys(args), Str.endsWith("Id")), String(provider)).toEqual([])
+						expect(args, String(provider)).toEqual({ provider, secret: "secret-0f1e2d3c4b5a" })
 						s.emitted(StepEvents.ChangedSaving({ isSaving: true }))
 						s.resolve(SaveCostCredential, { _tag: "SucceededSave" })
 						s.emitted(
@@ -41,9 +38,10 @@ describe("the credential step", () => {
 						)
 					}),
 				),
+				String(provider),
 			).resolves.toBeUndefined()
-		},
-	)
+		}
+	})
 
 	it("a saved key is sent trimmed; a refusal stays under the field until the key changes", async () => {
 		await expect(
@@ -86,9 +84,8 @@ describe("the credential step", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("a saved key says when the sync runs: the first for a new source, the next for a replaced key", async () => {
+		// a saved key says when the sync runs: the first for a new source, the next for a replaced key
 		await expect(
 			run(
 				Effect.gen(function* () {

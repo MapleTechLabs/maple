@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
@@ -16,7 +16,7 @@ import {
 } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -48,8 +48,7 @@ import { HttpV2PlanetScaleIntegrationsLive } from "./integrations.http"
  * status it must map to.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 /**
  * The API and the web app sit on sibling hosts of one registrable domain in
@@ -120,6 +119,7 @@ const planetscaleServiceLayer = (fakes: PlanetScaleFakes) =>
 		}),
 		Layer.succeed(PlanetScaleService, {
 			pollAllOrgs: Effect.die(new Error("This PlanetScale service method is not stubbed in this test")),
+			pollOrgById: psDie,
 			listDatabases: psDie,
 			listEvents: psDie,
 			queryInsights: psDie,
@@ -129,7 +129,7 @@ const planetscaleServiceLayer = (fakes: PlanetScaleFakes) =>
 	)
 
 const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const servicesLive = Layer.mergeAll(
@@ -570,17 +570,25 @@ describe("v2 planetscale integration over HTTP", () => {
 		await upstream.dispose()
 	})
 
-	it("fails a connect closed with 503 when the request origin is not trusted", async () => {
+	it("refuses connect requests from foreign and sibling hosts", async () => {
 		const harness = makeHarness({})
-		const session = await harness.bootstrapSession()
-
-		const { status } = await harness.request("POST", "/v2/integrations/planetscale/connect", session, {
-			forwardedHost: "evil.example.com",
-			body: {},
-		})
-		// `psDie` would crash if the handler got past the origin gate.
-		expect(status).toBe(503)
-		await harness.dispose()
+		try {
+			const session = await harness.bootstrapSession()
+			for (const forwardedHost of ["evil.example.com", "evil.maple.test"]) {
+				const { status } = await harness.request(
+					"POST",
+					"/v2/integrations/planetscale/connect",
+					session,
+					{
+						forwardedHost,
+						body: {},
+					},
+				)
+				expect(status, forwardedHost).toBe(503)
+			}
+		} finally {
+			await harness.dispose()
+		}
 	})
 
 	it("mints an authorize URL pointing at the v1 callback path, which did not move", async () => {
@@ -611,17 +619,6 @@ describe("v2 planetscale integration over HTTP", () => {
 			state: "abc",
 		})
 		expect(callbackUrl).toBe(`https://${API_HOST}${PLANETSCALE_CALLBACK_PATH}`)
-		await harness.dispose()
-	})
-
-	it("refuses a connect from a sibling host under the same parent domain", async () => {
-		const harness = makeHarness({})
-		const session = await harness.bootstrapSession()
-		const { status } = await harness.request("POST", "/v2/integrations/planetscale/connect", session, {
-			forwardedHost: "evil.maple.test",
-			body: {},
-		})
-		expect(status).toBe(503)
 		await harness.dispose()
 	})
 

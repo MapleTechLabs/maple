@@ -1,6 +1,7 @@
 /** The Automation tab's fixtures: an escalation policy, two destinations, recent deliveries and grouping rules. */
 import {
 	AlertDestinationDocument,
+	ErrorNotificationPolicyDocument,
 	EscalationPolicyEvaluationDocument,
 	GroupingConfigDocument,
 	IssueEscalationAttemptsResponse,
@@ -10,6 +11,26 @@ import { Schema } from "effect"
 
 const SLACK = "8f3a1c2e-5b7d-4e9f-a1c3-2d4e6f8a0b1c"
 const EMAIL = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+
+export const errorNotificationPolicy = (enabled = true) =>
+	Schema.decodeSync(ErrorNotificationPolicyDocument)({
+		enabled,
+		destinationIds: [SLACK],
+		environmentRoutes: [
+			{ environments: ["qa"], destinationIds: [EMAIL] },
+			{ environments: ["uat", "prod"], destinationIds: [SLACK] },
+		],
+		notifyOnFirstSeen: false,
+		notifyOnRegression: true,
+		notifyOnResolve: false,
+		notifyOnTransitionInReview: false,
+		notifyOnTransitionDone: false,
+		notifyOnClaim: false,
+		minOccurrenceCount: 1,
+		severity: "warning",
+		updatedAt: "2026-11-20T09:30:00.000Z",
+		updatedBy: "user_fixture",
+	})
 
 export const escalationPolicy = (enabled = true) =>
 	Schema.decodeSync(IssueEscalationPolicyDocument)({

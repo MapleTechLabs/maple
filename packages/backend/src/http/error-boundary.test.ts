@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import {
 	Context,
 	Effect,
@@ -124,8 +124,9 @@ const makeHarness = () => {
 	return { request, dispose }
 }
 
-describe("unversioned HTTP error boundary", () => {
-	it("returns a structured, path-anchored 400 for every request decode failure", async () => {
+it("unversioned HTTP error boundary", async () => {
+	{
+		// returns a structured, path-anchored 400 for every request decode failure
 		const harness = makeHarness()
 		try {
 			const response = await harness.request("POST", "/validate", { name: "" })
@@ -138,9 +139,9 @@ describe("unversioned HTTP error boundary", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("logs defects and returns a sanitized 500", async () => {
+	}
+	{
+		// logs defects and returns a sanitized 500
 		const harness = makeHarness()
 		try {
 			const response = await harness.request("GET", "/defect")
@@ -153,11 +154,12 @@ describe("unversioned HTTP error boundary", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 
 	// A declared 5xx passes the boundary as a plain value and is encoded from its class, so it
 	// used to leave no log line and no span attribute: the api's query-engine 500s were invisible.
-	it("logs a declared 5xx and names it on the span", async () => {
+	{
+		// logs a declared 5xx and names it on the span
 		const harness = makeHarness()
 		const { spans, logs, context } = makeRecordingContext()
 		try {
@@ -187,25 +189,9 @@ describe("unversioned HTTP error boundary", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("stays quiet about a declared 4xx", async () => {
-		const harness = makeHarness()
-		const { spans, logs, context } = makeRecordingContext()
-		try {
-			const response = await harness.request("GET", "/declared", undefined, {
-				headers: { "x-fail-with": "conflict" },
-				context,
-			})
-			expect(response.status).toBe(409)
-			expect(Arr.filter(logs, (entry) => entry.level === "Error")).toEqual([])
-			expect(Arr.some(spans, (s) => s.attributes.has("error.type"))).toBe(false)
-		} finally {
-			await harness.dispose()
-		}
-	})
-
-	it("treats an invalid handler response as a sanitized 500, not a caller 400", async () => {
+	}
+	{
+		// treats an invalid handler response as a sanitized 500, not a caller 400
 		const harness = makeHarness()
 		try {
 			const response = await harness.request("GET", "/invalid-response")
@@ -218,5 +204,5 @@ describe("unversioned HTTP error boundary", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

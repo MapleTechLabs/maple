@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import {
 	Array as Arr,
 	ConfigProvider,
@@ -14,7 +14,7 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
@@ -32,8 +32,7 @@ import { HttpV2GcpIntegrationsLive } from "./integrations-gcp.http"
  * secret.
  */
 
-const createdDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(createdDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_gcp_e2e")
 const USER = Schema.decodeSync(UserId)("user_gcp_e2e")
@@ -60,7 +59,7 @@ const testConfig = (metricsAvailable: boolean) =>
 	)
 
 const makeHarness = (options: { readonly metricsAvailable: boolean } = { metricsAvailable: true }) => {
-	const testDb = createTestDb(createdDbs)
+	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.metricsAvailable)))
 	const servicesLive = Layer.mergeAll(

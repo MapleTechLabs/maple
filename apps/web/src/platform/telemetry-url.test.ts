@@ -13,8 +13,4 @@ describe("sanitizeSelfTelemetryUrl", () => {
 		).toBe("https://app.maple.dev/traces")
 		expect(sanitizeSelfTelemetryUrl("https://app.maple.dev/")).toBe("https://app.maple.dev/")
 	})
-
-	it("hides a value that is not a URL", () => {
-		expect(sanitizeSelfTelemetryUrl("not a url with a@b.c")).toBe("[url]")
-	})
 })

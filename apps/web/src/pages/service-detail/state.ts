@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The service page's Model (what the user did), its read inputs, and `Detail`: the props, the Model
  * and the query results as one value the views read, the way the Foldkit page's Model held them.

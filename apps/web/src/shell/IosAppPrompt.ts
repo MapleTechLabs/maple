@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { IOS_APP_NAME, IOS_APP_STORE_URL } from "@maple/domain/mobile-app"
 import { Icon } from "@maple/views/kit/Icon"

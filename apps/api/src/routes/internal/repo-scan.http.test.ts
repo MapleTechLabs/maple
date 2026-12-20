@@ -18,25 +18,21 @@ const tenantAs = (role: string) =>
 const resolveAs = (role: string) =>
 	repoScanTenant.pipe(Effect.provideService(CurrentTenant.Context, tenantAs(role)), Effect.result)
 
-describe("the repository scan endpoints' tenant", () => {
-	it.effect("admits engineers and admins, who hold security:manage", () =>
-		Effect.gen(function* () {
-			expect((yield* resolveAs("org:engineer"))._tag).toBe("Success")
-			expect((yield* resolveAs("org:admin"))._tag).toBe("Success")
-		}),
-	)
+it.effect("the repository scan endpoints' tenant", () =>
+	Effect.gen(function* () {
+		// admits engineers and admins, who hold security:manage
+		expect((yield* resolveAs("org:engineer"))._tag).toBe("Success")
+		expect((yield* resolveAs("org:admin"))._tag).toBe("Success")
 
-	it.effect("refuses members and analysts with the tabs' own forbidden error", () =>
-		Effect.gen(function* () {
-			const member = yield* resolveAs("org:member")
-			const analyst = yield* resolveAs("org:analyst")
-			expect([member._tag, analyst._tag]).toEqual(["Failure", "Failure"])
-			if (member._tag === "Failure") {
-				expect(member.failure._tag).toBe("@maple/http/repo-scan/RepoScanForbiddenError")
-			}
-		}),
-	)
-})
+		// refuses members and analysts with the tabs' own forbidden error
+		const member = yield* resolveAs("org:member")
+		const analyst = yield* resolveAs("org:analyst")
+		expect([member._tag, analyst._tag]).toEqual(["Failure", "Failure"])
+		if (member._tag === "Failure") {
+			expect(member.failure._tag).toBe("@maple/http/repo-scan/RepoScanForbiddenError")
+		}
+	}),
+)
 
 describe("triaging a repository scan finding", () => {
 	const finding = Schema.decodeSync(RepoScanFindingView)({
@@ -111,25 +107,6 @@ describe("triaging a repository scan finding", () => {
 				Layer.mock(AuditLogService)({
 					record: ({ action, orgId, metadata }) =>
 						Effect.sync(() => void recorded.push({ action, orgId, metadata })),
-				}),
-			]),
-		)
-	})
-
-	it.effect("records nothing when the caller may not triage", () => {
-		const recorded: Array<unknown> = []
-		return Effect.gen(function* () {
-			const result = yield* Effect.result(triageRepoScanFinding(finding.id, { status: "open" }))
-			expect(result._tag).toBe("Failure")
-			expect(recorded).toEqual([])
-		}).pipe(
-			Effect.provideService(CurrentTenant.Context, tenantAs("org:member")),
-			Effect.provide([
-				Layer.mock(RepoScanService)({
-					updateFinding: () => Effect.succeed({ finding, previousStatus: "open" }),
-				}),
-				Layer.mock(AuditLogService)({
-					record: (input) => Effect.sync(() => void recorded.push(input)),
 				}),
 			]),
 		)

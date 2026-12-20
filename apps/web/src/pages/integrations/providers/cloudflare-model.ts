@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cloudflare's card state, messages, reads and writes, as `page/infra-integrations/cloudflare/integration/cloudflare`:
  * the zone board, "Manage zones", the feature switches, the prime after a connect and the 30 s

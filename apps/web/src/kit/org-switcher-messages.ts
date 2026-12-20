@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Clerk org switcher's messages and the requests behind a switch and a new org. */
 import { Command, UiSchema } from "effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"

@@ -34,34 +34,29 @@ describe("bounded multiset digest", () => {
 	})
 })
 
-describe("schema normalizeType (measured chDB Parquet mapping)", () => {
-	it("does NOT collapse parameterized array element types", () => {
-		notStrictEqual(normalizeType("Array(UInt64)"), normalizeType("Array(String)"))
-	})
+it("schema normalizeType (measured chDB Parquet mapping)", () => {
+	// does NOT collapse parameterized array element types
+	notStrictEqual(normalizeType("Array(UInt64)"), normalizeType("Array(String)"))
 
-	it("applies the measured LowCardinality/DateTime/DateTime64/Map transforms", () => {
-		deepStrictEqual(normalizeType("LowCardinality(String)"), "String")
-		deepStrictEqual(normalizeType("LowCardinality(LowCardinality(String))"), "String")
-		deepStrictEqual(normalizeType("Map(LowCardinality(String), String)"), "Map(String, String)")
-		deepStrictEqual(normalizeType("DateTime"), "DateTime64(3, 'UTC')")
-		deepStrictEqual(normalizeType("DateTime64(9)"), "DateTime64(9, 'UTC')")
-		deepStrictEqual(normalizeType("Array(DateTime64(9))"), "Array(DateTime64(9, 'UTC'))")
-		deepStrictEqual(
-			normalizeType("Array(Map(LowCardinality(String), String))"),
-			"Array(Map(String, String))",
-		)
-		deepStrictEqual(normalizeType("Nullable(Float64)"), "Nullable(Float64)")
-	})
+	// applies the measured LowCardinality/DateTime/DateTime64/Map transforms
+	deepStrictEqual(normalizeType("LowCardinality(String)"), "String")
+	deepStrictEqual(normalizeType("LowCardinality(LowCardinality(String))"), "String")
+	deepStrictEqual(normalizeType("Map(LowCardinality(String), String)"), "Map(String, String)")
+	deepStrictEqual(normalizeType("DateTime"), "DateTime64(3, 'UTC')")
+	deepStrictEqual(normalizeType("DateTime64(9)"), "DateTime64(9, 'UTC')")
+	deepStrictEqual(normalizeType("Array(DateTime64(9))"), "Array(DateTime64(9, 'UTC'))")
+	deepStrictEqual(normalizeType("Array(Map(LowCardinality(String), String))"), "Array(Map(String, String))")
+	deepStrictEqual(normalizeType("Nullable(Float64)"), "Nullable(Float64)")
 
-	it("leaves simple leaf types untouched", () => {
-		for (const t of ["String", "UInt8", "UInt64", "Int32", "Float64", "Bool"]) {
-			deepStrictEqual(normalizeType(t), t)
-		}
-	})
+	// leaves simple leaf types untouched
+	for (const t of ["String", "UInt8", "UInt64", "Int32", "Float64", "Bool"]) {
+		deepStrictEqual(normalizeType(t), t)
+	}
 })
 
-describe("planHourShards — per-part physical offset ranges (no ORDER BY)", () => {
-	it("splits a part's offset domain into maxShardRows-width half-open ranges", () => {
+it("planHourShards — per-part physical offset ranges (no ORDER BY)", () => {
+	{
+		// splits a part's offset domain into maxShardRows-width half-open ranges
 		// One part, offset domain [0, 1199], maxShardRows 500 -> 3 ranges.
 		const parts = [{ part: "p1", offsetMin: 0, offsetMax: 1199, matchingRows: 1200 }]
 		const plans = planHourShards(12, parts, settings({ maxShardRows: 500 }))
@@ -85,9 +80,9 @@ describe("planHourShards — per-part physical offset ranges (no ORDER BY)", () 
 				throw new Error(`range exceeds maxShardRows: ${JSON.stringify(p.range)}`)
 			}
 		}
-	})
-
-	it("produces one range when the part fits in one shard", () => {
+	}
+	{
+		// produces one range when the part fits in one shard
 		const parts = [{ part: "p1", offsetMin: 0, offsetMax: 99, matchingRows: 100 }]
 		const plans = planHourShards(12, parts, settings())
 		deepStrictEqual(plans.length, 1)
@@ -95,9 +90,9 @@ describe("planHourShards — per-part physical offset ranges (no ORDER BY)", () 
 			[Arr.getUnsafe(plans, 0).range.offsetLo, Arr.getUnsafe(plans, 0).range.offsetHiExclusive],
 			[0, 100],
 		)
-	})
-
-	it("handles multiple parts, paging each independently", () => {
+	}
+	{
+		// handles multiple parts, paging each independently
 		const parts = [
 			{ part: "a", offsetMin: 0, offsetMax: 999, matchingRows: 1000 },
 			{ part: "b", offsetMin: 0, offsetMax: 499, matchingRows: 500 },
@@ -112,7 +107,7 @@ describe("planHourShards — per-part physical offset ranges (no ORDER BY)", () 
 				["b", 0, 500],
 			],
 		)
-	})
+	}
 })
 
 // Build a minimal valid v2 manifest with one shard, for the time-evidence tests.
@@ -160,15 +155,16 @@ const manifestWith = (
 	...overrides,
 })
 
-describe("shard time evidence — UTC nanoseconds, host-timezone-independent (round 5)", () => {
-	it("accepts a valid in-range shard bound", () => {
+it("shard time evidence — UTC nanoseconds, host-timezone-independent (round 5)", () => {
+	{
+		// accepts a valid in-range shard bound
 		const parsed = Effect.runSync(
 			parseArchiveGenerationManifest(manifestWith({}), "traces", "2026-06-29"),
 		)
 		strictEqual(Arr.getUnsafe(parsed.shards, 0).minEventTimeUnixNano, nano("2026-06-29T12:00:00.000Z"))
-	})
-
-	it("accepts a valid 23:30 UTC late-day bound (the round-4 timezone defect)", () => {
+	}
+	{
+		// accepts a valid 23:30 UTC late-day bound (the round-4 timezone defect)
 		// Under any host timezone this must parse, because bounds are epoch nanos.
 		const parsed = Effect.runSync(
 			parseArchiveGenerationManifest(
@@ -184,78 +180,75 @@ describe("shard time evidence — UTC nanoseconds, host-timezone-independent (ro
 			),
 		)
 		strictEqual(Arr.getUnsafe(parsed.shards, 0).maxEventTimeUnixNano, nano("2026-06-29T23:30:00.000Z"))
-	})
+	}
 
-	it("rejects an out-of-range (2027) shard bound", () => {
-		throws(
-			() =>
-				Effect.runSync(
-					parseArchiveGenerationManifest(
-						manifestWith(
-							{},
-							{
-								minEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
-								maxEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
-							},
-						),
-						"traces",
-						"2026-06-29",
+	// rejects an out-of-range (2027) shard bound
+	throws(
+		() =>
+			Effect.runSync(
+				parseArchiveGenerationManifest(
+					manifestWith(
+						{},
+						{
+							minEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
+							maxEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
+						},
 					),
+					"traces",
+					"2026-06-29",
 				),
-			/outside sealed range/,
-		)
-	})
+			),
+		/outside sealed range/,
+	)
 
-	it("rejects a shard reaching the exclusive range end (next midnight)", () => {
-		throws(
-			() =>
-				Effect.runSync(
-					parseArchiveGenerationManifest(
-						manifestWith({}, { maxEventTimeUnixNano: nano("2026-06-30T00:00:00.000Z") }),
-						"traces",
-						"2026-06-29",
-					),
+	// rejects a shard reaching the exclusive range end (next midnight)
+	throws(
+		() =>
+			Effect.runSync(
+				parseArchiveGenerationManifest(
+					manifestWith({}, { maxEventTimeUnixNano: nano("2026-06-30T00:00:00.000Z") }),
+					"traces",
+					"2026-06-29",
 				),
-			/outside sealed range/,
-		)
-	})
+			),
+		/outside sealed range/,
+	)
 
-	it("rejects a missing complexDigestAlgorithm (round 5 manifest field)", () => {
+	{
+		// rejects a missing complexDigestAlgorithm (round 5 manifest field)
 		const m = manifestWith({})
 		delete Arr.getUnsafe(m.shards as Array<Record<string, unknown>>, 0).complexDigestAlgorithm
 		throws(
 			() => Effect.runSync(parseArchiveGenerationManifest(m, "traces", "2026-06-29")),
 			/complexDigestAlgorithm/,
 		)
-	})
+	}
 
-	it("rejects an unknown complexDigestAlgorithm fail-closed (round 5)", () => {
-		// v2 made digest semantics versioned; an unknown algorithm must not be
-		// silently re-interpreted (a v1 digest, a future v3, or a bogus string).
-		throws(
-			() =>
-				Effect.runSync(
-					parseArchiveGenerationManifest(
-						manifestWith({}, { complexDigestAlgorithm: "bogus-digest" }),
-						"traces",
-						"2026-06-29",
-					),
+	// rejects an unknown complexDigestAlgorithm fail-closed (round 5)
+	// v2 made digest semantics versioned; an unknown algorithm must not be
+	// silently re-interpreted (a v1 digest, a future v3, or a bogus string).
+	throws(
+		() =>
+			Effect.runSync(
+				parseArchiveGenerationManifest(
+					manifestWith({}, { complexDigestAlgorithm: "bogus-digest" }),
+					"traces",
+					"2026-06-29",
 				),
-			/invalid archive shard complexDigestAlgorithm: bogus-digest/,
-		)
-	})
+			),
+		/invalid archive shard complexDigestAlgorithm: bogus-digest/,
+	)
 
-	it("rejects a v1 manifest fail-closed (round 5 version bump)", () => {
-		throws(
-			() =>
-				Effect.runSync(
-					parseArchiveGenerationManifest(
-						{ ...manifestWith({}), formatVersion: 1 },
-						"traces",
-						"2026-06-29",
-					),
+	// rejects a v1 manifest fail-closed (round 5 version bump)
+	throws(
+		() =>
+			Effect.runSync(
+				parseArchiveGenerationManifest(
+					{ ...manifestWith({}), formatVersion: 1 },
+					"traces",
+					"2026-06-29",
 				),
-			/unsupported archive manifest formatVersion 1/,
-		)
-	})
+			),
+		/unsupported archive manifest formatVersion 1/,
+	)
 })

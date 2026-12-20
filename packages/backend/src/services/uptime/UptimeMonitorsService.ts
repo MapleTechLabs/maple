@@ -960,36 +960,15 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 				input: UpdateUptimeMonitorInput,
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.uptime.monitor_id": monitorId })
-				const current = yield* requireMonitor(orgId, monitorId)
-				if (input.config !== undefined && input.config._tag !== current.kind) {
-					return yield* invalid(
-						`A ${current.kind} monitor cannot become ${input.config._tag}; create a new monitor instead`,
-					)
-				}
-				if (input.serviceName !== undefined) yield* validateServiceName(input.serviceName)
-				if (input.config !== undefined)
-					yield* refuseRedactedForNewOrigin(current.config, input.config)
-				const keptConfig =
-					input.config === undefined ? undefined : yield* keepRedacted(current.config, input.config)
-				const config =
-					keptConfig === undefined ? undefined : yield* validateConfig(current.kind, keptConfig)
-				const stored = config === undefined ? undefined : yield* sealHeaders(orgId, monitorId, config)
-				const name = input.name === undefined ? undefined : yield* validateName(input.name)
-				const failuresToDown =
-					input.failuresToDown === undefined
-						? undefined
-						: yield* validateFailuresToDown(input.failuresToDown)
 				const now = yield* Clock.currentTimeMillis
-				const settingsChanged =
-					config !== undefined ||
-					input.intervalSeconds !== undefined ||
-					failuresToDown !== undefined
 
 				yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
-							// Lock, then re-read: the rule comes from a row no other write changes before
-							// commit, and a concurrent delete either finished first or waits for this one.
+							// Lock, then re-read: `[redacted]` restoration, origin-change validation,
+							// header sealing, and the backing rule all run against the locked row so
+							// concurrent secret rotations or origin changes are never clobbered, and a
+							// concurrent delete either finished first or waits for this one.
 							yield* lockOrgMonitors(db, orgId)
 							const lockedRows = yield* db.run(
 								selectMonitors()
@@ -999,6 +978,36 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							const lockedRow = lockedRows[0]
 							if (lockedRow === undefined) return yield* notFound(monitorId)
 							const locked = yield* toRecord(lockedRow)
+							if (input.config !== undefined && input.config._tag !== locked.kind) {
+								return yield* invalid(
+									`A ${locked.kind} monitor cannot become ${input.config._tag}; create a new monitor instead`,
+								)
+							}
+							if (input.serviceName !== undefined) yield* validateServiceName(input.serviceName)
+							if (input.config !== undefined)
+								yield* refuseRedactedForNewOrigin(locked.config, input.config)
+							const keptConfig =
+								input.config === undefined
+									? undefined
+									: yield* keepRedacted(locked.config, input.config)
+							const config =
+								keptConfig === undefined
+									? undefined
+									: yield* validateConfig(locked.kind, keptConfig)
+							const stored =
+								config === undefined
+									? undefined
+									: yield* sealHeaders(orgId, monitorId, config)
+							const name =
+								input.name === undefined ? undefined : yield* validateName(input.name)
+							const failuresToDown =
+								input.failuresToDown === undefined
+									? undefined
+									: yield* validateFailuresToDown(input.failuresToDown)
+							const settingsChanged =
+								config !== undefined ||
+								input.intervalSeconds !== undefined ||
+								failuresToDown !== undefined
 							const rule = {
 								name: name ?? locked.name,
 								serviceName:

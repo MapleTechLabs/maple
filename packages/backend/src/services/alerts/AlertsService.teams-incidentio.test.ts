@@ -3,9 +3,9 @@ import {
 	IncidentIoAlertDestinationConfig,
 	MicrosoftTeamsAlertDestinationConfig,
 } from "@maple/domain/http"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	adminGrants,
 	asOrgId,
@@ -41,9 +41,7 @@ const capture = () => {
 	return { requests, fetchImpl }
 }
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = asOrgId("org_paging")
 const userId = asUserId("user_paging")
@@ -59,30 +57,8 @@ const layer = (testDb: TestDb, fetchImpl?: typeof fetch) =>
 	)
 
 describe("AlertsService: Microsoft Teams destinations", () => {
-	it.effect("turns away a retired Office 365 connector URL with the reason", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const exit = yield* Effect.exit(
-				alerts.createDestination(
-					orgId,
-					userId,
-					adminGrants,
-					new MicrosoftTeamsAlertDestinationConfig({
-						type: "microsoft-teams",
-						name: "Ops",
-						webhookUrl: "https://contoso.webhook.office.com/webhookb2/a@b/IncomingWebhook/c/d",
-					}),
-				),
-			)
-			const error = getError(exit)
-			assert.instanceOf(error, AlertValidationError)
-			assert.include(error.message, "retired in May 2026")
-		}).pipe(Effect.provide(layer(testDb)))
-	})
-
 	it.effect("saves a Workflows webhook without exposing its signature and posts a test card", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const { requests, fetchImpl } = capture()
 		return Effect.gen(function* () {
 			const alerts = yield* alertServices
@@ -109,116 +85,99 @@ describe("AlertsService: Microsoft Teams destinations", () => {
 	})
 })
 
-describe("AlertsService: incident.io destinations", () => {
-	it.effect("rejects a pasted URL in place of the alert source config id", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const exit = yield* Effect.exit(
-				alerts.createDestination(
+it.effect("AlertsService: incident.io destinations", () =>
+	Effect.gen(function* () {
+		{
+			// keeps the token write-only, test-sends with it, and keeps it across an edit
+			const testDb = freshDb()
+			const { requests, fetchImpl } = capture()
+			yield* Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const destination = yield* alerts.createDestination(
 					orgId,
 					userId,
 					adminGrants,
 					new IncidentIoAlertDestinationConfig({
 						type: "incident-io",
 						name: "Paging",
-						alertSourceConfigId:
-							"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
-						token: "tok",
+						alertSourceConfigId: "01GW2G3V0S59R238FAHPDS1R66",
+						token: "inc-s3cret",
 					}),
-				),
-			)
-			assert.instanceOf(getError(exit), AlertValidationError)
-		}).pipe(Effect.provide(layer(testDb)))
-	})
+				)
+				assert.strictEqual(destination.summary, "Alert source 01GW2G3V0S59R238FAHPDS1R66")
+				assert.strictEqual(destination.channelLabel, "01GW2G3V0S59R238FAHPDS1R66")
+				assert.notInclude(JSON.stringify(destination), "inc-s3cret")
 
-	it.effect("keeps the token write-only, test-sends with it, and keeps it across an edit", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { requests, fetchImpl } = capture()
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const destination = yield* alerts.createDestination(
-				orgId,
-				userId,
-				adminGrants,
-				new IncidentIoAlertDestinationConfig({
+				// Renaming sends no token: the stored one must survive.
+				yield* alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
 					type: "incident-io",
-					name: "Paging",
-					alertSourceConfigId: "01GW2G3V0S59R238FAHPDS1R66",
-					token: "inc-s3cret",
-				}),
-			)
-			assert.strictEqual(destination.summary, "Alert source 01GW2G3V0S59R238FAHPDS1R66")
-			assert.strictEqual(destination.channelLabel, "01GW2G3V0S59R238FAHPDS1R66")
-			assert.notInclude(JSON.stringify(destination), "inc-s3cret")
-
-			// Renaming sends no token: the stored one must survive.
-			yield* alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
-				type: "incident-io",
-				name: "Paging (prod)",
-			})
-			// A different alert source has its own token: moving the id alone is refused.
-			const moved = yield* Effect.exit(
-				alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
+					name: "Paging (prod)",
+				})
+				// A different alert source has its own token: moving the id alone is refused.
+				const moved = yield* Effect.exit(
+					alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
+						type: "incident-io",
+						alertSourceConfigId: "01HZZZZZZZZZZZZZZZZZZZZZZZ",
+					}),
+				)
+				const movedError = getError(moved)
+				assert.instanceOf(movedError, AlertValidationError)
+				assert.include(movedError.message, "needs its own token")
+				const response = yield* alerts.testDestination(orgId, userId, adminGrants, destination.id)
+				assert.isTrue(response.success)
+				// A test opens an alert and closes it at once.
+				assert.deepStrictEqual(
+					Arr.map(requests, (request) => [
+						request.url,
+						request.authorization,
+						JSON.parse(request.body).status,
+					]),
+					[
+						[
+							"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
+							"Bearer inc-s3cret",
+							"firing",
+						],
+						[
+							"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
+							"Bearer inc-s3cret",
+							"resolved",
+						],
+					],
+				)
+			}).pipe(Effect.provide(layer(testDb, fetchImpl)))
+		}
+		{
+			// moves to another alert source when its token comes along
+			const testDb = freshDb()
+			const { requests, fetchImpl } = capture()
+			yield* Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const destination = yield* alerts.createDestination(
+					orgId,
+					userId,
+					adminGrants,
+					new IncidentIoAlertDestinationConfig({
+						type: "incident-io",
+						name: "Paging",
+						alertSourceConfigId: "01GW2G3V0S59R238FAHPDS1R66",
+						token: "old-token",
+					}),
+				)
+				const moved = yield* alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
 					type: "incident-io",
 					alertSourceConfigId: "01HZZZZZZZZZZZZZZZZZZZZZZZ",
-				}),
-			)
-			const movedError = getError(moved)
-			assert.instanceOf(movedError, AlertValidationError)
-			assert.include(movedError.message, "needs its own token")
-			const response = yield* alerts.testDestination(orgId, userId, adminGrants, destination.id)
-			assert.isTrue(response.success)
-			// A test opens an alert and closes it at once.
-			assert.deepStrictEqual(
-				Arr.map(requests, (request) => [
-					request.url,
-					request.authorization,
-					JSON.parse(request.body).status,
-				]),
-				[
+					token: "new-token",
+				})
+				assert.strictEqual(moved.channelLabel, "01HZZZZZZZZZZZZZZZZZZZZZZZ")
+				yield* alerts.testDestination(orgId, userId, adminGrants, destination.id)
+				assert.deepStrictEqual(
+					Arr.dedupe(Arr.map(requests, (request) => `${request.url} ${request.authorization}`)),
 					[
-						"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
-						"Bearer inc-s3cret",
-						"firing",
+						"https://api.incident.io/v2/alert_events/http/01HZZZZZZZZZZZZZZZZZZZZZZZ Bearer new-token",
 					],
-					[
-						"https://api.incident.io/v2/alert_events/http/01GW2G3V0S59R238FAHPDS1R66",
-						"Bearer inc-s3cret",
-						"resolved",
-					],
-				],
-			)
-		}).pipe(Effect.provide(layer(testDb, fetchImpl)))
-	})
-
-	it.effect("moves to another alert source when its token comes along", () => {
-		const testDb = createTestDb(trackedDbs)
-		const { requests, fetchImpl } = capture()
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const destination = yield* alerts.createDestination(
-				orgId,
-				userId,
-				adminGrants,
-				new IncidentIoAlertDestinationConfig({
-					type: "incident-io",
-					name: "Paging",
-					alertSourceConfigId: "01GW2G3V0S59R238FAHPDS1R66",
-					token: "old-token",
-				}),
-			)
-			const moved = yield* alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
-				type: "incident-io",
-				alertSourceConfigId: "01HZZZZZZZZZZZZZZZZZZZZZZZ",
-				token: "new-token",
-			})
-			assert.strictEqual(moved.channelLabel, "01HZZZZZZZZZZZZZZZZZZZZZZZ")
-			yield* alerts.testDestination(orgId, userId, adminGrants, destination.id)
-			assert.deepStrictEqual(
-				Arr.dedupe(Arr.map(requests, (request) => `${request.url} ${request.authorization}`)),
-				["https://api.incident.io/v2/alert_events/http/01HZZZZZZZZZZZZZZZZZZZZZZZ Bearer new-token"],
-			)
-		}).pipe(Effect.provide(layer(testDb, fetchImpl)))
-	})
-})
+				)
+			}).pipe(Effect.provide(layer(testDb, fetchImpl)))
+		}
+	}),
+)

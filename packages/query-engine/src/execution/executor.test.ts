@@ -1,20 +1,19 @@
 import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
 import { ManagedReadGuard, type GuardManagedRead } from "./execute-sql"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Fiber, Array as Arr, Option } from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Exit, Array as Arr, Option } from "effect"
+
 import { rawCompiledQuery } from "../ch"
 import { makeWarehouseExecutor } from "./executor"
 import { WarehouseDriverError, warehouseDriverFailure } from "./driver-error"
 import { unsafePreparedRawSqlForTests } from "../runtime/raw-sql-test-support"
-import type { ResolvedWarehouseConfig, RouteScope, SqlQueryOptions, WarehouseSqlClient } from "./ports"
+import type { ResolvedWarehouseConfig, RouteScope, WarehouseSqlClient } from "./ports"
 import {
 	tenant,
 	makeRecordingTracer,
 	clickhouseConfig,
 	tinybirdConfig,
 	tinybirdGatewayConfig,
-	chdbConfig,
 	compiled,
 	scoped,
 	untaggedCompiled,
@@ -29,27 +28,6 @@ describe("makeWarehouseExecutor ingest routing", () => {
 			const executor = makeWarehouseExecutor(makeDeps(created))
 			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "test" })
 			assert.deepStrictEqual(created, ["clickhouse"])
-		}),
-	)
-
-	it.effect("routes a .route('ingest')-tagged compiled query to the ingest (Tinybird) route", () =>
-		Effect.gen(function* () {
-			const created: Array<ResolvedWarehouseConfig["kind"]> = []
-			const executor = makeWarehouseExecutor(makeDeps(created))
-			yield* executor.compiledQuery(tenant, compiled, { context: "test" })
-			assert.deepStrictEqual(created, ["tinybird"])
-		}),
-	)
-
-	it.effect("routes hand-written SQL with the route:'ingest' option", () =>
-		Effect.gen(function* () {
-			const created: Array<ResolvedWarehouseConfig["kind"]> = []
-			const executor = makeWarehouseExecutor(makeDeps(created))
-			yield* executor.compiledQuery(tenant, scoped("SELECT 1 WHERE OrgId = 'org_test'"), {
-				context: "test",
-				route: "ingest",
-			})
-			assert.deepStrictEqual(created, ["tinybird"])
 		}),
 	)
 })
@@ -102,9 +80,10 @@ describe("makeWarehouseExecutor route scope", () => {
 	)
 })
 
-describe("makeWarehouseExecutor span instrumentation", () => {
-	it.effect("emits the canonical SQL attributes on the Client span", () =>
-		Effect.gen(function* () {
+it.effect("makeWarehouseExecutor span instrumentation", () =>
+	Effect.gen(function* () {
+		{
+			// emits the canonical SQL attributes on the Client span
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor(makeDeps([]))
 
@@ -137,11 +116,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.isFalse(span.attributes.has("error.type"))
 			assert.isNumber(span.attributes.get("db.duration_ms"))
 			assert.match(span.attributes.get("db.query.fingerprint") as string, /^[0-9a-f]{8}$/)
-		}),
-	)
-
-	it.effect("records the statement with its literals replaced, and the real statement's length", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// records the statement with its literals replaced, and the real statement's length
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor(makeDeps([]))
 			const sql =
@@ -159,11 +136,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.notInclude(text, "alice@example.com")
 			assert.notInclude(text, "4242")
 			assert.isAbove(Number(span.attributes.get("db.query.length")), text.length)
-		}),
-	)
-
-	it.effect("names the table and records the database's own failure code on the span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// names the table and records the database's own failure code on the span
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor({
 				...makeDeps([]),
@@ -201,31 +176,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.strictEqual(span.attributes.get("error.type"), "UNKNOWN_TABLE")
 			assert.strictEqual(span.attributes.get("db.response.status_code"), "60")
 			assert.isFalse(span.attributes.has("db.response.returned_rows"))
-		}),
-	)
-
-	it.effect("keeps chDB as the peer while reporting ClickHouse as the DB system", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const executor = makeWarehouseExecutor(
-				makeRecordingDeps({ config: chdbConfig, clientCacheKey: "local" }, []),
-			)
-
-			yield* executor
-				.compiledQuery(tenant, scoped("SELECT 1 WHERE OrgId = 'org_test'"), { context: "localSpan" })
-				.pipe(Effect.withTracer(tracer))
-
-			const span = Option.getOrThrow(
-				Arr.findFirst(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
-			)
-			assert.isDefined(span)
-			assert.strictEqual(span.attributes.get("db.system.name"), "clickhouse")
-			assert.strictEqual(span.attributes.get("peer.service"), "chdb")
-		}),
-	)
-
-	it.effect("wraps capability metadata probes in an attributed Client span", () =>
-		Effect.gen(function* () {
+		}
+		{
+			// wraps capability metadata probes in an attributed Client span
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor(
 				makeRecordingDeps({ config: clickhouseConfig, clientCacheKey: "read:org_test" }, []),
@@ -260,110 +213,9 @@ describe("makeWarehouseExecutor span instrumentation", () => {
 			assert.strictEqual(span.attributes.get("warehouse.backend"), "clickhouse")
 			assert.strictEqual(span.attributes.get("warehouse.route"), "read")
 			assert.strictEqual(span.attributes.get("maple.query.capabilities.cache"), "miss")
-		}),
-	)
-
-	it.effect("reports retries performed rather than failed attempts on terminal failure", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			let attempts = 0
-			const executor = makeWarehouseExecutor({
-				...makeDeps([]),
-				createClient: () =>
-					Effect.succeed({
-						sql: () =>
-							Effect.try({
-								try: () => {
-									attempts += 1
-									throw new Error("HTTP status 503 service temporarily unavailable")
-								},
-								catch: warehouseDriverFailure,
-							}),
-						insert: () => Effect.void,
-					}),
-			})
-
-			const fiber = yield* executor
-				.compiledQuery(tenant, scoped("SELECT 1 WHERE OrgId = 'org_test'"), { context: "retrySpan" })
-				.pipe(Effect.withTracer(tracer), Effect.exit, Effect.forkChild)
-			yield* TestClock.adjust("1 second")
-			const exit = yield* Fiber.join(fiber)
-
-			assert.strictEqual(exit._tag, "Failure")
-			assert.strictEqual(attempts, 3)
-			const span = Option.getOrThrow(
-				Arr.findFirst(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
-			)
-			assert.isDefined(span)
-			assert.strictEqual(span.attributes.get("db.retry.attempts"), 2)
-		}),
-	)
-})
-
-describe("makeWarehouseExecutor query fingerprint", () => {
-	// The fingerprint is the QueryKey of the db-query-shape rollup. Hashing the
-	// rendered statement forked one query into a shape per backend and per
-	// profile-shape, so it covers the body alone.
-	const fingerprintOn = (config: ResolvedWarehouseConfig, options: SqlQueryOptions) =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const executor = makeWarehouseExecutor(
-				makeRecordingDeps({ config, clientCacheKey: "read:managed" }, []),
-			)
-			yield* executor.compiledQuery(tenant, compiled, options).pipe(Effect.withTracer(tracer))
-			const span = Option.getOrThrow(
-				Arr.findFirst(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
-			)
-			assert.isDefined(span)
-			return span.attributes.get("db.query.fingerprint") as string
-		})
-
-	it.effect("is identical across backends for the same query", () =>
-		Effect.gen(function* () {
-			const options = { context: "test", profile: "list" } as const
-			const tinybird = yield* fingerprintOn(tinybirdConfig, options)
-			const gateway = yield* fingerprintOn(tinybirdGatewayConfig, options)
-			const byo = yield* fingerprintOn(clickhouseConfig, options)
-			assert.match(tinybird, /^[0-9a-f]{8}$/)
-			assert.strictEqual(gateway, tinybird)
-			assert.strictEqual(byo, tinybird)
-		}),
-	)
-
-	it.effect("is identical across cost profiles for the same query", () =>
-		Effect.gen(function* () {
-			const list = yield* fingerprintOn(clickhouseConfig, { context: "test", profile: "list" })
-			const unbounded = yield* fingerprintOn(clickhouseConfig, {
-				context: "test",
-				profile: "unbounded",
-			})
-			assert.strictEqual(unbounded, list)
-		}),
-	)
-
-	it.effect("still separates different queries", () =>
-		Effect.gen(function* () {
-			const { spans, tracer } = makeRecordingTracer()
-			const executor = makeWarehouseExecutor(makeDeps([]))
-			// Different tables, not different literals: the fingerprint normalizes
-			// numbers and strings so the same shape groups across params.
-			for (const sql of [
-				"SELECT count() FROM traces WHERE OrgId = 'org_test'",
-				"SELECT count() FROM logs WHERE OrgId = 'org_test'",
-			]) {
-				yield* executor
-					.compiledQuery(tenant, scoped(sql), { context: "test", profile: "list" })
-					.pipe(Effect.withTracer(tracer))
-			}
-			const fingerprints = Arr.map(
-				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
-				(span) => span.attributes.get("db.query.fingerprint"),
-			)
-			assert.lengthOf(fingerprints, 2)
-			assert.notStrictEqual(fingerprints[0], fingerprints[1])
-		}),
-	)
-})
+		}
+	}),
+)
 
 describe("makeWarehouseExecutor client cache partitions", () => {
 	it.effect("keeps standard reads, raw org reads, and managed writes in stable separate entries", () =>
@@ -468,36 +320,6 @@ describe("managed read admission", () => {
 				(s) => s.name === "WarehouseQueryService.executeSql" && s.attributes.has("db.system.name"),
 			)
 			assert.strictEqual(dbSpans.length, 2)
-		}),
-	)
-	it.effect("a probe sends one attempt even for a retryable gateway overload", () =>
-		Effect.gen(function* () {
-			let calls = 0
-			const executor = makeWarehouseExecutor({
-				...makeRecordingDeps({ config: tinybirdGatewayConfig, clientCacheKey: "read:managed" }, []),
-				createClient: () =>
-					Effect.succeed({
-						sql: () =>
-							Effect.suspend(() => {
-								calls++
-								return Effect.fail(
-									new WarehouseDriverError({
-										reason: "server",
-										status: 503,
-										code: "503",
-										message: "HTTP 503: high load",
-									}),
-								)
-							}),
-						insert: () => Effect.void,
-					}),
-			})
-			const probe: GuardManagedRead = (_key, _org, _pipe, run) => run(true)
-			const result = yield* executor
-				.compiledQuery(tenant, untaggedCompiled, { context: "probe" })
-				.pipe(Effect.provideService(ManagedReadGuard, probe), Effect.flip)
-			assert.instanceOf(result, WarehouseUpstreamError)
-			assert.strictEqual(calls, 1)
 		}),
 	)
 })

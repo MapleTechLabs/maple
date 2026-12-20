@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/settings`: the review model, the default rules, and which repositories get reviews. */
 import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../app-requests"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** "API requests": the gateway's requests by status class, its totals, and the busiest paths. */
 import type { Html } from "effect/ui/html"
 import type { SupabaseApiTopPathsResponse, SupabaseApiTrafficResponse } from "@maple/domain/http"

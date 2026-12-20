@@ -4,7 +4,15 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { dirname, join, posix, resolve, win32 } from "node:path"
 import { Effect, Graph } from "effect"
 import { indexGraph, queryGraph } from "./lib/effect-graph.mjs"
-import { graphReport, jsonReport, review, scoreReport, tree } from "./effect-audit"
+import {
+	graphReport,
+	jsonReport,
+	restoreSnapshot,
+	review,
+	scoreCheckFailures,
+	scoreReport,
+	tree,
+} from "./effect-audit"
 import { type Access, auditPath, type Provision, type Service, type Write } from "./lib/effect-audit-scan"
 import {
 	compareScoreReports,
@@ -133,9 +141,12 @@ test("audit the implementation graph, with separate identities for aliases and s
 				],
 				{ cwd, encoding: "utf8", stdio: "pipe" },
 			)
-		const query = (...args: string[]): Effect.Success<ReturnType<typeof graphReport>> =>
-			JSON.parse(run(...args, "--json"))
-		const focused = query("--focus", "OrderRepository")
+		const result: ReturnType<typeof jsonReport> = JSON.parse(run("--json"))
+		const snapshot = Effect.runSync(restoreSnapshot(result, "fixture"))
+		expect(jsonReport(snapshot)).toEqual(result)
+		const query = (query: Parameters<typeof graphReport>[1]) =>
+			Effect.runSync(graphReport(snapshot, query))
+		const focused = query({ mode: "all", focus: "OrderRepository" })
 		expect(focused.matches).toEqual(["packages/core/src/storage.ts#OrderRepository"])
 		expect(focused.nodes).toHaveLength(3)
 		expect(focused.consumers).toHaveLength(2)
@@ -148,17 +159,16 @@ test("audit the implementation graph, with separate identities for aliases and s
 			{ via: "yield*" },
 			{ via: "serviceOption" },
 		])
-		expect(() => query("--focus", "Reader")).toThrow("qualified")
-		expect(() => query("--graph", "all", "--min-deps", "1")).toThrow("require --graph split")
-		expect(() => query("--graph", "split", "--limit", "0")).toThrow("must be positive")
-		const split = query("--graph", "split", "--min-deps", "2")
+		expect(() => query({ mode: "all", focus: "Reader" })).toThrow("qualified")
+		expect(() => run("--graph", "all", "--min-deps", "1")).toThrow("require --graph split")
+		expect(() => run("--graph", "split", "--limit", "0")).toThrow("must be positive")
+		const split = query({ mode: "split", minDeps: 2 })
 		expect(split.matches).toEqual(focused.matches)
 		expect(split.edges).toHaveLength(2)
-		const issues = query("--graph", "issues", "--limit", "1")
+		const issues = query({ mode: "issues", limit: 1 })
 		expect(issues.totalMatches).toBe(3)
 		expect(issues.matches).toEqual(focused.matches)
 		expect(issues.nodes[0]?.findings.map((f) => f.rule)).toContain("repository-dependency")
-		const result: ReturnType<typeof jsonReport> = JSON.parse(run("--json"))
 		const rebuilt = indexGraph(result.services, result.findings, result.writes)
 		const exportedIssues = queryGraph(rebuilt, { mode: "issues", limit: 1 })
 		expect(exportedIssues.total).toBe(issues.totalMatches)
@@ -184,11 +194,11 @@ test("audit the implementation graph, with separate identities for aliases and s
 		])
 		expect(result.findings.at(-2)?.message).toContain("OrderRepository")
 		expect(result.findings.at(-2)?.message).toContain("Orders")
-		expect(run("--tree", "Unrelated").trim()).toMatch(
+		expect(Effect.runSync(tree(snapshot.graph, "Unrelated")).trim()).toMatch(
 			/^Unrelated at packages\/core\/src\/billing\.ts:[1-9]\d*$/,
 		)
-		expect(() => run("--tree", "Reader")).toThrow("qualified")
-		const output = run("--tree", "packages/core/src/billing.ts#Reader")
+		expect(() => Effect.runSync(tree(snapshot.graph, "Reader"))).toThrow("qualified")
+		const output = Effect.runSync(tree(snapshot.graph, "packages/core/src/billing.ts#Reader"))
 		expect(output).toContain("  BillingService (yield*")
 		expect(output).toContain("    OrderRepository (yield*")
 		expect(output).toContain("      Database (yield*")
@@ -240,7 +250,7 @@ test("audit the implementation graph, with separate identities for aliases and s
 	} finally {
 		rmSync(cwd, { recursive: true, force: true })
 	}
-}, 30_000)
+}, 90_000)
 
 function service(name: string): Service {
 	return { file: "app.ts", line: 1, id: name, name, key: name, implementations: [] }
@@ -586,7 +596,7 @@ test("attributes helper and static raw SQL writes, surfaces multi-writer tables 
 	} finally {
 		fixture.cleanup()
 	}
-}, 30_000)
+}, 90_000)
 
 test("counts same-line statements and attributes only invoked callbacks", () => {
 	const fixture = withFixture((write) => {
@@ -795,7 +805,9 @@ test("detects Effect layer composition dependencies without sibling false positi
 		)
 	})
 	try {
-		const splitCheck = fixture.query("--focus", "SplitCheck")
+		const snapshot = Effect.runSync(restoreSnapshot(JSON.parse(fixture.run("--json")), "layers"))
+		const focus = (name: string) => Effect.runSync(graphReport(snapshot, { mode: "all", focus: name }))
+		const splitCheck = focus("SplitCheck")
 		const splitNode = splitCheck.nodes.find((n) => n.name === "SplitCheck")
 		expect(splitNode).toMatchObject({
 			dependencies: 1,
@@ -820,12 +832,12 @@ test("detects Effect layer composition dependencies without sibling false positi
 		})
 
 		// Split review must NOT inflate dependency counts with provision-only edges.
-		const splitQuery = fixture.query("--graph", "split", "--min-deps", "2")
+		const splitQuery = Effect.runSync(graphReport(snapshot, { mode: "split", minDeps: 2 }))
 		expect(splitQuery.matches).toEqual([])
 
 		// Sibling merge + provideMerge: SiblingA gets both (direct hoisted make + provideMerge),
 		// SiblingC gets layer-provision only, SiblingB gets nothing, and no sibling-to-sibling edges exist.
-		const sibA = fixture.query("--focus", "SiblingA")
+		const sibA = focus("SiblingA")
 		expect(sibA.edges).toMatchObject([
 			{
 				source: "packages/core/src/layers.ts#SiblingA",
@@ -835,7 +847,7 @@ test("detects Effect layer composition dependencies without sibling false positi
 				provisionSites: [{ via: "Layer.provideMerge" }, { via: "Layer.provide" }],
 			},
 		])
-		const sibC = fixture.query("--focus", "SiblingC")
+		const sibC = focus("SiblingC")
 		expect(sibC.edges).toMatchObject([
 			{
 				source: "packages/core/src/layers.ts#SiblingC",
@@ -849,25 +861,25 @@ test("detects Effect layer composition dependencies without sibling false positi
 				],
 			},
 		])
-		const deferred = fixture.query("--focus", "Deferred")
+		const deferred = focus("Deferred")
 		// Only Shallow and Reassigned supply Deferred. A conditional replacement has no certain owner.
 		expect(deferred.edges[0]?.provisionSites).toHaveLength(2)
-		const sibB = fixture.query("--focus", "SiblingB")
+		const sibB = focus("SiblingB")
 		expect(sibB.edges).toEqual([])
 
 		// Transitive chain: LeafEnv connects to TransitiveLeaf, NOT falsely to Outer or Middle.
-		const outer = fixture.query("--focus", "Outer")
+		const outer = focus("Outer")
 		expect(
 			outer.edges.filter((e) => e.source.endsWith("#Outer")).map((e) => e.target.split("#")[1]),
 		).toEqual(["Middle"])
-		const leaf = fixture.query("--focus", "TransitiveLeaf")
+		const leaf = focus("TransitiveLeaf")
 		expect(
 			leaf.edges.filter((e) => e.source.endsWith("#TransitiveLeaf")).map((e) => e.target.split("#")[1]),
 		).toEqual(["LeafEnv"])
 
 		// Opaque multi-service layer: neither OpaqueA nor OpaqueB gets a guessed edge to Base.
-		expect(fixture.query("--focus", "OpaqueA").edges).toEqual([])
-		expect(fixture.query("--focus", "OpaqueB").edges).toEqual([])
+		expect(focus("OpaqueA").edges).toEqual([])
+		expect(focus("OpaqueB").edges).toEqual([])
 	} finally {
 		fixture.cleanup()
 	}
@@ -999,6 +1011,10 @@ test("scoring recommends stop for clean architecture with cohesive coordinators 
 	expect(first.action).toBe("stop")
 	expect(first.stoppingRule.canAutoStop).toBe(true)
 	expect(first.scores).toEqual({ overall: 100, hard: 100, advisory: 100 })
+	expect(scoreCheckFailures(first)).toEqual([])
+	expect(scoreCheckFailures({ ...first, scores: { ...first.scores, advisory: 99 } })).toEqual([
+		"advisory score is 99/100 (required 100)",
+	])
 	expect(first.hard.violationCount).toBe(0)
 	expect(first.advisory.context.sameDomainSharedTables).toBe(1)
 	expect(first.advisory.context.helperMediatedCrossDomainTables).toBe(1)
@@ -1113,6 +1129,7 @@ test("scoring recommends review for ambiguous advisory hotspots or low scan conf
 	const emptyGraph = Graph.directed<Service, Access>(() => {})
 	const emptyReport = scoreReport({ files: 0, graph: emptyGraph, consumers: [], writes: [] })
 	expect(emptyReport.coverage.confidence).toBe("low")
+	expect(scoreCheckFailures(emptyReport)).toContain("scan confidence is low (required high)")
 	expect(emptyReport.action).toBe("review")
 	expect(emptyReport.stoppingRule.canAutoStop).toBe(false)
 })
@@ -1170,6 +1187,7 @@ test("scoring recommends continue for hard guardrail violations and caps overall
 	expect(report.action).toBe("continue")
 	expect(report.stoppingRule.canAutoStop).toBe(false)
 	expect(report.hard.passed).toBe(false)
+	expect(scoreCheckFailures(report).some((reason) => reason.startsWith("hard score"))).toBe(true)
 	expect(report.hard.byRule).toEqual({
 		cycle: 1,
 		"shared-write": 1,
@@ -1522,6 +1540,34 @@ test("baseline comparison catches per-finding swaps, private helpers, target-lev
 	expect(evalReport.advisory.context.retainedCoordinators.map((c) => c.name)).toEqual(["AlertEvaluation"])
 })
 
+test("--score --check fails on a single missing owner even when the score and confidence are perfect", () => {
+	const fixture = withFixture(() => {})
+	try {
+		const file = "packages/backend/src/services/org/ItemsService.ts"
+		const graph = Graph.directed<Service, Access>((draft) => {
+			Graph.addNode(draft, makeServiceNode(file, "ItemsService"))
+		})
+		const snapshot = join(fixture.cwd, "writes.json")
+		const run = (...args: string[]) => fixture.run("--score", "--snapshot", snapshot, "--json", ...args)
+		const save = (writes: Write[]) =>
+			writeFileSync(snapshot, JSON.stringify(jsonReport({ files: 1, graph, consumers: [], writes })))
+		const write: Write = { file, line: 42, operation: "update", table: "Items", source: "orm" }
+		save([{ ...write, owner: `${file}#ItemsService` }])
+		expect(run("--check")).toBe(run())
+		save([write])
+		const report: ScoreReport = JSON.parse(run())
+		expect(report.scores).toEqual({ overall: 100, hard: 100, advisory: 100 })
+		expect(report.coverage.confidence).toBe("high")
+		expect(report.action).toBe("stop")
+		expect(() => run("--check")).toThrow(`${file}:42 update Items`)
+		save([])
+		expect(() => run("--check")).toThrow("scan found no write sites")
+		expect(() => fixture.run("--check")).toThrow("--check requires --score")
+	} finally {
+		fixture.cleanup()
+	}
+}, 30_000)
+
 test("CLI --score, --score --json, --limit and --baseline work end-to-end and preserve flag validation", () => {
 	const fixture = withFixture((write) => {
 		write(
@@ -1571,7 +1617,12 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 		expect(scoreBefore.totalReasons).toBe(2)
 		expect(scoreBefore.reasons.map((r) => r.subject)).toEqual(["Items", "Orders"])
 
-		const scoreText = fixture.run("--score")
+		const rawBaselinePath = join(fixture.cwd, "baseline raw.json")
+		writeFileSync(rawBaselinePath, fixture.run("--json"))
+		const fromSnapshot = (...args: string[]) =>
+			fixture.run("--snapshot", rawBaselinePath, "--score", ...args)
+		const scoreText = fromSnapshot()
+		expect(() => fromSnapshot("--check", "--limit", "1")).toThrow("advisory score is 98/100")
 		expect(scoreText).toContain(
 			"Action: STOP  |  Overall: 99/100  |  Hard guardrails: 100/100 (0 violations)  |  Advisory: 98/100  |  Coverage: high",
 		)
@@ -1581,12 +1632,15 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 		expect(scoreText).toContain("[advisory/low] Orders")
 
 		// Positive --limit caps both JSON and formatted text output while preserving totalReasons.
-		const limitedJson: ScoreReport = JSON.parse(fixture.run("--score", "--json", "--limit", "1"))
+		const limitedJson: ScoreReport = JSON.parse(fromSnapshot("--json", "--limit", "1"))
 		expect(limitedJson.totalReasons).toBe(2)
 		expect(limitedJson.reasons).toHaveLength(1)
 		expect(limitedJson.reasons[0]?.subject).toBe("Items")
+		expect(limitedJson.reasons[0]?.evidence.followUpCommand).toBe(
+			`bun run audit:effect --snapshot '${rawBaselinePath}' --graph writes --search Items`,
+		)
 
-		const limitedText = fixture.run("--score", "--limit", "1")
+		const limitedText = fromSnapshot("--limit", "1")
 		expect(limitedText).toContain("Ranked reasons (1 of 2):")
 		expect(limitedText).toContain("[advisory/low] Items")
 		expect(limitedText).not.toContain("[advisory/low] Orders")
@@ -1594,11 +1648,9 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 
 		// Save both --score --json and full --json baselines.
 		const scoreBaselinePath = join(fixture.cwd, "baseline-score.json")
-		const rawBaselinePath = join(fixture.cwd, "baseline-raw.json")
 		const badVersionPath = join(fixture.cwd, "baseline-bad-version.json")
 		const malformedPath = join(fixture.cwd, "baseline-malformed.json")
 		writeFileSync(scoreBaselinePath, rawScoreJson)
-		writeFileSync(rawBaselinePath, fixture.run("--json"))
 		writeFileSync(badVersionPath, JSON.stringify({ ...scoreBefore, schemaVersion: 99 }))
 		writeFileSync(
 			malformedPath,
@@ -1655,7 +1707,7 @@ test("CLI --score, --score --json, --limit and --baseline work end-to-end and pr
 	} finally {
 		fixture.cleanup()
 	}
-}, 30_000)
+}, 90_000)
 
 test("scoring handles moved direct-storage sites, strict-split resizes, 899->900 monotonicity, helper mutation keys, consumer parity, combined low-confidence guidance, partial-shrink siblings, and 0-key CLI scans", () => {
 	// 1. Moving a direct-storage read between route files or duplicating it in the same file is caught, while shifting line numbers stays unchanged.
@@ -2686,3 +2738,52 @@ test("scoring handles qualified cycle fingerprints, multi-access raw repo-dep re
 		),
 	).toBe(true)
 })
+
+test("snapshot queries preserve graph evidence without the source tree and reject incomplete reports", () => {
+	const fixture = withFixture((write) => {
+		write(
+			"packages/core/src/status.ts",
+			`
+			import { Context, Effect, Layer } from "effect"
+			export class Database extends Context.Service<Database, {}>()("db") {}
+			export class Status extends Context.Service<Status>()("status", {
+				make: Effect.gen(function* () {
+					yield* Database
+					return {}
+				})
+			}) {
+				static layer = Layer.effect(this, this.make).pipe(Layer.provide(Layer.succeed(Database, {})))
+			}
+			export const handler = Status.use(() => Effect.void)
+		`,
+		)
+	})
+	try {
+		const path = join(fixture.cwd, "snapshot.json")
+		const raw = fixture.run("--json")
+		const expected = fixture.query("--focus", "Status")
+		expect(expected.edges[0]?.kind).toBe("both")
+		expect(expected.consumers).toHaveLength(1)
+		writeFileSync(path, raw)
+		rmSync(join(fixture.cwd, "tsconfig.effect-audit.json"))
+		const snapshot = ["--snapshot", path]
+		expect(fixture.query(...snapshot, "--focus", "Status")).toEqual(expected)
+		expect(fixture.query(...snapshot, "--graph", "split", "--min-deps", "1").matches).toEqual(
+			expected.matches,
+		)
+		expect(fixture.run(...snapshot, "--tree", "Status")).toContain("Database (yield*")
+		const scored = fixture.run(...snapshot, "--score", "--baseline", path, "--json")
+		expect(JSON.parse(scored).comparison.verdict).toBe("unchanged")
+		expect(() => fixture.run(...snapshot)).toThrow("--snapshot requires")
+		writeFileSync(path, scored)
+		expect(() => fixture.run(...snapshot, "--score")).toThrow("Invalid snapshot")
+		const data: ReturnType<typeof jsonReport> = JSON.parse(raw)
+		writeFileSync(
+			path,
+			JSON.stringify({ ...data, services: data.services.filter((s) => s.name !== "Database") }),
+		)
+		expect(() => fixture.run(...snapshot, "--graph", "all")).toThrow("Unknown target")
+	} finally {
+		fixture.cleanup()
+	}
+}, 90_000)

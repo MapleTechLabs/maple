@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The rule editor in an HtmlScene on fixture reads, for its behaviour tests. */
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"

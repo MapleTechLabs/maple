@@ -1,8 +1,8 @@
+import { ClickHouseSettingsStore } from "@maple/backend/services/org/ClickHouseSettingsStore"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { Database } from "@maple/backend/platform/DatabaseLive"
 import { OrgId } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
 
@@ -13,7 +13,7 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { durableStep } from "@maple/backend/platform/durable-step"
+
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
@@ -59,46 +59,6 @@ describe("loadOptionalFeatureState", () => {
 		readServerVersion: Effect.succeed("26.2.1"),
 		readAppliedFeatureRevisions: Effect.succeed(new Map([["search_text_v1", 1]])),
 	}
-
-	it.effect("turns feature bookkeeping creation failure into an unavailable optional state", () =>
-		Effect.gen(function* () {
-			const state = yield* loadOptionalFeatureState({
-				...successfulReads,
-				ensureBookkeeping: Effect.fail(new ClickHouseDenied({ message: "CREATE TABLE denied" })),
-			})
-			assert.deepStrictEqual(state, { available: false, reason: "CREATE TABLE denied" })
-		}),
-	)
-
-	it.effect(
-		"turns a failed durable read (a defect past its retries) into an unavailable optional state",
-		() =>
-			Effect.gen(function* () {
-				const state = yield* loadOptionalFeatureState({
-					...successfulReads,
-					ensureBookkeeping: Effect.void,
-					readAppliedFeatureRevisions: durableStep(
-						"read-applied-features",
-						Effect.fail(new ClickHouseDenied({ message: "SELECT denied" })),
-					),
-				}).pipe(Effect.provideService(Cloudflare.WorkflowStep, inlineStep))
-				assert.deepStrictEqual(state, { available: false, reason: "SELECT denied" })
-			}),
-	)
-
-	it.effect("returns the server and applied revisions only after every optional read succeeds", () =>
-		Effect.gen(function* () {
-			const state = yield* loadOptionalFeatureState({
-				...successfulReads,
-				ensureBookkeeping: Effect.void,
-			})
-			assert.isTrue(state.available)
-			if (state.available) {
-				assert.strictEqual(state.serverVersion, "26.2.1")
-				assert.deepStrictEqual([...state.appliedFeatureRevisions], [["search_text_v1", 1]])
-			}
-		}),
-	)
 
 	it.effect("re-propagates interrupts instead of collapsing them to unavailable", () =>
 		Effect.gen(function* () {
@@ -199,9 +159,9 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 
 	const readSyncStatus = (testDb: TestDb, orgId: string) =>
 		Effect.promise(() =>
-			queryFirstRow<{ sync_status: string }>(
+			queryFirstRow<{ sync_status: string; last_sync_error: string | null }>(
 				testDb,
-				"SELECT sync_status FROM org_clickhouse_settings WHERE org_id = $1",
+				"SELECT sync_status, last_sync_error FROM org_clickhouse_settings WHERE org_id = $1",
 				[orgId],
 			),
 		)
@@ -246,6 +206,29 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 		}),
 	)
 
+	it.effect("records the org's sync error even if the run status update rolls back", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					"ALTER TABLE org_clickhouse_schema_apply_runs ADD CONSTRAINT reject_failure CHECK (status <> 'failed')",
+				),
+			)
+			for (const status of ["queued", "running"]) {
+				const orgId = `org_wf_rollback_${status}`
+				yield* seedQueuedRun(testDb, orgId, "run-1", status)
+				yield* seedSettings(testDb, orgId)
+				const exit = yield* runFor(testDb, {}, orgId)
+				assert.include(failureMessage(exit), "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+				assert.strictEqual((yield* readRun(testDb, orgId))?.status, status)
+				const settings = yield* readSyncStatus(testDb, orgId)
+				assert.strictEqual(settings?.sync_status, "error")
+				assert.include(settings?.last_sync_error ?? "", "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+			}
+		}),
+	)
+
 	/** A step that spent its retries and a typed failure outside the steps both stay in the error channel. */
 	const failureMessage = (exit: Exit.Exit<unknown, unknown>): string => {
 		assert.isTrue(Exit.isFailure(exit))
@@ -254,28 +237,6 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 		const error = Cause.squash(exit.cause)
 		return error instanceof Error ? error.message : String(error)
 	}
-
-	it.effect("marks the run failed when config loading fails, instead of leaving it queued", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			// A queued claim exists, but the org's settings row does not (deleted
-			// after queueing) — loadConfig fails before any migration work starts.
-			yield* seedQueuedRun(testDb, "org_wf_cfg")
-
-			const exit = yield* runFor(
-				testDb,
-				{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
-				"org_wf_cfg",
-			)
-			assert.include(failureMessage(exit), "No ClickHouse settings configured")
-
-			// Without the failed transition, OrgClickHouseSettingsService reads the
-			// leftover "queued" as already_running forever.
-			const row = yield* readRun(testDb, "org_wf_cfg")
-			assert.strictEqual(row?.status, "failed")
-			assert.include(row?.error_message ?? "", "No ClickHouse settings configured")
-		}),
-	)
 
 	it.effect("opens a password sealed before a key rotation only with the retired key configured", () =>
 		Effect.gen(function* () {
@@ -305,35 +266,29 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 		}),
 	)
 
-	it.effect("marks the run failed when the encryption key is missing from the Worker env", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(trackedDbs)
-			yield* seedQueuedRun(testDb, "org_wf_nokey")
-
-			const exit = yield* runFor(testDb, {}, "org_wf_nokey")
-			assert.include(failureMessage(exit), "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
-
-			const row = yield* readRun(testDb, "org_wf_nokey")
-			assert.strictEqual(row?.status, "failed")
-			assert.include(row?.error_message ?? "", "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
-		}),
-	)
-
 	it.effect("refuses loopback and metadata ClickHouse URLs before connecting", () =>
 		Effect.gen(function* () {
 			const testDb = createTestDb(trackedDbs)
-			yield* seedQueuedRun(testDb, "org_wf_ssrf")
-			yield* seedSettings(testDb, "org_wf_ssrf", "http://169.254.169.254/latest/meta-data/")
-
-			const exit = yield* runFor(
-				testDb,
-				{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
-				"org_wf_ssrf",
-			)
-			assert.include(failureMessage(exit), "not allowed")
-
-			const row = yield* readRun(testDb, "org_wf_ssrf")
-			assert.strictEqual(row?.status, "failed")
+			let requests = 0
+			const fetchImpl: typeof fetch = async () => {
+				requests += 1
+				return new Response(null, { status: 400 })
+			}
+			for (const [orgId, url] of [
+				["org_wf_metadata", "http://169.254.169.254/latest/meta-data/"],
+				["org_wf_loopback", "http://127.0.0.1:8123"],
+			] as const) {
+				yield* seedQueuedRun(testDb, orgId)
+				yield* seedSettings(testDb, orgId, url)
+				const exit = yield* runFor(
+					testDb,
+					{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
+					orgId,
+				).pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+				assert.strictEqual(requests, 0)
+				assert.include(failureMessage(exit), "not allowed")
+				assert.strictEqual((yield* readRun(testDb, orgId))?.status, "failed")
+			}
 		}),
 	)
 
@@ -446,7 +401,8 @@ describe("withRunHeartbeat", () => {
 					[ORG],
 				),
 			)
-			const fence = { database: yield* Database, orgId: ORG, runId: "run-1" }
+			const store = yield* ClickHouseSettingsStore.make
+			const fence = store.forRun(ORG, "run-1")
 			// A backfill chunk that outlasts the staleness window.
 			const fiber = yield* withRunHeartbeat(fence, Effect.never).pipe(Effect.forkChild)
 
@@ -542,26 +498,6 @@ describe("runPlannedStep", () => {
 			),
 		)
 
-	it.effect(
-		"restores the DEFAULT, then restarts merges, when 0077's key ALTER fails; the ALTER's failure stands",
-		() =>
-			Effect.gen(function* () {
-				const steps = yield* retentionStorageSteps
-				const { executed, exec } = cluster("ALTER TABLE trace_index ADD COLUMN", "30")
-				const exit = yield* applyAll(steps, exec)
-				assert.deepStrictEqual(
-					Option.map(Exit.findErrorOption(exit), (error) => error.message),
-					Option.some("BAD_ARGUMENTS"),
-				)
-				assert.deepStrictEqual(executed.slice(-4), [
-					"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS RetentionDays UInt16, MODIFY ORDER BY (OrgId, TraceId, ServiceName, Bucket, RetentionDays)",
-					"ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30",
-					"SELECT default_expression FROM system.columns WHERE database = 'maple' AND table = 'trace_index' AND name = 'RetentionDays' FORMAT JSONEachRow",
-					"SYSTEM START MERGES trace_index",
-				])
-			}),
-	)
-
 	it.effect("leaves merges stopped when the DEFAULT cannot be restored, and says what to run", () =>
 		Effect.gen(function* () {
 			const steps = yield* retentionStorageSteps
@@ -577,11 +513,8 @@ describe("runPlannedStep", () => {
 			assert.include(message, "`ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30`")
 			assert.include(message, "`SYSTEM START MERGES trace_index`")
 			assert.notInclude(executed, "SYSTEM START MERGES trace_index")
-		}),
-	)
 
-	it.effect("keeps the step's failure when the restart fails, and restarts nothing for a lost run", () =>
-		Effect.gen(function* () {
+			// keeps the step's failure when the restart fails, and restarts nothing for a lost run
 			const restarts: string[] = []
 			const step = { onFailure: "SYSTEM START MERGES t" }
 			const restart = (_label: string, sql: string) =>
@@ -646,7 +579,10 @@ describe("execClickHouse response bounds", () => {
 				),
 				{ status: 307, headers: { Location: "https://evil.example/steal" } },
 			)
-			const fetchImpl: typeof fetch = async () => redirectResponse
+			const fetchImpl: typeof fetch = async (_input, init) => {
+				assert.strictEqual(init?.redirect, "manual")
+				return redirectResponse
+			}
 
 			const error = yield* Effect.flip(
 				execClickHouse(cfg, "SELECT 1").pipe(

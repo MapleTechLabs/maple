@@ -305,29 +305,30 @@ describe("AlertsService concurrent group writes", () => {
 	}
 
 	it.effect("refuses the rest of a batch once another worker re-claims the rule", () =>
-		Effect.map(
-			interruptedBatch((db, claimedAt) =>
-				db.run(
-					PG.update(AlertRuleClaims)
-						.set({ lastScheduledAt: Num.sum(claimedAt, 30_000) })
-						.where(($) => [$.lastScheduledAt.eq(claimedAt)]),
+		Effect.gen(function* () {
+			yield* Effect.map(
+				interruptedBatch((db, claimedAt) =>
+					db.run(
+						PG.update(AlertRuleClaims)
+							.set({ lastScheduledAt: Num.sum(claimedAt, 30_000) })
+							.where(($) => [$.lastScheduledAt.eq(claimedAt)]),
+					),
 				),
-			),
-			assertStoppedMidBatch,
-		),
-	)
+				assertStoppedMidBatch,
+			)
 
-	it.effect("refuses the rest of a batch once the claim was released as expired", () =>
-		Effect.map(
-			interruptedBatch((db, claimedAt) =>
-				db.run(
-					PG.update(AlertRuleClaims)
-						.set({ lastScheduledAt: 0 })
-						.where(($) => [$.lastScheduledAt.eq(claimedAt)]),
+			// refuses the rest of a batch once the claim was released as expired
+			yield* Effect.map(
+				interruptedBatch((db, claimedAt) =>
+					db.run(
+						PG.update(AlertRuleClaims)
+							.set({ lastScheduledAt: 0 })
+							.where(($) => [$.lastScheduledAt.eq(claimedAt)]),
+					),
 				),
-			),
-			assertStoppedMidBatch,
-		),
+				assertStoppedMidBatch,
+			)
+		}),
 	)
 })
 
@@ -534,9 +535,8 @@ describe("AlertsService group batch failure", () => {
 
 	it("raises a lost claim over an earlier sibling's failure, so the new owner's state gets no error", () => {
 		assert.deepStrictEqual(batchFailure([Exit.void, broken, lost]), Option.some(lost))
-	})
 
-	it("raises the first failure when the claim held, and nothing when every group succeeded", () => {
+		// raises the first failure when the claim held, and nothing when every group succeeded
 		assert.deepStrictEqual(batchFailure([Exit.void, broken, broken]), Option.some(broken))
 		assert.deepStrictEqual(batchFailure([Exit.void, Exit.void]), Option.none())
 	})

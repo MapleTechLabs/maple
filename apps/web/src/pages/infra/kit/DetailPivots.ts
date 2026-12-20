@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Cross-signal and intra-infra navigation helpers for core infra detail pages (Effect UI).
  * Matches the right-rail Explore pattern used on newer cloud infra pages (`gcp-workload/Rail.ts`).
@@ -33,20 +31,24 @@ export const effectiveTimeSearch = (search: TimeSearch, defaultPreset: string): 
 		? { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset }
 		: { startTime: undefined, endTime: undefined, timePreset: defaultPreset }
 
+export type ResourceAttrCondition =
+	| readonly [key: string, value: string | undefined]
+	| readonly [key: string, value: string | undefined, options: Readonly<{ allowEmpty: true }>]
+
 /** Builds a Maple where-clause over OTel resource attributes (`resource.key = "value"`). */
-export const resourceWhereClause = (
-	attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>,
-): string =>
+export const resourceWhereClause = (attributes: ReadonlyArray<ResourceAttrCondition>): string =>
 	Arr.join(
-		Arr.flatMap(attributes, ([key, value]) =>
-			value !== undefined && value !== "" ? [`resource.${key} = ${quoteWhereValue(value)}`] : [],
+		Arr.flatMap(attributes, ([key, value, options]) =>
+			value !== undefined && (options?.allowEmpty === true || value !== "")
+				? [`resource.${key} = ${quoteWhereValue(value)}`]
+				: [],
 		),
 		" AND ",
 	)
 
 /** Deep-link to `/logs` filtered by one or more OTel resource attributes in the active window. */
 export const logsHrefForResource = (
-	attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>,
+	attributes: ReadonlyArray<ResourceAttrCondition>,
 	timeSearch: TimeSearch,
 ): string => {
 	const whereClause = resourceWhereClause(attributes)
@@ -59,7 +61,7 @@ export const logsHrefForResource = (
 
 /** Deep-link to `/traces` filtered by one or more OTel resource attributes in the active window. */
 export const tracesHrefForResource = (
-	attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>,
+	attributes: ReadonlyArray<ResourceAttrCondition>,
 	timeSearch: TimeSearch,
 ): string => {
 	const whereClause = resourceWhereClause(attributes)
@@ -78,7 +80,7 @@ export const metricExplorerHref = (
 	options: Readonly<{
 		metricName: string
 		type?: "gauge" | "sum" | "histogram" | undefined
-		attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>
+		attributes: ReadonlyArray<ResourceAttrCondition>
 		extraClauses?: ReadonlyArray<string> | undefined
 		groupBy?: string | undefined
 		timeSearch: TimeSearch

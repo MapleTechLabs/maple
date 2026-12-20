@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // What a dashboard timeseries tile draws over its plot: the deploys of the one service it is
 // scoped to, and the exemplars behind its metric line.
 import { MetricExemplarRow } from "@maple/domain/http"

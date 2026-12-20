@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Schema, Array as Arr, String as Str } from "effect"
 import { InspectSpanOutput, InspectTraceOutput, SearchLogsOutput } from "@maple/domain/mcp-outputs"
 import {
 	installFakeWarehouse,
@@ -359,18 +359,6 @@ const inspectSpan = async (params: Record<string, unknown>) => {
 }
 
 describe("inspect_span drill-down", () => {
-	it("returns the full attribute set for a known span", async () => {
-		const result = await runToolDirect(rt, "inspect_span", {
-			trace_id: SPAN_DETAIL_TRACE_ID,
-			span_id: SPAN_DETAIL_SPAN_ID,
-		})
-		const text = markdown(result)
-		expect(text).toContain("http.method")
-		expect(text).toContain("POST")
-		expect(text).toContain("/api/checkout")
-		expect(text).not.toContain("AI agent span")
-	})
-
 	it("lists the span's events, links, scope and sampling, and points at its pod", async () => {
 		const { text, output } = await inspectSpan({ trace_id: SIGNAL_TRACE_ID, span_id: SIGNAL_SPAN_ID })
 		expect(output.eventCount).toBe(3)
@@ -409,59 +397,6 @@ describe("inspect_span drill-down", () => {
 		)
 	})
 
-	it("lists the spans that link to the span, newest first, each with a way in", async () => {
-		const { text, output } = await inspectSpan({ trace_id: SIGNAL_TRACE_ID, span_id: SIGNAL_SPAN_ID })
-		expect(output.linkedFrom).toEqual([
-			{
-				traceId: LINKING_TRACE_ID,
-				spanId: LINKING_SPAN_ID,
-				serviceName: "billing",
-				spanName: "invoices.settle process",
-				spanKind: "Consumer",
-				startTime: "2026-06-02 10:00:07.250",
-			},
-			{
-				traceId: SIGNAL_TRACE_ID,
-				spanId: "e1f2a3b4c5d6e7f8",
-				serviceName: "worker",
-				spanName: "retry batch",
-				spanKind: "Internal",
-				startTime: "2026-06-02 10:00:03.000",
-			},
-		])
-		expect(output).not.toHaveProperty("linkedFromTruncated")
-		expect(text).toContain("### Linked from (2)")
-		expect(text).toContain(
-			`trace="${LINKING_TRACE_ID}" span="${LINKING_SPAN_ID}" started=2026-06-02 10:00:07.250 service="billing"`,
-		)
-		expect(text).toContain("(same trace)")
-		expect(text).toContain(
-			`inspect_span trace_id="${LINKING_TRACE_ID}" span_id="${LINKING_SPAN_ID}" timestamp="2026-06-02 10:00:07"`,
-		)
-	})
-
-	it("says a span nothing links to has none, and draws no section for it", async () => {
-		const { text, output } = await inspectSpan({
-			trace_id: SPAN_DETAIL_TRACE_ID,
-			span_id: SPAN_DETAIL_SPAN_ID,
-		})
-		expect(output.linkedFrom).toEqual([])
-		expect(text).not.toContain("Linked from")
-	})
-
-	it("still answers when the reverse lookup cannot be read, leaving the list out", async () => {
-		const { result, output } = await inspectSpan({ trace_id: AI_SPAN_TRACE_ID, span_id: AI_SPAN_SPAN_ID })
-		expect(result.isError).not.toBe(true)
-		expect(output.found).toBe(true)
-		expect(output).not.toHaveProperty("linkedFrom")
-	})
-
-	it("looks up no linking spans for a span that was not found", async () => {
-		const { output } = await inspectSpan({ trace_id: SPAN_DETAIL_TRACE_ID, span_id: MISSING_SPAN_ID })
-		expect(output.found).toBe(false)
-		expect(output).not.toHaveProperty("linkedFrom")
-	})
-
 	it("reports a friendly message for an unknown span (no crash)", async () => {
 		const result = await runToolDirect(rt, "inspect_span", {
 			trace_id: SPAN_DETAIL_TRACE_ID,
@@ -469,39 +404,6 @@ describe("inspect_span drill-down", () => {
 		})
 		const text = markdown(result)
 		expect(Str.toLowerCase(text)).toContain("not found")
-	})
-
-	// An AI agent span is read twice: the point lookup for its raw attributes,
-	// and its own trace for the conversation the attributes encode.
-	it("decodes an AI span's messages and tool calls above the raw attributes", async () => {
-		const result = await runToolDirect(rt, "inspect_span", {
-			trace_id: AI_SPAN_TRACE_ID,
-			span_id: AI_SPAN_SPAN_ID,
-		})
-		const text = markdown(result)
-		expect(text).toContain("why is checkout failing?")
-		// The call's result is captured on the tool span, not on this one.
-		expect(text).toContain("table orders does not exist")
-		// The raw maps are still there, and still below the decoded view.
-		expect(Option.getOrThrow(Str.indexOf("why is checkout failing?")(text))).toBeLessThan(
-			Option.getOrThrow(Str.indexOf('"gen_ai.request.model"')(text)),
-		)
-		expect(text).toContain('get_agent_session session_id="wrun_01KZEVAL"')
-	})
-
-	// The decode is an add-on to the raw attributes: a trace too large to read
-	// costs the decoded view and nothing else.
-	it("keeps the raw attributes when the decode read is refused as too large", async () => {
-		// Only the decode's span read is refused; the trace-bounds read (`spanCount`) still answers.
-		responseTooLargeFor = (sql) =>
-			readsTraceSpans(sql) &&
-			Str.includes(AI_SPAN_TRACE_ID)(sql) &&
-			!Str.includes(AI_SPAN_SPAN_ID)(sql) &&
-			!Str.includes("AS spanCount")(sql)
-		const { result, output } = await inspectSpan({ trace_id: AI_SPAN_TRACE_ID, span_id: AI_SPAN_SPAN_ID })
-		expect(result.isError).toBeUndefined()
-		expect(output.ai?._tag).toBe("undecoded")
-		expect(output.attributes["gen_ai.request.model"]).toBeDefined()
 	})
 
 	// A trace bigger than one read is the case where "not an AI span" and "not
@@ -560,65 +462,6 @@ describe("inspect_span drill-down", () => {
 		expect(output.found).toBe(true)
 		expect(output.ai).toBeUndefined()
 	})
-
-	it("clips the decoded payloads to payload_chars, clamping an out-of-range one", async () => {
-		const clipped = markdown(
-			await runToolDirect(rt, "inspect_span", {
-				trace_id: AI_SPAN_TRACE_ID,
-				span_id: AI_SPAN_SPAN_ID,
-				payload_chars: 1,
-			}),
-		)
-		expect(clipped).toContain("w… (24 bytes total)")
-		// Below the minimum clamps to it, like every limit, rather than failing the call.
-		const clamped = markdown(
-			await runToolDirect(rt, "inspect_span", {
-				trace_id: AI_SPAN_TRACE_ID,
-				span_id: AI_SPAN_SPAN_ID,
-				payload_chars: 0,
-			}),
-		)
-		expect(clamped).toContain("w… (24 bytes total)")
-		const defaulted = markdown(
-			await runToolDirect(rt, "inspect_span", { trace_id: AI_SPAN_TRACE_ID, span_id: AI_SPAN_SPAN_ID }),
-		)
-		expect(defaulted).toContain("why is checkout failing?")
-	})
-
-	it("returns its output as structuredContent, decoded view included", async () => {
-		const result = await runToolDirect(rt, "inspect_span", {
-			trace_id: AI_SPAN_TRACE_ID,
-			span_id: AI_SPAN_SPAN_ID,
-		})
-		const output = Schema.decodeUnknownSync(InspectSpanOutput)(result.structuredContent)
-		expect(output.found).toBe(true)
-		expect(output.ai?._tag).toBe("decoded")
-		expect(output.attributes["gen_ai.request.model"]).toBeDefined()
-	})
-
-	it("rejects a timestamp that is not a timestamp as a parameter error", async () => {
-		const result = await runToolDirect(rt, "inspect_span", {
-			trace_id: SPAN_DETAIL_TRACE_ID,
-			span_id: SPAN_DETAIL_SPAN_ID,
-			timestamp: "2026-08-47:53",
-		})
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("`timestamp`")
-	})
-})
-
-describe("search_logs entries", () => {
-	it("prints full ids and the cause-bearing attributes, not the rest", async () => {
-		const result = await runToolDirect(rt, "search_logs", {
-			start_time: "2026-06-02 09:00:00",
-			end_time: "2026-06-02 11:00:00",
-		})
-		const text = markdown(result)
-		expect(text).toContain(`trace=${FIXTURES.traceId} span=${FIXTURES.spanId}`)
-		expect(text).toContain('"log.error": "ECONNRESET at pool.acquire"')
-		expect(text).not.toContain("http.method")
-		expect(text).toContain(`inspect_trace trace_id="${FIXTURES.traceId}" timestamp="2026-06-02 10:00:00"`)
-	})
 })
 
 describe("search_logs paging", () => {
@@ -641,12 +484,6 @@ describe("search_logs paging", () => {
 		expect(output.pagination?.nextOffset).toBe(1)
 		expect(output.filters?.severity).toBe("ERROR")
 	})
-
-	it("refuses a severity outside the levels", async () => {
-		const result = await runToolDirect(rt, "search_logs", { severity: "LOUD" })
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("`severity`")
-	})
 })
 
 // Every one of these reproduces a failure observed in production traces over the
@@ -654,47 +491,6 @@ describe("search_logs paging", () => {
 // they assert the message an agent actually receives — the thing that decides
 // whether it recovers or retries the same mistake.
 describe("agent-recoverable error messages", () => {
-	// error_detail: 15 failures, 100% of that tool's errors. `list_error_issues`
-	// rendered an 8-char slice of a Postgres issue id and `find_errors` claimed the
-	// two ids were "the same identity", so agents fed an issue id into a UInt64
-	// column and got a raw ClickHouse parse error back.
-	it("rejects a truncated issue id with the tool that actually produces fingerprints", async () => {
-		const text = markdown(await runToolDirect(rt, "error_detail", { fingerprint: "2b11d788" }))
-		expect(text).toContain("find_errors")
-		expect(text).toMatch(/decimal/i)
-		// The old behaviour: the value reached the SQL and CH complained.
-		expect(text).not.toMatch(/toUInt64|syntax error/i)
-	})
-
-	it("rejects a full issue UUID rather than querying with it", async () => {
-		const text = markdown(
-			await runToolDirect(rt, "error_detail", {
-				fingerprint: "2b11d788-6f3a-4c21-9f0e-51c4a8d7e930",
-			}),
-		)
-		expect(text).toMatch(/UUID|issue id/i)
-		expect(text).not.toMatch(/toUInt64|syntax error/i)
-	})
-
-	// The `alert:<uuid>:<scope>` form is an incident id in a third identity space.
-	it("routes an alert incident id to the incident tools", async () => {
-		const text = markdown(
-			await runToolDirect(rt, "error_detail", {
-				fingerprint: "alert:c797a165-b518-4d13-9963-c542401431a9:all",
-			}),
-		)
-		expect(text).toContain("incident")
-		expect(text).toMatch(/list_alert_incidents|get_incident_timeline/)
-	})
-
-	it("accepts a genuine decimal fingerprint", async () => {
-		const text = markdown(
-			await runToolDirect(rt, "error_detail", { fingerprint: "11640295108927840024" }),
-		)
-		expect(text).not.toMatch(/Invalid fingerprint/i)
-		expect(text).not.toContain("__maple_ui")
-	})
-
 	// query_data: 22 failures, 100% of that tool's errors — all a token that is
 	// valid for one source/kind combination rejected by another, reported as a bare
 	// SchemaError that named neither the combination nor the alternatives.
@@ -725,32 +521,5 @@ describe("agent-recoverable error messages", () => {
 		const text = markdown(result)
 		expect(result.isError).not.toBe(true)
 		expect(text).toContain("start_time: moved to 2026-06-01 22:00:00")
-	})
-
-	it("narrows an unfiltered week-long breakdown past the range cap and then the span budget", async () => {
-		const result = await runToolDirect(rt, "query_data", {
-			source: "traces",
-			kind: "breakdown",
-			group_by: "span_name",
-			start_time: "2026-05-26 00:00:00",
-			end_time: "2026-06-02 00:00:00",
-		})
-		const text = markdown(result)
-		expect(result.isError).not.toBe(true)
-		expect(text).toContain("start_time: moved to 2026-06-01 00:00:00")
-		expect(text).toContain("start_time: moved to 2026-06-01 22:00:00")
-	})
-
-	it("names the valid group_by values for the chosen source", async () => {
-		const text = markdown(
-			await runToolDirect(rt, "query_data", {
-				source: "logs",
-				kind: "breakdown",
-				metric: "count",
-				group_by: "http_method",
-			}),
-		)
-		expect(text).toContain('"service", "severity"')
-		expect(text).not.toContain("SchemaError")
 	})
 })

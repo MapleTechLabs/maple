@@ -20,6 +20,7 @@ export const unusedVcsProvider: VcsProviderClient = {
 	fetchReviewThreads: unused,
 	hideEarlierComments: unused,
 	resolveReviewThread: unused,
+	unresolveReviewThread: unused,
 	fetchChangesSince: unused,
 	fetchPullRequestHead: unused,
 	postPullRequestReply: unused,

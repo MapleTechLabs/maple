@@ -1,17 +1,14 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/gcp`: the Google Cloud workloads by view, and the resource inventory. */
 import { Component, Subscription } from "effect/ui"
-import { Number as Num, Clock, Duration, Effect, Stream } from "effect"
+import { Clock, Duration, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { AppRoute, hrefOf } from "../../../route"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle } from "../../../kit/DetailHeader"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadGcpFleet,
@@ -24,7 +21,7 @@ import {
 } from "../../../queries/gcp-infra"
 import { ResolveInfraWindow } from "../../../queries/infra"
 import { GcpStatus } from "../../../queries/integrations"
-import { FrameControls, initFrame, pickedSearch, resetSearch, windowOf } from "../../infra/kit/Frame"
+import { FrameControls, frameHandlers, initFrame, windowOf } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
 import {
 	CompleteGcpReloadSpin,
@@ -97,24 +94,13 @@ export const GcpListPageNoDeps = GcpListDef.make({
 		SelectedResourceProject: ($, { value }) => $.run(resourceFilter($.props.search, "project", value)),
 		// Sparklines draw no focus or tooltip: their chart state is never read.
 		GotSparklineMessage: ($) => $.model,
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshGcpInfra.make({}))
-				.run(CompleteGcpReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate,
+			reload: () => [RefreshGcpInfra.make({})],
+			completeSpin: (version) => CompleteGcpReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => {
 		const window = windowOf($.queries.window)
@@ -195,10 +181,7 @@ export const GcpListPageNoDeps = GcpListDef.make({
 						window,
 						isReloading: model.isReloading,
 						isFailed: page.isFailed === true,
-						onReset: Msg.ClickedResetTimeRange(),
-						onReload: Msg.ClickedReload(),
-						onPick: (patch) => Msg.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
+						messages: Msg,
 					}),
 				},
 				page.body,

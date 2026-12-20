@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/product-analytics`: product events, funnels and paths. One instance per org; the URL arrives as props. */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"

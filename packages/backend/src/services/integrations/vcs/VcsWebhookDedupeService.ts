@@ -34,6 +34,7 @@ export type VcsWebhookClaimResult =
 export const VCS_WEBHOOK_CLAIM_LEASE_MS = Num.multiply(Num.multiply(5, 60), 1_000)
 
 export interface VcsWebhookDedupeServiceApi {
+	readonly pruneExpired: Effect.Effect<void, DatabaseError>
 	/** Atomically claims every key of a delivery on a short lease; `"duplicate"` if any is held. */
 	readonly claim: (
 		provider: VcsProviderId,
@@ -123,68 +124,70 @@ export class VcsWebhookDedupeService extends Context.Service<
 			},
 		)
 
-		return { claim, confirm, release } satisfies VcsWebhookDedupeServiceApi
+		// Upper bound on batches per tick so one sweep cannot run unbounded.
+		const RETENTION_MAX_BATCHES = 20
+
+		const deleteExpiredBatch = (now: number) =>
+			database.execute((db) => {
+				const expired = PG.from(VcsWebhookDeliveries)
+					.select("provider", "deliveryKey")
+					.where(($) => [$.expiresAt.lt(now)])
+					.orderBy(($) => [[$.expiresAt, "asc"]])
+					.limit(RETENTION_BATCH_LIMIT)
+				return db
+					.run(
+						PG.deleteFrom(VcsWebhookDeliveries)
+							// Re-checking expiry keeps a row a concurrent confirm just renewed.
+							.where(($) => [
+								PG.sql.cond`(${$.provider}, ${$.deliveryKey}) IN (${expired})`,
+								$.expiresAt.lt(now),
+							])
+							.returning("deliveryKey"),
+					)
+					.pipe(Effect.map((rows) => rows.length))
+			})
+
+		// Deletes expired rows in batches until a batch comes back short, so the sweep keeps up
+		// with the insert rate. Run by the API worker's hourly retention cron.
+		const pruneExpired = Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis
+			const sweep = (batch: number, total: number): Effect.Effect<number, DatabaseError> =>
+				deleteExpiredBatch(now).pipe(
+					Effect.flatMap((deleted) =>
+						deleted < RETENTION_BATCH_LIMIT || Num.increment(batch) >= RETENTION_MAX_BATCHES
+							? Effect.succeed(Num.sum(total, deleted))
+							: sweep(Num.increment(batch), Num.sum(total, deleted)),
+					),
+				)
+			const deleted = yield* sweep(0, 0)
+
+			yield* Effect.annotateCurrentSpan({
+				"maple.vcs.webhook_retention.deleted": deleted,
+				"maple.vcs.webhook_retention.outcome": "completed",
+			})
+			yield* Effect.logInfo("[VCS] webhook delivery retention tick complete").pipe(
+				Effect.annotateLogs({ deleted }),
+			)
+		}).pipe(
+			Effect.tapCause((cause) =>
+				Effect.annotateCurrentSpan({ "maple.vcs.webhook_retention.outcome": "failed" }).pipe(
+					Effect.flatMap(() =>
+						Effect.logError("[VCS] webhook delivery retention tick failed").pipe(
+							Effect.annotateLogs({ error: String(cause) }),
+						),
+					),
+				),
+			),
+			Effect.withSpan("VcsWebhookDeliveryRetention.tick"),
+		)
+
+		return { claim, confirm, release, pruneExpired } satisfies VcsWebhookDedupeServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-// Upper bound on batches per tick so one sweep cannot run unbounded.
-const RETENTION_MAX_BATCHES = 20
-
-const deleteExpiredBatch = (now: number) =>
-	Effect.gen(function* () {
-		const database = yield* Database
-		return yield* database.execute((db) => {
-			const expired = PG.from(VcsWebhookDeliveries)
-				.select("provider", "deliveryKey")
-				.where(($) => [$.expiresAt.lt(now)])
-				.orderBy(($) => [[$.expiresAt, "asc"]])
-				.limit(RETENTION_BATCH_LIMIT)
-			return db
-				.run(
-					PG.deleteFrom(VcsWebhookDeliveries)
-						// Re-checking expiry keeps a row a concurrent confirm just renewed.
-						.where(($) => [
-							PG.sql.cond`(${$.provider}, ${$.deliveryKey}) IN (${expired})`,
-							$.expiresAt.lt(now),
-						])
-						.returning("deliveryKey"),
-				)
-				.pipe(Effect.map((rows) => rows.length))
-		})
-	})
-
-// Deletes expired rows in batches until a batch comes back short, so the sweep keeps up
-// with the insert rate. Run by the API worker's hourly retention cron.
-export const runVcsWebhookDeliveryRetention = Effect.gen(function* () {
-	const now = yield* Clock.currentTimeMillis
-	const sweep = (batch: number, total: number): Effect.Effect<number, DatabaseError, Database> =>
-		deleteExpiredBatch(now).pipe(
-			Effect.flatMap((deleted) =>
-				deleted < RETENTION_BATCH_LIMIT || Num.increment(batch) >= RETENTION_MAX_BATCHES
-					? Effect.succeed(Num.sum(total, deleted))
-					: sweep(Num.increment(batch), Num.sum(total, deleted)),
-			),
-		)
-	const deleted = yield* sweep(0, 0)
-
-	yield* Effect.annotateCurrentSpan({
-		"maple.vcs.webhook_retention.deleted": deleted,
-		"maple.vcs.webhook_retention.outcome": "completed",
-	})
-	yield* Effect.logInfo("[VCS] webhook delivery retention tick complete").pipe(
-		Effect.annotateLogs({ deleted }),
-	)
-}).pipe(
-	Effect.tapCause((cause) =>
-		Effect.annotateCurrentSpan({ "maple.vcs.webhook_retention.outcome": "failed" }).pipe(
-			Effect.flatMap(() =>
-				Effect.logError("[VCS] webhook delivery retention tick failed").pipe(
-					Effect.annotateLogs({ error: String(cause) }),
-				),
-			),
-		),
-	),
-	Effect.withSpan("VcsWebhookDeliveryRetention.tick"),
+export const runVcsWebhookDeliveryRetention = Effect.flatMap(
+	VcsWebhookDedupeService.make,
+	(dedupe) => dedupe.pruneExpired,
 )

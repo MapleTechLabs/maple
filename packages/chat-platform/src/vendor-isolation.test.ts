@@ -133,18 +133,16 @@ describe("vendor isolation", () => {
 		})
 	}
 
-	it("keeps the files this feature owns elsewhere free of vendor names", () => {
+	it("keeps the files this feature owns elsewhere free of vendor names and guards files that exist", () => {
 		const offenders = Arr.flatMap(GUARDED_FILES, (path) =>
 			offendingLines(join(repoRoot, path), [], never),
 		)
-		expect(offenders).toEqual([])
-	})
+		expect.soft(offenders).toEqual([])
 
-	it("guards files that exist", () => {
 		const missing = Arr.filter(
 			GUARDED_FILES,
 			(path) => statSync(join(repoRoot, path), { throwIfNoEntry: false }) === undefined,
 		)
-		expect(missing).toEqual([])
+		expect.soft(missing).toEqual([])
 	})
 })

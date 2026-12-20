@@ -735,11 +735,8 @@ describe("AlertsService hand resolve of an incident that told nobody", () => {
 	it.effect("sends the all-clear only where a page landed before the resolve", () =>
 		Effect.gen(function* () {
 			assert.deepStrictEqual(yield* run(true), ["/escalation resolve"])
-		}),
-	)
 
-	it.effect("sends no all-clear when no page went out", () =>
-		Effect.gen(function* () {
+			// sends no all-clear when no page went out
 			assert.deepStrictEqual(yield* run(false), [])
 		}),
 	)

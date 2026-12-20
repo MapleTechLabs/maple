@@ -25,7 +25,6 @@ import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
 	Number as Num,
 	DateTime,
-	Cause,
 	Clock,
 	Context,
 	Duration,
@@ -40,6 +39,7 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { nonInterruptCause } from "@maple/backend/platform/describe-cause"
 import { Env } from "@maple/backend/platform/Env"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { PlanetScaleWebhookService } from "./PlanetScaleWebhookService"
@@ -56,7 +56,7 @@ import {
 	PLANETSCALE_DEPLOY_REQUESTS_DATASET,
 	pollStateResult,
 } from "./planetscale/poll-state"
-import { insertPlanetScaleEvent } from "./planetscale/webhook-events"
+import { PlanetScaleWebhookEvents } from "./planetscale/webhook-events"
 import { isolatePollFailure, pollFleet } from "./poll-fleet"
 import { timestampMs } from "@maple/backend/platform/time"
 import { type PollOutcome } from "@maple/backend/services/integrations/integration-sources"
@@ -120,7 +120,6 @@ const REQUEST_TIMEOUT_RETRIES = 2
 const isUpstreamTimeout = (error: { readonly _tag: string; readonly status?: number }) =>
 	error._tag === "@maple/http/errors/IntegrationsUpstreamError" &&
 	error.status === PLANETSCALE_TIMEOUT_STATUS
-const INVENTORY_WRITE_CONCURRENCY = 4
 /** Pagination caps — a runaway org can't make a tick unbounded. */
 const PAGE_SIZE = 100
 const MAX_PAGES = 10
@@ -157,6 +156,10 @@ export interface PlanetScaleListEventsOptions {
 
 export interface PlanetScaleServiceApi {
 	readonly pollAllOrgs: Effect.Effect<PlanetScalePollSummary, IntegrationsPersistenceError>
+	/** Single-org inventory & webhook poll for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly pollOrgById: (
+		orgId: OrgId,
+	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 	/** The org's (non-deleted) database inventory, for the API surface. */
 	readonly listDatabases: (
 		orgId: OrgId,
@@ -390,9 +393,12 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 						(lease) =>
 							body(lease).pipe(
 								Effect.tapError((error) =>
-									lease
-										.write(pollStateResult(lease.now, error.message))
-										.pipe(Effect.ignore({ log: "Warn" })),
+									lease.write(pollStateResult(lease.now, error.message)).pipe(
+										Effect.ignore({
+											log: "Warn",
+											message: "Failed to record PlanetScale poll state error",
+										}),
+									),
 								),
 							),
 					)
@@ -425,14 +431,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					),
 				)
 
-			/**
-			 * `insertPlanetScaleEvent` is shared with the webhook consumer, which
-			 * runs in a layer that provides `Database` directly. Here the service
-			 * already holds a resolved instance, so re-provide it rather than let the
-			 * requirement leak into every caller's signature.
-			 */
-			const appendTimelineEvent = (input: Parameters<typeof insertPlanetScaleEvent>[0]) =>
-				insertPlanetScaleEvent(input).pipe(Effect.provideService(Database, database))
+			const { append: appendTimelineEvent } = yield* PlanetScaleWebhookEvents.make
 
 			const recordInventoryResult = Effect.fn("PlanetScaleService.recordInventoryResult")(function* (
 				lease: PollStateLease,
@@ -533,76 +532,96 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				)
 
 				const now = yield* Clock.currentTimeMillis
-				const existingRows = yield* dbExecute((db) =>
-					db.run(
-						PG.from(PlanetscaleDatabases)
-							.select()
-							.where(($) => [$.orgId.eq(connection.orgId)]),
-					),
-				)
-				const existingByDatabaseId = new Map(Arr.map(existingRows, (row) => [row.databaseId, row]))
-				const upstreamIds = new Set(Arr.map(withBranches, ({ db }) => db.id))
+				const written = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							// Lock the connection FOR SHARE first (same lock order as disconnect/rebind)
+							// so an in-flight inventory refresh cannot write rows after disconnect or org rebind.
+							const [stillConnected] = yield* db.run(
+								PG.from(PlanetscaleConnections)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(connection.orgId),
+										$.id.eq(connection.id),
+										$.psOrganization.eq(organization),
+									])
+									.limit(1)
+									.forShare(),
+							)
+							if (stillConnected === undefined) return false
 
-				yield* Effect.forEach(
-					withBranches,
-					({ db, branches }) => {
-						const values = {
-							name: db.name,
-							kind: normalizeKind(db.kind),
-							state: db.state ?? null,
-							region: db.region?.slug ?? db.region?.display_name ?? null,
-							plan: db.plan ?? null,
-							branchesJson: branches,
-							deletedAt: null,
-							updatedAt: now,
-						}
-						const existing = existingByDatabaseId.get(db.id)
-						return existing !== undefined
-							? dbExecute((client) =>
-									client.run(
+							const existingRows = yield* db.run(
+								PG.from(PlanetscaleDatabases)
+									.select()
+									.where(($) => [$.orgId.eq(connection.orgId)]),
+							)
+							const existingByDatabaseId = new Map(
+								Arr.map(existingRows, (row) => [row.databaseId, row]),
+							)
+							const upstreamIds = new Set(
+								Arr.map(withBranches, ({ db: upstream }) => upstream.id),
+							)
+
+							yield* Effect.forEach(
+								withBranches,
+								({ db: upstream, branches }) => {
+									const values = {
+										name: upstream.name,
+										kind: normalizeKind(upstream.kind),
+										state: upstream.state ?? null,
+										region:
+											upstream.region?.slug ?? upstream.region?.display_name ?? null,
+										plan: upstream.plan ?? null,
+										branchesJson: branches,
+										deletedAt: null,
+										updatedAt: now,
+									}
+									const existing = existingByDatabaseId.get(upstream.id)
+									return existing !== undefined
+										? db.run(
+												PG.update(PlanetscaleDatabases)
+													.set(values)
+													.where(($) => [$.id.eq(existing.id)]),
+											)
+										: db.run(
+												PG.insertInto(PlanetscaleDatabases).values({
+													id: randomUUID(),
+													orgId: connection.orgId,
+													databaseId: upstream.id,
+													createdAt: now,
+													...values,
+												}),
+											)
+								},
+								{ discard: true },
+							)
+
+							// Soft-delete rows whose database disappeared upstream, so identity is
+							// kept if it re-appears. Never off a truncated listing — a database
+							// beyond the pagination ceiling is unseen, not deleted.
+							yield* Effect.forEach(
+								Arr.filter(
+									existingRows,
+									(row) =>
+										inventoryComplete &&
+										!upstreamIds.has(row.databaseId) &&
+										Predicate.isNull(row.deletedAt),
+								),
+								(row) =>
+									db.run(
 										PG.update(PlanetscaleDatabases)
-											.set(values)
-											.where(($) => [$.id.eq(existing.id)]),
+											.set({ deletedAt: now, updatedAt: now })
+											.where(($) => [$.id.eq(row.id)]),
 									),
-								)
-							: dbExecute((client) =>
-									client.run(
-										PG.insertInto(PlanetscaleDatabases).values({
-											id: randomUUID(),
-											orgId: connection.orgId,
-											databaseId: db.id,
-											createdAt: now,
-											...values,
-										}),
-									),
-								)
-					},
-					{ concurrency: INVENTORY_WRITE_CONCURRENCY, discard: true },
-				)
+								{ discard: true },
+							)
 
-				// Soft-delete rows whose database disappeared upstream, so identity is
-				// kept if it re-appears. Never off a truncated listing — a database
-				// beyond the pagination ceiling is unseen, not deleted.
-				yield* Effect.forEach(
-					Arr.filter(
-						existingRows,
-						(row) =>
-							inventoryComplete &&
-							!upstreamIds.has(row.databaseId) &&
-							Predicate.isNull(row.deletedAt),
+							return true
+						}),
 					),
-					(row) =>
-						dbExecute((client) =>
-							client.run(
-								PG.update(PlanetscaleDatabases)
-									.set({ deletedAt: now, updatedAt: now })
-									.where(($) => [$.id.eq(row.id)]),
-							),
-						),
-					{ concurrency: INVENTORY_WRITE_CONCURRENCY, discard: true },
 				)
 
-				return withBranches.length
+				return written ? withBranches.length : null
 			})
 
 			/**
@@ -844,6 +863,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
 				)
 				if (result.ok) {
+					if (result.count === null) return "skipped" as const
 					yield* recordInventoryResult(lease, connection.id, null)
 					yield* reportInventoryPoll(connection, { _tag: "Ok" })
 					yield* Effect.logInfo("PlanetScale inventory refreshed").pipe(
@@ -891,9 +911,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					Effect.withSpan("PlanetScaleService.inventoryPollFailed", {
 						attributes: { orgId: connection.orgId },
 					}),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
-					),
+					Effect.catchCauseFilter(nonInterruptCause, () => Effect.void),
 					Effect.andThen(
 						Effect.logWarning("PlanetScale inventory refresh failed").pipe(
 							Effect.annotateLogs({
@@ -1129,8 +1147,29 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				return { events, nextCursor }
 			})
 
+			const pollOrgById = Effect.fn("PlanetScaleService.pollOrgById")(function* (orgId: OrgId) {
+				const [connection] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(PlanetscaleConnections)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				if (connection === undefined) return { active: false }
+				const grant = yield* psOAuth.grantStatus(connection.orgId)
+				if (grant.revokedAt !== null) {
+					yield* reportInventoryPoll(connection, DISCONNECTED)
+					yield* syncWebhooks(connection)
+					return { active: false }
+				}
+				yield* pollOrg(connection).pipe(Effect.tap(() => syncWebhooks(connection)))
+				return { active: true }
+			})
+
 			return {
 				pollAllOrgs,
+				pollOrgById,
 				listDatabases,
 				listEvents,
 				queryInsights,

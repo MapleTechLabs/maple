@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { ChartSpec, type FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { FixedMetricChart } from "@maple/views/kit/charts/FixedMetricChart"
 import {

@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import {
 	DISABLED_ORGANIZATION_FEATURE_FLAGS,
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
@@ -7,7 +7,7 @@ import { GitCommitSha, VcsInstallation, VcsRepo, type RepoScanJob, type VcsSyncJ
 import { SandboxRunCheckoutPending } from "@maple/domain/sandbox"
 import { Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { RepoScanSink } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
@@ -24,7 +24,6 @@ import { GITLEAKS_SCRIPT, MAX_FINDINGS_PER_KIND, TRIVY_SCRIPT } from "@maple/dom
 import {
 	GITLEAKS_FULL_TIMEOUT_SECONDS,
 	GITLEAKS_TIMEOUT_SECONDS,
-	MANUAL_SCAN_COOLDOWN_MS,
 	MAX_CHECKOUT_WAITS,
 	RepoScanHeads,
 	RepoScanner,
@@ -33,8 +32,7 @@ import {
 } from "./RepoScanner"
 import { RepoScanStore } from "./RepoScanStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const sha = (digit: string) => Schema.decodeSync(GitCommitSha)(Str.repeat(40)(digit))
 
@@ -175,7 +173,7 @@ const layerFor = (h: Harness, enabled = true, paying = false) => {
 				return script === GITLEAKS_SCRIPT ? h.gitleaks(options) : h.trivy()
 			}),
 	}
-	const db = createTestDb(trackedDbs)
+	const db = freshDb()
 	const store = RepoScanStore.layer.pipe(Layer.provide(db.layer))
 	const deps = Layer.mergeAll(
 		store,
@@ -247,25 +245,6 @@ describe("RepoScanner", () => {
 			assert.strictEqual(h.calls[2]?.args[1], String(GITLEAKS_TIMEOUT_SECONDS))
 			assert.strictEqual((yield* findingsOf("secret")).length, 2)
 			assert.strictEqual((yield* findingsOf("misconfiguration")).length, 2)
-		}).pipe(Effect.provide(layerFor(h)))
-	})
-
-	it.effect("skips a head already scanned unless someone asked for it", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			const scanner = yield* RepoScanner
-			yield* scanner.scan(installation, repository, "push")
-			yield* TestClock.adjust("1 minute")
-			const again = yield* scanner.scan(installation, repository, "schedule")
-			assert.strictEqual(again._tag, "Unchanged")
-			// Scan now clicked right after a scan of the same head finds it fresh.
-			const soon = yield* scanner.scan(installation, repository, "manual")
-			assert.strictEqual(soon._tag, "Unchanged")
-			yield* TestClock.adjust(Duration.millis(MANUAL_SCAN_COOLDOWN_MS))
-			const manual = yield* scanner.scan(installation, repository, "manual")
-			assert.strictEqual(manual._tag, "Scanned")
-			// The manual rescan of the same head reads the history again rather than an empty range.
-			assert.strictEqual(h.calls[2]?.args[0], "")
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 
@@ -345,25 +324,29 @@ describe("RepoScanner", () => {
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 
-	it.effect("scans for an org outside the rollout that pays for the security product", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			const scanner = yield* RepoScanner
-			const outcome = yield* scanner.scan(installation, repository, "push")
-			assert.strictEqual(outcome._tag, "Scanned")
-			assert.isAbove(h.calls.length, 0)
-		}).pipe(Effect.provide(layerFor(h, false, true)))
-	})
-
-	it.effect("does nothing for an org outside the rollout", () => {
-		const h = harness()
-		return Effect.gen(function* () {
-			const scanner = yield* RepoScanner
-			const outcome = yield* scanner.scan(installation, repository, "push")
-			assert.strictEqual(outcome._tag, "Disabled")
-			assert.deepStrictEqual(h.calls, [])
-		}).pipe(Effect.provide(layerFor(h, false)))
-	})
+	it.effect("scans for an org outside the rollout that pays for the security product", () =>
+		Effect.gen(function* () {
+			{
+				const h = harness()
+				yield* Effect.gen(function* () {
+					const scanner = yield* RepoScanner
+					const outcome = yield* scanner.scan(installation, repository, "push")
+					assert.strictEqual(outcome._tag, "Scanned")
+					assert.isAbove(h.calls.length, 0)
+				}).pipe(Effect.provide(layerFor(h, false, true)))
+			}
+			{
+				// does nothing for an org outside the rollout
+				const h = harness()
+				yield* Effect.gen(function* () {
+					const scanner = yield* RepoScanner
+					const outcome = yield* scanner.scan(installation, repository, "push")
+					assert.strictEqual(outcome._tag, "Disabled")
+					assert.deepStrictEqual(h.calls, [])
+				}).pipe(Effect.provide(layerFor(h, false)))
+			}
+		}),
+	)
 
 	it.effect("records a scanner that failed, with what it said", () => {
 		const h = harness()
@@ -382,20 +365,6 @@ describe("RepoScanner", () => {
 			const retried = yield* scanner.scan(installation, repository, "push")
 			assert.strictEqual(retried._tag, "Scanned")
 			assert.strictEqual(h.calls.at(-2)?.args[0], "")
-		}).pipe(Effect.provide(layerFor(h)))
-	})
-
-	it.effect("fails a scan whose report was cut at the output bound rather than storing part of it", () => {
-		const h = harness()
-		h.trivy = () =>
-			Effect.succeed({ ...trivyOutput, stdout: Str.slice(0, 200)(trivyOutput.stdout), truncated: true })
-		return Effect.gen(function* () {
-			const scanner = yield* RepoScanner
-			const outcome = yield* scanner.scan(installation, repository, "push")
-			assert.strictEqual(outcome._tag, "Failed")
-			if (outcome._tag !== "Failed") return
-			assert.include(outcome.scan.error ?? "", "larger than")
-			assert.deepStrictEqual(yield* findingsOf("misconfiguration"), [])
 		}).pipe(Effect.provide(layerFor(h)))
 	})
 

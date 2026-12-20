@@ -8,7 +8,6 @@ import {
 	suggestNames,
 	type DataSourceDriver,
 	type DriverConnection,
-	type QueryContext,
 	type QueryWorkload,
 	type SearchableSource,
 } from "@maple/data-sources"
@@ -22,7 +21,6 @@ import {
 	DataSourceNotFoundError,
 	DataSourcePersistenceError,
 	type DataSourceQueryResult,
-	DataSourceRateLimitedError,
 	type DataSourceSearchHit,
 	type DataSourceTestResult,
 	DataSourceTimeoutError,
@@ -53,7 +51,6 @@ import {
 	Duration,
 	Effect,
 	Layer,
-	MutableHashMap,
 	Option,
 	Order,
 	Record as Rec,
@@ -64,9 +61,11 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { externalDataSourceSecretSlot } from "@maple/backend/platform/secret-slots"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
 import { Env } from "@maple/backend/platform/Env"
+import { makeSourceCaller } from "./source-caller"
 import { DataSourceCallBudget, DataSourceDrivers } from "./DataSourceDrivers"
 import { DataSourceCallBudgetLive } from "./DataSourceCallBudgetLive"
 import { DATA_SOURCE_DRIVERS } from "./drivers"
@@ -182,6 +181,14 @@ export interface ExternalDataSourceServiceApi {
 		caller: QueryCaller,
 	) => Effect.Effect<DataSourceQueryResult, ExternalDataSourceServiceError | DataSourceForbiddenError>
 }
+
+const UNIQUE_VIOLATION = "23505"
+
+const duplicateNameError = (name: string) =>
+	new DataSourceValidationError({
+		message: `A data source named "${name}" already exists`,
+		field: "name",
+	})
 
 const toPersistenceError = makePersistenceErrorMapper(
 	DataSourcePersistenceError,
@@ -304,6 +311,12 @@ export class ExternalDataSourceService extends Context.Service<
 			(message) => new DataSourcePersistenceError({ message }),
 		)
 		const dbExecute = makeDbExecute(database, "ExternalDataSourceService", toPersistenceError)
+		const dbExecuteNamed = (name: string) =>
+			makeDbExecute(database, "ExternalDataSourceService", (error: DatabaseError) =>
+				postgresSqlState(error) === UNIQUE_VIOLATION
+					? duplicateNameError(name)
+					: toPersistenceError(error),
+			)
 		const persistenceError = (message: string) => new DataSourcePersistenceError({ message })
 
 		const driverFor = (
@@ -323,50 +336,7 @@ export class ExternalDataSourceService extends Context.Service<
 		const marksPersonalData = (kind: ExternalDataSourceRow["kind"]): boolean =>
 			drivers.get(kind)?.marksPersonalData ?? false
 
-		// A source that answered 429 is left alone until its Retry-After passes. Per isolate: it stops a
-		// burst of widgets or retries from one Worker, the rate-limit bindings cover the fleet.
-		const cooldowns = MutableHashMap.empty<ExternalDataSourceId, number>()
-
-		/** Runs a driver call against one source: Maple's HTTP client, and its 429s remembered. */
-		const callSource = <A, E>(
-			row: Pick<ExternalDataSourceRow, "id">,
-			effect: Effect.Effect<A, E, HttpClient.HttpClient>,
-		) =>
-			Effect.provideService(effect, HttpClient.HttpClient, httpClient).pipe(
-				Effect.tapError((error) =>
-					// Only the source's own answer starts a wait: a refusal Maple made must not extend one.
-					Schema.is(DataSourceRateLimitedError)(error) &&
-					error.limitedBy !== "maple" &&
-					error.retryAfterSeconds !== undefined
-						? Effect.map(Clock.currentTimeMillis, (now) => {
-								MutableHashMap.set(
-									cooldowns,
-									row.id,
-									Num.sum(now, Num.multiply(error.retryAfterSeconds ?? 0, 1000)),
-								)
-							})
-						: Effect.void,
-				),
-			)
-
-		const contextFor = (row: Pick<ExternalDataSourceRow, "id" | "config">): QueryContext => ({
-			spend: (calls) =>
-				Effect.flatMap(Clock.currentTimeMillis, (now) => {
-					const until = Option.getOrElse(MutableHashMap.get(cooldowns, row.id), () => 0)
-					return until > now
-						? Effect.fail(
-								new DataSourceRateLimitedError({
-									message:
-										"The source asked Maple to slow down; waiting for its Retry-After before calling again.",
-									retryAfterSeconds: Math.ceil(
-										Num.divideUnsafe(Num.subtract(until, now), 1000),
-									),
-									limitedBy: "maple",
-								}),
-							)
-						: budget.spend({ id: row.id, config: row.config }, calls)
-				}),
-		})
+		const callSource = makeSourceCaller(httpClient, budget)
 
 		const loadRows = (orgId: OrgId) =>
 			dbExecute((db) =>
@@ -624,7 +594,7 @@ export class ExternalDataSourceService extends Context.Service<
 			})
 			const driver = yield* driverFor(row.kind)
 			const connection = yield* connectionFor(row)
-			const catalog = yield* callSource(row, driver.catalog(connection, contextFor(row))).pipe(
+			const catalog = yield* callSource(row, (context) => driver.catalog(connection, context)).pipe(
 				Effect.timeoutOrElse({
 					duration: CATALOG_TIMEOUT,
 					orElse: () =>
@@ -683,7 +653,7 @@ export class ExternalDataSourceService extends Context.Service<
 		) =>
 			Effect.gen(function* () {
 				const started = yield* Clock.currentTimeMillis
-				const outcome = yield* callSource(row, driver.test(connection, contextFor(row))).pipe(
+				const outcome = yield* callSource(row, (context) => driver.test(connection, context)).pipe(
 					Effect.timeoutOrElse({
 						duration: TEST_TIMEOUT,
 						orElse: () =>
@@ -758,10 +728,7 @@ export class ExternalDataSourceService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({ "maple.data_source.kind": kind })
 			const existing = yield* loadRows(orgId)
 			if (Arr.some(existing, (row) => row.name === input.name)) {
-				return yield* new DataSourceValidationError({
-					message: `A data source named "${input.name}" already exists`,
-					field: "name",
-				})
+				return yield* duplicateNameError(input.name)
 			}
 			const driver = yield* driverFor(kind)
 			const validated = yield* driver.validateConnection(input.connection, null)
@@ -792,7 +759,7 @@ export class ExternalDataSourceService extends Context.Service<
 							persistenceError,
 						)
 			const now = yield* Clock.currentTimeMillis
-			yield* dbExecute((db) =>
+			yield* dbExecuteNamed(input.name)((db) =>
 				db.run(
 					PG.insertInto(ExternalDataSources).values({
 						id,
@@ -839,10 +806,7 @@ export class ExternalDataSourceService extends Context.Service<
 			if (input.name !== undefined && input.name !== row.name) {
 				const rows = yield* loadRows(orgId)
 				if (Arr.some(rows, (other) => other.name === input.name)) {
-					return yield* new DataSourceValidationError({
-						message: `A data source named "${input.name}" already exists`,
-						field: "name",
-					})
+					return yield* duplicateNameError(input.name)
 				}
 			}
 			const now = yield* Clock.currentTimeMillis
@@ -870,6 +834,7 @@ export class ExternalDataSourceService extends Context.Service<
 				}
 				const stored = yield* connectionFor(row)
 				const secret = validated.secret === null ? stored.secret : Redacted.make(validated.secret)
+				callSource.clearCooldown(id)
 				const test = yield* runTest(
 					driver,
 					{ sourceId: id, config: validated.config, secret },
@@ -911,7 +876,8 @@ export class ExternalDataSourceService extends Context.Service<
 			}
 			// Absent keys stay absent (optionalKey), so the input's own fields are the column patch.
 			const { connection: _connection, ...fields } = input
-			yield* dbExecute((db) =>
+			const executeUpdate = input.name !== undefined ? dbExecuteNamed(input.name) : dbExecute
+			yield* executeUpdate((db) =>
 				db.run(
 					PG.update(ExternalDataSources)
 						.set({ ...fields, ...connectionPatch, updatedAt: now, updatedBy: userId })
@@ -919,7 +885,10 @@ export class ExternalDataSourceService extends Context.Service<
 				),
 			)
 			const next = yield* resolveById(orgId, id)
-			if (input.connection !== undefined) yield* captureCatalogRecorded(next)
+			if (input.connection !== undefined) {
+				callSource.clearCooldown(id)
+				yield* captureCatalogRecorded(next)
+			}
 			const document = yield* Effect.flatMap(resolveById(orgId, id), documentForPeople)
 			return { ...document, warnings } satisfies SavedExternalDataSource
 		})
@@ -932,6 +901,7 @@ export class ExternalDataSourceService extends Context.Service<
 			yield* dbExecute((db) =>
 				db.run(PG.deleteFrom(ExternalDataSources).where(($) => [$.orgId.eq(orgId), $.id.eq(id)])),
 			)
+			callSource.clearCooldown(id)
 		})
 
 		const test = Effect.fn("ExternalDataSourceService.test")(function* (
@@ -1171,7 +1141,7 @@ export class ExternalDataSourceService extends Context.Service<
 					executed: false,
 				} satisfies DataSourceQueryResult
 			}
-			const table = yield* callSource(row, prepared.run(contextFor(row))).pipe(
+			const table = yield* callSource(row, (context) => prepared.run(context)).pipe(
 				Effect.timeoutOrElse({
 					duration: Duration.millis(limits.timeoutMs),
 					orElse: () =>

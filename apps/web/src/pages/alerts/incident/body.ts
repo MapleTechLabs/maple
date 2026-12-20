@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The incident's body: its signal (chart, evidence or a note on what opened it), timeline and rail. */
 import type {
 	AlertCheckDocument,

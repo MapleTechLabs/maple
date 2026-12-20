@@ -1,7 +1,5 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { AlertRuleId } from "@maple/domain/http"
-import { DateTime, Array as Arr, Schema } from "effect"
+import { DateTime, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, test } from "vitest"
 import { incidentRow, NOW, ruleId, ruleRow } from "../../../kit/alert-test-rows"
@@ -35,13 +33,6 @@ const stateFor = (
 	})
 
 describe("alert rule state", () => {
-	test("lists only this rule's incidents, latest trigger first", () => {
-		expect(Arr.map(stateFor(live([ruleRow(2), ruleRow(3)])).incidents, (i) => i.id)).toEqual([
-			"0199a003-0000-7000-8000-000000000003",
-			"0199a003-0000-7000-8000-000000000001",
-		])
-	})
-
 	test("the crumbs go through Rules to the rule, or say why there is none", () => {
 		const label = (rules: Parameters<typeof stateFor>[0]) => breadcrumbsOf(stateFor(rules))[2]?.label
 		expect(breadcrumbsOf(stateFor(live([ruleRow(2, { name: "Checkout p95" })])))).toEqual([

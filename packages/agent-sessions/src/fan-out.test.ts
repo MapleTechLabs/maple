@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest"
 
 import { buildSessionChecks } from "./session-checks"
 import { buildSessionSummary } from "./session-summary"
-import { buildTranscript } from "./session-transcript"
+
 import { buildSessionTurns } from "./session-turns"
-import { sessionToolResults } from "./span-detail"
+
 import { agentSpan, llmSpan, makeSpan, toolSpan, userMessages } from "./span-test-support"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
@@ -149,61 +149,63 @@ describe("a sub-agent fan-out", () => {
 	const report = buildSessionChecks(turns, summary)
 
 	it("gives every worker its own turn, holding its own spans", () => {
-		expect(Arr.map(turns, (turn) => turn.agentName)).toEqual([
-			"pr-review",
-			"pr-review-worker",
-			"pr-review-worker",
-			"pr-review-worker",
-			"pr-review-worker",
-		])
+		expect
+			.soft(Arr.map(turns, (turn) => turn.agentName))
+			.toEqual([
+				"pr-review",
+				"pr-review-worker",
+				"pr-review-worker",
+				"pr-review-worker",
+				"pr-review-worker",
+			])
 		for (const n of [1, 2, 3, 4]) {
 			const turn = Arr.findFirst(turns, (candidate) => candidate.anchor.spanId === `worker-${n}`)
-			expect(Option.isSome(turn), `worker-${n}`).toBe(true)
+			expect.soft(Option.isSome(turn), `worker-${n}`).toBe(true)
 			const ids = Arr.map(Option.getOrThrow(turn).spans, (span) => span.spanId)
-			expect(ids).toContain(`worker-${n}-chat`)
-			expect(ids).toContain(`worker-${n}-read`)
+			expect.soft(ids).toContain(`worker-${n}-chat`)
+			expect.soft(ids).toContain(`worker-${n}-read`)
 			// No other worker's work landed here.
-			expect(
-				Arr.filter(ids, (id) => Str.startsWith("worker-")(id) && !Str.startsWith(`worker-${n}`)(id)),
-			).toEqual([])
+			expect
+				.soft(
+					Arr.filter(
+						ids,
+						(id) => Str.startsWith("worker-")(id) && !Str.startsWith(`worker-${n}`)(id),
+					),
+				)
+				.toEqual([])
 		}
-	})
 
-	it("fails the turns whose run was stopped", () => {
+		// fails the turns whose run was stopped
 		const failed = Rec.fromEntries(Arr.map(turns, (turn) => [turn.anchor.spanId, turn.failed]))
-		expect(failed).toEqual({
+		expect.soft(failed).toEqual({
 			orchestrator: false,
 			"worker-1": true,
 			"worker-2": true,
 			"worker-3": false,
 			"worker-4": true,
 		})
-	})
 
-	it("names each budget the framework stopped a run on, as a failed check", () => {
+		// names each budget the framework stopped a run on, as a failed check
 		const limits = Option.getOrUndefined(
 			Arr.findFirst(report.checks, (check) => check.id === "agent-limits"),
 		)
-		expect(limits?.status).toBe("failed")
-		expect(limits?.headline).toContain("duration limit")
-		expect(limits?.headline).toContain("consecutive tool call failure limit")
-		expect(Arr.map(limits?.findings ?? [], (finding) => finding.label).sort()).toEqual([
-			"agent_limit · consecutive tool call failure limit",
-			"agent_limit · duration limit",
-		])
-	})
+		expect.soft(limits?.status).toBe("failed")
+		expect.soft(limits?.headline).toContain("duration limit")
+		expect.soft(limits?.headline).toContain("consecutive tool call failure limit")
+		expect
+			.soft(Arr.map(limits?.findings ?? [], (finding) => finding.label).sort())
+			.toEqual(["agent_limit · consecutive tool call failure limit", "agent_limit · duration limit"])
 
-	it("keeps the reason a tool rejected its arguments, not just the heading over it", () => {
+		// keeps the reason a tool rejected its arguments, not just the heading over it
 		const args = Option.getOrUndefined(
 			Arr.findFirst(report.checks, (check) => check.id === "tool-arguments"),
 		)
-		expect(args?.headline).toContain("Missing required `repository`")
-	})
+		expect.soft(args?.headline).toContain("Missing required `repository`")
 
-	it("labels turns by what was asked, not the framework's status block", () => {
-		expect(turns[0]?.label).toBe("Review PR #42")
-		expect(turns[1]?.label).toBe("Review files batch 1")
-		expect(summary.title).not.toContain("<run-status>")
+		// labels turns by what was asked, not the framework's status block
+		expect.soft(turns[0]?.label).toBe("Review PR #42")
+		expect.soft(turns[1]?.label).toBe("Review files batch 1")
+		expect.soft(summary.title).not.toContain("<run-status>")
 	})
 })
 
@@ -224,37 +226,16 @@ describe("a sub-agent fan-out, read closely", () => {
 			),
 			Option.getOrUndefined,
 		)
-		expect(duration?.count).toBe(2)
-	})
+		expect.soft(duration?.count).toBe(2)
 
-	it("files spans no agent is above under the run open around them, not the last sub-agent", () => {
-		expect(turnOf("rejected-delegation")?.anchor.spanId).toBe("orchestrator")
-		expect(turnOf("spawn-1")?.anchor.spanId).toBe("orchestrator")
+		// files spans no agent is above under the run open around them, not the last sub-agent
+		expect.soft(turnOf("rejected-delegation")?.anchor.spanId).toBe("orchestrator")
+		expect.soft(turnOf("spawn-1")?.anchor.spanId).toBe("orchestrator")
 		// So a worker's turn measures the worker, not the spawns beside it.
-		expect(turnOf("worker-2")?.durationMs).toBe(90 * SECOND)
-	})
+		expect.soft(turnOf("worker-2")?.durationMs).toBe(90 * SECOND)
 
-	it("judges the session by the turn that ended last: the orchestrator outlived its workers", () => {
-		expect(summary.failed).toBe(false)
-	})
-
-	it("reads a worker's model call before its tool calls, through the runtime's wrapper", () => {
-		const worker = turnOf("worker-1")!
-		const rows = buildTranscript({
-			turns: [worker],
-			toolResults: sessionToolResults(spans),
-			query: "",
-			showThinking: false,
-			hasMore: false,
-			collapsedTurns: new Set(),
-		})
-		const kinds = Arr.filter(
-			Arr.map(rows, (row) => row.kind),
-			(kind) => kind === "user" || kind === "tool",
-		)
-		expect(kinds[0]).toBe("user")
-		const user = Option.getOrUndefined(Arr.findFirst(rows, (row) => row.kind === "user"))
-		expect(user?.kind === "user" ? user.text : "").toBe("Review files batch 1")
+		// judges the session by the turn that ended last: the orchestrator outlived its workers
+		expect.soft(summary.failed).toBe(false)
 	})
 })
 

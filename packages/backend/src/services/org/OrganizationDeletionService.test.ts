@@ -5,10 +5,12 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { vi } from "vitest"
 import {
 	ConfigProvider,
+	Deferred,
 	Effect,
 	Exit,
 	Fiber,
 	Layer,
+	Number as Num,
 	Option,
 	Schema,
 	Array as Arr,
@@ -16,9 +18,11 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
+import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ErrorIssueVerifications, OrgErasures } from "@maple/db/tables"
+import { ErrorIssueVerifications, OrgErasures, PlanetscaleDatabases } from "@maple/db/tables"
 import {
+	BillingForbiddenError,
 	EnterpriseSsoUnavailableError,
 	IntegrationsPersistenceError,
 	OrganizationForbiddenError,
@@ -30,19 +34,30 @@ import {
 import { ErrorIssueId, ErrorIssuePullRequestId, ErrorIssueVerificationId } from "@maple/primitives"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { countOrgRows, ORG_A, ORG_B, seedOrgRow } from "@maple/backend/testing/test-two-orgs"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
+import { countOrgRows, ORG_A, ORG_B, seedOrgRow, USER_A } from "@maple/backend/testing/test-two-orgs"
 import {
 	fakeOffboardingProviders,
 	OFFBOARDED_PROVIDERS,
 	type FakeOffboardingOptions,
 	type OffboardedProvider,
 } from "@maple/backend/testing/offboarding-providers"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
+import { DELETION_RESERVATION_TTL_MS } from "@maple/backend/services/billing/billing-link-rows"
+import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
 import { IntegrationOffboardingService } from "@maple/backend/services/integrations/IntegrationOffboardingService"
 import { EnterpriseSsoService, type EnterpriseSsoServiceApi } from "./enterprise-sso/EnterpriseSsoService"
 import { OrganizationDeletionService } from "./OrganizationDeletionService"
 import { OrganizationRegionService } from "./OrganizationRegionService"
-import { ORG_DELETE_REGISTRY } from "./OrganizationService"
+import { ORG_DELETE_REGISTRY, OrganizationService } from "./OrganizationService"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -93,6 +108,7 @@ const makeLayer = (
 	)
 
 const role = Schema.decodeUnknownSync(RoleName)
+const TEST_NOW_MS = Date.UTC(2026, 6, 6, 9, 0, 0)
 
 /** Every purged table with the column that ties its rows to an org. */
 const purgedTables = [
@@ -125,120 +141,144 @@ const countsFor = (testDb: TestDb, orgId: OrgId) =>
 const everyTableAt = (count: number) => Rec.fromEntries(Arr.map(purgedTables, (table) => [table.name, count]))
 
 describe("OrganizationDeletionService.delete", () => {
-	it.effect("purges every registered table for the deleted org and leaves the other org intact", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			// An empty registry would make every assertion below vacuous.
-			assert.isAbove(purgedTables.length, 0)
-			yield* seedBothOrgs(testDb)
-			// The seed must actually land in every table, or "B is intact" proves nothing.
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(1))
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+	it.effect("purges every registered table for the deleted org and leaves the other org intact", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(TEST_NOW_MS)
+			{
+				const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					// An empty registry would make every assertion below vacuous.
+					assert.isAbove(purgedTables.length, 0)
+					yield* seedBothOrgs(testDb)
+					// The seed must actually land in every table, or "B is intact" proves nothing.
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(1))
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
 
-			const organizations = yield* OrganizationDeletionService
-			yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+					const organizations = yield* OrganizationDeletionService
+					yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
 
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses a non-admin and deletes nothing
+				const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					yield* seedBothOrgs(testDb)
+					const organizations = yield* OrganizationDeletionService
 
-	it.effect("refuses a non-admin and deletes nothing", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
+					const exit = yield* Effect.exit(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:member")])),
+					)
 
-			const exit = yield* Effect.exit(
-				organizations.delete(ORG_A, Policy.grantsOf([role("org:member")])),
-			)
+					assert.isTrue(Exit.isFailure(exit))
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(exit)),
+						OrganizationForbiddenError,
+					)
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(1))
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// refuses to delete an org other orgs are billed through
+				const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', now())",
+							[ORG_B, ORG_A],
+						),
+					)
+					const organizations = yield* OrganizationDeletionService
 
-			assert.isTrue(Exit.isFailure(exit))
-			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), OrganizationForbiddenError)
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(1))
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					const exit = yield* Effect.exit(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+					)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(exit)),
+						OrganizationForbiddenError,
+					)
 
-	it.effect("refuses to delete an org other orgs are billed through", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', now())",
-					[ORG_B, ORG_A],
-				),
-			)
-			const organizations = yield* OrganizationDeletionService
+					// The member itself can still go, and takes its link with it.
+					yield* organizations.delete(ORG_B, Policy.grantsOf([role("org:admin")]))
+					assert.strictEqual(
+						yield* countOrgRows(testDb, "org_billing_links", "billing_org_id", ORG_A),
+						0,
+					)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// removes the org's single sign-on before its rows, and keeps the rows when that fails
+				const testDb = createTestDb(trackedDbs)
+				const clerk = { down: true }
+				// What the SSO removal still finds of the org's connection row when it runs.
+				const rowsSeen: Array<number> = []
+				const removeSso: RemoveSso = (orgId) =>
+					countOrgRows(testDb, "org_sso_connections", "org_id", orgId).pipe(
+						Effect.orDie,
+						Effect.flatMap((count) => {
+							rowsSeen.push(count)
+							return clerk.down
+								? Effect.fail(new EnterpriseSsoUnavailableError({ message: "Clerk is down" }))
+								: Effect.void
+						}),
+					)
+				yield* Effect.gen(function* () {
+					yield* seedBothOrgs(testDb)
+					const organizations = yield* OrganizationDeletionService
 
-			const exit = yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
-			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), OrganizationForbiddenError)
+					const exit = yield* Effect.exit(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+					)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(exit)),
+						OrganizationProviderError,
+					)
+					// SSO removal runs before billing unlink and purge, so every row (including org_billing_links)
+					// stays intact for retry; the reclaimed reservation is released on failure.
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), {
+						...everyTableAt(1),
+						org_deletion_reservations: 0,
+					})
 
-			// The member itself can still go, and takes its link with it.
-			yield* organizations.delete(ORG_B, Policy.grantsOf([role("org:admin")]))
-			assert.strictEqual(yield* countOrgRows(testDb, "org_billing_links", "billing_org_id", ORG_A), 0)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					// The retry finds the connection row it needs, and then the purge runs.
+					clerk.down = false
+					yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+					assert.deepStrictEqual(rowsSeen, [1, 1])
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+				}).pipe(Effect.provide(makeLayer(testDb, removeSso)))
+			}
+			{
+				// ends the org's grant at every vendor while its rows still exist, then purges them
+				const testDb = createTestDb(trackedDbs)
+				// What each vendor teardown still finds of the org's stored grants when it runs.
+				const grantsSeen: Array<readonly [OffboardedProvider, number]> = []
+				const offboarding = offboardingOver({
+					teardown: (provider, orgId) =>
+						countOrgRows(testDb, "oauth_connections", "org_id", orgId).pipe(
+							Effect.orDie,
+							Effect.map((count) => void grantsSeen.push([provider, count])),
+						),
+				})
+				yield* Effect.gen(function* () {
+					yield* seedBothOrgs(testDb)
+					const organizations = yield* OrganizationDeletionService
+					yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
 
-	it.effect("removes the org's single sign-on before its rows, and keeps the rows when that fails", () => {
-		const testDb = createTestDb(trackedDbs)
-		const clerk = { down: true }
-		// What the SSO removal still finds of the org's connection row when it runs.
-		const rowsSeen: Array<number> = []
-		const removeSso: RemoveSso = (orgId) =>
-			countOrgRows(testDb, "org_sso_connections", "org_id", orgId).pipe(
-				Effect.orDie,
-				Effect.flatMap((count) => {
-					rowsSeen.push(count)
-					return clerk.down
-						? Effect.fail(new EnterpriseSsoUnavailableError({ message: "Clerk is down" }))
-						: Effect.void
-				}),
-			)
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
-
-			const exit = yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
-			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), OrganizationProviderError)
-			// SSO removal runs before billing unlink and purge, so every row (including org_billing_links)
-			// stays intact for retry; a pre-existing reservation row is not cleared by a non-owning call.
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(1))
-
-			// The retry finds the connection row it needs, and then the purge runs.
-			clerk.down = false
-			yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
-			assert.deepStrictEqual(rowsSeen, [1, 1])
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
-		}).pipe(Effect.provide(makeLayer(testDb, removeSso)))
-	})
-
-	it.effect("ends the org's grant at every vendor while its rows still exist, then purges them", () => {
-		const testDb = createTestDb(trackedDbs)
-		// What each vendor teardown still finds of the org's stored grants when it runs.
-		const grantsSeen: Array<readonly [OffboardedProvider, number]> = []
-		const offboarding = offboardingOver({
-			teardown: (provider, orgId) =>
-				countOrgRows(testDb, "oauth_connections", "org_id", orgId).pipe(
-					Effect.orDie,
-					Effect.map((count) => void grantsSeen.push([provider, count])),
-				),
-		})
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
-			yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
-
-			assert.sameDeepMembers(
-				grantsSeen,
-				Arr.map(OFFBOARDED_PROVIDERS, (provider) => [provider, 1] as const),
-			)
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
-		}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding)))
-	})
+					assert.sameDeepMembers(
+						grantsSeen,
+						Arr.map(OFFBOARDED_PROVIDERS, (provider) => [provider, 1] as const),
+					)
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+				}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding)))
+			}
+		}),
+	)
 
 	it.effect("still deletes the org when one vendor fails and another never answers", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -257,6 +297,7 @@ describe("OrganizationDeletionService.delete", () => {
 				),
 		})
 		return Effect.gen(function* () {
+			yield* TestClock.setTime(TEST_NOW_MS)
 			yield* seedBothOrgs(testDb)
 			const organizations = yield* OrganizationDeletionService
 			const pending = yield* Effect.forkChild(
@@ -276,128 +317,379 @@ describe("OrganizationDeletionService.delete", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding)))
 	})
 
-	it.effect("names no vendor when every teardown ended", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
-			const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
-			assert.isUndefined(deleted.incompleteTeardowns)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+	it.effect("a deletion retried after a failed purge finishes the job", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(TEST_NOW_MS)
+			{
+				const testDb = createTestDb(trackedDbs)
+				const teardowns = { count: 0 }
+				const offboarding = offboardingOver({
+					teardown: (provider) =>
+						provider === "linear" ? Effect.sync(() => void (teardowns.count += 1)) : Effect.void,
+				})
+				// The table the purge reaches last: renamed away, its delete fails after every other ran.
+				const scoped = ORG_DELETE_REGISTRY.approvedOrgScoped
+				const last = at(scoped, scoped.length - 1).ddl.table.name
+				const rename = (from: string, to: string) =>
+					Effect.promise(() => executeSql(testDb, `alter table "${from}" rename to "${to}"`))
+				yield* Effect.gen(function* () {
+					yield* seedBothOrgs(testDb)
+					const organizations = yield* OrganizationDeletionService
+					yield* rename(last, `${last}_away`)
+					const exit = yield* Effect.exit(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+					)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(exit)),
+						OrganizationPersistenceError,
+					)
 
-	it.effect("a deletion retried after a failed purge finishes the job", () => {
-		const testDb = createTestDb(trackedDbs)
-		const teardowns = { count: 0 }
-		const offboarding = offboardingOver({
-			teardown: (provider) =>
-				provider === "linear" ? Effect.sync(() => void (teardowns.count += 1)) : Effect.void,
-		})
-		// The table the purge reaches last: renamed away, its delete fails after every other ran.
-		const scoped = ORG_DELETE_REGISTRY.approvedOrgScoped
-		const last = at(scoped, scoped.length - 1).ddl.table.name
-		const rename = (from: string, to: string) =>
-			Effect.promise(() => executeSql(testDb, `alter table "${from}" rename to "${to}"`))
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
-			yield* rename(last, `${last}_away`)
-			const exit = yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
-			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), OrganizationPersistenceError)
+					yield* rename(`${last}_away`, last)
+					const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
 
-			yield* rename(`${last}_away`, last)
-			const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+					assert.isTrue(deleted.deleted)
+					// The teardown ran again on the retry and found nothing it could not handle.
+					assert.strictEqual(teardowns.count, 2)
+					assert.isUndefined(deleted.incompleteTeardowns)
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+					assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+				}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding)))
+			}
+			{
+				// leaves the org's integrations connected when the deletion is refused or stops early
+				const testDb = createTestDb(trackedDbs)
+				const tornDown: Array<OffboardedProvider> = []
+				const offboarding = offboardingOver({
+					teardown: (provider) => Effect.sync(() => void tornDown.push(provider)),
+				})
+				const ssoDown: RemoveSso = () =>
+					Effect.fail(new EnterpriseSsoUnavailableError({ message: "Clerk is down" }))
+				yield* Effect.gen(function* () {
+					yield* seedBothOrgs(testDb)
+					const organizations = yield* OrganizationDeletionService
+					yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:member")])))
+					yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
+					assert.deepStrictEqual(tornDown, [])
+				}).pipe(Effect.provide(makeLayer(testDb, ssoDown, offboarding)))
+			}
+			{
+				// queues the org's conversations and replays for erasure, then purges the rows naming them
+				const testDb = createTestDb(trackedDbs)
+				yield* Effect.gen(function* () {
+					yield* seedOrgRow(testDb, "investigations", "org_id", ORG_A)
+					yield* seedOrgRow(testDb, "investigations", "org_id", ORG_B)
+					const organizations = yield* OrganizationDeletionService
+					yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
 
-			assert.isTrue(deleted.deleted)
-			// The teardown ran again on the retry and found nothing it could not handle.
-			assert.strictEqual(teardowns.count, 2)
-			assert.isUndefined(deleted.incompleteTeardowns)
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
-		}).pipe(Effect.provide(makeLayer(testDb, undefined, offboarding)))
-	})
+					const database = yield* Database
+					const queued = yield* database.execute((db) =>
+						db.run(
+							PG.from(OrgErasures)
+								.select("orgId", "kind")
+								.orderBy(($) => [[$.kind, "asc"]]),
+						),
+					)
+					assert.isTrue(Arr.every(queued, (row) => row.orgId === ORG_A))
+					assert.deepStrictEqual(Arr.dedupe(Arr.map(queued, (row) => row.kind)), [
+						"chat_session",
+						"replay_blobs",
+						"source_maps",
+						"warehouse",
+					])
+					assert.strictEqual(yield* countOrgRows(testDb, "investigations", "org_id", ORG_A), 0)
+					assert.strictEqual(yield* countOrgRows(testDb, "investigations", "org_id", ORG_B), 1)
+				}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+			}
+			{
+				// leaves the verification tick nothing due for the deleted org
+				const testDb = createTestDb(trackedDbs)
+				const NOW_MS = Date.UTC(2026, 6, 6, 9, 0, 0)
+				const waiting = (orgId: OrgId) => ({
+					id: ErrorIssueVerificationId.make(randomUUID()),
+					orgId,
+					issueId: ErrorIssueId.make(randomUUID()),
+					pullRequestId: ErrorIssuePullRequestId.make(randomUUID()),
+					mergedAt: NOW_MS - 7_200_000,
+					verifyAfter: NOW_MS - 3_600_000,
+					createdAt: NOW_MS - 7_200_000,
+					updatedAt: NOW_MS - 7_200_000,
+				})
+				yield* Effect.gen(function* () {
+					const database = yield* Database
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(ErrorIssueVerifications).values([waiting(ORG_A), waiting(ORG_B)]),
+						),
+					)
+					const organizations = yield* OrganizationDeletionService
+					yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
 
-	it.effect("leaves the org's integrations connected when the deletion is refused or stops early", () => {
-		const testDb = createTestDb(trackedDbs)
-		const tornDown: Array<OffboardedProvider> = []
-		const offboarding = offboardingOver({
-			teardown: (provider) => Effect.sync(() => void tornDown.push(provider)),
-		})
-		const ssoDown: RemoveSso = () =>
-			Effect.fail(new EnterpriseSsoUnavailableError({ message: "Clerk is down" }))
-		return Effect.gen(function* () {
-			yield* seedBothOrgs(testDb)
-			const organizations = yield* OrganizationDeletionService
-			yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:member")])))
-			yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
-			assert.deepStrictEqual(tornDown, [])
-		}).pipe(Effect.provide(makeLayer(testDb, ssoDown, offboarding)))
-	})
+					// What the tick selects: every org's waiting rows whose window has closed.
+					const due = yield* database.execute((db) =>
+						db.run(
+							PG.from(ErrorIssueVerifications)
+								.select("orgId")
+								.where(($) => [$.status.eq("waiting"), $.verifyAfter.lte(NOW_MS)]),
+						),
+					)
+					assert.deepStrictEqual(
+						Arr.map(due, (row) => row.orgId),
+						[ORG_B],
+					)
+				}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+			}
+		}),
+	)
 
 	it.effect(
-		"queues the org's conversations and replays for erasure, then purges the rows naming them",
+		"refreshes stale deletion reservations so BillingOrgService.link stays blocked and rejects overlapping deletions",
 		() => {
 			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* seedOrgRow(testDb, "investigations", "org_id", ORG_A)
-				yield* seedOrgRow(testDb, "investigations", "org_id", ORG_B)
-				const organizations = yield* OrganizationDeletionService
-				yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
-
-				const database = yield* Database
-				const queued = yield* database.execute((db) =>
-					db.run(
-						PG.from(OrgErasures)
-							.select("orgId", "kind")
-							.orderBy(($) => [[$.kind, "asc"]]),
+			const die = () => Effect.die(new Error("not used by this test"))
+			const billingLayer = Layer.effect(BillingOrgService, BillingOrgService.make).pipe(
+				Layer.provideMerge(BillingCustomerResolver.layer),
+				Layer.provide(
+					Layer.mergeAll(
+						Layer.succeed(AutumnClient, {
+							getOrCreateCustomer: (id) =>
+								Effect.succeed({
+									statusCode: 200,
+									response: {
+										id,
+										subscriptions: [],
+										flags: { billing_sub_orgs: { featureId: "billing_sub_orgs" } },
+									},
+								}),
+							cancelPlans: () => Effect.succeed({ statusCode: 200, response: {} }),
+							aggregateEvents: die,
+							attach: die,
+							previewAttach: die,
+							openCustomerPortal: die,
+							listPlans: die,
+							applyReward: die,
+							updateCustomerBillingControls: die,
+							updateCustomerIdentity: die,
+						}),
+						Layer.mock(OrgMembershipService)({
+							directory: "clerk",
+							verify: (_userId, org) =>
+								Effect.succeedSome({
+									orgId: org,
+									role: role("org:admin"),
+									customPermissions: [],
+								}),
+						}),
+						OrganizationRegionService.servesAll,
+						Layer.succeed(OrganizationService, {
+							create: die,
+							chooseRegion: die,
+							retrieve: (id) =>
+								Effect.succeed({
+									id,
+									name: `Name of ${id}`,
+									slug: null,
+									imageUrl: null,
+									createdAtMs: null,
+								}),
+						}),
+						FetchHttpClient.layer,
 					),
-				)
-				assert.isTrue(Arr.every(queued, (row) => row.orgId === ORG_A))
-				assert.deepStrictEqual(Arr.dedupe(Arr.map(queued, (row) => row.kind)), [
-					"chat_session",
-					"replay_blobs",
-					"source_maps",
-					"warehouse",
-				])
-				assert.strictEqual(yield* countOrgRows(testDb, "investigations", "org_id", ORG_A), 0)
-				assert.strictEqual(yield* countOrgRows(testDb, "investigations", "org_id", ORG_B), 1)
-			}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+				),
+				Layer.provide(EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))),
+				Layer.provide(testDb.layer),
+			)
+
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TEST_NOW_MS)
+				const ssoEntered = yield* Deferred.make<void>()
+				const allowSsoFinish = yield* Deferred.make<void>()
+				const ssoCalls = { count: 0 }
+				const offboardCalls = { count: 0 }
+
+				const removeSso: RemoveSso = () =>
+					Effect.gen(function* () {
+						ssoCalls.count += 1
+						yield* Deferred.succeed(ssoEntered, undefined)
+						yield* Deferred.await(allowSsoFinish)
+					})
+				const offboarding = offboardingOver({
+					teardown: () => Effect.sync(() => void (offboardCalls.count += 1)),
+				})
+
+				const layer = Layer.mergeAll(makeLayer(testDb, removeSso, offboarding), billingLayer)
+
+				yield* Effect.gen(function* () {
+					// Seed an EXPIRED deletion reservation (> 15 min old).
+					const staleAt = Num.subtract(TEST_NOW_MS, Num.sum(DELETION_RESERVATION_TTL_MS, 60_000))
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"INSERT INTO org_deletion_reservations (org_id, created_at) VALUES ($1, to_timestamp($2 / 1000.0))",
+							[ORG_A, staleAt],
+						),
+					)
+
+					const organizations = yield* OrganizationDeletionService
+					const billing = yield* BillingOrgService
+
+					// Start deletion of ORG_A; it reclaims and refreshes the stale reservation before SSO teardown.
+					const firstFiber = yield* Effect.forkChild(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+					)
+					yield* Deferred.await(ssoEntered)
+
+					const refreshed = yield* Effect.promise(() =>
+						queryFirstRow<{ created_at: Date }>(
+							testDb,
+							"SELECT created_at FROM org_deletion_reservations WHERE org_id = $1",
+							[ORG_A],
+						),
+					)
+					assert.strictEqual(refreshed?.created_at.getTime(), TEST_NOW_MS)
+
+					// Because created_at was refreshed, BillingOrgService.link must reject linking with ORG_A.
+					const linkExit = yield* Effect.exit(
+						billing.link({
+							orgId: ORG_B,
+							userId: USER_A,
+							permissions: Policy.grantsOf([role("org:admin")]),
+							billingOrgId: ORG_A,
+						}),
+					)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(linkExit)),
+						BillingForbiddenError,
+					)
+
+					// A concurrent deletion of ORG_A while the first holds a fresh reservation fails fast
+					// without running SSO/offboarding or clearing the active reservation.
+					const concurrentExit = yield* Effect.exit(
+						organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+					)
+					assert.instanceOf(
+						Option.getOrUndefined(Exit.findErrorOption(concurrentExit)),
+						OrganizationForbiddenError,
+					)
+					assert.strictEqual(ssoCalls.count, 1)
+					assert.strictEqual(offboardCalls.count, 0)
+					assert.strictEqual(
+						yield* countOrgRows(testDb, "org_deletion_reservations", "org_id", ORG_A),
+						1,
+					)
+
+					// Let the owning deletion finish cleanly.
+					yield* Deferred.succeed(allowSsoFinish, undefined)
+					const result = yield* Fiber.join(firstFiber)
+					assert.isTrue(result.deleted)
+					assert.strictEqual(
+						yield* countOrgRows(testDb, "org_deletion_reservations", "org_id", ORG_A),
+						0,
+					)
+				}).pipe(Effect.provide(layer))
+			})
 		},
 	)
 
-	it.effect("leaves the verification tick nothing due for the deleted org", () => {
+	it.effect("releases the deletion reservation when unlinkForOrgDeletion fails before purge", () => {
 		const testDb = createTestDb(trackedDbs)
-		const NOW_MS = Date.UTC(2026, 6, 6, 9, 0, 0)
-		const waiting = (orgId: OrgId) => ({
-			id: ErrorIssueVerificationId.make(randomUUID()),
-			orgId,
-			issueId: ErrorIssueId.make(randomUUID()),
-			pullRequestId: ErrorIssuePullRequestId.make(randomUUID()),
-			mergedAt: NOW_MS - 7_200_000,
-			verifyAfter: NOW_MS - 3_600_000,
-			createdAt: NOW_MS - 7_200_000,
-			updatedAt: NOW_MS - 7_200_000,
-		})
-		return Effect.gen(function* () {
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(PG.insertInto(ErrorIssueVerifications).values([waiting(ORG_A), waiting(ORG_B)])),
-			)
-			const organizations = yield* OrganizationDeletionService
-			yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
-
-			// What the tick selects: every org's waiting rows whose window has closed.
-			const due = yield* database.execute((db) =>
-				db.run(
-					PG.from(ErrorIssueVerifications)
-						.select("orgId")
-						.where(($) => [$.status.eq("waiting"), $.verifyAfter.lte(NOW_MS)]),
+		// Simulate a member link appearing right before unlinkForOrgDeletion runs (e.g., manual DB state
+		// or constraint error during unlink), causing unlinkForOrgDeletion to fail before purge.
+		const removeSso: RemoveSso = () =>
+			Effect.promise(() =>
+				executeSql(
+					testDb,
+					"INSERT INTO org_billing_links (org_id, billing_org_id, linked_by, created_at) VALUES ($1, $2, 'user_a', now())",
+					[ORG_B, ORG_A],
 				),
-			)
-			assert.deepStrictEqual(
-				Arr.map(due, (row) => row.orgId),
-				[ORG_B],
-			)
-		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+			).pipe(Effect.asVoid)
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TEST_NOW_MS)
+			const organizations = yield* OrganizationDeletionService
+			const exit = yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
+			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), OrganizationForbiddenError)
+			// Reservation must be released since nothing was purged.
+			assert.strictEqual(yield* countOrgRows(testDb, "org_deletion_reservations", "org_id", ORG_A), 0)
+		}).pipe(Effect.provide(makeLayer(testDb, removeSso)))
 	})
+
+	it.effect(
+		"releases the deletion reservation when an early purge step fails before org_deletion_reservations is deleted",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const rename = (from: string, to: string) =>
+				Effect.promise(() => executeSql(testDb, `alter table "${from}" rename to "${to}"`))
+
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TEST_NOW_MS)
+				yield* seedBothOrgs(testDb)
+				const organizations = yield* OrganizationDeletionService
+
+				// Fail `queueOrgErasures` at the start of `purgeOrgScopedRows`, before any
+				// table delete (including `org_deletion_reservations`) has run.
+				yield* rename("org_erasures", "org_erasures_away")
+				const exit = yield* Effect.exit(
+					organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])),
+				)
+				assert.instanceOf(
+					Option.getOrUndefined(Exit.findErrorOption(exit)),
+					OrganizationPersistenceError,
+				)
+				assert.strictEqual(
+					yield* countOrgRows(testDb, "org_deletion_reservations", "org_id", ORG_A),
+					0,
+				)
+
+				// Immediate retry must succeed rather than failing with "already being deleted".
+				yield* rename("org_erasures_away", "org_erasures")
+				const deleted = yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+				assert.isTrue(deleted.deleted)
+				assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(0))
+				assert.deepStrictEqual(yield* countsFor(testDb, ORG_B), everyTableAt(1))
+			}).pipe(Effect.provide(makeLayer(testDb)))
+		},
+	)
+
+	it.effect(
+		"purges planetscale_databases rows holding encrypted webhook secrets only for the deleted org",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const dbRow = (orgId: OrgId, id: string) => ({
+				id,
+				orgId,
+				databaseId: `ps_db_${id}`,
+				name: `db-${id}`,
+				kind: "mysql",
+				state: "ready",
+				region: "us-east",
+				plan: "scaler",
+				branchesJson: null,
+				webhookId: `wh_${id}`,
+				webhookSecretCiphertext: `v3.secret.${id}`,
+				webhookSecretIv: "iv-bytes",
+				webhookSecretTag: "tag-bytes",
+				webhookError: null,
+				deletedAt: null,
+				createdAt: TEST_NOW_MS,
+				updatedAt: TEST_NOW_MS,
+			})
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TEST_NOW_MS)
+				const database = yield* Database
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(PlanetscaleDatabases).values([
+							dbRow(ORG_A, "ps_row_a"),
+							dbRow(ORG_B, "ps_row_b"),
+						]),
+					),
+				)
+				const organizations = yield* OrganizationDeletionService
+				yield* organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")]))
+
+				assert.strictEqual(yield* countOrgRows(testDb, "planetscale_databases", "org_id", ORG_A), 0)
+				assert.strictEqual(yield* countOrgRows(testDb, "planetscale_databases", "org_id", ORG_B), 1)
+			}).pipe(Effect.provide(Layer.merge(makeLayer(testDb), testDb.layer)))
+		},
+	)
 })

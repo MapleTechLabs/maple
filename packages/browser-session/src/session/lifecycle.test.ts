@@ -134,6 +134,87 @@ afterEach(() => {
 })
 
 describe("startSessionLifecycle", () => {
+	it("skips the pause hook when the hidden POST shuts down capture", async () => {
+		const onPause = vi.fn()
+		const onSuspend = vi.fn()
+		const handle = start({
+			onPause,
+			onSuspend,
+			post: (row, keepalive) => {
+				posted.push({ row, keepalive })
+				if (row.status === "ended") void handle.shutdown()
+			},
+		})!
+		setVisibility("hidden")
+		await handle.shutdown()
+		expect(onSuspend).toHaveBeenCalledTimes(1)
+		expect(onPause).not.toHaveBeenCalled()
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
+	it("settles when the suspend hook directly returns shutdown", async () => {
+		const handle = start({ onSuspend: (): Promise<void> => handle.shutdown() })!
+		const pending = handle.shutdown()
+		expect(handle.shutdown()).toBe(pending)
+		await pending
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
+	it("settles when an async suspend hook returns shutdown", async () => {
+		const handle = start({ onSuspend: async (): Promise<void> => handle.shutdown() })!
+		const settled = vi.fn()
+		const pending = handle.shutdown()
+		void pending.then(settled)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(settled).toHaveBeenCalledTimes(1)
+		expect(handle.shutdown()).toBe(pending)
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
+	it("does not restart heartbeats when the resume POST shuts down the session", async () => {
+		let shutdown: Promise<void> | undefined
+		const handle = start({
+			onPause: () => {},
+			post: (row, keepalive) => {
+				posted.push({ row, keepalive })
+				if (posted.length === 3) shutdown = handle!.shutdown()
+			},
+		})
+		setVisibility("hidden")
+		setVisibility("visible")
+		await shutdown
+		const count = posted.length
+		vi.advanceTimersByTime(HEARTBEAT)
+		expect(posted).toHaveLength(count)
+		expect(last().status).toBe("ended")
+	})
+
+	it("waits for independent work after a reentrant shutdown and propagates its outcome", async () => {
+		let reject = (_error: Error) => {}
+		const work = new Promise<void>((_, fail) => (reject = fail))
+		const reentered = vi.fn()
+		const failure = new Error("suspend failed")
+		const handle = start({
+			onSuspend: async () => {
+				await handle.shutdown()
+				reentered()
+				await work
+			},
+		})!
+		const first = handle.shutdown()
+		const second = handle.shutdown()
+		expect(second).toBe(first)
+		const settled = vi.fn()
+		void first.then(settled, settled)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(reentered).toHaveBeenCalledTimes(1)
+		expect(settled).not.toHaveBeenCalled()
+		reject(failure)
+		await expect(first).rejects.toBe(failure)
+		expect(settled).toHaveBeenCalledWith(failure)
+		expect(statuses()).toEqual(["active", "ended"])
+	})
+
 	it("posts an active row on start and heartbeats while the tab is visible", () => {
 		const handle = start()
 		expect(handle).toBeDefined()

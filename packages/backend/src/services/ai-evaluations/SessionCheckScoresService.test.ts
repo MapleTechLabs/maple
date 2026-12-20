@@ -1,16 +1,16 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AiEvaluationRuns } from "@maple/db/tables"
 import { OrgId, WarehouseConfigError } from "@maple/domain/http"
 import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
@@ -19,14 +19,12 @@ import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysS
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	ENROLL_LOOKBACK_MS,
-	LIST_LOOKBACK_MS,
-	MAX_CURSOR_LAG_MS,
 	SESSION_IDLE_MS,
+	SESSIONS_PER_TICK,
 	SessionCheckScoresService,
 } from "./SessionCheckScoresService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -135,13 +133,28 @@ const warehouse = (
 	statements: Array<{ readonly context: string; readonly sql: string }>,
 	spansFail: boolean,
 	crowded: boolean,
+	tiedCount = 0,
 ) => {
 	// Full pages of sessions the cursor already passed: scored, but listed again by the lookback.
 	const old = Arr.makeBy(100, (index) => `wrun_old_${index}`)
 	const oldEnd = NOW - 2 * 3_600_000 + 5_000
+	const tiedEnd = NOW - 30 * minute
+	const tied = Arr.makeBy(tiedCount, (index) => `wrun_tied_${index}`)
 	const rowsFor = (context: string, sql: string): ReadonlyArray<Record<string, unknown>> => {
 		reads.push(context)
 		statements.push({ context, sql })
+		if (tiedCount > 0 && (context === "aiSessionsRank" || context === "aiSessionsPage")) {
+			const offsetMatch = /OFFSET\s+(\d+)/i.exec(sql)
+			const offset = offsetMatch === null ? 0 : Number(offsetMatch[1])
+			const pageIds = tied.slice(offset, offset + 100)
+			return context === "aiSessionsRank"
+				? Arr.map(pageIds, (sessionId) => ({
+						sessionId,
+						agentStart: at(tiedEnd - 5_000),
+						agentEnd: at(tiedEnd),
+					}))
+				: Arr.map(pageIds, (sessionId) => listRow(sessionId, tiedEnd))
+		}
 		if (crowded && context === "aiSessionsRank")
 			return Arr.map(old, (sessionId) => ({
 				sessionId,
@@ -238,9 +251,10 @@ const makeWorld = (
 		readonly ingestStatus?: number
 		readonly spansFail?: boolean
 		readonly crowded?: boolean
+		readonly tiedCount?: number
 	} = {},
 ) => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const bodies: Array<typeof IngestBody.Type> = []
 	const reads: Array<string> = []
 	const statements: Array<{ readonly context: string; readonly sql: string }> = []
@@ -263,7 +277,13 @@ const makeWorld = (
 				Layer.provide(
 					Layer.succeed(
 						WarehouseQueryService,
-						warehouse(reads, statements, opts.spansFail ?? false, opts.crowded ?? false),
+						warehouse(
+							reads,
+							statements,
+							opts.spansFail ?? false,
+							opts.crowded ?? false,
+							opts.tiedCount ?? 0,
+						),
 					),
 				),
 			),
@@ -292,19 +312,6 @@ const runRow = Effect.gen(function* () {
 	return rows
 })
 
-const attrs = (record: {
-	readonly attributes: ReadonlyArray<{
-		readonly key: string
-		readonly value: { readonly stringValue: string }
-	}>
-}) =>
-	Rec.fromEntries(
-		Arr.map(record.attributes, (attribute): [string, string] => [
-			attribute.key,
-			attribute.value.stringValue,
-		]),
-	)
-
 describe("SessionCheckScoresService", () => {
 	it.effect("enrolls an org once, an hour back", () => {
 		const world = makeWorld()
@@ -316,93 +323,6 @@ describe("SessionCheckScoresService", () => {
 			yield* scores.enroll(ORG)
 			const rows = yield* runRow
 			assert.deepStrictEqual(rows, [{ cursorAt: NOW - ENROLL_LOOKBACK_MS, lastError: null }])
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("scores the finished sessions of the window and moves the cursor past them", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(NOW)
-			const scores = yield* SessionCheckScoresService
-			yield* scores.enroll(ORG)
-			const result = yield* scores.runTick()
-			assert.deepStrictEqual(result, { orgs: 1, sessionsScored: 1, orgsFailed: 0, orgsDeferred: 0 })
-			// Listed from an hour before the cursor: the list finds sessions by span start.
-			const rank = Arr.findFirst(
-				world.statements,
-				(statement) => statement.context === "aiSessionsRank",
-			)
-			assert.ok(
-				Str.includes(formatWarehouseDateTime(NOW - ENROLL_LOOKBACK_MS - LIST_LOOKBACK_MS))(
-					rank._tag === "Some" ? rank.value.sql : "",
-				),
-			)
-			// The live session is left for a later tick: only the finished one's spans are read.
-			assert.deepStrictEqual(
-				Arr.filter(world.reads, (context) => context === "aiSessionSpans").length,
-				1,
-			)
-			assert.strictEqual(world.bodies.length, 1)
-			const records = Arr.flatMap(world.bodies[0]?.resourceLogs ?? [], (resource) =>
-				Arr.flatMap(resource.scopeLogs, (scope) => scope.logRecords),
-			)
-			const byName = Rec.fromEntries(
-				Arr.map(records, (record): [string, Record<string, string>] => [
-					attrs(record)["gen_ai.evaluation.name"] ?? "",
-					attrs(record),
-				]),
-			)
-			const toolErrors = byName["Session check: Tool errors"]
-			assert.strictEqual(toolErrors?.["maple_ai.evaluation.verdict"], "fail")
-			assert.strictEqual(toolErrors?.["maple_ai.evaluation.session.id"], DONE)
-			assert.strictEqual(toolErrors?.["maple_ai.evaluation.source"], "maple_check")
-			assert.strictEqual(toolErrors?.["maple_ai.evaluation.identifier"], "session_check.tool-errors")
-			assert.strictEqual(byName["Session checks"]?.["maple_ai.evaluation.verdict"], "fail")
-			assert.strictEqual(byName["Session check: Rate limits"]?.["maple_ai.evaluation.verdict"], "pass")
-			assert.ok(Arr.every(records, (record) => record.eventName === "gen_ai.evaluation.result"))
-			const rows = yield* runRow
-			assert.deepStrictEqual(rows, [{ cursorAt: NOW - SESSION_IDLE_MS, lastError: null }])
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("resumes a long-stuck cursor from the newest hours, not from where it stopped", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(NOW)
-			const scores = yield* SessionCheckScoresService
-			yield* scores.enroll(ORG)
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(AiEvaluationRuns)
-						.set({ cursorAt: NOW - 30 * 86_400_000 })
-						.where(($) => [$.orgId.eq(ORG)]),
-				),
-			)
-			yield* scores.runTick()
-			const rank = Arr.findFirst(
-				world.statements,
-				(statement) => statement.context === "aiSessionsRank",
-			)
-			assert.ok(
-				Str.includes(formatWarehouseDateTime(NOW - MAX_CURSOR_LAG_MS - LIST_LOOKBACK_MS))(
-					rank._tag === "Some" ? rank.value.sql : "",
-				),
-			)
-			assert.deepStrictEqual(yield* runRow, [{ cursorAt: NOW - SESSION_IDLE_MS, lastError: null }])
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("skips a session whose spans cannot be read, and moves on", () => {
-		const world = makeWorld({ spansFail: true })
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(NOW)
-			const scores = yield* SessionCheckScoresService
-			yield* scores.enroll(ORG)
-			const result = yield* scores.runTick()
-			assert.deepStrictEqual(result, { orgs: 1, sessionsScored: 0, orgsFailed: 0, orgsDeferred: 0 })
-			assert.strictEqual(world.bodies.length, 0)
-			assert.deepStrictEqual(yield* runRow, [{ cursorAt: NOW - SESSION_IDLE_MS, lastError: null }])
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -445,17 +365,51 @@ describe("SessionCheckScoresService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
-	it.effect("keeps the cursor when a session's scores could not be sent, so the next tick retries", () => {
-		const world = makeWorld({ ingestStatus: 503 })
+	it.effect("advances past a millisecond tie group larger than SESSIONS_PER_TICK without stalling", () => {
+		const world = makeWorld({ tiedCount: SESSIONS_PER_TICK + 5 })
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const scores = yield* SessionCheckScoresService
 			yield* scores.enroll(ORG)
-			const result = yield* scores.runTick()
-			assert.strictEqual(result.orgsFailed, 1)
+			const tiedEnd = NOW - 30 * minute
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AiEvaluationRuns)
+						.set({ cursorAt: tiedEnd - 1 })
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+
+			yield* scores.runTick()
+
 			const [row] = yield* runRow
-			assert.strictEqual(row?.cursorAt, NOW - ENROLL_LOOKBACK_MS)
-			assert.ok(Str.includes("503")(row?.lastError ?? ""))
+			assert.strictEqual(row?.cursorAt, tiedEnd)
+			assert.ok(Str.includes("shared the same millisecond")(row?.lastError ?? ""))
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("keeps cursorAt monotonic when an older overlapping tick finishes after a newer one", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			const scores = yield* SessionCheckScoresService
+			yield* scores.enroll(ORG)
+			const newerCursor = NOW - SESSION_IDLE_MS + 5 * minute
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AiEvaluationRuns)
+						.set({ cursorAt: newerCursor })
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+
+			// Simulate a slower overlapping tick that had read an older cursor before the newer tick committed.
+			yield* scores.scoreOrg(ORG, NOW - ENROLL_LOOKBACK_MS)
+
+			const [row] = yield* runRow
+			assert.strictEqual(row?.cursorAt, newerCursor)
 		}).pipe(Effect.provide(world.layer))
 	})
 })

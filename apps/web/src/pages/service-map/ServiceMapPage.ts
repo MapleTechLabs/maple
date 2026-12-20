@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/service-map`: the service map. One instance per org; search changes arrive as props. */
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { ReadTopology } from "../../queries/deployments"

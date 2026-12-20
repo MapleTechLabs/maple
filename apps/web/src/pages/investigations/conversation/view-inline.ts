@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { LaneLink } from "@maple/views/kit/LaneLink"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Number as Num, Array as Arr, String as Str } from "effect"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * AWS's card state, messages, reads and writes, as `page/infra-integrations/aws/integration`: each
  * connection's setup (one open at a time) and its checks, Edit data, modules, its own disconnect

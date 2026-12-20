@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Set up step as code, and what to delete by hand, as `view-gcp-configure-method`'s `codeBody`
  * and `removalSection`: a file removes only what it created.

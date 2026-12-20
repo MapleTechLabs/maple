@@ -118,35 +118,40 @@ export const withLease = <Row, Set, E, A, E2, R>(
 	now: number,
 	body: (lease: Lease<Row, Set, E>) => Effect.Effect<A, E2, R>,
 ): Effect.Effect<Option.Option<A>, E | E2, R> =>
-	Effect.flatMap(spec.claim(Num.sum(now, spec.leaseMs), now), (row) => {
-		if (row === null) return Effect.succeedNone
-		return Effect.flatMap(Ref.make<number | null>(null), (holdRef) => {
-			const hold = (untilMs: number | null) =>
-				untilMs === null
-					? Effect.void
-					: Ref.update(holdRef, (current) =>
-							current === null ? untilMs : Num.ReducerMax.combine(current, untilMs),
-						)
-			const lease: Lease<Row, Set, E> = {
-				row,
-				now,
-				write: (set) => spec.write(row, set),
-				hold,
-				holdFor: (failure) => hold(pollFailureHoldUntil(failure, now)),
-			}
-			return body(lease).pipe(
-				Effect.asSome,
-				Effect.ensuring(
-					Ref.get(holdRef).pipe(
-						Effect.flatMap((holdUntil) =>
-							(spec.releaseWrite ?? spec.write)(row, spec.release(holdUntil, now)),
+	Effect.uninterruptibleMask((restore) =>
+		Effect.flatMap(restore(spec.claim(Num.sum(now, spec.leaseMs), now)), (row) => {
+			if (row === null) return Effect.succeedNone
+			return Effect.flatMap(Ref.make<number | null>(null), (holdRef) => {
+				const hold = (untilMs: number | null) =>
+					untilMs === null
+						? Effect.void
+						: Ref.update(holdRef, (current) =>
+								current === null ? untilMs : Num.ReducerMax.combine(current, untilMs),
+							)
+				const lease: Lease<Row, Set, E> = {
+					row,
+					now,
+					write: (set) => spec.write(row, set),
+					hold,
+					holdFor: (failure) => hold(pollFailureHoldUntil(failure, now)),
+				}
+				return restore(body(lease)).pipe(
+					Effect.asSome,
+					Effect.ensuring(
+						Ref.get(holdRef).pipe(
+							Effect.flatMap((holdUntil) =>
+								(spec.releaseWrite ?? spec.write)(row, spec.release(holdUntil, now)),
+							),
+							Effect.ignore({
+								log: "Warn",
+								message: "Failed to release integration poller lease",
+							}),
 						),
-						Effect.ignore({ log: "Warn" }),
 					),
-				),
-			)
-		})
-	})
+				)
+			})
+		}),
+	)
 
 type DbRunError = Effect.Error<ReturnType<MapleDb["run"]>>
 

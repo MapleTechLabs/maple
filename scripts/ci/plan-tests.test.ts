@@ -56,6 +56,26 @@ describe("plan", () => {
 		expect(grown.length).toBeLessThanOrEqual(MAX_LANES)
 	})
 
+	test("sizes regular lanes without opt-in warehouse suites but counts mixed files", () => {
+		const backend = {
+			name: "@maple/backend",
+			directory: "packages/backend",
+			dependencies: [],
+			testScript: "vitest run",
+			browser: false,
+		}
+		const suites = suitesOf(
+			[backend],
+			[
+				"packages/backend/src/warehouse.clickhouse.e2e.test.ts",
+				"packages/backend/src/warehouse.tinybird.e2e.test.ts",
+				"packages/backend/src/warehouse.test.ts",
+				"packages/backend/src/telemetry.http.test.ts",
+			],
+		)
+		expect(suites[0]?.files).toBe(2)
+	})
+
 	test("shards a new large workspace and ignores input order", () => {
 		const suites = [suite("@new/tests", 700), suite("@new/empty", 0)]
 		expectCoverage(suites)
@@ -120,6 +140,21 @@ describe("affectedWorkspaces", () => {
 	test("adds every transitive dependent of a changed workspace", () => {
 		expect(affected(["packages/sdk/src/index.ts"])).toEqual(["api", "domain", "sdk", "web"])
 		expect(affected(["apps/web/src/app.tsx"])).toEqual(["web"])
+	})
+
+	test("keeps test cases local while following declared readers and shared helpers", () => {
+		const entry = "packages/sdk/src/client.test.ts"
+		expect(affected([entry])).toEqual(["sdk"])
+		expect(affectedWorkspaces(workspaces, [entry], [["domain", "packages/sdk/src/**"]])).toEqual(
+			new Set(["sdk", "domain"]),
+		)
+		expect(affected([entry, "packages/sdk/src/test-support.ts"])).toEqual(["api", "domain", "sdk", "web"])
+		expect(affected(["packages/domain/src/range.test.ts", "packages/sdk/src/index.ts"])).toEqual([
+			"api",
+			"domain",
+			"sdk",
+			"web",
+		])
 	})
 
 	test("does not confuse a workspace with one whose path it prefixes", () => {

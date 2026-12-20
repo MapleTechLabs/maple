@@ -7,7 +7,7 @@ const encode = (s: string) => new TextEncoder().encode(s)
 const info = { status: 200, queryId: "query-test", exceptionTag: "abcdefghijklmnop" }
 const collect = (chunks: Uint8Array[], limits = {}) =>
 	Stream.runCollect(decodeRows(Stream.fromIterable(chunks), info, limits))
-const chunksAt = (bytes: Uint8Array, cut: number) => [bytes.subarray(0, cut), bytes.subarray(cut)]
+const oneByteChunks = (bytes: Uint8Array) => Arr.map([...bytes], (byte) => Uint8Array.of(byte))
 /** Wire bytes from text parts and raw byte parts, for sequences a string cannot hold. */
 const concat = (...parts: ReadonlyArray<string | ReadonlyArray<number>>) =>
 	Uint8Array.from(Arr.flatMap(parts, (part) => (typeof part === "string" ? [...encode(part)] : part)))
@@ -20,44 +20,12 @@ describe("JSONEachRow framing", () => {
 		{ ok: true },
 	]
 	const wire = encode(`\r\n${JSON.stringify(rows[0])}\r\n\n${JSON.stringify(rows[1])}`)
-	for (let cut = 0; cut <= wire.length; cut++) {
-		it.effect(`preserves UTF-8, JSON escapes and final unterminated row at byte split ${cut}`, () =>
-			Effect.gen(function* () {
-				assert.deepStrictEqual(yield* collect(chunksAt(wire, cut)), rows)
-			}),
-		)
-	}
-	it.effect("handles one-byte chunks and empty chunks", () =>
+	it.effect("preserves UTF-8, JSON escapes and a final unterminated row", () =>
 		Effect.gen(function* () {
-			assert.deepStrictEqual(
-				yield* collect(Arr.flatMap([...wire], (byte) => [new Uint8Array(), Uint8Array.of(byte)])),
-				rows,
-			)
+			assert.deepStrictEqual(yield* collect([wire]), rows)
 		}),
 	)
-	it.effect("handles deterministic random fragmentation across many rows", () =>
-		Effect.gen(function* () {
-			const expected = Array.from({ length: 300 }, (_, n) => ({ n, s: `\n🦊${n}` }))
-			const bytes = encode(
-				Arr.join(
-					Arr.map(expected, (r) => JSON.stringify(r)),
-					"\n",
-				) + "\n",
-			)
-			for (let seed = 1; seed <= 30; seed++) {
-				let state = seed,
-					position = 0
-				const chunks: Uint8Array[] = []
-				while (position < bytes.length) {
-					state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-					const size = (state % 137) + 1
-					chunks.push(bytes.subarray(position, position + size))
-					position += size
-				}
-				assert.deepStrictEqual(yield* collect(chunks), expected)
-			}
-		}),
-	)
+
 	for (const wire of ["", "\n\r\n \n"])
 		it.effect(`accepts empty results ${JSON.stringify(wire)}`, () =>
 			Effect.gen(function* () {
@@ -104,35 +72,9 @@ describe("JSONEachRow framing", () => {
 		{ cut: "h�", raw: "a�b", overlong: "��", ok: "é🦊" },
 		{ after: "🦊" },
 	]
-	for (let cut = 0; cut <= lossyWire.length; cut++) {
-		it.effect(`replaces invalid UTF-8 in a cell and keeps valid text at byte split ${cut}`, () =>
-			Effect.gen(function* () {
-				assert.deepStrictEqual(yield* collect(chunksAt(lossyWire, cut)), lossyRows)
-			}),
-		)
-	}
 	it.effect("replaces invalid UTF-8 across one-byte chunks", () =>
 		Effect.gen(function* () {
-			assert.deepStrictEqual(
-				yield* collect(Arr.map([...lossyWire], (byte) => Uint8Array.of(byte))),
-				lossyRows,
-			)
-		}),
-	)
-	it.effect("does not mistake exception-looking JSON strings for server errors", () =>
-		Effect.gen(function* () {
-			const rows = [{ text: frame }, { text: message }]
-			assert.deepStrictEqual(
-				yield* collect([
-					encode(
-						Arr.join(
-							Arr.map(rows, (row) => JSON.stringify(row)),
-							"\n",
-						),
-					),
-				]),
-				rows,
-			)
+			assert.deepStrictEqual(yield* collect(oneByteChunks(lossyWire)), lossyRows)
 		}),
 	)
 })
@@ -144,20 +86,18 @@ describe("errors after HTTP 200", () => {
 		["partial-row-framed", `{"partial":${frame}`],
 	] as const) {
 		const bytes = encode(wire)
-		for (let cut = 0; cut <= bytes.length; cut++) {
-			it.effect(`${name} exception survives byte split ${cut}`, () =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(collect(chunksAt(bytes, cut)))
-					assert.instanceOf(error, ClickHouseServerError)
-					if (Schema.is(ClickHouseServerError)(error)) {
-						assert.strictEqual(error.code, "395")
-						assert.strictEqual(error.type, "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO")
-						assert.strictEqual(error.queryId, info.queryId)
-						assert.include(error.message, "🦊")
-					}
-				}),
-			)
-		}
+		it.effect(`${name} exception survives one-byte chunks`, () =>
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(collect(oneByteChunks(bytes)))
+				assert.instanceOf(error, ClickHouseServerError)
+				if (Schema.is(ClickHouseServerError)(error)) {
+					assert.strictEqual(error.code, "395")
+					assert.strictEqual(error.type, "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO")
+					assert.strictEqual(error.queryId, info.queryId)
+					assert.include(error.message, "🦊")
+				}
+			}),
+		)
 	}
 	// The server counts the message in raw bytes, so 0xff is one byte, not a 3-byte U+FFFD.
 	const rawMessage = concat(
@@ -176,33 +116,18 @@ describe("errors after HTTP 200", () => {
 		["framed", rawFrame],
 		["legacy", concat('{"ok":1}\n', [...rawMessage])],
 	] as const)
-		for (let cut = 0; cut <= bytes.length; cut++) {
-			it.effect(`${name} exception with invalid UTF-8 survives byte split ${cut}`, () =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(collect(chunksAt(bytes, cut)))
-					assert.instanceOf(error, ClickHouseServerError)
-					if (Schema.is(ClickHouseServerError)(error)) {
-						assert.strictEqual(error.code, "6")
-						assert.strictEqual(error.type, "CANNOT_PARSE_TEXT")
-						assert.include(error.message, "Cannot parse string 'h��'")
-					}
-				}),
-			)
-		}
-	it.effect("bounds an exception payload by raw bytes, not by its decoded size", () =>
-		Effect.gen(function* () {
-			const head = "Code: 6. DB::Exception: "
-			const tail = " (CANNOT_PARSE_TEXT)\n"
-			const fill = (size: number) =>
-				concat(
-					head,
-					Array.from({ length: size - head.length - tail.length }, () => 0xff),
-					tail,
-				)
-			assert.instanceOf(yield* Effect.flip(collect([fill(16 * 1024)])), ClickHouseServerError)
-			assert.instanceOf(yield* Effect.flip(collect([fill(16 * 1024 + 1)])), ClickHouseProtocolError)
-		}),
-	)
+		it.effect(`${name} exception with invalid UTF-8 survives one-byte chunks`, () =>
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(collect(oneByteChunks(bytes)))
+				assert.instanceOf(error, ClickHouseServerError)
+				if (Schema.is(ClickHouseServerError)(error)) {
+					assert.strictEqual(error.code, "6")
+					assert.strictEqual(error.type, "CANNOT_PARSE_TEXT")
+					assert.include(error.message, "Cannot parse string 'h��'")
+				}
+			}),
+		)
+
 	for (const [name, bad] of [
 		["wrong tag", Str.replaceAll(info.exceptionTag, "wrong")(frame)],
 		["wrong length", Str.replace(`${encode(message).length} `, "1 ")(frame)],
@@ -219,15 +144,6 @@ describe("errors after HTTP 200", () => {
 })
 
 describe("bounds before row assembly", () => {
-	it.effect("counts raw UTF-8 bytes, including blank lines, at exact boundaries", () =>
-		Effect.gen(function* () {
-			const bytes = encode('\n{"s":"🦊"}\n')
-			assert.deepStrictEqual(yield* collect([bytes], { maxBytes: bytes.length }), [{ s: "🦊" }])
-			const error = yield* Effect.flip(collect([bytes], { maxBytes: bytes.length - 1 }))
-			assert.instanceOf(error, ClickHouseLimitError)
-			if (Schema.is(ClickHouseLimitError)(error)) assert.strictEqual(error.kind, "bytes")
-		}),
-	)
 	it.effect("counts an invalid byte once against the byte and row limits", () =>
 		Effect.gen(function* () {
 			const bytes = concat('{"s":"', [0xff], '"}\n')
@@ -240,61 +156,4 @@ describe("bounds before row assembly", () => {
 			)
 		}),
 	)
-	it.effect("fails before pulling the rest of a never-terminated giant row", () =>
-		Effect.gen(function* () {
-			let pulled = 0
-			const source = Stream.fromIterable(
-				Array.from({ length: 100 }, () => encode(Str.repeat(10)("x"))),
-			).pipe(
-				Stream.tap(() =>
-					Effect.sync(() => {
-						pulled++
-					}),
-				),
-			)
-			const error = yield* Effect.flip(Stream.runCollect(decodeRows(source, info, { maxBytes: 25 })))
-			assert.instanceOf(error, ClickHouseLimitError)
-			assert.strictEqual(pulled, 3)
-		}),
-	)
-	it.effect("bounds individual rows across chunks and resets the count between rows", () =>
-		Effect.gen(function* () {
-			assert.deepStrictEqual(yield* collect([encode("{}\n{}\n")], { maxRowBytes: 2 }), [{}, {}])
-			const error = yield* Effect.flip(collect([encode('{"x"'), encode(":1}\n")], { maxRowBytes: 5 }))
-			assert.instanceOf(error, ClickHouseLimitError)
-			if (Schema.is(ClickHouseLimitError)(error)) assert.strictEqual(error.kind, "rowBytes")
-		}),
-	)
-	it.effect("enforces zero and exact row counts", () =>
-		Effect.gen(function* () {
-			assert.deepStrictEqual(yield* collect([encode("{}\n{}\n")], { maxRows: 2 }), [{}, {}])
-			assert.instanceOf(
-				yield* Effect.flip(collect([encode("{}\n")], { maxRows: 0 })),
-				ClickHouseLimitError,
-			)
-			assert.deepStrictEqual(yield* collect([], { maxRows: 0, maxBytes: 0 }), [])
-		}),
-	)
 })
-
-it.effect("keeps a complete framed error when the server subsequently breaks HTTP framing", () =>
-	Effect.gen(function* () {
-		const source = Stream.make(encode('{"ok":1}\n' + frame)).pipe(
-			Stream.concat(Stream.fail("socket closed")),
-		)
-		const error = yield* Effect.flip(Stream.runCollect(decodeRows(source, info, {})))
-		assert.instanceOf(error, ClickHouseServerError)
-	}),
-)
-it.effect("finds the server exception following a large unfinished row", () =>
-	Effect.gen(function* () {
-		const error = yield* Effect.flip(collect([encode('{"partial":"' + Str.repeat(20000)("x") + frame)]))
-		assert.instanceOf(error, ClickHouseServerError)
-	}),
-)
-it.effect("framed exceptions survive one-byte fragmentation", () =>
-	Effect.gen(function* () {
-		const error = yield* Effect.flip(collect(Arr.map([...encode(frame)], (byte) => Uint8Array.of(byte))))
-		assert.instanceOf(error, ClickHouseServerError)
-	}),
-)

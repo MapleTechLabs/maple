@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The audit log's events table (Effect UI): a row per event grouped by day, its detail opening in place. */
 import type { AuditTrailEntry } from "@maple/domain/http"
 import type { View } from "effect/ui"

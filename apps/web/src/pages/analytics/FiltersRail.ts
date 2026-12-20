@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { activeFilterChips, FILTER_SECTION_LABEL } from "./model/filters"
 import { Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"

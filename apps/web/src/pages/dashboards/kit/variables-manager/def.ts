@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The variables manager's props, Model and messages: a session of drafts started from the saved
  * variables each time it mounts (the owner remounts it per opening), one draft's form open at a time.

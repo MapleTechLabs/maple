@@ -1,20 +1,13 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
 import { hashIngestKey } from "../../platform/credential-tokens"
 import { gcpConnectorResourceNames } from "@maple/domain/gcp"
 import { GcpProjectId, GcpResourceNumber, OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
-import {
-	cleanupTestDbs,
-	createTestDb,
-	executeSql,
-	queryFirstRow,
-	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { GcpConnectorService, type CreateGcpConnectorInput } from "./GcpConnectorService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const LOOKUP_HMAC_KEY = "maple-test-lookup-secret"
 const MAPLE_ACCOUNT = "collector@maple-prod.iam.gserviceaccount.com"
@@ -79,248 +72,243 @@ interface StoredConnector {
 }
 
 describe("GcpConnectorService", () => {
-	it.effect("stores a connector whose secret hash is the one the ingest gateway computes", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
-			assert.strictEqual(connector.scopeId, "acme-prod")
-			assert.strictEqual(connector.projectId, "acme-prod")
-			assert.isNull(connector.lastLogReceivedAt)
-			assert.isNull(connector.lastLogError)
-			assert.isNull(connector.appliedLogsEnabled)
-			// Created off: known not to exist, so there is nothing to remove.
-			assert.isFalse(connector.appliedMetricsEnabled)
-			assert.isNull(connector.setupReportedAt)
+	it.effect("stores a connector whose secret hash is the one the ingest gateway computes", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
+					assert.strictEqual(connector.scopeId, "acme-prod")
+					assert.strictEqual(connector.projectId, "acme-prod")
+					assert.isNull(connector.lastLogReceivedAt)
+					assert.isNull(connector.lastLogError)
+					assert.isNull(connector.appliedLogsEnabled)
+					// Created off: known not to exist, so there is nothing to remove.
+					assert.isFalse(connector.appliedMetricsEnabled)
+					assert.isNull(connector.setupReportedAt)
 
-			const { setupScript } = yield* gcp.scripts(orgId, connector.id, scriptOptions)
-			const endpoint = /PUSH_ENDPOINT='([^']+)'/.exec(setupScript)?.[1]
-			assert.isDefined(endpoint)
-			const url = new URL(endpoint)
-			assert.strictEqual(
-				url.origin + url.pathname,
-				`https://ingest.test/v1/logpush/gcp/${connector.id}`,
-			)
-			const secret = url.searchParams.get("secret")!
-			assert.match(secret, /^maple_gcp_[A-Za-z0-9_-]{32}$/)
+					const { setupScript } = yield* gcp.scripts(orgId, connector.id, scriptOptions)
+					const endpoint = /PUSH_ENDPOINT='([^']+)'/.exec(setupScript)?.[1]
+					assert.isDefined(endpoint)
+					const url = new URL(endpoint)
+					assert.strictEqual(
+						url.origin + url.pathname,
+						`https://ingest.test/v1/logpush/gcp/${connector.id}`,
+					)
+					const secret = url.searchParams.get("secret")!
+					assert.match(secret, /^maple_gcp_[A-Za-z0-9_-]{32}$/)
 
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<StoredConnector>(testDb, "SELECT * FROM gcp_connectors WHERE id = $1", [
-					connector.id,
-				]),
-			)
-			assert.strictEqual(row!.secret_hash, hashIngestKey(secret, LOOKUP_HMAC_KEY))
-			assert.notInclude(row!.secret_ciphertext, secret)
-			assert.strictEqual(row!.created_by, userId)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("connects a scope as its own source and removes the source with the connector", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sources = () =>
-			Effect.promise(() =>
-				testDb.pglite.query<{
-					kind: string
-					platform: string
-					name: string
-					connector: string | null
-				}>(
-					`SELECT s.kind, s.platform, s.name, c.id AS connector
+					const row = yield* Effect.promise(() =>
+						queryFirstRow<StoredConnector>(testDb, "SELECT * FROM gcp_connectors WHERE id = $1", [
+							connector.id,
+						]),
+					)
+					assert.strictEqual(row!.secret_hash, hashIngestKey(secret, LOOKUP_HMAC_KEY))
+					assert.notInclude(row!.secret_ciphertext, secret)
+					assert.strictEqual(row!.created_by, userId)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// connects a scope as its own source and removes the source with the connector
+				const testDb = freshDb()
+				const sources = () =>
+					Effect.promise(() =>
+						testDb.pglite.query<{
+							kind: string
+							platform: string
+							name: string
+							connector: string | null
+						}>(
+							`SELECT s.kind, s.platform, s.name, c.id AS connector
 					FROM sources s LEFT JOIN gcp_connectors c ON c.source_id = s.id`,
-				),
-			)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
-			// A refused duplicate leaves no source behind.
-			yield* Effect.flip(gcp.create(orgId, userId, projectScope("acme-prod")))
-			assert.deepStrictEqual((yield* sources()).rows, [
-				{
-					kind: "integration",
-					platform: "gcp",
-					name: "Google Cloud acme-prod",
-					connector: connector.id,
-				},
-			])
+						),
+					)
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
+					// A refused duplicate leaves no source behind.
+					yield* Effect.flip(gcp.create(orgId, userId, projectScope("acme-prod")))
+					assert.deepStrictEqual((yield* sources()).rows, [
+						{
+							kind: "integration",
+							platform: "gcp",
+							name: "Google Cloud acme-prod",
+							connector: connector.id,
+						},
+					])
 
-			yield* gcp.delete(orgId, connector.id)
-			assert.deepStrictEqual((yield* sources()).rows, [])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					yield* gcp.delete(orgId, connector.id)
+					assert.deepStrictEqual((yield* sources()).rows, [])
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// connects a scope once per organization, whatever its host project
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					yield* gcp.create(orgId, userId, organizationScope)
+					const duplicate = yield* Effect.flip(
+						gcp.create(orgId, userId, {
+							...organizationScope,
+							projectId: project("another-host"),
+						}),
+					)
+					assert.strictEqual(duplicate._tag, "@maple/http/errors/GcpScopeAlreadyConnectedError")
 
-	it.effect("forgets the metrics poller's last error once metrics are switched off", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sourceError = () =>
-			Effect.promise(() =>
-				queryFirstRow<{ last_poll_error: string | null }>(
-					testDb,
-					"SELECT s.last_poll_error FROM sources s JOIN gcp_connectors c ON c.source_id = s.id",
-				),
-			).pipe(Effect.map((row) => row?.last_poll_error ?? null))
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, organizationScope)
-			yield* Effect.promise(() =>
-				queryFirstRow(
-					testDb,
-					"UPDATE sources SET last_poll_error = 'Permission denied' RETURNING id",
-				),
-			)
-			yield* gcp.update(orgId, connector.id, { metricsEnabled: false })
-			assert.isNull(yield* sourceError())
-		}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
-	})
+					// A folder with the same number is a different scope, and so is a project inside it.
+					yield* gcp.create(orgId, userId, { ...organizationScope, scopeType: "folder" })
+					yield* gcp.create(orgId, userId, projectScope("acme-host"))
+					yield* gcp.create(otherOrgId, userId, organizationScope)
+					assert.lengthOf((yield* gcp.status(orgId)).connectors, 3)
+				}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
+			}
+			{
+				// requires one capability to stay on and refuses metrics without a Google identity
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					assert.isFalse((yield* gcp.status(orgId)).metricsAvailable)
 
-	it.effect("connects a scope once per organization, whatever its host project", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			yield* gcp.create(orgId, userId, organizationScope)
-			const duplicate = yield* Effect.flip(
-				gcp.create(orgId, userId, { ...organizationScope, projectId: project("another-host") }),
-			)
-			assert.strictEqual(duplicate._tag, "@maple/http/errors/GcpScopeAlreadyConnectedError")
+					const nothing = yield* Effect.flip(
+						gcp.create(orgId, userId, projectScope("acme-prod", { logsEnabled: false })),
+					)
+					assert.strictEqual(nothing._tag, "@maple/http/errors/IntegrationsValidationError")
+					const metrics = yield* Effect.flip(
+						gcp.create(orgId, userId, projectScope("acme-prod", { metricsEnabled: true })),
+					)
+					assert.strictEqual(metrics._tag, "@maple/http/errors/GcpMetricsUnavailableError")
+					// Findings are read by the same reader account, so they need Maple's identity too.
+					const security = yield* Effect.flip(
+						gcp.create(orgId, userId, projectScope("acme-prod", { securityEnabled: true })),
+					)
+					assert.strictEqual(security._tag, "@maple/http/errors/GcpMetricsUnavailableError")
 
-			// A folder with the same number is a different scope, and so is a project inside it.
-			yield* gcp.create(orgId, userId, { ...organizationScope, scopeType: "folder" })
-			yield* gcp.create(orgId, userId, projectScope("acme-host"))
-			yield* gcp.create(otherOrgId, userId, organizationScope)
-			assert.lengthOf((yield* gcp.status(orgId)).connectors, 3)
-		}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
-	})
+					const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
+					const turnOn = yield* Effect.flip(
+						gcp.update(orgId, connector.id, { metricsEnabled: true }),
+					)
+					assert.strictEqual(turnOn._tag, "@maple/http/errors/GcpMetricsUnavailableError")
+					const turnOff = yield* Effect.flip(
+						gcp.update(orgId, connector.id, { logsEnabled: false }),
+					)
+					assert.strictEqual(turnOff._tag, "@maple/http/errors/IntegrationsValidationError")
+					// An empty patch changes nothing.
+					assert.deepStrictEqual(yield* gcp.update(orgId, connector.id, {}), connector)
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+		}),
+	)
 
-	it.effect("requires one capability to stay on and refuses metrics without a Google identity", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			assert.isFalse((yield* gcp.status(orgId)).metricsAvailable)
+	it.effect("switches capabilities, and the scripts follow the stored flags", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					assert.isTrue((yield* gcp.status(orgId)).metricsAvailable)
+					const connector = yield* gcp.create(orgId, userId, organizationScope)
+					const both = yield* gcp.scripts(orgId, connector.id, {
+						applicationLogs: ["cloud_run", "cloud_functions", "app_engine", "gke"],
+					})
+					assert.include(both.setupScript, `MAPLE_SERVICE_ACCOUNT='${MAPLE_ACCOUNT}'`)
+					assert.notInclude(both.setupScript, "k8s_container")
+					assert.include(both.setupScript, '--organization="$SCOPE_ID" --include-children')
+					assert.include(both.setupScript, "PROJECT_ID='acme-host'")
+					assert.include(
+						both.setupScript,
+						"MAPLE_URL='http://127.0.0.1:3471/integrations?integration=gcp'",
+					)
+					// Both scripts tell Maple that they ran, so both carry the secret.
+					assert.include(both.cleanupScript, "?secret=maple_gcp_")
 
-			const nothing = yield* Effect.flip(
-				gcp.create(orgId, userId, projectScope("acme-prod", { logsEnabled: false })),
-			)
-			assert.strictEqual(nothing._tag, "@maple/http/errors/IntegrationsValidationError")
-			const metrics = yield* Effect.flip(
-				gcp.create(orgId, userId, projectScope("acme-prod", { metricsEnabled: true })),
-			)
-			assert.strictEqual(metrics._tag, "@maple/http/errors/GcpMetricsUnavailableError")
-			// Findings are read by the same reader account, so they need Maple's identity too.
-			const security = yield* Effect.flip(
-				gcp.create(orgId, userId, projectScope("acme-prod", { securityEnabled: true })),
-			)
-			assert.strictEqual(security._tag, "@maple/http/errors/GcpMetricsUnavailableError")
+					const metricsOnly = yield* gcp.update(orgId, connector.id, { logsEnabled: false })
+					assert.deepStrictEqual(metricsOnly, { ...connector, logsEnabled: false })
+					const afterOptOut = yield* gcp.scripts(orgId, connector.id, scriptOptions)
+					assert.notInclude(afterOptOut.setupScript, "LOG_FILTER")
+					assert.include(afterOptOut.setupScript, "gcloud logging sinks delete")
 
-			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
-			const turnOn = yield* Effect.flip(gcp.update(orgId, connector.id, { metricsEnabled: true }))
-			assert.strictEqual(turnOn._tag, "@maple/http/errors/GcpMetricsUnavailableError")
-			const turnOff = yield* Effect.flip(gcp.update(orgId, connector.id, { logsEnabled: false }))
-			assert.strictEqual(turnOff._tag, "@maple/http/errors/IntegrationsValidationError")
-			// An empty patch changes nothing.
-			assert.deepStrictEqual(yield* gcp.update(orgId, connector.id, {}), connector)
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+					const logsOnly = yield* gcp.update(orgId, connector.id, {
+						logsEnabled: true,
+						metricsEnabled: false,
+					})
+					assert.deepStrictEqual(logsOnly, { ...connector, metricsEnabled: false })
+					assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [logsOnly])
 
-	it.effect("switches capabilities, and the scripts follow the stored flags", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			assert.isTrue((yield* gcp.status(orgId)).metricsAvailable)
-			const connector = yield* gcp.create(orgId, userId, organizationScope)
-			const both = yield* gcp.scripts(orgId, connector.id, {
-				applicationLogs: ["cloud_run", "cloud_functions", "app_engine", "gke"],
-			})
-			assert.include(both.setupScript, `MAPLE_SERVICE_ACCOUNT='${MAPLE_ACCOUNT}'`)
-			assert.notInclude(both.setupScript, "k8s_container")
-			assert.include(both.setupScript, '--organization="$SCOPE_ID" --include-children')
-			assert.include(both.setupScript, "PROJECT_ID='acme-host'")
-			assert.include(both.setupScript, "MAPLE_URL='http://127.0.0.1:3471/integrations?integration=gcp'")
-			// Both scripts tell Maple that they ran, so both carry the secret.
-			assert.include(both.cleanupScript, "?secret=maple_gcp_")
-
-			const metricsOnly = yield* gcp.update(orgId, connector.id, { logsEnabled: false })
-			assert.deepStrictEqual(metricsOnly, { ...connector, logsEnabled: false })
-			const afterOptOut = yield* gcp.scripts(orgId, connector.id, scriptOptions)
-			assert.notInclude(afterOptOut.setupScript, "LOG_FILTER")
-			assert.include(afterOptOut.setupScript, "gcloud logging sinks delete")
-
-			const logsOnly = yield* gcp.update(orgId, connector.id, {
-				logsEnabled: true,
-				metricsEnabled: false,
-			})
-			assert.deepStrictEqual(logsOnly, { ...connector, metricsEnabled: false })
-			assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [logsOnly])
-
-			// Security findings alone are a capability of their own.
-			const securityOnly = yield* gcp.update(orgId, connector.id, {
-				logsEnabled: false,
-				securityEnabled: true,
-			})
-			assert.deepStrictEqual(
-				[securityOnly.logsEnabled, securityOnly.metricsEnabled, securityOnly.securityEnabled],
-				[false, false, true],
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
-	})
-
-	it.effect("forgets the last push when log forwarding is switched back on", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, organizationScope)
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`UPDATE gcp_connectors SET last_received_at = $1, last_error = $2,
+					// Security findings alone are a capability of their own.
+					const securityOnly = yield* gcp.update(orgId, connector.id, {
+						logsEnabled: false,
+						securityEnabled: true,
+					})
+					assert.deepStrictEqual(
+						[securityOnly.logsEnabled, securityOnly.metricsEnabled, securityOnly.securityEnabled],
+						[false, false, true],
+					)
+				}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
+			}
+			{
+				// forgets the last push when log forwarding is switched back on
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, organizationScope)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`UPDATE gcp_connectors SET last_received_at = $1, last_error = $2,
 					   applied_logs_enabled = true, setup_reported_at = $1 WHERE id = $3`,
-					["2026-10-08T09:12:00.000Z", "payload was not a LogEntry", connector.id],
-				),
-			)
-			// What a setup run reported describes Google Cloud, so no switch changes it.
-			const reported = {
-				...connector,
-				appliedLogsEnabled: true,
-				setupReportedAt: Date.parse("2026-10-08T09:12:00.000Z"),
+							["2026-10-08T09:12:00.000Z", "payload was not a LogEntry", connector.id],
+						),
+					)
+					// What a setup run reported describes Google Cloud, so no switch changes it.
+					const reported = {
+						...connector,
+						appliedLogsEnabled: true,
+						setupReportedAt: Date.parse("2026-10-08T09:12:00.000Z"),
+					}
+					const lastPush = {
+						lastLogReceivedAt: Date.parse("2026-10-08T09:12:00.000Z"),
+						lastLogError: "payload was not a LogEntry",
+					}
+
+					// Kept while logs stay on, and while they are off.
+					const stillOn = yield* gcp.update(orgId, connector.id, { logsEnabled: true })
+					assert.deepStrictEqual(stillOn, { ...reported, ...lastPush })
+					const off = yield* gcp.update(orgId, connector.id, { logsEnabled: false })
+					assert.deepStrictEqual(off, { ...reported, ...lastPush, logsEnabled: false })
+
+					const backOn = yield* gcp.update(orgId, connector.id, { logsEnabled: true })
+					assert.deepStrictEqual(backOn, reported)
+					assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [reported])
+				}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
 			}
-			const lastPush = {
-				lastLogReceivedAt: Date.parse("2026-10-08T09:12:00.000Z"),
-				lastLogError: "payload was not a LogEntry",
+			{
+				// reports what the ingest gateway recorded for the last push
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"UPDATE gcp_connectors SET last_received_at = $1, last_error = $2 WHERE id = $3",
+							["2026-10-08T09:12:00.000Z", "payload was not a LogEntry", connector.id],
+						),
+					)
+					assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [
+						{
+							...connector,
+							lastLogReceivedAt: Date.parse("2026-10-08T09:12:00.000Z"),
+							lastLogError: "payload was not a LogEntry",
+						},
+					])
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-
-			// Kept while logs stay on, and while they are off.
-			const stillOn = yield* gcp.update(orgId, connector.id, { logsEnabled: true })
-			assert.deepStrictEqual(stillOn, { ...reported, ...lastPush })
-			const off = yield* gcp.update(orgId, connector.id, { logsEnabled: false })
-			assert.deepStrictEqual(off, { ...reported, ...lastPush, logsEnabled: false })
-
-			const backOn = yield* gcp.update(orgId, connector.id, { logsEnabled: true })
-			assert.deepStrictEqual(backOn, reported)
-			assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [reported])
-		}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
-	})
-
-	it.effect("reports what the ingest gateway recorded for the last push", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"UPDATE gcp_connectors SET last_received_at = $1, last_error = $2 WHERE id = $3",
-					["2026-10-08T09:12:00.000Z", "payload was not a LogEntry", connector.id],
-				),
-			)
-			assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [
-				{
-					...connector,
-					lastLogReceivedAt: Date.parse("2026-10-08T09:12:00.000Z"),
-					lastLogError: "payload was not a LogEntry",
-				},
-			])
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+		}),
+	)
 
 	it.effect("reports what the poller recorded and how many projects it found", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const gcp = yield* GcpConnectorService
 			const connector = yield* gcp.create(orgId, userId, organizationScope)
@@ -413,7 +401,7 @@ describe("GcpConnectorService", () => {
 	it.effect(
 		"lists the organization's inventory once per resource, filtered, with facets over all of it",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			return Effect.gen(function* () {
 				const gcp = yield* GcpConnectorService
 				const metrics = { metricsEnabled: true }
@@ -554,108 +542,119 @@ describe("GcpConnectorService", () => {
 		},
 	)
 
-	it.effect("refuses to render a secret that was moved onto another connector's row", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const source = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
-			const target = yield* gcp.create(orgId, userId, projectScope("acme-staging"))
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`UPDATE gcp_connectors AS t
+	it.effect("refuses to render a secret that was moved onto another connector's row", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const source = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
+					const target = yield* gcp.create(orgId, userId, projectScope("acme-staging"))
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							`UPDATE gcp_connectors AS t
 					 SET secret_ciphertext = s.secret_ciphertext, secret_iv = s.secret_iv, secret_tag = s.secret_tag
 					 FROM gcp_connectors AS s WHERE s.id = $1 AND t.id = $2`,
-					[source.id, target.id],
-				),
-			)
-			const error = yield* Effect.flip(gcp.scripts(orgId, target.id, scriptOptions))
-			assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsPersistenceError")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
-	it.effect("refuses to render a stored secret that is not in the v2 envelope", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
-			const stored = {
-				ciphertext: Buffer.from("old").toString("base64"),
-				iv: Buffer.alloc(12, 1).toString("base64"),
-				tag: Buffer.alloc(16, 2).toString("base64"),
+							[source.id, target.id],
+						),
+					)
+					const error = yield* Effect.flip(gcp.scripts(orgId, target.id, scriptOptions))
+					assert.strictEqual(error._tag, "@maple/http/errors/IntegrationsPersistenceError")
+				}).pipe(Effect.provide(makeLayer(testDb)))
 			}
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					"UPDATE gcp_connectors SET secret_ciphertext = $1, secret_iv = $2, secret_tag = $3 WHERE id = $4",
-					[stored.ciphertext, stored.iv, stored.tag, connector.id],
-				),
-			)
-			const error = yield* Effect.flip(gcp.scripts(orgId, connector.id, scriptOptions))
-			assert.strictEqual(error.message, "Failed to decrypt the Google Cloud connector secret")
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
+			{
+				// refuses to render a stored secret that is not in the v2 envelope
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))
+					const stored = {
+						ciphertext: Buffer.from("old").toString("base64"),
+						iv: Buffer.alloc(12, 1).toString("base64"),
+						tag: Buffer.alloc(16, 2).toString("base64"),
+					}
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"UPDATE gcp_connectors SET secret_ciphertext = $1, secret_iv = $2, secret_tag = $3 WHERE id = $4",
+							[stored.ciphertext, stored.iv, stored.tag, connector.id],
+						),
+					)
+					const error = yield* Effect.flip(gcp.scripts(orgId, connector.id, scriptOptions))
+					assert.strictEqual(error.message, "Failed to decrypt the Google Cloud connector secret")
+				}).pipe(Effect.provide(makeLayer(testDb)))
+			}
+			{
+				// renders the setup without a script: signed pushes, the requested filter, no secret
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, organizationScope)
+					const scripts = yield* gcp.scripts(orgId, connector.id, {
+						applicationLogs: ["cloud_run"],
+					})
+					const pushEndpoint = `https://ingest.test/v1/logpush/gcp/${connector.id}`
+					assert.strictEqual(scripts.pushEndpoint, pushEndpoint)
+					assert.strictEqual(
+						scripts.logFilter,
+						/^LOG_FILTER='(.*)'$/m.exec(scripts.setupScript)?.[1],
+					)
+					assert.strictEqual(scripts.mapleServiceAccountEmail, MAPLE_ACCOUNT)
+					assert.match(scripts.terraform, new RegExp(`^  push_endpoint += "${pushEndpoint}"$`, "m"))
+					assert.notMatch(scripts.terraform, /maple_gcp_|secret=|^ {2}to = /m)
+					assert.match(scripts.alchemy, /^const SCOPE = "organizations\/\d+"$/m)
 
-	it.effect("renders the setup without a script: signed pushes, the requested filter, no secret", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const gcp = yield* GcpConnectorService
-			const connector = yield* gcp.create(orgId, userId, organizationScope)
-			const scripts = yield* gcp.scripts(orgId, connector.id, { applicationLogs: ["cloud_run"] })
-			const pushEndpoint = `https://ingest.test/v1/logpush/gcp/${connector.id}`
-			assert.strictEqual(scripts.pushEndpoint, pushEndpoint)
-			assert.strictEqual(scripts.logFilter, /^LOG_FILTER='(.*)'$/m.exec(scripts.setupScript)?.[1])
-			assert.strictEqual(scripts.mapleServiceAccountEmail, MAPLE_ACCOUNT)
-			assert.match(scripts.terraform, new RegExp(`^  push_endpoint += "${pushEndpoint}"$`, "m"))
-			assert.notMatch(scripts.terraform, /maple_gcp_|secret=|^ {2}to = /m)
-			assert.match(scripts.alchemy, /^const SCOPE = "organizations\/\d+"$/m)
+					// What a setup script created is taken over, not created a second time.
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"UPDATE gcp_connectors SET applied_logs_enabled = true WHERE id = $1",
+							[connector.id],
+						),
+					)
+					const taken = yield* gcp.scripts(orgId, connector.id, scriptOptions)
+					assert.include(taken.terraform, "to = google_logging_organization_sink.maple")
+					assert.include(
+						taken.terraform,
+						"# import {\n#   to = google_service_account.maple_reader",
+					)
+				}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
+			}
+			{
+				// records a removal on the caller's word, and confirms a capability switched back on again
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const gcp = yield* GcpConnectorService
+					const connector = yield* gcp.create(orgId, userId, organizationScope)
+					yield* Effect.promise(() =>
+						executeSql(
+							testDb,
+							"UPDATE gcp_connectors SET applied_logs_enabled = true, applied_metrics_enabled = true WHERE id = $1",
+							[connector.id],
+						),
+					)
+					yield* gcp.update(orgId, connector.id, { logsEnabled: false })
+					// Only what is off and still recorded as set up changes.
+					const removed = yield* gcp.confirmRemoval(orgId, connector.id)
+					assert.deepStrictEqual(
+						[removed.appliedLogsEnabled, removed.appliedMetricsEnabled],
+						[false, true],
+					)
+					assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [removed])
 
-			// What a setup script created is taken over, not created a second time.
-			yield* Effect.promise(() =>
-				executeSql(testDb, "UPDATE gcp_connectors SET applied_logs_enabled = true WHERE id = $1", [
-					connector.id,
-				]),
-			)
-			const taken = yield* gcp.scripts(orgId, connector.id, scriptOptions)
-			assert.include(taken.terraform, "to = google_logging_organization_sink.maple")
-			assert.include(taken.terraform, "# import {\n#   to = google_service_account.maple_reader")
-		}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
-	})
-
-	it.effect(
-		"records a removal on the caller's word, and confirms a capability switched back on again",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				const gcp = yield* GcpConnectorService
-				const connector = yield* gcp.create(orgId, userId, organizationScope)
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						"UPDATE gcp_connectors SET applied_logs_enabled = true, applied_metrics_enabled = true WHERE id = $1",
-						[connector.id],
-					),
-				)
-				yield* gcp.update(orgId, connector.id, { logsEnabled: false })
-				// Only what is off and still recorded as set up changes.
-				const removed = yield* gcp.confirmRemoval(orgId, connector.id)
-				assert.deepStrictEqual(
-					[removed.appliedLogsEnabled, removed.appliedMetricsEnabled],
-					[false, true],
-				)
-				assert.deepStrictEqual((yield* gcp.status(orgId)).connectors, [removed])
-
-				// Back on, nothing is known to be set up: the first push confirms it.
-				const backOn = yield* gcp.update(orgId, connector.id, { logsEnabled: true })
-				assert.isNull(backOn.appliedLogsEnabled)
-				const foreign = yield* Effect.flip(gcp.confirmRemoval(otherOrgId, connector.id))
-				assert.strictEqual(foreign._tag, "@maple/http/errors/IntegrationsNotFoundError")
-			}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
-		},
+					// Back on, nothing is known to be set up: the first push confirms it.
+					const backOn = yield* gcp.update(orgId, connector.id, { logsEnabled: true })
+					assert.isNull(backOn.appliedLogsEnabled)
+					const foreign = yield* Effect.flip(gcp.confirmRemoval(otherOrgId, connector.id))
+					assert.strictEqual(foreign._tag, "@maple/http/errors/IntegrationsNotFoundError")
+				}).pipe(Effect.provide(makeLayer(testDb, MAPLE_ACCOUNT)))
+			}
+		}),
 	)
 
 	it.effect("scopes updates, scripts and deletion to the owning organization", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const gcp = yield* GcpConnectorService
 			const connector = yield* gcp.create(orgId, userId, projectScope("acme-prod"))

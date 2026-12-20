@@ -44,10 +44,9 @@ import {
 	type InvestigationStarterApi,
 } from "@maple/backend/services/errors/InvestigationStarter"
 import { escalateAlertIssue, upsertAlertIssue } from "@maple/backend/services/errors/issue-hub"
-import {
-	openForAlertIncident,
-	resolveForAlertIncident,
-} from "@maple/backend/services/status-pages/auto-incidents"
+import { openForAlertIncident } from "@maple/backend/services/status-pages/auto-incidents"
+import { makeResolveRouting } from "./alert-stale-groups"
+import { nextIncidentEventTime } from "./alert-incident-event-time"
 import { SKIPPED_POST_PREFIX } from "./alert-delivery-rows"
 import {
 	alignDueEscalationStep,
@@ -60,6 +59,7 @@ import {
 	openSignalEpisode,
 	setSignalSeverity,
 	virtualSignalIncident,
+	wakeFlowRunsAfterCommit,
 	type SignalEpisode,
 } from "./alert-flow-routing"
 import { makePersistenceError } from "./alert-persistence"
@@ -71,7 +71,6 @@ import type { AlertIncidentNotifications } from "./alert-incident-notifications"
 import type { AlertIncidentResolution } from "./alert-incident-resolution"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import {
-	afterHold,
 	AlertRuleClaimLostError,
 	anomalyIncidentLabels,
 	clearedAcknowledgement,
@@ -128,14 +127,13 @@ export const makeAlertEvaluationProcessor = (options: {
 	} = ruleClaims
 	const {
 		syncStatusPages,
-		incidentPagedDestinations,
 		pushIncidentNotification,
 		prepareIncidentNotification,
 		prepareIncidentDeliveries,
 		prepareEscalationStart,
 		findActiveSilence,
 		insertIncidentDeliveries,
-		queueIncidentNotifications,
+		pushQueuedNotification,
 	} = notifications
 	const { closeIncident } = incidentResolution
 	const now = runtime.now
@@ -223,7 +221,7 @@ export const makeAlertEvaluationProcessor = (options: {
 			// nothing downstream reads their freshness (the web client and listRules
 			// consume only lastError + lastEvaluatedAt from this table); they catch up
 			// on every transition/heartbeat write.
-			const upsertState = (
+			const upsertState = Effect.fnUntraced(function* (
 				fields: {
 					consecutiveBreaches: number
 					consecutiveHealthy: number
@@ -233,7 +231,7 @@ export const makeAlertEvaluationProcessor = (options: {
 					lastSampleCount: number
 				},
 				mode: "batch" | "now" | "withOpen",
-			) => {
+			) {
 				// Data after a check that read none: written now, or the gate would lose the report.
 				const stampDue =
 					reportedAt !== null &&
@@ -252,7 +250,6 @@ export const makeAlertEvaluationProcessor = (options: {
 					state.lastError == null &&
 					state.lastEvaluatedAt != null &&
 					Num.subtract(timestamp, state.lastEvaluatedAt) < STATE_HEARTBEAT_MS
-				if (unchanged) return Effect.void
 				const stateRow: AlertRuleStateRow = {
 					orgId: row.orgId,
 					ruleId: row.id,
@@ -268,11 +265,6 @@ export const makeAlertEvaluationProcessor = (options: {
 					signalSeverity: state?.signalSeverity ?? null,
 					updatedAt: timestamp,
 				}
-				if (mode === "batch")
-					return Ref.update(stateWrites, (buffer) => ({
-						...buffer,
-						rows: HashMap.set(buffer.rows, groupKey, stateRow),
-					}))
 				const write = (db: MapleDb) =>
 					db.run(
 						PG.insertInto(AlertRuleStates)
@@ -289,9 +281,17 @@ export const makeAlertEvaluationProcessor = (options: {
 								},
 							}),
 					)
-				if (mode === "withOpen") return Ref.set(heldOpenState, Option.some(write))
-				return writeUnderClaim(claim, write)
-			}
+				// A prior claimant may have persisted the same healthy counters before losing
+				// its claim. Refresh the timestamp only if we actually resolve the incident.
+				if (unchanged) return write
+				if (mode === "batch")
+					return yield* Ref.update(stateWrites, (buffer) => ({
+						...buffer,
+						rows: HashMap.set(buffer.rows, groupKey, stateRow),
+					}))
+				if (mode === "withOpen") return yield* Ref.set(heldOpenState, Option.some(write))
+				yield* writeUnderClaim(claim, write)
+			})
 
 			const lifecycleInput: AlertLifecycleInput = {
 				policy: {
@@ -335,7 +335,7 @@ export const makeAlertEvaluationProcessor = (options: {
 			// A group with no incident or hold work only changes its state row,
 			// so that row joins the rule's batched upsert. A group opening its own incident,
 			// with no flow on the rule, writes the row in the incident's fence; any other now.
-			yield* upsertState(
+			const refreshOnResolve = yield* upsertState(
 				{
 					consecutiveBreaches: lifecycle.state.consecutiveBreaches,
 					consecutiveHealthy: lifecycle.state.consecutiveHealthy,
@@ -353,8 +353,15 @@ export const makeAlertEvaluationProcessor = (options: {
 			)
 
 			const groupBy = normalized.groupBy ?? []
-			const episodeLabels: Readonly<Record<string, string>> =
-				groupBy.length === 1 && groupBy[0] !== undefined ? { [groupBy[0]]: groupKey } : {}
+			const episode: SignalEpisode = {
+				orgId: row.orgId,
+				ruleId: row.id,
+				groupKey,
+				severity: lifecycle.severity ?? normalized.severity,
+				value: evaluation.value,
+				labels: groupBy.length === 1 && groupBy[0] !== undefined ? { [groupBy[0]]: groupKey } : {},
+				nowMs: timestamp,
+			}
 			const routedResult = {
 				transition: "none" as const,
 				incidentId: null,
@@ -403,50 +410,41 @@ export const makeAlertEvaluationProcessor = (options: {
 				)
 				// A group the rule has already resolved (by its own hysteresis) hands over nothing:
 				// its next breach starts a run. One healthy check still holds the episode.
-				if (lifecycle.transition !== "resolved")
-					yield* writeUnderClaim(claim, (db) =>
+				if (lifecycle.transition !== "resolved") {
+					const woken = yield* writeUnderClaim(claim, (db) =>
 						openSignalEpisode(
 							db,
 							{
-								orgId: row.orgId,
-								ruleId: row.id,
-								groupKey,
+								...episode,
 								severity: decodeAlertSeveritySync(openIncident.severity),
-								value: evaluation.value,
-								labels: episodeLabels,
 								nowMs: openIncident.firstTriggeredAt,
 							},
 							flows,
 							() => decodeAlertFlowRunIdSync(makeUuid()),
 						),
 					)
+					yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+				}
 				return routedResult
 			}
 
 			if (Arr.isReadonlyArrayNonEmpty(routedFlows) && openIncident == null) {
-				const episode: SignalEpisode = {
-					orgId: row.orgId,
-					ruleId: row.id,
-					groupKey,
-					severity: lifecycle.severity ?? normalized.severity,
-					value: evaluation.value,
-					labels: episodeLabels,
-					nowMs: timestamp,
-				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.alert_flow.routed": true,
 					"maple.alert_flow.signal_transition": lifecycle.transition,
 				})
 				if (yield* holdsQuiet) return routedResult
-				if (lifecycle.transition === "opened")
-					yield* writeUnderClaim(claim, (db) =>
+				if (lifecycle.transition === "opened") {
+					const woken = yield* writeUnderClaim(claim, (db) =>
 						openSignalEpisode(db, episode, flows, () => decodeAlertFlowRunIdSync(makeUuid())),
 					)
-				else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
+					yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+				} else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
 					yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
-				else if (lifecycle.transition === "resolved")
-					yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
-				else if (lifecycle.hold === "missing_telemetry" && state?.signalSince != null) {
+				else if (lifecycle.transition === "resolved") {
+					const woken = yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+					yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+				} else if (lifecycle.hold === "missing_telemetry" && state?.signalSince != null) {
 					// The group read no data: end the episode only if telemetry it needs still flows.
 					const ended = yield* signalEpisodeQuietEnded(
 						row.orgId,
@@ -455,38 +453,31 @@ export const makeAlertEvaluationProcessor = (options: {
 						state.signalSince,
 						timestamp,
 					)
-					if (ended) yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+					if (ended) {
+						const woken = yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					}
 				}
 				return routedResult
 			}
 
-			// Shadow flows watch the rule's own episodes, which go on to alert below.
-			if (Arr.isReadonlyArrayNonEmpty(shadowFlows)) {
-				const episode: SignalEpisode = {
-					orgId: row.orgId,
-					ruleId: row.id,
-					groupKey,
-					severity: lifecycle.severity ?? normalized.severity,
-					value: evaluation.value,
-					labels: episodeLabels,
-					nowMs: timestamp,
-				}
-				// A shadow flow only watches: a failed write of its own must not stop the rule's alert below.
+			// Starting or updating a shadow run is best effort. Ending one must
+			// commit with the incident resolution and its all-clear below.
+			if (Arr.isReadonlyArrayNonEmpty(shadowFlows) && lifecycle.transition !== "resolved") {
 				yield* Effect.gen(function* () {
-					if (lifecycle.transition === "opened")
-						yield* writeUnderClaim(claim, (db) =>
+					if (lifecycle.transition === "opened") {
+						const woken = yield* writeUnderClaim(claim, (db) =>
 							openSignalEpisode(db, episode, shadowFlows, () =>
 								decodeAlertFlowRunIdSync(makeUuid()),
 							),
 						)
-					else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					} else if (lifecycle.transition === "escalated" || lifecycle.transition === "deescalated")
 						yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
-					else if (lifecycle.transition === "resolved")
-						yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
 					// A shadow flow saved while the rule's incident was already open watches that
 					// episode from its start, as a live flow taking it over would.
-					else if (openIncident != null && state?.signalSince == null)
-						yield* writeUnderClaim(claim, (db) =>
+					else if (openIncident != null && state?.signalSince == null) {
+						const woken = yield* writeUnderClaim(claim, (db) =>
 							openSignalEpisode(
 								db,
 								{
@@ -498,6 +489,8 @@ export const makeAlertEvaluationProcessor = (options: {
 								() => decodeAlertFlowRunIdSync(makeUuid()),
 							),
 						)
+						yield* wakeFlowRunsAfterCommit(row.orgId, woken)
+					}
 				}).pipe(
 					Effect.catchIf(
 						(error) => !Schema.is(AlertRuleClaimLostError)(error),
@@ -861,6 +854,7 @@ export const makeAlertEvaluationProcessor = (options: {
 				const tierRule = ruleAtSeverity(normalized, severity, severityChanged ? peakSeverity : null)
 				// A silence holds back the reminder; once every matching silence has ended,
 				// the first breaching check sends the page it held back, exactly once.
+				const isEscalated = lifecycle.transition === "escalated"
 				const owed = openIncident.silencedAt !== null
 				const planned =
 					lifecycle.eventType === "renotify" || lifecycle.eventType === "trigger"
@@ -878,7 +872,9 @@ export const makeAlertEvaluationProcessor = (options: {
 						: null
 				// An acknowledged incident gets no reminder, so no catch-up either; `silencedAt` stays,
 				// so an escalation that clears the ack still sends the page that was held back.
-				const catchUp = owed && silence === null && openIncident.acknowledgedAt === null
+				// An escalation always clears any standing ack and settles an owed silence itself.
+				const catchUp =
+					!isEscalated && owed && silence === null && openIncident.acknowledgedAt === null
 				const notifyEvent: AlertEventTypeValue | null =
 					silence !== null
 						? null
@@ -905,11 +901,13 @@ export const makeAlertEvaluationProcessor = (options: {
 				// chain. A chain it only inherits from a lower tier carries on with the new payload (and
 				// resumes, since the escalation clears the ack), or starts again when it had run out.
 				const escalatedNotification =
-					lifecycle.transition === "escalated" && lifecycle.eventType === "trigger"
+					isEscalated && lifecycle.eventType === "trigger"
 						? yield* prepareIncidentNotification(
 								row.orgId,
 								tierRule,
-								refreshedIncident,
+								silence === null
+									? { ...refreshedIncident, silencedAt: null }
+									: refreshedIncident,
 								evaluation,
 								"trigger",
 								timestamp,
@@ -948,8 +946,9 @@ export const makeAlertEvaluationProcessor = (options: {
 				// `status = 'open'` plus RETURNING: the prefetch can predate a resolve
 				// by a tick that held this rule before us, and a resolved incident
 				// must not be refreshed or renotified.
-				// The held-back page's rows commit with the refresh that clears `silencedAt`, as the
-				// opened path does: a failure in between would otherwise lose the owed page.
+				// Delivery rows for catch-ups, escalations, and reminders all commit inside
+				// `writeUnderClaim`, matching `opened`/`resolved`: a failure after the refresh
+				// would otherwise advance severity or `lastNotifiedAt` and permanently drop the page.
 				const catchUpDeliveries =
 					catchUp && notifyEvent !== null
 						? yield* prepareIncidentDeliveries(
@@ -960,6 +959,30 @@ export const makeAlertEvaluationProcessor = (options: {
 								notifyEvent,
 								timestamp,
 								null,
+							)
+						: []
+				const renotifyDeliveries =
+					!isEscalated && !catchUp && notifyEvent === "renotify"
+						? yield* prepareIncidentDeliveries(
+								row.orgId,
+								tierRule,
+								{ ...refreshedIncident, silencedAt: null },
+								evaluation,
+								"renotify",
+								timestamp,
+								null,
+							)
+						: []
+				const silencedRenotifyDeliveries =
+					!isEscalated && silence !== null && planned !== null && !owed
+						? yield* prepareIncidentDeliveries(
+								row.orgId,
+								tierRule,
+								refreshedIncident,
+								evaluation,
+								planned,
+								timestamp,
+								silence.id,
 							)
 						: []
 				// An escalation clears whatever ack stands when it commits, decided in SQL rather
@@ -985,10 +1008,11 @@ export const makeAlertEvaluationProcessor = (options: {
 									holdReason: null,
 									heldSince: null,
 									updatedAt: timestamp,
-									// A silenced reminder moves no anchor: nobody heard it. A catch-up moves it
-									// in its own conditional write below.
-									// Written only when it advances, and never behind a delivery's own stamp.
-									...(lifecycle.advanceNotificationAnchor && silence === null && !catchUp
+									// An unsilenced escalation clears any standing ack in this same
+									// transaction, so it unconditionally settles `silencedAt` and advances
+									// `lastNotifiedAt`. Reminders and catch-ups advance `lastNotifiedAt`
+									// only in their own `acknowledgedAt IS NULL` conditional updates below.
+									...(isEscalated && lifecycle.advanceNotificationAnchor && silence === null
 										? {
 												lastNotifiedAt: PG.greatest(
 													$.lastNotifiedAt,
@@ -999,8 +1023,7 @@ export const makeAlertEvaluationProcessor = (options: {
 												),
 											}
 										: undefined),
-									// Any other page sent now (an escalation) settles what a silence held back.
-									...(notifyEvent !== null && !catchUp ? { silencedAt: null } : undefined),
+									...(isEscalated && silence === null ? { silencedAt: null } : undefined),
 									// The first page this silence holds back is owed from now on; written
 									// with the refresh, under the claim, so it cannot be lost apart from it.
 									...(silence !== null && planned !== null && !owed
@@ -1008,7 +1031,7 @@ export const makeAlertEvaluationProcessor = (options: {
 										: undefined),
 								}))
 								.where(($) => [$.id.eq(openIncident.id), $.status.eq("open")])
-								.returning("id", "acknowledgedAt"),
+								.returning("id"),
 						)
 						// The catch-up is claimed in SQL: an ack that committed after the prefetch keeps
 						// the page owed and unsent, rather than racing it out.
@@ -1038,8 +1061,57 @@ export const makeAlertEvaluationProcessor = (options: {
 								: []
 						if (caughtUp.length > 0 && catchUpDeliveries.length > 0)
 							yield* insertIncidentDeliveries(db, catchUpDeliveries)
-						// The chain's due step goes out keyed to the catch-up, so a destination in both is paged once.
-						if (caughtUp.length > 0)
+						// A non-escalation reminder is claimed atomically in SQL: an ack that committed
+						// after the prefetch leaves `lastNotifiedAt` untouched and inserts no deliveries.
+						const renotified =
+							updated.length > 0 && !isEscalated && !catchUp && notifyEvent === "renotify"
+								? yield* db.run(
+										PG.update(AlertIncidents)
+											.set(($) => ({
+												silencedAt: null,
+												lastNotifiedAt: PG.greatest(
+													$.lastNotifiedAt,
+													PG.typedValue(
+														AlertIncidents.columns.lastNotifiedAt,
+														timestamp,
+													),
+												),
+											}))
+											.where(($) => [
+												$.id.eq(openIncident.id),
+												$.status.eq("open"),
+												$.acknowledgedAt.isNull(),
+											])
+											.returning("id"),
+									)
+								: []
+						if (renotified.length > 0 && renotifyDeliveries.length > 0)
+							yield* insertIncidentDeliveries(db, renotifyDeliveries)
+						if (
+							updated.length > 0 &&
+							isEscalated &&
+							escalatedNotification !== null &&
+							escalatedNotification.deliveries.length > 0 &&
+							(silence === null || !owed)
+						) {
+							yield* insertIncidentDeliveries(db, escalatedNotification.deliveries)
+						}
+						if (
+							updated.length > 0 &&
+							!isEscalated &&
+							silence !== null &&
+							planned !== null &&
+							!owed &&
+							silencedRenotifyDeliveries.length > 0
+						) {
+							yield* insertIncidentDeliveries(db, silencedRenotifyDeliveries)
+						}
+						// The chain's due step goes out keyed to the catch-up (or unsilenced escalation),
+						// so a destination in both is paged once.
+						if (
+							caughtUp.length > 0 ||
+							(updated.length > 0 && isEscalated && owed && silence === null)
+						)
 							yield* alignDueEscalationStep(db, {
 								orgId: row.orgId,
 								incidentId: openIncident.id,
@@ -1048,8 +1120,7 @@ export const makeAlertEvaluationProcessor = (options: {
 						const result = {
 							updated,
 							isCatchUpSent: caughtUp.length > 0,
-							// As committed, not as prefetched: an ack may have landed during the check.
-							isAcknowledged: Arr.some(updated, (written) => written.acknowledgedAt !== null),
+							isRenotified: renotified.length > 0,
 						}
 						if (updated.length === 0) return result
 						// Back down a tier, the higher tier's chain stops paging its on-call.
@@ -1069,7 +1140,7 @@ export const makeAlertEvaluationProcessor = (options: {
 								})
 							}
 						}
-						if (lifecycle.transition !== "escalated") return result
+						if (!isEscalated) return result
 						const inherited = escalation !== null && escalation.severity !== severity
 						const carriedOn =
 							(escalation === null || inherited) && escalatedNotification?.payload != null
@@ -1103,7 +1174,13 @@ export const makeAlertEvaluationProcessor = (options: {
 							// Stamped at the write, not the tick's start: an ack that committed during
 							// the evaluation must not sort after the event that cleared it.
 							const writeTime = yield* now
-							const clearedAt = Num.ReducerMax.combine(timestamp, writeTime)
+							const clearedAt = yield* nextIncidentEventTime(
+								db,
+								row.orgId,
+								openIncident.id,
+								Num.max(timestamp, writeTime),
+								openIncident.firstTriggeredAt,
+							)
 							yield* db.run(
 								PG.insertInto(AlertIncidentEvents).values({
 									id: decodeAlertIncidentEventIdSync(makeUuid()),
@@ -1138,20 +1215,12 @@ export const makeAlertEvaluationProcessor = (options: {
 							groupKey,
 						}),
 					)
-				} else if (notifyEvent === "renotify" && !catchUp && refreshed.isAcknowledged) {
-					// The refresh moved the reminder clock for a reminder that is not going out: put it back,
-					// so an unacknowledge finds the reminder as overdue as it was.
-					yield* dbExecute((db) =>
-						db.run(
-							PG.update(AlertIncidents)
-								.set({ lastNotifiedAt: openIncident.lastNotifiedAt })
-								.where(($) => [
-									$.id.eq(openIncident.id),
-									$.orgId.eq(row.orgId),
-									$.lastNotifiedAt.eq(timestamp),
-								]),
-						),
-					)
+				} else if (
+					!isEscalated &&
+					notifyEvent === "renotify" &&
+					!catchUp &&
+					!refreshed.isRenotified
+				) {
 					yield* Effect.logInfo(
 						"Reminder not sent: the incident was acknowledged during this check",
 					).pipe(
@@ -1174,35 +1243,20 @@ export const makeAlertEvaluationProcessor = (options: {
 							}),
 						)
 					}
-					if (catchUp) {
-						// Its delivery rows were written with the refresh; only the phone is left.
-						yield* pushIncidentNotification(
-							row.orgId,
-							tierRule,
-							{ ...refreshedIncident, silencedAt: null },
-							evaluation,
-							notifyEvent,
-							timestamp,
-							pushBudget,
-							null,
-						)
-					} else {
-						yield* queueIncidentNotifications(
-							row.orgId,
-							tierRule,
-							refreshedIncident,
-							evaluation,
-							notifyEvent,
-							timestamp,
-							pushBudget,
-							null,
-							null,
-							escalatedNotification?.deliveries,
-						)
-					}
+					// Delivery rows were written atomically with the refresh; only the phone push is left.
+					yield* pushIncidentNotification(
+						row.orgId,
+						tierRule,
+						{ ...refreshedIncident, silencedAt: null },
+						evaluation,
+						notifyEvent,
+						timestamp,
+						pushBudget,
+						null,
+					)
 				} else if (silence !== null && planned !== null && !owed) {
-					// The first held-back page is recorded; later reminders in the same silence are not.
-					yield* queueIncidentNotifications(
+					// The first held-back page's rows were written with the refresh; record the silence metric/log.
+					yield* pushQueuedNotification(
 						row.orgId,
 						tierRule,
 						refreshedIncident,
@@ -1210,9 +1264,9 @@ export const makeAlertEvaluationProcessor = (options: {
 						planned,
 						timestamp,
 						pushBudget,
-						silence,
+						silence.id,
+						isEscalated ? (escalatedNotification?.deliveries ?? []) : silencedRenotifyDeliveries,
 						null,
-						escalatedNotification?.deliveries,
 					)
 				}
 				return {
@@ -1229,7 +1283,7 @@ export const makeAlertEvaluationProcessor = (options: {
 				const resolvedIncident = {
 					...openIncident,
 					status: "resolved" as const,
-					resolvedAt: timestamp,
+					resolvedAt: Num.max(timestamp, openIncident.firstTriggeredAt),
 					lastObservedValue: resolveEvaluation.value,
 					lastSampleCount: resolveEvaluation.sampleCount,
 					lastEvaluatedAt: timestamp,
@@ -1238,28 +1292,49 @@ export const makeAlertEvaluationProcessor = (options: {
 					...clearedAcknowledgement,
 					updatedAt: timestamp,
 				}
-				// Same `status = 'open'` guard as above: only the write that actually
-				// resolves the incident sends the resolve notification.
+				const item = {
+					incident: {
+						...openIncident,
+						labelsJson: incidentLabels(resolveEvaluation, openIncident),
+					},
+					resolvedIncident,
+					evaluation: resolveEvaluation,
+					resolveRule: ruleForResolve(normalized, openIncident),
+					heldForMs: Num.max(0, heldForMs),
+				}
+				const routing = makeResolveRouting(notifications, row.orgId, timestamp)
+				const before = yield* dbExecute((db) => routing.readRouting(db, [item]))
+				const prepared = yield* routing.prepare(item, before)
+				// A failed all-clear insert must leave the incident open for the next healthy check.
 				const resolved = yield* writeUnderClaim(claim, (db) =>
-					db.run(
-						PG.update(AlertIncidents)
-							.set({
-								status: "resolved",
-								resolvedAt: timestamp,
-								lastObservedValue: resolveEvaluation.value,
-								lastSampleCount: resolveEvaluation.sampleCount,
-								lastEvaluatedAt: timestamp,
-								holdReason: null,
-								heldSince: null,
-								silencedAt: null,
-								...clearedAcknowledgement,
-								updatedAt: timestamp,
-							})
-							.where(($) => [$.id.eq(openIncident.id), $.status.eq("open")])
-							.returning("id"),
-					),
+					Effect.gen(function* () {
+						const rows = yield* db.run(
+							PG.update(AlertIncidents)
+								.set({
+									status: "resolved",
+									resolvedAt: resolvedIncident.resolvedAt,
+									lastObservedValue: resolveEvaluation.value,
+									lastSampleCount: resolveEvaluation.sampleCount,
+									lastEvaluatedAt: timestamp,
+									holdReason: null,
+									heldSince: null,
+									silencedAt: null,
+									...clearedAcknowledgement,
+									updatedAt: timestamp,
+								})
+								.where(($) => [$.id.eq(openIncident.id), $.status.eq("open")])
+								.returning("id"),
+						)
+						if (rows.length === 0) return null
+						if (refreshOnResolve) yield* refreshOnResolve(db)
+						const [outcome] = yield* routing.queue(db, [prepared])
+						const woken = Arr.isReadonlyArrayNonEmpty(shadowFlows)
+							? yield* closeSignalEpisode(db, episode)
+							: []
+						return { outcome, woken }
+					}),
 				)
-				if (resolved.length === 0) {
+				if (resolved === null) {
 					return {
 						transition: "none" as const,
 						incidentId: null,
@@ -1269,55 +1344,13 @@ export const makeAlertEvaluationProcessor = (options: {
 						severity: lifecycle.severity,
 					}
 				}
-				if (openIncident.holdReason !== null) {
-					yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
-				}
-				const flapPaged =
-					lifecycle.notificationSuppression === "flap_resolution"
-						? yield* incidentPagedDestinations(row.orgId, openIncident.id)
-						: undefined
-				if (flapPaged !== undefined && flapPaged.size === 0) {
-					yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
-						Effect.annotateLogs({
-							ruleId: row.id,
-							incidentId: openIncident.id,
-							groupKey,
-						}),
-					)
-				} else if (lifecycle.eventType === "resolve" || flapPaged !== undefined) {
-					const resolveRule = ruleForResolve(normalized, openIncident)
-					const silence = yield* findActiveSilence(
-						row.orgId,
-						resolveRule,
-						groupKey,
-						incidentLabels(resolveEvaluation, openIncident),
-						timestamp,
-					)
-					yield* queueIncidentNotifications(
-						row.orgId,
-						resolveRule,
-						resolvedIncident,
-						resolveEvaluation,
-						"resolve",
-						timestamp,
-						pushBudget,
-						silence,
-						afterHold(openIncident, heldForMs),
-						undefined,
-						flapPaged,
-					)
-				}
-				// Persist resolve deliveries before optional status-page sync so an
-				// interrupted sync cannot drop the all-clear notification.
-				yield* syncStatusPages(
-					normalized.signalType,
-					{ orgId: row.orgId, alertIncidentId: openIncident.id },
-					(db) =>
-						resolveForAlertIncident(db, {
-							orgId: row.orgId,
-							alertIncidentId: openIncident.id,
-							at: timestamp,
-						}),
+				yield* wakeFlowRunsAfterCommit(row.orgId, resolved.woken)
+				yield* incidentResolution.announceResolved(
+					row.orgId,
+					normalized,
+					resolved.outcome,
+					timestamp,
+					pushBudget,
 				)
 				return {
 					transition: lifecycle.transition,

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's frame: the on-ramp, the first-sync wait or the window's cost, and its dialogs. */
 import type { View } from "effect/ui"
 import { CostProvider } from "@maple/domain/cost"

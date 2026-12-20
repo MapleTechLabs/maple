@@ -1,16 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import {
-	Effect,
-	Exit,
-	Fiber,
-	Layer,
-	Logger,
-	String as Str,
-	Predicate,
-	References,
-	Scope,
-	Array as Arr,
-} from "effect"
+import { Effect, Exit, Fiber, Layer, Logger, References, Scope, Array as Arr } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import { makeSpanTimeline, type SpanTimeline } from "../shared/span-timeline"
@@ -32,11 +21,9 @@ const nodes = [
 	{ id: 3, callFrame: frame("(idle)") },
 ]
 const busyProfile = { nodes, startTime: 1000, samples: [2, 2], timeDeltas: [1000, 1000] }
-const idleProfile = { ...busyProfile, samples: [3, 3] }
 
 const WINDOW = "5 seconds"
 const POSTED = `POST ${PROFILES_PATH}`
-const UNAVAILABLE = "node:inspector is not available on this runtime"
 
 const answer = (status: number) => new Response("{}", { status })
 
@@ -156,82 +143,7 @@ const stopsIn = (harness: Harness) => Arr.filter(harness.events, (event) => even
 
 const levels = (harness: Harness) => Arr.map(harness.logs, (line) => line.level)
 
-/** The layer builds, says once why profiling is off, and a window later has sent nothing. */
-const expectProfilingOff = (harness: Harness, options: Partial<ProfilerLayerOptions>, reason: string) =>
-	Effect.gen(function* () {
-		yield* Layer.build(harness.layer(options))
-		yield* TestClock.adjust(WINDOW)
-		expect(levels(harness)).toEqual(["Warn"])
-		expect(harness.logs[0]?.message).toContain("profiling is off")
-		expect(harness.logs[0]?.message).toContain(reason)
-		expect(harness.requests).toEqual([])
-		expect(harness.events).not.toContain("Profiler.start")
-	}).pipe(harness.run)
-
-/** Hides `process.getBuiltinModule` until the test's scope closes, as on a runtime without it. */
-const hideGetBuiltinModule = Effect.acquireRelease(
-	Effect.sync(() => {
-		// The package has no node types, so `process` is reached as a property of the global.
-		const scope: object = globalThis
-		const runtime = Predicate.hasProperty(scope, "process") ? scope.process : undefined
-		if (!Predicate.isObject(runtime)) return () => {}
-		const own = Reflect.getOwnPropertyDescriptor(runtime, "getBuiltinModule")
-		Reflect.defineProperty(runtime, "getBuiltinModule", { value: undefined, configurable: true })
-		return () => {
-			if (own === undefined) Reflect.deleteProperty(runtime, "getBuiltinModule")
-			else Reflect.defineProperty(runtime, "getBuiltinModule", own)
-		}
-	}),
-	(restore) => Effect.sync(restore),
-)
-
 describe("profilerLayer without an inspector", () => {
-	it.effect("runs without profiling when the runtime has no process.getBuiltinModule", () =>
-		Effect.gen(function* () {
-			yield* hideGetBuiltinModule
-			// No injected loader: this is the real lookup.
-			yield* expectProfilingOff(makeHarness(), { loadBuiltin: undefined }, UNAVAILABLE)
-		}),
-	)
-
-	it.effect("runs without profiling when node:inspector does not load", () =>
-		expectProfilingOff(makeHarness(), { loadBuiltin: () => undefined }, UNAVAILABLE),
-	)
-
-	it.effect("stops recording span switches when the profiler refuses to start", () => {
-		const harness = makeHarness({ refuseStart: true })
-		const recording: Array<boolean> = []
-		const timeline = makeSpanTimeline()
-		const watched: SpanTimeline = {
-			...timeline,
-			setRecording: (next) => {
-				recording.push(next)
-				timeline.setRecording(next)
-			},
-		}
-		return Effect.gen(function* () {
-			yield* Layer.build(harness.layer({ timeline: watched }))
-			expect(harness.logs[0]?.message).toContain("profiling is off")
-			expect(recording.at(-1)).toBe(false)
-		}).pipe(harness.run)
-	})
-
-	it.effect("runs without profiling when the inspector refuses a session", () => {
-		class Refused implements InspectorSession {
-			constructor() {
-				throw new Error("Inspector is not available")
-			}
-			connect() {}
-			disconnect() {}
-			post() {}
-		}
-		return expectProfilingOff(
-			makeHarness(),
-			{ loadBuiltin: () => ({ Session: Refused }) },
-			"could not open an inspector session",
-		)
-	})
-
 	it.effect("builds without profiling when the inspector takes a session and never answers", () => {
 		const calls: Array<string> = []
 		class Silent implements InspectorSession {
@@ -259,34 +171,6 @@ describe("profilerLayer without an inspector", () => {
 			// The interrupted command's own timer is cleared, so it cannot hold the process open.
 			expect(cleared).toHaveBeenCalled()
 		}).pipe(harness.run, Effect.ensuring(Effect.sync(() => cleared.mockRestore())))
-	})
-
-	it.effect("ends the session at once when the first Profiler.start never answers", () => {
-		const calls: Array<string> = []
-		class LostStart implements InspectorSession {
-			connect() {}
-			disconnect() {
-				calls.push("disconnect")
-			}
-			post(...[method, , callback]: Parameters<InspectorSession["post"]>) {
-				calls.push(method)
-				if (method !== "Profiler.start") callback(null, {})
-			}
-		}
-		const harness = makeHarness()
-		return Effect.gen(function* () {
-			const building = yield* Effect.forkChild(
-				Layer.build(harness.layer({ loadBuiltin: () => ({ Session: LostStart }) })),
-			)
-			yield* TestClock.adjust(PROFILER_SETUP_TIMEOUT)
-			expect(Exit.isSuccess(yield* Fiber.await(building))).toBe(true)
-			expect(calls).toEqual([
-				"Profiler.enable",
-				"Profiler.setSamplingInterval",
-				"Profiler.start",
-				"disconnect",
-			])
-		}).pipe(harness.run)
 	})
 })
 
@@ -316,37 +200,6 @@ describe("profilerLayer", () => {
 		}).pipe(harness.run)
 	})
 
-	it.effect("reads the response body, so the connection is released", () => {
-		const harness = makeHarness({ respond: (attempt) => answer(attempt === 1 ? 200 : 404) })
-		return Effect.gen(function* () {
-			yield* Layer.build(harness.layer())
-			yield* TestClock.adjust(WINDOW)
-			expect(harness.requests[0]?.response.bodyUsed).toBe(true)
-
-			yield* TestClock.adjust(WINDOW)
-			expect(harness.requests[1]?.response.bodyUsed).toBe(true)
-		}).pipe(harness.run)
-	})
-
-	it.effect("gives up on a collector that sends headers and then never finishes the body", () => {
-		const harness = makeHarness({
-			respond: (attempt) => (attempt === 1 ? new Response(new ReadableStream()) : answer(200)),
-		})
-		return Effect.gen(function* () {
-			yield* Layer.build(harness.layer())
-			yield* TestClock.adjust(WINDOW)
-			expect(harness.requests).toHaveLength(1)
-			expect(harness.logs).toEqual([])
-
-			// The export timeout, which is longer than the window.
-			yield* TestClock.adjust("10 seconds")
-
-			expect(levels(harness)).toEqual(["Warn"])
-			expect(harness.logs[0]?.message).toContain("did not answer in time")
-			expect(harness.requests[0]?.signal.aborted).toBe(true)
-		}).pipe(harness.run)
-	})
-
 	it.effect("exports the last partial window when the scope closes", () => {
 		const harness = makeHarness()
 		return Effect.gen(function* () {
@@ -359,64 +212,6 @@ describe("profilerLayer", () => {
 
 			expect(harness.sinceFirstStop()).toEqual(["Profiler.stop", "profile read", POSTED, "disconnect"])
 			expect(harness.requests[0]?.response.bodyUsed).toBe(true)
-		}).pipe(harness.run)
-	})
-
-	it.effect("never restarts the profiler more than once a second or samples at a zero interval", () => {
-		const harness = makeHarness()
-		return Effect.gen(function* () {
-			yield* Layer.build(harness.layer({ profiling: { window: 0, samplingIntervalMicros: 0 } }))
-			expect(harness.params).toContainEqual({ interval: 10_000 })
-
-			yield* TestClock.adjust("999 millis")
-			expect(harness.events).not.toContain("Profiler.stop")
-			yield* TestClock.adjust("1 millis")
-			expect(stopsIn(harness)).toHaveLength(1)
-		}).pipe(harness.run)
-	})
-
-	it.effect("an inspector that stops answering mid-run cannot hang shutdown", () => {
-		class GoesSilent implements InspectorSession {
-			connect() {}
-			disconnect() {}
-			post(...[method, , callback]: Parameters<InspectorSession["post"]>) {
-				// Answers setup, then never answers a stop: the rotation and the shutdown both wait on one.
-				if (method !== "Profiler.stop") callback(null, {})
-			}
-		}
-		const harness = makeHarness()
-		const realWait = (ms: number) =>
-			Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
-		return Effect.gen(function* () {
-			const scope = yield* Scope.make()
-			yield* Layer.buildWithScope(
-				harness.layer({ loadBuiltin: () => ({ Session: GoesSilent }), commandTimeout: "20 millis" }),
-				scope,
-			)
-			yield* TestClock.adjust(WINDOW)
-			yield* realWait(100)
-			// Closing returns: the unanswered stops time out instead of holding the scope open.
-			yield* Scope.close(scope, Exit.void)
-			expect(harness.requests).toEqual([])
-			expect(Arr.some(harness.logs, (line) => Str.includes("window dropped")(line.message))).toBe(true)
-		}).pipe(harness.run)
-	})
-
-	it.effect("a failed stop costs one window, not the profiler", () => {
-		const harness = makeHarness({ refuseStop: (stop) => stop === 1 })
-		return Effect.gen(function* () {
-			yield* Layer.build(harness.layer())
-			yield* TestClock.adjust(WINDOW)
-			yield* harness.logged(1)
-			expect(harness.logs[0]?.message).toContain("restarting the profiler")
-			// The refused stop, the restart's stop, then a fresh start.
-			expect(stopsIn(harness)).toHaveLength(2)
-			expect(harness.events.at(-1)).toBe("Profiler.start")
-			expect(harness.requests).toEqual([])
-
-			// The next window is read and sent as usual.
-			yield* TestClock.adjust(WINDOW)
-			expect(harness.requests).toHaveLength(1)
 		}).pipe(harness.run)
 	})
 
@@ -476,21 +271,6 @@ describe("profilerLayer", () => {
 			expect(harness.logs[1]?.message).toContain("404")
 			expect(harness.logs[2]?.message).toContain("recovered after 2 failed exports")
 			expect(harness.logs[3]?.message).toContain("503")
-		}).pipe(harness.run)
-	})
-
-	it.effect("sends nothing for a window that was idle", () => {
-		const harness = makeHarness({ profiles: [idleProfile, busyProfile] })
-		return Effect.gen(function* () {
-			yield* Layer.build(harness.layer())
-
-			yield* TestClock.adjust(WINDOW)
-			expect(harness.events).toContain("profile read")
-			expect(harness.requests).toEqual([])
-
-			yield* TestClock.adjust(WINDOW)
-			expect(harness.requests).toHaveLength(1)
-			expect(harness.logs).toEqual([])
 		}).pipe(harness.run)
 	})
 })

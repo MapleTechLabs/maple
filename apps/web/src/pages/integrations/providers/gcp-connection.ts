@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * One Google Cloud connection on the card, as `view-gcp-connection`: its name row, what needs saying
  * about it worst first, what each capability is doing, and its switches and menu.

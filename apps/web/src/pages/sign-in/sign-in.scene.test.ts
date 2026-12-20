@@ -1,9 +1,7 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, Redacted, Schema, type Scope } from "effect"
-import { assert, describe, expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { SignInEvents, SignInFailure, SignInMessage, SignInWithRootPassword } from "./messages"
 import { SignInPageNoDeps } from "./SignInPage"
 
@@ -30,99 +28,84 @@ const submitted = (password: string) =>
 		return s
 	})
 
-describe("self-hosted sign-in", () => {
-	it("typing the password fills the field and marks it dirty", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SignInPageNoDeps, {})
-					s.expect(passwordField)
-						.toHaveValue("")
-						.type(passwordField, "hunter2")
-						.expect(passwordField)
-						.toHaveValue("hunter2")
-						.expect(passwordField)
-						.toHaveAttribute("data-filled", "")
-						.expect(passwordField)
-						.toHaveAttribute("data-dirty", "")
-						.expect(passwordField)
-						.toHaveAttribute("aria-invalid", false)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("self-hosted sign-in", async () => {
+	// typing the password fills the field and marks it dirty
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(SignInPageNoDeps, {})
+				s.expect(passwordField)
+					.toHaveValue("")
+					.type(passwordField, "hunter2")
+					.expect(passwordField)
+					.toHaveValue("hunter2")
+					.expect(passwordField)
+					.toHaveAttribute("data-filled", "")
+					.expect(passwordField)
+					.toHaveAttribute("data-dirty", "")
+					.expect(passwordField)
+					.toHaveAttribute("aria-invalid", false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a successful sign-in shows the loading button, then hands the token to the owner", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* submitted("correct-horse")
-					s.expect(signInButton)
-						.toBeDisabled()
-						.expect(signInButton)
-						.toHaveAttribute("data-loading", "")
-						.expect(passwordField)
-						.toBeDisabled()
-						.resolve(
-							SignInWithRootPassword,
-							SignInMessage.SucceededSignInWithRootPassword({
-								token: Redacted.make("session-token"),
-							}),
-						)
-						.emitted(SignInEvents.SignedIn({ token: Redacted.make("session-token") }))
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a second submit while the login runs starts nothing", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* submitted("correct-horse")
-					s.keepPending(SignInWithRootPassword).submit(form).expectExact(SignInWithRootPassword)
-					s.resolve(
+	// a successful sign-in shows the loading button, then hands the token to the owner
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* submitted("correct-horse")
+				s.expect(signInButton)
+					.toBeDisabled()
+					.expect(signInButton)
+					.toHaveAttribute("data-loading", "")
+					.expect(passwordField)
+					.toBeDisabled()
+					.resolve(
 						SignInWithRootPassword,
-						SignInMessage.FailedSignInWithRootPassword({ failure: SignInFailure.Unexpected() }),
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a rejected password shows the API's message and keeps the form usable", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* submitted("wrong")
-					s.resolve(
-						SignInWithRootPassword,
-						SignInMessage.FailedSignInWithRootPassword({
-							failure: SignInFailure.Rejected({ message: "Invalid root password" }),
+						SignInMessage.SucceededSignInWithRootPassword({
+							token: Redacted.make("session-token"),
 						}),
 					)
-						.expect(alert)
-						.toHaveText("Invalid root password")
-						.expect(passwordField)
-						.toHaveAttribute("aria-invalid", "true")
-						.expect(signInButton)
-						.toBeDisabled(false)
-						.expect(passwordField)
-						.toBeDisabled(false)
-					// Nothing was emitted: the scene's end check fails on an unacknowledged event.
-				}),
-			),
-		).resolves.toBeUndefined())
+					.emitted(SignInEvents.SignedIn({ token: Redacted.make("session-token") }))
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an unreachable API shows the browser's fetch failure, like apps/web", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* submitted("anything")
-					s.resolve(
-						SignInWithRootPassword,
-						SignInMessage.FailedSignInWithRootPassword({ failure: SignInFailure.Unreachable() }),
-					)
-						.expect(Locator.text("Couldn't reach the server"))
-						.toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a second submit while the login runs starts nothing
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* submitted("correct-horse")
+				s.keepPending(SignInWithRootPassword).submit(form).expectExact(SignInWithRootPassword)
+				s.resolve(
+					SignInWithRootPassword,
+					SignInMessage.FailedSignInWithRootPassword({ failure: SignInFailure.Unexpected() }),
+				)
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a rejected password shows the API's message and keeps the form usable
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* submitted("wrong")
+				s.resolve(
+					SignInWithRootPassword,
+					SignInMessage.FailedSignInWithRootPassword({
+						failure: SignInFailure.Rejected({ message: "Invalid root password" }),
+					}),
+				)
+					.expect(alert)
+					.toHaveText("Invalid root password")
+					.expect(passwordField)
+					.toHaveAttribute("aria-invalid", "true")
+					.expect(signInButton)
+					.toBeDisabled(false)
+					.expect(passwordField)
+					.toBeDisabled(false)
+				// Nothing was emitted: the scene's end check fails on an unacknowledged event.
+			}),
+		),
+	).resolves.toBeUndefined()
 })

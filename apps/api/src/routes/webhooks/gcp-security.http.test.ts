@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { Context, Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
@@ -57,26 +57,23 @@ const makeReceiver = () => {
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
 
-describe("GcpSecurityEventsRouter", () => {
-	it.effect(
-		"hands the connector, token and body to the service and acknowledges what it kept or dropped",
-		() =>
-			Effect.gen(function* () {
-				const receiver = makeReceiver()
-				assert.deepStrictEqual(yield* receiver.send(ROUTE, "{}", bearer("good")), {
-					status: 200,
-					text: "ok",
-				})
-				assert.deepStrictEqual(yield* receiver.send(ROUTE, "off", bearer("good")), {
-					status: 200,
-					text: "ignored",
-				})
-				assert.deepStrictEqual(receiver.seen[0], { connector: CONNECTOR, token: "good", body: "{}" })
-			}),
-	)
-
-	it.effect("answers the statuses Pub/Sub retries on, or stops on", () =>
-		Effect.gen(function* () {
+it.effect("GcpSecurityEventsRouter", () =>
+	Effect.gen(function* () {
+		{
+			// hands the connector, token and body to the service and acknowledges what it kept or dropped
+			const receiver = makeReceiver()
+			assert.deepStrictEqual(yield* receiver.send(ROUTE, "{}", bearer("good")), {
+				status: 200,
+				text: "ok",
+			})
+			assert.deepStrictEqual(yield* receiver.send(ROUTE, "off", bearer("good")), {
+				status: 200,
+				text: "ignored",
+			})
+			assert.deepStrictEqual(receiver.seen[0], { connector: CONNECTOR, token: "good", body: "{}" })
+		}
+		{
+			// answers the statuses Pub/Sub retries on, or stops on
 			const receiver = makeReceiver()
 			const statuses = yield* Effect.forEach(
 				[
@@ -92,6 +89,6 @@ describe("GcpSecurityEventsRouter", () => {
 			assert.deepStrictEqual(statuses, [403, 403, 403, 404, 400, 503])
 			// Without a bearer token the service is never asked.
 			assert.lengthOf(receiver.seen, 4)
-		}),
-	)
-})
+		}
+	}),
+)

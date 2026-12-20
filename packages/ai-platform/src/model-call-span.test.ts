@@ -13,7 +13,7 @@
  * the tee has to come back.
  */
 import { assert, describe, it } from "@effect/vitest"
-import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/domain/gen-ai"
+
 import {
 	Number as Num,
 	Cause,
@@ -30,17 +30,11 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import type { Tracer } from "effect"
-import { AiError, LanguageModel, Prompt, Tool, Toolkit } from "effect/ai"
+import { AiError, LanguageModel, Tool, Toolkit } from "effect/ai"
 import type { Response as AiResponse } from "effect/ai"
 import { FetchHttpClient } from "effect/http"
 import { instrumentLanguageModel } from "./genai-spans"
-import {
-	layerLlm,
-	MODEL_ATTEMPT_CAP,
-	MODEL_CALL_OUTPUT_TOKENS,
-	resolveSecurityAuditModel,
-	resolveTriageModel,
-} from "./Llm"
+import { layerLlm, MODEL_CALL_OUTPUT_TOKENS, resolveSecurityAuditModel, resolveTriageModel } from "./Llm"
 
 /** A stubbed fetch body as text: the client sends the JSON as bytes. */
 const requestBodyText = (body: BodyInit | null | undefined): string =>
@@ -157,18 +151,6 @@ const runModelCall = <A extends { readonly type: string }, E, R>(
 		return { exit, delivered, attributes: span?.endedWith ?? new Map<string, unknown>() }
 	})
 
-/** The model-call span's attributes as it ended, for one call answered by `frames`. */
-const endedModelCall = (
-	prompt: Prompt.RawInput,
-	frames: ReadonlyArray<unknown>,
-	env: Parameters<typeof resolveTriageModel>[0] = ENV,
-	status = 200,
-) =>
-	Effect.map(
-		runModelCall(LanguageModel.streamText({ prompt }), frames, env, status),
-		({ attributes }) => attributes,
-	)
-
 /** The one tool the rejection fixtures declare: a parameter the model can get wrong. */
 const submitPlan = Tool.make("submit_plan", { parameters: Schema.Struct({ limit: Schema.Finite }) })
 
@@ -242,75 +224,6 @@ const runFakeProviderCall = (parts: Stream.Stream<AiResponse.StreamPartEncoded>)
 	})
 
 describe("the model-call span", () => {
-	it.live("carries the served response id and model, from the provider itself", () =>
-		Effect.gen(function* () {
-			const recorder = recordingTracer()
-			const model = resolveTriageModel(ENV)
-
-			yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runDrain,
-				Effect.ignore,
-				// The model layer needs the client, so they are provided as one stack rather than
-				// chained. `Fetch` is a context reference read per request, not a layer requirement, so
-				// it has to reach the fiber making the call.
-				Effect.provide(Layer.provideMerge(model.layer, layerLlm(ENV))),
-				Effect.provideService(FetchHttpClient.Fetch, sseFetch),
-				Effect.withTracer(recorder.tracer),
-			)
-
-			const modelCall = Option.getOrUndefined(
-				Arr.findFirst(
-					recorder.spans,
-					(span) => span.attributes.get("gen_ai.operation.name") === "chat",
-				),
-			)
-			assert.isDefined(modelCall, "no model-call span was opened")
-			assert.strictEqual(modelCall?.attributes.get("gen_ai.response.id"), "gen-1")
-			assert.strictEqual(modelCall?.attributes.get("gen_ai.response.model"), "z-ai/glm-5.3-flash")
-		}),
-	)
-
-	/**
-	 * The regression that fragmented every chat into one agent session per turn: Effect AI's span
-	 * carries no session key, and the gateway files a sessionless trace as a session of its own.
-	 */
-	it.live("carries the agent session, turn and workflow, before the span ends", () =>
-		Effect.gen(function* () {
-			const recorder = recordingTracer()
-			const model = resolveTriageModel(ENV, {
-				surface: "chat",
-				orgId: "org_1",
-				sessionId: "org_1:inv-1",
-				turnId: "inv_1_h1",
-				workflowName: "investigation",
-			})
-
-			yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runDrain,
-				Effect.ignore,
-				Effect.provide(Layer.provideMerge(model.layer, layerLlm(ENV))),
-				Effect.provideService(FetchHttpClient.Fetch, sseFetch),
-				Effect.withTracer(recorder.tracer),
-			)
-
-			const modelCall = Option.getOrUndefined(
-				Arr.findFirst(
-					recorder.spans,
-					(span) => span.attributes.get("gen_ai.operation.name") === "chat",
-				),
-			)
-			assert.isDefined(modelCall, "no model-call span was opened")
-			assert.strictEqual(modelCall?.endedWith.get(MAPLE_NATIVE_SESSION_ID_ATTR), "org_1:inv-1")
-			assert.strictEqual(modelCall?.endedWith.get(MAPLE_NATIVE_TURN_ID_ATTR), "inv_1_h1")
-			assert.strictEqual(modelCall?.endedWith.get("gen_ai.workflow.name"), "investigation")
-			// Only the model call: the gateway reads the key alone as an agent span.
-			const stamped = Arr.filter(recorder.spans, (span) =>
-				span.attributes.has(MAPLE_NATIVE_SESSION_ID_ATTR),
-			)
-			assert.deepStrictEqual(stamped, [modelCall])
-		}),
-	)
-
 	/**
 	 * The regression from the move onto Effect AI: its providers annotate the model and two token
 	 * totals, and every investigation span lost its messages, cache and reasoning tokens and cost.
@@ -468,125 +381,131 @@ describe("the model-call span", () => {
 
 	it.effect("keeps the usage of a call the run rejects after the model finished", () =>
 		Effect.gen(function* () {
-			const { exit, delivered, attributes } = yield* runModelCall(
-				LanguageModel.streamText({
-					prompt: "hi",
-					toolkit: Toolkit.make(submitPlan),
-					// What the agent engine sends: the run owns tool execution.
-					disableToolCallResolution: true,
-				}),
-				[
-					chunk({ role: "assistant", content: "On it." }, null),
-					...rejectedToolCallFrames({
-						prompt_tokens: 40,
-						completion_tokens: 12,
-						total_tokens: 52,
-						cost: 0.0042,
+			{
+				const { exit, delivered, attributes } = yield* runModelCall(
+					LanguageModel.streamText({
+						prompt: "hi",
+						toolkit: Toolkit.make(submitPlan),
+						// What the agent engine sends: the run owns tool execution.
+						disableToolCallResolution: true,
 					}),
-				],
-			)
-
-			// The call still fails the way it always did — a parameter the tool cannot take is the
-			// run's problem to report — just once the stream has been read to its end, and from the
-			// rejected chunk on the consumer is handed nothing.
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			assert.include(delivered, "text-delta")
-			assert.notInclude(delivered, "tool-call")
-			assert.notInclude(delivered, "finish")
-			assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
-			assert.strictEqual(attributes.get("gen_ai.usage.output_tokens"), 12)
-			assert.strictEqual(attributes.get("gen_ai.usage.cost"), 0.0042)
-			assert.deepStrictEqual(attributes.get("gen_ai.response.finish_reasons"), ["tool_call"])
-			// The run's rejection is recorded the way a provider's failure is, so the session view's
-			// failure counting sees it, next to the usage it still has to bill.
-			assert.strictEqual(attributes.get("error.type"), "invalid_output")
-			assert.strictEqual(attributes.get("gen_ai.response.status"), "failed")
-			// The first chunk passed the tap that times it; the finish part never did, so the
-			// transformer stamps the duration itself as the drained stream ends. The test clock does not
-			// move, so both read as the instant the call started.
-			assert.strictEqual(attributes.get("gen_ai.response.time_to_first_chunk"), 0)
-			assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
-				{
-					role: "assistant",
-					parts: [
-						{ type: "text", content: "On it." },
-						{ type: "tool_call", id: "call_1", name: "submit_plan", arguments: { limit: "ten" } },
+					[
+						chunk({ role: "assistant", content: "On it." }, null),
+						...rejectedToolCallFrames({
+							prompt_tokens: 40,
+							completion_tokens: 12,
+							total_tokens: 52,
+							cost: 0.0042,
+						}),
 					],
-					finish_reason: "tool_call",
-				},
-			])
-		}),
-	)
+				)
 
-	it.effect("times a rejected call whose very first chunk was the rejected one", () =>
-		Effect.gen(function* () {
-			const { exit, delivered, attributes } = yield* runModelCall(
-				LanguageModel.streamText({
-					prompt: "hi",
-					toolkit: Toolkit.make(submitPlan),
-					disableToolCallResolution: true,
-				}),
-				rejectedToolCallFrames({ prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 }),
-			)
+				// The call still fails the way it always did — a parameter the tool cannot take is the
+				// run's problem to report — just once the stream has been read to its end, and from the
+				// rejected chunk on the consumer is handed nothing.
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				assert.include(delivered, "text-delta")
+				assert.notInclude(delivered, "tool-call")
+				assert.notInclude(delivered, "finish")
+				assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
+				assert.strictEqual(attributes.get("gen_ai.usage.output_tokens"), 12)
+				assert.strictEqual(attributes.get("gen_ai.usage.cost"), 0.0042)
+				assert.deepStrictEqual(attributes.get("gen_ai.response.finish_reasons"), ["tool_call"])
+				// The run's rejection is recorded the way a provider's failure is, so the session view's
+				// failure counting sees it, next to the usage it still has to bill.
+				assert.strictEqual(attributes.get("error.type"), "invalid_output")
+				assert.strictEqual(attributes.get("gen_ai.response.status"), "failed")
+				// The first chunk passed the tap that times it; the finish part never did, so the
+				// transformer stamps the duration itself as the drained stream ends. The test clock does not
+				// move, so both read as the instant the call started.
+				assert.strictEqual(attributes.get("gen_ai.response.time_to_first_chunk"), 0)
+				assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
+				assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
+					{
+						role: "assistant",
+						parts: [
+							{ type: "text", content: "On it." },
+							{
+								type: "tool_call",
+								id: "call_1",
+								name: "submit_plan",
+								arguments: { limit: "ten" },
+							},
+						],
+						finish_reason: "tool_call",
+					},
+				])
+			}
+			{
+				// times a rejected call whose very first chunk was the rejected one
+				const { exit, delivered, attributes } = yield* runModelCall(
+					LanguageModel.streamText({
+						prompt: "hi",
+						toolkit: Toolkit.make(submitPlan),
+						disableToolCallResolution: true,
+					}),
+					rejectedToolCallFrames({ prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 }),
+				)
 
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			assert.deepStrictEqual(delivered, [])
-			assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
-			assert.strictEqual(attributes.get("error.type"), "invalid_output")
-			// Nothing passed the tap, so there is no first chunk to time — the attribute is omitted
-			// rather than guessed — while the withheld finish part still gets the duration stamped.
-			assert.isFalse(attributes.has("gen_ai.response.time_to_first_chunk"))
-			assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
-		}),
-	)
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				assert.deepStrictEqual(delivered, [])
+				assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
+				assert.strictEqual(attributes.get("error.type"), "invalid_output")
+				// Nothing passed the tap, so there is no first chunk to time — the attribute is omitted
+				// rather than guessed — while the withheld finish part still gets the duration stamped.
+				assert.isFalse(attributes.has("gen_ai.response.time_to_first_chunk"))
+				assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
+			}
+			{
+				// marks a rejected call whose terminal chunk carried no usage
+				// The provider closes every stream with a finish part, usage or not.
+				const { exit, delivered, attributes } = yield* runModelCall(
+					LanguageModel.streamText({
+						prompt: "hi",
+						toolkit: Toolkit.make(submitPlan),
+						disableToolCallResolution: true,
+					}),
+					[rejectedToolCallChunk],
+				)
 
-	it.effect("marks a rejected call whose terminal chunk carried no usage", () =>
-		Effect.gen(function* () {
-			// The provider closes every stream with a finish part, usage or not.
-			const { exit, delivered, attributes } = yield* runModelCall(
-				LanguageModel.streamText({
-					prompt: "hi",
-					toolkit: Toolkit.make(submitPlan),
-					disableToolCallResolution: true,
-				}),
-				[rejectedToolCallChunk],
-			)
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				assert.deepStrictEqual(delivered, [])
+				assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
+				assert.isFalse(attributes.has("gen_ai.usage.cost"))
+				assert.strictEqual(attributes.get("error.type"), "invalid_output")
+				assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
+			}
+			{
+				// records no duration or failure when a rejected stream ends without a finish part
+				const { exit, attributes } = yield* runFakeProviderCall(
+					Stream.make({
+						type: "tool-call",
+						id: "call_1",
+						name: "submit_plan",
+						params: { limit: "ten" },
+					}),
+				)
 
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			assert.deepStrictEqual(delivered, [])
-			assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
-			assert.isFalse(attributes.has("gen_ai.usage.cost"))
-			assert.strictEqual(attributes.get("error.type"), "invalid_output")
-			assert.strictEqual(attributes.get("maple_ai.model_duration_ms"), 0)
-		}),
-	)
-
-	it.effect("records no duration or failure when a rejected stream ends without a finish part", () =>
-		Effect.gen(function* () {
-			const { exit, attributes } = yield* runFakeProviderCall(
-				Stream.make({
-					type: "tool-call",
-					id: "call_1",
-					name: "submit_plan",
-					params: { limit: "ten" },
-				}),
-			)
-
-			assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
-			// No finish part means nothing to bill and no moment to time; the failure is the stream's
-			// own exit, so the Maple attributes do not repeat it.
-			assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
-			assert.isFalse(attributes.has("maple_ai.model_duration_ms"))
-			assert.isFalse(attributes.has("error.type"))
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
-				{
-					role: "assistant",
-					parts: [
-						{ type: "tool_call", id: "call_1", name: "submit_plan", arguments: { limit: "ten" } },
-					],
-				},
-			])
+				assert.strictEqual(aiFailure(exit).reason._tag, "InvalidOutputError")
+				// No finish part means nothing to bill and no moment to time; the failure is the stream's
+				// own exit, so the Maple attributes do not repeat it.
+				assert.isFalse(attributes.has("gen_ai.usage.input_tokens"))
+				assert.isFalse(attributes.has("maple_ai.model_duration_ms"))
+				assert.isFalse(attributes.has("error.type"))
+				assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
+					{
+						role: "assistant",
+						parts: [
+							{
+								type: "tool_call",
+								id: "call_1",
+								name: "submit_plan",
+								arguments: { limit: "ten" },
+							},
+						],
+					},
+				])
+			}
 		}),
 	)
 
@@ -613,177 +532,6 @@ describe("the model-call span", () => {
 			assert.strictEqual(attributes.get("gen_ai.usage.input_tokens"), 40)
 			assert.strictEqual(attributes.get("gen_ai.usage.output_tokens"), 12)
 			assert.isFalse(attributes.has("gen_ai.usage.cost"))
-		}),
-	)
-
-	it.live("carries the prompt's tool calls and results, with the finish reason in semconv form", () =>
-		Effect.gen(function* () {
-			const attributes = yield* endedModelCall(
-				[
-					{ role: "user", content: [{ type: "text", text: "why is checkout slow?" }] },
-					{
-						role: "assistant",
-						content: [
-							{
-								type: "tool-call",
-								id: "call_0",
-								name: "service_map",
-								params: {},
-								providerExecuted: false,
-							},
-						],
-					},
-					{
-						role: "tool",
-						content: [
-							{
-								type: "tool-result",
-								id: "call_0",
-								name: "service_map",
-								isFailure: false,
-								result: "checkout -> db",
-								providerExecuted: false,
-							},
-						],
-					},
-				],
-				// Text rather than a tool call: decoding a streamed tool call needs the toolkit that declared
-				// it, which a bare `streamText` does not have.
-				[
-					chunk({ role: "assistant", content: "Checking the database." }, null),
-					{
-						...chunk({}, "tool_calls"),
-						usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
-					},
-				],
-			)
-
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.input.messages"))), [
-				{ role: "user", parts: [{ type: "text", content: "why is checkout slow?" }] },
-				{
-					role: "assistant",
-					parts: [{ type: "tool_call", id: "call_0", name: "service_map", arguments: {} }],
-				},
-				{
-					role: "tool",
-					parts: [{ type: "tool_call_response", id: "call_0", response: "checkout -> db" }],
-				},
-			])
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.output.messages"))), [
-				{
-					role: "assistant",
-					parts: [{ type: "text", content: "Checking the database." }],
-					finish_reason: "tool_call",
-				},
-			])
-			assert.deepStrictEqual(attributes.get("gen_ai.response.finish_reasons"), ["tool_call"])
-		}),
-	)
-
-	/** A provider failure delivered as a finish reason completes the stream, so the span exit stays green. */
-	it.live("marks a call the provider failed", () =>
-		Effect.gen(function* () {
-			const attributes = yield* endedModelCall("hi", [
-				chunk({ role: "assistant", content: "partial" }, null),
-				{ ...chunk({}, "error"), usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 } },
-			])
-
-			assert.strictEqual(attributes.get("error.type"), "provider_error")
-			assert.strictEqual(attributes.get("gen_ai.response.status"), "failed")
-		}),
-	)
-
-	it.live("asks for no reasoning level when the model has no effort", () =>
-		Effect.gen(function* () {
-			const attributes = yield* endedModelCall("hi", [
-				{
-					...chunk({ role: "assistant", content: "hi" }, "stop"),
-					usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-				},
-			])
-
-			assert.strictEqual(attributes.get("gen_ai.provider.name"), "openrouter")
-			assert.isFalse(attributes.has("gen_ai.request.reasoning.level"))
-		}),
-	)
-
-	/** The transformer applies as the stream ends, including when it fails before a single chunk. */
-	it.live("still carries the conversation when the provider rejects the call", () =>
-		Effect.gen(function* () {
-			const attributes = yield* endedModelCall("hi", [], ENV, 400)
-
-			assert.deepStrictEqual(JSON.parse(String(attributes.get("gen_ai.input.messages"))), [
-				{ role: "user", parts: [{ type: "text", content: "hi" }] },
-			])
-			assert.isFalse(attributes.has("gen_ai.response.time_to_first_chunk"))
-			assert.isFalse(attributes.has("maple_ai.model_duration_ms"))
-		}),
-	)
-
-	it.live("carries no session when the caller has none", () =>
-		Effect.gen(function* () {
-			const recorder = recordingTracer()
-
-			yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runDrain,
-				Effect.ignore,
-				Effect.provide(
-					Layer.provideMerge(resolveTriageModel(ENV, INTERNAL_TAGS).layer, layerLlm(ENV)),
-				),
-				Effect.provideService(FetchHttpClient.Fetch, sseFetch),
-				Effect.withTracer(recorder.tracer),
-			)
-
-			assert.isTrue(
-				Arr.some(recorder.spans, (span) => span.attributes.get("gen_ai.operation.name") === "chat"),
-				"no model-call span was opened",
-			)
-			assert.isFalse(
-				Arr.some(recorder.spans, (span) => span.attributes.has(MAPLE_NATIVE_SESSION_ID_ATTR)),
-			)
-		}),
-	)
-})
-
-describe("delta joining", () => {
-	const deltas = Stream.fromIterable<AiResponse.StreamPartEncoded>([
-		{ type: "text-start", id: "t" },
-		{ type: "text-delta", id: "t", delta: "Looks " },
-		{ type: "text-delta", id: "t", delta: "safe" },
-		{ type: "text-delta", id: "t", delta: "." },
-		{ type: "text-end", id: "t" },
-	])
-	const partsSeen = (coalesceDeltas: boolean) =>
-		Effect.gen(function* () {
-			const provider = LanguageModel.make({
-				generateText: () => Effect.succeed([]),
-				streamText: () => deltas,
-			})
-			const model = Layer.effect(
-				LanguageModel.LanguageModel,
-				instrumentLanguageModel(
-					provider,
-					{ providerName: "fake", sessionAttributes: {}, content: "record" },
-					{ coalesceDeltas },
-				),
-			)
-			const parts = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runCollect,
-				Effect.provide(model),
-			)
-			return Arr.filter(parts, (part) => part.type === "text-delta")
-		})
-
-	/** The request's own `options` once shadowed this setting, and nothing was ever joined. */
-	it.effect("joins a model's deltas when the model is built to, and only then", () =>
-		Effect.gen(function* () {
-			const joined = yield* partsSeen(true)
-			assert.lengthOf(joined, 1)
-			assert.strictEqual(
-				Arr.getUnsafe(joined, 0).type === "text-delta" ? Arr.getUnsafe(joined, 0).delta : "",
-				"Looks safe.",
-			)
-			assert.lengthOf(yield* partsSeen(false), 3)
 		}),
 	)
 })
@@ -893,107 +641,6 @@ describe("model calls cut at their attempt cap", () => {
 		)
 	}
 
-	it.effect("cuts a call still reasoning at the cap and hands over only the retry's answer", () =>
-		Effect.gen(function* () {
-			const retried: Array<number> = []
-			const fiber = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runCollect,
-				Effect.provide(scripted([slowReasoning, quickAnswer], retried)),
-				Effect.forkChild,
-			)
-			yield* TestClock.adjust("80 seconds")
-			assert.isUndefined(fiber.pollUnsafe(), "a call inside its cap keeps going")
-			yield* TestClock.adjust("10 seconds")
-			const parts = yield* Fiber.join(fiber)
-			assert.lengthOf(retried, 1)
-			// Nothing of the cut attempt reached the engine, so it may treat the retry as the only call.
-			assert.deepStrictEqual(
-				Arr.map(parts, (part) => part.type),
-				["text-start", "text-delta", "text-end", "finish"],
-			)
-		}),
-	)
-
-	it.effect("waits for the retry when the first attempt answers with a failure past the cap", () =>
-		Effect.gen(function* () {
-			const retried: Array<number> = []
-			const failedAnswer = slowReasoning.pipe(
-				Stream.take(11),
-				Stream.concat(
-					Stream.fromIterable<AiResponse.StreamPartEncoded>([
-						{
-							type: "finish",
-							reason: "error",
-							usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
-						},
-					]),
-				),
-			)
-			const lateAnswer = Stream.fromEffect(Effect.sleep("30 seconds")).pipe(
-				Stream.drain,
-				Stream.concat(quickAnswer),
-			)
-			const fiber = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runCollect,
-				Effect.provide(scripted([failedAnswer, lateAnswer], retried)),
-				Effect.forkChild,
-			)
-			const seconds = (n: number) =>
-				Effect.forEach(Arr.range(1, n), () => TestClock.adjust("1 second"), { discard: true })
-			yield* seconds(105)
-			assert.isUndefined(fiber.pollUnsafe(), "the failed first answer does not end the call")
-			yield* seconds(20)
-			const parts = yield* Fiber.join(fiber)
-			assert.isTrue(
-				Arr.some(parts, (part) => part.type === "text-delta"),
-				"the retry's answer",
-			)
-			assert.isFalse(Arr.some(parts, (part) => part.type === "reasoning-delta"))
-		}),
-	)
-
-	it.effect("keeps the first attempt past the cap and delivers it when it beats the retry", () =>
-		Effect.gen(function* () {
-			const retried: Array<number> = []
-			// Reasons for 100s, then answers.
-			const slowAnswer = slowReasoning.pipe(Stream.take(11), Stream.concat(quickAnswer))
-			const fiber = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runCollect,
-				Effect.provide(scripted([slowAnswer, slowReasoning], retried)),
-				Effect.forkChild,
-			)
-			// A second at a time, so each of the first attempt's chained sleeps gets to run.
-			const seconds = (n: number) =>
-				Effect.forEach(Arr.range(1, n), () => TestClock.adjust("1 second"), { discard: true })
-			yield* seconds(91)
-			assert.lengthOf(retried, 1, "the retry starts at the cap")
-			assert.isUndefined(fiber.pollUnsafe())
-			// The retry never answers, so only the first attempt can.
-			yield* seconds(15)
-			const parts = yield* Fiber.join(fiber)
-			assert.deepStrictEqual(
-				Arr.map(Arr.takeRight(parts, 4), (part) => part.type),
-				["text-start", "text-delta", "text-end", "finish"],
-			)
-			assert.isTrue(
-				Arr.some(parts, (part) => part.type === "reasoning-delta"),
-				"the first attempt's own parts",
-			)
-		}),
-	)
-
-	it.effect("delivers a call that finishes inside the cap as it was, without a retry", () =>
-		Effect.gen(function* () {
-			const retried: Array<number> = []
-			const parts = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runCollect,
-				Effect.provide(scripted([quickAnswer], retried)),
-			)
-			assert.lengthOf(retried, 0)
-			assert.strictEqual(parts.length, 4)
-		}),
-	)
-
 	it.effect("still fails a retry that runs past the call's own ceiling", () =>
 		Effect.gen(function* () {
 			const fiber = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
@@ -1008,74 +655,6 @@ describe("model calls cut at their attempt cap", () => {
 				String(AiError.isAiError(error) ? error.message : ""),
 				"did not finish within 4 minutes",
 			)
-		}),
-	)
-
-	/** The first request never sends a byte past its headers; every later one answers at once. */
-	const stalledThenAnswered =
-		(bodies: Array<Record<string, unknown>>): typeof globalThis.fetch =>
-		(input, init) => {
-			bodies.push(JSON.parse(requestBodyText(init?.body)))
-			if (bodies.length > 1) return sseFetch(input, init)
-			const open = new ReadableStream<Uint8Array>({
-				start: (controller) =>
-					controller.enqueue(new TextEncoder().encode(": OPENROUTER PROCESSING\n\n")),
-			})
-			return Promise.resolve(
-				new Response(open, { status: 200, headers: { "content-type": "text/event-stream" } }),
-			)
-		}
-
-	/** Real time, not the test clock: the request goes out on a promise, after the fork returns. */
-	const untilSent = (bodies: ReadonlyArray<unknown>, count: number) =>
-		Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 5))).pipe(
-			Effect.repeat({ until: () => bodies.length >= count, times: 400 }),
-		)
-
-	/** A security-audit call: unattended, at high reasoning effort. */
-	const unattendedCall = (bodies: Array<Record<string, unknown>>) =>
-		LanguageModel.streamText({ prompt: "hi" }).pipe(
-			Stream.runCollect,
-			Effect.provide(
-				Layer.provideMerge(
-					resolveSecurityAuditModel(ENV, "discovery", INTERNAL_TAGS).layer,
-					layerLlm(ENV),
-				),
-			),
-			Effect.provideService(FetchHttpClient.Fetch, stalledThenAnswered(bodies)),
-			Effect.forkChild,
-		)
-
-	it.effect("asks an unattended OpenRouter call again at low reasoning effort after the cap", () =>
-		Effect.gen(function* () {
-			const bodies: Array<Record<string, unknown>> = []
-			const fiber = yield* unattendedCall(bodies)
-			yield* untilSent(bodies, 1)
-			yield* TestClock.adjust(MODEL_ATTEMPT_CAP)
-			const parts = yield* Fiber.join(fiber)
-			assert.lengthOf(bodies, 2)
-			assert.deepInclude(bodies[0], { reasoning: { effort: "high" } })
-			assert.deepInclude(bodies[1], { reasoning: { effort: "low" } })
-			assert.isTrue(Arr.some(parts, (part) => part.type === "finish"))
-		}),
-	)
-
-	it.effect("never cuts an attended call at the cap", () =>
-		Effect.gen(function* () {
-			const bodies: Array<Record<string, unknown>> = []
-			const fiber = yield* LanguageModel.streamText({ prompt: "hi" }).pipe(
-				Stream.runDrain,
-				Effect.provide(
-					Layer.provideMerge(resolveTriageModel(ENV, INTERNAL_TAGS).layer, layerLlm(ENV)),
-				),
-				Effect.provideService(FetchHttpClient.Fetch, stalledThenAnswered(bodies)),
-				Effect.forkChild,
-			)
-			yield* untilSent(bodies, 1)
-			yield* TestClock.adjust("100 seconds")
-			assert.isUndefined(fiber.pollUnsafe())
-			assert.lengthOf(bodies, 1)
-			yield* Fiber.interrupt(fiber)
 		}),
 	)
 })

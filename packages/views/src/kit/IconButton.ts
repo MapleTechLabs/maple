@@ -1,15 +1,37 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
-import type { IconButtonBaseOptions } from "./icon-button.helpers"
 import { Button } from "./Button"
 import { tooltipTrigger } from "./TooltipTrigger"
 import { Option } from "effect"
-
 // `IconButton` (Effect UI): an icon-only Button that always carries a name and, by default, a
 // tooltip, as `../ui/icon-button`. Chain `.on("click", message)`.
+
+// An icon-only Button that always carries a name and, by default, a tooltip.
+
+type IconButtonBaseOptions = Readonly<{
+	/** Accessible name, also the tooltip text. */
+	label: string
+	size?: "icon" | "icon-2xs" | "icon-xs" | "icon-sm" | "icon-lg" | "icon-xl"
+	variant?:
+		| "default"
+		| "secondary"
+		| "outline"
+		| "ghost"
+		| "ghost-muted"
+		| "destructive"
+		| "destructive-outline"
+		| "destructive-ghost"
+		| "link"
+	/** `pill` for a round button floating over media or a canvas. */
+	shape?: "default" | "pill"
+	isDisabled?: boolean | undefined
+	className?: string
+	/** Base UI's `useId` on the tooltip trigger (`base-ui-_r_N_`). */
+	triggerId?: string
+	/** `false` keeps the aria-label but drops the tooltip trigger. */
+	hasTooltip?: boolean
+}>
 
 export type IconButtonOptions = IconButtonBaseOptions &
 	Readonly<{

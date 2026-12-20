@@ -5,7 +5,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { CostConnections } from "@maple/db/tables"
 import { CostConnectionPersistenceError, CostConnectionValidationError } from "@maple/domain/http"
 import type { OrgId, UserId } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { Clock, Context, Duration, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
 import { randomUUID } from "node:crypto"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -36,6 +36,94 @@ export const refused = (message: string) => new CostConnectionValidationError({ 
 /** Shared `CostConnectionStoreError -> CostConnectionPersistenceError` mapper. */
 export const toPersistenceError = (error: CostConnectionStoreError) =>
 	new CostConnectionPersistenceError({ message: error.message })
+
+export const COST_CREDENTIAL_VALIDATE_TIMEOUT = Duration.seconds(20)
+
+export interface CostConnectionServiceApi {
+	readonly set: (
+		orgId: OrgId,
+		userId: UserId,
+		credential: string,
+	) => Effect.Effect<
+		{ readonly accountId: string; readonly accountLabel: string },
+		CostConnectionPersistenceError | CostConnectionValidationError
+	>
+	readonly remove: (orgId: OrgId) => Effect.Effect<void, CostConnectionPersistenceError>
+}
+
+export interface CostConnectionMethodsSpec {
+	readonly connections: CostConnectionStoreApi
+	readonly provider: CostConnectionProvider
+	readonly serviceName: string
+	readonly isValidCredential: (credential: string) => boolean
+	readonly invalidCredentialMessage: string
+	readonly validate: (
+		secret: Redacted.Redacted,
+		orgId: OrgId,
+	) => Effect.Effect<
+		{ readonly accountId: string; readonly accountLabel: string },
+		CostConnectionPersistenceError | CostConnectionValidationError
+	>
+	readonly timeoutMessage?: string
+	readonly otherAccountMessage: string | ((accountId: string) => string)
+}
+
+/** Shared `set` / `remove` implementation for pasted-credential cost connection services. */
+export const makeCostConnectionMethods = (
+	spec: CostConnectionMethodsSpec,
+): CostConnectionServiceApi => {
+	const set = Effect.fn("CostConnectionStore.set")(function* (
+		orgId: OrgId,
+		userId: UserId,
+		rawCredential: string,
+	) {
+		yield* Effect.annotateCurrentSpan({
+			orgId,
+			"cost.provider": spec.provider,
+			"cost.service": spec.serviceName,
+		})
+		const credential = Str.trim(rawCredential)
+		if (!spec.isValidCredential(credential)) {
+			return yield* refused(spec.invalidCredentialMessage)
+		}
+		const secret = Redacted.make(credential)
+		const validated = spec.validate(secret, orgId)
+		const account =
+			spec.timeoutMessage === undefined
+				? yield* validated
+				: yield* validated.pipe(
+						Effect.timeoutOrElse({
+							duration: COST_CREDENTIAL_VALIDATE_TIMEOUT,
+							orElse: () =>
+								Effect.fail(
+									new CostConnectionPersistenceError({ message: spec.timeoutMessage ?? "" }),
+								),
+						}),
+					)
+		const saved = yield* spec.connections
+			.save({ orgId, userId, provider: spec.provider, secret, ...account })
+			.pipe(Effect.mapError(toPersistenceError))
+		if (saved === "other_account") {
+			const message =
+				typeof spec.otherAccountMessage === "function"
+					? spec.otherAccountMessage(account.accountId)
+					: spec.otherAccountMessage
+			return yield* refused(message)
+		}
+		return account
+	})
+
+	const remove = Effect.fn("CostConnectionStore.remove")(function* (orgId: OrgId) {
+		yield* Effect.annotateCurrentSpan({
+			orgId,
+			"cost.provider": spec.provider,
+			"cost.service": spec.serviceName,
+		})
+		yield* spec.connections.remove(orgId, spec.provider).pipe(Effect.mapError(toPersistenceError))
+	})
+
+	return { set, remove }
+}
 
 /** A failed `load`, as what the sync does next: a credential that will not open needs replacing. */
 export const loadFailureOf =

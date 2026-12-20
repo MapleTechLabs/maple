@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The alert rule page's reads: its window, the newest page of its recorded checks with the window
  * summary, and the org's recent deliveries. The rule's live rows come from `./overview`, its

@@ -532,56 +532,62 @@ describeWithChdb("user analytics", () => {
 		if (root !== undefined) rmSync(root, { recursive: true, force: true })
 	})
 
-	test.each(SCOPES)("counts daily, weekly and monthly actives: %s", (_name, scope) => {
-		const expected = referenceSeries(rows, scope, START, END)
-		expect(sqlSeries(db, scope, START, END)).toEqual(expected)
-		// The scope outside its namespace holds nobody; every other one must have something to count.
-		expect(Arr.some(expected, (day) => day.monthly > 0)).toBe(scope.namespaces?.[0] !== "storefront")
+	test("counts daily, weekly and monthly actives", () => {
+		for (const [_name, scope] of SCOPES) {
+			const expected = referenceSeries(rows, scope, START, END)
+			expect(sqlSeries(db, scope, START, END)).toEqual(expected)
+			// The scope outside its namespace holds nobody; every other one must have something to count.
+			expect(Arr.some(expected, (day) => day.monthly > 0)).toBe(scope.namespaces?.[0] !== "storefront")
+		}
 	})
 
-	test.each(SCOPES)("spreads users by days active: %s", (_name, scope) => {
-		expect(sqlEngagement(db, scope, END)).toEqual(referenceEngagement(rows, scope, END))
+	test("spreads users by days active", () => {
+		for (const [_name, scope] of SCOPES) {
+			expect(sqlEngagement(db, scope, END)).toEqual(referenceEngagement(rows, scope, END))
+		}
 	})
 
-	test.each(
-		Arr.flatMap(INTERVALS, (interval) =>
+	test("splits intervals into new, reactivated, retained and churned users", () => {
+		for (const [interval, _name, scope] of Arr.flatMap(INTERVALS, (interval) =>
 			Arr.map(SCOPES, ([name, scope]) => [interval, name, scope] as const),
-		),
-	)("splits each %s into new, reactivated, retained and churned: %s", (interval, _name, scope) => {
-		expect(sorted(sqlLifecycle(db, scope, interval, START, END))).toEqual(
-			sorted(referenceLifecycle(rows, scope, interval, START, END)),
-		)
+		)) {
+			expect(sorted(sqlLifecycle(db, scope, interval, START, END))).toEqual(
+				sorted(referenceLifecycle(rows, scope, interval, START, END)),
+			)
+		}
 	})
 
-	test("a lifecycle bucket's parts add up to its active users", () => {
-		const lifecycle = sqlLifecycle(db, {}, "day", START, END)
-		const series = sqlSeries(db, {}, START, END)
-		Arr.forEach(series, (day) => {
-			const part = (kind: string) => lifecycle.get(`${day.day}|${kind}`) ?? 0
-			expect(part("new") + part("reactivated") + part("retained")).toBe(day.daily)
-		})
+	test("a lifecycle bucket's parts add up to its active users and nobody active before the window is new in it", () => {
+		{
+			const lifecycle = sqlLifecycle(db, {}, "day", START, END)
+			const series = sqlSeries(db, {}, START, END)
+			Arr.forEach(series, (day) => {
+				const part = (kind: string) => lifecycle.get(`${day.day}|${kind}`) ?? 0
+				expect(part("new") + part("reactivated") + part("retained")).toBe(day.daily)
+			})
+		}
+
+		{
+			const firstDays = Arr.map([...activeDaysOf(rows, {}).values()], (days) => days[0] ?? 0)
+			const bornInWindow = Arr.filter(firstDays, (day) => day >= START && day <= END).length
+			const lifecycle = sqlLifecycle(db, {}, "day", START, END)
+			const newUsers = Arr.reduce([...lifecycle], 0, (sum, [key, users]) =>
+				Str.endsWith("|new")(key) ? sum + users : sum,
+			)
+			expect(newUsers).toBe(bornInWindow)
+			expect(bornInWindow).toBeLessThan(firstDays.length)
+		}
 	})
 
-	test("nobody active before the window is new in it", () => {
-		const firstDays = Arr.map([...activeDaysOf(rows, {}).values()], (days) => days[0] ?? 0)
-		const bornInWindow = Arr.filter(firstDays, (day) => day >= START && day <= END).length
-		const lifecycle = sqlLifecycle(db, {}, "day", START, END)
-		const newUsers = Arr.reduce([...lifecycle], 0, (sum, [key, users]) =>
-			Str.endsWith("|new")(key) ? sum + users : sum,
-		)
-		expect(newUsers).toBe(bornInWindow)
-		expect(bornInWindow).toBeLessThan(firstDays.length)
-	})
-
-	test.each(
-		Arr.flatMap(INTERVALS, (interval) =>
+	test("follows each cohort across intervals and scopes", () => {
+		for (const [interval, _name, scope] of Arr.flatMap(INTERVALS, (interval) =>
 			Arr.map(SCOPES, ([name, scope]) => [interval, name, scope] as const),
-		),
-	)("follows each %s cohort: %s", (interval, _name, scope) => {
-		const periods = interval === "day" ? 14 : 8
-		expect(sorted(sqlRetention(db, scope, interval, START - 30, END, periods))).toEqual(
-			sorted(referenceRetention(rows, scope, interval, START - 30, END, periods)),
-		)
+		)) {
+			const periods = interval === "day" ? 14 : 8
+			expect(sorted(sqlRetention(db, scope, interval, START - 30, END, periods))).toEqual(
+				sorted(referenceRetention(rows, scope, interval, START - 30, END, periods)),
+			)
+		}
 	})
 
 	test("a cohort's size is the users first ever seen in it", () => {
@@ -590,24 +596,21 @@ describeWithChdb("user analytics", () => {
 			Str.endsWith("|0")(key) ? sum + users : sum,
 		)
 		expect(cohortSizes).toBe(activeDaysOf(rows, {}).size)
-	})
 
-	test("lists the namespaces and services users were active in", () => {
+		// lists the namespaces and services users were active in
 		expect(sorted(sqlScopes(db, START, END))).toEqual(sorted(referenceScopes(rows, START, END)))
 		expect(sorted(sqlScopes(db, START, END, "payments"))).toEqual(
 			sorted(referenceScopes(rows, START, END, "payments")),
 		)
-	})
 
-	test("reads nobody when no row is in scope", () => {
+		// reads nobody when no row is in scope
 		const nowhere = { namespaces: ["storefront"], services: ["ledger"] }
 		expect(Arr.filter(sqlSeries(db, nowhere, START, END), (day) => day.monthly > 0)).toEqual([])
 		expect(sqlEngagement(db, nowhere, END)).toEqual([])
 		expect(sqlLifecycle(db, nowhere, "week", START, END).size).toBe(0)
 		expect(sqlRetention(db, nowhere, "week", START, END, 8).size).toBe(0)
-	})
 
-	test("reads a share of the users, each with every one of their days", () => {
+		// reads a share of the users, each with every one of their days
 		const half = CH.USER_ANALYTICS_BUCKETS / 2
 		const bucketOfUser = new Map(
 			Arr.map(
@@ -634,9 +637,8 @@ describeWithChdb("user analytics", () => {
 		expect(sorted(sqlRetention(db, scope, "week", START - 30, END, 8))).toEqual(
 			sorted(referenceRetention(shared, {}, "week", START - 30, END, 8)),
 		)
-	})
 
-	test("sizes an org by the rows of its first bucket", () => {
+		// sizes an org by the rows of its first bucket
 		const SIZED_ORG = "org_sized"
 		const ids = (inFirstBucket: boolean, count: number) =>
 			Arr.map(
@@ -665,15 +667,13 @@ describeWithChdb("user analytics", () => {
 		expect(sized({ namespaces: [], services: [] })).toBe(3)
 		// A scope nobody is in holds no rows to size.
 		expect(sized({ namespaces: ["payments"], services: [], eventServices: [] })).toBe(0)
-	})
 
-	test("holds the periods it follows a cohort for to the most it reports", () => {
+		// holds the periods it follows a cohort for to the most it reports
 		const followed = sqlRetention(db, {}, "day", 0, END, 500)
 		const periods = Arr.map([...followed.keys()], (key) => Number(Str.split("|")(key)[1]))
 		expect(Num.ReducerMax.combineAll(periods)).toBe(CH.USER_RETENTION_MAX_PERIODS)
-	})
 
-	test("stores a day's events on their UTC day", () => {
+		// stores a day's events on their UTC day
 		// Every event sits in the last hour of its day; a view folding days in another zone would move it.
 		const stored = decodeStoredDays(
 			db.query(

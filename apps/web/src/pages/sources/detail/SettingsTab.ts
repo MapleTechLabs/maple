@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/sources/$id?tab=settings` (Effect UI): General for every source; rules for token sources,
  * pausing for integrations, deleting for both; retention beside either. One save bar sends the

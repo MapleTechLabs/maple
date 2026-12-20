@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { ingestRuleLabPage, ingestRuleState } from "./ingest-rules"

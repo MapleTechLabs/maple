@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../island"
 import { SourcesListPage, SourcesListProps } from "./SourcesListPage"
 import { preloadQuery } from "../../queries/define"

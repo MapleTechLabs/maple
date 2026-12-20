@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The report an investigation's Chat and Transcript tabs lead with until the thread's own
  * `submit_diagnosis` turn lands. Its action rows open the card's own sheet from local state.

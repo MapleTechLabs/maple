@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub's messages, and its one write: Try again on the failed status reads. */
 import { DataSourceKind } from "@maple/domain/data-sources"
 import { GithubInstallationSelection } from "@maple/domain/http"

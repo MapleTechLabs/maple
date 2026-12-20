@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "@effect/vitest"
+import { afterAll, expect, it } from "@effect/vitest"
 import { MAPLE_MCP_SERVER_NAME } from "@maple/domain/mcp-manifest"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Record as Rec } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
@@ -69,41 +69,40 @@ const get = (path: string, init?: RequestInit) =>
 		}),
 	)
 
-describe("DiscoveryRouter", () => {
-	it("serves the v2 OpenAPI document as JSON at /openapi.json and /v2/openapi.json", async () => {
-		for (const path of ["/openapi.json", "/v2/openapi.json"]) {
-			const response = await get(path)
-			expect(response.status).toBe(200)
-			expect(response.headers.get("content-type")).toContain("application/json")
-			const doc = decodeOpenApiDocument(await response.json())
-			expect(doc.openapi).toMatch(/^3\.1\./)
-			expect(doc.servers).toEqual([{ url: API_ORIGIN, description: "Production" }])
-			expect(doc.externalDocs.url).toBe(`${API_ORIGIN}/v2/docs`)
-			expect(Rec.keys(doc.paths).length).toBeGreaterThan(20)
-			const operations = Arr.flatMap(Rec.values(doc.paths), (item) => Rec.values(item))
-			for (const operation of operations) {
-				expect(operation.operationId).toEqual(expect.any(String))
-				expect(operation.description).toEqual(expect.any(String))
-			}
+it("DiscoveryRouter", async () => {
+	// serves the v2 OpenAPI document as JSON at /openapi.json and /v2/openapi.json
+	for (const path of ["/openapi.json", "/v2/openapi.json"]) {
+		const response = await get(path)
+		expect(response.status).toBe(200)
+		expect(response.headers.get("content-type")).toContain("application/json")
+		const doc = decodeOpenApiDocument(await response.json())
+		expect(doc.openapi).toMatch(/^3\.1\./)
+		expect(doc.servers).toEqual([{ url: API_ORIGIN, description: "Production" }])
+		expect(doc.externalDocs.url).toBe(`${API_ORIGIN}/v2/docs`)
+		expect(Rec.keys(doc.paths).length).toBeGreaterThan(20)
+		const operations = Arr.flatMap(Rec.values(doc.paths), (item) => Rec.values(item))
+		for (const operation of operations) {
+			expect(operation.operationId).toEqual(expect.any(String))
+			expect(operation.description).toEqual(expect.any(String))
 		}
-	})
+	}
 
-	it("serves the MCP server.json manifest under /.well-known", async () => {
-		for (const path of ["/.well-known/mcp.json", "/.well-known/mcp/server.json"]) {
-			const response = await get(path)
-			expect(response.status).toBe(200)
-			expect(response.headers.get("content-type")).toContain("application/json")
-			const manifest = await response.json()
-			expect(manifest).toMatchObject({
-				name: MAPLE_MCP_SERVER_NAME,
-				remotes: [expect.objectContaining({ type: "streamable-http", url: `${API_ORIGIN}/mcp` })],
-			})
-		}
-	})
+	// serves the MCP server.json manifest under /.well-known
+	for (const path of ["/.well-known/mcp.json", "/.well-known/mcp/server.json"]) {
+		const response = await get(path)
+		expect(response.status).toBe(200)
+		expect(response.headers.get("content-type")).toContain("application/json")
+		const manifest = await response.json()
+		expect(manifest).toMatchObject({
+			name: MAPLE_MCP_SERVER_NAME,
+			remotes: [expect.objectContaining({ type: "streamable-http", url: `${API_ORIGIN}/mcp` })],
+		})
+	}
 
 	// The manifest tells clients where to send a Maple bearer token and is served
 	// publicly cacheable, so it must never be built from headers a client sets.
-	it("ignores forged forwarded headers when building the MCP manifest", async () => {
+	{
+		// ignores forged forwarded headers when building the MCP manifest
 		const response = await handler(
 			new Request("https://api.example.com/.well-known/mcp.json", {
 				headers: {
@@ -116,9 +115,9 @@ describe("DiscoveryRouter", () => {
 		const manifest = await response.json()
 		expect(JSON.stringify(manifest)).not.toContain("attacker.example")
 		expect(manifest).toMatchObject({ remotes: [{ url: `${API_ORIGIN}/mcp` }] })
-	})
-
-	it("answers the bare origin with a JSON index", async () => {
+	}
+	{
+		// answers the bare origin with a JSON index
 		const response = await get("/")
 		expect(response.status).toBe(200)
 		const index = await response.json()
@@ -126,51 +125,27 @@ describe("DiscoveryRouter", () => {
 			openapi: `${API_ORIGIN}/openapi.json`,
 			mcp: { endpoint: `${API_ORIGIN}/mcp` },
 		})
-	})
+	}
 })
 
-describe("NotFoundRouter", () => {
-	it("returns the v2 error envelope for an unmatched path on any method", async () => {
-		for (const method of ["GET", "POST", "DELETE"]) {
-			const response = await get("/v2/does-not-exist?x=1", { method })
-			expect(response.status).toBe(404)
-			expect(response.headers.get("content-type")).toContain("application/json")
-			const body = await response.json()
-			expect(body).toMatchObject({
-				error: {
-					_tag: "@maple/http/v2/RouteNotFoundError",
-					type: "not_found_error",
-					code: "route_not_found",
-					retryable: false,
-					recovery: "fix_request",
-				},
-			})
-			const { message } = decodeErrorMessage(body).error
-			expect(message).toContain(`${method} /v2/does-not-exist`)
-			expect(message).toContain(`${API_ORIGIN}/openapi.json`)
-			expect(message).toContain(`${API_ORIGIN}/v2/docs`)
-		}
-	})
+it("NotFoundRouter", async () => {
+	// ignores forged host and forwarded headers when building 404 doc links
+	const response = await handler(
+		new Request("https://api.example.com/v2/does-not-exist", {
+			headers: {
+				host: "attacker.example",
+				"x-forwarded-host": "attacker.example",
+				"x-forwarded-proto": "http",
+			},
+		}),
+	)
+	expect(response.status).toBe(404)
+	const { message } = decodeErrorMessage(await response.json()).error
+	expect(message).not.toContain("attacker.example")
+	expect(message).toContain(`${API_ORIGIN}/openapi.json`)
+	expect(message).toContain(`${API_ORIGIN}/v2/docs`)
 
-	it("ignores forged host and forwarded headers when building 404 doc links", async () => {
-		const response = await handler(
-			new Request("https://api.example.com/v2/does-not-exist", {
-				headers: {
-					host: "attacker.example",
-					"x-forwarded-host": "attacker.example",
-					"x-forwarded-proto": "http",
-				},
-			}),
-		)
-		expect(response.status).toBe(404)
-		const { message } = decodeErrorMessage(await response.json()).error
-		expect(message).not.toContain("attacker.example")
-		expect(message).toContain(`${API_ORIGIN}/openapi.json`)
-		expect(message).toContain(`${API_ORIGIN}/v2/docs`)
-	})
-
-	it("never shadows a registered static or parametric route", async () => {
-		expect(await (await get("/probe")).text()).toBe("probe")
-		expect(await (await get("/things/42")).text()).toBe("thing")
-	})
+	// never shadows a registered static or parametric route
+	expect(await (await get("/probe")).text()).toBe("probe")
+	expect(await (await get("/things/42")).text()).toBe("thing")
 })

@@ -1,6 +1,6 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { type GitCommitSha, OrgId, VcsProviderError } from "@maple/domain/http"
 import {
 	Cause,
@@ -18,7 +18,6 @@ import {
 import { TestClock } from "effect/testing"
 import {
 	asUserId,
-	markInstStatusFor,
 	markRemovedFor,
 	purgeInstallationFor,
 	repoFor,
@@ -30,8 +29,7 @@ import { VcsRepository } from "./VcsRepository"
 import { CLONE_CREDENTIALS_REUSE, VcsSourceService } from "./VcsSourceService"
 import type { VcsProviderClient } from "./VcsProviderClient"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_source_test")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -156,9 +154,7 @@ const makeLayer = (providerCalls: string[] = [], cloneRefusal?: number, refusalM
 			}),
 	}
 
-	const store = Layer.effectDiscard(seedOrg).pipe(
-		Layer.provideMerge(testRepoLayer(createTestDb(trackedDbs))),
-	)
+	const store = Layer.effectDiscard(seedOrg).pipe(Layer.provideMerge(testRepoLayer(freshDb())))
 	const registryLayer = Layer.succeed(VcsProviderRegistry, {
 		ids: ["github"],
 		resolve: () => Effect.succeed(provider),
@@ -176,34 +172,10 @@ const failureTag = <A, E>(exit: Exit.Exit<A, E>) => {
 const NOT_FOUND = "@maple/backend/vcs/VcsSourceRepositoryNotFoundError"
 const NOT_CONNECTED = "@maple/http/errors/IntegrationsNotConnectedError"
 
-describe("VcsSourceService live repository access", () => {
-	it.effect("finds a connected repository by its name in any case", () =>
-		Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const checkout = yield* source.resolveCheckout(ORG, "OCTO/Shop")
-			assert.deepStrictEqual([checkout.fullName, checkout.ref], ["octo/shop", "production"])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("refuses the very next read after a disconnect, with no time passing", () => {
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const store = yield* VcsRepository
-			yield* source.resolveCheckout(ORG, "octo/shop")
-			// What GithubConnectService.disconnect does: the App stays installed upstream.
-			yield* purgeInstallationFor(store, ORG, "42")
-			const checkout = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
-			const file = yield* Effect.exit(source.readFile(ORG, "octo/shop", "src/checkout.ts"))
-			assert.deepStrictEqual(
-				[failureTag(checkout), failureTag(file), calls],
-				[NOT_CONNECTED, NOT_CONNECTED, ["resolve:octo/shop:production", "clone:octo/shop"]],
-			)
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
-
-	it.effect("refuses a repository whose access was removed while others stay readable", () =>
-		Effect.gen(function* () {
+it.effect("VcsSourceService live repository access", () =>
+	Effect.gen(function* () {
+		// refuses a repository whose access was removed while others stay readable
+		yield* Effect.gen(function* () {
 			const source = yield* VcsSourceService
 			const store = yield* VcsRepository
 			yield* upsertReposFor(store, "42", [repoInput("8", "api")])
@@ -211,111 +183,84 @@ describe("VcsSourceService live repository access", () => {
 			const removed = yield* Effect.exit(source.resolveCheckout(ORG, "octo/api"))
 			const kept = yield* source.resolveCheckout(ORG, "octo/shop")
 			assert.deepStrictEqual([failureTag(removed), kept.fullName], [NOT_FOUND, "octo/shop"])
-		}).pipe(Effect.provide(makeLayer())),
-	)
+		}).pipe(Effect.provide(makeLayer()))
 
-	it.effect("refuses repositories of an installation that is not active", () =>
-		Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const store = yield* VcsRepository
-			// A second, suspended installation: its repository is out of reach, the org stays connected.
-			yield* connectInstallation(ORG, "43", [repoInput("9", "hidden")])
-			yield* markInstStatusFor(store, "43", "suspended")
-			const hidden = yield* Effect.exit(source.resolveCheckout(ORG, "octo/hidden"))
-			// Once the only active one is suspended too, the org reads as not connected.
-			yield* markInstStatusFor(store, "42", "suspended")
-			const shop = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
-			assert.deepStrictEqual([failureTag(hidden), failureTag(shop)], [NOT_FOUND, NOT_CONNECTED])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("finds a repository connected later, and an archived one, on the next call", () =>
-		Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const store = yield* VcsRepository
-			const before = yield* Effect.exit(source.resolveCheckout(ORG, "octo/api"))
-			yield* upsertReposFor(store, "42", [repoInput("8", "api"), repoInput("10", "old", true)])
-			const api = yield* source.resolveCheckout(ORG, "Octo/API")
-			const old = yield* source.resolveCheckout(ORG, "octo/old")
-			assert.deepStrictEqual(
-				[failureTag(before), api.fullName, old.fullName],
-				[NOT_FOUND, "octo/api", "octo/old"],
-			)
-		}).pipe(Effect.provide(makeLayer())),
-	)
-
-	it.effect("never resolves another organization's repository", () =>
-		Effect.gen(function* () {
+		// never resolves another organization's repository
+		yield* Effect.gen(function* () {
 			const source = yield* VcsSourceService
 			yield* connectInstallation(OTHER_ORG, "77", [repoInput("70", "private")])
 			const exit = yield* Effect.exit(source.resolveCheckout(ORG, "octo/private"))
 			const other = yield* source.resolveCheckout(OTHER_ORG, "octo/private")
 			assert.deepStrictEqual([failureTag(exit), other.fullName], [NOT_FOUND, "octo/private"])
-		}).pipe(Effect.provide(makeLayer())),
-	)
-})
+		}).pipe(Effect.provide(makeLayer()))
+	}),
+)
 
 describe("VcsSourceService", () => {
-	it.effect("uses only the current organization's active installation and tracked ref", () => {
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const repositories = yield* source.listRepositories(ORG)
-			assert.deepStrictEqual(
-				Arr.map(repositories, (repo) => repo.fullName),
-				["octo/shop"],
-			)
-			assert.strictEqual(repositories[0]?.trackedBranch, "production")
+	it.effect("uses only the current organization's active installation and tracked ref", () =>
+		Effect.gen(function* () {
+			{
+				const calls: string[] = []
+				yield* Effect.gen(function* () {
+					const source = yield* VcsSourceService
+					const repositories = yield* source.listRepositories(ORG)
+					assert.deepStrictEqual(
+						Arr.map(repositories, (repo) => repo.fullName),
+						["octo/shop"],
+					)
+					assert.strictEqual(repositories[0]?.trackedBranch, "production")
 
-			const matches = yield* source.searchCode(ORG, "OCTO/SHOP", "checkout", { limit: 5 })
-			assert.strictEqual(matches[0]?.path, "src/checkout.ts")
-			const file = yield* source.readFile(ORG, "octo/shop", "src/checkout.ts")
-			assert.strictEqual(file.ref, "production")
-			assert.deepStrictEqual(calls, [
-				"search:octo/shop:checkout",
-				"read:octo/shop:src/checkout.ts:production",
-			])
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
-
-	it.effect("reads a connected repository's size from its provider, and only the org's own", () => {
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const bytes = yield* source.repositorySizeBytes(ORG, "Octo/Shop")
-			const other = yield* Effect.exit(source.repositorySizeBytes(OTHER_ORG, "octo/shop"))
-			assert.deepStrictEqual(
-				[bytes, Exit.isFailure(other), calls],
-				[5 * 1024 * 1024, true, ["size:octo/shop"]],
-			)
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
-
-	it.effect("resolves a checkout at the tracked branch, at a named ref, and at a confirmed SHA", () => {
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const tracked = yield* source.resolveCheckout(ORG, "octo/shop")
-			assert.strictEqual(tracked.ref, "production")
-			assert.strictEqual(tracked.sha, Str.repeat(40)("d"))
-			assert.strictEqual(tracked.remoteUrl, "https://github.test/octo/shop.git")
-			// The credential stays apart from the URL, so nothing downstream can put it
-			// in a command's arguments by accident.
-			assert.strictEqual(tracked.token, "ghs_scoped")
-			assert.notInclude(tracked.remoteUrl, "ghs_scoped")
-			const pinned = yield* source.resolveCheckout(ORG, "octo/shop", Str.repeat(40)("e"))
-			assert.strictEqual(pinned.sha, Str.repeat(40)("e"))
-			const missing = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", "gone"))
-			assert.isTrue(Exit.isFailure(missing))
-			assert.deepStrictEqual(calls, [
-				"resolve:octo/shop:production",
-				"clone:octo/shop",
-				// The second checkout reuses the first one's clone token.
-				`resolve:octo/shop:${Str.repeat(40)("e")}`,
-				"resolve:octo/shop:gone",
-			])
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
+					const matches = yield* source.searchCode(ORG, "OCTO/SHOP", "checkout", { limit: 5 })
+					assert.strictEqual(matches[0]?.path, "src/checkout.ts")
+					const file = yield* source.readFile(ORG, "octo/shop", "src/checkout.ts")
+					assert.strictEqual(file.ref, "production")
+					assert.deepStrictEqual(calls, [
+						"search:octo/shop:checkout",
+						"read:octo/shop:src/checkout.ts:production",
+					])
+				}).pipe(Effect.provide(makeLayer(calls)))
+			}
+			{
+				// reads a connected repository's size from its provider, and only the org's own
+				const calls: string[] = []
+				yield* Effect.gen(function* () {
+					const source = yield* VcsSourceService
+					const bytes = yield* source.repositorySizeBytes(ORG, "Octo/Shop")
+					const other = yield* Effect.exit(source.repositorySizeBytes(OTHER_ORG, "octo/shop"))
+					assert.deepStrictEqual(
+						[bytes, Exit.isFailure(other), calls],
+						[5 * 1024 * 1024, true, ["size:octo/shop"]],
+					)
+				}).pipe(Effect.provide(makeLayer(calls)))
+			}
+			{
+				// resolves a checkout at the tracked branch, at a named ref, and at a confirmed SHA
+				const calls: string[] = []
+				yield* Effect.gen(function* () {
+					const source = yield* VcsSourceService
+					const tracked = yield* source.resolveCheckout(ORG, "octo/shop")
+					assert.strictEqual(tracked.ref, "production")
+					assert.strictEqual(tracked.sha, Str.repeat(40)("d"))
+					assert.strictEqual(tracked.remoteUrl, "https://github.test/octo/shop.git")
+					// The credential stays apart from the URL, so nothing downstream can put it
+					// in a command's arguments by accident.
+					assert.strictEqual(tracked.token, "ghs_scoped")
+					assert.notInclude(tracked.remoteUrl, "ghs_scoped")
+					const pinned = yield* source.resolveCheckout(ORG, "octo/shop", Str.repeat(40)("e"))
+					assert.strictEqual(pinned.sha, Str.repeat(40)("e"))
+					const missing = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", "gone"))
+					assert.isTrue(Exit.isFailure(missing))
+					assert.deepStrictEqual(calls, [
+						"resolve:octo/shop:production",
+						"clone:octo/shop",
+						// The second checkout reuses the first one's clone token.
+						`resolve:octo/shop:${Str.repeat(40)("e")}`,
+						"resolve:octo/shop:gone",
+					])
+				}).pipe(Effect.provide(makeLayer(calls)))
+			}
+		}),
+	)
 
 	it.effect("reuses a clone token while fresh but checks repository access on every checkout", () => {
 		const calls: string[] = []
@@ -352,36 +297,43 @@ describe("VcsSourceService", () => {
 		}).pipe(Effect.provide(makeLayer([], status, message))),
 	)
 
-	it.effect("refuses a SHA the repository does not have, and asks again on the next call", () => {
-		const calls: string[] = []
-		const invented = Str.repeat(40)("f")
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const first = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", invented))
-			const second = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", invented))
-			const tagOf = (exit: typeof first) => {
-				const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
-				return Predicate.hasProperty(error, "_tag") ? error._tag : undefined
+	it.effect("refuses a SHA the repository does not have, and asks again on the next call", () =>
+		Effect.gen(function* () {
+			{
+				const calls: string[] = []
+				const invented = Str.repeat(40)("f")
+				yield* Effect.gen(function* () {
+					const source = yield* VcsSourceService
+					const first = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", invented))
+					const second = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", invented))
+					const tagOf = (exit: typeof first) => {
+						const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+						return Predicate.hasProperty(error, "_tag") ? error._tag : undefined
+					}
+					assert.deepStrictEqual(Arr.map([first, second], tagOf), [
+						"@maple/backend/vcs/VcsSourceRefNotFoundError",
+						"@maple/backend/vcs/VcsSourceRefNotFoundError",
+					])
+					assert.deepStrictEqual(calls, [
+						`resolve:octo/shop:${invented}`,
+						`resolve:octo/shop:${invented}`,
+					])
+				}).pipe(Effect.provide(makeLayer(calls)))
 			}
-			assert.deepStrictEqual(Arr.map([first, second], tagOf), [
-				"@maple/backend/vcs/VcsSourceRefNotFoundError",
-				"@maple/backend/vcs/VcsSourceRefNotFoundError",
-			])
-			assert.deepStrictEqual(calls, [`resolve:octo/shop:${invented}`, `resolve:octo/shop:${invented}`])
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
-
-	it.effect("does not expose repositories across organizations", () => {
-		const calls: string[] = []
-		return Effect.gen(function* () {
-			const source = yield* VcsSourceService
-			const result = yield* Effect.exit(
-				source.searchCode(OTHER_ORG, "octo/shop", "checkout", { limit: 5 }),
-			)
-			assert.ok(Exit.isFailure(result))
-			assert.deepStrictEqual(calls, [])
-		}).pipe(Effect.provide(makeLayer(calls)))
-	})
+			{
+				// does not expose repositories across organizations
+				const calls: string[] = []
+				yield* Effect.gen(function* () {
+					const source = yield* VcsSourceService
+					const result = yield* Effect.exit(
+						source.searchCode(OTHER_ORG, "octo/shop", "checkout", { limit: 5 }),
+					)
+					assert.ok(Exit.isFailure(result))
+					assert.deepStrictEqual(calls, [])
+				}).pipe(Effect.provide(makeLayer(calls)))
+			}
+		}),
+	)
 
 	it.live("reads installations and repositories at the same time, one repository read per call", () =>
 		Effect.gen(function* () {

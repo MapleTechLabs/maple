@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { CostSourceId } from "@maple/primitives"
@@ -49,10 +47,9 @@ describe("cost page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("can return to Daily when a cumulative window has no cost", () =>
-		expect(
+		// can return to Daily when a cumulative window has no cost
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* given({
@@ -71,9 +68,9 @@ describe("cost page", () => {
 						.toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org with no cost source gets the connect on-ramp and no warehouse read", async () => {
+		// an org with no cost source gets the connect on-ramp and no warehouse read
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -97,9 +94,8 @@ describe("cost page", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-	})
 
-	it("adding a source offers AWS through its connect flow, OpenRouter through a key form and Vercel through its team", async () => {
+		// adding a source offers AWS through its connect flow, OpenRouter through a key form and Vercel through its team
 		await expect(
 			run(
 				Effect.gen(function* () {

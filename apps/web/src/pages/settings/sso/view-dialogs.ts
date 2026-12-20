@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The SSO & SCIM tab's dialogs: add and remove a domain, the connection, break-glass, SCIM, add-ons. */
 import { type EnterpriseSsoDocument, ssoProtocolOf } from "@maple/domain/http"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"

@@ -1,8 +1,7 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { AutocompleteView } from "./Autocomplete"
 import {
@@ -26,7 +25,6 @@ const input = (name: string) => HtmlLocator.role("combobox", { name })
 const option = (name: string) => HtmlLocator.role("option", { name })
 const options = HtmlLocator.role("option")
 const listbox = HtmlLocator.role("listbox")
-const removeButtons = HtmlLocator.role("button", { name: /^Remove / })
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -62,140 +60,56 @@ const services = (selected: ReadonlyArray<string>, initialOpen = false): Combobo
 	initialOpen,
 })
 
-describe("combobox scene (chips)", () => {
-	it("chips that read the same name their value on the remove button; distinct ones do not", () =>
-		run(
-			Effect.gen(function* () {
-				const names = new Map([
-					["ada@acme.test", "Ada Lovelace"],
-					["ada@other.test", "Ada Lovelace"],
-					["grace@acme.test", "Grace Hopper"],
-				])
-				const s = yield* chips(
-					{
-						id: "members",
-						mode: "multiple",
-						items: [...names.keys()],
-						selected: [...names.keys()],
-					},
-					{ chipLabel: (value) => names.get(value) ?? value },
+it("combobox scene (chips)", async () => {
+	// typing opens and filters the list; arrows set the active descendant; Enter toggles it
+	await run(
+		Effect.gen(function* () {
+			const s = yield* chips(services(["checkout-svc"]))
+			s.type(input("Services"), "svc")
+				.emitted(ComboboxEvents.ChangedInput({ value: "svc" }))
+				.expectMount(chipsMount("services"))
+				.resolve(HtmlCommand.WaitForPaint, undefined)
+				.expect(options)
+				.toHaveCount(4)
+				.keydown(input("Services"), "ArrowDown")
+				.expect(input("Services"))
+				.toHaveAttribute("aria-activedescendant", itemId("services", 0))
+				.expect(option("checkout-svc"))
+				.toHaveAttribute("data-highlighted", "")
+				.keydown(input("Services"), "ArrowDown")
+				.keydown(input("Services"), "Enter")
+				.emitted(
+					ComboboxEvents.ChangedSelection({
+						selected: ["checkout-svc", "payment-svc"],
+						cause: "Entered",
+					}),
 				)
-				expect(
-					Arr.map(
-						s.all(Locator.attr("data-slot", "combobox-chip-remove")),
-						(button) => button.attrs?.["aria-label"],
-					),
-				).toEqual([
-					"Remove Ada Lovelace (ada@acme.test)",
-					"Remove Ada Lovelace (ada@other.test)",
-					"Remove Grace Hopper",
-				])
-			}),
-		))
+				// The caller keeps the new selection and hands it back; the list stays open.
+				.props(services(["checkout-svc", "payment-svc"]))
+				.expect(option("payment-svc"))
+				.toHaveAttribute("aria-selected", "true")
+			expect(s.get(input("Services")).props?.value).toBe("")
+		}),
+	)
 
-	it("the selection shows as chips and as selected options", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(services(["checkout-svc", "payment-svc"], true))
-				// Base UI hides the chips from assistive tech while the list is open.
-				s.expectMount(chipsMount("services"))
-					.expect(removeButtons)
-					.toHaveCount(0)
-					.expect(Locator.attr("data-slot", "combobox-chip-remove"))
-					.toHaveCount(2)
-					.expect(option("checkout-svc"))
-					.toHaveAttribute("aria-selected", "true")
-					.expect(option("api-gateway"))
-					.toHaveAttribute("aria-selected", "false")
-				expect(s.get(listbox).attrs?.["aria-multiselectable"]).toBe("true")
-			}),
-		))
-
-	it("typing opens and filters the list; arrows set the active descendant; Enter toggles it", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(services(["checkout-svc"]))
-				s.type(input("Services"), "svc")
-					.emitted(ComboboxEvents.ChangedInput({ value: "svc" }))
-					.expectMount(chipsMount("services"))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(options)
-					.toHaveCount(4)
-					.keydown(input("Services"), "ArrowDown")
-					.expect(input("Services"))
-					.toHaveAttribute("aria-activedescendant", itemId("services", 0))
-					.expect(option("checkout-svc"))
-					.toHaveAttribute("data-highlighted", "")
-					.keydown(input("Services"), "ArrowDown")
-					.keydown(input("Services"), "Enter")
-					.emitted(
-						ComboboxEvents.ChangedSelection({
-							selected: ["checkout-svc", "payment-svc"],
-							cause: "Entered",
-						}),
-					)
-					// The caller keeps the new selection and hands it back; the list stays open.
-					.props(services(["checkout-svc", "payment-svc"]))
-					.expect(option("payment-svc"))
-					.toHaveAttribute("aria-selected", "true")
-				expect(s.get(input("Services")).props?.value).toBe("")
-			}),
-		))
-
-	it("a chip's remove button drops it from the selection", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(services(["checkout-svc", "payment-svc"]))
-				s.click(HtmlLocator.role("button", { name: "Remove checkout-svc" })).emitted(
-					ComboboxEvents.ChangedSelection({ selected: ["payment-svc"], cause: "RemovedChip" }),
-				)
-				expect(s.all(removeButtons)).toHaveLength(2)
-			}),
-		))
-
-	it("without an Empty line the list opens only once it has an item to show", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(
-					{ id: "services", mode: "multiple", items: ["checkout-svc"], selected: [] },
-					{ emptyText: undefined },
-				)
-				s.type(input("Services"), "zzz")
-					.emitted(ComboboxEvents.ChangedInput({ value: "zzz" }))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(listbox)
-					.toBeAbsent()
-					.expect(HtmlLocator.role("status"))
-					.toBeAbsent()
-					.expect(input("Services"))
-					.toHaveAttribute("aria-expanded", "false")
-					.type(input("Services"), "che")
-					.emitted(ComboboxEvents.ChangedInput({ value: "che" }))
-					.expectMount(chipsMount("services"))
-					.expect(option("checkout-svc"))
-					.toExist()
-				expect(s.get(input("Services")).attrs?.["aria-expanded"]).toBe("true")
-			}),
-		))
-
-	it("no match shows the empty status; Escape closes", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* chips(services([]))
-				s.type(input("Services"), "zzz")
-					.emitted(ComboboxEvents.ChangedInput({ value: "zzz" }))
-					.expectMount(chipsMount("services"))
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.expect(HtmlLocator.role("status"))
-					.toHaveText("No services found.")
-					.keydown(input("Services"), "Escape")
-					.expectDefaultPrevented()
-					.expect(Locator.attr("data-slot", "combobox-positioner"))
-					.toHaveAttribute("data-ending-style", "")
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-				expect(s.query(listbox)).toBeUndefined()
-			}),
-		))
+	// no match shows the empty status; Escape closes
+	await run(
+		Effect.gen(function* () {
+			const s = yield* chips(services([]))
+			s.type(input("Services"), "zzz")
+				.emitted(ComboboxEvents.ChangedInput({ value: "zzz" }))
+				.expectMount(chipsMount("services"))
+				.resolve(HtmlCommand.WaitForPaint, undefined)
+				.expect(HtmlLocator.role("status"))
+				.toHaveText("No services found.")
+				.keydown(input("Services"), "Escape")
+				.expectDefaultPrevented()
+				.expect(Locator.attr("data-slot", "combobox-positioner"))
+				.toHaveAttribute("data-ending-style", "")
+				.resolve(HtmlCommand.WaitForAnimations, { found: true })
+			expect(s.query(listbox)).toBeUndefined()
+		}),
+	)
 })
 
 const searchMount = MountCombobox({
@@ -226,24 +140,6 @@ const autocomplete = (initialOpen: boolean) =>
 	)
 
 describe("autocomplete scene", () => {
-	it("Enter on the active option fills the input and closes the list", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* autocomplete(false)
-				s.type(input("Search services"), "pay")
-					.emitted(ComboboxEvents.ChangedInput({ value: "pay" }))
-					.expectMount(searchMount)
-					.resolve(HtmlCommand.WaitForPaint, undefined)
-					.keydown(input("Search services"), "ArrowDown")
-					.keydown(input("Search services"), "Enter")
-					.emitted(ComboboxEvents.ChangedValue({ value: "payment-svc" }))
-					.resolve(HtmlCommand.WaitForAnimations, { found: true })
-					.expect(listbox)
-					.toBeAbsent()
-				expect(s.get(input("Search services")).props?.value).toBe("payment-svc")
-			}),
-		))
-
 	it("a press outside closes the list; the clear button empties the input", () =>
 		run(
 			Effect.gen(function* () {

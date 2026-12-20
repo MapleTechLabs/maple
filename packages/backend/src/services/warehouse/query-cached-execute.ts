@@ -7,7 +7,7 @@ import type { BucketCacheServiceApi } from "@maple/query-engine/caching"
 import { makeQueryEngineExecute, validateExecute, withTimeout } from "@maple/query-engine/runtime"
 import type { PromqlQueryService } from "../promql/PromqlQueryService"
 import type { WarehouseQueryServiceApi } from "./WarehouseQueryService"
-import { effectiveDataScopeKey } from "./data-scope"
+import { defaultCacheScopeFor, providePinnedRetentionHorizon, type ResolvedCacheScope } from "./data-scope"
 import {
 	blobCacheOptions,
 	bucketCacheIdentity,
@@ -35,6 +35,7 @@ export function makeCachedExecute(
 	promql: Pick<typeof PromqlQueryService.Service, "labelValues">,
 	edgeCache: EdgeCacheServiceApi,
 	bucketCache: BucketCacheServiceApi,
+	resolveCacheScope: (tenant: TenantContext) => Effect.Effect<ResolvedCacheScope> = defaultCacheScopeFor,
 ) {
 	const execute = makeQueryEngineExecute(warehouse)
 
@@ -44,10 +45,9 @@ export function makeCachedExecute(
 		plan: BlobPlan,
 	) {
 		const startMs = yield* Clock.currentTimeMillis
-		const scope = yield* effectiveDataScopeKey(tenant)
-		const options = blobCacheOptions(tenant.orgId, scope, request, startMs, plan)
-		const { value, hit } = yield* edgeCache.getOrCompute(
-			{ bucket: "qe-execute", ...options, schema: QueryEngineExecuteResponse },
+		const scope = yield* resolveCacheScope(tenant)
+		const options = blobCacheOptions(tenant.orgId, scope.key, request, startMs, plan)
+		const compute =
 			request.query.kind === "promqlLabelValues"
 				? executePromqlLabelValues(promql.labelValues, tenant, request, request.query)
 				: execute(tenant, request).pipe(
@@ -56,7 +56,10 @@ export function makeCachedExecute(
 								? trimRankedTimeline(response, plan.endMs)
 								: response,
 						),
-					),
+					)
+		const { value, hit } = yield* edgeCache.getOrCompute(
+			{ bucket: "qe-execute", ...options, schema: QueryEngineExecuteResponse },
+			providePinnedRetentionHorizon(scope.retention)(compute),
 		)
 		yield* recordCacheOutcome(hit)
 		yield* Effect.annotateCurrentSpan({ "cache.hit": hit, "cache.ttlSeconds": options.ttlSeconds })
@@ -70,29 +73,35 @@ export function makeCachedExecute(
 		plan: BucketPlan,
 	) {
 		const started = yield* Clock.currentTimeMillis
+		const scope = yield* resolveCacheScope(tenant)
+		const pin = providePinnedRetentionHorizon(scope.retention)
 		const outcome = yield* bucketCache.getOrComputeBuckets(
 			{
 				orgId: tenant.orgId,
-				dataScopeKey: yield* effectiveDataScopeKey(tenant),
+				dataScopeKey: scope.key,
 				query: bucketCacheIdentity(request, plan),
 				bucketSeconds: plan.query.bucketSeconds,
 				startMs: plan.startMs,
 				endMs: plan.endMs,
 			},
 			({ startMs, endMs }) =>
-				execute(
-					tenant,
-					new QueryEngineExecuteRequest({
-						...request,
-						query: plan.query,
-						// Preserve fractional seconds at the original request boundaries.
-						startTime:
-							startMs === plan.startMs ? request.startTime : formatWarehouseDateTime(startMs),
-						endTime: endMs === plan.endMs ? request.endTime : formatWarehouseDateTime(endMs),
-					}),
-				).pipe(Effect.map(({ result }) => (result.kind === "timeseries" ? result.data : []))),
+				pin(
+					execute(
+						tenant,
+						new QueryEngineExecuteRequest({
+							...request,
+							query: plan.query,
+							// Preserve fractional seconds at the original request boundaries.
+							startTime:
+								startMs === plan.startMs
+									? request.startTime
+									: formatWarehouseDateTime(startMs),
+							endTime: endMs === plan.endMs ? request.endTime : formatWarehouseDateTime(endMs),
+						}),
+					).pipe(Effect.map(({ result }) => (result.kind === "timeseries" ? result.data : []))),
+				),
 			// Warm once before a multi-range fill to avoid concurrent cold config lookups.
-			warehouse.warmRoute(tenant),
+			pin(warehouse.warmRoute(tenant)),
 		)
 		yield* recordBucketCacheOutcome(outcome)
 		yield* recordExecuteDuration(started)

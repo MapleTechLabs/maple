@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The schedule form on fixture data, for its tests and lab entries: no API, no writes. */
 import type * as Policy from "@maple/domain/policy"
 import type { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"

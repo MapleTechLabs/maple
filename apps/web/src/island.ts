@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A routed native page: its component, the routes it owns, its props from the route and the page
  * context, and the hooks the root reads (trail, revive, source, top bar, preload). The root mounts

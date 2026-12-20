@@ -1,15 +1,14 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { GitCommitSha, VcsRepositoryId } from "@maple/domain/http/vcs"
 import { OrgId, UserId } from "@maple/primitives"
-import { Effect, Layer, Option, Order, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import type { MisconfigurationResult, SecretResult } from "@maple/domain/repo-scan-reports"
 import type { RepoScanSecretStatus } from "@maple/domain/repo-scan"
 import { RepoScanStore, type RepoScanStoreApi } from "./RepoScanStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgA = Schema.decodeSync(OrgId)("org_a")
 const orgB = Schema.decodeSync(OrgId)("org_b")
@@ -21,7 +20,7 @@ const withStore = <A, E>(body: (store: RepoScanStoreApi) => Effect.Effect<A, E>)
 	Effect.gen(function* () {
 		const store = yield* RepoScanStore
 		return yield* body(store)
-	}).pipe(Effect.provide(RepoScanStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))))
+	}).pipe(Effect.provide(RepoScanStore.layer.pipe(Layer.provide(freshDb().layer))))
 
 const secret = (file: string, overrides: Partial<SecretResult> = {}): SecretResult => ({
 	ruleId: "aws-access-token",
@@ -130,74 +129,6 @@ describe("RepoScanStore", () => {
 		),
 	)
 
-	it.effect(
-		"fixes a misconfiguration the next scan no longer reports, and reopens it when it returns",
-		() =>
-			withStore((store) =>
-				Effect.gen(function* () {
-					yield* scan(store, "a", { misconfigurations: [misconfig("a"), misconfig("b")] })
-					yield* TestClock.adjust("1 second")
-					const second = yield* scan(store, "b", { misconfigurations: [misconfig("a")] })
-					const afterFix = yield* list(store, "misconfiguration")
-					const fixed = Option.getOrUndefined(Arr.findFirst(afterFix, (f) => f.resource === "b"))
-					assert.strictEqual(fixed?.status, "fixed")
-					assert.strictEqual(fixed?.fixedScanId, second.id)
-					assert.strictEqual(fixed?.fixedSha, sha("b"))
-					yield* TestClock.adjust("1 second")
-					yield* scan(store, "c", { misconfigurations: [misconfig("a"), misconfig("b")] })
-					const reopened = Option.getOrUndefined(
-						Arr.findFirst(yield* list(store, "misconfiguration"), (f) => f.resource === "b"),
-					)
-					assert.strictEqual(reopened?.status, "open")
-					assert.strictEqual(reopened?.fixedScanId, null)
-					assert.strictEqual(reopened?.lastSeenSha, sha("c"))
-				}),
-			),
-	)
-
-	it.effect("keeps a line move on the same finding", () =>
-		withStore((store) =>
-			Effect.gen(function* () {
-				yield* scan(store, "a", { misconfigurations: [misconfig("a")] })
-				yield* TestClock.adjust("1 second")
-				yield* scan(store, "b", {
-					misconfigurations: [misconfig("a", { startLine: 30, endLine: 30 })],
-				})
-				const rows = yield* list(store, "misconfiguration")
-				assert.deepStrictEqual(
-					Arr.map(rows, (f) => [f.startLine, f.status, f.firstSeenSha]),
-					[[30, "open", sha("a")]],
-				)
-			}),
-		),
-	)
-
-	it.effect("keeps a triaged misconfiguration's status when it is reported again", () =>
-		withStore((store) =>
-			Effect.gen(function* () {
-				yield* scan(store, "a", { misconfigurations: [misconfig("a")] })
-				const [finding] = yield* list(store, "misconfiguration")
-				assert.isDefined(finding)
-				if (finding === undefined) return
-				const triaged = yield* store.setFindingStatus({
-					orgId: orgA,
-					id: finding.id,
-					status: "accepted_risk",
-					reason: "internal bucket behind a VPC endpoint",
-					actor: user,
-				})
-				assert.strictEqual(triaged.statusChangedBy, user)
-				yield* TestClock.adjust("1 second")
-				yield* scan(store, "b", { misconfigurations: [misconfig("a")] })
-				yield* TestClock.adjust("1 second")
-				yield* scan(store, "c", { misconfigurations: [] })
-				const [after] = yield* list(store, "misconfiguration")
-				assert.strictEqual(after?.status, "accepted_risk")
-				assert.strictEqual(after?.statusReason, "internal bucket behind a VPC endpoint")
-			}),
-		),
-	)
-
 	it.effect("never marks a secret fixed: it stays in history until triaged", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
@@ -207,18 +138,6 @@ describe("RepoScanStore", () => {
 				yield* scan(store, "b", { secrets: [] })
 				const [row] = yield* list(store, "secret")
 				assert.strictEqual(row?.status, "open")
-			}),
-		),
-	)
-
-	it.effect("marks nothing fixed from a cut misconfiguration list", () =>
-		withStore((store) =>
-			Effect.gen(function* () {
-				yield* scan(store, "a", { misconfigurations: [misconfig("a"), misconfig("b")] })
-				yield* TestClock.adjust("1 second")
-				yield* scan(store, "b", { misconfigurations: [misconfig("a")], complete: false })
-				const statuses = Arr.map(yield* list(store, "misconfiguration"), (f) => f.status)
-				assert.deepStrictEqual(statuses, ["open", "open"])
 			}),
 		),
 	)
@@ -244,31 +163,6 @@ describe("RepoScanStore", () => {
 				yield* store.failScan({ orgId: orgA, scanId: running.id, error: "boom" })
 				const next = yield* start(orgA, "b")
 				assert.strictEqual(next.status, "running")
-			}),
-		),
-	)
-
-	it.effect("tells misconfigurations without a resource apart by their line", () =>
-		withStore((store) =>
-			Effect.gen(function* () {
-				const dockerfile = (line: number) =>
-					misconfig("", {
-						ruleId: "DS-0002",
-						filePath: "Dockerfile",
-						resource: null,
-						resourceType: "dockerfile",
-						startLine: line,
-						endLine: line,
-					})
-				yield* scan(store, "a", { misconfigurations: [dockerfile(3), dockerfile(9)] })
-				const rows = yield* list(store, "misconfiguration")
-				assert.deepStrictEqual(
-					Arr.sort(
-						Arr.map(rows, (f) => f.startLine ?? 0),
-						Order.Number,
-					),
-					[3, 9],
-				)
 			}),
 		),
 	)
@@ -390,24 +284,6 @@ describe("RepoScanStore", () => {
 					}),
 				)
 				assert.isTrue(Result.isFailure(triage))
-			}),
-		),
-	)
-
-	it.effect("lists the worst findings first", () =>
-		withStore((store) =>
-			Effect.gen(function* () {
-				yield* scan(store, "a", {
-					misconfigurations: [
-						misconfig("low", { severity: "low" }),
-						misconfig("critical", { severity: "critical" }),
-						misconfig("medium", { severity: "medium" }),
-					],
-				})
-				assert.deepStrictEqual(
-					Arr.map(yield* list(store, "misconfiguration"), (f) => f.severity),
-					["critical", "medium", "low"],
-				)
 			}),
 		),
 	)

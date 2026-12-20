@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Settings -> Data sources: the list, then a kind picker, a form or one source in its place. */
 import type { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"

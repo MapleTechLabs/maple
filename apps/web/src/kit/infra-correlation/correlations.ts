@@ -49,6 +49,8 @@ export type InfraCorrelation =
 	  })
 	| (InfraCorrelationBase & {
 			kind: "node"
+			/** Narrows the deep-link and charts — node names collide across clusters. */
+			cluster?: string | undefined
 			charts: ReadonlyArray<{ label: string; metric: NodeInfraMetric }>
 	  })
 	| (InfraCorrelationBase & {
@@ -100,6 +102,8 @@ const POD_NAME_KEY = "k8s.pod.name"
 const POD_NAMESPACE_KEY = "k8s.namespace.name"
 
 const NODE_NAME_KEY = "k8s.node.name"
+
+const CLUSTER_NAME_KEY = "k8s.cluster.name"
 
 const HOST_NAME_KEY = "host.name"
 
@@ -157,11 +161,13 @@ export function getActiveInfraCorrelations(
 
 	const nodeName = attr(resourceAttributes, NODE_NAME_KEY)
 	if (nodeName) {
+		const rawCluster = resourceAttributes?.[CLUSTER_NAME_KEY]
 		out.push({
 			kind: "node",
 			title: "Node",
 			detectAttribute: NODE_NAME_KEY,
 			identifier: nodeName,
+			cluster: typeof rawCluster === "string" ? rawCluster : undefined,
 			charts: NODE_CHARTS,
 		})
 	}

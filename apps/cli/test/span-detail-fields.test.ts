@@ -70,74 +70,78 @@ describeWithChdb("span detail fields", () => {
 	})
 
 	test("one point read returns the span's links, scope, events and sampling", () => {
-		const [row] = run(
-			CH.compile(CH.spanDetailQuery({ traceId: TRACE, spanId: SPAN, narrowByTime: true }), {
+		{
+			const [row] = run(
+				CH.compile(CH.spanDetailQuery({ traceId: TRACE, spanId: SPAN, narrowByTime: true }), {
+					orgId: ORG,
+					startTime: seconds(AT_MS - 60_000),
+					endTime: seconds(AT_MS + 60_000),
+				}),
+			)
+			expect(row).toBeDefined()
+			const detail = parseSpanDetailFields(Option.getOrThrow(Option.fromNullishOr(row)))
+			expect(detail.links).toEqual([
+				{
+					traceId: LINKED_TRACE,
+					spanId: "a1a1a1a1a1a1a1a1",
+					traceState: "vendor=2",
+					attributes: { "messaging.message.id": "m-1" },
+				},
+				{ traceId: TRACE, spanId: "b2b2b2b2b2b2b2b2", traceState: "", attributes: {} },
+			])
+			expect(detail.scope).toEqual({
+				name: "@maple/queue",
+				version: "1.2.0",
+				schemaUrl: "https://opentelemetry.io/schemas/1.26.0",
+				attributes: { "scope.kind": "consumer" },
+			})
+			// Sorted by time, not stored order.
+			expect(detail.events).toEqual([
+				{
+					name: "batch.received",
+					timestamp: iso(AT_MS + 50),
+					offsetMs: 50,
+					attributes: { "batch.size": "2" },
+				},
+				{
+					name: "exception",
+					timestamp: iso(AT_MS + 200),
+					offsetMs: 200,
+					attributes: { "exception.type": "TypeError" },
+				},
+			])
+			expect(detail.traceState).toBe("vendor=1")
+			expect(detail.sampleRate).toBe(4)
+			expect(detail.resourceSchemaUrl).toBe("https://opentelemetry.io/schemas/1.27.0")
+		}
+		{
+			// a span with no links, scope or events decodes as empty
+			const [row] = run(
+				CH.compile(CH.spanDetailQuery({ traceId: TRACE, spanId: "d1d1d1d1d1d1d1d1" }), {
+					orgId: ORG,
+				}),
+			)
+			const detail = parseSpanDetailFields(Option.getOrThrow(Option.fromNullishOr(row)))
+			expect(detail.links).toEqual([])
+			expect(detail.events).toEqual([])
+			expect(detail.scope).toEqual({ name: "", version: "", schemaUrl: "", attributes: {} })
+			expect(detail.sampleRate).toBe(1)
+		}
+		{
+			// the count read sees every span of the trace, past any hierarchy cap
+			const window = {
 				orgId: ORG,
 				startTime: seconds(AT_MS - 60_000),
 				endTime: seconds(AT_MS + 60_000),
-			}),
-		)
-		expect(row).toBeDefined()
-		const detail = parseSpanDetailFields(Option.getOrThrow(Option.fromNullishOr(row)))
-		expect(detail.links).toEqual([
-			{
-				traceId: LINKED_TRACE,
-				spanId: "a1a1a1a1a1a1a1a1",
-				traceState: "vendor=2",
-				attributes: { "messaging.message.id": "m-1" },
-			},
-			{ traceId: TRACE, spanId: "b2b2b2b2b2b2b2b2", traceState: "", attributes: {} },
-		])
-		expect(detail.scope).toEqual({
-			name: "@maple/queue",
-			version: "1.2.0",
-			schemaUrl: "https://opentelemetry.io/schemas/1.26.0",
-			attributes: { "scope.kind": "consumer" },
-		})
-		// Sorted by time, not stored order.
-		expect(detail.events).toEqual([
-			{
-				name: "batch.received",
-				timestamp: iso(AT_MS + 50),
-				offsetMs: 50,
-				attributes: { "batch.size": "2" },
-			},
-			{
-				name: "exception",
-				timestamp: iso(AT_MS + 200),
-				offsetMs: 200,
-				attributes: { "exception.type": "TypeError" },
-			},
-		])
-		expect(detail.traceState).toBe("vendor=1")
-		expect(detail.sampleRate).toBe(4)
-		expect(detail.resourceSchemaUrl).toBe("https://opentelemetry.io/schemas/1.27.0")
-	})
-
-	test("a span with no links, scope or events decodes as empty", () => {
-		const [row] = run(
-			CH.compile(CH.spanDetailQuery({ traceId: TRACE, spanId: "d1d1d1d1d1d1d1d1" }), { orgId: ORG }),
-		)
-		const detail = parseSpanDetailFields(Option.getOrThrow(Option.fromNullishOr(row)))
-		expect(detail.links).toEqual([])
-		expect(detail.events).toEqual([])
-		expect(detail.scope).toEqual({ name: "", version: "", schemaUrl: "", attributes: {} })
-		expect(detail.sampleRate).toBe(1)
-	})
-
-	test("the count read sees every span of the trace, past any hierarchy cap", () => {
-		const window = {
-			orgId: ORG,
-			startTime: seconds(AT_MS - 60_000),
-			endTime: seconds(AT_MS + 60_000),
+			}
+			expect(
+				run(CH.compile(CH.traceSpanCountQuery({ traceId: TRACE, narrowByTime: true }), window)),
+			).toEqual([{ spanCount: 4 }])
+			expect(run(CH.compile(CH.traceSpanCountQuery({ traceId: TRACE }), { orgId: ORG }))).toEqual([
+				{ spanCount: 4 },
+			])
+			// The hierarchy read and the count agree on a trace below the cap.
+			expect(run(CH.compile(CH.spanHierarchyQuery({ traceId: TRACE }), { orgId: ORG }))).toHaveLength(4)
 		}
-		expect(
-			run(CH.compile(CH.traceSpanCountQuery({ traceId: TRACE, narrowByTime: true }), window)),
-		).toEqual([{ spanCount: 4 }])
-		expect(run(CH.compile(CH.traceSpanCountQuery({ traceId: TRACE }), { orgId: ORG }))).toEqual([
-			{ spanCount: 4 },
-		])
-		// The hierarchy read and the count agree on a trace below the cap.
-		expect(run(CH.compile(CH.spanHierarchyQuery({ traceId: TRACE }), { orgId: ORG }))).toHaveLength(4)
 	})
 })

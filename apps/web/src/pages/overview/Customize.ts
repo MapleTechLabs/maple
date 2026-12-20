@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Overview's layout controls. They sit on the cards and show on hover or focus: no edit mode. */
 import { Component, Mount } from "effect/ui"
 import { Array as Arr, Effect, Number as Num, Option, Schema } from "effect"

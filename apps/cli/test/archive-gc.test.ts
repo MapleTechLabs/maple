@@ -160,9 +160,8 @@ describe("archive gc planning", () => {
 				true,
 			)
 		})
-	})
 
-	it("keep=1 retains the newest superseded and targets only older ones", async () => {
+		// keep=1 retains the newest superseded and targets only older ones
 		await withArchive(async (archiveDir) => {
 			const oldest = await seedPublishedGeneration(archiveDir, {
 				createdAt: "2026-06-02T00:00:00.000Z",
@@ -181,9 +180,8 @@ describe("archive gc planning", () => {
 				true,
 			)
 		})
-	})
 
-	it("over-retains a range with no active pointer (missing pointer is uncertain)", async () => {
+		// over-retains a range with no active pointer (missing pointer is uncertain)
 		await withArchive(async (archiveDir) => {
 			// No pointer at all: every generation is ambiguous (none is provably
 			// active). A missing pointer is uncertain state — the range is excluded
@@ -199,9 +197,8 @@ describe("archive gc planning", () => {
 				"range excluded as uncertain",
 			)
 		})
-	})
 
-	it("excludes a range whose active pointer is ambiguous/malformed", async () => {
+		// excludes a range whose active pointer is ambiguous/malformed
 		await withArchive(async (archiveDir) => {
 			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
 			await seedPublishedGeneration(archiveDir, {
@@ -261,9 +258,8 @@ describe("archive gc planning", () => {
 				"range excluded as uncertain",
 			)
 		})
-	})
 
-	it("excludes an entire signal when a generation manifest is malformed", async () => {
+		// excludes an entire signal when a generation manifest is malformed
 		await withArchive(async (archiveDir) => {
 			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
 			const active = await seedPublishedGeneration(archiveDir, {
@@ -286,9 +282,8 @@ describe("archive gc planning", () => {
 				"signal/range excluded for malformed state",
 			)
 		})
-	})
 
-	it("rejects an invalid keep value", async () => {
+		// rejects an invalid keep value
 		await withArchive(async (archiveDir) => {
 			await rejects(async () => Effect.runSync(planArchiveGc(archiveDir, -1)), /invalid gc keep/)
 			await rejects(async () => Effect.runSync(planArchiveGc(archiveDir, 1.5)), /invalid gc keep/)
@@ -296,80 +291,75 @@ describe("archive gc planning", () => {
 	})
 })
 
-describe("archive gc execution", () => {
-	it("dry-run mutates nothing but reports the delete set", async () => {
-		await withArchive(async (archiveDir, dataDir, scratchRoot) => {
-			const old = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
-			await seedPublishedGeneration(archiveDir, {
-				createdAt: "2026-06-03T00:00:00.000Z",
-				selectActive: true,
-			})
-			await rebuildSignalCatalog(archiveDir, "traces")
-			const oldGenPath = generationRoot(archiveDir, "traces", "2026-06-01", old.generationId)
-			ok(existsSync(oldGenPath), "old gen exists before dry-run")
-			const result = await Effect.runPromise(
-				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true }),
-			)
-			strictEqual(result.plan.deleteSet.length, 1)
-			strictEqual(result.deleted.length, 0)
-			ok(existsSync(oldGenPath), "old gen STILL exists after dry-run (nothing mutated)")
+it("archive gc execution", async () => {
+	// dry-run mutates nothing but reports the delete set
+	await withArchive(async (archiveDir, dataDir, scratchRoot) => {
+		const old = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
+		await seedPublishedGeneration(archiveDir, {
+			createdAt: "2026-06-03T00:00:00.000Z",
+			selectActive: true,
 		})
+		await rebuildSignalCatalog(archiveDir, "traces")
+		const oldGenPath = generationRoot(archiveDir, "traces", "2026-06-01", old.generationId)
+		ok(existsSync(oldGenPath), "old gen exists before dry-run")
+		const result = await Effect.runPromise(
+			runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true }),
+		)
+		strictEqual(result.plan.deleteSet.length, 1)
+		strictEqual(result.deleted.length, 0)
+		ok(existsSync(oldGenPath), "old gen STILL exists after dry-run (nothing mutated)")
 	})
 
-	it("apply deletes the targeted superseded generation and keeps the active", async () => {
-		await withArchive(async (archiveDir, dataDir, scratchRoot) => {
-			const old = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
-			const active = await seedPublishedGeneration(archiveDir, {
-				createdAt: "2026-06-03T00:00:00.000Z",
-				selectActive: true,
-			})
-			await rebuildSignalCatalog(archiveDir, "traces")
-			const result = await Effect.runPromise(
-				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false }),
-			)
-			strictEqual(result.deleted.length, 1)
-			ok(
-				!existsSync(generationRoot(archiveDir, "traces", "2026-06-01", old.generationId)),
-				"old gen deleted",
-			)
-			ok(
-				existsSync(generationRoot(archiveDir, "traces", "2026-06-01", active.generationId)),
-				"active gen retained",
-			)
-			// The pointer still selects the active generation.
-			const pointer = Effect.runSync(
-				parseArchiveActivePointer(
-					JSON.parse(
-						require("node:fs").readFileSync(
-							activePointerPath(archiveDir, "traces", "2026-06-01"),
-							"utf8",
-						),
+	// apply deletes the targeted superseded generation and keeps the active
+	await withArchive(async (archiveDir, dataDir, scratchRoot) => {
+		const old = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
+		const active = await seedPublishedGeneration(archiveDir, {
+			createdAt: "2026-06-03T00:00:00.000Z",
+			selectActive: true,
+		})
+		await rebuildSignalCatalog(archiveDir, "traces")
+		const result = await Effect.runPromise(
+			runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false }),
+		)
+		strictEqual(result.deleted.length, 1)
+		ok(
+			!existsSync(generationRoot(archiveDir, "traces", "2026-06-01", old.generationId)),
+			"old gen deleted",
+		)
+		ok(
+			existsSync(generationRoot(archiveDir, "traces", "2026-06-01", active.generationId)),
+			"active gen retained",
+		)
+		// The pointer still selects the active generation.
+		const pointer = Effect.runSync(
+			parseArchiveActivePointer(
+				JSON.parse(
+					require("node:fs").readFileSync(
+						activePointerPath(archiveDir, "traces", "2026-06-01"),
+						"utf8",
 					),
-					"traces",
-					"2026-06-01",
 				),
-			)
-			strictEqual(pointer.generationId, active.generationId)
-		})
+				"traces",
+				"2026-06-01",
+			),
+		)
+		strictEqual(pointer.generationId, active.generationId)
 	})
 
-	it("GC leaves no active operation journal after completing", async () => {
-		await withArchive(async (archiveDir, dataDir, scratchRoot) => {
-			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
-			await seedPublishedGeneration(archiveDir, {
-				createdAt: "2026-06-03T00:00:00.000Z",
-				selectActive: true,
-			})
-			await rebuildSignalCatalog(archiveDir, "traces")
-			await Effect.runPromise(
-				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false }),
-			)
-			// No active operation entries (the op dir is moved to completed/; the
-			// empty active/ parent may remain but must hold no operation dirs).
-			const activeDir = join(archiveDir, "operations", "active")
-			const activeCount = existsSync(activeDir) ? readdirSync(activeDir).length : 0
-			strictEqual(activeCount, 0, "no active op journal after gc")
+	// GC leaves no active operation journal after completing
+	await withArchive(async (archiveDir, dataDir, scratchRoot) => {
+		await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
+		await seedPublishedGeneration(archiveDir, {
+			createdAt: "2026-06-03T00:00:00.000Z",
+			selectActive: true,
 		})
+		await rebuildSignalCatalog(archiveDir, "traces")
+		await Effect.runPromise(runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false }))
+		// No active operation entries (the op dir is moved to completed/; the
+		// empty active/ parent may remain but must hold no operation dirs).
+		const activeDir = join(archiveDir, "operations", "active")
+		const activeCount = existsSync(activeDir) ? readdirSync(activeDir).length : 0
+		strictEqual(activeCount, 0, "no active op journal after gc")
 	})
 })
 
@@ -426,9 +416,8 @@ describe("archive gc dry-run nonmutation with an active operation (Gate 3b repai
 			// With an active op present, dry-run reports the blocker (no deletion set predicted).
 			strictEqual(result.deleted.length, 0)
 		})
-	})
 
-	it("gc --dry-run mutates nothing on a clean archive", async () => {
+		// gc --dry-run mutates nothing on a clean archive
 		await withArchive(async (archiveDir, dataDir, scratchRoot) => {
 			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
 			await seedPublishedGeneration(archiveDir, {
@@ -444,65 +433,63 @@ describe("archive gc dry-run nonmutation with an active operation (Gate 3b repai
 	})
 })
 
-describe("archive gc terminal invariant verification (Gate 3b repair)", () => {
-	it("verifyCompletedGcInvariants fails when a frozen target source still exists", async () => {
-		await withArchive(async (archiveDir) => {
-			const active = await seedPublishedGeneration(archiveDir, {
-				createdAt: "2026-06-03T00:00:00.000Z",
-				selectActive: true,
-			})
-			const target = {
-				signal: "traces",
-				rangeStart: "2026-06-01",
-				generationId: active.generationId,
-				createdAt: "2026-06-03T00:00:00.000Z",
-				manifestSha256: Str.repeat(64)("a"),
-				bytes: 100,
-				shards: [{ name: "00.parquet", bytes: 100, sha256: Str.repeat(64)("b") }],
-				recordedActiveGenerationId: active.generationId,
-			}
-			const intent = {
-				kind: "gc" as const,
-				operationId: randomUUID(),
-				keep: 0,
-				targets: [target],
-				completedTargets: 1,
-				formatVersion: 3 as const,
-				archiveDir,
-				dataDir: "/d",
-				scratchRoot: "/s",
-				phase: "complete" as const,
-				createdAt: "x",
-				updatedAt: "x",
-			} as GcOperationIntent
-			// The target source (the active gen) still exists → must fail closed.
-			await rejects(
-				async () => Effect.runPromise(verifyCompletedGcInvariants(archiveDir, intent)),
-				/target source still exists/,
-			)
+it("archive gc terminal invariant verification (Gate 3b repair)", async () => {
+	// verifyCompletedGcInvariants fails when a frozen target source still exists
+	await withArchive(async (archiveDir) => {
+		const active = await seedPublishedGeneration(archiveDir, {
+			createdAt: "2026-06-03T00:00:00.000Z",
+			selectActive: true,
 		})
+		const target = {
+			signal: "traces",
+			rangeStart: "2026-06-01",
+			generationId: active.generationId,
+			createdAt: "2026-06-03T00:00:00.000Z",
+			manifestSha256: Str.repeat(64)("a"),
+			bytes: 100,
+			shards: [{ name: "00.parquet", bytes: 100, sha256: Str.repeat(64)("b") }],
+			recordedActiveGenerationId: active.generationId,
+		}
+		const intent = {
+			kind: "gc" as const,
+			operationId: randomUUID(),
+			keep: 0,
+			targets: [target],
+			completedTargets: 1,
+			formatVersion: 3 as const,
+			archiveDir,
+			dataDir: "/d",
+			scratchRoot: "/s",
+			phase: "complete" as const,
+			createdAt: "x",
+			updatedAt: "x",
+		} as GcOperationIntent
+		// The target source (the active gen) still exists → must fail closed.
+		await rejects(
+			async () => Effect.runPromise(verifyCompletedGcInvariants(archiveDir, intent)),
+			/target source still exists/,
+		)
 	})
 
-	it("verifyCompletedGcInvariants fails when completedTargets !== targets.length", async () => {
-		await withArchive(async (archiveDir) => {
-			const intent = {
-				kind: "gc" as const,
-				operationId: randomUUID(),
-				keep: 0,
-				targets: [],
-				completedTargets: 1,
-				formatVersion: 3 as const,
-				archiveDir,
-				dataDir: "/d",
-				scratchRoot: "/s",
-				phase: "complete" as const,
-				createdAt: "x",
-				updatedAt: "x",
-			} as GcOperationIntent
-			await rejects(
-				async () => Effect.runPromise(verifyCompletedGcInvariants(archiveDir, intent)),
-				/completedTargets === targets.length/,
-			)
-		})
+	// verifyCompletedGcInvariants fails when completedTargets !== targets.length
+	await withArchive(async (archiveDir) => {
+		const intent = {
+			kind: "gc" as const,
+			operationId: randomUUID(),
+			keep: 0,
+			targets: [],
+			completedTargets: 1,
+			formatVersion: 3 as const,
+			archiveDir,
+			dataDir: "/d",
+			scratchRoot: "/s",
+			phase: "complete" as const,
+			createdAt: "x",
+			updatedAt: "x",
+		} as GcOperationIntent
+		await rejects(
+			async () => Effect.runPromise(verifyCompletedGcInvariants(archiveDir, intent)),
+			/completedTargets === targets.length/,
+		)
 	})
 })

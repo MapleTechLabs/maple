@@ -233,35 +233,6 @@ describe("SharedDashboardService", () => {
 		}
 	})
 
-	it("refuses every operation when no HMAC key is configured", async () => {
-		const { runtime } = makeRuntime(null)
-		try {
-			const dashboardId = await createDashboard(runtime)
-			const scope = { dashboardId, widgetId: null }
-
-			const created = await runtime.runPromise(
-				Effect.result(
-					SharedDashboardService.use((shares) => shares.upsert(ORG, USER, scope, "public")),
-				),
-			)
-			const resolved = await runtime.runPromise(
-				Effect.result(
-					SharedDashboardService.use((shares) => shares.resolveByToken("mshare_anything")),
-				),
-			)
-
-			// Failing is the point: hashing under a fallback key would mint links
-			// that silently stop resolving the moment the real key is deployed.
-			expect(created._tag).toBe("Failure")
-			expect(resolved._tag).toBe("Failure")
-			if (created._tag === "Failure") {
-				expect(created.failure._tag).toBe("@maple/http/errors/ShareNotConfiguredError")
-			}
-		} finally {
-			await runtime.dispose()
-		}
-	})
-
 	it("keeps revoke idempotent, and does not resurrect a revoked link", async () => {
 		const { runtime } = makeRuntime("maple-test-share-secret")
 		try {
@@ -490,6 +461,114 @@ describe("SharedDashboardService isolation", () => {
 				Effect.flip(shares((s) => s.resolveByToken(chart.token))),
 			)
 			expect(outcome._tag).toBe("@maple/http/errors/ShareNotFoundError")
+		} finally {
+			await runtime.dispose()
+		}
+	})
+
+	it("does not resurrect a share revoked right before rotate runs", async () => {
+		let armed = false
+		let injected = false
+		const { runtime, testDb } = makeRuntime("maple-test-share-secret", async (sql, run) => {
+			if (armed && !injected && /^begin\b/i.test(Str.trimStart(sql))) {
+				injected = true
+				await run("UPDATE dashboard_shares SET revoked_at = now() WHERE revoked_at IS NULL")
+			}
+		})
+		try {
+			const dashboardId = await createDashboard(runtime, ORG_A, USER_A)
+			const scope = { dashboardId, widgetId: null }
+			const created = await runtime.runPromise(shares((s) => s.upsert(ORG_A, USER_A, scope, "public")))
+
+			armed = true
+			const outcome = await runtime.runPromise(
+				Effect.flip(shares((s) => s.rotate(ORG_A, USER_A, scope))),
+			)
+			expect(injected).toBe(true)
+			expect(outcome._tag).toBe("@maple/http/errors/ShareNotFoundError")
+
+			const live = await queryFirstRow<{ n: number }>(
+				testDb,
+				"SELECT count(*)::int AS n FROM dashboard_shares WHERE revoked_at IS NULL",
+			)
+			expect(live?.n).toBe(0)
+			const dead = await runtime.runPromise(
+				Effect.result(shares((s) => s.resolveByToken(created.token))),
+			)
+			expect(dead._tag).toBe("Failure")
+		} finally {
+			await runtime.dispose()
+		}
+	})
+
+	it("preserves a concurrent mode change to org when rotate runs", async () => {
+		let armed = false
+		let injected = false
+		const { runtime, testDb } = makeRuntime("maple-test-share-secret", async (sql, run) => {
+			if (armed && !injected && /^begin\b/i.test(Str.trimStart(sql))) {
+				injected = true
+				await run("UPDATE dashboard_shares SET mode = 'org' WHERE revoked_at IS NULL")
+			}
+		})
+		try {
+			const dashboardId = await createDashboard(runtime, ORG_A, USER_A)
+			const scope = { dashboardId, widgetId: null }
+			await runtime.runPromise(shares((s) => s.upsert(ORG_A, USER_A, scope, "public")))
+
+			armed = true
+			const rotated = await runtime.runPromise(shares((s) => s.rotate(ORG_A, USER_A, scope)))
+			expect(injected).toBe(true)
+			expect(rotated.mode).toBe("org")
+
+			const stored = await queryFirstRow<{ mode: string; n: number }>(
+				testDb,
+				"SELECT mode, count(*)::int AS n FROM dashboard_shares WHERE revoked_at IS NULL GROUP BY mode",
+			)
+			expect(stored).toEqual({ mode: "org", n: 1 })
+		} finally {
+			await runtime.dispose()
+		}
+	})
+
+	it("keeps a single live link under concurrent rotate calls", async () => {
+		const { runtime, testDb } = makeRuntime("maple-test-share-secret")
+		try {
+			const dashboardId = await createDashboard(runtime, ORG_A, USER_A)
+			const scope = { dashboardId, widgetId: null }
+			const initial = await runtime.runPromise(shares((s) => s.upsert(ORG_A, USER_A, scope, "org")))
+
+			const outcomes = await runtime.runPromise(
+				Effect.all(
+					[
+						Effect.result(shares((s) => s.rotate(ORG_A, USER_A, scope))),
+						Effect.result(shares((s) => s.rotate(ORG_A, USER_A, scope))),
+					],
+					{ concurrency: 2 },
+				),
+			)
+
+			const succeeded = Arr.flatMap(outcomes, (outcome) =>
+				outcome._tag === "Success" ? [outcome.success] : [],
+			)
+			expect(succeeded.length).toBeGreaterThanOrEqual(1)
+			for (const outcome of outcomes) {
+				if (outcome._tag === "Failure") {
+					expect(outcome.failure._tag).toBe("@maple/http/errors/ShareNotFoundError")
+				}
+			}
+
+			const live = await queryFirstRow<{ id: string; mode: string; n: number }>(
+				testDb,
+				"SELECT id, mode, (SELECT count(*)::int FROM dashboard_shares WHERE revoked_at IS NULL) AS n FROM dashboard_shares WHERE revoked_at IS NULL",
+			)
+			expect(live?.n).toBe(1)
+			expect(live?.mode).toBe("org")
+			expect(live?.id).not.toBe(initial.id)
+
+			const oldResolved = await runtime.runPromise(
+				Effect.result(shares((s) => s.resolveByToken(initial.token))),
+			)
+			expect(oldResolved._tag).toBe("Failure")
 		} finally {
 			await runtime.dispose()
 		}

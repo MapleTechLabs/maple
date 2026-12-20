@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Checks table, the last check and setup facts, and a heartbeat's ping URL. */
 import { MAPLE_SERVICES_NAMESPACE } from "@maple/domain/uptime"
 import { countLabel } from "@maple/ui/lib/format"

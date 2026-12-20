@@ -7,6 +7,7 @@
  * is one query per question rather than two.
  */
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
 import { ChatIdentities, type ChatIdentityRow } from "@maple/db/tables"
 import {
 	ChatConnectorId,
@@ -180,3 +181,11 @@ export const unlinkChatIdentity = (
 		)
 		return deleted.length > 0
 	})
+
+/** Remove every identity for a deleted user, or only those in the membership being revoked. */
+export const deleteMemberIdentities = (db: MapleDb, orgId: OrgId | null, userId: UserId) =>
+	db.run(
+		PG.deleteFrom(ChatIdentities)
+			.where(($) => [orgId === null ? undefined : $.orgId.eq(orgId), $.userId.eq(userId)])
+			.returning("id"),
+	)

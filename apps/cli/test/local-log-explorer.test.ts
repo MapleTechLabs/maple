@@ -156,28 +156,33 @@ describeWithChdb("logs explorer reads on chDB", () => {
 	})
 
 	test("pages newest first, each log once, across a shared timestamp", async () => {
-		const seen: Array<string> = []
-		let cursor: string | null = null
-		let pages = 0
-		do {
-			const next: { bodies: ReadonlyArray<string>; cursor: string | null } = await page({}, 2, cursor)
-			seen.push(...next.bodies)
-			cursor = next.cursor
-			pages += 1
-		} while (cursor !== null && pages < 10)
-		// The two hour-5 logs tie on the timestamp: their order is the keyset's, but both arrive once.
-		expect([seen[0], ...seen.slice(3)]).toEqual([
-			"payment declined",
-			"retrying job",
-			"checkout failed",
-			"GET /orders 200",
-			"GET /orders 200",
-		])
-		expect(seen.slice(1, 3).sort()).toEqual(["GET /health 200", "job done"])
-		expect(pages).toBe(4)
-	})
+		{
+			const seen: Array<string> = []
+			let cursor: string | null = null
+			let pages = 0
+			do {
+				const next: { bodies: ReadonlyArray<string>; cursor: string | null } = await page(
+					{},
+					2,
+					cursor,
+				)
+				seen.push(...next.bodies)
+				cursor = next.cursor
+				pages += 1
+			} while (cursor !== null && pages < 10)
+			// The two hour-5 logs tie on the timestamp: their order is the keyset's, but both arrive once.
+			expect([seen[0], ...seen.slice(3)]).toEqual([
+				"payment declined",
+				"retrying job",
+				"checkout failed",
+				"GET /orders 200",
+				"GET /orders 200",
+			])
+			expect(seen.slice(1, 3).sort()).toEqual(["GET /health 200", "job done"])
+			expect(pages).toBe(4)
+		}
 
-	test("applies includes, excludes, search, trace and attribute filters as the API does", async () => {
+		// applies includes, excludes, search, trace and attribute filters as the API does
 		expect(await bodies({ serviceNames: ["worker"] })).toEqual(["job done", "retrying job"])
 		expect(await bodies({ severities: ["ERROR"] })).toEqual(["payment declined", "checkout failed"])
 		expect(await bodies({ serviceNames: ["api"], excludedSeverities: ["ERROR"] })).toEqual([
@@ -197,69 +202,70 @@ describeWithChdb("logs explorer reads on chDB", () => {
 				severities: ["WARN"],
 			}),
 		).toEqual(["retrying job"])
-	})
 
-	test("facets count the window per dimension, empty names dropped", async () => {
-		const options = await optionsOf({})
-		const facets = logFacetsOf(await run(CH.compileUnion(CH.logsFacetsQuery(options), params)))
-		const counts = (items: ReadonlyArray<{ name: string; count: number }>) =>
-			Rec.fromEntries(Arr.map(items, (item) => [item.name, item.count] as const))
-		expect(counts(facets.services)).toEqual({ api: 5, worker: 2 })
-		expect(counts(facets.deploymentEnvs)).toEqual({ prod: 4, staging: 1 })
-		expect(counts(facets.namespaces)).toEqual({ shop: 5 })
-		expect(Arr.reduce(facets.severities, 0, (sum, item) => sum + item.count)).toBe(7)
-	})
-
-	test("volume counts agree between raw five-minute buckets and the hourly rollup", async () => {
-		const totals = async (bucketSeconds: number) => {
-			const options = await optionsOf({ serviceNames: ["api"] })
-			const rows = await run(
-				CH.compile(CH.logsTimeseriesQuery({ ...options, groupBy: ["severity"], bucketSeconds }), {
-					...params,
-					bucketSeconds,
-				}),
-			)
-			const sums = new Map<string, number>()
-			Arr.forEach(rows, (row) => {
-				const key = Str.toUpperCase(row.groupName)
-				sums.set(key, (sums.get(key) ?? 0) + row.count)
-			})
-			return Rec.fromEntries(sums)
+		{
+			// facets count the window per dimension, empty names dropped
+			const options = await optionsOf({})
+			const facets = logFacetsOf(await run(CH.compileUnion(CH.logsFacetsQuery(options), params)))
+			const counts = (items: ReadonlyArray<{ name: string; count: number }>) =>
+				Rec.fromEntries(Arr.map(items, (item) => [item.name, item.count] as const))
+			expect(counts(facets.services)).toEqual({ api: 5, worker: 2 })
+			expect(counts(facets.deploymentEnvs)).toEqual({ prod: 4, staging: 1 })
+			expect(counts(facets.namespaces)).toEqual({ shop: 5 })
+			expect(Arr.reduce(facets.severities, 0, (sum, item) => sum + item.count)).toBe(7)
 		}
-		expect(await totals(300)).toEqual({ INFO: 3, ERROR: 2 })
-		expect(await totals(3600)).toEqual({ INFO: 3, ERROR: 2 })
-	})
-
-	// The explorer's histogram takes the stream's filters: its bars must count the searched set.
-	test("volume counts only the logs a body search or a severity floor keeps", async () => {
-		const totals = async (filters: typeof LogsFilters.Encoded, bucketSeconds: number) => {
-			const options = await optionsOf(filters)
-			const rows = await run(
-				CH.compile(CH.logsTimeseriesQuery({ ...options, groupBy: ["severity"], bucketSeconds }), {
-					...params,
-					bucketSeconds,
-				}),
-			)
-			const sums = new Map<string, number>()
-			Arr.forEach(rows, (row) => {
-				const key = Str.toUpperCase(row.groupName)
-				sums.set(key, (sums.get(key) ?? 0) + row.count)
-			})
-			return Rec.fromEntries(sums)
+		{
+			// volume counts agree between raw five-minute buckets and the hourly rollup
+			const totals = async (bucketSeconds: number) => {
+				const options = await optionsOf({ serviceNames: ["api"] })
+				const rows = await run(
+					CH.compile(CH.logsTimeseriesQuery({ ...options, groupBy: ["severity"], bucketSeconds }), {
+						...params,
+						bucketSeconds,
+					}),
+				)
+				const sums = new Map<string, number>()
+				Arr.forEach(rows, (row) => {
+					const key = Str.toUpperCase(row.groupName)
+					sums.set(key, (sums.get(key) ?? 0) + row.count)
+				})
+				return Rec.fromEntries(sums)
+			}
+			expect(await totals(300)).toEqual({ INFO: 3, ERROR: 2 })
+			expect(await totals(3600)).toEqual({ INFO: 3, ERROR: 2 })
 		}
-		expect(await totals({ search: "orders" }, 300)).toEqual({ INFO: 2 })
-		// An hour-aligned bucket would read the rollup, which has no bodies: a search keeps it on raw logs.
-		expect(await totals({ search: "orders" }, 3600)).toEqual({ INFO: 2 })
-		expect(await totals({ search: "DECLINED" }, 300)).toEqual({ ERROR: 1 })
-		expect(await totals({ minSeverity: 13 }, 300)).toEqual({ WARN: 1, ERROR: 2 })
-		expect(await totals({ minSeverity: 13 }, 3600)).toEqual({ WARN: 1, ERROR: 2 })
-		expect(await totals({ minSeverity: 17, search: "failed" }, 300)).toEqual({ ERROR: 1 })
-		// A scope filter reads a column the rollup lacks, so it stays on raw logs as well.
-		const jobScope = { key: "otel.scope.name", value: "job-runner", mode: "equals" } as const
-		expect(await totals({ attributeFilters: [jobScope] }, 3600)).toEqual({ WARN: 1, INFO: 1 })
-	})
 
-	test("a severity floor lists that level and above, by severity number", async () => {
+		// The explorer's histogram takes the stream's filters: its bars must count the searched set.
+		{
+			// volume counts only the logs a body search or a severity floor keeps
+			const totals = async (filters: typeof LogsFilters.Encoded, bucketSeconds: number) => {
+				const options = await optionsOf(filters)
+				const rows = await run(
+					CH.compile(CH.logsTimeseriesQuery({ ...options, groupBy: ["severity"], bucketSeconds }), {
+						...params,
+						bucketSeconds,
+					}),
+				)
+				const sums = new Map<string, number>()
+				Arr.forEach(rows, (row) => {
+					const key = Str.toUpperCase(row.groupName)
+					sums.set(key, (sums.get(key) ?? 0) + row.count)
+				})
+				return Rec.fromEntries(sums)
+			}
+			expect(await totals({ search: "orders" }, 300)).toEqual({ INFO: 2 })
+			// An hour-aligned bucket would read the rollup, which has no bodies: a search keeps it on raw logs.
+			expect(await totals({ search: "orders" }, 3600)).toEqual({ INFO: 2 })
+			expect(await totals({ search: "DECLINED" }, 300)).toEqual({ ERROR: 1 })
+			expect(await totals({ minSeverity: 13 }, 300)).toEqual({ WARN: 1, ERROR: 2 })
+			expect(await totals({ minSeverity: 13 }, 3600)).toEqual({ WARN: 1, ERROR: 2 })
+			expect(await totals({ minSeverity: 17, search: "failed" }, 300)).toEqual({ ERROR: 1 })
+			// A scope filter reads a column the rollup lacks, so it stays on raw logs as well.
+			const jobScope = { key: "otel.scope.name", value: "job-runner", mode: "equals" } as const
+			expect(await totals({ attributeFilters: [jobScope] }, 3600)).toEqual({ WARN: 1, INFO: 1 })
+		}
+
+		// a severity floor lists that level and above, by severity number
 		expect(await bodies({ minSeverity: 13 })).toEqual([
 			"payment declined",
 			"retrying job",
@@ -270,42 +276,44 @@ describeWithChdb("logs explorer reads on chDB", () => {
 	})
 
 	test("lists a log's instrumentation scope, and filters on it under its OpenTelemetry keys", async () => {
-		const scopeName = { key: "otel.scope.name", value: "job-runner", mode: "equals" } as const
-		const rows = await run(
-			CH.compile(CH.logsListQuery(await optionsOf({ attributeFilters: [scopeName] })), params),
-		)
-		expect(Arr.map(rows, (row) => [row.body, row.scopeName, row.scopeVersion])).toEqual([
-			["job done", "job-runner", "2.1.0"],
-			["retrying job", "job-runner", "2.1.0"],
-		])
-		expect(await bodies({ attributeFilters: [{ ...scopeName, negated: true }] })).toEqual([
-			"payment declined",
-			"GET /health 200",
-			"checkout failed",
-			"GET /orders 200",
-			"GET /orders 200",
-		])
-		expect(
-			await bodies({
-				attributeFilters: [{ key: "otel.scope.version", value: "1.4", mode: "contains" }],
-			}),
-		).toEqual(["payment declined"])
-		expect(await bodies({ attributeFilters: [{ key: "otel.scope.name", mode: "exists" }] })).toEqual([
-			"payment declined",
-			"job done",
-			"retrying job",
-		])
-		// An OR group may mix a scope key with a real log attribute.
-		const either = { key: "otel.scope.name", value: "http-server", mode: "equals" } as const
-		expect(
-			await bodies({
-				attributeFilters: [{ ...either, or: [{ key: "job.id", value: "42", mode: "equals" }] }],
-			}),
-		).toEqual(["payment declined", "job done", "retrying job"])
-	})
-
-	test("attribute keys come from the window's logs", async () => {
-		const rows = await run(CH.compile(CH.attributeKeysQuery({ scope: "log" }), params))
-		expect(Arr.map(rows, (row) => row.attributeKey)).toContain("job.id")
+		{
+			const scopeName = { key: "otel.scope.name", value: "job-runner", mode: "equals" } as const
+			const rows = await run(
+				CH.compile(CH.logsListQuery(await optionsOf({ attributeFilters: [scopeName] })), params),
+			)
+			expect(Arr.map(rows, (row) => [row.body, row.scopeName, row.scopeVersion])).toEqual([
+				["job done", "job-runner", "2.1.0"],
+				["retrying job", "job-runner", "2.1.0"],
+			])
+			expect(await bodies({ attributeFilters: [{ ...scopeName, negated: true }] })).toEqual([
+				"payment declined",
+				"GET /health 200",
+				"checkout failed",
+				"GET /orders 200",
+				"GET /orders 200",
+			])
+			expect(
+				await bodies({
+					attributeFilters: [{ key: "otel.scope.version", value: "1.4", mode: "contains" }],
+				}),
+			).toEqual(["payment declined"])
+			expect(await bodies({ attributeFilters: [{ key: "otel.scope.name", mode: "exists" }] })).toEqual([
+				"payment declined",
+				"job done",
+				"retrying job",
+			])
+			// An OR group may mix a scope key with a real log attribute.
+			const either = { key: "otel.scope.name", value: "http-server", mode: "equals" } as const
+			expect(
+				await bodies({
+					attributeFilters: [{ ...either, or: [{ key: "job.id", value: "42", mode: "equals" }] }],
+				}),
+			).toEqual(["payment declined", "job done", "retrying job"])
+		}
+		{
+			// attribute keys come from the window's logs
+			const rows = await run(CH.compile(CH.attributeKeysQuery({ scope: "log" }), params))
+			expect(Arr.map(rows, (row) => row.attributeKey)).toContain("job.id")
+		}
 	})
 })

@@ -6,6 +6,8 @@ import {
 	MAX_REPLAY_RANGE_PAYLOAD_BYTES,
 	LIST_LIMIT_DEFAULT,
 	MapleApiV2,
+	decodeOffsetPage,
+	pageFromLookahead,
 	paginateOffsetQuery,
 	timestamp,
 	V2ParameterInvalid,
@@ -26,6 +28,7 @@ import { formatWarehouseDateTimeMs, parseUtc } from "@maple/query-engine"
 import { sessionTagsOf } from "@maple/domain/query-engine"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { decodeKeysetCursor, encodeKeysetCursor } from "@/routes/v2/keyset-cursor"
+import { toCamelKeys } from "@/routes/v2/wire-keys"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
 import { decodeTraceId } from "../warehouse-ids"
 
@@ -80,8 +83,15 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 			.handle("search", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const startTime = yield* toUtc(payload.start_time, "start_time")
-					const endTime = yield* toUtc(payload.end_time, "end_time")
+					const {
+						start_time,
+						end_time,
+						limit: requestedLimit,
+						cursor: rawCursor,
+						...filters
+					} = payload
+					const startTime = yield* toUtc(start_time, "start_time")
+					const endTime = yield* toUtc(end_time, "end_time")
 					// Keyset, not offset. This list is newest-first over a table the
 					// SDK is writing to continuously, so by the time the reader asks
 					// for the next page the sessions that arrived since page one have
@@ -89,60 +99,12 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					// window and returns rows page one already showed. The keyset
 					// walks (StartTime, SessionId) instead, which no insert at the
 					// head can disturb.
-					const limit = payload.limit ?? LIST_LIMIT_DEFAULT
-					const cursorParts = yield* decodeKeysetCursor(payload.cursor, "ses", 2)
+					const limit = requestedLimit ?? LIST_LIMIT_DEFAULT
+					const cursorParts = yield* decodeKeysetCursor(rawCursor, "ses", 2)
 					const rows = yield* replays.search(
 						tenant,
 						{
-							...(payload.service_name !== undefined
-								? {
-										serviceName: payload.service_name,
-									}
-								: undefined),
-							...(payload.browser !== undefined ? { browser: payload.browser } : undefined),
-							...(payload.country !== undefined ? { country: payload.country } : undefined),
-							...(payload.device_type !== undefined
-								? { deviceType: payload.device_type }
-								: undefined),
-							...(payload.user_id !== undefined ? { userId: payload.user_id } : undefined),
-							...(payload.user_search !== undefined
-								? { userSearch: payload.user_search }
-								: undefined),
-							...(payload.group_name !== undefined
-								? { groupName: payload.group_name }
-								: undefined),
-							...(payload.group_id !== undefined ? { groupId: payload.group_id } : undefined),
-							...(payload.visitor_id !== undefined
-								? { visitorId: payload.visitor_id }
-								: undefined),
-							...(payload.has_errors !== undefined
-								? { hasErrors: payload.has_errors }
-								: undefined),
-							...(payload.search !== undefined ? { search: payload.search } : undefined),
-							...(payload.page_path !== undefined
-								? { pagePath: payload.page_path }
-								: undefined),
-							...(payload.tags !== undefined ? { tags: payload.tags } : undefined),
-							...(payload.duration_min_ms !== undefined
-								? {
-										durationMinMs: payload.duration_min_ms,
-									}
-								: undefined),
-							...(payload.duration_max_ms !== undefined
-								? {
-										durationMaxMs: payload.duration_max_ms,
-									}
-								: undefined),
-							...(payload.active_time_min_ms !== undefined
-								? {
-										activeTimeMinMs: payload.active_time_min_ms,
-									}
-								: undefined),
-							...(payload.active_time_max_ms !== undefined
-								? {
-										activeTimeMaxMs: payload.active_time_max_ms,
-									}
-								: undefined),
+							...toCamelKeys(filters),
 							...Option.match(
 								Option.flatMap(Option.fromUndefinedOr(cursorParts?.[0]), parseUtc),
 								{
@@ -340,53 +302,58 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 							MAX_REPLAY_CHUNKS_PER_REQUEST,
 						),
 					}
+					const page = yield* decodeOffsetPage(pageQuery)
 					const window = {
 						...(windowStart === undefined ? undefined : { startTime: windowStart }),
 						...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
 					}
-					const page = yield* paginateOffsetQuery(pageQuery, ({ limit, offset }) =>
-						replays
-							.eventChunks(tenant, params.id, window, {
-								...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
-								...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
-								limit: Num.ReducerMin.combine(
-									limit,
-									Num.increment(MAX_REPLAY_CHUNKS_PER_REQUEST),
-								),
-								offset,
-							})
-							.pipe(
-								// Two ceilings, because there are two places the payload can come
-								// from. The warehouse response limit guards pre-cutover rows, which
-								// carry `events` inline; `assertRangeFitsBudget` bounds hydration of
-								// blob-backed rows using sizes the index already knows.
-								Effect.catchTag(
-									"@maple/query-engine/execution/WarehouseResponseLimitError",
-									() =>
-										Effect.fail(
-											V2SessionReplayRangeTooLarge.make(undefined, {
-												param: "to_chunk_seq",
-											}),
-										),
-								),
-								Effect.flatMap(orNotFound),
-								Effect.tap(assertRangeFitsBudget),
-								Effect.flatMap((rows) => replays.hydrateChunks(tenant, params.id, rows)),
-								Effect.map((rows): ReadonlyArray<V2SessionReplayChunk> =>
-									Arr.map(rows, (row) => ({
-										object: "session_replay.event_chunk" as const,
-										chunk_seq: row.chunkSeq,
-										timestamp: isoOf(row.timestamp),
-										duration_ms: row.durationMs,
-										event_count: row.eventCount,
-										byte_size: row.byteSize,
-										is_checkpoint: row.isCheckpoint !== 0,
-										events: row.events,
-									})),
+					const indexRows = yield* replays
+						.eventChunks(tenant, params.id, window, {
+							...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
+							...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
+							limit: Num.ReducerMin.combine(
+								Num.increment(page.limit),
+								Num.increment(MAX_REPLAY_CHUNKS_PER_REQUEST),
+							),
+							offset: page.offset,
+						})
+						.pipe(
+							// Two ceilings, because there are two places the payload can come
+							// from. The warehouse response limit guards pre-cutover rows, which
+							// carry `events` inline; `assertRangeFitsBudget` bounds hydration of
+							// blob-backed rows using sizes the index already knows.
+							Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", () =>
+								Effect.fail(
+									V2SessionReplayRangeTooLarge.make(undefined, {
+										param: "to_chunk_seq",
+									}),
 								),
 							),
-					)
-					return { object: "list" as const, ...page }
+							Effect.flatMap(orNotFound),
+						)
+					// Slice and compute `has_more` / `next_cursor` from the index BEFORE
+					// checking the byte budget or hydrating from R2: the lookahead row must
+					// neither trigger a 413 nor be hydrated, and a missing blob on this page
+					// must not drop `has_more` and truncate later pages.
+					const paged = pageFromLookahead(indexRows, page)
+					yield* assertRangeFitsBudget(paged.data)
+					const hydrated = yield* replays.hydrateChunks(tenant, params.id, paged.data)
+					const data: ReadonlyArray<V2SessionReplayChunk> = Arr.map(hydrated, (row) => ({
+						object: "session_replay.event_chunk" as const,
+						chunk_seq: row.chunkSeq,
+						timestamp: isoOf(row.timestamp),
+						duration_ms: row.durationMs,
+						event_count: row.eventCount,
+						byte_size: row.byteSize,
+						is_checkpoint: row.isCheckpoint !== 0,
+						events: row.events,
+					}))
+					return {
+						object: "list" as const,
+						data,
+						has_more: paged.has_more,
+						next_cursor: paged.next_cursor,
+					}
 				}),
 			)
 			.handle("transcript", ({ params, query }) =>

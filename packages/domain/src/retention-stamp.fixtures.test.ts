@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Option, Record as Rec, Schema } from "effect"
 import fixtures from "../fixtures/retention-stamp.json" with { type: "json" }
 import {
 	readStoredRetentionOverrides,
@@ -55,23 +55,32 @@ const storedStamps = (organization: unknown, source: unknown) =>
 	)
 
 describe("retention stamp fixtures", () => {
-	it.each(Arr.map(cases, (fixture) => [fixture.name, fixture] as const))("%s", (_name, fixture) => {
-		const stamps = Rec.map(sourceRetentionDays(fixture.organization, fixture.source), retentionStampDays)
-		expect(stamps).toEqual(fixture.expected)
-		expect(storedStamps(fixture.organization, fixture.source)).toEqual(fixture.expected)
+	it("matches the gateway before and after storage", () => {
+		for (const fixture of cases) {
+			const stamps = Rec.map(
+				sourceRetentionDays(fixture.organization, fixture.source),
+				retentionStampDays,
+			)
+			expect(stamps, fixture.name).toEqual(fixture.expected)
+			expect(storedStamps(fixture.organization, fixture.source), fixture.name).toEqual(fixture.expected)
+		}
 	})
 })
 
 // The gateway ignores these stored values signal by signal. Here they are what the API refuses to store.
 describe("retention values the gateway ignores", () => {
-	it.each(Arr.map(invalidStored, (fixture) => [fixture.name, fixture] as const))("%s", (_name, fixture) => {
-		expect(Option.isNone(Schema.decodeUnknownOption(Stored)(fixture))).toBe(true)
+	it("refuses to store invalid overrides", () => {
+		for (const fixture of invalidStored) {
+			expect(Option.isNone(Schema.decodeUnknownOption(Stored)(fixture)), fixture.name).toBe(true)
+		}
 	})
 })
 
 // Reading them back never fails: each signal stamps as the gateway stamps it.
 describe("stored retention values as the tables read them", () => {
-	it.each(Arr.map(invalidStored, (fixture) => [fixture.name, fixture] as const))("%s", (_name, fixture) => {
-		expect(storedStamps(fixture.organization, fixture.source)).toEqual(fixture.expected)
+	it("falls back per signal when reading invalid overrides", () => {
+		for (const fixture of invalidStored) {
+			expect(storedStamps(fixture.organization, fixture.source), fixture.name).toEqual(fixture.expected)
+		}
 	})
 })

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/replays/$sessionId`'s update: the entry reads, the recording loader and the player, on the page's Model. */
 import { nonZeroOr } from "@maple/ui/lib/number"
 import * as Keyed from "@maple/views/data/keyed"

@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the route under test before its fields are asserted.
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { ApiSchemaErrors, ApiUnexpectedErrors, AuthPublicApiGroup } from "@maple/domain/http"
 import { ConfigProvider, Context, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
@@ -115,8 +115,9 @@ const makeHarness = (extraConfig: Readonly<Record<string, string>> = {}) => {
 	return { login, previewSignIn, products, dispose }
 }
 
-describe("POST /api/auth/login", () => {
-	it("refuses a client with 429 and Retry-After once it is over the attempt limit", async () => {
+it("POST /api/auth/login", async () => {
+	{
+		// refuses a client with 429 and Retry-After once it is over the attempt limit
 		const harness = makeHarness()
 		try {
 			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS; attempt++) {
@@ -134,9 +135,9 @@ describe("POST /api/auth/login", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("signs in with the correct password within the limit", async () => {
+	}
+	{
+		// signs in with the correct password within the limit
 		const harness = makeHarness()
 		try {
 			await harness.login("wrong-password-guess", "203.0.113.7")
@@ -146,9 +147,9 @@ describe("POST /api/auth/login", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("ignores spoofed cf-connecting-ip without cf-ray and leftmost x-forwarded-for", async () => {
+	}
+	{
+		// ignores spoofed cf-connecting-ip without cf-ray and leftmost x-forwarded-for
 		const harness = makeHarness()
 		try {
 			// Rotating spoofed cf-connecting-ip without cf-ray collapses to the same bucket.
@@ -180,9 +181,9 @@ describe("POST /api/auth/login", () => {
 		} finally {
 			await xffHarness.dispose()
 		}
-	})
-
-	it("enforces a global failed-attempt budget upfront across rotating IPs without debiting valid logins", async () => {
+	}
+	{
+		// enforces a global failed-attempt budget upfront across rotating IPs without debiting valid logins
 		const validHarness = makeHarness()
 		try {
 			// Normal valid logins do not consume the global failure budget.
@@ -217,9 +218,9 @@ describe("POST /api/auth/login", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("rate-limits preview sign-in attempts with 429 and Retry-After", async () => {
+	}
+	{
+		// rate-limits preview sign-in attempts with 429 and Retry-After
 		const harness = makeHarness()
 		try {
 			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS; attempt++) {
@@ -233,11 +234,12 @@ describe("POST /api/auth/login", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })
 
-describe("GET /api/auth/products", () => {
-	it("answers without a session with each product's public fields only, cacheable", async () => {
+it("GET /api/auth/products", async () => {
+	{
+		// answers without a session with each product's public fields only, cacheable
 		const harness = makeHarness({
 			MAPLE_PRODUCTS: JSON.stringify([
 				{
@@ -267,14 +269,14 @@ describe("GET /api/auth/products", () => {
 		} finally {
 			await harness.dispose()
 		}
-	})
-
-	it("lists none when the deploy serves only Maple", async () => {
+	}
+	{
+		// lists none when the deploy serves only Maple
 		const harness = makeHarness()
 		try {
 			expect((await harness.products()).body).toEqual({ products: [] })
 		} finally {
 			await harness.dispose()
 		}
-	})
+	}
 })

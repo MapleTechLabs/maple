@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** A metric's page on fixture data, for its tests and lab entries: no API, no writes. */
 import type { MetricExemplarRow } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -38,7 +36,7 @@ import {
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import { RefreshMetrics } from "./browse-messages"
 import { AddMetricWidget, BuildMetricAlertLink, CreateMetricDashboard } from "./detail-messages"
-import { fixtureWindow, savedViewsFixtureLayer, silentRequests } from "./fixtures"
+import { fixtureWindow, savedViewsFixtureLayer } from "./fixtures"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
 type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
@@ -86,10 +84,6 @@ const detailData = ({ window, ...answers }: MetricDetailAnswers) =>
 		BuildMetricAlertLink.toLayer(() => Effect.never),
 		savedViewsFixtureLayer(answers.savedViews),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const metricDetailFixtureLayer = (answers: MetricDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The page's reads with the real app requests, for the shell lab's island. */
 export const metricDetailIslandLayers = (answers: MetricDetailAnswers) =>

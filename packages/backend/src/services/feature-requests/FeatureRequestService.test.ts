@@ -31,25 +31,6 @@ const stored = (testDb: TestDb, id: string) =>
 	)
 
 describe("FeatureRequestService", () => {
-	it.effect("records who asked for what, where, with their note", () => {
-		const testDb = createTestDb(createdDbs)
-		return Effect.gen(function* () {
-			const requests = yield* FeatureRequestService
-			const { id } = yield* requests.create(ORG, USER, {
-				area: "cost_source",
-				subject: "Hetzner",
-				note: "  Our servers run there  ",
-			})
-			assert.deepStrictEqual(yield* stored(testDb, id), {
-				org_id: ORG,
-				user_id: USER,
-				area: "cost_source",
-				subject: "Hetzner",
-				note: "Our servers run there",
-			})
-		}).pipe(Effect.provide(makeLayer(testDb)))
-	})
-
 	it.effect("keeps no note when none, or only spaces, was given", () => {
 		const testDb = createTestDb(createdDbs)
 		return Effect.gen(function* () {

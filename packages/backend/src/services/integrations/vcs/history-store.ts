@@ -307,7 +307,8 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 	// Resolve a branch by name, creating it if absent (a push can surface a branch
 	// the picker hasn't listed yet, keeping it selectable). `isDefault` is the
 	// display hint derived from the repo's default branch; `head_sha` is left
-	// untouched on an existing row.
+	// untouched on an existing row. Gated on the share-locked repo row so a stale
+	// worker cannot repopulate the picker of a purged repo; returns None when absent.
 	const getOrCreateBranch = Effect.fn("VcsRepository.getOrCreateBranch")(function* (
 		repository: VcsRepo,
 		name: string,
@@ -315,35 +316,43 @@ export const makeHistoryStore = ({ dbExecute, dbRead }: VcsPersistence) => {
 		const now = yield* Clock.currentTimeMillis
 		const isDefault = name === repository.defaultBranch
 		const id = newBranchId()
-		const rows = yield* dbRead("vcs_repository_branches")((db) =>
-			db.run(
-				PG.insertInto(VcsRepositoryBranches)
-					.values({
-						id,
-						orgId: repository.orgId,
-						provider: repository.provider,
-						repositoryId: repository.id,
-						name,
-						isDefault,
-						headSha: null,
-						createdAt: now,
-						updatedAt: now,
-					})
-					.onConflictDoUpdate({
-						target: ["repositoryId", "name"],
-						set: (_, excluded) => ({
-							isDefault: excluded.isDefault,
-							updatedAt: excluded.updatedAt,
-						}),
-					})
-					.returning(),
+		const result = yield* dbRead("vcs_repository_branches")((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const parent = yield* db.run(lockRepositoryRow(repository.orgId, repository.id))
+					if (parent.length === 0) return { _tag: "purged" as const }
+					const rows = yield* db.run(
+						PG.insertInto(VcsRepositoryBranches)
+							.values({
+								id,
+								orgId: repository.orgId,
+								provider: repository.provider,
+								repositoryId: repository.id,
+								name,
+								isDefault,
+								headSha: null,
+								createdAt: now,
+								updatedAt: now,
+							})
+							.onConflictDoUpdate({
+								target: ["repositoryId", "name"],
+								set: (_, excluded) => ({
+									isDefault: excluded.isDefault,
+									updatedAt: excluded.updatedAt,
+								}),
+							})
+							.returning(),
+					)
+					return { _tag: "upserted" as const, row: Option.fromNullishOr(rows[0]) }
+				}),
 			),
 		)
-		const row = Option.fromNullishOr(rows[0])
-		if (Option.isNone(row)) {
+		if (result._tag === "purged") return Option.none<VcsBranch>()
+		if (Option.isNone(result.row)) {
 			return yield* new VcsRepoPersistenceError({ message: "Branch upsert returned no row" })
 		}
-		return yield* decodeOne("vcs_repository_branches", row.value, rowToBranch)
+		const branch = yield* decodeOne("vcs_repository_branches", result.row.value, rowToBranch)
+		return Option.some(branch)
 	})
 
 	const listBranchesByRepository = Effect.fn("VcsRepository.listBranchesByRepository")(function* (

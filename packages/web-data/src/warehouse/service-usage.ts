@@ -1,7 +1,7 @@
 import { Clock, Effect, Schema } from "effect"
 import { ServiceName, ServiceUsageRequest } from "@maple/domain/http"
-import { MapleInternalHttp } from "./warehouse-services"
-import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { WarehouseDateTimeString, decodeInput } from "./effect-utils"
+import { runInternalHttp } from "./internal-http"
 
 import {
 	coerceServiceUsageRows,
@@ -38,18 +38,15 @@ export const getServiceUsage = Effect.fn("QueryEngine.getServiceUsage")(function
 	const now = yield* Clock.currentTimeMillis
 	const fallback = defaultTimeRange(now)
 
-	const result = yield* runWarehouseQuery("serviceUsage", () =>
-		Effect.gen(function* () {
-			const client = yield* MapleInternalHttp
-			return yield* client.queryEngine.serviceUsage({
-				payload: new ServiceUsageRequest({
-					startTime: input.startTime ?? fallback.startTime,
-					endTime: input.endTime ?? fallback.endTime,
-					service: input.service,
-					previousStartTime: input.previousStartTime,
-					previousEndTime: input.previousEndTime,
-				}),
-			})
+	const result = yield* runInternalHttp("serviceUsage", (client) =>
+		client.queryEngine.serviceUsage({
+			payload: new ServiceUsageRequest({
+				startTime: input.startTime ?? fallback.startTime,
+				endTime: input.endTime ?? fallback.endTime,
+				service: input.service,
+				previousStartTime: input.previousStartTime,
+				previousEndTime: input.previousEndTime,
+			}),
 		}),
 	)
 

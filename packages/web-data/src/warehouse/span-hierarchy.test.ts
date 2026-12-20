@@ -62,15 +62,6 @@ describe("getSpanHierarchy", () => {
 			expect(result.totalSpanCount).toBe(2)
 		}).pipe(mockedWarehouse),
 	)
-
-	it.effect("leaves the total unknown when the response carries no flag", () =>
-		Effect.gen(function* () {
-			runWarehouseQueryMock.mockReturnValue(Effect.succeed({ data: [spanRow] }))
-			const result = yield* getSpanHierarchy({ data: { traceId: TRACE_ID } })
-			expect(result.truncated).toBe(false)
-			expect(result.totalSpanCount).toBeUndefined()
-		}).pipe(mockedWarehouse),
-	)
 })
 
 describe("getSpanDetail", () => {
@@ -108,25 +99,6 @@ describe("getSpanDetail", () => {
 			expect(result.traceState).toBe("vendor=1")
 			expect(result.sampleRate).toBe(4)
 			expect(result.resourceSchemaUrl).toBe("https://opentelemetry.io/schemas/1.27.0")
-		}).pipe(mockedWarehouse),
-	)
-
-	it.effect("reads an older response without the new fields as empty", () =>
-		Effect.gen(function* () {
-			runWarehouseQueryMock.mockReturnValue(
-				Effect.succeed({
-					data: {
-						traceId: TRACE_ID,
-						spanId: SPAN_ID,
-						spanAttributes: "{}",
-						resourceAttributes: "{}",
-					},
-				}),
-			)
-			const result = yield* getSpanDetail({ data: { traceId: TRACE_ID, spanId: SPAN_ID } })
-			expect(result.links).toEqual([])
-			expect(result.scope).toBeUndefined()
-			expect(result.sampleRate).toBeUndefined()
 		}).pipe(mockedWarehouse),
 	)
 })

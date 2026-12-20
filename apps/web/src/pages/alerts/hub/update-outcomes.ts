@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alerts hub's write outcomes: the toasts, and the dialogs a landed write closes. */
 import { Array as Arr, Option } from "effect"
 import { CHAIN_IN_USE_CODE } from "../model/shared/escalation-chains"

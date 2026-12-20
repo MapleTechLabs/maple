@@ -10,7 +10,7 @@
 // uses a `(id, version)` CAS with bounded retry; these tests guard against
 // regressions of that property.
 
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import { DateTime, Cause, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import {
 	DashboardConcurrencyError,
@@ -22,11 +22,9 @@ import {
 } from "@maple/domain/http"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 
-const trackedDbs: TestDb[] = []
-
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -80,81 +78,87 @@ const findError = <A, E>(exit: Exit.Exit<A, E>): unknown => {
 	return Cause.squash(exit.cause)
 }
 
-describe("dashboard concurrency", () => {
-	it.effect("two concurrent `mutate` calls both land via retry — no lost update", () => {
-		const testDb = createTestDb(trackedDbs)
-		const layer = makeLayer(testDb)
+it.effect("dashboard concurrency", () =>
+	Effect.gen(function* () {
+		{
+			// two concurrent `mutate` calls both land via retry — no lost update
+			const testDb = freshDb()
+			const layer = makeLayer(testDb)
 
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const { document: created } = yield* persistence.create(ORG, USER, seed())
+			yield* Effect.gen(function* () {
+				const persistence = yield* DashboardPersistenceService
+				const { document: created } = yield* persistence.create(ORG, USER, seed())
 
-			const addWidget = (widgetId: string) =>
-				persistence.mutate(ORG, USER, created.id, (existing) =>
-					Effect.succeed(
-						new DashboardDocument({
-							...existing,
-							widgets: [...existing.widgets, widget(widgetId)],
-							updatedAt: asIsoDateTimeString(DateTime.formatIso(DateTime.nowUnsafe())),
-						}),
+				const addWidget = (widgetId: string) =>
+					persistence.mutate(ORG, USER, created.id, (existing) =>
+						Effect.succeed(
+							new DashboardDocument({
+								...existing,
+								widgets: [...existing.widgets, widget(widgetId)],
+								updatedAt: asIsoDateTimeString(DateTime.formatIso(DateTime.nowUnsafe())),
+							}),
+						),
+					)
+
+				yield* Effect.all([addWidget("w-a"), addWidget("w-b")], { concurrency: 2 })
+
+				const listed = yield* persistence.list(ORG)
+
+				assert.strictEqual(listed.dashboards.length, 1)
+				const widgets = Arr.map(
+					Arr.getUnsafe(listed.dashboards, 0).document.widgets,
+					(w) => w.id,
+				).sort()
+				assert.deepStrictEqual(widgets, ["w-a", "w-b"])
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// two writers based on the same version: one lands, the other is a typed conflict
+			const testDb = freshDb()
+			const layer = makeLayer(testDb)
+
+			yield* Effect.gen(function* () {
+				const persistence = yield* DashboardPersistenceService
+				const { document: created } = yield* persistence.create(ORG, USER, seed("Initial"))
+
+				// Both loaded version 1. Whichever commits second must not clobber the first.
+				const exits = yield* Effect.all(
+					Arr.map(["From writer A", "From writer B"], (name) =>
+						Effect.exit(
+							persistence.mutate(ORG, USER, created.id, rename(name), { expectedVersion: 1 }),
+						),
 					),
+					{ concurrency: 2 },
 				)
 
-			yield* Effect.all([addWidget("w-a"), addWidget("w-b")], { concurrency: 2 })
+				const successes = Arr.filter(exits, Exit.isSuccess)
+				const failures = Arr.filter(exits, Exit.isFailure)
+				assert.strictEqual(successes.length, 1)
+				assert.strictEqual(failures.length, 1)
+				assert.instanceOf(findError(Arr.getUnsafe(failures, 0)), DashboardConcurrencyError)
+				const { document: stored } = yield* persistence.get(ORG, created.id)
+				assert.strictEqual(stored.name, Arr.getUnsafe(successes, 0).value.document.name)
+			}).pipe(Effect.provide(layer))
+		}
+		{
+			// after a conflict, a retry based on the fresh version resolves
+			const testDb = freshDb()
+			const layer = makeLayer(testDb)
 
-			const listed = yield* persistence.list(ORG)
+			yield* Effect.gen(function* () {
+				const persistence = yield* DashboardPersistenceService
+				const { document: created } = yield* persistence.create(ORG, USER, seed("Initial"))
+				yield* persistence.mutate(ORG, USER, created.id, rename("Writer A"), { expectedVersion: 1 })
+				const stale = yield* Effect.exit(
+					persistence.mutate(ORG, USER, created.id, rename("Writer B"), { expectedVersion: 1 }),
+				)
+				assert.instanceOf(findError(stale), DashboardConcurrencyError)
 
-			assert.strictEqual(listed.dashboards.length, 1)
-			const widgets = Arr.map(Arr.getUnsafe(listed.dashboards, 0).document.widgets, (w) => w.id).sort()
-			assert.deepStrictEqual(widgets, ["w-a", "w-b"])
-		}).pipe(Effect.provide(layer))
-	})
+				// What the web store does on a 409: re-read, re-apply on top, send the new version.
+				yield* persistence.mutate(ORG, USER, created.id, rename("Recovered"), { expectedVersion: 2 })
 
-	it.effect("two writers based on the same version: one lands, the other is a typed conflict", () => {
-		const testDb = createTestDb(trackedDbs)
-		const layer = makeLayer(testDb)
-
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const { document: created } = yield* persistence.create(ORG, USER, seed("Initial"))
-
-			// Both loaded version 1. Whichever commits second must not clobber the first.
-			const exits = yield* Effect.all(
-				Arr.map(["From writer A", "From writer B"], (name) =>
-					Effect.exit(
-						persistence.mutate(ORG, USER, created.id, rename(name), { expectedVersion: 1 }),
-					),
-				),
-				{ concurrency: 2 },
-			)
-
-			const successes = Arr.filter(exits, Exit.isSuccess)
-			const failures = Arr.filter(exits, Exit.isFailure)
-			assert.strictEqual(successes.length, 1)
-			assert.strictEqual(failures.length, 1)
-			assert.instanceOf(findError(Arr.getUnsafe(failures, 0)), DashboardConcurrencyError)
-			const { document: stored } = yield* persistence.get(ORG, created.id)
-			assert.strictEqual(stored.name, Arr.getUnsafe(successes, 0).value.document.name)
-		}).pipe(Effect.provide(layer))
-	})
-
-	it.effect("after a conflict, a retry based on the fresh version resolves", () => {
-		const testDb = createTestDb(trackedDbs)
-		const layer = makeLayer(testDb)
-
-		return Effect.gen(function* () {
-			const persistence = yield* DashboardPersistenceService
-			const { document: created } = yield* persistence.create(ORG, USER, seed("Initial"))
-			yield* persistence.mutate(ORG, USER, created.id, rename("Writer A"), { expectedVersion: 1 })
-			const stale = yield* Effect.exit(
-				persistence.mutate(ORG, USER, created.id, rename("Writer B"), { expectedVersion: 1 }),
-			)
-			assert.instanceOf(findError(stale), DashboardConcurrencyError)
-
-			// What the web store does on a 409: re-read, re-apply on top, send the new version.
-			yield* persistence.mutate(ORG, USER, created.id, rename("Recovered"), { expectedVersion: 2 })
-
-			assert.strictEqual((yield* persistence.get(ORG, created.id)).document.name, "Recovered")
-		}).pipe(Effect.provide(layer))
-	})
-})
+				assert.strictEqual((yield* persistence.get(ORG, created.id)).document.name, "Recovered")
+			}).pipe(Effect.provide(layer))
+		}
+	}),
+)

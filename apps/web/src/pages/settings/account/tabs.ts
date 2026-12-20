@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** Each `/account` tab as a child component, and the reads and writes they need. */
 import { ConnectionsTab, connectionsTabLayers } from "./ConnectionsTab"
 import { EmailPreferencesTab, emailPreferencesTabLayers } from "./email-preferences-update"

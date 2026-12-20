@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { RoleName, type TenantContext, WarehouseUpstreamError } from "@maple/domain/http"
@@ -8,15 +8,14 @@ import { CH } from "@maple/query-engine"
 import { Env } from "@maple/backend/platform/Env"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { GcpConnectorService } from "../integrations/GcpConnectorService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
 import { affectedServicesOf, CloudSecurityReadService } from "./CloudSecurityReadService"
 import { type AwsFindingWrite, CloudSecurityStore } from "./CloudSecurityStore"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -46,7 +45,7 @@ const tenant: TenantContext = {
 type Warehouse = "answers" | "fails" | "capped"
 
 const makeWorld = (warehouse: Warehouse = "answers") => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const reads: Array<string> = []
 	const warehouseStub = makeWarehouseServiceStub({
 		compiledQuery: compiledQueryReading((query) => {
@@ -199,222 +198,230 @@ describe("affectedServicesOf", () => {
 })
 
 describe("CloudSecurityReadService", () => {
-	it.effect("lists findings with the services that carried their resource", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const store = yield* CloudSecurityStore
-			const reads = yield* CloudSecurityReadService
-			const connection = yield* connect(["security"])
-			yield* store.upsertFindings(
-				[
-					finding(connection),
-					finding(connection, { findingId: "f-2", resourceId: "bucket-x", severity: "low" }),
-				],
-				5,
-			)
-			const page = yield* reads.listFindings(tenant, {})
-			assert.isTrue(page.telemetryMatched)
-			assert.strictEqual(page.nextOffset, null)
-			assert.deepStrictEqual(
-				Arr.map(page.findings, (row) => [row.findingId, row.affectedServices]),
-				[
-					[
-						"f-1",
+	it.effect("lists findings with the services that carried their resource", () =>
+		Effect.gen(function* () {
+			{
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const store = yield* CloudSecurityStore
+					const reads = yield* CloudSecurityReadService
+					const connection = yield* connect(["security"])
+					yield* store.upsertFindings(
 						[
-							{ service: "checkout-api", requests: 1200 },
-							{ service: "cart", requests: 40 },
+							finding(connection),
+							finding(connection, {
+								findingId: "f-2",
+								resourceId: "bucket-x",
+								severity: "low",
+							}),
 						],
-					],
-					["f-2", []],
-				],
-			)
-			assert.include(page.findings[0]?.consoleUrl ?? "", "guardduty/home?region=us-east-1")
-			assert.lengthOf(world.reads, 1)
-			assert.include(world.reads[0] ?? "", "'org_sec'")
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("asks for a function name once per account and region it is named in", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const store = yield* CloudSecurityStore
-			const reads = yield* CloudSecurityReadService
-			const connection = yield* connect(["security"])
-			const lambda = { resourceType: "Lambda", resourceId: "checkout-fn" }
-			yield* store.upsertFindings(
-				[
-					finding(connection, { ...lambda, findingId: "f-east" }),
-					finding(connection, {
-						...lambda,
-						findingId: "f-west",
-						region: Schema.decodeSync(AwsRegion)("eu-west-1"),
-					}),
-				],
-				5,
-			)
-			yield* reads.listFindings(tenant, {})
-			const sql = world.reads[0] ?? ""
-			assert.include(sql, "['cloud.region'] IN ('', 'us-east-1')")
-			assert.include(sql, "['cloud.region'] IN ('', 'eu-west-1')")
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("still lists findings, flagged unmatched, when the warehouse fails", () => {
-		const world = makeWorld("fails")
-		return Effect.gen(function* () {
-			const store = yield* CloudSecurityStore
-			const reads = yield* CloudSecurityReadService
-			const connection = yield* connect(["security"])
-			yield* store.upsertFindings([finding(connection)], 5)
-			const page = yield* reads.listFindings(tenant, {})
-			assert.isFalse(page.telemetryMatched)
-			assert.deepStrictEqual(page.findings[0]?.affectedServices, [])
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect(
-		"flags a capped telemetry answer unmatched, since a resource may have lost its services",
-		() => {
-			const world = makeWorld("capped")
-			return Effect.gen(function* () {
-				const store = yield* CloudSecurityStore
-				const reads = yield* CloudSecurityReadService
-				const connection = yield* connect(["security"])
-				yield* store.upsertFindings([finding(connection)], 5)
-				const page = yield* reads.listFindings(tenant, {})
-				assert.isFalse(page.telemetryMatched)
-			}).pipe(Effect.provide(world.layer))
-		},
+						5,
+					)
+					const page = yield* reads.listFindings(tenant, {})
+					assert.isTrue(page.telemetryMatched)
+					assert.strictEqual(page.nextOffset, null)
+					assert.deepStrictEqual(
+						Arr.map(page.findings, (row) => [row.findingId, row.affectedServices]),
+						[
+							[
+								"f-1",
+								[
+									{ service: "checkout-api", requests: 1200 },
+									{ service: "cart", requests: 40 },
+								],
+							],
+							["f-2", []],
+						],
+					)
+					assert.include(page.findings[0]?.consoleUrl ?? "", "guardduty/home?region=us-east-1")
+					assert.lengthOf(world.reads, 1)
+					assert.include(world.reads[0] ?? "", "'org_sec'")
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// asks for a function name once per account and region it is named in
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const store = yield* CloudSecurityStore
+					const reads = yield* CloudSecurityReadService
+					const connection = yield* connect(["security"])
+					const lambda = { resourceType: "Lambda", resourceId: "checkout-fn" }
+					yield* store.upsertFindings(
+						[
+							finding(connection, { ...lambda, findingId: "f-east" }),
+							finding(connection, {
+								...lambda,
+								findingId: "f-west",
+								region: Schema.decodeSync(AwsRegion)("eu-west-1"),
+							}),
+						],
+						5,
+					)
+					yield* reads.listFindings(tenant, {})
+					const sql = world.reads[0] ?? ""
+					assert.include(sql, "['cloud.region'] IN ('', 'us-east-1')")
+					assert.include(sql, "['cloud.region'] IN ('', 'eu-west-1')")
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// still lists findings, flagged unmatched, when the warehouse fails
+				const world = makeWorld("fails")
+				yield* Effect.gen(function* () {
+					const store = yield* CloudSecurityStore
+					const reads = yield* CloudSecurityReadService
+					const connection = yield* connect(["security"])
+					yield* store.upsertFindings([finding(connection)], 5)
+					const page = yield* reads.listFindings(tenant, {})
+					assert.isFalse(page.telemetryMatched)
+					assert.deepStrictEqual(page.findings[0]?.affectedServices, [])
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// flags a capped telemetry answer unmatched, since a resource may have lost its services
+				const world = makeWorld("capped")
+				yield* Effect.gen(function* () {
+					const store = yield* CloudSecurityStore
+					const reads = yield* CloudSecurityReadService
+					const connection = yield* connect(["security"])
+					yield* store.upsertFindings([finding(connection)], 5)
+					const page = yield* reads.listFindings(tenant, {})
+					assert.isFalse(page.telemetryMatched)
+				}).pipe(Effect.provide(world.layer))
+			}
+			{
+				// reads no telemetry for an empty page
+				const world = makeWorld()
+				yield* Effect.gen(function* () {
+					const reads = yield* CloudSecurityReadService
+					const page = yield* reads.listFindings(tenant, {})
+					assert.deepStrictEqual(page.findings, [])
+					assert.lengthOf(world.reads, 0)
+				}).pipe(Effect.provide(world.layer))
+			}
+		}),
 	)
-
-	it.effect("reads no telemetry for an empty page", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const reads = yield* CloudSecurityReadService
-			const page = yield* reads.listFindings(tenant, {})
-			assert.deepStrictEqual(page.findings, [])
-			assert.lengthOf(world.reads, 0)
-		}).pipe(Effect.provide(world.layer))
-	})
 
 	it.effect(
 		"says whether each connection asks for the security module and whether the role grants it",
-		() => {
-			const world = makeWorld()
-			return Effect.gen(function* () {
-				const reads = yield* CloudSecurityReadService
-				const store = yield* CloudSecurityStore
-				const connection = yield* connect(["security"])
-				yield* store.recordServiceState({
-					orgId,
-					provider: "aws" as const,
-					connectionId: connection.id,
-					region,
-					source: "inspector",
-					state: "not_enabled",
-					cursorAt: null,
-					windowMs: null,
-					lastError: null,
-					checkedAt: 7,
-				})
-				const before = yield* reads.overview(tenant)
-				assert.deepStrictEqual(
-					Arr.map(before.connections, (c) => c.module),
-					["requested"],
-				)
-				assert.deepStrictEqual(
-					Arr.map(before.services, (s) => [s.accountId, s.source, s.state]),
-					[["111111111111", "inspector", "not_enabled"]],
-				)
-				yield* Effect.promise(() =>
-					world.testDb.pglite.query(
-						`UPDATE aws_connections SET granted_modules = '["security"]'::jsonb`,
-					),
-				)
-				const after = yield* reads.overview(tenant)
-				assert.deepStrictEqual(
-					Arr.map(after.connections, (c) => c.module),
-					["granted"],
-				)
-			}).pipe(Effect.provide(world.layer))
-		},
+		() =>
+			Effect.gen(function* () {
+				{
+					const world = makeWorld()
+					yield* Effect.gen(function* () {
+						const reads = yield* CloudSecurityReadService
+						const store = yield* CloudSecurityStore
+						const connection = yield* connect(["security"])
+						yield* store.recordServiceState({
+							orgId,
+							provider: "aws" as const,
+							connectionId: connection.id,
+							region,
+							source: "inspector",
+							state: "not_enabled",
+							cursorAt: null,
+							windowMs: null,
+							lastError: null,
+							checkedAt: 7,
+						})
+						const before = yield* reads.overview(tenant)
+						assert.deepStrictEqual(
+							Arr.map(before.connections, (c) => c.module),
+							["requested"],
+						)
+						assert.deepStrictEqual(
+							Arr.map(before.services, (s) => [s.accountId, s.source, s.state]),
+							[["111111111111", "inspector", "not_enabled"]],
+						)
+						yield* Effect.promise(() =>
+							world.testDb.pglite.query(
+								`UPDATE aws_connections SET granted_modules = '["security"]'::jsonb`,
+							),
+						)
+						const after = yield* reads.overview(tenant)
+						assert.deepStrictEqual(
+							Arr.map(after.connections, (c) => c.module),
+							["granted"],
+						)
+					}).pipe(Effect.provide(world.layer))
+				}
+				{
+					// lists GCP connectors: requested until a findings read gets through, then granted
+					const world = makeWorld()
+					yield* Effect.gen(function* () {
+						const reads = yield* CloudSecurityReadService
+						const store = yield* CloudSecurityStore
+						const gcp = yield* GcpConnectorService
+						const project = Schema.decodeSync(GcpProjectId)("acme-prod")
+						const connector = yield* gcp.create(orgId, userId, {
+							scopeType: "project",
+							scopeId: project,
+							projectId: project,
+							logsEnabled: true,
+							metricsEnabled: false,
+							securityEnabled: false,
+						})
+						const modules = Effect.map(reads.overview(tenant), (overview) =>
+							Arr.map(overview.connections, (c) => [c.provider, c.module]),
+						)
+						assert.deepStrictEqual(yield* modules, [["gcp", "not_requested"]])
+						yield* Effect.promise(() =>
+							world.testDb.pglite.query(`UPDATE gcp_connectors SET security_enabled = true`),
+						)
+						const state = (value: "denied" | "enabled") =>
+							store.recordServiceState({
+								orgId,
+								provider: "gcp",
+								connectionId: connector.id,
+								securityGeneration: 0,
+								region: Schema.decodeSync(GcpLocation)("global"),
+								source: "security_command_center",
+								state: value,
+								cursorAt: null,
+								windowMs: null,
+								lastError: null,
+								checkedAt: 7,
+							})
+						yield* state("denied")
+						assert.deepStrictEqual(yield* modules, [["gcp", "requested"]])
+						yield* state("enabled")
+						assert.deepStrictEqual(yield* modules, [["gcp", "granted"]])
+					}).pipe(Effect.provide(world.layer))
+				}
+				{
+					// answers not found for a finding outside the org's store
+					const world = makeWorld()
+					yield* Effect.gen(function* () {
+						const reads = yield* CloudSecurityReadService
+						const connection = yield* connect(["security"])
+						const error = yield* Effect.flip(
+							reads.finding(tenant, {
+								connectionId: connection.id,
+								region,
+								source: "guardduty",
+								findingId: "missing",
+							}),
+						)
+						assert.strictEqual(error._tag, "@maple/http/errors/CloudFindingNotFoundError")
+					}).pipe(Effect.provide(world.layer))
+				}
+				{
+					// returns one finding with its detail and affected services
+					const world = makeWorld()
+					yield* Effect.gen(function* () {
+						const store = yield* CloudSecurityStore
+						const reads = yield* CloudSecurityReadService
+						const connection = yield* connect(["security"])
+						yield* store.upsertFindings([finding(connection)], 5)
+						const { finding: detail } = yield* reads.finding(tenant, {
+							connectionId: connection.id,
+							region,
+							source: "guardduty",
+							findingId: "f-1",
+						})
+						assert.deepStrictEqual(detail.detail, { Service: { Count: 3 } })
+						assert.strictEqual(detail.affectedServices[0]?.service, "checkout-api")
+					}).pipe(Effect.provide(world.layer))
+				}
+			}),
 	)
-
-	it.effect("lists GCP connectors: requested until a findings read gets through, then granted", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const reads = yield* CloudSecurityReadService
-			const store = yield* CloudSecurityStore
-			const gcp = yield* GcpConnectorService
-			const project = Schema.decodeSync(GcpProjectId)("acme-prod")
-			const connector = yield* gcp.create(orgId, userId, {
-				scopeType: "project",
-				scopeId: project,
-				projectId: project,
-				logsEnabled: true,
-				metricsEnabled: false,
-				securityEnabled: false,
-			})
-			const modules = Effect.map(reads.overview(tenant), (overview) =>
-				Arr.map(overview.connections, (c) => [c.provider, c.module]),
-			)
-			assert.deepStrictEqual(yield* modules, [["gcp", "not_requested"]])
-			yield* Effect.promise(() =>
-				world.testDb.pglite.query(`UPDATE gcp_connectors SET security_enabled = true`),
-			)
-			const state = (value: "denied" | "enabled") =>
-				store.recordServiceState({
-					orgId,
-					provider: "gcp",
-					connectionId: connector.id,
-					securityGeneration: 0,
-					region: Schema.decodeSync(GcpLocation)("global"),
-					source: "security_command_center",
-					state: value,
-					cursorAt: null,
-					windowMs: null,
-					lastError: null,
-					checkedAt: 7,
-				})
-			yield* state("denied")
-			assert.deepStrictEqual(yield* modules, [["gcp", "requested"]])
-			yield* state("enabled")
-			assert.deepStrictEqual(yield* modules, [["gcp", "granted"]])
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("answers not found for a finding outside the org's store", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const reads = yield* CloudSecurityReadService
-			const connection = yield* connect(["security"])
-			const error = yield* Effect.flip(
-				reads.finding(tenant, {
-					connectionId: connection.id,
-					region,
-					source: "guardduty",
-					findingId: "missing",
-				}),
-			)
-			assert.strictEqual(error._tag, "@maple/http/errors/CloudFindingNotFoundError")
-		}).pipe(Effect.provide(world.layer))
-	})
-
-	it.effect("returns one finding with its detail and affected services", () => {
-		const world = makeWorld()
-		return Effect.gen(function* () {
-			const store = yield* CloudSecurityStore
-			const reads = yield* CloudSecurityReadService
-			const connection = yield* connect(["security"])
-			yield* store.upsertFindings([finding(connection)], 5)
-			const { finding: detail } = yield* reads.finding(tenant, {
-				connectionId: connection.id,
-				region,
-				source: "guardduty",
-				findingId: "f-1",
-			})
-			assert.deepStrictEqual(detail.detail, { Service: { Count: 3 } })
-			assert.strictEqual(detail.affectedServices[0]?.service, "checkout-api")
-		}).pipe(Effect.provide(world.layer))
-	})
 })

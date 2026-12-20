@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Story } from "effect/ui/testing"
 import { onScreenOr } from "@maple/views/kit/overlay/position"
 import { Array as Arr, Effect, type Scope } from "effect"
@@ -44,36 +42,36 @@ const PROPS = {
 
 const press = (key: string) => QuickPickMessage.PressedInputKey({ key })
 
-describe("quick pick", () => {
-	it("a digit picks its row while nothing is typed; a disabled row's digit does nothing", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(QuickPick, PROPS)
-				s.send(press("2"))
-				expect(s.current.emitted).toEqual([])
-				s.send(press("1")).emitted(QuickPickEvents.Picked({ value: "critical" }))
-			}),
-		))
+it("quick pick", async () => {
+	// a digit picks its row while nothing is typed; a disabled row's digit does nothing
+	await run(
+		Effect.gen(function* () {
+			const s = yield* Story.make(QuickPick, PROPS)
+			s.send(press("2"))
+			expect(s.current.emitted).toEqual([])
+			s.send(press("1")).emitted(QuickPickEvents.Picked({ value: "critical" }))
+		}),
+	)
 
-	it("typing filters by label and keywords; Enter picks the first match", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(QuickPick, PROPS)
-				s.send(QuickPickMessage.ChangedQuery({ value: "unset" }))
-				expect(Arr.map(visibleOf(ITEMS, s.model.query), (item) => item.value)).toEqual(["none"])
-				s.send(press("Enter")).emitted(QuickPickEvents.Picked({ value: "none" }))
-			}),
-		))
+	// typing filters by label and keywords; Enter picks the first match
+	await run(
+		Effect.gen(function* () {
+			const s = yield* Story.make(QuickPick, PROPS)
+			s.send(QuickPickMessage.ChangedQuery({ value: "unset" }))
+			expect(Arr.map(visibleOf(ITEMS, s.model.query), (item) => item.value)).toEqual(["none"])
+			s.send(press("Enter")).emitted(QuickPickEvents.Picked({ value: "none" }))
+		}),
+	)
 
-	it("Escape closes without a pick", () =>
-		run(
-			Effect.gen(function* () {
-				const s = yield* Story.make(QuickPick, PROPS)
-				s.send(press("Escape"))
-				expect(s.current.emitted).toEqual([QuickPickEvents.Closed()])
-				s.emitted(QuickPickEvents.Closed())
-			}),
-		))
+	// Escape closes without a pick
+	await run(
+		Effect.gen(function* () {
+			const s = yield* Story.make(QuickPick, PROPS)
+			s.send(press("Escape"))
+			expect(s.current.emitted).toEqual([QuickPickEvents.Closed()])
+			s.emitted(QuickPickEvents.Closed())
+		}),
+	)
 })
 
 describe("quick pick anchor", () => {

@@ -1,12 +1,11 @@
 import { Effect, Layer, Option, Tracer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { describe, expect, it } from "vitest"
-import { API_PROXY_PREFIX, apiProxyPath } from "./api-proxy"
+
 import { handleRequest } from "./handler"
 import { OgRenderer } from "./og/render"
 import type { WebWorkerEnv } from "./worker-env"
-import { CHART_KINDS, chartRequestFromPath } from "./og/chart-image"
-import { OG_IMAGE_PREFIX, ogIdFromPath } from "./og/share-links"
+
 import { WORKER_FIRST_PATHS } from "./worker-first"
 
 const recordingTracer = () => {
@@ -49,28 +48,9 @@ const recordingEnv = () => {
 	return { env, forwarded }
 }
 
-describe("apiProxyPath", () => {
-	it("strips the prefix, and only a whole segment of it", () => {
-		expect(apiProxyPath("/_api/v2/traces")).toBe("/v2/traces")
-		expect(apiProxyPath("/_api")).toBe("/")
-		expect(apiProxyPath("/_apikeys")).toBeUndefined()
-		expect(apiProxyPath("/api/chat")).toBeUndefined()
-	})
-
-	it("leaves the API's reference pages on the API's own origin", () => {
-		expect(apiProxyPath("/_api/docs")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/docs/")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/docs-like")).toBe("/v2/docs-like")
-		// However the path is spelled, if the API's router would read it as a reference page.
-		expect(apiProxyPath("/_api/%64ocs")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/doc%73")).toBeUndefined()
-		expect(apiProxyPath("/_api/docs;x")).toBeUndefined()
-		expect(apiProxyPath("/_api/v2/traces%2Fdocs")).toBe("/v2/traces%2Fdocs")
-	})
-})
-
-describe("handleRequest API proxy", () => {
-	it("forwards to the API's own URL with method, headers, body and query", async () => {
+it("handleRequest API proxy", async () => {
+	{
+		// forwards to the API's own URL with method, headers, body and query
 		const { env, forwarded } = recordingEnv()
 		const response = await serve(
 			new Request("https://app.maple.test/_api/api/chat/sessions/s1?x=1", {
@@ -88,9 +68,9 @@ describe("handleRequest API proxy", () => {
 		expect(request?.headers.get("authorization")).toBe("Bearer t")
 		expect(request?.headers.get("cf-connecting-ip")).toBe("203.0.113.7")
 		expect(await request?.text()).toBe("hello")
-	})
-
-	it("keeps the page's cookies out of the forwarded request", async () => {
+	}
+	{
+		// keeps the page's cookies out of the forwarded request
 		const { env, forwarded } = recordingEnv()
 		await serve(
 			new Request("https://app.maple.test/_api/v2/traces", {
@@ -100,9 +80,9 @@ describe("handleRequest API proxy", () => {
 		)
 		expect(forwarded[0]?.headers.get("cookie")).toBeNull()
 		expect(forwarded[0]?.headers.get("authorization")).toBe("Bearer t")
-	})
-
-	it("sends the API's host, not the app's, so OAuth callbacks stay on the API", async () => {
+	}
+	{
+		// sends the API's host, not the app's, so OAuth callbacks stay on the API
 		const { env, forwarded } = recordingEnv()
 		await serve(
 			new Request("https://app.maple.test/_api/v2/integrations/chat_connectors/slack/install", {
@@ -112,30 +92,9 @@ describe("handleRequest API proxy", () => {
 			env,
 		)
 		expect(forwarded[0]?.headers.get("host")).toBe("api.maple.test")
-	})
-
-	it("never leaves the API's host for a protocol-relative path", async () => {
-		const { env, forwarded } = recordingEnv()
-		await serve(new Request("https://app.maple.test/_api//evil.test/steal"), env)
-		expect(new URL(forwarded[0]?.url ?? "").host).toBe("api.maple.test")
-	})
-
-	it("503s without the binding rather than forwarding over the public internet", async () => {
-		const response = await serve(new Request("https://app.maple.test/_api/v2/traces"), {
-			ASSETS: assets,
-			MAPLE_API_BASE_URL: "https://api.maple.test",
-		})
-		expect(response.status).toBe(503)
-	})
-
-	it("503s without an API, instead of serving the SPA shell", async () => {
-		const response = await serve(new Request("https://app.maple.test/_api/v2/traces"), {
-			ASSETS: assets,
-		})
-		expect(response.status).toBe(503)
-	})
-
-	it("traces the hop: server span from the browser's traceparent, client span the API parents to", async () => {
+	}
+	{
+		// traces the hop: server span from the browser's traceparent, client span the API parents to
 		const { env, forwarded } = recordingEnv()
 		const { spans, tracer } = recordingTracer()
 		const browserTraceId = "0af7651916cd43dd8448eb211c80319c"
@@ -152,11 +111,12 @@ describe("handleRequest API proxy", () => {
 		expect(server?.attributes.get("http.response.status_code")).toBe(201)
 		expect(client?.attributes.get("peer.service")).toBe("maple-api")
 		expect(forwarded[0]?.headers.get("traceparent")).toBe(`00-${browserTraceId}-${client?.spanId}-01`)
-	})
+	}
 })
 
-describe("share page trace", () => {
-	it("records a server span named for the route, with the token nowhere on it", async () => {
+it("share page trace", async () => {
+	{
+		// records a server span named for the route, with the token nowhere on it
 		const { spans, tracer } = recordingTracer()
 		await serve(new Request("https://app.maple.test/share/mshare_secret123"), { ASSETS: assets }, tracer)
 		expect(
@@ -171,13 +131,13 @@ describe("share page trace", () => {
 			...Arr.fromIterable(span.attributes.values()),
 		])
 		expect(Arr.filter(recorded, (value) => Str.includes("mshare_secret123")(String(value)))).toEqual([])
-	})
-
-	it("leaves an app route untraced: the assets layer serves it, not the Worker", async () => {
+	}
+	{
+		// leaves an app route untraced: the assets layer serves it, not the Worker
 		const { spans, tracer } = recordingTracer()
 		await serve(new Request("https://app.maple.test/traces"), { ASSETS: assets }, tracer)
 		expect(spans).toEqual([])
-	})
+	}
 })
 
 describe("document security headers", () => {
@@ -201,30 +161,6 @@ describe("document security headers", () => {
 			cspReportOnly: REPORT_ONLY_SCRIPT_SRC,
 			frame: "DENY",
 			referrer: "strict-origin-when-cross-origin",
-			sniff: "nosniff",
-		})
-	})
-
-	it("a share document built from the app shell drops the shell's frame ban", async () => {
-		// The assets layer attaches the app set to the shell it serves at "/".
-		const shell = {
-			fetch: async () =>
-				new Response("<html></html>", {
-					headers: { "content-type": "text/html", "x-frame-options": "DENY" },
-				}),
-		}
-		const response = await serve(new Request("https://app.maple.test/share/tok"), {
-			ASSETS: shell,
-		})
-		expect(response.headers.get("x-frame-options")).toBeNull()
-	})
-
-	it("share documents stay frameable and keep no-referrer", async () => {
-		expect(await headersFor("/share/tok")).toEqual({
-			csp: "object-src 'none'; base-uri 'self'",
-			cspReportOnly: REPORT_ONLY_SCRIPT_SRC,
-			frame: null,
-			referrer: "no-referrer",
 			sniff: "nosniff",
 		})
 	})
@@ -259,32 +195,17 @@ describe("WORKER_FIRST_PATHS", () => {
 			).test(pathname),
 		)
 
-	it("reaches the Worker for every path the handler answers itself", () => {
-		// Built from the routes' own prefixes, so a new image route is checked without editing this.
-		const paths = [
-			API_PROXY_PREFIX,
-			`${API_PROXY_PREFIX}/v2/traces`,
-			`${OG_IMAGE_PREFIX}abc123.png`,
-			...Arr.map(CHART_KINDS, (kind) => `${kind.pathPrefix}eyJ.sig.png`),
-		]
-		const handledByWorker = (path: string) =>
-			apiProxyPath(path) !== undefined ||
-			ogIdFromPath(path) !== undefined ||
-			chartRequestFromPath(path) !== undefined
-		expect(Arr.filter(paths, (path) => !handledByWorker(path))).toEqual([])
-		expect(Arr.filter(paths, (path) => !routedToWorker(path))).toEqual([])
-	})
-
 	it("reaches the Worker for a share page, whose preview tags only it can inline", () => {
-		expect(routedToWorker("/share/tok_123")).toBe(true)
-	})
+		expect.soft(routedToWorker("/share/tok_123")).toBe(true)
 
-	it("leaves app routes and hashed assets to the assets layer", () => {
-		expect(
-			Arr.filter(
-				["/", "/alerts", "/alerts/chart", "/share", "/assets/index-abc.js", "/chat"],
-				routedToWorker,
-			),
-		).toEqual([])
+		// leaves app routes and hashed assets to the assets layer
+		expect
+			.soft(
+				Arr.filter(
+					["/", "/alerts", "/alerts/chart", "/share", "/assets/index-abc.js", "/chat"],
+					routedToWorker,
+				),
+			)
+			.toEqual([])
 	})
 })

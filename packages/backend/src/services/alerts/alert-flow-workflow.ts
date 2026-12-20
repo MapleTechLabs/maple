@@ -823,6 +823,19 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						}),
 					],
 				})
+				// Retire any scheduled unacknowledged clock once the race settles so waitingTokens
+				// and nextWakeAt do not keep treating this node as pending after resolution wins.
+				const engine = yield* WorkflowEngine.WorkflowEngine
+				const unackClock = DurableClock.make({
+					name: `unacked:${node.id}`,
+					duration: Duration.zero,
+				})
+				yield* engine.deferredDone(unackClock.deferred, {
+					workflowName: AlertFlowWorkflow._tag,
+					executionId,
+					deferredName: unackClock.deferred.name,
+					exit: Exit.succeed(undefined),
+				})
 				if (winner === "resolved") return false
 				return yield* Activity.make({
 					name: `node:${node.id}:check_unack`,
@@ -1871,7 +1884,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 		const unackNodes = Arr.filter(lifecycleNodes, (n) => n.event.type === "unacknowledged")
 		const resolvedNodes = Arr.filter(lifecycleNodes, (n) => n.event.type === "resolved")
 
-		const monitorOpenIncident = Effect.gen(function* () {
+		const checkIncidentResolution = Effect.gen(function* () {
 			const engine = yield* WorkflowEngine.WorkflowEngine
 			const alreadyResolved = yield* engine.deferredResult(IncidentResolvedDeferred)
 			const triggerEnded = yield* engine.deferredResult(TriggerEndedDeferred)
@@ -1910,18 +1923,23 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 					}
 				}
 			}
-			yield* DurableDeferred.await(IncidentResolvedDeferred)
-			// If `IncidentResolvedDeferred` was already committed before status-page cleanup completed
-			// (e.g. crash between `closeIncident` and `resolveForAlertIncident`, or a manual resolve
-			// whose best-effort status-page announcement failed), durably run idempotent cleanup here
-			// so linked status-page incidents are never left open.
-			if (!autoResolvedInTick) {
-				yield* Activity.make({
-					name: "incident:ensure_cleanup",
-					execute: ports.resolveRunIncident(payload.orgId, payload.runId, resolveNote),
-				})
-			}
+			return { resolveNote, autoResolvedInTick }
 		})
+
+		const awaitIncidentResolution = (resolveNote: string, autoResolvedInTick: boolean) =>
+			Effect.gen(function* () {
+				yield* DurableDeferred.await(IncidentResolvedDeferred)
+				// If `IncidentResolvedDeferred` was already committed before status-page cleanup completed
+				// (e.g. crash between `closeIncident` and `resolveForAlertIncident`, or a manual resolve
+				// whose best-effort status-page announcement failed), durably run idempotent cleanup here
+				// so linked status-page incidents are never left open.
+				if (!autoResolvedInTick) {
+					yield* Activity.make({
+						name: "incident:ensure_cleanup",
+						execute: ports.resolveRunIncident(payload.orgId, payload.runId, resolveNote),
+					})
+				}
+			})
 
 		// Run the signal DAG and live incident lifecycle concurrently so recovery monitoring starts
 		// the moment a live action opens an incident (even if a downstream wait is still sleeping).
@@ -1949,10 +1967,15 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 			const incident = yield* ports.readIncident(payload.orgId, payload.runId)
 			if (incident === null) return
 
+			// Check resolution before starting `unacknowledged` / `repeated` subgraphs so if the
+			// incident resolved on this tick, `IncidentResolvedDeferred` is already settled and
+			// `unacknowledged` retires its `DurableClock` immediately instead of suspending first.
+			const { resolveNote, autoResolvedInTick } = yield* checkIncidentResolution
+
 			// Start `resolved` paths immediately when `IncidentResolvedDeferred` completes, without
 			// blocking on pending `repeated` or `unacknowledged` downstream waits; still await all
 			// lifecycle subgraphs before ending the run.
-			const monitorAndResolve = monitorOpenIncident.pipe(
+			const monitorAndResolve = awaitIncidentResolution(resolveNote, autoResolvedInTick).pipe(
 				Effect.andThen(
 					Arr.isReadonlyArrayNonEmpty(resolvedNodes)
 						? Effect.all(

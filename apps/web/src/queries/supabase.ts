@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Supabase pages' reads: project metrics and log issues in a window, and the advisors of the
  * first projects. The integration status is `SupabaseStatus` (`./integrations`), shared with the hub.
@@ -13,7 +11,7 @@ import { Effect, Schema } from "effect"
 import { loadSupabaseFleetInsights } from "../pages/infra-integrations/model/supabase/data"
 import { SupabaseFleetInsights, SupabaseProjectRow } from "../pages/infra-integrations/model/supabase/model"
 import { IntegrationStatusTag } from "./integrations"
-import { warehouseRead } from "./warehouse"
+import { warehouseRead, WindowFields } from "./warehouse"
 
 /** The project metrics; Try again and Reload invalidate it. */
 export const SupabaseProjectsTag = Query.Tag("supabase/projects")
@@ -51,7 +49,6 @@ export class RefreshSupabaseStatus extends Command.Service<RefreshSupabaseStatus
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
 
 export class ListSupabaseProjects extends Query.Service<ListSupabaseProjects>()(
 	"maple/ListSupabaseProjects",

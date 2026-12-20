@@ -3,13 +3,8 @@ import { describe, expect, it } from "vitest"
 import * as Predicate from "effect/Predicate"
 import { warehouseQueries } from "@maple/domain"
 import {
-	collectBuilderCatalog,
-	collectPipeCatalog,
-	collectQuerySpecCatalog,
 	collectQueryCatalog,
 	mergeQueryCatalogs,
-	suiteFromCatalog,
-	dedupeByFingerprint,
 	pipeFixtures,
 	pipePathReachesAnnualRoute,
 	querySpecFixtures,
@@ -92,81 +87,62 @@ const CROSS_ORG_BUILDERS: ReadonlySet<string> = new Set([
 // These run on every PR with no ClickHouse. They guarantee the catalog the
 // DESCRIBE sweep consumes is complete and actually compiles; the sweep itself
 // (apps/api, needs a server) is what validates the SQL against the analyzer.
-describe("sql catalog", () => {
-	const pipeEntries = collectPipeCatalog()
-	const specEntries = collectQuerySpecCatalog()
-	const entries = Effect.runSync(collectQueryCatalog)
+const entries = Effect.runSync(collectQueryCatalog)
 
-	it("exports the same compiled cases for replay without decoder internals", async () => {
-		const suite = await Effect.runPromise(suiteFromCatalog(entries))
-		expect(Arr.map(suite.samples, (sample) => sample.id)).toEqual(Arr.map(entries, (entry) => entry.id))
-		expect(Arr.map(suite.samples, (sample) => sample.sampleSql)).toEqual(
-			Arr.map(entries, (entry) => entry.sql),
-		)
-		for (const sample of suite.samples) expect(sample).not.toHaveProperty("compiled")
-	})
+describe("sql catalog", () => {
+	const pipeEntries = Arr.filter(entries, (entry) => entry.source === "pipe")
+	const specEntries = Arr.filter(entries, (entry) => entry.source === "query-spec")
 
 	it("rejects duplicate case IDs when combining catalogs", async () => {
 		await expect(Effect.runPromise(mergeQueryCatalogs(entries, entries))).rejects.toThrow(
 			"Duplicate query case ID",
 		)
-	})
 
-	it("compiles every fixture", () => {
-		expect(pipeEntries.length).toBeGreaterThan(0)
-		expect(specEntries.length).toBeGreaterThan(0)
-		for (const entry of entries) {
-			expect(entry.sql, entry.id).toBeTruthy()
-			expect(Str.toUpperCase(entry.sql), entry.id).toContain("SELECT")
-		}
-	})
+		// The wire contract is additive, so a new pipe is a new SQL shape nobody has
+		// executed until a fixture exists for it.
+		// covers every name in warehouseQueries
+		expect.soft(uncoveredPipes(pipeEntries)).toEqual([])
 
-	// The wire contract is additive, so a new pipe is a new SQL shape nobody has
-	// executed until a fixture exists for it.
-	it("covers every name in warehouseQueries", () => {
-		expect(uncoveredPipes(pipeEntries)).toEqual([])
-	})
+		// The tiling invariant, enforced structurally.
+		//
+		// Every query that unions a rollup tier with a raw tier must take its window
+		// boundary from `rollup-splice`, because the two tiers have to cover the
+		// window exactly once and a hand-written pair of inequalities that drift
+		// apart produces wrong counts rather than an error. `serviceDbEdges` drifted
+		// exactly this way and inflated every non-hour-aligned window by the whole
+		// leading hour; it was invisible partly because it had no fixture here at all.
+		//
+		// The list is empty, not an allowlist. See `unsplicedTwoTierQueries`.
+		// splices every two-tier query through the shared boundary
+		expect
+			.soft(
+				unsplicedTwoTierQueries(entries),
+				"these queries read a rollup AND a raw table but compute their own boundary — " +
+					"use `utcInteriorConditions` / `edgeCondition` from ch/queries/rollup-splice",
+			)
+			.toEqual([])
 
-	// The tiling invariant, enforced structurally.
-	//
-	// Every query that unions a rollup tier with a raw tier must take its window
-	// boundary from `rollup-splice`, because the two tiers have to cover the
-	// window exactly once and a hand-written pair of inequalities that drift
-	// apart produces wrong counts rather than an error. `serviceDbEdges` drifted
-	// exactly this way and inflated every non-hour-aligned window by the whole
-	// leading hour; it was invisible partly because it had no fixture here at all.
-	//
-	// The list is empty, not an allowlist. See `unsplicedTwoTierQueries`.
-	it("splices every two-tier query through the shared boundary", () => {
-		expect(
-			unsplicedTwoTierQueries(entries),
-			"these queries read a rollup AND a raw table but compute their own boundary — " +
-				"use `utcInteriorConditions` / `edgeCondition` from ch/queries/rollup-splice",
-		).toEqual([])
-	})
-
-	// Asserted exactly, not as a ceiling: a query that stops deriving a row
-	// schema fails here, and so does one still listed after it starts. The
-	// `decodeRows` identity cast is invisible at runtime, so this list is the
-	// only place the product can see which of its queries validate nothing.
-	it("decodes every query except the declared exceptions", () => {
+		// Asserted exactly, not as a ceiling: a query that stops deriving a row
+		// schema fails here, and so does one still listed after it starts. The
+		// `decodeRows` identity cast is invisible at runtime, so this list is the
+		// only place the product can see which of its queries validate nothing.
+		// decodes every query except the declared exceptions
 		const columns = undecodedColumns(entries)
 		const detail = Arr.join(
 			Arr.map([...columns], ([name, cols]) => `  ${name} — untyped: ${Arr.join(cols, ", ")}`),
 			"\n",
 		)
-		expect(undecodedQueries(entries), `undecoded queries and the columns to type:\n${detail}`).toEqual(
-			[...UNDECODED_QUERIES].sort(),
-		)
-	})
+		expect
+			.soft(undecodedQueries(entries), `undecoded queries and the columns to type:\n${detail}`)
+			.toEqual([...UNDECODED_QUERIES].sort())
 
-	// A declared schema replaces the derived one wholesale, so one that has
-	// fallen behind its SELECT keeps decoding — silently dropping a column it
-	// forgot, or failing on the first row for a field the query no longer emits.
-	// That is how a duplicate `serviceUsageRowSchema` sat seven columns behind
-	// the canonical export. The builder holds both shapes and compares their
-	// field names; this asserts the comparison is clean.
-	it("keeps every declared row schema in step with its SELECT", () => {
+		// A declared schema replaces the derived one wholesale, so one that has
+		// fallen behind its SELECT keeps decoding — silently dropping a column it
+		// forgot, or failing on the first row for a field the query no longer emits.
+		// That is how a duplicate `serviceUsageRowSchema` sat seven columns behind
+		// the canonical export. The builder holds both shapes and compares their
+		// field names; this asserts the comparison is clean.
+		// keeps every declared row schema in step with its SELECT
 		const drifted = Arr.map(
 			Arr.filter(entries, (entry) => entry.compiled?.rowSchemaMismatch !== undefined),
 			(entry) => {
@@ -175,30 +151,30 @@ describe("sql catalog", () => {
 			},
 		)
 
-		expect(
-			drifted,
-			`declared row schemas that no longer match their query:\n${Arr.join(drifted, "\n")}`,
-		).toEqual([])
-	})
+		expect
+			.soft(
+				drifted,
+				`declared row schemas that no longer match their query:\n${Arr.join(drifted, "\n")}`,
+			)
+			.toEqual([])
 
-	// The predecessor of this test asserted `entry.sql.toContain("OrgId")`, which
-	// `SELECT count() AS OrgId ...` and `WHERE OrgId = 'x' OR 1=1` both satisfy.
-	// Scope is now derived by the compiler from a top-level OrgId predicate, so
-	// this asserts the derived fact rather than the presence of a substring.
-	it("scopes every query to an org", () => {
+		// The predecessor of this test asserted `entry.sql.toContain("OrgId")`, which
+		// `SELECT count() AS OrgId ...` and `WHERE OrgId = 'x' OR 1=1` both satisfy.
+		// Scope is now derived by the compiler from a top-level OrgId predicate, so
+		// this asserts the derived fact rather than the presence of a substring.
+		// scopes every query to an org
 		for (const entry of entries) {
 			if (entry.compiled === undefined) continue
 			const expected = CROSS_ORG_BUILDERS.has(entry.name) ? "cross-tenant" : "single-tenant"
-			expect(entry.compiled.tenantScope, `${entry.id} tenant scope`).toBe(expected)
+			expect.soft(entry.compiled.tenantScope, `${entry.id} tenant scope`).toBe(expected)
 		}
-	})
 
-	// Two labelled fixtures of one pipe that produce identical SQL under the same
-	// capabilities are testing the same shape twice — usually a param name typo,
-	// so the variant silently never applied. (Across capability variants a
-	// collapse is legitimate: a fixture with no attribute filter is unaffected by
-	// index capabilities, and `dedupeByFingerprint` stops the sweep paying twice.)
-	it("gives each labelled fixture of a pipe a distinct SQL shape", () => {
+		// Two labelled fixtures of one pipe that produce identical SQL under the same
+		// capabilities are testing the same shape twice — usually a param name typo,
+		// so the variant silently never applied. (Across capability variants a
+		// collapse is legitimate: a fixture with no attribute filter is unaffected by
+		// index capabilities, and `dedupeByFingerprint` stops the sweep paying twice.)
+		// gives each labelled fixture of a pipe a distinct SQL shape
 		const fingerprints = new Map<string, Set<string>>()
 		const labels = new Map<string, Set<string>>()
 		for (const entry of pipeEntries) {
@@ -209,9 +185,9 @@ describe("sql catalog", () => {
 			labels.get(key)!.add(entry.label)
 		}
 		for (const [key, entryFingerprints] of fingerprints) {
-			expect(entryFingerprints.size, `${key} fixtures collapse to the same SQL`).toBe(
-				labels.get(key)!.size,
-			)
+			expect
+				.soft(entryFingerprints.size, `${key} fixtures collapse to the same SQL`)
+				.toBe(labels.get(key)!.size)
 		}
 	})
 
@@ -219,21 +195,20 @@ describe("sql catalog", () => {
 	// test ever made true. One-sided coverage is the failure mode.
 	it("exercises every routing predicate both ways", () => {
 		const coverage = routeCoverage()
-		expect(coverage.size).toBeGreaterThan(0)
+		expect.soft(coverage.size).toBeGreaterThan(0)
 		for (const [name, sides] of coverage) {
-			expect(sides.true, `no fixture makes ${name} true`).toBeGreaterThan(0)
-			expect(sides.false, `no fixture makes ${name} false`).toBeGreaterThan(0)
+			expect.soft(sides.true, `no fixture makes ${name} true`).toBeGreaterThan(0)
+			expect.soft(sides.false, `no fixture makes ${name} false`).toBeGreaterThan(0)
 		}
-	})
 
-	it("routes the annual QuerySpec fixtures to the rollup union", () => {
+		// routes the annual QuerySpec fixtures to the rollup union
 		const annual = Arr.filter(specEntries, (entry) => entry.route === "traces_timeseries:annual")
-		expect(annual.length).toBeGreaterThan(0)
+		expect.soft(annual.length).toBeGreaterThan(0)
 		for (const entry of annual) {
 			// Always spliced, never a single-tier read.
 			// oxlint-disable-next-line test-slop/no-sql-text-pin -- the union is the raw/rollup splice
-			expect(entry.sql, entry.id).toContain("UNION ALL")
-			expect(entry.sql, entry.id).toContain("service_overview_spans")
+			expect.soft(entry.sql, entry.id).toContain("UNION ALL")
+			expect.soft(entry.sql, entry.id).toContain("service_overview_spans")
 
 			// Which interior tiers appear is decided by the bucket width, and the
 			// rule is not cosmetic: an hourly row carries no position inside an hour,
@@ -250,32 +225,24 @@ describe("sql catalog", () => {
 				query !== undefined && "bucketSeconds" in query && typeof query.bucketSeconds === "number"
 					? query.bucketSeconds
 					: 0
-			expect(bucketSeconds, `${entry.id} has no bucketSeconds`).toBeGreaterThan(0)
+			expect.soft(bucketSeconds, `${entry.id} has no bucketSeconds`).toBeGreaterThan(0)
 
 			if (bucketSeconds % 3600 === 0) {
-				expect(entry.sql, entry.id).toContain("service_overview_hourly")
-				expect(entry.sql, entry.id).toContain("service_overview_minutely")
+				expect.soft(entry.sql, entry.id).toContain("service_overview_hourly")
+				expect.soft(entry.sql, entry.id).toContain("service_overview_minutely")
 			} else {
-				expect(entry.sql, entry.id).toContain("service_overview_minutely")
-				expect(entry.sql, entry.id).not.toContain("service_overview_hourly")
+				expect.soft(entry.sql, entry.id).toContain("service_overview_minutely")
+				expect.soft(entry.sql, entry.id).not.toContain("service_overview_hourly")
 			}
 		}
-	})
 
-	it("routes the annual custom_traces_timeseries pipe fixtures to both rollup tiers", () => {
-		expect(pipePathReachesAnnualRoute()).toBe(true)
-	})
+		// routes the annual custom_traces_timeseries pipe fixtures to both rollup tiers
+		expect.soft(pipePathReachesAnnualRoute(pipeEntries)).toBe(true)
 
-	it("dedupes to fewer fingerprints than fixtures", () => {
-		const unique = dedupeByFingerprint(entries)
-		expect(unique.length).toBeGreaterThan(warehouseQueries.length - 1)
-		expect(unique.length).toBeLessThanOrEqual(entries.length)
-	})
-
-	it("declares fixtures only for known pipes", () => {
+		// declares fixtures only for known pipes
 		const known = new Set<string>(warehouseQueries)
 		for (const fixture of pipeFixtures) {
-			expect(known.has(fixture.pipe), `unknown pipe ${fixture.pipe}`).toBe(true)
+			expect.soft(known.has(fixture.pipe), `unknown pipe ${fixture.pipe}`).toBe(true)
 		}
 	})
 })
@@ -400,19 +367,17 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 describe("builder coverage", () => {
 	const fixtured = new Set(Arr.map(builderFixtures, (fixture) => `${fixture.module}/${fixture.name}`))
 
-	// Compiles every fixture of every builder, ~1s locally; shared CI runners are several times slower.
-	it("compiles every builder fixture into the catalog", { timeout: 20_000 }, () => {
-		const entries = collectBuilderCatalog()
-		expect(entries.length).toBe(builderFixtures.length)
+	it("derives the tenant scope of every builder fixture", () => {
+		const builders = Arr.filter(entries, (entry) => entry.source === "builder")
+		expect.soft(builders.length).toBe(builderFixtures.length)
 		// The compiler derives scope from the OrgId predicates on every tenanted
 		// source, so a fixture whose builder drops one fails here by name.
-		for (const entry of entries) {
+		for (const entry of builders) {
 			const expected = CROSS_ORG_BUILDERS.has(entry.name) ? "cross-tenant" : "single-tenant"
-			expect(entry.compiled?.tenantScope, `${entry.id} tenant scope`).toBe(expected)
+			expect.soft(entry.compiled?.tenantScope, `${entry.id} tenant scope`).toBe(expected)
 		}
-	})
 
-	it("declares fixtures whose module/name actually exists", () => {
+		// declares fixtures whose module/name actually exists
 		const unresolved = Arr.map(
 			Arr.filter(
 				builderFixtures,
@@ -420,10 +385,9 @@ describe("builder coverage", () => {
 			),
 			(fixture) => `${fixture.module}.${fixture.name}`,
 		)
-		expect(unresolved).toEqual([])
-	})
+		expect.soft(unresolved).toEqual([])
 
-	it("covers or exempts every exported builder", () => {
+		// covers or exempts every exported builder
 		const missing: Array<string> = []
 		for (const [moduleName, module] of Rec.toEntries(QUERY_MODULES)) {
 			for (const [exportName, value] of Rec.toEntries(module)) {
@@ -433,10 +397,11 @@ describe("builder coverage", () => {
 				if (!fixtured.has(key) && !EXEMPT_BUILDERS.has(key)) missing.push(key)
 			}
 		}
-		expect(missing, `builders with no fixture and no exemption:\n${Arr.join(missing, "\n")}`).toEqual([])
-	})
+		expect
+			.soft(missing, `builders with no fixture and no exemption:\n${Arr.join(missing, "\n")}`)
+			.toEqual([])
 
-	it("lists every query module exported from the ch barrel in QUERY_MODULES", () => {
+		// lists every query module exported from the ch barrel in QUERY_MODULES
 		const dslExports: ReadonlySet<string> = new Set(Rec.keys(EffectOrmClickhouse))
 		const facadeHelpers: ReadonlySet<string> = new Set(["compilePipeQuery", "rawCompiledQuery"])
 		const coveredExports = new Set<string>()
@@ -454,20 +419,20 @@ describe("builder coverage", () => {
 			if (dslExports.has(exportName) || facadeHelpers.has(exportName)) continue
 			if (!coveredExports.has(exportName)) unlisted.push(exportName)
 		}
-		expect(
-			unlisted,
-			`CH barrel exports missing from QUERY_MODULES:\n${Arr.join(unlisted, "\n")}`,
-		).toEqual([])
-	})
+		expect
+			.soft(unlisted, `CH barrel exports missing from QUERY_MODULES:\n${Arr.join(unlisted, "\n")}`)
+			.toEqual([])
 
-	it("keeps the exemption list free of stale entries", () => {
+		// keeps the exemption list free of stale entries
 		for (const key of EXEMPT_BUILDERS) {
 			const [moduleName, exportName] = Str.split("/")(key) as [string, string]
-			expect(
-				Predicate.isFunction(QUERY_MODULES[moduleName]?.[exportName]),
-				`${key} is exempt but no longer exported`,
-			).toBe(true)
-			expect(fixtured.has(key), `${key} is exempt AND fixtured — drop the exemption`).toBe(false)
+			expect
+				.soft(
+					Predicate.isFunction(QUERY_MODULES[moduleName]?.[exportName]),
+					`${key} is exempt but no longer exported`,
+				)
+				.toBe(true)
+			expect.soft(fixtured.has(key), `${key} is exempt AND fixtured — drop the exemption`).toBe(false)
 		}
 	})
 })

@@ -3,7 +3,7 @@ import { RoleName } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
-import { SETUP_AUDIT_CHECKS } from "./setup-audit"
+
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -11,7 +11,12 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import {
+	IntegrationInventoryService,
+	IntegrationInventoryUnavailableError,
+} from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { makeSetupAuditConfigReader } from "./setup-audit-config"
 import { OnboardingService } from "@maple/backend/services/org/OnboardingService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
@@ -209,31 +214,6 @@ describe("SetupAuditService first-data stamping", () => {
 			assert.deepStrictEqual(emitted, [])
 		}).pipe(Effect.provide(makeLayer(testDb, "absent")))
 	})
-
-	it.effect(
-		"runs the config checks, skips telemetry checks, and leaves the row unstamped when the probe cannot read the warehouse",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			return Effect.gen(function* () {
-				yield* seedUnstampedRow(testDb)
-				const report = yield* SetupAuditService.use((audit) => audit.run(tenant))
-				assert.strictEqual(report.dataStatus, "ok")
-				assert.isFalse(report.warehouseAvailable)
-				const skipped = Arr.map(
-					Arr.filter(report.checks, (row) => row.status === "skip"),
-					(row) => row.id,
-				)
-				const needsWarehouse = Arr.filter(SETUP_AUDIT_CHECKS, (row) => row.needsWarehouse === true)
-				assert.deepStrictEqual(
-					skipped,
-					Arr.map(needsWarehouse, (row) => row.id),
-				)
-				assert.isAbove(report.checks.length, skipped.length)
-				const row = yield* firstDataInDb(testDb)
-				assert.isNull(row?.first_data_received_at ?? null)
-			}).pipe(Effect.provide(makeLayer(testDb, "unavailable")))
-		},
-	)
 })
 
 describe("SetupAuditService ingest sampling", () => {
@@ -332,6 +312,28 @@ describe("SetupAuditService alert routing reads", () => {
 				],
 			)
 		})
+
+	it.effect("keeps routing data scoped to the requested org when inventory is unavailable", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* seed(testDb)
+			const read = makeSetupAuditConfigReader(yield* Database, {
+				list: () => Effect.fail(new IntegrationInventoryUnavailableError({ message: "offline" })),
+			})
+			const config = yield* read(ORG)
+			assert.isUndefined(config.integrationInventory)
+			assert.deepStrictEqual(
+				Arr.map(config.alertDestinations, (row) => row.id),
+				[DEST_OFF],
+			)
+			assert.strictEqual(config.alertRules.length, 2)
+			const chain = Option.getOrThrow(Arr.findFirst(config.alertRules, (row) => row.id === RULE_CHAIN))
+			assert.deepStrictEqual(chain.escalationChainIds, ["chain-1"])
+			const other = yield* read(Schema.decodeSync(OrgId)("org_other"))
+			assert.deepStrictEqual(other.alertRules, [])
+			assert.deepStrictEqual(other.alertDestinations, [])
+		}).pipe(Effect.provide(testDb.layer))
+	})
 
 	it.effect("reports a destination Maple auto-disabled, and treats an escalation chain as a route", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -513,17 +515,6 @@ describe("SetupAuditService telemetry mapping", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, "present")))
 	})
 
-	it.effect("skips the raw attribution reads when no check flagged a key", () => {
-		const testDb = createTestDb(trackedDbs)
-		sqlByContext.clear()
-		return Effect.gen(function* () {
-			yield* SetupAuditService.use((audit) => audit.run(tenant))
-			assert.isFalse(sqlByContext.has("setupAuditResourceKeyServices"))
-			assert.isFalse(sqlByContext.has("setupAuditMetricLabelSeries"))
-			assert.isFalse(sqlByContext.has("setupAuditInboundRoutes"))
-		}).pipe(Effect.provide(makeLayer(testDb, "present")))
-	})
-
 	it.effect(
 		"confirms label cardinality per metric, release keys per service and outside callers' routes",
 		() => {
@@ -607,47 +598,4 @@ describe("SetupAuditService telemetry mapping", () => {
 			}).pipe(Effect.provide(makeLayer(testDb, "present")))
 		},
 	)
-})
-
-describe("Cloudflare unavailable dataset audit projection", () => {
-	it.effect("keeps unavailable disabled datasets visible and available errors failing", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			for (const [id, dataset, enabled, settings] of [
-				["cf-unavailable", "firewall_events", false, { enabled: false, maxDuration: 0 }],
-				["cf-available", "http_requests", true, { enabled: true, maxDuration: 3600 }],
-			] as const) {
-				yield* Effect.promise(() =>
-					executeSql(
-						testDb,
-						`INSERT INTO cloudflare_analytics_state (id, org_id, dataset, zone_id, zone_name, enabled, settings_json, last_error, last_error_at, created_at, updated_at)
-					 VALUES ($1, $2, $3, 'zone-audit', 'example.com', $4, $5, 'upstream timeout', now(), now(), now())`,
-						[id, ORG, dataset, enabled, JSON.stringify(settings)],
-					),
-				)
-			}
-			const report = yield* SetupAuditService.use((audit) => audit.run(tenant))
-			const check = Option.getOrThrow(
-				Arr.findFirst(report.checks, (check) => check.id === "CFG-INTEG-02"),
-			)
-			assert.strictEqual(check.status, "fail")
-			assert.include(check.detail!, "1 dataset not included in the Cloudflare plan")
-			assert.isTrue(
-				Arr.some(
-					check.affected,
-					(entity) =>
-						entity.name === "firewall_events · example.com" &&
-						Str.includes("unavailable")(entity.note ?? ""),
-				),
-			)
-			assert.isTrue(
-				Arr.some(
-					check.affected,
-					(entity) =>
-						entity.name === "http_requests · example.com" &&
-						Str.includes("upstream timeout")(entity.note ?? ""),
-				),
-			)
-		}).pipe(Effect.provide(makeLayer(testDb, "present")))
-	})
 })

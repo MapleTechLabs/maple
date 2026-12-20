@@ -88,102 +88,111 @@ describe("query-spec token table matches the domain schemas", () => {
 	}
 })
 
-describe("describeInvalidQuerySpec", () => {
-	it("returns undefined when both tokens are valid", () => {
-		expect(
+it("describeInvalidQuerySpec", () => {
+	// returns undefined when both tokens are valid
+	expect
+		.soft(
 			describeInvalidQuerySpec({
 				source: "traces",
 				kind: "breakdown",
 				metric: "count",
 				groupBy: "service",
 			}),
-		).toBeUndefined()
-	})
+		)
+		.toBeUndefined()
 
-	it("accepts every metrics aggregation for a breakdown", () => {
-		for (const metric of ["min", "max", "rate", "increase"]) {
-			expect(
+	// accepts every metrics aggregation for a breakdown
+	for (const metric of ["min", "max", "rate", "increase"]) {
+		expect
+			.soft(
 				describeInvalidQuerySpec({
 					source: "metrics",
 					kind: "breakdown",
 					metric,
 					groupBy: undefined,
 				}),
-			).toBeUndefined()
-		}
-	})
-
-	it("names the narrowing when the token is valid for the other kind", () => {
+			)
+			.toBeUndefined()
+	}
+	{
+		// names the narrowing when the token is valid for the other kind
 		const result = describeInvalidQuerySpec({
 			source: "metrics",
 			kind: "breakdown",
 			metric: "avg",
 			groupBy: "none",
 		})
-		expect(result?.message).toContain('valid for kind="timeseries"')
-		expect(result?.message).toContain('"service", "attribute", "resource_attribute"')
-	})
-
-	it("lists the valid group_by values for the chosen combination", () => {
+		expect.soft(result?.message).toContain('valid for kind="timeseries"')
+		expect.soft(result?.message).toContain('"service", "attribute", "resource_attribute"')
+	}
+	{
+		// lists the valid group_by values for the chosen combination
 		const result = describeInvalidQuerySpec({
 			source: "logs",
 			kind: "breakdown",
 			metric: "count",
 			groupBy: "http_method",
 		})
-		expect(result?.message).toContain('"service", "severity"')
-		expect(result?.example).toContain('group_by="service"')
-	})
-
-	it("reports the metric before the group_by when both are wrong", () => {
+		expect.soft(result?.message).toContain('"service", "severity"')
+		expect.soft(result?.example).toContain('group_by="service"')
+	}
+	{
+		// reports the metric before the group_by when both are wrong
 		const result = describeInvalidQuerySpec({
 			source: "logs",
 			kind: "breakdown",
 			metric: "p95_duration",
 			groupBy: "http_method",
 		})
-		expect(result?.message).toContain("Invalid metric")
-	})
+		expect.soft(result?.message).toContain("Invalid metric")
+	}
 })
 
-describe("resolveTokenAliases", () => {
-	it("never rewrites a token the source and kind already accept", () => {
+it("resolveTokenAliases", () => {
+	{
+		// never rewrites a token the source and kind already accept
 		const resolved = resolveTokenAliases({ source: "traces", kind: "breakdown", group_by: "span_name" })
-		expect(resolved).toMatchObject({ group_by: "span_name", errorsOnly: false, decisions: [] })
-	})
-
-	it("keeps an explicit attribute_key rather than replacing it with the token", () => {
+		expect.soft(resolved).toMatchObject({ group_by: "span_name", errorsOnly: false, decisions: [] })
+	}
+	{
+		// keeps an explicit attribute_key rather than replacing it with the token
 		const resolved = resolveTokenAliases({
 			source: "traces",
 			kind: "breakdown",
 			group_by: "http.route",
 			attribute_key: "user.id",
 		})
-		expect(resolved).toMatchObject({ group_by: "http.route", attribute_key: "user.id" })
-	})
-
-	it("groups a logs timeseries by an attribute, by token or by a dotted key", () => {
+		expect.soft(resolved).toMatchObject({ group_by: "http.route", attribute_key: "user.id" })
+	}
+	{
+		// groups a logs timeseries by an attribute, by token or by a dotted key
 		for (const groupBy of ["attribute", "resource_attribute"]) {
-			expect(
-				describeInvalidQuerySpec({ source: "logs", kind: "timeseries", metric: undefined, groupBy }),
-			).toBeUndefined()
+			expect
+				.soft(
+					describeInvalidQuerySpec({
+						source: "logs",
+						kind: "timeseries",
+						metric: undefined,
+						groupBy,
+					}),
+				)
+				.toBeUndefined()
 		}
 		const resolved = resolveTokenAliases({ source: "logs", kind: "timeseries", group_by: "http.route" })
-		expect(resolved).toMatchObject({ group_by: "attribute", attribute_key: "http.route" })
-	})
+		expect.soft(resolved).toMatchObject({ group_by: "attribute", attribute_key: "http.route" })
+	}
 
-	it("reads error_count as a count of error spans on traces only", () => {
-		expect(
-			resolveTokenAliases({ source: "traces", kind: "timeseries", metric: "error_count" }),
-		).toMatchObject({
+	// reads error_count as a count of error spans on traces only
+	expect
+		.soft(resolveTokenAliases({ source: "traces", kind: "timeseries", metric: "error_count" }))
+		.toMatchObject({
 			metric: "count",
 			errorsOnly: true,
 		})
-		expect(
-			resolveTokenAliases({ source: "logs", kind: "timeseries", metric: "error_count" }),
-		).toMatchObject({
+	expect
+		.soft(resolveTokenAliases({ source: "logs", kind: "timeseries", metric: "error_count" }))
+		.toMatchObject({
 			metric: "error_count",
 			errorsOnly: false,
 		})
-	})
 })

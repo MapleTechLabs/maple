@@ -14,6 +14,7 @@ import { OAuthConnections, SearchConsoleSites, type SearchConsoleSiteRow } from 
 import { Clock, Context, Effect, Layer, Option, Schema, String as Str, Array as Arr, Order } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { PollersClusterWake } from "@maple/backend/platform/cluster-wake"
 import { Env } from "@maple/backend/platform/Env"
 import { SearchConsoleClientSecret } from "@maple/infra/secrets"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -254,7 +255,25 @@ export class SearchConsoleService extends Context.Service<SearchConsoleService, 
 						}),
 					),
 				)
-				return yield* loadSites(orgId)
+				const sites = yield* loadSites(orgId)
+				const wake = yield* Effect.serviceOption(PollersClusterWake)
+				if (Option.isSome(wake)) {
+					const enabledSites = Arr.filter(sites, (site) => site.enabled)
+					yield* Effect.forEach(
+						enabledSites,
+						(site) =>
+							wake.value.trigger({
+								_tag: "SearchConsoleSite",
+								orgId,
+								siteId: site.id,
+								// Never-imported sites run through the prime path; previously synced
+								// sites use scheduled ticks so ordinary retry backoff is preserved.
+								...(site.lastSyncedAt === null ? { prime: true } : undefined),
+							}),
+						{ concurrency: 4, discard: true },
+					)
+				}
+				return sites
 			})
 
 			return { getStatus, listAvailableSites, saveSites } satisfies SearchConsoleServiceApi

@@ -6,23 +6,17 @@ import {
 	recordMigrationSql,
 } from "./bookkeeping"
 
-describe("quoteClickHouseString", () => {
-	it("quotes plain strings", () => {
-		expect(quoteClickHouseString("maple")).toBe("'maple'")
-	})
+it("quoteClickHouseString", () => {
+	// escapes backslashes, single quotes, and backslash+quote breakout sequences
+	expect.soft(quoteClickHouseString("a\\b")).toBe("'a\\\\b'")
+	expect.soft(quoteClickHouseString("it's")).toBe("'it\\'s'")
+	expect.soft(quoteClickHouseString("x\\' OR 1=1 --")).toBe("'x\\\\\\' OR 1=1 --'")
+	expect.soft(quoteClickHouseString("trailing\\")).toBe("'trailing\\\\'")
+	expect.soft(quoteClickHouseString("a\\\\'b")).toBe("'a\\\\\\\\\\'b'")
 
-	it("escapes backslashes, single quotes, and backslash+quote breakout sequences", () => {
-		expect(quoteClickHouseString("a\\b")).toBe("'a\\\\b'")
-		expect(quoteClickHouseString("it's")).toBe("'it\\'s'")
-		expect(quoteClickHouseString("x\\' OR 1=1 --")).toBe("'x\\\\\\' OR 1=1 --'")
-		expect(quoteClickHouseString("trailing\\")).toBe("'trailing\\\\'")
-		expect(quoteClickHouseString("a\\\\'b")).toBe("'a\\\\\\\\\\'b'")
-	})
-
-	it("escapes semicolons and parameter placeholders", () => {
-		expect(quoteClickHouseString("a; DROP TABLE traces")).toBe("'a\\x3B DROP TABLE traces'")
-		expect(quoteClickHouseString("__PARAM_0__")).toBe("'\\x5F_PARAM_0__'")
-	})
+	// escapes semicolons and parameter placeholders
+	expect.soft(quoteClickHouseString("a; DROP TABLE traces")).toBe("'a\\x3B DROP TABLE traces'")
+	expect.soft(quoteClickHouseString("__PARAM_0__")).toBe("'\\x5F_PARAM_0__'")
 })
 
 describe("quoteClickHouseIdentifier", () => {

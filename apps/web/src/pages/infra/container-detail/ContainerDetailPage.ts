@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/infra/containers/$containerName`: one container's stats and metric strips (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
@@ -7,7 +5,7 @@ import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Number as Num, Array as Arr, Predicate, Schema } from "effect"
+import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
@@ -16,12 +14,11 @@ import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraContainerSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
-import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ContainerMetric,
@@ -37,10 +34,10 @@ import { InstallModal } from "../kit/InstallModal"
 import {
 	FrameControls,
 	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
 	initFrame,
-	pickedSearch,
 	reloadSpin,
-	resetSearch,
 	windowArgs,
 	windowOf,
 } from "../kit/Frame"
@@ -62,11 +59,7 @@ export const ContainerDetailMessage = UiSchema.TaggedEnum({
 	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: ContainerMetric, message: Chart.Message },
-	ClickedReload: {},
-	CompletedReloadSpin: { version: Schema.Number },
-	ClickedResetTimeRange: {},
-	PickedTimeRange: { patch: TimeSearchPatch },
-	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	...FrameMessageFields,
 })
 export type ContainerDetailMessage = typeof ContainerDetailMessage.Type
 
@@ -194,26 +187,14 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true })
-				.run(RefreshInfra.make({}))
-				.run(CompleteContainerReloadSpin.make({ version: refreshVersion }))
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
-		ClickedResetTimeRange: ($) =>
-			$.run(navigate($.props.containerName, resetSearch($.props.search, DEFAULT_PRESET))),
-		PickedTimeRange: ($, { patch }) =>
-			$.run(navigate($.props.containerName, pickedSearch($.props.search, patch))),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
+		...frameHandlers({
+			props: ContainerDetailProps,
+			message: ContainerDetailMessage,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: (search, props) => navigate(props.containerName, search),
+			reload: () => [RefreshInfra.make({})],
+			completeSpin: (version) => CompleteContainerReloadSpin.make({ version }),
+		}),
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(breadcrumbsOf($.props.containerName, pickTimeSearch($.props.search))),
@@ -259,11 +240,7 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 						window: windowOf(queries.window),
 						isReloading: model.isReloading,
 						isFailed: false,
-						onReset: ContainerDetailMessage.ClickedResetTimeRange(),
-						onReload: ContainerDetailMessage.ClickedReload(),
-						onPick: (patch) => ContainerDetailMessage.PickedTimeRange({ patch }),
-						onReject: (maxRangeSeconds) =>
-							ContainerDetailMessage.RejectedTimeRange({ maxRangeSeconds }),
+						messages: ContainerDetailMessage,
 					}),
 					rightPanel: RightPanel(h, {
 						containerName: props.containerName,

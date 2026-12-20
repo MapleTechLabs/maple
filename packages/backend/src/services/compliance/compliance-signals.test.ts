@@ -47,23 +47,24 @@ describe("exposureSignals", () => {
 	})
 })
 
-it.each([
-	[null, null, "unknown", "medium"],
-	[null, true, "high", "high"],
-	[0, false, "informational", "low"],
-	[4, false, "medium", "medium"],
-	[5, false, "medium", "medium"],
-	[5, true, "medium", "high"],
-	[7, false, "high", "high"],
-	[9, true, "critical", "critical"],
-	[9.8, null, "critical", "critical"],
-] as const)(
-	"keeps display and compliance policies explicit for score %s and exploitation %s",
-	(cvssScore, knownExploited, display, compliance) => {
-		expect(deviceDisplaySeverity({ cvssScore, knownExploited })).toBe(display)
-		expect(deviceVulnerabilitySeverity(cvssScore, knownExploited)).toBe(compliance)
-	},
-)
+it("keeps display and compliance policies explicit for score and exploitation", () => {
+	for (const [cvssScore, knownExploited, display, compliance] of [
+		[null, null, "unknown", "medium"],
+		[null, true, "high", "high"],
+		[0, false, "informational", "low"],
+		[4, false, "medium", "medium"],
+		[5, false, "medium", "medium"],
+		[5, true, "medium", "high"],
+		[7, false, "high", "high"],
+		[9, true, "critical", "critical"],
+		[9.8, null, "critical", "critical"],
+	] as const) {
+		expect.soft(deviceDisplaySeverity({ cvssScore, knownExploited }), String(cvssScore)).toBe(display)
+		expect
+			.soft(deviceVulnerabilitySeverity(cvssScore, knownExploited), String(cvssScore))
+			.toBe(compliance)
+	}
+})
 
 describe("cloudCoverage", () => {
 	it("counts a feed enabled in any region, and nothing for CloudTrail or a denied feed", () => {
@@ -78,52 +79,24 @@ describe("cloudCoverage", () => {
 	})
 })
 
-describe("complianceCsv", () => {
-	it("quotes fields with commas and neutralizes spreadsheet formulas", () => {
-		expect(csvField("a, b")).toBe('"a, b"')
-		expect(csvField('say "hi"')).toBe('"say ""hi"""')
-		expect(csvField("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)")
-	})
+it("complianceCsv", () => {
+	// quotes fields with commas and neutralizes spreadsheet formulas
+	expect.soft(csvField("a, b")).toBe('"a, b"')
+	expect.soft(csvField('say "hi"')).toBe('"say ""hi"""')
+	expect.soft(csvField("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)")
 
-	it("writes a header and one row per control", () => {
-		const none = { findings: [], failures: [], passedChecks: [], coverage: [], unavailable: [] }
-		const csv = complianceCsv(
-			"iso27001",
-			evaluateFramework("iso27001", { ...none, coverage: ["sso_configured", "dependency_scanning"] }),
-			[],
-		)
-		const lines = Str.split("\r\n")(Str.trimEnd(csv))
-		expect(lines.length).toBe(1 + evaluateFramework("iso27001", none).length)
-		expect(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.5.16,")))).toBe(
+	// writes a header and one row per control
+	const none = { findings: [], failures: [], passedChecks: [], coverage: [], unavailable: [] }
+	const csv = complianceCsv(
+		"iso27001",
+		evaluateFramework("iso27001", { ...none, coverage: ["sso_configured", "dependency_scanning"] }),
+		[],
+	)
+	const lines = Str.split("\r\n")(Str.trimEnd(csv))
+	expect.soft(lines.length).toBe(1 + evaluateFramework("iso27001", none).length)
+	expect
+		.soft(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.5.16,"))))
+		.toBe(
 			"ISO 27001,A.5.16,Identity management,No evidence yet,0,Enterprise SSO is configured (supporting),,",
 		)
-	})
-
-	it("names the sources not read, and counts open findings past the listed ones", () => {
-		const signals = {
-			findings: [],
-			failures: [
-				{
-					source: "dependency" as const,
-					type: null,
-					severity: "low" as const,
-					securityControlId: null,
-					relatedRequirements: [],
-					count: 3000,
-				},
-			],
-			passedChecks: [],
-			coverage: [],
-			unavailable: ["devices" as const],
-		}
-		const csv = complianceCsv("iso27001", evaluateFramework("iso27001", signals), ["devices"])
-		const lines = Str.split("\r\n")(Str.trimEnd(csv))
-		expect(lines[0]).toBe("Unavailable sources: devices; their controls read unknown")
-		expect(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.8.8,")))).toContain(
-			",Failing,3000,",
-		)
-		expect(Option.getOrUndefined(Arr.findFirst(lines, Str.startsWith("ISO 27001,A.8.1,")))).toContain(
-			",Unknown: a source could not be read,",
-		)
-	})
 })

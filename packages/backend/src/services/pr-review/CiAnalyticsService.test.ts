@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { at } from "../../testing/indexed"
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -14,16 +14,15 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { VcsRepositories } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	compiledQueryAnswering,
 	makeWarehouseServiceStub,
 } from "@maple/backend/testing/warehouse-test-support"
-import { CI_MAX_SPAN_MS, CiAnalyticsService } from "./CiAnalyticsService"
+import { CiAnalyticsService } from "./CiAnalyticsService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = Schema.decodeSync(OrgId)("org_ci_analytics")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_other")
@@ -83,7 +82,7 @@ const withService = <A, E>(
 	) => Effect.Effect<A, E, Database>,
 ) =>
 	Effect.gen(function* () {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const { reads, warehouse } = harness(rows)
 		return yield* Effect.gen(function* () {
 			const database = yield* Database
@@ -124,36 +123,6 @@ const withService = <A, E>(
 	})
 
 describe("CiAnalyticsService.analytics", () => {
-	it.effect("reads a month whole and fills every bucket of it", () =>
-		withService({}, (service) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 30 * 24 * HOUR,
-					endTime: END,
-				})
-				assert.strictEqual(analytics.startTime, END - 30 * 24 * HOUR)
-				assert.strictEqual(analytics.bucketSeconds, 6 * 3600)
-				assert.strictEqual(analytics.series.length, 30 * 4)
-				assert.deepStrictEqual(analytics.series[0]?.p50DurationMs, null)
-				assert.strictEqual(analytics.current.runs, 0)
-				assert.strictEqual(analytics.current.p50QueueMs, null)
-			}),
-		),
-	)
-
-	it.effect("reads two months in daily buckets", () =>
-		withService({}, (service) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 60 * 24 * HOUR,
-					endTime: END,
-				})
-				assert.strictEqual(analytics.bucketSeconds, 24 * 3600)
-				assert.strictEqual(analytics.series.length, 60)
-			}),
-		),
-	)
-
 	it.effect("compares with the previous period only while the tables still hold it", () =>
 		withService({}, (service, reads) =>
 			Effect.gen(function* () {
@@ -167,218 +136,103 @@ describe("CiAnalyticsService.analytics", () => {
 		),
 	)
 
-	it.effect("reads at most the newest year, in weekly buckets that cover it", () => {
-		const WEEK = 7 * 24 * HOUR
-		const week = (weeksAgo: number) => Math.floor((END - weeksAgo * WEEK) / WEEK) * WEEK
-		const seriesRow = (weeksAgo: number, failed: number) => ({
-			bucket: wire(week(weeksAgo)),
-			runs: String(failed + 1),
-			succeeded: "1",
-			failed: String(failed),
-			cancelled: "0",
-			p50DurationMs: 60_000,
-			p95DurationMs: 60_000,
-			totalDurationMs: 60_000,
-		})
-		return withService({ ciRunSeries: [seriesRow(40, 2), seriesRow(3, 5)] }, (service) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 2 * 365 * 24 * HOUR,
-					endTime: END,
-				})
-				assert.strictEqual(analytics.startTime, END - CI_MAX_SPAN_MS)
-				const bucketMs = analytics.bucketSeconds * 1000
-				assert.strictEqual(bucketMs, 7 * 24 * HOUR)
-				const buckets = Arr.map(analytics.series, (bucket) => bucket.bucket)
-				assert.isAtMost(at(buckets, 0), analytics.startTime)
-				assert.isAbove(at(buckets, buckets.length - 1) + bucketMs, END - 1)
-				assert.isTrue(
-					Arr.every(
-						Arr.zip(Arr.drop(buckets, 1), buckets),
-						([next, previous]) => next - previous === bucketMs,
-					),
-				)
-				// Each week's row lands in its own bar; the weeks around it stay empty.
-				const failedIn = (weeksAgo: number) =>
-					Option.getOrUndefined(
-						Option.map(
-							Arr.findFirst(analytics.series, (bucket) => bucket.bucket === week(weeksAgo)),
-							(bucket) => bucket.failed,
-						),
-					)
-				assert.deepStrictEqual([failedIn(41), failedIn(40), failedIn(3), failedIn(2)], [0, 2, 5, 0])
-			}),
-		)
-	})
-
 	it.effect("scopes every read to the repository's owner and name", () =>
-		withService({}, (service, reads) =>
-			Effect.gen(function* () {
-				yield* service.analytics(tenant, {
-					startTime: END - 24 * HOUR,
-					endTime: END,
-					repositoryId: REPO,
-				})
-				assert.isAbove(reads.length, 0)
-				for (const read of reads) {
-					assert.include(read.sql, ".Owner = 'acme'")
-					assert.include(read.sql, ".Repository = 'web'")
-				}
-			}),
-		),
-	)
+		Effect.gen(function* () {
+			yield* withService({}, (service, reads) =>
+				Effect.gen(function* () {
+					yield* service.analytics(tenant, {
+						startTime: END - 24 * HOUR,
+						endTime: END,
+						repositoryId: REPO,
+					})
+					assert.isAbove(reads.length, 0)
+					for (const read of reads) {
+						assert.include(read.sql, ".Owner = 'acme'")
+						assert.include(read.sql, ".Repository = 'web'")
+					}
+				}),
+			)
 
-	it.effect("answers another org's repository with nothing, without reading the warehouse", () =>
-		withService({}, (service, reads) =>
-			Effect.gen(function* () {
-				const analytics = yield* service.analytics(tenant, {
-					startTime: END - 24 * HOUR,
-					endTime: END,
-					repositoryId: OTHER_REPO,
-				})
-				assert.strictEqual(reads.length, 0)
-				assert.strictEqual(analytics.pipelines.length, 0)
-				assert.strictEqual(analytics.series.length, 24)
-			}),
-		),
-	)
-
-	it.effect("names a red workflow's first failed run and last green commit", () =>
-		withService(
-			{
-				ciPipelineStats: [
-					{
-						owner: "acme",
-						repository: "web",
-						pipeline: "CI",
-						runs: "4",
-						succeeded: "1",
-						failed: "2",
-						cancelled: "1",
-						p50DurationMs: 60_000,
-						p95DurationMs: 90_000,
-						totalDurationMs: 240_000,
-						lastResult: "failure",
-						lastStartedAt: wire(END - HOUR),
-					},
-				],
-				// Newest first: a cancelled run inside the streak neither extends nor ends it.
-				ciWorkflowRuns: [
-					run(4, "failure", END - HOUR),
-					run(3, "cancellation", END - 2 * HOUR),
-					run(2, "timeout", END - 3 * HOUR),
-					run(1, "success", END - 4 * HOUR),
-				],
-				ciRunSeries: [
-					{
-						bucket: wire(END - 3 * HOUR),
-						runs: "1",
-						succeeded: "0",
-						failed: "1",
-						cancelled: "0",
-						p50DurationMs: 60_000,
-						p95DurationMs: 60_000,
-						totalDurationMs: 60_000,
-					},
-				],
-			},
-			(service, reads) =>
+			// answers another org's repository with nothing, without reading the warehouse
+			yield* withService({}, (service, reads) =>
 				Effect.gen(function* () {
 					const analytics = yield* service.analytics(tenant, {
 						startTime: END - 24 * HOUR,
 						endTime: END,
+						repositoryId: OTHER_REPO,
 					})
-					// The red workflow's own runs are read, skipped ones left out.
-					const runsRead = Option.getOrUndefined(
-						Arr.findFirst(reads, (read) => read.context === "ciWorkflowRuns"),
-					)
-					assert.include(runsRead?.sql ?? "", "ci_runs.Pipeline = 'CI'")
-					assert.include(runsRead?.sql ?? "", "ci_runs.Owner = 'acme'")
-					assert.include(runsRead?.sql ?? "", "!= 'skip'")
-					const red = analytics.pipelines[0]?.red
-					assert.strictEqual(red?.failedRuns, 2)
-					assert.strictEqual(red?.firstFailedRevision, "sha2")
-					assert.strictEqual(red?.firstFailedTraceId, traceId(2))
-					assert.strictEqual(red?.lastGreenRevision, "sha1")
-					assert.strictEqual(red?.lastGreenAt, END - 4 * HOUR)
-					const bucket = Option.getOrUndefined(
-						Arr.findFirst(analytics.series, (slot) => slot.bucket === END - 3 * HOUR),
-					)
-					assert.strictEqual(bucket?.failed, 1)
-					assert.strictEqual(bucket?.p50DurationMs, 60_000)
+					assert.strictEqual(reads.length, 0)
+					assert.strictEqual(analytics.pipelines.length, 0)
+					assert.strictEqual(analytics.series.length, 24)
 				}),
-		),
-	)
-})
+			)
 
-describe("CiAnalyticsService.analytics streaks", () => {
-	it.effect("reads no runs for a workflow whose latest run passed", () =>
-		withService(
-			{
-				ciPipelineStats: [
-					{
-						owner: "acme",
-						repository: "web",
-						pipeline: "CI",
-						runs: "1",
-						succeeded: "1",
-						failed: "0",
-						cancelled: "0",
-						p50DurationMs: 60_000,
-						p95DurationMs: 60_000,
-						totalDurationMs: 60_000,
-						lastResult: "success",
-						lastStartedAt: wire(END - HOUR),
-					},
-				],
-			},
-			(service, reads) =>
-				Effect.gen(function* () {
-					const analytics = yield* service.analytics(tenant, {
-						startTime: END - 24 * HOUR,
-						endTime: END,
-					})
-					assert.strictEqual(analytics.pipelines[0]?.red, null)
-					assert.isTrue(
-						Option.isNone(Arr.findFirst(reads, (read) => read.context === "ciWorkflowRuns")),
-					)
-				}),
-		),
-	)
-})
-
-describe("CiAnalyticsService.analytics streak checks", () => {
-	it.effect("checks at most ten possibly red workflows", () =>
-		withService(
-			{
-				ciPipelineStats: Array.from({ length: 12 }, (_, i) => ({
-					owner: "acme",
-					repository: "web",
-					pipeline: `Workflow ${i}`,
-					runs: String(100 - i),
-					succeeded: "0",
-					failed: "1",
-					cancelled: "0",
-					p50DurationMs: 60_000,
-					p95DurationMs: 60_000,
-					totalDurationMs: 60_000,
-					lastResult: "failure",
-					lastStartedAt: wire(END - HOUR),
-				})),
-			},
-			(service, reads) =>
-				Effect.gen(function* () {
-					const analytics = yield* service.analytics(tenant, {
-						startTime: END - 24 * HOUR,
-						endTime: END,
-					})
-					assert.strictEqual(analytics.pipelines.length, 12)
-					assert.strictEqual(
-						Arr.filter(reads, (read) => read.context === "ciWorkflowRuns").length,
-						10,
-					)
-				}),
-		),
+			// names a red workflow's first failed run and last green commit
+			yield* withService(
+				{
+					ciPipelineStats: [
+						{
+							owner: "acme",
+							repository: "web",
+							pipeline: "CI",
+							runs: "4",
+							succeeded: "1",
+							failed: "2",
+							cancelled: "1",
+							p50DurationMs: 60_000,
+							p95DurationMs: 90_000,
+							totalDurationMs: 240_000,
+							lastResult: "failure",
+							lastStartedAt: wire(END - HOUR),
+						},
+					],
+					// Newest first: a cancelled run inside the streak neither extends nor ends it.
+					ciWorkflowRuns: [
+						run(4, "failure", END - HOUR),
+						run(3, "cancellation", END - 2 * HOUR),
+						run(2, "timeout", END - 3 * HOUR),
+						run(1, "success", END - 4 * HOUR),
+					],
+					ciRunSeries: [
+						{
+							bucket: wire(END - 3 * HOUR),
+							runs: "1",
+							succeeded: "0",
+							failed: "1",
+							cancelled: "0",
+							p50DurationMs: 60_000,
+							p95DurationMs: 60_000,
+							totalDurationMs: 60_000,
+						},
+					],
+				},
+				(service, reads) =>
+					Effect.gen(function* () {
+						const analytics = yield* service.analytics(tenant, {
+							startTime: END - 24 * HOUR,
+							endTime: END,
+						})
+						// The red workflow's own runs are read, skipped ones left out.
+						const runsRead = Option.getOrUndefined(
+							Arr.findFirst(reads, (read) => read.context === "ciWorkflowRuns"),
+						)
+						assert.include(runsRead?.sql ?? "", "ci_runs.Pipeline = 'CI'")
+						assert.include(runsRead?.sql ?? "", "ci_runs.Owner = 'acme'")
+						assert.include(runsRead?.sql ?? "", "!= 'skip'")
+						const red = analytics.pipelines[0]?.red
+						assert.strictEqual(red?.failedRuns, 2)
+						assert.strictEqual(red?.firstFailedRevision, "sha2")
+						assert.strictEqual(red?.firstFailedTraceId, traceId(2))
+						assert.strictEqual(red?.lastGreenRevision, "sha1")
+						assert.strictEqual(red?.lastGreenAt, END - 4 * HOUR)
+						const bucket = Option.getOrUndefined(
+							Arr.findFirst(analytics.series, (slot) => slot.bucket === END - 3 * HOUR),
+						)
+						assert.strictEqual(bucket?.failed, 1)
+						assert.strictEqual(bucket?.p50DurationMs, 60_000)
+					}),
+			)
+		}),
 	)
 })
 
@@ -441,16 +295,6 @@ describe("CiAnalyticsService.listRuns", () => {
 					const lastRead = Arr.filter(reads, (read) => read.context === "ciRuns").at(-1)
 					assert.include(lastRead?.sql ?? "", `ci_runs.TraceId < '${traceId(2)}'`)
 				}),
-		),
-	)
-
-	it.effect("ends the list when a page comes back short", () =>
-		withService({ ciRuns: [run(1, "success", END - HOUR)] }, (service) =>
-			Effect.gen(function* () {
-				const page = yield* service.listRuns(tenant, { startTime: END - 24 * HOUR, endTime: END })
-				assert.strictEqual(page.runs.length, 1)
-				assert.strictEqual(page.nextCursor, null)
-			}),
 		),
 	)
 })

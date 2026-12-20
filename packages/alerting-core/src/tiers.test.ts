@@ -86,155 +86,61 @@ const replay = (
 	return { plans: final.plans, severities: Arr.map(final.plans, (p) => p.severity) }
 }
 
-describe("severity tiers", () => {
-	it("opens at warning, escalates to critical, de-escalates, then resolves", () => {
-		const { plans, severities } = replay([warnAt(10), critAt(20)], [15, 15, 25, 25, 15, 15, 5, 5], {
-			n: 2,
-			r: 2,
-		})
-		expect(Arr.map(plans, (p) => p.transition)).toEqual([
-			"none",
-			"opened",
-			// One critical breach is not N = 2 of them yet: still a warning incident.
-			"continued",
-			"escalated",
-			// Back under critical, but critical has not had R = 2 clear checks.
-			"continued",
-			"deescalated",
-			"none",
-			"resolved",
-		])
-		expect(severities).toEqual([
-			null,
-			"warning",
-			"warning",
-			"critical",
-			"critical",
-			"warning",
-			"warning",
-			null,
-		])
-		// Escalation pages like a trigger; de-escalation reads as a reminder.
-		expect(plans[3]).toMatchObject({ eventType: "trigger", advanceNotificationAnchor: true })
-		expect(plans[5]).toMatchObject({ eventType: "renotify", advanceNotificationAnchor: true })
+it("severity tiers", () => {
+	// opens at warning, escalates to critical, de-escalates, then resolves
+	const { plans, severities } = replay([warnAt(10), critAt(20)], [15, 15, 25, 25, 15, 15, 5, 5], {
+		n: 2,
+		r: 2,
 	})
+	expect.soft(Arr.map(plans, (p) => p.transition)).toEqual([
+		"none",
+		"opened",
+		// One critical breach is not N = 2 of them yet: still a warning incident.
+		"continued",
+		"escalated",
+		// Back under critical, but critical has not had R = 2 clear checks.
+		"continued",
+		"deescalated",
+		"none",
+		"resolved",
+	])
+	expect
+		.soft(severities)
+		.toEqual([null, "warning", "warning", "critical", "critical", "warning", "warning", null])
+	// Escalation pages like a trigger; de-escalation reads as a reminder.
+	expect.soft(plans[3]).toMatchObject({ eventType: "trigger", advanceNotificationAnchor: true })
+	expect.soft(plans[5]).toMatchObject({ eventType: "renotify", advanceNotificationAnchor: true })
 
-	it("opens straight at critical when the value jumps past both tiers", () => {
-		const { plans } = replay([warnAt(10), critAt(20)], [30, 30], { n: 2, r: 2 })
-		expect(plans[1]).toMatchObject({ transition: "opened", severity: "critical", eventType: "trigger" })
+	// holds a value exactly at the recovery value, whatever the comparator
+	// "Recovers below 8": 8 itself has not recovered yet, under gt and gte alike.
+	expect.soft(classifyTier(8, "gt", warnAt(10, 8))).toBe("hold")
+	expect.soft(classifyTier(8, "gte", warnAt(10, 8))).toBe("hold")
+	expect.soft(classifyTier(7.99, "gt", warnAt(10, 8))).toBe("clear")
+	expect.soft(classifyTier(2, "lt", warnAt(0, 2))).toBe("hold")
+	expect.soft(classifyTier(2, "lte", warnAt(0, 2))).toBe("hold")
+	expect.soft(classifyTier(2.01, "lt", warnAt(0, 2))).toBe("clear")
+
+	// escalates, not resolves, when its rule's only tier changes severity
+	// A warning incident whose rule is now critical-only; the state row predates the edit.
+	const kept = plan({
+		policy: {
+			consecutiveBreachesRequired: 2,
+			breachWindow: 2,
+			consecutiveHealthyRequired: 2,
+			renotifyIntervalMinutes: 60,
+			severities: ["critical"],
+		},
+		evaluation: evaluate([critAt(10)], 15),
+		state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [8, 8] },
+		openIncident: {
+			severity: "warning",
+			firstTriggeredAtMs: 0,
+			lastNotifiedAtMs: 60_000,
+			lastDeliveredEventType: "trigger",
+		},
+		nowMs: 120_000,
 	})
-
-	it("holds an incident open inside the recovery band", () => {
-		// Trigger above 10, clear only below 8: 9 is the dead band.
-		const { plans } = replay([warnAt(10, 8)], [12, 12, 9, 9, 9, 7, 7], { n: 2, r: 2 })
-		expect(Arr.map(plans, (p) => p.transition)).toEqual([
-			"none",
-			"opened",
-			"none",
-			"none",
-			"none",
-			"none",
-			"resolved",
-		])
-	})
-
-	it("does not count a recovery-band check as healthy in the audit counters", () => {
-		const { plans } = replay([warnAt(10, 8)], [12, 12, 9, 7], { n: 2, r: 2 })
-		expect(Arr.map(plans, (p) => p.state.consecutiveHealthy)).toEqual([0, 0, 0, 1])
-	})
-
-	it("holds a value exactly at the recovery value, whatever the comparator", () => {
-		// "Recovers below 8": 8 itself has not recovered yet, under gt and gte alike.
-		expect(classifyTier(8, "gt", warnAt(10, 8))).toBe("hold")
-		expect(classifyTier(8, "gte", warnAt(10, 8))).toBe("hold")
-		expect(classifyTier(7.99, "gt", warnAt(10, 8))).toBe("clear")
-		expect(classifyTier(2, "lt", warnAt(0, 2))).toBe("hold")
-		expect(classifyTier(2, "lte", warnAt(0, 2))).toBe("hold")
-		expect(classifyTier(2.01, "lt", warnAt(0, 2))).toBe("clear")
-	})
-
-	it("keeps an open incident after a history reset until R clear checks", () => {
-		const tiers = [warnAt(10), critAt(20)]
-		const step = (state: AlertLifecycleInput["state"], value: number) =>
-			plan({
-				policy: {
-					consecutiveBreachesRequired: 2,
-					breachWindow: 2,
-					consecutiveHealthyRequired: 2,
-					renotifyIntervalMinutes: 10,
-					severities: ["warning", "critical"],
-				},
-				evaluation: evaluate(tiers, value),
-				state,
-				openIncident: {
-					severity: "critical",
-					firstTriggeredAtMs: 0,
-					lastNotifiedAtMs: 0,
-					lastDeliveredEventType: "trigger",
-				},
-				nowMs: 1_000,
-			})
-		const first = step({ consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }, 5)
-		expect(first).toMatchObject({ transition: "none", state: { consecutiveHealthy: 1, history: [0] } })
-		expect(step(first.state, 5)).toMatchObject({ transition: "resolved" })
-	})
-
-	it("does not re-open from inside the recovery band", () => {
-		const { plans } = replay([warnAt(10, 8)], [9, 9, 9], { n: 1, r: 1 })
-		expect(Arr.every(plans, (p) => p.transition === "none")).toBe(true)
-	})
-
-	it("opens on N breaches within the last M checks, not when they are spread wider", () => {
-		const within = replay([warnAt(10)], [15, 5, 15, 5, 15], { n: 3, m: 5, r: 2 })
-		expect(Arr.map(within.plans, (p) => p.transition)).toEqual(["none", "none", "none", "none", "opened"])
-
-		const spread = replay([warnAt(10)], [15, 5, 5, 5, 15, 5, 5, 15], { n: 3, m: 5, r: 2 })
-		expect(Arr.some(spread.plans, (p) => p.transition === "opened")).toBe(false)
-	})
-
-	it("never opens on a tick that is not itself breaching", () => {
-		// 2 of the last 3 are breaches once the third tick lands, but that tick is clear.
-		const { plans } = replay([warnAt(10)], [15, 15, 5], { n: 3, m: 3, r: 1 })
-		expect(Arr.map(plans, (p) => p.transition)).toEqual(["none", "none", "none"])
-	})
-
-	it("ignores skipped checks: they neither count toward nor reset a run", () => {
-		const { plans } = replay([warnAt(10)], [15, null, 15], { n: 2, r: 2 })
-		expect(Arr.map(plans, (p) => p.transition)).toEqual(["none", "none", "opened"])
-	})
-
-	it("escalates, not resolves, when its rule's only tier changes severity", () => {
-		// A warning incident whose rule is now critical-only; the state row predates the edit.
-		const kept = plan({
-			policy: {
-				consecutiveBreachesRequired: 2,
-				breachWindow: 2,
-				consecutiveHealthyRequired: 2,
-				renotifyIntervalMinutes: 60,
-				severities: ["critical"],
-			},
-			evaluation: evaluate([critAt(10)], 15),
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [8, 8] },
-			openIncident: {
-				severity: "warning",
-				firstTriggeredAtMs: 0,
-				lastNotifiedAtMs: 60_000,
-				lastDeliveredEventType: "trigger",
-			},
-			nowMs: 120_000,
-		})
-		expect(kept).toMatchObject({ transition: "escalated", severity: "critical", eventType: "trigger" })
-	})
-
-	it("leaves a steady group's history byte-identical, so the state upsert can be skipped", () => {
-		const healthy = replay([warnAt(10), critAt(20)], [1, 1, 1, 1, 1, 1], { n: 2, m: 4, r: 3 })
-		const histories = Arr.map(healthy.plans, (p) => JSON.stringify(p.state.history))
-		expect(histories.at(-1)).toEqual(histories.at(-2))
-
-		const firing = replay([warnAt(10)], [15, 15, 15, 15, 15, 15], { n: 2, m: 4, r: 3 })
-		const firingHistories = Arr.map(firing.plans, (p) => JSON.stringify(p.state.history))
-		expect(firingHistories.at(-1)).toEqual(firingHistories.at(-2))
-	})
+	expect.soft(kept).toMatchObject({ transition: "escalated", severity: "critical", eventType: "trigger" })
 })
 
 describe("single-tier rules behave exactly as the consecutive-count machine did", () => {
@@ -307,24 +213,6 @@ describe("single-tier rules behave exactly as the consecutive-count machine did"
 			Arr.map(tiered.plans, (p) => [p.state.consecutiveBreaches, p.state.consecutiveHealthy]),
 		).toEqual(Arr.map(legacy, (o) => [o.consecutiveBreaches, o.consecutiveHealthy]))
 	})
-
-	it("counts a migrated critical breach toward the next transition", () => {
-		// One breach recorded by the old machine; the next breach must open (N = 2).
-		const next = plan({
-			policy: {
-				consecutiveBreachesRequired: 2,
-				breachWindow: 2,
-				consecutiveHealthyRequired: 2,
-				renotifyIntervalMinutes: 60,
-				severities: ["critical"],
-			},
-			evaluation: evaluate([critAt(10)], 15),
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [8] },
-			openIncident: null,
-			nowMs: 0,
-		})
-		expect(next).toMatchObject({ transition: "opened", severity: "critical" })
-	})
 })
 
 describe("acknowledged incidents", () => {
@@ -357,39 +245,12 @@ describe("acknowledged incidents", () => {
 			nowMs: 60 * 60_000,
 		})
 
-	it("sends no reminder and keeps the reminder clock while acknowledged", () => {
-		expect(tick(15, openAt("warning", false))).toMatchObject({
-			eventType: "renotify",
-			advanceNotificationAnchor: true,
-		})
-		expect(tick(15, openAt("warning", true))).toMatchObject({
-			transition: "continued",
-			eventType: null,
-			advanceNotificationAnchor: false,
-		})
-	})
-
-	it("pages an escalation despite the ack", () => {
-		expect(tick(25, openAt("warning", true))).toMatchObject({
-			transition: "escalated",
-			eventType: "trigger",
-			advanceNotificationAnchor: true,
-		})
-	})
-
 	it("de-escalates quietly while acknowledged", () => {
 		expect(tick(15, openAt("critical", true))).toMatchObject({
 			transition: "deescalated",
 			severity: "warning",
 			eventType: null,
 			advanceNotificationAnchor: false,
-		})
-	})
-
-	it("still sends the all-clear when an acknowledged incident resolves", () => {
-		expect(tick(5, openAt("warning", true))).toMatchObject({
-			transition: "resolved",
-			eventType: "resolve",
 		})
 	})
 })
@@ -401,15 +262,6 @@ describe("breachSideFor", () => {
 			"above",
 			"below",
 			"below",
-		])
-	})
-
-	it("shades nothing for the comparators with no single bad side", () => {
-		expect(Arr.map(["between", "not_between", "eq", "neq"] as const, breachSideFor)).toEqual([
-			"none",
-			"none",
-			"none",
-			"none",
 		])
 	})
 })

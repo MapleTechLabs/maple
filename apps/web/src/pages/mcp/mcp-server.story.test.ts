@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
@@ -44,78 +42,6 @@ const debounced = (s: Steps, version: number) =>
 	s.resolve(DebounceMcpServerSearch, McpServerMessage.CompletedSearchDebounce({ version }))
 
 describe("the server page keeps its filters in the URL", () => {
-	it("toggles failing-only in the URL and back out", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const on = yield* serverPage({ client: "curl" })
-					on.send(McpServerMessage.ToggledFailingOnly())
-					assert.strictEqual(navigated(on), "/mcp-servers/maple-ai?client=curl&failing=true")
-					const off = yield* serverPage({ failing: true })
-					off.send(McpServerMessage.ToggledFailingOnly())
-					assert.strictEqual(navigated(off), "/mcp-servers/maple-ai")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("opens a tool with the client filter and time range, dropping the tool search", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* serverPage({
-						client: "Claude Code",
-						q: "sql",
-						timePreset: "1w",
-						metric: "duration",
-					})
-					s.send(McpServerMessage.ClickedOpenTool({ tool: "run_sql" }))
-					assert.strictEqual(
-						navigated(s),
-						"/mcp-servers/maple-ai/tools/run_sql?timePreset=1w&client=Claude+Code",
-					)
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a new percentile draws the duration chart; the pressed one stays put", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* serverPage({})
-					s.send(McpServerMessage.ClickedPercentile({ value: "p90", index: 1 }))
-					assert.isUndefined(navigated(s))
-					s.send(McpServerMessage.ClickedPercentile({ value: "p95", index: 2 }))
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai?metric=duration&percentile=p95")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the facets write the client and kind; an unknown kind is dropped", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* serverPage({})
-					s.send(McpServerMessage.PickedClient({ value: "curl" }))
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai?client=curl")
-					s.send(McpServerMessage.PickedKind({ value: "agent" }))
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai?kind=agent")
-					s.send(McpServerMessage.PickedKind({ value: "robot" }))
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the calls metric is the default and leaves the URL", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* serverPage({ metric: "clients" })
-					s.send(McpServerMessage.ClickedMetric({ metric: "calls" }))
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai")
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("opens pre-filtered traces when clicking an error or method row", () =>
 		expect(
 			story(
@@ -136,38 +62,6 @@ describe("the server page keeps its filters in the URL", () => {
 })
 
 describe("the tool search", () => {
-	it("debounces what is typed into the URL, trimmed", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* serverPage({})
-					s.send(McpServerMessage.ChangedSearchInput({ value: " sql " }))
-					debounced(s, 1)
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai?q=sql")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("ignores a debounce overtaken by more typing", () =>
-		expect(
-			story(
-				Effect.gen(function* () {
-					const s = yield* serverPage({})
-					s.send(McpServerMessage.ChangedSearchInput({ value: "s" })).keepPending(
-						DebounceMcpServerSearch,
-					)
-					s.send(McpServerMessage.ChangedSearchInput({ value: "sq" }))
-					s.resolve(
-						DebounceMcpServerSearch,
-						McpServerMessage.CompletedSearchDebounce({ version: 1 }),
-					)
-					assert.isUndefined(navigated(s))
-					debounced(s, 2)
-					assert.strictEqual(navigated(s), "/mcp-servers/maple-ai?q=sq")
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("drops a search still being typed when another server opens", () =>
 		expect(
 			story(

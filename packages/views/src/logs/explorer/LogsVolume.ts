@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The volume strip (Effect UI), as `./view-volume`: log counts per bucket and severity over the
  * window, its total and legend, and with `canSelectRange` a drag across the bars that asks the

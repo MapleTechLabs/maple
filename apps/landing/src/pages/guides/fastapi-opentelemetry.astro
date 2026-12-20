@@ -233,7 +233,7 @@ const consoleDebug = String.raw`OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORT
 
 const mapleEnv = String.raw`export OTEL_SERVICE_NAME=orders
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`;
 
 // One color per span source, shared by the three diagrams.

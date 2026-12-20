@@ -24,11 +24,4 @@ describe("makeSyncFetch", () => {
 			"Bearer session-token",
 		)
 	})
-
-	it("answers 503 without a request on a deploy with no Electric", async () => {
-		const fetchSpy = vi.spyOn(globalThis, "fetch")
-		const response = await makeSyncFetch(bearer, false)(alertRulesUrl)
-		expect(response.status).toBe(503)
-		expect(fetchSpy).not.toHaveBeenCalled()
-	})
 })

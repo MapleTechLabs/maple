@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The AWS list's body (Effect UI), as the Foldkit `aws/list/view`: band, toolbar, table, empty states. */
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import type { V2AwsIntegration } from "@maple/domain/http/v2"

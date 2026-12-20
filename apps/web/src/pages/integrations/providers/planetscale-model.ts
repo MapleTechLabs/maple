@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * PlanetScale's card state, messages, reads and writes, as `page/infra-integrations/planetscale/integration`:
  * the Edit data dialog (organization and branch globs), the feature switches and the watch for first metrics.

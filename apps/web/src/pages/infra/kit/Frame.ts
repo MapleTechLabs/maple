@@ -1,24 +1,24 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * An infra page's time scope (Effect UI), as `page/kit/time-frame`: the header's picker, reset and
  * Reload, the window query's args, and Reload's spinner. Every infra page shares it; the page owns
  * its URL and its messages.
  */
-import { Command } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
-import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { PresetValue, TimeSearch } from "../../../kit/time-controls"
 import { PRESET_VALUES } from "../../../kit/time-range-picker"
 import { TimeControls } from "../../../kit/TimeControls"
 import { TimeRangePicker, type TimeSearchPatch } from "../../../kit/TimeRangePicker"
+import type { FrameMessageConstructors } from "../../../kit/time-frame"
 import type { InfraWindow } from "../../../queries/infra"
 
-/** The Model fields the frame keeps: Reload's count and its spinner. */
-export const FrameFields = { refreshVersion: Schema.Number, isReloading: Schema.Boolean }
-export const initFrame = () => ({ refreshVersion: 0, isReloading: false })
+export {
+	FrameFields,
+	frameHandlers,
+	FrameMessageFields,
+	initFrame,
+	reloadSpin,
+} from "../../../kit/time-frame"
 
 /** The window query's args for the URL's range, the page's default preset and the viewer's zone. */
 export const windowArgs = (
@@ -38,25 +38,21 @@ export const windowArgs = (
 export const windowOf = (result: AsyncResult.AsyncResult<InfraWindow>): InfraWindow | null =>
 	AsyncResult.isSuccess(result) ? result.value : null
 
-/** How long Reload shows its spinner; `completed` carries the reload's version back. */
-export const reloadSpin = <M>(name: string, completed: (version: number) => M) =>
-	Command.make(name, { args: { version: Schema.Number } }, ({ version }) =>
-		Effect.as(Effect.sleep(RELOAD_SPIN), completed(version)),
-	)
-
-/** A picked window's search: a preset drops the absolute bounds. */
-export const pickedSearch = <S extends TimeSearch>(search: S, patch: TimeSearchPatch): S => ({
-	...search,
-	...patch,
-})
-
-/** The reset's search: the default preset, no bounds. */
-export const resetSearch = <S extends TimeSearch>(search: S, defaultPreset: PresetValue): S => ({
-	...search,
-	startTime: undefined,
-	endTime: undefined,
-	timePreset: defaultPreset,
-})
+type FrameControlsCallbacks<M> =
+	| Readonly<{
+			messages: FrameMessageConstructors<M>
+			onReset?: undefined
+			onReload?: undefined
+			onPick?: undefined
+			onReject?: undefined
+	  }>
+	| Readonly<{
+			messages?: undefined
+			onReset: M
+			onReload: M
+			onPick: (patch: TimeSearchPatch) => M
+			onReject: (maxRangeSeconds: number) => M
+	  }>
 
 export type FrameControlsOptions<M> = Readonly<{
 	/** The picker's popover id (`infra-hosts-time-range`). */
@@ -67,21 +63,26 @@ export type FrameControlsOptions<M> = Readonly<{
 	isReloading: boolean
 	/** True while the page's failure card shows, so its Try again is the only retry. */
 	isFailed: boolean
-	onReset: M
-	onReload: M
-	onPick: (patch: TimeSearchPatch) => M
-	onReject: (maxRangeSeconds: number) => M
-}>
+}> &
+	FrameControlsCallbacks<M>
 
 /** The header's time cluster: picker, reset for a custom range, Reload. */
-export const FrameControls = <M>(h: Html.H<M>, options: FrameControlsOptions<M>) =>
-	TimeControls(h, {
+export const FrameControls = <M>(h: Html.H<M>, options: FrameControlsOptions<M>) => {
+	const onReset = options.messages ? options.messages.ClickedResetTimeRange() : options.onReset
+	const onReload = options.messages ? options.messages.ClickedReload() : options.onReload
+	const onPick = options.messages
+		? (patch: TimeSearchPatch) => options.messages.PickedTimeRange({ patch })
+		: options.onPick
+	const onReject = options.messages
+		? (maxRangeSeconds: number) => options.messages.RejectedTimeRange({ maxRangeSeconds })
+		: options.onReject
+	return TimeControls(h, {
 		isReloadHidden: options.isFailed,
 		search: options.search,
 		defaultPreset: options.defaultPreset,
 		window: options.window?.window ?? null,
-		onReset: options.onReset,
-		onReload: options.onReload,
+		onReset,
+		onReload,
 		isReloading: options.isReloading,
 		trigger: (label) =>
 			TimeRangePicker(h, {
@@ -94,8 +95,7 @@ export const FrameControls = <M>(h: Html.H<M>, options: FrameControlsOptions<M>)
 					presets: PRESET_VALUES,
 				},
 				onEmit: (event) =>
-					event._tag === "PickedRange"
-						? options.onPick(event.patch)
-						: options.onReject(event.maxRangeSeconds),
+					event._tag === "PickedRange" ? onPick(event.patch) : onReject(event.maxRangeSeconds),
 			}),
 	})
+}

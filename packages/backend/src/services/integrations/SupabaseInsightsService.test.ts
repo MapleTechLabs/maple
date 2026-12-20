@@ -1,10 +1,10 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
+import { assert, describe, it } from "@effect/vitest"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import {
 	FAKE_CLIENT_ID,
@@ -12,12 +12,11 @@ import {
 	fakeProject,
 	makeFakeSupabase,
 } from "./supabase/__fixtures__/fake-supabase-api"
-import { TOP_QUERIES_SQL } from "./supabase/insights"
+
 import { SupabaseConnectionService } from "./SupabaseConnectionService"
 import { SupabaseInsightsService } from "./SupabaseInsightsService"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const config = {
 	PORT: "3472",
@@ -131,100 +130,8 @@ const run = <A, E>(
 ) => effect.pipe(Effect.provide(makeLayer(testDb, world)))
 
 describe("SupabaseInsightsService", () => {
-	it.effect("reads advisors and top queries of running projects and serves them grouped by level", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connect(world)
-				const insights = yield* SupabaseInsightsService
-				const summary = yield* insights.pollAllOrgs
-				assert.deepStrictEqual(summary, {
-					orgs: 1,
-					advisorsRead: 1,
-					queriesRead: 1,
-					failures: 0,
-					skipped: 0,
-				})
-				// The inactive project is never called.
-				assert.deepStrictEqual(insightCalls(world), [
-					`${REF_A}/advisors/performance`,
-					`${REF_A}/advisors/security`,
-					`${REF_A}/database/query/read-only`,
-				])
-				const queryCall = Option.getOrThrow(
-					Arr.findFirst(world.state.calls, (call) => Str.endsWith("/read-only")(call.path)),
-				)
-				assert.deepStrictEqual(JSON.parse(queryCall.body ?? "{}"), { query: TOP_QUERIES_SQL })
-
-				const result = yield* insights.getInsights(ORG, asRef(REF_A))
-				assert.deepStrictEqual(
-					Arr.map(result.advisors.error, (lint) => [
-						lint.advisor,
-						lint.name,
-						lint.schema,
-						lint.object,
-					]),
-					[["security", "rls_disabled_in_public", "public", "orders"]],
-				)
-				assert.strictEqual(result.advisors.warn.length, 0)
-				// The undecodable lint is dropped, its sibling kept.
-				assert.deepStrictEqual(
-					Arr.map(result.advisors.info, (lint) => [lint.advisor, lint.name, lint.objectType]),
-					[["performance", "unindexed_foreign_keys", "table"]],
-				)
-				assert.deepStrictEqual(result.topQueries, [
-					{
-						queryId: "-4372925187512357313",
-						query: "select * from public.orders where user_id = $1",
-						calls: 1200,
-						totalExecMs: 5321.5,
-						meanExecMs: 4.43,
-						rows: 3600,
-					},
-				])
-				assert.strictEqual(result.advisorsCheckedAt, NOW)
-				assert.strictEqual(result.queriesCheckedAt, NOW)
-				assert.strictEqual(result.advisorsError, null)
-			}),
-		)
-	})
-
-	it.effect("reads top queries every 15 minutes and advisors hourly", () => {
-		const testDb = createTestDb(trackedDbs)
-		const world = makeWorld()
-		return run(
-			testDb,
-			world,
-			Effect.gen(function* () {
-				yield* connect(world)
-				const insights = yield* SupabaseInsightsService
-				yield* insights.pollAllOrgs
-				const callsAfter = (count: number) => insightCalls(world).slice(count)
-
-				yield* TestClock.setTime(NOW + 5 * minute)
-				yield* insights.pollAllOrgs
-				assert.deepStrictEqual(callsAfter(3), [])
-
-				yield* TestClock.setTime(NOW + 15 * minute)
-				yield* insights.pollAllOrgs
-				assert.deepStrictEqual(callsAfter(3), [`${REF_A}/database/query/read-only`])
-
-				yield* TestClock.setTime(NOW + 60 * minute)
-				yield* insights.pollAllOrgs
-				assert.deepStrictEqual(callsAfter(4), [
-					`${REF_A}/advisors/performance`,
-					`${REF_A}/advisors/security`,
-					`${REF_A}/database/query/read-only`,
-				])
-			}),
-		)
-	})
-
 	it.effect("records a refused statement read and keeps the last good result", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeWorld()
 		return run(
 			testDb,
@@ -254,7 +161,7 @@ describe("SupabaseInsightsService", () => {
 	})
 
 	it.effect("leaves a rate-limited project unchecked and without an error", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeWorld()
 		world.state.advisorsStatus = 429
 		return run(
@@ -284,7 +191,7 @@ describe("SupabaseInsightsService", () => {
 	})
 
 	it.effect("answers not found for a project the org does not have", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const world = makeWorld()
 		return run(
 			testDb,

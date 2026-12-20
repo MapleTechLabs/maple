@@ -421,16 +421,14 @@ describeWithChdb("histogram distribution and exemplars", () => {
 				expected,
 			)
 		}
-	})
 
-	test("a restart loses what was never exported, and nothing else", () => {
+		// a restart loses what was never exported, and nothing else
 		const restarted = Arr.filter(EXPLICIT_WORLD, (s) => s.org === "org_restart")
 		expect(distribution("org_restart", { metricType: "histogram" })).toEqual(
 			explicitReference(restarted, 0, 5 * MINUTE_MS, MINUTE_MS),
 		)
-	})
 
-	test("series with different bucket layouts keep their own edges, so no count moves to a narrower range", () => {
+		// series with different bucket layouts keep their own edges, so no count moves to a narrower range
 		const mixed = Arr.filter(EXPLICIT_WORLD, (s) => s.org === "org_mixed")
 		expect(distribution("org_mixed", { metricType: "histogram" })).toEqual(
 			explicitReference(mixed, 0, 5 * MINUTE_MS, MINUTE_MS),
@@ -447,18 +445,16 @@ describeWithChdb("histogram distribution and exemplars", () => {
 			[0, null, 15, 1],
 			[0, 15, null, 2],
 		])
-	})
 
-	test("exponential buckets read as powers of two, signs and zero included", () => {
+		// exponential buckets read as powers of two, signs and zero included
 		for (const org of ["org_exp_delta", "org_exp_cumulative", "org_exp_signed", "org_exp_fine"]) {
 			const world = Arr.filter(EXPONENTIAL_WORLD, (s) => s.org === org)
 			const expected = exponentialReference(world, 0, 5 * MINUTE_MS, MINUTE_MS)
 			expect(expected.length).toBeGreaterThan(1)
 			expect(distribution(org, { metricType: "exponential_histogram" })).toEqual(expected)
 		}
-	})
 
-	test("exemplars keep each time bucket's highest linked values, highest first", () => {
+		// exemplars keep each time bucket's highest linked values, highest first
 		expect(Arr.map(exemplars(), (e) => [e.value, e.traceId, e.spanId])).toEqual([
 			[1_000, "t-thousand", "t-thousand-span"],
 			[500, "t-five-hundred", "t-five-hundred-span"],
@@ -474,18 +470,16 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		])
 		expect(Arr.map(exemplars({ perBucket: 1 }), (e) => e.value)).toEqual([1_000, 7])
 		expect(exemplars({ serviceName: "worker" })).toEqual([])
-	})
 
-	test("covering buckets, every bucket keeps its top exemplar and the limit caps only the rest", () => {
+		// covering buckets, every bucket keeps its top exemplar and the limit caps only the rest
 		// 0:00 holds 1000, 500 and 50; 1:00 holds only 7, which a cap of two by value drops.
 		expect(Arr.map(exemplars({ limit: 2, coverBuckets: true }), (e) => e.value)).toEqual([1_000, 7])
 		expect(Arr.map(exemplars({ limit: 3, coverBuckets: true }), (e) => e.value)).toEqual([1_000, 500, 7])
 		// More buckets than the limit, as an explicit fine interval over a long window gives.
 		expect(Arr.map(exemplars({ limit: 1, coverBuckets: true }), (e) => e.value)).toEqual([1_000, 7])
 		expect(Arr.map(exemplars({ limit: 2 }), (e) => e.value)).toEqual([1_000, 500])
-	})
 
-	test("an exemplar exported before the window is a repeat inside it, not a new one at its start", () => {
+		// an exemplar exported before the window is a repeat inside it, not a new one at its start
 		const fromTwo = (perBucket: number) =>
 			Arr.map(exemplars({ perBucket }, 60, RECORDED_ORG, window(2 * MINUTE_MS, 5 * MINUTE_MS)), (e) => [
 				e.traceId,
@@ -493,15 +487,14 @@ describeWithChdb("histogram distribution and exemplars", () => {
 			])
 		// t-late (3) was first exported at 1:00.5; only 0.7, first exported at 2:00.5, is new.
 		expect(fromTwo(20)).toEqual([["t-late", 0.7]])
-	})
 
-	test("an exemplar keeps its own time and the time bucket it falls in", () => {
+		// an exemplar keeps its own time and the time bucket it falls in
 		const [top] = exemplars()
 		expect(top?.serviceName).toBe("api")
 		expect(offsetOf(Str.slice(0, 19)(top?.timestamp ?? ""))).toBe(30 * SECOND_MS)
 		expect(offsetOf(top?.bucket ?? "")).toBe(0)
-	})
-	test("an exemplar is bucketed where its datapoint was exported, the heatmap's bucket", () => {
+
+		// an exemplar is bucketed where its datapoint was exported, the heatmap's bucket
 		const [late] = exemplars({}, 60, RECORDED_ORG)
 		expect(late?.traceId).toBe("t-late")
 		expect(offsetOf(Str.slice(0, 19)(late?.timestamp ?? ""))).toBe(45 * SECOND_MS)
@@ -509,54 +502,65 @@ describeWithChdb("histogram distribution and exemplars", () => {
 	})
 
 	test("an exemplar repeated on later datapoints is listed once, a new one from its span is not", () => {
-		const late = Arr.filter(exemplars({ perBucket: 20 }, 60, RECORDED_ORG), (e) => e.traceId === "t-late")
-		expect(Arr.map(late, (e) => [e.value, offsetOf(e.bucket)])).toEqual([
-			[3, MINUTE_MS],
-			[0.7, 2 * MINUTE_MS],
-		])
-	})
-
-	test("a negative exponential cell holds its own far edge, as OTel buckets magnitudes", () => {
-		const cell = (lowerBound: number, upperBound: number) =>
-			Arr.map(
-				CH_EXEMPLARS(db, { metricType: "exponential_histogram", cell: { lowerBound, upperBound } }),
-				(e) => e.value,
+		{
+			const late = Arr.filter(
+				exemplars({ perBucket: 20 }, 60, RECORDED_ORG),
+				(e) => e.traceId === "t-late",
 			)
-		expect(cell(-4, -2)).toEqual([-4])
-		expect(cell(-8, -4)).toEqual([])
-	})
-
-	test("a cell's read finds exemplars below the bucket's top values", () => {
-		const cell = (lowerBound: number | null, upperBound: number | null) =>
-			Arr.map(
-				exemplars({ cell: { lowerBound, upperBound } }, 60, RECORDED_ORG, {
-					cellBucket: Str.slice(0, 19)(chTimestamp(MINUTE_MS)),
-				}),
-				(e) => e.traceId,
+			expect(Arr.map(late, (e) => [e.value, offsetOf(e.bucket)])).toEqual([
+				[3, MINUTE_MS],
+				[0.7, 2 * MINUTE_MS],
+			])
+		}
+		{
+			// a negative exponential cell holds its own far edge, as OTel buckets magnitudes
+			const cell = (lowerBound: number, upperBound: number) =>
+				Arr.map(
+					CH_EXEMPLARS(db, {
+						metricType: "exponential_histogram",
+						cell: { lowerBound, upperBound },
+					}),
+					(e) => e.value,
+				)
+			expect(cell(-4, -2)).toEqual([-4])
+			expect(cell(-8, -4)).toEqual([])
+		}
+		{
+			// a cell's read finds exemplars below the bucket's top values
+			const cell = (lowerBound: number | null, upperBound: number | null) =>
+				Arr.map(
+					exemplars({ cell: { lowerBound, upperBound } }, 60, RECORDED_ORG, {
+						cellBucket: Str.slice(0, 19)(chTimestamp(MINUTE_MS)),
+					}),
+					(e) => e.traceId,
+				)
+			// The bucket's top three are t-late, t-low and t-lower; t-lowest is only in its own cell.
+			expect(cell(null, 0.1)).toEqual(["t-lowest"])
+			expect(cell(0.1, 1)).toEqual(["t-low", "t-lower"])
+			expect(cell(1, null)).toEqual(["t-late"])
+		}
+		{
+			// an exemplar carries the attributes the SDK's view dropped from its datapoint
+			const rows = exemplars({}, 60, FILTERED_ORG)
+			expect(Arr.map(rows, (e) => [e.traceId, e.filteredAttributes])).toEqual([
+				["t-a", { "http.route": "/checkout", "user.tier": "pro" }],
+				["t-b", { "http.route": "/cart" }],
+				// The array is shorter than the exemplar list: this one has none.
+				["t-c", {}],
+			])
+		}
+		{
+			// a repeated exemplar keeps the attributes of the datapoint it was first exported on
+			// Read twice: the pick must not depend on which copy the engine reads first.
+			const picks = Arr.map([1, 2], () =>
+				Arr.filter(exemplars({}, 60, FILTERED_ORG), (e) => e.traceId === "t-a"),
 			)
-		// The bucket's top three are t-late, t-low and t-lower; t-lowest is only in its own cell.
-		expect(cell(null, 0.1)).toEqual(["t-lowest"])
-		expect(cell(0.1, 1)).toEqual(["t-low", "t-lower"])
-		expect(cell(1, null)).toEqual(["t-late"])
-	})
-
-	test("an exemplar carries the attributes the SDK's view dropped from its datapoint", () => {
-		const rows = exemplars({}, 60, FILTERED_ORG)
-		expect(Arr.map(rows, (e) => [e.traceId, e.filteredAttributes])).toEqual([
-			["t-a", { "http.route": "/checkout", "user.tier": "pro" }],
-			["t-b", { "http.route": "/cart" }],
-			// The array is shorter than the exemplar list: this one has none.
-			["t-c", {}],
-		])
-	})
-
-	test("a repeated exemplar keeps the attributes of the datapoint it was first exported on", () => {
-		// Read twice: the pick must not depend on which copy the engine reads first.
-		const picks = Arr.map([1, 2], () =>
-			Arr.filter(exemplars({}, 60, FILTERED_ORG), (e) => e.traceId === "t-a"),
-		)
-		const first = [{ "http.route": "/checkout", "user.tier": "pro" }]
-		expect(Arr.map(picks, (rows) => Arr.map(rows, (e) => e.filteredAttributes))).toEqual([first, first])
+			const first = [{ "http.route": "/checkout", "user.tier": "pro" }]
+			expect(Arr.map(picks, (rows) => Arr.map(rows, (e) => e.filteredAttributes))).toEqual([
+				first,
+				first,
+			])
+		}
 	})
 
 	test("a point with no buckets has no cell; its neighbours keep theirs", () => {
@@ -696,61 +700,62 @@ describeWithChdb("histogram distribution and exemplars", () => {
 	})
 
 	test("the agent read takes the unit from the datapoints it read, not from the service's catalog row", async () => {
-		const found = async (input: Partial<MetricDistributionInput>) => {
-			const result = await read(UNITS_ORG, input)
-			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
-			return result
+		{
+			const found = async (input: Partial<MetricDistributionInput>) => {
+				const result = await read(UNITS_ORG, input)
+				if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+				return result
+			}
+			const production = await found({ environment: "production" })
+			expect(production.unit).toBe("s")
+			// The failed scrape's unit is not one of the datapoints counted.
+			expect(production.declaredUnits).toEqual(["s"])
+			expect((await found({ environment: "staging" })).unit).toBe("ms")
+			expect((await found({ environment: "dev" })).declaredUnits).toEqual([""])
+			// Every environment merged: two units and one series with none, so no single label.
+			const merged = await found({})
+			expect(merged.unit).toBe("")
+			expect(Arr.sort(merged.declaredUnits, Order.String)).toEqual(["", "ms", "s"])
 		}
-		const production = await found({ environment: "production" })
-		expect(production.unit).toBe("s")
-		// The failed scrape's unit is not one of the datapoints counted.
-		expect(production.declaredUnits).toEqual(["s"])
-		expect((await found({ environment: "staging" })).unit).toBe("ms")
-		expect((await found({ environment: "dev" })).declaredUnits).toEqual([""])
-		// Every environment merged: two units and one series with none, so no single label.
-		const merged = await found({})
-		expect(merged.unit).toBe("")
-		expect(Arr.sort(merged.declaredUnits, Order.String)).toEqual(["", "ms", "s"])
-	})
-
-	test("the agent read counts the same observations at a time bucket narrower than the export gap", async () => {
-		const total = async (bucketSeconds: number) => {
-			const result = await read(SLOW_EXPORT_ORG, { bucketSeconds })
-			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
-			return Arr.reduce(result.buckets, 0, (sum, bucket) => sum + bucket.count)
+		{
+			// the agent read counts the same observations at a time bucket narrower than the export gap
+			const total = async (bucketSeconds: number) => {
+				const result = await read(SLOW_EXPORT_ORG, { bucketSeconds })
+				if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+				return Arr.reduce(result.buckets, 0, (sum, bucket) => sum + bucket.count)
+			}
+			// Every SPREAD observation is exported by the 170s sample; none precede the -10s one.
+			expect(await total(60)).toBe(SPREAD.length)
+			expect(await total(6)).toBe(SPREAD.length)
 		}
-		// Every SPREAD observation is exported by the 170s sample; none precede the -10s one.
-		expect(await total(60)).toBe(SPREAD.length)
-		expect(await total(6)).toBe(SPREAD.length)
-	})
+		{
+			// the agent read keeps to one service when asked
+			const result = await read(READ_ORG, { service: "api" })
+			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+			expect(Arr.map(result.buckets, (b) => [b.upperBound, b.count])).toEqual([
+				[0.1, 2],
+				[0.5, 4],
+				[1, 1],
+				[null, 1],
+			])
+		}
+		{
+			// the agent read answers an exponential histogram in power-of-two ranges, with no unit
+			const result = await read("org_exp_delta")
+			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+			expect(result.metricType).toBe("exponential_histogram")
+			expect(result.unit).toBe("")
+			// SPREAD: 5, 5, 5 | 15, 15, 12 | 30 | 60 | 100.
+			expect(Arr.map(result.buckets, (b) => [b.lowerBound, b.upperBound, b.count])).toEqual([
+				[4, 8, 3],
+				[8, 16, 3],
+				[16, 32, 1],
+				[32, 64, 1],
+				[64, 128, 1],
+			])
+		}
 
-	test("the agent read keeps to one service when asked", async () => {
-		const result = await read(READ_ORG, { service: "api" })
-		if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
-		expect(Arr.map(result.buckets, (b) => [b.upperBound, b.count])).toEqual([
-			[0.1, 2],
-			[0.5, 4],
-			[1, 1],
-			[null, 1],
-		])
-	})
-
-	test("the agent read answers an exponential histogram in power-of-two ranges, with no unit", async () => {
-		const result = await read("org_exp_delta")
-		if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
-		expect(result.metricType).toBe("exponential_histogram")
-		expect(result.unit).toBe("")
-		// SPREAD: 5, 5, 5 | 15, 15, 12 | 30 | 60 | 100.
-		expect(Arr.map(result.buckets, (b) => [b.lowerBound, b.upperBound, b.count])).toEqual([
-			[4, 8, 3],
-			[8, 16, 3],
-			[16, 32, 1],
-			[32, 64, 1],
-			[64, 128, 1],
-		])
-	})
-
-	test("the agent read says a gauge has no buckets, and a wrong name what is close", async () => {
+		// the agent read says a gauge has no buckets, and a wrong name what is close
 		expect(await read(READ_ORG, { metricName: "system.cpu.utilization" })).toEqual({
 			_tag: "noBuckets",
 			recordedAs: ["gauge"],

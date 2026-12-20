@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/investigations/$id`: one investigation, live. An investigation is one agent turn ending in
  * `submit_diagnosis`; this page reads it, resolves or restarts it, and hosts its thread.

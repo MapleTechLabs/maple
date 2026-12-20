@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * A push source's setup (Effect UI), as `page/sources/kit/setup`: the OTLP endpoint and header, a
  * collector platform's install, and the platform's snippets behind tabs. The token shows only right

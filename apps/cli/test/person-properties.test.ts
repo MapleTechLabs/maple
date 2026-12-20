@@ -9,7 +9,16 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Option, Record as Rec, Result, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -22,9 +31,18 @@ import { run } from "./funnel-scenarios-support"
 const ORG = "org_props"
 const decodeStates = decodeJsonEachRow(CH.personPropertyStateRowSchema)
 
+const DAY_MS = 86_400_000
+/** Yesterday UTC, safely inside ClickHouse's 30-day table TTL regardless of when the test runs. */
+const TEST_DAY_MS = Num.multiply(
+	Num.decrement(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, DAY_MS))),
+	DAY_MS,
+)
+const TEST_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(TEST_DAY_MS)))
+const NEXT_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(TEST_DAY_MS, DAY_MS))))
+
 // Every literal below is plain text without quotes or backslashes.
 const quote = (value: string) => `'${value}'`
-const at = (minute: number) => `2026-11-20 10:${Str.padStart(2, "0")(String(minute))}:00.000000000`
+const at = (minute: number) => `${TEST_DAY} 10:${Str.padStart(2, "0")(String(minute))}:00.000000000`
 const mapLiteral = (entries: Readonly<Record<string, string>>) =>
 	`map(${Arr.join(
 		Arr.flatMap(Rec.toEntries(entries), ([key, value]) => [quote(key), quote(value)]),
@@ -275,9 +293,8 @@ describeWithChdb("person properties", () => {
 		db.exec("OPTIMIZE TABLE person_properties FINAL")
 		db.exec("OPTIMIZE TABLE identity_links FINAL")
 		expectations()
-	})
 
-	test("the local store step's backfill rebuilds the same values", () => {
+		// the local store step's backfill rebuilds the same values
 		const step = Option.getOrUndefined(
 			Arr.findFirst(LOCAL_STORE_STEPS, (candidate) => Str.endsWith("person-properties")(candidate.id)),
 		)
@@ -288,9 +305,8 @@ describeWithChdb("person properties", () => {
 		db.exec("TRUNCATE TABLE person_properties")
 		Arr.forEach(statements, (statement) => db.exec(statement))
 		expectations()
-	})
 
-	test("the self-hosted migration's chunked backfills rebuild the same values", () => {
+		// the self-hosted migration's chunked backfills rebuild the same values
 		db.exec("TRUNCATE TABLE person_properties")
 		const migration = Option.getOrUndefined(
 			Arr.findFirst(migrations, (candidate) => candidate.version === 71),
@@ -298,7 +314,7 @@ describeWithChdb("person properties", () => {
 		const backfills = Arr.filter(migration?.statements ?? [], isBackfill)
 		expect(Arr.map(backfills, (spec) => spec.target)).toEqual(["person_properties", "identity_links"])
 		Arr.forEach(backfills, (spec) =>
-			db.exec(compileBackfillChunk(spec, "default", "2026-11-20 00:00:00", "2026-11-21 00:00:00")),
+			db.exec(compileBackfillChunk(spec, "default", `${TEST_DAY} 00:00:00`, `${NEXT_DAY} 00:00:00`)),
 		)
 		// The migration backfills browser traits only: event and span writes start with its views.
 		expect(props(db, "user", ["u7"])).toEqual(["u7 plan=pro"])
@@ -311,7 +327,11 @@ describeWithChdb("person properties", () => {
 // plan; a and b in account acme (gold), c in globex (silver). a browsed anonymously on device dev-a
 // before signing in, and the $identify that set a's plan also linked the device.
 const Q_ORG = "org_props_reads"
-const WINDOW = { orgId: OrgId.make(Q_ORG), startTime: "2026-11-20 00:00:00", endTime: "2026-11-21 00:00:00" }
+const WINDOW = {
+	orgId: OrgId.make(Q_ORG),
+	startTime: `${TEST_DAY} 00:00:00`,
+	endTime: `${NEXT_DAY} 00:00:00`,
+}
 const decodeUserIds = decodeJsonEachRow(Schema.Struct({ userId: Schema.String }))
 const decodeNamed = decodeJsonEachRow(Schema.Struct({ name: Schema.String, value: CH.CHNumber }))
 const decodeSteps = decodeJsonEachRow(CH.productEventsFunnelRowSchema)
@@ -449,9 +469,8 @@ describeWithChdb("reads by person and group property", () => {
 				groupPropertyFilters: [{ key: "tier", mode: "equals", value: "gold" }],
 			}),
 		).toEqual([1, 1])
-	})
 
-	test("an account filter keeps a person's steps before they joined the account", () => {
+		// an account filter keeps a person's steps before they joined the account
 		// a's landing has no account; a is in gold acme, so the step stays.
 		expect(
 			funnel({
@@ -492,9 +511,8 @@ describeWithChdb("reads by person and group property", () => {
 				breakdownBy: "user:plan",
 			}),
 		).toEqual(["pro:1=1"])
-	})
 
-	test("a host breakdown reads the host of a visit that entered on a session step", () => {
+		// a host breakdown reads the host of a visit that entered on a session step
 		expect(
 			funnelGroups({
 				steps: [{ kind: "session", dimension: "referrerHost", value: "google.com" }, event("signup")],
@@ -503,86 +521,87 @@ describeWithChdb("reads by person and group property", () => {
 				breakdownBy: "host",
 			}),
 		).toEqual(["app.example:1=1", "app.example:2=0"])
-	})
 
-	test("a negated filter keeps the people without the value", () => {
-		const rows = decodeCohort(
-			run(
-				db,
-				CH.compileUnsafe(
-					Result.getOrThrow(
-						CH.productEventsCohortQuery({
-							did: event("signup"),
-							didNotScope: "window",
-							keyBy: "user",
-							limit: 10,
-							userPropertyFilters: [
-								{ key: "plan", mode: "equals", value: "pro", negated: true },
-							],
-						}),
-					),
-					WINDOW,
-				).sql,
-			),
-		)
-		expect(
-			Arr.sort(
-				Arr.map(rows, (row) => row.key),
-				Str.Order,
-			),
-		).toEqual(["b", "d"])
-	})
-
-	test("a funnel breaks down by the user's property", () => {
-		const rows = decodeGroups(
-			run(
-				db,
-				CH.compileUnsafe(
-					Result.getOrThrow(
-						CH.productEventsFunnelBreakdownQuery({
-							steps: [event("signup"), event("create_project"), event("invite")],
-							keyBy: "person",
-							windowSeconds: 3600,
-							breakdownBy: "user:plan",
-						}),
-					),
-					WINDOW,
-				).sql,
-			),
-		)
-		expect(Arr.map(rows, (row) => `${row.group}:${row.step}=${row.count}`)).toEqual([
-			":1=1",
-			":2=1",
-			":3=0",
-			"free:1=1",
-			"free:2=1",
-			"free:3=0",
-			"pro:1=2",
-			"pro:2=2",
-			"pro:3=1",
-		])
-	})
-
-	test("a cohort keeps the members whose property matches", () => {
-		const rows = decodeCohort(
-			run(
-				db,
-				CH.compileUnsafe(
-					Result.getOrThrow(
-						CH.productEventsCohortQuery({
-							did: event("signup"),
-							didNot: event("invite"),
-							didNotScope: "window",
-							keyBy: "user",
-							limit: 10,
-							userPropertyFilters: [{ key: "plan", mode: "equals", value: "pro" }],
-						}),
-					),
-					WINDOW,
-				).sql,
-			),
-		)
-		expect(Arr.map(rows, (row) => row.key)).toEqual(["c"])
+		{
+			// a negated filter keeps the people without the value
+			const rows = decodeCohort(
+				run(
+					db,
+					CH.compileUnsafe(
+						Result.getOrThrow(
+							CH.productEventsCohortQuery({
+								did: event("signup"),
+								didNotScope: "window",
+								keyBy: "user",
+								limit: 10,
+								userPropertyFilters: [
+									{ key: "plan", mode: "equals", value: "pro", negated: true },
+								],
+							}),
+						),
+						WINDOW,
+					).sql,
+				),
+			)
+			expect(
+				Arr.sort(
+					Arr.map(rows, (row) => row.key),
+					Str.Order,
+				),
+			).toEqual(["b", "d"])
+		}
+		{
+			// a funnel breaks down by the user's property
+			const rows = decodeGroups(
+				run(
+					db,
+					CH.compileUnsafe(
+						Result.getOrThrow(
+							CH.productEventsFunnelBreakdownQuery({
+								steps: [event("signup"), event("create_project"), event("invite")],
+								keyBy: "person",
+								windowSeconds: 3600,
+								breakdownBy: "user:plan",
+							}),
+						),
+						WINDOW,
+					).sql,
+				),
+			)
+			expect(Arr.map(rows, (row) => `${row.group}:${row.step}=${row.count}`)).toEqual([
+				":1=1",
+				":2=1",
+				":3=0",
+				"free:1=1",
+				"free:2=1",
+				"free:3=0",
+				"pro:1=2",
+				"pro:2=2",
+				"pro:3=1",
+			])
+		}
+		{
+			// a cohort keeps the members whose property matches
+			const rows = decodeCohort(
+				run(
+					db,
+					CH.compileUnsafe(
+						Result.getOrThrow(
+							CH.productEventsCohortQuery({
+								did: event("signup"),
+								didNot: event("invite"),
+								didNotScope: "window",
+								keyBy: "user",
+								limit: 10,
+								userPropertyFilters: [{ key: "plan", mode: "equals", value: "pro" }],
+							}),
+						),
+						WINDOW,
+					).sql,
+				),
+			)
+			expect(Arr.map(rows, (row) => row.key)).toEqual(["c"])
+		}
 	})
 
 	const directory = (filter: CH.UsersListFilter, bound?: CH.UsersListBound) => {
@@ -608,15 +627,13 @@ describeWithChdb("reads by person and group property", () => {
 				{ matching: true },
 			),
 		).toEqual(["a", "c"])
-	})
 
-	test("a negated directory filter keeps the users without the value, those with none included", () => {
+		// a negated directory filter keeps the users without the value, those with none included
 		expect(
 			directory({ userProperties: [{ key: "plan", mode: "equals", value: "pro", negated: true }] }),
 		).toEqual(["b", "d"])
-	})
 
-	test("directory property filters all hold, and combine with the search", () => {
+		// directory property filters all hold, and combine with the search
 		expect(
 			directory({
 				userProperties: [
@@ -626,17 +643,14 @@ describeWithChdb("reads by person and group property", () => {
 				search: "c",
 			}),
 		).toEqual(["c"])
-	})
 
-	test("a blank directory filter matches a blank value, not a cleared one", () => {
+		// a blank directory filter matches a blank value, not a cleared one
 		expect(directory({ userProperties: [{ key: "note", mode: "equals", value: "" }] })).toEqual(["a"])
-	})
 
-	test("a numeric directory filter skips a text value", () => {
+		// a numeric directory filter skips a text value
 		expect(directory({ userProperties: [{ key: "seats", mode: "lt", value: "10" }] })).toEqual(["a"])
-	})
 
-	test("the profile's property states keep a cleared key, with when it was written", () => {
+		// the profile's property states keep a cleared key, with when it was written
 		const rows = decodeStates(
 			run(db, CH.compileUnsafe(CH.personPropertyStatesQuery({ kind: "user", ids: ["b"] }), WINDOW).sql),
 		)
@@ -646,7 +660,7 @@ describeWithChdb("reads by person and group property", () => {
 		])
 		const note = Arr.findFirst(rows, (row) => row.key === "note")
 		expect(Option.map(note, (row) => row.writtenAtMs)).toEqual(
-			Option.some(Date.parse("2026-11-20T10:04:00Z")),
+			Option.some(Date.parse(`${TEST_DAY}T10:04:00Z`)),
 		)
 	})
 })

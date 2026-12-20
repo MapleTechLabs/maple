@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { VStack } from "@maple/views/kit/Stack"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

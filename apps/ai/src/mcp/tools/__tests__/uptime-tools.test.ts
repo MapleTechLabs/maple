@@ -41,8 +41,9 @@ const decode = <S extends Schema.Codec<unknown, unknown>>(schema: S, result: Mcp
 
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
-describe("create_uptime_monitor", () => {
-	it("is refused for a member who is not an org admin", async () => {
+it("create_uptime_monitor enforces permissions and returns defaults for HTTP and heartbeat checks", async () => {
+	{
+		// is refused for a member who is not an org admin
 		const result = await runToolDirect(member, "create_uptime_monitor", {
 			name: "member-api",
 			kind: "http",
@@ -50,9 +51,9 @@ describe("create_uptime_monitor", () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain(Policy.denialFor("uptime_monitors:manage").message)
-	})
-
-	it("creates an http check expecting 2xx and points at the monitor list", async () => {
+	}
+	{
+		// creates an http check expecting 2xx and points at the monitor list
 		const result = await runToolDirect(admin, "create_uptime_monitor", {
 			name: "checkout-api",
 			kind: "http",
@@ -70,9 +71,9 @@ describe("create_uptime_monitor", () => {
 		})
 		expect(output.pingCommand).toBeNull()
 		expect(markdown(result)).toContain("list_uptime_monitors")
-	})
-
-	it("returns a heartbeat's ping URL and curl line as data, never in the rendered text", async () => {
+	}
+	{
+		// returns a heartbeat's ping URL and curl line as data, never in the rendered text
 		const result = await runToolDirect(admin, "create_uptime_monitor", {
 			name: "nightly-backup",
 			kind: "heartbeat",
@@ -85,9 +86,12 @@ describe("create_uptime_monitor", () => {
 		// Rendered text may be relayed to chat channels: the credential stays out of it.
 		expect(markdown(result)).not.toContain("/hb/")
 		expect(markdown(result)).toContain("structured output")
-	})
+	}
+})
 
-	it("refuses a time zone with an interval heartbeat instead of dropping it", async () => {
+it("create_uptime_monitor rejects incompatible settings and out-of-range intervals", async () => {
+	{
+		// refuses a time zone with an interval heartbeat instead of dropping it
 		const created = await runToolDirect(admin, "create_uptime_monitor", {
 			name: "hb-zone",
 			kind: "heartbeat",
@@ -110,9 +114,9 @@ describe("create_uptime_monitor", () => {
 		})
 		expect(updated.isError).toBe(true)
 		expect(markdown(updated)).toContain("time_zone applies to a cron schedule")
-	})
-
-	it("refuses probe-only settings for a heartbeat, naming the field", async () => {
+	}
+	{
+		// refuses probe-only settings for a heartbeat, naming the field
 		const interval = await runToolDirect(admin, "create_uptime_monitor", {
 			name: "hb-interval",
 			kind: "heartbeat",
@@ -141,9 +145,9 @@ describe("create_uptime_monitor", () => {
 		})
 		expect(update.isError).toBe(true)
 		expect(markdown(update)).toContain("interval_seconds applies to http, tcp and dns monitors")
-	})
-
-	it("names a field that belongs to another kind instead of dropping it", async () => {
+	}
+	{
+		// names a field that belongs to another kind instead of dropping it
 		const result = await runToolDirect(admin, "create_uptime_monitor", {
 			name: "wrong-field",
 			kind: "http",
@@ -152,9 +156,9 @@ describe("create_uptime_monitor", () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("port applies to tcp monitors")
-	})
-
-	it("refuses an interval outside 30 to 3600 seconds", async () => {
+	}
+	{
+		// refuses an interval outside 30 to 3600 seconds
 		const result = await runToolDirect(admin, "create_uptime_monitor", {
 			name: "too-fast",
 			kind: "tcp",
@@ -164,11 +168,12 @@ describe("create_uptime_monitor", () => {
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("30 to 3600")
-	})
+	}
 })
 
-describe("list_uptime_monitors", () => {
-	it("puts a down monitor first with its error, uptime share and failing trace", async () => {
+it("list_uptime_monitors sorts failing monitors first and filters by service", async () => {
+	{
+		// puts a down monitor first with its error, uptime share and failing trace
 		const created = decode(
 			UptimeMonitorMutationOutput,
 			await runToolDirect(admin, "create_uptime_monitor", {
@@ -218,121 +223,120 @@ describe("list_uptime_monitors", () => {
 			await runToolDirect(member, "list_uptime_monitors", { status: "down" }),
 		)
 		expect(Arr.map(down.monitors, (monitor) => monitor.name)).toEqual(["payments-db"])
-	})
+	}
 
-	it("hides a heartbeat's ping URL from members and shows it to admins", async () => {
-		const created = decode(
-			UptimeMonitorMutationOutput,
-			await runToolDirect(admin, "create_uptime_monitor", {
-				name: "weekly-report",
-				kind: "heartbeat",
-				heartbeat_interval_seconds: 604800,
-			}),
-		)
-		const pingUrl = created.monitor.heartbeatUrl
-		expect(pingUrl).toMatch(/\/hb\/[\w-]+$/u)
-
-		const memberResult = await runToolDirect(member, "list_uptime_monitors", {})
-		const memberRow = decode(ListUptimeMonitorsOutput, memberResult).monitors.find(
-			(row) => row.id === created.monitor.id,
-		)
-		expect(memberRow?.heartbeatUrl).toBeNull()
-		expect(JSON.stringify(memberResult)).not.toContain("/hb/")
-
-		const adminRow = decode(
-			ListUptimeMonitorsOutput,
-			await runToolDirect(admin, "list_uptime_monitors", {}),
-		).monitors.find((row) => row.id === created.monitor.id)
-		expect(adminRow?.heartbeatUrl).toBe(pingUrl)
-
-		// An admin's credential that cannot write monitors does not get the ping URL either.
-		const readOnlyKey: EvalRuntime = { ...admin, tenant: { ...admin.tenant, readOnly: true } }
-		const withoutWriteScope: EvalRuntime = {
-			...admin,
-			tenant: { ...admin.tenant, scopes: ["uptime_monitors:read", "alerts:write"] },
-		}
-		const withWriteScope: EvalRuntime = {
-			...admin,
-			tenant: { ...admin.tenant, scopes: ["uptime_monitors:write"] },
-		}
-		const urlSeenBy = async (runtime: EvalRuntime) => {
-			const result = await runToolDirect(runtime, "list_uptime_monitors", {})
-			const row = decode(ListUptimeMonitorsOutput, result).monitors.find(
-				(each) => each.id === created.monitor.id,
-			)
-			return { url: row?.heartbeatUrl, anywhere: JSON.stringify(result).includes("/hb/") }
-		}
-		expect(await urlSeenBy(readOnlyKey)).toEqual({ url: null, anywhere: false })
-		expect(await urlSeenBy(withoutWriteScope)).toEqual({ url: null, anywhere: false })
-		expect(await urlSeenBy(withWriteScope)).toEqual({ url: pingUrl, anywhere: true })
-	})
-
-	it("filters by service", async () => {
+	{
+		// filters by service
 		const output = decode(
 			ListUptimeMonitorsOutput,
 			await runToolDirect(member, "list_uptime_monitors", { service: "checkout" }),
 		)
 		expect(Arr.map(output.monitors, (monitor) => monitor.name)).toEqual(["checkout-api"])
-	})
+	}
 })
 
-describe("update_uptime_monitor", () => {
-	it("pauses a monitor by name, then resumes it from pending", async () => {
-		const paused = decode(
-			UptimeMonitorMutationOutput,
-			await runToolDirect(admin, "update_uptime_monitor", { monitor: "checkout-api", enabled: false }),
-		)
-		expect(paused.monitor).toMatchObject({ enabled: false, status: "paused" })
-
-		const resumed = await runToolDirect(admin, "update_uptime_monitor", {
-			monitor: "checkout-api",
-			enabled: true,
-			interval_seconds: 300,
-		})
-		expect(decode(UptimeMonitorMutationOutput, resumed).monitor).toMatchObject({
-			enabled: true,
-			status: "pending",
-			intervalSeconds: 300,
-		})
-	})
-
-	it("unlinks a monitor's service with clear_service, and refuses it together with service", async () => {
+it("list_uptime_monitors shows the ping URL only to admins with write access", async () => {
+	const created = decode(
+		UptimeMonitorMutationOutput,
 		await runToolDirect(admin, "create_uptime_monitor", {
-			name: "linked-api",
-			kind: "http",
-			url: "https://api.acme.dev/linked",
-			service: "billing",
-		})
-		const both = await runToolDirect(admin, "update_uptime_monitor", {
-			monitor: "linked-api",
-			service: "payments",
-			clear_service: true,
-		})
-		expect(both.isError).toBe(true)
-		expect(markdown(both)).toContain("not both")
+			name: "weekly-report",
+			kind: "heartbeat",
+			heartbeat_interval_seconds: 604800,
+		}),
+	)
+	const pingUrl = created.monitor.heartbeatUrl
+	expect(pingUrl).toMatch(/\/hb\/[\w-]+$/u)
 
-		const cleared = decode(
-			UptimeMonitorMutationOutput,
-			await runToolDirect(admin, "update_uptime_monitor", {
-				monitor: "linked-api",
-				clear_service: true,
-			}),
+	const memberResult = await runToolDirect(member, "list_uptime_monitors", {})
+	const memberRow = decode(ListUptimeMonitorsOutput, memberResult).monitors.find(
+		(row) => row.id === created.monitor.id,
+	)
+	expect(memberRow?.heartbeatUrl).toBeNull()
+	expect(JSON.stringify(memberResult)).not.toContain("/hb/")
+
+	const adminRow = decode(
+		ListUptimeMonitorsOutput,
+		await runToolDirect(admin, "list_uptime_monitors", {}),
+	).monitors.find((row) => row.id === created.monitor.id)
+	expect(adminRow?.heartbeatUrl).toBe(pingUrl)
+
+	// An admin's credential that cannot write monitors does not get the ping URL either.
+	const readOnlyKey: EvalRuntime = { ...admin, tenant: { ...admin.tenant, readOnly: true } }
+	const withoutWriteScope: EvalRuntime = {
+		...admin,
+		tenant: { ...admin.tenant, scopes: ["uptime_monitors:read", "alerts:write"] },
+	}
+	const withWriteScope: EvalRuntime = {
+		...admin,
+		tenant: { ...admin.tenant, scopes: ["uptime_monitors:write"] },
+	}
+	const urlSeenBy = async (runtime: EvalRuntime) => {
+		const result = await runToolDirect(runtime, "list_uptime_monitors", {})
+		const row = decode(ListUptimeMonitorsOutput, result).monitors.find(
+			(each) => each.id === created.monitor.id,
 		)
-		expect(cleared.monitor.serviceName).toBeNull()
-	})
-
-	it("says which monitors exist when the name matches none", async () => {
-		const result = await runToolDirect(admin, "update_uptime_monitor", {
-			monitor: "nope",
-			enabled: false,
-		})
-		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("list_uptime_monitors")
-	})
+		return { url: row?.heartbeatUrl, anywhere: JSON.stringify(result).includes("/hb/") }
+	}
+	expect(await urlSeenBy(readOnlyKey)).toEqual({ url: null, anywhere: false })
+	expect(await urlSeenBy(withoutWriteScope)).toEqual({ url: null, anywhere: false })
+	expect(await urlSeenBy(withWriteScope)).toEqual({ url: pingUrl, anywhere: true })
 })
 
-describe("delete_uptime_monitor", () => {
-	it("refuses a member outright, without asking them to confirm first", async () => {
+it("update_uptime_monitor changes state and service links by monitor name", async () => {
+	// pauses a monitor by name, then resumes it from pending
+	const paused = decode(
+		UptimeMonitorMutationOutput,
+		await runToolDirect(admin, "update_uptime_monitor", { monitor: "checkout-api", enabled: false }),
+	)
+	expect(paused.monitor).toMatchObject({ enabled: false, status: "paused" })
+
+	const resumed = await runToolDirect(admin, "update_uptime_monitor", {
+		monitor: "checkout-api",
+		enabled: true,
+		interval_seconds: 300,
+	})
+	expect(decode(UptimeMonitorMutationOutput, resumed).monitor).toMatchObject({
+		enabled: true,
+		status: "pending",
+		intervalSeconds: 300,
+	})
+
+	// unlinks a monitor's service with clear_service, and refuses it together with service
+	await runToolDirect(admin, "create_uptime_monitor", {
+		name: "linked-api",
+		kind: "http",
+		url: "https://api.acme.dev/linked",
+		service: "billing",
+	})
+	const both = await runToolDirect(admin, "update_uptime_monitor", {
+		monitor: "linked-api",
+		service: "payments",
+		clear_service: true,
+	})
+	expect(both.isError).toBe(true)
+	expect(markdown(both)).toContain("not both")
+
+	const cleared = decode(
+		UptimeMonitorMutationOutput,
+		await runToolDirect(admin, "update_uptime_monitor", {
+			monitor: "linked-api",
+			clear_service: true,
+		}),
+	)
+	expect(cleared.monitor.serviceName).toBeNull()
+
+	// says which monitors exist when the name matches none
+	const result = await runToolDirect(admin, "update_uptime_monitor", {
+		monitor: "nope",
+		enabled: false,
+	})
+	expect(result.isError).toBe(true)
+	expect(markdown(result)).toContain("list_uptime_monitors")
+})
+
+it("delete_uptime_monitor checks access before confirmation and removes a confirmed monitor", async () => {
+	{
+		// refuses a member outright, without asking them to confirm first
 		const result = await runToolDirect(member, "delete_uptime_monitor", {
 			monitor: "nightly-backup",
 			confirm: false,
@@ -340,18 +344,18 @@ describe("delete_uptime_monitor", () => {
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain(Policy.denialFor("uptime_monitors:manage").message)
 		expect(markdown(result)).not.toContain("confirm=true")
-	})
-
-	it("asks for confirmation before deleting", async () => {
+	}
+	{
+		// asks for confirmation before deleting
 		const result = await runToolDirect(admin, "delete_uptime_monitor", {
 			monitor: "nightly-backup",
 			confirm: false,
 		})
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("confirm=true")
-	})
-
-	it("deletes a confirmed monitor so it no longer lists", async () => {
+	}
+	{
+		// deletes a confirmed monitor so it no longer lists
 		const result = await runToolDirect(admin, "delete_uptime_monitor", {
 			monitor: "nightly-backup",
 			confirm: true,
@@ -365,19 +369,20 @@ describe("delete_uptime_monitor", () => {
 			await runToolDirect(member, "list_uptime_monitors", {}),
 		)
 		expect(Arr.map(listed.monitors, (monitor) => monitor.name)).not.toContain("nightly-backup")
-	})
+	}
 })
 
-describe("uptime monitor config and errors", () => {
-	it("reads the plan limit as how many included monitors the org has used", () => {
-		const error = toMcpUptimeError("create_uptime_monitor")(
-			new UptimeMonitorLimitReachedError({ message: "limit", limit: 10 }),
-		)
-		expect(error._tag).toBe("@maple/mcp/errors/McpUnavailableError")
-		expect(error.message).toContain("This organization has used its 10 included uptime monitors")
-	})
+it("explains how many included monitors the organization has used", () => {
+	const error = toMcpUptimeError("create_uptime_monitor")(
+		new UptimeMonitorLimitReachedError({ message: "limit", limit: 10 }),
+	)
+	expect.soft(error._tag).toBe("@maple/mcp/errors/McpUnavailableError")
+	expect.soft(error.message).toContain("This organization has used its 10 included uptime monitors")
+})
 
-	it("swaps the expected status of an http check and keeps its other assertions", async () => {
+it("replaces HTTP status rules and protects headers across origins", async () => {
+	{
+		// swaps the expected status of an http check and keeps its other assertions
 		const current = await Effect.runPromise(
 			buildUptimeConfig("http", {
 				url: "https://api.acme.dev/health",
@@ -393,9 +398,9 @@ describe("uptime monitor config and errors", () => {
 				{ _tag: "body", op: "contains", value: "ok" },
 			],
 		})
-	})
-
-	it("never carries stored headers to a URL on another origin", async () => {
+	}
+	{
+		// never carries stored headers to a URL on another origin
 		const current = {
 			_tag: "http" as const,
 			url: "https://api.acme.dev/health",
@@ -416,9 +421,9 @@ describe("uptime monitor config and errors", () => {
 			updateUptimeConfig({ ...current, headers: {} }, { url: "https://status.acme.io/health" }),
 		)
 		expect(noHeaders).toMatchObject({ url: "https://status.acme.io/health" })
-	})
-
-	it("replaces an is_not status rule instead of adding a second status rule beside it", async () => {
+	}
+	{
+		// replaces an is_not status rule instead of adding a second status rule beside it
 		const current = {
 			_tag: "http" as const,
 			url: "https://api.acme.dev/health",
@@ -437,9 +442,12 @@ describe("uptime monitor config and errors", () => {
 				{ _tag: "body", op: "not_contains", value: "error" },
 			],
 		})
-	})
+	}
+})
 
-	it("removes the body and response time checks when asked", async () => {
+it("clears optional HTTP and DNS checks and rejects conflicting values", async () => {
+	{
+		// removes the body and response time checks when asked
 		const current = await Effect.runPromise(
 			buildUptimeConfig("http", {
 				url: "https://api.acme.dev/health",
@@ -451,18 +459,18 @@ describe("uptime monitor config and errors", () => {
 			updateUptimeConfig(current, { clear_body_contains: true, clear_max_response_ms: true }),
 		)
 		expect(next).toMatchObject({ assertions: [{ _tag: "status", op: "is", value: "2xx" }] })
-	})
-
-	it("removes a dns expected answer when asked", async () => {
+	}
+	{
+		// removes a dns expected answer when asked
 		const current = await Effect.runPromise(
 			buildUptimeConfig("dns", { host: "acme.dev", record_type: "A", expected: "93.184.216.34" }),
 		)
 		const next = await Effect.runPromise(updateUptimeConfig(current, { clear_expected: true }))
 		expect(next).toMatchObject({ _tag: "dns", hostname: "acme.dev" })
 		expect(next !== undefined && next._tag === "dns" ? next.expected : "unset").toBeUndefined()
-	})
-
-	it("refuses a clear flag together with the value it clears", async () => {
+	}
+	{
+		// refuses a clear flag together with the value it clears
 		const current = await Effect.runPromise(
 			buildUptimeConfig("http", { url: "https://api.acme.dev/health" }),
 		)
@@ -470,16 +478,19 @@ describe("uptime monitor config and errors", () => {
 			updateUptimeConfig(current, { body_contains: "ok", clear_body_contains: true }),
 		)
 		expect(exit._tag).toBe("Failure")
-	})
+	}
+})
 
-	it("refuses a heartbeat with both an interval and a cron schedule", async () => {
+it("explains unsupported heartbeat schedules and multi-step configuration", async () => {
+	{
+		// refuses a heartbeat with both an interval and a cron schedule
 		const exit = await Effect.runPromiseExit(
 			buildUptimeConfig("heartbeat", { heartbeat_interval_seconds: 3600, cron: "0 * * * *" }),
 		)
 		expect(exit._tag).toBe("Failure")
-	})
-
-	it("points multi-step steps at the REST API before checking which fields fit the kind", async () => {
+	}
+	{
+		// points multi-step steps at the REST API before checking which fields fit the kind
 		const multistep = Schema.decodeSync(UptimeMonitorConfig)({
 			_tag: "multistep",
 			timeoutMs: 30_000,
@@ -511,7 +522,7 @@ describe("uptime monitor config and errors", () => {
 		)
 		expect(Arr.every(messages, (message) => message.includes("/v2/uptime_monitors"))).toBe(true)
 		expect(await Effect.runPromise(updateUptimeConfig(multistep, {}))).toBeUndefined()
-	})
+	}
 })
 
 describe("targetSummary", () => {

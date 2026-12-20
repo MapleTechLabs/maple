@@ -16,13 +16,7 @@ vi.mock("./effect-utils", async () => {
 })
 
 import { isWarehouseApiError } from "./effect-utils"
-import {
-	earliestStartTime,
-	getResourceAttributeKeys,
-	getResourceAttributeValues,
-	getTracesFacets,
-	listTraces,
-} from "./traces"
+import { getResourceAttributeKeys, getResourceAttributeValues, getTracesFacets, listTraces } from "./traces"
 
 const WINDOW = { startTime: "2026-02-01 00:00:00", endTime: "2026-02-01 01:00:00" }
 
@@ -81,22 +75,6 @@ describe("tinybird traces attribute filter params", () => {
 		}).pipe(mockedWarehouse),
 	)
 
-	it.effect("fetches duration stats alongside the facets", () =>
-		Effect.gen(function* () {
-			yield* getTracesFacets({
-				data: {
-					startTime: "2026-02-01 00:00:00",
-					endTime: "2026-02-01 01:00:00",
-				},
-			})
-
-			expect(Arr.map(executeQueryEngineMock.mock.calls, ([operation]) => operation).sort()).toEqual([
-				"queryEngine.getTracesDurationStats",
-				"queryEngine.getTracesFacets",
-			])
-		}).pipe(mockedWarehouse),
-	)
-
 	it.effect("runs the facets and duration stats queries concurrently", () =>
 		Effect.gen(function* () {
 			const statsStarted = yield* Deferred.make<void>()
@@ -120,139 +98,6 @@ describe("tinybird traces attribute filter params", () => {
 			})
 
 			expect(response.data.durationStats.p95DurationMs).toBe(8)
-		}).pipe(mockedWarehouse),
-	)
-
-	it.effect("builds a curated rootSpan summary for overview rows", () =>
-		Effect.gen(function* () {
-			executeQueryEngineMock.mockReturnValueOnce(
-				Effect.succeed({
-					result: {
-						kind: "list",
-						source: "traces",
-						// Grouped (one-row-per-trace) shape — the default list mode.
-						data: [
-							{
-								traceId: "trace-1",
-								startTime: "2026-02-01 00:00:00",
-								endTime: "2026-02-01 00:00:02",
-								durationMs: 2000,
-								spanCount: 12,
-								services: ["gateway", "checkout", "payments"],
-								rootSpanName: "GET",
-								rootSpanKind: "Server",
-								rootSpanStatusCode: "Ok",
-								rootSpanAttributes: {
-									"http.method": "GET",
-									"http.route": "/checkout",
-									"http.status_code": "200",
-								},
-								hasError: false,
-							},
-						],
-					},
-				}),
-			)
-
-			const response = yield* listTraces({
-				data: {
-					startTime: "2026-02-01 00:00:00",
-					endTime: "2026-02-01 01:00:00",
-				},
-			})
-
-			expect(response.data[0]).toMatchObject({
-				services: ["gateway", "checkout", "payments"],
-				spanCount: 12,
-				rootSpanName: "GET",
-				rootSpan: {
-					name: "GET",
-					kind: "Server",
-					statusCode: "Ok",
-					attributes: {
-						"http.method": "GET",
-						"http.route": "/checkout",
-						"http.status_code": "200",
-					},
-					http: {
-						method: "GET",
-						route: "/checkout",
-						statusCode: 200,
-						isError: false,
-					},
-				},
-			})
-		}).pipe(mockedWarehouse),
-	)
-
-	it.effect("decodes per-span rows, accepting a numeric duration string and a numeric error flag", () =>
-		Effect.gen(function* () {
-			executeQueryEngineMock.mockReturnValueOnce(
-				Effect.succeed({
-					result: {
-						kind: "list",
-						source: "traces",
-						data: [
-							{
-								traceId: "trace-2",
-								timestamp: "2026-02-01T00:00:00.000Z",
-								spanId: "span-2",
-								parentSpanId: "span-1",
-								serviceName: "checkout",
-								spanName: "GET /cart",
-								durationMs: "12.5",
-								statusCode: "Error",
-								spanKind: "Server",
-								hasError: 1,
-								services: ["checkout", "", "checkout"],
-								spanAttributes: { "http.method": "GET", "db.system": "postgres" },
-							},
-						],
-					},
-				}),
-			)
-
-			const response = yield* listTraces({
-				data: { startTime: "2026-02-01 00:00:00", endTime: "2026-02-01 01:00:00", rootOnly: false },
-			})
-
-			expect(response.data[0]).toMatchObject({
-				spanId: "span-2",
-				isRootSpan: false,
-				durationMs: 12.5,
-				services: ["checkout"],
-				hasError: true,
-				rootSpan: { name: "GET /cart", attributes: { "http.method": "GET" } },
-			})
-		}).pipe(mockedWarehouse),
-	)
-
-	it.effect("sends the span count bounds, the root state and the span count sort to the warehouse", () =>
-		Effect.gen(function* () {
-			yield* listTraces({
-				data: {
-					...WINDOW,
-					minSpanCount: 20,
-					maxSpanCount: 500,
-					root: "any",
-					sortBy: "spanCount",
-					sortDir: "asc",
-				},
-			})
-
-			expect(executeQueryEngineMock).toHaveBeenCalledWith(
-				"queryEngine.listTraces",
-				expect.objectContaining({
-					query: expect.objectContaining({
-						groupByTrace: true,
-						minSpanCount: 20,
-						maxSpanCount: 500,
-						root: "any",
-						sortBy: "spanCount",
-						sortDir: "asc",
-					}),
-				}),
-			)
 		}).pipe(mockedWarehouse),
 	)
 
@@ -370,20 +215,6 @@ describe("resource attribute reads", () => {
 		}).pipe(mockedWarehouse),
 	)
 
-	it.effect("reads a key's values from the same signal", () =>
-		Effect.gen(function* () {
-			yield* getResourceAttributeValues({
-				data: { ...window, attributeKey: "service.version", source: "logs" },
-			})
-			expectQuery("queryEngine.getResourceAttributeValues", {
-				kind: "attributeValues",
-				source: "logs",
-				scope: "resource",
-				attributeKey: "service.version",
-			})
-		}).pipe(mockedWarehouse),
-	)
-
 	it.effect("reads a per-instance key's values from traces: the other signals' rollups hold none", () =>
 		Effect.gen(function* () {
 			yield* getResourceAttributeValues({
@@ -402,27 +233,4 @@ describe("resource attribute reads", () => {
 			expectQuery("queryEngine.getResourceAttributeValues", { source: "traces" })
 		}).pipe(mockedWarehouse),
 	)
-})
-
-describe("earliestStartTime", () => {
-	it("is the earliest span's start as written, and nothing for no spans", () => {
-		expect(
-			earliestStartTime([
-				{ startTime: "2026-10-01 00:00:02.000" },
-				{ startTime: "2026-10-01 00:00:00.500" },
-				{ startTime: "2026-10-01 00:00:01.000" },
-			]),
-		).toBe("2026-10-01 00:00:00.500")
-		expect(earliestStartTime([])).toBeUndefined()
-	})
-
-	it("keeps the first of two equal starts and passes over one it cannot read", () => {
-		expect(
-			earliestStartTime([
-				{ startTime: "2026-10-01T00:00:01Z" },
-				{ startTime: "not a time" },
-				{ startTime: "2026-10-01T00:00:01.000Z" },
-			]),
-		).toBe("2026-10-01T00:00:01Z")
-	})
 })

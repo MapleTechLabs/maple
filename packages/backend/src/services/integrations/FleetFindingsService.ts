@@ -82,6 +82,10 @@ interface ServerOutcome {
 export interface FleetFindingsServiceApi extends DeviceSourceStatusReader {
 	/** Syncs every server whose findings are an hour old, or never synced. */
 	readonly syncDue: Effect.Effect<FleetFindingsSyncResult, IntegrationsPersistenceError>
+	/** Single-connection sync for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly syncConnectionById: (
+		connectionId: FleetConnectionRow["id"],
+	) => Effect.Effect<{ readonly nextAtMs: number | null }, IntegrationsPersistenceError>
 }
 
 export class FleetFindingsService extends Context.Service<FleetFindingsService, FleetFindingsServiceApi>()(
@@ -579,7 +583,37 @@ export class FleetFindingsService extends Context.Service<FleetFindingsService, 
 				}))
 			})
 
-			return { syncDue, sources } satisfies FleetFindingsServiceApi
+			const syncConnectionById = Effect.fn("FleetFindingsService.syncConnectionById")(function* (
+				connectionId: FleetConnectionRow["id"],
+			) {
+				const now = yield* Clock.currentTimeMillis
+				yield* withLease(findingsLease(connectionId), now, syncClaimed)
+				const [row] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(FleetConnections)
+							.select("authFailedAt", "findingsHoldUntil", "findingsSyncedAt")
+							.where(($) => [$.id.eq(connectionId)])
+							.limit(1),
+					),
+				)
+				if (row === undefined || row.authFailedAt !== null) return { nextAtMs: null }
+				const after = yield* Clock.currentTimeMillis
+				const cadence =
+					row.findingsSyncedAt === null
+						? Num.sum(after, Num.multiply(5, 60_000))
+						: Num.ReducerMax.combine(
+								Num.sum(after, 60_000),
+								Num.sum(row.findingsSyncedAt, SYNC_EVERY_MS),
+							)
+				return {
+					nextAtMs:
+						row.findingsHoldUntil !== null && row.findingsHoldUntil > cadence
+							? row.findingsHoldUntil
+							: cadence,
+				}
+			})
+
+			return { syncDue, syncConnectionById, sources } satisfies FleetFindingsServiceApi
 		}),
 	},
 ) {

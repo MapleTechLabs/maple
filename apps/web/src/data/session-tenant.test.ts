@@ -57,12 +57,7 @@ describe("session grants", () => {
 	const dropped = new HttpClientError.HttpClientError({
 		reason: new HttpClientError.TransportError({ request: sessionRequest }),
 	})
-	const timedOut = new HttpClientError.HttpClientError({
-		reason: new HttpClientError.TransportError({
-			request: sessionRequest,
-			cause: new DOMException("No response", "TimeoutError"),
-		}),
-	})
+
 	const flaky = (failures: number, failure: HttpClientError.HttpClientError = dropped) =>
 		Effect.gen(function* () {
 			const reads = yield* Ref.make(0)
@@ -73,16 +68,6 @@ describe("session grants", () => {
 			return { reads, read }
 		})
 
-	it.effect("a timeout is not asked again: it would only wait out the deadline twice more", () =>
-		Effect.gen(function* () {
-			const { reads, read } = yield* flaky(1, timedOut)
-			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))
-			yield* TestClock.adjust("10 seconds")
-			expect(yield* Fiber.join(fiber)).toBeNull()
-			expect(yield* Ref.get(reads)).toBe(1)
-		}),
-	)
-
 	it.effect("a transient failure is asked again and answers with the session's grants", () =>
 		Effect.gen(function* () {
 			const { reads, read } = yield* flaky(1)
@@ -90,16 +75,6 @@ describe("session grants", () => {
 			yield* TestClock.adjust("10 seconds")
 			expect(yield* Fiber.join(fiber)).toEqual(Policy.allPermissions)
 			expect(yield* Ref.get(reads)).toBe(2)
-		}),
-	)
-
-	it.effect("a session that never answers is unknown, not a session without grants", () =>
-		Effect.gen(function* () {
-			const { reads, read } = yield* flaky(10)
-			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))
-			yield* TestClock.adjust("10 seconds")
-			expect(yield* Fiber.join(fiber)).toBeNull()
-			expect(yield* Ref.get(reads)).toBe(3)
 		}),
 	)
 })

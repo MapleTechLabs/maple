@@ -1,8 +1,6 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { AlertOptions as AlertBaseOptions } from "./alert.helpers"
+import type { VariantProps } from "@maple/ui/lib/variants"
 import {
 	alertActionStyles,
 	alertDescriptionStyles,
@@ -13,8 +11,9 @@ import {
 // The Alert callout (Effect UI): a toned box with an icon, title, description and an action, as
 // `../ui/alert` draws it. Each part returns its builder: the caller adds the children.
 
-export type AlertOptions = Omit<AlertBaseOptions, "role"> &
+export type AlertOptions = VariantProps<typeof alertVariants> &
 	Readonly<{
+		className?: string | undefined
 		/** Defaults: crit `"alert"`, warn `"status"`, others none; `null` for no role. */
 		role?: Html.AriaRole | null | undefined
 	}>

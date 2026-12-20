@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The dashboard view's board writes. Each goes through the org's dashboards collection, so the
  * live board query echoes it; the write answers with `CompletedWrite` (Synced, Behind or why not).

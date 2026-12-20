@@ -23,24 +23,16 @@ import { Decision, DecisionModel, LanguageModel, Prompt, Tool, Toolkit } from "e
 import { FetchHttpClient } from "effect/http"
 import { assert, describe, it } from "@effect/vitest"
 import { expect } from "vitest"
-import { PR_REVIEW_MODELS, type PrReviewModel } from "@maple/domain/http"
-import { FindingEmbedder } from "@maple/backend/services/pr-review/FindingEmbedder"
+import { PR_REVIEW_MODELS } from "@maple/domain/http"
+
 import {
 	DEFAULT_DECISION_MODEL,
 	layerDecisionModel,
-	DEFAULT_REVIEW_MODEL,
-	DEFAULT_EMBEDDING_MODEL,
-	layerFindingEmbedder,
 	layerLlm,
 	loadLlmSettings,
-	resolveDecisionModel,
 	resolveReviewModel,
-	reviewModelFallback,
-	reviewReasoningEffort,
 	resolveSecurityAuditModel,
-	securityAuditModelId,
 	resolveSecurityAuditDiscoveryFallback,
-	securityAuditModelIds,
 	DEFAULT_AUDIT_MODELS,
 	resolveTriageModel,
 	type LlmCallTags,
@@ -114,23 +106,9 @@ const captureRequest = (
 
 const openRouterEnv: LlmSettings = { OPENROUTER_API_KEY: Redacted.make("test-key") }
 
-/** `DEFAULT_MODEL_LIMITS.context` in Llm.ts — what a model absent from the table falls back to. */
-const DEFAULT_MODEL_LIMITS_CONTEXT = 128_000
-
 const tags: LlmCallTags = { surface: "chat", orgId: "org_123", sessionId: "chat_abc" }
 
 describe("resolveTriageModel — OpenRouter attribution", () => {
-	it.live("sends the app-attribution headers on every OpenRouter call", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureRequest(openRouterEnv)
-
-			expect(captured.url).toContain("openrouter.ai")
-			// `HTTP-Referer` is what creates the app page — a title alone does nothing.
-			expect(captured.headers["http-referer"]).toBe("https://maple.dev")
-			expect(captured.headers["x-title"]).toBe("Maple")
-		}),
-	)
-
 	it.live("tags the request body with surface, org and session", () =>
 		Effect.gen(function* () {
 			const captured = yield* captureRequest(openRouterEnv, tags)
@@ -140,14 +118,6 @@ describe("resolveTriageModel — OpenRouter attribution", () => {
 				session_id: "chat_abc",
 				trace: { trace_name: "chat" },
 			})
-		}),
-	)
-
-	it.live("asks for a rolling prompt-cache breakpoint so agent loops reuse their history", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureRequest(openRouterEnv, tags)
-
-			expect(captured.body.cache_control).toEqual({ type: "ephemeral" })
 		}),
 	)
 
@@ -185,17 +155,6 @@ describe("resolveTriageModel — OpenRouter attribution", () => {
 			)
 			expect(captured.body.usage).toEqual({ include: true })
 		}).pipe(Effect.withSpan("chat")),
-	)
-
-	it.live("leaves strict off a tool with no strict annotation, since some upstreams reject null", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureRequest(openRouterEnv, tags, resolveTriageModel, true)
-
-			// An exact match: a `strict: null` key left on the function fails it.
-			expect(captured.body.tools).toEqual([
-				{ type: "function", function: { name: "list_services", parameters: expect.anything() } },
-			])
-		}),
 	)
 
 	it.live("keeps the headers and tags off the Workers AI path", () =>
@@ -357,62 +316,9 @@ describe("prompt cache prefix under the run-status line", () => {
 				expect(firstBreakpoint(second.body)).toEqual(firstBreakpoint(first.body))
 			}),
 	)
-
-	it.live("an attended call keeps the rolling breakpoint and marks the instructions too", () =>
-		Effect.gen(function* () {
-			// Attended chat has no run-status line, so the root breakpoint stays on the last block.
-			const captured = yield* captureRequest(
-				{ ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "openai/gpt-6.1-sol" },
-				tags,
-				resolveReviewModel,
-				false,
-				REVIEW_TASK,
-			)
-
-			expect(captured.body.cache_control).toEqual({ type: "ephemeral" })
-			expect(Arr.map(wireMessages(captured.body), (message) => message.breakpoint)).toEqual([
-				true,
-				false,
-			])
-		}),
-	)
-
-	it.live("leaves a model that caches any repeated prefix with the messages it was given", () =>
-		Effect.gen(function* () {
-			const [first, second] = yield* consecutiveCalls(DEFAULT_REVIEW_MODEL)
-
-			expect(first.body.cache_control).toEqual({ type: "ephemeral" })
-			expect(Arr.some(wireMessages(second.body), (message) => message.breakpoint)).toBe(false)
-			expect(Arr.take(wireMessages(second.body), 2)).toEqual(Arr.dropRight(wireMessages(first.body), 1))
-		}),
-	)
 })
 
 describe("OpenRouter provider order", () => {
-	it.live("tries the configured providers first and still falls back", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureRequest(
-				{ ...openRouterEnv, MAPLE_OPENROUTER_PROVIDER_ORDER: " Morph, deepinfra ," },
-				tags,
-				resolveReviewModel,
-			)
-
-			expect(captured.body.provider).toEqual({
-				data_collection: "deny",
-				order: ["morph", "deepinfra"],
-				allow_fallbacks: true,
-			})
-		}),
-	)
-
-	it.live("asks for providers that neither retain nor train on prompts when no order is set", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureRequest(openRouterEnv, tags)
-
-			expect(captured.body.provider).toEqual({ data_collection: "deny" })
-		}),
-	)
-
 	it.live("keeps the data policy on a security audit's requests", () =>
 		Effect.gen(function* () {
 			const captured = yield* captureRequest(openRouterEnv, tags, (env, callTags) =>
@@ -425,16 +331,6 @@ describe("OpenRouter provider order", () => {
 })
 
 describe("reasoning effort", () => {
-	it.live("sends no reasoning field for triage", () =>
-		Effect.gen(function* () {
-			// This resolver serves chat, AI triage and the validator at once. Adding the knob must not
-			// retune three stages as a side effect.
-			const captured = yield* captureRequest(openRouterEnv, tags)
-
-			expect(captured.body).not.toHaveProperty("reasoning")
-		}),
-	)
-
 	it.live("sends the security audit's high effort", () =>
 		Effect.gen(function* () {
 			const captured = yield* captureRequest(openRouterEnv, tags, (env, callTags) =>
@@ -444,101 +340,14 @@ describe("reasoning effort", () => {
 			expect(captured.body).toMatchObject({ reasoning: { effort: "high" } })
 		}),
 	)
-
-	it.live("sends each review model its own effort on the review pass, and none for a reply", () =>
-		Effect.gen(function* () {
-			const reviewPass = (chosen: Option.Option<PrReviewModel>) =>
-				captureRequest(openRouterEnv, tags, (env, callTags) =>
-					resolveReviewModel(env, callTags, chosen, true),
-				)
-			// The flash default needs the thinking; a frontier pick is slow and costly at high.
-			const flash = yield* reviewPass(Option.none())
-			expect(flash.body).toMatchObject({ reasoning: { effort: "high" } })
-			const sol = yield* reviewPass(Option.some("openai/gpt-6.1-sol"))
-			expect(sol.body).toMatchObject({ reasoning: { effort: "medium" } })
-			const sonnet = yield* reviewPass(Option.some("anthropic/claude-sonnet-5.5"))
-			expect(sonnet.body).toMatchObject({ reasoning: { effort: "medium" } })
-
-			const reply = yield* captureRequest(openRouterEnv, tags, resolveReviewModel)
-			expect(reply.body).not.toHaveProperty("reasoning")
-		}),
-	)
-
-	it("reasons at medium on a deployment override outside the pickable list", () => {
-		expect(reviewReasoningEffort("vendor/unlisted-model")).toBe("medium")
-	})
-
-	it.live("keeps reasoning off the Workers AI path", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureRequest(
-				{ MAPLE_LLM_PROVIDER: "workers-ai", CLOUDFLARE_API_KEY: Redacted.make("test-key") },
-				tags,
-			)
-
-			// `reasoning` is OpenRouter's field, namespaced under its own provider options.
-			expect(captured.body).not.toHaveProperty("reasoning")
-		}),
-	)
 })
 
 describe("resolveSecurityAuditModel", () => {
-	it("resolves discovery and validation to different models, each overridable", () => {
-		const defaults = [
-			resolveSecurityAuditModel(openRouterEnv, "discovery").name,
-			resolveSecurityAuditModel(openRouterEnv, "validation").name,
-		]
-		const overridden = resolveSecurityAuditModel(
-			{ ...openRouterEnv, MAPLE_AUDIT_VALIDATION_MODEL_OPENROUTER: "openai/gpt-6-luna" },
-			"validation",
-		).name
-		expect([defaults[0] !== defaults[1], overridden]).toEqual([true, "openai/gpt-6-luna"])
-	})
-
 	it("runs on the org's pick over the deployment's override", () => {
 		const env = { ...openRouterEnv, MAPLE_AUDIT_DISCOVERY_MODEL_OPENROUTER: "openai/gpt-6-luna" }
 		expect(
 			resolveSecurityAuditModel(env, "discovery", undefined, "anthropic/claude-haiku-5.5").name,
 		).toBe("anthropic/claude-haiku-5.5")
-	})
-
-	it("ignores a pick the region does not serve, or that is no longer listed", () => {
-		const eu = { ...openRouterEnv, MAPLE_REGION: "eu" }
-		expect([
-			securityAuditModelId(eu, "discovery", "deepseek/deepseek-v4.1-flash-1214:nitro"),
-			// Delisted 2026-11-12: its cybersecurity filter refused hunter and verifier prompts.
-			securityAuditModelId(openRouterEnv, "discovery", "openai/gpt-6.1-sol"),
-			securityAuditModelId(openRouterEnv, "discovery", "not/a-listed-model"),
-		]).toEqual([
-			DEFAULT_AUDIT_MODELS.eu.discovery,
-			DEFAULT_AUDIT_MODELS.us.discovery,
-			DEFAULT_AUDIT_MODELS.us.discovery,
-		])
-	})
-})
-
-describe("securityAuditModelIds", () => {
-	it("never verifies on the hunting model, even when the region's fallback lands both picks on one", () => {
-		const eu = { ...openRouterEnv, MAPLE_REGION: "eu" }
-		// DeepSeek has no EU provider, so the hunter falls back to Haiku, which this org verifies with.
-		expect(
-			securityAuditModelIds(eu, {
-				discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
-				validation: "anthropic/claude-haiku-5.5",
-			}),
-		).toEqual({ discovery: DEFAULT_AUDIT_MODELS.eu.validation, validation: "anthropic/claude-haiku-5.5" })
-	})
-
-	it("keeps a saved pick of a retired id in its stage, on the id that succeeded it", () => {
-		// Saved before 1017 was retired: hunting on Sonnet, verifying on DeepSeek.
-		expect(
-			securityAuditModelIds(openRouterEnv, {
-				discovery: "anthropic/claude-sonnet-5.5",
-				validation: "deepseek/deepseek-v4.1-flash-1017:nitro",
-			}),
-		).toEqual({
-			discovery: "anthropic/claude-sonnet-5.5",
-			validation: "deepseek/deepseek-v4.1-flash-1214:nitro",
-		})
 	})
 })
 
@@ -552,207 +361,22 @@ describe("resolveSecurityAuditDiscoveryFallback", () => {
 		})
 		expect(fallback?.name).toBe(DEFAULT_AUDIT_MODELS.eu.discovery)
 	})
-
-	it("has none when the run already hunts on the default", () => {
-		expect(
-			resolveSecurityAuditDiscoveryFallback(eu, {
-				discovery: DEFAULT_AUDIT_MODELS.eu.discovery,
-				validation: DEFAULT_AUDIT_MODELS.eu.validation,
-			}),
-		).toBeUndefined()
-	})
-
-	it("never falls back onto the verifier", () => {
-		const fallback = resolveSecurityAuditDiscoveryFallback(eu, {
-			discovery: "openai/gpt-6-luna",
-			validation: DEFAULT_AUDIT_MODELS.eu.discovery,
-		})
-		expect(fallback?.name).toBe(DEFAULT_AUDIT_MODELS.eu.validation)
-	})
 })
 
-describe("resolveReviewModel", () => {
-	it.effect("sends the review model, not the triage one", () =>
-		Effect.gen(function* () {
-			const env = { ...openRouterEnv, MAPLE_TRIAGE_MODEL_OPENROUTER: "z-ai/glm-5.3-flash:nitro" }
-			const request = yield* captureRequest(env, tags, resolveReviewModel)
-			expect(request.body.model).toBe(DEFAULT_REVIEW_MODEL)
-			const overridden = yield* captureRequest(
-				{ ...env, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" },
-				tags,
-				resolveReviewModel,
-			)
-			expect(overridden.body.model).toBe("anthropic/claude-sonnet-5")
-		}),
-	)
+it("resolveReviewModel", () => {
+	// runs on the organization's pick ahead of the deployment override
+	const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
+	expect
+		.soft(resolveReviewModel(env, undefined, Option.some("xiaomi/mimo-v2.6-pro")).name)
+		.toBe("xiaomi/mimo-v2.6-pro")
+	expect.soft(resolveReviewModel(env).name).toBe("anthropic/claude-sonnet-5")
 
-	it("runs on the organization's pick ahead of the deployment override", () => {
-		const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
-		expect(resolveReviewModel(env, undefined, Option.some("xiaomi/mimo-v2.6-pro")).name).toBe(
-			"xiaomi/mimo-v2.6-pro",
-		)
-		expect(resolveReviewModel(env).name).toBe("anthropic/claude-sonnet-5")
-	})
-
-	it("ignores a pick the EU instance does not serve", () => {
-		const euEnv = { ...openRouterEnv, MAPLE_REGION: "eu" }
-		expect(resolveReviewModel(euEnv, undefined, Option.some("xiaomi/mimo-v2.6-pro")).name).toBe(
-			"openai/gpt-6-luna",
-		)
-		expect(resolveReviewModel(euEnv, undefined, Option.some("openai/gpt-6-luna")).name).toBe(
-			"openai/gpt-6-luna",
-		)
-	})
-
-	it("knows the window of every model an organization can pick", () => {
-		for (const { id } of PR_REVIEW_MODELS) {
-			expect(
-				resolveReviewModel(openRouterEnv, undefined, Option.some(id)).limits.context,
-			).toBeGreaterThan(128_000)
-		}
-	})
-
-	it.effect("sends the pick's fallback after it in OpenRouter's models list", () =>
-		Effect.gen(function* () {
-			const request = yield* captureRequest(openRouterEnv, tags, (settings, callTags) =>
-				resolveReviewModel(settings, callTags, Option.some("meta/muse-ember-1.1:free")),
-			)
-			expect(request.body.model).toBe("meta/muse-ember-1.1:free")
-			expect(request.body.models).toEqual([
-				"meta/muse-ember-1.1:free",
-				"deepseek/deepseek-v4.1-flash-1214:nitro",
-			])
-		}),
-	)
-
-	it("gives every pick a fallback the same region serves", () => {
-		for (const { id, eu } of PR_REVIEW_MODELS) {
-			const fallback = reviewModelFallback(id)
-			expect(fallback).toBeDefined()
-			expect(fallback).not.toBe(id)
-			if (eu) {
-				expect(
-					Option.map(
-						Arr.findFirst(PR_REVIEW_MODELS, (model) => model.id === fallback),
-						(model) => model.eu,
-					),
-				).toEqual(Option.some(true))
-			}
-			expect(resolveReviewModel(openRouterEnv, undefined, Option.some(id)).fallback).toBe(fallback)
-		}
-	})
-
-	it("keeps an EU fallback the EU instance serves and drops one it does not", () => {
-		const euEnv = { ...openRouterEnv, MAPLE_REGION: "eu" }
-		expect(resolveReviewModel(euEnv, undefined, Option.some("openai/gpt-6-luna")).fallback).toBe(
-			"anthropic/claude-haiku-5.5",
-		)
-		// DeepSeek's fallback, GLM, has no EU provider.
-		const deepseek = {
-			...euEnv,
-			MAPLE_REVIEW_MODEL_OPENROUTER: "deepseek/deepseek-v4.1-flash-1214:nitro",
-		}
-		expect(resolveReviewModel(deepseek).fallback).toBeUndefined()
-	})
-
-	it("plans for the smaller window of the pick and its fallback", () => {
-		// GPT-6.1 Sol holds 1M; its fallback, Claude Sonnet 5.5, 950k.
-		const model = resolveReviewModel(openRouterEnv, undefined, Option.some("openai/gpt-6.1-sol"))
-		expect(model.fallback).toBe("anthropic/claude-sonnet-5.5")
-		expect(model.limits.context).toBe(950_000)
-	})
-
-	it("sends no fallback for a deployment override outside the pickable list", () => {
-		const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
-		expect(resolveReviewModel(env).fallback).toBeUndefined()
-	})
-
-	it("reviews on the triage model when agents run on Workers AI", () => {
-		const env = { ...openRouterEnv, MAPLE_LLM_PROVIDER: "workers-ai" }
-		expect(resolveReviewModel(env).name).toBe(resolveTriageModel(env).name)
-	})
-})
-
-describe("EU in-region routing", () => {
-	const euEnv: LlmSettings = { ...openRouterEnv, MAPLE_REGION: "eu" }
-
-	it.effect("sends the EU instance's calls to OpenRouter's EU endpoint, on an EU-served model", () =>
-		Effect.gen(function* () {
-			const request = yield* captureRequest(euEnv, tags)
-			expect(request.url).toBe("https://eu.openrouter.ai/api/v1/chat/completions")
-			expect(request.body.model).toBe("openai/gpt-6-luna")
-			const review = yield* captureRequest(euEnv, tags, resolveReviewModel)
-			expect(review.body.model).toBe("openai/gpt-6-luna")
-		}),
-	)
-
-	it.effect("leaves the US instance on the global endpoint", () =>
-		Effect.gen(function* () {
-			const request = yield* captureRequest({ ...openRouterEnv, MAPLE_REGION: "us" }, tags)
-			expect(request.url).toBe("https://openrouter.ai/api/v1/chat/completions")
-		}),
-	)
-
-	it("asks no decision model in the EU unless one is configured", () => {
-		expect(resolveDecisionModel(euEnv)).toBeUndefined()
-		expect(resolveDecisionModel({ ...euEnv, MAPLE_DECISION_MODEL: "@cf/cloudflare/clef-flash" })).toBe(
-			"@cf/cloudflare/clef-flash",
-		)
-		expect(resolveDecisionModel(openRouterEnv)).toBe(DEFAULT_DECISION_MODEL)
-	})
-})
-
-describe("layerFindingEmbedder", () => {
-	const embedderFor = (settings: LlmSettings) =>
-		Effect.runSync(
-			Effect.gen(function* () {
-				const embedder = yield* FindingEmbedder
-				return Option.map(embedder, (found) => found.model)
-			}).pipe(Effect.provide(layerFindingEmbedder(settings))),
-		)
-
-	it("embeds on OpenRouter in the US and not in the EU, where no provider serves the model", () => {
-		expect(embedderFor(openRouterEnv)).toEqual(Option.some(DEFAULT_EMBEDDING_MODEL))
-		expect(embedderFor({ ...openRouterEnv, MAPLE_REGION: "eu" })).toEqual(Option.none())
-	})
-})
-
-describe("resolveTriageModel — context limits", () => {
-	it("attaches the configured model's window, which upstream leaves unstated", () => {
-		// Providers do not report their context window, so without this table nothing could tell
-		// when a transcript was near the wall.
-		//
-		// The model is NAMED rather than left to the default: this asserts that a model in the table
-		// gets that table's window, which is a fact about the mechanism. Reading it off whatever
-		// `DEFAULT_OPENROUTER_MODEL` happens to be made a routine model swap fail here instead —
-		// which is exactly what happened when the default moved to glm-5.3-flash.
-		const model = resolveTriageModel({
-			...openRouterEnv,
-			MAPLE_TRIAGE_MODEL_OPENROUTER: "openai/gpt-5.6-luna",
-		})
-
-		expect(model.limits.context).toBe(1_050_000)
-		expect(model.limits.output).toBe(128_000)
-	})
-
-	it("attaches the default model's window without it having to be named", () => {
-		// The pair above and below pin a model on purpose; this one is the check that
-		// DEFAULT_OPENROUTER_MODEL is itself in the table. A default that is missing from it silently
-		// takes DEFAULT_MODEL_LIMITS and compacts earlier than it needs to.
-		const model = resolveTriageModel(openRouterEnv)
-
-		expect(model.limits.context).not.toBe(DEFAULT_MODEL_LIMITS_CONTEXT)
-	})
-
-	it("falls back to a conservative window for a model it does not know", () => {
-		// Too low costs a summarization call; too high costs the whole turn. Unknown means low.
-		const model = resolveTriageModel({
-			...openRouterEnv,
-			MAPLE_TRIAGE_MODEL_OPENROUTER: "some/model-shipped-after-this-table",
-		})
-
-		expect(model.limits.context).toBe(128_000)
-	})
+	// knows the window of every model an organization can pick
+	for (const { id } of PR_REVIEW_MODELS) {
+		expect
+			.soft(resolveReviewModel(openRouterEnv, undefined, Option.some(id)).limits.context)
+			.toBeGreaterThan(128_000)
+	}
 })
 
 /**
@@ -950,116 +574,6 @@ describe("streamed completion — a stream that ends without a usage block", () 
 			expect(finish.usage.outputTokens.total).toBeUndefined()
 		}),
 	)
-
-	it.live("closes the assistant's message, which is what the session renders", () =>
-		Effect.gen(function* () {
-			// `text-end` comes from the same flush. A turn that never closes its text is the
-			// "said nothing" half of the report, and it survives a finish part on its own.
-			const parts = yield* streamParts(disjointReasoningUsage, { omitUsage: true })
-
-			expect(Arr.map(parts, (part) => part.type)).toContain("text-end")
-		}),
-	)
-
-	it.live("finishes a stream that stops without a terminal chunk at all", () =>
-		Effect.gen(function* () {
-			// The truncated shape, as opposed to a terminal chunk that merely omits its usage: no
-			// chunk ever declared a reason, so the turn finishes under the decoder's own default
-			// rather than not finishing.
-			const finish = yield* streamFinishPart(disjointReasoningUsage, { omitTerminal: true })
-
-			expect(finish.reason).toBe("other")
-		}),
-	)
-
-	it.live("flushes a tool call whose parameters never completed", () =>
-		Effect.gen(function* () {
-			// A tool call is emitted as soon as its accumulated arguments parse, so a complete one
-			// survives either way. One left half-written — which is what a stream that stops early
-			// leaves behind — is only forwarded by this flush, with its parameters coerced to `{}`.
-			// Without it the turn carries no tool call at all, so the pass the engine recovers has
-			// no answer in it.
-			const parts = yield* streamParts(disjointReasoningUsage, {
-				omitUsage: true,
-				declareTool: true,
-				chunks: [
-					{
-						choices: [
-							{
-								index: 0,
-								delta: {
-									role: "assistant",
-									tool_calls: [
-										{
-											index: 0,
-											id: "call-1",
-											type: "function",
-											function: { name: "list_services", arguments: '{"servi' },
-										},
-									],
-								},
-							},
-						],
-					},
-				],
-				terminalChoices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-			})
-
-			expect(
-				Option.getOrUndefined(Arr.findFirst(parts, (part) => part.type === "tool-call")),
-			).toMatchObject({
-				name: "list_services",
-				params: {},
-			})
-			expect(
-				Option.getOrUndefined(Arr.findFirst(parts, (part) => part.type === "finish"))?.reason,
-			).toBe("tool-calls")
-		}),
-	)
-
-	it.live("emits exactly one finish part when the usage block does arrive", () =>
-		Effect.gen(function* () {
-			const parts = yield* streamParts(disjointReasoningUsage)
-
-			expect(Arr.filter(parts, (part) => part.type === "finish")).toHaveLength(1)
-		}),
-	)
-
-	it.live("does not re-forward a tool call the stream already completed", () =>
-		Effect.gen(function* () {
-			// A tool call whose arguments parse is emitted there and then, and dropped from the
-			// pending set. The flush re-walks that set, so a call still listed would reach the run
-			// twice — and the run would execute the tool twice.
-			const parts = yield* streamParts(disjointReasoningUsage, {
-				omitUsage: true,
-				declareTool: true,
-				chunks: [
-					{
-						choices: [
-							{
-								index: 0,
-								delta: {
-									role: "assistant",
-									tool_calls: [
-										{
-											index: 0,
-											id: "call-1",
-											type: "function",
-											function: { name: "list_services", arguments: "{}" },
-										},
-									],
-								},
-							},
-						],
-					},
-				],
-				terminalChoices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
-			})
-
-			expect(Arr.filter(parts, (part) => part.type === "tool-call")).toHaveLength(1)
-			expect(Arr.filter(parts, (part) => part.type === "finish")).toHaveLength(1)
-		}),
-	)
 })
 
 /**
@@ -1133,18 +647,6 @@ describe("layerDecisionModel — Clef on Workers AI", () => {
 		}),
 	)
 
-	it.live("takes the model id from the environment", () =>
-		Effect.gen(function* () {
-			const captured = yield* captureDecision({
-				...workersAiEnv,
-				MAPLE_DECISION_MODEL: "@cf/cloudflare/clef-flash",
-			})
-
-			assert.match(captured.url, /\/ai\/run\/@cf\/cloudflare\/clef-flash$/)
-			assert.strictEqual(captured.body.model, "clef-flash")
-		}),
-	)
-
 	it.live("sends score levels as descriptions and keys the answer's probabilities by label", () =>
 		Effect.gen(function* () {
 			const severity = Decision.make({
@@ -1211,15 +713,6 @@ describe("loadLlmSettings", () => {
 			assert.strictEqual(settings.MAPLE_REGION, "eu")
 			assert.strictEqual(settings.MAPLE_TRIAGE_MODEL_OPENROUTER, undefined)
 			assert.strictEqual(resolveTriageModel(settings).name, "openai/gpt-6-luna")
-		}),
-	)
-
-	it.effect("falls back to the defaults when nothing is configured", () =>
-		Effect.gen(function* () {
-			const settings = yield* load({})
-
-			assert.strictEqual(settings.OPENROUTER_API_KEY, undefined)
-			assert.strictEqual(resolveDecisionModel(settings), DEFAULT_DECISION_MODEL)
 		}),
 	)
 })

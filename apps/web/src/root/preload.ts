@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * Intent preload, TanStack's `defaultPreload: "intent"`: a link hovered or focused for
  * `PRELOAD_DELAY_MS` (touched: at once) runs its route's page preload. The reads land in the app's one

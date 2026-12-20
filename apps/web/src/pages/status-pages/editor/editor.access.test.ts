@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Basic settings: who can view, the page password, the address, one bar for both, the token and
 // deleting the page, as the Foldkit editor's scene tests drove them.
 import { HtmlLocator } from "effect/ui/html/testing"
@@ -118,8 +116,8 @@ describe("who can view", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("the Address hint does not tell an internal or draft page's admin that visitors read it", () =>
-		expect(
+	it("the Address hint does not tell an internal or draft page's admin that visitors read it", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					for (const [page, hint] of [
@@ -139,10 +137,10 @@ describe("who can view", () => {
 					}
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the Address hint links the saved address of a live page, not an unsaved or unserved one", () =>
-		expect(
+		// the Address hint links the saved address of a live page, not an unsaved or unserved one
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn(served().model, BASIC)
@@ -156,7 +154,8 @@ describe("who can view", () => {
 					hidden.expect(role("link", { name: URL })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
 	it("with the fields and Who can view both edited, one bar saves the fields, then who can view", () => {
 		const edited = () =>
@@ -316,28 +315,24 @@ describe("who can view", () => {
 	})
 })
 
-describe("the page's token and deletion", () => {
-	it("replacing or revoking an issued token asks first", () => {
-		const fixture = { ...ADVANCED, page: statusPage({ break_glass_token_suffix: "ABC123" }) }
-		const replacing = entered(fixture).send(Msg.ClickedRotateToken())
-		expect(pendingNames(replacing)).not.toContain("statusPageEditor/RotateToken")
-		expect(replacing.model.isBreakGlassOpen).toBe(true)
-		const revoking = entered(fixture).send(Msg.ClickedRevokeToken())
-		expect(revoking.model.breakGlassAction).toBe("revoke")
-		revoking.send(Msg.ClickedConfirmBreakGlass())
-		expect(pendingNames(revoking)).toContain("statusPageEditor/RevokeToken")
-	})
+it("the page's token and deletion", () => {
+	// replacing or revoking an issued token asks first
+	const fixture = { ...ADVANCED, page: statusPage({ break_glass_token_suffix: "ABC123" }) }
+	const replacing = entered(fixture).send(Msg.ClickedRotateToken())
+	expect.soft(pendingNames(replacing)).not.toContain("statusPageEditor/RotateToken")
+	expect.soft(replacing.model.isBreakGlassOpen).toBe(true)
+	const revoking = entered(fixture).send(Msg.ClickedRevokeToken())
+	expect.soft(revoking.model.breakGlassAction).toBe("revoke")
+	revoking.send(Msg.ClickedConfirmBreakGlass())
+	expect.soft(pendingNames(revoking)).toContain("statusPageEditor/RevokeToken")
 
-	it("deleting the page confirms, then returns to the status pages tab", () => {
-		const s = entered({ tab: "settings" })
-			.send(Msg.ClickedDeletePage())
-			.send(Msg.ClickedConfirmDeletePage())
-		expect(pendingNames(s)).toContain("statusPageEditor/DeletePage")
-		s.resolve(DeleteEditorPage, Msg.SucceededDeletePage())
-		expect(navigationsOf(s)).toContainEqual({
-			url: statusPagesHref(),
-			isReplace: true,
-			toast: { type: "success", title: "Status page deleted", description: "" },
-		})
+	// deleting the page confirms, then returns to the status pages tab
+	const s = entered({ tab: "settings" }).send(Msg.ClickedDeletePage()).send(Msg.ClickedConfirmDeletePage())
+	expect.soft(pendingNames(s)).toContain("statusPageEditor/DeletePage")
+	s.resolve(DeleteEditorPage, Msg.SucceededDeletePage())
+	expect.soft(navigationsOf(s)).toContainEqual({
+		url: statusPagesHref(),
+		isReplace: true,
+		toast: { type: "success", title: "Status page deleted", description: "" },
 	})
 })

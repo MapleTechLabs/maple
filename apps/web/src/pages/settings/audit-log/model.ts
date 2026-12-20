@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The Audit log tab's props, Model and messages, and the filters it derives from the `/settings` search. */
 import { UiSchema } from "effect/ui"
 import type { V2ApiKey, V2AuditLogEntry } from "@maple/domain/http/v2"

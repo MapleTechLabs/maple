@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url"
 import { configDefaults, defineConfig } from "vitest/config"
 
+const isolated = ["src/runtime/query-http-graph.custom-role.test.ts", "**/*.e2e.test.ts"]
+
 export default defineConfig({
 	resolve: {
 		alias: {
@@ -9,12 +11,29 @@ export default defineConfig({
 	},
 	test: {
 		environment: "node",
-		include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
-		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
-		// Forked processes, as in packages/backend. Threads measured ~3s faster here,
-		// but on Linux the one process hosting every PGlite thread keeps the memory
-		// freed at each file's end; a fork hands it back at exit. `isolate` stays on.
+		exclude: [
+			...configDefaults.exclude,
+			// These entire files skip without a warehouse. Avoid loading their dependency graphs.
+			...(process.env.CLICKHOUSE_E2E === "1" ? [] : ["**/*.clickhouse.e2e.test.ts"]),
+			"**/.claude/**",
+			"**/.context/**",
+			"**/worktrees/**",
+		],
+		// Keep the large service graph in each fork. Suites that install global fakes
+		// before import or use external services need a fresh process.
 		pool: "forks",
+		projects: [
+			{
+				extends: true,
+				test: {
+					name: "api",
+					isolate: false,
+					include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
+					exclude: isolated,
+				},
+			},
+			{ extends: true, test: { name: "api-isolated", include: isolated } },
+		],
 		// Builds the post-migration PGlite data directory that createTestDb boots
 		// from. See test/pglite-snapshot.ts — without it every test pays a full
 		// initdb inside WASM.

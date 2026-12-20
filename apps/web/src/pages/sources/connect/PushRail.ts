@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The push flow's rail (Effect UI), as `page/sources/new/view-push-rail`: where the source's data shows up. */
 import type { Html } from "effect/ui/html"
 import type { PushSourcePlatform } from "@maple/primitives"

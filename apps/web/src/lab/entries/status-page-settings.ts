@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { editorCaseOf, editorLabPage, editorLabRoute } from "../../pages/status-pages/editor/lab"
 import { nativeShellLab } from "../native-shell-lab"
 

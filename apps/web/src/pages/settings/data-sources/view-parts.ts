@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { DataSourceEnvironment, DataSourceKind, DataSourceStatus } from "@maple/domain/data-sources"
 import type { V2DataSource } from "@maple/domain/http/v2"
 import { type IconName } from "@maple/views/kit/icon.helpers"

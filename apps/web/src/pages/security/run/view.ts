@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The run page's body (Effect UI), as `page/security/run/view`: what it found first, how it ran
  * below (phases, totals, ledger, events), folded once it finished.

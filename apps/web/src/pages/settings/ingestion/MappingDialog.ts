@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The add / edit dialog of attribute mappings, with its two key lists. Mounted afresh on each
  * opening, so the form starts from the mapping (or empty).

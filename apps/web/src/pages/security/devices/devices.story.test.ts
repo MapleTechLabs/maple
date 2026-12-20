@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Devices scene tests, on the Effect UI page: the on-ramp, the sync notices, the policy
 // rows that open in place, the score columns, the refusal and Try again.
 import {
@@ -65,8 +63,8 @@ const rowWith = (index: number, value: string) =>
 const DISK_ENCRYPTION = /^Show failing devices: Disk encryption enabled, critical, Workstations, 7 of/
 
 describe("security devices", () => {
-	it("opening the page reads the clock and the findings, both for the org", () =>
-		expect(
+	it("opening the page reads the clock and the findings, both for the org", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(DevicesPageNoDeps, props)
@@ -75,10 +73,10 @@ describe("security devices", () => {
 					assert.deepStrictEqual(s.queries.devices._tag, "Success")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an org with no device source is pointed at the Fleet integration card", () =>
-		expect(
+		// an org with no device source is pointed at the Fleet integration card
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(notConnectedDevices)
@@ -86,10 +84,10 @@ describe("security devices", () => {
 					s.expect(policies).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a server connected but not synced yet says the first sync is on its way", () =>
-		expect(
+		// a server connected but not synced yet says the first sync is on its way
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(firstSyncDevices(NOW))
@@ -98,10 +96,10 @@ describe("security devices", () => {
 					s.expect(vulnerabilities).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("policies and CVEs list in the order Fleet ranks them, each linking into Fleet", () =>
-		expect(
+		// policies and CVEs list in the order Fleet ranks them, each linking into Fleet
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(premiumDevices(NOW))
@@ -128,10 +126,10 @@ describe("security devices", () => {
 					s.expect(rowWith(2, "All fleets")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a policy opens to its failing devices, each linking to the device in Fleet", () =>
-		expect(
+		// a policy opens to its failing devices, each linking to the device in Fleet
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(premiumDevices(NOW))
@@ -151,10 +149,11 @@ describe("security devices", () => {
 					s.expect(link("mbp-anna")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a policy with no sampled devices says Maple has no names, not that the source listed none", () =>
-		expect(
+	it("a policy with no sampled devices says Maple has no names, not that the source listed none", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const premium = premiumDevices(NOW)
@@ -171,10 +170,10 @@ describe("security devices", () => {
 					s.expect(text("Failing devices, 0 of 7")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("Fleet Free has no scores: no CVSS column, no known exploited tile, one line saying why", () =>
-		expect(
+		// Fleet Free has no scores: no CVSS column, no known exploited tile, one line saying why
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(freeDevices(NOW))
@@ -186,10 +185,10 @@ describe("security devices", () => {
 					s.expect(text("CVSS scores and known exploited flags need Fleet Premium")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a rejected token says syncing is paused and links to saving a new one, over the last findings", () =>
-		expect(
+		// a rejected token says syncing is paused and links to saving a new one, over the last findings
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(authFailedDevices(NOW))
@@ -198,10 +197,10 @@ describe("security devices", () => {
 					s.expect(policies).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("with two sources each row names its source and each notice names the source it is about", () =>
-		expect(
+		// with two sources each row names its source and each notice names the source it is about
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(twoSourceDevices(NOW))
@@ -228,10 +227,10 @@ describe("security devices", () => {
 					s.expect(link("+37 more in Fleet")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("the same policy id on two sources opens only the one clicked", () =>
-		expect(
+		// the same policy id on two sources opens only the one clicked
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(twoSourceDevices(NOW))
@@ -251,10 +250,11 @@ describe("security devices", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("a failed sync shows its error and keeps the last findings", () =>
-		expect(
+	it("a failed sync shows its error and keeps the last findings", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(syncErrorDevices(NOW))
@@ -263,10 +263,10 @@ describe("security devices", () => {
 					s.expect(vulnerabilities).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an all-clear says which policies the source reads", () =>
-		expect(
+		// an all-clear says which policies the source reads
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(allClearDevices(NOW))
@@ -274,10 +274,10 @@ describe("security devices", () => {
 					s.expect(text("each fleet's and those for devices in no fleet")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("an all-clear from before a failed sync says it may be out of date", () =>
-		expect(
+		// an all-clear from before a failed sync says it may be out of date
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(staleAllClearDevices(NOW))
@@ -286,10 +286,10 @@ describe("security devices", () => {
 					s.expect(text("Every enrolled device passes every policy")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a CVE links to its details page beside its page in the source", () =>
-		expect(
+		// a CVE links to its details page beside its page in the source
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(premiumDevices(NOW))
@@ -299,10 +299,10 @@ describe("security devices", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a first sync that failed shows its error instead of waiting", () =>
-		expect(
+		// a first sync that failed shows its error instead of waiting
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* loaded(firstSyncFailedDevices(NOW))
@@ -311,10 +311,10 @@ describe("security devices", () => {
 					s.expect(text("Waiting for the first sync")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a viewer without security access is told who can open it, not shown an error", () =>
-		expect(
+		// a viewer without security access is told who can open it, not shown an error
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DevicesPageNoDeps, props)
@@ -327,10 +327,10 @@ describe("security devices", () => {
 					s.expect(button("Try again")).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed read is an error that retries into the findings", () =>
-		expect(
+		// a failed read is an error that retries into the findings
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DevicesPageNoDeps, props)
@@ -347,5 +347,6 @@ describe("security devices", () => {
 					s.expect(policies).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })

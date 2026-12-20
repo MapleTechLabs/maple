@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Kubernetes pages' reads (nodes, pods, workloads, services). Each carries `InfraTag`, so Try
  * again and Reload (`RefreshInfra`) refetch them with the other infra reads.
@@ -41,10 +39,8 @@ import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { SeriesData } from "../kit/series"
 import { Array as Arr, Effect, Order, Schema } from "effect"
 import { InfraTag } from "./infra"
-import { warehouseRead } from "./warehouse"
+import { StringList, warehouseRead, WindowFields } from "./warehouse"
 
-const WindowFields = { orgId: Schema.String, startTime: Schema.String, endTime: Schema.String }
-const StringList = Schema.optional(Schema.Array(Schema.String))
 
 // --- nodes --------------------------------------------------------------------------------------
 
@@ -167,12 +163,18 @@ export class ListInfraPods extends Query.Service<ListInfraPods>()("maple/ListInf
 
 // --- one node -----------------------------------------------------------------------------------
 
+const NodeScopeArgs = {
+	...WindowFields,
+	nodeName: Schema.String,
+	clusterName: Schema.optional(Schema.String),
+}
+
 export const NodeSummary = NodeDetailSummaryResponse.fields.data
 export type NodeSummary = typeof NodeSummary.Type
 
 /** The node's summary; `null` when it sent nothing in the window. */
 export class ReadNodeSummary extends Query.Service<ReadNodeSummary>()("maple/ReadNodeSummary", {
-	args: { ...WindowFields, nodeName: Schema.String },
+	args: NodeScopeArgs,
 	success: NodeSummary,
 	error: LoadFailure,
 	staleTime: "30 seconds",
@@ -194,7 +196,7 @@ export type NodeMetric = typeof NodeMetric.Type
 
 /** One metric's series for the node, bucketed for the window. */
 export class ReadNodeSeries extends Query.Service<ReadNodeSeries>()("maple/ReadNodeSeries", {
-	args: { ...WindowFields, nodeName: Schema.String, metric: NodeMetric, bucketSeconds: Schema.Number },
+	args: { ...NodeScopeArgs, metric: NodeMetric, bucketSeconds: Schema.Number },
 	success: SeriesData,
 	error: LoadFailure,
 	staleTime: "30 seconds",

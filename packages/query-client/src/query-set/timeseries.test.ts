@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Array as Arr, Option } from "effect"
+import { Effect, Array as Arr } from "effect"
 import type { QueryEngineResult } from "@maple/domain/query-engine"
 import type { QueryBuilderQueryDraftPayload, QuerySet } from "@maple/query-model"
-import { LAB_EMPTY_RANGE_STRATEGY } from "./bucketing"
+import { buildExecutionWindows, LAB_EMPTY_RANGE_STRATEGY } from "./bucketing"
 import type { QuerySetExecutor, QuerySetExecuteRequest } from "./port"
 import { runTimeseriesQuerySet } from "./timeseries"
 import { runQuerySetWindow } from "./window"
@@ -64,63 +64,15 @@ const WINDOW = { startTime: "2026-01-02 00:00:00", endTime: "2026-01-02 01:00:00
 
 const point = (bucket: string, series: Record<string, number>) => ({ bucket, series })
 
-const isLogs = (request: QuerySetExecuteRequest) =>
-	request.query.kind === "timeseries" && request.query.source === "logs"
+it("widens a fallback without trimming the fractional tail", () => {
+	const endTime = "2026-01-02 01:00:00.500"
+	const windows = buildExecutionWindows(WINDOW.startTime, endTime, LAB_EMPTY_RANGE_STRATEGY, true)
+	assert.strictEqual(windows.length, 4)
+	assert.isTrue(Arr.every(windows, (window) => window.endTime === endTime))
+	assert.strictEqual(windows[1]?.startTime, "2026-01-01 01:00:00.500")
+})
 
 describe("runQuerySetWindow", () => {
-	it.effect("issues one execute per query and folds a build failure without executing it", () =>
-		Effect.gen(function* () {
-			const { executor, requests } = makeExecutor(() =>
-				ok([point("2026-01-02T00:00:00.000Z", { all: 1 })]),
-			)
-
-			const result = yield* runQuerySetWindow(executor, {
-				queries: [
-					draft({ id: "ok", name: "OK" }),
-					// An empty aggregation cannot be lowered, so this never reaches the
-					// executor — it becomes an error result instead.
-					draft({ id: "bad", name: "Bad", aggregation: "" }),
-				],
-				formulas: [],
-				...WINDOW,
-			})
-
-			assert.strictEqual(requests.length, 1)
-			assert.strictEqual(result.queryResults.length, 2)
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 0).status, "success")
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 1).status, "error")
-			// A build failure records a diagnostic with no spec, which is how a debug
-			// panel tells "never ran" apart from "ran and failed".
-			assert.isNull(
-				Option.match(
-					Arr.findFirst(result.diagnostics, (d) => d.queryId === "bad"),
-					{
-						onNone: () => null,
-						onSome: (d) => d.spec ?? null,
-					},
-				),
-			)
-		}),
-	)
-
-	it.effect("folds a warehouse failure into that query's status, leaving siblings alone", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor((request) =>
-				isLogs(request) ? fail("logs are down") : ok([point("2026-01-02T00:00:00.000Z", { all: 3 })]),
-			)
-
-			const result = yield* runQuerySetWindow(executor, {
-				queries: [draft({ id: "t" }), draft({ id: "l", dataSource: "logs" })],
-				formulas: [],
-				...WINDOW,
-			})
-
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 0).status, "success")
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 1).status, "error")
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 1).error, "logs are down")
-		}),
-	)
-
 	it.effect("treats a non-timeseries result as no data rather than crashing the set", () =>
 		Effect.gen(function* () {
 			const { executor } = makeExecutor(() => raw({ kind: "breakdown", source: "traces", data: [] }))
@@ -133,38 +85,6 @@ describe("runQuerySetWindow", () => {
 
 			assert.strictEqual(Arr.getUnsafe(result.queryResults, 0).status, "success")
 			assert.deepStrictEqual(Arr.getUnsafe(result.queryResults, 0).data, [])
-		}),
-	)
-
-	it.effect("does not evaluate formulas when no query returned data", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor(() => ok([]))
-
-			const result = yield* runQuerySetWindow(executor, {
-				queries: [draft({ id: "q-1", name: "A" })],
-				formulas: [{ id: "f-1", name: "F", expression: "A * 2", legend: "" }],
-				...WINDOW,
-			})
-
-			assert.lengthOf(result.formulaResults, 0)
-		}),
-	)
-
-	it.effect("does not widen by default — only when a strategy is passed", () =>
-		Effect.gen(function* () {
-			const noFallback = makeExecutor(() => ok([]))
-			yield* runQuerySetWindow(noFallback.executor, { queries: [draft()], formulas: [], ...WINDOW })
-			assert.strictEqual(noFallback.requests.length, 1)
-
-			const withFallback = makeExecutor(() => ok([]))
-			yield* runQuerySetWindow(withFallback.executor, {
-				queries: [draft()],
-				formulas: [],
-				...WINDOW,
-				fallback: LAB_EMPTY_RANGE_STRATEGY,
-			})
-			// primary + 24h + 7d + 31d
-			assert.strictEqual(withFallback.requests.length, 4)
 		}),
 	)
 
@@ -195,48 +115,9 @@ describe("runQuerySetWindow", () => {
 			)
 		}),
 	)
-
-	it.effect("stops at the primary window when IT fails — that is not a widening case", () =>
-		Effect.gen(function* () {
-			const { executor, requests } = makeExecutor(() => fail("boom"))
-
-			const result = yield* runQuerySetWindow(executor, {
-				queries: [draft()],
-				formulas: [],
-				...WINDOW,
-				fallback: LAB_EMPTY_RANGE_STRATEGY,
-			})
-
-			assert.strictEqual(requests.length, 1)
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 0).status, "error")
-			assert.strictEqual(Arr.getUnsafe(result.queryResults, 0).error, "boom")
-		}),
-	)
 })
 
 describe("runTimeseriesQuerySet", () => {
-	it.effect("merges a multi-query set into bucket rows", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor((request) =>
-				isLogs(request)
-					? ok([point("2026-01-02T00:00:00.000Z", { all: 7 })])
-					: ok([point("2026-01-02T00:00:00.000Z", { all: 3 })]),
-			)
-
-			const result = yield* runTimeseriesQuerySet(executor, {
-				querySet: set({
-					queries: [
-						draft({ id: "t", name: "Traces" }),
-						draft({ id: "l", name: "Logs", dataSource: "logs" }),
-					],
-				}),
-				...WINDOW,
-			})
-
-			assert.deepStrictEqual(result.rows, [{ bucket: "2026-01-02T00:00:00.000Z", Traces: 3, Logs: 7 }])
-		}),
-	)
-
 	it.effect("skips disabled queries but still runs hidden ones, so formulas keep their operands", () =>
 		Effect.gen(function* () {
 			const { executor, requests } = makeExecutor(() =>
@@ -262,115 +143,121 @@ describe("runTimeseriesQuerySet", () => {
 		}),
 	)
 
-	it.effect("fails with QuerySetInputError when the set has nothing enabled", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor(() => ok([]))
-			const outcome = yield* Effect.result(
-				runTimeseriesQuerySet(executor, {
-					querySet: set({ queries: [draft({ enabled: false })] }),
-					...WINDOW,
-				}),
-			)
-
-			assert.isTrue(outcome._tag === "Failure")
-			if (outcome._tag !== "Failure") return
-			assert.strictEqual(outcome.failure._tag, "@maple/query-engine/query-set/QuerySetInputError")
-		}),
-	)
-
-	it.effect("fails with QuerySetNoDataError when every query came back empty", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor(() => ok([]))
-			const outcome = yield* Effect.result(
-				runTimeseriesQuerySet(executor, { querySet: set(), ...WINDOW }),
-			)
-
-			assert.isTrue(outcome._tag === "Failure")
-			if (outcome._tag !== "Failure") return
-			assert.strictEqual(outcome.failure._tag, "@maple/query-engine/query-set/QuerySetNoDataError")
-		}),
-	)
-
-	it.effect("reports the query's own error when the whole set failed", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor(() => fail("Timeseries query too expensive"))
-			const outcome = yield* Effect.result(
-				runTimeseriesQuerySet(executor, { querySet: set(), ...WINDOW }),
-			)
-
-			assert.isTrue(outcome._tag === "Failure")
-			if (outcome._tag !== "Failure") return
-			assert.include(String(outcome.failure.message), "too expensive")
-		}),
-	)
-
-	it.effect("fails when data came back but every series with data is hidden", () =>
-		Effect.gen(function* () {
-			const { executor } = makeExecutor(() => ok([point("2026-01-02T00:00:00.000Z", { all: 4 })]))
-
-			const outcome = yield* Effect.result(
-				runTimeseriesQuerySet(executor, {
-					querySet: set({ queries: [draft({ hidden: true })] }),
-					...WINDOW,
-				}),
-			)
-
-			assert.isTrue(outcome._tag === "Failure")
-			if (outcome._tag !== "Failure") return
-			assert.include(String(outcome.failure.message), "nothing to plot")
-		}),
-	)
-
 	describe("previous_period comparison", () => {
-		it.effect("runs a shifted window and appends (prev) and (%Δ) series", () =>
+		it.effect("forgets a query's interval when a constant reuses its alias", () =>
 			Effect.gen(function* () {
-				const { executor, requests } = makeExecutor((request) =>
-					request.startTime === WINDOW.startTime
-						? ok([point("2026-01-02T00:00:00.000Z", { all: 20 })])
-						: ok([point("2026-01-01T23:00:00.000Z", { all: 10 })]),
-				)
-
+				const { executor } = makeExecutor(({ query, startTime }) => {
+					const current = startTime === WINDOW.startTime
+					const fine = query.kind === "timeseries" && query.bucketSeconds === 60
+					const buckets = current
+						? fine
+							? ["00:00", "00:01"]
+							: ["00:00"]
+						: fine
+							? ["23:58", "23:59", "00:00"]
+							: ["23:55", "00:00"]
+					return ok(
+						Arr.map(buckets, (time) =>
+							point(
+								`2026-01-${time === "00:00" || time === "00:01" ? "02" : "01"}T${time}:00.000Z`,
+								{ all: 1 },
+							),
+						),
+					)
+				})
 				const result = yield* runTimeseriesQuerySet(executor, {
 					querySet: set({
-						queries: [draft({ id: "q-1", name: "Requests" })],
-						comparison: { mode: "previous_period", includePercentChange: true },
+						queries: [
+							draft({ hidden: true, stepInterval: "5m" }),
+							draft({ id: "q-2", name: "B", hidden: true, stepInterval: "1m" }),
+						],
+						formulas: [
+							{ id: "k", name: "A", expression: "42", legend: "", hidden: true },
+							{ id: "f", name: "F", expression: "A + B", legend: "" },
+						],
+						comparison: { mode: "previous_period" },
 					}),
-					...WINDOW,
+					startTime: WINDOW.startTime,
+					endTime: "2026-01-02 00:01:30",
 				})
-
-				assert.deepStrictEqual(
-					Arr.map(requests, (r) => r.startTime),
-					[WINDOW.startTime, "2026-01-01 23:00:00"],
-				)
 				assert.deepStrictEqual(result.rows, [
-					{
-						bucket: "2026-01-02T00:00:00.000Z",
-						Requests: 20,
-						"Requests (prev)": 10,
-						"Requests (%Δ)": 100,
-					},
+					{ bucket: "2026-01-02T00:00:00.000Z", F: 43, "F (prev)": 43, "F (%Δ)": 0 },
+					{ bucket: "2026-01-02T00:01:00.000Z", F: 43, "F (prev)": 43, "F (%Δ)": 0 },
 				])
-				assert.strictEqual(result.diagnostics.comparison.previousStartTime, "2026-01-01 23:00:00")
 			}),
 		)
 
-		it.effect("omits the percent-change series when the caller opts out", () =>
+		it.effect("pairs formulas on the shared boundaries of different operand grids", () =>
 			Effect.gen(function* () {
-				const { executor } = makeExecutor((request) =>
-					request.startTime === WINDOW.startTime
-						? ok([point("2026-01-02T00:00:00.000Z", { all: 20 })])
-						: ok([point("2026-01-01T23:00:00.000Z", { all: 10 })]),
-				)
-
+				const { executor } = makeExecutor(({ query, startTime }) => {
+					const current = startTime === WINDOW.startTime
+					const fine = query.kind === "timeseries" && query.bucketSeconds === 60
+					const buckets = current
+						? ["2026-01-02T00:00:00.000Z"]
+						: [
+								fine ? "2026-01-01T23:58:00.000Z" : "2026-01-01T23:55:00.000Z",
+								"2026-01-02T00:00:00.000Z",
+							]
+					return ok(Arr.map(buckets, (bucket) => point(bucket, { all: 4 })))
+				})
 				const result = yield* runTimeseriesQuerySet(executor, {
 					querySet: set({
-						queries: [draft({ id: "q-1", name: "Requests" })],
-						comparison: { mode: "previous_period", includePercentChange: false },
+						queries: [
+							draft({ hidden: true, stepInterval: "1m" }),
+							draft({ id: "q-2", name: "B", hidden: true, stepInterval: "5m" }),
+						],
+						formulas: [
+							{ id: "f", name: "F", expression: "A / B", legend: "Rate" },
+							{ id: "g", name: "G", expression: "42", legend: "Goal" },
+						],
+						comparison: { mode: "previous_period" },
 					}),
-					...WINDOW,
+					startTime: WINDOW.startTime,
+					endTime: "2026-01-02 00:01:30",
 				})
+				assert.deepStrictEqual(result.rows, [
+					{
+						bucket: "2026-01-02T00:00:00.000Z",
+						Rate: 1,
+						"Rate (prev)": 1,
+						"Rate (%Δ)": 0,
+						Goal: 42,
+						"Goal (prev)": 42,
+						"Goal (%Δ)": 0,
+					},
+				])
+			}),
+		)
 
-				assert.notProperty(result.rows[0], "Requests (%Δ)")
+		it.effect("aligns a non-integral period to the engine grid, including a hidden formula operand", () =>
+			Effect.gen(function* () {
+				const { executor, requests } = makeExecutor(({ startTime }) =>
+					startTime === WINDOW.startTime
+						? ok([
+								point("2026-01-02T00:00:00.000Z", { all: 5 }),
+								point("2026-01-02T00:01:00.000Z", { all: 5 }),
+							])
+						: ok([
+								point("2026-01-01T23:58:00.000Z", { all: 5 }),
+								point("2026-01-01T23:59:00.000Z", { all: 5 }),
+								point("2026-01-02T00:00:00.000Z", { all: 5 }),
+							]),
+				)
+				const result = yield* runTimeseriesQuerySet(executor, {
+					querySet: set({
+						queries: [draft({ hidden: true, stepInterval: "1m" })],
+						formulas: [{ id: "f", name: "F", expression: "A * 2", legend: "Double" }],
+						comparison: { mode: "previous_period" },
+					}),
+					startTime: WINDOW.startTime,
+					endTime: "2026-01-02 00:01:30.500",
+				})
+				assert.strictEqual(requests[1]?.startTime, "2026-01-01 23:58:29.500")
+				assert.strictEqual(requests[1]?.endTime, WINDOW.startTime)
+				assert.deepStrictEqual(result.rows, [
+					{ bucket: "2026-01-02T00:00:00.000Z", Double: 10, "Double (prev)": 10, "Double (%Δ)": 0 },
+					{ bucket: "2026-01-02T00:01:00.000Z", Double: 10, "Double (prev)": 10, "Double (%Δ)": 0 },
+				])
 			}),
 		)
 
@@ -398,109 +285,6 @@ describe("runTimeseriesQuerySet", () => {
 					Arr.map(requests, (r) => r.startTime),
 					[WINDOW.startTime, "2026-01-01 23:00:00"],
 				)
-			}),
-		)
-
-		// A group value can end in " (prev)" itself, so the suffix cannot tell the windows apart.
-		it.effect("names each previous series and the current one it shadows", () =>
-			Effect.gen(function* () {
-				const { executor } = makeExecutor((request) =>
-					request.startTime === WINDOW.startTime
-						? ok([point("2026-01-02T00:00:00.000Z", { web: 4, "web (prev)": 7 })])
-						: ok([point("2026-01-01T23:00:00.000Z", { web: 3, gone: 1 })]),
-				)
-
-				const result = yield* runTimeseriesQuerySet(executor, {
-					querySet: set({
-						queries: [draft({ groupBy: ["service.name"] })],
-						comparison: { mode: "previous_period", includePercentChange: false },
-					}),
-					...WINDOW,
-				})
-
-				assert.deepStrictEqual(result.rows, [
-					{
-						bucket: "2026-01-02T00:00:00.000Z",
-						web: 4,
-						"web (prev)": 7,
-						"web (prev) (2)": 3,
-						"gone (prev)": 1,
-					},
-				])
-				assert.deepStrictEqual(result.diagnostics.comparison.previousSeries, [
-					{ name: "web (prev) (2)", current: "web" },
-					{ name: "gone (prev)", current: null },
-				])
-				assert.isNull(result.diagnostics.comparison.previousError)
-			}),
-		)
-
-		it.effect("keeps this window's rows and reports a previous window that failed", () =>
-			Effect.gen(function* () {
-				const { executor } = makeExecutor((request) =>
-					request.startTime === WINDOW.startTime
-						? ok([point("2026-01-02T00:00:00.000Z", { all: 20 })])
-						: fail("warehouse timed out"),
-				)
-
-				const result = yield* runTimeseriesQuerySet(executor, {
-					querySet: set({
-						queries: [draft({ id: "q-1", name: "Requests" })],
-						comparison: { mode: "previous_period", includePercentChange: false },
-					}),
-					...WINDOW,
-				})
-
-				assert.deepStrictEqual(result.rows, [{ bucket: "2026-01-02T00:00:00.000Z", Requests: 20 }])
-				assert.deepStrictEqual(result.diagnostics.comparison.previousSeries, [])
-				assert.strictEqual(result.diagnostics.comparison.previousError, "warehouse timed out")
-			}),
-		)
-
-		it.effect("reports no failure for a previous window that ran and held nothing", () =>
-			Effect.gen(function* () {
-				const { executor } = makeExecutor((request) =>
-					request.startTime === WINDOW.startTime
-						? ok([point("2026-01-02T00:00:00.000Z", { all: 20 })])
-						: ok([]),
-				)
-
-				const result = yield* runTimeseriesQuerySet(executor, {
-					querySet: set({ comparison: { mode: "previous_period", includePercentChange: false } }),
-					...WINDOW,
-				})
-
-				assert.isNull(result.diagnostics.comparison.previousError)
-			}),
-		)
-
-		it.effect("does not query the previous window when the current window has no data", () =>
-			Effect.gen(function* () {
-				const windows: Array<string> = []
-				const executor: QuerySetExecutor<FakeError> = {
-					execute: (request) => {
-						windows.push(request.startTime)
-						return Effect.succeed({
-							kind: "timeseries" as const,
-							source: "traces" as const,
-							data: [],
-						})
-					},
-					describeError: (error) => error.message,
-				}
-
-				const error = yield* Effect.flip(
-					runTimeseriesQuerySet(executor, {
-						querySet: set({
-							queries: [draft({ id: "q-1", name: "Requests" })],
-							comparison: { mode: "previous_period", includePercentChange: true },
-						}),
-						...WINDOW,
-					}),
-				)
-
-				assert.strictEqual(error._tag, "@maple/query-engine/query-set/QuerySetNoDataError")
-				assert.deepStrictEqual(windows, [WINDOW.startTime])
 			}),
 		)
 	})

@@ -1,11 +1,11 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
+
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
 import { CurrentMcpTenant } from "../tenant"
 import { registerAcknowledgeAlertIncidentTool } from "./acknowledge-alert-incident"
@@ -17,8 +17,7 @@ import { ignoreFamily } from "./types"
 import type { McpToolRequirements } from "./runtime-services"
 import { unimplementedMcpToolServices } from "../../../test/mcp/unimplemented-tool-services"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const ORG = "org_mcp_ack"
 const OPEN = "00000000-0000-4000-8000-0000000000b1"
@@ -93,99 +92,81 @@ const seed = (testDb: TestDb) =>
 		),
 	)
 
-describe("acknowledge_alert_incident", () => {
-	it.effect("acknowledges by REST id, unacknowledges, and reports a no-op", () => {
-		const testDb = createTestDb(trackedDbs)
-		const call = acknowledgeTool()
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			// The `inc_…` id the v2 API and the other tools print, not the internal UUID.
-			const acked = yield* call({ incident_id: encodePublicId(PublicIdPrefixes.alertIncident, OPEN) })
-			assert.deepInclude(acked, {
-				id: OPEN,
-				status: "open",
-				acknowledged: true,
-				changed: true,
-				// MCP has no member directory: the source stands in for the name.
-				acknowledgedBy: "someone via mcp",
-			})
-			assert.deepInclude(yield* call({ incident_id: OPEN, acknowledged: "true" }), { changed: false })
-			assert.deepInclude(yield* call({ incident_id: OPEN, acknowledged: false }), {
-				acknowledged: false,
-				acknowledgedBy: null,
-				changed: true,
-			})
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
+it.effect("acknowledge_alert_incident", () =>
+	Effect.gen(function* () {
+		{
+			// renders the change, a no-op notice, and the timeline as the next call
+			const testDb = freshDb()
+			const render = acknowledgeTool(true)
+			yield* Effect.gen(function* () {
+				yield* seed(testDb)
+				const acked = yield* render({ incident_id: OPEN })
+				assert.include(acked, "## Incident Acknowledged")
+				assert.include(acked, "Checkout errors")
+				assert.include(acked, "someone via mcp")
+				assert.include(acked, "get_incident_timeline")
+				assert.include(acked, "00000000-0000-4000-8000-0000000000b0")
+				assert.notInclude(acked, "nothing changed")
+				assert.include(yield* render({ incident_id: OPEN }), "Already acknowledged; nothing changed.")
+				const unacked = yield* render({ incident_id: OPEN, acknowledged: false })
+				assert.include(unacked, "## Incident Unacknowledged")
+				assert.notInclude(unacked, "someone via mcp")
+			}).pipe(Effect.provide(layerFor(testDb)))
+		}
+		{
+			// names a resolved or unknown incident as invalid input on incident_id
+			const testDb = freshDb()
+			const call = acknowledgeTool()
+			yield* Effect.gen(function* () {
+				yield* seed(testDb)
+				const resolved = yield* Effect.flip(call({ incident_id: RESOLVED }))
+				assert.deepInclude(resolved, {
+					_tag: "@maple/mcp/errors/McpInvalidInputError",
+					parameter: "incident_id",
+				})
+				const unknown = yield* Effect.flip(
+					call({ incident_id: "00000000-0000-4000-8000-0000000000ff" }),
+				)
+				assert.deepInclude(unknown, {
+					_tag: "@maple/mcp/errors/McpInvalidInputError",
+					parameter: "incident_id",
+				})
+				const malformed = yield* Effect.flip(call({ incident_id: "dest_notAnIncident" }))
+				assert.deepInclude(malformed, {
+					_tag: "@maple/mcp/errors/McpInvalidInputError",
+					parameter: "incident_id",
+				})
+			}).pipe(Effect.provide(layerFor(testDb)))
+		}
+		{
+			// records Maple, not the token's placeholder user, when Maple itself acknowledges
+			const testDb = freshDb()
+			const call = acknowledgeTool()
+			yield* Effect.gen(function* () {
+				yield* seed(testDb)
+				const acked = yield* call({ incident_id: OPEN }).pipe(
+					Effect.provideService(CurrentAuditActor, { type: "system", source: "system" }),
+				)
+				assert.deepInclude(acked, { acknowledged: true, acknowledgedBy: "Maple" })
+				const rows = yield* Effect.promise(() =>
+					testDb.pglite.query<{ acknowledged_by_user_id: string | null }>(
+						"select acknowledged_by_user_id from alert_incidents where id = $1",
+						[OPEN],
+					),
+				)
+				assert.isNull(rows.rows[0]?.acknowledged_by_user_id)
+			}).pipe(Effect.provide(layerFor(testDb)))
+		}
+		{
+			// lets a member acknowledge through the registry and refuses an analyst
+			const testDb = freshDb()
+			const viaRegistry = (role: string) =>
+				executeRegisteredMcpToolUnscoped(
+					"acknowledge_alert_incident",
+					{ incident_id: OPEN },
+					"mcp",
+				).pipe(Effect.provide(layerFor(testDb, role)))
 
-	it.effect("renders the change, a no-op notice, and the timeline as the next call", () => {
-		const testDb = createTestDb(trackedDbs)
-		const render = acknowledgeTool(true)
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acked = yield* render({ incident_id: OPEN })
-			assert.include(acked, "## Incident Acknowledged")
-			assert.include(acked, "Checkout errors")
-			assert.include(acked, "someone via mcp")
-			assert.include(acked, "get_incident_timeline")
-			assert.include(acked, "00000000-0000-4000-8000-0000000000b0")
-			assert.notInclude(acked, "nothing changed")
-			assert.include(yield* render({ incident_id: OPEN }), "Already acknowledged; nothing changed.")
-			const unacked = yield* render({ incident_id: OPEN, acknowledged: false })
-			assert.include(unacked, "## Incident Unacknowledged")
-			assert.notInclude(unacked, "someone via mcp")
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
-
-	it.effect("names a resolved or unknown incident as invalid input on incident_id", () => {
-		const testDb = createTestDb(trackedDbs)
-		const call = acknowledgeTool()
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const resolved = yield* Effect.flip(call({ incident_id: RESOLVED }))
-			assert.deepInclude(resolved, {
-				_tag: "@maple/mcp/errors/McpInvalidInputError",
-				parameter: "incident_id",
-			})
-			const unknown = yield* Effect.flip(call({ incident_id: "00000000-0000-4000-8000-0000000000ff" }))
-			assert.deepInclude(unknown, {
-				_tag: "@maple/mcp/errors/McpInvalidInputError",
-				parameter: "incident_id",
-			})
-			const malformed = yield* Effect.flip(call({ incident_id: "dest_notAnIncident" }))
-			assert.deepInclude(malformed, {
-				_tag: "@maple/mcp/errors/McpInvalidInputError",
-				parameter: "incident_id",
-			})
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
-
-	it.effect("records Maple, not the token's placeholder user, when Maple itself acknowledges", () => {
-		const testDb = createTestDb(trackedDbs)
-		const call = acknowledgeTool()
-		return Effect.gen(function* () {
-			yield* seed(testDb)
-			const acked = yield* call({ incident_id: OPEN }).pipe(
-				Effect.provideService(CurrentAuditActor, { type: "system", source: "system" }),
-			)
-			assert.deepInclude(acked, { acknowledged: true, acknowledgedBy: "Maple" })
-			const rows = yield* Effect.promise(() =>
-				testDb.pglite.query<{ acknowledged_by_user_id: string | null }>(
-					"select acknowledged_by_user_id from alert_incidents where id = $1",
-					[OPEN],
-				),
-			)
-			assert.isNull(rows.rows[0]?.acknowledged_by_user_id)
-		}).pipe(Effect.provide(layerFor(testDb)))
-	})
-
-	it.effect("lets a member acknowledge through the registry and refuses an analyst", () => {
-		const testDb = createTestDb(trackedDbs)
-		const viaRegistry = (role: string) =>
-			executeRegisteredMcpToolUnscoped("acknowledge_alert_incident", { incident_id: OPEN }, "mcp").pipe(
-				Effect.provide(layerFor(testDb, role)),
-			)
-		return Effect.gen(function* () {
 			yield* seed(testDb)
 			const refused = yield* Effect.flip(viaRegistry("org:analyst"))
 			assert.deepInclude(refused, {
@@ -194,6 +175,6 @@ describe("acknowledge_alert_incident", () => {
 			})
 			const acked = yield* viaRegistry("org:member")
 			assert.include(acked.content[0]?.text ?? "", "## Incident Acknowledged")
-		})
-	})
-})
+		}
+	}),
+)

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
@@ -165,7 +163,7 @@ const StageBar = <M>(h: Html.H<M>, stage: Stage, fade: number, height: number, i
 
 export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & FunnelChartInputs) => {
 	const { model, onMessage } = options
-	const { stages, legend } = funnelStages(options.data)
+	const { stages, legend } = funnelStages(options.data, options.rowKind)
 	if (stages.length === 0) return ChartNoData(h, { className: options.className })
 	const { isGrouped, truncated, visibleCount, barH, hiddenCount } = funnelLayout(
 		stages.length,

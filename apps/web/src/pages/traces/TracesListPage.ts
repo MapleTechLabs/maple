@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/traces`: the trace list. The filter rail, the header (span name search, saved views, the
  * advanced filter, the time range), the chip bar, the virtualized table and the peek sheet, which

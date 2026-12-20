@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { Option, Result, String as Str } from "effect"
 import { type BuildRecordInput, buildRecord } from "./deployments"
 
@@ -14,8 +14,9 @@ const input = (overrides: Partial<BuildRecordInput> = {}): BuildRecordInput => (
 	...overrides,
 })
 
-describe("buildRecord", () => {
-	test("takes the release, actor and run key from GitHub Actions, per stage and outcome", () => {
+test("buildRecord", () => {
+	{
+		// takes the release, actor and run key from GitHub Actions, per stage and outcome
 		const body = Result.getOrThrow(
 			buildRecord(
 				input({
@@ -38,9 +39,9 @@ describe("buildRecord", () => {
 		})
 		expect(body.snapshot).toBeUndefined()
 		expect(body.idempotency_key).toEndWith(":shop/prd:failed")
-	})
-
-	test("keeps the idempotency key within the server's 256 characters for long names", () => {
+	}
+	{
+		// keeps the idempotency key within the server's 256 characters for long names
 		const long = Str.repeat(250)("s")
 		const env = { GITHUB_REPOSITORY: "acme/shop", GITHUB_RUN_ID: "42" }
 		const a = Result.getOrThrow(buildRecord(input({ stack: long, stage: "prd", env })))
@@ -55,9 +56,9 @@ describe("buildRecord", () => {
 				buildRecord(input({ idempotencyKey: Option.some(`${Str.repeat(250)("r")}${tail}`) })),
 			).idempotency_key
 		expect(runKey("1")).not.toBe(runKey("2"))
-	})
-
-	test("lets flags win over CI", () => {
+	}
+	{
+		// lets flags win over CI
 		const body = Result.getOrThrow(
 			buildRecord(
 				input({
@@ -69,9 +70,8 @@ describe("buildRecord", () => {
 		)
 		expect(body.release).toBe("v1.2.0")
 		expect(body.services).toEqual(["billing", "shop-api"])
-	})
+	}
 
-	test("refuses a record that names no service", () => {
-		expect(Result.isFailure(buildRecord(input({ services: [] })))).toBe(true)
-	})
+	// refuses a record that names no service
+	expect(Result.isFailure(buildRecord(input({ services: [] })))).toBe(true)
 })

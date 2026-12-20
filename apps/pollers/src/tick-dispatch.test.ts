@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { expect, it } from "@effect/vitest"
 import { Effect, String as Str } from "effect"
 import * as Arr from "effect/Array"
 import {
@@ -50,104 +50,98 @@ const fakeBinding = (status: number, answer: { body?: string; headers?: HeadersI
 	return { binding, seen }
 }
 
-describe("authorizePollerTickRequest", () => {
-	it.effect("accepts a known cron and lane with the per-Worker hop bearer", () =>
-		Effect.gen(function* () {
-			const tick = yield* authorizePollerTickRequest(
-				tickRequest({
-					cron: "*/5 * * * *",
-					lane: "vercel",
-					authorization: `Bearer ${TOKEN}`,
-				}),
-				ENV,
+it.effect("authorizePollerTickRequest", () =>
+	Effect.gen(function* () {
+		// accepts a known cron and lane with the per-Worker hop bearer
+		const tick = yield* authorizePollerTickRequest(
+			tickRequest({
+				cron: "*/15 * * * *",
+				lane: "digest",
+				authorization: `Bearer ${TOKEN}`,
+			}),
+			ENV,
+		)
+		expect(tick).toEqual({ cron: "*/15 * * * *", lane: "digest" })
+
+		// refuses internet requests carrying cf-connecting-ip with 404, even with the bearer
+		const error = yield* authorizePollerTickRequest(
+			tickRequest({
+				cron: "*/15 * * * *",
+				lane: "digest",
+				authorization: `Bearer ${TOKEN}`,
+				cfConnectingIp: "203.0.113.7",
+			}),
+			ENV,
+		).pipe(Effect.flip)
+		expect(error.status).toBe(404)
+
+		// refuses wrong tokens and unknown cron/lane
+		const statusOf = (request: Request, env: Record<string, unknown> = ENV) =>
+			authorizePollerTickRequest(request, env).pipe(
+				Effect.flip,
+				Effect.map((error) => error.status),
 			)
-			expect(tick).toEqual({ cron: "*/5 * * * *", lane: "vercel" })
-		}),
-	)
-
-	it.effect("refuses internet requests carrying cf-connecting-ip with 404, even with the bearer", () =>
-		Effect.gen(function* () {
-			const error = yield* authorizePollerTickRequest(
+		expect(
+			yield* statusOf(
 				tickRequest({
-					cron: "*/5 * * * *",
-					lane: "vercel",
-					authorization: `Bearer ${TOKEN}`,
-					cfConnectingIp: "203.0.113.7",
+					cron: "*/15 * * * *",
+					lane: "digest",
+					authorization: "Bearer shared-internal-token",
 				}),
-				ENV,
-			).pipe(Effect.flip)
-			expect(error.status).toBe(404)
-		}),
-	)
-
-	it.effect("refuses wrong tokens and unknown cron/lane", () =>
-		Effect.gen(function* () {
-			const statusOf = (request: Request, env: Record<string, unknown> = ENV) =>
-				authorizePollerTickRequest(request, env).pipe(
-					Effect.flip,
-					Effect.map((error) => error.status),
-				)
-			expect(
-				yield* statusOf(
-					tickRequest({
-						cron: "*/5 * * * *",
-						lane: "vercel",
-						authorization: "Bearer shared-internal-token",
-					}),
-				),
-			).toBe(401)
-			expect(
-				yield* statusOf(
-					tickRequest({ cron: "2-59/5 * * * *", lane: "vercel", authorization: `Bearer ${TOKEN}` }),
-				),
-			).toBe(400)
-			expect(
-				yield* statusOf(
-					tickRequest({
-						cron: "*/5 * * * *",
-						lane: "vercel",
-						timeoutMs: "-5",
-						authorization: `Bearer ${TOKEN}`,
-					}),
-				),
-			).toBe(400)
-		}),
-	)
-
-	it.effect("clamps forwarded timeoutMs to the cron's wall-clock ceiling", () =>
-		Effect.gen(function* () {
-			const clamped = yield* authorizePollerTickRequest(
+			),
+		).toBe(401)
+		expect(
+			yield* statusOf(
+				tickRequest({ cron: "*/5 * * * *", lane: "vercel", authorization: `Bearer ${TOKEN}` }),
+			),
+		).toBe(400)
+		expect(
+			yield* statusOf(
 				tickRequest({
-					cron: "*/5 * * * *",
-					lane: "gcp_security",
-					timeoutMs: "999999",
+					cron: "*/15 * * * *",
+					lane: "digest",
+					timeoutMs: "-5",
 					authorization: `Bearer ${TOKEN}`,
 				}),
-				ENV,
-			)
-			expect(clamped).toEqual({ cron: "*/5 * * * *", lane: "gcp_security", timeoutMs: 270_000 })
-		}),
-	)
-})
+			),
+		).toBe(400)
 
-describe("dispatchPollerTick", () => {
-	it.effect("posts the cron, lane, and remaining timeoutMs to the self binding with the hop secret", () =>
-		Effect.gen(function* () {
+		// clamps forwarded timeoutMs to the cron's wall-clock ceiling
+		const clamped = yield* authorizePollerTickRequest(
+			tickRequest({
+				cron: "*/15 * * * *",
+				lane: "session_checks",
+				timeoutMs: "999999",
+				authorization: `Bearer ${TOKEN}`,
+			}),
+			ENV,
+		)
+		expect(clamped).toEqual({ cron: "*/15 * * * *", lane: "session_checks", timeoutMs: 600_000 })
+	}),
+)
+
+it.effect("dispatchPollerTick", () =>
+	Effect.gen(function* () {
+		{
+			// posts the cron, lane, and remaining timeoutMs to the self binding with the hop secret
 			const { binding, seen } = fakeBinding(204)
-			yield* dispatchPollerTick("*/5 * * * *", "cost_sync", { ...ENV, [SELF_BINDING]: binding }, 45_000)
+			yield* dispatchPollerTick(
+				"0 * * * *",
+				"cluster_reconcile",
+				{ ...ENV, [SELF_BINDING]: binding },
+				45_000,
+			)
 			expect(seen).toHaveLength(1)
 			const tick = yield* authorizePollerTickRequest(Arr.getUnsafe(seen, 0), ENV)
-			expect(tick).toEqual({ cron: "*/5 * * * *", lane: "cost_sync", timeoutMs: 45_000 })
-		}),
-	)
-
-	it.effect("reports ray and bounded body on handler error", () =>
-		Effect.gen(function* () {
+			expect(tick).toEqual({ cron: "0 * * * *", lane: "cluster_reconcile", timeoutMs: 45_000 })
+		}
+		{
+			// reports ray and bounded body on handler error
 			const { binding } = fakeBinding(500, {
 				body: `  Worker exceeded resource limits ${Str.repeat(100_000)("x")}`,
 				headers: { "cf-ray": "9a00bb11cc22dd33-IAD" },
 			})
-			const error = yield* dispatchPollerTick("*/5 * * * *", "vercel", {
+			const error = yield* dispatchPollerTick("*/15 * * * *", "digest", {
 				...ENV,
 				[SELF_BINDING]: binding,
 			}).pipe(
@@ -156,6 +150,6 @@ describe("dispatchPollerTick", () => {
 			)
 			expect(error.ray).toBe("9a00bb11cc22dd33-IAD")
 			expect(error.body?.length).toBe(300)
-		}),
-	)
-})
+		}
+	}),
+)

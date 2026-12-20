@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The detection editor's messages, and the save that answers with them. */
 import {
 	AlertDestinationId,

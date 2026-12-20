@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The schedule form's update: each message's edit of the draft, the preview and the save. */
 import { Number as Num, Array as Arr, Option } from "effect"
 import { scheduleHref } from "../model/shared/oncall-schedules"

@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -43,17 +41,16 @@ const listed = (screen: Screen = { _tag: "List" }, canManage = true) =>
 	})
 
 describe("Data sources tab", () => {
-	it("a link from Integrations opens one source's page, or a kind's connect form", () => {
-		expect(screenOf({ source: "6f1c2a4e-8d3b-4c7a-9e21-3b5d7f9a1c2e" })).toEqual({
+	it("a link from Integrations opens one source's page, or a kind's connect form", async () => {
+		expect.soft(screenOf({ source: "6f1c2a4e-8d3b-4c7a-9e21-3b5d7f9a1c2e" })).toEqual({
 			_tag: "Detail",
 			id: "6f1c2a4e-8d3b-4c7a-9e21-3b5d7f9a1c2e",
 		})
-		expect(screenOf({ connect: "clerk" })).toEqual({ _tag: "Form", kind: "clerk", editing: null })
-		expect(screenOf({ source: "not-a-uuid" })).toEqual({ _tag: "List" })
-	})
+		expect.soft(screenOf({ connect: "clerk" })).toEqual({ _tag: "Form", kind: "clerk", editing: null })
+		expect.soft(screenOf({ source: "not-a-uuid" })).toEqual({ _tag: "List" })
 
-	it("connect goes through the kind picker into an empty form", () =>
-		run(
+		// connect goes through the kind picker into an empty form
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed()
 				s.send(Msg.ClickedConnect()).emitted(
@@ -66,10 +63,10 @@ describe("Data sources tab", () => {
 				)
 				expect(s.model.draft.name).toBe("")
 			}),
-		))
+		)
 
-	it("a submit without a description or with a bad slug sends nothing and names both fields", () =>
-		run(
+		// a submit without a description or with a bad slug sends nothing and names both fields
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed({ _tag: "Form", kind: "clickhouse", editing: null })
 				s.send(Msg.ChangedField({ field: "name", value: "Not A Slug" }))
@@ -77,10 +74,10 @@ describe("Data sources tab", () => {
 				expect(s.model.isSubmitted).toBe(true)
 				expect(s.model.isSaving).toBe(false)
 			}),
-		))
+		)
 
-	it("a valid ClickHouse form creates the source, which opens with a toast", () =>
-		run(
+		// a valid ClickHouse form creates the source, which opens with a toast
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed({ _tag: "Form", kind: "clickhouse", editing: null })
 				s.send(Msg.ChangedField({ field: "name", value: "warehouse" }))
@@ -106,10 +103,10 @@ describe("Data sources tab", () => {
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.saveWarnings).toEqual({ id: saved.id, warnings: ["The user can write."] })
 			}),
-		))
+		)
 
-	it("a failed connection keeps the form open with the source's message", () =>
-		run(
+		// a failed connection keeps the form open with the source's message
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed({ _tag: "Form", kind: "clerk", editing: null })
 				s.send(Msg.ChangedField({ field: "name", value: "clerk-prod" }))
@@ -120,10 +117,11 @@ describe("Data sources tab", () => {
 				expect(s.model.isSaving).toBe(false)
 				expect(s.model.saveError).not.toBeNull()
 			}),
-		))
+		)
+	})
 
-	it("a connection test running on one source does not block testing another, and refreshes the list", () =>
-		run(
+	it("a connection test running on one source does not block testing another, and refreshes the list", async () => {
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed(OPEN)
 				s.send(Msg.ClickedTest({ id: fx.SHOP_ID })).expectExact(TestDataSource)
@@ -154,10 +152,10 @@ describe("Data sources tab", () => {
 				s.resolve(RefreshDataSources, Component.noop)
 				expect(s.model.testingIds).toEqual([])
 			}),
-		))
+		)
 
-	it("a refresh answer for a source the admin left neither blocks nor toasts over the open one", () =>
-		run(
+		// a refresh answer for a source the admin left neither blocks nor toasts over the open one
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed(OPEN)
 				s.send(Msg.ClickedRefreshCatalog()).expectExact(RefreshDataSourceCatalog)
@@ -167,10 +165,10 @@ describe("Data sources tab", () => {
 				)
 				expect(s.model.refreshingId).toBe(fx.SHOP_ID)
 			}),
-		))
+		)
 
-	it("hiding an entry saves at once, and a failed write elsewhere toasts", () =>
-		run(
+		// hiding an entry saves at once, and a failed write elsewhere toasts
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed(OPEN)
 				s.send(Msg.ToggledEntryExposed({ name: "shop.payments" })).expectExact(UpdateCatalogEntry)
@@ -192,10 +190,10 @@ describe("Data sources tab", () => {
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.savingEntries).toEqual([])
 			}),
-		))
+		)
 
-	it("while one entry is edited, another row cannot open; clearing the note sends an empty string", () =>
-		run(
+		// while one entry is edited, another row cannot open; clearing the note sends an empty string
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed(OPEN)
 				s.send(Msg.ClickedEditEntry({ name: "shop.payments" }))
@@ -218,10 +216,10 @@ describe("Data sources tab", () => {
 				expect(s.model.entryDraft?.note).toBe("  ")
 				expect(s.model.entryError).not.toBeNull()
 			}),
-		))
+		)
 
-	it("a delete that answers after another source was opened removes only the deleted one", () =>
-		run(
+		// a delete that answers after another source was opened removes only the deleted one
+		await run(
 			Effect.gen(function* () {
 				const s = yield* listed(OPEN)
 				s.send(Msg.ClickedDelete())
@@ -231,7 +229,8 @@ describe("Data sources tab", () => {
 				s.resolve(RefreshDataSources, Component.noop)
 				s.resolve(ShowToast, Component.noop)
 			}),
-		))
+		)
+	})
 
 	it("a member sees the source with no way to connect, test, edit or delete it", async () => {
 		await expect(

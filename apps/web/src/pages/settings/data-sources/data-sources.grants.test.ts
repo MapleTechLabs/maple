@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
@@ -35,9 +33,8 @@ const tabProps = (canManage: boolean, screen: DataSourcesTabProps["screen"] = { 
 })
 
 describe("/settings Data sources grants", () => {
-	it.each(GRANTS)(
-		"%s manages sources only with `data_sources:manage`, and only then does a connect link open the form",
-		async (_name, grants) => {
+	it("manages sources only with `data_sources:manage`, and only then does a connect link open the form", async () => {
+		for (const [_name, grants] of GRANTS) {
 			const canManage = Policy.can(grants, "data_sources:manage")
 			await expect(
 				run(
@@ -52,8 +49,14 @@ describe("/settings Data sources grants", () => {
 						const props = Option.map(tab, (child) =>
 							Schema.decodeUnknownSync(DataSourcesTabProps)(child.props),
 						)
-						expect(Option.map(props, (p) => p.canManage)).toEqual(Option.some(canManage))
-						expect(Option.map(props, (p) => p.screen)).toEqual(
+						expect(
+							Option.map(props, (p) => p.canManage),
+							String(_name),
+						).toEqual(Option.some(canManage))
+						expect(
+							Option.map(props, (p) => p.screen),
+							String(_name),
+						).toEqual(
 							Option.some(
 								canManage ? { _tag: "Form", kind: "clerk", editing: null } : { _tag: "List" },
 							),
@@ -65,51 +68,58 @@ describe("/settings Data sources grants", () => {
 							).toBeDisabled()
 					}),
 				),
+				String(_name),
 			).resolves.toBeUndefined()
-		},
-	)
-
-	it.each(GRANTS)("%s connects a first source only with `data_sources:manage`", async (_name, grants) => {
-		const canManage = Policy.can(grants, "data_sources:manage")
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(DataSourcesTab, tabProps(canManage))
-					s.loaded("sources", [])
-					const connect = HtmlLocator.role("button", { name: "Connect a source" })
-					if (canManage) {
-						s.expect(connect).toBeDisabled(false)
-						s.expect(Locator.text(ASK_ADMIN)).toBeAbsent()
-					} else {
-						s.expect(connect).toBeDisabled()
-						s.expect(Locator.text(ASK_ADMIN)).toExist()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+		}
 	})
 
-	it.each(GRANTS)("%s curates the catalog only with `data_sources:manage`", async (_name, grants) => {
-		const canManage = Policy.can(grants, "data_sources:manage")
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(
-						DataSourcesTab,
-						tabProps(canManage, { _tag: "Detail", id: fx.SHOP_ID }),
-					)
-					s.loaded("sources", [fx.shopSource(), fx.clerkSource()])
-					s.loaded("catalog", fx.shopCatalog())
-					const fieldsAndNotes = HtmlLocator.role("button", { name: "Fields and notes" })
-					if (canManage) {
-						s.expect(fieldsAndNotes).toExist()
-						s.expect(HtmlLocator.role("button", { name: "Edit" })).toBeDisabled(false)
-					} else {
-						s.expect(fieldsAndNotes).toBeAbsent()
-						s.expect(HtmlLocator.role("button", { name: "Edit" })).toBeDisabled()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
+	it("connects a first source only with `data_sources:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
+			const canManage = Policy.can(grants, "data_sources:manage")
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(DataSourcesTab, tabProps(canManage))
+						s.loaded("sources", [])
+						const connect = HtmlLocator.role("button", { name: "Connect a source" })
+						if (canManage) {
+							s.expect(connect).toBeDisabled(false)
+							s.expect(Locator.text(ASK_ADMIN)).toBeAbsent()
+						} else {
+							s.expect(connect).toBeDisabled()
+							s.expect(Locator.text(ASK_ADMIN)).toExist()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
+	})
+
+	it("curates the catalog only with `data_sources:manage`", async () => {
+		for (const [_name, grants] of GRANTS) {
+			const canManage = Policy.can(grants, "data_sources:manage")
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* HtmlScene.make(
+							DataSourcesTab,
+							tabProps(canManage, { _tag: "Detail", id: fx.SHOP_ID }),
+						)
+						s.loaded("sources", [fx.shopSource(), fx.clerkSource()])
+						s.loaded("catalog", fx.shopCatalog())
+						const fieldsAndNotes = HtmlLocator.role("button", { name: "Fields and notes" })
+						if (canManage) {
+							s.expect(fieldsAndNotes).toExist()
+							s.expect(HtmlLocator.role("button", { name: "Edit" })).toBeDisabled(false)
+						} else {
+							s.expect(fieldsAndNotes).toBeAbsent()
+							s.expect(HtmlLocator.role("button", { name: "Edit" })).toBeDisabled()
+						}
+					}),
+				),
+				String(_name),
+			).resolves.toBeUndefined()
+		}
 	})
 })

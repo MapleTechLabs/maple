@@ -66,15 +66,13 @@ describeWithChdb("audit trail action family", () => {
 		)[0]?.events
 	}
 
-	test("counts an action with its sub-actions, and a sub-action alone", () => {
+	test("counts an action with its sub-actions, and a sub-action alone and lists an action with its sub-actions", () => {
 		expect(count("push.forced")).toBe(3)
 		expect(count("push.forced.default_branch")).toBe(1)
 		expect(count("push.forced.non_author")).toBe(1)
 		expect(count("push")).toBe(4)
 		expect(count("delete.branch")).toBe(1)
-	})
 
-	test("lists an action with its sub-actions", () => {
 		const { sql } = compileUnsafe(CH.auditTrailEventsQuery({ action: true, limit: 10 }), {
 			orgId: ORG_ID,
 			...CH.auditTrailActionParams("push.forced"),

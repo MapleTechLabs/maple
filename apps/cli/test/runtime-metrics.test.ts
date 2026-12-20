@@ -264,7 +264,7 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 		)
 	}
 
-	test("the spans' runtime is read for one service and one org, the busiest first", () => {
+	test("the spans' runtime is read for one service and one org, the busiest first", async () => {
 		expect(reportedRuntimes("fleet-api")).toEqual([
 			{
 				runtimeName: "go",
@@ -279,9 +279,8 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 			version: "1.25.4",
 		})
 		expect(reportedRuntimes("legacy-node")).toEqual([])
-	})
 
-	test("a Bun process the Node.js SDK reports as nodejs is told apart by its executable", () => {
+		// a Bun process the Node.js SDK reports as nodejs is told apart by its executable
 		expect(reportedRuntimes("fleet-edge")).toEqual([
 			{
 				runtimeName: "nodejs",
@@ -296,45 +295,45 @@ describeWithChdb("the service page's runtime series on chDB", () => {
 			runtime: "nodejs",
 			version: "22.11.0",
 		})
-	})
 
-	test("a Go service on the current names: memory adds types and instances, the pause is the p99 of its buckets", async () => {
-		const series = await read("go", "fleet-api")
-		expect(Arr.take(series, 2)).toEqual([
-			["memory", "go.memory.used", [200 * MB, 200 * MB, 200 * MB, 200 * MB]],
-			["goroutines", "go.goroutine.count", [240, 240, 240, 240]],
-		])
-		expect(Arr.map(series, ([id, metric]) => [id, metric])[2]).toEqual([
-			"gc-pause",
-			"go.memory.gc.pause.duration",
-		])
-		// Rank 0.99 falls 97% into the 1 to 10 ms bucket, and in the bucket holding the long pause
-		// into the unbounded one, which without a recorded max reads its lower edge. A `max` of
-		// this histogram would read 0 in every bucket.
-		const pause = series[2]?.[2] ?? []
-		expect(pause).toHaveLength(4)
-		Arr.forEach([0.00973, 0.01, 0.00973, 0.00973], (expected, index) =>
-			expect(pause[index]).toBeCloseTo(expected, 6),
-		)
-	})
+		{
+			// a Go service on the current names: memory adds types and instances, the pause is the p99 of its buckets
+			const series = await read("go", "fleet-api")
+			expect(Arr.take(series, 2)).toEqual([
+				["memory", "go.memory.used", [200 * MB, 200 * MB, 200 * MB, 200 * MB]],
+				["goroutines", "go.goroutine.count", [240, 240, 240, 240]],
+			])
+			expect(Arr.map(series, ([id, metric]) => [id, metric])[2]).toEqual([
+				"gc-pause",
+				"go.memory.gc.pause.duration",
+			])
+			// Rank 0.99 falls 97% into the 1 to 10 ms bucket, and in the bucket holding the long pause
+			// into the unbounded one, which without a recorded max reads its lower edge. A `max` of
+			// this histogram would read 0 in every bucket.
+			const pause = series[2]?.[2] ?? []
+			expect(pause).toHaveLength(4)
+			Arr.forEach([0.00973, 0.01, 0.00973, 0.00973], (expected, index) =>
+				expect(pause[index]).toBeCloseTo(expected, 6),
+			)
+		}
+		{
+			// a Node.js service on the older names is found by its metrics, and its lag reads in seconds
+			const names = Arr.map(reportedMetrics("legacy-node"), (metric) => metric.metricName)
+			expect(serviceRuntimeIdentity(reportedRuntimes("legacy-node"), names)).toEqual({
+				runtime: "nodejs",
+				version: "",
+			})
+			const series = await read("nodejs", "legacy-node")
+			expect(Arr.map(series, ([id, metric]) => [id, metric])).toEqual([
+				["heap", "process.runtime.nodejs.memory.heap.used"],
+				["event-loop-delay", "process.runtime.nodejs.event_loop.lag.max"],
+			])
+			expect(series[0]?.[2]).toEqual([100 * MB, 100 * MB, 100 * MB, 100 * MB])
+			Arr.forEach(series[1]?.[2] ?? [], (value) => expect(value).toBeCloseTo(0.025, 9))
+			expect(series[1]?.[2]).toHaveLength(4)
+		}
 
-	test("a Node.js service on the older names is found by its metrics, and its lag reads in seconds", async () => {
-		const names = Arr.map(reportedMetrics("legacy-node"), (metric) => metric.metricName)
-		expect(serviceRuntimeIdentity(reportedRuntimes("legacy-node"), names)).toEqual({
-			runtime: "nodejs",
-			version: "",
-		})
-		const series = await read("nodejs", "legacy-node")
-		expect(Arr.map(series, ([id, metric]) => [id, metric])).toEqual([
-			["heap", "process.runtime.nodejs.memory.heap.used"],
-			["event-loop-delay", "process.runtime.nodejs.event_loop.lag.max"],
-		])
-		expect(series[0]?.[2]).toEqual([100 * MB, 100 * MB, 100 * MB, 100 * MB])
-		Arr.forEach(series[1]?.[2] ?? [], (value) => expect(value).toBeCloseTo(0.025, 9))
-		expect(series[1]?.[2]).toHaveLength(4)
-	})
-
-	test("a service that sends no runtime metrics has no series", async () => {
+		// a service that sends no runtime metrics has no series
 		expect(await read("go", "fleet-web-without-metrics")).toEqual([])
 	})
 })

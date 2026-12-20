@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * `/errors` in Maple Local: error types grouped by fingerprint over a filter rail, each card
  * opening its recent traces. Its Model, messages and reads are in `def.ts`.

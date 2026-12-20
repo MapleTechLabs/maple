@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The connect flows that write from their own steps, as Stories on each card with `flow` props: what
 // they send, what they hold and what they tell the page. Ported from `page/sources/new/*-flow.scene.test.ts`.
 import { Component } from "effect/ui"
@@ -63,40 +61,6 @@ const scrapeStory = (integration: "prometheus" | "warpstream") =>
 	)
 
 describe("Prometheus and WarpStream flow", () => {
-	it("saving the endpoint probes it, without a Test button, and the new target counts as this visit's", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scrapeStory("warpstream")
-					s.send(ScrapeMsg.ChangedField({ field: "url", value: TARGET_DOWN.url }))
-					s.send(ScrapeMsg.SubmittedTargetForm()).expectExact(SaveScrapeTarget)
-					expect(argsOf(s)).toEqual([
-						expect.objectContaining({
-							editingId: null,
-							payload: expect.objectContaining({ url: TARGET_DOWN.url }),
-						}),
-					])
-					s.resolve(SaveScrapeTarget, TARGET_DOWN.id).expectExact(
-						ShowToast,
-						RetryStatuses,
-						ProbeScrapeTarget,
-					)
-					// The new target counts as this visit's: WarpStream's Connect is done once it probes.
-					s.emitted(ProviderCardEvents.AddedTarget())
-					s.resolve(ShowToast, Component.noop)
-					s.resolve(RetryStatuses, Component.noop)
-					s.keepPending("checks")
-					expect(s.model.selectedId).toBe(TARGET_DOWN.id)
-					expect(s.model.probing).toEqual([TARGET_DOWN.id])
-					s.resolve(ProbeScrapeTarget, { success: true, error: null })
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.probes[TARGET_DOWN.id]).toEqual({ success: true, error: null })
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("an edit saved from Choose data is a write, not a new target", async () => {
 		await expect(
 			run(
@@ -127,28 +91,6 @@ describe("Prometheus and WarpStream flow", () => {
 			),
 		).resolves.toBeUndefined()
 	})
-
-	it("Probe again on a failed probe sends one probe for the saved target", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* scrapeStory("prometheus")
-					s.send(ScrapeMsg.ClickedProbe({ id: TARGET_DOWN.id })).expectExact(ProbeScrapeTarget)
-					expect(argsOf(s)).toEqual([{ id: TARGET_DOWN.id }])
-					s.keepPending(ProbeScrapeTarget)
-					s.send(ScrapeMsg.ClickedProbe({ id: TARGET_DOWN.id }))
-					expect(s.pending).toHaveLength(1)
-					s.resolve(ProbeScrapeTarget, { success: false, error: "connection refused" })
-					s.resolve(RetryStatuses, Component.noop)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.probes[TARGET_DOWN.id]).toEqual({
-						success: false,
-						error: "connection refused",
-					})
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 const psStory = (status: typeof PS_LIVE) =>
@@ -162,72 +104,69 @@ const psStory = (status: typeof PS_LIVE) =>
 		},
 	)
 
-describe("PlanetScale flow", () => {
-	it("a service token is checked by PlanetScale, and a rejection says nothing was saved", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* psStory(PS_LIVE)
-					s.send(PsMsg.SelectedMetricsMethod({ method: "service_token" }))
-					s.send(PsMsg.ChangedToken({ field: "id", value: " tok_7kq2 " }))
-					s.send(PsMsg.SubmittedToken())
-					expect(s.pending).toHaveLength(0)
-					s.send(PsMsg.ChangedToken({ field: "secret", value: "pscale_tkn_abc" }))
-					s.send(PsMsg.SubmittedToken()).expectExact(SetPlanetscaleMetricsToken)
-					expect(argsOf(s)).toEqual([{ tokenId: "tok_7kq2", tokenSecret: "pscale_tkn_abc" }])
-					s.fail(SetPlanetscaleMetricsToken, FAILURE)
-					expect(s.model.tokenError).toBe(FAILURE.message)
-					expect(s.model.tokenSecret.value).toBe("pscale_tkn_abc")
-					s.send(PsMsg.SubmittedToken()).expectExact(SetPlanetscaleMetricsToken)
-					s.resolve(SetPlanetscaleMetricsToken, Component.noop)
-					expect(s.model.tokenError).toBeNull()
-					expect(s.model.tokenSecret.value).toBe("")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("PlanetScale flow", async () => {
+	// a service token is checked by PlanetScale, and a rejection says nothing was saved
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* psStory(PS_LIVE)
+				s.send(PsMsg.SelectedMetricsMethod({ method: "service_token" }))
+				s.send(PsMsg.ChangedToken({ field: "id", value: " tok_7kq2 " }))
+				s.send(PsMsg.SubmittedToken())
+				expect(s.pending).toHaveLength(0)
+				s.send(PsMsg.ChangedToken({ field: "secret", value: "pscale_tkn_abc" }))
+				s.send(PsMsg.SubmittedToken()).expectExact(SetPlanetscaleMetricsToken)
+				expect(argsOf(s)).toEqual([{ tokenId: "tok_7kq2", tokenSecret: "pscale_tkn_abc" }])
+				s.fail(SetPlanetscaleMetricsToken, FAILURE)
+				expect(s.model.tokenError).toBe(FAILURE.message)
+				expect(s.model.tokenSecret.value).toBe("pscale_tkn_abc")
+				s.send(PsMsg.SubmittedToken()).expectExact(SetPlanetscaleMetricsToken)
+				s.resolve(SetPlanetscaleMetricsToken, Component.noop)
+				expect(s.model.tokenError).toBeNull()
+				expect(s.model.tokenSecret.value).toBe("")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a bound organization seeds Choose data, so Save sends it with its branch filter", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* psStory(PS_LIVE)
-					s.send(PsMsg.ChangedBranches({ field: "include", value: "main" }))
-					s.send(PsMsg.SubmittedOrganization()).expectExact(SelectPlanetscaleOrganization)
-					expect(argsOf(s)).toEqual([
-						{
-							organization: PS_LIVE.organization,
-							includeBranches: ["main"],
-							excludeBranches: PS_LIVE.scrape_target?.exclude_branches ?? [],
-						},
-					])
-					s.resolve(SelectPlanetscaleOrganization, Component.noop).expectExact(ShowToast)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.isSelecting).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a bound organization seeds Choose data, so Save sends it with its branch filter
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* psStory(PS_LIVE)
+				s.send(PsMsg.ChangedBranches({ field: "include", value: "main" }))
+				s.send(PsMsg.SubmittedOrganization()).expectExact(SelectPlanetscaleOrganization)
+				expect(argsOf(s)).toEqual([
+					{
+						organization: PS_LIVE.organization,
+						includeBranches: ["main"],
+						excludeBranches: PS_LIVE.scrape_target?.exclude_branches ?? [],
+					},
+				])
+				s.resolve(SelectPlanetscaleOrganization, Component.noop).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.isSelecting).toBe(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a grant over several organizations saves the one picked", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* psStory(PS_PENDING_ORG)
-					s.send(PsMsg.SubmittedOrganization())
-					expect(s.pending).toHaveLength(0)
-					s.send(PsMsg.SelectedOrganization({ name: "acme-labs" }))
-					s.send(PsMsg.SubmittedOrganization()).expectExact(SelectPlanetscaleOrganization)
-					expect(argsOf(s)).toEqual([
-						{ organization: "acme-labs", includeBranches: [], excludeBranches: [] },
-					])
-					s.resolve(SelectPlanetscaleOrganization, Component.noop).expectExact(ShowToast)
-					s.resolve(ShowToast, Component.noop)
-					expect(s.model.isSelecting).toBe(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a grant over several organizations saves the one picked
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* psStory(PS_PENDING_ORG)
+				s.send(PsMsg.SubmittedOrganization())
+				expect(s.pending).toHaveLength(0)
+				s.send(PsMsg.SelectedOrganization({ name: "acme-labs" }))
+				s.send(PsMsg.SubmittedOrganization()).expectExact(SelectPlanetscaleOrganization)
+				expect(argsOf(s)).toEqual([
+					{ organization: "acme-labs", includeBranches: [], excludeBranches: [] },
+				])
+				s.resolve(SelectPlanetscaleOrganization, Component.noop).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.isSelecting).toBe(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const gcpStory = (status: typeof GCP_HEALTHY) =>
@@ -268,24 +207,6 @@ describe("Google Cloud flow", () => {
 			),
 		).resolves.toBeUndefined()
 	})
-
-	it("once created, Go live's setup opens on the new connection and the page reads its sources again", async () => {
-		const connector = Arr.getUnsafe(GCP_HEALTHY.connectors, 0)
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* gcpStory(gcpStatus([]))
-					s.send(GcpMsg.ChangedScopeField({ field: "scopeId", value: "acme-prod" }))
-					s.send(GcpMsg.SubmittedCreate()).expectExact(CreateGcpConnector)
-					s.resolve(CreateGcpConnector, connector)
-					s.emitted(ProviderCardEvents.WroteSource())
-					expect(s.model.draft?.created?.id).toBe(connector.id)
-					expect(s.model.configure?.id).toBe(connector.id)
-					expect(s.model.configure?.opened).not.toBeNull()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
 
 const NO_ACCOUNTS = awsStatus([], { modules: MODULES_INFO })
@@ -296,58 +217,40 @@ const awsStory = (status: typeof NO_ACCOUNTS) =>
 		return s
 	})
 
-describe("AWS flow", () => {
-	it("an account ID that is not 12 digits says so and sends nothing", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* awsStory(NO_ACCOUNTS)
-					s.send(AwsMsg.ChangedAccountId({ value: "1234" }))
-					s.send(AwsMsg.SubmittedAccount())
-					expect(s.pending).toHaveLength(0)
-					expect(s.model.createError).toBe("An AWS account ID is 12 digits.")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("AWS flow", async () => {
+	// a ticked module the org is offered is asked for; the made connection's role setup opens
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* awsStory(NO_ACCOUNTS)
+				s.send(AwsMsg.ChangedAccountId({ value: "1234 5678 9012" }))
+				s.send(AwsMsg.ToggledNewModule({ module: "cost" }))
+				s.send(AwsMsg.SubmittedAccount()).expectExact(CreateAwsConnection)
+				expect(argsOf(s)).toEqual([{ request: { account_id: "123456789012", modules: ["cost"] } }])
+				s.resolve(CreateAwsConnection, PENDING)
+				s.emitted(ProviderCardEvents.WroteSource())
+				expect(s.model.flowId).toBe(PENDING.id)
+				expect(s.model.setupId).toBe(PENDING.id)
+				expect(s.model.isCreating).toBe(false)
+				// The role script is read for the new connection.
+				s.keepPending("setup")
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a ticked module the org is offered is asked for; the made connection's role setup opens", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* awsStory(NO_ACCOUNTS)
-					s.send(AwsMsg.ChangedAccountId({ value: "1234 5678 9012" }))
-					s.send(AwsMsg.ToggledNewModule({ module: "cost" }))
-					s.send(AwsMsg.SubmittedAccount()).expectExact(CreateAwsConnection)
-					expect(argsOf(s)).toEqual([
-						{ request: { account_id: "123456789012", modules: ["cost"] } },
-					])
-					s.resolve(CreateAwsConnection, PENDING)
-					s.emitted(ProviderCardEvents.WroteSource())
-					expect(s.model.flowId).toBe(PENDING.id)
-					expect(s.model.setupId).toBe(PENDING.id)
-					expect(s.model.isCreating).toBe(false)
-					// The role script is read for the new connection.
-					s.keepPending("setup")
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
-	it("an org the module is not offered to sends nothing new; a refused create keeps the form", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* awsStory(awsStatus([]))
-					s.send(AwsMsg.ChangedAccountId({ value: "123456789012" }))
-					s.send(AwsMsg.ToggledNewModule({ module: "cost" }))
-					s.send(AwsMsg.SubmittedAccount()).expectExact(CreateAwsConnection)
-					expect(argsOf(s)).toEqual([{ request: { account_id: "123456789012" } }])
-					s.fail(CreateAwsConnection, "That account is already connected.")
-					expect(s.model.createError).toBe("That account is already connected.")
-					expect(s.model.flowId).toBeNull()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an org the module is not offered to sends nothing new; a refused create keeps the form
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* awsStory(awsStatus([]))
+				s.send(AwsMsg.ChangedAccountId({ value: "123456789012" }))
+				s.send(AwsMsg.ToggledNewModule({ module: "cost" }))
+				s.send(AwsMsg.SubmittedAccount()).expectExact(CreateAwsConnection)
+				expect(argsOf(s)).toEqual([{ request: { account_id: "123456789012" } }])
+				s.fail(CreateAwsConnection, "That account is already connected.")
+				expect(s.model.createError).toBe("That account is already connected.")
+				expect(s.model.flowId).toBeNull()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

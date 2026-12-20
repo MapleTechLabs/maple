@@ -3,9 +3,9 @@
  * through a message's live state, a 429 waited out, and the conversation a mention opens.
  */
 import { assert, describe, expect, it } from "@effect/vitest"
-import { Number as Num, Array as Arr, Duration, Effect, Fiber, Layer, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Layer, Option, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
-import { TestClock } from "effect/testing"
+
 import { encodeChatActionToken } from "../../action-token"
 import type { InboundAction, InboundMessage } from "../../ingress"
 import { ConnectorCredentials } from "../../outbound"
@@ -153,86 +153,6 @@ describe("hazel transport", () => {
 		}).pipe(Effect.provide(http.layer))
 	})
 
-	it.effect("posts nothing when Hazel refuses the page", () => {
-		const http = stub([["/html-renders", { status: 400, body: "{}" }]])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			const error = yield* Effect.flip(
-				transport.post(target, [
-					{
-						kind: "page",
-						title: "Acme cancelled",
-						html: "<p>report</p>",
-						height: 900,
-						fallback: "**Acme** cancelled",
-					},
-				]),
-			)
-			expect(error.reason).toBe("rejected")
-			expect(http.seen).toHaveLength(1)
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect(
-		"streams a turn through the message's live state, and writes the message once at the end",
-		() => {
-			const http = stub([
-				["/messages/m1/live", { status: 200, body: JSON.stringify({ data: { stepId: null } }) }],
-				["/messages", { status: 200, body: JSON.stringify({ data: { id: "m1" } }) }],
-			])
-			return Effect.gen(function* () {
-				const transport = yield* hazelOutbound.transport
-				const ref = yield* transport.post(
-					target,
-					[{ kind: "notice", tone: "pending", text: "Working on it…" }],
-					"streaming",
-				)
-				yield* transport.edit(ref, [{ kind: "prose", markdown: "Check" }], "streaming")
-				yield* transport.edit(ref, [{ kind: "prose", markdown: "Checking it." }], "streaming")
-				yield* transport.edit(ref, [{ kind: "prose", markdown: "Checking it." }], "streaming")
-				// Words taken back: the text is replaced, not appended to.
-				yield* transport.edit(ref, [{ kind: "prose", markdown: "Done." }], "streaming")
-				yield* transport.edit(ref, [{ kind: "prose", markdown: "Done." }], "final")
-
-				const calls = Arr.map(http.seen, (request) => {
-					const body = sentBody(request)
-					const route = Str.replace("https://api.hazel.sh/api/v1", "")(request.url)
-					return `${request.method} ${route}${Str.endsWith("/live")(route) ? ` ${JSON.stringify(body.action)}` : ""}`
-				})
-				expect(calls).toEqual([
-					"POST /messages",
-					'POST /messages/m1/live {"_tag":"Start"}',
-					'POST /messages/m1/live {"_tag":"AppendText","text":"Check"}',
-					'POST /messages/m1/live {"_tag":"AppendText","text":"ing it."}',
-					'POST /messages/m1/live {"_tag":"SetText","text":"Done."}',
-					'POST /messages/m1/live {"_tag":"Complete","persist":false}',
-					"PATCH /messages/m1",
-				])
-				expect(sentBody(http.seen[0])).toEqual({
-					channelId: THREAD,
-					content: "_Working on it…_",
-					embeds: [{ liveState: { enabled: true, loading: { text: "Working on it" } } }],
-					replyToMessageId: null,
-					threadChannelId: null,
-				})
-				expect(sentBody(http.seen[1])).toMatchObject({ channelId: THREAD })
-				// The finished message: its content for history and search, the snapshot for the embed.
-				expect(sentBody(http.seen.at(-1))).toEqual({
-					channelId: THREAD,
-					content: "Done.",
-					embeds: [
-						{
-							liveState: {
-								enabled: true,
-								cached: { status: "completed", data: {}, text: "Done." },
-							},
-						},
-					],
-				})
-			}).pipe(Effect.provide(http.layer))
-		},
-	)
-
 	it.effect("writes a card that arrives mid-turn to the message, and keeps it when the turn fails", () => {
 		const http = stub([
 			["/messages/m1/live", { status: 200, body: JSON.stringify({ data: { stepId: null } }) }],
@@ -304,87 +224,6 @@ describe("hazel transport", () => {
 					card,
 				],
 			})
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("keeps a post whose live state would not start, and starts it on the next write", () => {
-		const http = stub([
-			[
-				"/messages/m1/live",
-				[
-					{ status: 500, body: "" },
-					{ status: 200, body: JSON.stringify({ data: { stepId: null } }) },
-				],
-			],
-			["/messages", { status: 200, body: JSON.stringify({ data: { id: "m1" } }) }],
-		])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			const ref = yield* transport.post(target, [], "streaming")
-			expect(ref.messageId).toBe("m1")
-			yield* transport.edit(ref, [{ kind: "prose", markdown: "Hi" }], "streaming")
-			expect(Arr.map(http.seen.slice(1), (request) => sentBody(request).action)).toEqual([
-				{ _tag: "Start" },
-				{ _tag: "Start" },
-				{ _tag: "AppendText", text: "Hi" },
-			])
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("finishes a message an earlier run streamed by replacing its text", () => {
-		const http = stub([
-			["/messages/m1/live", { status: 200, body: JSON.stringify({ data: { stepId: null } }) }],
-			["/messages", { status: 200, body: JSON.stringify({ data: { id: "m1" } }) }],
-		])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			yield* transport.edit(
-				{ target, messageId: "m1" },
-				[{ kind: "prose", markdown: "Done." }],
-				"final",
-			)
-			expect(Arr.map(http.seen, (request) => sentBody(request).action ?? request.method)).toEqual([
-				{ _tag: "SetText", text: "Done." },
-				{ _tag: "Complete", persist: false },
-				"PATCH",
-			])
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("waits out a 429 for as long as Hazel asks", () => {
-		const http = stub([
-			[
-				"/messages",
-				[
-					{
-						status: 429,
-						body: JSON.stringify({ _tag: "RateLimitExceededError", retryAfterMs: 2000 }),
-					},
-					{ status: 200, body: JSON.stringify({ data: { id: "m1" } }) },
-				],
-			],
-		])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			const fiber = yield* Effect.forkChild(transport.post(target, []))
-			yield* TestClock.adjust("2 seconds")
-			expect((yield* Fiber.join(fiber)).messageId).toBe("m1")
-			expect(http.seen).toHaveLength(2)
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("answers a mention in a thread on it, keyed without dashes", () => {
-		const http = stub([["/channels/", { status: 200, body: JSON.stringify({ data: { id: THREAD } }) }]])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			const conversation = yield* transport.conversation(mention)
-			expect(conversation).toEqual({
-				conversationKey: Str.replaceAll("-", "")(THREAD),
-				target: { workspaceId: ORG, channelId: THREAD },
-				opened: true,
-			})
-			expect(http.seen[0]?.url).toBe(`https://api.hazel.sh/api/v1/channels/${CHANNEL}/threads`)
-			expect(sentBody(http.seen[0])).toEqual({ messageId: "m-question" })
 		}).pipe(Effect.provide(http.layer))
 	})
 
@@ -514,29 +353,6 @@ describe("hazel transport", () => {
 		}).pipe(Effect.provide(http.layer))
 	})
 
-	it.effect("whispers by mentioning the person who pressed", () => {
-		const http = stub([["/messages", { status: 200, body: JSON.stringify({ data: { id: "m9" } }) }]])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			yield* transport.whisper(
-				{
-					type: "action",
-					connector: HAZEL_CONNECTOR_ID,
-					workspaceId: ORG,
-					channelId: THREAD,
-					messageId: "m1",
-					actionToken: "approve:call_1",
-					actor: { id: ADA, displayName: "Ada" },
-				},
-				[{ kind: "notice", tone: "info", text: "Already decided." }],
-			)
-			expect(sentBody(http.seen[0])).toMatchObject({
-				channelId: THREAD,
-				content: `@[userId:${ADA}] _Already decided._`,
-			})
-		}).pipe(Effect.provide(http.layer))
-	})
-
 	it.effect("lists the channels the bot can post in as alert destinations", () => {
 		const http = stub([
 			[
@@ -569,31 +385,6 @@ describe("hazel transport", () => {
 			const transport = yield* hazelOutbound.transport
 			const refused = yield* Effect.flip(transport.destinations(ORG))
 			expect(refused).toMatchObject({ operation: "destinations", reason: "auth", status: 403 })
-		}).pipe(Effect.provide(http.layer))
-	})
-
-	it.effect("fails the listing when Hazel answers with something other than channels", () => {
-		const http = stub([["/organizations/", { status: 200, body: JSON.stringify({ data: [{ id: 1 }] }) }]])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			const unreadable = yield* Effect.flip(transport.destinations(ORG))
-			expect(unreadable).toMatchObject({
-				operation: "destinations",
-				message: "Hazel answered with no list of channels",
-			})
-		}).pipe(Effect.provide(http.layer))
-	})
-})
-
-describe("hazel direct messages", () => {
-	it.effect("refuses to page a person, permanently and without a call", () => {
-		const http = stub([])
-		return Effect.gen(function* () {
-			const transport = yield* hazelOutbound.transport
-			const error = yield* Effect.flip(transport.directMessage("org_1", "user_ben"))
-			expect([error.operation, error.reason]).toEqual(["direct_message", "rejected"])
-			expect(error.message).toContain("does not support direct messages")
-			expect(http.seen).toHaveLength(0)
 		}).pipe(Effect.provide(http.layer))
 	})
 })

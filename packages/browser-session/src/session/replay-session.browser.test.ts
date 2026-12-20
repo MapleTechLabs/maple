@@ -10,6 +10,9 @@ vi.mock("../replay/record", () => ({
 			flush: async (keepalive?: boolean) => {
 				calls.push(`stream.flush:${keepalive === true}`)
 			},
+			flushAndStop: async (keepalive: boolean) => {
+				calls.push(`stream.flush:${keepalive}`, "stream.stop")
+			},
 			getClickCount: () => 0,
 		}
 	},

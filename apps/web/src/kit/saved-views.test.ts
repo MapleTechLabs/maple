@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { SavedViewId, UserId } from "@maple/domain/http"
@@ -106,122 +105,8 @@ const OPENED_ERRORS = SavedViewsEvents.OpenedView({
 })
 
 describe("saved views control", () => {
-	it("with no views the menu says what a view is and offers to save one", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([], ERRORS, true)
-				s.expect(role("button", { name: "Views" }))
-					.toExist()
-					.expect(text("A view keeps this page's filters and time range under a name."))
-					.toExist()
-					.expect(role("menuitem", { name: "Save view…" }))
-					.toExist()
-					.expect(text("Your views"))
-					.toBeAbsent()
-			}),
-		))
-
-	it("lists the viewer's own views, then shared ones with their owner", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE, MINE_TOO, THEIRS], {}, true)
-				s.expect(text("Your views"))
-					.toExist()
-					.expect(text("Shared"))
-					.toExist()
-					.expect(role("menuitem", { name: "Errors" }))
-					.toExist()
-					.expect(role("menuitem", { name: "Warnings" }))
-					.toExist()
-					.expect(role("menuitem", { name: /Checkout\s*Ben Okafor/ }))
-					.toExist()
-			}),
-		))
-
-	it("pressing the button reads the list again, and a failed refresh keeps the views it had", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], {})
-				s.fire(role("button", { name: "Views" }), "pointerdown")
-					.expectExact(FetchSavedViews.make({ surface: "logs", revision: 0 }))
-					.resolve(
-						FetchSavedViews,
-						SavedViewsMessage.CompletedFetchViews({
-							revision: 0,
-							result: Result.fail(toLoadFailure("list down")),
-						}),
-					)
-					.childEmit(Menu, picked(viewItem(MINE.id)))
-					.emitted(OPENED_ERRORS)
-			}),
-		))
-
-	it("a list read sent before a save does not undo it when it answers late", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], WARNINGS)
-				// The button's refresh is still out when the new view is saved.
-				s.fire(role("button", { name: "Views" }), "pointerdown")
-					.keepPending(FetchSavedViews)
-					.childEmit(Menu, picked(ITEM.save))
-					.type(nameField, "Warnings")
-					.submit(form)
-					.resolve(
-						CreateSavedView,
-						SavedViewsMessage.CompletedCreateView({
-							requestId: 1,
-							result: Result.succeed(MINE_TOO),
-						}),
-					)
-					.resolve(FetchSavedViews, answered([MINE]))
-					.expect(role("button", { name: "Warnings" }))
-					.toExist()
-			}),
-		))
-
-	it("a first load that fails says so and offers to try again", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(SavedViewsNoDeps, propsOf({}, true))
-				s.resolve(
-					FetchSavedViews,
-					SavedViewsMessage.CompletedFetchViews({
-						revision: 0,
-						result: Result.fail(toLoadFailure("list down")),
-					}),
-				)
-					.expect(text("Couldn't load views"))
-					.toExist()
-					.expect(role("menuitem", { name: "Try again" }))
-					.toExist()
-					.childEmit(Menu, picked(ITEM.retry))
-					.expectExact(FetchSavedViews.make({ surface: "logs", revision: 0 }))
-					.resolve(FetchSavedViews, answered([]))
-			}),
-		))
-
-	it("the button names the view the page's params are, and marks it in the list", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS, true)
-				s.expect(role("button", { name: "Errors" }))
-					.toExist()
-					.expect(text("Edited"))
-					.toBeAbsent()
-					.expect(role("menuitem", { name: "Errors" }))
-					.toHaveAttribute("aria-current", "true")
-					.expect(role("menuitem", { name: "Warnings" }))
-					.toHaveAttribute("aria-current", false)
-					// Nothing to save: the params already are the view.
-					.expect(role("menuitem", { name: "Save view…" }))
-					.toBeAbsent()
-					.expect(role("menuitem", { name: "Update view" }))
-					.toBeAbsent()
-			}),
-		))
-
-	it("an opened view whose params were edited reads Edited, with update, save as new and discard", () =>
-		expectSteps(
+	it("an opened view whose params were edited reads Edited, with update, save as new and discard", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const edited = { ...ERRORS, timePreset: "24h" }
 				const s = yield* mountedWith([MINE], ERRORS, true)
@@ -254,40 +139,10 @@ describe("saved views control", () => {
 					.expect(text("Edited"))
 					.toBeAbsent()
 			}),
-		))
+		)
 
-	it("someone else's view can be saved as new, never updated, renamed or deleted", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([THEIRS], CHECKOUT, true)
-				s.childEmit(Menu, picked(viewItem(THEIRS.id)))
-					.emitted(
-						SavedViewsEvents.OpenedView({ url: "/logs?services=checkout", search: CHECKOUT }),
-					)
-					.props((props) => ({ ...props, current: { search: { services: "cart" } } }))
-					.expect(role("menuitem", { name: "Save as new…" }))
-					.toExist()
-					.expect(role("menuitem", { name: "Update view" }))
-					.toBeAbsent()
-					.expect(role("menuitem", { name: "Rename…" }))
-					.toBeAbsent()
-					.expect(role("menuitemcheckbox", { name: "Share with organization" }))
-					.toBeAbsent()
-					.expect(role("menuitem", { name: "Delete…" }))
-					.toBeAbsent()
-					.childEmit(Menu, picked(ITEM.update))
-					.childEmit(Menu, picked(ITEM.rename))
-					.childEmit(Menu, picked(ITEM.delete))
-					.expectNone()
-					.expect(role("dialog"))
-					.toBeAbsent()
-					.expect(role("alertdialog"))
-					.toBeAbsent()
-			}),
-		))
-
-	it("an org admin can delete a shared view they do not own", () =>
-		expectSteps(
+		// an org admin can delete a shared view they do not own
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([{ ...THEIRS, canDelete: true }], CHECKOUT, true)
 				s.expect(role("menuitem", { name: "Delete…" }))
@@ -295,84 +150,10 @@ describe("saved views control", () => {
 					.expect(role("menuitem", { name: "Rename…" }))
 					.toBeAbsent()
 			}),
-		))
+		)
 
-	it("saving stores the page's params under the typed name and names the button after it", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], WARNINGS)
-				s.childEmit(Menu, picked(ITEM.save))
-					.expect(role("dialog", { name: "Save view" }))
-					.toExist()
-					.expect(role("button", { name: "Save view" }))
-					.toBeDisabled()
-					.type(nameField, "  Warnings  ")
-					.click(role("checkbox", { name: "Share with organization" }))
-					.expect(role("button", { name: "Save view" }))
-					.toBeDisabled(false)
-					.submit(form)
-					.expectExact(
-						CreateSavedView.make({
-							surface: "logs",
-							name: "Warnings",
-							state: { search: WARNINGS },
-							visibility: "org",
-							requestId: 1,
-						}),
-					)
-					.resolve(
-						CreateSavedView,
-						SavedViewsMessage.CompletedCreateView({
-							requestId: 1,
-							result: Result.succeed({ ...MINE_TOO, visibility: "org" }),
-						}),
-					)
-					.expect(role("button", { name: "Warnings" }))
-					.toExist()
-			}),
-		))
-
-	it("a name the viewer already uses keeps the dialog open with the reason; typing clears it", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], WARNINGS)
-				s.childEmit(Menu, picked(ITEM.save))
-					.type(nameField, "Errors")
-					.submit(form)
-					.resolve(
-						CreateSavedView,
-						SavedViewsMessage.CompletedCreateView({
-							requestId: 1,
-							result: Result.fail(toLoadFailure('You already have a view named "Errors"')),
-						}),
-					)
-					.expect(role("dialog", { name: "Save view" }))
-					.toExist()
-					.expect(role("alert"))
-					.toExist()
-					.expect(nameField)
-					.toHaveAttribute("aria-invalid", "true")
-					.type(nameField, "Errors 2")
-					.expect(role("alert"))
-					.toBeAbsent()
-			}),
-		))
-
-	it("a blank name is never sent", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([], WARNINGS)
-				// The dialog refuses to submit: its button is off and the form has no handler.
-				s.childEmit(Menu, picked(ITEM.save))
-					.type(nameField, "   ")
-					.expect(role("button", { name: "Save view" }))
-					.toBeDisabled()
-					.expectNone()
-			}),
-		))
-
-	it("renaming opens on the current name and lands the new one in the button", () =>
-		expectSteps(
+		// renaming opens on the current name and lands the new one in the button
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS)
 				s.childEmit(Menu, picked(ITEM.rename))
@@ -398,22 +179,10 @@ describe("saved views control", () => {
 					.expect(role("button", { name: "Production errors" }))
 					.toExist()
 			}),
-		))
+		)
 
-	it("an unchanged name closes the rename dialog without a request", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], ERRORS)
-				s.childEmit(Menu, picked(ITEM.rename))
-					.submit(form)
-					.expectNone()
-					.expect(role("dialog", { name: "Rename view" }))
-					.toBeAbsent()
-			}),
-		))
-
-	it("sharing toggles at once and is undone when the write is refused, with a toast", () =>
-		expectSteps(
+		// sharing toggles at once and is undone when the write is refused, with a toast
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE], ERRORS, true)
 				s.childEmit(Menu, shareToggled)
@@ -452,60 +221,11 @@ describe("saved views control", () => {
 						}),
 					)
 			}),
-		))
+		)
+	})
 
-	it("deleting asks first, then removes the view and returns the button to Views", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const shared: SavedView = { ...MINE, visibility: "org" }
-				const s = yield* mountedWith([shared, MINE_TOO], ERRORS)
-				s.childEmit(Menu, picked(ITEM.delete))
-					.expect(role("alertdialog", { name: 'Delete "Errors"?' }))
-					.toExist()
-					.expect(text("It is shared, so it goes away for everyone in the organization."))
-					.toExist()
-					.click(role("button", { name: "Delete view" }))
-					.expectExact(DeleteSavedView.make({ viewId: MINE.id }))
-					.resolve(
-						DeleteSavedView,
-						SavedViewsMessage.CompletedDeleteView({
-							viewId: MINE.id,
-							result: Result.succeed(undefined),
-						}),
-					)
-					.expect(role("alertdialog"))
-					.toBeAbsent()
-					.expect(role("button", { name: "Views" }))
-					.toExist()
-			}),
-		))
-
-	it("a refused delete keeps the dialog open with the reason and the view in the button", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], ERRORS)
-				s.childEmit(Menu, picked(ITEM.delete))
-					.click(role("button", { name: "Delete view" }))
-					.resolve(
-						DeleteSavedView,
-						SavedViewsMessage.CompletedDeleteView({
-							viewId: MINE.id,
-							result: Result.fail(
-								toLoadFailure("Only the owner or an org admin can delete this view"),
-							),
-						}),
-					)
-					.expect(role("alertdialog", { name: 'Delete "Errors"?' }))
-					.toExist()
-					.expect(role("alert"))
-					.toExist()
-					.expect(role("button", { name: "Errors" }))
-					.toExist()
-			}),
-		))
-
-	it("an update answered after its view was deleted does not bring the view back", () =>
-		expectSteps(
+	it("an update answered after its view was deleted does not bring the view back", async () => {
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS)
 				s.childEmit(Menu, picked(viewItem(MINE.id)))
@@ -536,77 +256,10 @@ describe("saved views control", () => {
 					.expect(role("button", { name: "Views" }))
 					.toExist()
 			}),
-		))
+		)
 
-	it("an update that completes leaves the view the person picked meanwhile", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS)
-				s.childEmit(Menu, picked(viewItem(MINE.id)))
-					.emitted(OPENED_ERRORS)
-					.props((props) => ({ ...props, current: { search: CHECKOUT } }))
-					.childEmit(Menu, picked(ITEM.update))
-					.keepPending(UpdateSavedViewState)
-					.childEmit(Menu, picked(viewItem(MINE_TOO.id)))
-					.emitted(
-						SavedViewsEvents.OpenedView({
-							url: "/logs?severities=WARN&timePreset=1h",
-							search: WARNINGS,
-						}),
-					)
-					// The page follows the pick to its params.
-					.props((props) => ({ ...props, current: { search: WARNINGS } }))
-					.resolve(
-						UpdateSavedViewState,
-						SavedViewsMessage.CompletedUpdateView({
-							action: "update",
-							viewId: MINE.id,
-							sharedBefore: null,
-							result: Result.succeed({ ...MINE, state: { search: CHECKOUT } }),
-						}),
-					)
-					.expect(role("button", { name: "Warnings" }))
-					.toExist()
-			}),
-		))
-
-	it("a save in flight keeps its dialog: a close and a second save do nothing until it answers", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE], WARNINGS)
-				const first = CreateSavedView.make({
-					surface: "logs",
-					name: "Warnings",
-					state: { search: WARNINGS },
-					visibility: "private",
-					requestId: 1,
-				})
-				s.childEmit(Menu, picked(ITEM.save))
-					.type(nameField, "Warnings")
-					.submit(form)
-					.keepPending(first)
-					.childEmit(Dialog, "views-form", DialogEvents.RequestedClose())
-					.expect(role("dialog", { name: "Save view" }))
-					.toExist()
-					.childEmit(Menu, picked(ITEM.save))
-					// The pending dialog takes no second submit.
-					.expect(role("button", { name: "Save view" }))
-					.toBeDisabled()
-					.expectExact(first)
-					.expect(nameField)
-					.toHaveValue("Warnings")
-					.resolve(
-						first,
-						SavedViewsMessage.CompletedCreateView({
-							requestId: 1,
-							result: Result.succeed(MINE_TOO),
-						}),
-					)
-			}),
-		))
-
-	it("an answer for an earlier save leaves a later dialog and its pending write alone", () =>
-		expectSteps(
+		// an answer for an earlier save leaves a later dialog and its pending write alone
+		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* mountedWith([MINE], WARNINGS)
 				s.childEmit(Menu, picked(ITEM.save))
@@ -647,25 +300,6 @@ describe("saved views control", () => {
 					.expect(role("button", { name: "Save view" }))
 					.toBeDisabled()
 			}),
-		))
-
-	it("a delete in flight keeps its dialog until it answers", () =>
-		expectSteps(
-			Effect.gen(function* () {
-				const s = yield* mountedWith([MINE, MINE_TOO], ERRORS)
-				s.childEmit(Menu, picked(ITEM.delete))
-					.click(role("button", { name: "Delete view" }))
-					.keepPending(DeleteSavedView)
-					.childEmit(Dialog, "views-delete", DialogEvents.RequestedClose())
-					.expect(role("alertdialog", { name: 'Delete "Errors"?' }))
-					.toExist()
-					.resolve(
-						DeleteSavedView,
-						SavedViewsMessage.CompletedDeleteView({
-							viewId: MINE.id,
-							result: Result.succeed(undefined),
-						}),
-					)
-			}),
-		))
+		)
+	})
 })

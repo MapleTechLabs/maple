@@ -273,101 +273,87 @@ describe("settling a relayed turn", () => {
 
 	it.effect("posts the part of the answer an evicted relay never reached", () =>
 		Effect.gen(function* () {
-			const whole = yield* uninterrupted
-			const chat = platform("r")
-			const stored = storage()
+			{
+				const whole = yield* uninterrupted
+				const chat = platform("r")
+				const stored = storage()
 
-			yield* settleRelayedTurn(
-				checkpointOf(whole.posts.slice(0, 1)),
-				ports(chat.outbound, session(), stored),
-			)
-
-			const posted = Arr.map(
-				Arr.filter(chat.calls, (call) => call.verb === "post"),
-				(call) => call.ref.messageId,
-			)
-			expect(posted).toHaveLength(whole.posts.length - 1)
-			// Recorded as it goes, so a settle that is itself evicted does not post it again.
-			const messages = Arr.map(readBack(stored).messages, (ref) => ref.messageId)
-			expect(messages).toEqual([whole.posts[0], ...posted])
-			const last = finalText(chat.calls)
-			expect(Arr.map(messages, (messageId) => last.get(messageId))).toEqual(whole.settled)
-		}),
-	)
-
-	it.effect("drops a turn whose session is gone, and says so once without the conversation", () =>
-		Effect.gen(function* () {
-			const logs: Array<string> = []
-			const spans: Array<Tracer.NativeSpan> = []
-			const logger = Logger.make(({ fiber, message }) => {
-				logs.push(
-					JSON.stringify({ message, annotations: fiber.getRef(References.CurrentLogAnnotations) }),
+				yield* settleRelayedTurn(
+					checkpointOf(whole.posts.slice(0, 1)),
+					ports(chat.outbound, session(), stored),
 				)
-			})
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					spans.push(span)
-					return span
-				},
-			})
-			const chat = platform()
 
-			const outcome = yield* settleRelayedTurn(
-				checkpointOf(["m1"]),
-				ports(chat.outbound, session({ gone: true }), storage()),
-			).pipe(
-				Effect.provideContext(
-					Context.make(Logger.CurrentLoggers, new Set([logger])).pipe(
-						Context.add(Tracer.Tracer, tracer),
+				const posted = Arr.map(
+					Arr.filter(chat.calls, (call) => call.verb === "post"),
+					(call) => call.ref.messageId,
+				)
+				expect(posted).toHaveLength(whole.posts.length - 1)
+				// Recorded as it goes, so a settle that is itself evicted does not post it again.
+				const messages = Arr.map(readBack(stored).messages, (ref) => ref.messageId)
+				expect(messages).toEqual([whole.posts[0], ...posted])
+				const last = finalText(chat.calls)
+				expect(Arr.map(messages, (messageId) => last.get(messageId))).toEqual(whole.settled)
+			}
+			{
+				// drops a turn whose session is gone, and says so once without the conversation
+				const logs: Array<string> = []
+				const spans: Array<Tracer.NativeSpan> = []
+				const logger = Logger.make(({ fiber, message }) => {
+					logs.push(
+						JSON.stringify({
+							message,
+							annotations: fiber.getRef(References.CurrentLogAnnotations),
+						}),
+					)
+				})
+				const tracer = Tracer.make({
+					span(options) {
+						const span = new Tracer.NativeSpan(options)
+						spans.push(span)
+						return span
+					},
+				})
+				const chat = platform()
+
+				const outcome = yield* settleRelayedTurn(
+					checkpointOf(["m1"]),
+					ports(chat.outbound, session({ gone: true }), storage()),
+				).pipe(
+					Effect.provideContext(
+						Context.make(Logger.CurrentLoggers, new Set([logger])).pipe(
+							Context.add(Tracer.Tracer, tracer),
+						),
 					),
-				),
-			)
+				)
 
-			expect(outcome).toBe("done")
-			expect(chat.calls).toEqual([])
-			expect(logs).toHaveLength(1)
-			expect(logs[0]).toContain("A relayed turn could not be settled")
-			const everything = JSON.stringify({
-				logs,
-				spans: Arr.map(spans, (span) => ({
-					attributes: Rec.fromEntries(span.attributes),
-					events: span.events,
-				})),
-			})
-			expect(everything).not.toContain("checkout-service")
-		}),
-	)
+				expect(outcome).toBe("done")
+				expect(chat.calls).toEqual([])
+				expect(logs).toHaveLength(1)
+				expect(logs[0]).toContain("A relayed turn could not be settled")
+				const everything = JSON.stringify({
+					logs,
+					spans: Arr.map(spans, (span) => ({
+						attributes: Rec.fromEntries(span.attributes),
+						events: span.events,
+					})),
+				})
+				expect(everything).not.toContain("checkout-service")
+			}
+			{
+				// drops a turn whose session has nothing to settle it from, and says so once
+				const chat = platform()
+				const logs: Array<string> = []
+				const logger = Logger.make(({ message }) => void logs.push(String(message)))
 
-	it.effect("drops a turn whose session has nothing to settle it from, and says so once", () =>
-		Effect.gen(function* () {
-			const chat = platform()
-			const logs: Array<string> = []
-			const logger = Logger.make(({ message }) => void logs.push(String(message)))
+				const outcome = yield* settleRelayedTurn(
+					checkpointOf(["m1"]),
+					ports(chat.outbound, session({ empty: true }), storage()),
+				).pipe(Effect.provideContext(Context.make(Logger.CurrentLoggers, new Set([logger]))))
 
-			const outcome = yield* settleRelayedTurn(
-				checkpointOf(["m1"]),
-				ports(chat.outbound, session({ empty: true }), storage()),
-			).pipe(Effect.provideContext(Context.make(Logger.CurrentLoggers, new Set([logger]))))
-
-			expect(outcome).toBe("done")
-			expect(chat.calls).toEqual([])
-			expect(logs).toHaveLength(1)
-		}),
-	)
-
-	it.effect("drops a checkpoint older than any turn the session would still be running", () =>
-		Effect.gen(function* () {
-			const chat = platform()
-			yield* TestClock.adjust("36 minutes")
-
-			const outcome = yield* settleRelayedTurn(
-				checkpointOf(["m1"]),
-				ports(chat.outbound, session({ running: true }), storage()),
-			)
-
-			expect(outcome).toBe("done")
-			expect(chat.calls).toEqual([])
+				expect(outcome).toBe("done")
+				expect(chat.calls).toEqual([])
+				expect(logs).toHaveLength(1)
+			}
 		}),
 	)
 

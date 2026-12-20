@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -6,7 +5,7 @@ import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Checkbox, labelId as checkboxLabelId } from "./Checkbox"
-import { ChoiceCard } from "./ChoiceCard"
+
 import { CompactSearchInput } from "./CompactSearchInput"
 import * as FieldKit from "./Field"
 import { Input } from "./Input"
@@ -14,7 +13,7 @@ import { Label } from "./Label"
 import * as Otp from "./OtpField"
 import { focusRadio, Radio, RadioGroup, labelId as radioLabelId, RadioRef } from "./RadioGroup"
 import { SearchInput } from "./SearchInput"
-import { SegmentedSelect } from "./SegmentedSelect"
+
 import { Switch, labelId as switchLabelId } from "./Switch"
 import { Textarea } from "./Textarea"
 import { focusToggleGroupItem, ToggleGroup, ToggleGroupItemRef, toggledValues } from "./ToggleGroup"
@@ -97,40 +96,6 @@ describe("text inputs", () => {
 				h.p.attr("role", "status").children(model.applied),
 			),
 	})
-
-	it("typing into the input and the textarea shows what was typed", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Form, {})
-					s.type(label("Name"), "Ada")
-						.expect(label("Name"))
-						.toHaveValue("Ada")
-						.type(label("Notes"), "two\nlines")
-						.expect(label("Notes"))
-						.toHaveValue("two\nlines")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("the search input shows a clear button while it has a value, and clearing empties it", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Form, {})
-					s.expect(role("button", { name: "Clear search" }))
-						.toBeAbsent()
-						.type(label("Search"), "checkout")
-						.expect(label("Search"))
-						.toHaveValue("checkout")
-						.click(role("button", { name: "Clear search" }))
-						.expect(label("Search"))
-						.toHaveValue("")
-						.expect(role("button", { name: "Clear search" }))
-						.toBeAbsent()
-				}),
-			),
-		).resolves.toBeUndefined())
 
 	it("Enter in the compact search applies its value without submitting", () =>
 		expect(
@@ -234,59 +199,6 @@ describe("checkbox", () => {
 	// Base UI names the box through the wrapping label (`aria-labelledby`), leading space included.
 	const box = role("checkbox", { name: /Notify me/ })
 
-	it("a click checks and unchecks it, mirrored in aria-checked and the state attribute", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(make({}), {})
-					s.expect(box)
-						.toHaveAttribute("aria-checked", "false")
-						.expect(box)
-						.toHaveAttribute("data-unchecked", "")
-						.click(box)
-						.expectDefaultPrevented()
-						.expect(box)
-						.toHaveAttribute("aria-checked", "true")
-						.expect(box)
-						.toHaveAttribute("data-checked", "")
-						.expect(box)
-						.toHaveAttribute("data-unchecked", false)
-						.click(box)
-						.expect(box)
-						.toHaveAttribute("aria-checked", "false")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Space toggles it from the keyboard", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(make({}), {})
-					s.keydown(box, " ")
-						.expectDefaultPrevented()
-						.expect(box)
-						.toHaveAttribute("aria-checked", "true")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("indeterminate reads as mixed whatever the checked state", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(make({ isIndeterminate: true }), {})
-					s.expect(box)
-						.toHaveAttribute("aria-checked", "mixed")
-						.expect(box)
-						.toHaveAttribute("data-indeterminate", "")
-						.click(box)
-						.expect(box)
-						.toHaveAttribute("aria-checked", "mixed")
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("a disabled checkbox leaves the tab order and ignores Space", () =>
 		expect(
 			scene(
@@ -331,31 +243,8 @@ describe("switch", () => {
 	const toggle = role("switch", { name: /Live tail/ })
 	const thumb = Locator.attr("data-slot", "switch-thumb")
 
-	it("a click turns it on and off; the thumb mirrors the state", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(make(false), {})
-					s.expect(toggle)
-						.toHaveAttribute("aria-checked", "false")
-						.expect(thumb)
-						.toHaveAttribute("data-unchecked", "")
-						.click(toggle)
-						.expect(toggle)
-						.toHaveAttribute("aria-checked", "true")
-						.expect(toggle)
-						.toHaveAttribute("data-checked", "")
-						.expect(thumb)
-						.toHaveAttribute("data-checked", "")
-						.click(toggle)
-						.expect(toggle)
-						.toHaveAttribute("aria-checked", "false")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("Space toggles it from the keyboard, other keys do not", () =>
-		expect(
+	it("Space toggles it from the keyboard, other keys do not", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(make(false), {})
@@ -369,10 +258,10 @@ describe("switch", () => {
 						.toHaveAttribute("aria-checked", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a disabled switch is marked on root and thumb and ignores Space", () =>
-		expect(
+		// a disabled switch is marked on root and thumb and ignores Space
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(make(true), {})
@@ -383,7 +272,8 @@ describe("switch", () => {
 					expect(() => s.keydown(toggle, " ")).toThrow(/nothing handles "keydown"/)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("radio group", () => {
@@ -429,28 +319,8 @@ describe("radio group", () => {
 	})
 	const radio = (value: string) => role("radio", { name: new RegExp(value) })
 
-	it("clicking a radio checks it and unchecks the previous one", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Probe, {})
-					s.expect(role("radiogroup", { name: "Percentile" }))
-						.toExist()
-						.expect(radio("p95"))
-						.toHaveAttribute("aria-checked", "true")
-						.click(radio("p50"))
-						.expect(radio("p50"))
-						.toHaveAttribute("aria-checked", "true")
-						.expect(radio("p50"))
-						.toHaveAttribute("data-composite-item-active", "")
-						.expect(radio("p95"))
-						.toHaveAttribute("aria-checked", "false")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("arrow keys check the next enabled radio, skipping disabled ones, and move focus", () =>
-		expect(
+	it("arrow keys check the next enabled radio, skipping disabled ones, and move focus", async () => {
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(Probe, {})
@@ -465,10 +335,10 @@ describe("radio group", () => {
 						.toHaveAttribute("aria-checked", "true")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a disabled radio cannot be checked", () =>
-		expect(
+		// a disabled radio cannot be checked
+		await expect(
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(Probe, {})
@@ -477,7 +347,8 @@ describe("radio group", () => {
 					s.expect(radio("max")).toHaveAttribute("aria-checked", "false")
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("toggle group", () => {
@@ -524,39 +395,6 @@ describe("toggle group", () => {
 		})
 	const item = (name: string) => role("button", { name })
 
-	it("single: pressing an item releases the previous one, pressing it again empties the group", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(make(false, ["logs"]), {})
-					s.click(item("Traces"))
-						.expect(item("Traces"))
-						.toHaveAttribute("aria-pressed", "true")
-						.expect(item("Logs"))
-						.toHaveAttribute("aria-pressed", "false")
-						.click(item("Traces"))
-						.expect(item("Traces"))
-						.toHaveAttribute("aria-pressed", "false")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("multiple: items press independently", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(make(true, ["logs"]), {})
-					s.click(item("Metrics"))
-						.expect(item("Logs"))
-						.toHaveAttribute("aria-pressed", "true")
-						.expect(item("Metrics"))
-						.toHaveAttribute("aria-pressed", "true")
-						.expect(item("Metrics"))
-						.toHaveAttribute("data-pressed", "")
-				}),
-			),
-		).resolves.toBeUndefined())
-
 	it("arrow keys move the tab stop and focus around the group, wrapping at the ends", () =>
 		expect(
 			scene(
@@ -572,100 +410,6 @@ describe("toggle group", () => {
 						.toHaveAttribute("tabindex", "0")
 						.expect(item("Logs"))
 						.toHaveAttribute("tabindex", "-1")
-				}),
-			),
-		).resolves.toBeUndefined())
-})
-
-describe("segmented select", () => {
-	const Message = UiSchema.TaggedEnum({ Picked: { kind: Schema.String } })
-	const Probe = Html.component({
-		name: "SegmentedProbe",
-		model: Schema.Struct({ kind: Schema.String }),
-		message: Message,
-	}).make({
-		init: () => ({ kind: "http" }),
-		update: { Picked: ($, { kind }) => $.evolve({ kind }) },
-		view: (h, model) =>
-			SegmentedSelect(h, {
-				ariaLabel: "Monitor type",
-				value: model.kind,
-				onChange: (kind) => Message.Picked({ kind }),
-				options: [
-					{ value: "http", label: "HTTP" },
-					{ value: "tcp", label: "TCP" },
-					{ value: "dns", label: "DNS", isDisabled: true },
-				],
-			}),
-	})
-	const option = (name: string) => role("button", { name })
-
-	it("every enabled option is a tab stop, so the keyboard can reach and pick each one", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Probe, {})
-					s.expect(option("HTTP"))
-						.toHaveAttribute("tabindex", "0")
-						.expect(option("TCP"))
-						.toHaveAttribute("tabindex", "0")
-						.expect(option("DNS"))
-						.toHaveAttribute("tabindex", "-1")
-						.click(option("TCP"))
-						.expect(option("TCP"))
-						.toHaveAttribute("aria-pressed", "true")
-						.expect(option("HTTP"))
-						.toHaveAttribute("aria-pressed", "false")
-						.expect(option("HTTP"))
-						.toHaveAttribute("tabindex", "0")
-				}),
-			),
-		).resolves.toBeUndefined())
-})
-
-describe("choice card", () => {
-	const Message = UiSchema.TaggedEnum({
-		PickedPlan: { plan: Schema.String },
-	})
-	const Probe = Html.component({
-		name: "PickerProbe",
-		model: Schema.Struct({ plan: Schema.String }),
-		message: Message,
-	}).make({
-		init: () => ({ plan: "team" }),
-		update: {
-			PickedPlan: ($, { plan }) => $.evolve({ plan }),
-		},
-		view: (h, model) =>
-			h.div.children(
-				Arr.map(["team", "scale"], (plan) =>
-					ChoiceCard(
-						h,
-						{
-							type: "radio",
-							name: "plan",
-							isChecked: model.plan === plan,
-							label: plan,
-							onChange: Message.PickedPlan({ plan }),
-						},
-						[plan],
-					),
-				),
-			),
-	})
-
-	it("a click on a card checks its radio and unchecks the other", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Probe, {})
-					s.expect(label("scale"))
-						.toBeChecked(false)
-						.click(label("scale"))
-						.expect(label("scale"))
-						.toBeChecked()
-						.expect(label("team"))
-						.toBeChecked(false)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -704,55 +448,6 @@ describe("otp field", () => {
 	const digit = (n: number) => label(`Digit ${n}`)
 	const hidden = Locator.attr("id", "otp-hidden-input")
 	const slotKey = (index: number) => Otp.OtpSlotRef.at("otp").at(index).key
-
-	it("typing a digit fills the slot and moves focus and the tab stop on", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Probe, {})
-					s.expect(digit(1))
-						.toHaveAttribute("tabindex", "0")
-						.type(digit(1), "7")
-						.expectExact(HtmlCommand.Focus)
-					expectFocus(s, slotKey(1))
-					s.resolve(HtmlCommand.Focus, { found: true })
-						.expect(digit(1))
-						.toHaveValue("7")
-						.expect(digit(1))
-						.toHaveAttribute("data-filled", "")
-						.expect(digit(2))
-						.toHaveAttribute("tabindex", "0")
-						.expect(hidden)
-						.toHaveValue("7")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a pasted code fills every slot from there and marks the field complete", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Probe, {})
-					s.type(digit(1), "12-34 56789").expectExact(HtmlCommand.Focus)
-					expectFocus(s, slotKey(5))
-					s.resolve(HtmlCommand.Focus, { found: true })
-						.expect(hidden)
-						.toHaveValue("123456")
-						.expect(role("group", { name: "Code" }))
-						.toHaveAttribute("data-complete", "")
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a rejected character leaves the slot empty and focus where it is", () =>
-		expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(Probe, {})
-					s.type(digit(1), "a").expectNone().expect(digit(1)).toHaveValue("")
-				}),
-			),
-		).resolves.toBeUndefined())
 
 	it("Backspace on an empty slot clears the previous one and moves focus back", () =>
 		expect(

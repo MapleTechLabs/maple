@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The alert flow editor in an HtmlScene (or a Story) on fixture reads, for its tests. */
 import { type AlertFlowGraph, alertFlowOutputPorts } from "@maple/domain/alert-flows"
 import type { V2AlertFlow } from "@maple/domain/http/v2"

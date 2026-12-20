@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The editor's top bar actions, Cancel and Apply, once the widget is open. */
 import * as Policy from "@maple/domain/policy"
 import { UiSchema } from "effect/ui"

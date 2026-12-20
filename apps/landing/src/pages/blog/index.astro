@@ -16,7 +16,7 @@ const latest = posts[0]?.data.date;
 
 const pageTitle = "Blog — Maple";
 const pageDescription =
-    "Engineering notes, guides and product updates from the Maple team: OpenTelemetry, infrastructure observability and open-source monitoring.";
+    "Engineering notes, guides and product updates from the Maple team: OpenTelemetry, infrastructure observability and self-hosted monitoring.";
 ---
 
 <Layout title={pageTitle} description={pageDescription} alternates={["en"]}>
@@ -41,6 +41,7 @@ const pageDescription =
                 <h1 class="m-0 font-display text-[clamp(40px,6.3vw,72px)] font-semibold leading-[0.98] tracking-[-0.04em] text-foreground">
                     Blog
                 </h1>
+                <a class="text-sm text-primary hover:underline" href="/blog/rss.xml">Subscribe via RSS →</a>
 
                 <ul
                     class="order-2 m-0 flex list-none border border-border p-0 sm:order-none"
@@ -60,7 +61,7 @@ const pageDescription =
 
             <p class="mt-6 max-w-[58ch] font-display text-base leading-[1.6] text-pretty text-fg-muted md:text-[17px]">
                 Engineering notes, field guides and product updates from the team building Maple:
-                OpenTelemetry, infrastructure observability and what open-source monitoring looks
+                OpenTelemetry, infrastructure observability and what self-hosted monitoring looks
                 like in practice.
             </p>
         </div>

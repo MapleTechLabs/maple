@@ -8,16 +8,16 @@ const window = {
 	granularitySeconds: 3600,
 }
 
-describe("clickHouseSqlIssue", () => {
-	it("accepts a plain read, system tables included, without an org filter", () => {
-		expect(
-			clickHouseSqlIssue("SELECT count() FROM shop.payments WHERE $__timeFilter(created_at)"),
-		).toBeNull()
-		expect(clickHouseSqlIssue("SELECT name FROM system.tables")).toBeNull()
-		expect(clickHouseSqlIssue("WITH t AS (SELECT 1 AS a) SELECT a FROM t;")).toBeNull()
-	})
+it("clickHouseSqlIssue", () => {
+	// accepts a plain read, system tables included, without an org filter
+	expect
+		.soft(clickHouseSqlIssue("SELECT count() FROM shop.payments WHERE $__timeFilter(created_at)"))
+		.toBeNull()
+	expect.soft(clickHouseSqlIssue("SELECT name FROM system.tables")).toBeNull()
+	expect.soft(clickHouseSqlIssue("WITH t AS (SELECT 1 AS a) SELECT a FROM t;")).toBeNull()
 
-	it.each([
+	// refuses disallowed ClickHouse statements
+	for (const [sql, message] of [
 		["INSERT INTO shop.payments VALUES (1)", "'INSERT' is not allowed"],
 		["ALTER TABLE shop.payments DELETE WHERE 1", "'ALTER' is not allowed"],
 		["SELECT 1; DROP TABLE shop.payments", "one statement"],
@@ -49,55 +49,58 @@ describe("clickHouseSqlIssue", () => {
 		["SELECT $__timeFilter(created_at OR 1)", "must be a column name"],
 		["SELECT $__timeGroup", "takes a column"],
 		["", "between 1 and"],
-	])("refuses %s", (sql, message) => {
-		expect(clickHouseSqlIssue(sql)).toContain(message)
-	})
+	] as const) {
+		expect.soft(clickHouseSqlIssue(sql), sql).toContain(message)
+	}
 
-	it("takes a string anywhere a value goes, and a macro set off from the names around it", () => {
-		expect(
+	// takes a string anywhere a value goes, and a macro set off from the names around it
+	expect
+		.soft(
 			clickHouseSqlIssue(
 				"SELECT trim(BOTH ' ' FROM name) AS n, extract(day FROM '2026-11-01'::Date) FROM shop.orders WHERE kind IN ('a', 'b') ORDER BY n, 'x'",
 			),
-		).toBeNull()
-		expect(
+		)
+		.toBeNull()
+	expect
+		.soft(
 			clickHouseSqlIssue(
 				"SELECT count()/$__interval_s AS rate, ($__from) AS f FROM shop.orders WHERE ts>=$__from AND $__timeFilter(ts)",
 			),
-		).toBeNull()
-	})
+		)
+		.toBeNull()
 
-	it("takes a string in an array or beside a quoted name that spells a keyword", () => {
-		expect(
+	// takes a string in an array or beside a quoted name that spells a keyword
+	expect
+		.soft(
 			clickHouseSqlIssue(
 				"SELECT a.id FROM shop.orders AS a JOIN shop.kinds AS b ON a.id = b.id AND a.name IN ['x', 'o']",
 			),
-		).toBeNull()
-		expect(clickHouseSqlIssue("SELECT `from`, 'x' FROM (SELECT 1 AS `from`)")).toBeNull()
-		expect(clickHouseSqlIssue("SELECT `join`, 'x' FROM (SELECT 1 AS `join`)")).toBeNull()
-	})
+		)
+		.toBeNull()
+	expect.soft(clickHouseSqlIssue("SELECT `from`, 'x' FROM (SELECT 1 AS `from`)")).toBeNull()
+	expect.soft(clickHouseSqlIssue("SELECT `join`, 'x' FROM (SELECT 1 AS `join`)")).toBeNull()
 
-	it("still refuses a string as a table after an array or a quoted keyword name", () => {
-		expect(
+	// still refuses a string as a table after an array or a quoted keyword name
+	expect
+		.soft(
 			clickHouseSqlIssue(
 				"SELECT 1 FROM shop.orders AS o WHERE o.k IN ['a'] UNION ALL SELECT 1 FROM 'x'",
 			),
-		).toContain("A string literal cannot")
-		expect(clickHouseSqlIssue("SELECT `from` FROM shop.orders AS `join`, 'x'")).toContain(
-			"A string literal cannot",
 		)
-		expect(clickHouseSqlIssue("SELECT 1 FROM shop.orders AS `join`, foo(1)")).toContain(
-			"Table function 'foo",
-		)
-	})
+		.toContain("A string literal cannot")
+	expect
+		.soft(clickHouseSqlIssue("SELECT `from` FROM shop.orders AS `join`, 'x'"))
+		.toContain("A string literal cannot")
+	expect
+		.soft(clickHouseSqlIssue("SELECT 1 FROM shop.orders AS `join`, foo(1)"))
+		.toContain("Table function 'foo")
 
-	it("ignores keywords inside literals and comments", () => {
-		expect(clickHouseSqlIssue("SELECT 'DROP TABLE x' AS s -- DELETE everything")).toBeNull()
-	})
+	// ignores keywords inside literals and comments
+	expect.soft(clickHouseSqlIssue("SELECT 'DROP TABLE x' AS s -- DELETE everything")).toBeNull()
 
-	it("reads `$__` inside literals and comments as text, as expansion does", () => {
-		expect(clickHouseSqlIssue("SELECT '$__orgFilter' AS s, '$__timeGroup' AS t -- $__nope")).toBeNull()
-		expect(clickHouseSqlIssue("SELECT 1 /* $__timeFilter(a OR 1) */")).toBeNull()
-	})
+	// reads `$__` inside literals and comments as text, as expansion does
+	expect.soft(clickHouseSqlIssue("SELECT '$__orgFilter' AS s, '$__timeGroup' AS t -- $__nope")).toBeNull()
+	expect.soft(clickHouseSqlIssue("SELECT 1 /* $__timeFilter(a OR 1) */")).toBeNull()
 })
 
 describe("stripTerminal", () => {
@@ -108,53 +111,57 @@ describe("stripTerminal", () => {
 	})
 })
 
-describe("expandMacros", () => {
-	it("leaves macro names inside string literals and comments as written", () => {
+it("expandMacros", () => {
+	{
+		// leaves macro names inside string literals and comments as written
 		const sql = "SELECT '$__from' AS label, $__interval_s AS s FROM t -- $__to\nWHERE $__timeFilter(ts)"
 		const expanded = expandMacros(sql, window)
-		expect(expanded).toContain("'$__from' AS label")
-		expect(expanded).toContain("-- $__to")
-		expect(expanded).not.toContain("$__interval_s")
-		expect(expanded).not.toContain("$__timeFilter")
-	})
+		expect.soft(expanded).toContain("'$__from' AS label")
+		expect.soft(expanded).toContain("-- $__to")
+		expect.soft(expanded).not.toContain("$__interval_s")
+		expect.soft(expanded).not.toContain("$__timeFilter")
+	}
 
-	it("expands the time filter half-open with UTC DateTime64 literals", () => {
-		expect(expandMacros("SELECT 1 FROM t WHERE $__timeFilter(created_at)", window)).toBe(
+	// expands the time filter half-open with UTC DateTime64 literals
+	expect
+		.soft(expandMacros("SELECT 1 FROM t WHERE $__timeFilter(created_at)", window))
+		.toBe(
 			"SELECT 1 FROM t WHERE (created_at >= toDateTime64('2026-11-01 00:00:00.000', 3, 'UTC') AND created_at < toDateTime64('2026-11-02 00:00:00.000', 3, 'UTC'))",
 		)
-	})
 
-	it("buckets by the window granularity and substitutes plain macros", () => {
-		expect(
+	// buckets by the window granularity and substitutes plain macros
+	expect
+		.soft(
 			expandMacros(
 				"SELECT $__timeGroup(ts) AS b, $__interval_s AS s, $__from AS f, $__to AS t",
 				window,
 			),
-		).toBe(
+		)
+		.toBe(
 			`SELECT toStartOfInterval(ts, INTERVAL 3600 SECOND) AS b, 3600 AS s, ${utcLiteral(window.startMs)} AS f, ${utcLiteral(window.endMs)} AS t`,
 		)
-	})
 
-	it("expands every occurrence and copies `$` patterns in the SQL verbatim", () => {
+	{
+		// expands every occurrence and copies `$` patterns in the SQL verbatim
 		const sql =
 			"SELECT '$& $` $\\'' AS s, $__timeGroup(a), $__timeGroup(b) WHERE $__timeFilter(a) AND $__timeFilter(b)"
 		const expanded = expandMacros(sql, window)
-		expect(expanded).toContain("'$& $` $\\''")
-		expect(expanded).toContain(
-			"toStartOfInterval(a, INTERVAL 3600 SECOND), toStartOfInterval(b, INTERVAL 3600 SECOND)",
-		)
-		expect(expanded).toContain("(b >= toDateTime64(")
-		expect(expanded).not.toContain("$__")
-	})
+		expect.soft(expanded).toContain("'$& $` $\\''")
+		expect
+			.soft(expanded)
+			.toContain(
+				"toStartOfInterval(a, INTERVAL 3600 SECOND), toStartOfInterval(b, INTERVAL 3600 SECOND)",
+			)
+		expect.soft(expanded).toContain("(b >= toDateTime64(")
+		expect.soft(expanded).not.toContain("$__")
+	}
 
-	it("leaves a macro glued to a name alone, so expansion never completes a name", () => {
-		expect(expandMacros("SELECT * FROM orders_$__interval_s", window)).toBe(
-			"SELECT * FROM orders_$__interval_s",
-		)
-		expect(expandMacros("SELECT a$__from", window)).toBe("SELECT a$__from")
-	})
+	// leaves a macro glued to a name alone, so expansion never completes a name
+	expect
+		.soft(expandMacros("SELECT * FROM orders_$__interval_s", window))
+		.toBe("SELECT * FROM orders_$__interval_s")
+	expect.soft(expandMacros("SELECT a$__from", window)).toBe("SELECT a$__from")
 
-	it("never buckets below one second", () => {
-		expect(expandMacros("$__interval_s", { ...window, granularitySeconds: 0.2 })).toBe("1")
-	})
+	// never buckets below one second
+	expect.soft(expandMacros("$__interval_s", { ...window, granularitySeconds: 0.2 })).toBe("1")
 })

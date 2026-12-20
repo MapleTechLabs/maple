@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /**
  * The Incidents and Maintenance tabs: what is open or coming, then what is over. A row opens the
  * incident in the side sheet. A tab with nothing ever posted explains itself instead.

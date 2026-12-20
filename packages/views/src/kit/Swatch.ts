@@ -1,10 +1,22 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { swatchClass } from "./swatch.helpers"
 import { styleText } from "./style-text"
-
+import { cn } from "@maple/ui/lib/utils"
 // `Swatch` (Effect UI): a small colour key beside a legend, tooltip or table label, as `../ui/swatch`.
+
+/** The swatch's classes, for a kit port drawing the same element. */
+const swatchClass = (
+	options: {
+		readonly dashed?: boolean | undefined
+		readonly round?: boolean | undefined
+		readonly className?: string | undefined
+	} = {},
+): string =>
+	cn(
+		"size-2 shrink-0",
+		options.round === true ? "rounded-full" : "rounded-xs",
+		options.dashed === true && "border border-dashed",
+		options.className,
+	)
 
 export type SwatchOptions = Readonly<{
 	color?: string | undefined

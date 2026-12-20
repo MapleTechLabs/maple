@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 import { countryLabel, isGoogleSearchHost, languageLabel, referrerLabel, utmLabel } from "./model/labels"
 import {
 	ANALYTICS_METRICS,

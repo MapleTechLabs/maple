@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -10,7 +10,7 @@ import { WarehouseDeleteToken } from "@maple/infra/secrets"
 import { ReplayBlobEraser } from "@maple/backend/platform/bindings"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { countOrgRows, ORG_A, ORG_B, seedOrgRow } from "@maple/backend/testing/test-two-orgs"
 import {
 	WarehouseDeleteError,
@@ -20,6 +20,7 @@ import {
 import {
 	ERASURE_LEASE_MS,
 	erasureBackoffMs,
+	listPendingErasureOrgs,
 	MAX_WAREHOUSE_JOBS,
 	MAX_WAREHOUSE_STATUS_ATTEMPTS,
 	purgeConversationRows,
@@ -29,8 +30,7 @@ import {
 } from "./org-erasure"
 import { RETENTION_PERIODS } from "@maple/domain/retention"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const SESSION_TABLES = ["investigations", "pr_reviews", "pr_review_replies"] as const
 
@@ -138,10 +138,22 @@ const chatSessions = (failing: ReadonlyArray<string> = []) => {
 }
 
 describe("queueOrgErasures and purgeConversationRows", () => {
+	it.effect("ignores an unrelated table without deleting replies or queuing erasures", () => {
+		const testDb = freshDb()
+		return Effect.gen(function* () {
+			yield* seedSessions(testDb, ORG_A)
+			const database = yield* Database
+			const count = yield* database.execute((db) => purgeConversationRows(db, OrgErasures, ORG_A, 0))
+			assert.strictEqual(count, 0)
+			assert.deepStrictEqual(yield* erasures, [])
+			assert.strictEqual(yield* countOrgRows(testDb, "pr_review_replies", "org_id", ORG_A), 1)
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
 	it.effect(
 		"queue each of the org's conversations as its row is deleted, and its replay prefix, once",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			return Effect.gen(function* () {
 				yield* seedSessions(testDb, ORG_A)
 				yield* seedSessions(testDb, ORG_B)
@@ -199,156 +211,170 @@ describe("queueOrgErasures and purgeConversationRows", () => {
 })
 
 describe("runOrgErasures", () => {
-	it.effect("erases every due target and clears its row", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sessions = chatSessions()
-		const bucket = replayBucket(2)
-		return Effect.gen(function* () {
-			yield* seedSessions(testDb, ORG_A)
-			yield* queue(ORG_A)
-			const queued = yield* erasures
-			yield* runOrgErasures
+	it.effect("erases every due target and clears its row", () =>
+		Effect.gen(function* () {
+			{
+				const testDb = freshDb()
+				const sessions = chatSessions()
+				const bucket = replayBucket(2)
+				yield* Effect.gen(function* () {
+					yield* seedSessions(testDb, ORG_A)
+					yield* queue(ORG_A)
+					const queued = yield* erasures
+					yield* runOrgErasures
 
-			assert.deepStrictEqual(
-				Arr.sort(
-					Arr.map(sessions.erased, (input) => input.sessionId),
-					Order.String,
-				),
-				Arr.map(
-					Arr.filter(queued, (row) => row.kind === "chat_session"),
-					(row) => row.target,
-				),
-			)
-			assert.isTrue(Arr.every(sessions.erased, (input) => input.orgId === ORG_A))
-			// Every prefix listed until empty: two full pages, then one empty listing per prefix.
-			assert.deepStrictEqual(
-				Arr.sort(Arr.dedupe(bucket.prefixes), Order.String),
-				Arr.sort(replayPrefixes(ORG_A), Order.String),
-			)
-			assert.strictEqual(bucket.prefixes.length, replayPrefixes(ORG_A).length + 2)
-			assert.deepStrictEqual(yield* nonWarehouse, [])
-		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
-	})
+					assert.deepStrictEqual(
+						Arr.sort(
+							Arr.map(sessions.erased, (input) => input.sessionId),
+							Order.String,
+						),
+						Arr.map(
+							Arr.filter(queued, (row) => row.kind === "chat_session"),
+							(row) => row.target,
+						),
+					)
+					assert.isTrue(Arr.every(sessions.erased, (input) => input.orgId === ORG_A))
+					// Every prefix listed until empty: two full pages, then one empty listing per prefix.
+					assert.deepStrictEqual(
+						Arr.sort(Arr.dedupe(bucket.prefixes), Order.String),
+						Arr.sort(replayPrefixes(ORG_A), Order.String),
+					)
+					assert.strictEqual(bucket.prefixes.length, replayPrefixes(ORG_A).length + 2)
+					assert.deepStrictEqual(yield* nonWarehouse, [])
+				}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+			}
+			{
+				// keeps a failed erase with its error, backs it off, and still finishes the rest
+				const testDb = freshDb()
+				const failing = `${ORG_A}:inv-stuck`
+				const sessions = chatSessions([failing])
+				const bucket = replayBucket(0)
+				yield* Effect.gen(function* () {
+					const database = yield* Database
+					yield* database.execute((db) =>
+						db.run(
+							PG.insertInto(OrgErasures).values([
+								{
+									id: "stuck",
+									orgId: ORG_A,
+									kind: "chat_session",
+									target: failing,
+									jobId: null,
+									attempts: 2,
+									lastError: null,
+									nextAttemptAt: 0,
+									createdAt: 0,
+								},
+								{
+									id: "fine",
+									orgId: ORG_A,
+									kind: "chat_session",
+									target: `${ORG_A}:inv-fine`,
+									jobId: null,
+									attempts: 0,
+									lastError: null,
+									nextAttemptAt: 0,
+									createdAt: 0,
+								},
+							]),
+						),
+					)
+					yield* runOrgErasures
 
-	it.effect("keeps a failed erase with its error, backs it off, and still finishes the rest", () => {
-		const testDb = createTestDb(trackedDbs)
-		const failing = `${ORG_A}:inv-stuck`
-		const sessions = chatSessions([failing])
-		const bucket = replayBucket(0)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(OrgErasures).values([
-						{
-							id: "stuck",
-							orgId: ORG_A,
-							kind: "chat_session",
-							target: failing,
-							jobId: null,
-							attempts: 2,
-							lastError: null,
-							nextAttemptAt: 0,
-							createdAt: 0,
-						},
-						{
-							id: "fine",
-							orgId: ORG_A,
-							kind: "chat_session",
-							target: `${ORG_A}:inv-fine`,
-							jobId: null,
-							attempts: 0,
-							lastError: null,
-							nextAttemptAt: 0,
-							createdAt: 0,
-						},
-					]),
-				),
-			)
-			yield* runOrgErasures
+					const [left, ...rest] = yield* erasures
+					assert.deepStrictEqual(rest, [])
+					assert.strictEqual(left?.id, "stuck")
+					assert.strictEqual(left?.attempts, 3)
+					assert.strictEqual(left?.nextAttemptAt, erasureBackoffMs(2))
+					assert.isNotNull(left?.lastError)
 
-			const [left, ...rest] = yield* erasures
-			assert.deepStrictEqual(rest, [])
-			assert.strictEqual(left?.id, "stuck")
-			assert.strictEqual(left?.attempts, 3)
-			assert.strictEqual(left?.nextAttemptAt, erasureBackoffMs(2))
-			assert.isNotNull(left?.lastError)
+					// Not due yet: the next tick leaves it alone.
+					yield* runOrgErasures
+					assert.strictEqual((yield* erasures)[0]?.attempts, 3)
+				}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+			}
+			{
+				// carries a replay prefix too big for one tick over to the next
+				const testDb = freshDb()
+				const bucket = replayBucket(25)
+				const sessions = chatSessions()
+				yield* Effect.gen(function* () {
+					yield* queue(ORG_A)
+					yield* runOrgErasures
+					const [carried] = yield* nonWarehouse
+					assert.strictEqual(carried?.kind, "replay_blobs")
+					// More to delete is not a failure.
+					assert.strictEqual(carried?.attempts, 0)
 
-			// Not due yet: the next tick leaves it alone.
-			yield* runOrgErasures
-			assert.strictEqual((yield* erasures)[0]?.attempts, 3)
-		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
-	})
-
-	it.effect("carries a replay prefix too big for one tick over to the next", () => {
-		const testDb = createTestDb(trackedDbs)
-		const bucket = replayBucket(25)
-		const sessions = chatSessions()
-		return Effect.gen(function* () {
-			yield* queue(ORG_A)
-			yield* runOrgErasures
-			const [carried] = yield* nonWarehouse
-			assert.strictEqual(carried?.kind, "replay_blobs")
-			// More to delete is not a failure.
-			assert.strictEqual(carried?.attempts, 0)
-
-			yield* runOrgErasures
-			assert.deepStrictEqual(yield* nonWarehouse, [])
-			// 25 full pages, then one empty listing per prefix.
-			assert.strictEqual(bucket.prefixes.length, 25 + replayPrefixes(ORG_A).length)
-		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
-	})
+					yield* runOrgErasures
+					assert.deepStrictEqual(yield* nonWarehouse, [])
+					// 25 full pages, then one empty listing per prefix.
+					assert.strictEqual(bucket.prefixes.length, 25 + replayPrefixes(ORG_A).length)
+				}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+			}
+		}),
+	)
 
 	it.effect(
 		"deletes rollups before what feeds them, a few jobs at a time, until every datasource is clear",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const jobs = warehouse()
-			return Effect.gen(function* () {
-				yield* queue(ORG_A)
-				const startedPerTick = yield* Effect.forEach(
-					Arr.range(1, WAREHOUSE_ERASURE_TARGETS.length * 2 + 4),
-					() =>
-						Effect.gen(function* () {
-							const before = jobs.submitted.length
-							yield* runOrgErasures
-							return jobs.submitted.length - before
-						}),
-				)
-				assert.isTrue(Arr.every(startedPerTick, (started) => started <= MAX_WAREHOUSE_JOBS))
-				assert.deepStrictEqual(
-					Arr.sort(jobs.submitted, Order.String),
-					Arr.sort(
-						Arr.map(WAREHOUSE_ERASURE_TARGETS, (target) => target.datasource),
-						Order.String,
-					),
-				)
-				const ranks = Arr.map(jobs.submitted, warehouseErasureRank)
-				assert.deepStrictEqual(ranks, Arr.sort(ranks, Order.flip(Order.Number)))
-				assert.deepStrictEqual(yield* erasures, [])
-			}).pipe(Effect.provide([testDb.layer, chatSessions().layer, replayBucket(0).layer, jobs.layer]))
-		},
+		() =>
+			Effect.gen(function* () {
+				{
+					const testDb = freshDb()
+					const jobs = warehouse()
+					yield* Effect.gen(function* () {
+						yield* queue(ORG_A)
+						const startedPerTick = yield* Effect.forEach(
+							Arr.range(1, WAREHOUSE_ERASURE_TARGETS.length * 2 + 4),
+							() =>
+								Effect.gen(function* () {
+									const before = jobs.submitted.length
+									yield* runOrgErasures
+									return jobs.submitted.length - before
+								}),
+						)
+						assert.isTrue(Arr.every(startedPerTick, (started) => started <= MAX_WAREHOUSE_JOBS))
+						assert.deepStrictEqual(
+							Arr.sort(jobs.submitted, Order.String),
+							Arr.sort(
+								Arr.map(WAREHOUSE_ERASURE_TARGETS, (target) => target.datasource),
+								Order.String,
+							),
+						)
+						const ranks = Arr.map(jobs.submitted, warehouseErasureRank)
+						assert.deepStrictEqual(ranks, Arr.sort(ranks, Order.flip(Order.Number)))
+						assert.deepStrictEqual(yield* erasures, [])
+					}).pipe(
+						Effect.provide([
+							testDb.layer,
+							chatSessions().layer,
+							replayBucket(0).layer,
+							jobs.layer,
+						]),
+					)
+				}
+				{
+					// starts a failed job afresh after the backoff, keeping its reason
+					const testDb = freshDb()
+					const jobs = warehouse(() => ({ _tag: "Failed", message: "too many parts" }))
+					yield* Effect.gen(function* () {
+						const database = yield* Database
+						yield* database.execute((db) =>
+							db.run(PG.insertInto(OrgErasures).values([warehouseRow("traces", "job-traces")])),
+						)
+						yield* runOrgErasures
+						const [failed] = yield* erasures
+						assert.strictEqual(failed?.jobId, null)
+						assert.strictEqual(failed?.attempts, 1)
+						assert.strictEqual(failed?.lastError, "too many parts")
+						assert.strictEqual(failed?.nextAttemptAt, erasureBackoffMs(0))
+					}).pipe(Effect.provide([testDb.layer, jobs.layer]))
+				}
+			}),
 	)
 
-	it.effect("starts a failed job afresh after the backoff, keeping its reason", () => {
-		const testDb = createTestDb(trackedDbs)
-		const jobs = warehouse(() => ({ _tag: "Failed", message: "too many parts" }))
-		return Effect.gen(function* () {
-			const database = yield* Database
-			yield* database.execute((db) =>
-				db.run(PG.insertInto(OrgErasures).values([warehouseRow("traces", "job-traces")])),
-			)
-			yield* runOrgErasures
-			const [failed] = yield* erasures
-			assert.strictEqual(failed?.jobId, null)
-			assert.strictEqual(failed?.attempts, 1)
-			assert.strictEqual(failed?.lastError, "too many parts")
-			assert.strictEqual(failed?.nextAttemptAt, erasureBackoffMs(0))
-		}).pipe(Effect.provide([testDb.layer, jobs.layer]))
-	})
-
 	it.effect("holds an org's lower targets back with a failed rollup, then resumes in order", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let failing = true
 		const jobs = warehouse(() =>
 			failing ? { _tag: "Failed", message: "too many parts" } : { _tag: "Done" },
@@ -381,7 +407,7 @@ describe("runOrgErasures", () => {
 	})
 
 	it.effect("polls a job in flight even when its org falls outside the window of due orgs", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const jobs = warehouse()
 		// More orgs with a target due earlier than the window holds.
 		const crowd = Arr.map(Arr.range(1, 60), (n) =>
@@ -406,7 +432,7 @@ describe("runOrgErasures", () => {
 	})
 
 	it.effect("starts new jobs for the org that has waited longest first", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const jobs = warehouse()
 		const [first, second, third] = [
 			orgNamed("org_waited_b"),
@@ -431,7 +457,7 @@ describe("runOrgErasures", () => {
 	})
 
 	it.effect("waits with a reason while the delete token is not provisioned", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const unprovisioned = Layer.effect(WarehouseDeleteClient, WarehouseDeleteClient.make).pipe(
 			Layer.provide([Layer.succeed(WarehouseDeleteToken, Option.none()), FetchHttpClient.layer]),
 		)
@@ -448,7 +474,7 @@ describe("runOrgErasures", () => {
 	})
 
 	it.effect("submits one job when two ticks overlap on the same row", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const entered = Deferred.makeUnsafe<void>()
 		const release = Deferred.makeUnsafe<void>()
 		const submitted: Array<string> = []
@@ -485,7 +511,7 @@ describe("runOrgErasures", () => {
 	})
 
 	it.effect("leaves a newer tick's job alone when a stale tick sees the old one fail", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const stalled = Deferred.makeUnsafe<void>()
 		const release = Deferred.makeUnsafe<void>()
 		let polls = 0
@@ -530,7 +556,7 @@ describe("runOrgErasures", () => {
 	it.effect(
 		"backs off failing in-flight warehouse status polls and clears jobId after the failure threshold so slots are never starved",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const polled: Array<string> = []
 			const submitted: Array<OrgId> = []
 			const client = Layer.succeed(WarehouseDeleteClient, {
@@ -596,7 +622,7 @@ describe("runOrgErasures", () => {
 	it.effect(
 		"bases warehouse poll-failure backoff on consecutive pollFailures rather than cumulative attempts",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			let polls = 0
 			const client = Layer.succeed(WarehouseDeleteClient, {
 				submit: () => Effect.succeed("job-resubmitted"),
@@ -649,7 +675,7 @@ describe("runOrgErasures", () => {
 	it.effect(
 		"excludes actively leased non-warehouse rows from the drain batch so unleased rows make progress",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const sessions = chatSessions()
 			const bucket = replayBucket(0)
 			return Effect.gen(function* () {
@@ -695,6 +721,52 @@ describe("runOrgErasures", () => {
 					[`${ORG_A}:inv-ready`],
 				)
 			}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+		},
+	)
+
+	it.effect(
+		"listPendingErasureOrgs groups distinct orgs in SQL so one org with >200 rows cannot starve others",
+		() => {
+			const testDb = freshDb()
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const manyOrgARows: ReadonlyArray<PG.InsertRowOf<typeof OrgErasures>> = Arr.map(
+					Arr.range(1, 210),
+					(n) => ({
+						id: `org-a-session-${n}`,
+						orgId: ORG_A,
+						kind: "chat_session",
+						target: `${ORG_A}:session-${n}`,
+						jobId: null,
+						claimedUntil: null,
+						attempts: 0,
+						lastError: null,
+						nextAttemptAt: 100,
+						createdAt: 0,
+					}),
+				)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							...manyOrgARows,
+							{
+								id: "org-b-session-1",
+								orgId: ORG_B,
+								kind: "chat_session",
+								target: `${ORG_B}:session-1`,
+								jobId: null,
+								claimedUntil: null,
+								attempts: 0,
+								lastError: null,
+								nextAttemptAt: 50,
+								createdAt: 0,
+							},
+						]),
+					),
+				)
+				const orgs = yield* listPendingErasureOrgs
+				assert.deepStrictEqual(orgs, [ORG_B, ORG_A])
+			}).pipe(Effect.provide(testDb.layer))
 		},
 	)
 

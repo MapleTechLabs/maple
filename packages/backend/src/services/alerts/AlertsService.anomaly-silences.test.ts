@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AnomalyIncidents } from "@maple/db/tables"
 import {
@@ -11,7 +11,7 @@ import {
 import { DateTime, Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import {
@@ -26,8 +26,7 @@ import {
 	alertServices,
 } from "./alerts-service-test-support"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = asOrgId("org_anomaly_silences")
 const userId = asUserId("user_anomaly_silences")
@@ -35,7 +34,7 @@ const anomalyId = Schema.decodeSync(AnomalyIncidentId)("00000000-0000-4000-8000-
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
 
 const harness = () => {
-	const testDb = createTestDb(trackedDbs)
+	const testDb = freshDb()
 	const sent: Array<string> = []
 	const fetchImpl: typeof fetch = async (_input, init) => {
 		sent.push(new Headers(init?.headers).get("x-maple-event-type") ?? "")

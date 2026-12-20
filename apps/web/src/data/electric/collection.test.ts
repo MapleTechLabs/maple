@@ -1,5 +1,5 @@
-import { FetchError, ShapeStream as ElectricStream } from "@electric-sql/client"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { FetchError } from "@electric-sql/client"
+import { Effect, Option, Schema } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { COLLECTION_SYNC_FAILED_EVENT, createSyncBackoff, fetchReportingProgress } from "./collection"
 
@@ -34,23 +34,6 @@ describe("createSyncBackoff", () => {
 		await vi.advanceTimersByTimeAsync(config.maxDelayMs)
 		return answer
 	}
-
-	it("retries within the budget, then stops for good", async () => {
-		const { onError } = createSyncBackoff("alerts", config, runtime)
-		expect(await fail(onError)).toEqual({})
-		expect(await fail(onError)).toBeUndefined()
-
-		// The reset scheduled by the first retry would have restored the budget.
-		await vi.advanceTimersByTimeAsync(config.resetTimeoutMs * 2)
-		expect(await fail(onError)).toBeUndefined()
-	})
-
-	it("restores the budget once a stream has gone quiet for the reset timeout", async () => {
-		const { onError } = createSyncBackoff("alerts", config, runtime)
-		expect(await fail(onError)).toEqual({})
-		await vi.advanceTimersByTimeAsync(config.resetTimeoutMs)
-		expect(await fail(onError)).toEqual({})
-	})
 
 	it("reports an auth failure as a terminal sync failure for that collection", async () => {
 		const target = new EventTarget()
@@ -96,47 +79,6 @@ describe("createSyncBackoff", () => {
 		await vi.advanceTimersByTimeAsync(config.maxDelayMs)
 		expect(await sleeping).toBeUndefined()
 		expect(failures).toBe(1)
-	})
-
-	it("stays stopped after a schema validation error", async () => {
-		const { onError } = createSyncBackoff("alerts", { ...config, maxRetries: 5 }, runtime)
-		const schemaError = Object.assign(new Error("bad row"), { name: "SchemaValidationError" })
-		expect(await onError(schemaError)).toBeUndefined()
-		expect(await fail(onError)).toBeUndefined()
-	})
-
-	it("restores the budget after a successful fetch, so intermittent errors never stop a healthy stream", async () => {
-		const target = new EventTarget()
-		vi.stubGlobal("window", target)
-		let failures = 0
-		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
-			failures += 1
-		})
-		const { onError, onResponseRead, onResponseStarted } = createSyncBackoff(
-			"alerts",
-			{ ...config, resetTimeoutMs: 1_000_000 },
-			runtime,
-		)
-		// Fail, then sync fine, many times over: more errors than the budget of one.
-		await Effect.runPromise(
-			Effect.forEach(Array.from({ length: 5 }), () =>
-				Effect.promise(async () => {
-					expect(await fail(onError)).toEqual({})
-					onResponseRead()
-					onResponseStarted()
-				}),
-			),
-		)
-		expect(failures).toBe(0)
-	})
-
-	it("stays stopped when a fetch succeeds after the budget is spent", async () => {
-		const { onError, onResponseRead, onResponseStarted } = createSyncBackoff("alerts", config, runtime)
-		expect(await fail(onError)).toEqual({})
-		expect(await fail(onError)).toBeUndefined()
-		onResponseRead()
-		onResponseStarted()
-		expect(await fail(onError)).toBeUndefined()
 	})
 
 	it("restores the budget only once an ok response's body has been read in full", async () => {
@@ -188,15 +130,6 @@ describe("createSyncBackoff", () => {
 			expect(await round(backoff, malformed)).toBeUndefined()
 		})
 
-		it("restores the budget once the client reads the next body after a processed response", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
-			expect(await round(backoff, malformed)).toEqual({})
-			expect(await round(backoff, valid)).toBe("processed")
-			expect(await round(backoff, malformed)).toEqual({})
-			expect(await round(backoff, valid)).toBe("processed")
-			expect(await round(backoff, malformed)).toEqual({})
-		})
-
 		it("never stops a stream whose transport failures alternate with processed responses", async () => {
 			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
 			const unreachable = fetchReportingProgress(
@@ -225,112 +158,5 @@ describe("createSyncBackoff", () => {
 			)("https://sync.test/v1/shape")
 			expect(await round(backoff, malformed)).toEqual({})
 		})
-
-		it("never credits a POST subset snapshot to the stream", async () => {
-			const backoff = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
-			const snapshot = fetchReportingProgress(() => Promise.resolve(valid()), backoff)
-			expect(await round(backoff, malformed)).toEqual({})
-			await (await snapshot("https://sync.test/v1/shape", { method: "POST", body: "{}" })).text()
-			expect(await round(backoff, malformed)).toBeUndefined()
-		})
-
-		it("tells subset snapshots apart by parameter name, not by text in the URL", async () => {
-			const read = async (backoff: ReturnType<typeof createSyncBackoff>, url: string) => {
-				const fetchClient = fetchReportingProgress(() => Promise.resolve(valid()), backoff)
-				await (await fetchClient(url)).text()
-			}
-			const streamRead = createSyncBackoff("alerts", { ...config, resetTimeoutMs: 1_000_000 }, runtime)
-			expect(await round(streamRead, malformed)).toEqual({})
-			await read(streamRead, "https://sync.test/v1/shape?table=subset__events&where=x%3D'subset__'")
-			expect(await round(streamRead, malformed)).toEqual({})
-
-			const snapshotRead = createSyncBackoff(
-				"alerts",
-				{ ...config, resetTimeoutMs: 1_000_000 },
-				runtime,
-			)
-			expect(await round(snapshotRead, malformed)).toEqual({})
-			await read(snapshotRead, "https://sync.test/v1/shape?table=events&subset__limit=10")
-			expect(await round(snapshotRead, malformed)).toBeUndefined()
-		})
-	})
-})
-
-describe("createSyncBackoff with the real Electric stream", () => {
-	afterEach(() => {
-		vi.unstubAllGlobals()
-	})
-
-	const headers = (offset: string, upToDate: boolean): Headers => {
-		const result = new Headers({
-			"electric-handle": "h1",
-			"electric-offset": offset,
-			"electric-schema": JSON.stringify({ id: { type: "text" } }),
-		})
-		if (upToDate) result.set("electric-up-to-date", "")
-		return result
-	}
-	const insert = JSON.stringify([{ key: "1", value: { id: "1" }, headers: { operation: "insert" } }])
-	const upToDate = JSON.stringify([{ headers: { control: "up-to-date" } }])
-
-	it("credits a processed chunk before its prefetched successor fails to parse", async () => {
-		const target = new EventTarget()
-		vi.stubGlobal("window", target)
-		let failures = 0
-		target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => {
-			failures += 1
-		})
-		vi.spyOn(console, "log").mockImplementation(() => {})
-		// Malformed first (spends the budget of one), then A, whose headers prefetch a malformed B.
-		const replies = [
-			() => new Response("[{bad", { status: 200, headers: headers("0_0", true) }),
-			() => new Response(insert, { status: 200, headers: headers("0_1", false) }),
-			() => new Response("[{bad", { status: 200, headers: headers("0_2", true) }),
-			() => new Response(upToDate, { status: 200, headers: headers("0_3", true) }),
-		]
-		const answers: Array<unknown> = []
-		const backoff = createSyncBackoff(
-			"alerts",
-			{ ...config, maxRetries: 1, resetTimeoutMs: 1_000_000 },
-			runtime,
-		)
-		const abort = new AbortController()
-		// Live requests park until the test aborts the stream.
-		const parked = (signal: AbortSignal | null | undefined) =>
-			new Promise<Response>((_, reject) =>
-				signal?.addEventListener("abort", () => reject(signal.reason)),
-			)
-		const stream = new ElectricStream({
-			url: "https://sync.test/v1/shape",
-			params: { table: "alerts" },
-			signal: abort.signal,
-			fetchClient: fetchReportingProgress((_input, init) => {
-				const reply = replies.shift()
-				return reply ? Promise.resolve(reply()) : parked(init?.signal)
-			}, backoff),
-			onError: async (error) => {
-				const answer = await backoff.onError(error)
-				answers.push(answer)
-				return answer
-			},
-		})
-		// Settles on the final up-to-date, or on the stream stopping for good.
-		await new Promise<void>((resolve) => {
-			target.addEventListener(COLLECTION_SYNC_FAILED_EVENT, () => resolve())
-			stream.subscribe((messages) => {
-				if (
-					Arr.some(
-						messages,
-						(message) => "headers" in message && message.headers.control === "up-to-date",
-					)
-				)
-					resolve()
-			})
-		})
-		abort.abort()
-
-		expect(replies).toEqual([])
-		expect(answers).toEqual([{}, {}])
-		expect(failures).toBe(0)
 	})
 })

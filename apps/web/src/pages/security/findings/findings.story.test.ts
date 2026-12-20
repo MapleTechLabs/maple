@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // The Foldkit All findings scene tests on the Effect UI page: the list and its links, each
 // screen, the filters, tracking writes, the due-date policy and Linear issues.
 import {
@@ -100,8 +98,8 @@ const expectNavigation = (s: Pending, url: string) =>
 	expect(argsFor(s, "app/Navigate")).toMatchObject({ url })
 
 describe("security all findings: the list", () => {
-	it("opening the page reads the clock, owners, policy, Linear and the list under the URL's filters", () =>
-		expect(
+	it("opening the page reads the clock, owners, policy, Linear and the list under the URL's filters", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* Story.make(
@@ -124,10 +122,10 @@ describe("security all findings: the list", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("while the first page loads, no table or empty state shows", () =>
-		expect(
+		// while the first page loads, no table or empty state shows
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(FindingsPageNoDeps, props())
@@ -138,10 +136,10 @@ describe("security all findings: the list", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("every source's findings list in one table, worst first, each linking to its source page", () =>
-		expect(
+		// every source's findings list in one table, worst first, each linking to its source page
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn()
@@ -197,10 +195,10 @@ describe("security all findings: the list", () => {
 					)
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a source that could not be read says so, and one not set up is named under the list", () =>
-		expect(
+		// a source that could not be read says so, and one not set up is named under the list
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ page: partialFindings(NOW) })
@@ -210,10 +208,11 @@ describe("security all findings: the list", () => {
 					).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 
-	it("with every source clear the page says so", () =>
-		expect(
+	it("with every source clear the page says so and a page with more findings offers the next one", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* drawn({ page: clearFindings(NOW) })
@@ -222,10 +221,9 @@ describe("security all findings: the list", () => {
 					s.expect(HtmlLocator.role("table", { name: "Security findings" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a page with more findings offers the next one", () =>
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const page = { ...populatedFindings(NOW), total: 60, nextOffset: 6 }
@@ -233,7 +231,8 @@ describe("security all findings: the list", () => {
 					s.expect(HtmlLocator.role("button", { name: /Load more|Show more/ })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
 describe("security all findings: screens", () => {
@@ -246,8 +245,8 @@ describe("security all findings: screens", () => {
 			return s
 		})
 
-	it("an org outside the rollout is told so, not shown an error", () =>
-		expect(
+	it("an org outside the rollout is told so, not shown an error", async () => {
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* failedWith(
@@ -257,10 +256,10 @@ describe("security all findings: screens", () => {
 					s.expect(HtmlLocator.role("button", { name: "Try again" })).toBeAbsent()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a viewer without security access is told who can open it", () =>
-		expect(
+		// a viewer without security access is told who can open it
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* failedWith(
@@ -271,10 +270,10 @@ describe("security all findings: screens", () => {
 					s.expect(Locator.text("Security is visible to org admins and engineers only")).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
 
-	it("a failed read is an error whose retry reads everything again", () =>
-		expect(
+		// a failed read is an error whose retry reads everything again
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* failedWith(
@@ -288,173 +287,172 @@ describe("security all findings: screens", () => {
 					s.expect(HtmlLocator.role("table", { name: "Security findings" })).toExist()
 				}),
 			),
-		).resolves.toBeUndefined())
+		).resolves.toBeUndefined()
+	})
 })
 
-describe("security all findings: filters", () => {
-	it("a filter that matches nothing offers to clear it, which navigates to the unfiltered list", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ page: clearFindings(NOW), search: { source: "cloud" } })
-					s.expect(Locator.text("No open findings")).toBeAbsent()
-					// The toolbar's and the empty state's.
-					const clear = HtmlLocator.role("button", { name: "Clear filters" })
-					s.expect(clear).toHaveCount(2)
-					const story = yield* storied({ page: clearFindings(NOW), search: { source: "cloud" } })
-					story.send(Msg.ClickedClearFilters()).expectExact(Navigate)
-					expectNavigation(story, href())
-					story.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security all findings: filters", async () => {
+	// a filter that matches nothing offers to clear it, which navigates to the unfiltered list
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn({ page: clearFindings(NOW), search: { source: "cloud" } })
+				s.expect(Locator.text("No open findings")).toBeAbsent()
+				// The toolbar's and the empty state's.
+				const clear = HtmlLocator.role("button", { name: "Clear filters" })
+				s.expect(clear).toHaveCount(2)
+				const story = yield* storied({ page: clearFindings(NOW), search: { source: "cloud" } })
+				story.send(Msg.ClickedClearFilters()).expectExact(Navigate)
+				expectNavigation(story, href())
+				story.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a filter or a submitted search navigates; owner and overdue ride the URL too", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied()
-					s.send(Msg.ChangedFilter({ filter: "severity", value: "high" })).expectExact(Navigate)
-					expectNavigation(s, href({ severity: "high" }))
-					s.resolve(Navigate, Component.noop)
-					s.send(Msg.ChangedFilter({ filter: "owner", value: "mine" }))
-					expectNavigation(s, href({ owner: "mine" }))
-					s.resolve(Navigate, Component.noop)
-					s.send(Msg.ChangedFilter({ filter: "overdue", value: "1" }))
-					expectNavigation(s, href({ overdue: "1" }))
-					s.resolve(Navigate, Component.noop)
-					s.send(Msg.ChangedSearchText({ value: "  undici  " }))
-					s.send(Msg.SubmittedSearch())
-					expectNavigation(s, href({ q: "undici" }))
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a filter or a submitted search navigates; owner and overdue ride the URL too
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				s.send(Msg.ChangedFilter({ filter: "severity", value: "high" })).expectExact(Navigate)
+				expectNavigation(s, href({ severity: "high" }))
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedFilter({ filter: "owner", value: "mine" }))
+				expectNavigation(s, href({ owner: "mine" }))
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedFilter({ filter: "overdue", value: "1" }))
+				expectNavigation(s, href({ overdue: "1" }))
+				s.resolve(Navigate, Component.noop)
+				s.send(Msg.ChangedSearchText({ value: "  undici  " }))
+				s.send(Msg.SubmittedSearch())
+				expectNavigation(s, href({ q: "undici" }))
+				s.resolve(Navigate, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("security all findings: owners and due dates", () => {
-	it("each row shows its owner and due date, and an overdue one says by how much", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn()
-					s.expect(
-						HtmlLocator.role("combobox", {
-							name: "Owner of SQL injection in the orders export filter",
-						}),
-					).toHaveText("Ada Lovelace")
-					s.expect(rowWith(1, "5d overdue")).toExist()
-					s.expect(rowWith(3, "Due in 10d · set by hand")).toExist()
-					s.expect(rowWith(2, "No due date")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security all findings: owners and due dates", async () => {
+	// each row shows its owner and due date, and an overdue one says by how much
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn()
+				s.expect(
+					HtmlLocator.role("combobox", {
+						name: "Owner of SQL injection in the orders export filter",
+					}),
+				).toHaveText("Ada Lovelace")
+				s.expect(rowWith(1, "5d overdue")).toExist()
+				s.expect(rowWith(3, "Due in 10d · set by hand")).toExist()
+				s.expect(rowWith(2, "No due date")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("picking an owner saves it, and the row keeps the saved owner until the list reads it back", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied()
-					const owner = Arr.getUnsafe(FINDINGS_OWNERS.owners, 0)
-					s.send(Msg.ChangedOwner({ source: "cloud", findingKey: CLOUD_KEY, value: owner.userId }))
-					s.expectExact(SetFindingTracking)
-					expect(argsFor(s, "securityFindings/SetTracking")).toEqual({
-						request: { source: "cloud", findingKey: CLOUD_KEY, owner: owner.userId },
-					})
-					s.resolve(SetFindingTracking, {
+	// picking an owner saves it, and the row keeps the saved owner until the list reads it back
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				const owner = Arr.getUnsafe(FINDINGS_OWNERS.owners, 0)
+				s.send(Msg.ChangedOwner({ source: "cloud", findingKey: CLOUD_KEY, value: owner.userId }))
+				s.expectExact(SetFindingTracking)
+				expect(argsFor(s, "securityFindings/SetTracking")).toEqual({
+					request: { source: "cloud", findingKey: CLOUD_KEY, owner: owner.userId },
+				})
+				s.resolve(SetFindingTracking, {
+					source: "cloud",
+					findingKey: CLOUD_KEY,
+					owner: {
+						actorId: Schema.decodeSync(ActorId)("5ec0a0d1-0000-4000-8000-0000000000c1"),
+						userId: owner.userId,
+					},
+					dueAt: NOW + 10 * DAY,
+				})
+				assert.deepStrictEqual(Rec.keys(s.model.overrides), [CLOUD_ROW])
+				assert.deepStrictEqual(s.model.saving, [])
+				// A fresh read of the list carries the write, so it stops shadowing the row.
+				s.loaded("list", [{ ...populatedFindings(NOW), total: 7 }])
+				assert.deepStrictEqual(s.model.overrides, {})
+			}),
+		),
+	).resolves.toBeUndefined()
+
+	// a due date set by hand is sent as the end of its UTC day; one write per row at a time
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "2026-12-24" }))
+				s.expectExact(SetFindingTracking)
+				expect(argsFor(s, "securityFindings/SetTracking")).toEqual({
+					request: {
 						source: "cloud",
 						findingKey: CLOUD_KEY,
-						owner: {
-							actorId: Schema.decodeSync(ActorId)("5ec0a0d1-0000-4000-8000-0000000000c1"),
-							userId: owner.userId,
-						},
-						dueAt: NOW + 10 * DAY,
-					})
-					assert.deepStrictEqual(Rec.keys(s.model.overrides), [CLOUD_ROW])
-					assert.deepStrictEqual(s.model.saving, [])
-					// A fresh read of the list carries the write, so it stops shadowing the row.
-					s.loaded("list", [{ ...populatedFindings(NOW), total: 7 }])
-					assert.deepStrictEqual(s.model.overrides, {})
-				}),
-			),
-		).resolves.toBeUndefined())
-
-	it("a due date set by hand is sent as the end of its UTC day; one write per row at a time", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied()
-					s.send(
-						Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "2026-12-24" }),
-					)
-					s.expectExact(SetFindingTracking)
-					expect(argsFor(s, "securityFindings/SetTracking")).toEqual({
-						request: {
-							source: "cloud",
-							findingKey: CLOUD_KEY,
-							dueAt: Date.UTC(2026, 11, 24, 23, 59, 59, 999),
-						},
-					})
-					s.keepPending(SetFindingTracking)
-					s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "" }))
-					assert.strictEqual(s.pending.length, 1)
-					s.fail(SetFindingTracking, failure)
-					s.expectExact(ShowToast)
-					expect(argsFor(s, "app/ShowToast")).toMatchObject({
-						type: "error",
-						title: "Couldn't save the finding",
-					})
-					s.resolve(ShowToast, Component.noop)
-					assert.deepStrictEqual(s.model.saving, [])
-					// Clearing it goes back to the policy.
-					s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "" }))
-					expect(argsFor(s, "securityFindings/SetTracking")).toMatchObject({
-						request: { dueAt: null },
-					})
-					s.fail(SetFindingTracking, failure).resolve(ShowToast, Component.noop)
-					// A value that is not a day sends nothing.
-					s.send(
-						Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "2026-13-45" }),
-					).expectNone()
-				}),
-			),
-		).resolves.toBeUndefined())
+						dueAt: Date.UTC(2026, 11, 24, 23, 59, 59, 999),
+					},
+				})
+				s.keepPending(SetFindingTracking)
+				s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "" }))
+				assert.strictEqual(s.pending.length, 1)
+				s.fail(SetFindingTracking, failure)
+				s.expectExact(ShowToast)
+				expect(argsFor(s, "app/ShowToast")).toMatchObject({
+					type: "error",
+					title: "Couldn't save the finding",
+				})
+				s.resolve(ShowToast, Component.noop)
+				assert.deepStrictEqual(s.model.saving, [])
+				// Clearing it goes back to the policy.
+				s.send(Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "" }))
+				expect(argsFor(s, "securityFindings/SetTracking")).toMatchObject({
+					request: { dueAt: null },
+				})
+				s.fail(SetFindingTracking, failure).resolve(ShowToast, Component.noop)
+				// A value that is not a day sends nothing.
+				s.send(
+					Msg.ChangedDueDate({ source: "cloud", findingKey: CLOUD_KEY, value: "2026-13-45" }),
+				).expectNone()
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
-describe("security all findings: due-date policy", () => {
-	it("the Due dates button waits for the policy, then is ready", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const bare = yield* drawn({ isBare: true })
-					bare.expect(HtmlLocator.role("button", { name: "Due dates" })).toBeDisabled()
-					const ready = yield* drawn()
-					ready
-						.expect(HtmlLocator.role("button", { name: "Due dates" }))
-						.toHaveAttribute("disabled", false)
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security all findings: due-date policy", async () => {
+	// the Due dates button waits for the policy, then is ready
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const bare = yield* drawn({ isBare: true })
+				bare.expect(HtmlLocator.role("button", { name: "Due dates" })).toBeDisabled()
+				const ready = yield* drawn()
+				ready
+					.expect(HtmlLocator.role("button", { name: "Due dates" }))
+					.toHaveAttribute("disabled", false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("the policy opens from the toolbar, refuses a bad number and saves", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied()
-					s.send(Msg.ClickedEditPolicy())
-					assert.isTrue(s.model.isPolicyOpen)
-					s.keepPending("destinations")
-					s.send(Msg.ChangedPolicyDays({ severity: "critical", value: "0" }))
-					s.send(Msg.SubmittedPolicy()).expectNone()
-					s.send(Msg.ChangedPolicyDays({ severity: "critical", value: "3" }))
-					s.send(Msg.SubmittedPolicy()).expectExact(SaveFindingPolicy)
-					const next = { ...FINDINGS_POLICY, dueDays: { ...FINDINGS_POLICY.dueDays, critical: 3 } }
-					expect(argsFor(s, "securityFindings/SavePolicy")).toEqual({ policy: next })
-					s.resolve(SaveFindingPolicy, next)
-					assert.isFalse(s.model.isPolicyOpen)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// the policy opens from the toolbar, refuses a bad number and saves
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied()
+				s.send(Msg.ClickedEditPolicy())
+				assert.isTrue(s.model.isPolicyOpen)
+				s.keepPending("destinations")
+				s.send(Msg.ChangedPolicyDays({ severity: "critical", value: "0" }))
+				s.send(Msg.SubmittedPolicy()).expectNone()
+				s.send(Msg.ChangedPolicyDays({ severity: "critical", value: "3" }))
+				s.send(Msg.SubmittedPolicy()).expectExact(SaveFindingPolicy)
+				const next = { ...FINDINGS_POLICY, dueDays: { ...FINDINGS_POLICY.dueDays, critical: 3 } }
+				expect(argsFor(s, "securityFindings/SavePolicy")).toEqual({ policy: next })
+				s.resolve(SaveFindingPolicy, next)
+				assert.isFalse(s.model.isPolicyOpen)
+			}),
+		),
+	).resolves.toBeUndefined()
 })
 
 const LINEAR: SecurityFindingLinearResponse = {
@@ -467,109 +465,103 @@ const LINEAR: SecurityFindingLinearResponse = {
 }
 const NO_LINEAR: SecurityFindingLinearResponse = { connected: false, teams: [], defaultTeamId: null }
 
-describe("security all findings: Linear issues", () => {
-	it("a row with an issue links to it and shows its state; the others offer to file one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ linear: LINEAR })
-					s.expect(HtmlLocator.role("link", { name: "SEC-12" })).toHaveAttribute(
-						"href",
-						"https://linear.app/acme/issue/SEC-12",
-					)
-					s.expect(rowWith(1, "In Progress")).toExist()
-					s.expect(
-						HtmlLocator.role("button", {
-							name: "Create a Linear issue for Secrets probe answered: /.env",
-						}),
-					).toExist()
-				}),
-			),
-		).resolves.toBeUndefined())
+it("security all findings: Linear issues", async () => {
+	// a row with an issue links to it and shows its state; the others offer to file one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn({ linear: LINEAR })
+				s.expect(HtmlLocator.role("link", { name: "SEC-12" })).toHaveAttribute(
+					"href",
+					"https://linear.app/acme/issue/SEC-12",
+				)
+				s.expect(rowWith(1, "In Progress")).toExist()
+				s.expect(
+					HtmlLocator.role("button", {
+						name: "Create a Linear issue for Secrets probe answered: /.env",
+					}),
+				).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("without Linear connected, a row leads to connecting it and filing opens nothing", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* drawn({ linear: NO_LINEAR })
-					const connect = HtmlLocator.role("link", { name: "Connect Linear" })
-					expect(s.all(connect).length).toBeGreaterThan(0)
-					const story = yield* storied({ linear: NO_LINEAR })
-					story.send(
-						Msg.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }),
-					)
-					assert.isFalse(story.model.isTicketOpen)
-				}),
-			),
-		).resolves.toBeUndefined())
+	// without Linear connected, a row leads to connecting it and filing opens nothing
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn({ linear: NO_LINEAR })
+				const connect = HtmlLocator.role("link", { name: "Connect Linear" })
+				expect(s.all(connect).length).toBeGreaterThan(0)
+				const story = yield* storied({ linear: NO_LINEAR })
+				story.send(Msg.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }))
+				assert.isFalse(story.model.isTicketOpen)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("filing an issue uses the remembered team, then shows the issue on the row", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied({ linear: LINEAR })
-					s.send(Msg.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }))
-					assert.deepStrictEqual([s.model.isTicketOpen, s.model.ticketTeamId], [true, "team_2"])
-					s.send(Msg.ChangedTicketTeam({ teamId: "team_1" }))
-					s.send(Msg.SubmittedTicket()).expectExact(CreateFindingIssue)
-					expect(argsFor(s, "securityFindings/CreateIssue")).toEqual({
-						request: { source: "cloud", findingKey: CLOUD_KEY, teamId: "team_1" },
-					})
-					// A second submit while the first is in flight sends nothing.
-					s.keepPending(CreateFindingIssue).send(Msg.SubmittedTicket())
-					assert.strictEqual(s.pending.length, 1)
-					const ticket = {
-						provider: "linear",
-						identifier: "SEC-13",
-						url: "https://linear.app/acme/issue/SEC-13",
-						state: "Todo",
-					} satisfies SecurityFindingTicket
-					s.resolve(CreateFindingIssue, ticket).expectExact(ShowToast)
-					s.resolve(ShowToast, Component.noop)
-					assert.isFalse(s.model.isTicketOpen)
-					// The team just used is the one offered next.
-					s.send(Msg.ClickedCreateIssue({ source: "code", findingKey: "x", title: "Other" }))
-					assert.strictEqual(s.model.ticketTeamId, "team_1")
-					// The row shows the filed issue until the list reads it back.
-					assert.deepStrictEqual(s.model.tickets, { [CLOUD_ROW]: ticket })
-				}),
-			),
-		).resolves.toBeUndefined())
+	// filing an issue uses the remembered team, then shows the issue on the row
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied({ linear: LINEAR })
+				s.send(Msg.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }))
+				assert.deepStrictEqual([s.model.isTicketOpen, s.model.ticketTeamId], [true, "team_2"])
+				s.send(Msg.ChangedTicketTeam({ teamId: "team_1" }))
+				s.send(Msg.SubmittedTicket()).expectExact(CreateFindingIssue)
+				expect(argsFor(s, "securityFindings/CreateIssue")).toEqual({
+					request: { source: "cloud", findingKey: CLOUD_KEY, teamId: "team_1" },
+				})
+				// A second submit while the first is in flight sends nothing.
+				s.keepPending(CreateFindingIssue).send(Msg.SubmittedTicket())
+				assert.strictEqual(s.pending.length, 1)
+				const ticket = {
+					provider: "linear",
+					identifier: "SEC-13",
+					url: "https://linear.app/acme/issue/SEC-13",
+					state: "Todo",
+				} satisfies SecurityFindingTicket
+				s.resolve(CreateFindingIssue, ticket).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+				assert.isFalse(s.model.isTicketOpen)
+				// The team just used is the one offered next.
+				s.send(Msg.ClickedCreateIssue({ source: "code", findingKey: "x", title: "Other" }))
+				assert.strictEqual(s.model.ticketTeamId, "team_1")
+				// The row shows the filed issue until the list reads it back.
+				assert.deepStrictEqual(s.model.tickets, { [CLOUD_ROW]: ticket })
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a failed issue says why and keeps the dialog open to retry", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* storied({ linear: LINEAR })
-					s.send(Msg.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }))
-					s.send(Msg.SubmittedTicket())
-					s.fail(CreateFindingIssue, failure).expectExact(ShowToast)
-					s.resolve(ShowToast, Component.noop)
-					assert.deepStrictEqual([s.model.isCreatingTicket, s.model.isTicketOpen], [false, true])
-				}),
-			),
-		).resolves.toBeUndefined())
+	// a failed issue says why and keeps the dialog open to retry
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* storied({ linear: LINEAR })
+				s.send(Msg.ClickedCreateIssue({ source: "cloud", findingKey: CLOUD_KEY, title: "EC2" }))
+				s.send(Msg.SubmittedTicket())
+				s.fail(CreateFindingIssue, failure).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+				assert.deepStrictEqual([s.model.isCreatingTicket, s.model.isTicketOpen], [false, true])
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("unlinking an issue sends one request, then the row offers to file a new one", () =>
-		expect(
-			run(
-				Effect.gen(function* () {
-					const findingKey = "acme/shop@main#sqli-orders-export"
-					const s = yield* storied({ linear: LINEAR })
-					s.send(Msg.ClickedUnlinkIssue({ source: "code", findingKey })).expectExact(
-						UnlinkFindingIssue,
-					)
-					expect(argsFor(s, "securityFindings/UnlinkIssue")).toEqual({
-						request: { source: "code", findingKey },
-					})
-					s.keepPending(UnlinkFindingIssue).send(
-						Msg.ClickedUnlinkIssue({ source: "code", findingKey }),
-					)
-					assert.strictEqual(s.pending.length, 1)
-					s.resolve(UnlinkFindingIssue, { unlinked: true }).expectExact(ShowToast)
-					s.resolve(ShowToast, Component.noop)
-					assert.deepStrictEqual(s.model.tickets, { [`code:${findingKey}`]: null })
-				}),
-			),
-		).resolves.toBeUndefined())
+	// unlinking an issue sends one request, then the row offers to file a new one
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const findingKey = "acme/shop@main#sqli-orders-export"
+				const s = yield* storied({ linear: LINEAR })
+				s.send(Msg.ClickedUnlinkIssue({ source: "code", findingKey })).expectExact(UnlinkFindingIssue)
+				expect(argsFor(s, "securityFindings/UnlinkIssue")).toEqual({
+					request: { source: "code", findingKey },
+				})
+				s.keepPending(UnlinkFindingIssue).send(Msg.ClickedUnlinkIssue({ source: "code", findingKey }))
+				assert.strictEqual(s.pending.length, 1)
+				s.resolve(UnlinkFindingIssue, { unlinked: true }).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+				assert.deepStrictEqual(s.model.tickets, { [`code:${findingKey}`]: null })
+			}),
+		),
+	).resolves.toBeUndefined()
 })

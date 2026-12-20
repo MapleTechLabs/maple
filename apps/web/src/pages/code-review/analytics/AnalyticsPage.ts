@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/code-review`: AI review analytics over a window, by repository and author. */
 import type { AiCardGate } from "@maple/domain/billing"
 import { type CodeReviewAnalytics, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
@@ -14,13 +12,12 @@ import { Grid } from "@maple/views/kit/Grid"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Number as Num, Array as Arr, Record as Rec, Schema } from "effect"
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
-import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { GetCodeReviewAnalytics, ResolveCodeReviewWindow } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
@@ -50,6 +47,7 @@ import { AuthorsCard, CategoriesCard, OutcomesCard } from "./view-lists"
 import { HEADLINE_LABELS, HeadlineStrip, SECONDARY_LABELS, SecondaryStats } from "./view-stats"
 import { successValueOf as valueOf } from "../../../queries/result"
 import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
+import { frameHandlers } from "../../../kit/time-frame"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {
@@ -183,32 +181,12 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 			$.run(navigate({ ...$.props.search, repo: isRepositoryId(value) ? value : undefined })),
 		PickedAuthor: ($, { value }) =>
 			$.run(navigate({ ...$.props.search, author: value === ALL ? undefined : value })),
-		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
-		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(
-				ShowToast.make({
-					type: "error",
-					title: rejectedRangeTitle(maxRangeSeconds),
-					description: "",
-				}),
-			),
-		ClickedResetTimeRange: ($) =>
-			$.run(
-				navigate({
-					...$.props.search,
-					timePreset: DEFAULT_PRESET,
-					startTime: undefined,
-					endTime: undefined,
-				}),
-			),
-		ClickedReload: ($) => {
-			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({ refreshVersion, isReloading: true }).run(
-				CompleteAnalyticsReloadSpin.make({ version: refreshVersion }),
-			)
-		},
-		CompletedReloadSpin: ($, { version }) =>
-			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+		...frameHandlers({
+			message: Msg,
+			defaultPreset: DEFAULT_PRESET,
+			navigate: navigate,
+			completeSpin: (version) => CompleteAnalyticsReloadSpin.make({ version }),
+		}),
 		PickedVolumeMetric: ($, { value }) => $.evolve({ volumeMetric: value }),
 		PickedSeverity: ($, { value }) => $.evolve({ severity: value }),
 		ArrivedGithub: ($, { status }) => {

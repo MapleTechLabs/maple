@@ -63,7 +63,7 @@ const rateCells: ReadonlyArray<RateCell> = [
 		key: a.featureId,
 		label: a.label,
 		price: a.unlimited ? m.pricing_unlimited() : a.rate === undefined ? "" : rateLabel(a.rate),
-		unit: a.unlimited || a.rate === undefined ? "" : a.unit === "sessions" ? "/ session" : `/ ${rateBlock(a)} events`,
+		unit: a.unlimited || a.rate === undefined ? "" : a.unit === "sessions" ? m.pricing_unit_session() : m.pricing_unit_events({ amount: rateBlock(a) }),
 		lines: [a.unlimited ? m.pricing_free_beta() : m.pricing_rate_included({ amount: volume(a, a.included) })],
 	})),
 ];

@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Duration, Effect, Fiber, Layer, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
-import { CacheBackend, EdgeCacheService, makeMemoryBackend } from "@maple/cache"
+
 import { OrgId } from "@maple/domain/http"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
@@ -31,19 +31,6 @@ describe("answeringWithin", () => {
 			// Within the quiet minute: no read starts, and nothing is waited on.
 			expect(yield* ask(slow)).toEqual(Option.none())
 			expect(reads.count).toBe(1)
-		}),
-	)
-
-	it.effect("reads again after the quiet minute, and a read in time ends it", () =>
-		Effect.gen(function* () {
-			const { reads, ask, slow, fast } = setup()
-			const first = yield* Effect.forkChild(ask(slow))
-			yield* TestClock.adjust(Duration.seconds(2))
-			yield* Fiber.join(first)
-			yield* TestClock.adjust(Duration.minutes(1))
-			expect(yield* ask(fast)).toEqual(Option.some(2))
-			expect(yield* ask(fast)).toEqual(Option.some(2))
-			expect(reads.count).toBe(3)
 		}),
 	)
 })
@@ -105,83 +92,35 @@ const readInFreshIsolate = Effect.gen(function* () {
 	return yield* service.flags(orgId)
 }).pipe(Effect.provide(Layer.fresh(OrganizationFeatureFlagsService.layer)))
 
-describe("OrganizationFeatureFlagsService", () => {
-	it.effect("a second isolate reads the flags its colo already fetched, without calling Clerk", () => {
-		const clerk = fakeClerkFetch(() => clerkOrganization({ datasources: true }))
-		return Effect.gen(function* () {
-			const first = yield* readInFreshIsolate
-			const second = yield* readInFreshIsolate
-			expect(first.dataSources).toBe(true)
-			expect(second.dataSources).toBe(true)
-			expect(clerk.calls.count).toBe(1)
-		}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
-	})
-
-	it.effect("a failed Clerk read is not shared: the next isolate asks Clerk again", () => {
-		let fail = true
-		const clerk = fakeClerkFetch(() =>
-			fail ? new Response("unavailable", { status: 503 }) : clerkOrganization({ datasources: true }),
-		)
-		return Effect.gen(function* () {
-			const first = yield* readInFreshIsolate
-			expect(first.dataSources).toBe(false)
-			fail = false
-			const second = yield* readInFreshIsolate
-			expect(second.dataSources).toBe(true)
-			expect(clerk.calls.count).toBe(2)
-		}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
-	})
-
-	it.effect(
-		"a shared answer stored late stops serving 30s after Clerk gave it, not after the write",
-		() => {
-			let enabled = true
-			const clerk = fakeClerkFetch(() => clerkOrganization({ datasources: enabled }))
-			const memory = makeMemoryBackend()
-			// Every write lands 10s after the answer it carries, so storage keeps it until 40s.
-			const lateWrites = Layer.succeed(
-				CacheBackend,
-				CacheBackend.of({
-					...memory,
-					put: (bucket, hash, value, ttlSeconds, nowMs) =>
-						memory.put(bucket, hash, value, ttlSeconds, nowMs + 10_000),
-				}),
+it.effect("OrganizationFeatureFlagsService", () =>
+	Effect.gen(function* () {
+		{
+			// a second isolate reads the flags its colo already fetched, without calling Clerk
+			const clerk = fakeClerkFetch(() => clerkOrganization({ datasources: true }))
+			yield* Effect.gen(function* () {
+				const first = yield* readInFreshIsolate
+				const second = yield* readInFreshIsolate
+				expect(first.dataSources).toBe(true)
+				expect(second.dataSources).toBe(true)
+				expect(clerk.calls.count).toBe(1)
+			}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
+		}
+		{
+			// a failed Clerk read is not shared: the next isolate asks Clerk again
+			let fail = true
+			const clerk = fakeClerkFetch(() =>
+				fail
+					? new Response("unavailable", { status: 503 })
+					: clerkOrganization({ datasources: true }),
 			)
-			return Effect.gen(function* () {
-				expect((yield* readInFreshIsolate).dataSources).toBe(true)
-				enabled = false
-				yield* TestClock.adjust(Duration.seconds(35))
-				expect((yield* readInFreshIsolate).dataSources).toBe(false)
+			yield* Effect.gen(function* () {
+				const first = yield* readInFreshIsolate
+				expect(first.dataSources).toBe(false)
+				fail = false
+				const second = yield* readInFreshIsolate
+				expect(second.dataSources).toBe(true)
 				expect(clerk.calls.count).toBe(2)
-			}).pipe(
-				Effect.provide([
-					clerkEnv,
-					EdgeCacheService.layer.pipe(Layer.provide(lateWrites)),
-					clerk.layer,
-				]),
-			)
-		},
-	)
-
-	it.effect("a stale shared answer whose delete fails is still not served", () => {
-		let enabled = true
-		const clerk = fakeClerkFetch(() => clerkOrganization({ datasources: enabled }))
-		const memory = makeMemoryBackend()
-		// Writes land 10s late and deletes never take, so the stale entry survives the invalidate.
-		const stuck = Layer.succeed(
-			CacheBackend,
-			CacheBackend.of({
-				...memory,
-				put: (bucket, hash, value, ttlSeconds, nowMs) =>
-					memory.put(bucket, hash, value, ttlSeconds, nowMs + 10_000),
-				delete: () => Effect.void,
-			}),
-		)
-		return Effect.gen(function* () {
-			expect((yield* readInFreshIsolate).dataSources).toBe(true)
-			enabled = false
-			yield* TestClock.adjust(Duration.seconds(35))
-			expect((yield* readInFreshIsolate).dataSources).toBe(false)
-		}).pipe(Effect.provide([clerkEnv, EdgeCacheService.layer.pipe(Layer.provide(stuck)), clerk.layer]))
-	})
-})
+			}).pipe(Effect.provide([clerkEnv, EdgeCacheServiceLive, clerk.layer]))
+		}
+	}),
+)

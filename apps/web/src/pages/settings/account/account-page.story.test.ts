@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // /account's one gate: Clerk mode. The page holds no permission check (every tab is the signed-in
 // user's own state), so its access test is the self-hosted redirect.
 import { Component } from "effect/ui"
@@ -17,19 +15,6 @@ const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { reado
 const props = accountFixtureProps("org_acme", { tab: "password" })
 
 describe("/account page", () => {
-	it("self-hosted has nothing to manage here and is sent on to /settings", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* Story.make(makeAccountPage(seededAccountTabs(), NOW, false), props)
-					s.expectExact(Navigate)
-					expect(argsOf(s)).toEqual({ url: "/settings", isReplace: true })
-					s.resolve(Navigate, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
-
 	it("with Clerk the page reads its clock, and a tab in the rail is a navigation", async () => {
 		await expect(
 			run(

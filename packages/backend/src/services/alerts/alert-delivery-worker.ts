@@ -10,6 +10,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
+	AlertDeliverySends,
 	type AlertDeliveryEventRow,
 	AlertDestinations,
 	type AlertDestinationRow,
@@ -725,6 +726,12 @@ export const makeAlertDeliveryWorker = (options: {
 					.innerJoin(AlertDestinations, "d", (p, d) =>
 						p.destinationId.eq(d.id).and(p.orgId.eq(d.orgId)),
 					)
+					.leftJoin(AlertDeliverySends, "s", (p, s) =>
+						s.orgId
+							.eq(p.orgId)
+							.and(s.destinationId.eq(p.destinationId))
+							.and(s.deliveryKey.eq(p.deliveryKey)),
+					)
 					.select(($) => ({
 						orgId: $.orgId,
 						incidentId: $.incidentId,
@@ -757,18 +764,26 @@ export const makeAlertDeliveryWorker = (options: {
 						return [
 							$.status.eq("success"),
 							$.eventType.in_("trigger", "renotify"),
+							PG.or(
+								$.providerMessage.isNull(),
+								PG.not($.providerMessage.startsWith(SKIPPED_POST_PREFIX)),
+							),
 							$.scheduledAt.gte(windowStart),
 							$.updatedAt.gte(windowStart),
 							$.updatedAt.lte(settledBefore),
 							PG.or(
-								// `resolvedAt` is the evaluation's start, so it can precede a claim that saw the
-								// incident open. A page landed before it is the resolve's own to answer, which
-								// queues its all-clear only after committing the incident.
+								// A page can land after commit with an earlier timestamp after
+								// clock rollback. Check for an answer on the closed incident
+								// instead of ordering the landing by the displayed close time.
 								PG.and(
 									$.i.status.neq("open"),
-									$.i.resolvedAt.lte($.updatedAt),
-									// A ticket filed after the resolve was filed resolved and needs no all-clear.
-									PG.or($.d.type.neq("linear"), $.i.resolvedAt.gte($.attemptedAt)),
+									// Linear can file a ticket as already resolved. Trust the sender's
+									// decision across clock changes. Only infer it if the ledger write failed.
+									PG.or(
+										$.d.type.neq("linear"),
+										$.s.resolveIfLate.eq(true),
+										PG.and($.s.deliveryKey.isNull(), $.i.resolvedAt.gte($.attemptedAt)),
+									),
 									PG.not(answered("resolve")),
 								),
 								// An ack commits with its own pager acks, so any time works: one after the
@@ -1036,13 +1051,19 @@ export const makeAlertDeliveryWorker = (options: {
 
 	const processDeliveryBatch = Effect.fn("AlertsService.processDeliveryBatch")(function* (
 		deadline: number,
+		scope?: { readonly orgId: OrgId; readonly destinationId: AlertDestinationRow["id"] },
 	) {
 		const currentTime = yield* now
 		const rows = yield* dbExecute((db) =>
 			db.run(
 				PG.from(AlertDeliveryEvents)
 					.select()
-					.where(($) => [claimableDeliveryWhere($, currentTime)])
+					.where(($) => [
+						claimableDeliveryWhere($, currentTime),
+						...(scope === undefined
+							? []
+							: [$.orgId.eq(scope.orgId), $.destinationId.eq(scope.destinationId)]),
+					])
 					.orderBy(["scheduledAt", "asc"])
 					.limit(DELIVERY_DRAIN_LIMIT),
 			),
@@ -1124,7 +1145,7 @@ export const makeAlertDeliveryWorker = (options: {
 			at: { readonly attemptedAt: number; readonly landedAt: number; readonly resolveIfLate: boolean },
 		) {
 			// The page landed whatever happens to its claim or its own row, so this runs first.
-			if (at.resolveIfLate) {
+			if (at.resolveIfLate && !Str.startsWith(SKIPPED_POST_PREFIX)(result.providerMessage)) {
 				yield* resolveLatePage(row, at.landedAt).pipe(
 					Effect.retry({ times: 2 }),
 					isolate("A page that landed after its incident resolved could not be resolved", {
@@ -2032,5 +2053,89 @@ export const makeAlertDeliveryWorker = (options: {
 		return yield* Ref.get(totals)
 	})
 
-	return { processQueuedDeliveries } as const
+	/**
+	 * Drains queued deliveries for a single `(orgId, destinationId)` inside its Effect Cluster
+	 * `AlertDeliveryDestinationEntity`. Returns the earliest `scheduledAt` of any remaining
+	 * retrying/queued rows for that destination, or `null` when drained.
+	 */
+	const processDestinationDeliveries = Effect.fn("AlertsService.processDestinationDeliveries")(function* (
+		orgId: OrgId,
+		destinationId: AlertDestinationRow["id"],
+	) {
+		const currentTimeMs = yield* now
+		const deadline = Num.sum(currentTimeMs, DELIVERY_DRAIN_BUDGET_MS)
+		const scope = { orgId, destinationId }
+		yield* processDeliveryBatch(deadline, scope).pipe(
+			Effect.zipWith(
+				now,
+				(batch, time) => batch.claimedCount === DELIVERY_DRAIN_LIMIT && time < deadline,
+			),
+			Effect.repeat({ while: (more) => more }),
+		)
+		const [nextQueuedRows, nextLeasedRows] = yield* Effect.all([
+			dbExecute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("scheduledAt")
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.destinationId.eq(destinationId),
+							$.status.eq("queued"),
+						])
+						.orderBy(["scheduledAt", "asc"])
+						.limit(1),
+				),
+			),
+			dbExecute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("claimExpiresAt")
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.destinationId.eq(destinationId),
+							$.status.eq("processing"),
+							$.claimExpiresAt.isNotNull(),
+						])
+						.orderBy(["claimExpiresAt", "asc"])
+						.limit(1),
+				),
+			),
+		])
+		const nextQueuedAt = nextQueuedRows[0]?.scheduledAt ?? null
+		const nextLeaseAt = nextLeasedRows[0]?.claimExpiresAt ?? null
+		const nextAtMs =
+			nextQueuedAt !== null && nextLeaseAt !== null
+				? Num.ReducerMin.combine(nextQueuedAt, nextLeaseAt)
+				: (nextQueuedAt ?? nextLeaseAt)
+		return { nextAtMs }
+	})
+
+	/** Finds distinct `(orgId, destinationId)` pairs with claimable delivery rows right now. */
+	const listDueDestinations = Effect.fn("AlertsService.listDueDestinations")(function* () {
+		const pruneTimeMs = yield* now
+		yield* repairLatePages().pipe(isolate("Late page repair failed", {}))
+		yield* sendLedger.prune(pruneTimeMs).pipe(isolate("Send ledger prune failed", {}))
+		const discoveryTimeMs = yield* now
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents)
+					.select(($) => ({
+						orgId: $.orgId,
+						destinationId: $.destinationId,
+						firstDue: PG.min($.scheduledAt),
+					}))
+					.where(($) => [claimableDeliveryWhere($, discoveryTimeMs)])
+					.groupBy("orgId", "destinationId")
+					.orderBy(($) => [
+						[PG.min($.scheduledAt), "asc"],
+						[$.orgId, "asc"],
+						[$.destinationId, "asc"],
+					])
+					.limit(DELIVERY_DRAIN_LIMIT),
+			),
+		)
+		return Arr.map(rows, (row) => ({ orgId: row.orgId, destinationId: row.destinationId }))
+	})
+
+	return { processQueuedDeliveries, processDestinationDeliveries, listDueDestinations } as const
 }

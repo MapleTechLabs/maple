@@ -84,12 +84,13 @@ const crossLinks = [
 	<Nav />
 
 	<UseCaseStory
+		sampleOrder={slug === "ecommerce-observability" ? useCase.constant : undefined}
 		title={useCase.heroTitle()}
 		lede={useCase.heroLede()}
 		signal={useCase.signal}
 		breadcrumb={[
 			{ label: m.breadcrumb_home(), href: "/" },
-			{ label: m.breadcrumb_use_cases() },
+			{ label: m.breadcrumb_use_cases(), href: "/use-cases" },
 			{ label: useCase.navLabel() },
 		]}
 		constant={useCase.constant}

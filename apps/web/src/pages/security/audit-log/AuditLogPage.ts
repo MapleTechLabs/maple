@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** `/security/audit-log` (Effect UI): every platform's audit events in one list, for org admins. */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"

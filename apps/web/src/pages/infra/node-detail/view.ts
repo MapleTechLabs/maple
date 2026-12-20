@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 /** The node detail's body (Effect UI), as `page/infra/kubernetes/node/view`. */
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent, formatUptime } from "@maple/ui/lib/format"
@@ -104,6 +102,7 @@ export const NODE_METRIC_STRIPS: ReadonlyArray<
 
 export type RightPanelInputs = Readonly<{
 	nodeName: string
+	cluster: string | undefined
 	summary: SummaryRead
 	timeSearch: TimeSearch
 }>
@@ -111,9 +110,15 @@ export type RightPanelInputs = Readonly<{
 /** Cross-signal pivots, host link, and copyable resource attributes. */
 export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	const value = valueOf(inputs.summary)
-	const { timeSearch } = inputs
-	const nodeAttrs = [["k8s.node.name", inputs.nodeName]] as const
+	const { timeSearch, cluster } = inputs
+	const nodeAttrs = [
+		["k8s.node.name", inputs.nodeName],
+		["k8s.cluster.name", cluster, { allowEmpty: true }],
+	] as const
 	const hostHref = hrefOf(AppRoute.InfraHost({ hostName: inputs.nodeName, search: timeSearch }))
+	const clusterHref = cluster
+		? hrefOf(AppRoute.InfraKubernetesNodes({ search: { ...timeSearch, clusters: [cluster] } }))
+		: undefined
 	const explore = RailLinksGroup(h, "Explore", [
 		{ label: "Node logs", href: logsHrefForResource(nodeAttrs, timeSearch), icon: "FileIcon" },
 		{ label: "Node traces", href: tracesHrefForResource(nodeAttrs, timeSearch), icon: "PulseIcon" },
@@ -121,6 +126,9 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	])
 	const related = RailLinksGroup(h, "Related", [
 		{ label: "Host metrics", hint: inputs.nodeName, href: hostHref, icon: "ServerIcon" },
+		clusterHref !== undefined
+			? { label: "Cluster nodes", hint: cluster, href: clusterHref, icon: "KubernetesIcon" }
+			: null,
 	])
 	if (value === null) {
 		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)
@@ -131,6 +139,9 @@ export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 		related,
 		ResourceAttributesCard(h).children(
 			LinkedMetaRow(h, { label: "k8s.node.name", value: value.nodeName, href: hostHref }),
+			clusterHref !== undefined && cluster !== undefined
+				? LinkedMetaRow(h, { label: "k8s.cluster.name", value: cluster, href: clusterHref })
+				: CopyableMetaRow(h, "k8s.cluster.name", value.clusterName ?? ""),
 			CopyableMetaRow(h, "k8s.node.uid", value.nodeUid),
 			CopyableMetaRow(h, "k8s.kubelet.version", value.kubeletVersion),
 			CopyableMetaRow(h, "container.runtime", value.containerRuntime),
@@ -195,6 +206,7 @@ const nodeAbsolute = (metric: NodeMetric, summary: Summary | null): ChartAbsolut
 
 export type MetricsAreaInputs<M> = Readonly<{
 	nodeName: string
+	cluster: string | undefined
 	timeSearch: TimeSearch
 	/** The node's summary, for the allocatable a utilization chart divides by. */
 	summary: Summary | null
@@ -214,7 +226,7 @@ export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 	StackedMetricsPanel(h, {
 		idPrefix: "node",
 		emptyGuide: InfraNoDataGuide(h, {
-			target: { kind: "node", nodeName: inputs.nodeName },
+			target: { kind: "node", nodeName: inputs.nodeName, cluster: inputs.cluster },
 			timeSearch: inputs.timeSearch,
 			onOpenInstall: inputs.onOpenInstall,
 		}),
@@ -225,7 +237,10 @@ export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 			showThreshold: strip.metric === "cpu_utilization" || strip.metric === "memory_utilization",
 			exploreHref: metricExplorerHref({
 				metricName: strip.metricName,
-				attributes: [["k8s.node.name", inputs.nodeName]],
+				attributes: [
+					["k8s.node.name", inputs.nodeName],
+					["k8s.cluster.name", inputs.cluster, { allowEmpty: true }],
+				],
 				timeSearch: inputs.timeSearch,
 			}),
 			exploreLabel: `Open ${strip.metricName} in Metrics Explorer`,

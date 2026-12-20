@@ -8,20 +8,8 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import * as PG from "@maple-dev/effect-orm/postgres"
-import { SearchConsoleSites } from "@maple/db/tables"
-import {
-	Number as Num,
-	Clock,
-	Context,
-	Effect,
-	Layer,
-	Option,
-	Redacted,
-	Schema,
-	String as Str,
-	Array as Arr,
-} from "effect"
+import { resetSearchConsoleSites } from "@maple/backend/services/integrations/oauth-grant-state"
+import { Array as Arr, Context, Effect, Layer, Option, type Redacted, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env, type EnvConfig } from "@maple/backend/platform/Env"
 import { SearchConsoleClientSecret } from "@maple/infra/secrets"
@@ -36,7 +24,6 @@ import {
 	toUpstreamError,
 } from "./oauth/connection-helpers"
 import type { OAuthFlowInitiator } from "./oauth/oauth-state"
-import { newOAuthState } from "./oauth/oauth-state"
 
 export const GOOGLE_PROVIDER = "google"
 /** Where Google redirects after consent; registered as an authorized redirect URI on the client. */
@@ -165,22 +152,8 @@ export class GoogleOAuthService extends Context.Service<GoogleOAuthService, Goog
 				providerLabel: "Google",
 				database,
 				env,
-				// Another Google account sees other properties: the old picks would only fail to import.
-				// The same account's picks start over: their errors and backoff belong to the old grant.
 				onUpsert: (db, orgId, currentTime, change) =>
-					change.previousExternalUserId === null ||
-					change.previousExternalUserId === change.externalUserId
-						? db.run(
-								PG.update(SearchConsoleSites)
-									.set({
-										lastError: null,
-										nextAttemptAt: null,
-										consecutiveFailures: 0,
-										updatedAt: currentTime,
-									})
-									.where(($) => [$.orgId.eq(orgId)]),
-							)
-						: db.run(PG.deleteFrom(SearchConsoleSites).where(($) => [$.orgId.eq(orgId)])),
+					resetSearchConsoleSites(db, orgId, currentTime, change),
 			})
 
 			const startConnect = Effect.fn("GoogleOAuthService.startConnect")(function* (
@@ -190,25 +163,21 @@ export class GoogleOAuthService extends Context.Service<GoogleOAuthService, Goog
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId })
 				const config = yield* resolveConfig(env, clientSecret)
-				const state = yield* newOAuthState
-				yield* oauth.saveState(
-					state,
-					{ orgId, userId },
-					{ redirectUri: options.callbackUrl, returnTo: options.returnTo ?? null },
-				)
-
-				const params = new URLSearchParams({
-					client_id: config.clientId,
-					redirect_uri: options.callbackUrl,
-					response_type: "code",
+				return yield* oauth.beginAuthorization({
+					orgId,
+					userId,
+					callbackUrl: options.callbackUrl,
+					returnTo: options.returnTo,
+					authorizeUrl: AUTHORIZE_URL,
+					clientId: config.clientId,
 					scope: SCOPES,
-					state,
 					// Offline access plus a forced consent screen: Google only returns a refresh token then.
-					access_type: "offline",
-					prompt: "consent",
-					include_granted_scopes: "true",
+					extraParams: {
+						access_type: "offline",
+						prompt: "consent",
+						include_granted_scopes: "true",
+					},
 				})
-				return { redirectUrl: `${AUTHORIZE_URL}?${params.toString()}`, state }
 			})
 
 			const completeConnect = Effect.fn("GoogleOAuthService.completeConnect")(function* (
@@ -236,26 +205,14 @@ export class GoogleOAuthService extends Context.Service<GoogleOAuthService, Goog
 				const claims = yield* idTokenClaims(tokens.id_token)
 
 				const orgId = stateRow.orgId
-				const accessEnc = yield* oauth.sealAccessToken(orgId, tokens.access_token)
-				const refreshEnc = yield* oauth.sealRefreshToken(orgId, tokens.refresh_token)
-				const currentTime = yield* Clock.currentTimeMillis
-
-				yield* oauth.upsertConnection(orgId, currentTime, {
+				yield* oauth.sealAndUpsertTokens({
+					orgId,
+					tokens,
 					externalUserId: claims.sub,
 					externalUserEmail: claims.email ?? null,
 					externalAccountName: claims.email ?? null,
 					connectedByUserId: stateRow.initiatedByUserId,
 					scope: tokens.scope ?? SCOPES,
-					accessTokenCiphertext: accessEnc.ciphertext,
-					accessTokenIv: accessEnc.iv,
-					accessTokenTag: accessEnc.tag,
-					refreshTokenCiphertext: refreshEnc.ciphertext,
-					refreshTokenIv: refreshEnc.iv,
-					refreshTokenTag: refreshEnc.tag,
-					expiresAt:
-						tokens.expires_in != null
-							? Num.sum(currentTime, Num.multiply(tokens.expires_in, 1000))
-							: null,
 				})
 				return { orgId, returnTo: stateRow.returnTo ?? null, accountEmail: claims.email ?? null }
 			})

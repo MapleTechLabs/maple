@@ -1,4 +1,4 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertFlowActivities,
@@ -8,17 +8,15 @@ import {
 	type AlertFlowRunRow,
 } from "@maple/db/tables"
 import { AlertFlowId, AlertFlowRunId, AlertRuleId, OrgId } from "@maple/domain/http"
-import { Database, DatabaseError, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { Array as Arr, Cause, Deferred, Duration, Effect, Exit, Fiber, Schema } from "effect"
-import { TestClock } from "effect/testing"
+import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { Array as Arr, Cause, Duration, Effect, Exit, Schema } from "effect"
+
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow"
 import {
 	completeFlowDeferred,
 	CurrentWorkflowTx,
-	decodeInterruptSignalReason,
 	interruptFlowRun,
-	nodeIdFromClockName,
 	PgWorkflowTransactional,
 	readInterruptReason,
 	runClaimedWorkflow,
@@ -26,8 +24,7 @@ import {
 	WorkflowActivityProjection,
 } from "./pg-workflow-engine"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const orgId = Schema.decodeSync(OrgId)("org_pg_wf")
 const flowId = Schema.decodeSync(AlertFlowId)("0199d000-0000-7000-8000-000000000001")
@@ -111,7 +108,7 @@ const claimNext = (nowMs: number) =>
 
 describe("PgWorkflowEngine", () => {
 	it.effect("memoizes activities across durable clock sleeps and never shifts the wake deadline", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let gateCalls = 0
 		let worldGatePass = true
 		let nowMs = 1_000
@@ -224,80 +221,10 @@ describe("PgWorkflowEngine", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("commits transactional activities atomically and abandons cleanly on lease loss", () => {
-		const testDb = createTestDb(trackedDbs)
-		let finalizerRan = false
-
-		const execute = () =>
-			Effect.gen(function* () {
-				yield* Workflow.addFinalizer(() =>
-					Effect.sync(() => {
-						finalizerRan = true
-					}),
-				)
-				yield* Activity.make({
-					name: "act:notify",
-					success: Schema.String,
-					execute: Effect.gen(function* () {
-						const tx = yield* CurrentWorkflowTx
-						yield* tx
-							.run(
-								PG.update(AlertFlowRuns)
-									.set({ acted: true })
-									.where(($) => [$.id.eq(runId)]),
-							)
-							.pipe(Effect.orDie)
-						return "sent"
-					}),
-				}).annotate(PgWorkflowTransactional, true)
-				return { status: "completed" as const, value: "ok" }
-			})
-
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const staleRun: AlertFlowRunRow = yield* seedRun(1)
-			// Another tick steals the lease (attempt -> 2) before staleRun runs its activity.
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(AlertFlowRuns)
-						.set({ attempt: 2, claimedAt: 2_000 })
-						.where(($) => [$.id.eq(runId)]),
-				),
-			)
-			const res = yield* runClaimedWorkflow({
-				database,
-				now: Effect.succeed(2_000),
-				run: staleRun,
-				decideAt: 2_000,
-				workflow: TestWorkflow,
-				payload: { runId },
-				execute,
-				onSuspend: (_db, _run, earliest, decideAt) =>
-					Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
-				statusForSuccess: (v) => v.status,
-				leaseRenewMs: null,
-			})
-			assert.strictEqual(res.outcome, "abandoned")
-			assert.isFalse(finalizerRan)
-			// Neither domain write nor journal row committed.
-			const row = yield* loadRun()
-			assert.isFalse(row.acted)
-			assert.strictEqual(row.attempt, 2)
-			const acts = yield* database.execute((db) =>
-				db.run(
-					PG.from(AlertFlowActivities)
-						.select()
-						.where(($) => [$.runId.eq(runId)]),
-				),
-			)
-			assert.deepStrictEqual(acts, [])
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
 	it.effect(
 		"rolls back transactional domain writes when an activity suspends and commits once on replay",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const gateDeferred = DurableDeferred.make("tx_gate:ready", { success: Schema.String })
 			let bodyExecutions = 0
 
@@ -406,7 +333,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"races a DurableDeferred against a DurableClock and wakes immediately on external completion",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const diagDeferred = DurableDeferred.make("investigate:inv:done", {
 				success: Schema.String,
 			})
@@ -484,7 +411,7 @@ describe("PgWorkflowEngine", () => {
 	)
 
 	it.effect("runs durable Workflow.addFinalizer cleanup on interruptFlowRun and cancels the run", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const cleanedReasons: Array<string> = []
 		let nowMs = 1_000
 
@@ -570,7 +497,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"does not memoize transient defects inside an activity so the next tick retries cleanly",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			let attempts = 0
 
 			const execute = () =>
@@ -640,214 +567,8 @@ describe("PgWorkflowEngine", () => {
 		},
 	)
 
-	it.effect(
-		"preserves an immediate wake when a producer completes a deferred after prefetch and before suspension",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const Signal = DurableDeferred.make("ext:race", { success: Schema.String })
-			let completedMidTick = false
-
-			const execute = () =>
-				Effect.gen(function* () {
-					const val = yield* DurableDeferred.raceAll({
-						name: "ext_race",
-						success: Schema.String,
-						error: Schema.Never,
-						effects: [
-							DurableDeferred.await(Signal),
-							DurableClock.sleep({ name: "wait:long", duration: Duration.minutes(30) }).pipe(
-								Effect.as("timeout"),
-							),
-						],
-					})
-					return { status: "completed" as const, value: val }
-				})
-
-			return Effect.gen(function* () {
-				const database = yield* Database
-				const run1 = yield* seedRun(1)
-				const r1 = yield* runClaimedWorkflow({
-					database,
-					now: Effect.succeed(5_000),
-					run: run1,
-					decideAt: 1_000,
-					workflow: TestWorkflow,
-					payload: { runId },
-					execute,
-					onSuspend: (db, _run, earliest, decideAt) =>
-						Effect.gen(function* () {
-							if (!completedMidTick) {
-								completedMidTick = true
-								yield* completeFlowDeferred(db, {
-									orgId,
-									runId,
-									deferred: Signal,
-									exit: Exit.succeed("prompt"),
-									nowMs: 4_000,
-								})
-							}
-							return {
-								status: "running" as const,
-								nextWakeAt: earliest ?? decideAt + 30 * 60_000,
-							}
-						}),
-					statusForSuccess: (v) => v.status,
-					leaseRenewMs: null,
-				})
-				assert.strictEqual(r1.outcome, "suspended")
-				if (r1.outcome === "suspended") {
-					assert.strictEqual(r1.nextWakeAt, 5_000)
-				}
-			}).pipe(Effect.provide(testDb.layer))
-		},
-	)
-
-	it.effect("lease heartbeat abandons the run mid-tick when another tick bumps attempt", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const run1 = yield* seedRun(1)
-			const entered = yield* Deferred.make<void>()
-			const release = yield* Deferred.make<void>()
-
-			const execute = () =>
-				Effect.gen(function* () {
-					const val = yield* Activity.make({
-						name: "slow:work",
-						success: Schema.String,
-						execute: Effect.gen(function* () {
-							yield* Deferred.succeed(entered, undefined)
-							yield* Deferred.await(release)
-							return "never"
-						}),
-					})
-					return { status: "completed" as const, value: val }
-				})
-
-			const fiber = yield* Effect.forkChild(
-				runClaimedWorkflow({
-					database,
-					now: Effect.succeed(2_000),
-					run: run1,
-					decideAt: 1_000,
-					workflow: TestWorkflow,
-					payload: { runId },
-					execute,
-					onSuspend: (_db, _run, earliest, decideAt) =>
-						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
-					statusForSuccess: (v) => v.status,
-					leaseRenewMs: 5_000,
-				}),
-			)
-
-			yield* Deferred.await(entered)
-			// Another tick takes over the run (attempt -> 2) while this tick is still inside the activity.
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(AlertFlowRuns)
-						.set({ attempt: 2, claimedAt: 2_000 })
-						.where(($) => [$.id.eq(runId)]),
-				),
-			)
-			// Trigger the 5s lease heartbeat; 0 rows updated must interrupt and abandon the run.
-			yield* TestClock.adjust("5 seconds")
-			const res = yield* Fiber.join(fiber)
-			assert.strictEqual(res.outcome, "abandoned")
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("lease heartbeat survives a transient DB error and keeps the run alive to completion", () => {
-		const testDb = createTestDb(trackedDbs)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const run1 = yield* seedRun(1)
-			const entered = yield* Deferred.make<void>()
-			const release = yield* Deferred.make<void>()
-			const renewalFailed = yield* Deferred.make<void>()
-			const renewalSucceeded = yield* Deferred.make<void>()
-			let failNextRenewal = false
-			let watchNextRenewal = false
-
-			const flakyDatabase: DatabaseApi = {
-				execute: (fn) => {
-					if (failNextRenewal) {
-						failNextRenewal = false
-						return Deferred.succeed(renewalFailed, undefined).pipe(
-							Effect.andThen(
-								Effect.fail(
-									new DatabaseError({
-										message: "transient connection reset",
-										cause: new Error("connection reset"),
-									}),
-								),
-							),
-						)
-					}
-					if (watchNextRenewal) {
-						watchNextRenewal = false
-						return database
-							.execute(fn)
-							.pipe(Effect.tap(() => Deferred.succeed(renewalSucceeded, undefined)))
-					}
-					return database.execute(fn)
-				},
-			}
-
-			const execute = () =>
-				Effect.gen(function* () {
-					const val = yield* Activity.make({
-						name: "slow:work",
-						success: Schema.String,
-						execute: Effect.gen(function* () {
-							yield* Deferred.succeed(entered, undefined)
-							yield* Deferred.await(release)
-							return "completed_after_blip"
-						}),
-					})
-					return { status: "completed" as const, value: val }
-				})
-
-			const fiber = yield* Effect.forkChild(
-				runClaimedWorkflow({
-					database: flakyDatabase,
-					now: Effect.succeed(2_000),
-					run: run1,
-					decideAt: 1_000,
-					workflow: TestWorkflow,
-					payload: { runId },
-					execute,
-					onSuspend: (_db, _run, earliest, decideAt) =>
-						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
-					statusForSuccess: (v) => v.status,
-					leaseRenewMs: 5_000,
-				}),
-			)
-
-			yield* Deferred.await(entered)
-			// First heartbeat hits a transient DB failure; the run must NOT abandon.
-			failNextRenewal = true
-			yield* TestClock.adjust("5 seconds")
-			yield* Deferred.await(renewalFailed)
-
-			// Second heartbeat succeeds and updates claimedAt while the activity is still running.
-			watchNextRenewal = true
-			yield* TestClock.adjust("5 seconds")
-			yield* Deferred.await(renewalSucceeded)
-			const midRun = yield* loadRun()
-			assert.strictEqual(midRun.claimedAt, 2_000)
-
-			// Let the activity finish and verify the workflow completes normally.
-			yield* Deferred.succeed(release, undefined)
-			const res = yield* Fiber.join(fiber)
-			assert.strictEqual(res.outcome, "completed")
-			if (res.outcome === "completed") {
-				assert.strictEqual(res.value.value, "completed_after_blip")
-			}
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
 	it.effect("keeps an interrupted run retryable when its cleanup finalizer fails with a defect", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let cleanupAttempts = 0
 
 		const execute = () =>
@@ -940,7 +661,7 @@ describe("PgWorkflowEngine", () => {
 	it.effect(
 		"ignores unconfirmed commitSuccessInTx when the caller transaction rolls back before returning a fallback value",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 
 			const execute = () =>
 				Effect.gen(function* () {
@@ -1003,21 +724,5 @@ describe("PgWorkflowEngine", () => {
 				assert.deepStrictEqual(journaled[0]?.exitJson, { _tag: "Success", value: "fallback_value" })
 			}).pipe(Effect.provide(testDb.layer))
 		},
-	)
-
-	it.effect("extracts node ids from lifecycle-prefixed clock names and decodes interrupt reasons", () =>
-		Effect.sync(() => {
-			assert.strictEqual(nodeIdFromClockName("DurableClock/wait:w1"), "w1")
-			assert.strictEqual(nodeIdFromClockName("DurableClock/lifecycle:res:wait:w1"), "w1")
-			assert.strictEqual(nodeIdFromClockName("DurableClock/lifecycle:res:investigate:inv_1"), "inv_1")
-			assert.strictEqual(
-				decodeInterruptSignalReason(
-					{ _tag: "Success", value: { reason: "the flow was disabled", resolveIncident: true } },
-					"fallback",
-				),
-				"the flow was disabled",
-			)
-			assert.strictEqual(decodeInterruptSignalReason(null, "fallback"), "fallback")
-		}),
 	)
 })

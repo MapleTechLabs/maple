@@ -112,7 +112,7 @@ tiled_mark "$AMBER" "$INK"   fired
 # a pair of substitutions rather than a redraw: recoloring both to one value
 # makes the mono cuts, recoloring only the type makes the reversed one. Each sed
 # is anchored on the exact source hex so the two stay independent.
-KIT_DIRS=(logo icons)
+KIT_DIRS=(logo icons press)
 
 if [ -f "$LOCKUP_SRC" ]; then
 	KIT_DIRS+=(wordmark)
@@ -158,6 +158,12 @@ cp apps/landing/public/favicon.svg  "$OUT/icons/favicon.svg"
 cp apps/landing/public/favicon.ico  "$OUT/icons/favicon.ico"
 cp apps/landing/public/logo192.png  "$OUT/icons/logo192.png"
 cp apps/landing/public/logo512.png  "$OUT/icons/logo512.png"
+
+mkdir -p "$OUT/press"
+cp apps/landing/press.md "$OUT/press/README.md"
+for still in flow-02-trace strip-session surface-map; do
+    cp "apps/landing/public/screenshots/$still.webp" "$OUT/press/"
+done
 
 # Named directories rather than `-r .` so the archive can live inside the
 # directory it archives without swallowing itself on the next run.

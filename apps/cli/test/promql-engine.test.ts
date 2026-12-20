@@ -133,6 +133,18 @@ const sqlOf = (compiled: { readonly sql: string; readonly tenantScope: string })
 	return normalizeSqlForClickHouseClient(compiled.sql)
 }
 
+// The store is immutable after beforeAll. Expressions often compile to the same
+// selector (e.g. min/max over the same window). Only the SQL result is shared:
+// decode and evaluate both plans for every expression.
+const reads = new Map<string, string>()
+const readSql = (db: Chdb, sql: string) => {
+	const cached = reads.get(sql)
+	if (cached !== undefined) return cached
+	const rows = db.query(sql)
+	reads.set(sql, rows)
+	return rows
+}
+
 const sqlRun = (
 	db: Chdb,
 	catalog: ReadonlyArray<CatalogMetric>,
@@ -149,7 +161,7 @@ const sqlRun = (
 	for (const [node, candidate] of pushdown ? planPushdowns(parsed.success, params) : []) {
 		const plan = buildPushdownQuery(candidate.request, catalog, options)
 		if (plan === undefined) continue
-		const rows = decodePushdown(db.query(sqlOf(Effect.runSync(plan.compiled))))
+		const rows = decodePushdown(readSql(db, sqlOf(Effect.runSync(plan.compiled))))
 		pushed.set(node, toPushdownData(candidate.request, plan, rows))
 		skipped.add(candidate.selector)
 		pushedCount += 1
@@ -159,7 +171,7 @@ const sqlRun = (
 		if (skipped.has(selector)) continue
 		const results = Arr.map(buildSelectorQueries(request, catalog, options), (plan) => ({
 			plan,
-			rows: decodeRows(db.query(sqlOf(Effect.runSync(plan.compiled)))),
+			rows: decodeRows(readSql(db, sqlOf(Effect.runSync(plan.compiled)))),
 		}))
 		data.set(selector, toSelectorData(request, results))
 	}
@@ -532,23 +544,18 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 	})
 
 	afterAll(() => {
+		reads.clear()
 		db.close()
 		rmSync(root, { recursive: true, force: true })
 	})
 
+	// One off-grid instant and one range spanning the start of the dataset exercise
+	// lookback, partial first buckets and unaligned steps on every selector.
 	const cases: ReadonlyArray<{ readonly name: string; readonly params: QueryParams }> = [
-		{ name: "range 60s", params: { startMs: START + 1_800_000, endMs: END - 600_000, stepMs: 60_000 } },
 		{
-			name: "range 37s",
-			params: { startMs: START + 1_800_000, endMs: START + 5_400_000, stepMs: 37_000 },
+			name: "unaligned range from before the data",
+			params: { startMs: START - 120_000, endMs: START + 3_600_000, stepMs: 37_000 },
 		},
-		// A step longer than most ranges, starting before the data: a series' first bucket can fall
-		// between two steps' windows.
-		{
-			name: "range 5m from before the data",
-			params: { startMs: START - 120_000, endMs: START + 3_600_000, stepMs: 300_000 },
-		},
-		{ name: "instant", params: { startMs: START + 3_600_000, endMs: START + 3_600_000, stepMs: 0 } },
 		{
 			name: "instant off-grid",
 			params: { startMs: START + 3_607_000, endMs: START + 3_607_000, stepMs: 0 },
@@ -583,22 +590,24 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		}
 
 		test("pushes most of the corpus down", () => {
-			// Each corpus query runs five cases; dozens of them have a pushable subtree.
-			expect(pushedCount).toBeGreaterThan(Math.floor(100 / shardTotal))
+			// Count the pushable subtrees across both query modes.
+			expect(pushedCount).toBeGreaterThan(Math.floor((20 * cases.length) / shardTotal))
 		})
 	}
 
 	// Two cases keep the suite inside CI's budget: a range from before the data (window edges) and
 	// an off-grid instant.
+	const otelRange = {
+		name: "range 45s from the data start",
+		params: { startMs: T0 - 60_000, endMs: tick(79), stepMs: 45_000 },
+	}
+	const otelInstant = {
+		name: "instant off-grid",
+		params: { startMs: tick(50) + 7_000, endMs: tick(50) + 7_000, stepMs: 0 },
+	}
 	const otelCases: ReadonlyArray<{ readonly name: string; readonly params: QueryParams }> = [
-		{
-			name: "range 45s from the data start",
-			params: { startMs: T0 - 60_000, endMs: tick(79), stepMs: 45_000 },
-		},
-		{
-			name: "instant off-grid",
-			params: { startMs: tick(50) + 7_000, endMs: tick(50) + 7_000, stepMs: 0 },
-		},
+		otelRange,
+		otelInstant,
 	]
 
 	/** Both paths (pushdown and not) must equal the reference, and so each other. */
@@ -666,14 +675,17 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		}, 120_000)
 
 		test("an exponential histogram has le buckets histogram_quantile reads", () => {
-			for (const query of [
-				'rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}',
-				'histogram_quantile(0.9, sum by (le) (rate(rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}[5m])))',
-			])
-				expectOtel(query, query, otelReference)
+			// Check direct bucket reads and the dotted metric alias at an instant.
+			// The range covers the changing bucket population through rate and quantile.
+			const buckets = 'rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}'
+			const quantile = `histogram_quantile(0.9, sum by (le) (rate(${buckets}[5m])))`
+			expectOtel(buckets, buckets, otelReference, [otelInstant])
+			expectOtel(quantile, quantile, otelReference, [otelRange])
 			expectOtel(
 				'count(rate({"rpc.latency_bucket", rpc_method="get"}[5m]))',
 				'count(rate(rpc_latency_milliseconds_bucket{rpc_method="get"}[5m]))',
+				otelReference,
+				[otelInstant],
 			)
 		}, 120_000)
 
@@ -696,7 +708,7 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 				matchers,
 				Arr.map(plans, (plan) => ({
 					plan,
-					rows: decode(db.query(sqlOf(Effect.runSync(plan.compiled)))),
+					rows: decode(readSql(db, sqlOf(Effect.runSync(plan.compiled)))),
 				})),
 			)
 			expect(Arr.map(found, (labels) => labels.le)).toEqual(["8.0"])

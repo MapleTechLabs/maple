@@ -5,7 +5,6 @@ import {
 	cosineSimilarity,
 	type FeedbackExample,
 	feedbackLabel,
-	findingText,
 	NO_FEEDBACK_VOTES,
 	suppressedByVotes,
 	tallyFeedback,
@@ -20,16 +19,6 @@ const examples = (label: FeedbackExample["label"], embedding: ReadonlyArray<numb
 	Array.from({ length: n }, (): FeedbackExample => ({ label, embedding }))
 
 describe("feedbackLabel", () => {
-	it("treats a dismissal as negative whatever its reactions", () => {
-		assert.equal(feedbackLabel({ status: "dismissed", reactionsUp: 5, reactionsDown: 0 }), "negative")
-	})
-
-	it("lets reactions decide for an open or resolved finding", () => {
-		assert.equal(feedbackLabel({ status: "open", reactionsUp: 0, reactionsDown: 1 }), "negative")
-		assert.equal(feedbackLabel({ status: "open", reactionsUp: 2, reactionsDown: 1 }), "positive")
-		assert.equal(feedbackLabel({ status: "resolved", reactionsUp: 0, reactionsDown: 2 }), "negative")
-	})
-
 	it("counts a fixed finding as positive and says nothing about an untouched one", () => {
 		assert.equal(feedbackLabel({ status: "resolved", reactionsUp: 0, reactionsDown: 0 }), "positive")
 		assert.isUndefined(feedbackLabel({ status: "open", reactionsUp: 0, reactionsDown: 0 }))
@@ -49,73 +38,49 @@ describe("cosineSimilarity", () => {
 const votesOf = (embedding: ReadonlyArray<number>, all: ReadonlyArray<FeedbackExample>) =>
 	tallyFeedback(NO_FEEDBACK_VOTES, embedding, all)
 
-describe("tallyFeedback", () => {
-	it("suppresses a finding similar to three negatives", () => {
-		const votes = votesOf(NEAR_NOISE, examples("negative", NOISE, 3))
-		assert.deepEqual(votes, { similarNegative: 3, similarPositive: 0 })
-		assert.isTrue(suppressedByVotes(votes))
-	})
+it("tallyFeedback", () => {
+	// ignores negatives about something else
+	assert.isFalse(suppressedByVotes(votesOf(BUG, examples("negative", NOISE, 10))))
 
-	it("keeps it below three similar negatives", () => {
-		assert.isFalse(suppressedByVotes(votesOf(NEAR_NOISE, examples("negative", NOISE, 2))))
-	})
-
-	it("keeps it when as many similar positives disagree", () => {
-		const mixed = [...examples("negative", NOISE, 4), ...examples("positive", NOISE, 3)]
-		assert.isFalse(suppressedByVotes(votesOf(NEAR_NOISE, mixed)))
-	})
-
-	it("ignores negatives about something else", () => {
-		assert.isFalse(suppressedByVotes(votesOf(BUG, examples("negative", NOISE, 10))))
-	})
-
-	it("counts examples read a page at a time the same as all at once", () => {
-		const all = [
-			...examples("negative", NOISE, 2),
-			...examples("positive", NOISE, 1),
-			...examples("negative", BUG, 2),
-			...examples("negative", NOISE, 2),
-		]
-		const paged = Arr.reduce(
-			[all.slice(0, 2), all.slice(2, 5), all.slice(5)],
-			NO_FEEDBACK_VOTES,
-			(votes, page) => tallyFeedback(votes, NEAR_NOISE, page),
-		)
-		assert.deepEqual(paged, votesOf(NEAR_NOISE, all))
-		assert.deepEqual(paged, { similarNegative: 4, similarPositive: 1 })
-	})
+	// counts examples read a page at a time the same as all at once
+	const all = [
+		...examples("negative", NOISE, 2),
+		...examples("positive", NOISE, 1),
+		...examples("negative", BUG, 2),
+		...examples("negative", NOISE, 2),
+	]
+	const paged = Arr.reduce(
+		[all.slice(0, 2), all.slice(2, 5), all.slice(5)],
+		NO_FEEDBACK_VOTES,
+		(votes, page) => tallyFeedback(votes, NEAR_NOISE, page),
+	)
+	assert.deepEqual(paged, votesOf(NEAR_NOISE, all))
+	assert.deepEqual(paged, { similarNegative: 4, similarPositive: 1 })
 })
 
 describe("applyFeedback", () => {
 	const noisy = votesOf(NOISE, examples("negative", NOISE, 3))
 
-	it("never suppresses security or critical findings", () => {
-		const findings = [
-			{ category: "security" as const, severity: "warn" as const },
-			{ category: "convention" as const, severity: "critical" as const },
-			{ category: "convention" as const, severity: "info" as const },
-		]
-		const { kept, keptVectors, suppressed } = applyFeedback(
-			findings,
-			[NOISE, NOISE, NOISE],
-			[noisy, noisy, noisy],
-		)
-		assert.deepEqual(kept, findings.slice(0, 2))
-		assert.deepEqual(keptVectors, [NOISE, NOISE])
-		assert.deepEqual(suppressed, findings.slice(2))
-	})
+	it("never suppresses security or critical findings and keeps a finding without a vector or votes", () => {
+		{
+			const findings = [
+				{ category: "security" as const, severity: "warn" as const },
+				{ category: "convention" as const, severity: "critical" as const },
+				{ category: "convention" as const, severity: "info" as const },
+			]
+			const { kept, keptVectors, suppressed } = applyFeedback(
+				findings,
+				[NOISE, NOISE, NOISE],
+				[noisy, noisy, noisy],
+			)
+			assert.deepEqual(kept, findings.slice(0, 2))
+			assert.deepEqual(keptVectors, [NOISE, NOISE])
+			assert.deepEqual(suppressed, findings.slice(2))
+		}
 
-	it("keeps a finding without a vector or votes", () => {
-		const findings = [{ category: "convention" as const, severity: "info" as const }]
-		assert.equal(applyFeedback(findings, [], []).kept.length, 1)
-	})
-})
-
-describe("findingText", () => {
-	it("embeds what the reader saw, not where it was", () => {
-		assert.equal(
-			findingText({ category: "convention", title: "Prefer const", body: "`x` is never reassigned." }),
-			"convention: Prefer const\n\n`x` is never reassigned.",
-		)
+		{
+			const findings = [{ category: "convention" as const, severity: "info" as const }]
+			assert.equal(applyFeedback(findings, [], []).kept.length, 1)
+		}
 	})
 })

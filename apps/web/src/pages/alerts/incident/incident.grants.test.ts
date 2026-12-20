@@ -1,5 +1,3 @@
-// Effect UI is a public preview: every API is experimental by design here.
-// @effect-diagnostics experimentalApiUsage:off
 // Acknowledging and resolving need `incidents:respond`, starting an investigation
 // `investigations:run`, silencing `alerts:manage`, and the audit log link `audit_log:read`.
 import { AlertRulePreviewResponse } from "@maple/domain/http"
@@ -7,7 +5,7 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { DateTime, Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { incidentRow, NOW, ORG, ruleRow } from "../../../kit/alert-test-rows"
 import { AppRoute, hrefOf } from "../../../route"
 import { incidentChecks, incidentInvestigation, incidentPreview } from "./fixture-wire"
@@ -65,93 +63,87 @@ const ACKNOWLEDGED = {
 const denied = (permission: Policy.Permission) =>
 	HtmlLocator.role("group", { name: Policy.denialFor(permission).message })
 
-describe("alert incident grants", () => {
-	it("an analyst sees Acknowledge, Resolve, Silence and Investigate locked with who can use them", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: ANALYST })
-					s.expect(HtmlLocator.role("button", { name: "Acknowledge" })).toBeDisabled()
-					s.expect(HtmlLocator.role("button", { name: "Resolve" })).toBeDisabled()
-					s.expect(denied("incidents:respond")).toExist()
-					s.expect(HtmlLocator.role("button", { name: "Investigate" })).toBeDisabled()
-					s.expect(denied("investigations:run")).toExist()
-					s.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled()
-					s.expect(denied("alerts:manage")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+it("alert incident grants", async () => {
+	// an analyst sees Acknowledge, Resolve, Silence and Investigate locked with who can use them
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: ANALYST })
+				s.expect(HtmlLocator.role("button", { name: "Acknowledge" })).toBeDisabled()
+				s.expect(HtmlLocator.role("button", { name: "Resolve" })).toBeDisabled()
+				s.expect(denied("incidents:respond")).toExist()
+				s.expect(HtmlLocator.role("button", { name: "Investigate" })).toBeDisabled()
+				s.expect(denied("investigations:run")).toExist()
+				s.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled()
+				s.expect(denied("alerts:manage")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("a member acknowledges and investigates, but Silence stays locked", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: MEMBER })
-					s.expect(HtmlLocator.role("button", { name: "Acknowledge" })).toBeDisabled(false)
-					s.expect(HtmlLocator.role("button", { name: "Investigate" })).toBeDisabled(false)
-					s.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled()
-					s.expect(denied("alerts:manage")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// a member acknowledges and investigates, but Silence stays locked
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: MEMBER })
+				s.expect(HtmlLocator.role("button", { name: "Acknowledge" })).toBeDisabled(false)
+				s.expect(HtmlLocator.role("button", { name: "Investigate" })).toBeDisabled(false)
+				s.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled()
+				s.expect(denied("alerts:manage")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an engineer may silence once the rule is known", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: ENGINEER })
-					s.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled(false)
-					const early = yield* loaded({ grants: ENGINEER, hasRules: false })
-					early.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an engineer may silence once the rule is known
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: ENGINEER })
+				s.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled(false)
+				const early = yield* loaded({ grants: ENGINEER, hasRules: false })
+				early.expect(HtmlLocator.role("button", { name: "Silence" })).toBeDisabled()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an analyst reads who acknowledged it and sees Unacknowledge locked; a member can use it", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: ANALYST, row: ACKNOWLEDGED })
-					s.expect(Locator.text("Acknowledged by Dana Kim at")).toExist()
-					s.expect(HtmlLocator.role("button", { name: "Unacknowledge" })).toBeDisabled()
-					const member = yield* loaded({ grants: MEMBER, row: ACKNOWLEDGED })
-					member.expect(HtmlLocator.role("button", { name: "Unacknowledge" })).toBeDisabled(false)
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an analyst reads who acknowledged it and sees Unacknowledge locked; a member can use it
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: ANALYST, row: ACKNOWLEDGED })
+				s.expect(Locator.text("Acknowledged by Dana Kim at")).toExist()
+				s.expect(HtmlLocator.role("button", { name: "Unacknowledge" })).toBeDisabled()
+				const member = yield* loaded({ grants: MEMBER, row: ACKNOWLEDGED })
+				member.expect(HtmlLocator.role("button", { name: "Unacknowledge" })).toBeDisabled(false)
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an analyst can still open an investigation that already ran", async () => {
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const s = yield* loaded({ grants: ANALYST, hasInvestigation: true })
-					s.expect(HtmlLocator.role("link", { name: "Open investigation" })).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an analyst can still open an investigation that already ran
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const s = yield* loaded({ grants: ANALYST, hasInvestigation: true })
+				s.expect(HtmlLocator.role("link", { name: "Open investigation" })).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 
-	it("an audit detection links the audit log for an admin only", async () => {
-		const audit = {
-			row: { rule_name: "Members added", signal_type: "audit", group_key: "__total__" },
-			rule: { signal_type: "audit", name: "Members added" },
-		} as const
-		await expect(
-			scene(
-				Effect.gen(function* () {
-					const admin = yield* loaded({ grants: ADMIN, ...audit })
-					admin
-						.expect(HtmlLocator.role("link", { name: "Open audit log" }))
-						.toHaveAttribute("href", hrefOf(AppRoute.SecurityAuditLog({ search: {} })))
-					const member = yield* loaded({ grants: MEMBER, ...audit })
-					member.expect(HtmlLocator.role("link", { name: "Open audit log" })).toBeAbsent()
-					member.expect(Locator.text("your role can't open it")).toExist()
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
+	// an audit detection links the audit log for an admin only
+	const audit = {
+		row: { rule_name: "Members added", signal_type: "audit", group_key: "__total__" },
+		rule: { signal_type: "audit", name: "Members added" },
+	} as const
+	await expect(
+		scene(
+			Effect.gen(function* () {
+				const admin = yield* loaded({ grants: ADMIN, ...audit })
+				admin
+					.expect(HtmlLocator.role("link", { name: "Open audit log" }))
+					.toHaveAttribute("href", hrefOf(AppRoute.SecurityAuditLog({ search: {} })))
+				const member = yield* loaded({ grants: MEMBER, ...audit })
+				member.expect(HtmlLocator.role("link", { name: "Open audit log" })).toBeAbsent()
+				member.expect(Locator.text("your role can't open it")).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
 })

@@ -15,7 +15,7 @@ const rowsOf = (buckets: ReadonlyArray<FakeCostBucket>) => Result.getOrThrow(nor
 
 describe("toCostRows", () => {
 	it("maps a model's token line, with its amount in cents as dollars", () => {
-		expect(rowsOf([costBucket("2026-11-03", [costResult("123.45")])])).toEqual([
+		expect.soft(rowsOf([costBucket("2026-11-03", [costResult("123.45")])])).toEqual([
 			{
 				day: "2026-11-03",
 				accountId: FAKE_ORGANIZATION.id,
@@ -42,90 +42,114 @@ describe("toCostRows", () => {
 				estimated: false,
 			},
 		])
+
+		{
+			// names a line with no model by its cost type, else as Anthropic API with its description as the usage
+			const tool = (costType: string | null, description: string | null) =>
+				costResult("10", {
+					model: null,
+					cost_type: costType,
+					description,
+					token_type: null,
+					service_tier: null,
+					context_window: null,
+				})
+			const rows = rowsOf([
+				costBucket("2026-11-03", [
+					tool("web_search", "Web Search Usage"),
+					tool("code_execution", "Code Execution Usage"),
+					tool("session_usage", null),
+					tool("something_new", "Priority Tier Commitment"),
+					tool(null, null),
+				]),
+			])
+			expect.soft(Arr.map(rows, (row) => [row.cloudService, row.usageType, row.tags])).toEqual([
+				["Web search", "Web Search Usage", {}],
+				["Code execution", "Code Execution Usage", {}],
+				["Managed Agents sessions", "session_usage", {}],
+				["Anthropic API", "Priority Tier Commitment", {}],
+				["Anthropic API", "", {}],
+			])
+		}
+		{
+			// puts the default workspace's lines on `default`, and a geography in a tag, not the region
+			const rows = rowsOf([
+				costBucket("2026-11-03", [
+					costResult("100", { workspace_id: null }),
+					costResult("100", { inference_geo: "us", currency: "usd" }),
+				]),
+			])
+			expect
+				.soft(
+					Arr.map(rows, (row) => [
+						row.resourceId,
+						row.region,
+						row.currency,
+						row.tags.inference_geo,
+					]),
+				)
+				.toEqual([
+					["default", "global", "USD", undefined],
+					["wrkspc_01", "global", "USD", "us"],
+				])
+		}
+		{
+			// sums lines of one key, keeping only the tags they agree on
+			const rows = rowsOf([
+				costBucket("2026-11-03", [
+					costResult("100", { service_tier: "standard" }),
+					costResult("50", { service_tier: "batch" }),
+					costResult("25", { workspace_id: "wrkspc_02" }),
+				]),
+			])
+			expect
+				.soft(Arr.map(rows, (row) => [row.resourceId, row.billedCost, row.listCost, row.tags]))
+				.toEqual([
+					[
+						"wrkspc_01",
+						1.5,
+						1.5,
+						{ token_type: "uncached_input_tokens", context_window: "0-200k" },
+					],
+					[
+						"wrkspc_02",
+						0.25,
+						0.25,
+						{
+							service_tier: "standard",
+							token_type: "uncached_input_tokens",
+							context_window: "0-200k",
+						},
+					],
+				])
+		}
+		{
+			// keeps only the window's days, and marks the days still being counted as estimated
+			const rows = rowsOf([
+				costBucket("2026-10-31", [costResult("100")]),
+				costBucket("2026-11-01", [costResult("100")]),
+				costBucket("2026-11-08", [costResult("100")]),
+				costBucket("2026-11-09", []),
+				costBucket("2026-11-10", [costResult("100")]),
+				costBucket("2026-11-11", [costResult("100")]),
+			])
+			expect.soft(Arr.map(rows, (row) => [row.day, row.estimated])).toEqual([
+				["2026-11-01", false],
+				["2026-11-08", false],
+				["2026-11-10", true],
+			])
+		}
 	})
 
-	it("names a line with no model by its cost type, else as Anthropic API with its description as the usage", () => {
-		const tool = (costType: string | null, description: string | null) =>
-			costResult("10", {
-				model: null,
-				cost_type: costType,
-				description,
-				token_type: null,
-				service_tier: null,
-				context_window: null,
-			})
-		const rows = rowsOf([
-			costBucket("2026-11-03", [
-				tool("web_search", "Web Search Usage"),
-				tool("code_execution", "Code Execution Usage"),
-				tool("session_usage", null),
-				tool("something_new", "Priority Tier Commitment"),
-				tool(null, null),
-			]),
-		])
-		expect(Arr.map(rows, (row) => [row.cloudService, row.usageType, row.tags])).toEqual([
-			["Web search", "Web Search Usage", {}],
-			["Code execution", "Code Execution Usage", {}],
-			["Managed Agents sessions", "session_usage", {}],
-			["Anthropic API", "Priority Tier Commitment", {}],
-			["Anthropic API", "", {}],
-		])
-	})
-
-	it("puts the default workspace's lines on `default`, and a geography in a tag, not the region", () => {
-		const rows = rowsOf([
-			costBucket("2026-11-03", [
-				costResult("100", { workspace_id: null }),
-				costResult("100", { inference_geo: "us", currency: "usd" }),
-			]),
-		])
-		expect(
-			Arr.map(rows, (row) => [row.resourceId, row.region, row.currency, row.tags.inference_geo]),
-		).toEqual([
-			["default", "global", "USD", undefined],
-			["wrkspc_01", "global", "USD", "us"],
-		])
-	})
-
-	it("sums lines of one key, keeping only the tags they agree on", () => {
-		const rows = rowsOf([
-			costBucket("2026-11-03", [
-				costResult("100", { service_tier: "standard" }),
-				costResult("50", { service_tier: "batch" }),
-				costResult("25", { workspace_id: "wrkspc_02" }),
-			]),
-		])
-		expect(Arr.map(rows, (row) => [row.resourceId, row.billedCost, row.listCost, row.tags])).toEqual([
-			["wrkspc_01", 1.5, 1.5, { token_type: "uncached_input_tokens", context_window: "0-200k" }],
-			[
-				"wrkspc_02",
-				0.25,
-				0.25,
-				{ service_tier: "standard", token_type: "uncached_input_tokens", context_window: "0-200k" },
-			],
-		])
-	})
-
-	it("keeps only the window's days, and marks the days still being counted as estimated", () => {
-		const rows = rowsOf([
-			costBucket("2026-10-31", [costResult("100")]),
-			costBucket("2026-11-01", [costResult("100")]),
-			costBucket("2026-11-08", [costResult("100")]),
-			costBucket("2026-11-09", []),
-			costBucket("2026-11-10", [costResult("100")]),
-			costBucket("2026-11-11", [costResult("100")]),
-		])
-		expect(Arr.map(rows, (row) => [row.day, row.estimated])).toEqual([
-			["2026-11-01", false],
-			["2026-11-08", false],
-			["2026-11-10", true],
-		])
-	})
-
-	it.each(["", "n/a", "Infinity"])("fails on the amount %j instead of dropping the line", (amount) => {
-		expect(normalize([costBucket("2026-11-03", [costResult("100"), costResult(amount)])])).toEqual(
-			Result.fail(amount),
-		)
+	it("rejects invalid amounts without dropping the line", () => {
+		for (const amount of ["", "n/a", "Infinity"] as const) {
+			expect
+				.soft(
+					normalize([costBucket("2026-11-03", [costResult("100"), costResult(amount)])]),
+					String(amount),
+				)
+				.toEqual(Result.fail(amount))
+		}
 	})
 
 	it("does not read an unreadable line outside the window", () => {

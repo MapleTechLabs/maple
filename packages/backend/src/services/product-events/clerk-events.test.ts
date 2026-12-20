@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import {
 	type ClerkOrganizationMembershipData,
 	membershipProductEvent,
@@ -20,31 +20,27 @@ const signup = (email: string | undefined) =>
 		TIMESTAMP,
 	)
 
-describe("signupCompletedEvent", () => {
-	it("classes a company address as work, next to its domain", () => {
-		expect(signup("Jane@Acme.IO").attributes).toEqual({
-			sign_up_source: "email",
-			email_domain: "acme.io",
-			email_class: "work",
-		})
+it("signupCompletedEvent", () => {
+	// classes a company address as work, next to its domain
+	expect.soft(signup("Jane@Acme.IO").attributes).toEqual({
+		sign_up_source: "email",
+		email_domain: "acme.io",
+		email_class: "work",
 	})
 
-	it("classes a free-mail address as personal", () => {
-		expect(signup("jane@GMAIL.com").attributes).toEqual({
-			sign_up_source: "email",
-			email_domain: "gmail.com",
-			email_class: "personal",
-		})
+	// classes a free-mail address as personal
+	expect.soft(signup("jane@GMAIL.com").attributes).toEqual({
+		sign_up_source: "email",
+		email_domain: "gmail.com",
+		email_class: "personal",
 	})
 
-	it("leaves the domain and the class off a signup with no address", () => {
-		const event = signupCompletedEvent({ id: "user_1" }, TIMESTAMP)
-		expect(event.attributes).toEqual({ sign_up_source: "email" })
-	})
+	// leaves the domain and the class off a signup with no address
+	const event = signupCompletedEvent({ id: "user_1" }, TIMESTAMP)
+	expect.soft(event.attributes).toEqual({ sign_up_source: "email" })
 
-	it("never carries the address itself", () => {
-		expect(JSON.stringify(signup("jane@acme.io"))).not.toContain("jane")
-	})
+	// never carries the address itself
+	expect.soft(JSON.stringify(signup("jane@acme.io"))).not.toContain("jane")
 })
 
 const membership = (member: {
@@ -66,58 +62,52 @@ const membership = (member: {
 const joined = (member: Parameters<typeof membership>[0]) =>
 	membershipProductEvent("organizationMembership.created", membership(member), TIMESTAMP)
 
-describe("membershipProductEvent", () => {
-	it("writes the org's signup_email_class once, from its creator's mailbox", () => {
-		expect(joined({ userId: "user_1", createdBy: "user_1", identifier: "sam@Gmail.com" })).toEqual({
-			name: "member_joined",
-			userId: "user_1",
-			groupId: "org_1",
-			timestamp: TIMESTAMP,
-			attributes: { role: "org:member" },
-			groupSetOnce: { signup_email_class: "personal" },
-		})
-		expect(
-			joined({ userId: "user_1", createdBy: "user_1", identifier: "sam@acme.io" })?.groupSetOnce,
-		).toEqual({ signup_email_class: "work" })
+it("membershipProductEvent", () => {
+	// writes the org's signup_email_class once, from its creator's mailbox
+	expect.soft(joined({ userId: "user_1", createdBy: "user_1", identifier: "sam@Gmail.com" })).toEqual({
+		name: "member_joined",
+		userId: "user_1",
+		groupId: "org_1",
+		timestamp: TIMESTAMP,
+		attributes: { role: "org:member" },
+		groupSetOnce: { signup_email_class: "personal" },
+	})
+	expect
+		.soft(joined({ userId: "user_1", createdBy: "user_1", identifier: "sam@acme.io" })?.groupSetOnce)
+		.toEqual({ signup_email_class: "work" })
+
+	// leaves the class alone when a later member joins from another kind of mailbox
+	const later = joined({ userId: "user_2", createdBy: "user_1", identifier: "lee@acme.io" })
+	expect.soft(later).toEqual({
+		name: "member_joined",
+		userId: "user_2",
+		groupId: "org_1",
+		timestamp: TIMESTAMP,
+		attributes: { role: "org:member" },
 	})
 
-	it("leaves the class alone when a later member joins from another kind of mailbox", () => {
-		const later = joined({ userId: "user_2", createdBy: "user_1", identifier: "lee@acme.io" })
-		expect(later).toEqual({
-			name: "member_joined",
-			userId: "user_2",
-			groupId: "org_1",
-			timestamp: TIMESTAMP,
-			attributes: { role: "org:member" },
-		})
-	})
+	// writes nothing when the payload does not name the creator
+	expect.soft(joined({ userId: "user_1", identifier: "sam@acme.io" })?.groupSetOnce).toBeUndefined()
+	expect
+		.soft(joined({ userId: "user_1", createdBy: null, identifier: "sam@acme.io" })?.groupSetOnce)
+		.toBeUndefined()
 
-	it("writes nothing when the payload does not name the creator", () => {
-		expect(joined({ userId: "user_1", identifier: "sam@acme.io" })?.groupSetOnce).toBeUndefined()
-		expect(
-			joined({ userId: "user_1", createdBy: null, identifier: "sam@acme.io" })?.groupSetOnce,
-		).toBeUndefined()
-	})
+	// writes nothing for a creator whose identifier is not an address
+	expect.soft(joined({ userId: "user_1", createdBy: "user_1" })?.groupSetOnce).toBeUndefined()
+	expect
+		.soft(joined({ userId: "user_1", createdBy: "user_1", identifier: "+15551234567" })?.groupSetOnce)
+		.toBeUndefined()
 
-	it("writes nothing for a creator whose identifier is not an address", () => {
-		expect(joined({ userId: "user_1", createdBy: "user_1" })?.groupSetOnce).toBeUndefined()
-		expect(
-			joined({ userId: "user_1", createdBy: "user_1", identifier: "+15551234567" })?.groupSetOnce,
-		).toBeUndefined()
-	})
+	// does not rewrite the class when the creator is removed
+	const removed = membershipProductEvent(
+		"organizationMembership.deleted",
+		membership({ userId: "user_1", createdBy: "user_1", identifier: "sam@gmail.com" }),
+		TIMESTAMP,
+	)
+	expect.soft(removed?.name).toBe("member_removed")
+	expect.soft(removed?.groupSetOnce).toBeUndefined()
 
-	it("does not rewrite the class when the creator is removed", () => {
-		const removed = membershipProductEvent(
-			"organizationMembership.deleted",
-			membership({ userId: "user_1", createdBy: "user_1", identifier: "sam@gmail.com" }),
-			TIMESTAMP,
-		)
-		expect(removed?.name).toBe("member_removed")
-		expect(removed?.groupSetOnce).toBeUndefined()
-	})
-
-	it("never carries the address itself", () => {
-		const event = joined({ userId: "user_1", createdBy: "user_1", identifier: "sam@gmail.com" })
-		expect(JSON.stringify(event)).not.toContain("sam")
-	})
+	// never carries the address itself
+	const event = joined({ userId: "user_1", createdBy: "user_1", identifier: "sam@gmail.com" })
+	expect.soft(JSON.stringify(event)).not.toContain("sam")
 })
