@@ -5,6 +5,7 @@
 import type { AlertQueryTiming, AlertRuleDocument, DashboardDocument } from "@maple/domain/http"
 import { pickDefaultDestination, ruleToFormState } from "@maple/web-data/alerts/form-utils"
 import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
+import { visibleAlertTags } from "@maple/web-data/alerts/tag-grouping"
 import {
 	type AlertDestinationRow,
 	type AlertRuleRow,
@@ -23,10 +24,7 @@ import * as F from "./form-steps"
 import type { SignalKind } from "./form"
 import type { Notice } from "./form"
 import { missingCards, RULE_CARDS } from "./summary"
-import {
-	createWidgetAlertPrefill,
-	resolveWidgetAlertPrefill,
-} from "../model/shared/widget-prefill"
+import { createWidgetAlertPrefill, resolveWidgetAlertPrefill } from "../model/shared/widget-prefill"
 import { ALERT_TEMPLATES } from "../model/shared/templates"
 import type { AlertsCreateSearch } from "../../../route/search"
 import type { RuleEditorModel as Model } from "./model"
@@ -288,9 +286,8 @@ export const switchKind = (model: Model, timing: AlertQueryTiming | null, kind: 
 export const tagSuggestionsOf = (rows: ReadonlyArray<AlertRuleRow> | null): ReadonlyArray<string> =>
 	[
 		...new Set(
-			Arr.flatMap(
-				rowsToAlertRuleDocuments(rows ?? [], buildRuleStatesByRuleId([])),
-				(rule) => rule.tags,
+			Arr.flatMap(rowsToAlertRuleDocuments(rows ?? [], buildRuleStatesByRuleId([])), (rule) =>
+				visibleAlertTags(rule.tags),
 			),
 		),
 	].sort()
