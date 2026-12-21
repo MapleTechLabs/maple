@@ -24,5 +24,15 @@ it.effect("MCP_TOOL_DESCRIPTORS", () =>
 				"Stale internal descriptors: run `bun run --cwd apps/ai mcp:tools`",
 			).toBe(JSON.stringify(generated))
 		}
+		{
+			// run_sql and search_logs note the ~30s ingest-to-warehouse visibility lag
+			const byName = new Map(MCP_TOOL_DESCRIPTORS.map((tool) => [tool.name, tool]))
+			expect(byName.get("run_sql")?.description).toContain("~30s")
+			expect(byName.get("search_logs")?.description).toContain("~30s")
+			const uptimeProps = byName.get("manage_uptime_monitor")?.inputSchema.properties as
+				| Record<string, { readonly description?: string }>
+				| undefined
+			expect(uptimeProps?.destination_ids?.description).toContain("inbox incidents")
+		}
 	}),
 )
