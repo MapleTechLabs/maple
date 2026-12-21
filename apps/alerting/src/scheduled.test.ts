@@ -1,20 +1,24 @@
 import { describe, expect, it } from "@effect/vitest"
-import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
+import { AlertingClusterWake, type AlertingClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { Database, type DatabaseApi } from "@maple/backend-platform/DatabaseLive"
 import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { CostBudgetSource } from "@maple/backend-alerting/cost-budget-port"
 import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 import { ServiceMapRollupService } from "@maple/backend-observability/service-map/ServiceMapRollupService"
-import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr } from "effect"
+import { IssueEscalationId, OrgId } from "@maple/primitives"
+import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from "./schedule"
+import { fireLanes } from "./tick-dispatch"
 import {
 	catchTickFailure,
 	layerAlertFlowWake,
 	layerTick,
 	scheduledTickNames,
+	scheduledTicks,
 	selectLaneProgram,
 	tickProgramsFrom,
 	type ScheduledTickPrograms,
@@ -33,15 +37,92 @@ const ALL_LANES: ReadonlyArray<TickLane> = Arr.flatMap(
 	(cron): ReadonlyArray<TickLane> => ALERTING_SCHEDULE[cron].lanes,
 )
 
-const buildLane = <L extends TickLane>(lane: L) =>
-	Effect.scoped(Layer.build(layerTick(lane, workerEnv) as Layer.Layer<unknown, unknown>)).pipe(
-		Effect.asVoid,
+const buildLane = <L extends TickLane>(lane: L, env = workerEnv) =>
+	Effect.scoped(Layer.build(layerTick(lane, env) as Layer.Layer<unknown, unknown>)).pipe(Effect.asVoid)
+
+const MINUTE = "* * * * *"
+const overdueEscalation: AlertingClusterTrigger = {
+	_tag: "IssueEscalation",
+	orgId: Schema.decodeSync(OrgId)("org_1"),
+	escalationId: Schema.decodeSync(IssueEscalationId)("3f0d6f0e-6f5c-4b0e-9d3a-6f1f7d1f2a10"),
+	dueAt: 0,
+}
+
+/** The production sweep over a database that answers `execute`, recording what it wakes. */
+const sweepWith = (woken: Array<AlertingClusterTrigger>, execute: Effect.Effect<unknown>) =>
+	scheduledTicks.aiOutboxWake.pipe(
+		Effect.provideService(Database, { execute: (() => execute) as DatabaseApi["execute"] }),
+		Effect.provideService(AlertingClusterWake, {
+			trigger: (trigger) => Effect.sync(() => woken.push(trigger)).pipe(Effect.as(true)),
+		}),
 	)
+
+/** One minute fire, with every lane placed or every lane falling back to run inline. */
+const fireMinute = (ticks: ScheduledTickPrograms, mode: "placed" | "inline") => {
+	const run = (lane: string) => selectLaneProgram(MINUTE, lane, ticks)
+	return fireLanes(ALERTING_SCHEDULE[MINUTE].lanes, {
+		dispatch: (lane) => (mode === "inline" ? Effect.succeed(true) : run(lane).pipe(Effect.as(false))),
+		runInline: run,
+	})
+}
+
+describe("overdue outbox sweep", () => {
+	it.effect.each(["placed", "inline"] as const)("runs whatever the error lane does (%s)", (mode) =>
+		Effect.gen(function* () {
+			const errorTicks = {
+				fails: Effect.fail("boom").pipe(catchTickFailure("error")),
+				hangs: Effect.never,
+			}
+			yield* Effect.forEach([errorTicks.fails, errorTicks.hangs], (error) =>
+				Effect.gen(function* () {
+					const woken: Array<AlertingClusterTrigger> = []
+					const ticks = recordingTicks([], {
+						error,
+						aiOutboxWake: sweepWith(woken, Effect.succeed([overdueEscalation])),
+					})
+					const fire = yield* Effect.forkChild(fireMinute(ticks, mode))
+					yield* TestClock.adjust("1 second")
+					expect(woken).toEqual([overdueEscalation])
+					yield* TestClock.adjust("110 seconds")
+					expect(Exit.isSuccess(yield* Fiber.await(fire))).toBe(true)
+				}),
+			)
+		}),
+	)
+
+	it.effect.each(["placed", "inline"] as const)(
+		"leaves the other lanes alone when it breaks (%s)",
+		(mode) =>
+			Effect.forEach([Effect.die("database down"), Effect.never], (execute) =>
+				Effect.gen(function* () {
+					const calls: Array<string> = []
+					const ticks = recordingTicks(calls, { aiOutboxWake: sweepWith([], execute) })
+					const fire = yield* Effect.forkChild(fireMinute(ticks, mode))
+					yield* TestClock.adjust("50 seconds")
+					expect(Exit.isSuccess(yield* Fiber.await(fire))).toBe(true)
+					expect(Arr.sort(calls, Order.String)).toEqual([
+						"alert",
+						"alertLongQuery",
+						"error",
+						"statusPages",
+					])
+				}),
+			),
+	)
+
+	it.effect("builds its layer where the error lane cannot", () =>
+		Effect.gen(function* () {
+			const env = { ...workerEnv, MAPLE_INGEST_KEY_ENCRYPTION_KEY: "not-a-key" }
+			expect(Exit.isFailure(yield* Effect.exit(buildLane("error", env)))).toBe(true)
+			yield* buildLane("ai_outbox_wake", env)
+		}),
+	)
+})
 
 describe("alerting Effect root", () => {
 	it.effect("acquires every lane's partitioned production layer graph", () =>
 		Effect.gen(function* () {
-			yield* Effect.forEach(ALL_LANES, buildLane, { discard: true })
+			yield* Effect.forEach(ALL_LANES, (lane) => buildLane(lane), { discard: true })
 
 			// partitions core alert lane from unrelated lanes and pins optional cross-domain ports
 			yield* Effect.scoped(
@@ -77,11 +158,20 @@ describe("alerting Effect root", () => {
 				}),
 			)
 
-			// exposes AlertingClusterWake to alert, alert_long_query, and error cron lanes
+			// the outbox sweep needs only the database and the wake, never error ingestion
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const ctx = yield* Layer.build(layerTick("ai_outbox_wake", workerEnv))
+					expect(Option.isSome(Context.getOption(ctx, Database))).toBe(true)
+					expect(Option.isNone(Context.getOption(ctx, ErrorsService))).toBe(true)
+				}),
+			)
+
+			// exposes AlertingClusterWake to the outbox sweep, alert, alert_long_query, and error cron lanes
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const fakeWake = Option.some({ trigger: () => Effect.succeed(true) })
-					for (const lane of ["alert", "alert_long_query", "error"] as const) {
+					for (const lane of ["ai_outbox_wake", "alert", "alert_long_query", "error"] as const) {
 						const ctx = yield* Layer.build(
 							layerTick(
 								lane,
