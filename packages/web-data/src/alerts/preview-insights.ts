@@ -170,6 +170,13 @@ const appliedQueryDraft = (form: RuleFormState): RuleFormState["queryBuilderDraf
 	}
 }
 
+/** The form holds chain ids, not names, so a swap says only that it is another chain. */
+const chainChange = (before: string | null | undefined, after: string | null | undefined) => ({
+	before: before == null ? "none" : "one chain",
+	after: after == null ? "none" : before == null ? "one chain" : "another chain",
+	same: (before ?? null) === (after ?? null),
+})
+
 export interface RuleFieldChange {
 	readonly field: string
 	readonly before: string
@@ -189,6 +196,8 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 	const critical = (params: typeof a) => params.thresholds?.[1]
 	const list = (values: readonly string[] | null | undefined) =>
 		values == null || values.length === 0 ? "all" : Arr.join(values, ", ")
+	const excluded = (values: readonly string[] | undefined) =>
+		values === undefined || values.length === 0 ? "none" : Arr.join(values, ", ")
 	const query = (form: RuleFormState) =>
 		form.signalType === "builder_query"
 			? `${form.queryBuilderDraft.aggregation} where ${form.queryBuilderDraft.whereClause || "(none)"}`
@@ -217,6 +226,12 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 			before: list(a.service_names),
 			after: list(b.service_names),
 			same: list(a.service_names) === list(b.service_names),
+		},
+		{
+			field: "Excluded services",
+			before: excluded(a.exclude_service_names),
+			after: excluded(b.exclude_service_names),
+			same: excluded(a.exclude_service_names) === excluded(b.exclude_service_names),
 		},
 		{
 			field: "Environments",
@@ -349,6 +364,14 @@ export function diffRuleForms(saved: RuleFormState, draft: RuleFormState): RuleF
 			same:
 				Arr.join([...(critical(a)?.destination_ids ?? [])].sort(), ",") ===
 				Arr.join([...(critical(b)?.destination_ids ?? [])].sort(), ","),
+		},
+		{
+			field: "Escalation chain",
+			...chainChange(a.thresholds?.[0]?.escalation_chain_id, b.thresholds?.[0]?.escalation_chain_id),
+		},
+		{
+			field: "Critical escalation chain",
+			...chainChange(critical(a)?.escalation_chain_id, critical(b)?.escalation_chain_id),
 		},
 		{ field: "Name", before: a.name, after: b.name, same: a.name === b.name },
 		{
