@@ -1,3 +1,5 @@
+import { MAX_RAW_SQL_LENGTH } from "@maple/domain/raw-sql"
+import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { clickHouseSqlIssue, stripTerminal } from "./sql"
 import { expandMacros, utcLiteral } from "./macros"
@@ -48,7 +50,8 @@ it("clickHouseSqlIssue", () => {
 		["SELECT $__orgFilter", "Unknown macro $__orgFilter"],
 		["SELECT $__timeFilter(created_at OR 1)", "must be a column name"],
 		["SELECT $__timeGroup", "takes a column"],
-		["", "between 1 and"],
+		["", "is empty"],
+		[`SELECT '${Str.repeat(MAX_RAW_SQL_LENGTH)("x")}'`, "characters long, over the limit"],
 	] as const) {
 		expect.soft(clickHouseSqlIssue(sql), sql).toContain(message)
 	}

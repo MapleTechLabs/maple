@@ -87,8 +87,9 @@ const gluedMacroIssue = (sql: string): string | null => {
 
 /** The first reason this SQL cannot run on an external ClickHouse source, or null. */
 export const clickHouseSqlIssue = (sql: string): string | null => {
-	if (Str.trim(sql).length === 0 || sql.length > MAX_RAW_SQL_LENGTH) {
-		return `SQL must contain between 1 and ${MAX_RAW_SQL_LENGTH} characters.`
+	if (Str.trim(sql).length === 0) return "The SQL is empty."
+	if (sql.length > MAX_RAW_SQL_LENGTH) {
+		return `The SQL is ${sql.length} characters long, over the limit of ${MAX_RAW_SQL_LENGTH}.`
 	}
 	const masked = maskLiteralsAndComments(sql)
 	const unlexable = unlexableSyntaxIssue(sql, masked)
