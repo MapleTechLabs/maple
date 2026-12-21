@@ -1,0 +1,17 @@
+---
+import Icon from "../../components/Icon.astro";
+import Shell from "../../components/design-system/Shell.astro";
+import { buttonVariants } from "@maple/views/kit/button.styles";
+import { repository } from "../../components/design-system/catalog";
+---
+
+<Shell slug="tokens">
+	<div class="ds-guide">
+		<p>Import the shared stylesheet after Tailwind CSS v4. Light is the default. Add the <code>dark</code> class to the root element for the dark palette. Load Geist and Geist Mono separately.</p>
+		<pre class="rounded-lg border bg-card p-5 text-ui overflow-x-auto"><code>{'@import "tailwindcss";\n@import "./maple-tokens.css";'}</code></pre>
+		<div class="mt-5 flex flex-wrap gap-3">
+			<a class={buttonVariants()} href="/maple-tokens.css" download="maple-tokens.css"><Icon name="DownloadIcon" /> Download tokens</a>
+			<a class={buttonVariants({variant:"outline"})} href={`${repository}/blob/main/packages/ui/src/styles/tokens.css`}><Icon name="GithubIcon" /> View CSS</a>
+		</div>
+	</div>
+</Shell>

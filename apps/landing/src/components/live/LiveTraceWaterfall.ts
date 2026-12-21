@@ -52,6 +52,7 @@ const LiveTraceWaterfallRoot = Html.component({
 		const trace = traceOf(h.props.demo)
 		return Waterfall(h, {
 			props: {
+				idPrefix: h.props.demo ? `waterfall-${h.props.demo}` : undefined,
 				rootSpans: trace.rootSpans,
 				totalDurationMs: trace.totalDurationMs,
 				traceStartTime: BASE_TIME,

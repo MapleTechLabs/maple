@@ -1,0 +1,60 @@
+---
+import { WATERFALL_ROWS } from "../trace-explorer/fixture";
+import {
+	tableContainerStyles, tableContainerScrollStyles, tableStyles, tableHeadStyles, tableHeaderStyles,
+	tableBodyStyles, tableRowStyles, tableCellStyles, tableSortButtonStyles, tableSortIconStyles,
+} from "@maple/views/kit/table.styles";
+import type { TableVariant, TableSize } from "@maple/views/kit/table.helpers";
+import Icon from "../Icon.astro";
+import { badgeVariants } from "@maple/views/kit/badge.styles";
+
+const variants = ["default", "card", "bare"] satisfies TableVariant[];
+const sizes = ["default", "sm", "xs"] satisfies TableSize[];
+---
+
+<div class="ds-stage">
+	<div class="ds-controls rounded-t-lg" role="group" aria-label="Preview settings">
+		<label>
+			Variant
+			<select data-table-option="variant">{variants.map(value => <option>{value}</option>)}</select>
+			<Icon name="ChevronDownIcon" size={14} />
+		</label>
+		<label>
+			Size
+			<select data-table-option="size">{sizes.map(value => <option>{value}</option>)}</select>
+			<Icon name="ChevronDownIcon" size={14} />
+		</label>
+	</div>
+	<div class:list={[tableContainerStyles, tableContainerScrollStyles, "p-2 sm:p-4"]}
+		data-slot="table-container" data-variant="default" data-size="default">
+		<table data-slot="table" class={tableStyles} aria-label="Example checkout spans">
+			<thead class={tableHeaderStyles} data-slot="table-header">
+				<tr>
+					<th scope="col" class={tableHeadStyles}>Span</th>
+					<th scope="col" class:list={[tableHeadStyles, "hidden sm:table-cell"]}>Service</th>
+					<th scope="col" class:list={[tableHeadStyles, "text-right!"]} aria-sort="none">
+						<button type="button" class:list={[tableSortButtonStyles, "relative after:absolute after:-inset-y-2 after:inset-x-0 in-aria-[sort=ascending]:text-foreground in-aria-[sort=descending]:text-foreground"]} id="ds-sort" data-align="right">
+							Duration
+							<Icon name="ArrowUpDownIcon" class={`${tableSortIconStyles} in-aria-[sort=ascending]:hidden in-aria-[sort=descending]:hidden`} />
+							<Icon name="ArrowUpIcon" class={`${tableSortIconStyles} hidden in-aria-[sort=ascending]:block in-aria-[sort=descending]:block in-aria-[sort=descending]:rotate-180`} />
+						</button>
+					</th>
+				</tr>
+			</thead>
+			<tbody class={tableBodyStyles}>
+				{WATERFALL_ROWS.map(({ span, color }) => (
+					<tr class={tableRowStyles} data-duration={span.durationMs}>
+						<td class:list={[tableCellStyles, "font-mono text-xs"]}>
+							{span.spanName}
+							<span class="sm:hidden block mt-1.5 text-muted-foreground">{span.serviceName}</span>
+						</td>
+						<td class:list={[tableCellStyles, "hidden sm:table-cell"]}>
+							<span class={badgeVariants({ variant: `chart-${color}` })}>{span.serviceName}</span>
+						</td>
+						<td class:list={[tableCellStyles, "text-right tabular-nums"]}>{span.durationMs} ms</td>
+					</tr>
+				))}
+			</tbody>
+		</table>
+	</div>
+</div>
