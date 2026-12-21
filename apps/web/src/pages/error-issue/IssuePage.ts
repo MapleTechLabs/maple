@@ -24,10 +24,12 @@ import {
 	ListIssueVerifications,
 	ListSimilarIssues,
 	ListVcsPullRequests,
+	ParseIssueMarkdown,
 	ReadAlertDestinations,
 	ResolveIssueWindow,
 } from "../../queries/error-issue"
 import { ReadSessionGrants } from "../../queries/session-grants"
+import { MESSAGE_TYPES, renderPayload } from "./activity-format"
 import { githubOf } from "./AttachDialog"
 import { DEFAULT_PRESET, detailQueryOf, tabOf } from "./issue-data"
 import { IssueMessage, IssueModel } from "./messages"
@@ -135,6 +137,23 @@ export const IssueDef = Html.component({
 					: undefined,
 		},
 		destinations: { query: ReadAlertDestinations, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		/** Activity message bodies parsed once through the shared lazy markdown pipeline. */
+		markdown: {
+			queryMany: ParseIssueMarkdown,
+			args: ({ props, queries }) => {
+				if (tabOf(props.search) !== "activity" || !AsyncResult.isSuccess(queries.events)) return []
+				return Arr.map(
+					Arr.dedupe(
+						Arr.flatMap(queries.events.value.events, (event) => {
+							if (!MESSAGE_TYPES.has(event.type)) return []
+							const body = renderPayload(event)
+							return body ? [body] : []
+						}),
+					),
+					(text) => ({ text }),
+				)
+			},
+		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: OCCURRENCE_TOKENS }) },
 	},
@@ -182,6 +201,16 @@ export const grantsOf = (
 			? (queries.grants.value ?? [])
 			: []
 
+/** The parsed activity markdown documents in hand, keyed by source text. */
+const markdownOf = (queries: Pick<IssueQueries, "markdown">) => {
+	const parsed = new Map(
+		Arr.flatMap(queries.markdown, (entry) =>
+			AsyncResult.isSuccess(entry.result) ? [[entry.args.text, entry.result.value] as const] : [],
+		),
+	)
+	return (text: string) => parsed.get(text) ?? null
+}
+
 /** What the views read, gathered once per render. */
 export const issueViewOf = (props: IssueProps, model: IssueModel, queries: IssueQueries): IssueView => {
 	const resolved = valueOr(queries.window)
@@ -193,6 +222,7 @@ export const issueViewOf = (props: IssueProps, model: IssueModel, queries: Issue
 		issueId: props.issueId,
 		search: props.search,
 		reads: queries,
+		markdown: markdownOf(queries),
 		anomalies: AsyncResult.isSuccess(queries.anomalies)
 			? Arr.map(queries.anomalies.value, anomalyIncidentFromV2)
 			: [],
@@ -200,6 +230,7 @@ export const issueViewOf = (props: IssueProps, model: IssueModel, queries: Issue
 		window: resolved?.window ?? null,
 		nowMs: resolved?.nowMs ?? 0,
 		timeZone: props.context.timeZone,
+		platform: props.context.platform ?? "mac",
 		aiCardGate: props.context.aiCardGate ?? undefined,
 		chartTheme: isRuntimeSettled ? theme : null,
 	}

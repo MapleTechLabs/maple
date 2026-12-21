@@ -5,12 +5,13 @@
  */
 import { OrgId } from "@maple/domain"
 import { InfraSurfaceLiteral } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 import { INTEGRATION_IDS } from "./data/infra-surfaces"
 import { PROFILES_ACCESS, type ProfilesAccess } from "./kit/billing/plan-gating"
 import { isClerkAuthEnabled } from "./platform/auth-mode"
 import type { PageContext } from "./page-context"
 import { NavAudience, NavSurface } from "./root/shell/nav"
+import { Platform } from "./root/shell/shortcuts"
 
 /** The shell's infra surfaces (`ShellInfraSurfaces`), `remembered` as `null` when there is none. */
 export const NativeInfraSurfaces = Schema.Struct({
@@ -51,6 +52,8 @@ export const NativePageContext = Schema.Struct({
 	profilesAccess: Schema.Literals(PROFILES_ACCESS),
 	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
 	requiresSession: Schema.Boolean,
+	/** The host OS platform read at shell boot, for keyboard shortcut hints. */
+	platform: Schema.optionalKey(Platform),
 })
 export type NativePageContext = typeof NativePageContext.Type
 
@@ -124,6 +127,7 @@ export const fixtureNativeContext = (fields: {
 	readonly hasSecurityAudit?: boolean
 	readonly hasAlertFlows?: boolean
 	readonly profilesAccess?: ProfilesAccess
+	readonly platform?: Platform
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
 	pinnedNamespace: null,
@@ -137,4 +141,8 @@ export const fixtureNativeContext = (fields: {
 	aiCardGate: null,
 	profilesAccess: fields.profilesAccess ?? "unknown",
 	requiresSession: fields.requiresSession ?? false,
+	...Option.match(Option.fromUndefinedOr(fields.platform), {
+		onNone: () => undefined,
+		onSome: (platform) => ({ platform }),
+	}),
 })

@@ -51,6 +51,7 @@ const SAFE_URL_SCHEME = /^(?:https?|mailto|tel):/i
 const safeUrl = (url: string): Option.Option<string> => {
 	// oxlint-disable-next-line no-control-regex -- the characters a browser strips from a URL
 	const compact = Str.replace(/[\x00-\x20]/g, "")(url)
+	if (Str.startsWith("//")(compact)) return Option.none()
 	return URL_SCHEME.test(compact) && !SAFE_URL_SCHEME.test(compact) ? Option.none() : Option.some(url)
 }
 

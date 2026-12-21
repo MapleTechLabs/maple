@@ -17,7 +17,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, Option, Stream } from "effect"
 import type { ErrorIssueSearch } from "../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -36,10 +36,12 @@ import {
 	ListIssueVerifications,
 	ListSimilarIssues,
 	ListVcsPullRequests,
+	ParseIssueMarkdown,
 	ReadAlertDestinations,
 	ResolveIssueWindow,
 } from "../../queries/error-issue"
 import { ReadSessionGrants } from "../../queries/session-grants"
+import type { Platform } from "../../root/shell/shortcuts"
 import {
 	CommentOnIssue,
 	CreateIssueInvestigation,
@@ -107,6 +109,7 @@ const fixtureData = (answers: IssueAnswers) =>
 		GetIssueGrouping.toLayer(() => orNever(answers.grouping)),
 		ListSimilarIssues.toLayer(() => orNever(answers.similar)),
 		ReadAlertDestinations.toLayer(() => Stream.make(answers.destinations ?? [])),
+		ParseIssueMarkdown.layer,
 		LoadChartRuntime.toLayer(() => (answers.chartRuntime === true ? Effect.succeed({}) : Effect.never)),
 		ReadThemeColors.toLayer(() =>
 			answers.colors === undefined ? Stream.never : Stream.make(answers.colors),
@@ -141,7 +144,11 @@ export const issueFixtureProps = (
 	orgId: string,
 	issueId: ErrorIssueId,
 	search: typeof ErrorIssueSearch.Type,
-	options: Readonly<{ requiresSession?: boolean; aiCardGate?: AiCardGate | undefined }> = {},
+	options: Readonly<{
+		requiresSession?: boolean
+		aiCardGate?: AiCardGate | undefined
+		platform?: Platform | undefined
+	}> = {},
 ) => ({
 	issueId,
 	search,
@@ -150,6 +157,10 @@ export const issueFixtureProps = (
 			orgId,
 			timeZone: "UTC",
 			requiresSession: options.requiresSession ?? false,
+			...Option.match(Option.fromUndefinedOr(options.platform), {
+				onNone: () => undefined,
+				onSome: (platform) => ({ platform }),
+			}),
 		}),
 		aiCardGate: options.aiCardGate ?? null,
 	},

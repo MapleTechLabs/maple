@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest"
 import type { ErrorIssueSearch } from "../../route/search"
 import { Navigate, ShowToast } from "../../app-requests"
 import {
+	CommentOnIssue,
 	EvaluateEscalation,
 	LinkPullRequest,
 	MergeSimilarIssue,
@@ -21,6 +22,7 @@ import {
 } from "./commands"
 import {
 	AFFECTED_USERS,
+	EVENTS,
 	GITHUB_CONNECTED,
 	IN_PROGRESS,
 	VCS_PULL_REQUESTS,
@@ -240,6 +242,42 @@ it("attach and comment", async () => {
 			expect(toasted(s)).toMatchObject({ title: "Pull request attached" })
 			s.resolve(RefreshErrorIssue, Component.noop)
 			expect(s.model.isAttachOpen).toBe(false)
+		}),
+	)
+
+	// posting a markdown comment trims the body, clears the draft on success, toasts, and refreshes
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({ tab: "activity" })
+			s.loaded("events", EVENTS)
+			// Only message events on the Activity tab schedule markdown parses (deduped).
+			expect(argsOf(s, "markdown")).toEqual([
+				{ text: "The plan lookup misses trial accounts. Looking at **resolvePlan**." },
+				{ text: "Trial accounts have no active subscription." },
+				{ text: "Thanks, a fix is on the way." },
+			])
+			s.keepPending("markdown")
+			s.send(IssueMessage.ChangedCommentDraft({ value: "  **Found it** in `plan.ts`  " }))
+			s.send(IssueMessage.ClickedComment()).expectExact(CommentOnIssue)
+			expect(commandArgs(s, CommentOnIssue.key)).toEqual({
+				issueId: ISSUE_ID,
+				body: "**Found it** in `plan.ts`",
+			})
+			expect(s.model.isCommenting).toBe(true)
+			s.resolve(CommentOnIssue, IssueMessage.SucceededComment())
+			expect(s.model.isCommenting).toBe(false)
+			expect(s.model.commentDraft).toBe("")
+			expect(toasted(s)).toMatchObject({ type: "success", title: "Comment added" })
+			s.resolve(RefreshErrorIssue, Component.noop)
+		}),
+	)
+
+	// markdown parsing stays idle off the Activity tab
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			s.loaded("events", EVENTS)
+			expect(argsOf(s, "markdown")).toEqual([])
 		}),
 	)
 })

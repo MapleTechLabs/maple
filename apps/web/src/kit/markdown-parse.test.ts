@@ -12,10 +12,12 @@ test("parseMarkdown", () => {
 		.soft(tags(source))
 		.toEqual(Option.some(["Heading", "List", "Table", "CodeBlock", "Blockquote", "ThematicBreak"]))
 
-	// rejects a link or image with an executable scheme, even with spaces smuggled in
+	// rejects a link or image with an executable or protocol-relative scheme, even with spaces smuggled in
 	for (const source of [
 		"[x](javascript:alert(1))",
 		"[x](<java script:alert(1)>)",
+		"[x](vbscript:msgbox(1))",
+		"[x](//evil.example/phish)",
 		"![i](data:image/png)",
 	]) {
 		expect.soft(parseMarkdown(source)).toEqual(Option.none())

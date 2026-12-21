@@ -1,14 +1,29 @@
 // What the error issue page shows, as the Foldkit page's view tests held it: the stats' trend
 // lines, what an analyst is and is not offered, the stack trace's toggles, and the helpers the
 // occurrences table, the rail and the attach dialog read.
-import { ErrorIssueFingerprintGrouping, ErrorIssueSampleTrace } from "@maple/domain/http"
+import {
+	ErrorIssueEventsResponse,
+	ErrorIssueFingerprintGrouping,
+	ErrorIssueSampleTrace,
+} from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { componentHtml, effectUiHtml } from "@maple/views/testing/render"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { beforeAll, describe, expect, it } from "vitest"
 import { errorIssueDetailFromV2 } from "../../data/error-issues"
+import type { Platform } from "../../root/shell/shortcuts"
 import { githubOf, typedPullRequestUrl } from "./AttachDialog"
-import { GITHUB_CONNECTED, ISSUE_ID, ISSUE_NOW, issueDetail } from "./fixture-wire"
+import {
+	AFFECTED_USERS,
+	GITHUB_CONNECTED,
+	ISSUE_ID,
+	ISSUE_NOW,
+	ISSUE_UUID,
+	issueDetail,
+	NO_ESCALATIONS,
+	NO_PULL_REQUESTS,
+	NO_VERIFICATIONS,
+} from "./fixture-wire"
 import { issueFixtureLayer, issueFixtureProps, seededIssuePage } from "./fixtures"
 import { ISSUE_STATES, type IssueState } from "./issue-states"
 
@@ -24,14 +39,23 @@ const stateOf = (name: string): IssueState =>
 		found._tag === "Some" ? found.value[1] : { answers: {} },
 	)
 
-const htmlOf = (state: IssueState) =>
+const htmlOf = (state: IssueState, options: Readonly<{ platform?: Platform }> = {}) =>
 	componentHtml(
 		seededIssuePage(state.seed ?? {}),
 		issueFixtureProps("org_view", ISSUE_ID, state.search ?? {}, {
 			requiresSession: state.analyst ?? false,
+			...Option.match(Option.fromUndefinedOr(options.platform), {
+				onNone: () => undefined,
+				onSome: (platform) => ({ platform }),
+			}),
 		}),
 		issueFixtureLayer(state.answers),
 	)
+
+// Warm the lazy markdown parser chunk before componentHtml's settle window runs under parallel CI load.
+beforeAll(async () => {
+	await import("../../kit/markdown-parse")
+})
 
 const issueWith = (overrides: Readonly<Record<string, unknown>>) =>
 	errorIssueDetailFromV2(issueDetail(overrides)).issue
@@ -71,6 +95,155 @@ describe("error issue for an analyst", () => {
 		expect(analyst).not.toContain('id="comment-input"')
 		const member = await htmlOf(stateOf("activity"))
 		expect(member).toContain('id="comment-input"')
+		// Existing fixture agent note renders **resolvePlan** as bold rather than raw asterisks.
+		expect(member).toContain('data-streamdown="strong">resolvePlan</span>')
+		expect(member).not.toContain("**resolvePlan**")
+	})
+})
+
+const activityEvents = (
+	entries: ReadonlyArray<Readonly<{ type: string; payload: Readonly<Record<string, unknown>> }>>,
+) =>
+	Schema.decodeUnknownSync(ErrorIssueEventsResponse)({
+		events: Arr.map(entries, (entry, index) => ({
+			id: `0199a008-0000-7000-8000-0000000000${String(index + 10)}`,
+			issueId: ISSUE_UUID,
+			actor: {
+				id: "0199a005-0000-7000-8000-000000000002",
+				type: "user",
+				userId: "user_2abc",
+				agentName: null,
+				model: null,
+				capabilities: [],
+				lastActiveAt: null,
+			},
+			type: entry.type,
+			fromState: null,
+			toState: null,
+			payload: entry.payload,
+			createdAt: `2026-11-01T10:${String(index + 10)}:00.000Z`,
+		})),
+	})
+
+const activityHtmlWith = (
+	entries: ReadonlyArray<Readonly<{ type: string; payload: Readonly<Record<string, unknown>> }>>,
+	options: Readonly<{ platform?: Platform }> = {},
+) =>
+	htmlOf(
+		{
+			search: { tab: "activity" },
+			answers: {
+				detail: Effect.succeed(issueDetail()),
+				affectedUsers: Effect.succeed(AFFECTED_USERS),
+				events: Effect.succeed(activityEvents(entries)),
+				escalations: Effect.succeed(NO_ESCALATIONS),
+				pullRequests: Effect.succeed(NO_PULL_REQUESTS),
+				verifications: Effect.succeed(NO_VERIFICATIONS),
+				investigations: Effect.succeed([]),
+				anomalies: Effect.succeed([]),
+				githubStatus: Effect.succeed(GITHUB_CONNECTED),
+			},
+			seed: { isRightRailMounted: true },
+		},
+		options,
+	)
+
+describe("error issue activity markdown", () => {
+	it("renders bold, italic, inline code, fenced code blocks, lists, safe links, and line breaks", async () => {
+		const body = Arr.join(
+			[
+				"Checked **resolvePlan** and *trial* fallback at 14:03 UTC.",
+				"Second line with `plan.ts:42:28` inline code.",
+				"",
+				"See [PR #412](https://github.com/acme/subscriptions/pull/412) or [related](/errors/issues/iss_2).",
+				"",
+				"- First bullet",
+				"- Second bullet",
+				"",
+				"1. Step one",
+				"2. Step two",
+				"",
+				"```ts",
+				"const plan = sub?.plan ?? 'trial'",
+				"```",
+				"",
+				"```",
+				"plain fence line",
+				"```",
+			],
+			"\n",
+		)
+		const html = await activityHtmlWith([
+			{ type: "comment", payload: { body } },
+			{ type: "verification_verdict", payload: { verdict: "verified", autoClosed: true } },
+		])
+
+		expect(html).toContain('data-streamdown="strong">resolvePlan</span>')
+		expect(html).toContain("<em>trial</em>")
+		expect(html).toContain("14:03 UTC.")
+		expect(html).toContain(
+			'<code class="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm" data-streamdown="inline-code">plan.ts:42:28</code>',
+		)
+		expect(html).toContain("<br>")
+		expect(html).toContain(
+			'data-streamdown="link" href="https://github.com/acme/subscriptions/pull/412" rel="noopener noreferrer" target="_blank"',
+		)
+		expect(html).toContain(
+			'data-streamdown="link" href="/errors/issues/iss_2" rel="noopener noreferrer" target="_blank"',
+		)
+		expect(html).toContain('data-streamdown="unordered-list"')
+		expect(html).toContain('data-streamdown="ordered-list"')
+		expect(html).toContain('data-language="ts" data-streamdown="code-block"')
+		expect(html).toContain("const plan = sub?.plan ?? 'trial'")
+		expect(html).toContain("plain fence line")
+		// No dead code-block action buttons when the comment view passes no code actions.
+		expect(html).not.toContain('data-streamdown="code-block-actions"')
+		// Bare code fence without actions omits an empty header bar.
+		expect(html).not.toContain('data-language="" data-streamdown="code-block-header"')
+		// Verification verdict headline renders bold rather than raw asterisks.
+		expect(html).toContain('data-streamdown="strong">The fix holds.</span>')
+		expect(html).not.toContain("**The fix holds.**")
+	})
+
+	it("neutralizes raw HTML and unsafe URL schemes without rendering executable tags or links", async () => {
+		const payloads = [
+			"Alert <script>alert(1)</script> here",
+			"Image <img src=x onerror=alert(1)> here",
+			"Click [evil](javascript:alert(1))",
+			"Click [smuggled](<java script:alert(1)>)",
+			"Click [data](data:text/html,<script>alert(1)</script>)",
+			"Click [vb](vbscript:msgbox(1))",
+			"Click [proto](//evil.example/phish)",
+			"![bad](javascript:alert(1))",
+		]
+		const html = await activityHtmlWith(
+			Arr.map(payloads, (body) => ({ type: "comment", payload: { body } })),
+		)
+
+		expect(html).not.toContain("<script")
+		expect(html).not.toContain("<img")
+		expect(html).not.toMatch(/<[^>]*\bonerror\s*=/i)
+		expect(html).not.toContain('href="javascript:')
+		expect(html).not.toContain('href="data:')
+		expect(html).not.toContain('href="vbscript:')
+		expect(html).not.toContain('href="//evil.example')
+		expect(html).not.toContain('data-streamdown="link"')
+		expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
+		expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;")
+	})
+
+	it("formats the composer submit shortcut hint for macOS, Windows, and Linux", async () => {
+		const mac = await activityHtmlWith([], { platform: "mac" })
+		expect(mac).toContain(">⌘</kbd>")
+		expect(mac).toContain(">↵</kbd>")
+		expect(mac).not.toContain(">Ctrl</kbd>")
+
+		for (const platform of ["windows", "linux"] as const) {
+			const nonMac = await activityHtmlWith([], { platform })
+			expect(nonMac).toContain(">Ctrl</kbd>")
+			expect(nonMac).toContain(">↵</kbd>")
+			expect(nonMac).not.toContain(">⌘</kbd>")
+		}
 	})
 })
 
