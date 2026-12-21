@@ -42,6 +42,7 @@ type BeginTurnInput = Parameters<ChatSessionStub["beginTurn"]>[0]
 
 /** A `ChatSession` Durable Object that records the turns it is asked to start. */
 const makeStub = (turns: Array<BeginTurnInput>): ChatSessionStub => ({
+	historySnapshot: () => Promise.resolve({ messages: [], cursor: 0, running: false }),
 	cursor: () => Promise.resolve(0),
 	running: () => Promise.resolve(false),
 	history: () => Promise.resolve([]),
@@ -374,6 +375,35 @@ describe("ChatSessionsRouter", () => {
 			),
 		)
 
+	it.effect("binds a stop to the displayed turn and derives probe authority from the session", () =>
+		Effect.gen(function* () {
+			for (const role of ["org:member", "org:admin"] as const) {
+				const mayStopProbe = role === "org:admin"
+				const testDb = freshDb()
+				yield* withHandler(
+					testDb,
+					[],
+					Effect.fnUntraced(function* (handler) {
+						const result = yield* call(
+							handler,
+							"POST",
+							"/abort?messageId=shown&mayStopProbe=true",
+						)
+						assert.equal(result.status, mayStopProbe ? 409 : 403)
+					}),
+					signedInAs(role, Policy.grantsOf([role])),
+					() => ({
+						abort: (reason, target) => {
+							assert.equal(reason, "user")
+							assert.deepStrictEqual(target, { messageId: "shown", mayStopProbe })
+							return Promise.resolve(mayStopProbe ? "stale" : "forbidden")
+						},
+					}),
+				)
+			}
+		}),
+	)
+
 	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () =>
 		Effect.gen(function* () {
 			{
@@ -489,17 +519,19 @@ describe("ChatSessionsRouter", () => {
 		const doError = (message: string, flags: { retryable?: boolean; overloaded?: boolean }) =>
 			Object.assign(new Error(message), flags)
 
-		/** Stubs whose `history` rejects with `failures` in turn, then answers; counts the stubs made. */
+		/** Stubs whose `historySnapshot` rejects with `failures` in turn, then answers; counts the stubs made. */
 		const failingHistory = (failures: ReadonlyArray<Error>) => {
 			const state = { stubs: 0, calls: 0 }
 			const stub = (): Partial<ChatSessionStub> => {
 				state.stubs += 1
 				return {
 					...makeStub([]),
-					history: () => {
+					historySnapshot: () => {
 						const failure = failures[state.calls]
 						state.calls += 1
-						return failure === undefined ? Promise.resolve([]) : Promise.reject(failure)
+						return failure === undefined
+							? Promise.resolve({ messages: [], cursor: 17, running: true })
+							: Promise.reject(failure)
 					},
 				}
 			}
@@ -532,6 +564,7 @@ describe("ChatSessionsRouter", () => {
 			return Effect.gen(function* () {
 				const response = yield* readHistory(stub)
 				assert.strictEqual(response.status, 200)
+				assert.include(JSON.parse(response.body), { cursor: 17, running: true })
 				assert.strictEqual(state.calls, 2)
 				assert.strictEqual(state.stubs, 2)
 			})

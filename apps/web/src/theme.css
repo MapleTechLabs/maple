@@ -9,7 +9,9 @@
 @import "@maple/ui/styles/command-motion.css";
 @import "@maple/ui/styles/syntax-tokens.css";
 @import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/geist-mono/wght-italic.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist/wght-italic.css";
 
 @source "../../../packages/ui/src";
 @source "../../../packages/web-data/src";
@@ -745,14 +747,7 @@ width = its duration */
 }
 
 /* "Build with your agent" (`page/kit/guided-setup.ts`), as on maple.dev: the label's letters blur
-   in one after another, the agent marks hop once when the prompt lands, and the press gives. */
-.agent-prompt {
-	transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-.agent-prompt:active {
-	transform: scale(0.98);
-	transition-duration: 100ms;
-}
+   in one after another, and the agent marks hop once when the prompt lands. Press scale comes from Button. */
 .agent-prompt__text {
 	display: grid;
 }

@@ -7,6 +7,7 @@
 		"eval:tools": "vitest run --config vitest.eval.config.ts src/evals/tools",
 		"eval:config": "vitest run --config vitest.eval.config.ts src/evals/config",
 		"eval:product": "vitest run --config vitest.eval.config.ts src/evals/product",
+		"eval:probes": "vitest run --config vitest.eval.config.ts src/evals/probes",
 		"eval:compare": "bun run scripts/eval-compare.ts",
 		"eval:check": "bun run scripts/eval-runtime-check.ts",
 		"eval:widgets": "bun run scripts/grade-widget-eval.ts",

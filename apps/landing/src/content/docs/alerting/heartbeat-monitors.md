@@ -21,7 +21,7 @@ You need the engineer or admin role in the organization.
     - **Every…**: an interval of at least 60 seconds, such as 24 hours. Use this when the job runs at a fixed interval.
     - **Cron expression**: the job's cron expression, such as `0 2 * * *`, and the **Time zone** it runs in. Use the same expression as the job's crontab.
 5. Set **Grace period**: how late a ping may be before the monitor goes down. The default is 30 minutes.
-   > **Tip:** If your job pings at the *end* of its run, set the grace period longer than the job's maximum runtime (for example, a job scheduled at `0 2 * * *` that runs for 40 minutes needs a grace period above 40 minutes, or it will page every night at 02:30).
+    > **Tip:** If your job pings at the _end_ of its run, set the grace period longer than the job's maximum runtime (for example, a job scheduled at `0 2 * * *` that runs for 40 minutes needs a grace period above 40 minutes, or it will page every night at 02:30).
 6. Optional: pick the **Service** the job belongs to. A down monitor then shows up in that service's health.
 7. Under **Notify**, add the [notification destinations](/docs/alerting/notification-destinations) to alert (heartbeat monitors notify destinations directly rather than escalation chains). Without one, the incident still opens in the inbox.
 8. Click **Create monitor**.
@@ -84,7 +84,7 @@ A new monitor starts as **pending** and waits for its first ping. The monitor's 
 - **Failure ping.** A ping to `/fail` puts the monitor down at once, with the error "The job reported a failure".
 - **Recovery.** The next success ping puts the monitor back up.
 
-Maple checks each heartbeat every minute. A down monitor opens an [incident](/docs/alerting/incidents) and notifies its destinations, then notifies them again every 30 minutes while it stays down and nobody has acknowledged the incident. Maple resolves the incident on the next check after a success ping.
+Maple checks each heartbeat every minute. A down monitor opens an [incident](/docs/alerting/incidents) and notifies its destinations (if none are configured, the incident still opens in the inbox without sending external notifications), then notifies them again every 30 minutes while it stays down and nobody has acknowledged the incident. Maple resolves the incident on the next check after a success ping.
 
 When the job pings at its end, the grace period has to cover how long the job runs. A job on `0 2 * * *` that runs for 40 minutes pings at 02:40, so with a 30-minute grace period the monitor goes down at 02:30 every night and recovers at 02:40. Set the grace period above the job's longest run.
 
@@ -96,7 +96,7 @@ On the [MCP server](/docs/reference/mcp), `manage_uptime_monitor action=create` 
 
 - `heartbeat_interval_seconds` (at least 60), or `cron` with an optional `time_zone` (default `UTC`). Pass one, not both.
 - `grace_seconds`: 0 to 86400. The default is 300, not the 30 minutes the app uses.
-- `destination_ids` and `service`, both optional.
+- `destination_ids` and `service`, both optional. Leaving `destination_ids` unset or empty (`[]`) still opens incidents in the inbox without sending external notifications.
 
 The result includes the ping URL (`monitor.heartbeatUrl`) and a curl line for the job (`pingCommand`).
 

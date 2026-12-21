@@ -382,7 +382,7 @@ export const SidebarRail = <M>(h: Html.H<M>) =>
 
 /** `<SidebarInset>`: the page column beside the sidebar. */
 export const SidebarInset = <M>(h: Html.H<M>, className?: string) =>
-	h.main.attrs({ class: cn(...sidebarInsetStyles, className), "data-slot": "sidebar-inset" })
+	h.div.attrs({ class: cn(...sidebarInsetStyles, className), "data-slot": "sidebar-inset" })
 
 /** `<SidebarTrigger className="-ml-1">`: a ghost icon button showing which way the rail moves. */
 export const SidebarTrigger = <M>(

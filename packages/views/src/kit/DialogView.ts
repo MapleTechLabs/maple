@@ -231,6 +231,7 @@ export const DialogPortal = <M>(h: Html.H<M>, dialog: DialogParts, options: Dial
 				isLabelled && options.hasDescription !== false ? descriptionId(id) : undefined,
 			"aria-labelledby": isLabelled ? titleId(id) : undefined,
 			"aria-label": options.ariaLabel,
+			"aria-modal": "true",
 			class: parts.popup,
 			"data-base-ui-focusable": "",
 			...state,
@@ -313,14 +314,13 @@ export const DialogPanel = <M>(
 	h.div
 		.attrs({ class: cn(contentStyles[kind].panel, options.className), "data-slot": `${kind}-panel` })
 		.forward((panel) => {
+			const isMeasured = options.isMeasured === true
 			const viewport = ScrollArea(h, {
 				idPrefix: `${id}-panel`,
 				scrollFade: true,
-				hasMeasuredScrollbar: options.isMeasured === true,
+				hasMeasuredScrollbar: isMeasured,
 			})
-			return (options.isMeasured === true ? viewport.onMount(TrackScrollbar()) : viewport).children(
-				panel,
-			)
+			return (isMeasured ? viewport.onMount(TrackScrollbar()) : viewport).children(panel)
 		})
 
 export const DialogFooter = <M>(h: Html.H<M>, kind: TitledKind, className?: string) =>

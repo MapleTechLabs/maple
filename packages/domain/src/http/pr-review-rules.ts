@@ -843,9 +843,14 @@ const mentionPattern = (mention: string | undefined): RegExp => {
 
 /** The comment without quoted lines or fenced code: a quote-reply of `@maple fix` is not a new request. */
 const addressedText = (body: string): string =>
-	Arr.join(
-		Arr.filter(Str.split("\n")(Str.replace(/```[\s\S]*?```/g, "")(body)), (line) => !/^\s*>/.test(line)),
-		"\n",
+	Str.replace(
+		/```[\s\S]*?(?:```|$)/g,
+		"",
+	)(
+		Arr.join(
+			Arr.filter(Str.split("\n")(body), (line) => !/^\s*>/.test(line)),
+			"\n",
+		),
 	)
 
 /** Whether a comment mentions the reviewer at all, outside quotes and code. */

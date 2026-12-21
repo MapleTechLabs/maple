@@ -9,7 +9,8 @@ export { filterHeaderAttribute, resolveHeaderCapture } from "./http-headers"
 export type { AttributeValue, HttpStatusRange, ReadAttribute } from "./http-status"
 export { DEFAULT_ERROR_STATUS, httpErrorType, inStatusRanges, responseStatus } from "./http-status"
 export type { EmitLog, LogAttributeValue, SignalLogRecord, SpanLink } from "./log-record"
-export { Severity, severityOf } from "./log-record"
+export { Severity } from "./log-record"
+export { severityOf } from "./severity"
 export type {
 	ConsoleLevel,
 	ReplayOptions,
@@ -20,16 +21,8 @@ export type {
 } from "./options"
 export { resolveReplayOptions, resolveSignalOptions } from "./options"
 export type { PageSignal } from "./page"
-export {
-	claimPageSignal,
-	leasePageSignalAsOtherCopyForTests,
-	markReported,
-	notifyErrorRecorded,
-	onErrorRecorded,
-	pageSignalLeasesForTests,
-	resetPageForTests,
-	wasReported,
-} from "./page"
+export { markReported, notifyErrorRecorded, onErrorRecorded, resetPageForTests, wasReported } from "./page"
+export { claimPageSignal, leasePageSignalAsOtherCopyForTests, pageSignalLeasesForTests } from "./page-signal"
 export type { SamplingDecision } from "./sampling"
 export {
 	randomnessValue,

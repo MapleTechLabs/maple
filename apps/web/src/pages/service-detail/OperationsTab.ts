@@ -24,7 +24,6 @@ import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 
 // The Operations tab: one table, p50 and the activity sparkline hidden below `md`.
-// TODO(row-keyboard): Enter / Space on a focused row does not drill down yet; click does.
 
 type H = Html.H<Message>
 
@@ -49,14 +48,18 @@ const operationRow = (
 	h: H,
 	op: Operation,
 	context: Readonly<{ seconds: number; maxCalls: number; maxP95: number; color: string }>,
-) =>
-	TableRow(
+) => {
+	const open = Message.ClickedOperation({ spanName: op.spanName })
+	return TableRow(
 		h,
 		"group/row h-11 cursor-pointer border-b last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
 	)
 		.attr("tabindex", "0")
 		.key(op.spanName)
-		.on("click", Message.ClickedOperation({ spanName: op.spanName }))
+		.on("click", open)
+		.on("keydown", ({ key }) => (key === "Enter" || key === " " ? open : undefined), {
+			preventDefault: true,
+		})
 		.children(
 			TableCell(h, "max-w-0 py-0 pl-4 align-middle").children(
 				Typography(h, {
@@ -109,6 +112,7 @@ const operationRow = (
 				}),
 			),
 		)
+}
 
 const operationsTable = (
 	h: H,

@@ -7,6 +7,14 @@ import { Array as Arr, String as Str } from "effect"
 /** Stable key for the bucket holding items with no tags. */
 export const UNTAGGED_KEY = "__untagged__"
 const UNTAGGED_LABEL = "Untagged"
+const RESERVED_TAG_PREFIX = "alchemy:"
+
+/** Reserved ownership tags written by `@maple-dev/alchemy` are hidden from UI grouping and search. */
+export const isReservedAlertTag = (tag: string): boolean => Str.startsWith(RESERVED_TAG_PREFIX)(tag)
+
+/** User-facing tags on a rule, excluding reserved ownership markers. */
+export const visibleAlertTags = (tags: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.filter(tags, (tag) => !isReservedAlertTag(tag))
 
 export interface TagGroup<T> {
 	/** Tag value, or {@link UNTAGGED_KEY}. */
@@ -17,16 +25,16 @@ export interface TagGroup<T> {
 }
 
 /**
- * Bucket items by tag for "Group by tag". An item appears under *every* tag it
- * carries (label-style), and items with no tags collapse into a single
- * {@link UNTAGGED_KEY} group rendered last. Tagged groups are sorted by name.
+ * Bucket items by tag for "Group by tag". An item appears under *every* user
+ * tag it carries (label-style), skipping reserved ownership tags; items with no
+ * user tags collapse into a single {@link UNTAGGED_KEY} group rendered last.
  */
 export function groupByTag<T>(items: readonly T[], getTags: (item: T) => readonly string[]): TagGroup<T>[] {
 	const tagged = new Map<string, T[]>()
 	const untagged: T[] = []
 
 	for (const item of items) {
-		const tags = getTags(item)
+		const tags = visibleAlertTags(getTags(item))
 		if (tags.length === 0) {
 			untagged.push(item)
 			continue

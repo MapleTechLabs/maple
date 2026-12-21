@@ -24,6 +24,7 @@ import { OrgOpenRouterKeyService } from "./services/org/OrgOpenRouterKeyService"
 import { OrganizationFeatureFlagsService } from "./services/org/OrganizationFeatureFlagsService"
 import { OrganizationService } from "./services/org/OrganizationService"
 import { PreviewSignInService } from "./services/auth/PreviewSignInService"
+import { ProbeService } from "./services/org/ProbeService"
 import { PromqlQueryService } from "./services/promql/PromqlQueryService"
 import { QueryEngineService } from "./services/warehouse/QueryEngineService"
 import { RetentionService } from "./services/retention/RetentionService"
@@ -57,6 +58,7 @@ export const CoreServicesLive = Layer.mergeAll(
 	IngestAttributeMappingService.layer,
 	IngestRuleService.layer,
 	IngestRulePreviewService.layer,
+	ProbeService.layer,
 	RetentionService.layer,
 	SignalPresenceService.layer,
 	DemoService.layer,

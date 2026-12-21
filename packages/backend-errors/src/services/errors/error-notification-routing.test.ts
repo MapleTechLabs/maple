@@ -3,12 +3,18 @@ import { ErrorNotificationEnvironmentRoute } from "@maple/domain/http"
 import { AlertDestinationId } from "@maple/primitives"
 import {
 	deliveryKeyForErrorNotification,
+	EMPTY_ERROR_NOTIFICATION_SCOPE,
+	extractTriggeringScopes,
 	filterRegressingEnvironments,
 	formatErrorNotificationDedupeKey,
 	formatErrorNotificationGroupKey,
 	formatErrorNotificationTitle,
+	matchesEnvironmentScope,
+	matchesScopePattern,
+	matchesServiceScope,
 	mergeEnvironmentObservations,
 	normalizeEnvironmentRoutes,
+	normalizeScopePatterns,
 	planOpenErrorNotifications,
 	planResolveErrorNotifications,
 	resolveNotificationDestinations,
@@ -275,5 +281,230 @@ describe("error-notification-routing", () => {
 				count: 10,
 			},
 		])
+	})
+
+	it("evaluates environment and service scope patterns including globs, allowlists, and denylists", () => {
+		expect
+			.soft(normalizeScopePatterns([" prod ", "PROD", "", "  ", "preview-*"]))
+			.toEqual(["prod", "preview-*"])
+
+		expect.soft(matchesScopePattern("prod", "PROD")).toBe(true)
+		expect.soft(matchesScopePattern("preview-*", "preview-pr-42")).toBe(true)
+		expect.soft(matchesScopePattern("preview-*", "preview-")).toBe(true)
+		expect.soft(matchesScopePattern("preview-*", "prod")).toBe(false)
+		expect.soft(matchesScopePattern("*preview*", "my-preview-env")).toBe(true)
+		expect.soft(matchesScopePattern("a*b*c", "axbyc")).toBe(true)
+		expect.soft(matchesScopePattern("a*b*c", "abc")).toBe(true)
+		expect.soft(matchesScopePattern("a*b*c", "ac")).toBe(false)
+		expect.soft(matchesScopePattern("a*a", "a")).toBe(false)
+		expect.soft(matchesScopePattern("a*a", "aa")).toBe(true)
+
+		// Empty scope allows everything, including missing deployment environments
+		expect.soft(matchesEnvironmentScope("qa", EMPTY_ERROR_NOTIFICATION_SCOPE)).toBe(true)
+		expect.soft(matchesEnvironmentScope(null, EMPTY_ERROR_NOTIFICATION_SCOPE)).toBe(true)
+		expect.soft(matchesServiceScope("checkout-api", EMPTY_ERROR_NOTIFICATION_SCOPE)).toBe(true)
+
+		// Allowlist requires a match; missing env fails closed
+		const prodOnly = { environments: ["production", "prod"], excludeEnvironments: [] }
+		expect.soft(matchesEnvironmentScope("production", prodOnly)).toBe(true)
+		expect.soft(matchesEnvironmentScope("PROD", prodOnly)).toBe(true)
+		expect.soft(matchesEnvironmentScope("qa", prodOnly)).toBe(false)
+		expect.soft(matchesEnvironmentScope(null, prodOnly)).toBe(false)
+		expect.soft(matchesEnvironmentScope("", prodOnly)).toBe(false)
+
+		// Denylist suppresses matching envs (including globs) while keeping untagged envs eligible
+		const excludeNonProd = { environments: [], excludeEnvironments: ["qa", "preview-*", "pr-*"] }
+		expect.soft(matchesEnvironmentScope("production", excludeNonProd)).toBe(true)
+		expect.soft(matchesEnvironmentScope(null, excludeNonProd)).toBe(true)
+		expect.soft(matchesEnvironmentScope("QA", excludeNonProd)).toBe(false)
+		expect.soft(matchesEnvironmentScope("preview-123", excludeNonProd)).toBe(false)
+		expect.soft(matchesEnvironmentScope("pr-99", excludeNonProd)).toBe(false)
+
+		// Exclude wins when both include and exclude match
+		const allowThenExclude = {
+			environments: ["prod*"],
+			excludeEnvironments: ["prod-canary"],
+		}
+		expect.soft(matchesEnvironmentScope("production", allowThenExclude)).toBe(true)
+		expect.soft(matchesEnvironmentScope("prod-canary", allowThenExclude)).toBe(false)
+
+		// Service allowlist and denylist
+		const serviceScope = {
+			serviceNames: ["checkout-*", "payments"],
+			excludeServiceNames: ["checkout-sandbox"],
+		}
+		expect.soft(matchesServiceScope("checkout-api", serviceScope)).toBe(true)
+		expect.soft(matchesServiceScope("PAYMENTS", serviceScope)).toBe(true)
+		expect.soft(matchesServiceScope("checkout-sandbox", serviceScope)).toBe(false)
+		expect.soft(matchesServiceScope("billing", serviceScope)).toBe(false)
+	})
+
+	it("suppresses out-of-scope environments and services for both open and resolve notifications", () => {
+		const scope = {
+			environments: [],
+			excludeEnvironments: ["qa", "preview-*"],
+			serviceNames: [],
+			excludeServiceNames: ["noisy-worker"],
+		}
+
+		// Multi-env open tick: qa and preview-42 are filtered out; only prod notifies
+		expect
+			.soft(
+				planOpenErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_1",
+					serviceName: "checkout-api",
+					totalCount: 10,
+					observations: [
+						{ deploymentEnv: "qa", count: 4, serviceVersions: [] },
+						{ deploymentEnv: "preview-42", count: 3, serviceVersions: [] },
+						{ deploymentEnv: "prod", count: 3, serviceVersions: [] },
+					],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([
+				{
+					deploymentEnv: "prod",
+					deliveryKey: "err:org_1:inc_1:open:env:prod",
+					destinationIds: [DEST_SHARED],
+					count: 3,
+				},
+			])
+
+		// Excluded service sends zero notifications even in production
+		expect
+			.soft(
+				planOpenErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_2",
+					serviceName: "noisy-worker",
+					totalCount: 5,
+					observations: [{ deploymentEnv: "prod", count: 5, serviceVersions: [] }],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([])
+
+		// Resolve honors the same environment and service scoping
+		expect
+			.soft(
+				planResolveErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_1",
+					serviceName: "checkout-api",
+					totalCount: 10,
+					deploymentEnvs: ["qa", "preview-42", "prod"],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([
+				{
+					deploymentEnv: "prod",
+					deliveryKey: "err:org_1:inc_1:resolve:env:prod",
+					destinationIds: [DEST_SHARED],
+					count: 10,
+				},
+			])
+
+		expect
+			.soft(
+				planResolveErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_2",
+					serviceName: "noisy-worker",
+					totalCount: 5,
+					deploymentEnvs: ["prod"],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([])
+	})
+
+	it("evaluates service scope against per-observation reporting services across cross-service merges", () => {
+		const scope = {
+			environments: ["prod"],
+			excludeEnvironments: [],
+			serviceNames: [],
+			excludeServiceNames: ["noisy-worker"],
+		}
+
+		// Excluded reporting service merged into an allowed surviving issue (`checkout-api`) is suppressed
+		expect
+			.soft(
+				planOpenErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_merged_1",
+					serviceName: "checkout-api",
+					totalCount: 4,
+					observations: [
+						{ deploymentEnv: "prod", serviceName: "noisy-worker", count: 4, serviceVersions: [] },
+					],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([])
+
+		// When both excluded and included services report in prod, only the included service's count notifies
+		expect
+			.soft(
+				planOpenErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_merged_2",
+					serviceName: "checkout-api",
+					totalCount: 7,
+					observations: [
+						{ deploymentEnv: "prod", serviceName: "noisy-worker", count: 5, serviceVersions: [] },
+						{ deploymentEnv: "prod", serviceName: "checkout-api", count: 2, serviceVersions: [] },
+					],
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([
+				{
+					deploymentEnv: "prod",
+					deliveryKey: "err:org_1:inc_merged_2:open:env:prod",
+					destinationIds: [DEST_SHARED],
+					count: 2,
+				},
+			])
+
+		const scopes = extractTriggeringScopes(
+			[
+				{ deploymentEnv: "prod", serviceName: "noisy-worker", count: 4, serviceVersions: [] },
+				{ deploymentEnv: "PROD", serviceName: "NOISY-WORKER", count: 1, serviceVersions: [] },
+			],
+			"checkout-api",
+		)
+		expect.soft(scopes).toEqual([{ serviceName: "noisy-worker", deploymentEnv: "prod" }])
+
+		// Auto-resolve honors triggeringScopes so excluded reporting service stays silent
+		expect
+			.soft(
+				planResolveErrorNotifications({
+					orgId: "org_1",
+					incidentId: "inc_merged_1",
+					serviceName: "checkout-api",
+					totalCount: 4,
+					deploymentEnvs: ["prod"],
+					triggeringScopes: scopes,
+					defaultDestinationIds: [DEST_FALLBACK],
+					environmentRoutes: ROUTES,
+					scope,
+				}),
+			)
+			.toEqual([])
 	})
 })

@@ -134,12 +134,18 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 	const isAutoRetrying = onRetry !== undefined && canRetry && failure.retryable
 	const ownMessage = options.message ?? failureSentence(failure)
 	const showsRetryButton = onRetry !== undefined && canRetry && options.hidesRetryButton !== true
+	const variant = options.variant ?? "panel"
+	const fallbackRecovery =
+		!canRetry && variant !== "quiet" && secondaryAction === undefined && options.message === undefined
+			? "Reload the page or try again in a moment."
+			: undefined
 	// An auto-retrying failure always says so, quietly, even beside a Try again button.
 	const message = isAutoRetrying
 		? autoRetryMessage(ownMessage, options.note)
 		: Arr.join(
 				[
 					canRetry ? Str.replace(RETRY_SOON_ENDING, "")(ownMessage) : ownMessage,
+					...(fallbackRecovery === undefined ? [] : [fallbackRecovery]),
 					...(options.note === undefined ? [] : [options.note]),
 				],
 				" ",
@@ -165,7 +171,6 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 			? []
 			: [h.div.class(cn("flex flex-wrap items-center gap-2", className)).children(buttons)]
 	}
-	const variant = options.variant ?? "panel"
 	const kind = options.kind ?? failureKind(failure)
 	// The root `div` with the probes mounted when the failure retries on its own.
 	const root = (attributes: Readonly<Record<string, string | undefined>>) => {
@@ -223,9 +228,7 @@ export const ErrorState = <M>(h: Html.H<M>, options: ErrorStateOptions<M>) => {
 				.class("min-w-0 flex-1 basis-56 space-y-0.5")
 				.children(
 					h.p.class("font-prose text-sm font-medium text-foreground").children(heading),
-					h.p
-						.class("font-prose line-clamp-2 text-xs break-words text-muted-foreground")
-						.children(message),
+					h.p.class("font-prose text-xs wrap-break-word text-muted-foreground").children(message),
 				),
 			retry("outline", "shrink-0"),
 		)

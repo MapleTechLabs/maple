@@ -6,7 +6,7 @@ import { Env } from "@maple/backend-platform/Env"
 import { NotificationDispatcher } from "@maple/backend-notifications/NotificationDispatcher"
 import { ErrorPolicyService } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
-import { makeErrorNotificationOutbox } from "./error-notification-outbox"
+import { ERROR_ISSUE_SIGNAL_DISPLAY, makeErrorNotificationOutbox } from "./error-notification-outbox"
 
 const make = Effect.gen(function* () {
 	const database = yield* Database
@@ -44,6 +44,7 @@ const make = Effect.gen(function* () {
 				ruleName: `${row.exceptionType} in ${row.serviceName}`,
 				groupKey: row.serviceName,
 				signalType: "error_rate",
+				signalDisplay: ERROR_ISSUE_SIGNAL_DISPLAY,
 				severity: policyRow.severity,
 				comparator: "gte",
 				threshold: policyRow.minOccurrenceCount,
@@ -78,6 +79,7 @@ const make = Effect.gen(function* () {
 				ruleName: `${row.exceptionType} in ${row.serviceName}`,
 				groupKey: row.serviceName,
 				signalType: "error_rate",
+				signalDisplay: ERROR_ISSUE_SIGNAL_DISPLAY,
 				severity: policyRow.severity,
 				comparator: "gte",
 				threshold: policyRow.minOccurrenceCount,

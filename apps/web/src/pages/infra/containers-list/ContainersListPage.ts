@@ -141,6 +141,7 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(containers),
 						messages: Msg,

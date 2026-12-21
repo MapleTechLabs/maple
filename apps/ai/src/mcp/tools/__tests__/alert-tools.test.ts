@@ -519,12 +519,17 @@ const layer = (seen: Seen) =>
 			}),
 			parseNotificationDestinationIds: () => [],
 			parseNotificationEnvironmentRoutes: () => [],
+			parseNotificationScopePatterns: () => [],
 			getNotificationPolicy: () =>
 				Effect.succeed(
 					Schema.decodeSync(ErrorNotificationPolicyDocument)({
 						enabled: true,
 						destinationIds: [DEST_ID],
 						environmentRoutes: [],
+						environments: [],
+						excludeEnvironments: [],
+						serviceNames: [],
+						excludeServiceNames: [],
 						notifyOnFirstSeen: true,
 						notifyOnRegression: true,
 						notifyOnResolve: false,

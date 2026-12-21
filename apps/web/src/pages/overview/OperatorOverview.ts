@@ -611,6 +611,7 @@ const HeaderActions = (
 		search,
 		defaultPreset: preset,
 		window: resolved?.window ?? null,
+		timeZone: props.context.timeZone,
 		onReset: OverviewMessage.ClickedResetTimeRange(),
 		onReload: OverviewMessage.ClickedReload(),
 		isReloading,

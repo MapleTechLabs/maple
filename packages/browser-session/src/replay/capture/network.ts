@@ -1,5 +1,6 @@
 import { type Emit, safeEmit } from "../../capture/shared"
-import { activeTraceId, withStartedTraceId } from "../../events/trace-id"
+import { activeTraceId } from "../../events/trace-id"
+import { withStartedTraceId } from "../../events/with-started-trace-id"
 import { patchMethod } from "../../capture/patch"
 import type { NetworkBodyOptions } from "../../platform/transport"
 import { truncateText } from "../../platform/text"

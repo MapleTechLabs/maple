@@ -112,10 +112,13 @@ export const PR_REVIEW_PUBLIC_TOOLS: ReadonlyArray<string> = [
 	"read_source_file",
 ]
 
-const allowOnly = (tools: ReadonlyArray<string>): PermissionRuleset => [
+export const allowOnly = (tools: ReadonlyArray<string>): PermissionRuleset => [
 	new PermissionRule({ tool: "*", action: "deny" }),
 	...Arr.map([...tools].sort(), (tool) => new PermissionRule({ tool, action: "allow" })),
 ]
+
+/** A follow-up may read the report and its trace evidence, never queue another change. */
+export const PROBE_FOLLOW_UP_RULESET = allowOnly(["get_investigation", "inspect_trace", "inspect_span"])
 
 /**
  * The reviewer's tools and nothing else. A reply to a review thread runs under it too: it reads what

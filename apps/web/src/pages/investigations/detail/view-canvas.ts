@@ -464,6 +464,9 @@ export const edgeView = <M>(h: H<M>, edge: ProvenanceEdge, anchors: Anchors) => 
 	if (geometry === null) return null
 	const isLive = edge.live === true
 	const dot = isLive ? "fill-primary" : "fill-muted-foreground"
+	const originRing = isLive ? "fill-background stroke-primary" : "fill-background stroke-muted-foreground"
+	const toX = geometry.to.x
+	const toY = geometry.to.y
 	return FlowEdge(
 		h,
 		{
@@ -497,8 +500,17 @@ export const edgeView = <M>(h: H<M>, edge: ProvenanceEdge, anchors: Anchors) => 
 			h.path
 				.class("react-flow__edge-interaction")
 				.attrs({ d: geometry.path, fill: "none", "stroke-opacity": "0", "stroke-width": "20" }),
-			h.circle.class(dot).attrs({ cx: String(geometry.from.x), cy: String(geometry.from.y), r: "2.5" }),
-			h.circle.class(dot).attrs({ cx: String(geometry.to.x), cy: String(geometry.to.y), r: "2.5" }),
+			// Static directional cue: hollow ring at source, filled chevron at target so direction
+			// remains clear on settled strands and under `prefers-reduced-motion: reduce`.
+			h.circle.class(originRing).attrs({
+				cx: String(geometry.from.x),
+				cy: String(geometry.from.y),
+				r: "2.5",
+				"stroke-width": "1.25",
+			}),
+			h.path.class(dot).attrs({
+				d: `M ${Num.subtract(toX, 5)} ${Num.subtract(toY, 3.2)} L ${Num.sum(toX, 1.5)} ${toY} L ${Num.subtract(toX, 5)} ${Num.sum(toY, 3.2)} Z`,
+			}),
 		],
 	)
 }

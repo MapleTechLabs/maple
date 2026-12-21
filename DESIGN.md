@@ -172,7 +172,7 @@ Six steps that always carry meaning. Use them only for log levels and incident s
 - **Trace** (`oklch(0.603 0.023 72)`): warm gray. The "no-news" tier.
 - **Debug** (`oklch(0.693 0.165 254)`): blue. Diagnostic information, not action-needed.
 - **Info** (`oklch(0.658 0.134 151)`): green. Normal operations.
-- **Warn** (`oklch(0.8 0.15 84)`): yellow-amber, deliberately off the hue-59 primary in both themes (light: `oklch(0.73 0.165 88)`), so a WARN bar or chip never reads as a button, a link or the selected row.
+- **Warn** (`oklch(0.8 0.15 84)`): yellow-amber, deliberately off the hue-60/62 primary in both themes (light: `oklch(0.665 0.137 80)`), so a WARN bar or chip never reads as a button, a link or the selected row.
 - **Error** (`oklch(0.654 0.176 30)`): red-orange. Page-level failure.
 - **Fatal** (`oklch(0.555 0.174 30)`): deeper red. Reserved for service-down / data-loss tier; appears in seconds-per-day, not hours.
 
@@ -310,7 +310,7 @@ Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`,
 
 - **Don't use Datadog product chrome.** No upsell banners, no gradient cards, no overpacked top nav. Maple's product surface competes with the _data_, not the brand.
 - **Don't drift toward AI-startup neon-on-black.** No electric purple/cyan on pure black, no glow effects, no glassmorphism. The amber-on-warm-gray is a deliberate refusal of that aesthetic.
-- **Don't use `#000`.** Every dark neutral is tinted toward the warm gray family (hue ~67–75). The light canvas is white with cool zinc neutrals (hue ~286).
+- **Don't use `#000`.** Every dark neutral is tinted toward the warm gray family (hue ~67–75). The light canvas is white with warm neutrals (hue 70–80).
 - **Don't add shadows.** The shadow tokens are the whole set. The system is flat by doctrine; if you need lift, change tone.
 - **Don't nest cards.** A card inside a card is a structural failure. Use a divider or change background.
 - **Don't use the hero-metric template** — big number, small label, supporting stats, gradient accent. SaaS cliché.

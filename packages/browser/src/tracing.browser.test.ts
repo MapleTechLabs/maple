@@ -538,6 +538,30 @@ describe("setupTracing unload flush", () => {
 		expect(failures.map(isExcusedNetworkFailure)).toEqual([true, false])
 	})
 
+	it("matches ignoreNetworkFailuresFor against the original fetch URL even when redaction rewrites the query", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout"] })
+		const poll = { interval: 0 }
+		const pending = stubPendingFetch()
+		shutdown = setupTracing({
+			...CONFIG,
+			tracingInstrumentFetch: true,
+			ignoreNetworkFailuresFor: [/campaign=summer%20sale/],
+		})
+
+		const request = fetch("https://beacon.test/collect?campaign=summer%20sale&token=secret")
+		pending.reject(new TypeError("Failed to fetch"))
+		await Promise.allSettled([request])
+		await vi.advanceTimersByTimeAsync(400)
+		window.dispatchEvent(new Event("pagehide"))
+		await vi.waitFor(() => expect(exported).toHaveLength(1), poll)
+
+		expect(exported[0]?.status).toEqual({ code: 0 })
+		expect(exported[0]?.attributes["maple.network_failure_ignored"]).toBe(true)
+		expect(exported[0]?.attributes["url.full"]).toBe(
+			"https://beacon.test/collect?campaign=summer+sale&token=REDACTED",
+		)
+	})
+
 	it("leaves an XMLHttpRequest that failed just before pagehide Unset, with the reason", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout"] })
 		const poll = { interval: 0 }
@@ -602,6 +626,31 @@ describe("setupTracing unload flush", () => {
 		expect(exported[0]?.status).toEqual({ code: 0 })
 		expect(exported[0]?.attributes["maple.network_failure_ignored"]).toBe(true)
 		expect(exported[0]?.attributes["error.type"]).toBeUndefined()
+	})
+
+	it("matches ignoreNetworkFailuresFor against the original XHR URL even when redaction rewrites the query", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout"] })
+		const poll = { interval: 0 }
+		shutdown = setupTracing({
+			...CONFIG,
+			tracingInstrumentXhr: true,
+			ignoreNetworkFailuresFor: [/campaign=summer%20sale/],
+		})
+
+		const xhr = new XMLHttpRequest()
+		xhr.open("GET", "https://beacon.test/collect?campaign=summer%20sale&token=secret")
+		xhr.send()
+		xhr.dispatchEvent(new ProgressEvent("error"))
+		await vi.advanceTimersByTimeAsync(400)
+		window.dispatchEvent(new Event("pagehide"))
+		await vi.waitFor(() => expect(exported).toHaveLength(1), poll)
+
+		expect(exported[0]?.status).toEqual({ code: 0 })
+		expect(exported[0]?.attributes["maple.network_failure_ignored"]).toBe(true)
+		expect(exported[0]?.attributes["error.type"]).toBeUndefined()
+		expect(exported[0]?.attributes["url.full"]).toBe(
+			"https://beacon.test/collect?campaign=summer+sale&token=REDACTED",
+		)
 	})
 
 	it("leaves an XMLHttpRequest the page unloaded under Unset, with the reason", async () => {

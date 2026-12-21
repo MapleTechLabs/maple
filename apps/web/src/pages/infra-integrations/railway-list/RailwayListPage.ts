@@ -321,6 +321,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 					search,
 					defaultPreset: DEFAULT_PRESET,
 					window,
+					timeZone: props.context.timeZone,
 					isReloading: model.isReloading,
 					isFailed: false,
 					messages: RailwayListMessage,

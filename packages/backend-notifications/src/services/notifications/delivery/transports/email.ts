@@ -1,3 +1,4 @@
+import { AlertDeliveryRejectedError } from "@maple/domain/http"
 import { Number as Num, Effect, Array as Arr } from "effect"
 import { buildAlertEmailContent } from "../../alert-email"
 import { makeDeliveryError } from "../runTransport"
@@ -29,8 +30,8 @@ export const emailTransport: EffectTransport<Config> = {
 }
 
 /**
- * One email to each of the destination's members. Nobody reached fails retryable; some reached is
- * terminal success, since there is no per-member attempt state and a retry would re-email them.
+ * One email to each of the destination's members. Nobody reached fails retryable unless every
+ * rejection is permanent; some reached is terminal success so a retry never re-emails them.
  */
 export const emailMembers = (
 	members: ReadonlyArray<{ readonly email: string }>,
@@ -42,8 +43,12 @@ export const emailMembers = (
 		const outcomes = yield* Effect.forEach(members, (member) =>
 			sendEmail(member.email, subject, html).pipe(
 				Effect.match({
-					onSuccess: () => ({ member, error: null as string | null }),
-					onFailure: (error) => ({ member, error: error.message }),
+					onSuccess: () => ({ member, error: null as string | null, retryable: true }),
+					onFailure: (error) => ({
+						member,
+						error: error.message,
+						retryable: error.error.retryable,
+					}),
 				}),
 			),
 		)
@@ -52,13 +57,12 @@ export const emailMembers = (
 
 		const [firstFailure] = failures
 		if (firstFailure !== undefined && failures.length === count) {
-			// Nobody received it, so it is safe to fail retryable; the retry re-sends to
-			// members who all got nothing. Keep the first failure message
-			// verbatim so timeout classification survives the aggregation.
-			return yield* makeDeliveryError(
-				`Email delivery failed for all ${count} member${count === 1 ? "" : "s"}: ${firstFailure.error}`,
-				"email",
-			)
+			const message = `Email delivery failed for all ${count} member${count === 1 ? "" : "s"}: ${firstFailure.error}`
+			if (Arr.every(failures, (failure) => !failure.retryable)) {
+				return yield* new AlertDeliveryRejectedError({ message, destinationType: "email" })
+			}
+			// Nobody received it and at least one failure was transient, so it is safe to retry.
+			return yield* makeDeliveryError(message, "email")
 		}
 
 		if (firstFailure !== undefined) {

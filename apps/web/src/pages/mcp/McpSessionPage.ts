@@ -251,6 +251,7 @@ export const McpSessionPageNoDeps = McpSessionDef.make({
 					actions: TimeActions(h, {
 						search,
 						window: resolved?.window ?? null,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						onReset: McpSessionMessage.ClickedResetTimeRange(),
 						onReload: McpSessionMessage.ClickedReload(),

@@ -114,6 +114,11 @@ export class SpanImpl implements Span {
 	name: string
 	status: SpanStatus = { code: SpanStatusCode.UNSET }
 	endTime: HrTime = [0, 0]
+	duration: HrTime = [-1, -1]
+	ended = false
+	droppedAttributesCount: number
+	droppedEventsCount = 0
+	droppedLinksCount: number
 	private readonly context: SpanContext
 	private readonly processor: SpanProcessor
 	private readonly performanceStart: number
@@ -121,11 +126,6 @@ export class SpanImpl implements Span {
 	private readonly performanceOffset: number
 	private readonly startTimeProvided: boolean
 	private attributeCount: number
-	private droppedAttributes: number
-	private droppedEvents = 0
-	private droppedLinks: number
-	private isEnded = false
-	private spanDuration: HrTime = [-1, -1]
 
 	constructor(init: SpanInit) {
 		const now = Date.now()
@@ -141,10 +141,10 @@ export class SpanImpl implements Span {
 		this.resource = init.resource
 		this.instrumentationScope = init.scope
 		this.links = init.links.slice(-LINK_LIMIT)
-		this.droppedLinks = init.links.length - this.links.length
+		this.droppedLinksCount = init.links.length - this.links.length
 		this.attributes = init.attributes
 		this.attributeCount = Object.keys(this.attributes).length
-		this.droppedAttributes = init.droppedAttributesCount
+		this.droppedAttributesCount = init.droppedAttributesCount
 		this.processor.onStart(this, init.context)
 	}
 
@@ -156,8 +156,8 @@ export class SpanImpl implements Span {
 		if (this.endedWarn()) return this
 		const decision = addAttribute(this.attributes, this.attributeCount, key, value)
 		if (decision === "limit") {
-			this.droppedAttributes += 1
-			if (this.droppedAttributes === 1) diag.warn("Dropping extra attributes.")
+			this.droppedAttributesCount += 1
+			if (this.droppedAttributesCount === 1) diag.warn("Dropping extra attributes.")
 		} else if (decision === "added") this.attributeCount += 1
 		return this
 	}
@@ -170,9 +170,9 @@ export class SpanImpl implements Span {
 	addEvent(name: string, attributesOrTime?: Attributes | TimeInput, time?: TimeInput): this {
 		if (this.endedWarn()) return this
 		if (this.events.length >= EVENT_LIMIT) {
-			if (this.droppedEvents === 0) diag.debug("Dropping extra events.")
+			if (this.droppedEventsCount === 0) diag.debug("Dropping extra events.")
 			this.events.shift()
-			this.droppedEvents += 1
+			this.droppedEventsCount += 1
 		}
 		const timeOnly = isTimeInput(attributesOrTime)
 		const at = timeOnly && !isTimeInput(time) ? attributesOrTime : time
@@ -194,7 +194,7 @@ export class SpanImpl implements Span {
 		if (this.endedWarn()) return this
 		if (this.links.length >= LINK_LIMIT) {
 			this.links.shift()
-			this.droppedLinks += 1
+			this.droppedLinksCount += 1
 		}
 		this.links.push(cleanLink(link))
 		return this
@@ -228,26 +228,26 @@ export class SpanImpl implements Span {
 	}
 
 	end(endTime?: TimeInput): void {
-		if (this.isEnded) {
+		if (this.ended) {
 			diag.error(
 				`${this.name} ${this.context.traceId}-${this.context.spanId} - You can only call end() on a span once.`,
 			)
 			return
 		}
 		this.endTime = this.time(endTime)
-		this.spanDuration = hrTimeDuration(this.startTime, this.endTime)
-		if (this.spanDuration[0] < 0) {
+		this.duration = hrTimeDuration(this.startTime, this.endTime)
+		if (this.duration[0] < 0) {
 			diag.warn("Inconsistent start and end time, startTime > endTime. Setting span duration to 0ms.")
 			this.endTime = [this.startTime[0], this.startTime[1]]
-			this.spanDuration = [0, 0]
+			this.duration = [0, 0]
 		}
 		this.processor.onEnding?.(this)
-		this.isEnded = true
+		this.ended = true
 		this.processor.onEnd(this)
 	}
 
 	isRecording(): boolean {
-		return !this.isEnded
+		return !this.ended
 	}
 
 	recordException(exception: Exception, time?: TimeInput): void {
@@ -272,26 +272,6 @@ export class SpanImpl implements Span {
 		} else diag.warn("Failed to record an exception", exception)
 	}
 
-	get duration(): HrTime {
-		return this.spanDuration
-	}
-
-	get ended(): boolean {
-		return this.isEnded
-	}
-
-	get droppedAttributesCount(): number {
-		return this.droppedAttributes
-	}
-
-	get droppedEventsCount(): number {
-		return this.droppedEvents
-	}
-
-	get droppedLinksCount(): number {
-		return this.droppedLinks
-	}
-
 	/** Epoch or `performance.now()` ms, a Date, an HrTime, or now on the span's monotonic clock. */
 	private time(input: TimeInput | undefined): HrTime {
 		if (typeof input === "number" && input <= performance.now())
@@ -304,12 +284,12 @@ export class SpanImpl implements Span {
 	}
 
 	private endedWarn(): boolean {
-		if (this.isEnded) {
+		if (this.ended) {
 			diag.warn(
 				`Cannot execute the operation on ended Span {traceId: ${this.context.traceId}, spanId: ${this.context.spanId}}`,
 			)
 		}
-		return this.isEnded
+		return this.ended
 	}
 }
 

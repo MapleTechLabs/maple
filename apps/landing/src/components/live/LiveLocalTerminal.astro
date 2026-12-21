@@ -49,8 +49,8 @@ interface BannerRow {
 const rows: BannerRow[] = [
 	{ key: "OTLP/HTTP", value: "POST", note: "/v1/{traces,logs,metrics}" },
 	{ key: "query", value: "POST", note: "/local/query" },
-	{ key: "dashboard", value: "https://local.maple.dev", link: true },
-	{ note: "· bundled UI: pass --offline" },
+	{ key: "dashboard", value: "http://127.0.0.1:4318/", link: true },
+	{ note: "· hosted UI: pass --hosted-ui" },
 	{ key: "data", value: "~/.maple/data" },
 	{ key: "pid", value: "48213", note: "· stop with", tail: "maple stop" },
 ];

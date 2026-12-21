@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { gzip, postSessionBlob } from "../replay/blob-transport"
 import {
-	gzip,
 	reserveKeepalive,
 	resetKeepaliveBudgetForTests,
-	postSessionBlob,
 	postSessionEvents,
 	postSessionMeta,
 	resetRefusedChannelsForTests,

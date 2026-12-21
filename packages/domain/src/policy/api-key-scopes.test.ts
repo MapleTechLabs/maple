@@ -13,6 +13,18 @@ const family = (id: ApiKeyScopeFamily["id"]): ApiKeyScopeFamily =>
 	Option.getOrThrow(Arr.findFirst(apiKeyScopeFamilies, (one) => one.id === id))
 
 it("canGrantFamily", () => {
+	{
+		// never offers a read fallback for write-only probe reports
+		const reports = family("probe_reports")
+		expect.soft(canGrantFamily(holding(), reports, "read")).toBe(false)
+		expect.soft(canGrantFamily(holding("probes:report"), reports, "read")).toBe(false)
+		expect.soft(canGrantFamily(holding("probes:report"), reports, "write")).toBe(true)
+		expect.soft(canGrantScopes(holding(), ["probe_reports:read"])).toBe(false)
+		const report = holding("probes:report")
+		expect.soft(canGrantScopes(report, ["probe_reports:write"])).toBe(false)
+		expect.soft(canGrantScopes(report, ["probe_reports~checkout~prod:write"])).toBe(true)
+		expect.soft(canGrantScopes(holding(), ["probe_reports~checkout~prod:write"])).toBe(false)
+	}
 	// needs the family's read permission to grant read
 	expect.soft(canGrantFamily(holding("telemetry:read"), family("dashboards"), "read")).toBe(true)
 	expect.soft(canGrantFamily(holding("dashboards:edit"), family("dashboards"), "read")).toBe(false)

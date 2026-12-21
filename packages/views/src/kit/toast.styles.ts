@@ -8,7 +8,7 @@ export const toastViewportStyles = [
 ] as const
 
 export const toastRootStyles = [
-	"absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full select-none rounded-lg border bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-popup [transition:transform_.4s_var(--ease-out),opacity_.4s_var(--ease-out),height_.15s_var(--ease-out)] motion-reduce:[transition:opacity_.4s_var(--ease-out)] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover",
+	"absolute z-[calc(9999-var(--toast-index))] h-(--toast-calc-height) w-full rounded-lg border bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(1%*max(0,var(--toast-index,0))))] not-dark:bg-clip-padding text-popover-foreground shadow-popup [transition:transform_250ms_var(--ease-out),opacity_250ms_var(--ease-out),height_150ms_var(--ease-out)] data-ending-style:duration-150 motion-reduce:[transition:opacity_150ms_var(--ease-out)] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control data-expanded:bg-popover dark:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*max(0,var(--toast-index,0))))] dark:data-expanded:bg-popover",
 	"data-[position*=right]:right-0 data-[position*=right]:left-auto",
 	"data-[position*=left]:right-auto data-[position*=left]:left-0",
 	"data-[position*=center]:right-0 data-[position*=center]:left-0",
@@ -25,11 +25,12 @@ export const toastRootStyles = [
 	"data-limited:opacity-0",
 	"data-expanded:h-(--toast-height)",
 	"data-position:data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]",
-	"data-[position*=top]:data-starting-style:transform-[translateY(calc(-100%-var(--toast-inset)))]",
-	"data-[position*=bottom]:data-starting-style:transform-[translateY(calc(100%+var(--toast-inset)))]",
+	"data-starting-style:opacity-0",
+	"motion-safe:data-[position*=top]:data-starting-style:transform-[translateY(calc(-100%-var(--toast-inset)))]",
+	"motion-safe:data-[position*=bottom]:data-starting-style:transform-[translateY(calc(100%+var(--toast-inset)))]",
 	"data-ending-style:opacity-0",
-	"data-[position*=top]:data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateY(calc(-100%-var(--toast-inset)))]",
-	"data-[position*=bottom]:data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateY(calc(100%+var(--toast-inset)))]",
+	"motion-safe:data-[position*=top]:data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateY(calc(-100%-var(--toast-inset)))]",
+	"motion-safe:data-[position*=bottom]:data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateY(calc(100%+var(--toast-inset)))]",
 	"data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(var(--toast-swipe-movement-x)-100%-var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
 	"data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
 	"data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(var(--toast-swipe-movement-y)-100%-var(--toast-inset)))]",
@@ -48,7 +49,7 @@ export const toastBodyStyles = "flex gap-2"
 export const toastIconStyles = "[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 export const toastIconGlyphStyles =
-	"in-data-[type=loading]:animate-spin in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:text-muted-foreground"
+	"in-data-[type=loading]:motion-safe:animate-spin in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:text-muted-foreground"
 
 export const toastTextStyles = "flex flex-col gap-0.5"
 

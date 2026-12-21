@@ -3,10 +3,10 @@
  * LocalPromises: the standalone guarantees, stated as facts a reader can check.
  *
  * Each item is a promise plus the mechanism that makes it true, including the
- * two places where "standalone" needs a qualifier: the dashboard page loads
- * from local.maple.dev by default (data never goes there; `--offline` removes
- * even that), manual installs check GitHub for a newer release once a day,
- * and the CLI exports its own telemetry (each opts out with an env var).
+ * places where "standalone" needs a qualifier: manual installs check GitHub
+ * for a newer release once a day, and the CLI exports its own telemetry (each
+ * opts out with an env var). The dashboard is bundled in the binary by default
+ * (`--hosted-ui` opts into local.maple.dev).
  * Saying these up front is what makes the rest believable.
  */
 const promises: Array<{ title: string; body: string }> = [
@@ -16,11 +16,11 @@ const promises: Array<{ title: string; body: string }> = [
 	},
 	{
 		title: "Your telemetry stays on loopback",
-		body: "Ingest, storage, and every query run on 127.0.0.1. The dashboard page loads from local.maple.dev by default so UI fixes ship without a new binary; your data never goes there. Pass `--offline` and the UI is served from the binary too.",
+		body: "Ingest, storage, every query, and the bundled dashboard all run on 127.0.0.1 by default. Pass `--hosted-ui` if you want the auto-updating dashboard from local.maple.dev; your data never goes there either.",
 	},
 	{
 		title: "Works with no internet",
-		body: "With `--offline` everything, including the UI, comes out of the binary. The CLI still reports its own usage and errors to Maple unless you set `MAPLE_TELEMETRY=off`, and checks for a newer release once a day unless you set `MAPLE_NO_UPDATE_CHECK=1` (Homebrew installs skip the check).",
+		body: "By default everything, including the dashboard UI, is served out of the binary on localhost. The CLI still reports its own usage and errors to Maple unless you set `MAPLE_TELEMETRY=off`, and checks for a newer release once a day unless you set `MAPLE_NO_UPDATE_CHECK=1` (Homebrew installs skip the check).",
 	},
 	{
 		title: "You own the files",

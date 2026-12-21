@@ -259,6 +259,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: false,
 						messages: Msg,

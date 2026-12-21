@@ -33,6 +33,29 @@ const tailWith = (bodies: ReadonlyArray<string>) =>
 	})
 
 describe("tailEvents", () => {
+	it.live("keeps a replacement attempt in the same batch and stops at its final event", () =>
+		Effect.gen(function* () {
+			const { outputs, requests } = yield* tailWith([
+				frame({
+					type: "turn-end",
+					seq: 1,
+					messageId: "old",
+					reason: "error",
+					nextMessageId: "resumed",
+				}) +
+					frame({ type: "turn-start", seq: 2, messageId: "resumed" }) +
+					frame({ type: "text-delta", seq: 3, messageId: "resumed", text: "Evidence" }) +
+					frame({ type: "turn-end", seq: 4, messageId: "resumed", reason: "stop" }) +
+					frame({ type: "turn-start", seq: 5, messageId: "later" }),
+			])
+			expect(requests).toBe(1)
+			expect(
+				Arr.flatMap(outputs, (output) =>
+					output._tag === "Events" ? Arr.map(output.events, (event) => event.seq) : [],
+				),
+			).toEqual([1, 2, 3, 4])
+		}),
+	)
 	it.live("a clean close after new events reconnects from the last seq until the turn ends", () =>
 		Effect.gen(function* () {
 			const { outputs, requests } = yield* tailWith([

@@ -89,7 +89,7 @@ export const AppUpdatePill = <M>(h: Html.H<M>, onReload: M) =>
 		// Dark popover barely clears the page, so it lifts a step and takes the control highlight.
 		// z-1: page action bars carry a z-index (save bars and footers z-10+, bulk bar z-40), so they cover it.
 		className:
-			"fixed right-4 bottom-4 z-1 rounded-full border border-input bg-popover py-1 pr-1 pl-3.5 shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary sm:right-8 sm:bottom-8",
+			"fixed right-[calc(--spacing(4)+env(safe-area-inset-right))] bottom-[calc(--spacing(4)+env(safe-area-inset-bottom))] rtl:right-auto rtl:left-[calc(--spacing(4)+env(safe-area-inset-left))] z-1 rounded-full border border-input bg-popover py-1 pr-1 pl-3.5 shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary sm:right-[calc(--spacing(8)+env(safe-area-inset-right))] sm:bottom-[calc(--spacing(8)+env(safe-area-inset-bottom))]",
 	})
 		.attrs({ role: "status" })
 		.children(
@@ -103,14 +103,14 @@ export const ShellFrame = <M, R = never>(h: Html.H<M>, inputs: FrameInputs<M, R>
 		// A modal sheet hides the page behind it from assistive tech, like Base UI's `aria-hidden` root.
 		.attrs({ "aria-hidden": inputs.isMobile && inputs.isMobileNavOpen ? "true" : undefined })
 		.children(
+			h.a
+				.attrs({
+					class: "sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:start-2 focus-visible:z-60 focus-visible:rounded-md focus-visible:bg-background focus-visible:px-3 focus-visible:py-2 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+					href: "#main-content",
+				})
+				.children("Skip to main content"),
 			!inputs.isMobile && DesktopSidebar(h, inputs),
 			SidebarInset(h).children(
-				h.a
-					.attrs({
-						class: "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-background focus-visible:text-foreground",
-						href: "#main-content",
-					})
-					.children("Skip to main content"),
 				PageLayoutRoot(h).children(inputs.topbar, inputs.banners, inputs.page),
 				inputs.isAppOutdated && AppUpdatePill(h, inputs.onReload),
 				inputs.supportChannel,

@@ -139,11 +139,12 @@ const toolbar = (h: H, model: Model, isWaiting: boolean) => {
 	})
 }
 
-const timeActions = (h: H, model: Model) =>
+const timeActions = (h: H, model: Model, timeZone: string) =>
 	TimeActions(h, {
 		pickerId: "agent-tool-time-range",
 		search: model.search,
 		window: model.window,
+		timeZone,
 		isReloading: model.isReloading,
 		isFailed: false,
 		onReset: Message.ClickedResetTimeRange(),
@@ -273,7 +274,7 @@ export const ToolPageView = (h: H, model: Model, timeZone: string) =>
 			h,
 			{
 				titleContent: toolTitleContent(h, model, timeZone),
-				actions: timeActions(h, model),
+				actions: timeActions(h, model, timeZone),
 				scrollClassName: "p-0",
 			},
 			[toolDetailBody(h, model, { timeZone, isRoute: true })],

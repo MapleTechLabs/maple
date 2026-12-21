@@ -200,19 +200,18 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 		}
 	}
 
-	// A log line removed somewhere in the pull request and added back word for word is moved code
-	// (a file split, an extract), not a new log: it already ran at whatever rate it runs. Only a
-	// call that closes on its line pairs up; a multi-line call's opening line names no message.
+	// A log call removed somewhere in the pull request and added back word for word (single-line
+	// or multi-line) is moved code, not a new log: it already ran at whatever rate it runs.
 	const movedLogLines = new Map<string, number>()
 	for (const file of files) {
-		for (const line of file.lines) {
-			if (line.kind !== "del" || !isCompleteLogCall(line.text)) continue
-			const key = Str.trim(line.text)
+		Arr.forEach(file.lines, (line, index) => {
+			if (line.kind !== "del") return
+			const key = logCallKey(file.lines, index)
+			if (key === undefined) return
 			movedLogLines.set(key, Num.increment(movedLogLines.get(key) ?? 0))
-		}
+		})
 	}
-	const takeMovedLog = (text: string): boolean => {
-		const key = Str.trim(text)
+	const takeMovedLog = (key: string): boolean => {
 		const left = movedLogLines.get(key) ?? 0
 		if (left === 0) return false
 		movedLogLines.set(key, Num.decrement(left))
@@ -328,7 +327,8 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 				)
 			}
 			// Consumed in every file, busy or not, so an extra copy elsewhere is still costed.
-			const moved = isCompleteLogCall(line.text) && takeMovedLog(line.text)
+			const callKey = logCallKey(file.lines, index)
+			const moved = callKey !== undefined && takeMovedLog(callKey)
 			if (filePerDay > 0 && isLogCall(line.text) && !moved) {
 				const gbPerMonth = Num.divideUnsafe(
 					Num.multiply(Num.multiply(filePerDay, 30), catalog.bytesPerLogRecord),
@@ -432,7 +432,104 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 	})
 }
 
-const isCompleteLogCall = (text: string) => isLogCall(text) && /\)[;,]?\s*$/.test(text)
+const MAX_MULTILINE_LOG_LINES = 8
+const REGEX_PREFIX = /^[(,=:[!&|?{;]$/
+
+/**
+ * Normalized text of a complete single-line or multi-line log call starting at `index`.
+ * Ignores parentheses inside string literals, regex literals, and comments, preserves whitespace
+ * inside template literals, and stays within one diff hunk.
+ * Returns undefined when the call does not close within `MAX_MULTILINE_LOG_LINES` same-kind lines.
+ */
+const logCallKey = (lines: ReadonlyArray<DiffLine>, index: number): string | undefined => {
+	const first = lines[index]
+	if (first === undefined || !isLogCall(first.text)) return undefined
+	const parts: Array<string> = []
+	let depth = 0
+	let opened = false
+	let quote: "'" | '"' | "`" | null = null
+	let inBlockComment = false
+	let lastNonSpace = ""
+	const limit = Num.ReducerMin.combine(lines.length, Num.sum(index, MAX_MULTILINE_LOG_LINES))
+	for (let i = index; i < limit; i = Num.increment(i)) {
+		const current = lines[i]
+		if (current === undefined || current.kind !== first.kind || current.hunk !== first.hunk) {
+			return undefined
+		}
+		const continuedTemplate = quote === "`"
+		const segment: string = continuedTemplate ? current.text : Str.trim(current.text)
+		parts.push(continuedTemplate ? `\n${segment}` : parts.length === 0 ? segment : ` ${segment}`)
+		let escaped = false
+		for (let j = 0; j < segment.length; j = Num.increment(j)) {
+			const ch = segment[j]
+			const next = segment[Num.increment(j)]
+			if (inBlockComment) {
+				if (ch === "*" && next === "/") {
+					inBlockComment = false
+					j = Num.increment(j)
+				}
+				continue
+			}
+			if (quote !== null) {
+				if (escaped) {
+					escaped = false
+				} else if (ch === "\\") {
+					escaped = true
+				} else if (ch === quote) {
+					quote = null
+					lastNonSpace = ch
+				}
+				continue
+			}
+			if (ch === "/" && next === "/") break
+			if (ch === "/" && next === "*") {
+				inBlockComment = true
+				j = Num.increment(j)
+				continue
+			}
+			if (ch === "/" && (lastNonSpace === "" || REGEX_PREFIX.test(lastNonSpace))) {
+				let inClass = false
+				let regexEscaped = false
+				let closedRegex = false
+				for (let k = Num.increment(j); k < segment.length; k = Num.increment(k)) {
+					const rc = segment[k]
+					if (regexEscaped) {
+						regexEscaped = false
+					} else if (rc === "\\") {
+						regexEscaped = true
+					} else if (rc === "[" && !inClass) {
+						inClass = true
+					} else if (rc === "]" && inClass) {
+						inClass = false
+					} else if (rc === "/" && !inClass) {
+						j = k
+						lastNonSpace = "/"
+						closedRegex = true
+						break
+					}
+				}
+				if (!closedRegex) return undefined
+				continue
+			}
+			if (ch === "'" || ch === '"' || ch === "`") {
+				quote = ch
+				continue
+			}
+			if (ch === "(") {
+				depth = Num.increment(depth)
+				opened = true
+			} else if (ch === ")" && depth > 0) {
+				depth = Num.decrement(depth)
+			}
+			if (ch !== undefined && ch !== " " && ch !== "\t") lastNonSpace = ch
+		}
+		if (quote === "'" || quote === '"') quote = null
+		if (opened && depth === 0 && quote === null && !inBlockComment) {
+			return Arr.join(parts, "")
+		}
+	}
+	return undefined
+}
 
 const nearbyText = (lines: ReadonlyArray<DiffLine>, index: number) =>
 	Arr.join(

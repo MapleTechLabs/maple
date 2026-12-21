@@ -5,6 +5,7 @@ import { ChatSessions } from "./bindings"
 import { type ChatSessionNamespace, layerChatSessions } from "./chat-sessions"
 
 const rpc: ChatSessionRpc = {
+	historySnapshot: () => Effect.succeed({ messages: [], cursor: 7, running: false }),
 	cursor: () => Effect.succeed(7),
 	running: () => Effect.succeed(false),
 	history: () => Effect.succeed([]),

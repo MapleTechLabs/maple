@@ -1,11 +1,11 @@
 /* Syntax highlighting palette (`lib/highlight.ts`) shared by apps/web and apps/local-ui;
    `--sh-foreground` colours unstyled tokens. */
 :root {
-	--sh-class: oklch(0.52 0.15 250);
+	--sh-class: oklch(0.52 0.147 250);
 	--sh-identifier: oklch(0.52 0.01 70);
 	--sh-sign: var(--sh-identifier);
-	--sh-property: oklch(0.5 0.15 250);
-	--sh-entity: oklch(0.5 0.13 170);
+	--sh-property: oklch(0.5 0.141 250);
+	--sh-entity: oklch(0.5 0.098 170);
 	--sh-string: var(--sh-entity);
 	--sh-keyword: oklch(0.55 0.2 25);
 	--sh-comment: oklch(0.53 0.01 70);

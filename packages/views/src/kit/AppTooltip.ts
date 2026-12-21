@@ -272,6 +272,7 @@ export const AppTooltip = AppTooltipDef.make({
 										"data-base-ui-focusable": "",
 										"data-slot": "tooltip-popup",
 										id: popupId(TOOLTIP_ID),
+										role: "tooltip",
 										style: styleText({
 											"--popup-width": "auto",
 											"--popup-height": "auto",

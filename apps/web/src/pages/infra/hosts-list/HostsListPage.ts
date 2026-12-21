@@ -360,6 +360,7 @@ export const HostsListPageNoDeps = HostsListDef.make({
 							search,
 							defaultPreset: DEFAULT_PRESET,
 							window,
+							timeZone: props.context.timeZone,
 							isReloading: model.isReloading,
 							isFailed: AsyncResult.isFailure(hosts),
 							messages: HostsListMessage,

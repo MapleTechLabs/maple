@@ -781,10 +781,12 @@ export const runtimeArea = (read: RuntimesRead | AreaGate): AreaResult => {
 	}
 	const rows = runtimeRows(read.entries)
 	const services = new Set(Arr.map(read.entries, (entry) => entry.row.service)).size
-	const notJudged = Arr.flatMap(read.entries, (entry) => {
-		const why = unjudged(entry)
-		return why === undefined ? [] : [why]
-	})
+	const notJudged = Arr.dedupe(
+		Arr.flatMap(read.entries, (entry) => {
+			const why = unjudged(entry)
+			return why === undefined ? [] : [why]
+		}),
+	)
 	return {
 		area: "runtimes",
 		state: rows.length === 0 ? "clear" : "findings",

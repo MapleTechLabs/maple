@@ -16,6 +16,7 @@
 		"deployments:demo": "bun apps/api/scripts/deployments-local.ts --demo",
 		"errors:tick": "bun run ./scripts/errors-tick.ts",
 		"errors:replay": "bun run ./scripts/errors-replay.ts",
+		"triage:summary": "bun run ./scripts/triage-summary.ts",
 		"seed:demo": "bun run ./scripts/seed-demo.ts",
 		"seed:demo:env": "bun run ./scripts/seed-demo/make-env.ts",
 		"seed:demo:code-review": "bun run ./scripts/seed-demo/code-review.ts",

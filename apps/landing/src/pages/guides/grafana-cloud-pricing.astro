@@ -12,13 +12,13 @@ import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { mapleBill as estimateUsage } from "../../lib/maple-bill";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
-const pageTitle = "Grafana Cloud Pricing: Free Tier, Pro Rates and Worked Bills | Maple";
+const pageTitle = "Grafana Cloud Pricing (2026): Free, Pro & Real Costs | Maple";
 const pageDescription =
-    "Grafana Cloud pricing explained: the free tier, Pro rates for metrics series, logs, traces and users, how DPM multiplies a metrics bill, and three worked monthly bills.";
+    "Grafana Cloud Free vs Pro ($19/mo, $6.50/1k series, $0.05+$0.40/GB logs & traces, $8/user), how scrape DPM multiplies bills, and 3 worked monthly totals.";
 const published = "2026-11-21";
-const updated = "2026-11-21";
-const updatedLabel = "November 21, 2026";
-const verified = "2026-11-21";
+const updated = "2026-12-21";
+const updatedLabel = "December 21, 2026";
+const verified = "2026-12-21";
 const author = CONTRIBUTORS.jeremyfunk;
 const authorUrl = `https://github.com/${author.github}`;
 
@@ -162,7 +162,7 @@ const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev"
 const articleJsonLd = {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    headline: "Grafana Cloud pricing, explained",
+    headline: "Grafana Cloud pricing (2026): Free tier, Pro rates and real costs",
     description: pageDescription,
     datePublished: published,
     dateModified: updated,
@@ -181,7 +181,7 @@ const articleJsonLd = {
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
     <Nav />
     <Breadcrumb
-        class="shell pt-4"
+        class="shell pt-24 md:pt-28"
         items={[
             { label: "Home", href: "/" },
             { label: "Guides", href: "/guides" },
@@ -190,29 +190,58 @@ const articleJsonLd = {
     />
 
     <main>
-        <header class="relative overflow-hidden border-b border-border pt-[19px]">
+        <header class="relative overflow-hidden border-b border-border">
             <div
                 class="line-grid-veil" aria-hidden="true"
             >
             </div>
-            <div class="shell relative pb-16 pt-20 md:pb-20 md:pt-28">
+            <div class="shell relative pb-10 pt-6 md:pb-12 md:pt-8">
                 <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                     <span class="border border-primary/40 px-2 py-1 text-primary">Pricing</span>
                     <span>9 min read</span>
                 </div>
-                <h1 class="mt-6 max-w-[18ch] font-display text-[clamp(40px,6.3vw,72px)] font-medium leading-[0.98] tracking-[-0.045em] text-fg">
-                    Grafana Cloud pricing, explained
+                <h1 class="mt-5 max-w-[20ch] font-display text-[clamp(36px,5.6vw,64px)] font-medium leading-[1.0] tracking-[-0.04em] text-fg">
+                    Grafana Cloud pricing (2026), explained
                 </h1>
-                <p class="mt-7 max-w-[54ch] font-display text-[17px] leading-[1.6] text-fg-muted md:text-lg">
-                    What the free tier includes, what Pro charges for series, gigabytes and users, and three monthly bills worked out.
+                <p class="mt-5 max-w-[62ch] font-display text-[17px] leading-[1.6] text-fg-muted md:text-lg">
+                    Free tier ($0, 14-day retention) vs Pro ($19/mo + $6.50/1k series, $0.05 processed + $0.40/GB written, $8/user), how scrape DPM multiplies bills, and three worked monthly totals.
                 </p>
-                <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
+                <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
                     <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
                         <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                         <span>By {author.name}</span>
                     </a>
                     <time datetime={updated}>Updated {updatedLabel}</time>
                     <span>Prices verified {verified}</span>
+                </div>
+
+                <div class="mt-7 grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+                    <div class="bg-bg-deep px-4 py-3.5">
+                        <p class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">Free tier</p>
+                        <p class="mt-1.5 font-mono text-xl font-medium tabular-nums text-fg">$0 / mo</p>
+                        <p class="mt-1 text-[12px] leading-snug text-fg-muted">10k series, 50 GB logs &amp; traces, 3 users, 14d retention</p>
+                    </div>
+                    <div class="bg-bg-deep px-4 py-3.5">
+                        <p class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">Pro base plan</p>
+                        <p class="mt-1.5 font-mono text-xl font-medium tabular-nums text-fg">$19 / mo + usage</p>
+                        <p class="mt-1 text-[12px] leading-snug text-fg-muted">Same allowance; 30d logs/traces, 13m metrics</p>
+                    </div>
+                    <div class="bg-bg-deep px-4 py-3.5">
+                        <p class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">Pro overage rates</p>
+                        <p class="mt-1.5 font-mono text-xl font-medium tabular-nums text-primary">$6.50 / 1k series</p>
+                        <p class="mt-1 text-[12px] leading-snug text-fg-muted">$0.05+$0.40/GB logs &amp; traces · $8/active user</p>
+                    </div>
+                    <div class="bg-bg-deep px-4 py-3.5">
+                        <p class="font-mono text-[10px] uppercase tracking-overline text-fg-muted">12-user worked bill</p>
+                        <p class="mt-1.5 font-mono text-xl font-medium tabular-nums text-fg">{usd(mid.total)} / mo</p>
+                        <p class="mt-1 text-[12px] leading-snug text-fg-muted">{usd(midScrape.total)}/mo at 30s scrape · {usd(maple.total)} on Maple</p>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+                    <a href="#plans" class="text-primary hover:underline">Full rate table ↓</a>
+                    <a href="#examples" class="text-primary hover:underline">Worked monthly bills ↓</a>
+                    <a href="/compare/grafana#calculator" class="text-fg hover:text-primary hover:underline">Compare Grafana Cloud vs Maple calculator →</a>
                 </div>
             </div>
         </header>
@@ -222,11 +251,8 @@ const articleJsonLd = {
                     <p>
                         <strong>Grafana Cloud</strong> is Grafana Labs' hosted observability stack: Grafana dashboards over managed metrics, logs, traces and profiles, plus add-ons for frontend monitoring, synthetics, load testing and incident response. It has a free tier, a pay-as-you-go Pro plan and an Enterprise contract.
                     </p>
-                    <p>
-                        This guide covers the plans, how each meter bills, the charges that surprise teams, three worked monthly bills and how to cut one.
-                    </p>
                     <p class="guide-disclosure">
-                        Maple publishes this guide and competes with Grafana Cloud. Section 06 compares the two; every Grafana Cloud figure comes from Grafana Cloud's own pages, linked at the end.
+                        Maple publishes this guide and competes with Grafana Cloud. Section 06 compares the two (or use the <a href="/compare/grafana#calculator">Grafana vs Maple calculator</a>); every Grafana Cloud figure comes from Grafana Cloud's own pages, linked at the end.
                     </p>
                     <div class="guide-takeaways">
                         <p class="guide-kicker">Key takeaways</p>
@@ -476,16 +502,16 @@ const articleJsonLd = {
                         If metric points average 0.3 KB instead of 0.1, the total is {usd(mapleHigh)}. At a 30-second scrape Maple meters twice the metric bytes and the 0.1 KB total is {usd(mapleScrape.total)}. Scrape interval moves both bills; on Maple it moves the bytes, on Grafana Cloud the billed series.
                     </p>
                     <p>
-                        Grafana Cloud is the better fit in several cases. Its free tier covers a small team at $0, and Maple has no free cloud plan. Pro keeps metrics for 13 months against Maple's 90 days. Grafana dashboards can read from many data sources outside Grafana Cloud, and the Grafana stack can be self-hosted from open-source components. Maple fits teams that send OpenTelemetry and want one store for all three signals, no per-user charge, and source code they can run themselves.
+                        Grafana Cloud is the better fit in several cases. Its free tier covers a small team at $0, whereas Maple Cloud offers a 14-day no-card free trial rather than a permanent free tier (though Maple Local and self-hosted Docker are free). Pro keeps metrics for 13 months against Maple's 90 days. Grafana dashboards can read from many data sources outside Grafana Cloud, and the Grafana stack can be self-hosted from open-source components. Maple fits teams that send OpenTelemetry and want one store for all three signals, no per-user charge, and source code they can run themselves.
                     </p>
 
                     <div class="guide-maple">
                         <p class="guide-kicker">Maple</p>
                         <h3>Price your own month</h3>
-                        <p>The calculator prices Grafana Cloud and Maple on the same sliders, and the compare page goes feature by feature.</p>
+                        <p>Compare Grafana Cloud and Maple side by side on the same sliders, or plug this workload directly into the Maple bill estimator.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/pricing?example=grafana-cloud#calculator" class="guide-button guide-button--primary">Adjust this estimate</a>
-                            <a href="/compare/grafana" class="guide-button">Maple vs Grafana</a>
+                            <a href="/compare/grafana#calculator" class="guide-button guide-button--primary">Compare Grafana vs Maple</a>
+                            <a href="/pricing?example=grafana-cloud#calculator" class="guide-button">Estimate Maple bill</a>
                             <a href="/docs/getting-started/quickstart" class="guide-button">Quickstart</a>
                         </div>
                     </div>

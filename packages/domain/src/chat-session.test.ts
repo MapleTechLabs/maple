@@ -25,6 +25,7 @@ describe("chatSessionClient", () => {
 	const rpc = (overrides: Partial<ChatSessionRpc<unknown>>): ChatSessionRpc<unknown> => ({
 		cursor: unused,
 		running: unused,
+		historySnapshot: unused,
 		history: unused,
 		since: unused,
 		subscribe: unused,

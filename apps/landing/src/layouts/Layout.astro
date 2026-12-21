@@ -96,7 +96,7 @@ const absoluteImage = image.startsWith("http")
             />
         ))}
         <link rel="alternate" hreflang="x-default" href={new URL(pathWithoutLocale, Astro.site).toString()} />
-        {mdHref && (
+        {mdHref && currentLocale === "en" && (
             <link rel="alternate" type="text/markdown" href={new URL(mdHref, Astro.site).toString()} />
         )}
         <meta property="og:type" content={ogType} />

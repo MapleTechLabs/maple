@@ -513,4 +513,26 @@ describe("replay detail component", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	test("the event icon legend popover opens from the info trigger and closes on tab switch", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const ready = seeded()
+					const closed = yield* drawn(ready)
+					closed.expect(HtmlLocator.role("button", { name: "What the event icons mean" })).toExist()
+					closed.expect(Locator.text("Event icons")).toBeAbsent()
+
+					const opened = pageUpdate(ready, Message.ChangedEventLegendOpen({ open: true })).model
+					expect(opened.isEventLegendOpen).toBe(true)
+					const s = yield* drawn(opened)
+					s.expect(Locator.text("Event icons")).toExist()
+					s.expect(Locator.text("Page navigation")).toExist()
+					s.expect(Locator.text("Product event")).toExist()
+
+					const switched = pageUpdate(opened, Message.PickedRailTab({ tab: "session" })).model
+					expect(switched.isEventLegendOpen).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined())
 })

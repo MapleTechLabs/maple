@@ -141,6 +141,10 @@ describe("internal errors notification policy routes", () => {
 				expect(initialRes.status).toBe(200)
 				const initial = (yield* Effect.promise(() => initialRes.json())) as Record<string, unknown>
 				expect(initial.environmentRoutes).toEqual([])
+				expect(initial.environments).toEqual([])
+				expect(initial.excludeEnvironments).toEqual([])
+				expect(initial.serviceNames).toEqual([])
+				expect(initial.excludeServiceNames).toEqual([])
 
 				const putRes = yield* Effect.promise(() =>
 					handler(
@@ -154,6 +158,10 @@ describe("internal errors notification policy routes", () => {
 									{ environments: ["qa"], destinationIds: [qaDest] },
 									{ environments: ["uat", "prod"], destinationIds: [alertsDest] },
 								],
+								environments: ["production", "PRODUCTION"],
+								excludeEnvironments: ["qa", "preview-*"],
+								serviceNames: ["checkout-api"],
+								excludeServiceNames: ["noisy-cron"],
 								notifyOnFirstSeen: false,
 								notifyOnRegression: true,
 							}),
@@ -167,6 +175,10 @@ describe("internal errors notification policy routes", () => {
 					{ environments: ["qa"], destinationIds: [qaDest] },
 					{ environments: ["uat", "prod"], destinationIds: [alertsDest] },
 				])
+				expect(updated.environments).toEqual(["production"])
+				expect(updated.excludeEnvironments).toEqual(["qa", "preview-*"])
+				expect(updated.serviceNames).toEqual(["checkout-api"])
+				expect(updated.excludeServiceNames).toEqual(["noisy-cron"])
 				expect(updated.notifyOnFirstSeen).toBe(false)
 				expect(updated.notifyOnRegression).toBe(true)
 			} finally {

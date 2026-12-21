@@ -37,6 +37,8 @@ export type CreateKeyProps = typeof CreateKeyProps.Type
 
 export const CreateKeyModel = Schema.Struct({
 	name: Field.Model,
+	probeService: Field.Model,
+	probeEnvironment: Field.Model,
 	description: Field.Model,
 	expiration: Schema.String,
 	/** `null` until picked: the opener's grants decide (Full with `api_keys:manage`, else Restricted). */
@@ -52,6 +54,8 @@ export type CreateKeyModel = typeof CreateKeyModel.Type
 
 export const emptyForm = (isCreating: boolean): CreateKeyModel => ({
 	name: Field.init(),
+	probeService: Field.init(),
+	probeEnvironment: Field.init(),
 	description: Field.init(),
 	expiration: "never",
 	accessMode: null,
@@ -64,6 +68,9 @@ export const emptyForm = (isCreating: boolean): CreateKeyModel => ({
 
 export const CreateKeyMessage = UiSchema.TaggedEnum({
 	ChangedName: { value: Schema.String },
+	ChangedProbeScope: { field: Schema.Literals(["probeService", "probeEnvironment"]), value: Schema.String },
+	FocusedProbeScope: { field: Schema.Literals(["probeService", "probeEnvironment"]) },
+	BlurredProbeScope: { field: Schema.Literals(["probeService", "probeEnvironment"]) },
 	FocusedName: {},
 	BlurredName: {},
 	ChangedDescription: { value: Schema.String },
@@ -136,8 +143,11 @@ export const accessModeOf = (model: CreateKeyModel, props: Grants): AccessMode =
 /** Whether the opener may put `level` on `family`; `none` always. */
 export const canGrantLevel = (props: Grants, family: Policy.ApiKeyScopeFamily, level: ScopeLevel): boolean =>
 	level === "none" ||
-	canGrantFullAccess(props) ||
-	Policy.canGrantFamily((permission) => Policy.can(props.grants, permission), family, level)
+	Policy.canGrantFamily(
+		(permission) => canGrantFullAccess(props) || Policy.can(props.grants, permission),
+		family,
+		level,
+	)
 
 /** The most of `level` the opener may put on `family`: write falls back to read, then none. */
 export const grantableLevel = (
@@ -154,9 +164,18 @@ const levelOf = (model: CreateKeyModel, family: string): ScopeLevel => model.sco
 export const selectedFamilyCount = (model: CreateKeyModel): number =>
 	Arr.filter(SCOPE_FAMILIES, (family) => levelOf(model, family.id) !== "none").length
 
+const reportScope = (model: CreateKeyModel) =>
+	Policy.probeReportScope(model.probeService.value, model.probeEnvironment.value)
+const needsDeployment = (model: CreateKeyModel, props: CreateKeyProps) =>
+	props.kind !== "mcp" &&
+	accessModeOf(model, props) === "restricted" &&
+	levelOf(model, "probe_reports") === "write" &&
+	!Policy.isProbeReportScope(reportScope(model))
+
 const scopesOf = (model: CreateKeyModel): ReadonlyArray<V2Scope> =>
 	Arr.flatMap(SCOPE_FAMILIES, (family) => {
 		const level = levelOf(model, family.id)
+		if (family.id === "probe_reports") return level === "write" ? [reportScope(model)] : []
 		return level === "read" || level === "write" ? [`${family.id}:${level}`] : []
 	})
 
@@ -167,7 +186,10 @@ const isMissingScopes = (model: CreateKeyModel, props: CreateKeyProps): boolean 
 	restrictedScopes(model, props)?.length === 0
 
 export const canCreate = (model: CreateKeyModel, props: CreateKeyProps): boolean =>
-	Str.trim(model.name.value).length > 0 && !isMissingScopes(model, props) && !model.isCreating
+	Str.trim(model.name.value).length > 0 &&
+	!isMissingScopes(model, props) &&
+	!needsDeployment(model, props) &&
+	!model.isCreating
 
 /** A disabled Create says which field is missing. */
 export const blockedReason = (model: CreateKeyModel, props: CreateKeyProps): string | null =>
@@ -175,7 +197,9 @@ export const blockedReason = (model: CreateKeyModel, props: CreateKeyProps): str
 		? "Name the key so you can tell it apart later."
 		: isMissingScopes(model, props)
 			? "Give at least one resource family read or write access."
-			: null
+			: needsDeployment(model, props)
+				? "Enter the exact service and environment for probe reports."
+				: null
 
 /** The request for the form, or `None` while Create is blocked. */
 export const createRequest = (model: CreateKeyModel, props: CreateKeyProps) => {

@@ -63,7 +63,11 @@ import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
-import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
+import {
+	type ErrorEnvironmentObservation,
+	type ErrorNotificationScope,
+	mergeEnvironmentObservations,
+} from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
@@ -113,6 +117,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const defaultPolicy = policies.defaultNotificationPolicy
 	const parsePolicyDestinations = policies.parseNotificationDestinationIds
 	const parsePolicyEnvironmentRoutes = policies.parseNotificationEnvironmentRoutes
+	const parsePolicyScopePatterns = policies.parseNotificationScopePatterns
 	const warehouse = yield* WarehouseQueryService
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
@@ -628,10 +633,18 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 
 		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
 		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
+		const policyScope: ErrorNotificationScope = {
+			environments: parsePolicyScopePatterns(policy.environmentsJson),
+			excludeEnvironments: parsePolicyScopePatterns(policy.excludeEnvironmentsJson),
+			serviceNames: parsePolicyScopePatterns(policy.serviceNamesJson),
+			excludeServiceNames: parsePolicyScopePatterns(policy.excludeServiceNamesJson),
+		}
 
 		// Query ClickHouse for triggering deployment environments for any fingerprint that does
-		// not already have an open incident, independently of open-time notification flags so
-		// later resolve notifications still have the incident's recorded environments.
+		// not already have a dispatched open incident, independently of open-time notification
+		// flags so later resolve notifications still have the incident's recorded environments,
+		// and so an incident that opened outside scope (e.g. QA) can still notify if it hits
+		// an in-scope environment (e.g. production) while open.
 		const environmentsByHash = new Map<string, ReadonlyArray<ErrorEnvironmentObservation>>()
 		if (rows.length > 0) {
 			const allHashes = Arr.dedupe(Arr.map(rows, (row) => row.fingerprintHash))
@@ -643,12 +656,19 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 								.innerJoin(ErrorIssueStates, "state", (issue, state) =>
 									PG.and(state.orgId.eq(issue.orgId), state.issueId.eq(issue.id)),
 								)
+								.innerJoin(ErrorIncidents, "incident", (issue, incident) =>
+									PG.and(
+										incident.orgId.eq(issue.orgId),
+										incident.id.eq(issue.state.openIncidentId),
+									),
+								)
 								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.kind.eq("error"),
 									$.fingerprintHash.in_(...chunk),
 									$.state.openIncidentId.isNotNull(),
+									$.incident.notificationDispatched.eq(true),
 								]),
 						),
 						db.run(
@@ -656,11 +676,18 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 								.innerJoin(ErrorIssueStates, "state", (alias, state) =>
 									PG.and(state.orgId.eq(alias.orgId), state.issueId.eq(alias.issueId)),
 								)
+								.innerJoin(ErrorIncidents, "incident", (alias, incident) =>
+									PG.and(
+										incident.orgId.eq(alias.orgId),
+										incident.id.eq(alias.state.openIncidentId),
+									),
+								)
 								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.fingerprintHash.in_(...chunk),
 									$.state.openIncidentId.isNotNull(),
+									$.incident.notificationDispatched.eq(true),
 								]),
 						),
 					]).pipe(
@@ -749,6 +776,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				policy,
 				destinationIds: policyDestinations,
 				environmentRoutes: policyEnvironmentRoutes,
+				notificationScope: policyScope,
 				windowEndMs,
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,

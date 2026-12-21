@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { isReplayHalted, markReplayHalted, markReplayTriggered, nextChunkSeq } from "./replay-session-state"
 import {
 	adoptReplayDecision,
 	claimReplayMode,
@@ -6,11 +7,7 @@ import {
 	getSession,
 	getSessionId,
 	isNewVisitorSession,
-	isReplayHalted,
 	markActivity,
-	markReplayHalted,
-	markReplayTriggered,
-	nextChunkSeq,
 	nextMetaVersion,
 	onSessionRotate,
 	peekSession,

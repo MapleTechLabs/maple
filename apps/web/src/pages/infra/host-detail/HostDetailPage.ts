@@ -227,6 +227,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 			search: props.search,
 			defaultPreset: DEFAULT_PRESET,
 			window,
+			timeZone: props.context.timeZone,
 			isReloading: model.isReloading,
 			isFailed: false,
 			messages: Msg,

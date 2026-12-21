@@ -1,6 +1,7 @@
 export const keyValueListStyles = "text-xs"
 
-export const keyValueListGridStyles = "grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5"
+export const keyValueListGridStyles =
+	"grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5"
 
 export const keyValueListStackedStyles = "grid gap-3"
 

@@ -276,6 +276,16 @@ const exponentialPair = ($: {
 	)`arrayJoin(arrayPushBack(arrayMap(k -> [exp2(k * exp2(-${m})), ${atBound}], ${ks}), [inf, ${$.below} + arraySum(${$.counts})]))`
 }
 
+/** Match `(MetricName, MetricUnit)` pairs with explicit `tuple(...)` elements so `sql.join` parens never nest a 1-tuple. */
+const metricTargetPairsCondition = (
+	$: { readonly MetricName: CH.Expr<string>; readonly MetricUnit: CH.Expr<string> },
+	targets: ReadonlyArray<{ readonly metricName: string; readonly unit: string }>,
+) =>
+	sql.cond`(${$.MetricName}, ${$.MetricUnit}) IN [${sql.join(
+		Arr.map(targets, (target) => sql`tuple(${target.metricName}, ${target.unit})`),
+		", ",
+	)}]`
+
 const scanQuery = (opts: MetricScanOpts) =>
 	from(metricTable(opts.table))
 		.select(($) => ({
@@ -294,10 +304,7 @@ const scanQuery = (opts: MetricScanOpts) =>
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			$.MetricName.in_(...Arr.dedupe(Arr.map(opts.targets, (t) => t.metricName))),
-			sql.cond`(${$.MetricName}, ${$.MetricUnit}) IN (${sql.join(
-				Arr.map(opts.targets, (t) => sql`(${t.metricName}, ${t.unit})`),
-				", ",
-			)})`,
+			metricTargetPairsCondition($, opts.targets),
 			sql.cond`${$.TimeUnix} > fromUnixTimestamp64Milli(toInt64(${param.int("startMs")}))`,
 			sql.cond`${$.TimeUnix} <= fromUnixTimestamp64Milli(toInt64(${param.int("endMs")}))`,
 			validSampleCond(opts.table, opts.component),
@@ -1323,10 +1330,7 @@ const storedMetricsCondition = ($: StoredMetricColumns, metrics: PromqlStoredMet
 		: CH.and(
 				// The name alone narrows by the primary key; the pair is the identity.
 				CH.inList($.MetricName, Arr.dedupe(Arr.map(metrics, (m) => m.metricName))),
-				sql.cond`(${$.MetricName}, ${$.MetricUnit}) IN (${sql.join(
-					Arr.map(metrics, (m) => sql`(${m.metricName}, ${m.unit})`),
-					", ",
-				)})`,
+				metricTargetPairsCondition($, metrics),
 			)
 
 /** Rows some target of either kind can keep; `undefined` when every row can. */

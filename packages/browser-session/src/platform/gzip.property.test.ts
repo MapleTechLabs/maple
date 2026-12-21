@@ -1,6 +1,6 @@
 import * as Gen from "@maple/oracle/gen"
 import { describe, expect, it } from "vitest"
-import { gzip, gzipStored } from "./transport"
+import { gzip, gzipStored } from "../replay/blob-transport"
 
 /** The platform's own inflater, independent of the code under test. */
 const gunzip = async (bytes: Uint8Array): Promise<Uint8Array> =>

@@ -67,4 +67,15 @@ describe("makeErrorFilter", () => {
 		})
 		expect(check(errorWith("keep me"))).toBe(true)
 	})
+
+	it("drops the link scanner's rejection by default and keeps look-alikes", () => {
+		const scanner = "Object Not Found Matching Id:2, MethodName:update, ParamCount:4"
+		const rejected = (message: string) =>
+			shouldCapture(errorWith(message), { source: "unhandledrejection", originalError: message })
+		expect(rejected(scanner)).toBe(false)
+		expect(rejected(`${scanner} in checkout`)).toBe(true)
+		expect(rejected("Object Not Found Matching Id: order-7")).toBe(true)
+		configureErrorFilters({ defaultFilters: false })
+		expect(rejected(scanner)).toBe(true)
+	})
 })

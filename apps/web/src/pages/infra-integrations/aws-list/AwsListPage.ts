@@ -137,6 +137,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(h.queries.status),
 						messages: Msg,

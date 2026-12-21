@@ -176,12 +176,15 @@ it.effect("includes deployment environment in ruleName, groupKey, dedupeKey, and
 		assert.strictEqual(withoutEnv.groupKey, "checkout-api")
 		assert.strictEqual(withoutEnv.dedupeKey, `error:${orgId}:${issueId}`)
 
+		assert.deepStrictEqual(withEnv.signalDisplay, { label: "Error occurrences", unit: "count" })
+
 		const [card] = buildChatAlertBlocks({
 			context: {
 				ruleId: withEnv.ruleId,
 				ruleName: withEnv.ruleName,
 				groupKey: withEnv.groupKey,
 				signalType: withEnv.signalType,
+				signalDisplay: withEnv.signalDisplay ?? null,
 				severity: withEnv.severity,
 				comparator: withEnv.comparator,
 				threshold: withEnv.threshold,
@@ -200,6 +203,9 @@ it.effect("includes deployment environment in ruleName, groupKey, dedupeKey, and
 		assert.strictEqual(card?.kind, "alert")
 		if (card?.kind === "alert") {
 			assert.include(card.title, "[QA] TypeError in checkout-api: Triggered")
+			assert.include(card.summary, "**Error occurrences** is **3**")
+			assert.notInclude(card.summary, "Error Rate")
+			assert.notInclude(card.summary, "300%")
 			assert.deepStrictEqual(
 				Option.getOrUndefined(Arr.findFirst(card.fields, (f) => f.label === "Group")),
 				{ label: "Group", value: "`checkout-api (qa)`" },

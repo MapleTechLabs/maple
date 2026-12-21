@@ -179,6 +179,7 @@ export const GcpListPageNoDeps = GcpListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: page.isFailed === true,
 						messages: Msg,
