@@ -377,6 +377,11 @@ export const ErrorIncidents = PG.table("error_incidents", {
 			name: "triggering_scopes_json",
 			default: [],
 		}),
+		/** False only when an incident opened outside the org's notification scope, keeping it eligible to alert on its first later in-scope occurrence. */
+		notificationDispatched: PG.column(PG.bool, {
+			name: "notification_dispatched",
+			default: true,
+		}),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},

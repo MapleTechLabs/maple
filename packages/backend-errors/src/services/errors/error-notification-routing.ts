@@ -17,6 +17,12 @@ export const EMPTY_ERROR_NOTIFICATION_SCOPE: ErrorNotificationScope = {
 	excludeServiceNames: [],
 }
 
+export const hasAnyNotificationScope = (scope: ErrorNotificationScope): boolean =>
+	scope.environments.length > 0 ||
+	scope.excludeEnvironments.length > 0 ||
+	scope.serviceNames.length > 0 ||
+	scope.excludeServiceNames.length > 0
+
 export interface ErrorEnvironmentObservation {
 	readonly deploymentEnv: string
 	/** Reporting service that emitted these occurrences (preserved across cross-service merges). */
@@ -241,6 +247,25 @@ export const extractTriggeringScopes = (
 		if (seen.has(key)) continue
 		seen.add(key)
 		result.push(entry)
+	}
+	return result
+}
+
+export const mergeTriggeringScopes = (
+	left: ReadonlyArray<ErrorNotificationTriggeringScope>,
+	right: ReadonlyArray<ErrorNotificationTriggeringScope>,
+): ReadonlyArray<ErrorNotificationTriggeringScope> => {
+	const seen = new Set<string>()
+	const result: Array<ErrorNotificationTriggeringScope> = []
+	for (const entry of [...left, ...right]) {
+		const normalized: ErrorNotificationTriggeringScope = {
+			serviceName: Str.trim(entry.serviceName),
+			deploymentEnv: Str.trim(entry.deploymentEnv),
+		}
+		const key = `${Str.toLowerCase(normalized.serviceName)}\u0000${Str.toLowerCase(normalized.deploymentEnv)}`
+		if (seen.has(key)) continue
+		seen.add(key)
+		result.push(normalized)
 	}
 	return result
 }

@@ -641,8 +641,10 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		}
 
 		// Query ClickHouse for triggering deployment environments for any fingerprint that does
-		// not already have an open incident, independently of open-time notification flags so
-		// later resolve notifications still have the incident's recorded environments.
+		// not already have a dispatched open incident, independently of open-time notification
+		// flags so later resolve notifications still have the incident's recorded environments,
+		// and so an incident that opened outside scope (e.g. QA) can still notify if it hits
+		// an in-scope environment (e.g. production) while open.
 		const environmentsByHash = new Map<string, ReadonlyArray<ErrorEnvironmentObservation>>()
 		if (rows.length > 0) {
 			const allHashes = Arr.dedupe(Arr.map(rows, (row) => row.fingerprintHash))
@@ -654,12 +656,19 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 								.innerJoin(ErrorIssueStates, "state", (issue, state) =>
 									PG.and(state.orgId.eq(issue.orgId), state.issueId.eq(issue.id)),
 								)
+								.innerJoin(ErrorIncidents, "incident", (issue, incident) =>
+									PG.and(
+										incident.orgId.eq(issue.orgId),
+										incident.id.eq(issue.state.openIncidentId),
+									),
+								)
 								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.kind.eq("error"),
 									$.fingerprintHash.in_(...chunk),
 									$.state.openIncidentId.isNotNull(),
+									$.incident.notificationDispatched.eq(true),
 								]),
 						),
 						db.run(
@@ -667,11 +676,18 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 								.innerJoin(ErrorIssueStates, "state", (alias, state) =>
 									PG.and(state.orgId.eq(alias.orgId), state.issueId.eq(alias.issueId)),
 								)
+								.innerJoin(ErrorIncidents, "incident", (alias, incident) =>
+									PG.and(
+										incident.orgId.eq(alias.orgId),
+										incident.id.eq(alias.state.openIncidentId),
+									),
+								)
 								.select(($) => ({ fingerprintHash: $.fingerprintHash }))
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.fingerprintHash.in_(...chunk),
 									$.state.openIncidentId.isNotNull(),
+									$.incident.notificationDispatched.eq(true),
 								]),
 						),
 					]).pipe(

@@ -40,9 +40,13 @@ import {
 	type ErrorEnvironmentObservation,
 	type ErrorNotificationScope,
 	type PlannedErrorNotification,
+	EMPTY_ERROR_NOTIFICATION_SCOPE,
 	extractTriggeringScopes,
 	filterRegressingEnvironments,
+	hasAnyNotificationScope,
+	hasAnyPolicyDestinations,
 	mergeEnvironmentObservations,
+	mergeTriggeringScopes,
 	planOpenErrorNotifications,
 	planResolveErrorNotifications,
 } from "./error-notification-routing"
@@ -1387,6 +1391,7 @@ export const persistErrorTickWindow = (
 				readonly incidentId: ErrorIncidentId
 				readonly issueId: ErrorIssueId
 				readonly row: ErrorTickScanRow
+				readonly priorResolvedVersions: ReadonlyArray<string>
 			}> = []
 			const claiming: Array<{
 				readonly incidentId: ErrorIncidentId
@@ -1396,7 +1401,12 @@ export const persistErrorTickWindow = (
 			for (const entry of observed) {
 				const openIncidentId = stateByIssue.get(entry.issueId)?.openIncidentId
 				if (openIncidentId) {
-					refreshing.push({ incidentId: openIncidentId, issueId: entry.issueId, row: entry.row })
+					refreshing.push({
+						incidentId: openIncidentId,
+						issueId: entry.issueId,
+						row: entry.row,
+						priorResolvedVersions: entry.priorResolvedVersions,
+					})
 				} else {
 					claiming.push({
 						incidentId: input.makeIncidentId(),
@@ -1445,6 +1455,108 @@ export const persistErrorTickWindow = (
 				{ discard: true },
 			)
 
+			const notificationScope = input.notificationScope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
+			const environmentRoutes = input.environmentRoutes ?? []
+			const hasDestinations = hasAnyPolicyDestinations(input.destinationIds, environmentRoutes)
+			const hasScope = hasAnyNotificationScope(notificationScope)
+
+			// An incident that opened outside the policy's environment/service scope (e.g. QA)
+			// stays eligible to send its first notification if an in-scope occurrence (e.g. prod)
+			// arrives while the incident is still open.
+			if (refreshing.length > 0 && input.policy.enabled && hasDestinations) {
+				const pendingOpenIncidents = yield* inChunks(
+					Arr.dedupe(Arr.map(refreshing, (item) => item.incidentId)),
+					(chunk) =>
+						tx.run(
+							PG.from(ErrorIncidents)
+								.select()
+								.where(($) => [
+									$.orgId.eq(input.orgId),
+									$.id.in_(...chunk),
+									$.status.eq("open"),
+									$.notificationDispatched.eq(false),
+								]),
+						),
+				)
+				if (pendingOpenIncidents.length > 0) {
+					const pendingById = new Map(
+						Arr.map(pendingOpenIncidents, (incident) => [incident.id, incident]),
+					)
+					const dispatchedUpdates: Array<{
+						readonly id: ErrorIncidentId
+						readonly deploymentEnvsJson: ReadonlyArray<string>
+						readonly triggeringScopesJson: ReadonlyArray<{
+							readonly serviceName: string
+							readonly deploymentEnv: string
+						}>
+					}> = []
+					for (const item of refreshing) {
+						const incident = pendingById.get(item.incidentId)
+						if (incident === undefined) continue
+						if (!openNotificationsEnabled(input.policy, incident.reason, item.row.count)) continue
+						const rawObservations = item.row.environmentObservations ?? []
+						const triggeringObservations =
+							incident.reason === "regression"
+								? filterRegressingEnvironments(
+										mergeEnvironmentObservations(rawObservations, []),
+										item.priorResolvedVersions,
+									)
+								: mergeEnvironmentObservations(rawObservations, [])
+						const planned = planOpenErrorNotifications({
+							orgId: input.orgId,
+							incidentId: incident.id,
+							serviceName: item.row.serviceName,
+							totalCount: item.row.count,
+							observations: triggeringObservations,
+							defaultDestinationIds: input.destinationIds,
+							environmentRoutes,
+							scope: notificationScope,
+						})
+						if (planned.length === 0) continue
+						notifications.push(
+							...buildPlannedNotificationRows(input, planned, {
+								kind: "open",
+								issueId: item.issueId,
+								incidentId: incident.id,
+								serviceName: item.row.serviceName,
+								exceptionType: item.row.exceptionType,
+								severity: input.policy.severity,
+								threshold: input.policy.minOccurrenceCount,
+							}),
+						)
+						dispatchedUpdates.push({
+							id: incident.id,
+							deploymentEnvsJson: Arr.dedupe([
+								...incident.deploymentEnvsJson,
+								...Arr.filter(
+									Arr.map(triggeringObservations, (obs) => obs.deploymentEnv),
+									(env) => env !== "",
+								),
+							]),
+							triggeringScopesJson: mergeTriggeringScopes(
+								incident.triggeringScopesJson,
+								extractTriggeringScopes(triggeringObservations, item.row.serviceName),
+							),
+						})
+					}
+					yield* Effect.forEach(
+						dispatchedUpdates,
+						(update) =>
+							tx.run(
+								PG.update(ErrorIncidents)
+									.set({
+										deploymentEnvsJson: update.deploymentEnvsJson,
+										triggeringScopesJson: update.triggeringScopesJson,
+										notificationDispatched: true,
+										updatedAt: windowEnd,
+									})
+									.where(($) => [$.orgId.eq(input.orgId), $.id.eq(update.id)]),
+							),
+						{ discard: true },
+					)
+				}
+			}
+
 			const pendingTriages: PendingErrorTriage[] = []
 			let incidentsOpened = 0
 
@@ -1488,7 +1600,7 @@ export const persistErrorTickWindow = (
 				)
 
 				if (opened.length > 0) {
-					const openedWithEnvs = Arr.map(opened, (item) => {
+					const openedWithPlans = Arr.map(opened, (item) => {
 						const rawObservations = item.entry.row.environmentObservations ?? []
 						const triggeringObservations =
 							item.reason === "regression"
@@ -1497,55 +1609,76 @@ export const persistErrorTickWindow = (
 										item.entry.priorResolvedVersions,
 									)
 								: mergeEnvironmentObservations(rawObservations, [])
-						return { item, triggeringObservations }
+						const eligibleAtOpen = openNotificationsEnabled(
+							input.policy,
+							item.reason,
+							item.entry.row.count,
+						)
+						const planned = eligibleAtOpen
+							? planOpenErrorNotifications({
+									orgId: input.orgId,
+									incidentId: item.incidentId,
+									serviceName: item.entry.row.serviceName,
+									totalCount: item.entry.row.count,
+									observations: triggeringObservations,
+									defaultDestinationIds: input.destinationIds,
+									environmentRoutes,
+									scope: notificationScope,
+								})
+							: []
+						const suppressedOnlyByScope =
+							eligibleAtOpen && hasDestinations && hasScope && planned.length === 0
+						return {
+							item,
+							triggeringObservations,
+							planned,
+							notificationDispatched: !suppressedOnlyByScope,
+						}
 					})
 
 					yield* Effect.forEach(
-						chunks(openedWithEnvs),
+						chunks(openedWithPlans),
 						(chunk) =>
 							tx.run(
 								PG.insertInto(ErrorIncidents).values(
-									Arr.map(chunk, ({ item, triggeringObservations }) => ({
-										id: item.incidentId,
-										orgId: input.orgId,
-										issueId: item.entry.issueId,
-										status: "open" as const,
-										reason: item.reason,
-										firstTriggeredAt: item.entry.row.firstSeenMs,
-										lastTriggeredAt: item.entry.row.lastSeenMs,
-										resolvedAt: null,
-										occurrenceCount: item.entry.row.count,
-										deploymentEnvsJson: Arr.dedupe(
-											Arr.filter(
-												Arr.map(triggeringObservations, (obs) => obs.deploymentEnv),
-												(env) => env !== "",
+									Arr.map(
+										chunk,
+										({ item, triggeringObservations, notificationDispatched }) => ({
+											id: item.incidentId,
+											orgId: input.orgId,
+											issueId: item.entry.issueId,
+											status: "open" as const,
+											reason: item.reason,
+											firstTriggeredAt: item.entry.row.firstSeenMs,
+											lastTriggeredAt: item.entry.row.lastSeenMs,
+											resolvedAt: null,
+											occurrenceCount: item.entry.row.count,
+											deploymentEnvsJson: Arr.dedupe(
+												Arr.filter(
+													Arr.map(
+														triggeringObservations,
+														(obs) => obs.deploymentEnv,
+													),
+													(env) => env !== "",
+												),
 											),
-										),
-										triggeringScopesJson: extractTriggeringScopes(
-											triggeringObservations,
-											item.entry.row.serviceName,
-										),
-										createdAt: windowEnd,
-										updatedAt: windowEnd,
-									})),
+											triggeringScopesJson: extractTriggeringScopes(
+												triggeringObservations,
+												item.entry.row.serviceName,
+											),
+											notificationDispatched,
+											createdAt: windowEnd,
+											updatedAt: windowEnd,
+										}),
+									),
 								),
 							),
 						{ discard: true },
 					)
 					incidentsOpened = opened.length
 
-					for (const { item, triggeringObservations } of openedWithEnvs) {
-						if (openNotificationsEnabled(input.policy, item.reason, item.entry.row.count)) {
-							const planned = planOpenErrorNotifications({
-								orgId: input.orgId,
-								incidentId: item.incidentId,
-								serviceName: item.entry.row.serviceName,
-								totalCount: item.entry.row.count,
-								observations: triggeringObservations,
-								defaultDestinationIds: input.destinationIds,
-								environmentRoutes: input.environmentRoutes ?? [],
-								scope: input.notificationScope,
-							})
+					for (const { item, planned } of openedWithPlans) {
+						if (planned.length > 0) {
 							notifications.push(
 								...buildPlannedNotificationRows(input, planned, {
 									kind: "open",

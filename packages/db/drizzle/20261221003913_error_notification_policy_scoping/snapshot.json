@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "bd44976639a87f1de46994a2cdfdee5e39b2cfd822aa4448a293626160d7d9f0",
+	"id": "fde866d020bcf011bb44ec068e8c3b747fc1de75ec9a675b644fbc0b29817bed",
 	"prevIds": [
 		"f89e7ed3e7f035fc588fe1f3c0c7197477e2759a25f367ff7744a4b3231d0c26"
 	],
@@ -10285,8 +10285,18 @@
 		{
 			"kind": "column",
 			"table": "error_incidents",
-			"name": "created_at",
+			"name": "notification_dispatched",
 			"position": 11,
+			"type": "boolean",
+			"notNull": true,
+			"default": "true",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "error_incidents",
+			"name": "created_at",
+			"position": 12,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -10296,7 +10306,7 @@
 			"kind": "column",
 			"table": "error_incidents",
 			"name": "updated_at",
-			"position": 12,
+			"position": 13,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
