@@ -2,7 +2,7 @@ import { McpQueryError, type McpToolRegistrar } from "./types"
 import { formatNumber } from "../lib/format"
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { resolveTimeRange } from "../lib/time"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
@@ -146,7 +146,7 @@ export function registerGetInstrumentationRecommendationsTool(server: McpToolReg
 						limit: 500,
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
-						Effect.mapError(toMcpQueryError("get_instrumentation_recommendations")),
+						Effect.catchTags(warehouseToMcpHandlers("get_instrumentation_recommendations")),
 						Effect.option,
 					)
 				: Option.none()

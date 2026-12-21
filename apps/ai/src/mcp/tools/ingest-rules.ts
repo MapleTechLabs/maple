@@ -50,7 +50,7 @@ import {
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
@@ -451,7 +451,7 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			const window = yield* PREVIEW_WINDOW.resolve(params, "preview_ingest_rule")
 			const records = yield* sampleRecords(signal, window, params.service, params.limit).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("preview_ingest_rule")),
+				Effect.catchTags(warehouseToMcpHandlers("preview_ingest_rule")),
 			)
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": records.length })
 			const notes = previewNotes(spec, signal)

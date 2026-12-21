@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_LOG_PATTERN_MAX_HOURS } from "../lib/time"
 import { truncate, formatNumber, topKey } from "../lib/format"
@@ -58,7 +58,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 				limit: params.limit,
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("mine_log_patterns")),
+				Effect.catchTags(warehouseToMcpHandlers("mine_log_patterns")),
 			)
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.patterns.length)
