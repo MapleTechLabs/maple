@@ -12,7 +12,7 @@ const result = <A extends Schema.Top>(schema: A) => ({
 })
 
 export const ReplayDetailMessage = UiSchema.TaggedEnum({
-	/** The URL's search now: a new `t` changes the partition window, and with it every key. */
+	/** The URL's search now: a new `t` changes the partition window (and every key); `at` seeks the player. */
 	ReadRoute: { search: ReplaySearch },
 	CompletedResolveClock: { nowMs: Schema.Number },
 	CompletedFetchDetail: result(Schema.NullOr(ReplayDetail)),

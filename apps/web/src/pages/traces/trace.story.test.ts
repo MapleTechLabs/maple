@@ -9,6 +9,8 @@ import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from 
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
+import { AppRoute, urlToAppRoute } from "../../route"
+import { fromString } from "../../route/url"
 
 import {
 	FIXTURE_DB,
@@ -262,5 +264,25 @@ it("trace page", async () => {
 		assert.notInclude(loadedSpan, "The linked span is not shown")
 		assert.include(cut, "It is not among the spans this view loaded for the trace.")
 		assert.include(absent, "It is not among the spans this view loaded for the trace.")
+	}
+	{
+		// "View session replay" deep-links with `at` set to the trace's start (never `t`)
+		const sessionId = "a11ce5e55100c0ffee00000000000001"
+		const html = await componentHtml(
+			TracePageNoDeps,
+			traceFixtureProps(),
+			traceFixtureLayer({ replay: { ok: sessionId } }),
+		)
+		const match = /href="([^"]*\/replays\/[^"]*)"/.exec(html)
+		const rawHref = match?.[1]
+		assert.isDefined(rawHref)
+		const href = Str.replaceAll("&amp;", "&")(rawHref)
+		const url = new URL(href, "http://maple.test")
+		assert.isFalse(url.searchParams.has("t"))
+		const parsed = urlToAppRoute(Option.getOrThrow(fromString(url.href)))
+		assert.deepStrictEqual(
+			parsed,
+			AppRoute.Replay({ sessionId, search: { at: FIXTURE_TRACE_DATA.traceStartTime } }),
+		)
 	}
 })
