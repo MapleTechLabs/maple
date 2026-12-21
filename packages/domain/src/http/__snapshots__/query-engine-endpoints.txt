@@ -1,0 +1,187 @@
+400: QueryEngineValidationError, WarehouseInvalidSqlError, WarehouseValidationError
+401: UnauthorizedError
+403: ApiKeyNotAcceptedError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
+429: WarehouseQuotaExceededError
+500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
+502: OrgClickHouseSettingsStoredConfigInvalidError, QueryEngineExecutionError, WarehouseAuthError, WarehouseClientError, WarehouseConfigError, WarehouseQueryError, WarehouseResultDecodeError, WarehouseSchemaDriftError
+503: AuthorizationUnavailableError, CloudCostPersistenceError, WarehouseUpstreamError
+504: QueryEngineTimeoutError
+  costBreakdown: POST /internal/query-engine/cost-breakdown, CostBreakdownRequest -> CostBreakdownResponse, telemetry:read
+  costTimeseries: POST /internal/query-engine/cost-timeseries, CostTimeseriesRequest -> CostTimeseriesResponse, telemetry:read
+  costTotals: POST /internal/query-engine/cost-totals, CostTotalsRequest -> CostTotalsResponse, telemetry:read
+
+400: QueryEngineValidationError, WarehouseInvalidSqlError, WarehouseValidationError
+401: UnauthorizedError
+403: ApiKeyNotAcceptedError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
+429: WarehouseQuotaExceededError
+500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
+502: OrgClickHouseSettingsStoredConfigInvalidError, QueryEngineExecutionError, WarehouseAuthError, WarehouseClientError, WarehouseConfigError, WarehouseQueryError, WarehouseResultDecodeError, WarehouseSchemaDriftError
+503: AuthorizationUnavailableError, WarehouseUpstreamError
+504: QueryEngineTimeoutError
+  deploymentTraffic: POST /internal/query-engine/deployment-traffic, DeploymentTrafficRequest -> DeploymentTrafficResponse, telemetry:read (or namespace-scoped)
+  discoverPromql: POST /internal/query-engine/discover-promql, PromqlDiscoverRequest -> PromqlDiscoverResponse, telemetry:read
+  executeBatch: POST /internal/query-engine/execute-batch, QueryEngineExecuteBatchRequest -> QueryEngineExecuteBatchResponse, telemetry:read (or namespace-scoped)
+  executePromql: POST /internal/query-engine/execute-promql, PromqlExecuteRequest -> PromqlExecuteResponse, telemetry:read
+  productEventsFunnel: POST /internal/query-engine/product-events-funnel, ProductEventsFunnelRequest -> ProductEventsFunnelResponse, telemetry:read
+  productEventsFunnelBreakdown: POST /internal/query-engine/product-events-funnel-breakdown, ProductEventsFunnelBreakdownRequest -> ProductEventsFunnelBreakdownResponse, telemetry:read
+  productEventsFunnelLeavers: POST /internal/query-engine/product-events-funnel-leavers, ProductEventsFunnelLeaversRequest -> ProductEventsFunnelLeaversResponse, telemetry:read
+  productEventsFunnelTiming: POST /internal/query-engine/product-events-funnel-timing, ProductEventsFunnelTimingRequest -> ProductEventsFunnelTimingResponse, telemetry:read
+  productEventsPaths: POST /internal/query-engine/product-events-paths, ProductEventsPathsRequest -> ProductEventsPathsResponse, telemetry:read
+  profileDimensions: POST /internal/query-engine/profile-dimensions, ProfileSampleTypesRequest -> ProfileDimensionsResponse, telemetry:read
+  profileSampleTypes: POST /internal/query-engine/profile-sample-types, ProfileSampleTypesRequest -> ProfileSampleTypesResponse, telemetry:read
+  profileStacks: POST /internal/query-engine/profile-stacks, ProfileStacksRequest -> ProfileStacksResponse, telemetry:read
+  serviceDetailOverview: POST /internal/query-engine/service-detail-overview, ServiceDetailOverviewRequest -> ServiceDetailOverviewResponse, telemetry:read (or namespace-scoped)
+
+400: RawSqlValidationError, WarehouseInvalidSqlError, WarehouseValidationError
+401: UnauthorizedError
+403: ApiKeyNotAcceptedError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
+429: WarehouseQuotaExceededError
+500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
+502: OrgClickHouseSettingsStoredConfigInvalidError, QueryEngineExecutionError, WarehouseAuthError, WarehouseClientError, WarehouseConfigError, WarehouseQueryError, WarehouseResultDecodeError, WarehouseSchemaDriftError
+503: AuthorizationUnavailableError, WarehouseUpstreamError
+504: QueryEngineTimeoutError
+  executeRawSql: POST /internal/query-engine/execute-raw-sql, RawSqlExecuteRequest -> RawSqlExecuteResponse, query:sql, telemetry:read
+
+400: WarehouseInvalidSqlError, WarehouseValidationError
+401: UnauthorizedError
+403: ApiKeyNotAcceptedError, DependencyScanForbiddenError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
+429: WarehouseQuotaExceededError
+500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
+502: OrgClickHouseSettingsStoredConfigInvalidError, QueryEngineExecutionError, WarehouseAuthError, WarehouseClientError, WarehouseConfigError, WarehouseQueryError, WarehouseResultDecodeError, WarehouseSchemaDriftError
+503: AuthorizationUnavailableError, WarehouseUpstreamError
+504: QueryEngineTimeoutError
+  securityExposure: POST /internal/query-engine/security-exposure, SecurityExposureRequest -> SecurityExposureResponse, telemetry:read
+  securityRuntimes: POST /internal/query-engine/security-runtimes, SecurityRuntimesRequest -> SecurityRuntimesResponse, telemetry:read
+
+400: WarehouseInvalidSqlError, WarehouseValidationError
+401: UnauthorizedError
+403: ApiKeyNotAcceptedError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
+429: WarehouseQuotaExceededError
+500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
+502: OrgClickHouseSettingsStoredConfigInvalidError, QueryEngineExecutionError, WarehouseAuthError, WarehouseClientError, WarehouseConfigError, WarehouseQueryError, WarehouseResultDecodeError, WarehouseSchemaDriftError
+503: AuthorizationUnavailableError, WarehouseUpstreamError
+504: QueryEngineTimeoutError
+  awsInfraMetrics: POST /internal/query-engine/aws-infra-metrics, AwsInfraMetricsRequest -> AwsInfraMetricsResponse, telemetry:read
+  awsInfraPresence: POST /internal/query-engine/aws-infra-presence, AwsInfraPresenceRequest -> AwsInfraPresenceResponse, telemetry:read
+  awsInfraSparklines: POST /internal/query-engine/aws-infra-sparklines, AwsInfraSparklinesRequest -> AwsInfraSparklinesResponse, telemetry:read
+  awsInfraTimeseries: POST /internal/query-engine/aws-infra-timeseries, AwsInfraTimeseriesRequest -> AwsInfraTimeseriesResponse, telemetry:read
+  cloudflareInfraPlatformResources: POST /internal/query-engine/cloudflare-infra-platform-resources, CloudflareInfraPlatformResourcesRequest -> CloudflareInfraPlatformResourcesResponse, telemetry:read
+  cloudflareInfraWorkerDetail: POST /internal/query-engine/cloudflare-infra-worker-detail, CloudflareInfraWorkerDetailRequest -> CloudflareInfraWorkerDetailResponse, telemetry:read
+  cloudflareInfraWorkers: POST /internal/query-engine/cloudflare-infra-workers, CloudflareInfraWorkersRequest -> CloudflareInfraWorkersResponse, telemetry:read
+  cloudflareInfraZoneBreakdown: POST /internal/query-engine/cloudflare-infra-zone-breakdown, CloudflareInfraZoneBreakdownRequest -> CloudflareInfraZoneBreakdownResponse, telemetry:read
+  cloudflareInfraZoneDetail: POST /internal/query-engine/cloudflare-infra-zone-detail, CloudflareInfraZoneDetailRequest -> CloudflareInfraZoneDetailResponse, telemetry:read
+  cloudflareInfraZoneDns: POST /internal/query-engine/cloudflare-infra-zone-dns, CloudflareInfraZoneDnsRequest -> CloudflareInfraZoneDnsResponse, telemetry:read
+  cloudflareInfraZoneFacets: POST /internal/query-engine/cloudflare-infra-zone-facets, CloudflareInfraZoneFacetsRequest -> CloudflareInfraZoneFacetsResponse, telemetry:read
+  cloudflareInfraZoneSecurity: POST /internal/query-engine/cloudflare-infra-zone-security, CloudflareInfraZoneSecurityRequest -> CloudflareInfraZoneSecurityResponse, telemetry:read
+  cloudflareInfraZoneTimeseries: POST /internal/query-engine/cloudflare-infra-zone-timeseries, CloudflareInfraZoneTimeseriesRequest -> CloudflareInfraZoneTimeseriesResponse, telemetry:read
+  cloudflareInfraZones: POST /internal/query-engine/cloudflare-infra-zones, CloudflareInfraZonesRequest -> CloudflareInfraZonesResponse, telemetry:read
+  containerDetailSummary: POST /internal/query-engine/container-detail-summary, ContainerDetailSummaryRequest -> ContainerDetailSummaryResponse, telemetry:read
+  containerFacets: POST /internal/query-engine/container-facets, ContainerFacetsRequest -> ContainerFacetsResponse, telemetry:read
+  containerInfraTimeseries: POST /internal/query-engine/container-infra-timeseries, ContainerInfraTimeseriesRequest -> ContainerInfraTimeseriesResponse, telemetry:read
+  containersSummary: POST /internal/query-engine/containers-summary, ContainersSummaryRequest -> ContainersSummaryResponse, telemetry:read
+  errorDetailTraces: POST /internal/query-engine/error-detail-traces, ErrorDetailTracesRequest -> ErrorDetailTracesResponse, telemetry:read
+  errorRateByService: POST /internal/query-engine/error-rate-by-service, ErrorRateByServiceRequest -> ErrorRateByServiceResponse, telemetry:read (or namespace-scoped)
+  errorsByType: POST /internal/query-engine/errors-by-type, ErrorsByTypeRequest -> ErrorsByTypeResponse, telemetry:read
+  errorsSpark: POST /internal/query-engine/errors-spark, ErrorsSparkRequest -> ErrorsSparkResponse, telemetry:read
+  errorsSummary: POST /internal/query-engine/errors-summary, ErrorsSummaryRequest -> ErrorsSummaryResponse, telemetry:read
+  gcpCloudSqlDatabases: POST /internal/query-engine/gcp-cloudsql-databases, GcpCloudSqlInstanceRequest -> GcpCloudSqlDatabasesResponse, telemetry:read
+  gcpCloudSqlStatementSpans: POST /internal/query-engine/gcp-cloudsql-statement-spans, GcpCloudSqlStatementSpansRequest -> GcpCloudSqlStatementSpansResponse, telemetry:read
+  gcpCloudSqlTopQueries: POST /internal/query-engine/gcp-cloudsql-top-queries, GcpCloudSqlInstanceRequest -> GcpCloudSqlTopQueriesResponse, telemetry:read
+  gcpInfraMetrics: POST /internal/query-engine/gcp-infra-metrics, GcpInfraMetricsRequest -> GcpInfraMetricsResponse, telemetry:read
+  gcpInfraPresence: POST /internal/query-engine/gcp-infra-presence, GcpInfraPresenceRequest -> GcpInfraPresenceResponse, telemetry:read
+  gcpInfraSparklines: POST /internal/query-engine/gcp-infra-sparklines, GcpInfraSparklinesRequest -> GcpInfraSparklinesResponse, telemetry:read
+  gcpInfraTimeseries: POST /internal/query-engine/gcp-infra-timeseries, GcpInfraTimeseriesRequest -> GcpInfraTimeseriesResponse, telemetry:read
+  getLog: POST /internal/query-engine/get-log, GetLogRequest -> GetLogResponse, telemetry:read (or namespace-scoped)
+  hostDetailSummary: POST /internal/query-engine/host-detail-summary, HostDetailSummaryRequest -> HostDetailSummaryResponse, telemetry:read
+  hostInfraTimeseries: POST /internal/query-engine/host-infra-timeseries, HostInfraTimeseriesRequest -> HostInfraTimeseriesResponse, telemetry:read
+  infraPresence: POST /internal/query-engine/infra-presence, InfraPresenceRequest -> InfraPresenceResponse, telemetry:read
+  listContainers: POST /internal/query-engine/list-containers, ListContainersRequest -> ListContainersResponse, telemetry:read
+  listHosts: POST /internal/query-engine/list-hosts, ListHostsRequest -> ListHostsResponse, telemetry:read
+  listLogs: POST /internal/query-engine/list-logs, ListLogsRequest -> ListLogsResponse, telemetry:read (or namespace-scoped)
+  listMetrics: POST /internal/query-engine/list-metrics, ListMetricsRequest -> ListMetricsResponse, telemetry:read
+  listNodes: POST /internal/query-engine/list-nodes, ListNodesRequest -> ListNodesResponse, telemetry:read
+  listPods: POST /internal/query-engine/list-pods, ListPodsRequest -> ListPodsResponse, telemetry:read
+  listWorkloads: POST /internal/query-engine/list-workloads, ListWorkloadsRequest -> ListWorkloadsResponse, telemetry:read
+  metricDistribution: POST /internal/query-engine/metric-distribution, MetricDistributionRequest -> MetricDistributionResponse, telemetry:read (or namespace-scoped)
+  metricExemplars: POST /internal/query-engine/metric-exemplars, MetricExemplarsRequest -> MetricExemplarsResponse, telemetry:read (or namespace-scoped)
+  metricsSummary: POST /internal/query-engine/metrics-summary, MetricsSummaryRequest -> MetricsSummaryResponse, telemetry:read
+  nodeDetailSummary: POST /internal/query-engine/node-detail-summary, NodeDetailSummaryRequest -> NodeDetailSummaryResponse, telemetry:read
+  nodeFacets: POST /internal/query-engine/node-facets, NodeFacetsRequest -> NodeFacetsResponse, telemetry:read
+  nodeInfraTimeseries: POST /internal/query-engine/node-infra-timeseries, NodeInfraTimeseriesRequest -> NodeInfraTimeseriesResponse, telemetry:read
+  planetscaleInfraTimeseries: POST /internal/query-engine/planetscale-infra-timeseries, PlanetScaleInfraTimeseriesRequest -> PlanetScaleInfraTimeseriesResponse, telemetry:read
+  podDetailSummary: POST /internal/query-engine/pod-detail-summary, PodDetailSummaryRequest -> PodDetailSummaryResponse, telemetry:read
+  podFacets: POST /internal/query-engine/pod-facets, PodFacetsRequest -> PodFacetsResponse, telemetry:read
+  podInfraTimeseries: POST /internal/query-engine/pod-infra-timeseries, PodInfraTimeseriesRequest -> PodInfraTimeseriesResponse, telemetry:read
+  podRestarts: POST /internal/query-engine/pod-restarts, PodRestartsRequest -> PodRestartsResponse, telemetry:read
+  podsSummary: POST /internal/query-engine/pods-summary, PodsSummaryRequest -> PodsSummaryResponse, telemetry:read
+  productEventNames: POST /internal/query-engine/product-event-names, ProductEventNamesRequest -> ProductEventNamesResponse, telemetry:read
+  productEventTraceSamples: POST /internal/query-engine/product-event-trace-samples, ProductEventTraceSamplesRequest -> ProductEventTraceSamplesResponse, telemetry:read
+  productEventsForTrace: POST /internal/query-engine/product-events-for-trace, ProductEventsForTraceRequest -> ProductEventsForTraceResponse, telemetry:read
+  railwayInfraServiceTimeseries: POST /internal/query-engine/railway-infra-service-timeseries, RailwayInfraServiceTimeseriesRequest -> RailwayInfraRowsResponse, telemetry:read
+  railwayInfraServices: POST /internal/query-engine/railway-infra-services, RailwayInfraServicesRequest -> RailwayInfraRowsResponse, telemetry:read
+  releasesList: POST /internal/query-engine/releases, ReleasesListRequest -> ReleasesListResponse, telemetry:read (or namespace-scoped)
+  searchConsoleLandingPages: POST /internal/query-engine/search-console-landing-pages, SearchConsoleLandingPagesRequest -> SearchConsoleLandingPagesResponse, telemetry:read
+  searchConsoleOverview: POST /internal/query-engine/search-console-overview, SearchConsoleOverviewRequest -> SearchConsoleOverviewResponse, telemetry:read
+  searchConsoleTimeseries: POST /internal/query-engine/search-console-timeseries, SearchConsoleTimeseriesRequest -> SearchConsoleTimeseriesResponse, telemetry:read
+  searchConsoleTopPages: POST /internal/query-engine/search-console-top-pages, SearchConsoleTopPagesRequest -> SearchConsoleTopPagesResponse, telemetry:read
+  searchConsoleTopQueries: POST /internal/query-engine/search-console-top-queries, SearchConsoleTopQueriesRequest -> SearchConsoleTopQueriesResponse, telemetry:read
+  serviceApdex: POST /internal/query-engine/service-apdex, ServiceApdexRequest -> ServiceApdexResponse, telemetry:read (or namespace-scoped)
+  serviceApiOverview: POST /internal/query-engine/service-api-overview, ServiceApiOverviewRequest -> ServiceApiOverviewResponse, telemetry:read
+  serviceCloudflareStats: POST /internal/query-engine/service-cloudflare-stats, ServiceCloudflareStatsRequest -> ServiceCloudflareStatsResponse, telemetry:read
+  serviceDbQuerySummary: POST /internal/query-engine/service-db-query-summary, ServiceDbQuerySummaryRequest -> ServiceDbQuerySummaryResponse, telemetry:read
+  serviceDependenciesBundle: POST /internal/query-engine/service-dependencies-bundle, ServiceDependenciesBundleRequest -> ServiceDependenciesBundleResponse, telemetry:read
+  serviceDeploys: POST /internal/query-engine/service-deploys, ServiceDeploysScoped -> ServiceDeploysResponse, telemetry:read (or namespace-scoped)
+  serviceEndpointDetail: POST /internal/query-engine/service-endpoint-detail, ServiceEndpointDetailRequest -> ServiceEndpointDetailResponse, telemetry:read
+  serviceEndpointStatusBreakdown: POST /internal/query-engine/service-endpoint-status-breakdown, ServiceEndpointStatusBreakdownRequest -> ServiceEndpointStatusBreakdownResponse, telemetry:read
+  serviceEndpoints: POST /internal/query-engine/service-endpoints, ServiceEndpointsRequest -> ServiceEndpointsResponse, telemetry:read
+  serviceEndpointsTimeseries: POST /internal/query-engine/service-endpoints-timeseries, ServiceEndpointsTimeseriesRequest -> ServiceEndpointsTimeseriesResponse, telemetry:read
+  serviceHealthBaseline: POST /internal/query-engine/service-health-baseline, ServiceHealthBaselineRequest -> ServiceHealthBaselineResponse, telemetry:read (or namespace-scoped)
+  serviceHealthSnapshot: POST /internal/query-engine/service-health-snapshot, ServiceHealthSnapshotRequest -> ServiceHealthSnapshotResponse, telemetry:read
+  serviceMapBundle: POST /internal/query-engine/service-map-bundle, ServiceMapBundleRequest -> ServiceMapBundleResponse, telemetry:read
+  serviceOperations: POST /internal/query-engine/service-operations, ServiceOperationsRequest -> ServiceOperationsResponse, telemetry:read
+  serviceOverview: POST /internal/query-engine/service-overview, ServiceOverviewRequest -> ServiceOverviewResponse, telemetry:read (or namespace-scoped)
+  servicePlanetScaleStats: POST /internal/query-engine/service-planetscale-stats, ServicePlanetScaleStatsRequest -> ServicePlanetScaleStatsResponse, telemetry:read
+  serviceProcessRuntimes: POST /internal/query-engine/service-process-runtimes, ServiceProcessRuntimesRequest -> ServiceProcessRuntimesResponse, telemetry:read
+  serviceRuntimes: POST /internal/query-engine/service-runtimes, ServiceRuntimesRequest -> ServiceRuntimesResponse, telemetry:read (or namespace-scoped)
+  serviceUsage: POST /internal/query-engine/service-usage, ServiceUsageRequest -> ServiceUsageResponse, telemetry:read
+  serviceWorkloads: POST /internal/query-engine/service-workloads, ServiceWorkloadsRequest -> ServiceWorkloadsResponse, telemetry:read
+  spanDetail: POST /internal/query-engine/span-detail, SpanDetailRequest -> SpanDetailResponse, telemetry:read (or namespace-scoped)
+  spanHierarchy: POST /internal/query-engine/span-hierarchy, SpanHierarchyRequest -> SpanHierarchyResponse, telemetry:read (or namespace-scoped)
+  spanLinkedFrom: POST /internal/query-engine/span-linked-from, SpanLinkedFromRequest -> SpanLinkedFromResponse, telemetry:read
+  supabaseApiTopPaths: POST /internal/query-engine/supabase-api-top-paths, SupabaseProjectWindowRequest -> SupabaseApiTopPathsResponse, telemetry:read
+  supabaseApiTraffic: POST /internal/query-engine/supabase-api-traffic, SupabaseInfraProjectTimeseriesRequest -> SupabaseApiTrafficResponse, telemetry:read
+  supabaseInfraProjectTimeseries: POST /internal/query-engine/supabase-infra-project-timeseries, SupabaseInfraProjectTimeseriesRequest -> SupabaseInfraRowsResponse, telemetry:read
+  supabaseInfraProjects: POST /internal/query-engine/supabase-infra-projects, SupabaseInfraProjectsRequest -> SupabaseInfraRowsResponse, telemetry:read
+  supabaseLogIssues: POST /internal/query-engine/supabase-log-issues, SupabaseLogIssuesRequest -> SupabaseLogIssuesResponse, telemetry:read
+  supabaseProjectCallers: POST /internal/query-engine/supabase-project-callers, SupabaseInfraProjectTimeseriesRequest -> SupabaseProjectCallersResponse, telemetry:read
+  traceSpanEvents: POST /internal/query-engine/trace-span-events, TraceSpanEventsRequest -> TraceSpanEventsResponse, telemetry:read (or namespace-scoped)
+  uptimeChecks: POST /internal/query-engine/uptime-checks, UptimeChecksRequest -> UptimeChecksResponse, telemetry:read
+  uptimePhaseTimings: POST /internal/query-engine/uptime-phase-timings, UptimePhaseTimingsRequest -> UptimePhaseTimingsResponse, telemetry:read
+  vercelAiGateway: POST /internal/query-engine/vercel-ai-gateway, VercelInfraTimeseriesRequest -> VercelAiGatewayResponse, telemetry:read
+  vercelInfraBreakdown: POST /internal/query-engine/vercel-infra-breakdown, VercelInfraBreakdownRequest -> VercelInfraBreakdownResponse, telemetry:read
+  vercelInfraDependencies: POST /internal/query-engine/vercel-infra-dependencies, VercelInfraProjectDetailRequest -> VercelInfraDependenciesResponse, telemetry:read
+  vercelInfraFunctionTimeseries: POST /internal/query-engine/vercel-infra-function-timeseries, VercelInfraFunctionTimeseriesRequest -> VercelInfraFunctionTimeseriesResponse, telemetry:read
+  vercelInfraFunctions: POST /internal/query-engine/vercel-infra-functions, VercelInfraProjectDetailRequest -> VercelInfraFunctionsResponse, telemetry:read
+  vercelInfraLatencyTimeseries: POST /internal/query-engine/vercel-infra-latency-timeseries, VercelInfraTimeseriesRequest -> VercelInfraLatencyTimeseriesResponse, telemetry:read
+  vercelInfraProjectDetail: POST /internal/query-engine/vercel-infra-project-detail, VercelInfraProjectDetailRequest -> VercelInfraProjectDetailResponse, telemetry:read
+  vercelInfraProjects: POST /internal/query-engine/vercel-infra-projects, VercelInfraProjectsRequest -> VercelInfraProjectsResponse, telemetry:read
+  vercelInfraRequestTimeseries: POST /internal/query-engine/vercel-infra-request-timeseries, VercelInfraTimeseriesRequest -> VercelInfraRequestTimeseriesResponse, telemetry:read
+  vercelSpeedInsights: POST /internal/query-engine/vercel-speed-insights, VercelInfraWindowRequest -> VercelSpeedInsightsResponse, telemetry:read
+  vercelWebAnalytics: POST /internal/query-engine/vercel-web-analytics, VercelInfraWindowRequest -> VercelWebAnalyticsResponse, telemetry:read
+  webAnalyticsAiCrawlers: POST /internal/query-engine/web-analytics-ai-crawlers, WebAnalyticsAiCrawlersRequest -> WebAnalyticsAiCrawlersResponse, telemetry:read
+  webAnalyticsAiReferrals: POST /internal/query-engine/web-analytics-ai-referrals, WebAnalyticsAiReferralsRequest -> WebAnalyticsAiReferralsResponse, telemetry:read
+  webAnalyticsBreakdowns: POST /internal/query-engine/web-analytics-breakdowns, WebAnalyticsBreakdownsRequest -> WebAnalyticsBreakdownsResponse, telemetry:read
+  webAnalyticsEvents: POST /internal/query-engine/web-analytics-events, WebAnalyticsEventsRequest -> WebAnalyticsEventsResponse, telemetry:read
+  webAnalyticsLive: POST /internal/query-engine/web-analytics-live, WebAnalyticsLiveRequest -> WebAnalyticsLiveResponse, telemetry:read
+  webAnalyticsPages: POST /internal/query-engine/web-analytics-pages, WebAnalyticsPagesRequest -> WebAnalyticsPagesResponse, telemetry:read
+  webAnalyticsPageviews: POST /internal/query-engine/web-analytics-pageviews, WebAnalyticsPageviewsRequest -> WebAnalyticsPageviewsResponse, telemetry:read
+  webAnalyticsSummary: POST /internal/query-engine/web-analytics-summary, WebAnalyticsSummaryRequest -> WebAnalyticsSummaryResponse, telemetry:read
+  webAnalyticsTimeseries: POST /internal/query-engine/web-analytics-timeseries, WebAnalyticsTimeseriesRequest -> WebAnalyticsTimeseriesResponse, telemetry:read
+  workloadDetailSummary: POST /internal/query-engine/workload-detail-summary, WorkloadDetailSummaryRequest -> WorkloadDetailSummaryResponse, telemetry:read
+  workloadFacets: POST /internal/query-engine/workload-facets, WorkloadFacetsRequest -> WorkloadFacetsResponse, telemetry:read
+  workloadInfraTimeseries: POST /internal/query-engine/workload-infra-timeseries, WorkloadInfraTimeseriesRequest -> WorkloadInfraTimeseriesResponse, telemetry:read
+
+401: UnauthorizedError
+403: ApiKeyNotAcceptedError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError
+503: AuthorizationUnavailableError, CloudCostPersistenceError
+  costSources: GET /internal/query-engine/cost-sources, no body -> CostSourcesResponse, telemetry:read

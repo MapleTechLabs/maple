@@ -41,7 +41,6 @@ import {
 	type ServiceEndpointsTimeseriesRequest,
 	type ServiceHealthSnapshotRequest,
 	type ServiceMapBundleRequest,
-	type ServiceProcessRuntimesRequest,
 	type ServiceRuntimesRequest,
 	type ServiceWorkloadsRequest,
 	type TenantContext,
@@ -581,12 +580,7 @@ export const makeServicesHandlers = ({
 					data: toServiceRuntimeRows(rows, payload.services),
 				})
 			}),
-		serviceProcessRuntimes: ({ payload }: { readonly payload: ServiceProcessRuntimesRequest }) =>
-			Effect.gen(function* () {
-				const tenant = yield* CurrentTenant.Context
-				const rows = yield* runQuery(Queries.serviceProcessRuntimes, tenant, payload)
-				return new ServiceProcessRuntimesResponse({ data: rows })
-			}),
+		serviceProcessRuntimes: serve.rows(Queries.serviceProcessRuntimes, ServiceProcessRuntimesResponse),
 		serviceUsage: serve.rows(Queries.serviceUsage, ServiceUsageResponse),
 		serviceOperations: serveData(reads.serviceOperations, ServiceOperationsResponse),
 		serviceEndpoints: ({ payload }: { readonly payload: ServiceEndpointsRequest }) =>
