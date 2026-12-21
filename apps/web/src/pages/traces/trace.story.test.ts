@@ -2,13 +2,21 @@
 // for, the selection and the view written to the URL, Escape and the mobile span sheet. What
 // Foldkit tested of its own request bookkeeping (superseded keys) is the query cache's now.
 import { Component } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
+import { SpanId, TraceId } from "@maple/domain"
+import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
+import { TrackResizeDrag } from "@maple/views/kit/Resizable"
+import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
+import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
+import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import { componentHtml } from "@maple/views/testing/render"
 import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
+import { ReadSpanLog } from "../../queries/traces"
 
 import {
 	FIXTURE_DB,
@@ -19,7 +27,13 @@ import {
 } from "./fixtures"
 import { snappedCorrelationWindow } from "./trace-route"
 import { TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
-import { TraceViewComponent, TraceViewEvents, TraceViewMessage, type TraceViewProps } from "./TraceView"
+import {
+	MeasureSplit,
+	TraceViewComponent,
+	TraceViewEvents,
+	TraceViewMessage,
+	type TraceViewProps,
+} from "./TraceView"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -204,6 +218,125 @@ describe("trace", () => {
 				)?.command.args
 				s.resolve(ShowToast, Component.noop)
 				assert.include(JSON.stringify(args), "That span is not loaded")
+			}),
+		)
+	})
+
+	it("clicking a log in the span panel opens the log sheet and handles sheet actions", async () => {
+		const LOG: LogRecord = {
+			timestamp: "2026-10-01 11:43:32.450",
+			exactTimestamp: "2026-10-01 11:43:32.450000000",
+			recordIdentity: "log-db-1",
+			severityText: "ERROR",
+			severityNumber: 17,
+			serviceName: "checkout",
+			body: "connection pool exhausted",
+			traceId: Schema.decodeSync(TraceId)(FIXTURE_TRACE),
+			spanId: Schema.decodeSync(SpanId)(FIXTURE_DB.spanId),
+			logAttributes: { "db.system": "postgresql" },
+			resourceAttributes: { "service.namespace": "shop" },
+		}
+		const SECOND_LOG: LogRecord = {
+			...LOG,
+			timestamp: "2026-10-01 11:43:32.460",
+			exactTimestamp: "2026-10-01 11:43:32.460000000",
+			recordIdentity: "log-db-2",
+			body: "retrying pool acquire",
+		}
+
+		// Emitting RequestedLog from SpanPanel runs ReadSpanLog and renders the LogSheet with the log body.
+		await story(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(TraceViewComponent, {
+					...PROPS,
+					spanId: FIXTURE_DB.spanId,
+				})
+				s.keepPending("clock")
+					.keepPending("replay")
+					.loaded("hierarchy", FIXTURE_TRACE_DATA)
+					.keepPending("logsCount")
+					.keepPending("productEvents")
+					.keepPending("spanEvents")
+					.expectMount(MeasureSplit())
+					.expectMount(TrackResizeDrag({ orientation: "horizontal" }))
+					.childEmit(
+						SpanPanel,
+						`span-panel:${FIXTURE_DB.spanId}`,
+						SpanPanelEvents.RequestedLog({ key: "0:2026-10-01 11:43:32.450" }),
+					)
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === ReadSpanLog.key),
+				)?.command.args
+				assert.deepStrictEqual(args, {
+					traceId: FIXTURE_TRACE,
+					spanId: FIXTURE_DB.spanId,
+					startTime: FIXTURE_DB.startTime,
+					durationMs: FIXTURE_DB.durationMs,
+					limit: LOG_LIMIT,
+					key: "0:2026-10-01 11:43:32.450",
+				})
+				// Resolving ReadSpanLog mounts LogSheet with key "span-log-sheet" and wires its events.
+				s.resolve(ReadSpanLog, LOG)
+					.childEmit(
+						LogSheet,
+						"span-log-sheet",
+						LogSheetEvents.Copied({ label: "Log JSON", isOk: true }),
+					)
+					.resolve(ShowToast, Component.noop)
+					.childEmit(LogSheet, "span-log-sheet", LogSheetEvents.RequestedClose())
+			}),
+		)
+
+		// Missing log increments refresh version; sheet navigation, copy toast, attribute filter, and close all work.
+		await story(
+			Effect.gen(function* () {
+				const s = yield* entered({ spanId: FIXTURE_DB.spanId })
+				loaded(s)
+				s.send(TraceViewMessage.RequestedLog({ key: "0:missing" })).resolve(ReadSpanLog, null)
+				assert.strictEqual(s.model.spanLogsRefreshVersion, 1)
+				assert.isFalse(s.model.isSheetOpen)
+				assert.strictEqual(s.model.sheetLog, null)
+
+				s.send(TraceViewMessage.RequestedLog({ key: "0:2026-10-01 11:43:32.450" })).resolve(
+					ReadSpanLog,
+					LOG,
+				)
+				assert.isTrue(s.model.isSheetOpen)
+				assert.strictEqual(s.model.sheetSession, 1)
+				assert.strictEqual(s.model.sheetSpanId, FIXTURE_DB.spanId)
+				assert.strictEqual(s.model.sheetLog?.body, "connection pool exhausted")
+
+				s.send(TraceViewMessage.SelectedLogSheetLog({ log: SECOND_LOG }))
+				assert.strictEqual(s.model.sheetLog?.body, "retrying pool acquire")
+				assert.strictEqual(s.model.sheetSession, 1)
+
+				s.send(TraceViewMessage.CopiedInLogSheet({ label: "Log JSON", isOk: true }))
+				s.resolve(ShowToast, Component.noop)
+
+				s.send(
+					TraceViewMessage.ChoseLogSheetAttributeFilter({
+						source: "log",
+						key: "db.system",
+						value: "postgresql",
+						negated: false,
+					}),
+				)
+				const navArgs = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
+				s.resolve(Navigate, Component.noop)
+				const url =
+					typeof navArgs === "object" && navArgs !== null && "url" in navArgs
+						? String(navArgs.url)
+						: ""
+				const parsed = new URL(url, "https://app.test")
+				assert.strictEqual(parsed.pathname, "/logs")
+				assert.deepStrictEqual(JSON.parse(parsed.searchParams.get("attrs") ?? "null"), [
+					"log:db.system=postgresql",
+				])
+
+				s.send(TraceViewMessage.RequestedCloseLogSheet())
+				assert.isFalse(s.model.isSheetOpen)
 			}),
 		)
 	})

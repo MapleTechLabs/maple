@@ -42,6 +42,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import { logQueriesLayer } from "@maple/views/logs/queries"
 import {
 	editFacet,
 	excludedValue,
@@ -1006,6 +1007,7 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 									dialogId: PEEK_DIALOG_ID,
 									listQuery: "",
 									orgId: props.context.orgId,
+									pinnedNamespace: props.context.pinnedNamespace,
 									timeZone: props.context.timeZone,
 									isMobile: false,
 								},
@@ -1533,6 +1535,7 @@ export const tracesListDataLayers = [
 	ResolveCorrelationWindow.layer,
 	ReadCorrelationSeries.layer,
 	SpanQueriesLayer,
+	logQueriesLayer,
 	...traceDataLayers,
 	...savedViewsLayers,
 ] as const

@@ -49,11 +49,16 @@ export const fetchSpanProfile = (request: SpanProfileRequest) =>
 		}))
 	})
 
+/** Stable key for one log row inside a span's Logs list. */
+export const spanLogKey = (log: Readonly<{ timestamp: string }>, index: number): string =>
+	`${index}:${log.timestamp}`
+
 /**
  * The logs emitted within one span, newest first, read in the span's own window padded an hour
- * each side. An unparseable start leaves the window to the read's default (the last day).
+ * each side, kept whole so clicking a row can open it in the log sheet. An unparseable start
+ * leaves the window to the read's default (the last day).
  */
-export const fetchSpanLogs = ({ traceId, spanId, limit, startTime, durationMs }: SpanLogsRequest) => {
+export const fetchSpanLogRecords = ({ traceId, spanId, limit, startTime, durationMs }: SpanLogsRequest) => {
 	const startMs = parseWarehouseDateTime(startTime)
 	const window = Number.isFinite(startMs) ? spanLogsWindowMs(startMs, durationMs) : null
 	const bounds =
@@ -64,16 +69,23 @@ export const fetchSpanLogs = ({ traceId, spanId, limit, startTime, durationMs }:
 					endTime: formatWarehouseDateTime(window.endMs),
 				}
 	return listLogs({ data: { traceId, spanId, limit, ...bounds } }).pipe(
-		Effect.map((response) =>
-			Arr.map(response.data, (log, index) => ({
-				key: `${index}:${log.timestamp}`,
-				timestamp: log.timestamp,
-				severityText: log.severityText,
-				body: log.body,
-			})),
-		),
+		Effect.map((response) => response.data),
 	)
 }
+
+/**
+ * The logs emitted within one span, newest first, read in the span's own window padded an hour
+ * each side. An unparseable start leaves the window to the read's default (the last day).
+ */
+export const fetchSpanLogs = (request: SpanLogsRequest) =>
+	Effect.map(fetchSpanLogRecords(request), (logs) =>
+		Arr.map(logs, (log, index) => ({
+			key: spanLogKey(log, index),
+			timestamp: log.timestamp,
+			severityText: log.severityText,
+			body: log.body,
+		})),
+	)
 
 export const TraceSourceLive = Layer.effect(
 	TraceSource,
