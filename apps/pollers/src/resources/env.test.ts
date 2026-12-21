@@ -15,9 +15,14 @@ describe("pollers configured env", () => {
 				pollersConfiguredEnv(deploy.stage, deploy.region, deploy.domains),
 				deploy.environment,
 			)
-			yield* Effect.forEach(LANES, (lane) => Effect.scoped(Layer.build(layerPollerTick(lane, env))), {
-				discard: true,
-			})
+			yield* Effect.forEach(
+				LANES,
+				(lane) => {
+					const layer: Layer.Layer<never, unknown> = layerPollerTick(lane, env)
+					return Effect.scoped(Layer.build(layer))
+				},
+				{ discard: true },
+			)
 		}),
 	)
 
