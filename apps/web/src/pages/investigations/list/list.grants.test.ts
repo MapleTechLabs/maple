@@ -1,5 +1,6 @@
 import type { V2Investigation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
+import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -8,7 +9,7 @@ import { expect, it } from "vitest"
 import { LIST_NOW, LIST_ROWS, listPage, PAUSED_BUDGET } from "./fixture-wire"
 import { listFixtureProps } from "./fixtures"
 import { InvestigationsListNoDeps, MountInvestigationRows } from "./ListPage"
-import { ListMessage, ReadListClock } from "./messages"
+import { ListMessage, ReadListClock, RetryInvestigationsPage } from "./messages"
 
 // With a session (Clerk) the page follows the session's grants: an analyst reads the list, starting
 // a run needs `investigations:run`, raising the triage limit `ai_triage:configure`.
@@ -49,6 +50,32 @@ const shown = (options: Options) =>
 		if (rows.length > 0) s.expectMount(MountInvestigationRows({}))
 		return s
 	})
+
+it("a later page that failed offers it again, on a search with no loaded match too", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const retry = HtmlLocator.role("button", { name: "Try again" })
+				const s = yield* HtmlScene.make(
+					InvestigationsListNoDeps,
+					listFixtureProps({ q: "no such run" }),
+				)
+				s.resolve(ReadListClock, ListMessage.ReadClock({ nowMs: LIST_NOW }))
+				s.keepPending("budget").keepPending("presence")
+				s.loaded("pages", FIRST, listPage(LIST_ROWS, "cursor-2"))
+				s.click(HtmlLocator.role("button", { name: "Load more" }))
+				s.loadFailed(
+					"pages",
+					{ orgId: "org_parity", cursor: "cursor-2" },
+					toLoadFailure(new Error("down")),
+				)
+				s.expect(retry).toExist()
+				s.click(retry).expectExact(RetryInvestigationsPage)
+				s.resolve(RetryInvestigationsPage, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
 
 it("investigations list views and grants", async () => {
 	// a failed page renders the error state

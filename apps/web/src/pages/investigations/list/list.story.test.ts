@@ -123,9 +123,21 @@ it("investigations list", async () => {
 			expect(pagesArgs(s)).toEqual([FIRST, { orgId: "org_parity", cursor: "cursor-2" }])
 			const failed = yield* entered()
 			failed.loadFailed("pages", FIRST, DOWN)
-			failed.send(ListMessage.ClickedRetry()).expectExact(RetryInvestigationsPage)
+			failed.send(ListMessage.ClickedRetry({ cursor: null })).expectExact(RetryInvestigationsPage)
 			assert.deepStrictEqual(failed.pending[0]?.command.args, FIRST)
 			failed.resolve(RetryInvestigationsPage, Component.noop)
+		}),
+	)
+
+	// a failed later page is read again by its own cursor
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered()
+			withRows(s, ROWS, "cursor-2")
+			s.send(ListMessage.ClickedLoadMore({ cursor: "cursor-2" })).keepPending("pages")
+			s.send(ListMessage.ClickedRetry({ cursor: "cursor-2" })).expectExact(RetryInvestigationsPage)
+			assert.deepStrictEqual(s.pending[0]?.command.args, { orgId: "org_parity", cursor: "cursor-2" })
+			s.resolve(RetryInvestigationsPage, Component.noop)
 		}),
 	)
 })
