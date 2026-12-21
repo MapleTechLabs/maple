@@ -13,6 +13,7 @@ import { pollTicks } from "../../../data/poll"
 import { ingestPhaseOf } from "../model/cloudflare/ingest"
 import { untracedExceptions, workerOutcomeTotals } from "../model/cloudflare/worker-signals"
 import { PROVIDERS } from "../../../kit/providers"
+import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraCloudflareWorkerSearch } from "../../../route/search"
 import type { WorkerDetail } from "../model/cloudflare/data"
@@ -143,6 +144,12 @@ const navigate = (props: WorkerProps, search: WorkerProps["search"]) =>
 		isReplace: false,
 	})
 
+/** The range on screen; without one in the URL it is this page's default, not the next page's. */
+const linkWindowOf = (search: WorkerProps["search"]): TimeSearch => ({
+	...pickTimeSearch(search),
+	timePreset: search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
+})
+
 const INIT_CHART = Chart.init()
 
 type LoadedInputs = Readonly<{
@@ -152,6 +159,8 @@ type LoadedInputs = Readonly<{
 	timeZone: string
 	charts: Readonly<Record<string, Chart.Model>>
 	isWaiting: boolean
+	/** The page's range, for its links into Logs and the service. */
+	linkWindow: TimeSearch
 }>
 
 /** The trace gap (when spans missed most exceptions), the strips, then the outcomes. */
@@ -162,7 +171,7 @@ const LoadedBody = (h: Html.H<WorkerMessage>, inputs: LoadedInputs) => {
 	return h.div.class("space-y-6").children(
 		untraced === null || data.traced === null
 			? null
-			: TraceGapCallout(h, exceptions, data.traced.errors, data.traced.service),
+			: TraceGapCallout(h, exceptions, data.traced.errors, data.traced.service, inputs.linkWindow),
 		CorrelationStrips(h, {
 			strips: buildStrips(h, detail, data),
 			xDomain: Arr.sort(
@@ -251,7 +260,8 @@ export const WorkerPageNoDeps = WorkerDef.make({
 			releases: valueOf(queries.releases),
 		})
 		const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
-		const hero = Header(h, props.scriptName, data)
+		const linkWindow = linkWindowOf(props.search)
+		const hero = Header(h, props.scriptName, data, linkWindow)
 		const loading = h.div
 			.class("space-y-6")
 			.children(Skeleton(h, { className: "h-96 w-full" }), Skeleton(h, { className: "h-32 w-full" }))
@@ -271,6 +281,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 							timeZone,
 							charts: model.charts,
 							isWaiting: queries.detail.waiting,
+							linkWindow,
 						})
 		return h.div.class("contents").children(
 			DashboardPage(
@@ -288,7 +299,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 						isFailed: false,
 						messages: Msg,
 					}),
-					rightPanel: Rail(h, data, timeZone),
+					rightPanel: Rail(h, data, timeZone, linkWindow),
 				},
 				[hero.body, body],
 			),
