@@ -6,6 +6,7 @@ import {
 	AlertIncidents,
 	AlertRules,
 	SmartAlertsSettings,
+	SmartAlertsShadowState,
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
@@ -20,7 +21,11 @@ import {
 	type UserId,
 } from "@maple/primitives"
 import { alertThresholdLegacyFields, type AlertEventType, type AlertThresholds } from "@maple/domain/http"
-import type { SmartAlertsEvidence, SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
+import {
+	SMART_ALERTS_SHADOW_WARMUP_MINUTES,
+	type SmartAlertsEvidence,
+	type SmartAlertsShadowDecisionKind,
+} from "@maple/domain/smart-alerts-shadow"
 import { makeAlertDeliveryKey, projectAlertLifecycleEvent } from "@maple/alerting-core"
 import {
 	Array as Arr,
@@ -707,46 +712,91 @@ export const recordSmartAlertDeliveryEvent = (
 			return
 		}
 		// Retry on a concurrent (deliveryKey, attemptNumber) race so a success row is never
-		// silently dropped and missed by resolve fan-out.
-		const tryInsert = (isFinal: boolean) =>
-			Effect.gen(function* () {
-				const existing = yield* db.run(
-					PG.from(AlertDeliveryEvents)
-						.select("attemptNumber", "status")
-						.where(($) => [$.orgId.eq(input.orgId), $.deliveryKey.eq(key)]),
-				)
-				if (input.status === "success" && Arr.some(existing, (row) => row.status === "success"))
-					return true
-				const maxAttempt = Arr.reduce(existing, 0, (max, row) => Num.max(max, row.attemptNumber))
-				const row = {
-					...queuedDeliveryEventRow({
-						id: AlertDeliveryEventId.make(randomUUID()),
-						orgId: input.orgId,
-						incidentId: input.incidentId,
-						ruleId: input.ruleId,
-						destinationId: input.destinationId,
-						eventType: input.eventType,
-						payload: input.payload,
-						scheduledAt: input.nowMs,
-						deliveryKey: key,
-						attemptNumber: Num.increment(maxAttempt),
-						status: "queued",
-						silenceId: input.silenceId ?? null,
-					}),
-					status: input.status,
-					attemptedAt: input.nowMs,
-					errorMessage: input.errorMessage ?? null,
-				}
-				if (isFinal) {
-					yield* db.run(PG.insertInto(AlertDeliveryEvents).values(row))
-					return true
-				}
-				const inserted = yield* db.run(
-					PG.insertInto(AlertDeliveryEvents).values(row).onConflictDoNothing().returning("id"),
-				)
-				return inserted.length > 0
-			})
-		if (!(yield* tryInsert(false)) && !(yield* tryInsert(false))) {
-			yield* tryInsert(true)
-		}
+		// silently dropped and missed by resolve fan-out. Every attempt keeps the conflict guard.
+		const MAX_INSERT_ATTEMPTS = 16
+		let done = false
+		let attempt = 0
+		yield* Effect.whileLoop({
+			while: () => !done && attempt < MAX_INSERT_ATTEMPTS,
+			body: () =>
+				Effect.gen(function* () {
+					attempt = Num.increment(attempt)
+					const existing = yield* db.run(
+						PG.from(AlertDeliveryEvents)
+							.select("attemptNumber", "status")
+							.where(($) => [$.orgId.eq(input.orgId), $.deliveryKey.eq(key)]),
+					)
+					if (input.status === "success" && Arr.some(existing, (row) => row.status === "success"))
+						return true
+					const maxAttempt = Arr.reduce(existing, 0, (max, row) => Num.max(max, row.attemptNumber))
+					const inserted = yield* db.run(
+						PG.insertInto(AlertDeliveryEvents)
+							.values({
+								...queuedDeliveryEventRow({
+									id: AlertDeliveryEventId.make(randomUUID()),
+									orgId: input.orgId,
+									incidentId: input.incidentId,
+									ruleId: input.ruleId,
+									destinationId: input.destinationId,
+									eventType: input.eventType,
+									payload: input.payload,
+									scheduledAt: input.nowMs,
+									deliveryKey: key,
+									attemptNumber: Num.increment(maxAttempt),
+									status: "queued",
+									silenceId: input.silenceId ?? null,
+								}),
+								status: input.status,
+								attemptedAt: input.nowMs,
+								errorMessage: input.errorMessage ?? null,
+							})
+							.onConflictDoNothing()
+							.returning("id"),
+					)
+					return inserted.length > 0
+				}),
+			step: (succeeded) => {
+				if (succeeded) done = true
+			},
+		})
+	})
+
+const SMART_ALERT_ACTIVE_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
+
+/**
+ * Orgs where Maple AI Alerts is live and actively replacing legacy statistical anomaly detection:
+ * recently scored (within 15m), past warmup, and with at least one saved page/warning destination.
+ */
+export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number) =>
+	Effect.gen(function* () {
+		const activeCutoff = Num.subtract(nowMs, SMART_ALERT_ACTIVE_WINDOW_MS)
+		const [recentStates, settingsRows] = yield* Effect.all([
+			db.run(
+				PG.from(SmartAlertsShadowState)
+					.select("orgId")
+					.where(($) => [
+						$.reportedAt.gte(activeCutoff),
+						$.warmupMinutes.gte(SMART_ALERTS_SHADOW_WARMUP_MINUTES),
+					]),
+			),
+			db.run(
+				PG.from(SmartAlertsSettings).select(
+					"orgId",
+					"pageDestinationIdsJson",
+					"warningDestinationIdsJson",
+				),
+			),
+		])
+		const routedOrgs = HashSet.fromIterable(
+			Arr.filterMap(settingsRows, (row) =>
+				row.pageDestinationIdsJson.length > 0 || row.warningDestinationIdsJson.length > 0
+					? Result.succeed(row.orgId)
+					: Result.failVoid,
+			),
+		)
+		return HashSet.fromIterable(
+			Arr.filterMap(recentStates, (row) =>
+				HashSet.has(routedOrgs, row.orgId) ? Result.succeed(row.orgId) : Result.failVoid,
+			),
+		)
 	})

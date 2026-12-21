@@ -155,3 +155,106 @@ describe("AnomalyDetectionService maintenance baseline exclusion", () => {
 		}),
 	)
 })
+
+describe("AnomalyDetectionService Maple AI Alerts handover", () => {
+	it.live(
+		"skips legacy detection while resolving open legacy incidents during live handover, and resumes once stale or unrouted",
+		() =>
+			Effect.gen(function* () {
+				const testDb = createTestDb(createdDbs)
+				const nowMs = yield* Clock.currentTimeMillis
+				const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+				yield* Effect.promise(() => seedSettings(testDb))
+				// Seed a live Maple AI Alerts scorer (past 120m warmup, recent report) and a routed destination.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
+						 VALUES ($1, to_timestamp($2 / 1000.0), 120, 'v1', to_timestamp($2 / 1000.0))`,
+						[ORG, nowMs],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO smart_alerts_settings (org_id, page_destination_ids_json, warning_destination_ids_json, updated_at, updated_by)
+						 VALUES ($1, '["00000000-0000-4000-8000-000000000001"]'::jsonb, '[]'::jsonb, now(), 'user_1')`,
+						[ORG],
+					),
+				)
+				// Seed an existing open legacy anomaly whose series went silent so the no-data sweep resolves it.
+				const staleTriggeredMs = nowMs - 6 * HOUR_MS
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO anomaly_incidents
+						   (id, org_id, detector_key, signal_type, service_name, deployment_env,
+						    status, severity, opened_value, baseline_median, baseline_sigma, threshold_value,
+						    last_observed_value, last_sample_count, first_triggered_at, last_triggered_at,
+						    dedupe_key, created_at, updated_at)
+						 VALUES ('2b8f7c1e-2f61-4f1e-9d2a-3c4b5d6e7f80', $1, 'error_rate:production:legacy-svc',
+						         'error_rate', 'legacy-svc', 'production', 'open', 'warning',
+						         0.2, 0.01, 0.005, 0.05, 0.2, 100,
+						         to_timestamp($2 / 1000.0), to_timestamp($2 / 1000.0),
+						         'anomaly:legacy-svc', now(), now())`,
+						[ORG, staleTriggeredMs],
+					),
+				)
+
+				const layer = makeLayer(testDb, currentHourStartMs)
+				// 1. Live handover: skips new legacy detection, still runs no-data sweep for open legacy incidents.
+				yield* AnomalyDetectionService.use((service) => service.runTick).pipe(Effect.provide(layer))
+				const duringHandover = yield* Effect.promise(() => errorRateState(testDb))
+				expect(duringHandover.rows).toHaveLength(0)
+				const resolvedLegacy = yield* Effect.promise(() =>
+					testDb.pglite.query<{ status: string }>(
+						`SELECT status FROM anomaly_incidents WHERE id = '2b8f7c1e-2f61-4f1e-9d2a-3c4b5d6e7f80'`,
+					),
+				)
+				expect(resolvedLegacy.rows[0]?.status).toBe("resolved")
+
+				// 2. Age reported_at past the 15-minute cutoff: legacy detection resumes on the next tick.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`UPDATE smart_alerts_shadow_state
+						 SET reported_at = to_timestamp($2 / 1000.0)
+						 WHERE org_id = $1`,
+						[ORG, nowMs - 20 * 60_000],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`UPDATE anomaly_detector_settings SET last_tick_at = null WHERE org_id = $1`,
+						[ORG],
+					),
+				)
+				yield* AnomalyDetectionService.use((service) => service.runTick).pipe(Effect.provide(layer))
+				const afterStale = yield* Effect.promise(() => errorRateState(testDb))
+				expect(afterStale.rows).toHaveLength(1)
+			}),
+	)
+
+	it.live("keeps legacy detection active while Maple AI Alerts is warming up or has no destinations", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(createdDbs)
+			const nowMs = yield* Clock.currentTimeMillis
+			const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+			yield* Effect.promise(() => seedSettings(testDb))
+			// Recent report, but still warming up (30 < 120 minutes) and no saved destinations.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
+					 VALUES ($1, to_timestamp($2 / 1000.0), 30, 'v1', to_timestamp($2 / 1000.0))`,
+					[ORG, nowMs],
+				),
+			)
+			const layer = makeLayer(testDb, currentHourStartMs)
+			yield* AnomalyDetectionService.use((service) => service.runTick).pipe(Effect.provide(layer))
+			const evaluated = yield* Effect.promise(() => errorRateState(testDb))
+			expect(evaluated.rows).toHaveLength(1)
+		}),
+	)
+})

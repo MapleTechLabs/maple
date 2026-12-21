@@ -49,6 +49,7 @@ interface World {
 	telemetryPresent: boolean
 	ruleCount: number
 	destinationCount: number
+	smartAlertsDestinationCount: number
 	memberCount: number
 	membersFail: boolean
 	rulesFail: boolean
@@ -72,6 +73,7 @@ const freshWorld = (): World => ({
 	telemetryPresent: true,
 	ruleCount: 1,
 	destinationCount: 1,
+	smartAlertsDestinationCount: 0,
 	memberCount: 2,
 	membersFail: false,
 	rulesFail: false,
@@ -212,7 +214,8 @@ const makeLayer = (world: World, testDb: TestDb, realAlerts = false) => {
 										: Effect.succeed(world.ruleCount),
 								),
 							destinationCount: () => Effect.sync(() => world.destinationCount),
-							smartAlertsDestinationCount: () => Effect.succeed(0),
+							smartAlertsDestinationCount: () =>
+								Effect.sync(() => world.smartAlertsDestinationCount),
 						}),
 				OnboardingService.layer.pipe(Layer.provide(ProductEventsService.noop)),
 				ApiKeysService.layer,
@@ -316,6 +319,44 @@ describe("OnboardingChecklistService.read", () => {
 				}).pipe(Effect.provide(makeLayer(world, testDb, true)))
 			}
 			{
+				// Maple AI Alerts routing completes the alert step with completedViaSmartAlerts=true
+				// even when no manual alert rules exist, while manual-rule completion keeps it unset.
+				const world = freshWorld()
+				world.ruleCount = 0
+				world.destinationCount = 0
+				world.smartAlertsDestinationCount = 1
+				const testDb = freshDb()
+				yield* Effect.gen(function* () {
+					const service = yield* OnboardingChecklistService
+					const aiStep = Option.getOrUndefined(
+						Arr.findFirst(
+							(yield* service.read(tenant)).steps,
+							(step) => step.id === "create_alert_rule",
+						),
+					)
+					assert.deepStrictEqual(aiStep, {
+						id: "create_alert_rule",
+						completed: true,
+						optional: false,
+						completedViaSmartAlerts: true,
+					})
+					world.ruleCount = 1
+					world.destinationCount = 1
+					world.smartAlertsDestinationCount = 0
+					const manualStep = Option.getOrUndefined(
+						Arr.findFirst(
+							(yield* service.read(tenant)).steps,
+							(step) => step.id === "create_alert_rule",
+						),
+					)
+					assert.deepStrictEqual(manualStep, {
+						id: "create_alert_rule",
+						completed: true,
+						optional: false,
+					})
+				}).pipe(Effect.provide(makeLayer(world, testDb)))
+			}
+			{
 				// reports every step done for a fully set-up org inside the window
 				const world = freshWorld()
 				const testDb = freshDb()
@@ -360,7 +401,7 @@ describe("OnboardingChecklistService.read", () => {
 		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* OnboardingChecklistService
-			const offered = { id: "join_slack_channel", completed: false, optional: true }
+			const offered = { id: "join_slack_channel" as const, completed: false, optional: true }
 			assert.deepStrictEqual((yield* service.read(tenant)).steps.at(-1), offered)
 			yield* Effect.promise(() =>
 				executeSql(

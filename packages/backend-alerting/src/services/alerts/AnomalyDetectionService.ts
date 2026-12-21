@@ -26,7 +26,6 @@ import {
 	AnomalyIncidents,
 	OrgClickHouseSettings,
 	OrgIngestKeys,
-	SmartAlertsShadowState,
 } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { EdgeCacheService } from "@maple/cache"
@@ -37,8 +36,8 @@ import {
 	Cause,
 	Clock,
 	Context,
-	Duration,
 	Effect,
+	HashSet,
 	Layer,
 	Option,
 	Ref,
@@ -48,6 +47,7 @@ import {
 import { isTriageSkipReason, maybeEnqueueTriage } from "@maple/backend-errors/ai-triage-enqueue"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { listActiveSmartAlertOrgs } from "./smart-alerts-incidents"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
@@ -553,26 +553,17 @@ const make: Effect.Effect<
 			),
 		)
 		const mustProcess = new Set<OrgId>(Arr.map(openIncidentRows, (r) => decodeOrgIdSync(r.orgId)))
-		// Orgs actively reporting Maple AI Alerts scores replace legacy statistical anomaly detection.
-		// Requiring a recent report ensures legacy detection resumes automatically if Maple AI Alerts is
-		// withdrawn, while keeping `mustProcess` orgs in scope so existing open legacy anomalies resolve cleanly.
-		const smartAlertActiveCutoff = Num.subtract(nowMs, Duration.toMillis(Duration.minutes(15)))
-		const smartAlertRows = yield* dbExecute((db) =>
-			db.run(
-				PG.from(SmartAlertsShadowState)
-					.select("orgId")
-					.distinct()
-					.where(($) => [$.reportedAt.gte(smartAlertActiveCutoff)]),
-			),
-		)
-		const smartAlertOrgs = new Set<OrgId>(Arr.map(smartAlertRows, (r) => decodeOrgIdSync(r.orgId)))
+		// Orgs with live Maple AI Alerts (past warmup, recently scored, and routed to a destination)
+		// replace legacy statistical anomaly detection. Warmup, routing-less, or stale orgs keep legacy
+		// detection, while `mustProcess` keeps open legacy anomalies in scope so they resolve cleanly.
+		const smartAlertOrgs = yield* dbExecute((db) => listActiveSmartAlertOrgs(db, nowMs))
 		const candidates = new Set<OrgId>([
-			...Arr.filter([...knownOrgs], (org) => !smartAlertOrgs.has(org)),
+			...Arr.filter([...knownOrgs], (org) => !HashSet.has(smartAlertOrgs, org)),
 			...mustProcess,
 		])
 
 		const activeOrgs = yield* resolveActiveOrgs(
-			Arr.filter([...candidates], (org) => !smartAlertOrgs.has(org)),
+			Arr.filter([...candidates], (org) => !HashSet.has(smartAlertOrgs, org)),
 			nowMs,
 		)
 		const orgsToProcess = Arr.filter(
@@ -603,14 +594,15 @@ const make: Effect.Effect<
 					edgeCache,
 					org,
 					nowMs,
-					processOrg(org, nowMs, runRetention, smartAlertOrgs.has(org)),
+					processOrg(org, nowMs, runRetention, HashSet.has(smartAlertOrgs, org)),
 					{
-					skipped: emptyStats,
-					failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),
-					failureMessage: "Anomaly tick failed for org",
-					skipMessage: "Skipping org with quarantined warehouse",
-					gateLookup: withOutboundPermit,
-				}),
+						skipped: emptyStats,
+						failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),
+						failureMessage: "Anomaly tick failed for org",
+						skipMessage: "Skipping org with quarantined warehouse",
+						gateLookup: withOutboundPermit,
+					},
+				),
 			{ concurrency: 4 },
 		)
 

@@ -1,12 +1,6 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import {
-	AlertIncidents,
-	AlertRules,
-	AnomalyDetectorSettings,
-	AnomalyIncidents,
-	SmartAlertsShadowState,
-} from "@maple/db/tables"
+import { AlertIncidents, AlertRules, AnomalyDetectorSettings, AnomalyIncidents } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
 import {
 	AlertPersistenceError,
@@ -20,7 +14,6 @@ import {
 	Array as Arr,
 	Clock,
 	Context,
-	Duration,
 	Effect,
 	HashMap,
 	HashSet,
@@ -47,6 +40,7 @@ import {
 	type AnomalySeverityCode,
 } from "./anomaly-rule"
 import { ALERTING_SYSTEM_USER_ID } from "@maple/backend-core/auth/system-tenant"
+import { listActiveSmartAlertOrgs } from "../smart-alerts-incidents"
 
 /** What an `anomaly` alert rule observes for one anomaly incident on a tick. */
 export interface AnomalyAlertObservation {
@@ -358,9 +352,8 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 
 			const backfillDefaultRules = Effect.gen(function* () {
 				const nowMs = yield* Clock.currentTimeMillis
-				const smartAlertActiveCutoff = Num.subtract(nowMs, Duration.toMillis(Duration.minutes(15)))
 				// System path across orgs: orgs with an open anomaly, then those already defaulted.
-				const { anomalyOrgs, anomalyRules, smartAlertOrgs } = yield* dbExecute((db) =>
+				const { anomalyOrgs, anomalyRules, smartAlerted } = yield* dbExecute((db) =>
 					Effect.all({
 						anomalyOrgs: db.run(
 							PG.from(AnomalyIncidents)
@@ -373,15 +366,9 @@ export class AnomalyAlertSource extends Context.Service<AnomalyAlertSource, Anom
 								.select("orgId", "serviceNamesJson", "environmentsJson", "anomalySignalsJson")
 								.where(($) => [$.signalType.eq("anomaly")]),
 						),
-						smartAlertOrgs: db.run(
-							PG.from(SmartAlertsShadowState)
-								.select("orgId")
-								.distinct()
-								.where(($) => [$.reportedAt.gte(smartAlertActiveCutoff)]),
-						),
+						smartAlerted: listActiveSmartAlertOrgs(db, nowMs),
 					}),
 				)
-				const smartAlerted = HashSet.fromIterable(Arr.map(smartAlertOrgs, (row) => row.orgId))
 				const defaulted = HashSet.fromIterable(
 					Arr.filterMap(anomalyRules, (rule) =>
 						isDefaultAnomalyScope(storedAnomalyScope(rule))

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	AlertDeliveryEvents,
 	AlertIncidents,
 	SmartAlertsShadowDecisions,
 	type AlertIncidentRow,
@@ -8,7 +9,7 @@ import {
 } from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
-import { AlertRuleId, type AlertDestinationId, type OrgId } from "@maple/primitives"
+import { AlertRuleId, type AlertDestinationId, type AlertSilenceId, type OrgId } from "@maple/primitives"
 import {
 	Array as Arr,
 	Cause,
@@ -583,7 +584,10 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 						),
 					)
 					const silenceRuleId = backingRule?.id ?? AlertRuleId.make("smart-alerts")
-					const silencedInScan: Array<SmartAlertsShadowDecisionRow> = []
+					const silencedInScan: Array<{
+						readonly row: SmartAlertsShadowDecisionRow
+						readonly silenceId: AlertSilenceId
+					}> = []
 					const unsuppressed: Array<SmartAlertsShadowDecisionRow> = []
 					for (const row of candidates) {
 						if (row.decision === "update" && ackedServices.has(row.service)) continue
@@ -596,25 +600,89 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 							groupKey: row.service,
 						})
 						if (matched !== null) {
-							silencedInScan.push(row)
+							silencedInScan.push({ row, silenceId: matched.id })
 							continue
 						}
 						unsuppressed.push(row)
 					}
-					// Record deduplicated silenced delivery events without letting them consume NOTIFY_BATCH.
+					// Record silenced delivery events straight from the scan (no NOTIFY_BATCH cap) while
+					// skipping any (decision, destination) pair that already has a silenced record.
 					if (Arr.isReadonlyArrayNonEmpty(silencedInScan) && backingRule !== null) {
-						yield* Effect.forEach(
-							Arr.take(silencedInScan, NOTIFY_BATCH),
-							(row) =>
-								isNotifiedKind(row.decision)
-									? notifyOne(orgId, row, row.decision, row.minute, destinationIds).pipe(
-											Effect.ignore({
-												log: "Warn",
-												message: "Failed to record silenced Maple AI Alerts decision",
-											}),
-										)
-									: Effect.void,
-							{ concurrency: NOTIFY_CONCURRENCY, discard: true },
+						yield* dbExecute((db) =>
+							Effect.gen(function* () {
+								const entries = Arr.flatMap(silencedInScan, ({ row, silenceId }) => {
+									if (!isNotifiedKind(row.decision)) return []
+									const request = smartAlertsNotification(
+										orgId,
+										row,
+										row.decision,
+										row.minute,
+										env.MAPLE_APP_BASE_URL,
+									)
+									return Arr.map(destinationIds, (destinationId) => ({
+										row,
+										silenceId,
+										destinationId,
+										request,
+										key: `${request.deliveryKey}:${destinationId}`,
+									}))
+								})
+								const allKeys = Arr.dedupe(Arr.map(entries, (entry) => entry.key))
+								if (!Arr.isReadonlyArrayNonEmpty(allKeys)) return
+								const recordedRows = yield* db.run(
+									PG.from(AlertDeliveryEvents)
+										.select("deliveryKey")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.status.eq("silenced"),
+											$.deliveryKey.in_(...allKeys),
+										]),
+								)
+								const recordedKeys = new Set(Arr.map(recordedRows, (r) => r.deliveryKey))
+								const missing = Arr.filter(entries, (entry) => !recordedKeys.has(entry.key))
+								if (!Arr.isReadonlyArrayNonEmpty(missing)) return
+								const incidentByDecision = new Map<string, AlertIncidentRow | null>()
+								yield* Effect.forEach(
+									missing,
+									(entry) =>
+										Effect.gen(function* () {
+											const decisionKey = `${entry.row.service}:${entry.row.minute}`
+											let incident = incidentByDecision.get(decisionKey)
+											if (incident === undefined) {
+												incident = yield* findSmartAlertIncidentForDecision(
+													db,
+													orgId,
+													entry.row.service,
+													entry.row.minute,
+												)
+												incidentByDecision.set(decisionKey, incident)
+											}
+											yield* recordSmartAlertDeliveryEvent(db, {
+												orgId,
+												incidentId: incident?.id ?? null,
+												ruleId: backingRule.id,
+												destinationId: entry.destinationId,
+												eventType: entry.request.eventType,
+												deliveryKey: entry.request.deliveryKey,
+												status: "silenced",
+												silenceId: entry.silenceId,
+												payload: {
+													eventType: entry.request.eventType,
+													ruleName: entry.request.ruleName,
+													detail: entry.request.detail ?? null,
+													service: entry.row.service,
+												},
+												nowMs: now,
+											})
+										}),
+									{ discard: true },
+								)
+							}),
+						).pipe(
+							Effect.ignore({
+								log: "Warn",
+								message: "Failed to record silenced Maple AI Alerts decisions",
+							}),
 						)
 					}
 					const picked = Arr.take(unsuppressed, NOTIFY_BATCH)
