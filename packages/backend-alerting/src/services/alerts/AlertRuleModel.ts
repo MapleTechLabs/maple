@@ -229,7 +229,7 @@ export const makeAlertValidationError = (
 		...(!(cause === undefined) ? { cause } : undefined),
 	})
 
-// The details ride in the message too: public HTTP errors expose `message`, not `details`.
+// The details ride in the message too, for callers that show only `error.message`.
 const invalidRuleError = (details: ReadonlyArray<string>) =>
 	makeAlertValidationError(`Invalid alert rule: ${Arr.join(details, "; ")}`, details)
 

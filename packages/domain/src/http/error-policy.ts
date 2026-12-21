@@ -1,4 +1,4 @@
-import { DateTime, Option, Predicate, Record, Schema } from "effect"
+import { Array as Arr, DateTime, Option, Predicate, Record, Schema, String as Str } from "effect"
 
 /** Recovery actions understood by both the HTTP boundary and Maple clients. */
 export const HttpErrorRecovery = Schema.Literals([
@@ -204,6 +204,8 @@ type PublicHttpRetryPolicy =
 type PublicHttpMessagePolicy<Error> =
 	| {
 			readonly exposure: "public_message"
+			/** Reasons published after the message, for an error whose message is only a headline. */
+			readonly messageDetails?: (error: Error) => ReadonlyArray<string>
 	  }
 	| {
 			readonly exposure: "redacted"
@@ -387,7 +389,10 @@ export const publicHttpErrorBody = <Error extends SelfDescribingHttpError>(
 		type: publicHttpErrorTypeForStatus(policy.status),
 		code: resolve(policy.code, error),
 		title: resolve(policy.title, error),
-		message: policy.exposure === "public_message" ? error.message : resolve(policy.message, error),
+		message:
+			policy.exposure === "public_message"
+				? explainedMessage(error.message, policy.messageDetails?.(error) ?? [])
+				: resolve(policy.message, error),
 		retryable: policy.retry !== "never",
 		recovery: policy.recovery,
 		...(!(retryAfterSeconds === undefined) ? { retry_after_seconds: retryAfterSeconds } : undefined),
@@ -395,6 +400,12 @@ export const publicHttpErrorBody = <Error extends SelfDescribingHttpError>(
 		...(!(param === undefined) ? { param } : undefined),
 		...(!(details === undefined) ? { details } : undefined),
 	}
+}
+
+/** A reason the message already states is not repeated. */
+const explainedMessage = (message: string, details: ReadonlyArray<string>): string => {
+	const reasons = Arr.filter(details, (detail) => !Str.includes(detail)(message))
+	return Arr.isReadonlyArrayNonEmpty(reasons) ? `${message}: ${Arr.join(reasons, "; ")}` : message
 }
 
 const isDetailValue = (value: unknown): value is string | number | boolean =>

@@ -160,7 +160,7 @@ const validatePayload = Effect.fnUntraced(function* (
 			)
 	if (unboundedWidgets.length > 0) {
 		return yield* new DashboardValidationError({
-			// The v2 envelope exposes only the message, so it names the widgets itself.
+			// Names the widgets itself, for callers that show only `error.message`.
 			message: `Raw SQL widgets must reference $__timeFilter(...) or $__startTime: ${Arr.join(
 				Arr.dedupe(Arr.map(unboundedWidgets, ([id]) => id)),
 				", ",
