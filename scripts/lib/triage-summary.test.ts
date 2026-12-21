@@ -106,12 +106,16 @@ describe("sanitization and redaction", () => {
 		expect(sanitized).not.toContain("\n")
 	})
 
-	test("redactSensitiveText masks multi-word auth schemes and cookie headers to end of line", () => {
-		const input = "Authorization: Basic dXNlcjpwYXNz\nCookie: session=abcd1234; csrf=efgh5678\nSafe line"
+	test("redactSensitiveText masks multi-word auth schemes, cookies, and quoted JSON auth headers", () => {
+		const input =
+			'Authorization: Basic dXNlcjpwYXNz\nCookie: session=abcd1234; csrf=efgh5678\n{"Authorization":"Basic c2VjcmV0OnBhc3M=","x-api-key":"mySecretKey99","ok":"yes"}\nSafe line'
 		const redacted = redactSensitiveText(input)
 		expect(redacted).not.toContain("dXNlcjpwYXNz")
 		expect(redacted).not.toContain("abcd1234")
 		expect(redacted).not.toContain("efgh5678")
+		expect(redacted).not.toContain("c2VjcmV0OnBhc3M=")
+		expect(redacted).not.toContain("mySecretKey99")
+		expect(redacted).toContain('"ok":"yes"')
 		expect(redacted).toContain("Safe line")
 	})
 
@@ -617,7 +621,9 @@ describe("formatTriageDigest", () => {
 					environment: "production",
 					totalOccurrences: 1420,
 					totalGroups: 12,
+					currentTotalsPartial: false,
 					previousTotalOccurrences: 980,
+					previousTotalsPartial: false,
 					previousBaselineTruncated: false,
 					totalPctChange: 44.9,
 					topGroups: [
@@ -959,6 +965,86 @@ describe("formatTriageDigest", () => {
 		expect(rendered).toContain("Older Critical Alert")
 		expect(rendered).toContain("top rows truncated")
 		expect(rendered).toContain("results truncated")
+	})
+
+	test("suppresses error pct change on partial totals and marks unavailable resolved alert history", () => {
+		const timeRange = { start: "2026-12-20T00:00:00Z", end: "2026-12-21T00:00:00Z" }
+		const partialErrors = summarizeErrors({
+			hours: 24,
+			environment: "production",
+			limit: 5,
+			currentLimit: 25,
+			previousLimit: 2,
+			current: {
+				timeRange,
+				identity: "all",
+				totals: { occurrences: 1000, fingerprints: 250, noExceptionCount: 0 },
+				errors: [
+					{
+						fingerprintHash: "fp_1",
+						label: "ErrA",
+						sampleMessage: "a",
+						count: 400,
+						affectedServicesCount: 1,
+						lastSeen: "2026-12-21T00:50:00Z",
+					},
+				],
+			},
+			// totals omitted & row count === previousLimit => partial sum, must suppress pctChange
+			previous: {
+				timeRange,
+				identity: "all",
+				errors: [
+					{
+						fingerprintHash: "fp_1",
+						label: "ErrA",
+						sampleMessage: "a",
+						count: 400,
+						affectedServicesCount: 1,
+						lastSeen: "2026-12-20T00:50:00Z",
+					},
+					{
+						fingerprintHash: "fp_2",
+						label: "ErrB",
+						sampleMessage: "b",
+						count: 400,
+						affectedServicesCount: 1,
+						lastSeen: "2026-12-20T00:40:00Z",
+					},
+				],
+			},
+		})
+		expect(partialErrors.previousTotalsPartial).toBe(true)
+		expect(partialErrors.totalPctChange).toBeUndefined()
+
+		const alertsNoResolved = summarizeAlerts({
+			nowMs: Date.parse("2026-12-21T01:00:00Z"),
+			hours: 48,
+			limit: 5,
+			open: {
+				total: 0,
+				openCount: 0,
+				resolvedCount: 0,
+				incidents: [],
+			},
+			resolved: undefined,
+		})
+		expect(alertsNoResolved.noisyTruncated).toBe(true)
+		expect(alertsNoResolved.recentlyResolvedCount).toBeUndefined()
+
+		const rendered = formatTriageDigest({
+			generatedAt: "2026-12-21T01:00:00Z",
+			hours: 48,
+			feedbackDays: 7,
+			environment: "production",
+			errors: { status: "ok", data: partialErrors },
+			feedback: { status: "unavailable", reason: "forbidden" },
+			alerts: { status: "ok", data: alertsNoResolved },
+			searchConsole: { status: "unavailable", reason: "not connected" },
+		})
+		expect(rendered).toContain("prev 24h: 800+")
+		expect(rendered).not.toContain("+25%")
+		expect(rendered).toContain("0 noisy in 48h (partial) · resolved unavailable")
 	})
 })
 

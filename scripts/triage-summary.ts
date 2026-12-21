@@ -112,9 +112,7 @@ const resolveReadOnlyCredentials = Effect.gen(function* () {
 	const envToken = resolveEnvToken(env.MAPLE_API_TOKEN, env.MAPLE_API_KEY)
 	const fileToken = storedTokenFor(stored, apiUrl)
 	const nativeToken =
-		!envToken &&
-		!fileToken &&
-		(stored.credentialStore === "keychain" || stored.credentialStore === undefined)
+		!envToken && !fileToken && stored.credentialStore === "keychain"
 			? yield* readNativeCredential(apiUrl)
 			: undefined
 	const rawToken = envToken ?? fileToken ?? nativeToken
@@ -242,7 +240,7 @@ const fetchIssueMetadataByFingerprints = (
 			HttpClientRequest.bearerToken(Redacted.value(credentials.token)),
 			HttpClientRequest.setHeader("accept", "application/json"),
 		)
-		const response = yield* http.execute(request).pipe(Effect.timeout(TOOL_TIMEOUT))
+		const response = yield* http.execute(request)
 		if (response.status < 200 || response.status >= 300) return []
 		const text = yield* response.text
 		const decoded = yield* decodeV2IssueList(text)
@@ -255,7 +253,10 @@ const fetchIssueMetadataByFingerprints = (
 			regressionCount: row.regression_count,
 			hasOpenIncident: row.has_open_incident,
 		}))
-	}).pipe(Effect.orElseSucceed(() => []))
+	}).pipe(
+		Effect.timeout(TOOL_TIMEOUT),
+		Effect.orElseSucceed(() => []),
+	)
 }
 
 const MAX_TOOL_LIMIT = 200
@@ -319,6 +320,7 @@ const fetchDigest = (
 				)
 				return summarizeErrors({
 					current,
+					currentLimit: errorLimit,
 					previous,
 					previousLimit: MAX_TOOL_LIMIT,
 					issues,

@@ -228,6 +228,10 @@ export const truncate = (value: string, max: number): string => {
 export const redactSensitiveText = (text: string, sensitiveValues: ReadonlyArray<string> = []): string => {
 	let cleaned = text
 		.replace(
+			/(["'])(authorization|proxy-authorization|x-api-key|cookie|set-cookie)\1\s*[:=]\s*(["'])(?:\\.|(?!\3)[^\\\r\n])*\3/gi,
+			"$1$2$1: $3[redacted-header]$3",
+		)
+		.replace(
 			/\b(authorization|proxy-authorization|x-api-key|cookie|set-cookie)\s*[:=][^\r\n]+/gi,
 			"$1: [redacted-header]",
 		)
@@ -288,7 +292,9 @@ export interface ErrorsSectionSummary {
 	readonly environment: string | undefined
 	readonly totalOccurrences: number
 	readonly totalGroups: number
+	readonly currentTotalsPartial: boolean
 	readonly previousTotalOccurrences: number | undefined
+	readonly previousTotalsPartial: boolean
 	readonly previousBaselineTruncated: boolean
 	readonly totalPctChange: number | undefined
 	readonly topGroups: ReadonlyArray<ErrorGroupDigestItem>
@@ -345,7 +351,7 @@ export interface AlertsSectionSummary {
 	readonly unackedFiring: number
 	readonly firingTruncated: boolean
 	readonly noisyTruncated: boolean
-	readonly recentlyResolvedCount: number
+	readonly recentlyResolvedCount: number | undefined
 	readonly firing: ReadonlyArray<FiringAlertItem>
 	readonly noisy: ReadonlyArray<NoisyAlertRuleItem>
 }
@@ -435,6 +441,7 @@ const classifyTrend = (
 
 export const summarizeErrors = (input: {
 	readonly current: typeof FindErrorsOutput.Type
+	readonly currentLimit?: number | undefined
 	readonly previous?: typeof FindErrorsOutput.Type | undefined
 	readonly previousLimit?: number | undefined
 	readonly issues?: typeof ListErrorIssuesOutput.Type | undefined
@@ -540,6 +547,16 @@ export const summarizeErrors = (input: {
 		.sort((a, b) => firstNonZero((b.delta ?? b.count) - (a.delta ?? a.count), b.count - a.count))
 		.slice(0, 2)
 
+	const currentTotalsPartial =
+		input.current.totals === undefined &&
+		input.currentLimit !== undefined &&
+		input.current.errors.length >= input.currentLimit
+	const previousTotalsPartial =
+		input.previous !== undefined &&
+		input.previous.totals === undefined &&
+		input.previousLimit !== undefined &&
+		input.previous.errors.length >= input.previousLimit
+
 	const totalOccurrences =
 		input.current.totals?.occurrences ?? input.current.errors.reduce((sum, row) => sum + row.count, 0)
 	const totalGroups = input.current.totals?.fingerprints ?? input.current.errors.length
@@ -549,7 +566,10 @@ export const summarizeErrors = (input: {
 			: (input.previous.totals?.occurrences ??
 				input.previous.errors.reduce((sum, row) => sum + row.count, 0))
 	const totalPctChange =
-		previousTotalOccurrences !== undefined && previousTotalOccurrences > 0
+		!currentTotalsPartial &&
+		!previousTotalsPartial &&
+		previousTotalOccurrences !== undefined &&
+		previousTotalOccurrences > 0
 			? ((totalOccurrences - previousTotalOccurrences) / previousTotalOccurrences) * 100
 			: undefined
 
@@ -558,7 +578,9 @@ export const summarizeErrors = (input: {
 		environment: input.environment,
 		totalOccurrences,
 		totalGroups,
+		currentTotalsPartial,
 		previousTotalOccurrences,
+		previousTotalsPartial,
 		previousBaselineTruncated,
 		totalPctChange,
 		topGroups,
@@ -748,11 +770,13 @@ export const summarizeAlerts = (input: {
 
 	const firingTruncated =
 		input.open.hasMore === true || (input.extraOpen ?? []).some((batch) => batch.hasMore === true)
-	const noisyTruncated = firingTruncated || input.resolved?.hasMore === true
+	const noisyTruncated = firingTruncated || input.resolved === undefined || input.resolved.hasMore === true
 	const recentlyResolvedCount =
 		input.hours === 24 && input.open.recentlyResolvedCount !== undefined
 			? input.open.recentlyResolvedCount
-			: resolvedInWindowCount
+			: input.resolved !== undefined
+				? resolvedInWindowCount
+				: undefined
 
 	return {
 		hours: input.hours,
@@ -1015,15 +1039,15 @@ export const formatTriageDigest = (digest: TriageDigest): string => {
 		lines.push(`1. ERRORS (${digest.hours}h) — Unavailable: ${digest.errors.reason}`)
 	} else {
 		const e = digest.errors.data
+		const occLabel = `${formatCount(e.totalOccurrences)}${e.currentTotalsPartial ? "+" : ""}`
+		const groupLabel = `${formatCount(e.totalGroups)}${e.currentTotalsPartial ? "+" : ""}`
 		const prevPart =
 			e.previousTotalOccurrences !== undefined
-				? ` · prev ${e.hours}h: ${formatCount(e.previousTotalOccurrences)}${
+				? ` · prev ${e.hours}h: ${formatCount(e.previousTotalOccurrences)}${e.previousTotalsPartial ? "+" : ""}${
 						e.totalPctChange !== undefined ? ` (${formatSignedPct(e.totalPctChange)})` : ""
 					}`
 				: ""
-		lines.push(
-			`1. ERRORS (${e.hours}h · ${formatCount(e.totalOccurrences)} occ / ${formatCount(e.totalGroups)} groups${prevPart})`,
-		)
+		lines.push(`1. ERRORS (${e.hours}h · ${occLabel} occ / ${groupLabel} groups${prevPart})`)
 		if (e.topGroups.length === 0) {
 			lines.push("  - None in window.")
 		} else {
@@ -1077,8 +1101,12 @@ export const formatTriageDigest = (digest: TriageDigest): string => {
 		const unackedNote =
 			a.totalFiring > 0 ? ` (${a.unackedFiring}${a.firingTruncated ? "+" : ""} unack)` : ""
 		const noisySuffix = a.noisyTruncated ? " (partial)" : ""
+		const resolvedPart =
+			a.recentlyResolvedCount !== undefined
+				? `${a.recentlyResolvedCount} resolved`
+				: "resolved unavailable"
 		lines.push(
-			`3. ALERTS (${firingCountLabel} firing${unackedNote} · ${a.noisy.length} noisy in ${a.hours}h${noisySuffix} · ${a.recentlyResolvedCount} resolved)`,
+			`3. ALERTS (${firingCountLabel} firing${unackedNote} · ${a.noisy.length} noisy in ${a.hours}h${noisySuffix} · ${resolvedPart})`,
 		)
 		if (a.firing.length === 0 && a.noisy.length === 0) {
 			lines.push("  - All quiet.")
