@@ -1,9 +1,11 @@
 import { Array as Arr, Record as Rec } from "effect"
 
+export type LaneDeadline = `${number} ${"seconds" | "minutes"}`
+
 /**
  * The core observability schedule: latency-sensitive alert evaluation, error ingestion, status page
- * publishing, anomaly detection, maintenance-window materialization, service-map rollups, and hourly
- * cluster reconciliation.
+ * publishing, overdue outbox wakes, anomaly detection, maintenance-window materialization, service-map
+ * rollups, and hourly cluster reconciliation.
  *
  * Per-item stateful lifecycles (error fix verification, status-page custom domains, alert flow run
  * wakes, per-destination alert deliveries, escalation member paging, issue escalations, and smart
@@ -15,18 +17,24 @@ interface CronSchedule {
 	 * Wall-clock bound on one lane. A lane past it is interrupted and its pool
 	 * closed; claims, leases and cursors leave the rest for the next fire.
 	 */
-	readonly deadline: `${number} ${"seconds" | "minutes"}`
+	readonly deadline: LaneDeadline
+	/** Lanes bounded tighter than the cron's own deadline. */
+	readonly laneDeadlines?: Readonly<Record<string, LaneDeadline>>
 }
 
 /**
  * A fire holds one outbound connection per concurrent hop, so every cron keeps
  * within the Workers limit of six simultaneous connections (`scheduled.test.ts` checks).
+ * The minute fire holds five, which leaves one spare. A placed lane has its own six.
  */
 export const ALERTING_SCHEDULE = {
+	// `ai_outbox_wake` recovers work apps/ai wrote but cannot wake. It is first because lanes the hop
+	// cannot place run inline in this order, and its deadline ends a sweep before the next fire.
 	// `alert_long_query` runs the raw SQL rules allowed a longer query (see `alertSchedulerLaneOf`).
 	"* * * * *": {
-		lanes: ["alert", "alert_long_query", "error", "status_pages"],
+		lanes: ["ai_outbox_wake", "alert", "alert_long_query", "error", "status_pages"],
 		deadline: "110 seconds",
+		laneDeadlines: { ai_outbox_wake: "50 seconds" },
 	},
 	"*/5 * * * *": {
 		lanes: ["anomaly"],
@@ -61,3 +69,7 @@ export const scheduleFor = (cron: string): CronSchedule | undefined =>
 
 export const isLaneOf = (cron: string, lane: string): lane is TickLane =>
 	scheduleFor(cron)?.lanes.includes(lane) ?? false
+
+/** `lane`'s own deadline where it has one, otherwise its cron's. */
+export const deadlineFor = (schedule: CronSchedule, lane: TickLane): LaneDeadline =>
+	schedule.laneDeadlines?.[lane] ?? schedule.deadline
