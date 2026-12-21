@@ -12,7 +12,9 @@ import { pattern } from "./fuzz-arbitraries"
 // here; the differential fuzz in the ingest-rust job runs the JS engine over 20,000 more.
 
 const FILLERS = ["a", "1", " ", "é", "x."]
-const BUDGET_MS = 1500
+// Quadratic patterns scan the window in ~300ms locally but ~1.8s on a loaded CI runner; super-
+// quadratic ones take minutes, so 5s separates the two without timing flakes.
+const BUDGET_MS = 5000
 
 describe("accepted patterns", () => {
 	it.prop(
