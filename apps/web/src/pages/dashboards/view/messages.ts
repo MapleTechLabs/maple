@@ -82,6 +82,7 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ChangedShares: {},
 	PickedShareAccess: { value: Schema.String },
 	PickedShareExpiry: { value: Schema.String },
+	ClickedRetryShares: {},
 	ClickedReplaceShare: {},
 	ClosedReplaceShare: {},
 	ConfirmedReplaceShare: {},
