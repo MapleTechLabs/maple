@@ -1,10 +1,11 @@
 // The sheet's meta strip names the instrumentation scope that emitted the log, when it has one.
-import { HtmlScene } from "effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { FIXTURE_ERROR_LOG, FIXTURE_EVENT_LOG } from "../fixtures"
+import { FIXTURE_ERROR_LOG, FIXTURE_EVENT_LOG, FIXTURE_TRACE_LOGS } from "../fixtures"
 import { LogSheet, LogSheetEvents, type LogSheetProps } from "./LogSheet"
+import { RevealTimelineRow } from "./LogSheetView"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -110,3 +111,20 @@ describe("log sheet event name, observed time and dropped attributes", () => {
 			),
 		).resolves.toBeUndefined())
 })
+
+it("opens another log of the trace from a real button, and marks the current one", () =>
+	expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(LogSheet, { ...propsOf(FIXTURE_ERROR_LOG), isPage: true })
+				const other = Arr.getUnsafe(FIXTURE_TRACE_LOGS, 0)
+				s.keepPending("traceSpans").keepPending("contextBefore").keepPending("contextAfter")
+				s.loaded("traceLogs", FIXTURE_TRACE_LOGS)
+					.expectMount(RevealTimelineRow({}))
+					.expect(Locator.attr("aria-current", "true"))
+					.toExist()
+					.click(HtmlLocator.role("button", { name: /charging card/ }))
+					.emitted(LogSheetEvents.SelectedLog({ log: other }))
+			}),
+		),
+	).resolves.toBeUndefined())

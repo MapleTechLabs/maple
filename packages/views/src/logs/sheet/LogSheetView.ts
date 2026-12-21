@@ -32,6 +32,7 @@ import { Pressable } from "../../kit/Pressable"
 import { ServiceLabel } from "../../kit/ServiceLabel"
 import { Skeleton, SkeletonList } from "../../kit/Skeleton"
 import { HStack, VStack } from "../../kit/Stack"
+import { hstackClass } from "../../kit/stack.helpers"
 import { TextLinkButton } from "../../kit/TextLink"
 import { Timestamp } from "../../kit/Timestamp"
 import { ToggleGroup } from "../../kit/ToggleGroup"
@@ -603,13 +604,16 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 			const previous = index > 0 ? logs[Num.decrement(index)] : undefined
 			const spanChanged =
 				previous !== undefined && previous.spanId !== log.spanId ? log.spanId : undefined
-			const row = HStack(h, {
+			const rowClass = hstackClass({
 				gap: "1.5",
 				className: cn(
-					"border-l-2 px-2 py-1 text-xs font-mono cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken",
-					isCurrent && "bg-primary-a1",
+					"w-full border-l-2 px-2 py-1 text-left text-xs font-mono border-b border-border last:border-b-0",
+					isCurrent
+						? "bg-primary-a1"
+						: "cursor-pointer hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-strong focus-visible:outline-none",
 				),
-			}).attr("style", styleText({ borderLeftColor: getSeverityColor(log.severityText) }))
+			})
+			const rowStyle = styleText({ borderLeftColor: getSeverityColor(log.severityText) })
 			return h.div
 				.key(`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${index}`)
 				.children(
@@ -628,8 +632,13 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 							Separator(h, "horizontal", "flex-1"),
 						),
 					(isCurrent
-						? row.onMount(RevealTimelineRow({}))
-						: row.on("click", state.messages.clickedLog(log))
+						? h.div
+								.class(rowClass)
+								.attrs({ style: rowStyle, "aria-current": "true" })
+								.onMount(RevealTimelineRow({}))
+						: Pressable(h, { className: rowClass })
+								.attr("style", rowStyle)
+								.on("click", state.messages.clickedLog(log))
 					).children(
 						h.span
 							.attrs({
