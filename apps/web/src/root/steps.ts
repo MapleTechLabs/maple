@@ -17,8 +17,10 @@ import { completeRangeOf, isWithin, SessionTimeRange, withSessionRange } from ".
 import { NO_RAILS } from "../outbox"
 import {
 	loadCustomer,
+	loadPageChunk,
 	leaveForUrl,
 	navigateUrl,
+	preloadLazyRoute,
 	publishToPage,
 	readTimeRange,
 	type RootCommand,
@@ -28,14 +30,16 @@ import {
 	waitCustomerGrace,
 	writeTimeRange,
 } from "./commands"
-import { RootMessage, type RootModel } from "./model"
-import { entryFor, type NativePageEntry } from "./pages"
+import { PageChunkLoad, RootMessage, type RootModel } from "./model"
+import { onboardingScreen } from "./onboarding-loader"
+import { entryById, entryFor, lazyEntryFor, type PageEntry } from "./pages"
 import {
 	isHeldBySplash,
 	isLabMode,
 	isRouteHeldBack,
 	isWrongRegion,
 	mediaOf,
+	openOnboardingKeyOf,
 	pageContextOf,
 	redirectOf,
 	sessionOrgOf,
@@ -192,7 +196,7 @@ export const navigateTo = (
 	model: RootModel,
 	url: string,
 	isReplace: boolean,
-	_entries: ReadonlyArray<NativePageEntry>,
+	_entries: ReadonlyArray<PageEntry>,
 ): Step => {
 	// An absolute URL on another origin (a product's app, the primary's sign-in) is a full page load.
 	if (URL.canParse(url) && new URL(url).origin !== window.location.origin)
@@ -211,7 +215,7 @@ const refreshCustomer = (model: RootModel): Step =>
 export { refreshCustomer }
 
 const followRedirects =
-	(entries: ReadonlyArray<NativePageEntry>) =>
+	(entries: ReadonlyArray<PageEntry>) =>
 	(model: RootModel): Step =>
 		Option.match(redirectOf(model), {
 			onNone: () => stay(model),
@@ -220,37 +224,44 @@ const followRedirects =
 
 /**
  * The route's page preload, run while the splash holds it: the page that mounts when the customer
- * read returns finds its first reads cached or in flight.
+ * read returns finds its chunk and first reads cached or in flight.
  */
-const preloadHeldPage = (
-	model: RootModel,
-	entries: ReadonlyArray<NativePageEntry>,
-): ReadonlyArray<RootCommand> =>
-	Option.match(
-		Option.flatMap(pageContextOf(model), (context) =>
-			Option.map(entryFor(entries, model.route), ([entry]) => ({ entry, context })),
-		),
-		{
-			onNone: () => [],
-			onSome: ({ entry, context }) => [
-				run(
-					"PreloadHeldPage",
-					Effect.as(
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							runPreloads(
-								entry.preload(model.route, { context, media: mediaOf(model) }, nowMs),
+const preloadHeldPage = (model: RootModel, entries: ReadonlyArray<PageEntry>): ReadonlyArray<RootCommand> =>
+	Option.match(pageContextOf(model), {
+		onNone: () => [],
+		onSome: (context) => {
+			const envelope = { context, media: mediaOf(model) }
+			return Option.match(entryFor(entries, model.route), {
+				onSome: ([entry]) => [
+					run(
+						"PreloadHeldPage",
+						Effect.as(
+							Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+								runPreloads(entry.preload(model.route, envelope, nowMs)),
 							),
+							RootMessage.Completed(),
 						),
-						RootMessage.Completed(),
 					),
-				),
-			],
+				],
+				onNone: () =>
+					Option.match(lazyEntryFor(entries, model.route), {
+						onNone: () => [],
+						onSome: (lazyEntry) => [
+							run(
+								"PreloadHeldPage",
+								Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+									preloadLazyRoute(lazyEntry, model.route, envelope, nowMs),
+								),
+							),
+						],
+					}),
+			})
 		},
-	)
+	})
 
 /** Once Clerk has an org this region serves, its customer is read once; a held page preloads meanwhile. */
 const loadCustomerStep =
-	(entries: ReadonlyArray<NativePageEntry>) =>
+	(entries: ReadonlyArray<PageEntry>) =>
 	(model: RootModel): Step => {
 		if (!isClerkAuthEnabled || isLabMode()) return stay(model)
 		const maybeOrgId = sessionOrgOf(model)
@@ -292,14 +303,14 @@ const orgOfKey = (islandKey: string): string => Arr.lastNonEmpty(Str.split(islan
  */
 const parkedAfter = (
 	model: RootModel,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 	enteredKey: string | null,
 ): RootModel["parked"] => {
 	const left = model.page
 	const isParking =
 		left !== null &&
 		left.islandKey !== enteredKey &&
-		Arr.some(entries, (entry) => entry.id === left.id && entry.isRevivable)
+		Option.exists(entryById(entries, left.id), (entry) => entry.isRevivable)
 	const kept = Arr.filter(
 		[...(isParking && left !== null ? [{ ...left, isBlocking: false }] : []), ...model.parked],
 		(parked) =>
@@ -309,10 +320,25 @@ const parkedAfter = (
 	return Arr.dedupeWith(kept, (a, b) => a.islandKey === b.islandKey).slice(0, PARKED_PAGES_MAX)
 }
 
-/** The route's page: kept while its instance key and org hold, revived when parked, else a new instance. */
+/** The route's page: kept while its instance key and org hold, revived when parked, loaded lazily if unloaded. */
 const loadPage =
-	(entries: ReadonlyArray<NativePageEntry>) =>
+	(entries: ReadonlyArray<PageEntry>) =>
 	(model: RootModel): Step => {
+		if (Option.isSome(openOnboardingKeyOf(model)) && onboardingScreen.peek() === undefined) {
+			const routeTag = model.route._tag
+			const cleared: RootModel =
+				model.page === null
+					? model
+					: { ...model, page: null, parked: parkedAfter(model, entries, null) }
+			if (
+				(cleared.pageChunkLoad._tag === "Loading" || cleared.pageChunkLoad._tag === "Failed") &&
+				cleared.pageChunkLoad.routeTag === routeTag
+			)
+				return stay(cleared)
+			return stay({ ...cleared, pageChunkLoad: PageChunkLoad.Loading({ routeTag }) }, [
+				run("LoadPageChunk", loadPageChunk(routeTag, onboardingScreen)),
+			])
+		}
 		const context = Option.filter(pageContextOf(model), () => !isRouteHeldBack(model))
 		const opened = Option.flatMap(context, (pageContext) =>
 			Option.map(entryFor(entries, model.route), ([entry, key]) => ({
@@ -323,26 +349,56 @@ const loadPage =
 			})),
 		)
 		return Option.match(opened, {
-			onNone: () =>
-				model.page === null
-					? stay(model)
-					: stay({ ...model, page: null, parked: parkedAfter(model, entries, null) }),
+			onNone: () => {
+				const maybeLazy = Option.flatMap(context, () => lazyEntryFor(entries, model.route))
+				return Option.match(maybeLazy, {
+					onNone: () => {
+						const idle =
+							model.pageChunkLoad._tag === "Idle"
+								? model
+								: { ...model, pageChunkLoad: PageChunkLoad.Idle() }
+						return idle.page === null
+							? stay(idle)
+							: stay({ ...idle, page: null, parked: parkedAfter(idle, entries, null) })
+					},
+					onSome: (lazyEntry) => {
+						const routeTag = model.route._tag
+						const cleared: RootModel =
+							model.page === null
+								? model
+								: { ...model, page: null, parked: parkedAfter(model, entries, null) }
+						if (
+							(cleared.pageChunkLoad._tag === "Loading" ||
+								cleared.pageChunkLoad._tag === "Failed") &&
+							cleared.pageChunkLoad.routeTag === routeTag
+						)
+							return stay(cleared)
+						return stay({ ...cleared, pageChunkLoad: PageChunkLoad.Loading({ routeTag }) }, [
+							run("LoadPageChunk", loadPageChunk(routeTag, lazyEntry)),
+						])
+					},
+				})
+			},
 			onSome: ({ entry, islandKey, orgId, viewer }) => {
-				if (model.page?.islandKey === islandKey)
+				const idle =
+					model.pageChunkLoad._tag === "Idle"
+						? model
+						: { ...model, pageChunkLoad: PageChunkLoad.Idle() }
+				if (idle.page?.islandKey === islandKey)
 					return stay(
-						model.page.route === model.route
-							? model
-							: { ...model, page: { ...model.page, route: model.route } },
+						idle.page.route === idle.route
+							? idle
+							: { ...idle, page: { ...idle.page, route: idle.route } },
 					)
-				const section = sectionForRoute(model.route._tag)
-				const isNewOrg = model.page === null || !Str.endsWith(`|${orgId}`)(model.page.islandKey)
-				const revived = Arr.findFirst(model.parked, (parked) => parked.islandKey === islandKey)
+				const section = sectionForRoute(idle.route._tag)
+				const isNewOrg = idle.page === null || !Str.endsWith(`|${orgId}`)(idle.page.islandKey)
+				const revived = Arr.findFirst(idle.parked, (parked) => parked.islandKey === islandKey)
 				const page = Option.getOrElse(
-					Option.map(revived, (found) => ({ ...found, route: model.route })),
+					Option.map(revived, (found) => ({ ...found, route: idle.route })),
 					() => ({
 						id: entry.id,
 						islandKey,
-						route: model.route,
+						route: idle.route,
 						breadcrumbs: entry.breadcrumbs,
 						isBlocking: false,
 						source: null,
@@ -350,9 +406,9 @@ const loadPage =
 						rails: NO_RAILS,
 					}),
 				)
-				const next: RootModel = { ...model, page, parked: parkedAfter(model, entries, islandKey) }
+				const next: RootModel = { ...idle, page, parked: parkedAfter(idle, entries, islandKey) }
 				const sourced: Step =
-					entry.hasSource && model.shell.sources._tag === "Idle"
+					entry.hasSource && idle.shell.sources._tag === "Idle"
 						? foldShell(next, ShellMessage.RequestedSources({ isRefresh: false }))
 						: stay(next)
 				return andThen(sourced, (after) =>
@@ -412,7 +468,7 @@ const syncSessionTimeRange = (model: RootModel): Step =>
 export { syncSessionTimeRange }
 
 /** Everything that reads the route or the session (the Foldkit root's `settle`). */
-export const settle = (entries: ReadonlyArray<NativePageEntry>) =>
+export const settle = (entries: ReadonlyArray<PageEntry>) =>
 	sequence(
 		followRedirects(entries),
 		loadCustomerStep(entries),

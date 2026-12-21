@@ -74,6 +74,7 @@ describe("a dashboard app's redirect under role checks", () => {
 			toastActions: {},
 			toastRootActions: {},
 			page: null,
+			pageChunkLoad: model.PageChunkLoad.Idle(),
 			parked: [],
 			signInVisit: 0,
 			isPaletteOpen: false,

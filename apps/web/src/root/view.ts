@@ -5,7 +5,9 @@
  */
 import type { Component, View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppTooltip } from "@maple/views/kit/AppTooltip"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { ToastRegions } from "@maple/views/kit/ToastView"
@@ -20,9 +22,10 @@ import { ResourceNotFound } from "../kit/ResourceNotFound"
 import { SignInPage } from "../pages/sign-in/SignInPage"
 import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
-import { OnboardingScreen } from "./onboarding-view"
+import { onboardingScreen } from "./onboarding-loader"
 import type { NativePageEnvelope } from "../context"
-import type { HostedServices, NativePageEntry } from "./pages"
+import { entryById, type HostedServices, type PageEntry } from "./pages"
+import { ShellMessage } from "./shell/message"
 import {
 	isBarePageRoute,
 	mediaOf,
@@ -39,7 +42,7 @@ type H = Html.H<RootMessage>
 
 /** The registered pages, and the root's placer for a revivable page bound under its instance key. */
 export interface Pages {
-	readonly entries: ReadonlyArray<NativePageEntry>
+	readonly entries: ReadonlyArray<PageEntry>
 	readonly place: (islandKey: string) => View.Content<RootMessage, RootServices> | null
 }
 
@@ -52,6 +55,17 @@ const PageLoading = (h: H) =>
 			Skeleton(h, { className: "h-7 w-48" }),
 			...Arr.makeBy(6, () => Skeleton(h, { className: "h-10" })),
 		)
+
+/** A lazy page chunk that failed to load (network drop or superseded deploy). */
+const PageLoadFailed = (h: H, failure: LoadFailure) =>
+	ErrorState(h, {
+		failure,
+		onRetry: RootMessage.RetriedPageChunk(),
+		secondaryAction: {
+			label: "Reload page",
+			onClick: RootMessage.GotShellMessage({ message: ShellMessage.ClickedReload() }),
+		},
+	})
 
 /** The body for a path no page owns. */
 export const NotFound = <M>(h: Html.H<M>) =>
@@ -78,7 +92,7 @@ const envelopeOf = (model: RootModel): Option.Option<NativePageEnvelope> =>
  */
 export const boundPagesOf = (
 	model: RootModel,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Record<string, Component.Bound<never, HostedServices>> =>
 	Option.match(envelopeOf(model), {
 		onNone: () => ({}),
@@ -86,7 +100,7 @@ export const boundPagesOf = (
 			Rec.fromEntries(
 				Arr.flatMap([...(model.page === null ? [] : [model.page]), ...model.parked], (page) => {
 					const route = page.islandKey === model.page?.islandKey ? model.route : page.route
-					const entry = Arr.findFirst(entries, (found) => found.id === page.id && found.isRevivable)
+					const entry = Option.filter(entryById(entries, page.id), (found) => found.isRevivable)
 					const bound = Option.isSome(entry)
 						? entry.value.bind(page.islandKey, route, envelope)
 						: null
@@ -95,11 +109,10 @@ export const boundPagesOf = (
 			),
 	})
 
-/** The open page, the not-found body for an unknown path, or a skeleton while the page loads. */
+/** The open page, the not-found body for an unknown path, a chunk load failure, or a skeleton while loading. */
 const PageBody = (h: H, model: RootModel, pages: Pages) => {
 	const page = model.page
-	const entry =
-		page === null ? Option.none() : Arr.findFirst(pages.entries, (candidate) => candidate.id === page.id)
+	const entry = page === null ? Option.none() : entryById(pages.entries, page.id)
 	const envelope = envelopeOf(model)
 	if (page !== null && Option.isSome(entry) && Option.isSome(envelope))
 		return (
@@ -107,6 +120,8 @@ const PageBody = (h: H, model: RootModel, pages: Pages) => {
 				? pages.place(page.islandKey)
 				: entry.value.view(h, page.islandKey, model.route, envelope.value)) ?? PageLoading(h)
 		)
+	if (model.pageChunkLoad._tag === "Failed" && model.pageChunkLoad.routeTag === model.route._tag)
+		return PageLoadFailed(h, model.pageChunkLoad.failure)
 	return model.route._tag === "NotFound" ? NotFound(h) : PageLoading(h)
 }
 
@@ -120,23 +135,26 @@ const PageActions = (h: H, model: RootModel, pages: Pages) => {
 	const page = model.page
 	if (page === null || page.topbar === null) return null
 	const json = page.topbar
-	return Option.match(
-		Arr.findFirst(pages.entries, (candidate) => candidate.id === page.id),
-		{
-			onNone: () => null,
-			onSome: (entry) =>
-				entry.topbar(h, page.islandKey, json, (event) =>
-					RootMessage.EmittedTopbar({ islandKey: page.islandKey, event }),
-				),
-		},
-	)
+	return Option.match(entryById(pages.entries, page.id), {
+		onNone: () => null,
+		onSome: (entry) =>
+			entry.topbar(h, page.islandKey, json, (event) =>
+				RootMessage.EmittedTopbar({ islandKey: page.islandKey, event }),
+			),
+	})
 }
 
 const Onboarding = (h: H, model: RootModel) =>
 	Option.match(Option.all([openOnboardingKeyOf(model), onboardingInputsOf(model)]), {
 		onNone: () => null,
-		onSome: ([key, inputs]) =>
-			OnboardingScreen(h, model.route, key, inputs, Option.getOrNull(connectContextOf(model))),
+		onSome: ([key, inputs]) => {
+			const render = onboardingScreen.peek()
+			if (render !== undefined)
+				return render(h, model.route, key, inputs, Option.getOrNull(connectContextOf(model)))
+			if (model.pageChunkLoad._tag === "Failed" && model.pageChunkLoad.routeTag === model.route._tag)
+				return PageLoadFailed(h, model.pageChunkLoad.failure)
+			return PageLoading(h)
+		},
 	})
 
 const ShellRoute = (h: H, model: RootModel, pages: Pages) =>
@@ -164,7 +182,7 @@ const RouteView = (h: H, model: RootModel, pages: Pages) => {
 	const screen = Onboarding(h, model)
 	if (screen !== null) return [screen]
 	if (rendersShell(model.route)) return ShellRoute(h, model, pages)
-	if (isBarePageRoute(model.route) && model.page !== null) return [PageBody(h, model, pages)]
+	if (isBarePageRoute(model.route)) return [PageBody(h, model, pages)]
 	return [PageLoading(h)]
 }
 
