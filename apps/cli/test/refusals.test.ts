@@ -38,4 +38,10 @@ describe("store commands that refuse", () => {
 		expect(stderr).toContain("nothing answered at http://127.0.0.1:1")
 		expect(stderr).not.toContain("local query failed")
 	})
+
+	test("schema abandon without --yes exits 1", async () => {
+		const { stderr, exitCode } = await maple("schema", "abandon", "--data-dir", join(home, "data"))
+		expect(exitCode).toBe(1)
+		expect(stderr).toContain("Target not abandoned.")
+	})
 })
