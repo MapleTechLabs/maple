@@ -172,6 +172,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 						search: props.search,
 						defaultPreset: DEFAULT_PRESET,
 						window: resolved,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: isMetricsFailed(timeseries, data),
 						messages: Msg,

@@ -114,6 +114,7 @@ const Page = (h: ViewH, model: RuleModel, state: PageState) => {
 				rule,
 				search: h.props.search,
 				window: state.window,
+				timeZone,
 				isReloading: model.isReloading,
 				grants: grantsOf(h),
 			}),

@@ -10,6 +10,8 @@ import {
 	mergeExemplarSeries,
 	type PromqlExemplar,
 } from "./source"
+import { promqlSeriesLabelsQuery } from "../ch/queries/promql"
+import * as CH from "@maple-dev/effect-orm/clickhouse"
 
 const name = (op: LabelMatcher["op"], value: string): LabelMatcher => ({ name: "__name__", op, value })
 
@@ -145,5 +147,37 @@ describe("mergeExemplarSeries", () => {
 			]),
 			b,
 		])
+	})
+})
+
+describe("multi-target metric pair filtering", () => {
+	const catalog: ReadonlyArray<CatalogMetric> = [
+		{ metricName: "kafka.lag", metricType: "gauge", isMonotonic: false, unit: "" },
+		{ metricName: "kafka.offset", metricType: "gauge", isMonotonic: false, unit: "1" },
+	]
+
+	it("emits explicit tuple(...) array elements instead of nested single-element tuples", () => {
+		const plans = buildSelectorQueries(selector([name("=~", "kafka_.*")]), catalog, options)
+		expect(plans).toHaveLength(1)
+		const sql = Effect.runSync(plans[0]!.compiled).sql
+		expect(sql).toContain("IN [(tuple('kafka.lag', '')), (tuple('kafka.offset', '1'))]")
+		expect(sql).not.toContain("IN (((")
+
+		const labelsSql = Effect.runSync(
+			CH.compile(
+				promqlSeriesLabelsQuery({
+					table: "metrics_gauge",
+					metrics: [
+						{ metricName: "kafka.lag", unit: "" },
+						{ metricName: "kafka.offset", unit: "1" },
+					],
+					conditions: () => [],
+					limit: 100,
+				}),
+				{ orgId: options.orgId, startMs: 0, endMs: 300_000 },
+			),
+		).sql
+		expect(labelsSql).toContain("IN [(tuple('kafka.lag', '')), (tuple('kafka.offset', '1'))]")
+		expect(labelsSql).not.toContain("IN (((")
 	})
 })

@@ -98,8 +98,8 @@ export default defineConfig({
 		shikiConfig: {
 			theme: codeTheme,
 			wrap: true,
-			// Shiki has no `env` grammar; docs fence `.env` files that way.
-			langAlias: { env: "dotenv" },
+			// Shiki has no `env`, `caddyfile`, or `promql` grammar; alias them to silence fallbacks.
+			langAlias: { env: "dotenv", caddyfile: "nginx", promql: "plaintext" },
 			// Line classes only ("diff add" / "highlighted"); the colors live in
 			// global.css under .blog-content.
 			transformers: [

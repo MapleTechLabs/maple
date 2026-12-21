@@ -441,7 +441,9 @@ export class PrReviewConversationService extends Context.Service<
 				Effect.map((provider) => provider.reviewerMention),
 				Effect.option,
 			)
-			const { command, text } = parseReplyCommand(job.body, Option.getOrUndefined(mention))
+			const parsed = parseReplyCommand(job.body, Option.getOrUndefined(mention))
+			const command = job.command ?? parsed.command
+			const text = parsed.text
 			const replyId = newReplyId()
 			const inserted = yield* dbExecute((db) =>
 				db.run(

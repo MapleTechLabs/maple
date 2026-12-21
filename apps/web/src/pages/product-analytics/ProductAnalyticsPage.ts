@@ -412,6 +412,7 @@ export const PageView = (
 	h: H,
 	state: ViewState,
 	window: Readonly<{ startTime: string; endTime: string }> | null,
+	timeZone?: string,
 ) => {
 	const search = state.search
 	return DashboardPage(
@@ -428,6 +429,7 @@ export const PageView = (
 					search,
 					defaultPreset: DEFAULT_PRESET,
 					window,
+					timeZone,
 					onReset: ProductAnalyticsMessage.ClickedResetTimeRange(),
 					onReload: ProductAnalyticsMessage.ClickedReload(),
 					isReloading: state.isReloading,
@@ -645,6 +647,7 @@ export const ProductAnalyticsPageNoDeps = ProductAnalyticsDef.make({
 				rails: railSheetsOf(h.props, ProductAnalyticsMessage.ClosedRailSheet()),
 			},
 			AsyncResult.isSuccess(queries.window) ? queries.window.value : null,
+			h.props.context.timeZone,
 		)
 	},
 })

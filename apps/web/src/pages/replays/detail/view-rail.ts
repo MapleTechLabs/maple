@@ -15,6 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Meter } from "@maple/views/kit/Meter"
+import { Popover, PopoverPortal, PopoverTitle, PopoverWithTrigger } from "@maple/views/kit/Popover"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { DividedList } from "@maple/views/kit/Rule"
 import { ScrollRegion } from "@maple/views/kit/ScrollRegion"
@@ -37,7 +38,6 @@ import { noLinkedTraces } from "./view-timeline"
 
 // The session rail: Events, Traces and Session tabs.
 // TODO(rail-virtualize): the event list renders every row; long sessions should virtualize.
-// TODO(event-legend): the kind legend's popover (hover or click on the info mark) is not ported.
 
 type H = Html.H<Message>
 
@@ -127,11 +127,21 @@ const isSlowRequest = (ms: number): boolean => {
 	return level === "slow" || level === "critical"
 }
 
+const EVENT_LEGEND_ITEMS = [
+	{ kind: "navigation", label: "Page navigation" },
+	{ kind: "click", label: "Click" },
+	{ kind: "network", label: "Network request" },
+	{ kind: "custom", label: "Product event" },
+	{ kind: "console", label: "Console message" },
+	{ kind: "error", label: "Error" },
+] as const satisfies ReadonlyArray<{ kind: keyof typeof EVENT_KIND_VISUALS; label: string }>
+
 /** What the rail reads: no playhead. */
 const railOf = (model: Model) => ({
 	sessionId: model.sessionId,
 	railTab: model.railTab,
 	eventFilter: model.eventFilter,
+	isEventLegendOpen: model.isEventLegendOpen,
 	openEventIndex: model.openEventIndex,
 	transcript: model.transcript,
 	traceSummaries: model.traceSummaries,
@@ -203,18 +213,65 @@ const filterBar = (h: H, model: RailView, events: ReadonlyArray<EventRow>) => {
 				[Icon(h, EVENT_KIND_VISUALS[filter].icon, { size: 14 }).attr("aria-hidden", "true")],
 			),
 		),
-		IconButton(
-			h,
-			{
-				label: "What the event icons mean",
-				size: "icon-xs",
-				hasTooltip: false,
-				variant: "ghost-muted",
-				className: "ml-auto size-5 sm:size-5",
-				opensPopup: true,
+		Popover(h, {
+			key: "replay-event-legend",
+			props: {
+				id: "replay-event-legend",
+				open: model.isEventLegendOpen,
+				align: "end",
+				side: "bottom",
+				hoverDelayMs: 200,
 			},
-			[Icon(h, "CircleInfoIcon", { size: 14 })],
-		).attrs({ "aria-haspopup": "dialog", "aria-expanded": "false", "data-base-ui-popover-trigger": "" }),
+			onEmit: {
+				RequestedOpen: () => Message.ChangedEventLegendOpen({ open: true }),
+				RequestedClose: () => Message.ChangedEventLegendOpen({ open: false }),
+			},
+			view: (popover) =>
+				HStack(h, { align: "center", className: "ml-auto" }).children(
+					...PopoverWithTrigger(
+						h,
+						popover,
+						popover.trigger(
+							IconButton(
+								h,
+								{
+									label: "What the event icons mean",
+									size: "icon-xs",
+									hasTooltip: false,
+									variant: "ghost-muted",
+									className: "size-5 sm:size-5",
+									opensPopup: true,
+								},
+								[Icon(h, "CircleInfoIcon", { size: 14 })],
+							),
+						),
+						PopoverPortal(h, popover, { hasTitle: true, className: "w-52 p-3" }).children(
+							VStack(h, { gap: "2" }).children(
+								PopoverTitle(h, popover.id, "text-xs").children("Event icons"),
+								VStack(h, { gap: "1.5" }).children(
+									Arr.map(EVENT_LEGEND_ITEMS, (item) => {
+										const visual = EVENT_KIND_VISUALS[item.kind]
+										return HStack(h, { gap: "2", align: "center" }).children(
+											HStack(h, {
+												as: "span",
+												align: "center",
+												justify: "center",
+												className: cn("size-4 shrink-0", visual.tone),
+											}).children(
+												Icon(h, visual.icon, { size: 14 }).attr(
+													"aria-hidden",
+													"true",
+												),
+											),
+											Typography(h, { size: "xs", tone: "soft" }).children(item.label),
+										)
+									}),
+								),
+							),
+						),
+					),
+				),
+		}),
 	)
 }
 

@@ -1,6 +1,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { presetLabel } from "@maple/ui/lib/time-preset"
+import { formatTimeRangeInTimezone } from "@maple/ui/lib/timezone-format"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
@@ -23,6 +24,8 @@ export type TimeControlsOptions<M, R = never> = Readonly<{
 	reloadControls?: View.Content<M, R> | undefined
 	/** Drops Reload while the page's failure card offers Try again, so there is one retry. */
 	isReloadHidden?: boolean | undefined
+	/** IANA time zone for absolute range labels; defaults to the browser time zone when omitted. */
+	timeZone: string | undefined
 }>
 
 export const TimeControls = <M, R = never>(h: Html.H<M>, options: TimeControlsOptions<M, R>) => {
@@ -30,8 +33,10 @@ export const TimeControls = <M, R = never>(h: Html.H<M>, options: TimeControlsOp
 	const startTime = options.search.startTime ?? options.window?.startTime
 	const endTime = options.search.endTime ?? options.window?.endTime
 	const hasCustomRange = preset === undefined && startTime !== undefined
-	// TODO(range-label): an absolute range should show a zone-aware label, not the raw bounds.
-	const label = preset !== undefined ? presetLabel(preset) : `${startTime ?? ""} - ${endTime ?? ""}`
+	const label =
+		preset !== undefined
+			? presetLabel(preset)
+			: formatTimeRangeInTimezone(startTime ?? "", endTime ?? "", { timeZone: options.timeZone })
 	return h.div.class("flex flex-wrap items-center gap-2").children(
 		h.div.class("flex items-center").children(
 			options.trigger(label),

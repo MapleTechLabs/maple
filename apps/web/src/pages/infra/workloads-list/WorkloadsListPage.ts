@@ -16,12 +16,7 @@ import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesWorkloadsSearch } from "../../../route/search"
-import {
-	appRequestsLayer,
-	CloseRailSheet,
-	Navigate,
-	ReadInfraSurfaces,
-	} from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, ReadInfraSurfaces } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
@@ -222,6 +217,7 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: AsyncResult.isFailure(workloads),
 						messages: Msg,

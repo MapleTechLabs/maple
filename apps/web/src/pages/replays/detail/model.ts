@@ -203,6 +203,7 @@ export const Model = Schema.Struct({
 	player: Player,
 	railTab: RailTab,
 	eventFilter: EventFilter,
+	isEventLegendOpen: Schema.Boolean,
 	openEventIndex: Schema.NullOr(Schema.Number),
 	expandedTraces: Schema.Array(Schema.String),
 	spans: Schema.Record(Schema.String, SpansData.schema),

@@ -49,6 +49,7 @@ export type TimeActionsOptions<M> = Readonly<{
 	pickerId: string
 	search: TimeSearch
 	window: TimeWindow | null
+	timeZone: string
 	isReloading: boolean
 	/** True while the page's failure card shows, so its Try again is the only retry. */
 	isFailed: boolean
@@ -65,6 +66,7 @@ export const TimeActions = <M>(h: Html.H<M>, options: TimeActionsOptions<M>) =>
 		search: options.search,
 		defaultPreset: DEFAULT_AGENT_PRESET,
 		window: options.window,
+		timeZone: options.timeZone,
 		onReset: options.onReset,
 		onReload: options.onReload,
 		isReloading: options.isReloading,

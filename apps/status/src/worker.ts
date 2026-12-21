@@ -12,6 +12,7 @@ import {
 	StatusSnapshotsBucket,
 	StatusSnapshotsKv,
 } from "@maple/infra/cloudflare"
+import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { selfObservabilityEnv } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { mapleWorkerBuild } from "@maple/infra/worker-build"
@@ -22,7 +23,6 @@ import { Clock, Effect } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient, HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { handleRequest, sharedHostMatcher } from "./handler"
-import { nativeOgImage } from "./og-image"
 import { nativeStorage } from "./storage"
 
 /** `__ALCHEMY_RUNTIME__` folds to `true` in the bundle, so the stack-side branch is tree-shaken. */
@@ -65,6 +65,8 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 		})
 		// Fetches the page's logo for its link preview; nothing in Maple.
 		const httpClient = yield* HttpClient.HttpClient
+		// Lazy-loaded so Node importing the stack for plan/destroy never evaluates `.ttf` font assets.
+		const ogImageModule = yield* cachedRecoverable(Effect.promise(() => import("./og-image")))
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -88,7 +90,10 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 					storage,
 					nowMs,
 					randomId: () => SecureRandom.uuidV4Unsafe(),
-					ogImage: nativeOgImage(caches.open("status-og"), httpClient),
+					ogImage: (key, card) =>
+						Effect.flatMap(ogImageModule, ({ nativeOgImage }) =>
+							nativeOgImage(caches.open("status-og"), httpClient)(key, card),
+						),
 					isSharedHost: sharedHostMatcher(
 						typeof workerEnv.MAPLE_STATUS_HOST === "string" ? workerEnv.MAPLE_STATUS_HOST : null,
 					),

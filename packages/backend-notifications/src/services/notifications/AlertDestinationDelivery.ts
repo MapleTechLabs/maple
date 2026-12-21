@@ -113,7 +113,7 @@ export const isAlertDeliveryFailure = (error: unknown): error is AlertDeliveryFa
 	Schema.is(AlertDeliveryTargetMissingError)(error) ||
 	Schema.is(AlertDeliveryRejectedError)(error)
 
-/** An email destination's send; a provider failure becomes the delivery error the queue retries. */
+/** An email destination's send; permanent rejections stop retrying while transient errors stay retryable. */
 export const emailDeliverySender =
 	(email: EmailServiceApi, fromName?: string) => (to: string, subject: string, html: string) =>
 		email
@@ -126,8 +126,10 @@ export const emailDeliverySender =
 				),
 			)
 			.pipe(
-				Effect.mapError(
-					(error) => new AlertDeliveryError({ message: error.message, destinationType: "email" }),
+				Effect.mapError((error) =>
+					error.permanent === true
+						? new AlertDeliveryRejectedError({ message: error.message, destinationType: "email" })
+						: new AlertDeliveryError({ message: error.message, destinationType: "email" }),
 				),
 			)
 

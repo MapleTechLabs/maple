@@ -462,6 +462,7 @@ const HeaderActions = (h: H, model: LogsListModel, props: LogsListProps, queries
 			search,
 			defaultPreset: DEFAULT_PRESET,
 			window,
+			timeZone: props.context.timeZone,
 			onReset: LogsListMessage.ClickedResetTimeRange(),
 			onReload: LogsListMessage.ClickedReload(),
 			isReloading: model.isReloading,

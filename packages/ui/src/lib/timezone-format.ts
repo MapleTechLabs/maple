@@ -181,3 +181,31 @@ export function formatDateInTimezone(
 
 	return formatter.format(date)
 }
+
+/**
+ * Human-readable bounds for a custom absolute range in `timeZone`.
+ * Same-day bounds drop the repeated date (`Oct 1, 05:00 - 06:30`); cross-day bounds show both
+ * (`Sep 30, 23:00 - Oct 1, 01:00`). Unparseable bounds fall back to their raw strings.
+ */
+export function formatTimeRangeInTimezone(
+	start: TimezoneFormatInput,
+	end: TimezoneFormatInput,
+	options: { timeZone?: string | undefined } = {},
+): string {
+	const startDate = toValidDate(start)
+	const endDate = toValidDate(end)
+	if (!startDate || !endDate) {
+		const rawStart = typeof start === "string" ? start : ""
+		const rawEnd = typeof end === "string" ? end : ""
+		return rawStart === "" && rawEnd === "" ? EMPTY_VALUE : `${rawStart} - ${rawEnd}`
+	}
+	const tz = resolveTimeZone(options.timeZone ?? "")
+	const startLabel = formatTimestampInTimezone(startDate, { timeZone: tz, style: "range" })
+	const sameDay =
+		formatDateInTimezone(startDate, { timeZone: tz, withYear: true }) ===
+		formatDateInTimezone(endDate, { timeZone: tz, withYear: true })
+	const endLabel = sameDay
+		? formatTimeInTimezone(endDate, { timeZone: tz, hourCycle: "h23" })
+		: formatTimestampInTimezone(endDate, { timeZone: tz, style: "range" })
+	return `${startLabel} - ${endLabel}`
+}

@@ -386,6 +386,7 @@ export const SupabaseProjectPageNoDeps = SupabaseProjectDef.make({
 			search: props.search,
 			defaultPreset: DEFAULT_PRESET,
 			window: frame,
+			timeZone: props.context.timeZone,
 			isReloading: model.isReloading,
 			isFailed: false,
 			messages: SupabaseProjectMessage,

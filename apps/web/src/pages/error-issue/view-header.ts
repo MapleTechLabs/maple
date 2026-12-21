@@ -78,6 +78,7 @@ const WindowControls = (h: H, view: IssueView) =>
 		search: view.search,
 		defaultPreset: DEFAULT_PRESET,
 		window: view.window,
+		timeZone: view.timeZone,
 		onReset: IssueMessage.ClickedResetTimeRange(),
 		onReload: IssueMessage.ClickedReload(),
 		isReloading: view.model.isReloading,
