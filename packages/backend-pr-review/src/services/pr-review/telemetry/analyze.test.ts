@@ -103,6 +103,29 @@ it("analyzeTelemetry", () => {
 		)
 	}
 	{
+		// does not cost a multi-line log call moved from another file with different indentation
+		const telemetry = analyzeTelemetry({
+			files: [
+				file(
+					"src/routes/old.ts",
+					`@@ -1,5 +1,1 @@\n app.post("/checkout", handler)\n-\tyield* Effect.logInfo(\n-\t\t"connected to postgres",\n-\t)\n-\tyield* Effect.logInfo("kept")`,
+				),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,7 @@\n app.post("/checkout", handler)\n+yield* Effect.logInfo(\n+  "connected to postgres",\n+)\n+yield* Effect.logInfo(\n+  "brand new log",\n+)`,
+				),
+			],
+			catalog: { ...catalog, bytesPerLogRecord: 1_000 },
+			sources: [],
+			issues: [],
+		})
+		// Only the new multi-line log call is costed; the moved one is skipped.
+		assert.deepStrictEqual(
+			Arr.map(telemetry.costNotes, (note) => [note.path, note.line]),
+			[["src/routes/checkout.ts", 5]],
+		)
+	}
+	{
 		// flags a span name built from a value
 		const telemetry = analyzeTelemetry({
 			files: [file("src/a.ts", "@@ -1,0 +1,1 @@\n+Effect.withSpan(`charge ${userId}`)")],
