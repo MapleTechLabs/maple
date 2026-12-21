@@ -12,7 +12,7 @@ import * as Provider from "alchemy/Provider"
 import * as Stack from "alchemy/Stack"
 import * as State from "alchemy/State"
 import { PlatformServices } from "alchemy/Util/PlatformServices"
-import { Effect, Exit, Layer, Redacted, String as Str } from "effect"
+import { Effect, Exit, Layer, Redacted, String as Str, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import {
 	DbRoleGrantError,
@@ -71,7 +71,8 @@ it.live(
 				Layer.provide(DbRoleMembershipProviderWith(config, runAdminQuery)),
 			)
 
-			const state = State.inMemoryState()
+			const saved: NonNullable<Parameters<typeof State.inMemoryState>[0]> = {}
+			const state = State.inMemoryState(saved)
 			const runtime = testRuntime(state)
 
 			const deployOnce = (groupRole = "maple_ingest") =>
@@ -102,10 +103,24 @@ it.live(
 			expect(checks).toBe(1)
 			expect(grants).toHaveLength(1)
 
+			// State written before `groupRole` was a prop is not an update: one would restart the gateway.
+			const resources = saved["ingest-membership-test"]?.["test"] ?? {}
+			const before = resources["ingest-gateway-membership"]
+			expect(before?.props).toHaveProperty("groupRole", "maple_ingest")
+			if (before?.props !== undefined) {
+				resources["ingest-gateway-membership"] = {
+					...before,
+					props: Struct.omit(before.props, ["groupRole"]),
+				}
+			}
+			yield* deployOnce()
+			expect(checks).toBe(2)
+			expect(grants).toHaveLength(1)
+
 			// 3. Out-of-band revocation is detected on a normal deploy with unchanged props and repaired.
 			isMember = false
 			yield* deployOnce()
-			expect(checks).toBe(2)
+			expect(checks).toBe(3)
 			expect(grants).toHaveLength(2)
 			expect(isMember).toBe(true)
 

@@ -202,7 +202,9 @@ export const DbRoleMembershipProviderWith = <E, R>(
 			// verify live membership here to repair out-of-band revocations. Operational errors
 			// propagate as DbRoleGrantError instead of being misclassified as missing grants.
 			const isMember = yield* checkMembership(olds, output, runAdminQuery)
-			return isMember ? undefined : ({ action: "update" } as const)
+			// `noop`, not `undefined`: alchemy would then compare the props itself and redeploy the
+			// gateway over state that has no `groupRole` prop.
+			return { action: isMember ? "noop" : "update" } as const
 		}),
 		read: Effect.fn(function* ({ olds, output }) {
 			if (output === undefined || olds === undefined) return undefined
