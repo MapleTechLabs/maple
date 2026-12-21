@@ -32,18 +32,35 @@ const BASE_PROPS: PaletteProps = {
 	audience: "operator",
 }
 
-const EMPTY_SERVICES = { data: [] }
+const CUSTOMER_SERVICES = { data: [{ name: "checkout", count: 42 }] }
+const DOGFOOD_SERVICES = {
+	data: [
+		{ name: "maple-api", count: 120 },
+		{ name: "slow-worker", count: 10 },
+	],
+}
 
 describe("CommandPalette: inspect trace for last API request", () => {
-	it("omits the action when no trace is recorded and renders link + metadata when present", async () => {
+	it("omits the action without a trace or in a customer org, and renders link + metadata when Maple self-telemetry is present", async () => {
 		await expectPalette(
 			Effect.gen(function* () {
 				const withoutTrace = yield* HtmlScene.make(CommandPaletteNoDeps, {
 					...BASE_PROPS,
 					lastApiTrace: null,
 				})
-				withoutTrace.expectMount(MeasureCommandList()).loaded("services", EMPTY_SERVICES)
+				withoutTrace.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
 				withoutTrace.expect(Locator.text("Inspect trace for last API request")).toBeAbsent()
+			}),
+		)
+
+		await expectPalette(
+			Effect.gen(function* () {
+				const customerOrg = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+				})
+				customerOrg.expectMount(MeasureCommandList()).loaded("services", CUSTOMER_SERVICES)
+				customerOrg.expect(Locator.text("Inspect trace for last API request")).toBeAbsent()
 			}),
 		)
 
@@ -53,7 +70,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					...BASE_PROPS,
 					lastApiTrace: { ...TRACE, status: 503 },
 				})
-				withTrace.expectMount(MeasureCommandList()).loaded("services", EMPTY_SERVICES)
+				withTrace.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
 				const option = HtmlLocator.role("option", { name: /Inspect trace for last API request/ })
 				withTrace.expect(option).toExist()
 				withTrace.expect(option).toHaveAttribute("href", `/traces/${TRACE.traceId}`)
@@ -64,21 +81,32 @@ describe("CommandPalette: inspect trace for last API request", () => {
 		)
 	})
 
-	it("finds the trace action when searching 'slow' alongside a title-matching dashboard", () =>
-		expectPalette(
+	it("finds the trace action when searching 'slow' or mixed title + endpoint tokens", async () => {
+		await expectPalette(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
 					...BASE_PROPS,
 					lastApiTrace: TRACE,
 					initialQuery: "slow",
 				})
-				s.expectMount(MeasureCommandList()).loaded("services", {
-					data: [{ name: "slow-worker", count: 10 }],
-				})
+				s.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
 				s.expect(HtmlLocator.role("option", { name: /Slow queries/ })).toExist()
 				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
 			}),
-		))
+		)
+
+		await expectPalette(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(CommandPaletteNoDeps, {
+					...BASE_PROPS,
+					lastApiTrace: TRACE,
+					initialQuery: "trace for execute batch",
+				})
+				s.expectMount(MeasureCommandList()).loaded("services", DOGFOOD_SERVICES)
+				s.expect(HtmlLocator.role("option", { name: /Inspect trace for last API request/ })).toExist()
+			}),
+		)
+	})
 
 	it("emits Navigated on keyboard pick and Closed on direct link click", () =>
 		expectPalette(
@@ -88,7 +116,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					lastApiTrace: TRACE,
 				})
 				picked
-					.loaded("services", EMPTY_SERVICES)
+					.loaded("services", DOGFOOD_SERVICES)
 					.send(PaletteMessage.PickedEntry({ id: "action:inspect-last-api-trace" }))
 					.emitted(PaletteEvents.Navigated({ href: `/traces/${TRACE.traceId}` }))
 
@@ -97,7 +125,7 @@ describe("CommandPalette: inspect trace for last API request", () => {
 					lastApiTrace: TRACE,
 				})
 				clicked
-					.loaded("services", EMPTY_SERVICES)
+					.loaded("services", DOGFOOD_SERVICES)
 					.send(PaletteMessage.ClickedEntry({ id: "action:inspect-last-api-trace" }))
 					.emitted(PaletteEvents.Closed())
 			}),

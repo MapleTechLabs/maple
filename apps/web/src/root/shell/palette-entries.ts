@@ -3,6 +3,7 @@ import { formatDuration } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { LastApiTrace } from "../../platform/last-api-trace"
+import { WEB_SERVICE_NAME } from "../../platform/service-identity"
 import { Array as Arr, Option, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
 import { CATALOG } from "../../pages/integrations/model/catalog"
@@ -249,10 +250,26 @@ const dashboardEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => {
 	)
 }
 
-const actionEntries = (theme: Theme, lastApiTrace?: LastApiTrace | null): ReadonlyArray<PaletteEntry> => {
+/**
+ * Services emitting Maple's own API/web telemetry. Only an org whose trace warehouse ingests these
+ * (Maple's internal dogfood org, or a self-hosted org ingesting its own telemetry) can resolve
+ * `/traces/:traceId` for a dashboard API call; customer orgs would only hit "Trace not found".
+ */
+const SELF_TRACE_SERVICES: ReadonlySet<string> = new Set([WEB_SERVICE_NAME, "maple-api", "maple-web-worker"])
+
+const canInspectSelfTraces = (serviceNames: ReadonlyArray<string>): boolean =>
+	Arr.some(serviceNames, (name) => SELF_TRACE_SERVICES.has(name))
+
+const actionEntries = (
+	theme: Theme,
+	serviceNames: ReadonlyArray<string>,
+	lastApiTrace?: LastApiTrace | null,
+): ReadonlyArray<PaletteEntry> => {
 	const isDark = theme === "dark"
 	const traceRoute =
-		lastApiTrace == null ? null : AppRoute.Trace({ traceId: lastApiTrace.traceId, search: {} })
+		lastApiTrace == null || !canInspectSelfTraces(serviceNames)
+			? null
+			: AppRoute.Trace({ traceId: lastApiTrace.traceId, search: {} })
 	return [
 		...(lastApiTrace == null || traceRoute === null || Option.isSome(APP.redirect(traceRoute))
 			? []
@@ -308,7 +325,7 @@ export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry>
 	})),
 	...dashboardEntries(inputs),
 	...integrationEntries(),
-	...actionEntries(inputs.theme, inputs.lastApiTrace),
+	...actionEntries(inputs.theme, inputs.serviceNames, inputs.lastApiTrace),
 ]
 
 export const searchEntriesOf = (entries: ReadonlyArray<PaletteEntry>): ReadonlyArray<SearchEntry> =>

@@ -3,7 +3,7 @@
  * otherwise. Pure; `native/shell/CommandPalette` draws them.
  */
 import { fuzzySearch, type FuzzyOptions } from "@maple/strings"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Number as Num, Order, String as Str } from "effect"
 import type { NavAudience } from "./nav"
 import {
 	browseEntries,
@@ -33,6 +33,9 @@ const SEARCH_OPTIONS: FuzzyOptions<SearchEntry> = {
 	threshold: 0.35,
 }
 
+const queryTokensOf = (query: string): ReadonlyArray<string> =>
+	Arr.filter(Str.split(/\s+/u)(Str.toLowerCase(query)), Str.isNonEmpty)
+
 /** Whether `text` has a word starting with `needle` ("serv" in "Service Map", not in "Overview"). */
 const hasWordStart = (text: string, needle: string): boolean => {
 	const lowered = Str.toLowerCase(text)
@@ -43,23 +46,33 @@ const hasWordStart = (text: string, needle: string): boolean => {
 }
 
 /** Every query token starts a word in the entry's title or keywords. */
-const isWordStartMatch = (entry: SearchEntry, query: string): boolean => {
-	const tokens = Arr.filter(Str.split(/\s+/u)(Str.toLowerCase(query)), Str.isNonEmpty)
-	return (
-		tokens.length > 0 &&
-		Arr.every(tokens, (token) => hasWordStart(entry.title, token) || hasWordStart(entry.keywords, token))
-	)
-}
+const isWordStartMatch = (entry: SearchEntry, tokens: ReadonlyArray<string>): boolean =>
+	tokens.length > 0 &&
+	Arr.every(tokens, (token) => hasWordStart(entry.title, token) || hasWordStart(entry.keywords, token))
 
 /**
- * The fuzzy search over the entries the viewer can be shown, best first. When some entries have
- * word-start matches (in title or keywords), the fuzzy mid-word hits drop out; a typo still falls
- * back to them.
+ * The search over the entries the viewer can be shown, best first.
+ *
+ * Word-start candidates are gathered across all visible entries (covering cross-field multi-word
+ * queries whose tokens span title and keywords) and ordered by `fuzzySearch`'s title-weighted rank
+ * first, then by title-token match count. When no entry has a word-start match, fuzzy results act
+ * as the typo fallback.
  */
 const rankedIds = (entries: ReadonlyArray<PaletteEntry>, query: string): ReadonlyArray<string> => {
-	const items = Arr.map(fuzzySearch(searchEntriesOf(entries), query, SEARCH_OPTIONS), ({ item }) => item)
-	const prefixed = Arr.filter(items, (item) => isWordStartMatch(item, query))
-	return Arr.map(prefixed.length > 0 ? prefixed : items, (item) => item.id)
+	const searchEntries = searchEntriesOf(entries)
+	const fuzzyItems = Arr.map(fuzzySearch(searchEntries, query, SEARCH_OPTIONS), ({ item }) => item)
+	const tokens = queryTokensOf(query)
+	const wordStartEntries = Arr.filter(searchEntries, (item) => isWordStartMatch(item, tokens))
+	if (wordStartEntries.length === 0) return Arr.map(fuzzyItems, (item) => item.id)
+
+	const fuzzyRank = new Map(Arr.map(fuzzyItems, (item, index) => [item.id, index] as const))
+	const titleHitsOf = (entry: SearchEntry): number =>
+		Arr.filter(tokens, (token) => hasWordStart(entry.title, token)).length
+	const byWordStartRank = Order.combineAll<SearchEntry>([
+		Order.mapInput(Order.Number, (entry) => fuzzyRank.get(entry.id) ?? Number.POSITIVE_INFINITY),
+		Order.mapInput(Order.Number, (entry) => Num.multiply(-1, titleHitsOf(entry))),
+	])
+	return Arr.map(Arr.sort(wordStartEntries, byWordStartRank), (item) => item.id)
 }
 
 /** Browse mode for an empty query; otherwise the fuzzy top matches, ranked in render as cmdk does. */

@@ -15,6 +15,7 @@ import {
 	identify,
 	publishToPage,
 	reconnectOrgCollections,
+	resetLastApiTrace,
 	restoreDashboardWidgets,
 	run,
 	saveToken,
@@ -82,11 +83,18 @@ const signedIn = (
 ) => settle(entries)({ ...model, session: maybeOrgId })
 
 const signedOut = (model: RootModel, entries: ReadonlyArray<NativePageEntry>) =>
-	settle(entries)({
-		...model,
-		session: Session.SignedOut(),
-		shell: model.shell.lastApiTrace === null ? model.shell : { ...model.shell, lastApiTrace: null },
-	})
+	andThen(
+		stay(
+			{
+				...model,
+				session: Session.SignedOut(),
+				shell:
+					model.shell.lastApiTrace === null ? model.shell : { ...model.shell, lastApiTrace: null },
+			},
+			model.session._tag === "SignedOut" ? [] : [run("ClearLastApiTrace", resetLastApiTrace)],
+		),
+		settle(entries),
+	)
 
 /** `useClerkAuthSettled`: a signed-out first answer waits for a refreshing session, except on public pages. */
 const appliedClerkSnapshot = (

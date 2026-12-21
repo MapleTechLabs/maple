@@ -72,6 +72,9 @@ export const signOut: RootEffect = completed(
 	Effect.andThen(Effect.sync(clearLastApiTrace), signOutClearingSaved),
 )
 
+/** Drops any held API trace when a session expires or signs out before re-entering the same org. */
+export const resetLastApiTrace: RootEffect = completed(Effect.sync(clearLastApiTrace))
+
 export const identify = (identity: SessionIdentity | null): RootEffect => completed(identifySession(identity))
 
 /** `GET /internal/billing/customer`, for the org it was asked for. */

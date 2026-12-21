@@ -12,10 +12,11 @@ const SAMPLE_TRACE: LastApiTrace = {
 }
 
 const DASHBOARD_ID = "018f2b3c-4d5e-6f70-8192-a3b4c5d6e7f8"
+const DOGFOOD_SERVICES = ["maple-api", "maple-web"] as const
 
 const inputs = (overrides: Partial<ShownInputs> = {}): ShownInputs => ({
 	query: "",
-	serviceNames: [],
+	serviceNames: DOGFOOD_SERVICES,
 	dashboards: [],
 	favorites: [],
 	theme: "dark",
@@ -29,8 +30,15 @@ const idsOf = (overrides: Partial<ShownInputs> = {}): ReadonlyArray<string> =>
 	Arr.map(shownFor(inputs(overrides)).entries, (entry) => entry.id)
 
 describe("command palette: last API request trace action", () => {
-	test("hides the action when no API trace is recorded and shows it with trace href and meta when present", () => {
+	test("shows the action only when a trace is recorded and the org ingests Maple self-telemetry", () => {
 		expect.soft(idsOf({ lastApiTrace: null })).not.toContain("action:inspect-last-api-trace")
+		// Customer orgs do not ingest maple-api / maple-web spans, so linking to them would 404.
+		expect
+			.soft(idsOf({ lastApiTrace: SAMPLE_TRACE, serviceNames: ["checkout", "orders"] }))
+			.not.toContain("action:inspect-last-api-trace")
+		expect
+			.soft(idsOf({ lastApiTrace: SAMPLE_TRACE, serviceNames: [] }))
+			.not.toContain("action:inspect-last-api-trace")
 
 		const shown = shownFor(inputs({ lastApiTrace: SAMPLE_TRACE }))
 		const entry = Arr.findFirst(shown.entries, (item) => item.id === "action:inspect-last-api-trace")
@@ -60,16 +68,12 @@ describe("command palette: last API request trace action", () => {
 		const second = shownFor(inputs({ lastApiTrace: updatedTrace }))
 		const cleared = shownFor(inputs({ lastApiTrace: null }))
 
-		const targetHrefOf = (shown: ReturnType<typeof shownFor>) =>
-			Arr.findFirst(shown.entries, (item) => item.id === "action:inspect-last-api-trace")._tag ===
-			"Some"
-				? Arr.findFirst(shown.entries, (item) => item.id === "action:inspect-last-api-trace")
-				: undefined
-
 		expect.soft(first).not.toBe(second)
-		expect.soft(targetHrefOf(second)).toMatchObject({
-			value: { target: { _tag: "Href", href: "/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
-		})
+		expect
+			.soft(Arr.findFirst(second.entries, (item) => item.id === "action:inspect-last-api-trace"))
+			.toMatchObject({
+				value: { target: { _tag: "Href", href: "/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+			})
 		expect
 			.soft(Arr.some(cleared.entries, (item) => item.id === "action:inspect-last-api-trace"))
 			.toBe(false)
@@ -91,7 +95,7 @@ describe("command palette: keyword and title ranking", () => {
 			query: "slow",
 			lastApiTrace: SAMPLE_TRACE,
 			dashboards: [{ id: DASHBOARD_ID, name: "Slow queries", updated_at: "2026-10-01T00:00:00Z" }],
-			serviceNames: ["slow-worker"],
+			serviceNames: [...DOGFOOD_SERVICES, "slow-worker"],
 		})
 		expect.soft(ids).toContain(`dashboard:${DASHBOARD_ID}`)
 		expect.soft(ids).toContain("service:slow-worker")
@@ -107,17 +111,21 @@ describe("command palette: keyword and title ranking", () => {
 		expect.soft(darkIds).toContain("action:toggle-theme")
 	})
 
-	test("multi-word queries match across title and keywords, mid-word noise drops, and typos still fall back", () => {
+	test("mixed-field queries spanning title and endpoint keywords find the trace action", () => {
+		// "trace" & "for" come from title; "execute" & "batch" come from endpoint path keywords.
+		expect
+			.soft(idsOf({ query: "trace for execute batch", lastApiTrace: SAMPLE_TRACE }))
+			.toContain("action:inspect-last-api-trace")
 		expect
 			.soft(idsOf({ query: "last trace", lastApiTrace: SAMPLE_TRACE }))
 			.toContain("action:inspect-last-api-trace")
 
-		const servIds = idsOf({ query: "serv" })
+		const servIds = idsOf({ query: "serv", serviceNames: [] })
 		expect.soft(servIds).toContain("nav:Services:All services")
 		expect.soft(servIds).toContain("nav:Services:Map")
 		expect.soft(servIds).not.toContain("nav:Overview")
 
 		// Typo falls back to fuzzy results when no word-start hits exist.
-		expect.soft(idsOf({ query: "trcaes" })).toContain("nav:Explore:Traces")
+		expect.soft(idsOf({ query: "trcaes", serviceNames: [] })).toContain("nav:Explore:Traces")
 	})
 })
