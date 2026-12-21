@@ -227,9 +227,12 @@ describe("logs stream in the browser", () => {
 			const event = new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true })
 			document.dispatchEvent(event)
 			expect(event.defaultPrevented).toBe(false)
+			await new Promise((resolve) => requestAnimationFrame(resolve))
 			expect(rowItem(0)?.getAttribute("data-focused")).toBeNull()
 		} finally {
 			dialog.remove()
 		}
+		press("j")
+		await vi.waitFor(() => expect(rowItem(0)?.getAttribute("data-focused")).toBe("true"))
 	})
 })

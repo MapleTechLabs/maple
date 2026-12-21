@@ -467,7 +467,9 @@ export const Calculator = Html.component({
 		// Re-seeds the sliders with the new vendor's defaults; a pending report still goes out.
 		ClickedCompetitorTab: ($, { competitor }) => $.set(seeded(competitor)),
 		PressedCompetitorTabKey: ($, { competitor }) =>
-			$.set(seeded(competitor)).run(FocusCompetitorTab.make({ competitor })),
+			competitor === $.model.competitor
+				? $.model
+				: $.set(seeded(competitor)).run(FocusCompetitorTab.make({ competitor })),
 	},
 	view: (h, model) =>
 		h.props.hasSwitcher ? SwitcherView(h, model) : CalculatorView(h, model, h.props.isCompact),

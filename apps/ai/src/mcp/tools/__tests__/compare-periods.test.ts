@@ -44,6 +44,15 @@ const fixtures: FixtureRule[] = [
 				errorCount: 2,
 				p95LatencyMs: 42,
 			},
+			{
+				period: "current",
+				serviceName: "brand-new",
+				spanCount: 100,
+				estimatedSpanCount: 100,
+				httpRequests: 100,
+				errorCount: 10,
+				p95LatencyMs: 60,
+			},
 		],
 	},
 ]
@@ -61,7 +70,7 @@ afterAll(async () => {
 })
 
 describe("compare_periods", () => {
-	it("flags error_rate_up when a service jumps from 0% baseline above 1% errors", async () => {
+	it("flags error_rate_up when a service jumps from a measured 0% baseline above 1% errors, but not without a previous baseline", async () => {
 		const result = await runToolDirect(rt, "compare_periods", {
 			start_time: "2026-12-21 08:00:00",
 			end_time: "2026-12-21 09:00:00",
@@ -71,9 +80,11 @@ describe("compare_periods", () => {
 		const output = Schema.decodeSync(ComparePeriodsOutput)(result.structuredContent)
 		const checkout = output.services.find((service) => service.name === "checkout")
 		const noise = output.services.find((service) => service.name === "noise")
+		const brandNew = output.services.find((service) => service.name === "brand-new")
 
 		expect(checkout?.flags).toContain("error_rate_up")
 		expect(noise?.flags).not.toContain("error_rate_up")
+		expect(brandNew?.flags).not.toContain("error_rate_up")
 		expect(markdown(result)).toContain('diagnose_service service="checkout"')
 	})
 })

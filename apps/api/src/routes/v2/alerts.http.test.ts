@@ -1037,6 +1037,14 @@ describe("v2 alerts over HTTP", () => {
 		expect(lowered.body.comparator).toBe("gt")
 		expect(lowered.body.threshold).toBe(0.5)
 		expect(lowered.body.thresholds[0]?.recovery_value).toBeNull()
+		const ruleUpdateAudit = Arr.findLast(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_rule.updated" && entry.resourceId === single.body.id,
+		)
+		expect(Option.isSome(ruleUpdateAudit)).toBe(true)
+		if (Option.isSome(ruleUpdateAudit)) {
+			expect(ruleUpdateAudit.value.changes?.fields).toContain("thresholds")
+		}
 
 		await harness.dispose()
 	})

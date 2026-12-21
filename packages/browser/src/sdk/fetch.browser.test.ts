@@ -236,6 +236,44 @@ describe("instrumentFetch", () => {
 		expect(sent).toEqual([traceparentOf(span)])
 	})
 
+	it("preserves inherited and non-enumerable RequestInit options when injecting traceparent", async () => {
+		let built: Request | undefined
+		let bodyText: string | undefined
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			built = input instanceof Request ? input : new Request(input, init)
+			sent.push(built.headers.get("traceparent"))
+			bodyText = await built.text()
+			return new Response("ok", { status: 201 })
+		})
+		setup()
+		class InheritedInit {
+			#body = '{"hello":"world"}'
+			get method(): string {
+				return "POST"
+			}
+			get body(): string {
+				return this.#body
+			}
+		}
+		const init = new InheritedInit()
+		Object.defineProperty(init, "headers", {
+			value: { "x-app": "maple" },
+			enumerable: false,
+		})
+
+		const response = await fetch(`${location.origin}/api/inherited`, init)
+
+		expect(response.status).toBe(201)
+		expect(built?.method).toBe("POST")
+		expect(built?.headers.get("x-app")).toBe("maple")
+		expect(bodyText).toBe('{"hello":"world"}')
+		expect((init as RequestInit).headers).toEqual({ "x-app": "maple" })
+		const [span] = await finished(1)
+		if (!span) throw new Error("no span")
+		expect(span.name).toBe("POST")
+		expect(sent).toEqual([traceparentOf(span)])
+	})
+
 	it("does not consume a Request body when its URL is ignored", async () => {
 		let receivedBody: string | undefined
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

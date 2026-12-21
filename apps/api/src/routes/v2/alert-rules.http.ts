@@ -417,9 +417,26 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 						request,
 					)
 
+					const before = toAuditedRule(current)
+					const after = toAuditedRule(updated)
+					// A comparator or legacy threshold edit can clear stored bounds (`upper` / `recovery_value`)
+					// even when `thresholds` was omitted from the PATCH payload.
+					const boundsCleared =
+						payload.thresholds === undefined &&
+						Arr.some(
+							before.thresholds,
+							(tier, index) =>
+								tier.recovery_value !== after.thresholds[index]?.recovery_value ||
+								(payload.threshold_upper === undefined &&
+									tier.upper !== after.thresholds[index]?.upper),
+						)
+					const auditPayload = boundsCleared
+						? { ...payload, thresholds: after.thresholds }
+						: payload
+
 					yield* recordHttpAudit("alert_rule.updated", {
 						resourceId: updated.id,
-						changes: ruleAuditDiff(payload, toAuditedRule(current), toAuditedRule(updated)),
+						changes: ruleAuditDiff(auditPayload, before, after),
 						metadata: { name: updated.name },
 					})
 

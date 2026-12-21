@@ -79,6 +79,22 @@ describe("pricing calculator island", () => {
 				)
 				assert.strictEqual(s.model.competitor, "grafana")
 				s.resolve(FocusCompetitorTab, Component.noop)
+				// Navigating to the already-selected tab (e.g. Home/End on first/last) keeps slider edits intact.
+				s.send(CalculatorMessage.ChangedSlider({ key: "logsGb", value: 250 })).expectExact(
+					WaitForSliderSettle,
+				)
+				s.resolve(
+					WaitForSliderSettle,
+					CalculatorMessage.CompletedWaitForSliderSettle({
+						competitor: "grafana",
+						key: "logsGb",
+						value: 250,
+					}),
+				).expectExact(ReportCalculatorChange)
+				s.resolve(ReportCalculatorChange, Component.noop)
+				s.send(CalculatorMessage.PressedCompetitorTabKey({ competitor: "grafana" })).expectNone()
+				assert.strictEqual(s.model.competitor, "grafana")
+				assert.strictEqual(s.model.values["logsGb"], 250)
 			}),
 		)
 	})
