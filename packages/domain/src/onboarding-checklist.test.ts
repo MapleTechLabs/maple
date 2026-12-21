@@ -90,6 +90,9 @@ it("evaluateOnboardingChecklist", () => {
 			)?.completed
 		expect.soft(step({ ...allDone, alertDestinationCount: 0 })).toBe(false)
 		expect.soft(step({ ...allDone, alertRuleCount: 0 })).toBe(false)
+		expect.soft(step({ ...allDone, alertRuleCount: 0, alertDestinationCount: 0, smartAlertsDestinationCount: 1 })).toBe(
+			true,
+		)
 		expect.soft(step(allDone)).toBe(true)
 	}
 	{

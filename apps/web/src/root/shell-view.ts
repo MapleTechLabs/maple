@@ -221,7 +221,14 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					? null
 					: OnboardingChecklist(h, {
 							key: `checklist-${orgId}`,
-							props: { orgId, path: currentPath },
+							props: {
+								orgId,
+								path: currentPath,
+								hasSmartAlerts: Option.exists(
+									clerk.maybeOrganization,
+									(org) => org.flags.smartAlertsShadow === true,
+								),
+							},
 						}),
 			connect:
 				hidesTopbarConnect(currentPath) || !isOperator

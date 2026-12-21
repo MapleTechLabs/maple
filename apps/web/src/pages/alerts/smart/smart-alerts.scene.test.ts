@@ -9,6 +9,8 @@ import * as Policy from "@maple/domain/policy"
 import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
+import { DestinationDialogNoDeps } from "../../../kit/destination-dialog/DestinationDialog"
+import { DestinationDialogEvents } from "../../../kit/destination-dialog/messages"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
@@ -310,18 +312,44 @@ describe("smart alerts destinations", () => {
 			),
 		).resolves.toBeUndefined()
 
-		// an org with no destination links to where one is created; with none chosen it says nothing is sent
+		// an org with no destination opens the inline destination dialog and auto-wires it on create
 		await expect(
 			run(
 				Effect.gen(function* () {
 					const none = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS, destinations: [] })
 					none.expect(Locator.text("No destinations yet")).toExist()
-					none.expect(HtmlLocator.role("link", { name: "Add a destination" })).toHaveAttribute(
+					none.expect(HtmlLocator.role("link", { name: "Routing settings" })).toHaveAttribute(
 						"href",
 						routingTabHref(),
 					)
 					none.expect(button(/^Add destination/)).toHaveCount(0)
 					none.expect(NOTHING_SENT).toExist()
+					none.click(button("Add a destination"))
+					none.childEmit(
+						DestinationDialogNoDeps,
+						"smart-alerts-destination-dialog-1",
+						DestinationDialogEvents.Created({ id: PAGERDUTY.id }),
+					).expectExact(
+						SaveSmartAlertsSettings.make({
+							orgId: ORG,
+							params: {
+								page_destination_ids: [PAGERDUTY.id],
+								warning_destination_ids: [PAGERDUTY.id],
+							},
+						}),
+					)
+					none.resolve(
+						SaveSmartAlertsSettings,
+						SmartAlertsMessage.SavedSettings({
+							settings: {
+								object: "smart_alerts_settings",
+								page_destination_ids: [PAGERDUTY.id],
+								warning_destination_ids: [PAGERDUTY.id],
+								updated_at: null,
+							},
+						}),
+					).expectExact(savedToast)
+					none.resolve(ShowToast, Component.noop)
 
 					const unset = yield* configured({ settings: SMART_ALERTS_NO_SETTINGS })
 					// Each row says it for itself, so the line under the card is not repeated.

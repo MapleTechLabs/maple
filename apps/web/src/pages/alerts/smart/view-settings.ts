@@ -287,7 +287,7 @@ const Footer = (h: H, form: SettingsForm) =>
 		),
 	)
 
-/** The org has no destination at all: where one is created, for a viewer who can create it. */
+/** The org has no destination at all: open the inline destination dialog right here. */
 const NoDestinations = (h: H, form: SettingsForm) =>
 	VStack(h, { gap: "3", align: "start", className: "p-4" }).children(
 		h.div
@@ -297,11 +297,19 @@ const NoDestinations = (h: H, form: SettingsForm) =>
 				Typography(h, { size: "sm", tone: "muted", as: "p", className: "font-prose" }).children(
 					form.access === "read"
 						? "Maple AI Alerts sends to the destinations your alert rules use, and none exist yet."
-						: "Maple AI Alerts sends to the destinations your alert rules use. Add a chat channel, PagerDuty service, webhook or email first, then choose it here.",
+						: "Connect Slack, Discord, PagerDuty, email, or a webhook right here — Maple AI Alerts will start paging it immediately.",
 				),
 			),
-		form.access !== "read" &&
-			LinkButton(h, { size: "sm", variant: "outline", href: routingTabHref() }, ["Add a destination"]),
+		form.access === "manage" &&
+			HStack(h, { gap: "2", align: "center", wrap: true }).children(
+				Button(h, { size: "sm", variant: "default" }, [
+					Icon(h, "PlusIcon", { size: 14 }),
+					"Add a destination",
+				]).on("click", Msg.ClickedNewDestination({ target: null })),
+				LinkButton(h, { size: "sm", variant: "outline", href: routingTabHref() }, [
+					"Routing settings",
+				]),
+			),
 	)
 
 const Ready = (h: H, form: SettingsForm) => {
@@ -366,14 +374,25 @@ const body = (h: H, state: SettingsState) => {
 }
 
 /** Where Smart Alerts sends pages and warnings: two lists of the org's destinations, saved together. */
-export const Notifications = (h: H, state: SettingsState) =>
-	SettingsSection(
+export const Notifications = (h: H, state: SettingsState) => {
+	const canCreate =
+		state._tag === "Ready" &&
+		state.form.access === "manage" &&
+		state.form.destinations.length > 0
+	return SettingsSection(
 		h,
 		{
 			id: NOTIFICATIONS_HEADING_ID,
 			title: "Notifications",
 			description: ["Where Maple AI Alerts sends what it decides. A destination can be in both lists."],
+			actions: canCreate
+				? Button(h, { size: "sm", variant: "outline" }, [
+						Icon(h, "PlusIcon", { size: 14 }),
+						"New destination",
+					]).on("click", Msg.ClickedNewDestination({ target: null }))
+				: undefined,
 			framed: false,
 		},
 		body(h, state),
 	)
+}

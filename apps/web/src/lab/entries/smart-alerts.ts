@@ -36,6 +36,7 @@ import {
 const ITEMS = [
 	"populated",
 	"no-destinations",
+	"add-destination-dialog",
 	"none-chosen",
 	"unsaved",
 	"saving",
@@ -129,6 +130,7 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 	}
 	switch (item) {
 		case "no-destinations":
+		case "add-destination-dialog":
 			return { ...recorded, settings: Effect.succeed(SMART_ALERTS_NO_SETTINGS), destinations: [] }
 		case "none-chosen":
 			return { ...recorded, ...UNSET }
@@ -195,6 +197,8 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 /** The form as each editing state enters it: edited, mid-save, or after a save the API refused. */
 const seedOf = (item: Item): SmartAlertsSeed => {
 	switch (item) {
+		case "add-destination-dialog":
+			return { destinationDialog: { target: null, opening: 1 }, dialogOpenings: 1 }
 		case "unsaved":
 			return { edits: EDITS }
 		case "saving":

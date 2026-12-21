@@ -13,9 +13,14 @@ import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { reportBreadcrumbs } from "../../../chrome"
+import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { nativePageProps } from "../../../context"
 import { pollTicks } from "../../../data/poll"
 import { DashboardPage } from "../../../kit/DashboardPage"
+import { destinationDataLayers } from "../../../kit/destination-dialog/data"
+import { DestinationDialogNoDeps } from "../../../kit/destination-dialog/DestinationDialog"
+import { destinationWriteLayers } from "../../../kit/destination-dialog/messages"
+import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { latestValueOf } from "../../../queries/result"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -36,6 +41,7 @@ import {
 	isSameDraft,
 	paramsOfDraft,
 	SettingsDraft,
+	SettingsRow,
 	withDestination,
 	withoutDestination,
 } from "../model/smart/settings"
@@ -80,6 +86,14 @@ export const SmartAlertsModel = Schema.Struct({
 	/** Why the last save failed; the next edit, save or discard clears it. */
 	saveError: Schema.NullOr(Schema.String),
 	brokenLogos: Schema.Array(Schema.String),
+	/** Whether the inline "Add destination" dialog is open, and which list to assign it to on create. */
+	destinationDialog: Schema.NullOr(
+		Schema.Struct({
+			target: Schema.NullOr(SettingsRow),
+			opening: Schema.Number,
+		}),
+	),
+	dialogOpenings: Schema.Number,
 })
 export type SmartAlertsModel = typeof SmartAlertsModel.Type
 
@@ -90,6 +104,8 @@ export const ENTRY_MODEL: SmartAlertsModel = {
 	isSaving: false,
 	saveError: null,
 	brokenLogos: [],
+	destinationDialog: null,
+	dialogOpenings: 0,
 }
 
 const selectedOf = (props: SmartAlertsProps) => props.search.decision ?? null
@@ -320,6 +336,46 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 				},
 			),
 		ClickedRemoveDestination: ($, { row, id }) => edit($, (draft) => withoutDestination(draft, row, id)),
+		ClickedNewDestination: ($, { target }) => {
+			if (accessOf($) !== "manage") return $.model
+			const opening = Num.increment($.model.dialogOpenings)
+			return $.evolve({
+				destinationDialog: { target, opening },
+				dialogOpenings: opening,
+			})
+		},
+		ClosedDestinationDialog: ($) => $.evolve({ destinationDialog: null }),
+		ToastedFromDialog: ($, { type, title, description }) =>
+			$.run(toast(type, title, description === "" ? undefined : description)),
+		CreatedDestination: ($, { id }) => {
+			const dialog = $.model.destinationDialog
+			const stored = storedDraftOf($.queries)
+			const base = $.model.edits ?? stored ?? { pages: [], warnings: [] }
+			// If opened from a specific row, assign there; if opened from the zero-setup state
+			// (or with both lists empty), assign straight to Pages and Warnings and save immediately.
+			const next: SettingsDraft =
+				dialog?.target === "pages"
+					? withDestination(base, "pages", id)
+					: dialog?.target === "warnings"
+						? withDestination(base, "warnings", id)
+						: base.pages.length === 0 && base.warnings.length === 0
+							? withDestination(withDestination(base, "pages", id), "warnings", id)
+							: withDestination(base, "pages", id)
+			if (accessOf($) !== "manage" || $.model.isSaving) {
+				return $.evolve({ destinationDialog: null })
+			}
+			return $.evolve({
+				destinationDialog: null,
+				edits: next,
+				isSaving: true,
+				saveError: null,
+			}).run(
+				SaveSmartAlertsSettings.make({
+					orgId: $.props.context.orgId,
+					params: paramsOfDraft(next),
+				}),
+			)
+		},
 		ClickedDiscardSettings: ($) =>
 			$.model.isSaving ? $.model : $.evolve({ edits: null, saveError: null }),
 		ClickedSaveSettings: ($) => {
@@ -370,10 +426,41 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
 			Legend(h, selected),
 		)
+		const dialog = model.destinationDialog
+		const grants =
+			h.props.context.requiresSession && AsyncResult.isSuccess(h.queries.grants) && h.queries.grants.value !== null
+				? h.queries.grants.value
+				: Policy.allPermissions
+		const destinationDialogView =
+			dialog !== null &&
+			DestinationDialogNoDeps(h, {
+				key: `smart-alerts-destination-dialog-${dialog.opening}`,
+				props: {
+					id: "smart-alerts-destination-dialog",
+					open: true,
+					orgId: h.props.context.orgId,
+					grants: [...grants],
+					isEmailAvailable: isClerkAuthEnabled,
+					form: defaultDestinationForm(),
+					editingId: null,
+					isProviderLocked: false,
+				},
+				onEmit: (event) =>
+					event._tag === "Closed"
+						? SmartAlertsMessage.ClosedDestinationDialog()
+						: event._tag === "Created"
+							? SmartAlertsMessage.CreatedDestination({ id: event.id })
+							: SmartAlertsMessage.ToastedFromDialog({
+									type: event.type,
+									title: event.title,
+									description: event.description,
+								}),
+			})
 		const head = [
 			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock, openAiIncidents.length),
 			...(openAiIncidents.length > 0 ? [OpenIncidentsCard(h, openAiIncidents, clock)] : []),
 			Notifications(h, settingsStateOf(h.props, model, h.queries)),
+			destinationDialogView,
 		]
 		/** The list under its heading and filter, as one section below the destinations. */
 		const decisions = (list: View.Content<SmartAlertsMessage>) =>
@@ -430,6 +517,8 @@ export const SmartAlertsPage = SmartAlertsPageNoDeps.pipe(
 		ReadSessionGrants.layer,
 		RefreshSmartAlerts.layer,
 		SaveSmartAlertsSettings.layer,
+		...destinationDataLayers,
+		...destinationWriteLayers,
 		...appRequestsLayer,
 	]),
 )

@@ -20,6 +20,7 @@ import { Number as Num, Array as Arr, DateTime, Option } from "effect"
 export type ChecklistInputs = Readonly<{
 	checklist: V2OnboardingChecklist
 	canClaim: boolean
+	hasSmartAlerts?: boolean | undefined
 	isJustClaimed: boolean
 	isClaimPending: boolean
 	claimError: string | null
@@ -108,9 +109,21 @@ export const RewardCallout = <M>(
 const OptionalTag = <M>(h: Html.H<M>) =>
 	Badge(h, { variant: "meta", size: "xs", pill: true }).children("Optional")
 
+const resolveStep = (
+	step: V2OnboardingChecklistStep,
+	hasSmartAlerts: boolean,
+): V2OnboardingChecklistStep =>
+	step.id === "create_alert_rule" && hasSmartAlerts
+		? { ...step, title: "Turn on Maple AI Alerts", href: "/alerts/smart" }
+		: step
+
+const isMapleAiStep = (step: V2OnboardingChecklistStep): boolean =>
+	step.id === "create_alert_rule" && step.href === "/alerts/smart"
+
 /** `StepRow`: a done step struck through, an open one linking to where it is done. */
-const StepRow = <M>(h: Html.H<M>, step: V2OnboardingChecklistStep, onStep: M) =>
-	step.completed
+const StepRow = <M>(h: Html.H<M>, step: V2OnboardingChecklistStep, onStep: M) => {
+	const isAi = isMapleAiStep(step)
+	return step.completed
 		? HStack(h, {
 				gap: "3",
 				align: "center",
@@ -127,24 +140,30 @@ const StepRow = <M>(h: Html.H<M>, step: V2OnboardingChecklistStep, onStep: M) =>
 				SelectableRow(h, {
 					isSelected: false,
 					href: step.href,
-					className:
-						"group flex items-center gap-3 rounded-md px-2 py-2 text-sm text-foreground outline-none hover:bg-surface-sunken active:bg-surface-sunken focus-visible:ring-2 focus-visible:ring-ring",
+					className: isAi
+						? "group flex items-center gap-3 rounded-md border border-primary-a4 bg-primary-a1/50 px-2 py-2 text-sm font-medium text-foreground outline-none hover:bg-primary-a2/60 active:bg-primary-a2/60 focus-visible:ring-2 focus-visible:ring-ring"
+						: "group flex items-center gap-3 rounded-md px-2 py-2 text-sm text-foreground outline-none hover:bg-surface-sunken active:bg-surface-sunken focus-visible:ring-2 focus-visible:ring-ring",
 				})
 					.on("click", onStep)
 					.children(
-						h.span.attrs({
-							"aria-hidden": "true",
-							class: "size-4 shrink-0 rounded-full border border-dashed border-foreground-faint group-hover:border-solid group-hover:border-border-strong",
-						}),
+						isAi
+							? Icon(h, "MagicShieldIcon", { size: 16, className: "shrink-0 text-primary" })
+							: h.span.attrs({
+									"aria-hidden": "true",
+									class: "size-4 shrink-0 rounded-full border border-dashed border-foreground-faint group-hover:border-solid group-hover:border-border-strong",
+								}),
 						h.span.class("min-w-0 flex-1 leading-snug").children(step.title),
+						isAi && Badge(h, { variant: "outline", size: "xs", pill: true }).children("AI"),
 						step.optional && OptionalTag(h),
 						Icon(h, "ArrowRightIcon", {
 							size: 14,
-							className:
-								"shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground",
+							className: isAi
+								? "shrink-0 text-primary"
+								: "shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground",
 						}),
 					),
 			)
+}
 
 const PanelFooter = <M>(
 	h: Html.H<M>,
@@ -229,7 +248,11 @@ export const ChecklistPanel = <M>(h: Html.H<M>, inputs: ChecklistInputs, message
 		),
 		h.ol
 			.class("space-y-0.5 p-2")
-			.children(...Arr.map(checklist.steps, (step) => StepRow(h, step, messages.step))),
+			.children(
+				...Arr.map(checklist.steps, (step) =>
+					StepRow(h, resolveStep(step, inputs.hasSmartAlerts === true), messages.step),
+				),
+			),
 		HStack(h, {
 			gap: "3",
 			align: "center",

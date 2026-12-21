@@ -212,6 +212,7 @@ const makeLayer = (world: World, testDb: TestDb, realAlerts = false) => {
 										: Effect.succeed(world.ruleCount),
 								),
 							destinationCount: () => Effect.sync(() => world.destinationCount),
+							smartAlertsDestinationCount: () => Effect.succeed(0),
 						}),
 				OnboardingService.layer.pipe(Layer.provide(ProductEventsService.noop)),
 				ApiKeysService.layer,

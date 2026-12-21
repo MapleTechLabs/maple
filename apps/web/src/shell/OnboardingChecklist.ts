@@ -154,7 +154,11 @@ export type ChecklistModel = typeof ChecklistModel.Type
 const ChecklistDef = Html.component({
 	name: "OnboardingChecklist",
 	// `path` is the page shown: a change is a navigation, which may re-read a stale answer.
-	props: Schema.Struct({ orgId: Schema.String, path: Schema.String }),
+	props: Schema.Struct({
+		orgId: Schema.String,
+		path: Schema.String,
+		hasSmartAlerts: Schema.optionalKey(Schema.Boolean),
+	}),
 	model: ChecklistModel,
 	message: ChecklistMessage,
 })
@@ -269,6 +273,7 @@ export const OnboardingChecklistNoDeps = ChecklistDef.make({
 				{
 					checklist,
 					canClaim: Policy.can(model.grants, "billing:manage"),
+					hasSmartAlerts: h.props.hasSmartAlerts === true,
 					isJustClaimed: model.isJustClaimed,
 					isClaimPending: model.isClaimPending,
 					claimError: model.claimError,

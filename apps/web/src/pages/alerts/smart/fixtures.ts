@@ -13,7 +13,9 @@ import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
+import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+import { destinationFixtureLayer } from "../../../kit/destination-dialog/fixtures"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { WatchEscalationDestinations } from "../../../queries/settings-automation"
@@ -118,4 +120,10 @@ export const seededSmartAlertsPage = (seed: SmartAlertsSeed) =>
 
 /** The page on fixture data with the real app requests, for the shell lab. */
 export const smartAlertsIslandFixturePage = (answers: SmartAlertsAnswers, seed: SmartAlertsSeed = {}) =>
-	seededSmartAlertsPage(seed).pipe(Component.provide([fixtureData(answers), ...appRequestsLayer]))
+	seededSmartAlertsPage(seed).pipe(
+		Component.provide([
+			destinationFixtureLayer({ form: defaultDestinationForm() }),
+			fixtureData(answers),
+			...appRequestsLayer,
+		]),
+	)
