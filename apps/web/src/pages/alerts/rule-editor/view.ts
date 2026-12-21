@@ -33,6 +33,7 @@ import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { RuleTemplates } from "../../../kit/RuleTemplates"
 import { SentenceCard, SentenceChain } from "../../../kit/SentenceCard"
 import { grantsOf, type RuleEditorDef } from "./def"
+import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { RuleEditorMessage as Msg } from "./messages"
 import type { RuleEditorModel } from "./model"
 import { ActionBarView } from "./view-action-bar"
@@ -297,6 +298,16 @@ export const RuleEditorView = (h: ViewH, model: RuleEditorModel) => {
 	const dialog = model.destinationDialog
 	return h.div.class("contents").children(
 		DashboardPage(h, { titleContent: Title(h, model) }, Body(h, model)),
+		ConfirmDialog(h, {
+			id: "rule-editor-leave",
+			open: model.isLeaveOpen,
+			onClose: Msg.RequestedCloseLeaveDialog(),
+			title: "Unsaved changes",
+			description: "This rule has changes you have not saved. Leave without saving them?",
+			cancelLabel: "Stay",
+			confirmLabel: "Discard changes",
+			onConfirm: Msg.ClickedDiscard(),
+		}),
 		dialog !== null &&
 			DestinationDialog(h, {
 				key: `alert-rule-destination-${dialog.opening}`,

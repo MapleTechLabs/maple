@@ -19,6 +19,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
 import { isProtectedDefault, previewIdentityKey } from "./derive"
 import { baseForm, decodeChartParam } from "./form"
+import { diffRuleForms } from "@maple/web-data/alerts/preview-insights"
 import { fromFormState, type RuleForm } from "./form"
 import * as F from "./form-steps"
 import type { SignalKind } from "./form"
@@ -310,3 +311,21 @@ export const isEvaluationChanged = (model: Pick<Model, "savedForm" | "form">): b
 	model.savedForm !== null &&
 	model.form !== null &&
 	previewIdentityKey(model.savedForm) !== previewIdentityKey(model.form)
+
+/** The form as nobody has touched it: the saved rule, or a new draft with its pre-selected destination. */
+const untouchedForm = (model: Model): RuleForm | null =>
+	model.savedForm ??
+	(model.mountedForm === null || model.autoDestinationId === null
+		? model.mountedForm
+		: { ...model.mountedForm, destinationIds: [model.autoDestinationId] })
+
+/** Leaving would lose edits. A save keeps this down until the page is gone. */
+export const isHoldingEdits = (model: Model): boolean => {
+	const untouched = untouchedForm(model)
+	return (
+		!model.isSaving &&
+		untouched !== null &&
+		model.form !== null &&
+		diffRuleForms(untouched, model.form).length > 0
+	)
+}
