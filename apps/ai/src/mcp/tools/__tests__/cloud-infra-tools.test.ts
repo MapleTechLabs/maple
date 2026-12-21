@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
 
-import { InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
+import { InspectInfraOutput, ListInfraOutput } from "@maple/mcp-outputs"
 import type { McpToolResult } from "../types"
 
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"

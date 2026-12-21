@@ -3,7 +3,7 @@ import {
 	OnboardingAgentRunStatus,
 	OnboardingAgentStage,
 	OnboardingAgentStageStatus,
-} from "../onboarding-agent-run"
+} from "@maple/domain/onboarding-agent-run"
 
 export const OnboardingRunOutput = Schema.Struct({
 	status: OnboardingAgentRunStatus,

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { StatusPageConfig } from "../http/v2/status-pages"
-import { StatusPageCustomDomainDnsRecord } from "../status-page"
+import { StatusPageConfig } from "@maple/domain/http/v2/status-pages"
+import { StatusPageCustomDomainDnsRecord } from "@maple/domain/status-page"
 import {
 	StatusPageAutoIncidents,
 	StatusPageComponentStatus,

@@ -14,7 +14,7 @@ import {
 	SandboxGrepOutput,
 	SandboxListFilesOutput,
 	SandboxReadFileOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import {
 	VcsSourceRefNotFoundError,
 	VcsSourceRepositoryNotFoundError,

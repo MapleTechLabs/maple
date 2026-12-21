@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
-import { QueryDataOutput } from "@maple/domain/mcp-outputs"
+import { QueryDataOutput } from "@maple/mcp-outputs"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"

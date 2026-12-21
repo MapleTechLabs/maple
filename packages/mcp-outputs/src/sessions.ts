@@ -18,9 +18,9 @@ import {
 	AiToolsAggregate,
 	AiToolsBreakdownItem,
 	AI_SESSION_SORT_KEYS,
-} from "../http/ai-sessions"
+} from "@maple/domain/http/ai-sessions"
 import { OutputPagination, OutputTimeRange } from "./shared"
-import { SessionTag } from "../session-tags"
+import { SessionTag } from "@maple/domain/session-tags"
 
 const StringList = Schema.Array(Schema.String)
 

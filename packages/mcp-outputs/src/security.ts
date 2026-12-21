@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { ATTACK_STAGES } from "../security-telemetry"
+import { ATTACK_STAGES } from "@maple/domain/security-telemetry"
 
 /**
  * The Security Center's sources of findings. New sources go at the end: `cloud` and `devices`

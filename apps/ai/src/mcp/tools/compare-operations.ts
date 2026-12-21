@@ -13,7 +13,7 @@ import { countOf, formatDurationFromMs, formatNumber, formatPercent, truncate } 
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { CompareOperationsOutput } from "@maple/domain/mcp-outputs"
+import { CompareOperationsOutput } from "@maple/mcp-outputs"
 import { compareOperations } from "@maple/query-engine/observability"
 
 const TOOL = "compare_operations"

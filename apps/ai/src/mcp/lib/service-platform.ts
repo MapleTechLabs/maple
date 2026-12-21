@@ -3,7 +3,7 @@
  * shares its name, and the PlanetScale databases its spans call. Matching is by exact name, the
  * only join these integrations share with traces.
  */
-import type { InfraKindSection } from "@maple/domain/mcp-outputs"
+import type { InfraKindSection } from "@maple/mcp-outputs"
 import { isMissingServiceMapDbEdgesMinutely } from "@maple/backend-core/warehouse/missing-table"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"

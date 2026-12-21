@@ -5,7 +5,7 @@
 import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import type { AlertDestinationId, ErrorNotificationPolicyDocument, OrgId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import type { ErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
+import type { ErrorNotificationPolicyOutput } from "@maple/mcp-outputs"
 import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 import {
 	EarlyPromotionsPerDay,

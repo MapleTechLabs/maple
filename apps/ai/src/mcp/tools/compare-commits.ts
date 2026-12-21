@@ -1,5 +1,5 @@
 import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { CompareCommitsOutput } from "@maple/domain/mcp-outputs"
+import { CompareCommitsOutput } from "@maple/mcp-outputs"
 import { VCS_COMMIT_RANGE_COMMITS_MAX } from "@maple/domain/http"
 import { VcsCommitService } from "@maple/backend-vcs/VcsCommitService"
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"

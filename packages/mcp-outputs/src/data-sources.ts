@@ -8,7 +8,7 @@ import {
 	DataSourceStatus,
 	QueryLanguage,
 	QueryPlanSummary,
-} from "../data-sources"
+} from "@maple/domain/data-sources"
 import { OutputTimeRange } from "./shared"
 
 /** One connected source as every data source tool names it. */

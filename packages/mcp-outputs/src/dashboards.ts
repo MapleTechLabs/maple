@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { DashboardSectionSchema, DashboardWidgetSchema, TimeRangeSchema } from "../http/dashboards"
+import { DashboardSectionSchema, DashboardWidgetSchema, TimeRangeSchema } from "@maple/domain/http/dashboards"
 
 /** A dashboard's identity and counts, as every dashboard tool reports it. */
 export const DashboardRow = Schema.Struct({

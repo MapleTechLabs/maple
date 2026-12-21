@@ -1,6 +1,6 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { DescribeWarehouseTablesOutput } from "@maple/domain/mcp-outputs"
+import { DescribeWarehouseTablesOutput } from "@maple/mcp-outputs"
 import {
 	describeWarehouseTable,
 	listWarehouseTables,

@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { McpClientKind } from "../http/mcp"
+import { McpClientKind } from "@maple/domain/http/mcp"
 import { OutputTimeRange } from "./shared"
 
 export const McpServerSummaryRow = Schema.Struct({

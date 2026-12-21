@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { OrgId, UserId } from "@maple/primitives"
-import type { GetMetricExemplarsOutput } from "@maple/domain/mcp-outputs"
+import type { GetMetricExemplarsOutput } from "@maple/mcp-outputs"
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import {

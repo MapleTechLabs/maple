@@ -16,7 +16,7 @@ import {
 	ListIntegrationsOutput,
 	ListSourcesOutput,
 	ScrapeTargetMutationOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { RoleName } from "@maple/primitives"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"

@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { ErrorIssueFingerprintGrouping, ErrorIssueSimilarIssue } from "../http/errors"
+import { ErrorIssueFingerprintGrouping, ErrorIssueSimilarIssue } from "@maple/domain/http/errors"
 
 export const IssueActorSummary = Schema.Struct({
 	id: Schema.String,

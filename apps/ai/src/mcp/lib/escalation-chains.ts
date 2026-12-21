@@ -14,7 +14,7 @@ import {
 	type EscalationTarget,
 } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import type { EscalationChainRow } from "@maple/domain/mcp-outputs"
+import type { EscalationChainRow } from "@maple/mcp-outputs"
 import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { McpInvalidInputError } from "../tools/types"

@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { PlatformSummary } from "../cloud-platform"
+import { PlatformSummary } from "@maple/domain/cloud-platform"
 import { BoundaryDeploy, OutputPagination, OutputTimeRange } from "./shared"
 
 const StringMap = Schema.Record(Schema.String, Schema.String)

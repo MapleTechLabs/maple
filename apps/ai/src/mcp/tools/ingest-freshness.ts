@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Schema, Array as Arr } from "effect"
-import { IngestFreshnessOutput } from "@maple/domain/mcp-outputs"
+import { IngestFreshnessOutput } from "@maple/mcp-outputs"
 import { INGEST_FRESHNESS_MAX_HOURS, ingestFreshness } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"

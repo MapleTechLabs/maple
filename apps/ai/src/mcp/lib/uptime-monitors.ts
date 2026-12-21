@@ -1,6 +1,6 @@
 /** Pieces the uptime monitor MCP tools share: rows, target summaries, config building, errors. */
 import { DateTime, Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import type { UptimeMonitorRow } from "@maple/domain/mcp-outputs"
+import type { UptimeMonitorRow } from "@maple/mcp-outputs"
 import { scopeAllows, UPTIME_DEFAULT_TIMEOUT_MS } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { UPTIME_MONITOR_OVERAGE_LABEL } from "@maple/domain/billing"

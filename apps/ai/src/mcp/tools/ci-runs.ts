@@ -1,5 +1,5 @@
 import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
-import { CiRunsOutput } from "@maple/domain/mcp-outputs"
+import { CiRunsOutput } from "@maple/mcp-outputs"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { isMissingCiTables } from "@maple/backend-core/warehouse/missing-table"

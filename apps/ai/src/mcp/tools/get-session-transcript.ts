@@ -8,7 +8,7 @@ import {
 	String as Str,
 	Option,
 } from "effect"
-import { GetSessionTranscriptOutput, SessionTranscriptEventType } from "@maple/domain/mcp-outputs"
+import { GetSessionTranscriptOutput, SessionTranscriptEventType } from "@maple/mcp-outputs"
 import { getSessionTranscript } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"

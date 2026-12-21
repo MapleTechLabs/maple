@@ -3,7 +3,7 @@
  * resource names the entity, and the services running there. Each is a typed next call with the
  * resource filter filled in, so the registry checks it against its target tool before it is shown.
  */
-import type { InfraEntityKind } from "@maple/domain/mcp-outputs"
+import type { InfraEntityKind } from "@maple/mcp-outputs"
 import { Option, Record as Rec } from "effect"
 import { stringifyJson } from "./json"
 import { doc, type NextCall } from "./tool-doc"

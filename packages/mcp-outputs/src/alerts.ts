@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { QueryBuilderQueryDraftSchema } from "@maple/query-model"
-import { AlertIncidentLabels, AlertSeriesFailure } from "../http/alerts"
+import { AlertIncidentLabels, AlertSeriesFailure } from "@maple/domain/http/alerts"
 import { OutputTimeRange } from "./shared"
 
 const NullableString = Schema.NullOr(Schema.String)

@@ -1,5 +1,9 @@
 import { Schema } from "effect"
-import { AiEvaluationBreakdownRow, AiEvaluationScore, AiEvaluatorSummary } from "../http/ai-evaluations"
+import {
+	AiEvaluationBreakdownRow,
+	AiEvaluationScore,
+	AiEvaluatorSummary,
+} from "@maple/domain/http/ai-evaluations"
 import { OutputTimeRange } from "./shared"
 
 export const ListEvaluationsOutput = Schema.Struct({

@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
-import { RunSqlOutput } from "@maple/domain/mcp-outputs"
+import { RunSqlOutput } from "@maple/mcp-outputs"
 import { makeEvalRuntime, runToolDirect, markdown, type EvalRuntime } from "./eval-runtime"
 import { installFakeWarehouse, restoreWarehouse } from "./fake-warehouse"
 

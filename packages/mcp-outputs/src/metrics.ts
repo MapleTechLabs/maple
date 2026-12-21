@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { MetricType } from "../query-engine"
+import { MetricType } from "@maple/domain/query-engine"
 import { OutputTimeRange } from "./shared"
 
 /** One exemplar: the trace and span an SDK sampled while recording a metric value. */

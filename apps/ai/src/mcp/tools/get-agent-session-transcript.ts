@@ -13,7 +13,7 @@ import {
 	type TranscriptRow,
 } from "@maple/agent-sessions"
 import type { AiSessionSpan } from "@maple/domain/http"
-import { AgentTranscriptRow, GetAgentSessionTranscriptOutput } from "@maple/domain/mcp-outputs"
+import { AgentTranscriptRow, GetAgentSessionTranscriptOutput } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, tableCell, truncate } from "../lib/format"

@@ -1,5 +1,5 @@
 import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import type { InfraEntityRow, InfraKindSection } from "@maple/domain/mcp-outputs"
+import type { InfraEntityRow, InfraKindSection } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
