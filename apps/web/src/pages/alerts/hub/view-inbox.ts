@@ -63,6 +63,8 @@ export const inboxTab = <M>(
 	focusedId: string | null = null,
 	/** When Maple AI Alerts is active, legacy anomaly rules and the synthetic backing rule stay out of blind spots. */
 	hasSmartAlerts = false,
+	/** Optional summary line override (e.g. for the Maple AI Alerts inbox, which has no manual rule rows). */
+	summaryOverride?: string,
 ) => {
 	const { rules, incidents, openIncidents, derivedByRuleId, statesByRule, timelineRange } = data
 	const visibleRules = hasSmartAlerts
@@ -82,16 +84,18 @@ export const inboxTab = <M>(
 	const disabled = Num.subtract(visibleRules.length, enabledRuleIds.length)
 	const isQuiet = sorted.length === 0
 
-	const summary = Arr.join(
-		[
-			`${countLabel(enabledRuleIds.length, "rule")} watching`,
-			spots.length > 0
-				? `${spots.length} ${spots.length === 1 ? "needs" : "need"} a look`
-				: "all evaluating and routed",
-			...(disabled > 0 ? [`${disabled} disabled`] : []),
-		],
-		" · ",
-	)
+	const summary =
+		summaryOverride ??
+		Arr.join(
+			[
+				`${countLabel(enabledRuleIds.length, "rule")} watching`,
+				spots.length > 0
+					? `${spots.length} ${spots.length === 1 ? "needs" : "need"} a look`
+					: "all evaluating and routed",
+				...(disabled > 0 ? [`${disabled} disabled`] : []),
+			],
+			" · ",
+		)
 
 	const sections = h.div
 		.class(SECTIONS_GRID)

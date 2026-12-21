@@ -65,7 +65,9 @@ export const inboxFilters = (
 	const showAiChip =
 		options.signal === "smart_alert" || (options.hasSmartAlerts && options.hasSmartAlertIncidents)
 	const showAnomalyChip = options.signal === "anomaly" || options.hasAnomalies
-	return showAiChip || showAnomalyChip ? [inboxFilterRow(h, { ...options, showAiChip, showAnomalyChip })] : []
+	return showAiChip || showAnomalyChip
+		? [inboxFilterRow(h, { ...options, showAiChip, showAnomalyChip })]
+		: []
 }
 
 const inboxFilterRow = (
@@ -123,7 +125,8 @@ const inboxFilterRow = (
 							options: STATUS_OPTIONS,
 							value: options.status,
 							onChange: (status) => Message.ClickedIncidentStatus({ status }),
-							ariaLabel: options.signal === "smart_alert" ? "Maple AI alert status" : "Anomaly status",
+							ariaLabel:
+								options.signal === "smart_alert" ? "Maple AI alert status" : "Anomaly status",
 							size: "xs",
 						}),
 						...(options.serviceName === undefined
@@ -284,7 +287,18 @@ export const smartAlertsInbox = (
 	return h.div
 		.class("space-y-8")
 		.children(
-			showOpen ? [inboxTab(h, data, options.acknowledge)] : [],
+			showOpen
+				? [
+						inboxTab(
+							h,
+							data,
+							options.acknowledge,
+							null,
+							true,
+							"Maple AI Alerts · auto-detecting across every service",
+						),
+					]
+				: [],
 			showResolved ? [resolvedList(h, resolved, now)] : [],
 		)
 }
