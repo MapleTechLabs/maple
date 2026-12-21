@@ -17,7 +17,7 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from "@maple/views
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isUnverified } from "../kit/findings"
@@ -174,55 +174,75 @@ const RecentRunsPanel = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAu
 	const runs = runsOf(view.data).slice(0, 4)
 	const state = findingsStateOf(view.data)
 	const findings = state._tag === "Ready" ? state.findings : []
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load runs",
+			variant: "inline",
+			onRetry: Msg.ClickedRetry(),
+		})
 	return Panel(h, { className: "overflow-hidden" }).children(
 		PanelHeader(h, {
 			title: "Recent runs",
 			action: Typography(h, { size: "xs", tone: "muted" }).children("Manual runs only for now"),
 		}),
-		runs.length === 0
-			? EmptyMessage(h, { prose: true }).children("No runs yet. Start one from a target.")
-			: DividedList(h, { as: "ul", bordered: false }).children(
-					...Arr.map(runs, (run) => {
-						const note = isLive(run)
-							? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
-							: run.status === "failed"
-								? "could not finish"
-								: run.status === "incomplete"
-									? stopSummaryOf(run.incompleteReason)
-									: formatElapsed(
-											Num.subtract(run.finishedAt ?? run.startedAt, run.startedAt),
-										)
-						return ListLink(
-							h,
-							runHref(run),
-							[
-								VStack(h, { shrink: true, grow: true, as: "span" }).children(
-									RepositoryName(
-										h,
-										repositoryNameOf(targets, run.targetId, "Removed target"),
-										"text-sm",
-									),
-									Typography(h, { size: "xs", tone: "muted", truncate: true }).children(
-										Arr.join(
-											[
-												Str.toLowerCase(RUN_KIND_LABEL[run.kind]),
-												PROFILE_LABEL[run.profile],
-												note,
-												...fixedNote(fixedByRun(findings, run.id)),
-											],
-											" · ",
+		AsyncResult.matchWithError(view.data.runs, {
+			onInitial: () => PlaceholderRows(h, 4),
+			onError: failed,
+			onDefect: (defect) => failed(toLoadFailure(defect)),
+			onSuccess: () =>
+				runs.length === 0
+					? EmptyMessage(h, { prose: true }).children("No runs yet. Start one from a target.")
+					: DividedList(h, { as: "ul", bordered: false }).children(
+							...Arr.map(runs, (run) => {
+								const note = isLive(run)
+									? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
+									: run.status === "failed"
+										? "could not finish"
+										: run.status === "incomplete"
+											? stopSummaryOf(run.incompleteReason)
+											: formatElapsed(
+													Num.subtract(
+														run.finishedAt ?? run.startedAt,
+														run.startedAt,
+													),
+												)
+								return ListLink(
+									h,
+									runHref(run),
+									[
+										VStack(h, { shrink: true, grow: true, as: "span" }).children(
+											RepositoryName(
+												h,
+												repositoryNameOf(targets, run.targetId, "Removed target"),
+												"text-sm",
+											),
+											Typography(h, {
+												size: "xs",
+												tone: "muted",
+												truncate: true,
+											}).children(
+												Arr.join(
+													[
+														Str.toLowerCase(RUN_KIND_LABEL[run.kind]),
+														PROFILE_LABEL[run.profile],
+														note,
+														...fixedNote(fixedByRun(findings, run.id)),
+													],
+													" · ",
+												),
+											),
 										),
-									),
-								),
-								h.span.class("shrink-0").children(RunStatusBadge(h, run)),
-								h.span
-									.class("w-20 text-right text-sm tabular-nums")
-									.children(formatUsd(runTotalUsd(run))),
-							],
-							run.id,
-						)
-					}),
-				),
+										h.span.class("shrink-0").children(RunStatusBadge(h, run)),
+										h.span
+											.class("w-20 text-right text-sm tabular-nums")
+											.children(formatUsd(runTotalUsd(run))),
+									],
+									run.id,
+								)
+							}),
+						),
+		}),
 	)
 }
 
