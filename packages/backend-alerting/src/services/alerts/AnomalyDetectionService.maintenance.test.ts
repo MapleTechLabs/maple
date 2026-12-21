@@ -165,13 +165,24 @@ describe("AnomalyDetectionService Maple AI Alerts handover", () => {
 				const nowMs = yield* Clock.currentTimeMillis
 				const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 				yield* Effect.promise(() => seedSettings(testDb))
-				// Seed a live Maple AI Alerts scorer (past 120m warmup, recent report) and a routed destination.
+				// Seed a live Maple AI Alerts scorer (past 120m warmup, recent report) and an enabled routed destination.
 				yield* Effect.promise(() =>
 					executeSql(
 						testDb,
 						`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
 						 VALUES ($1, to_timestamp($2 / 1000.0), 120, 'v1', to_timestamp($2 / 1000.0))`,
 						[ORG, nowMs],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO alert_destinations
+						   (id, org_id, name, type, enabled, config_json, secret_ciphertext, secret_iv, secret_tag,
+						    created_at, updated_at, created_by, updated_by)
+						 VALUES ('00000000-0000-4000-8000-000000000001', $1, 'Pager', 'webhook', true,
+						         '{"summary":"Webhook","channelLabel":null}', '', '', '', now(), now(), 'user_1', 'user_1')`,
+						[ORG],
 					),
 				)
 				yield* Effect.promise(() =>
@@ -236,25 +247,35 @@ describe("AnomalyDetectionService Maple AI Alerts handover", () => {
 			}),
 	)
 
-	it.live("keeps legacy detection active while Maple AI Alerts is warming up or has no destinations", () =>
-		Effect.gen(function* () {
-			const testDb = createTestDb(createdDbs)
-			const nowMs = yield* Clock.currentTimeMillis
-			const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-			yield* Effect.promise(() => seedSettings(testDb))
-			// Recent report, but still warming up (30 < 120 minutes) and no saved destinations.
-			yield* Effect.promise(() =>
-				executeSql(
-					testDb,
-					`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
-					 VALUES ($1, to_timestamp($2 / 1000.0), 30, 'v1', to_timestamp($2 / 1000.0))`,
-					[ORG, nowMs],
-				),
-			)
-			const layer = makeLayer(testDb, currentHourStartMs)
-			yield* AnomalyDetectionService.use((service) => service.runTick).pipe(Effect.provide(layer))
-			const evaluated = yield* Effect.promise(() => errorRateState(testDb))
-			expect(evaluated.rows).toHaveLength(1)
-		}),
+	it.live(
+		"keeps legacy detection active while Maple AI Alerts is warming up or only references deleted destinations",
+		() =>
+			Effect.gen(function* () {
+				const testDb = createTestDb(createdDbs)
+				const nowMs = yield* Clock.currentTimeMillis
+				const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+				yield* Effect.promise(() => seedSettings(testDb))
+				// Past warmup and recent report, but the saved destination id does not exist in alert_destinations.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO smart_alerts_shadow_state (org_id, processed_through, warmup_minutes, version, reported_at)
+						 VALUES ($1, to_timestamp($2 / 1000.0), 120, 'v1', to_timestamp($2 / 1000.0))`,
+						[ORG, nowMs],
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO smart_alerts_settings (org_id, page_destination_ids_json, warning_destination_ids_json, updated_at, updated_by)
+						 VALUES ($1, '["00000000-0000-4000-8000-000000000099"]'::jsonb, '[]'::jsonb, now(), 'user_1')`,
+						[ORG],
+					),
+				)
+				const layer = makeLayer(testDb, currentHourStartMs)
+				yield* AnomalyDetectionService.use((service) => service.runTick).pipe(Effect.provide(layer))
+				const evaluated = yield* Effect.promise(() => errorRateState(testDb))
+				expect(evaluated.rows).toHaveLength(1)
+			}),
 	)
 })

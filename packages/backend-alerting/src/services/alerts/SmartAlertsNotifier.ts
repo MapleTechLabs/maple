@@ -46,8 +46,9 @@ import {
 export const SMART_ALERTS_NOTIFY_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
 /** Decisions that pick the services of one pass, for pages and updates and again for warnings. */
 const NOTIFY_BATCH = 10
-/** Window scan cap so suppressed (silenced or ack-held) decisions never crowd out unrelated pages. */
+/** Window scan page size & max pages so suppressed decisions never crowd out unrelated pages. */
 const NOTIFY_SCAN_LIMIT = 200
+const NOTIFY_MAX_SCAN_PAGES = 10
 /** The most a pass reads of the services a full batch picked, oldest first. */
 const NOTIFY_SERVICE_ROWS = 50
 /** Services of one batch sent at once, so one slow destination does not hold the rest in line. */
@@ -342,9 +343,24 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				if (matchedSilence !== null) {
 					yield* dbExecute((db) =>
 						Effect.gen(function* () {
-							if (backingRuleId !== null) {
-								yield* Effect.forEach(
+							if (backingRuleId !== null && Arr.isReadonlyArrayNonEmpty(destinationIds)) {
+								const destKeys = Arr.map(
 									destinationIds,
+									(destinationId) => `${request.deliveryKey}:${destinationId}`,
+								)
+								const existingRows = yield* db.run(
+									PG.from(AlertDeliveryEvents)
+										.select("deliveryKey")
+										.where(($) => [$.orgId.eq(orgId), $.deliveryKey.in_(...destKeys)]),
+								)
+								const existingKeys = new Set(Arr.map(existingRows, (r) => r.deliveryKey))
+								const unrecordedDestinations = Arr.filter(
+									destinationIds,
+									(destinationId) =>
+										!existingKeys.has(`${request.deliveryKey}:${destinationId}`),
+								)
+								yield* Effect.forEach(
+									unrecordedDestinations,
 									(destinationId) =>
 										recordSmartAlertDeliveryEvent(db, {
 											orgId,
@@ -542,23 +558,9 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					// a destination that refused. Oldest first and a page ahead of an update of its minute,
 					// so the cut of a full batch never keeps an update and drops its page.
 					// A decision another pass holds is read too: it keeps its service's later ones back.
-					// Scan past suppressed (silenced or ack-held) rows before applying NOTIFY_BATCH so they
-					// stay retryable without starving unrelated services.
-					const [candidates, activeSilences, backingRule, ackedRows] = yield* Effect.all([
-						dbExecute((db) =>
-							db.run(
-								PG.from(SmartAlertsShadowDecisions)
-									.select()
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.minute.gte(oldest),
-										$.decision.in_(...kinds),
-										PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
-									])
-									.orderBy(["notifiedAt", "desc"], ["minute", "asc"], ["decision", "asc"])
-									.limit(NOTIFY_SCAN_LIMIT),
-							),
-						),
+					// Page past suppressed (silenced or ack-held) rows until we fill NOTIFY_BATCH or exhaust
+					// the window so suppressed rows never starve unrelated services.
+					const [activeSilences, backingRule, ackedRows] = yield* Effect.all([
 						dbExecute((db) => selectActiveSilences(db, orgId, now)),
 						dbExecute((db) => findSmartAlertRule(db, orgId)),
 						Arr.contains(kinds, "update")
@@ -589,24 +591,59 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 						readonly silenceId: AlertSilenceId
 					}> = []
 					const unsuppressed: Array<SmartAlertsShadowDecisionRow> = []
-					for (const row of candidates) {
-						if (row.decision === "update" && ackedServices.has(row.service)) continue
-						const matched = firstMatchingSilence(activeSilences, {
-							ruleId: silenceRuleId,
-							serviceNames: [row.service],
-							environments: [],
-							tags: [],
-							groupBy: null,
-							groupKey: row.service,
-						})
-						if (matched !== null) {
-							silencedInScan.push({ row, silenceId: matched.id })
-							continue
-						}
-						unsuppressed.push(row)
-					}
+					let scanPage = 0
+					let hasMoreCandidates = true
+					yield* Effect.whileLoop({
+						while: () =>
+							unsuppressed.length < NOTIFY_BATCH &&
+							hasMoreCandidates &&
+							scanPage < NOTIFY_MAX_SCAN_PAGES,
+						body: () => {
+							const offset = Num.multiply(scanPage, NOTIFY_SCAN_LIMIT)
+							scanPage = Num.increment(scanPage)
+							return dbExecute((db) =>
+								db.run(
+									PG.from(SmartAlertsShadowDecisions)
+										.select()
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.minute.gte(oldest),
+											$.decision.in_(...kinds),
+											PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
+										])
+										.orderBy(
+											["notifiedAt", "desc"],
+											["minute", "asc"],
+											["decision", "asc"],
+										)
+										.limit(NOTIFY_SCAN_LIMIT)
+										.offset(offset),
+								),
+							)
+						},
+						step: (pageRows) => {
+							hasMoreCandidates = pageRows.length === NOTIFY_SCAN_LIMIT
+							for (const row of pageRows) {
+								if (row.decision === "update" && ackedServices.has(row.service)) continue
+								const matched = firstMatchingSilence(activeSilences, {
+									ruleId: silenceRuleId,
+									serviceNames: [row.service],
+									environments: [],
+									tags: [],
+									groupBy: null,
+									groupKey: row.service,
+								})
+								if (matched !== null) {
+									silencedInScan.push({ row, silenceId: matched.id })
+									continue
+								}
+								unsuppressed.push(row)
+							}
+						},
+					})
 					// Record silenced delivery events straight from the scan (no NOTIFY_BATCH cap) while
-					// skipping any (decision, destination) pair that already has a silenced record.
+					// skipping any (decision, destination) pair that already has any delivery event
+					// (success, failed, processing, or silenced).
 					if (Arr.isReadonlyArrayNonEmpty(silencedInScan) && backingRule !== null) {
 						yield* dbExecute((db) =>
 							Effect.gen(function* () {
@@ -632,11 +669,7 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 								const recordedRows = yield* db.run(
 									PG.from(AlertDeliveryEvents)
 										.select("deliveryKey")
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.status.eq("silenced"),
-											$.deliveryKey.in_(...allKeys),
-										]),
+										.where(($) => [$.orgId.eq(orgId), $.deliveryKey.in_(...allKeys)]),
 								)
 								const recordedKeys = new Set(Arr.map(recordedRows, (r) => r.deliveryKey))
 								const missing = Arr.filter(entries, (entry) => !recordedKeys.has(entry.key))

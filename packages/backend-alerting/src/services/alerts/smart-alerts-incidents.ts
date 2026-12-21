@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
+	AlertDestinations,
 	AlertIncidentEvents,
 	AlertIncidents,
 	AlertRules,
@@ -765,7 +766,8 @@ const SMART_ALERT_ACTIVE_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
 
 /**
  * Orgs where Maple AI Alerts is live and actively replacing legacy statistical anomaly detection:
- * recently scored (within 15m), past warmup, and with at least one saved page/warning destination.
+ * recently scored (within 15m), past warmup, and with at least one existing, enabled destination
+ * saved in `smart_alerts_settings`.
  */
 export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number) =>
 	Effect.gen(function* () {
@@ -787,16 +789,28 @@ export const listActiveSmartAlertOrgs = (db: MapleDb, nowMs: number) =>
 				),
 			),
 		])
-		const routedOrgs = HashSet.fromIterable(
-			Arr.filterMap(settingsRows, (row) =>
-				row.pageDestinationIdsJson.length > 0 || row.warningDestinationIdsJson.length > 0
+		const recentOrgs = HashSet.fromIterable(Arr.map(recentStates, (row) => row.orgId))
+		const recentSettings = Arr.filter(settingsRows, (row) => HashSet.has(recentOrgs, row.orgId))
+		const referencedDestIds = Arr.dedupe(
+			Arr.flatMap(recentSettings, (row) => [
+				...row.pageDestinationIdsJson,
+				...row.warningDestinationIdsJson,
+			]),
+		)
+		if (!Arr.isReadonlyArrayNonEmpty(referencedDestIds)) return HashSet.empty<OrgId>()
+		const liveDestinations = yield* db.run(
+			PG.from(AlertDestinations)
+				.select("orgId", "id")
+				.where(($) => [$.id.in_(...referencedDestIds), $.enabled.eq(true)]),
+		)
+		const liveDestKeys = new Set(Arr.map(liveDestinations, (dest) => `${dest.orgId}:${dest.id}`))
+		return HashSet.fromIterable(
+			Arr.filterMap(recentSettings, (row) =>
+				Arr.some([...row.pageDestinationIdsJson, ...row.warningDestinationIdsJson], (destId) =>
+					liveDestKeys.has(`${row.orgId}:${destId}`),
+				)
 					? Result.succeed(row.orgId)
 					: Result.failVoid,
-			),
-		)
-		return HashSet.fromIterable(
-			Arr.filterMap(recentStates, (row) =>
-				HashSet.has(routedOrgs, row.orgId) ? Result.succeed(row.orgId) : Result.failVoid,
 			),
 		)
 	})

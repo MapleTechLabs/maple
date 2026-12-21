@@ -553,10 +553,29 @@ const make: Effect.Effect<
 			),
 		)
 		const mustProcess = new Set<OrgId>(Arr.map(openIncidentRows, (r) => decodeOrgIdSync(r.orgId)))
-		// Orgs with live Maple AI Alerts (past warmup, recently scored, and routed to a destination)
+		// Orgs with live Maple AI Alerts (past warmup, recently scored, and routed to an enabled destination)
 		// replace legacy statistical anomaly detection. Warmup, routing-less, or stale orgs keep legacy
 		// detection, while `mustProcess` keeps open legacy anomalies in scope so they resolve cleanly.
 		const smartAlertOrgs = yield* dbExecute((db) => listActiveSmartAlertOrgs(db, nowMs))
+		const smartAlertOrgIds = [...smartAlertOrgs]
+		// Handed-over orgs without open legacy incidents skip `processOrg`; still prune their stale
+		// legacy detector state during the retention pass so rows do not accumulate indefinitely.
+		if (runRetention && Arr.isReadonlyArrayNonEmpty(smartAlertOrgIds)) {
+			yield* dbExecute((db) =>
+				db.run(
+					PG.deleteFrom(AnomalyDetectorStates).where(($) => [
+						$.orgId.in_(...smartAlertOrgIds),
+						$.openIncidentId.isNull(),
+						$.lastEvaluatedAt.lt(Num.subtract(nowMs, STATE_RETENTION_MS)),
+					]),
+				),
+			).pipe(
+				Effect.ignore({
+					log: "Warn",
+					message: "Failed to prune legacy detector states for Maple AI Alerts orgs",
+				}),
+			)
+		}
 		const candidates = new Set<OrgId>([
 			...Arr.filter([...knownOrgs], (org) => !HashSet.has(smartAlertOrgs, org)),
 			...mustProcess,
