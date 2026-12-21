@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Context, Order, Record as Rec, Schema } from "effect"
+import { Array as Arr, Context, Order, Record as Rec, Schema, String as Str } from "effect"
 import { HttpApi, OpenApi } from "effect/http-api"
 import { AuditedRead } from "./audit-log"
 import { requiredPermissions, ScopedTelemetry } from "./endpoint-access"
@@ -8,15 +8,15 @@ import { QueryEngineApiGroup } from "./query-engine"
 const group = QueryEngineApiGroup
 const spec = OpenApi.fromApi(HttpApi.make("QueryEngineEndpoints").add(group))
 
-const encodeJson = Schema.encodeSync(Schema.UnknownFromJsonString)
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 /** The schemas an OpenAPI fragment refers to, by name. */
 const refsIn = (fragment: unknown): ReadonlyArray<string> =>
 	Arr.dedupe(
 		Arr.map(
 			Arr.fromIterable(
-				encodeJson(fragment ?? null).matchAll(
-					/#\/components\/schemas\/(?:_maple_http_errors_)?(\w+?)(?:Encoded)?"/g,
+				Str.matchAll(/#\/components\/schemas\/(?:_maple_http_errors_)?(\w+?)(?:Encoded)?"/g)(
+					encodeJson(fragment ?? null),
 				),
 			),
 			([, name]) => name ?? "",

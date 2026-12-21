@@ -1,3 +1,4 @@
+import type { HttpRouter } from "effect/http"
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ServiceIdentity } from "../service-identity"
 import { DateTime as DT, Effect, Option, Schema, String as Str } from "effect"
@@ -4508,6 +4509,19 @@ const validatedQueryEndpointErrors = [
 	...warehouseHttpErrors,
 ] as const
 
+/** A dashboard read with the errors every warehouse query can answer with: one line per endpoint. */
+const telemetryRead = <
+	const Name extends string,
+	const Path extends HttpRouter.PathInput,
+	Payload extends Schema.Top,
+	Success extends Schema.Top,
+>(
+	name: Name,
+	path: Path,
+	payload: Payload,
+	success: Success,
+) => HttpApiEndpoint.post(name, path, { payload, success, error: queryEngineEndpointErrors })
+
 export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 	.add(
 		// The one query-execution entry point. Per-item failures ride in the
@@ -4518,899 +4532,651 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			success: QueryEngineExecuteBatchResponse,
 			error: validatedQueryEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("spanHierarchy", "/span-hierarchy", {
-			payload: SpanHierarchyRequest,
-			success: SpanHierarchyResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("spanDetail", "/span-detail", {
-			payload: SpanDetailRequest,
-			success: SpanDetailResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
+		telemetryRead(
+			"spanHierarchy",
+			"/span-hierarchy",
+			SpanHierarchyRequest,
+			SpanHierarchyResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead("spanDetail", "/span-detail", SpanDetailRequest, SpanDetailResponse).annotate(
+			ScopedTelemetry,
+			true,
+		),
 		// Not `ScopedTelemetry`: `span_links` rows carry no namespace, so a limited role is refused.
-		HttpApiEndpoint.post("spanLinkedFrom", "/span-linked-from", {
-			payload: SpanLinkedFromRequest,
-			success: SpanLinkedFromResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("traceSpanEvents", "/trace-span-events", {
-			payload: TraceSpanEventsRequest,
-			success: TraceSpanEventsResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("errorsByType", "/errors-by-type", {
-			payload: ErrorsByTypeRequest,
-			success: ErrorsByTypeResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("errorsSpark", "/errors-spark", {
-			payload: ErrorsSparkRequest,
-			success: ErrorsSparkResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("errorsSummary", "/errors-summary", {
-			payload: ErrorsSummaryRequest,
-			success: ErrorsSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("errorDetailTraces", "/error-detail-traces", {
-			payload: ErrorDetailTracesRequest,
-			success: ErrorDetailTracesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("errorRateByService", "/error-rate-by-service", {
-			payload: ErrorRateByServiceRequest,
-			success: ErrorRateByServiceResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceOverview", "/service-overview", {
-			payload: ServiceOverviewRequest,
-			success: ServiceOverviewResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceHealthSnapshot", "/service-health-snapshot", {
-			payload: ServiceHealthSnapshotRequest,
-			success: ServiceHealthSnapshotResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceHealthBaseline", "/service-health-baseline", {
-			payload: ServiceHealthBaselineRequest,
-			success: ServiceHealthBaselineResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceApdex", "/service-apdex", {
-			payload: ServiceApdexRequest,
-			success: ServiceApdexResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceCloudflareStats", "/service-cloudflare-stats", {
-			payload: ServiceCloudflareStatsRequest,
-			success: ServiceCloudflareStatsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("servicePlanetScaleStats", "/service-planetscale-stats", {
-			payload: ServicePlanetScaleStatsRequest,
-			success: ServicePlanetScaleStatsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("planetscaleInfraTimeseries", "/planetscale-infra-timeseries", {
-			payload: PlanetScaleInfraTimeseriesRequest,
-			success: PlanetScaleInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("railwayInfraServices", "/railway-infra-services", {
-			payload: RailwayInfraServicesRequest,
-			success: RailwayInfraRowsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("railwayInfraServiceTimeseries", "/railway-infra-service-timeseries", {
-			payload: RailwayInfraServiceTimeseriesRequest,
-			success: RailwayInfraRowsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("supabaseInfraProjects", "/supabase-infra-projects", {
-			payload: SupabaseInfraProjectsRequest,
-			success: SupabaseInfraRowsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("supabaseInfraProjectTimeseries", "/supabase-infra-project-timeseries", {
-			payload: SupabaseInfraProjectTimeseriesRequest,
-			success: SupabaseInfraRowsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("supabaseApiTraffic", "/supabase-api-traffic", {
-			payload: SupabaseInfraProjectTimeseriesRequest,
-			success: SupabaseApiTrafficResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("supabaseApiTopPaths", "/supabase-api-top-paths", {
-			payload: SupabaseProjectWindowRequest,
-			success: SupabaseApiTopPathsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("supabaseProjectCallers", "/supabase-project-callers", {
-			payload: SupabaseInfraProjectTimeseriesRequest,
-			success: SupabaseProjectCallersResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("supabaseLogIssues", "/supabase-log-issues", {
-			payload: SupabaseLogIssuesRequest,
-			success: SupabaseLogIssuesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("awsInfraPresence", "/aws-infra-presence", {
-			payload: AwsInfraPresenceRequest,
-			success: AwsInfraPresenceResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("awsInfraMetrics", "/aws-infra-metrics", {
-			payload: AwsInfraMetricsRequest,
-			success: AwsInfraMetricsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("awsInfraSparklines", "/aws-infra-sparklines", {
-			payload: AwsInfraSparklinesRequest,
-			success: AwsInfraSparklinesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("awsInfraTimeseries", "/aws-infra-timeseries", {
-			payload: AwsInfraTimeseriesRequest,
-			success: AwsInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraProjects", "/vercel-infra-projects", {
-			payload: VercelInfraProjectsRequest,
-			success: VercelInfraProjectsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraRequestTimeseries", "/vercel-infra-request-timeseries", {
-			payload: VercelInfraTimeseriesRequest,
-			success: VercelInfraRequestTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraLatencyTimeseries", "/vercel-infra-latency-timeseries", {
-			payload: VercelInfraTimeseriesRequest,
-			success: VercelInfraLatencyTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraBreakdown", "/vercel-infra-breakdown", {
-			payload: VercelInfraBreakdownRequest,
-			success: VercelInfraBreakdownResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraProjectDetail", "/vercel-infra-project-detail", {
-			payload: VercelInfraProjectDetailRequest,
-			success: VercelInfraProjectDetailResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelAiGateway", "/vercel-ai-gateway", {
-			payload: VercelInfraTimeseriesRequest,
-			success: VercelAiGatewayResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraFunctions", "/vercel-infra-functions", {
-			payload: VercelInfraProjectDetailRequest,
-			success: VercelInfraFunctionsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraFunctionTimeseries", "/vercel-infra-function-timeseries", {
-			payload: VercelInfraFunctionTimeseriesRequest,
-			success: VercelInfraFunctionTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelInfraDependencies", "/vercel-infra-dependencies", {
-			payload: VercelInfraProjectDetailRequest,
-			success: VercelInfraDependenciesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelSpeedInsights", "/vercel-speed-insights", {
-			payload: VercelInfraWindowRequest,
-			success: VercelSpeedInsightsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("vercelWebAnalytics", "/vercel-web-analytics", {
-			payload: VercelInfraWindowRequest,
-			success: VercelWebAnalyticsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpInfraPresence", "/gcp-infra-presence", {
-			payload: GcpInfraPresenceRequest,
-			success: GcpInfraPresenceResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpInfraMetrics", "/gcp-infra-metrics", {
-			payload: GcpInfraMetricsRequest,
-			success: GcpInfraMetricsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpInfraTimeseries", "/gcp-infra-timeseries", {
-			payload: GcpInfraTimeseriesRequest,
-			success: GcpInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpInfraSparklines", "/gcp-infra-sparklines", {
-			payload: GcpInfraSparklinesRequest,
-			success: GcpInfraSparklinesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpCloudSqlTopQueries", "/gcp-cloudsql-top-queries", {
-			payload: GcpCloudSqlInstanceRequest,
-			success: GcpCloudSqlTopQueriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpCloudSqlDatabases", "/gcp-cloudsql-databases", {
-			payload: GcpCloudSqlInstanceRequest,
-			success: GcpCloudSqlDatabasesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("gcpCloudSqlStatementSpans", "/gcp-cloudsql-statement-spans", {
-			payload: GcpCloudSqlStatementSpansRequest,
-			success: GcpCloudSqlStatementSpansResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZones", "/cloudflare-infra-zones", {
-			payload: CloudflareInfraZonesRequest,
-			success: CloudflareInfraZonesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZoneTimeseries", "/cloudflare-infra-zone-timeseries", {
-			payload: CloudflareInfraZoneTimeseriesRequest,
-			success: CloudflareInfraZoneTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZoneDetail", "/cloudflare-infra-zone-detail", {
-			payload: CloudflareInfraZoneDetailRequest,
-			success: CloudflareInfraZoneDetailResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraWorkerDetail", "/cloudflare-infra-worker-detail", {
-			payload: CloudflareInfraWorkerDetailRequest,
-			success: CloudflareInfraWorkerDetailResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZoneSecurity", "/cloudflare-infra-zone-security", {
-			payload: CloudflareInfraZoneSecurityRequest,
-			success: CloudflareInfraZoneSecurityResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZoneDns", "/cloudflare-infra-zone-dns", {
-			payload: CloudflareInfraZoneDnsRequest,
-			success: CloudflareInfraZoneDnsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZoneBreakdown", "/cloudflare-infra-zone-breakdown", {
-			payload: CloudflareInfraZoneBreakdownRequest,
-			success: CloudflareInfraZoneBreakdownResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraZoneFacets", "/cloudflare-infra-zone-facets", {
-			payload: CloudflareInfraZoneFacetsRequest,
-			success: CloudflareInfraZoneFacetsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraPlatformResources", "/cloudflare-infra-platform-resources", {
-			payload: CloudflareInfraPlatformResourcesRequest,
-			success: CloudflareInfraPlatformResourcesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("cloudflareInfraWorkers", "/cloudflare-infra-workers", {
-			payload: CloudflareInfraWorkersRequest,
-			success: CloudflareInfraWorkersResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
+		telemetryRead("spanLinkedFrom", "/span-linked-from", SpanLinkedFromRequest, SpanLinkedFromResponse),
+		telemetryRead(
+			"traceSpanEvents",
+			"/trace-span-events",
+			TraceSpanEventsRequest,
+			TraceSpanEventsResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead("errorsByType", "/errors-by-type", ErrorsByTypeRequest, ErrorsByTypeResponse),
+		telemetryRead("errorsSpark", "/errors-spark", ErrorsSparkRequest, ErrorsSparkResponse),
+		telemetryRead("errorsSummary", "/errors-summary", ErrorsSummaryRequest, ErrorsSummaryResponse),
+		telemetryRead(
+			"errorDetailTraces",
+			"/error-detail-traces",
+			ErrorDetailTracesRequest,
+			ErrorDetailTracesResponse,
+		),
+		telemetryRead(
+			"errorRateByService",
+			"/error-rate-by-service",
+			ErrorRateByServiceRequest,
+			ErrorRateByServiceResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead(
+			"serviceOverview",
+			"/service-overview",
+			ServiceOverviewRequest,
+			ServiceOverviewResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead(
+			"serviceHealthSnapshot",
+			"/service-health-snapshot",
+			ServiceHealthSnapshotRequest,
+			ServiceHealthSnapshotResponse,
+		),
+		telemetryRead(
+			"serviceHealthBaseline",
+			"/service-health-baseline",
+			ServiceHealthBaselineRequest,
+			ServiceHealthBaselineResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead("serviceApdex", "/service-apdex", ServiceApdexRequest, ServiceApdexResponse).annotate(
+			ScopedTelemetry,
+			true,
+		),
+		telemetryRead(
+			"serviceCloudflareStats",
+			"/service-cloudflare-stats",
+			ServiceCloudflareStatsRequest,
+			ServiceCloudflareStatsResponse,
+		),
+		telemetryRead(
+			"servicePlanetScaleStats",
+			"/service-planetscale-stats",
+			ServicePlanetScaleStatsRequest,
+			ServicePlanetScaleStatsResponse,
+		),
+		telemetryRead(
+			"planetscaleInfraTimeseries",
+			"/planetscale-infra-timeseries",
+			PlanetScaleInfraTimeseriesRequest,
+			PlanetScaleInfraTimeseriesResponse,
+		),
+		telemetryRead(
+			"railwayInfraServices",
+			"/railway-infra-services",
+			RailwayInfraServicesRequest,
+			RailwayInfraRowsResponse,
+		),
+		telemetryRead(
+			"railwayInfraServiceTimeseries",
+			"/railway-infra-service-timeseries",
+			RailwayInfraServiceTimeseriesRequest,
+			RailwayInfraRowsResponse,
+		),
+		telemetryRead(
+			"supabaseInfraProjects",
+			"/supabase-infra-projects",
+			SupabaseInfraProjectsRequest,
+			SupabaseInfraRowsResponse,
+		),
+		telemetryRead(
+			"supabaseInfraProjectTimeseries",
+			"/supabase-infra-project-timeseries",
+			SupabaseInfraProjectTimeseriesRequest,
+			SupabaseInfraRowsResponse,
+		),
+		telemetryRead(
+			"supabaseApiTraffic",
+			"/supabase-api-traffic",
+			SupabaseInfraProjectTimeseriesRequest,
+			SupabaseApiTrafficResponse,
+		),
+		telemetryRead(
+			"supabaseApiTopPaths",
+			"/supabase-api-top-paths",
+			SupabaseProjectWindowRequest,
+			SupabaseApiTopPathsResponse,
+		),
+		telemetryRead(
+			"supabaseProjectCallers",
+			"/supabase-project-callers",
+			SupabaseInfraProjectTimeseriesRequest,
+			SupabaseProjectCallersResponse,
+		),
+		telemetryRead(
+			"supabaseLogIssues",
+			"/supabase-log-issues",
+			SupabaseLogIssuesRequest,
+			SupabaseLogIssuesResponse,
+		),
+		telemetryRead(
+			"awsInfraPresence",
+			"/aws-infra-presence",
+			AwsInfraPresenceRequest,
+			AwsInfraPresenceResponse,
+		),
+		telemetryRead(
+			"awsInfraMetrics",
+			"/aws-infra-metrics",
+			AwsInfraMetricsRequest,
+			AwsInfraMetricsResponse,
+		),
+		telemetryRead(
+			"awsInfraSparklines",
+			"/aws-infra-sparklines",
+			AwsInfraSparklinesRequest,
+			AwsInfraSparklinesResponse,
+		),
+		telemetryRead(
+			"awsInfraTimeseries",
+			"/aws-infra-timeseries",
+			AwsInfraTimeseriesRequest,
+			AwsInfraTimeseriesResponse,
+		),
+		telemetryRead(
+			"vercelInfraProjects",
+			"/vercel-infra-projects",
+			VercelInfraProjectsRequest,
+			VercelInfraProjectsResponse,
+		),
+		telemetryRead(
+			"vercelInfraRequestTimeseries",
+			"/vercel-infra-request-timeseries",
+			VercelInfraTimeseriesRequest,
+			VercelInfraRequestTimeseriesResponse,
+		),
+		telemetryRead(
+			"vercelInfraLatencyTimeseries",
+			"/vercel-infra-latency-timeseries",
+			VercelInfraTimeseriesRequest,
+			VercelInfraLatencyTimeseriesResponse,
+		),
+		telemetryRead(
+			"vercelInfraBreakdown",
+			"/vercel-infra-breakdown",
+			VercelInfraBreakdownRequest,
+			VercelInfraBreakdownResponse,
+		),
+		telemetryRead(
+			"vercelInfraProjectDetail",
+			"/vercel-infra-project-detail",
+			VercelInfraProjectDetailRequest,
+			VercelInfraProjectDetailResponse,
+		),
+		telemetryRead(
+			"vercelAiGateway",
+			"/vercel-ai-gateway",
+			VercelInfraTimeseriesRequest,
+			VercelAiGatewayResponse,
+		),
+		telemetryRead(
+			"vercelInfraFunctions",
+			"/vercel-infra-functions",
+			VercelInfraProjectDetailRequest,
+			VercelInfraFunctionsResponse,
+		),
+		telemetryRead(
+			"vercelInfraFunctionTimeseries",
+			"/vercel-infra-function-timeseries",
+			VercelInfraFunctionTimeseriesRequest,
+			VercelInfraFunctionTimeseriesResponse,
+		),
+		telemetryRead(
+			"vercelInfraDependencies",
+			"/vercel-infra-dependencies",
+			VercelInfraProjectDetailRequest,
+			VercelInfraDependenciesResponse,
+		),
+		telemetryRead(
+			"vercelSpeedInsights",
+			"/vercel-speed-insights",
+			VercelInfraWindowRequest,
+			VercelSpeedInsightsResponse,
+		),
+		telemetryRead(
+			"vercelWebAnalytics",
+			"/vercel-web-analytics",
+			VercelInfraWindowRequest,
+			VercelWebAnalyticsResponse,
+		),
+		telemetryRead(
+			"gcpInfraPresence",
+			"/gcp-infra-presence",
+			GcpInfraPresenceRequest,
+			GcpInfraPresenceResponse,
+		),
+		telemetryRead(
+			"gcpInfraMetrics",
+			"/gcp-infra-metrics",
+			GcpInfraMetricsRequest,
+			GcpInfraMetricsResponse,
+		),
+		telemetryRead(
+			"gcpInfraTimeseries",
+			"/gcp-infra-timeseries",
+			GcpInfraTimeseriesRequest,
+			GcpInfraTimeseriesResponse,
+		),
+		telemetryRead(
+			"gcpInfraSparklines",
+			"/gcp-infra-sparklines",
+			GcpInfraSparklinesRequest,
+			GcpInfraSparklinesResponse,
+		),
+		telemetryRead(
+			"gcpCloudSqlTopQueries",
+			"/gcp-cloudsql-top-queries",
+			GcpCloudSqlInstanceRequest,
+			GcpCloudSqlTopQueriesResponse,
+		),
+		telemetryRead(
+			"gcpCloudSqlDatabases",
+			"/gcp-cloudsql-databases",
+			GcpCloudSqlInstanceRequest,
+			GcpCloudSqlDatabasesResponse,
+		),
+		telemetryRead(
+			"gcpCloudSqlStatementSpans",
+			"/gcp-cloudsql-statement-spans",
+			GcpCloudSqlStatementSpansRequest,
+			GcpCloudSqlStatementSpansResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZones",
+			"/cloudflare-infra-zones",
+			CloudflareInfraZonesRequest,
+			CloudflareInfraZonesResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZoneTimeseries",
+			"/cloudflare-infra-zone-timeseries",
+			CloudflareInfraZoneTimeseriesRequest,
+			CloudflareInfraZoneTimeseriesResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZoneDetail",
+			"/cloudflare-infra-zone-detail",
+			CloudflareInfraZoneDetailRequest,
+			CloudflareInfraZoneDetailResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraWorkerDetail",
+			"/cloudflare-infra-worker-detail",
+			CloudflareInfraWorkerDetailRequest,
+			CloudflareInfraWorkerDetailResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZoneSecurity",
+			"/cloudflare-infra-zone-security",
+			CloudflareInfraZoneSecurityRequest,
+			CloudflareInfraZoneSecurityResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZoneDns",
+			"/cloudflare-infra-zone-dns",
+			CloudflareInfraZoneDnsRequest,
+			CloudflareInfraZoneDnsResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZoneBreakdown",
+			"/cloudflare-infra-zone-breakdown",
+			CloudflareInfraZoneBreakdownRequest,
+			CloudflareInfraZoneBreakdownResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraZoneFacets",
+			"/cloudflare-infra-zone-facets",
+			CloudflareInfraZoneFacetsRequest,
+			CloudflareInfraZoneFacetsResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraPlatformResources",
+			"/cloudflare-infra-platform-resources",
+			CloudflareInfraPlatformResourcesRequest,
+			CloudflareInfraPlatformResourcesResponse,
+		),
+		telemetryRead(
+			"cloudflareInfraWorkers",
+			"/cloudflare-infra-workers",
+			CloudflareInfraWorkersRequest,
+			CloudflareInfraWorkersResponse,
+		),
 		HttpApiEndpoint.post("serviceDetailOverview", "/service-detail-overview", {
 			payload: ServiceDetailOverviewRequest,
 			success: ServiceDetailOverviewResponse,
 			// Embeds an `execute` sub-query, so it can also surface QueryEngineValidationError.
 			error: validatedQueryEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
 		HttpApiEndpoint.post("deploymentTraffic", "/deployment-traffic", {
 			payload: DeploymentTrafficRequest,
 			success: DeploymentTrafficResponse,
 			error: validatedQueryEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceDeploys", "/service-deploys", {
-			payload: ServiceDeploysRequest,
-			success: ServiceDeploysResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("releasesList", "/releases", {
-			payload: ReleasesListRequest,
-			success: ReleasesListResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("uptimePhaseTimings", "/uptime-phase-timings", {
-			payload: UptimePhaseTimingsRequest,
-			success: UptimePhaseTimingsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("uptimeChecks", "/uptime-checks", {
-			payload: UptimeChecksRequest,
-			success: UptimeChecksResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceDependenciesBundle", "/service-dependencies-bundle", {
-			payload: ServiceDependenciesBundleRequest,
-			success: ServiceDependenciesBundleResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceMapBundle", "/service-map-bundle", {
-			payload: ServiceMapBundleRequest,
-			success: ServiceMapBundleResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceDbQuerySummary", "/service-db-query-summary", {
-			payload: ServiceDbQuerySummaryRequest,
-			success: ServiceDbQuerySummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceWorkloads", "/service-workloads", {
-			payload: ServiceWorkloadsRequest,
-			success: ServiceWorkloadsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceRuntimes", "/service-runtimes", {
-			payload: ServiceRuntimesRequest,
-			success: ServiceRuntimesResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	// Not scoped telemetry: `service_runtimes_hourly` carries no namespace to keep a limited role to.
-	.add(
-		HttpApiEndpoint.post("serviceProcessRuntimes", "/service-process-runtimes", {
-			payload: ServiceProcessRuntimesRequest,
-			success: ServiceProcessRuntimesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
+		telemetryRead(
+			"serviceDeploys",
+			"/service-deploys",
+			ServiceDeploysRequest,
+			ServiceDeploysResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead("releasesList", "/releases", ReleasesListRequest, ReleasesListResponse).annotate(
+			ScopedTelemetry,
+			true,
+		),
+		telemetryRead(
+			"uptimePhaseTimings",
+			"/uptime-phase-timings",
+			UptimePhaseTimingsRequest,
+			UptimePhaseTimingsResponse,
+		),
+		telemetryRead("uptimeChecks", "/uptime-checks", UptimeChecksRequest, UptimeChecksResponse),
+		telemetryRead(
+			"serviceDependenciesBundle",
+			"/service-dependencies-bundle",
+			ServiceDependenciesBundleRequest,
+			ServiceDependenciesBundleResponse,
+		),
+		telemetryRead(
+			"serviceMapBundle",
+			"/service-map-bundle",
+			ServiceMapBundleRequest,
+			ServiceMapBundleResponse,
+		),
+		telemetryRead(
+			"serviceDbQuerySummary",
+			"/service-db-query-summary",
+			ServiceDbQuerySummaryRequest,
+			ServiceDbQuerySummaryResponse,
+		),
+		telemetryRead(
+			"serviceWorkloads",
+			"/service-workloads",
+			ServiceWorkloadsRequest,
+			ServiceWorkloadsResponse,
+		),
+		telemetryRead(
+			"serviceRuntimes",
+			"/service-runtimes",
+			ServiceRuntimesRequest,
+			ServiceRuntimesResponse,
+		).annotate(ScopedTelemetry, true),
+		// Not scoped telemetry: `service_runtimes_hourly` carries no namespace to keep a limited role to.
+		telemetryRead(
+			"serviceProcessRuntimes",
+			"/service-process-runtimes",
+			ServiceProcessRuntimesRequest,
+			ServiceProcessRuntimesResponse,
+		),
 		HttpApiEndpoint.post("profileSampleTypes", "/profile-sample-types", {
 			payload: ProfileSampleTypesRequest,
 			success: ProfileSampleTypesResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("profileDimensions", "/profile-dimensions", {
 			payload: ProfileSampleTypesRequest,
 			success: ProfileDimensionsResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("profileStacks", "/profile-stacks", {
 			payload: ProfileStacksRequest,
 			success: ProfileStacksResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceUsage", "/service-usage", {
-			payload: ServiceUsageRequest,
-			success: ServiceUsageResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceOperations", "/service-operations", {
-			payload: ServiceOperationsRequest,
-			success: ServiceOperationsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceEndpoints", "/service-endpoints", {
-			payload: ServiceEndpointsRequest,
-			success: ServiceEndpointsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceApiOverview", "/service-api-overview", {
-			payload: ServiceApiOverviewRequest,
-			success: ServiceApiOverviewResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceEndpointsTimeseries", "/service-endpoints-timeseries", {
-			payload: ServiceEndpointsTimeseriesRequest,
-			success: ServiceEndpointsTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceEndpointStatusBreakdown", "/service-endpoint-status-breakdown", {
-			payload: ServiceEndpointStatusBreakdownRequest,
-			success: ServiceEndpointStatusBreakdownResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("serviceEndpointDetail", "/service-endpoint-detail", {
-			payload: ServiceEndpointDetailRequest,
-			success: ServiceEndpointDetailResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("listLogs", "/list-logs", {
-			payload: ListLogsRequest,
-			success: ListLogsResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("getLog", "/get-log", {
-			payload: GetLogRequest,
-			success: GetLogResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("listMetrics", "/list-metrics", {
-			payload: ListMetricsRequest,
-			success: ListMetricsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("metricsSummary", "/metrics-summary", {
-			payload: MetricsSummaryRequest,
-			success: MetricsSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("metricDistribution", "/metric-distribution", {
-			payload: MetricDistributionRequest,
-			success: MetricDistributionResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("metricExemplars", "/metric-exemplars", {
-			payload: MetricExemplarsRequest,
-			success: MetricExemplarsResponse,
-			error: queryEngineEndpointErrors,
-		}).annotate(ScopedTelemetry, true),
-	)
-	.add(
-		HttpApiEndpoint.post("infraPresence", "/infra-presence", {
-			payload: InfraPresenceRequest,
-			success: InfraPresenceResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("listHosts", "/list-hosts", {
-			payload: ListHostsRequest,
-			success: ListHostsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("hostDetailSummary", "/host-detail-summary", {
-			payload: HostDetailSummaryRequest,
-			success: HostDetailSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("hostInfraTimeseries", "/host-infra-timeseries", {
-			payload: HostInfraTimeseriesRequest,
-			success: HostInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("listPods", "/list-pods", {
-			payload: ListPodsRequest,
-			success: ListPodsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("podsSummary", "/pods-summary", {
-			payload: PodsSummaryRequest,
-			success: PodsSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("podDetailSummary", "/pod-detail-summary", {
-			payload: PodDetailSummaryRequest,
-			success: PodDetailSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("podRestarts", "/pod-restarts", {
-			payload: PodRestartsRequest,
-			success: PodRestartsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("podInfraTimeseries", "/pod-infra-timeseries", {
-			payload: PodInfraTimeseriesRequest,
-			success: PodInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("listNodes", "/list-nodes", {
-			payload: ListNodesRequest,
-			success: ListNodesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("nodeDetailSummary", "/node-detail-summary", {
-			payload: NodeDetailSummaryRequest,
-			success: NodeDetailSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("nodeInfraTimeseries", "/node-infra-timeseries", {
-			payload: NodeInfraTimeseriesRequest,
-			success: NodeInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("listWorkloads", "/list-workloads", {
-			payload: ListWorkloadsRequest,
-			success: ListWorkloadsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("workloadDetailSummary", "/workload-detail-summary", {
-			payload: WorkloadDetailSummaryRequest,
-			success: WorkloadDetailSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("workloadInfraTimeseries", "/workload-infra-timeseries", {
-			payload: WorkloadInfraTimeseriesRequest,
-			success: WorkloadInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("listContainers", "/list-containers", {
-			payload: ListContainersRequest,
-			success: ListContainersResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("containersSummary", "/containers-summary", {
-			payload: ContainersSummaryRequest,
-			success: ContainersSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("containerDetailSummary", "/container-detail-summary", {
-			payload: ContainerDetailSummaryRequest,
-			success: ContainerDetailSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("containerInfraTimeseries", "/container-infra-timeseries", {
-			payload: ContainerInfraTimeseriesRequest,
-			success: ContainerInfraTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("containerFacets", "/container-facets", {
-			payload: ContainerFacetsRequest,
-			success: ContainerFacetsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("podFacets", "/pod-facets", {
-			payload: PodFacetsRequest,
-			success: PodFacetsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("nodeFacets", "/node-facets", {
-			payload: NodeFacetsRequest,
-			success: NodeFacetsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("workloadFacets", "/workload-facets", {
-			payload: WorkloadFacetsRequest,
-			success: WorkloadFacetsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsSummary", "/web-analytics-summary", {
-			payload: WebAnalyticsSummaryRequest,
-			success: WebAnalyticsSummaryResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsLive", "/web-analytics-live", {
-			payload: WebAnalyticsLiveRequest,
-			success: WebAnalyticsLiveResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsTimeseries", "/web-analytics-timeseries", {
-			payload: WebAnalyticsTimeseriesRequest,
-			success: WebAnalyticsTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsPageviews", "/web-analytics-pageviews", {
-			payload: WebAnalyticsPageviewsRequest,
-			success: WebAnalyticsPageviewsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsPages", "/web-analytics-pages", {
-			payload: WebAnalyticsPagesRequest,
-			success: WebAnalyticsPagesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsEvents", "/web-analytics-events", {
-			payload: WebAnalyticsEventsRequest,
-			success: WebAnalyticsEventsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsBreakdowns", "/web-analytics-breakdowns", {
-			payload: WebAnalyticsBreakdownsRequest,
-			success: WebAnalyticsBreakdownsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsAiReferrals", "/web-analytics-ai-referrals", {
-			payload: WebAnalyticsAiReferralsRequest,
-			success: WebAnalyticsAiReferralsResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("webAnalyticsAiCrawlers", "/web-analytics-ai-crawlers", {
-			payload: WebAnalyticsAiCrawlersRequest,
-			success: WebAnalyticsAiCrawlersResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("searchConsoleOverview", "/search-console-overview", {
-			payload: SearchConsoleOverviewRequest,
-			success: SearchConsoleOverviewResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("searchConsoleTimeseries", "/search-console-timeseries", {
-			payload: SearchConsoleTimeseriesRequest,
-			success: SearchConsoleTimeseriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("searchConsoleTopQueries", "/search-console-top-queries", {
-			payload: SearchConsoleTopQueriesRequest,
-			success: SearchConsoleTopQueriesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("searchConsoleTopPages", "/search-console-top-pages", {
-			payload: SearchConsoleTopPagesRequest,
-			success: SearchConsoleTopPagesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("searchConsoleLandingPages", "/search-console-landing-pages", {
-			payload: SearchConsoleLandingPagesRequest,
-			success: SearchConsoleLandingPagesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
+		telemetryRead("serviceUsage", "/service-usage", ServiceUsageRequest, ServiceUsageResponse),
+		telemetryRead(
+			"serviceOperations",
+			"/service-operations",
+			ServiceOperationsRequest,
+			ServiceOperationsResponse,
+		),
+		telemetryRead(
+			"serviceEndpoints",
+			"/service-endpoints",
+			ServiceEndpointsRequest,
+			ServiceEndpointsResponse,
+		),
+		telemetryRead(
+			"serviceApiOverview",
+			"/service-api-overview",
+			ServiceApiOverviewRequest,
+			ServiceApiOverviewResponse,
+		),
+		telemetryRead(
+			"serviceEndpointsTimeseries",
+			"/service-endpoints-timeseries",
+			ServiceEndpointsTimeseriesRequest,
+			ServiceEndpointsTimeseriesResponse,
+		),
+		telemetryRead(
+			"serviceEndpointStatusBreakdown",
+			"/service-endpoint-status-breakdown",
+			ServiceEndpointStatusBreakdownRequest,
+			ServiceEndpointStatusBreakdownResponse,
+		),
+		telemetryRead(
+			"serviceEndpointDetail",
+			"/service-endpoint-detail",
+			ServiceEndpointDetailRequest,
+			ServiceEndpointDetailResponse,
+		),
+		telemetryRead("listLogs", "/list-logs", ListLogsRequest, ListLogsResponse).annotate(
+			ScopedTelemetry,
+			true,
+		),
+		telemetryRead("getLog", "/get-log", GetLogRequest, GetLogResponse).annotate(ScopedTelemetry, true),
+		telemetryRead("listMetrics", "/list-metrics", ListMetricsRequest, ListMetricsResponse),
+		telemetryRead("metricsSummary", "/metrics-summary", MetricsSummaryRequest, MetricsSummaryResponse),
+		telemetryRead(
+			"metricDistribution",
+			"/metric-distribution",
+			MetricDistributionRequest,
+			MetricDistributionResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead(
+			"metricExemplars",
+			"/metric-exemplars",
+			MetricExemplarsRequest,
+			MetricExemplarsResponse,
+		).annotate(ScopedTelemetry, true),
+		telemetryRead("infraPresence", "/infra-presence", InfraPresenceRequest, InfraPresenceResponse),
+		telemetryRead("listHosts", "/list-hosts", ListHostsRequest, ListHostsResponse),
+		telemetryRead(
+			"hostDetailSummary",
+			"/host-detail-summary",
+			HostDetailSummaryRequest,
+			HostDetailSummaryResponse,
+		),
+		telemetryRead(
+			"hostInfraTimeseries",
+			"/host-infra-timeseries",
+			HostInfraTimeseriesRequest,
+			HostInfraTimeseriesResponse,
+		),
+		telemetryRead("listPods", "/list-pods", ListPodsRequest, ListPodsResponse),
+		telemetryRead("podsSummary", "/pods-summary", PodsSummaryRequest, PodsSummaryResponse),
+		telemetryRead(
+			"podDetailSummary",
+			"/pod-detail-summary",
+			PodDetailSummaryRequest,
+			PodDetailSummaryResponse,
+		),
+		telemetryRead("podRestarts", "/pod-restarts", PodRestartsRequest, PodRestartsResponse),
+		telemetryRead(
+			"podInfraTimeseries",
+			"/pod-infra-timeseries",
+			PodInfraTimeseriesRequest,
+			PodInfraTimeseriesResponse,
+		),
+		telemetryRead("listNodes", "/list-nodes", ListNodesRequest, ListNodesResponse),
+		telemetryRead(
+			"nodeDetailSummary",
+			"/node-detail-summary",
+			NodeDetailSummaryRequest,
+			NodeDetailSummaryResponse,
+		),
+		telemetryRead(
+			"nodeInfraTimeseries",
+			"/node-infra-timeseries",
+			NodeInfraTimeseriesRequest,
+			NodeInfraTimeseriesResponse,
+		),
+		telemetryRead("listWorkloads", "/list-workloads", ListWorkloadsRequest, ListWorkloadsResponse),
+		telemetryRead(
+			"workloadDetailSummary",
+			"/workload-detail-summary",
+			WorkloadDetailSummaryRequest,
+			WorkloadDetailSummaryResponse,
+		),
+		telemetryRead(
+			"workloadInfraTimeseries",
+			"/workload-infra-timeseries",
+			WorkloadInfraTimeseriesRequest,
+			WorkloadInfraTimeseriesResponse,
+		),
+		telemetryRead("listContainers", "/list-containers", ListContainersRequest, ListContainersResponse),
+		telemetryRead(
+			"containersSummary",
+			"/containers-summary",
+			ContainersSummaryRequest,
+			ContainersSummaryResponse,
+		),
+		telemetryRead(
+			"containerDetailSummary",
+			"/container-detail-summary",
+			ContainerDetailSummaryRequest,
+			ContainerDetailSummaryResponse,
+		),
+		telemetryRead(
+			"containerInfraTimeseries",
+			"/container-infra-timeseries",
+			ContainerInfraTimeseriesRequest,
+			ContainerInfraTimeseriesResponse,
+		),
+		telemetryRead(
+			"containerFacets",
+			"/container-facets",
+			ContainerFacetsRequest,
+			ContainerFacetsResponse,
+		),
+		telemetryRead("podFacets", "/pod-facets", PodFacetsRequest, PodFacetsResponse),
+		telemetryRead("nodeFacets", "/node-facets", NodeFacetsRequest, NodeFacetsResponse),
+		telemetryRead("workloadFacets", "/workload-facets", WorkloadFacetsRequest, WorkloadFacetsResponse),
+		telemetryRead(
+			"webAnalyticsSummary",
+			"/web-analytics-summary",
+			WebAnalyticsSummaryRequest,
+			WebAnalyticsSummaryResponse,
+		),
+		telemetryRead(
+			"webAnalyticsLive",
+			"/web-analytics-live",
+			WebAnalyticsLiveRequest,
+			WebAnalyticsLiveResponse,
+		),
+		telemetryRead(
+			"webAnalyticsTimeseries",
+			"/web-analytics-timeseries",
+			WebAnalyticsTimeseriesRequest,
+			WebAnalyticsTimeseriesResponse,
+		),
+		telemetryRead(
+			"webAnalyticsPageviews",
+			"/web-analytics-pageviews",
+			WebAnalyticsPageviewsRequest,
+			WebAnalyticsPageviewsResponse,
+		),
+		telemetryRead(
+			"webAnalyticsPages",
+			"/web-analytics-pages",
+			WebAnalyticsPagesRequest,
+			WebAnalyticsPagesResponse,
+		),
+		telemetryRead(
+			"webAnalyticsEvents",
+			"/web-analytics-events",
+			WebAnalyticsEventsRequest,
+			WebAnalyticsEventsResponse,
+		),
+		telemetryRead(
+			"webAnalyticsBreakdowns",
+			"/web-analytics-breakdowns",
+			WebAnalyticsBreakdownsRequest,
+			WebAnalyticsBreakdownsResponse,
+		),
+		telemetryRead(
+			"webAnalyticsAiReferrals",
+			"/web-analytics-ai-referrals",
+			WebAnalyticsAiReferralsRequest,
+			WebAnalyticsAiReferralsResponse,
+		),
+		telemetryRead(
+			"webAnalyticsAiCrawlers",
+			"/web-analytics-ai-crawlers",
+			WebAnalyticsAiCrawlersRequest,
+			WebAnalyticsAiCrawlersResponse,
+		),
+		telemetryRead(
+			"searchConsoleOverview",
+			"/search-console-overview",
+			SearchConsoleOverviewRequest,
+			SearchConsoleOverviewResponse,
+		),
+		telemetryRead(
+			"searchConsoleTimeseries",
+			"/search-console-timeseries",
+			SearchConsoleTimeseriesRequest,
+			SearchConsoleTimeseriesResponse,
+		),
+		telemetryRead(
+			"searchConsoleTopQueries",
+			"/search-console-top-queries",
+			SearchConsoleTopQueriesRequest,
+			SearchConsoleTopQueriesResponse,
+		),
+		telemetryRead(
+			"searchConsoleTopPages",
+			"/search-console-top-pages",
+			SearchConsoleTopPagesRequest,
+			SearchConsoleTopPagesResponse,
+		),
+		telemetryRead(
+			"searchConsoleLandingPages",
+			"/search-console-landing-pages",
+			SearchConsoleLandingPagesRequest,
+			SearchConsoleLandingPagesResponse,
+		),
 		HttpApiEndpoint.post("costTotals", "/cost-totals", {
 			payload: CostTotalsRequest,
 			success: CostTotalsResponse,
 			error: costEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("costTimeseries", "/cost-timeseries", {
 			payload: CostTimeseriesRequest,
 			success: CostTimeseriesResponse,
 			error: costEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("costBreakdown", "/cost-breakdown", {
 			payload: CostBreakdownRequest,
 			success: CostBreakdownResponse,
 			error: costEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.get("costSources", "/cost-sources", {
 			success: CostSourcesResponse,
 			error: [CloudCostPersistenceError] as const,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("securityExposure", "/security-exposure", {
 			payload: SecurityExposureRequest,
 			success: SecurityExposureResponse,
 			error: securityEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("securityRuntimes", "/security-runtimes", {
 			payload: SecurityRuntimesRequest,
 			success: SecurityRuntimesResponse,
 			error: securityEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("productEventsFunnel", "/product-events-funnel", {
 			payload: ProductEventsFunnelRequest,
 			success: ProductEventsFunnelResponse,
@@ -5418,71 +5184,54 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			// non-positive window) is a 400, not a warehouse failure.
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("productEventsFunnelBreakdown", "/product-events-funnel-breakdown", {
 			payload: ProductEventsFunnelBreakdownRequest,
 			success: ProductEventsFunnelBreakdownResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("productEventsFunnelTiming", "/product-events-funnel-timing", {
 			payload: ProductEventsFunnelTimingRequest,
 			success: ProductEventsFunnelTimingResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("productEventsFunnelLeavers", "/product-events-funnel-leavers", {
 			payload: ProductEventsFunnelLeaversRequest,
 			success: ProductEventsFunnelLeaversResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("productEventsPaths", "/product-events-paths", {
 			payload: ProductEventsPathsRequest,
 			success: ProductEventsPathsResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
-		HttpApiEndpoint.post("productEventNames", "/product-event-names", {
-			payload: ProductEventNamesRequest,
-			success: ProductEventNamesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("productEventsForTrace", "/product-events-for-trace", {
-			payload: ProductEventsForTraceRequest,
-			success: ProductEventsForTraceResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.post("productEventTraceSamples", "/product-event-trace-samples", {
-			payload: ProductEventTraceSamplesRequest,
-			success: ProductEventTraceSamplesResponse,
-			error: queryEngineEndpointErrors,
-		}),
-	)
-	.add(
+		telemetryRead(
+			"productEventNames",
+			"/product-event-names",
+			ProductEventNamesRequest,
+			ProductEventNamesResponse,
+		),
+		telemetryRead(
+			"productEventsForTrace",
+			"/product-events-for-trace",
+			ProductEventsForTraceRequest,
+			ProductEventsForTraceResponse,
+		),
+		telemetryRead(
+			"productEventTraceSamples",
+			"/product-event-trace-samples",
+			ProductEventTraceSamplesRequest,
+			ProductEventTraceSamplesResponse,
+		),
 		HttpApiEndpoint.post("executePromql", "/execute-promql", {
 			payload: PromqlExecuteRequest,
 			success: PromqlExecuteResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("discoverPromql", "/discover-promql", {
 			payload: PromqlDiscoverRequest,
 			success: PromqlDiscoverResponse,
 			error: validatedQueryEndpointErrors,
 		}),
-	)
-	.add(
 		HttpApiEndpoint.post("executeRawSql", "/execute-raw-sql", {
 			payload: RawSqlExecuteRequest,
 			success: RawSqlExecuteResponse,

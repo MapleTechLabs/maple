@@ -28,6 +28,28 @@ ClickHouse analyzer sweep. The catalog tests check decoding, tenant scope, and
 routing. The sweep analyzes every named case, including cases that share a SQL
 fingerprint and carry different decoder metadata.
 
+## Add a dashboard query
+
+A query that returns its rows as they are takes five edits:
+
+1. **Contract** in [query-engine.ts](../packages/domain/src/http/query-engine.ts): the request and
+   response classes, and one `telemetryRead(name, path, Request, Response)` line in
+   `QueryEngineApiGroup`. Add `.annotate(ScopedTelemetry, true)` only when every row it reads carries
+   a namespace: it lets a role limited to namespaces call the endpoint
+   ([custom-roles.md](custom-roles.md)). Spell out `HttpApiEndpoint.post` only for other errors.
+2. **Definition** in [registry](../packages/query-engine/src/registry) with `defineQuery`: the id,
+   profile, cache policy and compiled SQL.
+3. **Handler** in the matching `apps/api/src/routes/internal/query-engine-*.ts`:
+   `name: serve.rows(Queries.name, Response)`. Use `serve.first`, `fallbackRows` or `checkedRows` for
+   one row, a rollup with a raw twin, or a payload check, and write the handler out only when it
+   reshapes or combines queries. The route picks it up by name; a missing, unknown or repeated name
+   does not compile.
+4. **Benchmark case** in [builders.ts](../packages/query-engine/src/benchmark/builders.ts).
+5. **Client read** in `packages/web-data/src/warehouse` with `queryEngineEndpoint`.
+
+Then run `bunx vitest run -u src/http/query-engine-endpoints.test.ts` in `packages/domain` and review the
+snapshot line: it records the endpoint's path, schemas, errors and access.
+
 ## Measure a change
 
 1. Choose a populated, stable dataset and a fixed tenant/window/filter set.
