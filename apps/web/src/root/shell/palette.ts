@@ -3,7 +3,7 @@
  * otherwise. Pure; `native/shell/CommandPalette` draws them.
  */
 import { fuzzySearch, type FuzzyOptions } from "@maple/strings"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Number as Num, Order, String as Str } from "effect"
 import type { NavAudience } from "./nav"
 import {
 	browseEntries,
@@ -33,24 +33,46 @@ const SEARCH_OPTIONS: FuzzyOptions<SearchEntry> = {
 	threshold: 0.35,
 }
 
-/** A title with a word starting with the query ("serv" in "Service Map", not in "Overview"). */
-const isWordStartMatch = (title: string, query: string): boolean => {
-	const needle = Str.toLowerCase(query)
-	const lowered = Str.toLowerCase(title)
+const queryTokensOf = (query: string): ReadonlyArray<string> =>
+	Arr.filter(Str.split(/\s+/u)(Str.toLowerCase(query)), Str.isNonEmpty)
+
+/** Whether `text` has a word starting with `needle` ("serv" in "Service Map", not in "Overview"). */
+const hasWordStart = (text: string, needle: string): boolean => {
+	const lowered = Str.toLowerCase(text)
 	return (
 		Str.startsWith(needle)(lowered) ||
-		Arr.some(Str.split(/[\s\-_./:]+/)(lowered), (word) => Str.startsWith(needle)(word))
+		Arr.some(Str.split(/[\s\-_./:]+/u)(lowered), (word) => Str.startsWith(needle)(word))
 	)
 }
 
+/** Every query token starts a word in the entry's title or keywords. */
+const isWordStartMatch = (entry: SearchEntry, tokens: ReadonlyArray<string>): boolean =>
+	tokens.length > 0 &&
+	Arr.every(tokens, (token) => hasWordStart(entry.title, token) || hasWordStart(entry.keywords, token))
+
 /**
- * The fuzzy search over the entries the viewer can be shown, best first. When some titles have
- * a word starting with the query, the fuzzy mid-word hits drop out; a typo still falls back to them.
+ * The search over the entries the viewer can be shown, best first.
+ *
+ * Word-start candidates are gathered across all visible entries (covering cross-field multi-word
+ * queries whose tokens span title and keywords) and ordered by `fuzzySearch`'s title-weighted rank
+ * first, then by title-token match count. When no entry has a word-start match, fuzzy results act
+ * as the typo fallback.
  */
 const rankedIds = (entries: ReadonlyArray<PaletteEntry>, query: string): ReadonlyArray<string> => {
-	const items = Arr.map(fuzzySearch(searchEntriesOf(entries), query, SEARCH_OPTIONS), ({ item }) => item)
-	const prefixed = Arr.filter(items, (item) => isWordStartMatch(item.title, query))
-	return Arr.map(prefixed.length > 0 ? prefixed : items, (item) => item.id)
+	const searchEntries = searchEntriesOf(entries)
+	const fuzzyItems = Arr.map(fuzzySearch(searchEntries, query, SEARCH_OPTIONS), ({ item }) => item)
+	const tokens = queryTokensOf(query)
+	const wordStartEntries = Arr.filter(searchEntries, (item) => isWordStartMatch(item, tokens))
+	if (wordStartEntries.length === 0) return Arr.map(fuzzyItems, (item) => item.id)
+
+	const fuzzyRank = new Map(Arr.map(fuzzyItems, (item, index) => [item.id, index] as const))
+	const titleHitsOf = (entry: SearchEntry): number =>
+		Arr.filter(tokens, (token) => hasWordStart(entry.title, token)).length
+	const byWordStartRank = Order.combineAll<SearchEntry>([
+		Order.mapInput(Order.Number, (entry) => fuzzyRank.get(entry.id) ?? Number.POSITIVE_INFINITY),
+		Order.mapInput(Order.Number, (entry) => Num.multiply(-1, titleHitsOf(entry))),
+	])
+	return Arr.map(Arr.sort(wordStartEntries, byWordStartRank), (item) => item.id)
 }
 
 /** Browse mode for an empty query; otherwise the fuzzy top matches, ranked in render as cmdk does. */
@@ -77,6 +99,20 @@ export type ShownInputs = Readonly<{ query: string; serviceNames: ReadonlyArray<
 	Context &
 	Readonly<{ visibleFlagged: ReadonlyArray<string>; audience: NavAudience }>
 
+const sameLastApiTrace = (a: ShownInputs["lastApiTrace"], b: ShownInputs["lastApiTrace"]): boolean => {
+	const left = a ?? null
+	const right = b ?? null
+	if (left === right) return true
+	if (left === null || right === null) return false
+	return (
+		left.traceId === right.traceId &&
+		left.method === right.method &&
+		left.path === right.path &&
+		left.durationMs === right.durationMs &&
+		left.status === right.status
+	)
+}
+
 const sameInputs = (a: ShownInputs, b: ShownInputs) =>
 	a.query === b.query &&
 	a.theme === b.theme &&
@@ -84,7 +120,8 @@ const sameInputs = (a: ShownInputs, b: ShownInputs) =>
 	sameItems(a.dashboards, b.dashboards) &&
 	sameItems(a.favorites, b.favorites) &&
 	sameItems(a.visibleFlagged, b.visibleFlagged) &&
-	a.audience === b.audience
+	a.audience === b.audience &&
+	sameLastApiTrace(a.lastApiTrace, b.lastApiTrace)
 
 /** Every render rebuilds the context, so the last answer is kept by its inputs, not by reference. */
 let lastShown: { inputs: ShownInputs; shown: Shown } | null = null

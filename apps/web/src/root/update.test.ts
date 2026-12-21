@@ -85,13 +85,29 @@ test("native root: session and pages", () => {
 		expect.soft(opened.model.page?.breadcrumbs).toEqual(recommendationPageSpec.breadcrumbs)
 	}
 	{
-		// a signed-out visit to a protected route is sent to sign-in
+		// a signed-out visit to a protected route is sent to sign-in and clears any held API trace
 		const step = update(
-			{ ...base, route: AppRoute.Home({ search: {} }), session: Session.Resolving() },
+			{
+				...base,
+				route: AppRoute.Home({ search: {} }),
+				session: Session.Resolving(),
+				shell: {
+					...base.shell,
+					lastApiTrace: {
+						traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+						method: "GET",
+						path: "/internal/traces",
+						durationMs: 120,
+						status: 200,
+					},
+				},
+			},
 			RootMessage.FailedCheckSession(),
 			entries,
 		)
 		expect.soft(step.model.session._tag).toBe("SignedOut")
+		expect.soft(step.model.shell.lastApiTrace).toBeNull()
+		expect.soft(namesOf(step.commands)).toContain("ClearLastApiTrace")
 		expect.soft(namesOf(step.commands)).toContain("ReplaceUrl")
 	}
 	{

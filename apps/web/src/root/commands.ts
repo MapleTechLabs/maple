@@ -15,6 +15,7 @@ import { IntegrationStatuses } from "../data/integration-statuses"
 import { errorMessageOf, mutateDashboard } from "../pages/dashboards/model/kit/store"
 import { saveSelectedPlanKnown } from "../pages/onboarding/model/plan-gate"
 import { clearSessionToken, MapleAuthApi, readSessionToken, saveSessionToken } from "../platform/auth-api"
+import { clearLastApiTrace, scopeLastApiTraceTo } from "../platform/last-api-trace"
 import { loadClerk } from "../platform/clerk"
 import type { Resources } from "../platform/resources"
 import type { SessionIdentity } from "../platform/session-identity"
@@ -71,8 +72,13 @@ export const waitForAuthSettle: RootEffect = Effect.as(
 	RootMessage.ElapsedAuthSettle(),
 )
 
-/** The saved query answers are the user's: they go before the session does. */
-export const signOut: RootEffect = completed(signOutClearingSaved)
+/** The saved query answers and last API trace are the user's: they go before the session does. */
+export const signOut: RootEffect = completed(
+	Effect.andThen(Effect.sync(clearLastApiTrace), signOutClearingSaved),
+)
+
+/** Drops any held API trace when a session expires or signs out before re-entering the same org. */
+export const resetLastApiTrace: RootEffect = completed(Effect.sync(clearLastApiTrace))
 
 export const identify = (identity: SessionIdentity | null): RootEffect => completed(identifySession(identity))
 
@@ -128,6 +134,7 @@ export const restoreDashboardWidgets = (
 export const scopeReadsTo = (orgId: string): RootEffect =>
 	completed(
 		Effect.gen(function* () {
+			scopeLastApiTraceTo(orgId)
 			yield* (yield* IntegrationStatuses).scopeTo(orgId)
 		}),
 	)
