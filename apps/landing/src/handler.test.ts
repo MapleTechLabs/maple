@@ -130,6 +130,37 @@ describe("untranslated locale pages", () => {
 	})
 })
 
+describe("redirects", () => {
+	it("permanently redirects internal visitor 404 paths in one hop", async () => {
+		const cases: ReadonlyArray<readonly [string, string]> = [
+			["/contact-us", "/contact/"],
+			["/contact-us/", "/contact/"],
+			["/contact-us?ref=footer", "/contact/?ref=footer"],
+			["/contact-us.md", "/contact.md"],
+			["/about-us", "/about/"],
+			["/about-us/", "/about/"],
+			["/about-us.md", "/about.md"],
+		]
+		for (const [from, expected] of cases) {
+			const res = await get(from, { Accept: BROWSER_ACCEPT })
+			expect(res.status, from).toBe(301)
+			expect(res.headers.get("Location"), from).toBe(expected)
+		}
+	})
+
+	it("permanently redirects /login to the external sign-in URL without adding a trailing slash", async () => {
+		for (const [from, expected] of [
+			["/login", "https://app.maple.dev/sign-in"],
+			["/login/", "https://app.maple.dev/sign-in"],
+			["/login?utm_source=search", "https://app.maple.dev/sign-in?utm_source=search"],
+		] as const) {
+			const res = await get(from, { Accept: BROWSER_ACCEPT })
+			expect(res.status, from).toBe(301)
+			expect(res.headers.get("Location"), from).toBe(expected)
+		}
+	})
+})
+
 describe("404 handling", () => {
 	it("returns a markdown 404 with recovery links to non-browser clients", async () => {
 		const acceptHeaders: ReadonlyArray<Record<string, string>> = [
