@@ -5,4 +5,4 @@ export const radioStyles =
 
 // The dot grows in under a press, like the checkbox mark; arrow keys and page load place it at once.
 export const radioIndicatorStyles =
-	"absolute -inset-px flex size-4.5 items-center justify-center rounded-full before:size-2 before:rounded-full before:bg-primary-foreground data-unchecked:hidden data-checked:bg-primary sm:size-4 sm:before:size-1.5 before:transition-[scale] before:duration-150 before:ease-out motion-reduce:before:transition-none in-focus:before:starting:scale-0"
+	"absolute -inset-px flex size-4.5 items-center justify-center rounded-full before:size-2 before:rounded-full before:bg-primary-foreground data-unchecked:hidden data-checked:bg-primary sm:size-4 sm:before:size-1.5 before:transition-[scale] before:duration-150 before:ease-out motion-reduce:before:transition-none in-focus:before:starting:scale-0 in-[[role=radio]:has(+input:focus)]:before:starting:scale-0"

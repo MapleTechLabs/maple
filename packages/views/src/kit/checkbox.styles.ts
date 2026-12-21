@@ -6,7 +6,7 @@ export const checkboxIndicatorStyles =
 
 export const checkboxIconStyles = "size-3.5 sm:size-3"
 
-// The mark draws itself in, only under the user's own press (`in-focus`): a page or a scrolled list
-// that mounts already-checked boxes stays still.
+// The mark draws itself in, only under the user's own press: focus is on the box, or on the hidden
+// input beside it after a press on the label. A page that mounts checked boxes stays still.
 export const checkboxPathStyles =
-	"[stroke-dasharray:1] transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none in-focus:starting:[stroke-dashoffset:1]"
+	"[stroke-dasharray:1] transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none in-focus:starting:[stroke-dashoffset:1] in-[[role=checkbox]:has(+input:focus)]:starting:[stroke-dashoffset:1]"
