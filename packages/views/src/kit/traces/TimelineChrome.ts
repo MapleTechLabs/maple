@@ -1,6 +1,6 @@
-import type { View } from "effect/ui"
+import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { formatDurationAtStep } from "@maple/ui/lib/format"
+import { formatDuration, formatDurationAtStep } from "@maple/ui/lib/format"
 import { Number as Num, Array as Arr } from "effect"
 import { viewportBounds } from "../../traces/clamp-viewport"
 import { colorByOf, tickLeft } from "../../traces/timeline/derive"
@@ -12,12 +12,16 @@ import { Icon } from "../Icon"
 import { Layer } from "../Layer"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"
+import { tooltipTrigger } from "../TooltipTrigger"
 import { Typography } from "../Typography"
 import { DepthControls } from "./DepthControls"
+import { TrackMinimapInteractions } from "./TimelineMounts"
 
 // The Timeline's chrome (Effect UI), as `../../traces/timeline/view-chrome`: the
 // toolbar with the depth controls, the fit button and the color-by picker, the minimap and the
 // time axis.
+
+export type ClockSkewSummary = Readonly<{ adjustedCount: number; maxSkewMs: number }>
 
 /** What the chrome reads: the trace's bounds and the viewport on them. */
 export type TimelineChromeState = Readonly<{
@@ -27,8 +31,15 @@ export type TimelineChromeState = Readonly<{
 	viewport: ViewportState
 	colorBy: string
 	totalSpanCount: number
-	hasSkew: boolean
+	skew: ClockSkewSummary | null
 }>
+
+const skewTooltipText = (skew: ClockSkewSummary): string =>
+	`${
+		skew.adjustedCount === 1
+			? "One span was recorded outside its parent"
+			: `${skew.adjustedCount} spans were recorded outside their parents`
+	} — impossible in real time, so the services' clocks disagree, here by up to ${formatDuration(Math.abs(skew.maxSkewMs))}. Positions are corrected to nest inside the parent; reported start times in the detail panel are untouched.`
 
 export type ToolbarIds = Readonly<{
 	depth: readonly [string, string, string, string]
@@ -77,7 +88,12 @@ export const TimelineToolbar = <M, const C extends View.Children<M>>(
 			},
 			[Icon(h, "AspectRatioIcon")],
 		)
-			.attrs({ "aria-label": "Fit trace to view", "data-base-ui-tooltip-trigger": "", id: ids.fit })
+			.attrs({
+				"aria-label": "Fit trace to view",
+				"data-base-ui-tooltip-trigger": "",
+				id: ids.fit,
+				...tooltipTrigger("Fit trace to view (F)", { side: "bottom" }),
+			})
 			.on("click", events.clickedFit),
 		HStack(h, {
 			gap: "2",
@@ -92,7 +108,7 @@ export const TimelineToolbar = <M, const C extends View.Children<M>>(
 					String(state.totalSpanCount),
 					h.span.class("hidden @min-[420px]/timeline:inline").children(" spans"),
 				),
-			state.hasSkew &&
+			state.skew !== null &&
 				HStack(h, {
 					gap: "1",
 					align: "center",
@@ -103,6 +119,8 @@ export const TimelineToolbar = <M, const C extends View.Children<M>>(
 						"data-base-ui-tooltip-trigger": "",
 						"data-slot": "tooltip-trigger",
 						id: ids.skew,
+						tabindex: "0",
+						...tooltipTrigger(skewTooltipText(state.skew), { side: "bottom" }),
 					})
 					.children(
 						Icon(h, "AlertWarningIcon", { size: 12 }),
@@ -153,8 +171,13 @@ const Silhouette = <M>(
 		)
 }
 
-/** The minimap at rest: the span silhouette, masks and the viewport rect. */
-export const TimelineMinimap = <M>(h: Html.H<M>, state: TimelineChromeState, onDoubleClick: M) => {
+/** The minimap: the span silhouette, masks, hover guide, brush preview, and interactive viewport rect. */
+export const TimelineMinimap = <M>(
+	h: Html.H<M>,
+	state: TimelineChromeState,
+	onDoubleClick: M,
+	onViewportChange: (viewport: ViewportState) => M,
+) => {
 	const { loMs: domainStartMs, durationMs: domainDuration } = viewportBounds(
 		state.traceStartMs,
 		state.traceEndMs,
@@ -172,10 +195,17 @@ export const TimelineMinimap = <M>(h: Html.H<M>, state: TimelineChromeState, onD
 	return h.div
 		.attrs({
 			class: "relative overflow-hidden border-b border-border bg-surface-faint cursor-crosshair select-none touch-none",
+			"data-domain-duration": String(domainDuration),
+			"data-domain-start": String(domainStartMs),
+			"data-timeline-minimap": "",
+			"data-trace-start": String(state.traceStartMs),
+			"data-vp-end": String(state.viewport.endMs),
+			"data-vp-start": String(state.viewport.startMs),
 			style: styleText({ height: `${MINIMAP_HEIGHT}px` }),
 			title: "Drag to select a range · click to jump · drag the edges to resize · double-click to fit",
 		})
 		.on("dblclick", onDoubleClick)
+		.onMount(TrackMinimapInteractions().pipe(Mount.map(onViewportChange)))
 		.children(
 			h.lazy(Silhouette, state.rootSpans, state.traceStartMs, state.traceEndMs, state.colorBy),
 			h.div.attrs({
@@ -188,11 +218,13 @@ export const TimelineMinimap = <M>(h: Html.H<M>, state: TimelineChromeState, onD
 			}),
 			h.div.attrs({
 				class: "pointer-events-none absolute inset-y-0 border-x border-primary/70 bg-primary-a2",
+				"data-minimap-brush": "",
 				style: styleText({ display: "none" }),
 			}),
 			h.div
 				.attrs({
 					class: "pointer-events-none absolute inset-y-0 left-0 w-px bg-foreground/40",
+					"data-minimap-guide": "",
 					style: styleText({ display: "none" }),
 				})
 				.children(
@@ -202,6 +234,7 @@ export const TimelineMinimap = <M>(h: Html.H<M>, state: TimelineChromeState, onD
 				),
 			h.div.attrs({
 				class: "pointer-events-none absolute inset-y-0 border-x-2 border-primary/60",
+				"data-minimap-viewport": "",
 				style: styleText({ left: `${leftPct}%`, width: `${widthPct}%` }),
 			}),
 		)
