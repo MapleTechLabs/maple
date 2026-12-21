@@ -159,6 +159,7 @@ export function instrumentXhr(config: XhrInstrumentationConfig): () => void {
 				...(port !== undefined ? { "server.port": port } : undefined),
 			},
 		})
+		config.onRequestStart?.(span, parsed.href)
 		span.addEvent("open")
 		pending.set(xhr, { span, url: parsed.href })
 	}

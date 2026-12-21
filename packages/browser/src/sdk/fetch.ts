@@ -89,6 +89,7 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 			kind: SpanKind.CLIENT,
 			attributes: { ...method, "url.full": redactUrl(url) },
 		})
+		config.onRequestStart?.(span, url)
 		const request: Observed = { ...observeResources(url, "fetch"), url }
 		const settle = (result: Response | Error | undefined, settled: Settled): void => {
 			safely("applyCustomAttributesOnSpan", () =>

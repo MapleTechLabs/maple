@@ -12,6 +12,8 @@ export interface RequestInstrumentationConfig {
 	/** Cross-origin URLs that may receive `traceparent`; same-origin ones always do. */
 	readonly propagateTraceHeaderCorsUrls: ReadonlyArray<RegExp>
 	readonly tracer: Tracer
+	/** Runs as each request span starts, with the resolved request URL before redaction. */
+	readonly onRequestStart?: (span: Span, url: string) => void
 }
 
 export function parseUrl(url: string): URL {
