@@ -347,22 +347,8 @@ it.each(runtimes)(
 	},
 )
 
-it("distinguishes a requested probe from a loaded target", () => {
-	const runtime = controller(new Map([["charge", site]]), new Set(), { allowValue: () => false })
-	expect(
-		runtime.apply({
-			revision: 1,
-			target: "charge",
-			parameter: "provider",
-			expiresAt: Date.now() + 1000,
-			maxEvents: 1,
-		}),
-	).toBe("pending")
-	runtime.close()
-})
-
 it.each(runtimes)(
-	"binds symlinked modules across installations and close on $name",
+	"moves a pending target to bound on import across symlinked installations and close on $name",
 	async ({ executable }) => {
 		const entry = fileURLToPath(new URL("./loader-lifecycle.ts", import.meta.url))
 		await expect(promisify(execFile)(executable, [entry])).resolves.toMatchObject({ stdout: "" })

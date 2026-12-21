@@ -6,13 +6,17 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 
 // BOUNDARY: SDK report JSON received over loopback HTTP.
-function hasInstance(report: unknown): report is { readonly instance: string } {
+function hasReportIdentity(
+	report: unknown,
+): report is { readonly instance: string; readonly revision: number } {
 	return (
 		report !== null &&
 		typeof report === "object" &&
 		"instance" in report &&
 		typeof report.instance === "string" &&
-		/^[0-9a-f-]{36}$/.test(report.instance)
+		/^[0-9a-f-]{36}$/.test(report.instance) &&
+		"revision" in report &&
+		typeof report.revision === "number"
 	)
 }
 
@@ -20,7 +24,7 @@ function hasInstance(report: unknown): report is { readonly instance: string } {
 // has access to application code, arguments, and the OpenTelemetry provider.
 let revision = 0
 let instance: string | undefined
-let lastReport = -1
+const reportedRevisions: number[] = []
 const controller = createServer((request, response) => {
 	if (request.headers.authorization !== "Bearer demo-sdk") return response.writeHead(401).end()
 	if (request.method === "POST" && request.url === "/v2/probe_reports") {
@@ -31,7 +35,7 @@ const controller = createServer((request, response) => {
 		})
 		request.on("end", () => {
 			const report: unknown = JSON.parse(body)
-			assert.ok(hasInstance(report))
+			assert.ok(hasReportIdentity(report))
 			instance ??= report.instance
 			assert.deepEqual(report, {
 				service: "checkout",
@@ -47,9 +51,9 @@ const controller = createServer((request, response) => {
 					},
 				],
 			})
-			lastReport = revision
+			reportedRevisions.push(report.revision)
 			// Start only after discovery. Stop on the poll after the activation is observed.
-			if (revision < 2) revision++
+			if (report.revision < 2) revision = report.revision + 1
 			response.writeHead(200).end()
 		})
 		return
@@ -87,7 +91,7 @@ try {
 		],
 		{ timeout: 10_000 },
 	)
-	assert.equal(lastReport, 2)
+	assert.deepEqual(reportedRevisions, [0, 1, 2])
 	process.stdout.write(stdout)
 } finally {
 	controller.close()

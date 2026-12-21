@@ -44,6 +44,9 @@ try {
 	const first = installProbes([{ ...charge, module: link }], policy)
 	const second = installProbes([{ ...refund, module: link }], policy)
 	installs.push(first, second)
+	const activation = { parameter: "provider", maxEvents: 2, expiresAt: Date.now() + 10000 }
+	assert.equal(first.apply({ ...activation, target: "charge", revision: 1 }), "pending")
+	assert.deepEqual(first.boundTargets(), [])
 	const app = await import(link.href)
 	assert.deepEqual(closed.boundTargets(), [])
 	assert.deepEqual(first.boundTargets(), ["charge"])
@@ -52,16 +55,7 @@ try {
 		[first, "charge"],
 		[second, "refund"],
 	] as const) {
-		assert.equal(
-			probes.apply({
-				target,
-				parameter: "provider",
-				revision: 1,
-				maxEvents: 2,
-				expiresAt: Date.now() + 10000,
-			}),
-			"active",
-		)
+		assert.equal(probes.apply({ ...activation, target, revision: 2 }), "active")
 	}
 	tracer.startActiveSpan("payment", (span) => {
 		assert.equal(app.charge("private@example.test"), "private@example.test")

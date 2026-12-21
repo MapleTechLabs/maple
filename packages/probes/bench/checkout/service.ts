@@ -18,10 +18,10 @@ const provider = new TracerProvider({
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
 const tracer = provider.getTracer("checkout")
 
-function traced(name: string, operation: () => Promise<void>) {
+function traced(name: string, operation: (traceId: string) => Promise<void>) {
 	return tracer.startActiveSpan(name, async (span) => {
 		try {
-			await operation()
+			await operation(span.spanContext().traceId)
 		} catch (error) {
 			span.setStatus({ code: SpanStatusCode.ERROR, message: "Checkout failed" })
 			throw error
@@ -33,8 +33,10 @@ function traced(name: string, operation: () => Promise<void>) {
 
 async function checkout(affected: boolean) {
 	const fault = affected ? incident : undefined
+	let traceId: string | undefined
 	try {
-		await traced("POST /checkout", async () => {
+		await traced("POST /checkout", async (id) => {
+			traceId = id
 			await traced("SELECT inventory", () => load(fault === "batch" ? 512 : 8))
 			await traced("payments.charge", () => charge(fault === "provider" ? "orion" : "nova"))
 			await traced("checkout.route", () =>
@@ -50,6 +52,8 @@ async function checkout(affected: boolean) {
 		assert.ok(fault === "branch" || fault === "shared" || fault === "visible")
 		assert.equal((error as Error).message, "Checkout failed")
 	}
+	assert.ok(traceId)
+	return traceId
 }
 
 // One process per pair. Keep the original module bindings alive across activation and stop.
@@ -57,20 +61,25 @@ try {
 	for await (const [snapshot] of EventEmitter.on(process, "message", { close: ["disconnect"] })) {
 		const { config, compare } = snapshot as { config: Snapshot; compare: boolean }
 		const status = probes.apply(config)
-		if (config.revision === 0 || compare) await checkout(false)
-		await checkout(true)
+		const referenceTraceId = config.revision === 0 || compare ? await checkout(false) : undefined
+		const traceId = await checkout(true)
 		await provider.forceFlush()
 		const spans = exporter.getFinishedSpans()
+		// Export order is independent of request identity, including on the error path.
+		const eventTraceIds = spans.flatMap((span) =>
+			span.events.filter((event) => event.name === "maple.probe").map(() => span.spanContext().traceId),
+		)
+		const expected = referenceTraceId ? [referenceTraceId, traceId] : [traceId]
+		assert.deepEqual(eventTraceIds.sort(), status === "active" ? expected.sort() : [])
 		const bytes = JsonTraceSerializer.serializeRequest(spans)
 		assert.ok(bytes)
 		process.send?.({
 			status,
 			manifest: probes.manifest(),
 			traces: new TextDecoder().decode(bytes),
-			events: spans.flatMap((span) => span.events.filter((event) => event.name === "maple.probe"))
-				.length,
-			referenceTraceId: spans[0]?.spanContext().traceId,
-			traceId: spans.at(-1)?.spanContext().traceId,
+			events: eventTraceIds.length,
+			referenceTraceId,
+			traceId,
 		})
 		exporter.reset()
 	}

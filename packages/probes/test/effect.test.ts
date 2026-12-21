@@ -77,7 +77,14 @@ it.each([
 	[{ service: "" }, "Missing probe service"],
 	[{ environment: " " }, "Missing probe environment"],
 ] as const)("logs a safe polling configuration warning for %j", async (invalid, reason) => {
-	const probes = installEffectProbes({ allowValue: () => false, modules: [], allow: () => false })
+	const probes = installEffectProbes({
+		modules: [module],
+		allow: ({ spanName, parameter }) => spanName === "Pricing.quote" && parameter === "plan",
+		allowValue: ({ value }) => value === "free",
+	})
+	expect(probes.manifest().targets).toEqual([
+		{ target: "Pricing.quote", span_name: "Pricing.quote", parameters: ["plan"], bound: false },
+	])
 	const warning = Promise.withResolvers<unknown>()
 	const logger = Logger.layer([
 		Logger.make(({ message, logLevel }) => {

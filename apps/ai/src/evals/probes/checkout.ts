@@ -26,7 +26,7 @@ const Batch = Schema.Struct({
 	traces: Schema.String,
 	events: Schema.Int,
 	traceId: Schema.String,
-	referenceTraceId: Schema.String,
+	referenceTraceId: Schema.optionalKey(Schema.String),
 })
 
 const fixture = (file: string) =>
@@ -126,6 +126,8 @@ async function prepare(
 	}
 	const baseline = await drive()
 	assert.equal(baseline.events, 0)
+	assert.ok(baseline.referenceTraceId)
+	assert.notEqual(baseline.referenceTraceId, baseline.traceId)
 	const capture = async (probe: InvestigationProbe) => {
 		const result = await Effect.runPromise(executor.execute(admin, "investigate_probe", probe, "chat"))
 		assert.ok(!result.isError, markdown(result))
@@ -149,7 +151,8 @@ async function prepare(
 		assert.equal((await drive()).events, 0, "capture continued after stop")
 		if (batch.events > 0 && evidence.status !== "comparison_incomplete") {
 			assert.equal(evidence.status, "delivered")
-			if (!probe.comparison) assert.equal(evidence.trace_id, batch.traceId)
+			assert.equal(evidence.trace_id, batch.traceId)
+			if (probe.comparison) assert.equal(evidence.pair?.reference.trace_id, batch.referenceTraceId)
 		}
 		return { probe: active, evidence, events: batch.events }
 	}
