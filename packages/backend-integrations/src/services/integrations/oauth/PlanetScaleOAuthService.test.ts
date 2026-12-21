@@ -6,6 +6,7 @@ import { OrgId, UserId } from "@maple/domain/http"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { PlanetScaleOAuthService } from "./PlanetScaleOAuthService"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
+import { IntegrationCostLifecycle } from "../integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -139,6 +140,7 @@ const makeConfig = (extra: Record<string, string> = {}) =>
 const makeLayer = (testDb: TestDb, extra: Record<string, string> = {}) =>
 	PlanetScaleOAuthService.layer.pipe(
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig(extra)),
 	)

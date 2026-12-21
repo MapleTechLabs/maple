@@ -72,9 +72,9 @@ import type {
 	OrgId,
 	StatusPageId,
 } from "@maple/primitives"
-import { Cause, Clock, Effect, Exit, Layer, Number as Num, Option, Record as Rec } from "effect"
+import { Cause, Clock, Effect, Layer, Number as Num, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
+import { deadlineFor, isLaneOf, scheduleFor, type LaneDeadline, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
 
 /**
@@ -161,7 +161,9 @@ const laneLayerFactories = (
 			Layer.provideMerge(wakeLayer),
 			Layer.provideMerge(dbConnection),
 		)
+	const baseLane = () => base.pipe(Layer.provideMerge(dbConnection))
 	return {
+		ai_outbox_wake: baseLane,
 		alert: alertLane,
 		alert_long_query: alertLane,
 		error: () =>
@@ -196,7 +198,7 @@ const laneLayerFactories = (
 				Layer.provideMerge(base),
 				Layer.provideMerge(dbConnection),
 			),
-		cluster_reconcile: () => base.pipe(Layer.provideMerge(dbConnection)),
+		cluster_reconcile: baseLane,
 	}
 }
 
@@ -237,12 +239,16 @@ const schedulerTick = (lane: AlertSchedulerLane, spanKey: string) =>
 		}),
 	)
 
-const wakeOverdueAiOutbox = Effect.gen(function* () {
+/**
+ * The one-minute safety net for work apps/ai writes: it cannot bind this Worker, so without this
+ * sweep a missed wake waits for the hourly `cluster_reconcile`.
+ */
+const aiOutboxWakeTick = Effect.gen(function* () {
 	const wake = yield* Effect.serviceOption(AlertingClusterWake)
-	const database = yield* Effect.serviceOption(Database)
-	if (Option.isNone(wake) || Option.isNone(database)) return
+	if (Option.isNone(wake)) return
+	const database = yield* Database
 	const now = yield* Clock.currentTimeMillis
-	const triggers = yield* database.value.execute((db) => listOverdueAiAlertingTriggers(db, now))
+	const triggers = yield* database.execute((db) => listOverdueAiAlertingTriggers(db, now))
 	if (triggers.length === 0) return
 	yield* Effect.forEach(
 		triggers,
@@ -273,13 +279,7 @@ const wakeOverdueAiOutbox = Effect.gen(function* () {
 )
 
 const errorTick = makeTick(
-	ErrorsService.use((errors) => errors.runTick).pipe(
-		Effect.onExit((exit) =>
-			Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-				? Effect.void
-				: Effect.interruptible(wakeOverdueAiOutbox),
-		),
-	),
+	ErrorsService.use((errors) => errors.runTick),
 	"error",
 	(result) => ({
 		orgsProcessed: result.orgsProcessed,
@@ -394,7 +394,8 @@ const statusPagesTick = Effect.gen(function* () {
 const clusterReconcileNoopTick = Effect.void
 
 /** Every periodic cron tick the alerting Worker still runs, by name. */
-const scheduledTicks = {
+export const scheduledTicks = {
+	aiOutboxWake: aiOutboxWakeTick,
 	alert: schedulerTick("standard", "scheduler"),
 	alertLongQuery: schedulerTick("long_query", "scheduler_long_query"),
 	anomaly: anomalyTick,
@@ -418,6 +419,7 @@ export const tickProgramsFrom = <R>(
 ): ScheduledTickPrograms<R> => Rec.map(scheduledTicks, (_, name) => make(name))
 
 const LANE_TICKS = {
+	ai_outbox_wake: ["aiOutboxWake"],
 	alert: ["alert"],
 	alert_long_query: ["alertLongQuery"],
 	error: ["error"],
@@ -440,7 +442,7 @@ const laneProgram =
 const withLaneDeadline = <R>(
 	cron: string,
 	lane: TickLane,
-	deadline: `${number} ${"seconds" | "minutes"}`,
+	deadline: LaneDeadline,
 	effect: Effect.Effect<void, never, R>,
 ): Effect.Effect<void, never, R> =>
 	effect.pipe(
@@ -468,7 +470,7 @@ export const selectLaneProgram = <R>(
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane)(ticks))
+	return withLaneDeadline(cron, lane, deadlineFor(schedule, lane), laneProgram(lane)(ticks))
 }
 
 // ── Single-target Effect Cluster handlers (each owns its own DB pool scope) ──────────────────
@@ -617,7 +619,7 @@ export type SeedAlertingCluster = (triggers: ReadonlyArray<AlertingClusterTrigge
 const runLane = (
 	cron: string,
 	lane: TickLane,
-	deadline: `${number} ${"seconds" | "minutes"}`,
+	deadline: LaneDeadline,
 	env: AlertingWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
 	chatSessions: ChatSessionNamespace,
@@ -639,6 +641,8 @@ const runLane = (
 		)
 	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator, clusterWake)
 	switch (lane) {
+		case "ai_outbox_wake":
+			return runWith(lane, layers.ai_outbox_wake(), scheduledTicks)
 		case "alert":
 			return runWith(lane, layers.alert(), scheduledTicks)
 		case "alert_long_query":
@@ -708,7 +712,7 @@ export const runScheduled = (
 	return runLane(
 		cron,
 		lane,
-		schedule.deadline,
+		deadlineFor(schedule, lane),
 		env,
 		email,
 		chatSessions,

@@ -36,6 +36,7 @@ import {
 	createAndProbeScrapeTarget,
 	summarizeScrapeResults,
 } from "./ScrapeTargetRuntimeService"
+import { IntegrationCostLifecycle } from "./integration-lifecycle-hooks"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -74,6 +75,7 @@ const makeLayer = (testDb: TestDb) => {
 	)
 	return Layer.mergeAll(targetsLive, runtimeLive).pipe(
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)
@@ -95,6 +97,7 @@ const makeManagementOnlyLayer = (testDb: TestDb, invalidated: Array<string>) => 
 	return Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
 		Layer.provide(observedCache),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)

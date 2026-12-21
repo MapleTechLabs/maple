@@ -2,8 +2,8 @@
  * The alerting Worker (alchemy single-module form): hosts Effect Cluster Workflows and Entities
  * for fix verifications, status-page custom domains, alert flow wakes, per-destination alert
  * deliveries, escalation member paging, issue escalations, and smart-alerts notifications, plus
- * periodic crons for alert rule evaluation, error ingestion, status page publishing, anomaly
- * detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
+ * periodic crons for alert rule evaluation, error ingestion, status page publishing, overdue outbox
+ * wakes, anomaly detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
  */
 import {
 	AiWorker,
@@ -43,7 +43,13 @@ import { Cause, Clock, Context, Effect, Number as Num, Option, Ref } from "effec
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
-import { ALERTING_HOP_SECRET, authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
+import {
+	ALERTING_HOP_SECRET,
+	authorizeTickRequest,
+	dispatchTick,
+	fireLanes,
+	SELF_BINDING,
+} from "./tick-dispatch.ts"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend-notifications/expected-failures"
 
@@ -346,25 +352,19 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					)
 				}
 				const fireColo = yield* isolateColo
-				const inline = yield* Effect.filter(
-					schedule.lanes,
-					(lane) =>
+				yield* fireLanes(schedule.lanes, {
+					dispatch: (lane) =>
 						dispatchLane(controller.cron, lane, env).pipe(
 							Effect.annotateSpans("maple.alerting.fire_colo", fireColo),
 						),
-					{ concurrency: 6 },
-				)
-				yield* Effect.forEach(
-					inline,
-					(lane) =>
+					runInline: (lane) =>
 						runTick(controller.cron, lane, env).pipe(
 							Effect.annotateSpans({
 								"maple.alerting.dispatch": "inline",
 								"maple.colo": fireColo,
 							}),
 						),
-					{ discard: true },
-				)
+				})
 			})
 
 		// Reached only through private Service Bindings (`SELF_BINDING` / `ALERTING_WORKER`).

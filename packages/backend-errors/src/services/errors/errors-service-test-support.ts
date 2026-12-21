@@ -56,6 +56,7 @@ import {
 } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { ErrorIssuePullRequestInvalidError } from "@maple/domain/http"
+import { InvestigationAlertHooks } from "./investigation-alert-hooks"
 
 /** Fix-verification as far as the errors tick reaches it: nothing is linked, nothing is verifying. */
 const fixVerificationStub = Layer.mock(IssueFixVerificationService)({
@@ -249,6 +250,7 @@ export const makeErrorsLayer = (
 		Layer.provide(errorIssueWorkflowLive),
 		Layer.provide(errorPolicyLive),
 		Layer.provide(investigationsLive),
+		Layer.provide(InvestigationAlertHooks.noop),
 		Layer.provide(fixVerificationLive),
 	)
 	return Layer.mergeAll(
@@ -290,7 +292,7 @@ export const makeTickLayerOver = (
 	// tool; no test here starts one. The real layer is cheap — it depends on nothing beyond Env
 	// and the database already wired above.
 	const investigationsLive = InvestigationService.layer.pipe(
-		Layer.provide(Layer.mergeAll(envLive, databaseLive)),
+		Layer.provide(Layer.mergeAll(envLive, databaseLive, InvestigationAlertHooks.noop)),
 	)
 	const dispatcherStub = Layer.succeed(
 		NotificationDispatcher,
@@ -315,6 +317,7 @@ export const makeTickLayerOver = (
 		Layer.provide(errorIssueWorkflowLive),
 		Layer.provide(errorPolicyLive),
 		Layer.provide(investigationsLive),
+		Layer.provide(InvestigationAlertHooks.noop),
 		Layer.provide(
 			extras.earlyPromotionsPerDay === undefined
 				? Layer.empty

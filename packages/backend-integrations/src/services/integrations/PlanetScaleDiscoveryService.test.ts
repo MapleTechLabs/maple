@@ -23,6 +23,7 @@ import { PlanetScaleDiscoveryCache, PlanetScaleDiscoveryService } from "./Planet
 import { PlanetScaleOAuthService } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
 import { ScrapeTargetsService } from "./ScrapeTargetsService"
 import { ScrapeTargetRuntimeService } from "./ScrapeTargetRuntimeService"
+import { IntegrationCostLifecycle } from "./integration-lifecycle-hooks"
 
 const trackedDbs: TestDb[] = []
 const originalFetch = globalThis.fetch
@@ -68,7 +69,12 @@ const makeLayer = (testDb: TestDb, fetchStub?: typeof globalThis.fetch) => {
 			Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 		),
 		oauthLive,
-	).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
+	).pipe(
+		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
+		Layer.provide(EnvTestLive),
+		Layer.provide(makeConfig()),
+	)
 	return fetchStub ? Layer.mergeAll(composed, Layer.succeed(FetchHttpClient.Fetch, fetchStub)) : composed
 }
 
@@ -463,7 +469,12 @@ describe("PlanetScaleDiscoveryService", () => {
 					Layer.provide(Layer.mergeAll(oauthLive, SupabaseOAuthService.layer)),
 				),
 				oauthLive,
-			).pipe(Layer.provide(testDb.layer), Layer.provide(EnvTestLive), Layer.provide(makeConfig()))
+			).pipe(
+				Layer.provide(testDb.layer),
+				Layer.provide(IntegrationCostLifecycle.noop),
+				Layer.provide(EnvTestLive),
+				Layer.provide(makeConfig()),
+			)
 
 			yield* Effect.gen(function* () {
 				const discovery = yield* PlanetScaleDiscoveryService
