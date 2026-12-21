@@ -191,7 +191,7 @@ const LoadMore = (h: Html.H<ListMessage>, paging: Paging) => {
 		: button.on("click", ListMessage.ClickedLoadMore({ cursor: paging.cursor }))
 }
 
-/** One create at a time, and never for an empty subject; the bar empties as it starts. */
+/** One create at a time, and never for an empty subject; the bar empties once it is created. */
 const canCreate = (model: ListModel, title: string) => title !== "" && !model.isCreating
 
 type ListImpl = Parameters<typeof ListDef.make>[0]
@@ -216,14 +216,14 @@ export const listPageImpl: ListImpl = {
 		SubmittedSubject: ($) => {
 			const title = Str.trim($.model.subject)
 			return canCreate($.model, title)
-				? $.evolve({ subject: "", isCreating: true }).run(CreateQuestion.make({ title }))
+				? $.evolve({ isCreating: true }).run(CreateQuestion.make({ title }))
 				: $.model
 		},
 		ClickedSuggestion: ($, { title }) =>
 			canCreate($.model, title)
-				? $.evolve({ subject: "", isCreating: true }).run(CreateQuestion.make({ title }))
+				? $.evolve({ isCreating: true }).run(CreateQuestion.make({ title }))
 				: $.model,
-		SucceededCreate: ($, { id }) => $.evolve({ isCreating: false }).run(openRow(id)),
+		SucceededCreate: ($, { id }) => $.evolve({ subject: "", isCreating: false }).run(openRow(id)),
 		FailedCreate: ($, { failure }) =>
 			$.evolve({ isCreating: false }).run(
 				ShowToast.make({ type: "error", title: failure.title, description: failure.message }),
