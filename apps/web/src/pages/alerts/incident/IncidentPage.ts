@@ -217,7 +217,8 @@ export const IncidentDef = Html.component({
 			args: ($) =>
 				Option.getOrUndefined(
 					Option.flatMap(viewOf($), ({ incident }) => {
-						if (incident.signalType !== "smart_alert") return Option.none()
+						if (incident.signalType !== "smart_alert" || $.props.context.hasSmartAlerts !== true)
+							return Option.none()
 						const service = incident.labels?.service ?? incident.groupLabel ?? incident.groupKey
 						if (service === null || service === "") return Option.none()
 						return Option.some({

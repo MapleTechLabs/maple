@@ -38,7 +38,10 @@ type Live<A> = AsyncResult.AsyncResult<
 >
 
 export type StateInputs = Readonly<{
-	props: Readonly<{ incidentId: string; context: Readonly<{ hasAlertFlows: boolean }> }>
+	props: Readonly<{
+		incidentId: string
+		context: Readonly<{ hasAlertFlows: boolean; hasSmartAlerts?: boolean }>
+	}>
 	model: Readonly<{ nowMs: number | null; patch: RowPatch | null }>
 	queries: Readonly<{
 		incidents: Live<AlertIncidentRow>
@@ -148,7 +151,13 @@ export const breadcrumbsOf = ($: StateInputs): ReadonlyArray<BreadcrumbEntry> =>
 		onSome: ({ incident, rule, flow }) => [
 			{ label: "Alerts", href: "/alerts" },
 			incident.signalType === "smart_alert"
-				? { label: "Maple AI Alerts", href: smartAlertsHref() }
+				? {
+						label: "Maple AI Alerts",
+						href:
+							$.props.context.hasSmartAlerts === true
+								? smartAlertsHref()
+								: "/alerts?signal=smart_alert",
+					}
 				: // A flow's incident is named after the flow; once its rollout is withdrawn, the rule's.
 					flow === null || !$.props.context.hasAlertFlows
 					? { label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) }

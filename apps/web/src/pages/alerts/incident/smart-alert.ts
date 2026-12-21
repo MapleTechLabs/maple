@@ -74,7 +74,7 @@ const LeadEvidence = <M>(h: Html.H<M>, decision: V2SmartAlertsShadowDecision) =>
 			h.div
 				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-primary/70 via-primary/30 to-transparent",
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-primary via-primary-a3 to-transparent",
 				),
 			VStack(h, { gap: "4", className: "p-4 sm:p-5" }).children(
 				HStack(h, { gap: "2.5", align: "center", justify: "between", wrap: true }).children(
@@ -106,10 +106,9 @@ const LeadEvidence = <M>(h: Html.H<M>, decision: V2SmartAlertsShadowDecision) =>
 								size: "md",
 								mono: true,
 								valueClassName: isPage ? "text-severity-error" : "text-severity-warn",
-								caption:
-									evidence.window_minutes !== undefined
-										? `${evidence.window_minutes}m window`
-										: undefined,
+								caption: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(evidence.window_minutes), (m) => `${m}m window`),
+								),
 							}),
 							evidence.baseline !== undefined &&
 								StatFigure(h, {
@@ -127,10 +126,12 @@ const LeadEvidence = <M>(h: Html.H<M>, decision: V2SmartAlertsShadowDecision) =>
 									size: "md",
 									mono: true,
 									valueClassName: isPage ? "text-severity-error" : "text-severity-warn",
-									caption:
-										evidence.sample_count !== undefined
-											? `${formatNumber(evidence.sample_count)} samples`
-											: undefined,
+									caption: Option.getOrUndefined(
+										Option.map(
+											Option.fromUndefinedOr(evidence.sample_count),
+											(n) => `${formatNumber(n)} samples`,
+										),
+									),
 								}),
 							evidence.target !== undefined &&
 								VStack(h, { gap: "1", className: "min-w-0" }).children(

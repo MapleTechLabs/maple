@@ -161,7 +161,7 @@ const Body = (
 						timeZone,
 					},
 		smartAlert:
-			incident.signalType !== "smart_alert"
+			incident.signalType !== "smart_alert" || h.props.context.hasSmartAlerts !== true
 				? null
 				: {
 						serviceName: incident.labels?.service ?? incident.groupLabel ?? incident.groupKey ?? null,

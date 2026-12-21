@@ -180,6 +180,7 @@ const RuleSection = <M>(
 	rule: AlertRuleDocument,
 	ruleIncidents: ReadonlyArray<AlertIncidentDocument>,
 	now: number,
+	hasSmartAlerts: boolean,
 ) => {
 	const recent = Arr.filter(
 		ruleIncidents,
@@ -215,12 +216,14 @@ const RuleSection = <M>(
 		h,
 		"Rule",
 		isSmartAlert
-			? TextLink(h, {
-					href: smartAlertsHref(),
-					tone: "primary",
-					weight: "normal",
-					size: "xs",
-				}).children("Configure")
+			? hasSmartAlerts
+				? TextLink(h, {
+						href: smartAlertsHref(),
+						tone: "primary",
+						weight: "normal",
+						size: "xs",
+					}).children("Configure")
+				: null
 			: isManaged
 				? null
 				: TextLink(h, {
@@ -232,12 +235,16 @@ const RuleSection = <M>(
 		[
 			h.div.class("space-y-2").children(
 				isSmartAlert
-					? TextLink(h, {
-							href: smartAlertsHref(),
-							tone: "inherit",
-							size: "sm",
-							className: "block",
-						}).children("Maple AI Alerts")
+					? hasSmartAlerts
+						? TextLink(h, {
+								href: smartAlertsHref(),
+								tone: "inherit",
+								size: "sm",
+								className: "block",
+							}).children("Maple AI Alerts")
+						: Typography(h, { size: "sm", weight: "medium", as: "p" }).children(
+								"Maple AI Alerts",
+							)
 					: !isManaged &&
 							TextLink(h, {
 								href: ruleHref(rule.id),
@@ -349,6 +356,7 @@ export const IncidentRail = <M>(
 		now: number
 		escalation: EscalationResult
 		timeZone: string
+		hasSmartAlerts?: boolean
 	}>,
 ) => {
 	const { rule, incident, states } = options
@@ -365,6 +373,6 @@ export const IncidentRail = <M>(
 				Arr.filter(options.ruleIncidents, (i) => i.status === "open"),
 			),
 		EvidenceSection(h, rule, incident, options.window),
-		rule !== null && RuleSection(h, rule, options.ruleIncidents, options.now),
+		rule !== null && RuleSection(h, rule, options.ruleIncidents, options.now, options.hasSmartAlerts === true),
 	)
 }

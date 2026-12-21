@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http/v2"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { Command, Query } from "effect/ui"
-import { Effect, Number as Num, Schema } from "effect"
+import { Array as Arr, Effect, Number as Num, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../platform/api-clients"
 import {
@@ -91,7 +91,8 @@ export class ListIncidentSmartAlertDecisions extends Query.Service<ListIncidentS
 			> =>
 				Effect.flatMap(listShadowDecisions(null, cursor, filters), (page) => {
 					const combined = [...acc, ...page.data]
-					const hasTrigger = combined.some(
+					const hasTrigger = Arr.some(
+						combined,
 						(d) => d.decision === "page" || d.decision === "warn",
 					)
 					if (!page.hasMore || page.nextCursor === null || remaining <= 1 || hasTrigger) {

@@ -101,7 +101,7 @@ export const StatusLine = (
 	const realAlerts = Num.sum(counts.page, counts.warn)
 	const evaluated = Num.sum(realAlerts, counts.held)
 	const suppressedPct =
-		evaluated > 0 ? Math.round(Num.multiply(Num.divideUnsafe(counts.held, evaluated), 100)) : null
+		evaluated > 0 ? Num.round(Num.multiply(Num.divideUnsafe(counts.held, evaluated), 100), 0) : null
 
 	return h.div
 		.attrs({ role: "group", "aria-label": "Maple AI Alerts status" })
@@ -110,7 +110,7 @@ export const StatusLine = (
 			h.div
 				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/80 to-transparent",
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-primary to-transparent",
 				),
 			h.canvas
 				.attrs({ "aria-hidden": "true", "data-reach": "0.45" })
@@ -119,7 +119,7 @@ export const StatusLine = (
 			h.div
 				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-0 bg-gradient-to-r from-card/65 via-card/90 to-card/95",
+					"pointer-events-none absolute inset-0 bg-linear-to-r from-card/65 via-card/90 to-card/95",
 				),
 			h.div
 				.class("relative z-10 grid grid-cols-2 gap-4 p-4 sm:p-5 lg:grid-cols-4")
@@ -158,7 +158,7 @@ export const StatusLine = (
 									? "text-muted-foreground"
 									: openIncidentsCount > 0
 										? "text-severity-error"
-										: "text-severity-ok",
+										: "text-success",
 							caption:
 								openIncidentsCount === null
 									? "Syncing live incidents…"
@@ -217,7 +217,7 @@ export const OpenIncidentsCard = (
 						align: "center",
 						justify: "between",
 						wrap: true,
-						className: "relative px-4 py-3 hover:bg-surface-sunken",
+						className: "relative px-4 py-3 hover:bg-surface-sunken active:bg-surface-sunken",
 					})
 						.key(incident.id)
 						.children(

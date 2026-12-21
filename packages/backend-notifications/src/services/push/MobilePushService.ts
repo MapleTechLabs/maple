@@ -459,7 +459,7 @@ export const renderIncidentPush = (
 	// A budget has no rolling window: its check's own sentence says what was spent, of how much.
 	const breachBody =
 		(event.signalType === "cost_budget" || event.signalType === "smart_alert") && event.detail != null
-			? `${event.detail}.`
+			? `${Str.replace(/[.!?]$/u, "")(event.detail)}.`
 			: `${label} ${observed} over ${formatWindow(event.windowMinutes)}.`
 	switch (event.eventType) {
 		case "resolve": {

@@ -81,7 +81,12 @@ const fixtureData = (answers: IncidentAnswers) =>
 export const incidentFixtureProps = (orgId: string, answers: IncidentAnswers) => ({
 	incidentId: answers.incidentId ?? INCIDENT_ID,
 	context: {
-		...fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: true }),
+		...fixtureNativeContext({
+			orgId,
+			timeZone: "UTC",
+			requiresSession: true,
+			hasSmartAlerts: answers.smartAlertDecisions !== undefined,
+		}),
 		aiCardGate: answers.aiCardGate ?? null,
 	},
 	media: DESKTOP_MEDIA,

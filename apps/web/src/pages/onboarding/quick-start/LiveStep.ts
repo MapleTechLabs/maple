@@ -177,12 +177,12 @@ const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean)
 			h.div
 				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/80 to-transparent",
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-primary to-transparent",
 				),
 			h.div
 				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-0 bg-gradient-to-r from-primary-a1/60 via-transparent to-transparent",
+					"pointer-events-none absolute inset-0 bg-linear-to-r from-primary-a1 via-transparent to-transparent",
 				),
 			HStack(h, {
 				gap: "4",

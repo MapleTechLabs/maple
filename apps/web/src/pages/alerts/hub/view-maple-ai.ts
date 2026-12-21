@@ -6,12 +6,15 @@ import { countLabel, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { incidentTitle } from "@maple/web-data/alerts/overview-derive"
 import { LinkButton } from "@maple/views/kit/Button"
+import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Badge } from "@maple/views/kit/Display"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
+import { DividedList } from "@maple/views/kit/Rule"
+import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
@@ -191,12 +194,12 @@ const ActiveAiIncidentRow = <M>(
 	incident: AlertIncidentDocument,
 	s: HubState,
 ) =>
-	h.a
+	SelectableRow(h, {
+		isSelected: false,
+		href: incidentHref(incident.id),
+		className: "group flex items-center justify-between gap-3 px-3.5 py-2.5",
+	})
 		.key(incident.id)
-		.attrs({ href: incidentHref(incident.id) })
-		.class(
-			"group flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-surface-sunken/90 active:bg-surface-sunken/90 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
-		)
 		.children(
 			HStack(h, { gap: "2.5", align: "center", className: "min-w-0 flex-1" }).children(
 				AlertSeverityBadge(h, incident.severity),
@@ -234,7 +237,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 		counts === null ? 0 : Num.sum(Num.sum(counts.page, counts.warn), counts.held)
 	const suppressedPct =
 		counts !== null && totalEvaluatedDecisions > 0
-			? Math.round(Num.multiply(Num.divideUnsafe(counts.held, totalEvaluatedDecisions), 100))
+			? Num.round(Num.multiply(Num.divideUnsafe(counts.held, totalEvaluatedDecisions), 100), 0)
 			: null
 
 	const isStatusFailed = s.smartAlertsStatus._tag === "Failed"
@@ -262,7 +265,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 				? "text-muted-foreground"
 				: isWarming || isWaiting
 					? "text-foreground"
-					: "text-severity-ok"
+					: "text-success"
 	const activeCaption =
 		open.length === 0
 			? isStatusFailed
@@ -298,8 +301,8 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 				.attrs({ "aria-hidden": "true" })
 				.class(
 					cn(
-						"pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent",
-						open.length > 0 && criticalCount > 0 ? "via-severity-error/70" : "via-primary/80",
+						"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent to-transparent",
+						open.length > 0 && criticalCount > 0 ? "via-severity-error" : "via-primary",
 					),
 				),
 			// Maple's 8x8 ordered-dither amber wave backdrop behind the flagship card.
@@ -310,7 +313,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 			// Contrast scrim so numbers and copy stay crisp over the dither field.
 			h.div
 				.attrs({ "aria-hidden": "true" })
-				.class("pointer-events-none absolute inset-0 bg-gradient-to-r from-card/65 via-card/90 to-card/95"),
+				.class("pointer-events-none absolute inset-0 bg-linear-to-r from-card/65 via-card/90 to-card/95"),
 			VStack(h, { gap: "4", className: "relative z-10 p-5 sm:p-6" }).children(
 				// Header row: flagship identity + live status + primary action.
 				HStack(h, { gap: "4", align: "start", justify: "between", wrap: true }).children(
@@ -455,11 +458,11 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 								isPrimaryOnHover: true,
 							}).children(`View all in Inbox (${open.length}) →`),
 						),
-						h.div
-							.class(
-								"divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-surface-sunken/75",
-							)
-							.children(Arr.map(Arr.take(open, 3), (incident) => ActiveAiIncidentRow(h, incident, s))),
+						BorderedBox(h, { overflow: "hidden" }).children(
+							DividedList(h, { as: "div", bordered: false }).children(
+								Arr.map(Arr.take(open, 3), (incident) => ActiveAiIncidentRow(h, incident, s)),
+							),
+						),
 					),
 			),
 		)
@@ -480,11 +483,11 @@ export const MapleAiInboxStrip = <M>(h: Html.H<M>, s: HubState) => {
 			h.div
 				.attrs({ "aria-hidden": "true" })
 				.class(
-					"pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-primary/60 via-primary/25 to-transparent",
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-primary-a4 via-primary-a3 to-transparent",
 				),
 			h.div
 				.attrs({ "aria-hidden": "true" })
-				.class("pointer-events-none absolute inset-0 bg-gradient-to-r from-primary-a1/50 via-transparent to-transparent"),
+				.class("pointer-events-none absolute inset-0 bg-linear-to-r from-primary-a1 via-transparent to-transparent"),
 			HStack(h, {
 				gap: "3",
 				align: "center",
