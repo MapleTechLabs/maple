@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Ref, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr } from "effect"
 import {
 	MCP_PANEL_TYPES,
 	MCP_VISUALIZATIONS,
@@ -16,7 +16,7 @@ import {
 	optionalDataSourceJson,
 	optionalJsonText,
 	toDashboardRow,
-	withDashboardMutation,
+	withDashboardMutationResult,
 	type DashboardWidget,
 } from "../lib/dashboard-mutations"
 import { buildRawSqlDataSource, validateRawSql, withScalarReduction } from "../lib/raw-sql-widget"
@@ -250,9 +250,8 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 			const timeRange = time_range_json
 
 			const newId = widget_id ?? generateWidgetId()
-			const renderWarningsRef = yield* Ref.make<ReadonlyArray<string>>([])
 
-			const dashboard = yield* withDashboardMutation(
+			const { dashboard, result: renderWarnings } = yield* withDashboardMutationResult(
 				dashboard_id,
 				TOOL,
 				(existingWidgets, existingDashboard) =>
@@ -277,7 +276,6 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 								`This widget cannot render as configured (it was NOT saved):\n${formatRenderIssues({ fatal: renderIssues.fatal, warnings: [] })}`,
 							)
 						}
-						yield* Ref.set(renderWarningsRef, renderIssues.warnings)
 
 						if (Arr.some(existingWidgets, (w) => w.id === newId)) {
 							return yield* invalid(
@@ -308,10 +306,12 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 							...(timeRange ? { timeRange } : undefined),
 						}
 
-						return [...existingWidgets, widget]
+						return {
+							widgets: [...existingWidgets, widget],
+							result: renderIssues.warnings,
+						}
 					}),
 			)
-			const renderWarnings = yield* Ref.get(renderWarningsRef)
 
 			const added = dashboard.widgets.find((w) => w.id === newId)
 

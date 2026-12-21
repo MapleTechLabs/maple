@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Ref, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { DashboardWidgetSchema, WidgetLayoutSchema } from "@maple/domain/http"
 import {
 	defaultSizeForVisualization,
@@ -8,7 +8,7 @@ import {
 	jsonText,
 	legacyWidgetDataSourceHint,
 	toDashboardRow,
-	withDashboardMutation,
+	withDashboardMutationResult,
 	type DashboardWidget,
 } from "../lib/dashboard-mutations"
 import {
@@ -135,8 +135,7 @@ export function registerReplaceDashboardWidgetsTool(server: McpToolRegistrar) {
 			// Same all-or-nothing guard for shapes the renderer can't draw, run inside
 			// the mutation so unchanged legacy raw SQL on the existing board stays
 			// non-blocking and declared dashboard variables are known.
-			const renderWarningsRef = yield* Ref.make<ReadonlyArray<string>>([])
-			const dashboard = yield* withDashboardMutation(
+			const { dashboard, result: renderWarnings } = yield* withDashboardMutationResult(
 				dashboard_id,
 				TOOL,
 				(existingWidgets, existingDashboard) =>
@@ -155,16 +154,14 @@ export function registerReplaceDashboardWidgetsTool(server: McpToolRegistrar) {
 								`Some widgets cannot render as configured; NOTHING was saved:\n- ${Arr.join(fatalRenderIssues, "\n- ")}`,
 							)
 						}
-						yield* Ref.set(
-							renderWarningsRef,
-							Arr.flatMap(renderIssues, ({ widget, issues }) =>
+						return {
+							widgets,
+							result: Arr.flatMap(renderIssues, ({ widget, issues }) =>
 								Arr.map(issues.warnings, (message) => `[${widget.id}] ${message}`),
 							),
-						)
-						return widgets
+						}
 					}),
 			)
-			const renderWarnings = yield* Ref.get(renderWarningsRef)
 
 			const tenant = yield* CurrentMcpTenant
 			const validation = yield* inspectWidgetsAfterMutation({

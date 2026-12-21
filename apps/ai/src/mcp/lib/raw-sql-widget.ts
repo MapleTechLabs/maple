@@ -91,6 +91,12 @@ const standInVariables = (variableNames: ReadonlyArray<string>): VariableValues 
 		]),
 	)
 
+const substituteVariableStandIns = (sql: string, variableNames: ReadonlyArray<string>): string => {
+	if (variableNames.length === 0) return sql
+	const interpolated = interpolateWidgetParams({ sql }, standInVariables(variableNames))["sql"]
+	return typeof interpolated === "string" ? interpolated : sql
+}
+
 /**
  * Static raw-SQL validation for the widget tools, through the shared `rawSqlIssue`, so
  * deny-listed, SETTINGS or multi-statement SQL fails on save, not when the dashboard opens.
@@ -101,16 +107,7 @@ const standInVariables = (variableNames: ReadonlyArray<string>): VariableValues 
  * macros and real keywords stay intact.
  */
 export function validateRawSql(sql: string, options: ValidateRawSqlOptions = {}): string | null {
-	const variableNames = options.variableNames
-	const candidate =
-		variableNames !== undefined && variableNames.length > 0
-			? (() => {
-					const interpolated = interpolateWidgetParams({ sql }, standInVariables(variableNames))[
-						"sql"
-					]
-					return typeof interpolated === "string" ? interpolated : sql
-				})()
-			: sql
+	const candidate = substituteVariableStandIns(sql, options.variableNames ?? [])
 	const issue = rawSqlIssue(candidate, { workload: options.workload ?? "dashboard" })
 	if (issue === null) return null
 	return issue.code === "MissingOrgFilter"

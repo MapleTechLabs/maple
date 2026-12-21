@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Effect, Logger } from "effect"
+import { Array as Arr, Effect, Logger, String as Str } from "effect"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
 import { McpToolExecutor } from "../../dispatcher"
@@ -86,7 +86,7 @@ describe("Maple-authored warehouse reads map missing tables to McpNotReadyError"
 			(result.structuredContent as { readonly coverage: { readonly available: boolean } }).coverage
 				.available,
 		).toBe(false)
-		expect(warnings.some((line) => line.includes("Maple warehouse table missing for org"))).toBe(true)
+		expect(Arr.some(warnings, Str.includes("Maple warehouse table missing for org"))).toBe(true)
 	})
 
 	it("keeps run_sql on caller-authored SQL errors (never not_ready)", async () => {
