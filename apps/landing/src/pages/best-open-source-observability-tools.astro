@@ -15,9 +15,11 @@ import {
     lastUpdated,
 } from "../lib/best-observability-tools";
 
-const pageTitle = "Best Open-Source Observability Tools in 2026";
+const pageTitle = "7 Best Open-Source Observability Tools (2026): Self-Hosted";
 const pageDescription =
-    "Seven observability tools you can self-host, compared by the Maple team: Maple, Grafana LGTM, SigNoz, HyperDX, OpenObserve, Uptrace and Jaeger. Licenses, pros and cons.";
+    "Compare 7 self-hosted observability tools: Grafana LGTM, SigNoz, ClickStack (HyperDX), OpenObserve, Uptrace, Jaeger & Maple. Licenses and trade-offs.";
+const published = "2026-06-03";
+const updated = "2026-12-21";
 
 // The entries sit two to a row from lg, which halves the longest run of text on the page. Maple's
 // carries product frames and takes a full row; so does the last entry when it would sit alone.
@@ -47,13 +49,13 @@ const itemListJsonLd = {
 ---
 
 <Layout title={pageTitle} description={pageDescription} ogType="article" alternates={["en"]}>
-    <SeoHead title={pageTitle} description={pageDescription} type="WebPage" />
+    <SeoHead title={pageTitle} description={pageDescription} type="WebPage" datePublished={published} dateModified={updated} />
     <script type="application/ld+json" set:html={JSON.stringify(itemListJsonLd)} />
 
     <Nav />
     <PageHero
-        title="Best open-source observability tools in 2026"
-        lede="OpenTelemetry-native traces, logs, and metrics you can self-host, ranked, with pros, cons, licenses, and what each tool is best for."
+        title="7 best open-source observability tools in 2026"
+        lede="OpenTelemetry-native traces, logs, and metrics you can self-host — compared by license, architecture, operational overhead, and what each tool fits best."
         breadcrumb={[{ label: "Home", href: "/" }, { label: "Best open-source observability tools" }]}
     >
         <ProductFrame slot="aside" surface="trace" caption="Maple, the first entry below: a trace on its waterfall view." />
@@ -87,7 +89,8 @@ const itemListJsonLd = {
                             >
                                 {tool.rank}. {tool.name}
                             </a>
-                            <span class="text-sm text-fg-muted">{tool.bestFor}</span>
+                            <span class="text-sm text-fg-muted flex-1">{tool.bestFor}</span>
+                            <span class="shrink-0 text-[11px] font-mono text-fg-muted">{tool.license}</span>
                         </li>
                     ))}
                 </ul>
@@ -101,10 +104,10 @@ const itemListJsonLd = {
             <div class="grid grid-cols-1 gap-px bg-border border border-border lg:grid-cols-2">
                 {bestObservabilityTools.map((tool) => (
                     <article id={tool.slug} class:list={["bg-bg p-6 md:p-8 scroll-mt-24", fullRow.has(tool.slug) && "lg:col-span-2"]}>
-                        <div class="flex items-start justify-between gap-4">
-                            <div>
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="min-w-0">
                                 <div class="flex items-center gap-3">
-                                    <span class="inline-flex h-7 w-7 items-center justify-center border border-border text-xs font-bold text-primary">
+                                    <span class="inline-flex h-7 w-7 shrink-0 items-center justify-center border border-border text-xs font-bold text-primary">
                                         {tool.rank}
                                     </span>
                                     <h2 class="text-xl md:text-2xl font-bold text-fg">{tool.name}</h2>
