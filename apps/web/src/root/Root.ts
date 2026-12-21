@@ -16,9 +16,17 @@ import { ResourcesLive } from "../platform/resources"
 import { makeNativeRootTelemetry } from "../platform/telemetry"
 import { readEffectiveTimeZone } from "../platform/time-zone"
 import { AppRoute, urlToAppRoute } from "../route"
-import { checkSession, listenToNavigations, loadClerkSession, run, RunRootWork } from "./commands"
-import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
-import { type NativePageEntry, PageChannels } from "./pages"
+import {
+	checkSession,
+	listenToNavigations,
+	loadClerkSession,
+	loadPageChunk,
+	run,
+	RunRootWork,
+} from "./commands"
+import { ClerkPhase, PageChunkLoad, RootMessage, RootModel, Session } from "./model"
+import { onboardingScreen } from "./onboarding-loader"
+import { entryById, lazyEntryFor, type NativePageEntry, PageChannels, type PageEntry } from "./pages"
 import { enterLabMode, isLabMode } from "./session"
 import { initPreload } from "./preload"
 import { initShell, type ShellClerk } from "./shell/state"
@@ -51,6 +59,7 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 		toastActions: {},
 		toastRootActions: {},
 		page: null,
+		pageChunkLoad: PageChunkLoad.Idle(),
 		parked: [],
 		signInVisit: 0,
 		isPaletteOpen: false,
@@ -61,9 +70,34 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 	}
 })
 
+const isOnboardingRoute = AppRoute.isAnyOf([
+	"SignIn",
+	"SignUp",
+	"OrgRequired",
+	"QuickStart",
+	"SelectPlan",
+	"CliLogin",
+	"McpAuthorize",
+	"Unsubscribe",
+])
+
+/** Speculatively loads the initial route's lazy chunk in parallel with session resolution. */
+const warmInitialChunk = (model: RootModel, entries: ReadonlyArray<PageEntry>) => {
+	if (
+		isOnboardingRoute(model.route) &&
+		!(model.route._tag === "SignIn" && !isClerkAuthEnabled) &&
+		onboardingScreen.peek() === undefined
+	)
+		return [run("WarmPageChunk", loadPageChunk(model.route._tag, onboardingScreen))]
+	return Option.match(lazyEntryFor(entries, model.route), {
+		onNone: () => [],
+		onSome: (lazyEntry) => [run("WarmPageChunk", loadPageChunk(model.route._tag, lazyEntry))],
+	})
+}
+
 /** The root over `entries`: the registered pages, or a lab's one page. */
 export const makeRoot = (
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 	/** Drawn after the app (a lab's state bar). */
 	trailing: (h: Html.H<RootMessage>) => View.Content<RootMessage> | null = () => null,
 ) => {
@@ -77,10 +111,17 @@ export const makeRoot = (
 	}).make({
 		init: ($) => {
 			const model = $.props.initial
+			const warm = warmInitialChunk(model, entries)
 			if (isClerkAuthEnabled && !isLabMode())
-				return $.set(model).run(run("LoadClerk", loadClerkSession))
-			if (model.session._tag === "Resolving") return $.set(model).run(run("CheckSession", checkSession))
-			const step = settle(entries)(model)
+				return $.set(model).run(run("LoadClerk", loadClerkSession), ...warm)
+			if (model.session._tag === "Resolving")
+				return $.set(model).run(run("CheckSession", checkSession), ...warm)
+			// After a dev full-reload restore, a persisted `page` may point at an unloaded lazy chunk.
+			const restored: RootModel =
+				model.page !== null && Option.isNone(entryById(entries, model.page.id))
+					? { ...model, page: null, pageChunkLoad: PageChunkLoad.Idle() }
+					: model
+			const step = settle(entries)(restored)
 			return $.set(step.model).run(...step.commands)
 		},
 		update: ($, message) => {
@@ -115,7 +156,7 @@ const removeBootShell = (container: HTMLElement) =>
 	)
 
 /** Mounts the native root on `container` for the app's lifetime. */
-export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<NativePageEntry>) => {
+export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<PageEntry>) => {
 	const Root = makeRoot(entries)
 	const telemetry = makeNativeRootTelemetry()
 	listenToNavigations(telemetry.navigated)

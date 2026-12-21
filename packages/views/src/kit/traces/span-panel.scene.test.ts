@@ -53,11 +53,14 @@ const PROFILE: SpanProfile = {
 }
 const FAILURE = toLoadFailure("boom")
 
-/** A panel whose reads stay in flight, for steps that are not about them. */
+/** A panel whose Details-tab reads stay in flight; Logs and Profile stay inactive until opened. */
 const pending = (props: SpanPanelProps = PROPS) =>
-	Effect.map(HtmlScene.make(SpanPanel, props), (s) =>
-		s.keepPending("detail").keepPending("logs").keepPending("profile").keepPending("linkedFrom"),
-	)
+	Effect.map(HtmlScene.make(SpanPanel, props), (s) => s.keepPending("detail").keepPending("linkedFrom"))
+
+const queryArgsOf = (
+	s: Readonly<{ queryInfo: ReadonlyArray<Readonly<{ name: string; args: unknown }>> }>,
+	name: string,
+) => Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args
 
 describe("span panel", () => {
 	it("a span the source has no row for falls back to the trace's trimmed attributes", async () => {
@@ -72,31 +75,47 @@ describe("span panel", () => {
 			}),
 		)
 
-		// a span missing from the trace shows its trimmed attributes at once
+		// a span missing from the trace shows its trimmed attributes at once and hides Profile
 		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(SpanPanel, { ...PROPS, span: { ...SPAN, isMissing: true } })
-				s.keepPending("logs")
-					.expect(text("http.route"))
+				expect(queryArgsOf(s, "detail")).toBeUndefined()
+				expect(queryArgsOf(s, "linkedFrom")).toBeUndefined()
+				expect(queryArgsOf(s, "logs")).toBeUndefined()
+				expect(queryArgsOf(s, "profile")).toBeUndefined()
+				s.expect(text("http.route"))
 					.toExist()
+					.expect(role("tab", { name: /Profile/ }))
+					.toBeAbsent()
 					.expect(Locator.attr("data-slot", "skeleton"))
 					.toHaveCount(0)
 			}),
 		)
 
-		// the Logs tab counts the logs; a row asks the page to open that log, an empty list explains why
+		// the Logs query waits for the Logs tab; a row asks the page to open it, and the count badge persists across tab switches
 		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
+				expect(queryArgsOf(s, "logs")).toBeUndefined()
+				expect(queryArgsOf(s, "profile")).toBeUndefined()
 				const logs = [
 					{ key: "l1", timestamp: FIXTURE_START, severityText: "ERROR", body: "failed to load" },
 				]
+				s.childEmit(Tabs, TabsEvents.Selected({ value: "logs" }))
+				expect(queryArgsOf(s, "logs")).toBeDefined()
 				s.loaded("logs", logs)
-					.childEmit(Tabs, TabsEvents.Selected({ value: "logs" }))
+					.expect(role("tab", { name: /Logs/ }))
+					.toHaveText(/1/)
 					.expect(text("failed to load"))
 					.toExist()
 					.click(text("failed to load"))
 					.emitted(SpanPanelEvents.RequestedLog({ key: "l1" }))
+					// Leaving the Logs tab stops the query while preserving the badge count on the tab header.
+					.childEmit(Tabs, TabsEvents.Selected({ value: "details" }))
+				expect(queryArgsOf(s, "logs")).toBeUndefined()
+				s.expect(role("tab", { name: /Logs/ }))
+					.toHaveText(/1/)
+					.childEmit(Tabs, TabsEvents.Selected({ value: "logs" }))
 					.loaded("logs", [])
 					.expect(
 						text(
@@ -104,6 +123,8 @@ describe("span panel", () => {
 						),
 					)
 					.toExist()
+					.expect(role("tab", { name: /Logs/ }))
+					.toHaveText(/^\s*Logs\s*$/)
 			}),
 		)
 
@@ -200,23 +221,27 @@ describe("span panel", () => {
 			}),
 		)
 
-		// the Profile tab shows when samples are linked, or the read failed, and not for none
+		// the Profile query waits for the Profile tab, then renders empty, failure, or flamegraph states
 		await expectSteps(
 			Effect.gen(function* () {
 				const s = yield* pending()
+				expect(queryArgsOf(s, "profile")).toBeUndefined()
 				s.expect(role("tab", { name: /Profile/ }))
-					.toBeAbsent()
-					.loaded("profile", null)
-					.expect(role("tab", { name: /Profile/ }))
-					.toBeAbsent()
-					.loadFailed("profile", FAILURE)
+					.toExist()
 					.childEmit(Tabs, TabsEvents.Selected({ value: "profile" }))
+				expect(queryArgsOf(s, "profile")).toBeDefined()
+				s.loaded("profile", null)
+					.expect(text("No samples were linked to this span or the spans under it"))
+					.toExist()
+					.loadFailed("profile", FAILURE)
 					.expect(text("Couldn't load the profile"))
 					.toExist()
 					.loaded("profile", PROFILE)
 					// The flame graph is its own component; the panel draws the functions table beside it.
 					.expect(role("table", { name: "Top functions" }))
 					.toExist()
+					.childEmit(Tabs, TabsEvents.Selected({ value: "details" }))
+				expect(queryArgsOf(s, "profile")).toBeUndefined()
 			}),
 		)
 	})

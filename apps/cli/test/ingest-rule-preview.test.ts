@@ -12,29 +12,17 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, DateTime, Number as Num, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
-import { describeWithChdb } from "./libchdb-test-support"
+import { describeWithChdb, recentChdbDay } from "./libchdb-test-support"
 
 const ORG = "org_rules"
 const OTHER_ORG = "org_other"
 /** Holds the regex-semantics rows, so the counts above stay as they are. */
 const TEXT_ORG = "org_text"
-const DAY_MS = 86_400_000
-/** Yesterday UTC, safely inside ClickHouse's 30-day table TTL regardless of when the test runs. */
-const TEST_DAY_MS = Num.multiply(
-	Num.decrement(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, DAY_MS))),
-	DAY_MS,
-)
-const TEST_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(TEST_DAY_MS)))
-const NEXT_DAY = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(TEST_DAY_MS, DAY_MS))))
-
-const AT = `${TEST_DAY} 10:00:00.000000000`
-const params = {
-	orgId: Schema.decodeSync(OrgId)(ORG),
-	startTime: `${TEST_DAY} 00:00:00`,
-	endTime: `${NEXT_DAY} 00:00:00`,
-}
+const { day, startTime, endTime } = recentChdbDay()
+const AT = `${day} 10:00:00.000000000`
+const params = { orgId: Schema.decodeSync(OrgId)(ORG), startTime, endTime }
 
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`

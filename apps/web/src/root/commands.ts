@@ -5,6 +5,8 @@
  */
 import { Command, type Query } from "effect/ui"
 import { DashboardWidgetSchema } from "@maple/domain/http"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { isChunkLoadError } from "@maple/web-data/lib/chunk-reload"
 import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../data/billing-customer"
 import { identifySession } from "../data/analytics"
@@ -19,10 +21,13 @@ import type { Resources } from "../platform/resources"
 import type { SessionIdentity } from "../platform/session-identity"
 import { readSessionTimeRange, writeSessionTimeRange } from "../platform/session-time-range"
 import type { SessionTimeRange } from "../route/session-time-range"
+import type { NativePageEnvelope } from "../context"
 import type { IslandEvent } from "../outbox"
 import { signOutClearingSaved } from "../queries/persistence"
+import type { AppRoute, RouteTag } from "../route"
 import { RootMessage } from "./model"
-import { PageChannels } from "./pages"
+import { entryFor, type LazyModule, type LazyPageEntry, PageChannels } from "./pages"
+import { runPreloads } from "./preload"
 
 /** What the root's work reads. */
 export type RootServices = Resources | PageChannels
@@ -137,6 +142,56 @@ export const scopeReadsTo = (orgId: string): RootEffect =>
 /** One of the root's events for the page instance `islandKey` (dropped once it is gone). */
 export const publishToPage = (islandKey: string, event: IslandEvent): RootEffect =>
 	completed(Effect.flatMap(Effect.service(PageChannels), (channels) => channels.publish(islandKey, event)))
+
+class PageChunkLoadError extends Schema.TaggedError<PageChunkLoadError>()(
+	"@maple/web/root/PageChunkLoadError",
+	{ failure: LoadFailure, isStaleChunk: Schema.Boolean },
+) {}
+
+const importLazyModule = <A>(mod: LazyModule<A>) =>
+	Effect.tryPromise({
+		try: () => mod.load(),
+		catch: (cause) =>
+			new PageChunkLoadError({
+				failure: toLoadFailure(cause),
+				isStaleChunk: isChunkLoadError(cause),
+			}),
+	})
+
+/** Loads a lazy page or onboarding chunk; reports success or classified failure back to the root. */
+export const loadPageChunk = <A>(routeTag: RouteTag, mod: LazyModule<A>): Effect.Effect<RootMessage> =>
+	importLazyModule(mod).pipe(
+		Effect.match({
+			onFailure: (error) =>
+				RootMessage.FailedPageChunk({
+					routeTag,
+					failure: error.failure,
+					isStaleChunk: error.isStaleChunk,
+				}),
+			onSuccess: () => RootMessage.LoadedPageChunk({ routeTag }),
+		}),
+	)
+
+/** Warms a lazy page chunk and runs its route preloads; failures stay silent for speculative intent. */
+export const preloadLazyRoute = (
+	entry: LazyPageEntry,
+	route: AppRoute,
+	envelope: NativePageEnvelope,
+	nowMs: number,
+): RootEffect =>
+	importLazyModule(entry).pipe(
+		Effect.flatMap((loaded) =>
+			Option.match(entryFor(loaded, route), {
+				onNone: () => Effect.void,
+				onSome: ([page]) => {
+					const preloads = page.preload(route, envelope, nowMs)
+					return preloads.length === 0 ? Effect.void : runPreloads(preloads)
+				},
+			}),
+		),
+		Effect.as(RootMessage.Completed()),
+		Effect.catchTag("@maple/web/root/PageChunkLoadError", () => Effect.succeed(RootMessage.Completed())),
+	)
 
 /** Who hears each in-app navigation (the root's telemetry opens its `navigate` span); none in a lab. */
 interface NavigationListener {

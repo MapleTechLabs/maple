@@ -13,6 +13,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
+import { popupId as dialogPopupId } from "@maple/views/kit/dialog.helpers"
 import { DialogFooter, DialogPortal } from "@maple/views/kit/DialogView"
 import { Kbd } from "@maple/views/kit/Display"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
@@ -42,6 +43,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import { logQueriesLayer } from "@maple/views/logs/queries"
 import {
 	editFacet,
 	excludedValue,
@@ -149,6 +151,20 @@ export const MAX_RETAINED_TRACES = 2_000
 const ADVANCED_ID = "traces-advanced-filter"
 const ADVANCED_TEXTAREA_ID = "traces-advanced-where"
 const PEEK_DIALOG_ID = "traces-peek"
+
+/** True when another dialog (such as a nested log sheet) is open on top of `ownDialogId`. */
+export const hasOtherOpenDialog = (ownDialogId: string, openPopupIds: ReadonlyArray<string>): boolean => {
+	const ownPopupId = dialogPopupId(ownDialogId)
+	return Arr.some(openPopupIds, (id) => id !== ownPopupId)
+}
+
+const openDialogPopupIds = (): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.fromIterable(
+			document.querySelectorAll('[role="dialog"][data-open], [role="alertdialog"][data-open]'),
+		),
+		(dialog) => dialog.id,
+	)
 
 /** The open peek sheet is one visit's, not the view's. */
 const PEEK_PARAMS = ["peek", "peekRow", "peekT", "peekSpan"]
@@ -1006,6 +1022,7 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 									dialogId: PEEK_DIALOG_ID,
 									listQuery: "",
 									orgId: props.context.orgId,
+									pinnedNamespace: props.context.pinnedNamespace,
 									timeZone: props.context.timeZone,
 									isMobile: false,
 								},
@@ -1501,7 +1518,11 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					? Stream.empty
 					: listKeys({
 							extraKeys: ["f", "F"],
-							isBlocked: (key) => (mode === "peek" ? key === "Escape" : isDialogOpen()),
+							isBlocked: (key) =>
+								mode === "peek"
+									? key === "Escape" ||
+										hasOtherOpenDialog(PEEK_DIALOG_ID, openDialogPopupIds())
+									: isDialogOpen(),
 							toMessage: (key) => TracesListMessage.PressedListKey({ key }),
 						}),
 			),
@@ -1533,6 +1554,7 @@ export const tracesListDataLayers = [
 	ResolveCorrelationWindow.layer,
 	ReadCorrelationSeries.layer,
 	SpanQueriesLayer,
+	logQueriesLayer,
 	...traceDataLayers,
 	...savedViewsLayers,
 ] as const

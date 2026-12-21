@@ -167,13 +167,22 @@ const telegramApiCall = (
 	url: string,
 ): Effect.Effect<{ ok: boolean; status: number; description: string }, never, HttpClient.HttpClient> =>
 	telegramGet(url).pipe(
-		Effect.map(({ ok, status, body }) => {
+		Effect.map(({ ok: httpOk, status, body }) => {
 			const decoded = decodeTelegramResponseJson(body)
-			const description = Result.getOrElse(
-				Result.map(decoded, (payload) => payload.description ?? ""),
-				() => "",
-			)
-			return { ok, status, description: truncate(Str.trim(Str.replace(/\s+/g, " ")(description)), 300) }
+			if (Result.isFailure(decoded)) {
+				return { ok: false, status, description: "" }
+			}
+			const payload = decoded.success
+			const description = payload.description ?? ""
+			const ok = httpOk && payload.ok === true
+			// On 2xx responses Telegram puts logical failures in `error_code`; on non-2xx
+			// keep the HTTP status so transient 429/5xx responses always fail open.
+			const effectiveStatus = httpOk && !ok ? (payload.error_code ?? status) : status
+			return {
+				ok,
+				status: effectiveStatus,
+				description: truncate(Str.trim(Str.replace(/\s+/g, " ")(description)), 300),
+			}
 		}),
 		Effect.orElseSucceed(() => ({ ok: false, status: 0, description: "" })),
 	)
@@ -197,13 +206,13 @@ export const verifyTelegramCredentials = (
 	Effect.gen(function* () {
 		const base = `${TELEGRAM_API_ORIGIN}/bot${botToken}`
 		const me = yield* telegramApiCall(`${base}/getMe`)
-		if (me.status === 401 || me.status === 404) {
+		if (!me.ok && (me.status === 401 || me.status === 404)) {
 			return { status: "invalid", reason: "Telegram rejected the bot token" } as const
 		}
 		if (!me.ok) return { status: "unknown" } as const
 
 		const chat = yield* telegramApiCall(`${base}/getChat?chat_id=${encodeURIComponent(chatId)}`)
-		if (chat.status === 400 || chat.status === 403 || chat.status === 404) {
+		if (!chat.ok && (chat.status === 400 || chat.status === 403 || chat.status === 404)) {
 			return {
 				status: "invalid",
 				reason:

@@ -145,6 +145,7 @@ export const ANTICIPATED_ERROR_IDENTIFIER_LIST: ReadonlyArray<string> = [
 	"@maple/http/errors/OrganizationWrongRegionError",
 	"@maple/http/errors/PreviewSignInDisabledError",
 	"@maple/http/errors/PreviewSignInInvalidKeyError",
+	"@maple/http/errors/ProbeConflictError",
 	"@maple/http/errors/QueryEngineValidationError",
 	"@maple/http/errors/RawSqlValidationError",
 	"@maple/http/errors/RecommendationIssueNotFoundError",

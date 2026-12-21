@@ -71,8 +71,8 @@ export const GET: APIRoute = async ({ site }) => {
 			Arr.join(
 				[
 					"- **No account, ever.** No sign-up, login, license key, or trial. `maple start` is the whole onboarding.",
-					"- **Telemetry stays on loopback.** Ingest, storage, and every query run on 127.0.0.1. The dashboard page loads from local.maple.dev by default so UI fixes ship without a new binary; it only talks back to your local server. `maple start --offline` serves the UI from the binary too.",
-					"- **Works with no internet.** With `--offline` everything comes out of the binary. The CLI reports its own usage and errors unless you set `MAPLE_TELEMETRY=off`, and checks for a newer release once a day. Homebrew installs skip the check, and `MAPLE_NO_UPDATE_CHECK=1` disables it.",
+					"- **Telemetry stays on loopback.** Ingest, storage, every query, and the bundled dashboard all run on 127.0.0.1 by default. Pass `--hosted-ui` if you want the auto-updating dashboard from local.maple.dev instead; it still only talks back to your local server.",
+					"- **Works with no internet.** By default everything, including the dashboard, is served out of the binary on localhost. The CLI reports its own usage and errors unless you set `MAPLE_TELEMETRY=off`, and checks for a newer release once a day. Homebrew installs skip the check, and `MAPLE_NO_UPDATE_CHECK=1` disables it.",
 					"- **You own the files.** Everything lives under `~/.maple`. `maple archive` seals a day into Parquet queryable with DuckDB; uninstalling leaves the data directory in place.",
 					"- **Source-available.** The whole platform is on GitHub under the Functional Source License, converting to Apache 2.0.",
 				],
@@ -101,7 +101,7 @@ export const GET: APIRoute = async ({ site }) => {
 			"### Do I need a Maple account?",
 			"No. Nothing in Maple Local asks you to create one, now or later.",
 			"### Does any telemetry leave my machine?",
-			"No. Ingest, storage, and queries run on 127.0.0.1. The default dashboard page is served from local.maple.dev but only ever talks to your local server; `--offline` removes even that.",
+			"No. Ingest, storage, queries, and the bundled dashboard all run on 127.0.0.1 by default. Passing `--hosted-ui` loads the dashboard page from local.maple.dev, which still only ever talks to your local server.",
 			"### What does it replace?",
 			"The docker compose stack used for local telemetry: an OpenTelemetry Collector, Jaeger, Prometheus, Loki, and Grafana.",
 			"### How is it different from the hosted Maple service?",

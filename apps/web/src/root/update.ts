@@ -13,6 +13,7 @@ import { type IslandReport } from "../outbox"
 import {
 	checkSession,
 	identify,
+	preloadLazyRoute,
 	publishToPage,
 	reconnectOrgCollections,
 	resetLastApiTrace,
@@ -22,10 +23,11 @@ import {
 	savePlanKnown,
 	waitForAuthSettle,
 } from "./commands"
-import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
-import { entryFor, type NativePageEntry } from "./pages"
+import { ClerkPhase, PageChunkLoad, RootMessage, type RootModel, Session } from "./model"
+import { entryFor, lazyEntryFor, type PageEntry } from "./pages"
 import * as Preload from "./preload"
 import { runPreloads } from "./preload"
+import { BUILT_COMMIT } from "./shell/version"
 import {
 	andThen,
 	foldShell,
@@ -47,7 +49,7 @@ import { routeChanged } from "./shell/update"
 const isSameClerkSnapshot = Schema.toEquivalence(ClerkSnapshot)
 
 /** A new URL: the route and the page it enters. Leaving `/sign-in` and back remounts its form. */
-const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<NativePageEntry>): Step =>
+const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<PageEntry>): Step =>
 	Option.match(urlFromString(href), {
 		onNone: () => stay(model),
 		onSome: (url) => {
@@ -76,13 +78,10 @@ const sessionIdentityOf = (model: RootModel): SessionIdentity | null | undefined
 					: null,
 			)
 
-const signedIn = (
-	model: RootModel,
-	maybeOrgId: RootModel["session"],
-	entries: ReadonlyArray<NativePageEntry>,
-) => settle(entries)({ ...model, session: maybeOrgId })
+const signedIn = (model: RootModel, maybeOrgId: RootModel["session"], entries: ReadonlyArray<PageEntry>) =>
+	settle(entries)({ ...model, session: maybeOrgId })
 
-const signedOut = (model: RootModel, entries: ReadonlyArray<NativePageEntry>) =>
+const signedOut = (model: RootModel, entries: ReadonlyArray<PageEntry>) =>
 	andThen(
 		stay(
 			{
@@ -101,7 +100,7 @@ const appliedClerkSnapshot = (
 	previous: RootModel,
 	snapshot: ClerkSnapshot,
 	isFirstAnswer: boolean,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Step => {
 	const model = { ...previous, clerkSnapshot: snapshot }
 	const identity = sessionIdentityOf(model)
@@ -130,7 +129,7 @@ const settledCustomer = (
 	model: RootModel,
 	orgId: string,
 	data: CustomerSlot["data"],
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 	readAtMs?: number,
 ): Step => {
 	if (model.customer.orgId !== orgId) return stay(model)
@@ -160,7 +159,7 @@ const reported = (
 	model: RootModel,
 	islandKey: string,
 	report: IslandReport,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Step => {
 	const page = model.page !== null && model.page.islandKey === islandKey ? model.page : null
 	const withPage = (patch: Partial<NonNullable<RootModel["page"]>>) =>
@@ -200,7 +199,7 @@ const reported = (
 
 type PageRequest = Extract<IslandReport, { readonly _tag: "Request" }>["out"]
 
-const requested = (model: RootModel, out: PageRequest, entries: ReadonlyArray<NativePageEntry>): Step => {
+const requested = (model: RootModel, out: PageRequest, entries: ReadonlyArray<PageEntry>): Step => {
 	switch (out._tag) {
 		case "RequestedNavigation": {
 			const toasted = out.toast === undefined ? stay(model) : showToast(model, out.toast)
@@ -283,39 +282,47 @@ const shellMessage = (model: RootModel, message: ShellMessage): Step => {
 	}
 }
 
-/** The delay ran out on a link still intended: its route's page preloads under that route's context. */
+/** The delay ran out on a link still intended: its route's chunk and page preloads run under that route's context. */
 const preloadLink = (
 	model: RootModel,
 	href: string,
 	nowMs: number,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Step =>
 	Option.match(
 		Option.flatMap(urlFromString(new URL(linkTargetOf(model, href), href).href), (url) => {
 			const route = urlToAppRoute(url)
-			return Option.flatMap(pageContextOf({ ...model, route }), (context) =>
-				Option.map(entryFor(entries, route), ([entry]) =>
-					entry.preload(route, { context, media: mediaOf(model) }, nowMs),
-				),
-			)
+			return Option.map(pageContextOf({ ...model, route }), (context) => ({
+				route,
+				envelope: { context, media: mediaOf(model) },
+			}))
 		}),
 		{
 			onNone: () => stay(model),
-			onSome: (preloads) =>
-				preloads.length === 0
-					? stay(model)
-					: stay(model, [
-							run("Preload", Effect.as(runPreloads(preloads), RootMessage.Completed())),
-						]),
+			onSome: ({ route, envelope }) =>
+				Option.match(entryFor(entries, route), {
+					onSome: ([entry]) => {
+						const preloads = entry.preload(route, envelope, nowMs)
+						return preloads.length === 0
+							? stay(model)
+							: stay(model, [
+									run("Preload", Effect.as(runPreloads(preloads), RootMessage.Completed())),
+								])
+					},
+					onNone: () =>
+						Option.match(lazyEntryFor(entries, route), {
+							onNone: () => stay(model),
+							onSome: (lazyEntry) =>
+								stay(model, [
+									run("Preload", preloadLazyRoute(lazyEntry, route, envelope, nowMs)),
+								]),
+						}),
+				}),
 		},
 	)
 
 /** The root's `update`, over the registered pages. */
-export const update = (
-	model: RootModel,
-	message: RootMessage,
-	entries: ReadonlyArray<NativePageEntry>,
-): Step => {
+export const update = (model: RootModel, message: RootMessage, entries: ReadonlyArray<PageEntry>): Step => {
 	switch (message._tag) {
 		case "ChangedUrl":
 			return changedUrl(model, message.href, entries)
@@ -473,6 +480,24 @@ export const update = (
 				onNone: () => stay(model),
 				onSome: (preload) => preloadLink({ ...model, preload }, message.href, message.nowMs, entries),
 			})
+		case "LoadedPageChunk":
+			return settle(entries)(model)
+		case "FailedPageChunk": {
+			if (model.session._tag === "Resolving" || model.route._tag !== message.routeTag)
+				return stay(model)
+			const next: RootModel = {
+				...model,
+				pageChunkLoad: PageChunkLoad.Failed({
+					routeTag: message.routeTag,
+					failure: message.failure,
+				}),
+			}
+			return message.isStaleChunk && BUILT_COMMIT.length > 0 && !model.shell.isAppOutdated
+				? foldShell(next, ShellMessage.CheckVersion())
+				: stay(next)
+		}
+		case "RetriedPageChunk":
+			return settle(entries)({ ...model, pageChunkLoad: PageChunkLoad.Idle() })
 		case "Completed":
 			return stay(model)
 	}

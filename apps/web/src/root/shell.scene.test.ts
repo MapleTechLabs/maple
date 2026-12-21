@@ -7,6 +7,8 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import { OrgId } from "@maple/domain"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { PortalToasts } from "@maple/views/kit/Toast"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
@@ -16,12 +18,14 @@ import { AppRoute, hrefOf, urlToAppRoute } from "../route"
 import { MeasureSidebarOverflow, MountMobileSheet, PositionShellMenu } from "../shell/frame-mounts"
 
 import { commandNameOf } from "./commands"
-import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
+import { ClerkPhase, PageChunkLoad, RootMessage, RootModel, Session } from "./model"
+import { lazyPage, type PageEntry } from "./pages"
 import { ShellMessage } from "./shell/message"
 import { initPreload } from "./preload"
 import { initShell, type ShellState } from "./shell/state"
 import { ShellView } from "./shell-view"
 import { update } from "./update"
+import { rootView } from "./view"
 
 const ORG = OrgId.make("org_parity")
 
@@ -69,6 +73,7 @@ const signedIn = (route: AppRoute, shell: Partial<ShellState> = {}): RootModel =
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	pageChunkLoad: PageChunkLoad.Idle(),
 	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,
@@ -308,5 +313,59 @@ describe("native shell: infrastructure section", () => {
 				s.expect(link("Kubernetes")).toBeAbsent()
 				s.expect(link("Railway")).toBeAbsent()
 			},
+		))
+})
+
+describe("native root: lazy page chunk failure view", () => {
+	const makeFailedHost = (entries: ReadonlyArray<PageEntry>) =>
+		Html.component({
+			name: "ChunkFailureHost",
+			props: Schema.Struct({ initial: RootModel }),
+			model: Schema.Struct({ root: RootModel, ran: Schema.Array(Schema.String) }),
+			message: RootMessage,
+		}).make({
+			init: ($) => ({ root: $.props.initial, ran: [] }),
+			update: ($, message) => {
+				const step = update($.model.root, message, entries)
+				return $.set({
+					root: step.model,
+					ran: [...$.model.ran, ...Arr.map(step.commands, commandNameOf)],
+				})
+			},
+			subscriptions: () => [Subscription.make("test", Stream.never)],
+			view: (h, model) =>
+				h.div
+					.attrs({ "data-ran": Arr.join(model.ran, " ") })
+					.children(...rootView(h, model.root, { entries, place: () => null })),
+		})
+
+	it("shows a recovery error state with Try again and Reload page when a route chunk fails", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const lazyHome = lazyPage(["Home"], () => Promise.reject(new Error("offline")))
+					const FailedHost = makeFailedHost([lazyHome])
+					const failure = toLoadFailure(new Error("Failed to fetch dynamically imported module"))
+					const initial: RootModel = {
+						...signedIn(HOME),
+						pageChunkLoad: PageChunkLoad.Failed({ routeTag: "Home", failure }),
+					}
+					const s = yield* HtmlScene.make(FailedHost, { initial })
+					s.expectMount(PortalToasts({ slot: "toast-portal" }))
+						.expectMount(PortalToasts({ slot: "toast-portal-anchored" }))
+						.expectMount(MeasureSidebarOverflow())
+					s.expect(HtmlLocator.role("alert")).toExist()
+					s.expect(Locator.text("Maple was updated")).toExist()
+					s.click(HtmlLocator.role("button", { name: "Reload page" }))
+					expect(
+						Arr.filter(Str.split(s.get(RAN).attrs?.["data-ran"] ?? "", " "), Str.isNonEmpty),
+					).toContain("ReloadPage")
+					s.click(HtmlLocator.role("button", { name: "Try again" }))
+					expect(
+						Arr.filter(Str.split(s.get(RAN).attrs?.["data-ran"] ?? "", " "), Str.isNonEmpty),
+					).toContain("LoadPageChunk")
+					s.expect(HtmlLocator.role("alert")).toBeAbsent()
+				}),
+			),
 		))
 })

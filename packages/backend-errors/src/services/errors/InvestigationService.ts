@@ -102,6 +102,7 @@ export interface ManualStarter {
 	readonly permissions: ReadonlyArray<Permission>
 	/** Whether the credential's scopes reach data sources: a session's do, a scoped key's may not. */
 	readonly mayReadDataSources: boolean
+	readonly mayReadProbes?: boolean
 }
 
 export interface InvestigationServiceApi {
@@ -427,6 +428,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							roles: by.roles,
 							permissions: by.permissions,
 							mayReadDataSources: by.mayReadDataSources,
+							...(by.mayReadProbes === true ? { mayReadProbes: true } : undefined),
 						},
 						nowMs,
 					})

@@ -78,7 +78,7 @@ describe("MCP dispatcher", () => {
 			"compare_commits",
 		]
 
-		it("keeps the sandbox tools agent-only and the pull request tools internal", () => {
+		it("keeps sandbox tools agent-only and PR and investigation probe tools internal", () => {
 			const agent = Arr.map(
 				Arr.filter(mapleToolCatalog, (d) => d.audience === "agent"),
 				(d) => d.name,
@@ -88,7 +88,13 @@ describe("MCP dispatcher", () => {
 				(d) => d.name,
 			)
 			expect(agent.sort()).toEqual([...AGENT_TOOLS].sort())
-			expect(internal.sort()).toEqual(["pr_changed_files", "pr_context", "pr_file_diff"])
+			expect(internal.sort()).toEqual([
+				"assess_probe",
+				"investigate_probe",
+				"pr_changed_files",
+				"pr_context",
+				"pr_file_diff",
+			])
 		})
 
 		it.effect("refuses by name, as an unknown tool, every tool that surface does not list", () =>

@@ -251,7 +251,7 @@ export const SetupPanel = (h: H, v: UptimeView) => {
 	// `null` until destinations sync: the count, rather than calling every one unavailable.
 	const notifies =
 		count === 0
-			? "Nobody yet"
+			? "Nobody, the incident still opens in the inbox"
 			: destinations === null
 				? countLabel(count, "destination")
 				: Arr.join(

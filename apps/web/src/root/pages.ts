@@ -109,6 +109,69 @@ export interface NativePageEntry {
 	) => View.Content<M> | null
 }
 
+/** A single lazily imported value with deduplicated `load()` and synchronous `peek()` once loaded. */
+export interface LazyModule<A> {
+	/** Loads the module once; concurrent callers share the in-flight promise, failures retry cleanly. */
+	readonly load: () => Promise<A>
+	/** Synchronous read once loaded; `undefined` before resolution. */
+	readonly peek: () => A | undefined
+}
+
+export const lazyModule = <A>(importer: () => Promise<A>): LazyModule<A> => {
+	let resolved: A | undefined
+	let inflight: Promise<A> | undefined
+	const load = (): Promise<A> => {
+		if (resolved !== undefined) return Promise.resolve(resolved)
+		if (inflight !== undefined) return inflight
+		const pending = importer().then(
+			(loaded) => {
+				resolved = loaded
+				inflight = undefined
+				return loaded
+			},
+			(error: unknown) => {
+				inflight = undefined
+				return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+			},
+		)
+		inflight = pending
+		return pending
+	}
+	return { load, peek: () => resolved }
+}
+
+/** A lazily loaded page (or group of pages sharing one chunk), resolved via dynamic `import()`. */
+export interface LazyPageEntry extends LazyModule<ReadonlyArray<NativePageEntry>> {
+	readonly _tag: "Lazy"
+	readonly routes: ReadonlyArray<RouteTag>
+}
+
+/** Either an eagerly registered page or a lazy route chunk. */
+export type PageEntry = NativePageEntry | LazyPageEntry
+
+export const isLazyPageEntry = (entry: PageEntry): entry is LazyPageEntry =>
+	"_tag" in entry && entry._tag === "Lazy"
+
+/** Registers a lazy chunk that yields multiple `NativePageEntry` values from one section or module. */
+export const lazyPages = (
+	routes: ReadonlyArray<RouteTag>,
+	importer: () => Promise<ReadonlyArray<NativePageEntry>>,
+): LazyPageEntry => {
+	const mod = lazyModule(importer)
+	return {
+		_tag: "Lazy",
+		routes,
+		load: mod.load,
+		peek: mod.peek,
+	}
+}
+
+/** Registers a lazy chunk that yields a single `NativePageEntry`. */
+export const lazyPage = (
+	routes: ReadonlyArray<RouteTag>,
+	importer: () => Promise<NativePageEntry>,
+): LazyPageEntry => lazyPages(routes, async () => [await importer()])
+
 /** The host for one page: its props are the instance key and the page's own props. */
 export const makePageHost = <Name extends string, Props, Model, Msg, Events>(
 	id: string,
@@ -137,9 +200,41 @@ export const makePageHost = <Name extends string, Props, Model, Msg, Events>(
 	return Component.provide(Host, (props) => pageChannelsLayer(props.islandKey))
 }
 
-/** The entry of the page owning `route`, and its instance key. */
+/** The loaded entry of the page owning `route`, and its instance key. */
 export const entryFor = (
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 	route: AppRoute,
 ): Option.Option<readonly [NativePageEntry, string]> =>
-	Arr.findFirst(entries, (entry) => Option.map(entry.keyOf(route), (key) => [entry, key] as const))
+	Arr.findFirst(entries, (entry) => {
+		if (isLazyPageEntry(entry)) {
+			if (!Arr.contains(entry.routes, route._tag)) return Option.none()
+			const loaded = entry.peek()
+			if (loaded === undefined) return Option.none()
+			return Arr.findFirst(loaded, (page) =>
+				Option.map(page.keyOf(route), (key) => [page, key] as const),
+			)
+		}
+		return Option.map(entry.keyOf(route), (key) => [entry, key] as const)
+	})
+
+/** An unloaded lazy entry owning `route`, if any. */
+export const lazyEntryFor = (
+	entries: ReadonlyArray<PageEntry>,
+	route: AppRoute,
+): Option.Option<LazyPageEntry> =>
+	Arr.findFirst(entries, (entry) =>
+		isLazyPageEntry(entry) && entry.peek() === undefined && Arr.contains(entry.routes, route._tag)
+			? Option.some(entry)
+			: Option.none(),
+	)
+
+/** A loaded entry by its page `id`. */
+export const entryById = (entries: ReadonlyArray<PageEntry>, id: string): Option.Option<NativePageEntry> =>
+	Arr.findFirst(entries, (entry) => {
+		if (isLazyPageEntry(entry)) {
+			const loaded = entry.peek()
+			if (loaded === undefined) return Option.none()
+			return Arr.findFirst(loaded, (page) => (page.id === id ? Option.some(page) : Option.none()))
+		}
+		return entry.id === id ? Option.some(entry) : Option.none()
+	})

@@ -2,6 +2,7 @@ import { OrgId } from "@maple/domain"
 import { BillingCustomer } from "@maple/domain/http"
 import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { RootToastAction } from "../page-context"
 import { CustomerSlot } from "../pages/onboarding/model/plan-gate"
@@ -32,6 +33,14 @@ export const ClerkPhase = UiSchema.TaggedEnum({
 	Failed: { message: Schema.String },
 })
 export type ClerkPhase = typeof ClerkPhase.Type
+
+/** Loading state of a lazy route chunk for the active route. */
+export const PageChunkLoad = UiSchema.TaggedEnum({
+	Idle: {},
+	Loading: { routeTag: Schema.String },
+	Failed: { routeTag: Schema.String, failure: LoadFailure },
+})
+export type PageChunkLoad = typeof PageChunkLoad.Type
 
 /** The open page as the root keeps it: which instance, and the chrome it reported. */
 export const OpenPage = Schema.Struct({
@@ -79,6 +88,8 @@ export const RootModel = Schema.Struct({
 	toastActions: Schema.Record(Schema.String, PageToastAction),
 	toastRootActions: Schema.Record(Schema.String, RootToastAction),
 	page: Schema.NullOr(OpenPage),
+	/** Lazy page chunk state for the current route (`Idle` once loaded or when no page owns it). */
+	pageChunkLoad: PageChunkLoad,
 	/** Revivable pages left recently, newest first: going back finds one as it was left. */
 	parked: Schema.Array(OpenPage),
 	/** Bumped on entering `/sign-in`: the form remounts empty. */
@@ -135,6 +146,12 @@ export const RootMessage = UiSchema.TaggedEnum({
 	IntendedLink: { href: Schema.String, isImmediate: Schema.Boolean },
 	EndedLinkIntent: { href: Schema.String },
 	ElapsedPreloadDelay: { href: Schema.String, version: Schema.Number, nowMs: Schema.Number },
+	/** A lazy page chunk finished loading; `settle` mounts it if the route still wants it. */
+	LoadedPageChunk: { routeTag: Schema.String },
+	/** A lazy page chunk failed to load; shown when the route still wants it. */
+	FailedPageChunk: { routeTag: Schema.String, failure: LoadFailure, isStaleChunk: Schema.Boolean },
+	/** The user asked to retry a failed lazy page chunk load. */
+	RetriedPageChunk: {},
 	/** A Command finished with nothing to report. */
 	Completed: {},
 })

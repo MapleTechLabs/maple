@@ -13,7 +13,7 @@ import { encodeChatTurnTenant, chatSessionKind, orgIdFromChatSessionId } from "@
 import { ChatSessions } from "@maple/backend-platform/bindings"
 import { describeCause } from "@maple/backend-platform/describe-cause"
 import * as Policy from "@maple/domain/policy"
-import { approvalPermission } from "../../chat/approval-permission"
+import { approvalPermission, probeApprovalDenial } from "../../chat/approval-permission"
 
 /** A session call that did not complete. It may have got as far as running the tool, so the copy hedges. */
 const sessionCall = <A>(toolCallId: string, call: Effect.Effect<A, ChatSessionCallError>) =>
@@ -64,6 +64,16 @@ export const HttpChatLive = HttpApiBuilder.group(MapleAiApi, "chat", (handlers) 
 				(c) => c.id === toolCallId && c.proposed === true,
 			)
 			if (Option.isSome(proposed)) {
+				if (proposed.value.name === "investigate_probe" && decision === "approve") {
+					const denial = probeApprovalDenial(tenant.permissions, tenant.namespaces)
+					if (denial) return yield* new CurrentTenant.LimitedRoleError({ message: denial })
+				} else if (proposed.value.name === "investigate_probe") {
+					yield* Policy.check(
+						tenant.permissions,
+						"probes:manage",
+						(denial) => new CurrentTenant.LimitedRoleError({ message: denial.message }),
+					)
+				}
 				yield* Policy.check(
 					tenant.permissions,
 					approvalPermission(proposed.value.name),
@@ -88,6 +98,19 @@ export const HttpChatLive = HttpApiBuilder.group(MapleAiApi, "chat", (handlers) 
 				}),
 			)
 			if (outcome === "unknown") return yield* notFound
+			if (outcome === "unconfirmed") {
+				return yield* new ChatToolExecutionError({
+					toolCallId,
+					message:
+						"Maple could not confirm the capture. Retry the same approval to check for a saved revision.",
+				})
+			}
+			if (outcome === "busy") {
+				return yield* new ChatToolNotApplicableError({
+					toolCallId,
+					message: "Wait for the current turn to finish, then approve the probe.",
+				})
+			}
 			if (outcome === "settled") {
 				return yield* new ChatToolNotApplicableError({
 					toolCallId,

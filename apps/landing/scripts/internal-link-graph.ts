@@ -15,6 +15,9 @@ const pages = new Map(
 )
 if (!pages.has("/")) throw new Error("Missing homepage in sitemap. Run the landing build first.")
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
 const issues: string[] = []
 const isAsset = (path: string) => statSync(join(dist, path), { throwIfNoEntry: false })?.isFile()
 
@@ -116,7 +119,7 @@ for (const [path, page] of pages) {
 	for (const [, json] of html.matchAll(
 		/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
 	)) {
-		const parsed: unknown = JSON.parse(json, (key: string, value: unknown) => {
+		const data: unknown = JSON.parse(json, (key: string, value: unknown) => {
 			if (
 				["url", "item", "mainEntityOfPage", "@id"].includes(key) &&
 				typeof value === "string" &&
@@ -128,17 +131,23 @@ for (const [path, page] of pages) {
 			}
 			return value
 		})
-		if (!(parsed instanceof Object)) continue
-		if ("mainEntityOfPage" in parsed && parsed.mainEntityOfPage !== canonical)
+		if (!isRecord(data)) continue
+		if (data.mainEntityOfPage !== undefined && data.mainEntityOfPage !== canonical)
 			fail("article URL differs from canonical")
-		if ("@type" in parsed && parsed["@type"] === "BreadcrumbList") {
-			const crumbs: unknown = "itemListElement" in parsed ? parsed.itemListElement : undefined
-			if (!Array.isArray(crumbs)) fail("breadcrumb list has no itemListElement array")
-			else {
-				const trail = crumbs.map((crumb: unknown) =>
-					crumb instanceof Object && "item" in crumb ? crumb.item : undefined,
-				)
-				if (new Set(trail).size !== trail.length) fail("duplicate breadcrumb URL")
+		if (data["@type"] === "BreadcrumbList") {
+			if (!Array.isArray(data.itemListElement)) {
+				fail("breadcrumb list has no itemListElement array")
+				continue
+			}
+			const crumbs: readonly unknown[] = data.itemListElement
+			const trail = new Set<string>()
+			for (const crumb of crumbs) {
+				if (!isRecord(crumb) || typeof crumb.item !== "string") {
+					fail("missing breadcrumb URL")
+					continue
+				}
+				if (trail.has(crumb.item)) fail("duplicate breadcrumb URL")
+				trail.add(crumb.item)
 			}
 		}
 	}

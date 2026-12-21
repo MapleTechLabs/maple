@@ -17,6 +17,8 @@ export {
 	apiKeyScopeFamilies,
 	canGrantFamily,
 	canGrantScopes,
+	probeReportScope,
+	isProbeReportScope,
 	type ScopeAccess,
 } from "./api-key-scopes"
 export {

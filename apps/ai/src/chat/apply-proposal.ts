@@ -18,9 +18,11 @@ import {
 	type ChatConnectorOrigin,
 	type ChatProposalApproval,
 } from "@maple/domain/chat-session"
+import { InvestigationProbe, ProbeConfiguration } from "@maple/domain/http/probes"
 import { OrgId, UserId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
 import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import { Cause, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
 import { approvalPermission } from "./approval-permission"
@@ -32,7 +34,7 @@ import {
 	chatTelemetry,
 	releaseChatRuntime,
 } from "./do-runtime"
-import { LinkedUserNotPermitted, linkedUserTenant, toTenantContext } from "./turn-actor"
+import { LinkedUserNotPermitted, linkedUserTenant, probeFollowUpTenant, toTenantContext } from "./turn-actor"
 
 /**
  * An approval as it arrives over RPC, where nothing decoded it: a connector's acting user is a
@@ -47,11 +49,19 @@ export type ApplyChatProposalInput = ReceivedApproval &
 		/** `"<orgId>:<tabId>"` — the org the change is made in. */
 		readonly sessionId: string
 		/** The tool and arguments the session read out of its own log, never off the wire. */
+		readonly toolCallId?: string
 		readonly tool: string
 		readonly input: unknown
 	}
 
+export type ProbeFollowUp = InvestigationProbe & {
+	readonly revision: number
+	readonly expires_at_ms: number
+}
+
 export interface AppliedProposal {
+	readonly probe?: ProbeFollowUp
+	readonly unconfirmed?: true
 	/** What the conversation records as this call's `tool-result`, and what the channel shows. */
 	readonly output: string
 	readonly isError: boolean
@@ -66,6 +76,43 @@ const failure = (output: string): AppliedProposal => ({ output, isError: true })
  * not claim the change did not happen — the same hedge the session's own fallback makes.
  */
 const UNCERTAIN = "Maple couldn't confirm the change went through — check it in Maple."
+
+const activationFor = (proposal: InvestigationProbe, result: unknown): ProbeFollowUp | undefined => {
+	const config = Schema.decodeUnknownOption(ProbeConfiguration)(result)
+	if (Option.isNone(config)) return
+	const { service, environment, snapshot } = config.value
+	if (
+		snapshot.target === null ||
+		service !== proposal.service ||
+		environment !== proposal.environment ||
+		snapshot.target !== proposal.target ||
+		snapshot.parameter !== proposal.parameter ||
+		snapshot.span_name !== proposal.span_name ||
+		snapshot.root_operation !== proposal.root_operation
+	)
+		return
+	return { ...proposal, revision: snapshot.revision, expires_at_ms: snapshot.expires_at_ms }
+}
+
+// A commit can outlive the tool response. Look up only this decision, never
+// the current deployment revision, and never retry the mutation here.
+export const reconcileProbeApproval = Effect.fn("Chat.reconcileProbeApproval")(function* (
+	orgId: OrgId,
+	approvalId: string,
+	proposal: InvestigationProbe,
+	refusal: AppliedProposal,
+): Effect.fn.Return<AppliedProposal, never, ProbeService> {
+	const service = yield* ProbeService
+	const found = yield* service.reconcileApproval(orgId, proposal, approvalId).pipe(Effect.result)
+	if (found._tag === "Success" && found.success === undefined) return refusal
+	const probe = found._tag === "Success" ? activationFor(proposal, found.success) : undefined
+	if (!probe) return { output: UNCERTAIN, isError: true, unconfirmed: true }
+	return {
+		output: `Approved in Maple. Recovered probe revision ${probe.revision}. Checking stored evidence.`,
+		isError: false,
+		probe,
+	}
+})
 
 const decodeOrgId = Schema.decodeUnknownOption(OrgId)
 const decodeUserId = Schema.decodeUnknownOption(UserId)
@@ -85,6 +132,8 @@ const actingUser = (input: Extract<ApplyChatProposalInput, { readonly actingUser
  */
 export const resolveTenant = Effect.fnUntraced(function* (orgId: OrgId, input: ApplyChatProposalInput) {
 	const tenant = yield* approverTenant(orgId, input)
+	// Check the same live authority before publication as before every evidence read.
+	if (input.tool === "investigate_probe") return yield* probeFollowUpTenant(tenant, input.approver)
 	yield* Policy.check(
 		tenant.permissions,
 		approvalPermission(input.tool),
@@ -136,9 +185,14 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 		// environment, rather than from inside one.
 		// Loaded here, not with this module: the set is derived from the tool registry, which the agent
 		// records (read for the surface below) depend on too.
-		const [{ MUTATING_TOOL_NAMES }, { agentForSession }, { toolSurfaceForApproval }] = yield* loadModules(
-			() => Promise.all([import("./permissions"), import("./agents"), import("./profiles")]),
-		)
+		const [{ MUTATING_TOOL_NAMES }, { agentForSession, sessionOf }, { toolSurfaceForApproval }] =
+			yield* loadModules(() =>
+				Promise.all([import("./permissions"), import("./agents"), import("./profiles")]),
+			)
+		if (canonicalToolName(input.tool) === "create_probe")
+			return failure("Use a verified investigation proposal to start a probe in Maple chat.")
+		if (input.tool === "investigate_probe" && sessionOf(input.sessionId).row?.kind !== "investigate")
+			return failure("A probe follow-up needs a saved investigation.")
 		// A proposal made under a name since retired is still the change its replacement applies.
 		if (!MUTATING_TOOL_NAMES.has(canonicalToolName(input.tool))) {
 			return failure(`"${input.tool}" is not a change Maple applies from an approval.`)
@@ -164,10 +218,24 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 		const connector =
 			approver.kind === "connector" ? { "maple.chat.connector": approver.connectorId } : {}
 
+		const approvalId =
+			input.tool === "investigate_probe" && input.toolCallId
+				? `${input.sessionId.length}:${input.sessionId}:${input.toolCallId}`
+				: undefined
+		let attempted: InvestigationProbe | undefined
 		const program = Effect.gen(function* () {
 			const executor = yield* McpToolExecutor
 			const resolved = yield* resolveTenant(orgId, input)
-			const tenant = { ...resolved, chatMode: chatSessionKind(input.sessionId).mode }
+			const tenant = {
+				...resolved,
+				chatMode: chatSessionKind(input.sessionId).mode,
+				...(approvalId ? { probeApprovalId: approvalId } : undefined),
+			}
+			if (input.tool === "investigate_probe") {
+				if (!approvalId) return failure("A probe requires an authorized investigation approval.")
+				attempted = Option.getOrUndefined(Schema.decodeUnknownOption(InvestigationProbe)(input.input))
+				if (!attempted) return failure("The probe proposal is invalid.")
+			}
 			const result = yield* executor.execute(
 				tenant,
 				input.tool,
@@ -180,12 +248,11 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 			)
 			const refused = result.isError === true
 			yield* Effect.annotateCurrentSpan("maple.chat.apply", refused ? "refused" : "applied")
-			return {
-				output: refused
-					? `Approved ${by}, but it did not go through.\n${content}`
-					: `Approved ${by}.\n${content}`,
-				isError: refused,
-			}
+			if (refused) return failure(`Approved ${by}, but it did not go through.\n${content}`)
+			const output = `Approved ${by}.\n${content}`
+			if (!attempted) return { output, isError: false }
+			const probe = activationFor(attempted, result.structuredContent)
+			return probe ? { output, isError: false, probe } : failure(UNCERTAIN)
 		}).pipe(
 			// One Postgres pool for the whole apply — the actor lookup, the tool and its audit entry are
 			// three `execute` calls, and without a scope each one dials its own.
@@ -224,6 +291,14 @@ export const applyChatProposal = (input: ApplyChatProposalInput) =>
 							// already changed something, so this must not say the change did not happen.
 							Effect.as(failure(`Approved ${by}. ${UNCERTAIN}`)),
 						),
+			),
+			// The publication connection may itself have failed. Reconcile in a fresh scope.
+			Effect.filterOrElse(
+				(result) => !result.isError,
+				(result) =>
+					attempted && approvalId
+						? withPgConnectionScope(reconcileProbeApproval(orgId, approvalId, attempted, result))
+						: Effect.succeed(result),
 			),
 		)
 

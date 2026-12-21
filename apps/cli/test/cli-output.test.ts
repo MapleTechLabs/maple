@@ -51,7 +51,13 @@ it("table cells", () => {
 	// keeps small and large durations readable
 	assert.equal(formatDuration(0.25), "250µs")
 	assert.equal(formatDuration(2.4971675), "2.5ms")
+	assert.equal(formatDuration(60_000), "1m0s")
+	assert.equal(formatDuration(119_499), "1m59s")
+	assert.equal(formatDuration(119_500), "2m0s")
+	assert.equal(formatDuration(119_600), "2m0s")
 	assert.equal(formatDuration(125_000), "2m5s")
+	assert.equal(formatDuration(-119_600), "-2m0s")
+	assert.equal(formatDuration(-125_000), "-2m5s")
 	assert.equal(formatPercent(0.15151515), "15.2%")
 	assert.equal(formatPercent(0), "0%")
 

@@ -25,6 +25,7 @@ import FinalCta from "./FinalCta.astro";
 import Footer from "../Footer.astro";
 import * as m from "../../paraglide/messages.js";
 
+const locale = Astro.currentLocale ?? "en";
 const pageTitle = m.page_home_title();
 const pageDescription = m.page_home_desc();
 
@@ -42,7 +43,7 @@ const homeFaqs = [
 ];
 ---
 
-<Layout title={pageTitle} description={pageDescription} mdHref="/index.md" bodyClass="monumental-home" themeColor="#1a1714">
+<Layout title={pageTitle} description={pageDescription} mdHref={locale === "en" ? "/index.md" : undefined} bodyClass="monumental-home" themeColor="#1a1714">
     <SeoHead title={pageTitle} description={pageDescription} type="SoftwareApplication" includeOrganization={true} />
 
     <Nav />

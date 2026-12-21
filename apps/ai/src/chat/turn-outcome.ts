@@ -48,6 +48,16 @@ export const turnSpanAttributes = (
 	}),
 })
 
+/** The session can release a turn before the abort signal wins the race with a normal return. */
+export const annotateConversationExit = (
+	observability: TurnObservability,
+	signal: AbortSignal | undefined,
+	claim: { readonly recordedTerminal: boolean; readonly holdsTurn: () => boolean },
+) => {
+	if (!claim.recordedTerminal && !claim.holdsTurn()) observability.outcome = "aborted"
+	return Effect.annotateCurrentSpan(turnSpanAttributes(observability, signal))
+}
+
 const aborted = (signal: AbortSignal): Effect.Effect<void> =>
 	Effect.callback<void>((resume) => {
 		if (signal.aborted) return resume(Effect.void)
