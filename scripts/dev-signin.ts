@@ -10,6 +10,7 @@
  * The script refuses to run against anything but a development instance
  * (`sk_test_…`), so it cannot mint a session for a real user on a live one.
  */
+import { routeUrl } from "@maple/alchemy-portless"
 import { Number as Num, Schema, String as Str } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
@@ -65,11 +66,11 @@ const ticket = (await clerkFetch("/sign_in_tokens", {
 	body: encodeJson({ user_id: user.id, expires_in_seconds: TICKET_TTL_SECONDS }),
 })) as { token: string }
 
-// Both shapes of local web: the portless stack (`bun dev`) and the raw Vite
-// port (`bun --filter=@maple/web dev`).
+// Both shapes of local web: the portless stack (`bun dev`, worktree-prefixed when in a linked
+// worktree) and the raw Vite port (`bun --filter=@maple/web dev`).
 const targets = process.env.MAPLE_DEV_WEB_URL
 	? [process.env.MAPLE_DEV_WEB_URL]
-	: ["https://web.localhost", "http://localhost:3471"]
+	: [routeUrl("web"), "http://localhost:3471"]
 
 console.log(
 	`\nSigned-in link for ${email} (valid ${Num.divideUnsafe(TICKET_TTL_SECONDS, 60)} minutes, single use):\n`,
