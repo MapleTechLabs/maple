@@ -4367,6 +4367,7 @@
             "enum": [
               "first_seen",
               "regression",
+              "reopened",
               "manual"
             ],
             "type": "string"

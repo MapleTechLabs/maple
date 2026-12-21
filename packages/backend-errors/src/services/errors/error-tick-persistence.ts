@@ -927,6 +927,17 @@ const buildEvent = (
 	createdAt: input.windowEndMs,
 })
 
+/**
+ * Why a newly claimed incident opened when an issue has no open incident:
+ * - `regression`: a resolved (`done`) issue actually reopened via `applyRegressions`.
+ * - `first_seen`: the issue itself was created in this window (`prior === undefined`).
+ * - `reopened`: an existing unresolved issue flared up again after a prior incident resolved.
+ */
+export const incidentReasonFor = (entry: {
+	readonly isNewIssue: boolean
+	readonly wasRegression: boolean
+}): ErrorIncidentReason => (entry.wasRegression ? "regression" : entry.isNewIssue ? "first_seen" : "reopened")
+
 const openNotificationsEnabled = (
 	policy: ErrorNotificationPolicyRow,
 	reason: ErrorIncidentReason,
@@ -1135,6 +1146,7 @@ export const persistErrorTickWindow = (
 			const observed: Array<{
 				readonly issueId: ErrorIssueId
 				readonly row: ErrorTickScanRow
+				readonly isNewIssue: boolean
 				readonly wasRegression: boolean
 				readonly priorSeverity: IssueSeverity | null
 				readonly priorResolvedVersions: ReadonlyArray<string>
@@ -1259,7 +1271,8 @@ export const persistErrorTickWindow = (
 				)
 
 				for (const { row, prior, regression, suppressed, issueId } of resolvedRows) {
-					if (!prior) {
+					const isNewIssue = prior === undefined
+					if (isNewIssue) {
 						events.push(
 							buildEvent(input, issueId, "created", {
 								toState: "triage",
@@ -1297,6 +1310,7 @@ export const persistErrorTickWindow = (
 					observed.push({
 						issueId,
 						row,
+						isNewIssue,
 						wasRegression,
 						priorSeverity: prior?.severity ?? null,
 						priorResolvedVersions: prior?.resolvedVersionsJson ?? [],
@@ -1367,7 +1381,7 @@ export const persistErrorTickWindow = (
 				} else {
 					claiming.push({
 						incidentId: input.makeIncidentId(),
-						reason: entry.wasRegression ? "regression" : "first_seen",
+						reason: incidentReasonFor(entry),
 						entry,
 					})
 				}

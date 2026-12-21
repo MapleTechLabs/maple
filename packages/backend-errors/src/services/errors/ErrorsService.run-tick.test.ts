@@ -605,8 +605,9 @@ describe("ErrorsService.runTick", () => {
 				1,
 			)
 
-			// Errors return: two OVERLAPPING ticks race the reopen. The state-row
-			// CAS lets exactly one insert the incident and dispatch its open.
+			// Errors return on the unresolved issue: two OVERLAPPING ticks race the
+			// reopen. The state-row CAS lets exactly one insert the `reopened`
+			// incident, and it does NOT fire a duplicate `first_seen` notification.
 			const reopenMs = TICK_MS + 32 * 60_000
 			rows = [
 				scanRow({
@@ -624,13 +625,17 @@ describe("ErrorsService.runTick", () => {
 			)
 			assert.lengthOf(
 				Arr.filter(dispatched, (key) => Str.endsWith(":open")(key)),
-				2,
+				1,
 			)
 
 			const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
 			assert.isDefined(issue)
 			const incidents = yield* loadIncidentsForIssue(issue.id)
 			assert.lengthOf(incidents, 2)
+			const reopenedIncident = Option.getOrUndefined(
+				Arr.findFirst(incidents, (incident) => incident.status === "open"),
+			)
+			assert.strictEqual(reopenedIncident?.reason, "reopened")
 			const states = yield* database.execute((db) =>
 				db.run(
 					PG.from(ErrorIssueStates)
@@ -638,10 +643,41 @@ describe("ErrorsService.runTick", () => {
 						.where(($) => [$.issueId.eq(issue.id)]),
 				),
 			)
+			assert.strictEqual(states[0]?.openIncidentId, reopenedIncident?.id)
+
+			// Mark done and backdate past regression grace: two OVERLAPPING ticks
+			// race the regression, inserting one `regression` incident and dispatching
+			// its open notification exactly once.
+			const actorService = yield* ErrorActorsService
+			const actor = yield* actorService.ensureUserActor(ORG, USER)
+			yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")
+			yield* backdateResolution(issue.id, reopenMs - 3 * 60 * 60 * 1000)
+
+			const regressMs = reopenMs + 2 * 60_000
+			rows = [
+				scanRow({
+					firstSeen: formatWarehouseDateTime(regressMs - 120_000),
+					lastSeen: formatWarehouseDateTime(regressMs - 60_000 - 1_000),
+				}),
+			]
+			yield* TestClock.setTime(regressMs)
+			const regressResults = yield* Effect.all([errors.runTick, errors.runTick], {
+				concurrency: 2,
+			})
 			assert.strictEqual(
-				states[0]?.openIncidentId,
-				Option.getOrUndefined(Arr.findFirst(incidents, (incident) => incident.status === "open"))?.id,
+				Arr.reduce(regressResults, 0, (s, r) => s + r.incidentsOpened),
+				1,
 			)
+			assert.lengthOf(
+				Arr.filter(dispatched, (key) => Str.endsWith(":open")(key)),
+				2,
+			)
+			const allIncidents = yield* loadIncidentsForIssue(issue.id)
+			assert.lengthOf(allIncidents, 3)
+			const regressionIncident = Option.getOrUndefined(
+				Arr.findFirst(allIncidents, (incident) => incident.status === "open"),
+			)
+			assert.strictEqual(regressionIncident?.reason, "regression")
 		}).pipe(
 			Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, countingDispatcher)),
 		)

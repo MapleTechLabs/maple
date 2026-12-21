@@ -346,9 +346,10 @@ export const ErrorIssueStates = PG.table("error_issue_states", {
 })
 
 /**
- * A time-bounded flare-up under an Issue. Opens on first-seen or regression
- * (activity after the Issue was resolved), auto-resolves after configurable
- * silence (default 30m).
+ * A time-bounded flare-up under an Issue. Opens on `first_seen` (brand-new
+ * issue), `regression` (activity after the Issue was resolved), or `reopened`
+ * (activity on an existing unresolved Issue after a prior incident resolved),
+ * and auto-resolves after configurable silence (default 30m).
  */
 export const ErrorIncidents = PG.table("error_incidents", {
 	columns: {
