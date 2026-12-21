@@ -230,7 +230,7 @@ const ONCALL: HubAnswers = {
 	chains: ok(populatedChains([RULES[0]?.id ?? "", RULES[1]?.id ?? ""])),
 }
 
-const ROUTING: HubAnswers = {
+export const ROUTING: HubAnswers = {
 	...LOADED,
 	at: { tab: "routing" },
 	destinations: chainDestinations,

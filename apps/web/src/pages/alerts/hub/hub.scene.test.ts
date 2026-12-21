@@ -9,7 +9,8 @@ import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-
 import { ShowToast } from "../../../app-requests"
 import { HubMessage as Msg } from "./messages"
 import { button, given, heading, link, run, story, text } from "./scene"
-import { LOADED, MAPLE_AI, MEMBER } from "./states"
+import { LOADED, MAPLE_AI, MEMBER, ROUTING } from "./states"
+import { RefreshHubReads } from "../../../queries/alerts-hub"
 import { AcknowledgeIncident, TrackAcknowledged } from "./writes"
 
 const INCIDENT = Schema.decodeSync(AlertIncidentId)(incidentRow().id)
@@ -267,4 +268,28 @@ describe("alerts hub", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("a destination is not called never delivered while its history is unread, failed or cut off", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const routing = { ...ROUTING, at: { tab: "routing" } } as const
+					const loading = yield* given({ ...routing, routingDeliveries: undefined })
+					loading.expect(text("never")).toBeAbsent()
+					loading.expect(text("No deliveries yet")).toBeAbsent()
+
+					const failed = yield* given({ ...routing, routingDeliveries: { failed: "boom" } })
+					failed.expect(text("never")).toBeAbsent()
+					failed.expect(text("No deliveries yet")).toBeAbsent()
+					failed.expect(text("Couldn't load delivery history")).toExist()
+					failed.click(button("Try again"))
+					failed.expectExact(RefreshHubReads.make({ section: "deliveries" }))
+					failed.resolve(RefreshHubReads, Component.noop)
+
+					const empty = yield* given({ ...routing, routingDeliveries: { ok: [] } })
+					empty.expect(text("never")).toExist()
+					empty.expect(text("No deliveries yet")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 })
