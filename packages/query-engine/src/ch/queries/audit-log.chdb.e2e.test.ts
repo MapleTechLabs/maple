@@ -242,12 +242,12 @@ describe.skipIf(!chdbEnabled)("auditLogEntriesQuery (chDB E2E)", () => {
 					const compiled = yield* compile(auditLogEntriesQuery({ limit: 50, offset: 0 }), {
 						orgId: ORG_ID,
 					})
-					const planRows = yield* engine.query(`EXPLAIN PLAN indexes=1 ${compiled.sql}`)
+					const planRows = yield* engine.query(`EXPLAIN PLAN actions=1, indexes=1 ${compiled.sql}`)
 					const planText = Arr.join(
 						Arr.map(planRows, (r) => (typeof r.explain === "string" ? r.explain : "")),
 						"\n",
 					)
-					assert.isTrue(Str.includes("Read type: InReverseOrder")(planText))
+					assert.match(planText, /Read\s*type:\s*InReverseOrder/i)
 					assert.isTrue(Str.includes("LimitBy")(planText))
 					assert.isFalse(Str.includes("Aggregating")(planText))
 				}),

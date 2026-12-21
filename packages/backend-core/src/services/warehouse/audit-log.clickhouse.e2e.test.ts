@@ -319,14 +319,19 @@ describe.skipIf(!clickhouseE2eEnabled)("auditLogEntriesQuery (ClickHouse E2E)", 
 			CH.compile(CH.auditLogEntriesQuery({ limit: 50, offset: 0 }), { orgId: ORG_ID }),
 		)
 		const normalized = normalizeSqlForClickHouseClient(compiled.sql)
+		// `ReadType: InReverseOrder` (CH <= 26.2) / `Read type: InReverseOrder` (CH >= 26.7)
 		const plan = await clickhouseExec(
-			`EXPLAIN PLAN indexes=1 ${normalized}`,
+			`EXPLAIN PLAN actions=1, indexes=1 ${normalized}`,
 			database,
 			ANALYZER_STRICTNESS,
 		)
-		assert.include(plan, "Read type: InReverseOrder")
+		assert.match(plan, /Read\s*type:\s*InReverseOrder/i)
 		assert.include(plan, "LimitBy")
 		assert.notInclude(plan, "Aggregating")
+
+		const pipeline = await clickhouseExec(`EXPLAIN PIPELINE ${normalized}`, database, ANALYZER_STRICTNESS)
+		assert.include(pipeline, "InReverseOrder")
+		assert.notInclude(pipeline, "Aggregating")
 
 		const described = await describeQuery(normalized, database)
 		assert.strictEqual(described.length, 21)
