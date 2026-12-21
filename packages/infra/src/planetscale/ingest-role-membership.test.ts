@@ -53,7 +53,7 @@ it.live(
 					dialect: "postgres",
 					batch: () => Effect.void,
 					query: (sql) => {
-						if (Str.startsWith("SELECT pg_has_role")(sql)) {
+						if (Str.includes("pg_has_role")(sql)) {
 							checks += 1
 							if (failChecks) {
 								return Effect.fail(

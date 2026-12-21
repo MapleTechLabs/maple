@@ -153,7 +153,12 @@ const checkMembership = <E, R>(
 	runAdminQuery: AdminQueryRunner<E, R>,
 ) =>
 	runAdminQuery({ database: olds.database, branch: olds.branch }, (executor) =>
-		executor.query(`SELECT pg_has_role($1, $2, 'MEMBER') AS is_member`, [output.login, config.groupRole]),
+		// PlanetScale logins are `<role>.<suffix>`: resolve the role as the grant SQL does.
+		executor.query(
+			`SELECT pg_has_role(rolname, $2, 'MEMBER') AS is_member FROM pg_roles
+			WHERE rolname IN ($1, split_part($1, '.', 1)) ORDER BY rolname = $1 DESC LIMIT 1`,
+			[output.login, config.groupRole],
+		),
 	).pipe(
 		Effect.mapBoth({
 			onSuccess: (rows) => rows[0]?.["is_member"] === true,
