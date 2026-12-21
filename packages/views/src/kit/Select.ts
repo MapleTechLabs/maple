@@ -71,7 +71,7 @@ const scrollArrowsOf = (scroller: HTMLElement | null): ScrollArrows => {
 }
 
 /** The list's scroll events, as arrow visibility; resting on an arrow scrolls an item per 40 ms. */
-const listScrolls = (root: Element, id: string) =>
+const listScrolls = (root: Element, id: string, alignItem: boolean) =>
 	Stream.callback<ScrollArrows>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -103,14 +103,35 @@ const listScrolls = (root: Element, id: string) =>
 							: null
 					if (from !== null && (to === null || !from.contains(to))) stop()
 				}
+				// Placement can constrain the list after mount, before any scroll event fires.
+				let firstLayout = true
+				const observer = new ResizeObserver(() => {
+					if (scroller === null || scroller.clientHeight === 0) return
+					if (firstLayout && !alignItem) {
+						const selected = scroller.querySelector<HTMLElement>("[role=option][data-selected]")
+						if (
+							selected &&
+							Num.sum(selected.offsetTop, selected.offsetHeight) > scroller.clientHeight
+						) {
+							scroller.scrollTop = Num.subtract(
+								selected.offsetTop,
+								Num.divideUnsafe(scroller.clientHeight, 2),
+							)
+						}
+					}
+					firstLayout = false
+					onScroll()
+				})
+				if (scroller) observer.observe(scroller)
 				scroller?.addEventListener("scroll", onScroll, { passive: true })
 				root.addEventListener("mousemove", onMouseMove)
 				root.addEventListener("mouseout", onMouseOut)
-				return { scroller, onScroll, onMouseMove, onMouseOut, stop }
+				return { scroller, observer, onScroll, onMouseMove, onMouseOut, stop }
 			}),
-			({ scroller, onScroll, onMouseMove, onMouseOut, stop }) =>
+			({ scroller, observer, onScroll, onMouseMove, onMouseOut, stop }) =>
 				Effect.sync(() => {
 					stop()
+					observer.disconnect()
 					scroller?.removeEventListener("scroll", onScroll)
 					root.removeEventListener("mousemove", onMouseMove)
 					root.removeEventListener("mouseout", onMouseOut)
@@ -264,7 +285,7 @@ export const MountSelect = Mount.makeStream(
 				}
 			}),
 			Stream.merge(
-				listScrolls(element, id).pipe(
+				listScrolls(element, id, alignsItem !== false).pipe(
 					Stream.map(({ up, down }) => SelectMessage.ChangedScrollArrows({ up, down })),
 				),
 			),
@@ -648,19 +669,23 @@ const SelectPortal = <M>(h: Html.H<M>, select: SelectViewParts, inputs: SelectVi
 						})
 						.children(
 							select.scrollArrows.up && ScrollArrow(h, side, "up"),
-							h.div.class(selectPopupSurfaceStyles).children(
-								select
-									.list(h.div)
-									.attrs({
-										class: `${cn(selectListStyles)} base-ui-disable-scrollbar`,
-										style: styleText({
-											position: "relative",
-											maxHeight: "100%",
-											overflow: "hidden auto",
-										}),
-									})
-									.children(listChildren(h, select, inputs)),
-							),
+							// Keep the focused option and scroll position when the up arrow appears.
+							h.div
+								.key("surface")
+								.class(selectPopupSurfaceStyles)
+								.children(
+									select
+										.list(h.div)
+										.attrs({
+											class: `${cn(selectListStyles)} base-ui-disable-scrollbar`,
+											style: styleText({
+												position: "relative",
+												maxHeight: "100%",
+												overflow: "hidden auto",
+											}),
+										})
+										.children(listChildren(h, select, inputs)),
+								),
 							select.scrollArrows.down && ScrollArrow(h, side, "down"),
 						),
 					FocusGuard(h, "inside"),

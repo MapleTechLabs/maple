@@ -4,7 +4,6 @@ import Shell from "../../../components/design-system/Shell.astro";
 import { components, dataDisplay, repository, type ComponentPage } from "../../../components/design-system/catalog";
 import modelCode from "../../../components/design-system/model.ts?raw";
 import { Preview } from "../../../components/design-system/Preview";
-import Table from "../../../components/design-system/Table.astro";
 import Icon from "../../../components/Icon.astro";
 import { LiveProductFunnel } from "../../../components/live/LiveProductFunnel";
 import { LiveMetrics } from "../../../components/live/LiveMetrics";
@@ -19,15 +18,14 @@ const {page} = Astro.props;
 const {slug} = page;
 const sources = import.meta.glob<string>("../../../components/design-system/examples/*.ts", {eager:true,query:"?raw",import:"default"});
 const code = sources[`../../../components/design-system/examples/${slug}.ts`];
-const isDataDisplay = dataDisplay.some(item => item.slug === slug);
-if (!isDataDisplay && !code) throw new Error(`Missing component example for ${slug}`);
+const standalone = slug === "chart" || slug === "trace-waterfall";
+if (!standalone && !code) throw new Error(`Missing component example for ${slug}`);
 ---
 <Shell slug={slug}>
 	<a slot="source" class="flex items-center gap-1.5 hover:text-foreground" href={`${repository}/blob/main/packages/views/src/kit/${page.module}.ts`}>
 		<Icon name="GithubIcon" size={16}/> View source <Icon name="ExternalLinkIcon" size={13}/>
 	</a>
 	<div class="ds-guide" id={slug}>
-		{slug === "table" && <Table />}
 		{slug === "chart" && (
 			<div class="grid min-w-0 gap-8">
 				<div class="min-w-0">
@@ -57,7 +55,7 @@ if (!isDataDisplay && !code) throw new Error(`Missing component example for ${sl
 				))}
 			</div>
 		)}
-		{!isDataDisplay && (
+		{!standalone && (
 			<div class="ds-stage">
 				<div class="flex items-center justify-between px-4 py-2 border-b">
 					<span class="text-ui font-medium">Preview</span>

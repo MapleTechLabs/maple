@@ -470,74 +470,86 @@
 .ds-controls {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 12px 20px;
-	padding: 14px 16px;
+	gap: 12px;
+	padding: 14px 16px 16px;
 	background: var(--card);
 	border-bottom: 1px solid var(--border);
 }
-.ds-controls label {
-	position: relative;
+.ds-picker {
 	display: grid;
-	gap: 4px;
-	color: var(--muted-foreground);
-	font-size: 12px;
-	font-weight: 500;
-}
-.ds-controls select {
-	color: var(--foreground);
-	background-color: var(--background);
-	border: 1px solid var(--input);
-	border-radius: var(--radius);
-	padding: 4px 30px 4px 10px;
+	gap: 6px;
+	min-width: 0;
+	width: max(7.25rem, calc(var(--ds-characters) + 3.5rem));
 	font: 13px/1.4 var(--font-mono);
-	min-height: 32px;
-	min-width: 98px;
-	cursor: pointer;
-	appearance: none;
-	grid-area: 2 / 1;
-	width: 100%;
 }
-.ds-controls label > svg {
-	grid-area: 2 / 1;
-	justify-self: end;
-	align-self: center;
-	margin-right: 9px;
-	position: relative;
-	pointer-events: none;
+.ds-picker label {
+	color: var(--muted-foreground);
+	font: 500 12px/1.4 var(--font-sans);
 }
-.ds-controls select:hover {
+.ds-picker [role="combobox"],
+.ds-picker [role="option"] {
+	font: 13px/1.4 var(--font-mono);
+}
+.ds-picker [role="combobox"] {
+	min-height: 34px;
+	background: var(--background);
+	transition:
+		border-color 120ms ease-out,
+		background-color 120ms ease-out,
+		box-shadow 120ms ease-out;
+}
+.ds-picker [role="combobox"]:hover {
 	border-color: var(--muted-foreground);
+	background: var(--accent);
+}
+.ds-picker [role="combobox"][aria-expanded="true"] {
+	border-color: var(--primary-ink);
+	box-shadow: 0 0 0 3px var(--color-primary-a2);
+}
+.ds-picker [data-popup-open] [data-slot="select-icon"],
+.ds-picker [role="option"][aria-selected="true"] {
+	color: var(--primary-ink);
+}
+/* Bound the kit's inline 100% list height to the space on the side it opens. */
+.ds-picker [data-slot="select-list"] {
+	max-height: min(20rem, calc(var(--available-height, 50dvh) - 2px)) !important;
+}
+.ds-picker [role="option"] {
+	cursor: pointer;
+	min-height: 32px;
+}
+.ds-picker [role="option"][aria-selected="true"] {
+	background: var(--color-primary-a2);
+}
+.ds-picker [role="option"][data-highlighted] {
+	background: var(--accent);
 }
 @media (max-width: 560px) {
 	.ds-controls {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 12px;
 	}
-	.ds-controls label[data-wide],
-	.ds-controls label:only-child {
+	.ds-picker {
+		width: 100%;
+	}
+	.ds-picker[data-wide],
+	.ds-picker:only-child {
 		grid-column: 1 / -1;
 	}
-	.ds-controls select {
-		min-width: 0;
-	}
-}
-@media (forced-colors: active) {
-	.ds-controls select {
-		appearance: auto;
-		padding-right: 4px;
-	}
-	.ds-controls label > svg {
-		display: none;
-	}
-}
-.ds-controls select:focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: 2px;
 }
 @media (pointer: coarse) {
-	.ds-controls select {
+	.ds-picker [role="combobox"],
+	.ds-picker [role="option"] {
 		min-height: 44px;
 	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ds-picker [role="combobox"] {
+		transition: none;
+	}
+}
+#table .ds-example {
+	display: block;
+	background-image: none;
+	padding: clamp(8px, 2vw, 16px);
 }

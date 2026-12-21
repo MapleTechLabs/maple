@@ -132,25 +132,3 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("click", (event) => {
 	if (menu && event.target instanceof Node && !index?.contains(event.target)) menu.ariaExpanded = "false"
 })
-
-const sort = document.getElementById("ds-sort")
-sort?.addEventListener("click", () => {
-	const header = sort.closest("th")
-	const body = sort.closest("table")?.tBodies.item(0)
-	if (!header || !body) return
-	const descending = header.ariaSort !== "descending"
-	header.ariaSort = descending ? "descending" : "ascending"
-	const rows = Array.from(body.rows).sort((a, b) =>
-		Num.subtract(Number(a.dataset.duration), Number(b.dataset.duration)),
-	)
-	body.append(...(descending ? rows.reverse() : rows))
-})
-
-const container = document.querySelector<HTMLElement>('#table [data-slot="table-container"]')
-for (const control of document.querySelectorAll<HTMLSelectElement>("[data-table-option]")) {
-	control.addEventListener("change", () => {
-		const option = control.dataset.tableOption
-		if (container && (option === "variant" || option === "size"))
-			container.dataset[option] = control.value
-	})
-}

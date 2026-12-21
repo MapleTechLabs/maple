@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Schema } from "effect"
+import { Schema, Number as Num } from "effect"
 import { Html } from "effect/ui/html"
-import { Icon } from "@maple/views/kit/Icon"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { makeIsland } from "../../effect-island/island"
 import { Msg, State, choice, type Controls, type Example } from "./model"
@@ -33,20 +33,27 @@ const component = Html.component({
 				.class("ds-controls")
 				.attrs({ role: "group", "aria-label": "Preview settings" })
 				.children(
-					Object.entries(controls).map(([name, values]) =>
-						h.label
-							.attr("data-wide", values.some((value) => value.length > 10) ? "" : undefined)
+					Object.entries(controls).map(([name, values], index) => {
+						const id = `ds-setting-${index}`
+						const longest = values.reduce((width, value) => Num.max(width, value.length), 0)
+						return h.div
+							.class("ds-picker")
+							.attrs({
+								"data-wide": longest > 8 ? "" : undefined,
+								style: `--ds-characters: ${longest}ch`,
+							})
 							.children(
-								name,
-								h.select
-									.value(choice(model, controls, name))
-									.on("change", ({ value }) => Msg.Pick({ name, value }))
-									.children(
-										values.map((value) => h.option.attr("value", value).children(value)),
-									),
-								Icon(h, "ChevronDownIcon", { size: 14 }),
-							),
-					),
+								h.label.attr("for", selectControlId(id)).children(name),
+								SelectControl(h, {
+									id,
+									value: choice(model, controls, name),
+									entries: values.map((value) => selectOption(value, value)),
+									alignItemWithTrigger: false,
+									className: "w-full min-w-0 px-2.5",
+									onChange: (value) => Msg.Pick({ name, value }),
+								}),
+							)
+					}),
 				),
 			h.div.class("ds-example").children(example(h, model)),
 		)

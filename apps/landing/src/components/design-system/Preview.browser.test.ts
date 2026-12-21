@@ -16,38 +16,102 @@ afterEach(() => {
 	}
 })
 
-function pick(element: HTMLElement, label: string, value: string) {
-	const select = Array.from(element.querySelectorAll(".ds-controls label"))
-		.find((node) => node.firstChild?.textContent === label)
-		?.querySelector("select")
-	assert(select)
-	select.value = value
-	select.dispatchEvent(new Event("change", { bubbles: true }))
+async function pick(element: HTMLElement, label: string, value: string) {
+	const trigger = Array.from(element.querySelectorAll<HTMLLabelElement>(".ds-controls label")).find(
+		(node) => node.textContent === label,
+	)?.control
+	assert(trigger)
+	trigger.click()
+	await vi.waitFor(() => expect(trigger.ariaExpanded).toBe("true"))
+	const list = document.getElementById(trigger.getAttribute("aria-controls") ?? "")
+	assert(list)
+	const option = Array.from(list.querySelectorAll<HTMLElement>('[role="option"]')).find(
+		(node) => node.textContent === value,
+	)
+	assert(option)
+	option.click()
+	await vi.waitFor(() => expect(trigger.ariaExpanded).toBe("false"))
+	expect(trigger.textContent).toBe(value)
 }
 
 describe("component previews", () => {
 	it.each(components)("hydrates $slug with its documented controls", async ({ slug }) => {
 		const page = await mount(slug)
 		expect(page.querySelector(".ds-example")?.childElementCount).toBeGreaterThan(0)
-		const controls = Array.from(page.querySelectorAll<HTMLSelectElement>(".ds-controls select"))
-		expect(controls.map((select) => Array.from(select.options, (option) => option.value))).toEqual(
-			Object.values(exampleFor(slug).controls),
+		expect(page.querySelector(".ds-controls select")).toBeNull()
+		const controls = Array.from(page.querySelectorAll<HTMLLabelElement>(".ds-controls label"))
+		expect(
+			controls.map((label) => [
+				label.textContent,
+				label.control?.getAttribute("role"),
+				label.control?.textContent,
+			]),
+		).toEqual(
+			Object.entries(exampleFor(slug).controls).map(([name, [first]]) => [name, "combobox", first]),
 		)
+	})
+
+	it("keeps keyboard focus as a long menu scrolls to the last variant", async () => {
+		const page = await mount("button")
+		const trigger = page.querySelector<HTMLButtonElement>('.ds-controls [role="combobox"]')
+		assert(trigger)
+		const press = (key: string) =>
+			document.activeElement?.dispatchEvent(
+				new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+			)
+		trigger.focus()
+		press("Enter")
+		await vi.waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("option"))
+		const list = page.querySelector<HTMLElement>('[role="listbox"]')
+		assert(list)
+		// The browser test runs without the landing stylesheet.
+		list.style.maxHeight = "80px"
+		await vi.waitFor(() =>
+			expect(page.querySelector('[data-slot="select-scroll-down-arrow"]')).not.toBeNull(),
+		)
+		press("End")
+		await vi.waitFor(() =>
+			expect(page.querySelector('[data-slot="select-scroll-up-arrow"]')).not.toBeNull(),
+		)
+		expect(list.isConnected).toBe(true)
+		expect(document.activeElement?.textContent).toBe("destructive-ghost")
+		press("Enter")
+		await vi.waitFor(() => expect(document.activeElement).toBe(trigger))
+		expect(trigger.textContent).toBe("destructive-ghost")
 	})
 
 	it("combines button options across updates and keeps the disabled example inert", async () => {
 		const page = await mount("button")
-		pick(page, "Variant", "destructive-outline")
+		await pick(page, "Variant", "destructive-outline")
 		await vi.waitFor(() =>
 			expect(page.querySelector(".ds-example button")?.textContent).toContain("Delete filter"),
 		)
-		pick(page, "Shape", "pill")
+		await pick(page, "Shape", "pill")
 		await vi.waitFor(() =>
 			expect(page.querySelector(".ds-example button")?.classList.contains("rounded-full")).toBe(true),
 		)
 		expect(page.querySelector(".ds-example button")?.textContent).toContain("Delete filter")
 		expect(page.querySelectorAll(".ds-example button:disabled")).toHaveLength(2)
 	})
+	it("preserves table sorting when changing variant and density", async () => {
+		const page = await mount("table")
+		const sort = page.querySelector<HTMLButtonElement>("#ds-sort")
+		assert(sort)
+		sort.click()
+		await vi.waitFor(() => expect(sort.closest("th")?.ariaSort).toBe("descending"))
+		await pick(page, "Variant", "card")
+		await pick(page, "Size", "xs")
+		expect(
+			page
+				.querySelector('[data-slot="table-container"][data-variant="card"][data-size="xs"] tbody tr')
+				?.getAttribute("data-duration"),
+		).toBe("203")
+		sort.click()
+		await vi.waitFor(() =>
+			expect(page.querySelector("tbody tr")?.getAttribute("data-duration")).toBe("16"),
+		)
+	})
+
 	it("moves a mixed selection through all, none and partial", async () => {
 		const page = await mount("checkbox")
 		const boxes = page.querySelectorAll<HTMLElement>('[role="checkbox"]')
