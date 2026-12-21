@@ -68,10 +68,25 @@ const FunnelView = (h: H, model: LiveProductFunnelModel) => {
 		model: model.chart,
 		onMessage: (message: Chart.Message) => LiveProductFunnelMessage.GotChartMessage({ message }),
 		data: FUNNEL,
-		className: model.chartView === "dropoff" ? "h-80" : "h-60",
+		className: model.chartView === "dropoff" ? "h-72 min-w-[42rem]" : "h-72",
 		isSingleHue: true,
 	}
-	return model.chartView === "dropoff" ? FunnelDropoffChart(h, options) : FunnelChart(h, options)
+	if (model.chartView === "bars") return FunnelChart(h, options)
+	// Keep every step reachable in narrow embeds. The dashboard chart otherwise hides
+	// columns that don't fit, leaving the last steps out of the comparison.
+	return h.div.class("@container").children(
+		h.div
+			.attrs({
+				class: "overflow-x-auto rounded-sm focus-visible:outline-2 focus-visible:outline-ring",
+				role: "region",
+				"aria-label": "Signup funnel steps",
+				tabindex: "0",
+			})
+			.children(FunnelDropoffChart(h, options)),
+		h.p
+			.class("mt-2 text-xs text-muted-foreground @min-[42rem]:hidden")
+			.children("Scroll horizontally to compare all four steps."),
+	)
 }
 
 const LiveProductFunnelRoot = Html.component({

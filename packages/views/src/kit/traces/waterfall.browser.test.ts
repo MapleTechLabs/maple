@@ -31,7 +31,7 @@ const CSS = `
 
 const HostMessage = UiSchema.TaggedEnum({ SelectedSpan: { spanId: Schema.String } })
 
-const hostOf = (initial: string | null, hasSearch: boolean) =>
+const hostOf = (initial: string | null, hasSearch: boolean, idPrefix?: string) =>
 	Html.component({
 		name: "WaterfallHost",
 		model: Schema.Struct({ selected: Schema.NullOr(Schema.String) }),
@@ -44,6 +44,7 @@ const hostOf = (initial: string | null, hasSearch: boolean) =>
 				h.p.attr("id", "selected").children(model.selected ?? ""),
 				Waterfall(h, {
 					props: {
+						idPrefix,
 						rootSpans: TRACE.rootSpans,
 						totalDurationMs: TRACE.totalDurationMs,
 						traceStartTime: TRACE.traceStartTime ?? "",
@@ -57,7 +58,7 @@ const hostOf = (initial: string | null, hasSearch: boolean) =>
 
 const launched: Array<Fiber.Fiber<unknown, unknown>> = []
 
-const start = (selected: string | null = null, hasSearch = false) => {
+const start = (selected: string | null = null, hasSearch = false, idPrefix?: string) => {
 	const style = document.createElement("style")
 	style.textContent = CSS
 	document.head.append(style)
@@ -65,7 +66,7 @@ const start = (selected: string | null = null, hasSearch = false) => {
 	document.body.append(root)
 	launched.push(
 		Effect.runFork(
-			Layer.launch(BrowserHost.mount(hostOf(selected, hasSearch), {}, root, { head: false })),
+			Layer.launch(BrowserHost.mount(hostOf(selected, hasSearch, idPrefix), {}, root, { head: false })),
 		),
 	)
 }
@@ -86,6 +87,13 @@ const listHeight = () =>
 	)
 
 describe("waterfall in the browser", () => {
+	test("scopes depth controls when comparing traces", async () => {
+		start()
+		start(null, false, "second")
+		await vi.waitFor(() => expect(document.querySelectorAll("[id^=second-depth-]")).toHaveLength(4))
+		expect(document.querySelectorAll("[id^=waterfall-depth-]")).toHaveLength(4)
+	})
+
 	test("draws only the window over measured rows and moves it with real scrolling", async () => {
 		start()
 		await vi.waitFor(() => expect(renderedIndices().length).toBeGreaterThan(0))
@@ -152,11 +160,24 @@ describe("waterfall in the browser", () => {
 		await vi.waitFor(() => expect(inView()).toBe(true))
 	})
 
+	test("announces collapsed and expanded branches", async () => {
+		start()
+		const toggle = () =>
+			document.querySelector<HTMLButtonElement>('[data-index="0"] button[aria-expanded]')
+		await vi.waitFor(() => expect(toggle()?.ariaExpanded).toBe("true"))
+		toggle()?.click()
+		await vi.waitFor(() => expect(toggle()?.ariaExpanded).toBe("false"))
+		toggle()?.click()
+		await vi.waitFor(() => expect(toggle()?.ariaExpanded).toBe("true"))
+	})
+
 	test("a click on a row is reported to the page, whose selection marks the row", async () => {
 		start()
 		const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="span s0003"]')
 		await vi.waitFor(() => expect(button()).not.toBeNull())
+		expect(button()?.ariaPressed).toBe("false")
 		button()?.click()
+		await vi.waitFor(() => expect(button()?.ariaPressed).toBe("true"))
 		await vi.waitFor(() =>
 			expect(document.getElementById("selected")?.textContent).toBe(spanIdOf(nameOf(3))),
 		)

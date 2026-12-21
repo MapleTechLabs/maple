@@ -1,0 +1,29 @@
+---
+import Icon from "../Icon.astro";
+interface Props { slug: string }
+const {slug} = Astro.props;
+---
+<div class="ds-specimen" aria-hidden="true">
+	{slug === "colors" && <div class="flex -space-x-2">
+		{["primary","severity-warn","severity-info","severity-debug","chart-5","severity-error"].map(tone =>
+			<span class="size-9 rounded-full border-2 border-card" style={`background-color:var(--${tone})`} />)}
+	</div>}
+	{slug === "typography" && <span class="text-4xl font-semibold tracking-tight">Aa <span class="font-mono font-normal text-primary">123</span></span>}
+	{slug === "spacing" && <div class="flex items-end gap-3">
+		{[8,12,16,24,32,40].map(size =>
+			<span class="w-3 bg-primary" style={`height:${size}px;border-radius:${size/6}px`} />)}
+	</div>}
+	{slug === "elevation" && <div class="flex -space-x-7">
+		{["shadow-raised -translate-y-2","shadow-float","shadow-popup translate-y-2"].map(style=>
+			<span class:list={["h-10 w-16 bg-popover border border-input rounded-lg",style]} />)}
+	</div>}
+	{slug === "icons" && <div class="flex gap-4">
+		{(["MagnifierIcon","PulseIcon","BellIcon","LayersIcon","GearIcon"] as const).map(name=>
+			<Icon name={name} size={22} />)}
+	</div>}
+	{slug === "motion" && <svg width="142" height="52" viewBox="0 0 142 52" fill="none">
+		<path d="M5 46H137V6" stroke="var(--input)" stroke-dasharray="3 4"/>
+		<path d="M5 46C35 6 47 6 137 6" stroke="var(--primary)" stroke-width="2"/>
+		<circle cx="5" cy="46" r="4" fill="var(--primary)"/><circle cx="137" cy="6" r="4" fill="var(--primary)"/>
+	</svg>}
+</div>

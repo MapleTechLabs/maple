@@ -1,0 +1,20 @@
+---
+import Icon from "../../components/Icon.astro";
+import Shell from "../../components/design-system/Shell.astro";
+import { buttonVariants } from "@maple/views/kit/button.styles";
+---
+
+<Shell slug="brand">
+	<div class="ds-guide">
+		<p>The tree uses a fixed amber fill. Leave at least half the mark’s width clear on each side and use the app tile below 16 pixels.</p>
+		<div class="flex items-center justify-center gap-8 sm:gap-16 py-14 rounded-xl border bg-card">
+			<img alt="Maple tree" width="64" height="64" src="/brand/logo/maple-mark-amber.svg" />
+			<img alt="Maple lockup" width="186" height="64" class="hidden dark:block w-40 sm:w-48" src="/brand/wordmark/maple-lockup-reversed.svg" />
+			<img alt="Maple lockup" width="186" height="64" class="dark:hidden w-40 sm:w-48" src="/brand/wordmark/maple-lockup-primary.svg" />
+		</div>
+		<div class="mt-5 flex flex-wrap gap-3">
+			<a class={buttonVariants({variant:"outline"})} href="/brand/maple-brand-kit.zip" download><Icon name="DownloadIcon" /> Download brand kit</a>
+			<a class={buttonVariants({variant:"link"})} href="/brand">Usage guidelines <Icon name="ArrowRightIcon" /></a>
+		</div>
+	</div>
+</Shell>

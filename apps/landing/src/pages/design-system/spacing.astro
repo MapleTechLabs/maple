@@ -1,0 +1,29 @@
+---
+import Shell from "../../components/design-system/Shell.astro";
+const corners = [["sm", 4, "rounded-sm"], ["md", 6, "rounded-md"], ["lg", 8, "rounded-lg"], ["xl", 12, "rounded-xl"], ["2xl", 16, "rounded-2xl"], ["full", "Full", "rounded-full"]];
+---
+
+<Shell slug="spacing">
+	<div class="ds-guide">
+		<p>Build layouts in 4px steps. Use a short gap between a label and its value, then a larger gap between groups.</p>
+		<h3>Spacing</h3>
+		<div class="flex flex-wrap gap-y-6 p-5 rounded-xl border bg-card">
+			{[1,2,3,4,5,6,8,10,12].map(step => (
+				<div class="flex flex-col items-center justify-end gap-3 flex-1 min-w-13">
+					<span class="bg-primary w-5" style={`height:calc(var(--spacing) * ${step})`}></span>
+					<code class="text-xs">{step*4}px</code>
+				</div>
+			))}
+		</div>
+		<h3 class="mt-8">Corner radius</h3>
+		<div class="ds-six">
+			{corners.map(([name,value,style]) => (
+				<div class="text-center">
+					<div class:list={["mx-auto size-16 bg-primary-a2 border border-primary",style]}></div>
+					<code class="block mt-3 text-xs">rounded-{name}</code>
+					<span class="text-muted-foreground text-xs">{typeof value === "number" ? `${value}px` : value}</span>
+				</div>
+			))}
+		</div>
+	</div>
+</Shell>

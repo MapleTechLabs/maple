@@ -1,0 +1,26 @@
+---
+import Icon from "../../components/Icon.astro";
+import Shell from "../../components/design-system/Shell.astro";
+import { icons } from "../../components/design-system/icons";
+import { inputControlLayoutStyles, inputControlChromeStyles, inputStyles } from "@maple/views/kit/input.styles";
+---
+
+<Shell slug="icons">
+	<div class="ds-guide" id="icons">
+
+		<label class:list={[inputControlLayoutStyles,inputControlChromeStyles,"mb-4 items-center ps-3"]}>
+			<Icon name="MagnifierIcon" class="shrink-0 text-muted-foreground" size={16}/>
+			<input class={inputStyles} type="search" id="ds-search" aria-label="Search icons" placeholder={`Search ${icons.length} icons`} />
+		</label>
+		<a class="sr-only focus:not-sr-only" href="#ds-footer">Skip icon library</a>
+		<div class="ds-icons">
+			{icons.map(name => (
+				<button class="rounded-lg hover:bg-accent py-4 flex flex-col items-center gap-3 min-w-0" data-icon={name} title={name} aria-label={`Copy ${name} SVG`}>
+					<Icon name={name} size={22} />
+					<span class="text-2xs text-muted-foreground px-1 [overflow-wrap:anywhere]">{name.replace(/Icon$/,"").replace(/([a-z])([A-Z])/g,"$1 $2")}</span>
+				</button>
+			))}
+		</div>
+		<p id="ds-empty" class="text-sm text-muted-foreground" hidden>No icons found. Try a shorter name.</p>
+	</div>
+</Shell>

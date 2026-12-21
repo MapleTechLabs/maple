@@ -1,0 +1,23 @@
+---
+import Shell from "../../components/design-system/Shell.astro";
+const shadows = [
+	["Raised", "shadow-raised", "Lift a card or button just above the page."],
+	["Floating", "shadow-float", "Separate a persistent action bar from the content scrolling behind it."],
+	["Popup", "shadow-popup", "Place a menu, popover or toast above the current view."],
+];
+---
+<Shell slug="elevation">
+	<div class="ds-guide">
+		<div class="grid md:grid-cols-3 gap-8">
+			{shadows.map(([name, style, note]) => (
+				<div>
+					<div class="bg-muted grid place-items-center h-40 rounded-xl mb-5">
+						<div class:list={["px-6 py-4 rounded-lg border bg-popover text-ui", style]}>{name}</div>
+					</div>
+					<code class="text-ui">{style}</code>
+					<p class="text-sm mt-2 text-muted-foreground">{note}</p>
+				</div>
+			))}
+		</div>
+	</div>
+</Shell>

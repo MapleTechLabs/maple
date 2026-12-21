@@ -33,7 +33,8 @@ const DepthButton = <M>(
 		{
 			variant: "ghost-muted",
 			size: "sm",
-			className: "h-5 w-6 rounded-xs p-0 pointer-coarse:h-7 pointer-coarse:w-8",
+			className:
+				"h-5 w-6 rounded-md-inset p-0 pointer-coarse:h-7 pointer-coarse:w-8 pointer-coarse:after:min-w-auto",
 			slot: "tooltip-trigger",
 		},
 		[Icon(h, name, { size: 12 })],

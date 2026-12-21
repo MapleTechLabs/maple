@@ -1,0 +1,27 @@
+---
+import Icon from "../../components/Icon.astro";
+import Shell from "../../components/design-system/Shell.astro";
+import { buttonVariants } from "@maple/views/kit/button.styles";
+const curves = [
+	["ease-out", "Control feedback"],
+	["ease-move", "Sidebar movement"],
+	["ease-drawer", "Sheet entry"],
+];
+---
+
+<Shell slug="motion">
+	<div class="ds-guide">
+		<p>Compare Maple’s easing curves over the same distance and duration. Respect reduced motion by skipping the transition.</p>
+		<div class="grid gap-5">
+			{curves.map(([name,role]) => (
+				<div class="flex gap-5 items-center">
+					<div class="w-36 shrink-0 text-ui">{role}<code class="block text-xs text-muted-foreground">{name}</code></div>
+					<div class="grow relative bg-muted rounded-full h-1 mr-4">
+						<span class:list={["ds-dot absolute size-4 rounded-full bg-primary -top-1.5 left-0 motion-safe:transition-[left] duration-700",name]}></span>
+					</div>
+				</div>
+			))}
+		</div>
+		<button id="ds-play" class:list={[buttonVariants({ variant:"outline" }),"mt-6"]}><Icon name="MediaPlayIcon" class="translate-x-px" /> Play comparison</button>
+	</div>
+</Shell>

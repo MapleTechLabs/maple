@@ -28,10 +28,6 @@ export const badgeVariants = variants(
 				dense: "h-4.5 min-w-4.5 px-1 text-2xs sm:h-4.5 sm:min-w-4.5 sm:text-2xs [&_svg:not([class*='size-'])]:size-3 sm:[&_svg:not([class*='size-'])]:size-3",
 				xs: "h-4 min-w-4 rounded-sm px-1 text-3xs sm:h-4 sm:min-w-4 sm:text-3xs [&_svg:not([class*='size-'])]:size-2.5 sm:[&_svg:not([class*='size-'])]:size-2.5",
 			},
-			pill: {
-				false: "",
-				true: "rounded-full",
-			},
 			mono: {
 				false: "",
 				true: "font-mono",
@@ -86,6 +82,11 @@ export const badgeVariants = variants(
 				// Tiny uppercase label chip (System, Current, Pinned). Sizes itself, so it
 				// resets the size variant.
 				tag: "h-auto min-w-0 rounded-sm bg-muted px-1 py-px text-3xs text-muted-foreground uppercase tracking-caption sm:h-auto sm:min-w-0 sm:text-3xs [button&,a&]:hover:bg-surface-strong [button&,a&]:active:bg-surface-strong [button&,a&]:hover:text-foreground [button&,a&]:active:text-foreground",
+			},
+			// An explicit pill overrides the default corners of namespace and tag.
+			pill: {
+				false: "",
+				true: "rounded-full",
 			},
 			// A status label can keep its outline and change only the ink.
 			textTone: TONE_TEXT,

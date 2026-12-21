@@ -1,0 +1,86 @@
+---
+import ExampleStage from "../../../components/design-system/ExampleStage.astro";
+import metricsCode from "../../../components/live/LiveMetrics.ts?raw";
+import funnelCode from "../../../components/live/LiveProductFunnel.ts?raw";
+import waterfallCode from "../../../components/live/LiveTraceWaterfall.ts?raw";
+import Shell from "../../../components/design-system/Shell.astro";
+import { components, dataDisplay, repository, type ComponentPage } from "../../../components/design-system/catalog";
+import modelCode from "../../../components/design-system/model.ts?raw";
+import { TooltipHost } from "../../../components/design-system/TooltipHost";
+import { Preview } from "../../../components/design-system/Preview";
+import Icon from "../../../components/Icon.astro";
+import { LiveProductFunnel } from "../../../components/live/LiveProductFunnel";
+import { LiveMetrics } from "../../../components/live/LiveMetrics";
+import LiveTraceFrame from "../../../components/live/LiveTraceFrame.astro";
+
+export function getStaticPaths() {
+	return [...components, ...dataDisplay].map(page => ({ params:{slug:page.slug}, props:{page} }));
+}
+
+interface Props { page: ComponentPage }
+const {page} = Astro.props;
+const {slug} = page;
+const sources = import.meta.glob<string>("../../../components/design-system/examples/*.ts", {eager:true,query:"?raw",import:"default"});
+const code = sources[`../../../components/design-system/examples/${slug}.ts`];
+const sourceUrl = `${repository}/blob/main/packages/views/src/kit/${page.module}.ts`;
+const standalone = slug === "chart" || slug === "trace-waterfall";
+if (!standalone && !code) throw new Error(`Missing component example for ${slug}`);
+const files = slug === "chart"
+	? [{name:"LiveMetrics.ts",code:metricsCode}, {name:"LiveProductFunnel.ts",code:funnelCode}]
+	: slug === "trace-waterfall"
+		? [{name:"LiveTraceWaterfall.ts",code:waterfallCode}]
+		: [{name:`examples/${slug}.ts`,code}, {name:"model.ts",code:modelCode}];
+---
+<Shell slug={slug}>
+	<div slot="source" class="flex items-center gap-4 flex-wrap">
+		<button class="flex items-center gap-1.5 hover:text-foreground" data-copy-markdown>
+			<Icon name="CopyIcon" size={15}/> Copy Markdown
+		</button>
+		<a class="flex items-center gap-1.5 hover:text-foreground" href={sourceUrl} data-kit-source>
+			<Icon name="GithubIcon" size={16}/> View source <Icon name="ExternalLinkIcon" size={13}/>
+		</a>
+	</div>
+	<div class="ds-guide" id={slug}>
+		<ExampleStage files={files} standalone={standalone}>
+			{slug === "chart" && (
+				<div class="grid min-w-0 gap-8">
+					<div class="min-w-0">
+						<h2 class="mb-3 text-xl font-semibold tracking-tight">Latency over time</h2>
+						<LiveMetrics client:load />
+					</div>
+					<div class="min-w-0 max-sm:[&_.truncate.text-xs]:whitespace-normal max-sm:[&_.truncate.text-xs]:text-balance">
+						<h2 class="mb-3 text-xl font-semibold tracking-tight">Conversion funnel</h2>
+						<p class="mb-4 text-sm text-muted-foreground">Compare the number of people at each step with Bars, or switch to Drop-off to see where they leave.</p>
+						<LiveProductFunnel client:visible />
+					</div>
+				</div>
+			)}
+			{slug === "trace-waterfall" && <TooltipHost client:load />}
+			{slug === "trace-waterfall" && (
+				<div class="grid min-w-0 gap-8 @container">
+					{[
+						{ id: "checkout", title: "Checkout request", demo: undefined, height: "17rem" },
+						{ id: "agent", title: "Agent run", demo: "langchain", height: "12rem" },
+					].map(({ id, title, demo, height }) => (
+						<div class="min-w-0">
+							<h2 id={id} class="mb-3 text-xl font-semibold tracking-tight">{title}</h2>
+							<p class="mb-3 text-sm text-muted-foreground @min-[45rem]:hidden">Scroll right to see the timeline and span durations.</p>
+							<div role="region" aria-labelledby={id} tabindex="0" class="overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-primary-ink">
+								<LiveTraceFrame class="min-w-[45rem]" height={height} {...(demo ? { demo } : {})} />
+							</div>
+						</div>
+					))}
+				</div>
+			)}
+			{!standalone && <Preview slug={slug} client:load />}
+		</ExampleStage>
+		<div class="ds-notes">
+			<h2>Variants</h2>
+			<p>{page.variants}</p>
+			<h2>Usage</h2>
+			<p>{page.usage}</p>
+			<h2>Accessibility</h2>
+			<p>{page.accessibility}</p>
+		</div>
+	</div>
+</Shell>

@@ -31,3 +31,14 @@ export const CardPanel = part(cardPanelStyles, "card-panel")
 export const CardFooter = part(cardFooterStyles, "card-footer")
 /** The header's trailing action slot, top-right of the header grid. */
 export const CardAction = part(cardActionStyles, "card-action")
+
+/** An inset frame for a card or table, with a shared title and action above the content. */
+export const CardFrame = part("min-w-0 rounded-xl border bg-surface-sunken p-1 shadow-raised", "card-frame")
+export const CardFrameHeader = part(
+	cn(cardHeaderStyles, "items-center gap-1 px-3 pt-2 pb-3"),
+	"card-frame-header",
+)
+export const CardFramePanel = part(
+	"min-w-0 overflow-clip rounded-lg border bg-card text-card-foreground",
+	"card-frame-panel",
+)

@@ -113,8 +113,8 @@ export const ToolToolbar = <M>(h: Html.H<M>, options: ToolToolbarOptions<M>) => 
 					inputId: "agent-tools-failing-input",
 					isChecked: options.isFailingOnly,
 					ariaLabel: "Failing only",
-					className:
-						"[--thumb-size:--spacing(3.5)] data-checked:bg-severity-error sm:[--thumb-size:--spacing(3.5)]",
+					size: "sm",
+					className: "data-checked:bg-severity-error",
 					onToggle: options.onToggleFailingOnly,
 				}),
 				"Failing only",

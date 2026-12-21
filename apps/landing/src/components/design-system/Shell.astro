@@ -1,0 +1,100 @@
+---
+import { kbdStyles } from "@maple/views/kit/kbd.styles";
+import Layout from "../../layouts/Layout.astro";
+import SeoHead from "../SeoHead.astro";
+import Icon from "../Icon.astro";
+import { pages, sections, repository } from "./catalog";
+import "../../styles/design-system.css";
+
+interface Props { slug?: string; }
+const {slug} = Astro.props;
+const index = pages.findIndex(page => page.slug === slug);
+const page = pages[index];
+const previous = pages[index-1];
+const next = pages[index+1];
+const title = page ? `${page.name} · Maple Design System` : "Design system | Maple";
+const description = page?.description ?? "Explore Maple’s colors, typography, icons and interactive components. Download design tokens and see how Maple visualizes metrics and traces.";
+---
+
+<Layout title={title} description={description} alternates={["en"]} bodyClass="design-system" image="/og-design-system.png">
+	<script is:inline slot="head">
+		// Read before first paint so a light preview stays light between pages.
+		// oxlint-disable-next-line maple/no-try-catch -- storage can be disabled
+		try { document.documentElement.classList.toggle("dark", localStorage.getItem("maple.design.theme") !== "light"); } catch {}
+	</script>
+	<SeoHead title={title} description={description} />
+	<a href="#content" class="sr-only focus:not-sr-only">Skip to content</a>
+	<header class="ds-header">
+		<div class="ds-shell flex items-center gap-4 px-5 sm:px-8">
+			<a href="/" aria-label="Maple home">
+				<img src="/brand/wordmark/maple-lockup-reversed.svg" class="hidden dark:block" width="87" height="30" alt="Maple" />
+				<img src="/brand/wordmark/maple-lockup-primary.svg" class="dark:hidden" width="87" height="30" alt="Maple" />
+			</a>
+			<span class="text-xl font-light text-muted-foreground" aria-hidden="true">/</span>
+			<a href="/design-system/" class="text-sm font-medium">Design system</a>
+			<div class="ml-auto flex items-center gap-6 text-sm text-muted-foreground">
+				<a class="hidden sm:flex items-center gap-1.5 hover:text-foreground" href="/brand">Brand assets <Icon name="ExternalLinkIcon" size={14} /></a>
+				<a class="hidden sm:flex items-center gap-1.5 hover:text-foreground" href="/docs">Docs <Icon name="ExternalLinkIcon" size={14} /></a>
+				<div class="ds-segment" role="group" aria-label="Color theme">
+					<button aria-label="Light theme" aria-pressed="false" data-theme="light"><Icon name="SunIcon" size={16} /></button>
+					<button aria-label="Dark theme" aria-pressed="true" data-theme="dark"><Icon name="MoonIcon" size={16} /></button>
+				</div>
+			</div>
+		</div>
+	</header>
+	<div class="ds-shell ds-layout">
+		<nav aria-label="Design system" class="ds-index">
+			<button class="ds-menu" aria-controls="ds-links" aria-expanded="false">
+				<Icon name="MenuIcon" size={16}/> <span>{page?.name ?? "Overview"}</span>
+				<Icon name="ChevronDownIcon" size={14} class="ml-auto" />
+			</button>
+			<div id="ds-links">
+				<label class="ds-filter"><Icon name="MagnifierIcon" size={15}/><input type="search" aria-label="Filter pages" placeholder="Filter pages" aria-keyshortcuts="Meta+k Control+k" /><kbd aria-hidden="true" class:list={[kbdStyles,"whitespace-nowrap"]} data-filter-shortcut>Ctrl K</kbd></label>
+				<a href="/design-system/" aria-current={!page ? "page" : undefined}><Icon name="GridIcon" size={16}/>Overview</a>
+				{sections.map(({label, pages, base}) => (
+					<div>
+						<h2>{label}</h2>
+						{pages.map(item => (
+							<a href={`${base}${item.slug}/`} aria-current={item.slug === slug ? "page" : undefined}>
+								<Icon name={item.icon} size={16} />{item.name}
+							</a>
+						))}
+					</div>
+				))}
+				<p class="text-ui text-muted-foreground px-3" data-empty-pages hidden>No matching pages</p>
+			</div>
+		</nav>
+		<main id="content" class="min-w-0">
+			<slot name="hero" />
+			<div class="ds-content">
+				{page && <header class="ds-title">
+					<div class="flex flex-wrap gap-3 justify-between items-center mb-5 text-ui text-muted-foreground">
+						<div class="flex items-center gap-2">
+							<a href="/design-system/" class="hover:text-foreground">Design system</a>
+							<Icon name="ChevronRightIcon" size={13} class="rtl:-scale-x-100" />
+							<a class="hover:text-foreground" href={`/design-system/#${page.group.toLowerCase().replace(" ", "-")}`}>{page.group}</a>
+						</div>
+						<slot name="source"/>
+					</div>
+					<h1>{page.name}</h1>
+					<p class="text-muted-foreground mt-3 max-w-prose">{description}</p>
+				</header>}
+				<slot />
+				<footer id="ds-footer" class="border-t py-8 flex justify-between gap-6 text-sm text-muted-foreground">
+					{page ? <>
+						<a href={previous?.href ?? "/design-system/"} class="flex items-center gap-2 hover:text-foreground"><Icon name="ArrowLeftIcon" size={14} class="rtl:-scale-x-100" />{previous?.name ?? "Overview"}</a>
+						<a href={next?.href ?? "/design-system/"} class="flex items-center gap-2 text-right hover:text-foreground">{next?.name ?? "Overview"}<Icon name="ArrowRightIcon" size={14} class="rtl:-scale-x-100" /></a>
+					</> : <>
+						<a href={repository} class="hover:text-foreground">Maple on GitHub</a>
+						<a href="#content" class="flex items-center gap-2 hover:text-foreground">Back to top <Icon name="ArrowUpIcon" size={14} /></a>
+					</>}
+				</footer>
+			</div>
+		</main>
+	</div>
+	<div id="ds-status" role="status" class="fixed z-50 bottom-6 left-1/2 -translate-x-1/2 rounded-lg border bg-popover shadow-popup px-4 py-2 text-sm text-center empty:hidden"></div>
+</Layout>
+
+<script>
+	import "./reference";
+</script>

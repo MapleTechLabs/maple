@@ -1,0 +1,41 @@
+---
+import Icon from "../../components/Icon.astro";
+import Shell from "../../components/design-system/Shell.astro";
+const palettes = [
+	["Interface", [
+		["Primary", "primary"], ["Foreground", "foreground"], ["Muted text", "muted-foreground"],
+		["Border", "border"], ["Card", "card"], ["Background", "background"],
+	]],
+	["Log severity", ["Trace", "Debug", "Info", "Warn", "Error", "Fatal"].map(level => [level, `severity-${level.toLowerCase()}`])],
+	["Chart series", ["p50", "p95", "p99", "Error", "Throughput", "Apdex"].map(key => [key, `chart-${key.toLowerCase()}`])],
+] as const;
+---
+
+<Shell slug="colors">
+	<div class="ds-guide">
+		<div class="flex items-center justify-start gap-2">
+			<div role="group" aria-label="Color format" class="ds-segment">
+				{["HEX","OKLCH","CSS"].map(format => <button data-format={format} aria-pressed={String(format === "HEX")}>{format}</button>)}
+			</div>
+		</div>
+		<p>Choose a format, then click a swatch to copy its value.</p>
+		{palettes.map(([title, swatches]) => (
+			<div class="mt-8">
+				<h3>{title}</h3>
+				<div class="ds-six">
+					{swatches.map(([name, token]) => (
+						<button class="ds-swatch group min-w-0 text-left" data-token={`--${token}`}>
+							<span class="ds-paint" style={`background-color:var(--${token})`}></span>
+							<span class="flex items-center justify-start gap-1 mt-2.5 font-medium text-ui">
+								{name}
+								<Icon name="CopyIcon" size={13} class="text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+							</span>
+							<code class="block text-xs text-muted-foreground mt-1 [overflow-wrap:anywhere]">{`--${token}`}</code>
+						</button>
+					))}
+				</div>
+			</div>
+		))}
+		<p class="text-sm text-muted-foreground mt-6">Use the fill for marks and bars. For text, use the matching ink utility, such as <code>text-severity-error</code>, so labels stay legible in both themes.</p>
+	</div>
+</Shell>

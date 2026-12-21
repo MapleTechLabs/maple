@@ -166,8 +166,8 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 								inputId: "agent-sessions-errors-input",
 								isChecked: search.hasErrors === true,
 								labelledBy: ERRORS_LABEL_ID,
-								className:
-									"[--thumb-size:--spacing(3.5)] data-checked:bg-severity-error sm:[--thumb-size:--spacing(3.5)]",
+								size: "sm",
+								className: "data-checked:bg-severity-error",
 								onToggle: Msg.ToggledErrorsOnly(),
 							}),
 							"With errors",

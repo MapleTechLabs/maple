@@ -3,11 +3,11 @@ import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
-// Base UI Tabs, horizontal, manual activation: arrow keys and Home/End move the focused tab
+// Base UI Tabs, manual activation: arrow keys and Home/End move the focused tab
 // (Base UI's highlight), click/Enter/Space select it. The indicator rect is measured like Base
 // UI's `TabsIndicator` and written as CSS variables.
 
-export const ActivationDirection = Schema.Literals(["none", "left", "right"])
+export const ActivationDirection = Schema.Literals(["none", "left", "right", "up", "down"])
 type ActivationDirection = typeof ActivationDirection.Type
 
 export const IndicatorRect = Schema.Struct({
@@ -20,7 +20,7 @@ export const IndicatorRect = Schema.Struct({
 })
 export type IndicatorRect = typeof IndicatorRect.Type
 
-export const TabKey = Schema.Literals(["ArrowLeft", "ArrowRight", "Home", "End"])
+export const TabKey = Schema.Literals(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"])
 export type TabKey = typeof TabKey.Type
 
 const wrap = (index: number, count: number): number =>
@@ -29,8 +29,10 @@ const wrap = (index: number, count: number): number =>
 /** The tab a key moves the highlight to, wrapping at the ends. */
 export const nextTabIndex = (highlightedIndex: number, count: number, key: TabKey): number => {
 	switch (key) {
+		case "ArrowUp":
 		case "ArrowLeft":
 			return wrap(Num.decrement(highlightedIndex), count)
+		case "ArrowDown":
 		case "ArrowRight":
 			return wrap(Num.increment(highlightedIndex), count)
 		case "Home":

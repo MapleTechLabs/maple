@@ -1,0 +1,98 @@
+---
+import Icon from "../Icon.astro";
+import { alertVariants } from "@maple/views/kit/alert.styles";
+import { avatarStyles } from "@maple/views/kit/avatar.styles";
+import { buttonVariants } from "@maple/views/kit/button.styles";
+import { badgeClass } from "@maple/views/kit/display.helpers";
+import { checkboxStyles, checkboxIndicatorStyles, checkboxIconStyles } from "@maple/views/kit/checkbox.styles";
+import { inputControlLayoutStyles, inputControlChromeStyles } from "@maple/views/kit/input.styles";
+import { inlineCodeStyles, inlineCodeChipStyles } from "@maple/views/kit/inline-code.styles";
+import { kbdGroupStyles, kbdStyles } from "@maple/views/kit/kbd.styles";
+import { radioStyles, radioIndicatorStyles } from "@maple/views/kit/radio-group.styles";
+import { selectTriggerVariants, selectTriggerIconClassName } from "@maple/views/kit/select.styles";
+import { separatorStyles } from "@maple/views/kit/separator.styles";
+import { switchStyles, switchThumbStyles } from "@maple/views/kit/switch.styles";
+import { toggleGroupTrackStyles } from "@maple/views/kit/toggle-group.styles";
+import type { components, dataDisplay } from "./catalog";
+
+interface Props { slug: (typeof components | typeof dataDisplay)[number]["slug"] }
+const { slug } = Astro.props;
+const field = [inputControlLayoutStyles, inputControlChromeStyles, "px-3 py-2 text-ui"];
+---
+<!-- The entire tile is one link. Its static specimen shares the kit's styles without mounting interactive islands. -->
+<div class="ds-specimen ds-component-sample" aria-hidden="true">
+	{slug === "button" && <div class="flex gap-2">
+		<span class={buttonVariants({size:"sm",variant:"outline"})}>Cancel</span>
+		<span class={buttonVariants({size:"sm"})}>Save filter</span>
+	</div>}
+	{slug === "icon-button" && <div class="flex gap-2">
+		{(["StarIcon", "CopyIcon", "DownloadIcon"] as const).map(icon =>
+			<span class={buttonVariants({size:"icon",variant:"outline"})}><Icon name={icon} /></span>)}
+	</div>}
+	{slug === "input" && <div class="w-44">
+		<span class:list={[field,"items-center gap-2 text-muted-foreground"]}><Icon name="MagnifierIcon" size={15}/> Find a service</span>
+	</div>}
+	{slug === "textarea" && <div class="w-44">
+		<span class:list={[field,"h-16 text-muted-foreground"]}>Add incident notes…</span>
+	</div>}
+	{slug === "checkbox" && <div class="grid gap-3">
+		<span class="flex items-center gap-2"><span class={checkboxStyles} data-checked><span class={checkboxIndicatorStyles} data-checked><Icon name="CheckIcon" class={checkboxIconStyles}/></span></span>Open alerts</span>
+		<span class="flex items-center gap-2"><span class={checkboxStyles}></span>Resolved</span>
+	</div>}
+	{slug === "switch" && <span class="flex items-center gap-4">Notifications
+		<span class={switchStyles} data-checked><span class={switchThumbStyles} data-checked></span></span>
+	</span>}
+	{slug === "radio-group" && <div class="flex items-center gap-4">
+		{["p50","p95","p99"].map(label => <span class="inline-flex items-center gap-1.5">
+			<span class={radioStyles}>{label === "p95" && <span class={radioIndicatorStyles} data-checked></span>}</span>{label}
+		</span>)}
+	</div>}
+	{slug === "select" && <span class={selectTriggerVariants()}>Production<Icon name="ChevronExpandYIcon" class={selectTriggerIconClassName}/></span>}
+	{slug === "segmented-select" && <div class:list={[toggleGroupTrackStyles,"flex"]}>
+		{["15m","1h","6h","24h"].map(label =>
+			<span class:list={["px-2.5 py-1 rounded-md", label === "1h" ? "border border-border-raised bg-background shadow-raised dark:bg-input" : "text-muted-foreground"]}>{label}</span>)}
+	</div>}
+	{slug === "tabs" && <div class="flex gap-4 border-b text-muted-foreground">
+		<span class="py-2 border-b-2 border-primary text-foreground font-medium">Traces</span><span class="py-2">Logs</span><span class="py-2">Metrics</span>
+	</div>}
+	{slug === "breadcrumb" && <div class="flex items-center gap-2 text-muted-foreground">
+		<Icon name="HouseIcon" size={15}/><Icon name="ChevronRightIcon" size={13}/>Services<Icon name="ChevronRightIcon" size={13}/><span class="text-foreground">API</span>
+	</div>}
+	{slug === "badge" && <div class="flex gap-1.5">
+		{([["ok","Healthy"],["warn","Slow"],["crit","Offline"]] as const).map(([variant,label]) => <span class={badgeClass({variant})}>{label}</span>)}
+	</div>}
+	{slug === "avatar" && <div class="flex -space-x-1.5">
+		{["AR","DL","SL","+2"].map((label,i) => <span class:list={[avatarStyles,"ring-2 ring-background",["bg-chart-1/25","bg-chart-2/25","bg-chart-3/25","bg-muted"][i]]}>{label}</span>)}
+	</div>}
+	{slug === "card" && <div class="w-44 rounded-xl border bg-card px-3 py-2 shadow-raised">
+		<div class="flex justify-between items-center text-muted-foreground text-xs">Requests <Icon name="PulseIcon" size={14}/></div>
+		<div class="mt-1 text-xl font-semibold tracking-tight">12,480</div>
+	</div>}
+	{slug === "alert" && <div class="w-44"><div class={alertVariants({variant:"ok",size:"sm"})}><Icon name="CircleCheckIcon" size={14}/><span>Service connected</span></div></div>}
+	{slug === "dialog" && <div class="w-44 rounded-xl border bg-popover shadow-popup p-3">
+		<div class="flex items-center justify-between font-medium">Delete filter?<Icon name="XmarkIcon" size={13}/></div>
+		<div class="flex justify-end gap-2 mt-3"><span class={buttonVariants({variant:"outline",size:"xs"})}>Cancel</span><span class={buttonVariants({variant:"destructive",size:"xs"})}>Delete</span></div>
+	</div>}
+	{slug === "tooltip" && <div class="grid justify-items-center gap-1.5">
+		<span class="rounded-md border bg-popover px-2 py-1 text-xs shadow-popup">Copy trace ID</span><span class={buttonVariants({variant:"outline",size:"icon-sm"})}><Icon name="CopyIcon"/></span>
+	</div>}
+	{slug === "skeleton" && <div class="flex items-center gap-3">
+		<span class="size-9 rounded-full bg-input"></span><div class="grid gap-2"><span class="h-2 w-24 rounded-full bg-input"></span><span class="h-2 w-16 rounded-full bg-input"></span></div>
+	</div>}
+	{slug === "spinner" && <span class="inline-flex items-center gap-2"><Icon name="LoaderIcon" size={18} class="text-primary"/>Loading traces</span>}
+	{slug === "keyboard-key" && <div class={kbdGroupStyles}><kbd class={kbdStyles}>Cmd</kbd><kbd class={kbdStyles}>K</kbd></div>}
+	{slug === "inline-code" && <code class:list={[inlineCodeStyles,inlineCodeChipStyles]}>service.name</code>}
+	{slug === "separator" && <div class="flex gap-3 items-center"><span>Logs</span><span class={separatorStyles} data-orientation="vertical"></span><span>Traces</span></div>}
+	{slug === "table" && <div class="w-44 rounded-lg border bg-card divide-y text-xs">
+		{[["Service","p95"],["checkout","87 ms"],["worker","42 ms"]].map(([name,value]) => <div class="flex justify-between px-3 py-1.5 tabular-nums first:text-muted-foreground"><span>{name}</span><span>{value}</span></div>)}
+	</div>}
+	{slug === "chart" && <svg viewBox="0 0 180 72" width="180" height="72" fill="none" stroke-width="2">
+		<path d="M0 64H180M0 36H180M0 8H180" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 4"/>
+		<path d="M0 48L20 39L40 42L60 23L80 34L100 26L120 31L140 9L160 20L180 14" stroke="var(--chart-p95)"/>
+		<path d="M0 57L20 51L40 55L60 43L80 49L100 37L120 44L140 30L160 38L180 29" stroke="var(--chart-p50)"/>
+	</svg>}
+	{slug === "trace-waterfall" && <div class="grid gap-2 w-44">
+		{[[0,100],[6,42],[17,25],[52,38],[60,14]].map(([start,width],i) =>
+			<span class="h-1.5 rounded-xs" style={`margin-inline-start:${start}%;width:${width}%;background:var(--${["primary","chart-p50","chart-p50","severity-info","severity-info"][i]})`}></span>)}
+	</div>}
+</div>

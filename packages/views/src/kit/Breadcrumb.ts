@@ -9,7 +9,7 @@ import {
 	breadcrumbPageStyles,
 	breadcrumbSeparatorStyles,
 } from "./breadcrumb.styles"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 // A breadcrumb trail (Effect UI): list, items, links, the current page, separators and an
 // ellipsis, as `../ui/breadcrumb`. Each part returns its builder for children.
@@ -52,7 +52,11 @@ export const BreadcrumbPage = <M>(h: Html.H<M>, className?: string) =>
 		"data-slot": "breadcrumb-page",
 	})
 
-export const BreadcrumbSeparator = <M>(h: Html.H<M>, className?: string) =>
+export const BreadcrumbSeparator = <M>(
+	h: Html.H<M>,
+	className?: string,
+	icon: IconName = "ChevronRightIcon",
+) =>
 	h.li
 		.attrs({
 			"aria-hidden": "true",
@@ -60,7 +64,7 @@ export const BreadcrumbSeparator = <M>(h: Html.H<M>, className?: string) =>
 			"data-slot": "breadcrumb-separator",
 			role: "presentation",
 		})
-		.children(Icon(h, "ChevronRightIcon"))
+		.children(Icon(h, icon))
 
 export const BreadcrumbEllipsis = <M>(h: Html.H<M>, className?: string) =>
 	h.span

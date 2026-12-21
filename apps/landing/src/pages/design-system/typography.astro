@@ -1,0 +1,33 @@
+---
+import Shell from "../../components/design-system/Shell.astro";
+const typeScale = [
+	["Figure", "26", "text-figure font-medium tracking-figure tabular-nums", "248.6 ms"],
+	["Panel title", "15", "text-title font-medium", "Request duration"],
+	["Body", "14", "text-sm", "Most requests finished in under 250 ms."],
+	["Interface", "13", "text-ui", "Filter by service"],
+	["Identifier", "12", "text-xs font-mono", "checkout-api"],
+	["Caption", "11", "text-2xs font-mono tracking-caption uppercase", "Last 15 minutes"],
+];
+---
+
+<Shell slug="typography">
+	<div class="ds-guide">
+		<p>Geist sets headings and controls. Geist Mono keeps timestamps, queries, and identifiers easy to compare across rows.</p>
+		<div class="grid sm:grid-cols-2 gap-3">
+			{["Geist", "Geist Mono"].map((face, i) => (
+				<div class:list={["border bg-card rounded-xl p-6", i === 1 && "font-mono"]}>
+					<div class="text-6xl sm:text-7xl tracking-tight">Aa <span class="text-primary">01</span></div>
+					<div class="mt-6 text-title">{face}</div>
+					<div class="text-ui mt-2 text-muted-foreground break-all">ABCDEFGHIJKLM<wbr />NOPQRSTUVWXYZ<br/>abcdefghijklm<wbr />nopqrstuvwxyz<br/>0123456789 / @ # %</div>
+				</div>
+			))}
+		</div>
+		<div class="mt-5">
+			{typeScale.map(([role,size,style,sample]) => (
+				<div class="grid grid-cols-[6rem_3rem_1fr] sm:grid-cols-[9rem_6rem_1fr] border-b last:border-0 items-center py-4">
+					<span class="text-ui">{role}</span><code class="text-muted-foreground text-xs">{size}px</code><span class={style}>{sample}</span>
+				</div>
+			))}
+		</div>
+	</div>
+</Shell>

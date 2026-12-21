@@ -5,10 +5,11 @@ import type { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-s
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { incidentTitle } from "@maple/web-data/alerts/overview-derive"
-import { BorderedBox } from "@maple/views/kit/BorderedBox"
-import { Button } from "@maple/views/kit/Button"
+import { CardFrame, CardFrameHeader, CardFramePanel, CardAction } from "@maple/views/kit/Card"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
+import { Heading } from "@maple/views/kit/Heading"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Meter } from "@maple/views/kit/Meter"
 import { DividedList } from "@maple/views/kit/Rule"
@@ -36,7 +37,7 @@ import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option } from "effect"
-import { incidentHref } from "../../../kit/alert-links"
+import { alertsHref, incidentHref } from "../../../kit/alert-links"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import { ListToolbar } from "../../../kit/ListToolbar"
@@ -215,39 +216,60 @@ export const StatusLineSkeleton = (h: H) => Skeleton(h, { className: "h-24 w-ful
 
 /** Open Maple AI Alerts incidents, linking straight to their incident detail pages. */
 export const OpenIncidentsCard = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, clock: Clock) =>
-	VStack(h, { gap: "2", as: "section" }).children(
-		HStack(h, { gap: "2", align: "center" }).children(
-			StatusDot(h, {
-				tone: Arr.some(incidents, (i) => i.severity === "critical") ? "crit" : "warn",
-			}),
-			Eyebrow(h, { as: "h2" }, [`Open incidents · ${incidents.length}`]),
-		),
-		BorderedBox(h, { overflow: "hidden" }).children(
-			DividedList(h, { as: "ul", bordered: false }).children(
-				Arr.map(incidents, (incident) =>
-					HStack(h, {
-						as: "li",
-						gap: "3",
-						align: "center",
-						justify: "between",
-						wrap: true,
-						className: "relative px-4 py-3 hover:bg-surface-sunken active:bg-surface-sunken",
-					})
-						.key(incident.id)
-						.children(
-							HStack(h, { gap: "2", align: "center", className: "min-w-0 flex-1" }).children(
-								AlertSeverityBadge(h, incident.severity),
-								RowNameLink(h, {
-									href: incidentHref(incident.id),
-									name: incidentTitle(incident),
-								}),
-							),
-							Since(h, "Opened", incident.firstTriggeredAt, clock),
-						),
+	CardFrame(h)
+		.attrs({ role: "region", "aria-labelledby": "open-incidents-title" })
+		.children(
+			CardFrameHeader(h, "grid-rows-1").children(
+				Heading(h, {
+					id: "open-incidents-title",
+					level: 2,
+					variant: "subsection",
+					className: "flex items-center gap-2",
+				}).children(
+					StatusDot(h, {
+						tone: Arr.some(incidents, (i) => i.severity === "critical") ? "crit" : "warn",
+					}),
+					"Open incidents",
+					Badge(h, { variant: "muted", pill: true, size: "dense" }).children(
+						formatNumber(incidents.length),
+					),
+				),
+				CardAction(h, "row-span-1 self-center").children(
+					LinkButton(h, { href: alertsHref({}), size: "xs", variant: "outline" }, ["View inbox"]),
 				),
 			),
-		),
-	)
+			CardFramePanel(h).children(
+				DividedList(h, { as: "ul", bordered: false }).children(
+					Arr.map(incidents, (incident) =>
+						HStack(h, {
+							as: "li",
+							gap: "3",
+							align: "center",
+							justify: "between",
+							wrap: true,
+							className:
+								"relative px-4 py-3 max-sm:gap-y-1.5 hover:bg-surface-sunken active:bg-surface-sunken",
+						})
+							.key(incident.id)
+							.children(
+								HStack(h, {
+									gap: "2",
+									align: "center",
+									className:
+										"min-w-0 flex-1 max-sm:contents max-sm:[&>a]:order-last max-sm:[&>a]:w-full max-sm:[&>a]:whitespace-normal max-sm:[&>a]:wrap-anywhere",
+								}).children(
+									AlertSeverityBadge(h, incident.severity),
+									RowNameLink(h, {
+										href: incidentHref(incident.id),
+										name: incidentTitle(incident),
+									}),
+								),
+								Since(h, "Opened", incident.firstTriggeredAt, clock),
+							),
+					),
+				),
+			),
+		)
 
 const ALL = "all"
 const FILTER_VALUES: ReadonlyArray<string> = [ALL, ...DECISION_KINDS]
@@ -282,19 +304,8 @@ export const DecisionFilter = (
 			ariaLabel: "Filter decisions",
 			className: "min-w-0 max-w-full",
 			wrapList: (list) => h.div.class("max-w-full overflow-x-auto").children(list),
-			tabClassName: "group/tab h-7 grow-0 px-2.5 text-xs sm:h-7 sm:text-xs",
-			tabContent: (value, label) => [
-				label,
-				...(counts === null
-					? []
-					: [
-							h.span
-								.class(
-									"text-foreground-subtle tabular-nums group-data-active/tab:text-muted-foreground",
-								)
-								.children(formatNumber(countOf(counts, value))),
-						]),
-			],
+			size: "sm",
+			count: (value) => (counts === null ? undefined : formatNumber(countOf(counts, value))),
 			panel: () => undefined,
 			onSelect: (value) => SmartAlertsMessage.SelectedDecision({ value }),
 		}),

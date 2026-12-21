@@ -111,3 +111,38 @@ it("tabs scene", async () => {
 		}),
 	)
 })
+
+it("vertical tabs wrap with Up and Down without selecting until activation", async () => {
+	await run(
+		Effect.gen(function* () {
+			const s = yield* scene()
+			const vertical = { ...props, orientation: "vertical" as const }
+			s.mounted(MeasureTabIndicator, RECT)
+				.props(vertical)
+				.expect(HtmlLocator.role("tablist"))
+				.toHaveAttribute("aria-orientation", "vertical")
+				.keydown(tab("Rules"), "ArrowRight")
+				.expectIgnored()
+				.expect(tab("Rules"))
+				.toHaveAttribute("tabindex", "0")
+				.keydown(tab("Rules"), "ArrowDown")
+				.resolve(HtmlCommand.Focus, { found: true })
+				.expect(tab("Routing"))
+				.toHaveAttribute("tabindex", "0")
+				.expect(tab("Rules"))
+				.toHaveAttribute("aria-selected", "true")
+				.keydown(tab("Routing"), "ArrowDown")
+				.resolve(HtmlCommand.Focus, { found: true })
+				.expect(tab("Inbox"))
+				.toHaveAttribute("tabindex", "0")
+				.keydown(tab("Inbox"), "ArrowUp")
+				.resolve(HtmlCommand.Focus, { found: true })
+				.click(tab("Routing"))
+				.emitted(TabsEvents.Selected({ value: "routing" }))
+				.props({ ...vertical, selected: "routing" })
+				.expect(tab("Routing"))
+				.toHaveAttribute("data-activation-direction", "down")
+			expect(tabStops(s.all(tabs))).toEqual(["-1", "-1", "0"])
+		}),
+	)
+})

@@ -12,9 +12,12 @@ export const Spinner = <M>(
 	/** Leave it in the accessibility tree: the only loading cue in a menu that has no other status. */
 	isAnnounced = false,
 ) => {
-	const glyph = Icon(h, "LoaderIcon", { size, className: cn(spinnerStyles, className) }).attrs({
-		"aria-label": "Loading",
-		role: "status",
+	const glyph = Icon(h, "LoaderIcon", {
+		size,
+		className: cn(spinnerStyles, className),
+		removedAttributes: isAnnounced ? ["aria-hidden"] : undefined,
 	})
-	return isAnnounced ? glyph : glyph.attr("aria-hidden", "true")
+	return isAnnounced
+		? glyph.attrs({ "aria-label": "Loading", role: "status" })
+		: glyph.attr("aria-hidden", "true")
 }

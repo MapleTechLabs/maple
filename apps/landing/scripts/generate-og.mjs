@@ -18,6 +18,14 @@ const mono = await dataUrl(
 const logo = await dataUrl("public/favicon.svg", "image/svg+xml")
 const cards = [
 	{
+		file: "og-design-system.png",
+		art: "features/distributed-tracing.webp",
+		label: "DESIGN SYSTEM",
+		title: "The building<br>blocks of<br><em>Maple.</em>",
+		footer: "Tokens · Components · Data visualization",
+		url: "maple.dev/design-system",
+	},
+	{
 		file: "og-pricing.png",
 		art: "maple-pricing-trade-route.webp",
 		label: "MAPLE CLOUD",

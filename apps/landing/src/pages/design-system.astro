@@ -1,0 +1,46 @@
+---
+import { buttonVariants } from "@maple/views/kit/button.styles";
+import Icon from "../components/Icon.astro";
+import ComponentSpecimen from "../components/design-system/ComponentSpecimen.astro";
+import Specimen from "../components/design-system/Specimen.astro";
+import Shell from "../components/design-system/Shell.astro";
+import { sections, repository } from "../components/design-system/catalog";
+---
+
+<Shell>
+	<div slot="hero" class="ds-hero">
+		<img class="ds-engraving" alt="" src="/art/features/distributed-tracing.webp" fetchpriority="high" />
+		<div class="relative">
+			<h1>Design system</h1>
+			<p>The foundations, components, and patterns behind Maple’s observability platform.</p>
+			<div class="mt-7 flex flex-wrap items-center gap-3">
+				<a class={buttonVariants({size:"lg"})} href="#components"><Icon name="GridIcon" /> Browse components</a>
+				<a class={buttonVariants({variant:"outline",size:"lg"})} href="/maple-tokens.css" download="maple-tokens.css"><Icon name="DownloadIcon" /> Download tokens</a>
+			</div>
+		</div>
+	</div>
+	{sections.map(({label,pages,base}) => (
+		<section id={label.toLowerCase().replace(" ", "-")}>
+			<h2>{label}</h2>
+			{label === "Components" && <a class="ds-kit-source" href={`${repository}/tree/main/packages/views/src/kit`}>
+				<Icon name="GithubIcon" size={16}/> View kit source
+			</a>}
+			<div class="ds-directory mt-6">
+				{pages.map(item => (
+					<a href={`${base}${item.slug}/`} class="group" aria-label={item.name}>
+						{label === "Foundations" && <Specimen slug={item.slug} />}
+						{"module" in item && <ComponentSpecimen slug={item.slug} />}
+						<div class="ds-entry">
+							{label === "Resources" && <Icon name={item.icon} class="text-primary" size={18}/>}
+							<div>
+								<h3>{item.name}</h3>
+								<p>{item.description}</p>
+							</div>
+							<Icon name="ArrowRightIcon" class="ml-auto rtl:-scale-x-100 text-muted-foreground group-hover:text-foreground" size={15}/>
+						</div>
+					</a>
+				))}
+			</div>
+		</section>
+	))}
+</Shell>

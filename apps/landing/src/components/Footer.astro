@@ -132,6 +132,7 @@ const stars = await getGitHubStars();
                          Discord move to icons in the bottom bar, so they aren't
                          listed twice. -->
                     <li><a href="https://github.com/MapleTechLabs/maple" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-fg-muted text-xs hover:text-foreground">{m.footer_github()}{stars != null && <span class="tabular-nums">{formatStars(stars)}</span>}</a></li>
+                    <li><a href="/design-system" class="text-fg-muted text-xs hover:text-foreground">{m.footer_design_system()}</a></li>
                     <li><a href="https://opentelemetry.io" target="_blank" rel="noopener noreferrer" class="text-fg-muted text-xs hover:text-foreground">OpenTelemetry.io</a></li>
                 </ul>
 

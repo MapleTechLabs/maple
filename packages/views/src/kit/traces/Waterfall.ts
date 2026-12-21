@@ -35,6 +35,8 @@ import { WaterfallRow, type WaterfallRowEvents } from "./WaterfallRow"
 // user's own toggles.
 
 export const WaterfallProps = Schema.Struct({
+	/** Give each set of depth controls distinct tooltip targets when comparing traces. */
+	idPrefix: Schema.optional(Schema.String),
 	rootSpans: Schema.Array(SpanNodeData),
 	totalDurationMs: Schema.Number,
 	traceStartTime: Schema.String,
@@ -106,7 +108,7 @@ const ROW_EVENTS: WaterfallRowEvents<WaterfallMessage> = {
 	clickedRow: (spanId) => WaterfallMessage.ClickedRow({ spanId }),
 }
 
-const Header = (h: Html.H<WaterfallMessage>, shown: number, total: number) =>
+const Header = (h: Html.H<WaterfallMessage>, shown: number, total: number, idPrefix = "waterfall") =>
 	HStack(h, {
 		align: "center",
 		className:
@@ -125,10 +127,10 @@ const Header = (h: Html.H<WaterfallMessage>, shown: number, total: number) =>
 				onCollapseAll: WaterfallMessage.ClickedCollapseAll(),
 				onExpandAll: WaterfallMessage.ClickedExpandAll(),
 				triggerIds: [
-					"waterfall-depth-0",
-					"waterfall-depth-1",
-					"waterfall-depth-2",
-					"waterfall-depth-3",
+					`${idPrefix}-depth-0`,
+					`${idPrefix}-depth-1`,
+					`${idPrefix}-depth-2`,
+					`${idPrefix}-depth-3`,
 				],
 			}),
 			shown < total &&
@@ -314,7 +316,7 @@ export const Waterfall = WaterfallDef.make({
 						clickedClearSearch: WaterfallMessage.ClickedClearSearch(),
 					},
 				),
-			Header(h, flat.length, total),
+			Header(h, flat.length, total, props.idPrefix),
 			h.div
 				.attrs({
 					class: "flex-1 min-h-0 overflow-auto",

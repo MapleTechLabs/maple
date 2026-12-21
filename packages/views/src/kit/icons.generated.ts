@@ -5732,10 +5732,11 @@ export const ICON_TREES = {
 			[
 				"path",
 				[
-					["d", "M12 2L14.9 8.6L22 9.3L16.8 14L18.2 21L12 17.3L5.8 21L7.2 14L2 9.3L9.1 8.6L12 2Z"],
-					["stroke", "currentColor"],
-					["stroke-width", "1.5"],
-					["stroke-linejoin", "round"],
+					// Follow the outside edges of StarIcon's square strokes.
+					[
+						"d",
+						"M11 1H13V3H15V7H23V11H21V13H19V16H21V22H16V20H14V18H10V20H8V22H3V16H5V13H3V11H1V7H9V3H11Z",
+					],
 				],
 				[],
 			],

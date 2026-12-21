@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { inputGroupAddonVariants, inputGroupStyles, inputGroupTextStyles } from "./input-group.styles"
 import { Button, type ButtonOptions } from "./Button"
+import { Textarea, type TextareaOptions } from "./Textarea"
 import { Input, type InputOptions } from "./Input"
 // `InputGroup` (Effect UI): one bordered control holding addons and an unstyled input, as
 // `../ui/input-group` draws it.
@@ -19,10 +20,16 @@ export const InputGroup = <M>(h: Html.H<M>, options: Readonly<{ className?: stri
 /** An addon: decorative text or icons, or a button. */
 export const InputGroupAddon = <M>(
 	h: Html.H<M>,
-	options: Readonly<{ align?: InputGroupAlign | undefined; className?: string | undefined }> = {},
+	options: Readonly<{
+		align?: InputGroupAlign | undefined
+		className?: string | undefined
+		/** Set only for a non-interactive addon so pressing it focuses the input. */
+		inputId?: string | undefined
+	}> = {},
 ) => {
 	const align = options.align ?? "inline-start"
-	return h.div.attrs({
+	const addon = options.inputId === undefined ? h.div : h.label.attr("for", options.inputId)
+	return addon.attrs({
 		class: cn(inputGroupAddonVariants({ align }), options.className),
 		"data-align": align,
 		"data-slot": "input-group-addon",
@@ -57,3 +64,7 @@ export const InputGroupInput = <M>(h: Html.H<M>, options: InputOptions) =>
 		// A value wider than the middle segment ends in an ellipsis instead of a clipped glyph.
 		controlClassName: cn("text-ellipsis", options.controlClassName),
 	})
+
+/** The group draws the border and focus ring around the textarea and its addons. */
+export const InputGroupTextarea = <M>(h: Html.H<M>, options: TextareaOptions) =>
+	Textarea(h, { ...options, isUnstyled: true })
