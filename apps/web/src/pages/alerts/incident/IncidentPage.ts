@@ -27,6 +27,7 @@ import {
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListIncidentSmartAlertDecisions } from "../../../queries/smart-alerts"
 import { Scope } from "../silence-dialog/form"
 import { SaveSilence } from "../silence-dialog/messages"
 import { investigationPayload, minuteOf, silenceScopeOf } from "./derive"
@@ -209,6 +210,25 @@ export const IncidentDef = Html.component({
 							version: anomalyVersion(incident),
 						})),
 					),
+				),
+		},
+		smartAlertDecisions: {
+			query: ListIncidentSmartAlertDecisions,
+			args: ($) =>
+				Option.getOrUndefined(
+					Option.flatMap(viewOf($), ({ incident }) => {
+						if (incident.signalType !== "smart_alert" || $.props.context.hasSmartAlerts !== true)
+							return Option.none()
+						const service = incident.labels?.service ?? incident.groupLabel ?? incident.groupKey
+						if (service === null || service === "") return Option.none()
+						return Option.some({
+							orgId: $.props.context.orgId,
+							service,
+							since: incident.firstTriggeredAt,
+							until: incident.resolvedAt,
+							version: anomalyVersion(incident),
+						})
+					}),
 				),
 		},
 	},
@@ -418,6 +438,7 @@ export const incidentDataLayers = [
 	ListMonitors.layer,
 	AlertAnomaly.layer,
 	AlertAnomalyTimeseries.layer,
+	ListIncidentSmartAlertDecisions.layer,
 	SetAcknowledged.layer,
 	ResolveIncident.layer,
 	TrackAcknowledged.layer,

@@ -77,7 +77,9 @@ const tagOf = (node: AlertFlowNode, v: CanvasView): string | undefined => {
 								? "budget"
 								: rule.signal_type === "audit"
 									? "audit"
-									: undefined,
+									: rule.signal_type === "smart_alert"
+										? "Maple AI"
+										: undefined,
 			})
 		}
 		default:

@@ -1160,7 +1160,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 									),
 					},
 					[
-						...LiveAlerts(h, health),
+						...LiveAlerts(h, health, props.context.hasSmartAlerts === true),
 						// The Services card says it itself, but only once it has rows to say it over.
 						home.order.includes("services") && AsyncData.hasData(healthData(health))
 							? null

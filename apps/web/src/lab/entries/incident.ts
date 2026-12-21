@@ -24,6 +24,7 @@ const ITEMS = [
 	"investigation",
 	"escalation",
 	"paged",
+	"maple-ai",
 	"anomaly",
 	"uptime-linked",
 	"slo-budget",

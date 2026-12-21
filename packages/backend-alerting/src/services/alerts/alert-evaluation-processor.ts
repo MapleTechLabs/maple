@@ -1420,6 +1420,7 @@ export const makeAlertEvaluationProcessor = (options: {
 			normalized.signalType !== "anomaly" &&
 			normalized.signalType !== "audit" &&
 			normalized.signalType !== "cost_budget" &&
+			normalized.signalType !== "smart_alert" &&
 			!isStandingWarning(normalized, groupKey)
 		if (ownsIssue && outcome.transition === "escalated" && outcome.severity === "critical") {
 			yield* escalateAlertIssue({

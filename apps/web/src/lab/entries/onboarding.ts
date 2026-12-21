@@ -33,7 +33,7 @@ const PROPS: QuickStartProps = {
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
-	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC" }),
+	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC", hasSmartAlerts: true }),
 }
 
 /** The steps before `step` done, with a sample stack picked past the stack step. */

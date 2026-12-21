@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { SmartAlertsShadowDecisions, type SmartAlertsShadowDecisionRow } from "@maple/db/tables"
+import {
+	AlertDeliveryEvents,
+	AlertIncidents,
+	SmartAlertsShadowDecisions,
+	type AlertIncidentRow,
+	type SmartAlertsShadowDecisionRow,
+} from "@maple/db/tables"
 import { SmartAlertsShadowPersistenceError } from "@maple/domain/http"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
-import type { AlertDestinationId, OrgId } from "@maple/primitives"
+import { AlertRuleId, type AlertDestinationId, type AlertSilenceId, type OrgId } from "@maple/primitives"
 import {
 	Array as Arr,
 	Cause,
@@ -29,11 +35,20 @@ import {
 	type NotificationRequest,
 } from "@maple/backend-notifications/NotificationDispatcher"
 import { SmartAlertsShadowService } from "./SmartAlertsShadowService"
+import { firstMatchingSilence, selectActiveSilences } from "./alert-silence-store"
+import {
+	findSmartAlertIncidentForDecision,
+	findSmartAlertRule,
+	recordSmartAlertDeliveryEvent,
+} from "./smart-alerts-incidents"
 
 /** How long after its minute a decision is still sent: past this it is history, not news. */
 export const SMART_ALERTS_NOTIFY_WINDOW_MS = Duration.toMillis(Duration.minutes(15))
 /** Decisions that pick the services of one pass, for pages and updates and again for warnings. */
 const NOTIFY_BATCH = 10
+/** Window scan page size & max pages so suppressed decisions never crowd out unrelated pages. */
+const NOTIFY_SCAN_LIMIT = 200
+const NOTIFY_MAX_SCAN_PAGES = 10
 /** The most a pass reads of the services a full batch picked, oldest first. */
 const NOTIFY_SERVICE_ROWS = 50
 /** Services of one batch sent at once, so one slow destination does not hold the rest in line. */
@@ -59,12 +74,12 @@ const SERVICE_SHOWN_WHOLE_IN_TITLE = 100
 
 /** The decisions that reach someone. The rest are held back or for review. */
 const NOTIFIED = {
-	page: { label: "page", severity: "critical", fallback: "Smart Alerts paged for this service." },
+	page: { label: "page", severity: "critical", fallback: "Maple AI Alerts paged for this service." },
 	update: { label: "update", severity: "critical", fallback: "The page for this service has an update." },
 	warn: {
 		label: "warning",
 		severity: "warning",
-		fallback: "Smart Alerts raised a warning for this service.",
+		fallback: "Maple AI Alerts raised a warning for this service.",
 	},
 } as const
 type NotifiedKind = keyof typeof NOTIFIED
@@ -154,38 +169,67 @@ export const smartAlertsNotification = (
 	kind: NotifiedKind,
 	pageMinute: number,
 	appBaseUrl: string,
+	incident?: Pick<
+		AlertIncidentRow,
+		"id" | "ruleId" | "dedupeKey" | "status" | "severity" | "peakSeverity"
+	> | null,
 ): NotificationRequest => {
 	const { label, severity, fallback } = NOTIFIED[kind]
+	const incidentSeverity =
+		incident == null
+			? undefined
+			: incident.severity === "critical"
+				? ("critical" as const)
+				: incident.severity === "warning"
+					? ("warning" as const)
+					: undefined
+	const incidentPeakSeverity =
+		incident == null
+			? undefined
+			: incident.peakSeverity === "critical"
+				? ("critical" as const)
+				: incident.peakSeverity === "warning"
+					? ("warning" as const)
+					: undefined
 	return {
 		deliveryKey: `smart:${orgId}:${row.minute}:${kind}:${digest(row.service, row.reason)}`,
-		// Pages and warnings are separate rules to a destination that threads by rule, such as an issue tracker.
-		ruleId: kind === "warn" ? "smart-alerts-warning" : "smart-alerts-page",
-		ruleName: `Smart Alerts ${label} for ${row.service}`,
+		ruleId: incident?.ruleId ?? (kind === "warn" ? "smart-alerts-warning" : "smart-alerts-page"),
+		ruleName: `Maple AI Alerts ${label} for ${row.service}`,
 		groupKey: row.service,
 		// The rule name says the service already, so a card need not repeat it as a field. A long
 		// name can lose its tail in a clamped title (Slack's header is 150), so it keeps the field.
 		groupInTitle: row.service.length <= SERVICE_SHOWN_WHOLE_IN_TITLE,
-		// The signal type whose summary line is the sender's own sentence.
-		signalType: "audit",
-		signalDisplay: { label: "Smart Alerts", unit: "count" },
+		signalType: "smart_alert",
+		signalDisplay: { label: "Maple AI Alerts", unit: "severity" },
 		severity,
+		ruleSeverities: ["warning", "critical"],
+		...Option.match(Option.fromUndefinedOr(incidentSeverity), {
+			onNone: () => undefined,
+			onSome: (value) => ({ incidentSeverity: value }),
+		}),
+		...Option.match(Option.fromUndefinedOr(incidentPeakSeverity), {
+			onNone: () => undefined,
+			onSome: (value) => ({ incidentPeakSeverity: value }),
+		}),
 		comparator: "gte",
-		threshold: 0,
+		threshold: kind === "warn" ? 1 : 2,
 		eventType: "trigger",
-		incidentId: null,
-		incidentStatus: "open",
-		// A page and its updates share a key, so a pager keeps them as one incident. The page's minute
-		// is in it: nothing here ever resolves, and the next page must not vanish into the last one.
-		dedupeKey: `smart:${orgId}:${kind === "warn" ? "warn" : "page"}:${pageMinute}:${digest(row.service)}`,
+		incidentId: incident?.id ?? null,
+		incidentStatus: incident?.status ?? "open",
+		dedupeKey:
+			incident?.dedupeKey ??
+			`smart:${orgId}:${kind === "warn" ? "warn" : "page"}:${pageMinute}:${digest(row.service)}`,
 		windowMinutes: 1,
-		value: null,
-		sampleCount: null,
+		value: kind === "warn" ? 1 : 2,
+		sampleCount: row.evidenceJson?.sampleCount ?? null,
 		detail:
 			row.evidenceJson == null
 				? reasonSentence(row.reason, fallback)
 				: evidenceSentence(row.evidenceJson),
-		// The list kept to this decision's own kind, so the decision itself is in it.
-		linkUrl: `${appBaseUrl}/alerts/smart?decision=${kind}`,
+		linkUrl:
+			incident != null
+				? `${appBaseUrl}/alerts/incidents/${incident.id}`
+				: `${appBaseUrl}/alerts/smart?decision=${kind}`,
 		occurredAtMs: row.minute,
 	}
 }
@@ -273,31 +317,190 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					),
 				)
 				if (!Arr.isReadonlyArrayNonEmpty(claimed)) return HELD
-				const answer = yield* dispatcher
-					.dispatch(
-						orgId,
-						destinationIds,
-						smartAlertsNotification(orgId, row, kind, pageMinute, env.MAPLE_APP_BASE_URL),
-					)
-					.pipe(
-						Effect.timeoutOption(NOTIFY_SEND_TIMEOUT),
-						// The span closes clean either way, so it says how the send ended.
-						Effect.tap((answer) =>
-							Effect.annotateCurrentSpan({ "maple.delivery.outcome": sendOutcome(answer) }),
-						),
-						Effect.withSpan("SmartAlertsNotifier.send", {
-							attributes: { orgId, "maple.smart_alerts.decision": kind },
+				const incident = yield* dbExecute((db) =>
+					findSmartAlertIncidentForDecision(db, orgId, row.service, row.minute),
+				)
+				const backingRuleId =
+					incident?.ruleId ?? (yield* dbExecute((db) => findSmartAlertRule(db, orgId)))?.id ?? null
+				const request = smartAlertsNotification(
+					orgId,
+					row,
+					kind,
+					pageMinute,
+					env.MAPLE_APP_BASE_URL,
+					incident,
+				)
+				// Respect active alert silences (matching the service or the backing Maple AI Alerts rule).
+				const activeSilences = yield* dbExecute((db) => selectActiveSilences(db, orgId, claimedAt))
+				const matchedSilence = firstMatchingSilence(activeSilences, {
+					ruleId: backingRuleId ?? AlertRuleId.make("smart-alerts"),
+					serviceNames: [row.service],
+					environments: [],
+					tags: [],
+					groupBy: null,
+					groupKey: row.service,
+				})
+				if (matchedSilence !== null) {
+					yield* dbExecute((db) =>
+						Effect.gen(function* () {
+							if (backingRuleId !== null && Arr.isReadonlyArrayNonEmpty(destinationIds)) {
+								const destKeys = Arr.map(
+									destinationIds,
+									(destinationId) => `${request.deliveryKey}:${destinationId}`,
+								)
+								const existingRows = yield* db.run(
+									PG.from(AlertDeliveryEvents)
+										.select("deliveryKey")
+										.where(($) => [$.orgId.eq(orgId), $.deliveryKey.in_(...destKeys)]),
+								)
+								const existingKeys = new Set(Arr.map(existingRows, (r) => r.deliveryKey))
+								const unrecordedDestinations = Arr.filter(
+									destinationIds,
+									(destinationId) =>
+										!existingKeys.has(`${request.deliveryKey}:${destinationId}`),
+								)
+								yield* Effect.forEach(
+									unrecordedDestinations,
+									(destinationId) =>
+										recordSmartAlertDeliveryEvent(db, {
+											orgId,
+											incidentId: incident?.id ?? null,
+											ruleId: backingRuleId,
+											destinationId,
+											eventType: request.eventType,
+											deliveryKey: request.deliveryKey,
+											status: "silenced",
+											silenceId: matchedSilence.id,
+											payload: {
+												eventType: request.eventType,
+												ruleName: request.ruleName,
+												detail: request.detail ?? null,
+												service: row.service,
+											},
+											nowMs: claimedAt,
+										}),
+									{ discard: true },
+								)
+							}
+							// Leave `notifiedAt` unset (and do not stamp `silencedAt` on the incident) so the
+							// decision log does not claim it was sent and a lifting silence within the window delivers it.
+							yield* db.run(
+								PG.update(SmartAlertsShadowDecisions)
+									.set({ notifyClaimedAt: null })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.minute.eq(row.minute),
+										$.decision.eq(row.decision),
+										$.service.eq(row.service),
+										$.reason.eq(row.reason),
+									]),
+							)
 						}),
-						// The report route opens no spans, so its polling is not scored as traffic. A
-						// send is no poll: it is the record that a page or warning went out.
-						Effect.withTracerEnabled(true),
 					)
+					return NOT_SENT
+				}
+				// Hold follow-up updates once someone has acknowledged the incident without marking them sent.
+				if (kind === "update" && incident !== null && incident.acknowledgedAt !== null) {
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(SmartAlertsShadowDecisions)
+								.set({ notifyClaimedAt: null })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.minute.eq(row.minute),
+									$.decision.eq(row.decision),
+									$.service.eq(row.service),
+									$.reason.eq(row.reason),
+								]),
+						),
+					)
+					return NOT_SENT
+				}
+				const answer = yield* dispatcher.dispatch(orgId, destinationIds, request).pipe(
+					Effect.timeoutOption(NOTIFY_SEND_TIMEOUT),
+					// The span closes clean either way, so it says how the send ended.
+					Effect.tap((answer) =>
+						Effect.annotateCurrentSpan({ "maple.delivery.outcome": sendOutcome(answer) }),
+					),
+					Effect.withSpan("SmartAlertsNotifier.send", {
+						attributes: { orgId, "maple.smart_alerts.decision": kind },
+					}),
+					// The report route opens no spans, so its polling is not scored as traffic. A
+					// send is no poll: it is the record that a page or warning went out.
+					Effect.withTracerEnabled(true),
+				)
 				// No answer in time: the claim runs out and a later pass sends it again under the same key.
 				if (Option.isNone(answer)) return REFUSED
-				const { delivered, failed, skipped = 0 } = answer.value
+				const { delivered, failed, skipped = 0, destinations: destResults } = answer.value
+				const now = yield* Clock.currentTimeMillis
+				// Record delivery outcomes in alert_delivery_events so PagerDuty ack/resolve, delivery log,
+				// and the incident timeline stay unified with regular alert rules.
+				if (backingRuleId !== null) {
+					const results =
+						destResults.length > 0
+							? Arr.filter(
+									destResults,
+									(r) =>
+										r.skipped !== true &&
+										r.status !== "disabled" &&
+										r.status !== "missing",
+								)
+							: Arr.map(destinationIds, (destinationId, idx) => ({
+									destinationId,
+									status:
+										idx < Num.subtract(delivered, skipped)
+											? ("delivered" as const)
+											: ("failed" as const),
+									error: null as string | null,
+								}))
+					if (results.length > 0) {
+						yield* dbExecute((db) =>
+							Effect.forEach(
+								results,
+								(res) =>
+									recordSmartAlertDeliveryEvent(db, {
+										orgId,
+										incidentId: incident?.id ?? null,
+										ruleId: backingRuleId,
+										destinationId: res.destinationId,
+										eventType: request.eventType,
+										deliveryKey: request.deliveryKey,
+										status: res.status === "delivered" ? "success" : "failed",
+										errorMessage: res.error,
+										payload: {
+											eventType: request.eventType,
+											ruleName: request.ruleName,
+											detail: request.detail ?? null,
+											service: row.service,
+											dedupeKey: request.dedupeKey,
+										},
+										nowMs: now,
+									}),
+								{ discard: true },
+							),
+						)
+					}
+				}
 				// A destination that chose to send nothing did not take it: with no other, it stays unsent.
 				if (Num.subtract(delivered, skipped) === 0) return failed === 0 ? NOT_SENT : REFUSED
-				const now = yield* Clock.currentTimeMillis
+				if (incident !== null) {
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(AlertIncidents)
+								.set({
+									lastDeliveredEventType: request.eventType,
+									lastNotifiedAt: now,
+									updatedAt: now,
+								})
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(incident.id)]),
+						),
+					).pipe(
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to stamp Maple AI Alerts incident notification time",
+						}),
+					)
+				}
 				// While a destination still refuses or sends nothing, the claim stays and a later pass
 				// asks that one again: the send ledger answers for the ones that already took it.
 				const isSettled = failed === 0 && skipped === 0
@@ -355,20 +558,167 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					// a destination that refused. Oldest first and a page ahead of an update of its minute,
 					// so the cut of a full batch never keeps an update and drops its page.
 					// A decision another pass holds is read too: it keeps its service's later ones back.
-					const picked = yield* dbExecute((db) =>
-						db.run(
-							PG.from(SmartAlertsShadowDecisions)
-								.select()
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.minute.gte(oldest),
-									$.decision.in_(...kinds),
-									PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
-								])
-								.orderBy(["notifiedAt", "desc"], ["minute", "asc"], ["decision", "asc"])
-								.limit(NOTIFY_BATCH),
+					// Page past suppressed (silenced or ack-held) rows until we fill NOTIFY_BATCH or exhaust
+					// the window so suppressed rows never starve unrelated services.
+					const [activeSilences, backingRule, ackedRows] = yield* Effect.all([
+						dbExecute((db) => selectActiveSilences(db, orgId, now)),
+						dbExecute((db) => findSmartAlertRule(db, orgId)),
+						Arr.contains(kinds, "update")
+							? dbExecute((db) =>
+									db.run(
+										PG.from(AlertIncidents)
+											.select("groupKey")
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.signalType.eq("smart_alert"),
+												$.status.eq("open"),
+												$.acknowledgedAt.isNotNull(),
+												$.flowId.isNull(),
+											]),
+									),
+								)
+							: Effect.succeed([] as ReadonlyArray<{ readonly groupKey: string | null }>),
+					])
+					const ackedServices = new Set(
+						Arr.filter(
+							Arr.map(ackedRows, (r) => r.groupKey),
+							(key): key is string => key !== null,
 						),
 					)
+					const silenceRuleId = backingRule?.id ?? AlertRuleId.make("smart-alerts")
+					const silencedInScan: Array<{
+						readonly row: SmartAlertsShadowDecisionRow
+						readonly silenceId: AlertSilenceId
+					}> = []
+					const unsuppressed: Array<SmartAlertsShadowDecisionRow> = []
+					let scanPage = 0
+					let hasMoreCandidates = true
+					yield* Effect.whileLoop({
+						while: () =>
+							unsuppressed.length < NOTIFY_BATCH &&
+							hasMoreCandidates &&
+							scanPage < NOTIFY_MAX_SCAN_PAGES,
+						body: () => {
+							const offset = Num.multiply(scanPage, NOTIFY_SCAN_LIMIT)
+							scanPage = Num.increment(scanPage)
+							return dbExecute((db) =>
+								db.run(
+									PG.from(SmartAlertsShadowDecisions)
+										.select()
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.minute.gte(oldest),
+											$.decision.in_(...kinds),
+											PG.or($.notifiedAt.isNull(), $.notifyClaimedAt.isNotNull()),
+										])
+										.orderBy(
+											["notifiedAt", "desc"],
+											["minute", "asc"],
+											["decision", "asc"],
+										)
+										.limit(NOTIFY_SCAN_LIMIT)
+										.offset(offset),
+								),
+							)
+						},
+						step: (pageRows) => {
+							hasMoreCandidates = pageRows.length === NOTIFY_SCAN_LIMIT
+							for (const row of pageRows) {
+								if (row.decision === "update" && ackedServices.has(row.service)) continue
+								const matched = firstMatchingSilence(activeSilences, {
+									ruleId: silenceRuleId,
+									serviceNames: [row.service],
+									environments: [],
+									tags: [],
+									groupBy: null,
+									groupKey: row.service,
+								})
+								if (matched !== null) {
+									silencedInScan.push({ row, silenceId: matched.id })
+									continue
+								}
+								unsuppressed.push(row)
+							}
+						},
+					})
+					// Record silenced delivery events straight from the scan (no NOTIFY_BATCH cap) while
+					// skipping any (decision, destination) pair that already has any delivery event
+					// (success, failed, processing, or silenced).
+					if (Arr.isReadonlyArrayNonEmpty(silencedInScan) && backingRule !== null) {
+						yield* dbExecute((db) =>
+							Effect.gen(function* () {
+								const entries = Arr.flatMap(silencedInScan, ({ row, silenceId }) => {
+									if (!isNotifiedKind(row.decision)) return []
+									const request = smartAlertsNotification(
+										orgId,
+										row,
+										row.decision,
+										row.minute,
+										env.MAPLE_APP_BASE_URL,
+									)
+									return Arr.map(destinationIds, (destinationId) => ({
+										row,
+										silenceId,
+										destinationId,
+										request,
+										key: `${request.deliveryKey}:${destinationId}`,
+									}))
+								})
+								const allKeys = Arr.dedupe(Arr.map(entries, (entry) => entry.key))
+								if (!Arr.isReadonlyArrayNonEmpty(allKeys)) return
+								const recordedRows = yield* db.run(
+									PG.from(AlertDeliveryEvents)
+										.select("deliveryKey")
+										.where(($) => [$.orgId.eq(orgId), $.deliveryKey.in_(...allKeys)]),
+								)
+								const recordedKeys = new Set(Arr.map(recordedRows, (r) => r.deliveryKey))
+								const missing = Arr.filter(entries, (entry) => !recordedKeys.has(entry.key))
+								if (!Arr.isReadonlyArrayNonEmpty(missing)) return
+								const incidentByDecision = new Map<string, AlertIncidentRow | null>()
+								yield* Effect.forEach(
+									missing,
+									(entry) =>
+										Effect.gen(function* () {
+											const decisionKey = `${entry.row.service}:${entry.row.minute}`
+											let incident = incidentByDecision.get(decisionKey)
+											if (incident === undefined) {
+												incident = yield* findSmartAlertIncidentForDecision(
+													db,
+													orgId,
+													entry.row.service,
+													entry.row.minute,
+												)
+												incidentByDecision.set(decisionKey, incident)
+											}
+											yield* recordSmartAlertDeliveryEvent(db, {
+												orgId,
+												incidentId: incident?.id ?? null,
+												ruleId: backingRule.id,
+												destinationId: entry.destinationId,
+												eventType: entry.request.eventType,
+												deliveryKey: entry.request.deliveryKey,
+												status: "silenced",
+												silenceId: entry.silenceId,
+												payload: {
+													eventType: entry.request.eventType,
+													ruleName: entry.request.ruleName,
+													detail: entry.request.detail ?? null,
+													service: entry.row.service,
+												},
+												nowMs: now,
+											})
+										}),
+									{ discard: true },
+								)
+							}),
+						).pipe(
+							Effect.ignore({
+								log: "Warn",
+								message: "Failed to record silenced Maple AI Alerts decisions",
+							}),
+						)
+					}
+					const picked = Arr.take(unsuppressed, NOTIFY_BATCH)
 					const services = Arr.dedupe(Arr.map(picked, (row) => row.service))
 					// A full batch can leave out a part-sent page and keep its unsent update, so its
 					// services are read again whole, oldest first: the cut can only drop the newest.

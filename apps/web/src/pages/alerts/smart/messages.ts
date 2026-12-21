@@ -20,6 +20,14 @@ export const SmartAlertsMessage = UiSchema.TaggedEnum({
 	/** An entry of a row's "Add destination" menu: a destination's id. */
 	PickedDestination: { row: SettingsRow, value: Schema.String },
 	ClickedRemoveDestination: { row: SettingsRow, id: AlertDestinationId },
+	ClickedNewDestination: { target: Schema.NullOr(SettingsRow) },
+	ClosedDestinationDialog: {},
+	CreatedDestination: { id: AlertDestinationId },
+	ToastedFromDialog: {
+		type: Schema.Literals(["success", "error"]),
+		title: Schema.String,
+		description: Schema.String,
+	},
 	ClickedSaveSettings: {},
 	ClickedDiscardSettings: {},
 	SavedSettings: { settings: V2SmartAlertsSettings },

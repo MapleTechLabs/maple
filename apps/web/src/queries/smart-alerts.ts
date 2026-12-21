@@ -3,10 +3,11 @@ import {
 	V2SmartAlertsSettings,
 	V2SmartAlertsSettingsParams,
 	V2SmartAlertsShadow,
+	V2SmartAlertsShadowDecision,
 } from "@maple/domain/http/v2"
 import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { Command, Query } from "effect/ui"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Number as Num, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../platform/api-clients"
 import {
@@ -15,6 +16,7 @@ import {
 	readSmartAlertsSettings,
 	SmartAlertsDecisionPage,
 } from "../pages/alerts/model/smart/data"
+import { uniqueDecisions } from "../pages/alerts/model/smart/decisions"
 import { SmartAlertsMessage } from "../pages/alerts/smart/messages"
 
 /** Every read of Smart Alerts; Try again and the minute tick invalidate it. */
@@ -50,6 +52,58 @@ export class ListSmartAlertsDecisionsPage extends Query.Service<ListSmartAlertsD
 	},
 ) {
 	static readonly layer = this.toLayer(({ decision, cursor }) => listShadowDecisions(decision, cursor))
+}
+
+const MAX_INCIDENT_DECISION_PAGES = 5
+
+/** Decisions for one service inside an incident's time window, newest first (following cursors so trigger evidence is kept). */
+export class ListIncidentSmartAlertDecisions extends Query.Service<ListIncidentSmartAlertDecisions>()(
+	"maple/ListIncidentSmartAlertDecisions",
+	{
+		args: {
+			orgId: Schema.String,
+			service: Schema.String,
+			since: Schema.String,
+			until: Schema.NullOr(Schema.String),
+			version: Schema.String,
+		},
+		success: Schema.Array(V2SmartAlertsShadowDecision),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [SmartAlertsTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ service, since, until }) =>
+		Effect.gen(function* () {
+			const filters = {
+				service,
+				since,
+				until: until ?? undefined,
+				limit: 50,
+			}
+			const readPage = (
+				cursor: string | null,
+				remaining: number,
+				acc: ReadonlyArray<V2SmartAlertsShadowDecision>,
+			): Effect.Effect<
+				ReadonlyArray<V2SmartAlertsShadowDecision>,
+				LoadFailure,
+				MapleApiV2Client
+			> =>
+				Effect.flatMap(listShadowDecisions(null, cursor, filters), (page) => {
+					const combined = uniqueDecisions([...acc, ...page.data])
+					const hasTrigger = Arr.some(
+						combined,
+						(d) => d.decision === "page" || d.decision === "warn",
+					)
+					if (!page.hasMore || page.nextCursor === null || remaining <= 1 || hasTrigger) {
+						return Effect.succeed(combined)
+					}
+					return readPage(page.nextCursor, Num.subtract(remaining, 1), combined)
+				})
+			return yield* readPage(null, MAX_INCIDENT_DECISION_PAGES, [])
+		}),
+	)
 }
 
 /** The destinations Smart Alerts notifies for pages and for warnings. */

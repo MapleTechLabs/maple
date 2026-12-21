@@ -7831,7 +7831,8 @@
           "slo_burn_rate",
           "anomaly",
           "audit",
-          "cost_budget"
+          "cost_budget",
+          "smart_alert"
         ],
         "examples": [
           "error_rate"

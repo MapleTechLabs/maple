@@ -271,6 +271,11 @@ export const managedRuleMessage = (signalType: ManagedSignalType): string =>
 			() =>
 				"cost_budget rules belong to a cost budget; create, edit or delete the budget on the Cost page instead",
 		),
+		Match.when(
+			"smart_alert",
+			() =>
+				"smart_alert rules belong to Maple AI Alerts; manage its destinations in Maple AI Alerts settings instead",
+		),
 		Match.exhaustive,
 	)
 

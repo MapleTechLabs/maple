@@ -418,7 +418,9 @@ export function buildIncidentTimeline(input: {
 					? `SLO burning its error budget at ${formatSignalValue(incident.signalType, incident.threshold)} or more`
 					: incident.signalType === "anomaly"
 						? "Maple detected an anomaly"
-						: `${signalTitle(incident.signalType)} ${conditionPhrase(incident)}`
+						: incident.signalType === "smart_alert"
+							? "Maple AI Alerts detected an issue"
+							: `${signalTitle(incident.signalType)} ${conditionPhrase(incident)}`
 
 	const opened: IncidentTimelineEntry = {
 		key: "opened",
@@ -471,27 +473,32 @@ export function buildIncidentTimeline(input: {
 			investigation: null,
 		})
 	} else if (incident.status === "open") {
+		const isSmartAlert = incident.signalType === "smart_alert"
 		// A spent budget reminds once a day whatever the rule's interval, and has no value to breach.
 		const reminder =
 			incident.acknowledgedAt != null
 				? "reminders paused while acknowledged"
-				: isBudget
-					? "one reminder a day while open"
-					: input.renotifyIntervalMinutes != null
-						? `reminders every ${input.renotifyIntervalMinutes}m while open`
-						: null
+				: isSmartAlert
+					? "updates sent when the service changes"
+					: isBudget
+						? "one reminder a day while open"
+						: input.renotifyIntervalMinutes != null
+							? `reminders every ${input.renotifyIntervalMinutes}m while open`
+							: null
 		events.push({
 			key: "breaching",
 			at: Date.parse(incident.lastTriggeredAt),
-			tone: isBudget ? "warn" : "crit",
+			tone: isBudget ? "warn" : incident.severity === "critical" ? "crit" : "warn",
 			pending: true,
-			title: isBudget ? "Budget still spent" : "Still breaching",
+			title: isBudget ? "Budget still spent" : isSmartAlert ? "Still active" : "Still breaching",
 			detail: Arr.join(
 				Arr.filter(
 					[
 						isBudget
 							? budgetUsedLabel(incident.lastObservedValue)
-							: `Last value ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
+							: isSmartAlert
+								? "Monitoring baseline continuously"
+								: `Last value ${formatSignalValue(incident.signalType, incident.lastObservedValue)}`,
 						reminder,
 					],
 					(part) => part != null,

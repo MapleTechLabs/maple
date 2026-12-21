@@ -204,8 +204,8 @@ export const silenceScopeOf = (view: IncidentView): FixedScope => {
 	const label = group === null ? name : `${name} · ${group}`
 	const service = incident.labels?.service
 	const environment = incident.labels?.environment
-	// An anomaly's group is its service and environment: silence those, not the whole rule.
-	if (incident.signalType === "anomaly" && service !== undefined)
+	// An anomaly's or Maple AI Alert's group is its service (and environment): silence those, not the whole rule.
+	if ((incident.signalType === "anomaly" || incident.signalType === "smart_alert") && service !== undefined)
 		return {
 			_tag: "Fixed",
 			label,

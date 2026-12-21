@@ -63,6 +63,8 @@ export const hubNativeLab = <const Item extends string>(
 							...envelope.context,
 							requiresSession: true,
 							audience: answers.audience ?? envelope.context.audience,
+							hasAlertFlows: answers.hasAlertFlows ?? envelope.context.hasAlertFlows,
+							hasSmartAlerts: answers.hasSmartAlerts ?? envelope.context.hasSmartAlerts ?? false,
 						},
 					}
 				},

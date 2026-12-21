@@ -28,6 +28,7 @@ export type ScreenInputs<R = never, RA = never, RD = never> = Readonly<{
 	live: LiveData
 	orgName: string
 	hasPlan: boolean
+	hasSmartAlerts: boolean
 	invited: number
 	resumable: ReadonlyArray<StackPlatform>
 	setupLink: string
@@ -90,6 +91,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 					live: inputs.live,
 					orgName: inputs.orgName,
 					invited: inputs.invited,
+					hasSmartAlerts: inputs.hasSmartAlerts,
 				}),
 			)
 		case "team":

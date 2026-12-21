@@ -4,8 +4,9 @@
  */
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Crossfade } from "@maple/views/kit/Crossfade"
+import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
@@ -164,6 +165,63 @@ const StartCardLink = (h: H, card: StartCard) =>
 		),
 	)
 
+const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean) => {
+	const serviceCount = findings?.serviceCount ?? 0
+	const description =
+		serviceCount > 0
+			? `Auto-detects issues across your ${serviceCount} ${serviceCount === 1 ? "service" : "services"} and alerts you the moment something goes wrong in production — no rules to configure.`
+			: "Auto-detects issues across every service and alerts you the moment something goes wrong in production — no rules to configure."
+	return h.div
+		.class("relative overflow-hidden rounded-lg border border-primary-a4 bg-card p-4 sm:p-5")
+		.children(
+			h.div
+				.attrs({ "aria-hidden": "true" })
+				.class(
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-primary to-transparent",
+				),
+			h.div
+				.attrs({ "aria-hidden": "true" })
+				.class(
+					"pointer-events-none absolute inset-0 bg-linear-to-r from-primary-a1 via-transparent to-transparent",
+				),
+			HStack(h, {
+				gap: "4",
+				align: "center",
+				justify: "between",
+				wrap: true,
+				className: "relative z-10",
+			}).children(
+				HStack(h, { gap: "3", align: "start", className: "min-w-0 flex-1" }).children(
+					HStack(h, {
+						align: "center",
+						justify: "center",
+						as: "span",
+						className:
+							"mt-0.5 size-10 shrink-0 rounded-lg border border-primary-a4 bg-primary-a2 text-primary",
+					}).children(Icon(h, "MagicShieldIcon", { size: 20 })),
+					VStack(h, { gap: "1", className: "min-w-0 flex-1" }).children(
+						HStack(h, { gap: "2", align: "center", wrap: true }).children(
+							StartCardTitle(h).children("Maple AI Alerts"),
+							Badge(h, { variant: "outline", size: "sm" }).children("Built-in · Always on"),
+							isLive && Badge(h, { variant: "info", size: "sm" }).children("Calibrating"),
+						),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "leading-relaxed",
+						}).children(description),
+					),
+				),
+				LinkButton(
+					h,
+					{ size: "sm", variant: "default", href: hrefOf(AppRoute.SmartAlerts({ search: {} })) },
+					["Enable alerting", Icon(h, "ArrowRightIcon", { size: 13 })],
+				),
+			),
+		)
+}
+
 const WaitingRow = (h: H, platform: StackPlatform) =>
 	HStack(h, { gap: "3", as: "li", className: "px-4 py-3" }).children(
 		HStack(h, { align: "stretch", as: "span" })
@@ -193,6 +251,8 @@ export type LiveInputs = Readonly<{
 	orgName: string
 	/** Invitations sent from the team step (or pending from before). */
 	invited: number
+	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
+	hasSmartAlerts: boolean
 }>
 
 export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boolean => {
@@ -211,7 +271,7 @@ export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boole
 }
 
 export const LiveStep = (h: H, inputs: LiveInputs) => {
-	const { connect, orgName, invited } = inputs
+	const { connect, orgName, invited, hasSmartAlerts } = inputs
 	const findings = AsyncData.getOrElse(inputs.live, (): LiveFindings | null => null)
 	const signals = Arr.map(SIGNALS, (entry) => ({
 		...entry,
@@ -267,11 +327,30 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 											Num.sum(arriving.length, connected.length),
 										).children(`${invited} ${invited === 1 ? "invite" : "invites"} sent`),
 									]),
+							...(isLive && hasSmartAlerts
+								? [
+										Chip(
+											h,
+											"maple-ai",
+											Num.sum(
+												Num.sum(arriving.length, connected.length),
+												invited === 0 ? 0 : 1,
+											),
+										).children(
+											Icon(h, "MagicShieldIcon", {
+												size: 12,
+												className: "text-primary",
+											}),
+											"Maple AI Alerts · calibrating",
+										),
+									]
+								: []),
 						),
 				),
 			),
 			VStack(h, { gap: "3", as: "section" }).children(
 				Eyebrow(h, { variant: "label", as: "h2" }, ["Start with your own data"]),
+				hasSmartAlerts && MapleAiLiveBanner(h, findings, isLive),
 				h.ul
 					.class(
 						"grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3",
@@ -309,8 +388,12 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 				TextLink(h, {
 					size: "xs",
 					tone: "muted",
-					href: hrefOf(AppRoute.Alerts({ search: {} })),
-				}).children("Or set up your first alert"),
+					href: hrefOf(
+						hasSmartAlerts
+							? AppRoute.SmartAlerts({ search: {} })
+							: AppRoute.Alerts({ search: {} }),
+					),
+				}).children(hasSmartAlerts ? "Or configure Maple AI Alerts" : "Or set up an alert first"),
 			),
 		),
 	)

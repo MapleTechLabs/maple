@@ -13,8 +13,14 @@ import {
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations } from "@maple/db/tables"
-import { AlertDestinationId, AlertValidationError, OrgId, UserId } from "@maple/domain/http"
+import { AlertDeliveryEvents, AlertDestinations, AlertIncidents, AlertSilences } from "@maple/db/tables"
+import {
+	AlertDestinationId,
+	AlertSilenceId,
+	AlertValidationError,
+	OrgId,
+	UserId,
+} from "@maple/domain/http"
 import type { SmartAlertsEvidence } from "@maple/domain/smart-alerts-shadow"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { EmailService } from "@maple/backend-platform/EmailService"
@@ -231,8 +237,8 @@ describe("SmartAlertsNotifier", () => {
 			// The tenth decision picks the service, and the pass then takes both of its decisions.
 			assert.deepStrictEqual(yield* notifier.notifyPending(ORG), { ...NOTHING, sent: 11 })
 			const names = Arr.map(sent, ({ request }) => request.ruleName)
-			const pageAt = names.indexOf("Smart Alerts page for checkout-api")
-			assert.isTrue(pageAt >= 0 && pageAt < names.indexOf("Smart Alerts update for checkout-api"))
+			const pageAt = names.indexOf("Maple AI Alerts page for checkout-api")
+			assert.isTrue(pageAt >= 0 && pageAt < names.indexOf("Maple AI Alerts update for checkout-api"))
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -268,19 +274,19 @@ describe("SmartAlertsNotifier", () => {
 			state.hanging = true
 			const slow = yield* Effect.forkChild(notifier.notifyPending(ORG))
 			yield* until(() => sent.length === 4)
-			assert.strictEqual(sent[1]?.request.ruleName, "Smart Alerts page for checkout-api")
+			assert.strictEqual(sent[1]?.request.ruleName, "Maple AI Alerts page for checkout-api")
 			// The page's retry is in flight: a second pass must not send its update past it.
 			state.hanging = false
 			yield* notifier.notifyPending(ORG)
-			assert.notInclude(sentNames(sent), "Smart Alerts update for checkout-api")
+			assert.notInclude(sentNames(sent), "Maple AI Alerts update for checkout-api")
 			yield* TestClock.adjust("20 seconds")
 			yield* Fiber.join(slow)
 			yield* TestClock.adjust(SMART_ALERTS_NOTIFY_LEASE_MS + 1)
 			const before = sent.length
 			yield* notifier.notifyPending(ORG)
 			const names = Arr.map(Arr.drop(sent, before), ({ request }) => request.ruleName)
-			const pageAt = names.indexOf("Smart Alerts page for checkout-api")
-			assert.isTrue(pageAt >= 0 && pageAt < names.indexOf("Smart Alerts update for checkout-api"))
+			const pageAt = names.indexOf("Maple AI Alerts page for checkout-api")
+			assert.isTrue(pageAt >= 0 && pageAt < names.indexOf("Maple AI Alerts update for checkout-api"))
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -352,6 +358,80 @@ describe("SmartAlertsNotifier", () => {
 				"Latency.",
 			)
 		}
+	})
+
+	it.effect("respects active silences, holds updates when acknowledged, and logs delivery events", () => {
+		const { sent, layer } = makeHarness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW_MS)
+			yield* addDestination(PAGER, "Pager")
+			const shadow = yield* SmartAlertsShadowService
+			yield* shadow.saveSettings(ORG, USER, {
+				pageDestinationIds: [PAGER],
+				warningDestinationIds: [],
+			})
+			const database = yield* Database
+			// Active silence covering checkout-api prevents dispatch and records a silenced delivery event.
+			const silenceId = Schema.decodeSync(AlertSilenceId)("11111111-1111-4111-8111-111111111111")
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AlertSilences).values({
+						id: silenceId,
+						orgId: ORG,
+						reason: "Deploy maintenance",
+						matchersJson: { services: ["checkout-api"] },
+						startsAt: NOW_MS - 60_000,
+						endsAt: NOW_MS + 600_000,
+						maintenanceWindowId: null,
+						createdBy: USER,
+						updatedBy: USER,
+						createdAt: NOW_MS,
+						updatedAt: NOW_MS,
+					}),
+				),
+			)
+			yield* reportEvents([
+				{ minute: NOW - 180, decision: "page", service: "checkout-api", reason: "severe_errors" },
+				{ minute: NOW - 180, decision: "page", service: "billing-api", reason: "severe_errors" },
+			])
+			const notifier = yield* SmartAlertsNotifier
+			const firstPass = yield* notifier.notifyPending(ORG)
+			assert.deepStrictEqual(firstPass, { sent: 1, failed: 0, expired: 0 })
+			assert.strictEqual(sent.length, 1)
+			assert.strictEqual(sent[0]?.request.groupKey, "billing-api")
+			assert.isNotNull(sent[0]?.request.incidentId)
+			assert.include(sent[0]?.request.linkUrl ?? "", "/alerts/incidents/")
+
+			const deliveries = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("status", "silenceId", "incidentId")
+						.where(($) => [$.orgId.eq(ORG)]),
+				),
+			)
+			assert.isTrue(Arr.some(deliveries, (d) => d.status === "silenced" && d.silenceId === silenceId))
+			assert.isTrue(Arr.some(deliveries, (d) => d.status === "success" && d.incidentId !== null))
+
+			// Acknowledge billing-api incident: a follow-up update is held without sending.
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AlertIncidents)
+						.set({
+							acknowledgedAt: NOW_MS,
+							acknowledgedByUserId: USER,
+							acknowledgedByName: "Admin",
+							acknowledgedVia: "web",
+						})
+						.where(($) => [$.orgId.eq(ORG), $.groupKey.eq("billing-api")]),
+				),
+			)
+			yield* reportEvents([
+				{ minute: NOW - 120, decision: "update", service: "billing-api", reason: "still_failing" },
+			])
+			const secondPass = yield* notifier.notifyPending(ORG)
+			assert.deepStrictEqual(secondPass, NOTHING)
+			assert.strictEqual(sent.length, 1)
+		}).pipe(Effect.provide(layer))
 	})
 })
 
@@ -449,7 +529,7 @@ describe("SmartAlertsNotifier through the real dispatcher", () => {
 				assert.match(good[0]?.key ?? "", /^[0-9A-Za-z:_-]+$/u)
 				const body: unknown = JSON.parse(good[0]?.body ?? "{}")
 				assert.deepInclude(body, { detail: "Severe errors.", eventType: "trigger" })
-				assert.include(good[0]?.body ?? "", "Smart Alerts page for checkout")
+				assert.include(good[0]?.body ?? "", "Maple AI Alerts page for checkout")
 				// Stamped once one took it. The next pass tries the other again and repeats nothing to the first.
 				assert.deepStrictEqual(yield* notifiedKinds, ["page"])
 				const attempts = received.length

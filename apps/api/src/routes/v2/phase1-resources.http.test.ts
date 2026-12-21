@@ -455,7 +455,6 @@ const makeHarness = (
 	warehouseService: WarehouseQueryServiceApi = warehouseStub,
 	issueReadFailure: IssueReadFailure = "none",
 	investigationStartMode: InvestigationStartMode = "success",
-	organization: { readonly smartAlertsShadow?: boolean } = {},
 ) => {
 	const testDb = freshDb()
 	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
@@ -711,7 +710,6 @@ const makeHarness = (
 		Layer.mock(OrganizationService)({
 			retrieve: (orgId) =>
 				Effect.succeed({
-					...organization,
 					id: orgId,
 					name: "Acme Inc",
 					slug: "acme",
@@ -1526,25 +1524,8 @@ describe("v2 organization over HTTP", () => {
 		expect(org.body.name).toBe("Acme Inc")
 		expect(org.body.slug).toBe("acme")
 		expect(org.body.created_at).toBe("2026-01-15T12:00:00.000Z")
-		expect(org.body).not.toHaveProperty("smart_alerts_shadow")
 		await harness.dispose()
 	})
-
-	it.each([true, false])(
-		"only emits smart_alerts_shadow for opt-in (flag %s)",
-		async (smartAlertsShadow) => {
-			const harness = makeHarness(warehouseStub, "none", "success", { smartAlertsShadow })
-			const key = await harness.bootstrapKey()
-			const org = await harness.request("GET", "/v2/organization", { token: key.secret })
-			expect(org.status).toBe(200)
-			if (smartAlertsShadow) {
-				expect(org.body).toHaveProperty("smart_alerts_shadow", true)
-			} else {
-				expect(org.body).not.toHaveProperty("smart_alerts_shadow")
-			}
-			await harness.dispose()
-		},
-	)
 })
 
 describe("v2 session_replays over HTTP", () => {

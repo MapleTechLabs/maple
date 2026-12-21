@@ -243,16 +243,18 @@ export const canReadDeployments = (clerk: ShellClerk | null) =>
 		Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
 		Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
 
-/** Smart Alerts needs the org's `smartAlertsShadow` pilot, which self-hosted lacks, and `telemetry:read`. */
-export const canReadSmartAlerts = (clerk: Pick<ShellClerk, "maybeOrganization" | "maybeGrants"> | null) =>
-	clerk !== null &&
-	Option.exists(clerk.maybeOrganization, (organization) => organization.flags.smartAlertsShadow) &&
-	Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read"))
+/** Maple AI Alerts is always on; reading its decisions requires `telemetry:read` (self-hosted holds every permission). */
+export const canReadSmartAlerts = (
+	clerk: Pick<ShellClerk, "maybeGrants"> | null,
+	isClerk: boolean = isClerkAuthEnabled,
+) =>
+	!isClerk ||
+	(clerk !== null && Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read")))
 
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
- * shows all three. Smart Alerts follows `canReadSmartAlerts`.
+ * shows all three. Maple AI Alerts follows `canReadSmartAlerts`.
  */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
@@ -267,7 +269,7 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		{
 			security: canReadSecurity,
 			alertFlows: hasAlertFlows,
-			smartAlertsShadow: canReadSmartAlerts(clerk),
+			smartAlerts: canReadSmartAlerts(clerk),
 			deployments: canReadDeployments(clerk),
 		},
 		shellAudience(clerk),

@@ -14,13 +14,15 @@ import {
 	resolveIncidentStatus,
 	resolveSignal,
 	resolveStatus,
+	smartAlertsOverviewOf,
 } from "./derive"
 import { HubMessage as Msg } from "./messages"
 import { canManageAlerts, canRespondToIncidents, type HubState } from "./state"
-import { anomalyInbox, inboxFilters } from "./view-anomalies"
+import { anomalyInbox, inboxFilters, smartAlertsInbox } from "./view-anomalies"
 import { alertsEmptyState } from "./view-empty"
 import { type InboxAcknowledge, inboxTab } from "./view-inbox"
 import { maintenanceTab } from "./view-maintenance"
+import { MapleAiHeroCard, MapleAiInboxStrip } from "./view-maple-ai"
 import { oncallTab, whoIsOnCallStrip } from "./view-oncall"
 import { routingTab } from "./view-routing"
 import { rulesTab } from "./view-rules"
@@ -63,13 +65,34 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 	const signal = resolveSignal(search.signal)
 	const acknowledge = acknowledgeOf(s)
 	// A team can set up on-call before its first rule, so the strip shows on the empty inbox too.
-	if (isFirstRun(search.signal, data, "inbox"))
+	if (isFirstRun(search.signal, data, "inbox", s.hasSmartAlerts))
 		return h.div.class("space-y-6").children(...whoIsOnCallStrip(h, s), emptyState)
+	// When Maple AI Alerts is enabled and no custom rules or incidents exist yet, lead with the
+	// flagship AI card plus first-run setup instead of showing "0 rules watching".
+	const customRules = Arr.filter(
+		data.rules,
+		(rule) => rule.signalType !== "anomaly" && rule.signalType !== "smart_alert",
+	)
+	if (s.hasSmartAlerts && signal === null && customRules.length === 0 && data.incidents.length === 0)
+		return h.div
+			.class("space-y-6")
+			.children(...whoIsOnCallStrip(h, s), MapleAiHeroCard(h, s), emptyState)
+	const openSmartAlerts = Arr.filter(
+		data.openIncidents,
+		(incident) =>
+			incident.signalType === "smart_alert" &&
+			(search.serviceName === undefined || isAboutService(incident, search.serviceName)),
+	).length
+	const hasSmartAlertIncidents = Arr.some(data.incidents, (incident) => incident.signalType === "smart_alert")
 	const filters = inboxFilters(h, {
 		signal,
 		status: resolveIncidentStatus(search.anomalyStatus),
 		serviceName: search.serviceName,
-		hasAnomalies: Arr.some(data.incidents, (incident) => incident.signalType === "anomaly"),
+		hasSmartAlerts: s.hasSmartAlerts,
+		hasSmartAlertIncidents,
+		openSmartAlerts,
+		hasAnomalies:
+			!s.hasSmartAlerts && Arr.some(data.incidents, (incident) => incident.signalType === "anomaly"),
 		// Counted under the same service filter the list applies.
 		openAnomalies: Arr.filter(
 			data.openIncidents,
@@ -79,9 +102,9 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 		).length,
 	})
 	const body =
-		signal === "anomaly"
+		signal === "smart_alert"
 			? Option.match(
-					anomalyOverviewOf(
+					smartAlertsOverviewOf(
 						{
 							rules: s.rules,
 							states: s.states,
@@ -93,16 +116,45 @@ const inboxBody = (h: H, s: HubState, data: AlertsOverviewReady, emptyState: Vie
 					),
 					{
 						onNone: () => hubSkeleton(h),
-						onSome: (anomalies) =>
-							anomalyInbox(h, anomalies, {
+						onSome: (aiData) =>
+							smartAlertsInbox(h, aiData, {
 								status: resolveIncidentStatus(search.anomalyStatus),
 								serviceName: search.serviceName,
 								acknowledge,
 							}),
 					},
 				)
-			: inboxTab(h, data, acknowledge, s.model.focusedIncidentId)
-	return h.div.class("space-y-6").children(...whoIsOnCallStrip(h, s), ...filters, body)
+			: signal === "anomaly"
+				? Option.match(
+						anomalyOverviewOf(
+							{
+								rules: s.rules,
+								states: s.states,
+								incidents: s.incidents,
+								deliveries: s.deliveries,
+								nowMs: s.model.nowMs,
+							},
+							search.serviceName,
+						),
+						{
+							onNone: () => hubSkeleton(h),
+							onSome: (anomalies) =>
+								anomalyInbox(h, anomalies, {
+									status: resolveIncidentStatus(search.anomalyStatus),
+									serviceName: search.serviceName,
+									acknowledge,
+								}),
+						},
+					)
+				: inboxTab(h, data, acknowledge, s.model.focusedIncidentId, s.hasSmartAlerts)
+	return h.div
+		.class("space-y-6")
+		.children(
+			...whoIsOnCallStrip(h, s),
+			...(s.hasSmartAlerts ? [MapleAiInboxStrip(h, s)] : []),
+			...filters,
+			body,
+		)
 }
 
 const overviewBody = (h: H, s: HubState, tab: "inbox" | "rules") =>
@@ -120,6 +172,7 @@ const overviewBody = (h: H, s: HubState, tab: "inbox" | "rules") =>
 			const emptyState = alertsEmptyState(h, {
 				canEdit: canManageAlerts(s),
 				hasDestinations: s.destinations.length > 0,
+				hasSmartAlerts: s.hasSmartAlerts,
 				serviceName: s.props.search.serviceName,
 				onAddDestination: Msg.ClickedNewDestination(),
 			})

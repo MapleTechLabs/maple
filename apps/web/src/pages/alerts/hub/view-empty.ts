@@ -54,6 +54,7 @@ const TILE_TONE = new Map<AlertTemplateId, { glyph: string; hoverBorder: string 
 export type EmptyStateOptions<M> = Readonly<{
 	canEdit: boolean
 	hasDestinations: boolean
+	hasSmartAlerts?: boolean
 	serviceName: string | undefined
 	/** Set on `/alerts` for admins; otherwise the button links to Routing. */
 	onAddDestination: M | undefined
@@ -61,16 +62,27 @@ export type EmptyStateOptions<M> = Readonly<{
 
 export const alertsEmptyState = <M>(h: Html.H<M>, options: EmptyStateOptions<M>) => {
 	const needsDestination = !options.hasDestinations
+	const hasSmartAlerts = options.hasSmartAlerts === true
 	const description = !options.canEdit
-		? "Ask an admin to create the first alert rule."
+		? hasSmartAlerts
+			? "Maple AI Alerts is already watching every service. Ask an admin to add custom threshold rules."
+			: "Ask an admin to create the first alert rule."
 		: needsDestination
-			? "A rule opens an incident when a signal crosses a threshold, and sends it somewhere. Pick the somewhere first."
-			: "A threshold rule opens an incident the moment a signal crosses it. Start from a common one:"
+			? hasSmartAlerts
+				? "Add a destination so Maple AI Alerts and any custom rules can reach your team."
+				: "A rule opens an incident when a signal crosses a threshold, and sends it somewhere. Pick the somewhere first."
+			: hasSmartAlerts
+				? "Maple AI Alerts is already watching every service. Add a custom threshold rule whenever you want a fixed guard on a specific signal:"
+				: "A threshold rule opens an incident the moment a signal crosses it. Start from a common one:"
 	return Empty(h, "py-12").children(
-		quietMonitor(h),
+		!hasSmartAlerts && quietMonitor(h),
 		EmptyHeader(h).children(
 			EmptyTitle(h).children(
-				needsDestination ? "Two steps to your first alert" : "No rules are watching yet",
+				hasSmartAlerts
+					? "Custom threshold rules"
+					: needsDestination
+						? "Two steps to your first alert"
+						: "No rules are watching yet",
 			),
 			EmptyDescription(h).children(description),
 		),

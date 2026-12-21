@@ -112,11 +112,10 @@ describe("internal shadow aggregates", () => {
 			expect(h.seen).toEqual([])
 		}
 		{
-			// requires US opt-in and a distinct service token
-			expect(shadowEligible({ smartalertsshadow: true, regions: ["us"] })).toBe(true)
-			expect(shadowEligible({ smartalertsshadow: true, regions: ["eu"] })).toBe(false)
-			expect(shadowEligible({ smartalertsshadow: "true" })).toBe(false)
-			expect(shadowEligible({})).toBe(false)
+			// requires US home region (default when omitted) and a distinct service token
+			expect(shadowEligible({ regions: ["us"] })).toBe(true)
+			expect(shadowEligible({ regions: ["eu"] })).toBe(false)
+			expect(shadowEligible({})).toBe(true)
 			const h = harness()
 			for (const bearer of ["", "scraper", "customer-key"]) {
 				expect((await h.send(request, bearer)).status).toBe(401)

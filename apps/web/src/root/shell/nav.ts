@@ -183,7 +183,7 @@ const alertsItem: NavItem = {
 			href: "/alerts/rules",
 			icon: "ChartLineIcon",
 			paletteTitle: "Alert rules",
-			alsoActive: ["/alerts/create"],
+			alsoActive: ["/alerts/create", "/alerts/smart"],
 			startsGroup: true,
 		},
 		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime checks" },
@@ -222,22 +222,21 @@ const flowsSubItem: NavSubItem = {
 	badge: "Beta",
 }
 
-const smartAlertsSubItem: NavSubItem = {
-	title: "Smart Alerts",
+const mapleAiAlertsView = {
+	title: "Maple AI Alerts",
 	href: "/alerts/smart",
-	icon: "RadarIcon",
-	badge: "Beta",
-}
+	paletteTitle: "Maple AI Alerts",
+	paletteIcon: "SquareSparkleIcon",
+} as const
 
-/** The Alerts row; after Rules, `alertFlows` adds Flows and `smartAlertsShadow` Smart Alerts. */
-const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlertsShadow">): NavItem => ({
+/** The Alerts row; `alertFlows` adds Flows after Rules, and `smartAlerts` wires Maple AI Alerts under Rules. */
+const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlerts">): NavItem => ({
 	...alertsItem,
 	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
 		sub.href === "/alerts/rules"
 			? [
-					sub,
+					flags.smartAlerts === true ? { ...sub, views: [mapleAiAlertsView] } : sub,
 					...(flags.alertFlows ? [flowsSubItem] : []),
-					...(flags.smartAlertsShadow === true ? [smartAlertsSubItem] : []),
 				]
 			: [sub],
 	),
@@ -277,8 +276,8 @@ export type NavFlags = Readonly<{
 	security: boolean
 	/** Multi-step alert flows: the Flows row under Alerts. */
 	alertFlows: boolean
-	/** The org is in the Smart Alerts shadow pilot: the Smart Alerts row under Alerts. */
-	smartAlertsShadow?: boolean | undefined
+	/** The reader holds `telemetry:read`: wires Maple AI Alerts under Alerts → Rules. */
+	smartAlerts?: boolean | undefined
 	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
 	deployments?: boolean | undefined
 }>

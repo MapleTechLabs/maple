@@ -16,6 +16,7 @@ import {
 	headroomTone,
 } from "@maple/web-data/alerts/overview-derive"
 import { HEADROOM_FILL, HEADROOM_TEXT } from "../model/shared/headroom-tone"
+import { smartAlertsHref } from "../model/smart/data"
 import { ruleHref } from "../../../kit/alert-links"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
@@ -120,7 +121,7 @@ export const fireLaneRow = <M>(h: Html.H<M>, lane: FireLane) =>
 		.key(lane.ruleId)
 		.children(
 			TextLink(h, {
-				href: ruleHref(lane.ruleId),
+				href: lane.signalType === "smart_alert" ? smartAlertsHref() : ruleHref(lane.ruleId),
 				tone: "inherit",
 				size: "sm",
 				className: "block truncate",

@@ -21,8 +21,6 @@ const DisabledByDefaultFeatureFlag = StrictFeatureFlag.pipe(
  * Clerk's public metadata exactly.
  */
 export const OrganizationFeatureFlags = Schema.Struct({
-	// Omitted in self-hosted mode. This pilot requires a managed scorer.
-	smartAlertsShadow: Schema.optionalKey(StrictFeatureFlag),
 	aiAutoTriage: DisabledByDefaultFeatureFlag,
 	/**
 	 * Gates multi-step alert flows: creating them, the Flows pages, and the engine. Withdrawn, the
@@ -54,7 +52,6 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	securityPosture: DisabledByDefaultFeatureFlag,
 }).pipe(
 	Schema.encodeKeys({
-		smartAlertsShadow: "smartalertsshadow",
 		aiAutoTriage: "aiautotriage",
 		alertFlows: "alertflows",
 		dataSources: "datasources",

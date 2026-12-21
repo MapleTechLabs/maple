@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertRuleStates } from "@maple/db/tables"
+import { AlertDestinations, AlertRuleStates, SmartAlertsSettings } from "@maple/db/tables"
 import {
 	AlertEvaluationErrorKind,
 	AlertRulesListResponse,
@@ -110,6 +110,7 @@ export class AlertSetupReads extends Context.Service<AlertSetupReads>()(
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
+			const dbExecute = makeDbExecute(database, "AlertSetupReads", makePersistenceError)
 			const { listRules } = makeRuleReads(database)
 			const listDestinations = makeDestinationList(database)
 			return {
@@ -117,6 +118,30 @@ export class AlertSetupReads extends Context.Service<AlertSetupReads>()(
 					listRules(orgId).pipe(Effect.map((response) => response.rules.length)),
 				destinationCount: (orgId: OrgId) =>
 					listDestinations(orgId).pipe(Effect.map((response) => response.destinations.length)),
+				smartAlertsDestinationCount: (orgId: OrgId) =>
+					dbExecute((db) =>
+						Effect.gen(function* () {
+							const rows = yield* db.run(
+								PG.from(SmartAlertsSettings)
+									.select("pageDestinationIdsJson", "warningDestinationIdsJson")
+									.where(($) => [$.orgId.eq(orgId)])
+									.limit(1),
+							)
+							const row = rows[0]
+							if (row === undefined) return 0
+							const configured = Arr.dedupe([
+								...row.pageDestinationIdsJson,
+								...row.warningDestinationIdsJson,
+							])
+							if (!Arr.isReadonlyArrayNonEmpty(configured)) return 0
+							const existing = yield* db.run(
+								PG.from(AlertDestinations)
+									.select("id")
+									.where(($) => [$.orgId.eq(orgId), $.id.in_(...configured)]),
+							)
+							return existing.length
+						}),
+					),
 			}
 		}),
 	},

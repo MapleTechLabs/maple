@@ -46,6 +46,12 @@ export interface NotificationRequest {
 	readonly groupInTitle?: boolean
 	readonly signalType: AlertSignalType
 	readonly severity: AlertSeverity
+	/** All severities configured on the backing rule so multi-tier paging dedup keys stay distinct. */
+	readonly ruleSeverities?: ReadonlyArray<AlertSeverity>
+	/** Current incident severity, so a warning for an already-critical incident does not look like a downgrade. */
+	readonly incidentSeverity?: AlertSeverity | null
+	/** Highest severity the incident reached, so a resolve closes its critical paging key too. */
+	readonly incidentPeakSeverity?: AlertSeverity | null
 	readonly comparator: AlertComparator
 	readonly threshold: number
 	readonly thresholdUpper?: number | null
@@ -158,6 +164,18 @@ const make: Effect.Effect<NotificationDispatcherApi, never, Database | AlertDest
 				...(request.groupInTitle === true ? { groupInTitle: true } : undefined),
 				signalType: request.signalType,
 				severity: request.severity,
+				...Option.match(Option.fromUndefinedOr(request.ruleSeverities), {
+					onNone: () => undefined,
+					onSome: (ruleSeverities) => ({ ruleSeverities }),
+				}),
+				...Option.match(Option.fromNullishOr(request.incidentSeverity), {
+					onNone: () => undefined,
+					onSome: (incidentSeverity) => ({ incidentSeverity }),
+				}),
+				...Option.match(Option.fromNullishOr(request.incidentPeakSeverity), {
+					onNone: () => undefined,
+					onSome: (incidentPeakSeverity) => ({ incidentPeakSeverity }),
+				}),
 				comparator: request.comparator,
 				threshold: request.threshold,
 				thresholdUpper: request.thresholdUpper ?? null,

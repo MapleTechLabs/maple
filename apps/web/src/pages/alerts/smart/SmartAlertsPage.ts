@@ -13,12 +13,19 @@ import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { reportBreadcrumbs } from "../../../chrome"
+import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { nativePageProps } from "../../../context"
 import { pollTicks } from "../../../data/poll"
 import { DashboardPage } from "../../../kit/DashboardPage"
+import { destinationDataLayers } from "../../../kit/destination-dialog/data"
+import { DestinationDialogNoDeps } from "../../../kit/destination-dialog/DestinationDialog"
+import { destinationWriteLayers } from "../../../kit/destination-dialog/messages"
+import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { latestValueOf } from "../../../queries/result"
+import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { WatchEscalationDestinations } from "../../../queries/settings-automation"
+import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import {
 	GetSmartAlertsShadow,
 	ListSmartAlertsDecisionsPage,
@@ -34,6 +41,7 @@ import {
 	isSameDraft,
 	paramsOfDraft,
 	SettingsDraft,
+	SettingsRow,
 	withDestination,
 	withoutDestination,
 } from "../model/smart/settings"
@@ -48,6 +56,8 @@ import {
 	kindOfFilter,
 	Legend,
 	LoadMore,
+	OpenIncidentsCard,
+	type OpenIncidentsStatus,
 	type Paging,
 	StatusLine,
 	StatusLineSkeleton,
@@ -59,7 +69,8 @@ export type SmartAlertsProps = typeof SmartAlertsProps.Type
 
 export const SMART_ALERTS_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [
 	{ label: "Alerts", href: "/alerts" },
-	{ label: "Smart Alerts" },
+	{ label: "Rules", href: "/alerts/rules" },
+	{ label: "Maple AI Alerts" },
 ]
 
 export const SmartAlertsModel = Schema.Struct({
@@ -76,6 +87,14 @@ export const SmartAlertsModel = Schema.Struct({
 	/** Why the last save failed; the next edit, save or discard clears it. */
 	saveError: Schema.NullOr(Schema.String),
 	brokenLogos: Schema.Array(Schema.String),
+	/** Whether the inline "Add destination" dialog is open, and which list to assign it to on create. */
+	destinationDialog: Schema.NullOr(
+		Schema.Struct({
+			target: Schema.NullOr(SettingsRow),
+			opening: Schema.Number,
+		}),
+	),
+	dialogOpenings: Schema.Number,
 })
 export type SmartAlertsModel = typeof SmartAlertsModel.Type
 
@@ -86,6 +105,8 @@ export const ENTRY_MODEL: SmartAlertsModel = {
 	isSaving: false,
 	saveError: null,
 	brokenLogos: [],
+	destinationDialog: null,
+	dialogOpenings: 0,
 }
 
 const selectedOf = (props: SmartAlertsProps) => props.search.decision ?? null
@@ -126,6 +147,13 @@ export const SmartAlertsDef = Html.component({
 			query: ReadSessionGrants,
 			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
 		},
+		incidents: {
+			query: AlertIncidentRows,
+			args: ({ props }) => ({
+				orgId: props.context.orgId,
+				loadTimeoutMs: DESTINATIONS_LOAD_TIMEOUT_MS,
+			}),
+		},
 	},
 })
 
@@ -135,7 +163,7 @@ type PagesRead = Queries["pages"]
 /** How long the destinations' live sync may load before the card says it is unavailable. */
 const DESTINATIONS_LOAD_TIMEOUT_MS = 10_000
 
-const READ_FAILURE = toLoadFailure("Smart Alerts couldn't be loaded.")
+const READ_FAILURE = toLoadFailure("Maple AI Alerts couldn't be loaded.")
 
 /** A read's failure, whether it failed or died. */
 const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure =>
@@ -248,9 +276,9 @@ const settingsStateOf = (
 }
 
 const HEADER = {
-	title: "Smart Alerts",
+	title: "Maple AI Alerts",
 	description:
-		"Maple scores your services every minute and decides when to page or warn. Choose where that goes; with no destination it only records what it decided.",
+		"Auto-detects issues across every service and alerts you when something goes wrong in production. Choose where urgent pages and warnings go; with no destination it records decisions only.",
 	gap: "lg",
 } as const
 
@@ -309,6 +337,61 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 				},
 			),
 		ClickedRemoveDestination: ($, { row, id }) => edit($, (draft) => withoutDestination(draft, row, id)),
+		ClickedNewDestination: ($, { target }) => {
+			if (accessOf($) !== "manage" || $.model.isSaving) return $.model
+			const opening = Num.increment($.model.dialogOpenings)
+			return $.evolve({
+				destinationDialog: { target, opening },
+				dialogOpenings: opening,
+			})
+		},
+		ClosedDestinationDialog: ($) => $.evolve({ destinationDialog: null }),
+		ToastedFromDialog: ($, { type, title, description }) =>
+			$.run(toast(type, title, description === "" ? undefined : description)),
+		CreatedDestination: ($, { id }) => {
+			const dialog = $.model.destinationDialog
+			const stored = storedDraftOf($.queries)
+			const base = $.model.edits ?? stored ?? { pages: [], warnings: [] }
+			// If opened from a specific row, assign there; if opened from the zero-setup state
+			// (or with both lists empty), assign straight to Pages and Warnings and save immediately.
+			const withDefaultTarget = (): SettingsDraft => {
+				if (base.pages.length === 0 && base.warnings.length === 0) {
+					return withDestination(withDestination(base, "pages", id), "warnings", id)
+				}
+				const triedPages = withDestination(base, "pages", id)
+				if (triedPages !== base) return triedPages
+				return withDestination(base, "warnings", id)
+			}
+			const next: SettingsDraft =
+				dialog?.target === "pages"
+					? withDestination(base, "pages", id)
+					: dialog?.target === "warnings"
+						? withDestination(base, "warnings", id)
+						: withDefaultTarget()
+			if (accessOf($) !== "manage" || $.model.isSaving) {
+				return $.evolve({ destinationDialog: null })
+			}
+			if (next === base) {
+				return $.evolve({ destinationDialog: null }).run(
+					toast(
+						"success",
+						"Destination created",
+						"Maple AI Alerts already has the maximum destinations attached — remove one to add this destination.",
+					),
+				)
+			}
+			return $.evolve({
+				destinationDialog: null,
+				edits: next,
+				isSaving: true,
+				saveError: null,
+			}).run(
+				SaveSmartAlertsSettings.make({
+					orgId: $.props.context.orgId,
+					params: paramsOfDraft(next),
+				}),
+			)
+		},
 		ClickedDiscardSettings: ($) =>
 			$.model.isSaving ? $.model : $.evolve({ edits: null, saveError: null }),
 		ClickedSaveSettings: ($) => {
@@ -325,7 +408,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 		// The saved lists are what is stored now: the form follows them again.
 		SavedSettings: ($) =>
 			$.evolve({ isSaving: false, edits: null, saveError: null }).run(
-				toast("success", "Smart Alerts destinations saved"),
+				toast("success", "Maple AI Alerts destinations saved"),
 			),
 		// The edits stay, so Save sends them again.
 		FailedSaveSettings: ($, { error }) => $.evolve({ isSaving: false, saveError: error }),
@@ -340,20 +423,70 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 			return DashboardPage(h, HEADER, [
 				ErrorState(h, {
 					failure: failureOf(status),
-					title: "Couldn't load Smart Alerts",
+					title: "Couldn't load Maple AI Alerts",
 					onRetry: retry,
 				}),
 			])
 		const shadow = AsyncResult.isSuccess(status) ? status.value : null
 		const first = firstPageOf(pages)
+		const liveIncidents = latestValueOf(h.queries.incidents)
+		const isIncidentsUnavailable =
+			AsyncResult.isFailure(h.queries.incidents) || liveIncidents?._tag === "Unavailable"
+		const openAiIncidents =
+			!isIncidentsUnavailable && liveIncidents?._tag === "Rows"
+				? Arr.filter(
+						rowsToAlertIncidentDocuments(liveIncidents.rows),
+						(incident) => incident.signalType === "smart_alert" && incident.status === "open",
+					)
+				: null
+		const openIncidentsStatus: OpenIncidentsStatus = isIncidentsUnavailable
+			? { _tag: "Unavailable" }
+			: openAiIncidents !== null
+				? { _tag: "Ready", count: openAiIncidents.length }
+				: { _tag: "Loading" }
 		const filter = VStack(h, { gap: "2" }).children(
 			DecisionsHeading(h),
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
 			Legend(h, selected),
 		)
+		const dialog = model.destinationDialog
+		const grants = !h.props.context.requiresSession
+			? Policy.allPermissions
+			: AsyncResult.isSuccess(h.queries.grants)
+				? (h.queries.grants.value ?? [])
+				: []
+		const destinationDialogView =
+			dialog !== null &&
+			DestinationDialogNoDeps(h, {
+				key: `smart-alerts-destination-dialog-${dialog.opening}`,
+				props: {
+					id: "smart-alerts-destination-dialog",
+					open: true,
+					orgId: h.props.context.orgId,
+					grants: [...grants],
+					isEmailAvailable: isClerkAuthEnabled,
+					form: defaultDestinationForm(),
+					editingId: null,
+					isProviderLocked: false,
+				},
+				onEmit: (event) =>
+					event._tag === "Closed"
+						? SmartAlertsMessage.ClosedDestinationDialog()
+						: event._tag === "Created"
+							? SmartAlertsMessage.CreatedDestination({ id: event.id })
+							: SmartAlertsMessage.ToastedFromDialog({
+									type: event.type,
+									title: event.title,
+									description: event.description,
+								}),
+			})
 		const head = [
-			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock),
+			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock, openIncidentsStatus),
+			...(openAiIncidents !== null && openAiIncidents.length > 0
+				? [OpenIncidentsCard(h, openAiIncidents, clock)]
+				: []),
 			Notifications(h, settingsStateOf(h.props, model, h.queries)),
+			destinationDialogView,
 		]
 		/** The list under its heading and filter, as one section below the destinations. */
 		const decisions = (list: View.Content<SmartAlertsMessage>) =>
@@ -406,9 +539,12 @@ export const SmartAlertsPage = SmartAlertsPageNoDeps.pipe(
 		ListSmartAlertsDecisionsPage.layer,
 		ReadSmartAlertsSettings.layer,
 		WatchEscalationDestinations.layer,
+		AlertIncidentRows.layer,
 		ReadSessionGrants.layer,
 		RefreshSmartAlerts.layer,
 		SaveSmartAlertsSettings.layer,
+		...destinationDataLayers,
+		...destinationWriteLayers,
 		...appRequestsLayer,
 	]),
 )

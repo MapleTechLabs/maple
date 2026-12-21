@@ -23,8 +23,8 @@ import { Schema } from "effect"
 export const RuleBucket = Schema.Literals(["firing", "blind", "healthy", "disabled"])
 export type RuleBucket = typeof RuleBucket.Type
 
-/** The Inbox's signal view: every incident, or anomalies alone. */
-export const InboxSignal = Schema.NullOr(Schema.Literal("anomaly"))
+/** The Inbox's signal view: every incident, Maple AI Alerts alone, or legacy anomalies alone. */
+export const InboxSignal = Schema.NullOr(Schema.Literals(["smart_alert", "anomaly"]))
 export type InboxSignal = typeof InboxSignal.Type
 
 /** Which incidents a signal view lists. */

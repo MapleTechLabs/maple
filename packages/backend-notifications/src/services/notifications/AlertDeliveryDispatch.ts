@@ -89,7 +89,9 @@ export const buildSummaryLine = (context: SummaryLineContext, em: (value: string
 	// A detection's check already says how many events arrived and over which window, and a
 	// budget's what was spent or forecast, of how much, and in which period.
 	if (
-		(context.signalType === "audit" || context.signalType === "cost_budget") &&
+		(context.signalType === "audit" ||
+			context.signalType === "cost_budget" ||
+			context.signalType === "smart_alert") &&
 		context.detail != null &&
 		context.eventType !== "test"
 	)

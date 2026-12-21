@@ -37,6 +37,7 @@ import {
 	Clock,
 	Context,
 	Effect,
+	HashSet,
 	Layer,
 	Option,
 	Ref,
@@ -46,6 +47,7 @@ import {
 import { isTriageSkipReason, maybeEnqueueTriage } from "@maple/backend-errors/ai-triage-enqueue"
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { Database } from "@maple/backend-platform/DatabaseLive"
+import { listActiveSmartAlertOrgs } from "./smart-alerts-incidents"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
@@ -343,8 +345,13 @@ const make: Effect.Effect<
 		orgId: OrgId,
 		nowMs: number,
 		runRetention: boolean,
+		isSmartAlertHandover: boolean,
 	) {
-		yield* Effect.annotateCurrentSpan({ orgId, "maple.anomaly.run_retention": runRetention })
+		yield* Effect.annotateCurrentSpan({
+			orgId,
+			"maple.anomaly.run_retention": runRetention,
+			"maple.anomaly.smart_alert_handover": isSmartAlertHandover,
+		})
 		const stats: OrgTickStats = {
 			seriesEvaluated: 0,
 			incidentsOpened: 0,
@@ -360,82 +367,84 @@ const make: Effect.Effect<
 		const claim = yield* claimOrg(orgId, nowMs)
 		if (claim.length === 0) return stats
 
-		const inputs = yield* prepareDetectorInputs(systemTenant(orgId, SYSTEM_USER_ID), nowMs, settings)
-		stats.seriesEvaluated = inputs.orderedDecisions.length
-		const persisted = yield* persistDecisions(dbExecute, orgId, nowMs, inputs)
-		stats.incidentsOpened = Num.sum(stats.incidentsOpened, persisted.txStats.incidentsOpened)
-		stats.incidentsAttached = Num.sum(stats.incidentsAttached, persisted.txStats.incidentsAttached)
-		stats.incidentsReopened = Num.sum(stats.incidentsReopened, persisted.txStats.incidentsReopened)
-		stats.incidentsContinued = Num.sum(stats.incidentsContinued, persisted.txStats.incidentsContinued)
-		stats.incidentsResolved = Num.sum(stats.incidentsResolved, persisted.txStats.incidentsResolved)
+		if (!isSmartAlertHandover) {
+			const inputs = yield* prepareDetectorInputs(systemTenant(orgId, SYSTEM_USER_ID), nowMs, settings)
+			stats.seriesEvaluated = inputs.orderedDecisions.length
+			const persisted = yield* persistDecisions(dbExecute, orgId, nowMs, inputs)
+			stats.incidentsOpened = Num.sum(stats.incidentsOpened, persisted.txStats.incidentsOpened)
+			stats.incidentsAttached = Num.sum(stats.incidentsAttached, persisted.txStats.incidentsAttached)
+			stats.incidentsReopened = Num.sum(stats.incidentsReopened, persisted.txStats.incidentsReopened)
+			stats.incidentsContinued = Num.sum(stats.incidentsContinued, persisted.txStats.incidentsContinued)
+			stats.incidentsResolved = Num.sum(stats.incidentsResolved, persisted.txStats.incidentsResolved)
 
-		// AI auto-triage (org opt-in) runs only after the incident + detector-state
-		// transaction has committed.
-		yield* Effect.forEach(
-			persisted.pendingTriages,
-			Effect.fnUntraced(function* ({ incidentId, errorIssueId, evaluation }) {
-				yield* Effect.gen(function* () {
-					const triage = yield* maybeEnqueueTriage({
-						orgId,
-						incidentKind: "anomaly",
-						incidentId,
-						...(errorIssueId == null ? undefined : { issueId: errorIssueId }),
-						context: {
-							signalType: evaluation.signalType,
-							serviceName: evaluation.serviceName,
-							deploymentEnv: evaluation.deploymentEnv,
-							fingerprintHash: evaluation.fingerprintHash,
-							// Same two-scale mismatch as the alert path: unmapped, a `warning`
-							// anomaly reached the snapshot as an unclassified incident.
-							severity: issueSeverityFromAlert(evaluation.severity),
-							observedValue: evaluation.value,
-							thresholdValue: evaluation.threshold,
-							startedAtMs: nowMs,
-						},
-					}).pipe(
-						Effect.provideService(Database, database),
-						Effect.provideService(InvestigationStarter, starter),
-					)
-					// A gate skip is recorded as `skipped`, not left at `none`: the
-					// incident was judged, and the hub should say so rather than
-					// read as one automation never reached.
-					const triageStatus = triage.enqueued
-						? "pending"
-						: isTriageSkipReason(triage.reason)
-							? "skipped"
-							: null
-					if (triageStatus !== null) {
-						yield* dbExecute((db) =>
-							db.run(
-								PG.update(AnomalyIncidents)
-									.set({ triageStatus, updatedAt: nowMs })
-									// Only from `none`: a run that already finished set its own status.
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.eq(incidentId),
-										$.triageStatus.eq("none"),
-									]),
-							),
+			// AI auto-triage (org opt-in) runs only after the incident + detector-state
+			// transaction has committed.
+			yield* Effect.forEach(
+				persisted.pendingTriages,
+				Effect.fnUntraced(function* ({ incidentId, errorIssueId, evaluation }) {
+					yield* Effect.gen(function* () {
+						const triage = yield* maybeEnqueueTriage({
+							orgId,
+							incidentKind: "anomaly",
+							incidentId,
+							...(errorIssueId == null ? undefined : { issueId: errorIssueId }),
+							context: {
+								signalType: evaluation.signalType,
+								serviceName: evaluation.serviceName,
+								deploymentEnv: evaluation.deploymentEnv,
+								fingerprintHash: evaluation.fingerprintHash,
+								// Same two-scale mismatch as the alert path: unmapped, a `warning`
+								// anomaly reached the snapshot as an unclassified incident.
+								severity: issueSeverityFromAlert(evaluation.severity),
+								observedValue: evaluation.value,
+								thresholdValue: evaluation.threshold,
+								startedAtMs: nowMs,
+							},
+						}).pipe(
+							Effect.provideService(Database, database),
+							Effect.provideService(InvestigationStarter, starter),
 						)
-					}
-				}).pipe(
-					// Isolate per-incident triage failures so one incident cannot block
-					// triage enqueueing for remaining incidents in the same tick.
-					Effect.catchCauseIf(
-						(cause) => !Cause.hasInterruptsOnly(cause),
-						(cause) =>
-							Effect.logWarning("Anomaly triage enqueue failed").pipe(
-								Effect.annotateLogs({
-									orgId,
-									incidentId,
-									cause: Cause.pretty(cause),
-								}),
-							),
-					),
-				)
-			}),
-			{ discard: true },
-		)
+						// A gate skip is recorded as `skipped`, not left at `none`: the
+						// incident was judged, and the hub should say so rather than
+						// read as one automation never reached.
+						const triageStatus = triage.enqueued
+							? "pending"
+							: isTriageSkipReason(triage.reason)
+								? "skipped"
+								: null
+						if (triageStatus !== null) {
+							yield* dbExecute((db) =>
+								db.run(
+									PG.update(AnomalyIncidents)
+										.set({ triageStatus, updatedAt: nowMs })
+										// Only from `none`: a run that already finished set its own status.
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(incidentId),
+											$.triageStatus.eq("none"),
+										]),
+								),
+							)
+						}
+					}).pipe(
+						// Isolate per-incident triage failures so one incident cannot block
+						// triage enqueueing for remaining incidents in the same tick.
+						Effect.catchCauseIf(
+							(cause) => !Cause.hasInterruptsOnly(cause),
+							(cause) =>
+								Effect.logWarning("Anomaly triage enqueue failed").pipe(
+									Effect.annotateLogs({
+										orgId,
+										incidentId,
+										cause: Cause.pretty(cause),
+									}),
+								),
+						),
+					)
+				}),
+				{ discard: true },
+			)
+		}
 
 		// No-data sweep: open incidents whose series stopped reporting entirely
 		// resolve after an hour of silence (mirrors ErrorsService auto-resolve).
@@ -544,9 +553,38 @@ const make: Effect.Effect<
 			),
 		)
 		const mustProcess = new Set<OrgId>(Arr.map(openIncidentRows, (r) => decodeOrgIdSync(r.orgId)))
-		const candidates = new Set<OrgId>([...knownOrgs, ...mustProcess])
+		// Orgs with live Maple AI Alerts (past warmup, recently scored, and routed to an enabled destination)
+		// replace legacy statistical anomaly detection. Warmup, routing-less, or stale orgs keep legacy
+		// detection, while `mustProcess` keeps open legacy anomalies in scope so they resolve cleanly.
+		const smartAlertOrgs = yield* dbExecute((db) => listActiveSmartAlertOrgs(db, nowMs))
+		const smartAlertOrgIds = [...smartAlertOrgs]
+		// Handed-over orgs without open legacy incidents skip `processOrg`; still prune their stale
+		// legacy detector state during the retention pass so rows do not accumulate indefinitely.
+		if (runRetention && Arr.isReadonlyArrayNonEmpty(smartAlertOrgIds)) {
+			yield* dbExecute((db) =>
+				db.run(
+					PG.deleteFrom(AnomalyDetectorStates).where(($) => [
+						$.orgId.in_(...smartAlertOrgIds),
+						$.openIncidentId.isNull(),
+						$.lastEvaluatedAt.lt(Num.subtract(nowMs, STATE_RETENTION_MS)),
+					]),
+				),
+			).pipe(
+				Effect.ignore({
+					log: "Warn",
+					message: "Failed to prune legacy detector states for Maple AI Alerts orgs",
+				}),
+			)
+		}
+		const candidates = new Set<OrgId>([
+			...Arr.filter([...knownOrgs], (org) => !HashSet.has(smartAlertOrgs, org)),
+			...mustProcess,
+		])
 
-		const activeOrgs = yield* resolveActiveOrgs([...candidates], nowMs)
+		const activeOrgs = yield* resolveActiveOrgs(
+			Arr.filter([...candidates], (org) => !HashSet.has(smartAlertOrgs, org)),
+			nowMs,
+		)
 		const orgsToProcess = Arr.filter(
 			[...candidates],
 			(org) => activeOrgs.has(org) || mustProcess.has(org),
@@ -571,13 +609,19 @@ const make: Effect.Effect<
 			orgsToProcess,
 			(org) =>
 				// A parked org is skipped; one bad org cannot fail the tick.
-				runWarehouseOrgTurn(edgeCache, org, nowMs, processOrg(org, nowMs, runRetention), {
-					skipped: emptyStats,
-					failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),
-					failureMessage: "Anomaly tick failed for org",
-					skipMessage: "Skipping org with quarantined warehouse",
-					gateLookup: withOutboundPermit,
-				}),
+				runWarehouseOrgTurn(
+					edgeCache,
+					org,
+					nowMs,
+					processOrg(org, nowMs, runRetention, HashSet.has(smartAlertOrgs, org)),
+					{
+						skipped: emptyStats,
+						failed: Ref.update(orgFailures, (n) => Num.increment(n)).pipe(Effect.as(emptyStats)),
+						failureMessage: "Anomaly tick failed for org",
+						skipMessage: "Skipping org with quarantined warehouse",
+						gateLookup: withOutboundPermit,
+					},
+				),
 			{ concurrency: 4 },
 		)
 

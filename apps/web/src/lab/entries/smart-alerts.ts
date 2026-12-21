@@ -1,7 +1,8 @@
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, DateTime, Effect, Number as Num, Option } from "effect"
 import { defineNativePage } from "../../island"
+import { incidentRow } from "../../kit/alert-test-rows"
 import { orgOf } from "../../kit/org-switcher-fixtures"
 import { smartAlertsPageSpec } from "../../pages/alerts/smart"
 import {
@@ -35,6 +36,7 @@ import {
 const ITEMS = [
 	"populated",
 	"no-destinations",
+	"add-destination-dialog",
 	"none-chosen",
 	"unsaved",
 	"saving",
@@ -60,7 +62,7 @@ const PILOT_CLERK: ShellClerk = {
 	maybeUser: Option.none(),
 	maybeOrganization: Option.some({
 		...orgOf(ORG_ID, "Acme Inc"),
-		flags: { ...orgOf(ORG_ID, "Acme Inc").flags, smartAlertsShadow: true },
+		flags: orgOf(ORG_ID, "Acme Inc").flags,
 	}),
 	memberships: [],
 	customer: undefined,
@@ -101,9 +103,46 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 	const scoring = {
 		status: Effect.succeed(shadowScoring(all)),
 		page: (...args: Parameters<typeof paged>) => Effect.succeed(paged(...args)),
+		incidents: [
+			incidentRow({
+				id: "0199a003-0000-7000-8000-000000000091",
+				rule_name: "Maple AI: checkout-api",
+				signal_type: "smart_alert",
+				severity: "critical",
+				status: "open",
+				group_key: "checkout-api",
+				labels_json: {
+					service: "checkout-api",
+					env: "production",
+					reason: "severe_errors, http_5xx",
+				},
+				first_triggered_at: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.subtract(SMART_ALERTS_NOW, Num.multiply(6, 60_000))),
+				),
+				last_triggered_at: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.subtract(SMART_ALERTS_NOW, Num.multiply(3, 60_000))),
+				),
+			}),
+			incidentRow({
+				id: "0199a003-0000-7000-8000-000000000092",
+				rule_name: "Maple AI: payments-worker",
+				signal_type: "smart_alert",
+				severity: "warning",
+				status: "open",
+				group_key: "payments-worker",
+				labels_json: { service: "payments-worker", env: "production", reason: "latency" },
+				first_triggered_at: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.subtract(SMART_ALERTS_NOW, Num.multiply(21, 60_000))),
+				),
+				last_triggered_at: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.subtract(SMART_ALERTS_NOW, Num.multiply(21, 60_000))),
+				),
+			}),
+		],
 	}
 	switch (item) {
 		case "no-destinations":
+		case "add-destination-dialog":
 			return { ...recorded, settings: Effect.succeed(SMART_ALERTS_NO_SETTINGS), destinations: [] }
 		case "none-chosen":
 			return { ...recorded, ...UNSET }
@@ -170,6 +209,8 @@ const answersOf = (item: Item, data: LabData): SmartAlertsAnswers => {
 /** The form as each editing state enters it: edited, mid-save, or after a save the API refused. */
 const seedOf = (item: Item): SmartAlertsSeed => {
 	switch (item) {
+		case "add-destination-dialog":
+			return { destinationDialog: { target: null, opening: 1 }, dialogOpenings: 1 }
 		case "unsaved":
 			return { edits: EDITS }
 		case "saving":
