@@ -13,7 +13,7 @@ import { pollTicks } from "../../../data/poll"
 import { ingestPhaseOf } from "../model/cloudflare/ingest"
 import { untracedExceptions, workerOutcomeTotals } from "../model/cloudflare/worker-signals"
 import { PROVIDERS } from "../../../kit/providers"
-import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
+import { shownTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraCloudflareWorkerSearch } from "../../../route/search"
 import type { WorkerDetail } from "../model/cloudflare/data"
@@ -144,12 +144,6 @@ const navigate = (props: WorkerProps, search: WorkerProps["search"]) =>
 		isReplace: false,
 	})
 
-/** The range on screen; without one in the URL it is this page's default, not the next page's. */
-const linkWindowOf = (search: WorkerProps["search"]): TimeSearch => ({
-	...pickTimeSearch(search),
-	timePreset: search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
-})
-
 const INIT_CHART = Chart.init()
 
 type LoadedInputs = Readonly<{
@@ -260,7 +254,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 			releases: valueOf(queries.releases),
 		})
 		const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
-		const linkWindow = linkWindowOf(props.search)
+		const linkWindow = shownTimeSearch(props.search, DEFAULT_PRESET)
 		const hero = Header(h, props.scriptName, data, linkWindow)
 		const loading = h.div
 			.class("space-y-6")
