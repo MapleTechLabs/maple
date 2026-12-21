@@ -26,7 +26,7 @@ import { summarizePage } from "./model/shared/derive"
 // The status page reads and writes, as Effects the pages' Commands wrap, and their links.
 
 const LIST_LIMIT = 100
-/** Recent incidents the editor lists: the open ones plus the latest closed. */
+/** Recent incidents the editor lists, besides every open one. */
 const INCIDENT_LIMIT = 50
 
 const listPages = Effect.gen(function* () {
@@ -48,12 +48,24 @@ const viewSnapshot = (id: StatusPageId) =>
 		return yield* client.statusPages.view({ params: { id } })
 	})
 
-const listOpenIncidents = Effect.gen(function* () {
-	const client = yield* MapleApiV2Client
-	return yield* readAll((cursor) =>
-		client.statusPageIncidents.list({ query: { state: "open", limit: LIST_LIMIT, cursor } }),
-	)
-})
+/** Every open incident and maintenance, of one page or of all of them. */
+const listOpenIncidents = (pageId?: StatusPageId) =>
+	Effect.gen(function* () {
+		const client = yield* MapleApiV2Client
+		return yield* readAll((cursor) =>
+			client.statusPageIncidents.list({
+				query: {
+					state: "open",
+					limit: LIST_LIMIT,
+					cursor,
+					...Option.match(Option.fromUndefinedOr(pageId), {
+						onNone: () => undefined,
+						onSome: (page_id) => ({ page_id }),
+					}),
+				},
+			}),
+		)
+	})
 
 /**
  * The list's cards: each page as visitors see it now (statuses and uptime bars, from its live
@@ -64,7 +76,7 @@ export const listPageSummaries = Effect.gen(function* () {
 	if (pages.length === 0) return []
 	const [incidents, perPage] = yield* Effect.all(
 		[
-			listOpenIncidents,
+			listOpenIncidents(),
 			Effect.forEach(
 				pages,
 				(page) =>
@@ -93,14 +105,20 @@ export const retrievePage = (id: StatusPageId) =>
 export const listComponents = (id: StatusPageId) =>
 	listPageComponents(id).pipe(Effect.mapError(toLoadFailure))
 
-/** The page's incidents and maintenance, open and closed, newest first. */
+/** The page's incidents and maintenance, newest first: the latest of any state, and every older open one. */
 export const listPageIncidents = (id: StatusPageId) =>
 	Effect.gen(function* () {
 		const client = yield* MapleApiV2Client
-		const response = yield* client.statusPageIncidents.list({
-			query: { page_id: id, state: "all", limit: INCIDENT_LIMIT },
-		})
-		return response.data
+		const [latest, open] = yield* Effect.all(
+			[
+				client.statusPageIncidents.list({
+					query: { page_id: id, state: "all", limit: INCIDENT_LIMIT },
+				}),
+				listOpenIncidents(id),
+			],
+			{ concurrency: "unbounded" },
+		)
+		return Arr.unionWith(latest.data, open, (a, b) => a.id === b.id)
 	}).pipe(Effect.mapError(toLoadFailure))
 
 /** The snapshot a draft would publish, with its monitors' real history; writes nothing. */

@@ -1,14 +1,15 @@
 import { describe, it } from "@effect/vitest"
-import { MapleApiV2, V2StatusPageComponent } from "@maple/domain/http/v2"
+import { MapleApiV2, V2StatusPageComponent, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { Number as Num, Effect, Layer, Option, Ref, Schema, Array as Arr } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { expect } from "vitest"
 import { MapleApiV2Client } from "../../platform/api-clients"
-import { listComponents } from "./api"
-import { component, componentId, pageId } from "./model/shared/test-pages"
+import { listComponents, listPageIncidents } from "./api"
+import { component, componentId, incident, incidentId, pageId } from "./model/shared/test-pages"
 
 const encode = Schema.encodeSync(V2StatusPageComponent)
+const encodeIncident = Schema.encodeSync(V2StatusPageIncident)
 
 describe("listComponents", () => {
 	it.effect("follows next_cursor until the last page", () =>
@@ -41,6 +42,39 @@ describe("listComponents", () => {
 			const components = yield* listComponents(pageId(1)).pipe(Effect.provide(client))
 			expect(Arr.map(components, (row) => row.id)).toEqual([componentId(1), componentId(2)])
 			expect(yield* Ref.get(cursors)).toEqual([null, "page-2"])
+		}),
+	)
+})
+
+describe("listPageIncidents", () => {
+	it.effect("keeps an open incident that is older than the latest page", () =>
+		Effect.gen(function* () {
+			const latest = [incident(3, { resolved_at: incident(3).started_at }), incident(2)]
+			const open = [incident(2), incident(1)]
+			const http = HttpClient.make((request) =>
+				Effect.succeed(
+					HttpClientResponse.fromWeb(
+						request,
+						Response.json({
+							object: "list",
+							data: Arr.map(
+								Option.contains(UrlParams.getFirst(request.urlParams, "state"), "open")
+									? open
+									: latest,
+								(row) => encodeIncident(row),
+							),
+							has_more: false,
+							next_cursor: null,
+						}),
+					),
+				),
+			)
+			const client = Layer.effect(
+				MapleApiV2Client,
+				HttpApiClient.make(MapleApiV2, { baseUrl: "https://api.test" }),
+			).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)))
+			const incidents = yield* listPageIncidents(pageId(1)).pipe(Effect.provide(client))
+			expect(Arr.map(incidents, (row) => row.id)).toEqual([incidentId(3), incidentId(2), incidentId(1)])
 		}),
 	)
 })
