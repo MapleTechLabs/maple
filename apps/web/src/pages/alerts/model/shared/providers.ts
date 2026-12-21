@@ -142,7 +142,7 @@ export const PROVIDERS = new Map<AlertDestinationType, DestinationProvider>([
 			accent: "var(--brand-incident-io)",
 			accentBg: "color-mix(in srgb, var(--brand-incident-io) 16%, transparent)",
 			accentText: "var(--brand-incident-io-text)",
-			accentOn: INK_ON_DARK_ACCENT,
+			accentOn: INK_ON_BRIGHT_ACCENT,
 			fallbackIcon: "IncidentIoIcon",
 			docsUrl: "https://docs.incident.io/alerts/getting-started",
 			docsLabel: "incident.io alert sources",
@@ -179,6 +179,11 @@ const WEBHOOK = PROVIDERS.get("webhook")
 
 const CHAT = PROVIDERS.get("chat")
 
+const CHAT_CONNECTOR_ACCENT_ON = new Map<string, string>([
+	["slack", INK_ON_DARK_ACCENT],
+	["hazel", INK_ON_BRIGHT_ACCENT],
+])
+
 /** A `chat` destination drawn as its connector (name, accent and mark). */
 const CHAT_PROVIDERS: ReadonlyMap<string, DestinationProvider> = new Map(
 	Arr.flatMap(chatConnectorManifests, (manifest) =>
@@ -192,6 +197,7 @@ const CHAT_PROVIDERS: ReadonlyMap<string, DestinationProvider> = new Map(
 							label: manifest.name,
 							accent: `var(--brand-${manifest.id}, currentColor)`,
 							accentBg: `color-mix(in srgb, var(--brand-${manifest.id}, currentColor) 18%, transparent)`,
+							accentOn: CHAT_CONNECTOR_ACCENT_ON.get(manifest.id) ?? CHAT.accentOn,
 							fallbackGlyph: manifest.icon,
 						},
 					] as const,

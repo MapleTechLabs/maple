@@ -30,7 +30,7 @@ export const SaveBar = <M>(h: Html.H<M>, options: SaveBarOptions<M>) => {
 					size: "sm",
 					tone: "foreground",
 					className: "shrink-0 whitespace-nowrap",
-				}).children(isPending ? "Saving changes" : statusOf(options.changeCount)),
+				}).children(isPending ? "Saving changes…" : statusOf(options.changeCount)),
 				...(options.context === undefined || options.context.length === 0
 					? []
 					: [

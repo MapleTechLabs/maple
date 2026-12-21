@@ -25,7 +25,7 @@ export type SheetDetailHeaderOptions<M> = Readonly<{
 
 export const SheetDetailHeader = <M>(h: Html.H<M>, options: SheetDetailHeaderOptions<M>) => {
 	const isMono = options.mono ?? true
-	return DialogHeader(h, "sheet", cn("gap-1.5 pr-14", options.className)).children(
+	return DialogHeader(h, "sheet", cn("gap-1.5 pe-14", options.className)).children(
 		options.kind === undefined
 			? null
 			: DetailEyebrow(h, typeof options.kind === "string" ? [options.kind] : options.kind),

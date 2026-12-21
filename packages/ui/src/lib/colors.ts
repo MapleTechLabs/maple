@@ -109,11 +109,54 @@ export function getIdentityColorBySlot(slot: number): string {
 	return `var(--identity-${index})`
 }
 
+/** Maximum sRGB chroma per `(tierIndex, hue)` for out-of-sRGB slots so CSS and canvas stay in gamut. */
+const IDENTITY_SRGB_CHROMA = new Map<string, number>([
+	["0:250", 0.161],
+	["0:185", 0.1],
+	["0:155", 0.14],
+	["0:90", 0.132],
+	["0:60", 0.133],
+	["0:45", 0.162],
+	["0:210", 0.098],
+	["0:230", 0.113],
+	["1:185", 0.112],
+	["1:155", 0.158],
+	["1:90", 0.147],
+	["1:60", 0.15],
+	["1:210", 0.11],
+	["1:230", 0.127],
+	["2:185", 0.123],
+	["2:210", 0.121],
+	["2:230", 0.139],
+])
+
+/** Max sRGB chroma at `L = 0.45..0.51` for each service hue so flamegraph bars never clip sRGB. */
+const SPAN_SRGB_CHROMA = new Map<number, number>([
+	[250, 0.12],
+	[185, 0.075],
+	[155, 0.105],
+	[130, 0.11],
+	[90, 0.09],
+	[60, 0.1],
+	[45, 0.125],
+	[25, 0.16],
+	[0, 0.15],
+	[340, 0.145],
+	[320, 0.16],
+	[290, 0.16],
+	[270, 0.16],
+	[260, 0.14],
+	[210, 0.075],
+	[230, 0.085],
+])
+
 // Canvas needs a literal until the theme mount resolves the CSS variables.
 function identityFallback(index: number): string {
-	const tier = cyclic(SERVICE_COLOR_TIERS, Math.floor(Num.divideUnsafe(index, SERVICE_HUES.length)))
+	const tierIndex = Math.floor(Num.divideUnsafe(index, SERVICE_HUES.length))
+	const tier = cyclic(SERVICE_COLOR_TIERS, tierIndex)
 	const hue = cyclic(SERVICE_HUES, index)
-	return `oklch(${Number(tierLightness(tier.l, hue).toFixed(2))} ${tier.c} ${hue})`
+	const chroma = IDENTITY_SRGB_CHROMA.get(`${tierIndex}:${hue}`) ?? tier.c
+	return `oklch(${Number(tierLightness(tier.l, hue).toFixed(2))} ${chroma} ${hue})`
 }
 
 /**
@@ -138,18 +181,21 @@ export function getSpanColorStyle(
 
 	const className = extractClassName(spanName)
 
-	let lightness = 0.55
-	let chroma = 0.15
+	let lightness = 0.49
+	let chroma = 0.14
 
 	if (className) {
 		const classHash = hashString(className)
-		lightness = Num.sum(0.45, Num.divideUnsafe(Num.remainder(classHash, 20), 100))
-		chroma = Num.sum(0.12, Num.divideUnsafe(Num.remainder(classHash, 6), 100))
+		lightness = Num.sum(0.45, Num.divideUnsafe(Num.remainder(classHash, 7), 100))
+		chroma = Num.sum(0.11, Num.divideUnsafe(Num.remainder(classHash, 6), 100))
 	}
 
-	const bgColor = `oklch(${lightness} ${chroma} ${baseHue})`
+	const maxChroma = SPAN_SRGB_CHROMA.get(baseHue) ?? chroma
+	const clampedChroma = Num.ReducerMin.combine(chroma, maxChroma)
+	const bgColor = `oklch(${Number(lightness.toFixed(2))} ${Number(clampedChroma.toFixed(3))} ${baseHue})`
 
-	const textColor = lightness > 0.55 ? "oklch(0.2 0 0)" : "oklch(0.98 0 0)"
+	// Every hue at L <= 0.51 clears >= 5.4:1 against white (WCAG AA 4.5:1) and stays in sRGB.
+	const textColor = "oklch(1 0 0)"
 
 	return {
 		backgroundColor: bgColor,
@@ -236,15 +282,15 @@ export const TOKEN_FALLBACK: Readonly<Record<string, string>> = {
 	"--chart-1": "#ed9235",
 	"--chart-2": "#4a9eff",
 	"--chart-3": "#49a866",
-	"--chart-4": "#00aa9a",
+	"--chart-4": "#04a598",
 	"--chart-5": "#b589d6",
 	"--chart-p99": "#e85d4b",
 	"--chart-p95": "#ed9235",
 	"--chart-p50": "#4a9eff",
 	"--chart-error": "#ef2e43",
-	"--chart-throughput": "#9281e1",
+	"--chart-throughput": "#9887e8",
 	"--chart-apdex": "#49a866",
-	"--chart-tok-cache-read": "#2db5a3",
+	"--chart-tok-cache-read": "#3bbd9f",
 	"--severity-trace": "#8a7f72",
 	"--severity-debug": "#4a9eff",
 	"--severity-info": "#49a866",

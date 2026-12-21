@@ -27,7 +27,9 @@ export type RemovableChipOptions<M> = Readonly<{
 export const RemovableChip = <M>(h: Html.H<M>, options: RemovableChipOptions<M>) =>
 	HStack(h, { gap: "1", inline: true, as: "span", className: CHIP_CLASS }).children(
 		options.leading ?? [],
-		Typography(h, { tone: "soft", truncate: true, className: "max-w-[22ch]" }).children(options.label),
+		Typography(h, { tone: "soft", truncate: true, className: "max-w-[22ch]" })
+			.attr("title", options.label)
+			.children(options.label),
 		Button(
 			h,
 			{

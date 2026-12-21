@@ -11,21 +11,21 @@ import { HStack, VStack } from "./Stack"
 // scrolling past never show under the bar; a shadow adds no scroll height. A surface that is not
 // `background` sets `--action-bar-backdrop`.
 const ACTION_BAR_CARD_BASE =
-	"z-10 mt-auto rounded-lg border bg-popover py-2 pr-2 pl-4 text-popover-foreground shadow-popup"
+	"z-10 mt-auto rounded-2xl border bg-popover not-dark:bg-clip-padding py-2 pe-2 ps-4 text-popover-foreground shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-2xl-inset before:shadow-control"
 
 const ACTION_BAR_CARD_STATIC = `relative ${ACTION_BAR_CARD_BASE}`
 
-const ACTION_BAR_CARD = `sticky bottom-4 ${ACTION_BAR_CARD_BASE} after:pointer-events-none after:absolute after:-inset-x-px after:top-full after:h-4 after:bg-(--action-bar-backdrop,var(--color-background)) after:shadow-backdrop-below`
+const ACTION_BAR_CARD = `sticky bottom-[calc(--spacing(4)+env(safe-area-inset-bottom))] ${ACTION_BAR_CARD_BASE} after:pointer-events-none after:absolute after:-inset-x-px after:top-full after:h-4 after:bg-(--action-bar-backdrop,var(--color-background)) after:shadow-backdrop-below`
 
 // Narrow and centred, so it never lines up with the cards and reads as one more of them. It lifts
 // a step in dark (the popover barely clears the page) and takes a deeper shade, so rows scrolling
 // under it stay behind it without a backdrop strip. It rises in once; reduced motion just shows it.
 const ACTION_BAR_PILL_BASE =
-	"z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pr-1 pl-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-in fade-in-0 slide-in-from-bottom-3 zoom-in-97 duration-300 ease-out motion-reduce:animate-none"
+	"z-10 mt-auto mx-auto w-fit max-w-full self-center rounded-full border border-input bg-popover py-1 pe-1 ps-3.5 text-popover-foreground shadow-float before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:shadow-control dark:bg-secondary animate-in fade-in-0 slide-in-from-bottom-3 zoom-in-97 duration-300 ease-out motion-reduce:animate-none"
 
 const ACTION_BAR_PILL_STATIC = `relative ${ACTION_BAR_PILL_BASE}`
 
-const ACTION_BAR_PILL = `sticky bottom-4 ${ACTION_BAR_PILL_BASE} sm:bottom-6`
+const ACTION_BAR_PILL = `sticky bottom-[calc(--spacing(4)+env(safe-area-inset-bottom))] ${ACTION_BAR_PILL_BASE} sm:bottom-[calc(--spacing(6)+env(safe-area-inset-bottom))]`
 
 export type ActionBarOptions<M> = Readonly<{
 	/** The landmark's name ("Unsaved changes"). */
@@ -54,7 +54,7 @@ const CardRow = <M>(h: Html.H<M>, options: ActionBarOptions<M>) =>
 			wrap: true,
 			justify: "end",
 			shrink: true,
-			className: "ml-auto",
+			className: "ms-auto",
 		}).children(options.actions),
 	)
 
@@ -64,8 +64,8 @@ const PillRow = <M>(h: Html.H<M>, options: ActionBarOptions<M>) =>
 		HStack(h, { gap: "2", align: "center", shrink: true, className: "min-w-0" }).children(
 			options.leading ?? [],
 		),
-		Separator(h, "vertical", "ml-1 h-4 self-center bg-input"),
-		HStack(h, { gap: "1", align: "center", className: "shrink-0" }).children(options.actions),
+		Separator(h, "vertical", "ms-1 h-4 self-center bg-input"),
+		HStack(h, { gap: "1.5", align: "center", className: "shrink-0" }).children(options.actions),
 	)
 
 export const ActionBar = <M>(h: Html.H<M>, options: ActionBarOptions<M>) => {

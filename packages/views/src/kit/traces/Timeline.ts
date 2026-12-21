@@ -663,7 +663,10 @@ export const Timeline = TimelineDef.make({
 			totalSpanCount: facts.totalSpanCount,
 			hasSkew: facts.hasSkew,
 		}
-		return VStack(h, { className: "@container/timeline border h-full outline-none relative" })
+		return VStack(h, {
+			className:
+				"@container/timeline border h-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset relative",
+		})
 			.attrs({ style: styleText({ "--sidebar-w": `${sidebarWidth}px` }), tabindex: "0" })
 			.onMount(
 				TrackTimelineKeys().pipe(

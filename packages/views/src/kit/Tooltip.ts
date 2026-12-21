@@ -331,6 +331,8 @@ export const Tooltip = TooltipDef.make({
 			trigger: p.part(["button", "a", "span", "div"], (b, triggerElementId: string = triggerId(id)) =>
 				b
 					.attrs({
+						"aria-describedby":
+							model.isOpen && triggerElementId === model.triggerId ? popupId(id) : undefined,
 						"data-base-ui-tooltip-trigger": "",
 						// Owned here: an empty `data-tooltip` keeps the delegated host (`tooltip-host.ts`) off it.
 						"data-tooltip": "",
@@ -427,6 +429,7 @@ export const TooltipPortal = <M>(h: Html.H<M>, tooltip: TooltipParts, options: T
 								"data-base-ui-focusable": "",
 								"data-slot": "tooltip-popup",
 								id: popupId(tooltip.id),
+								role: "tooltip",
 								style: styleText({ "--popup-width": "auto", "--popup-height": "auto" }),
 								tabindex: "-1",
 							}),

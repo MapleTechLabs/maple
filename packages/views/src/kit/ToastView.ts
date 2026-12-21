@@ -3,7 +3,17 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, String as Str, Number as Num, Array } from "effect"
 import { buttonVariants } from "./button.styles"
-import { descriptionId, isExpanded, type Message as ToastMessage, Message, type Model, titleId, type Toast, type ToastType, LIMIT } from "./toast.helpers"
+import {
+	descriptionId,
+	isExpanded,
+	type Message as ToastMessage,
+	Message,
+	type Model,
+	titleId,
+	type Toast,
+	type ToastType,
+	LIMIT,
+} from "./toast.helpers"
 import {
 	toastBodyStyles,
 	toastContentStyles,
@@ -26,6 +36,11 @@ import { type IconName } from "./icon.helpers"
 
 /** The action's classes once each: `buttonVariants` repeats a few, and Foldkit's class list drops repeats. */
 const ACTION_CLASS = Arr.join(Arr.dedupe(Str.split(" ")(buttonVariants({ size: "xs" }))), " ")
+
+const CLOSE_CLASS = Arr.join(
+	Arr.dedupe(Str.split(" ")(buttonVariants({ size: "icon-xs", variant: "ghost" }))),
+	" ",
+)
 
 type ToMessage<M> = (message: ToastMessage) => M
 
@@ -124,6 +139,19 @@ const ToastRoot = <M>(
 							})
 							.on("click", toMessage(Message.ClickedToastAction({ toastId: toast.id })))
 							.children(toast.actionLabel),
+					h.button
+						.attrs({
+							"aria-label": "Dismiss notification",
+							class: cn(
+								CLOSE_CLASS,
+								"shrink-0 text-muted-foreground hover:text-foreground active:text-foreground",
+							),
+							"data-slot": "toast-close",
+							tabindex: "0",
+							type: "button",
+						})
+						.on("click", toMessage(Message.ClickedToastClose({ toastId: toast.id })))
+						.children(Icon(h, "XmarkIcon", { size: 12 })),
 				),
 		)
 }

@@ -87,50 +87,52 @@ export const FormActionBar = <M>(
 		widthClass?: string | undefined
 	}>,
 ) =>
-	h.div.class("shrink-0 border-t bg-background px-4 py-3").children(
-		options.notice ?? null,
-		h.div
-			.class(
-				cn(
-					"flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
-					options.widthClass,
-				),
-			)
-			.children(
-				options.issues.length === 0
-					? HStack(h, {
-							gap: "1.5",
-							as: "span",
-							className: typographyClass({ size: "xs", className: "text-severity-info" }),
-						}).children(Icon(h, "CheckIcon", { size: 14 }), "Ready to save")
-					: h.p
-							.attrs({
-								"aria-label": "Fix before saving",
-								class: hstackClass({
-									gap: "1.5",
-									align: "start",
-									shrink: true,
-									className: typographyClass({ size: "xs", tone: "muted" }),
-								}),
-							})
-							.children(
-								Icon(h, "CircleWarningIcon", {
-									size: 14,
-									className: "mt-px shrink-0 text-severity-warn",
-								}),
-								h.span.children(
-									"Fix before saving: ",
-									Arr.flatMap(options.issues, (issue, index) => [
-										index === 0 ? null : " ",
-										h.span.key(issue).class("text-foreground").children(issue),
-									]),
+	h.div
+		.class("shrink-0 border-t bg-background px-4 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))]")
+		.children(
+			options.notice ?? null,
+			h.div
+				.class(
+					cn(
+						"flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
+						options.widthClass,
+					),
+				)
+				.children(
+					options.issues.length === 0
+						? HStack(h, {
+								gap: "1.5",
+								as: "span",
+								className: typographyClass({ size: "xs", className: "text-severity-info" }),
+							}).children(Icon(h, "CheckIcon", { size: 14 }), "Ready to save")
+						: h.p
+								.attrs({
+									"aria-label": "Fix before saving",
+									class: hstackClass({
+										gap: "1.5",
+										align: "start",
+										shrink: true,
+										className: typographyClass({ size: "xs", tone: "muted" }),
+									}),
+								})
+								.children(
+									Icon(h, "CircleWarningIcon", {
+										size: 14,
+										className: "mt-px shrink-0 text-severity-warn",
+									}),
+									h.span.children(
+										"Fix before saving: ",
+										Arr.flatMap(options.issues, (issue, index) => [
+											index === 0 ? null : " ",
+											h.span.key(issue).class("text-foreground").children(issue),
+										]),
+									),
 								),
-							),
-				HStack(h, { gap: "2", className: "shrink-0 self-end sm:self-auto" }).children(
-					options.actions,
+					HStack(h, { gap: "2", className: "shrink-0 self-end sm:self-auto" }).children(
+						options.actions,
+					),
 				),
-			),
-	)
+		)
 
 /** What a form shows a viewer whose role lacks the `permission` saving it needs, and a way back. */
 export const ManagersOnlyPage = <M>(

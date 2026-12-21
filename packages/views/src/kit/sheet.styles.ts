@@ -15,7 +15,7 @@ export const sheetViewportLeftStyles = "flex justify-start"
 
 export const sheetViewportRightStyles = "flex justify-end"
 
-export const sheetPopupStyles = `${sheetPopupMotion} relative flex max-h-full min-h-0 w-full min-w-0 flex-col bg-popover [--action-bar-backdrop:var(--color-popover)] not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none will-change-transform before:pointer-events-none before:absolute before:inset-0 before:shadow-control max-sm:before:hidden`
+export const sheetPopupStyles = `${sheetPopupMotion} relative flex max-h-full min-h-0 w-full min-w-0 flex-col bg-popover [--action-bar-backdrop:var(--color-popover)] not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none before:pointer-events-none before:absolute before:inset-0 before:shadow-control max-sm:before:hidden`
 
 export const sheetPopupBottomStyles =
 	"row-start-2 border-t data-ending-style:translate-y-8 data-starting-style:translate-y-8"
@@ -38,7 +38,7 @@ export const sheetSizeStyles = {
 	detail: "sm:max-w-xl",
 	form: "sm:max-w-2xl",
 	wide: "sm:max-w-3xl",
-	full: "sm:max-w-[min(1100px,calc(100vw-2rem))]",
+	full: "sm:max-w-[min(1100px,calc(100%-2rem))]",
 } as const
 export type SheetSize = keyof typeof sheetSizeStyles
 
@@ -49,11 +49,12 @@ export const sheetHeaderStyles =
 
 export const sheetFooterStyles = "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end"
 
-export const sheetFooterDefaultStyles = "border-t bg-surface-strong py-4"
+export const sheetFooterDefaultStyles =
+	"border-t bg-surface-strong pt-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]"
 
-export const sheetTitleStyles = "font-semibold text-xl leading-none"
+export const sheetTitleStyles = "font-semibold text-xl leading-tight text-balance"
 
-export const sheetDescriptionStyles = "text-muted-foreground text-sm"
+export const sheetDescriptionStyles = "text-muted-foreground text-sm wrap-break-word"
 
 export const sheetPanelStyles =
 	"p-6 in-[[data-slot=sheet-popup]:has([data-slot=sheet-header])]:pt-1 in-[[data-slot=sheet-popup]:has([data-slot=sheet-footer]:not(.border-t))]:pb-1"

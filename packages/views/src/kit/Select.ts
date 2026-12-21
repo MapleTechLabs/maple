@@ -368,7 +368,7 @@ const initialModel = (props: SelectProps): SelectModel => ({
 export const Select = SelectDef.make({
 	init: ($) => initialModel($.props),
 	update: ($, message) => {
-		const values = Arr.map(optionsOf($.props.entries), (option) => option.value)
+		const options = optionsOf($.props.entries)
 		const open = (highlighted: number | null) => {
 			const fields = opening($.model)
 			return fields === undefined
@@ -401,7 +401,7 @@ export const Select = SelectDef.make({
 				if (isRovingKey(key)) {
 					return Option.match(
 						nextIndex(
-							Arr.map(values, () => true),
+							Arr.map(options, (option) => option.isDisabled !== true),
 							$.model.highlighted,
 							key,
 						),
@@ -410,9 +410,9 @@ export const Select = SelectDef.make({
 				}
 				return Option.match(
 					Option.flatMap(Option.fromNullishOr($.model.highlighted), (index) =>
-						Arr.get(values, index),
+						Option.filter(Arr.get(options, index), (option) => option.isDisabled !== true),
 					),
-					{ onNone: () => $.model, onSome: select },
+					{ onNone: () => $.model, onSome: (option) => select(option.value) },
 				)
 			},
 			HoveredItem: ({ index }) => ($.model.highlighted === index ? $.model : highlight(index)),

@@ -454,7 +454,7 @@
 @utility shimmer {
 	--_spread: var(--shimmer-spread, calc(3ch + 40px));
 	--_base: currentColor;
-	--_highlight: var(--shimmer-color, oklch(from currentColor l c h / calc(alpha* 0.2)));
+	--_highlight: var(--shimmer-color, oklch(from currentColor l c h / calc(alpha * 0.2)));
 
 	background-image: var(
 		--shimmer-image,
@@ -485,6 +485,12 @@
 	&:where([dir="rtl"], [dir="rtl"] *) {
 		animation-direction: reverse;
 	}
+
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+		background-image: none;
+		-webkit-text-fill-color: currentColor;
+	}
 }
 
 @utility shimmer-once {
@@ -496,6 +502,7 @@
 }
 
 @utility shimmer-none {
+	animation: none;
 	--shimmer-image: none;
 	--shimmer-text-fill: currentColor;
 }
