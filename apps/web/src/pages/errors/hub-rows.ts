@@ -45,41 +45,39 @@ type H = Html.H<HubMessage>
 
 /** Lane geometry, shared by the header and the rows so the two cannot drift. */
 export const LANE = {
+	// Drawn only while rows are being selected; a list at rest starts at its text.
 	select: "w-4 shrink-0",
-	severity: "w-6 shrink-0",
 	identity: "min-w-0 flex-1",
 	// Investigation, comments, PRs, assignee: they end the second line, so the title keeps the width.
 	activity: "ml-auto flex shrink-0 items-center gap-2 pl-3",
 	volume: "hidden w-[52px] shrink-0 items-center justify-end gap-2 @lg/page:flex @2xl/page:w-36",
 	spark: "hidden min-w-0 flex-1 @2xl/page:block",
 	count: "w-[52px] shrink-0 text-right",
-	// Inset so the right-aligned Events count and the left-aligned Service read as two columns.
-	service: "hidden w-36 shrink-0 pl-3 @xl/page:block",
-	// "26m" or "Nov 12" fits a phone's narrower lane; the header says "Seen" there.
-	lastSeen: "w-14 shrink-0 whitespace-nowrap @lg/page:w-20",
+	lastSeen: "w-14 shrink-0 whitespace-nowrap",
 } as const
 
 const ROW_SHELL = "flex items-center gap-3 px-3"
 
 export type HeaderSelection = "none" | "some" | "all"
 
-/** The column labels; the select lane carries the page-wide checkbox once rows exist. */
-export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
+/** The column labels, and the page-wide checkbox while rows are being selected. */
+export const SignalHeader = (h: H, selection: HeaderSelection) =>
 	h.div.class("h-7 border-b border-border-subtle bg-surface-sunken").children(
 		Eyebrow(h, { as: "div", className: cn(ROW_SHELL, "h-full") }, [
-			HStack(h, { as: "span", justify: "center", className: LANE.select }).children(
-				selection === null
-					? []
-					: Checkbox(h, {
-							id: "errors-select-all",
-							inputId: "errors-select-all-input",
-							isChecked: selection === "all",
-							isIndeterminate: selection === "some",
-							onToggle: HubMessage.ToggledAllRows(),
-							ariaLabel: selection === "all" ? "Deselect all errors" : "Select all errors",
-						}),
-			),
-			h.span.class(LANE.severity),
+			...(selection === "none"
+				? []
+				: [
+						HStack(h, { as: "span", justify: "center", className: LANE.select }).children(
+							Checkbox(h, {
+								id: "errors-select-all",
+								inputId: "errors-select-all-input",
+								isChecked: selection === "all",
+								isIndeterminate: selection === "some",
+								onToggle: HubMessage.ToggledAllRows(),
+								ariaLabel: selection === "all" ? "Deselect all errors" : "Select all errors",
+							}),
+						),
+					]),
 			h.span.class(LANE.identity).children("Issue"),
 			h.span
 				.class(LANE.volume)
@@ -87,26 +85,16 @@ export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
 					h.span.class(LANE.spark).children("Trend · 24h"),
 					h.span.class(LANE.count).children("Events"),
 				),
-			h.span.class(LANE.service).children("Service"),
-			h.span
-				.class(cn(LANE.lastSeen, "text-right"))
-				.children(
-					h.span.class("@lg/page:hidden").children("Seen"),
-					h.span.class("hidden @lg/page:inline").children("Last seen"),
-				),
+			h.span.class(cn(LANE.lastSeen, "text-right")).children("Last seen"),
 		]),
 	)
 
 const SKELETON_WIDTHS = ["72%", "48%", "61%", "39%", "55%", "44%"]
 
 export const SignalRowSkeleton = (h: H, index: number) =>
-	HStack(h, { className: cn(ROW_SHELL, "h-14") })
+	HStack(h, { className: cn(ROW_SHELL, "h-12") })
 		.attrs({ "aria-hidden": "true" })
 		.children(
-			h.span.class(LANE.select),
-			HStack(h, { as: "span", justify: "center", className: LANE.severity }).children(
-				Skeleton(h, { className: "size-3.5 rounded-sm" }),
-			),
 			VStack(h, { as: "span", gap: "1.5", className: LANE.identity }).children(
 				Skeleton(h, {
 					className: "h-3.5",
@@ -123,7 +111,6 @@ export const SignalRowSkeleton = (h: H, index: number) =>
 					h.span.class(LANE.spark).children(Skeleton(h, { className: "h-4 w-full" })),
 					h.span.class(LANE.count).children(Skeleton(h, { className: "ml-auto h-3 w-8" })),
 				),
-			h.span.class(LANE.service).children(Skeleton(h, { className: "h-3 w-16" })),
 			HStack(h, { as: "span", justify: "end", align: "stretch", className: LANE.lastSeen }).children(
 				Skeleton(h, { className: "h-3 w-7" }),
 			),
@@ -131,7 +118,7 @@ export const SignalRowSkeleton = (h: H, index: number) =>
 
 export type RowState = Readonly<{
 	isSelected: boolean
-	/** Anything on the page is selected: the checkbox column stays visible for the sweep. */
+	/** Anything on the page is selected: every row shows its checkbox for the sweep. */
 	isSelecting: boolean
 	isFocused: boolean
 	timeZone: string
@@ -139,7 +126,7 @@ export type RowState = Readonly<{
 	sparkWindow: SparkWindow
 	/** The quick-pick open on this row, if any. */
 	picker: PickerKind | null
-	/** `error_issues:triage`: without it the row has no checkbox, pickers or triage menu entries. */
+	/** `error_issues:triage`: without it the row has no pickers, selection or triage menu entries. */
 	canTriage: boolean
 }>
 
@@ -150,6 +137,8 @@ export const rowSelector = (id: string): string => `a[data-issue-id="${id}"]`
 export type RowAction =
 	| "submenu"
 	| "separator"
+	| "severity"
+	| "select"
 	| "claim"
 	| "release"
 	| "open"
@@ -157,12 +146,14 @@ export type RowAction =
 	| "copy-id"
 	| "copy-prompt"
 
-/** Changing status, claiming and releasing are triage: without it the menu opens and copies. */
+/** Status, severity, claiming and selecting are triage: without it the menu opens and copies. */
 export const rowActionsOf = (issue: ErrorIssueDocument, canTriage: boolean): ReadonlyArray<RowAction> => [
 	...(canTriage
 		? [
 				"submenu" as const,
+				"severity" as const,
 				issue.leaseHolder === null ? ("claim" as const) : ("release" as const),
+				"select" as const,
 				"separator" as const,
 			]
 		: []),
@@ -173,6 +164,8 @@ export const rowActionsOf = (issue: ErrorIssueDocument, canTriage: boolean): Rea
 ]
 
 const ROW_ACTION_LABEL = {
+	severity: "Change severity…",
+	select: "Select",
 	claim: "Claim",
 	release: "Release",
 	open: "Open in new tab",
@@ -186,7 +179,7 @@ export const rowTargetsOf = (issue: ErrorIssueDocument) => allowedTransitionsFor
 const rowMenuEntries = (
 	h: H,
 	issue: ErrorIssueDocument,
-	canTriage: boolean,
+	{ canTriage, isSelected }: Pick<RowState, "canTriage" | "isSelected">,
 ): ReadonlyArray<ContextMenuEntry<HubMessage>> => {
 	const targets = rowTargetsOf(issue)
 	const current = issue.workflowState
@@ -233,6 +226,8 @@ const rowMenuEntries = (
 								}))),
 					],
 				}
+			case "select":
+				return { _tag: "Item", label: isSelected ? "Deselect" : ROW_ACTION_LABEL.select }
 			default:
 				return { _tag: "Item", label: ROW_ACTION_LABEL[action] }
 		}
@@ -298,12 +293,8 @@ const RowCheckbox = (h: H, signal: ErrorSignal, state: RowState) =>
 		isChecked: state.isSelected,
 		onToggle: HubMessage.ToggledRow({ id: signal.id }),
 		ariaLabel: state.isSelected ? "Deselect this error" : "Select this error",
-		className: cn(
-			"transition-opacity",
-			state.isSelecting || state.isSelected
-				? "opacity-100"
-				: "opacity-0 group-hover/row:opacity-100 group-data-focused/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
-		),
+		// The lane takes the pointer (`MountRowSelect`); the box would toggle the row a second time.
+		className: "pointer-events-none",
 	})
 
 const VolumeLane = (
@@ -333,19 +324,45 @@ const VolumeLane = (
 			),
 	)
 
+/** Status and severity, each only once somebody set it or its picker is open, then the service. */
+const SecondLineLead = (h: H, signal: ErrorSignal, state: RowState) => {
+	// Most open issues sit in Triage with no severity: a row says neither.
+	const isStateShown = signal.issue.workflowState !== "triage" || state.picker === "state"
+	const isSeverityShown = signal.severity !== null || state.picker === "severity"
+	return [
+		isStateShown
+			? HStack(h, { as: "span", gap: "0", align: "center", className: "shrink-0" }).children(
+					state.canTriage
+						? StateLane(h, signal, state)
+						: StateReadout(h, signal.issue.workflowState),
+				)
+			: null,
+		isSeverityShown
+			? HStack(h, { as: "span", justify: "center", className: "-mx-1 size-6 shrink-0" }).children(
+					state.canTriage ? SeverityLane(h, signal, state) : SeverityReadout(h, signal.severity),
+				)
+			: null,
+		ServiceLabel(h, {
+			serviceName: signal.serviceName,
+			dot: "sm",
+			size: "xs",
+			tone: "muted",
+			className: "flex max-w-44 shrink-0",
+		}),
+	]
+}
+
 /** The row is the link; the checkbox and pickers sit inside it, the context menu around it. */
 export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 	const href = hrefOf(AppRoute.ErrorIssue({ issueId: signal.id, search: {} }))
 	const { dense, isSurging, label } = sparkOf(signal, state.sparkWindow)
 	const { title, detail } = headlineOf(signal)
-	// Most open issues sit in Triage: a row names its status only once somebody moved it.
-	const isStateShown = signal.issue.workflowState !== "triage" || state.picker === "state"
 	const link = LaneLink(h, {
 		href,
 		isSelected: state.isSelected,
 		className: cn(
 			ROW_SHELL,
-			"group/row h-14 text-sm",
+			"h-12 text-sm",
 			"hover:bg-surface-sunken active:bg-surface-sunken data-focused:bg-surface-sunken",
 			"data-selected:bg-primary-a2 data-selected:hover:bg-primary-a3 data-selected:active:bg-primary-a3",
 			"focus-visible:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
@@ -357,15 +374,14 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 			"data-selected": state.isSelected ? "true" : undefined,
 		})
 		.children(
-			HStack(h, { as: "span", justify: "center", className: LANE.select })
-				// Selection only feeds the bulk bar: an analyst's lane is empty and selects nothing.
-				.attrs({ "data-row-select": state.canTriage ? signal.id : undefined, role: "presentation" })
-				.children(state.canTriage ? RowCheckbox(h, signal, state) : []),
-			HStack(h, { as: "span", justify: "center", className: LANE.severity }).children(
-				state.canTriage ? SeverityLane(h, signal, state) : SeverityReadout(h, signal.severity),
-			),
-			// Title over message: every row's text starts on the same two lines, whatever their lengths.
-			VStack(h, { as: "span", gap: "0.5", className: LANE.identity }).children(
+			// Selection only feeds the bulk bar, so an analyst has none.
+			state.canTriage && state.isSelecting
+				? HStack(h, { as: "span", justify: "center", className: cn(LANE.select, "self-stretch") })
+						.attrs({ "data-row-select": signal.id, role: "presentation" })
+						.children(RowCheckbox(h, signal, state))
+				: null,
+			// Title over details: every row's text starts on the same two lines, whatever their lengths.
+			VStack(h, { as: "span", gap: "0", className: LANE.identity }).children(
 				TruncatedText(
 					h,
 					{
@@ -378,25 +394,14 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 					},
 					[title],
 				),
-				HStack(h, { as: "span", gap: "0", align: "center", className: "min-w-0" }).children(
-					isStateShown
-						? HStack(h, {
-								as: "span",
-								gap: "0",
-								align: "center",
-								className: "mr-2 shrink-0",
-							}).children(
-								state.canTriage
-									? StateLane(h, signal, state)
-									: StateReadout(h, signal.issue.workflowState),
-							)
-						: null,
+				HStack(h, { as: "span", gap: "2", align: "center", className: "h-5 min-w-0" }).children(
+					...SecondLineLead(h, signal, state),
 					detail
 						? // A line clamp, not `truncate`: the ellipsis follows the last glyph, never a space.
 							Typography(h, {
 								as: "span",
 								size: "xs",
-								tone: "muted",
+								tone: "subtle",
 								className: "line-clamp-1 min-w-0 flex-1 break-all",
 							})
 								.attr("title", detail)
@@ -411,13 +416,6 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 				),
 			),
 			VolumeLane(h, signal, dense, isSurging, label),
-			ServiceLabel(h, {
-				serviceName: signal.serviceName,
-				dot: "sm",
-				size: "xs",
-				tone: "muted",
-				className: cn(LANE.service, "@xl/page:flex"),
-			}),
 			Timestamp(h, {
 				value: signal.lastSeenAt,
 				timeZone: state.timeZone,
@@ -432,7 +430,7 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 		onEmit: (event) => HubMessage.GotRowMenuEvent({ id: signal.id, event }),
 		view: (menu) =>
 			ContextMenuView(h, menu, {
-				entries: rowMenuEntries(h, signal.issue, state.canTriage),
+				entries: rowMenuEntries(h, signal.issue, state),
 				triggerClassName: "select-none",
 				triggerContent: [link],
 				className: "w-56 p-1",

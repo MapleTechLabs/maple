@@ -9,6 +9,7 @@ import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, DateTime, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
+import { errorIssueFromV2 } from "../../data/error-issues"
 import type { ErrorsSearch } from "../../route/search"
 
 import { busiestMatches, listKeyOf, listQueryOf, PAGE_LIMIT, RANK_LOOKUP_LIMIT, sortOf } from "./hub-data"
@@ -31,6 +32,7 @@ import {
 	seededHubPage,
 } from "./hub-fixtures"
 import { HubMessage } from "./hub-messages"
+import { type RowAction, rowActionsOf } from "./hub-rows"
 import { headlineOf } from "./hub-signal"
 import { canMergeSelection, mergeLabel } from "./hub-view"
 import { ErrorsHubPageNoDeps } from "./HubPage"
@@ -119,6 +121,28 @@ it("errors hub", async () => {
 })
 
 describe("errors hub selection and writes", () => {
+	it("the row menu selects a row and opens its severity picker", () =>
+		run(
+			Effect.gen(function* () {
+				const s = withRows(yield* entered())
+				const id = FIRST ?? ""
+				const pick = (action: RowAction) =>
+					s.send(
+						HubMessage.GotRowMenuEvent({
+							id,
+							event: {
+								_tag: "SelectedItem",
+								index: rowActionsOf(errorIssueFromV2(hubIssue(0)), true).indexOf(action),
+							},
+						}),
+					)
+				pick("select")
+				expect(s.model.selectedIds).toEqual([id])
+				pick("severity")
+				expect(s.model.picker).toEqual({ issueId: id, kind: "severity" })
+			}),
+		))
+
 	it("j moves the focus down, x selects it, Escape clears the selection first", () =>
 		run(
 			Effect.gen(function* () {
@@ -234,6 +258,14 @@ describe("row headline", () => {
 })
 
 describe("errors hub for an analyst", () => {
+	it("draws checkboxes only while rows are being selected", async () => {
+		const atRest = await htmlOf(rowsAnswers(), { grants: MEMBER })
+		expect(atRest).not.toContain("data-row-select")
+		expect(atRest).not.toContain("Select all errors")
+		const selecting = await htmlOf(rowsAnswers(), { seed: { selectedIds: [FIRST ?? ""] } })
+		expect(Arr.fromIterable(Str.matchAll(/data-row-select/g)(selecting))).toHaveLength(ROWS.length)
+	})
+
 	it("a selection brings a member the bulk bar and an analyst nothing", async () => {
 		const seed = { selectedIds: [FIRST ?? ""] }
 		const member = await htmlOf(rowsAnswers([hubIssue(0)]), { grants: MEMBER, seed })

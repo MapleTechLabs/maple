@@ -89,12 +89,12 @@ import { rowActionsOf, rowTargetsOf } from "./hub-rows"
 import {
 	FilterRail,
 	HubEmpty,
+	HubSummary,
 	ListBody,
 	type ListState,
 	type PagingState,
 	railFailureOf,
 	type RailState,
-	StatStrip,
 	type SummaryState,
 	Toolbar,
 } from "./hub-view"
@@ -683,6 +683,10 @@ export const hubPageImpl: HubImpl = {
 			}
 			const href = `/errors/issues/${issue.id}`
 			switch (rowActionsOf(issue, canTriage)[event.index]) {
+				case "severity":
+					return $.evolve(openedPicker($.model, id, "severity"))
+				case "select":
+					return $.evolve(toggledSelection($, id, false))
 				case "claim":
 					return apply($, startWrite($, $.model, [issue.id], { _tag: "Claim" }, false))
 				case "release":
@@ -822,7 +826,7 @@ export const hubPageImpl: HubImpl = {
 			h,
 			{
 				title: "Errors",
-				description: "Exceptions grouped into issues, with their events, severity and assignee.",
+				description: HubSummary(h, summaryStateOf(queries.summary)),
 				filters: h.div
 					.class("contents")
 					.onMount(MountFilterRail())
@@ -835,7 +839,7 @@ export const hubPageImpl: HubImpl = {
 						}),
 					),
 				rails: railSheetsOf(h.props, HubMessage.ClosedRailSheet()),
-				// Only the toolbar row is pinned; the stats scroll with the list.
+				// Only the toolbar row is pinned.
 				sticky: Toolbar(h, {
 					search,
 					draft: model.searchDraft,
@@ -860,7 +864,7 @@ export const hubPageImpl: HubImpl = {
 					})),
 					onClearAll: HubMessage.ClickedClearFilters(),
 				}),
-				h.div.children(StatStrip(h, summaryStateOf(queries.summary)), ...ListBody(h, listState)),
+				h.div.children(...ListBody(h, listState)),
 			],
 		)
 	},

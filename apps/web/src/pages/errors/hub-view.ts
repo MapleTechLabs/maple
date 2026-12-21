@@ -81,36 +81,28 @@ export type SummaryState =
 			isRefreshing: boolean
 	  }>
 
-const Stat = (h: H, value: number | string, label: string) =>
-	HStack(h, { gap: "1.5", align: "center", as: "span", className: "whitespace-nowrap text-sm" }).children(
-		Typography(h, { weight: "medium", numeric: true }).children(
-			typeof value === "number" ? formatNumber(value) : value,
-		),
-		Typography(h, { tone: "muted" }).children(label),
-	)
-
-/** Window totals; a failed summary draws nothing rather than take the list down. */
-export const StatStrip = (h: H, state: SummaryState) => {
+/** The subtitle: the window's totals, or what the page is when they could not be read. */
+export const HubSummary = (h: H, state: SummaryState) => {
 	switch (state._tag) {
 		case "Loading":
-			return HStack(h, { gap: "4", align: "center", className: "px-3 py-2" }).children(
-				Skeleton(h, { className: "h-4 w-28" }),
-				Skeleton(h, { className: "h-4 w-28" }),
-			)
+			return Skeleton(h, { className: "inline-block h-3.5 w-72 max-w-full align-middle" })
 		case "Hidden":
-			return null
+			return "Exceptions, alerts and integration failures, grouped into issues."
 		case "Loaded":
-			return HStack(h, {
-				wrap: true,
-				className: cn("gap-x-4 gap-y-1 px-3 py-2", refreshingClass(state.isRefreshing)),
-			})
-				.attrs({ "aria-busy": state.isRefreshing ? "true" : undefined })
+			return h.span
+				.attrs({
+					class: refreshingClass(state.isRefreshing),
+					"aria-busy": state.isRefreshing ? "true" : undefined,
+				})
 				.children(
-					HStack(h, { gap: "4", align: "center", wrap: true, className: "gap-y-1" }).children(
-						Stat(h, state.summary.totalErrors, "error events"),
-						Stat(h, formatErrorRate(state.summary.errorRate), "of all spans"),
+					Typography(h, { weight: "medium", numeric: true, tone: "foreground" }).children(
+						formatNumber(state.summary.totalErrors),
 					),
-					Typography(h, { size: "xs", tone: "subtle" }).children("in the last 24 hours"),
+					" error events in the last 24 hours, ",
+					Typography(h, { weight: "medium", numeric: true, tone: "foreground" }).children(
+						formatErrorRate(state.summary.errorRate),
+					),
+					" of all spans",
 				)
 	}
 }
@@ -720,7 +712,7 @@ const SectionLabel = (h: H, section: HubSection) => {
 	return HStack(h, {
 		gap: "2",
 		align: "baseline",
-		className: "border-b border-border-subtle px-3 pt-4 pb-1.5",
+		className: "border-b border-border-subtle px-3 pt-3 pb-1.5",
 	}).children(
 		Typography(h, { size: "xs", weight: "medium", tone: "foreground" }).children(label),
 		Typography(h, { size: "xs", tone: "muted" }).children(hint),
@@ -762,7 +754,7 @@ export const ListBody = (h: H, state: ListState): ReadonlyArray<Content> => {
 	switch (state._tag) {
 		case "Loading":
 			return [
-				SignalHeader(h, null),
+				SignalHeader(h, "none"),
 				SkeletonList(h, {
 					rows: SKELETON_ROWS,
 					renderRow: (index) => SignalRowSkeleton(h, index),
@@ -801,7 +793,7 @@ export const ListBody = (h: H, state: ListState): ReadonlyArray<Content> => {
 				h.div
 					.key("rows")
 					.children(
-						SignalHeader(h, canTriage ? selection : null),
+						SignalHeader(h, canTriage ? selection : "none"),
 						h.div
 							.onMount(MountRowSelect())
 							.children(SignalRows(h, signals, state.sinceMs, state.rowState)),
