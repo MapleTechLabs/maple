@@ -3,7 +3,13 @@ import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { RefreshInfra } from "../../../queries/infra"
-import { ListInfraPods, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
+import {
+	ListInfraPods,
+	ReadNodeSeries,
+	ReadNodeSummary,
+	RetryInfraPods,
+	RetryNodeSummary,
+} from "../../../queries/kubernetes"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
@@ -38,6 +44,8 @@ const detailData = (answers: NodeDetailAnswers) =>
 		fixtureChartEnv,
 		fixtureIngestKey,
 		RefreshInfra.toLayer(() => Effect.void),
+		RetryNodeSummary.layer,
+		RetryInfraPods.layer,
 	)
 
 /** The reads with the real app requests, for the shell lab's island. */
