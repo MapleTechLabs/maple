@@ -206,7 +206,7 @@ export const Toolbar = (
 			selected: viewOf(options.search),
 			labels: VIEW_LABELS,
 			ariaLabel: "Filter errors",
-			tabClassName: "group/tab h-7 grow-0 px-2.5 text-xs sm:h-7 sm:text-xs",
+			size: "sm",
 			panel: () => undefined,
 			onSelect: (value) => HubMessage.SelectedView({ value }),
 		}),

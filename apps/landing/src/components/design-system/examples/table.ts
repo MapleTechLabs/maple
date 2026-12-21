@@ -1,4 +1,13 @@
 import { Number as Num } from "effect"
+import {
+	CardFrame,
+	CardFrameHeader,
+	CardFramePanel,
+	CardTitle,
+	CardDescription,
+	CardAction,
+} from "@maple/views/kit/Card"
+import { LinkButton } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import {
 	Table,
@@ -14,7 +23,10 @@ import {
 import { WATERFALL_ROWS } from "../../trace-explorer/fixture"
 import { choice, Msg, type Example } from "../model"
 
-export const controls = { Variant: ["default", "card", "bare"], Size: ["default", "sm", "xs"] } as const
+export const controls = {
+	Variant: ["framed", "default", "card", "bare"],
+	Size: ["default", "sm", "xs"],
+} as const
 
 export const example: Example = (h, model) => {
 	const isActive = model.value !== ""
@@ -37,10 +49,12 @@ export const example: Example = (h, model) => {
 	)
 		.id("ds-sort")
 		.on("click", Msg.Change({ value: direction === "desc" ? "asc" : "desc" }))
-	return Table(h, {
+	const variant = choice(model, controls, "Variant")
+	const table = Table(h, {
 		ariaLabel: "Example checkout spans",
 		size: choice(model, controls, "Size"),
-		variant: choice(model, controls, "Variant"),
+		variant: variant === "framed" ? "default" : variant,
+		className: "max-sm:[&_td]:py-2",
 	}).children(
 		TableHeader(h).children(
 			TableRow(h).children(
@@ -67,6 +81,24 @@ export const example: Example = (h, model) => {
 						NumericTableCell(h).children(`${span.durationMs} ms`),
 					),
 			),
+		),
+	)
+
+	if (variant !== "framed") return table
+	return CardFrame(h, "w-full").children(
+		CardFrameHeader(h).children(
+			CardTitle(h).children("Checkout spans"),
+			CardDescription(h).children(`${rows.length} spans · 4 services`),
+			CardAction(h).children(
+				LinkButton(
+					h,
+					{ href: "/design-system/components/trace-waterfall/", variant: "outline", size: "xs" },
+					["Waterfall"],
+				),
+			),
+		),
+		CardFramePanel(h, choice(model, controls, "Size") === "xs" ? "px-2.5 pb-1.5" : undefined).children(
+			table,
 		),
 	)
 }

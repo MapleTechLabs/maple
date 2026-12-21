@@ -10,7 +10,7 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { choice, type Example } from "../model"
 
-export const controls = { Path: ["full", "collapsed"] } as const
+export const controls = { Separator: ["chevron", "arrow"], Path: ["full", "collapsed"] } as const
 
 export const example: Example = (h, model) =>
 	Breadcrumb(h)
@@ -23,13 +23,21 @@ export const example: Example = (h, model) =>
 						h.span.class("max-sm:sr-only").children("Design system"),
 					),
 				),
-				BreadcrumbSeparator(h),
+				BreadcrumbSeparator(
+					h,
+					undefined,
+					choice(model, controls, "Separator") === "arrow" ? "ArrowRightIcon" : "ChevronRightIcon",
+				),
 				BreadcrumbItem(h).children(
 					choice(model, controls, "Path") === "collapsed"
 						? BreadcrumbEllipsis(h)
 						: BreadcrumbLink(h, { href: "/design-system/#components" }).children("Components"),
 				),
-				BreadcrumbSeparator(h),
+				BreadcrumbSeparator(
+					h,
+					undefined,
+					choice(model, controls, "Separator") === "arrow" ? "ArrowRightIcon" : "ChevronRightIcon",
+				),
 				BreadcrumbItem(h).children(BreadcrumbPage(h).children("Breadcrumb")),
 			),
 		)

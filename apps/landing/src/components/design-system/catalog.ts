@@ -115,7 +115,7 @@ export const components = [
 		description: "Give multiline notes, incident details and longer queries room to grow.",
 		usage: "Size the field for a typical answer. Use the placeholder for a concrete example and preserve line breaks when saving.",
 		variants:
-			"Use sm in a compact panel and lg for a prominent writing area. Increase the number of rows when the answer itself needs more space.",
+			"Keep a character limit visible as people type. Place the counter inside the field or below it alongside other guidance.",
 		accessibility:
 			"Keep a visible label above the field. Leave Enter available for a new line and provide a separate action to submit.",
 	},
@@ -175,7 +175,7 @@ export const components = [
 		description: "Switch between a few closely related values in place.",
 		usage: "Keep options short enough to fit on one line. Use segments for a change to the same chart, such as a time range. Use tabs for distinct panels.",
 		variants:
-			"A time range takes one value. Percentiles can be combined, so each segment toggles independently. The multi-select supports default and sm sizes.",
+			"Use a single choice for the time range or chart view. Percentiles can be combined, so each segment toggles independently.",
 		accessibility:
 			"Name the group and expose which option is pressed. Give every segment a text label that makes sense on its own.",
 	},
@@ -187,7 +187,7 @@ export const components = [
 		description: "Organize related views into panels that share the same space.",
 		usage: "Group peer views of the same subject. Selecting a tab updates the panel while keeping the surrounding context in place.",
 		variants:
-			"The default style groups a few compact views. Use underline when the tabs sit along the edge of a larger content panel.",
+			"Use small tabs for a toolbar and vertical tabs beside a panel. Icons distinguish signals, while counts show how many results each view contains.",
 		accessibility:
 			"Arrow keys move focus along the tab list. Enter or Space activates the focused tab. Link each tab to its panel.",
 	},
@@ -199,7 +199,7 @@ export const components = [
 		description: "Show the current page’s place in a hierarchy and link back to its parents.",
 		usage: "Use the same names as the navigation. Start at the nearest useful root, then end with the current page as plain text.",
 		variants:
-			"Keep the full path when it fits. Collapse intermediate levels on narrow layouts while preserving the root and the current page.",
+			"Keep separators consistent along the path. Collapse intermediate levels on narrow layouts while preserving the root and current page.",
 		accessibility:
 			"Put the ordered list inside a named navigation landmark. Hide separators and mark the current page with aria-current.",
 	},
@@ -211,7 +211,7 @@ export const components = [
 		description: "Summarize status or category in a few words.",
 		usage: "Keep status labels consistent across tables, filters and detail views. Pair each tone with an explicit label such as Healthy or Degraded.",
 		variants:
-			"Use status tones for outcomes, neutral styles for metadata and chart colors to connect labels with their series. The tag style has a fixed compact size.",
+			"Pair status icons with labels so the meaning survives a change of color. Use metadata badges for tags and chart badges for series.",
 		accessibility:
 			"Use text to communicate the state. If a badge performs an action, use the button or link version so it works from the keyboard.",
 	},
@@ -223,7 +223,7 @@ export const components = [
 		description: "Identify a teammate by photo or initials.",
 		usage: "Use a small avatar beside a name or in a row of owners. Maple derives initials and a stable fallback color from each person’s name.",
 		variants:
-			"Round frames identify people. Square corners distinguish a workspace or organization. Use a muted fill when initials need separation from the page.",
+			"Round frames identify people. Square corners distinguish a workspace. Limit the visible stack and show how many people remain.",
 		accessibility:
 			"Show the full name alongside initials when identity matters. Avoid announcing a decorative image twice.",
 	},
@@ -235,7 +235,7 @@ export const components = [
 		description: "Group the title, context, value and actions for a single subject.",
 		usage: "Lead with a title that names the subject. Place its main value in the panel and keep related actions together in the footer.",
 		variants:
-			"Put a short action in the header when it applies to the whole card. Use the footer for a next step after reading the value.",
+			"Choose a frame to separate the measurement from the title and actions. Put a short action in the header or a next step in the footer.",
 		accessibility:
 			"Keep the heading hierarchy meaningful. Give any links or buttons inside the card their own explicit names.",
 	},
@@ -247,7 +247,7 @@ export const components = [
 		description: "Explain an outcome, its impact and what someone can do next.",
 		usage: "Keep the message close to the affected content. Use a warning when action may be needed and a critical alert when a task has failed.",
 		variants:
-			"Choose info for context, ok for a healthy state and done for a completed task. Use the small size inside forms and keep a description when the next step needs explaining.",
+			"Use a short title for a familiar condition. Add a description and a single action when someone can investigate or fix the problem.",
 		accessibility:
 			"Reserve interrupting announcements for urgent changes. Static examples on this page are silent so the entire list is never announced on arrival.",
 	},
@@ -259,7 +259,7 @@ export const components = [
 		description: "Focus attention on a short task or decision before returning to the page.",
 		usage: "Use a concise title and one clear way to finish. Open the example to inspect the backdrop and how focus moves.",
 		variants:
-			"Use a dialog for a focused task, an alert dialog for a warning that needs acknowledgment and a sheet for details alongside the original view.",
+			"Use a sheet for details alongside a page. A separated footer keeps actions distinct from a scrolling body. A bare footer suits a short prompt.",
 		accessibility:
 			"Move focus inside the dialog when it opens. Keep Tab inside, support Escape to dismiss and restore focus to the trigger.",
 	},
@@ -283,7 +283,7 @@ export const components = [
 		description: "Reserve space for content while its first result loads.",
 		usage: "Match the expected shape and number of rows. Replace the placeholder when data arrives, including when the result is empty.",
 		variants:
-			"A line reserves room for text. A block fits a chart or panel. Use a meter or switch placeholder to match the dimensions of the control that will replace it.",
+			"A profile reserves space for an avatar and two lines of text. Use a meter or switch placeholder for the corresponding control.",
 		accessibility:
 			"Give the loading region one accessible label. Keep individual shapes decorative and respect reduced motion.",
 	},
@@ -295,7 +295,7 @@ export const components = [
 		description: "Indicate a pending action when the time to completion is unknown.",
 		usage: "Keep the spinner near the action that started the work. Use a skeleton for a whole panel and a progress indicator for measurable work.",
 		variants:
-			"Use a small spinner next to a label and a larger one for an empty region. A spinner shown alone needs its own accessible name.",
+			"Place the spinner inside a search field while results load. Use a small spinner next to a label and give a standalone spinner an accessible name.",
 		accessibility:
 			"Announce loading once. When visible text already explains the state, hide the decorative spinner from assistive technology.",
 	},
@@ -346,7 +346,7 @@ export const dataDisplay = [
 		description: "Compare attributes and measurements across a set of records.",
 		usage: "Align numbers to the right and keep units consistent. Sort the checkout spans by duration to compare slow operations, then use the waterfall to see which ones overlap.",
 		variants:
-			"Use default for a standalone table, card to frame the body and bare inside an existing panel. The sm and xs sizes reduce row spacing for dense comparisons.",
+			"A framed table pairs a title with a related action. Use bare inside an existing panel. The sm and xs sizes reduce row spacing for dense comparisons.",
 		accessibility:
 			"Give the table a name and use column headers. Keep sorting on a button in the header and expose its direction with aria-sort.",
 	},

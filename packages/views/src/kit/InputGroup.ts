@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { inputGroupAddonVariants, inputGroupStyles, inputGroupTextStyles } from "./input-group.styles"
 import { Button, type ButtonOptions } from "./Button"
+import { Textarea, type TextareaOptions } from "./Textarea"
 import { Input, type InputOptions } from "./Input"
 // `InputGroup` (Effect UI): one bordered control holding addons and an unstyled input, as
 // `../ui/input-group` draws it.
@@ -63,3 +64,7 @@ export const InputGroupInput = <M>(h: Html.H<M>, options: InputOptions) =>
 		// A value wider than the middle segment ends in an ellipsis instead of a clipped glyph.
 		controlClassName: cn("text-ellipsis", options.controlClassName),
 	})
+
+/** The group draws the border and focus ring around the textarea and its addons. */
+export const InputGroupTextarea = <M>(h: Html.H<M>, options: TextareaOptions) =>
+	Textarea(h, { ...options, isUnstyled: true })

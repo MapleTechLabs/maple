@@ -1,5 +1,6 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { Kbd } from "./Display"
 import { Icon } from "./Icon"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "./InputGroup"
 
@@ -29,17 +30,30 @@ export type SearchInputOptions<M> = Readonly<{
 export const SearchInput = <M>(h: Html.H<M>, options: SearchInputOptions<M>) => {
 	const trailing = options.trailing ?? []
 	const hasValue = options.value !== ""
+	const showShortcut = options.shortcutFocus === "search" && !hasValue && trailing.length === 0
 	return InputGroup(h, { className: options.className }).children(
-		InputGroupAddon(h).children(Icon(h, "MagnifierIcon")),
+		InputGroupAddon(h, { inputId: options.id })
+			.attr("aria-hidden", "true")
+			.children(Icon(h, "MagnifierIcon")),
 		InputGroupInput(h, { id: options.id, size: options.size ?? "sm", type: "text" })
 			.attrs({
 				placeholder: options.placeholder,
 				"aria-label": options.ariaLabel,
+				"aria-keyshortcuts": options.shortcutFocus === "search" ? "/" : undefined,
 				"data-shortcut-focus": options.shortcutFocus,
 				autofocus: options.autoFocus === true ? "" : undefined,
 			})
 			.value(options.value)
 			.on("input", ({ value }) => options.onInput(value)),
+		showShortcut &&
+			InputGroupAddon(h, {
+				inputId: options.id,
+				align: "inline-end",
+				className:
+					"max-sm:hidden pointer-coarse:hidden [[data-slot=input-group]:focus-within_&]:hidden",
+			})
+				.attr("aria-hidden", "true")
+				.children(Kbd(h, "font-mono text-2xs").children("/")),
 		(hasValue || trailing.length > 0) &&
 			InputGroupAddon(h, { align: "inline-end" }).children(
 				trailing,

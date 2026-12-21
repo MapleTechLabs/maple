@@ -1,15 +1,16 @@
+import { Icon } from "@maple/views/kit/Icon"
 import { Badge } from "@maple/views/kit/Display"
 import { choice, type Example } from "../model"
 
 const groups = {
 	Status: [
-		["ok", "Healthy"],
-		["warn", "Degraded"],
-		["crit", "Offline"],
-		["info", "Deploying"],
-		["done", "Complete"],
-		["live", "Live"],
-		["live-outline", "Streaming"],
+		["ok", "Healthy", "CircleCheckIcon"],
+		["warn", "Degraded", "AlertWarningIcon"],
+		["crit", "Offline", "CircleXmarkIcon"],
+		["info", "Deploying", "ClockIcon"],
+		["done", "Complete", "CheckIcon"],
+		["live", "Live", "BoltIcon"],
+		["live-outline", "Streaming", "ChartLineIcon"],
 	],
 	Interface: [
 		["default", "New"],
@@ -43,6 +44,7 @@ export const controls = {
 	Size: ["default", "xs", "dense", "sm", "lg"],
 	Shape: ["default", "pill"],
 	Text: ["default", "mono", "caps"],
+	"Status icons": ["show", "hide"],
 	Weight: ["medium", "normal", "semibold"],
 } as const
 
@@ -60,8 +62,8 @@ export const example: Example = (h, model) => {
 	return h.div
 		.class("@container w-full max-w-3xl flex flex-wrap gap-y-6 justify-center items-start")
 		.children(
-			groups[group].map(([variant, label]) =>
-				h.div.class(`grid justify-items-center basis-1/2 gap-2 ${columns[group]}`).children(
+			groups[group].map(([variant, label, icon]) => {
+				return h.div.class(`grid justify-items-center basis-1/2 gap-2 ${columns[group]}`).children(
 					Badge(h, {
 						variant,
 						size: choice(model, controls, "Size"),
@@ -69,9 +71,14 @@ export const example: Example = (h, model) => {
 						mono: text === "mono",
 						caps: text === "caps",
 						weight: choice(model, controls, "Weight"),
-					}).children(label),
+					}).children(
+						choice(model, controls, "Status icons") === "show" &&
+							icon !== undefined &&
+							Icon(h, icon),
+						label,
+					),
 					h.code.class("text-xs text-muted-foreground").children(variant),
-				),
-			),
+				)
+			}),
 		)
 }

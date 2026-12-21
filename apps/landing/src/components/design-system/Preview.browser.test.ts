@@ -200,6 +200,40 @@ describe("component previews", () => {
 		expect(trigger.ariaExpanded).toBe("false")
 	})
 
+	it("retains the textarea value and associated counter when moving it outside", async () => {
+		const page = await mount("textarea")
+		const notes = page.querySelector<HTMLTextAreaElement>("#notes")
+		assert(notes)
+		notes.value = "Latency rose"
+		notes.dispatchEvent(new Event("input", { bubbles: true }))
+		await vi.waitFor(() =>
+			expect(page.querySelector("[data-slot=input-group] #notes-count")?.textContent).toBe("12 / 300"),
+		)
+		await pick(page, "Counter", "below")
+		expect(page.querySelector<HTMLTextAreaElement>("#notes")?.value).toBe("Latency rose")
+		expect(page.querySelector("#notes")?.getAttribute("aria-describedby")).toBe("notes-count")
+		expect(page.querySelector("#notes-count")?.textContent).toBe("12 / 300")
+	})
+
+	it("shows counts for the selected signal after rotating the tabs", async () => {
+		const page = await mount("tabs")
+		page.querySelectorAll<HTMLButtonElement>(".ds-example [role=tab]")[1]?.click()
+		await pick(page, "Orientation", "vertical")
+		await pick(page, "Content", "counts")
+		expect(page.querySelector(".ds-example [role=tablist]")?.ariaOrientation).toBe("vertical")
+		expect(page.querySelector(".ds-example [aria-selected=true] [data-slot=badge]")?.textContent).toBe(
+			"12",
+		)
+		expect(page.querySelector(".ds-example [role=tabpanel]")?.textContent).toContain("Order created")
+	})
+
+	it("provides next steps for actionable alerts", async () => {
+		const page = await mount("alert")
+		await pick(page, "Content", "with actions")
+		const actions = page.querySelectorAll("[data-slot=alert-action] a")
+		expect(Array.from(actions, (el) => el.textContent)).toEqual(["Quickstart", "View chart"])
+	})
+
 	it("preserves table sorting when changing variant and density", async () => {
 		const page = await mount("table")
 		const sort = page.querySelector<HTMLButtonElement>("#ds-sort")
@@ -213,7 +247,10 @@ describe("component previews", () => {
 				.querySelector('[data-slot="table-container"][data-variant="card"][data-size="xs"] tbody tr')
 				?.getAttribute("data-duration"),
 		).toBe("203")
-		sort.click()
+		const cardSort = page.querySelector<HTMLButtonElement>("#ds-sort")
+		assert(cardSort)
+		expect(cardSort.closest("th")?.ariaSort).toBe("descending")
+		cardSort.click()
 		await vi.waitFor(() =>
 			expect(page.querySelector("tbody tr")?.getAttribute("data-duration")).toBe("16"),
 		)

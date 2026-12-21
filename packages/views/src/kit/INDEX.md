@@ -20,7 +20,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/Breadcrumb.ts` `Breadcrumb`, `BreadcrumbList`, `BreadcrumbItem`, `BreadcrumbLink`, `BreadcrumbPage`, `BreadcrumbSeparator`, `BreadcrumbEllipsis`: A breadcrumb trail (Effect UI): list, items, links, the current page, separators and an ellipsis, as `../ui/breadcrumb`.
 - `packages/views/src/kit/Bubble.ts` `Bubble`, `BubbleContent`: Chat bubble and content builders.
 - `packages/views/src/kit/Button.ts` `Button`, `LinkButton`: `Button` and `LinkButton` (Effect UI): `../ui/button`'s look.
-- `packages/views/src/kit/Card.ts` `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardPanel`, `CardFooter`, `CardAction`: `Card` (Effect UI): a bordered surface with header, title, description, panel, footer and action slots, as `../ui/card`.
+- `packages/views/src/kit/Card.ts` `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardPanel`, `CardFooter`, `CardAction`, `CardFrame`, `CardFrameHeader`, `CardFramePanel`: `Card` (Effect UI): a bordered surface with header, title, description, panel, footer and action slots, as `../ui/card`.
 - `packages/views/src/kit/CardButton.ts` `cardButtonClass`, `CardButton`, `CardLink`: `CardButton` (Effect UI): a whole card as one click target, as `../ui/card-button`; chain `.on("click", message)`.
 - `packages/views/src/kit/ChartFrame.ts` `ChartNoData`: A chart's box and its "No data" message (Effect UI), as `../ui/chart-frame` draws them.
 - `packages/views/src/kit/ChartSkeleton.ts` `ChartSkeleton`: The chart loading skeleton (Effect UI), in every ghost shape, as `../ui/chart-skeleton` draws it.
@@ -79,7 +79,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/InlineCode.ts` `InlineCode`: `InlineCode` (Effect UI): inline monospace for identifiers inside prose, as `../ui/inline-code`.
 - `packages/views/src/kit/InlineRenameInput.ts` `InlineRenameInput`: `InlineRenameInput` (Effect UI): the input that stands in for a title while it is renamed, an underline with no box, as `../ui/inline-rename-input`.
 - `packages/views/src/kit/Input.ts` `fieldStateAttrs`, `Input`: `Input` (Effect UI): the single-line text input in the `input-control` span, as `../ui/input` draws it.
-- `packages/views/src/kit/InputGroup.ts` `InputGroup`, `InputGroupAddon`, `InputGroupText`, `InputGroupButton`, `InputGroupInput`: `InputGroup` (Effect UI): one bordered control holding addons and an unstyled input, as `../ui/input-group` draws it.
+- `packages/views/src/kit/InputGroup.ts` `InputGroup`, `InputGroupAddon`, `InputGroupText`, `InputGroupButton`, `InputGroupInput`, `InputGroupTextarea`: `InputGroup` (Effect UI): one bordered control holding addons and an unstyled input, as `../ui/input-group` draws it.
 - `packages/views/src/kit/Item.ts` `ItemGroup`, `Item`, `ItemMedia`, `ItemContent`, `ItemTitle`, `ItemActions`, `ItemDescription`, `MediaCard`: The Item row (Effect UI): media, title, description, actions and its group, as `../ui/item`.
 - `packages/views/src/kit/KeyValue.ts` `KeyValueList`, `KeyValue`: A list of label and value pairs in one of four layouts (Effect UI), as `../ui/key-value`.
 - `packages/views/src/kit/Label.ts` `Label`: `Label` (Effect UI): a form label, as `../ui/label` draws it.
@@ -145,7 +145,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/Switch.ts` `labelId`, `SwitchControl`, `Switch`: `Switch` (Effect UI): on or off, with a thumb and a visually hidden checkbox, as `../ui/switch`.
 - `packages/views/src/kit/Table.ts` `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableGroupRow`, `TableHead`, `TableCell`, `DivTableHead`, `TruncatedTableCell`, `WrappingTableCell`, `NumericTableCell`, `LaneTableCell`, `RowLink`, `RowNameLink`, `ariaSort`, `SortButton`: The row table (Effect UI), drawn as `../ui/table`: table, head, body, rows, sortable heads and the truncating, wrapping and numeric cells.
 - `packages/views/src/kit/TableSkeleton.ts` `TableSkeleton`: The loading placeholder for row tables (Effect UI), drawn as `../ui/table-skeleton`.
-- `packages/views/src/kit/Tabs.ts` `TabsProps`, `TabsModel`, `TabsMessage`, `TabsEvents`, `tabId`, `panelId`, `MeasureTabIndicator`, `Tabs`, `TabsMarkup`, `TabsView`: Base UI Tabs (Effect UI), horizontal, manual activation, as `../ui/tabs` + `../ui/tabs-view`.
+- `packages/views/src/kit/Tabs.ts` `TabsProps`, `TabsModel`, `TabsMessage`, `TabsEvents`, `tabId`, `panelId`, `MeasureTabIndicator`, `Tabs`, `TabsMarkup`, `TabsView`: Base UI Tabs (Effect UI), manual activation, as `../ui/tabs` + `../ui/tabs-view`.
 - `packages/views/src/kit/TextLink.ts` `TextLink`, `TextLinkButton`, `ExternalLink`: `TextLink` (Effect UI): an inline action that reads as a link, as `../ui/text-link`.
 - `packages/views/src/kit/Textarea.ts` `Textarea`: `Textarea` (Effect UI): a multi-line text input in the kit's input frame, as `../ui/textarea`.
 - `packages/views/src/kit/Timestamp.ts` `Timestamp`: `Timestamp` (Effect UI): one instant as the page shows it, with the timezone card on hover, as `../ui/timestamp` draws it.

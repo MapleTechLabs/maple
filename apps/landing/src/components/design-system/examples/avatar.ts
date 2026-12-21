@@ -5,6 +5,7 @@ import { choice, type Example } from "../model"
 
 export const controls = {
 	Corners: ["round", "square"],
+	"Stack limit": ["3", "2", "1"],
 	Fill: ["background", "muted", "none"],
 	"Initials size": ["default", "xs", "sm", "lg"],
 } as const
@@ -40,6 +41,11 @@ export const example: Example = (h, model) =>
 			),
 		),
 		PersonLabel(h, { name: "Morgan Lane", detail: "On call", size: "md" }),
-		PersonAvatarStack(h, { people, total: 5, label: "Responders" }),
+		PersonAvatarStack(h, {
+			people,
+			max: Number(choice(model, controls, "Stack limit")),
+			total: 5,
+			label: "Responders",
+		}),
 		AppTooltip(h, {}),
 	)
