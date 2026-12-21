@@ -267,7 +267,7 @@ const consecutiveCalls = (model: string) => {
 }
 
 describe("prompt cache prefix under the run-status line", () => {
-	it.live.each(["openai/gpt-6.1-sol", "anthropic/claude-sonnet-5.5"])(
+	it.live.each(["openai/gpt-6.1-sol", "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.6"])(
 		"%s: what one call stores in the cache is the start of the next call",
 		(model) =>
 			Effect.gen(function* () {
@@ -284,7 +284,7 @@ describe("prompt cache prefix under the run-status line", () => {
 			}),
 	)
 
-	it.live.each(["openai/gpt-6.1-sol", "anthropic/claude-sonnet-5.5"])(
+	it.live.each(["openai/gpt-6.1-sol", "anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.6"])(
 		"%s: a run's first call reads the instructions another run stored",
 		(model) =>
 			Effect.gen(function* () {
