@@ -42,6 +42,7 @@ import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { recoveryValueFits } from "@maple/backend-alerting/alert-thresholds"
 import { timestampMs } from "@maple/backend-platform/time"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
@@ -173,8 +174,14 @@ const mergeThresholds = (
 	patch: V2AlertRuleUpdateParams,
 	comparator: AlertRuleDocument["comparator"],
 ): Effect.Effect<AlertThresholds, ReturnType<typeof V2ParameterInvalid.make>> => {
-	const fitBound = (tier: AlertThreshold): AlertThreshold =>
-		isRangeComparator(comparator) ? tier : { ...tier, upper: null }
+	const fitBound = (tier: AlertThreshold, value: number = tier.value): AlertThreshold => ({
+		...tier,
+		upper: isRangeComparator(comparator) ? tier.upper : null,
+		// A stored recovery value invalidated by a comparator or threshold edit is dropped, not a dead end.
+		recoveryValue: recoveryValueFits(comparator, { value, recoveryValue: tier.recoveryValue })
+			? tier.recoveryValue
+			: null,
+	})
 	if (patch.thresholds !== undefined) {
 		// A tier that leaves out its chain keeps the one stored at the same severity.
 		return Effect.succeed(
@@ -208,7 +215,7 @@ const mergeThresholds = (
 		["severity", "threshold", "threshold_upper", "destination_ids"] as const,
 		(key) => patch[key] !== undefined && !echoed[key],
 	)
-	if (legacyKeys.length === 0) return Effect.succeed(Arr.map(doc.thresholds, fitBound))
+	if (legacyKeys.length === 0) return Effect.succeed(Arr.map(doc.thresholds, (tier) => fitBound(tier)))
 	const [only, ...rest] = doc.thresholds
 	if (rest.length > 0) {
 		return Effect.fail(
@@ -218,11 +225,12 @@ const mergeThresholds = (
 			),
 		)
 	}
+	const value = patch.threshold ?? only.value
 	return Effect.succeed(
 		Arr.of({
-			...fitBound(only),
+			...fitBound(only, value),
 			severity: patch.severity ?? only.severity,
-			value: patch.threshold ?? only.value,
+			value,
 			...(patch.threshold_upper !== undefined ? { upper: patch.threshold_upper } : undefined),
 			destinationIds: patch.destination_ids ?? only.destinationIds,
 		}),
