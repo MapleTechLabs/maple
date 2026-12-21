@@ -44,6 +44,17 @@
 
 400: WarehouseInvalidSqlError, WarehouseValidationError
 401: UnauthorizedError
+403: ApiKeyNotAcceptedError, DependencyScanForbiddenError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
+429: WarehouseQuotaExceededError
+500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
+502: OrgClickHouseSettingsStoredConfigInvalidError, QueryEngineExecutionError, WarehouseAuthError, WarehouseClientError, WarehouseConfigError, WarehouseQueryError, WarehouseResultDecodeError, WarehouseSchemaDriftError
+503: AuthorizationUnavailableError, WarehouseUpstreamError
+504: QueryEngineTimeoutError
+  securityExposure: POST /internal/query-engine/security-exposure, SecurityExposureRequest -> SecurityExposureResponse, telemetry:read
+  securityRuntimes: POST /internal/query-engine/security-runtimes, SecurityRuntimesRequest -> SecurityRuntimesResponse, telemetry:read
+
+400: WarehouseInvalidSqlError, WarehouseValidationError
+401: UnauthorizedError
 403: ApiKeyNotAcceptedError, LimitedRoleError, OrganizationAccessDeniedError, OrganizationWrongRegionError, WarehouseDataScopeError
 429: WarehouseQuotaExceededError
 500: OrgClickHouseSettingsEncryptionError, TinybirdOrgTokenConfigError, TinybirdOrgTokenMintError, WarehouseMalformedQueryError, WarehouseScopeError
@@ -114,8 +125,6 @@
   searchConsoleTimeseries: POST /internal/query-engine/search-console-timeseries, SearchConsoleTimeseriesRequest -> SearchConsoleTimeseriesResponse, telemetry:read
   searchConsoleTopPages: POST /internal/query-engine/search-console-top-pages, SearchConsoleTopPagesRequest -> SearchConsoleTopPagesResponse, telemetry:read
   searchConsoleTopQueries: POST /internal/query-engine/search-console-top-queries, SearchConsoleTopQueriesRequest -> SearchConsoleTopQueriesResponse, telemetry:read
-  securityExposure: POST /internal/query-engine/security-exposure, SecurityExposureRequest -> SecurityExposureResponse, telemetry:read
-  securityRuntimes: POST /internal/query-engine/security-runtimes, SecurityRuntimesRequest -> SecurityRuntimesResponse, telemetry:read
   serviceApdex: POST /internal/query-engine/service-apdex, ServiceApdexRequest -> ServiceApdexResponse, telemetry:read (or namespace-scoped)
   serviceApiOverview: POST /internal/query-engine/service-api-overview, ServiceApiOverviewRequest -> ServiceApiOverviewResponse, telemetry:read
   serviceCloudflareStats: POST /internal/query-engine/service-cloudflare-stats, ServiceCloudflareStatsRequest -> ServiceCloudflareStatsResponse, telemetry:read

@@ -15,7 +15,7 @@ const refsIn = (fragment: unknown): ReadonlyArray<string> =>
 	Arr.dedupe(
 		Arr.map(
 			Arr.fromIterable(
-				Str.matchAll(/#\/components\/schemas\/(?:_maple_http_errors_)?(\w+?)(?:Encoded)?"/g)(
+				Str.matchAll(/#\/components\/schemas\/(?:_maple_http_[\w-]+?_)?([\w-]+?)(?:Encoded)?"/g)(
 					encodeJson(fragment ?? null),
 				),
 			),
@@ -61,7 +61,7 @@ const table = Arr.join(Arr.sort(sections, Order.String), "\n")
 describe("the query engine's endpoints", () => {
 	// `ScopedTelemetry` decides whether a role limited to namespaces may call an endpoint, so a
 	// changed permission is an access-control change. Update with `vitest run -u` and review it.
-	it("keep their names, paths, schemas, errors and access", async () => {
+	it("keep their names, paths, schema names, errors and access", async () => {
 		expect(Context.get(group.annotations, AuditedRead)).toBe("telemetry.read")
 		await expect(table).toMatchFileSnapshot("./__snapshots__/query-engine-endpoints.txt")
 	})

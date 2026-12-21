@@ -47,8 +47,8 @@ A query that returns its rows as they are takes five edits:
 4. **Benchmark case** in [builders.ts](../packages/query-engine/src/benchmark/builders.ts).
 5. **Client read** in `packages/web-data/src/warehouse` with `queryEngineEndpoint`.
 
-Then run `bunx vitest run -u src/http/query-engine-endpoints.test.ts` in `packages/domain` and review the
-snapshot line: it records the endpoint's path, schemas, errors and access.
+Then run `bunx vitest run src/http/query-engine-endpoints.test.ts -u` in `packages/domain` and review the
+snapshot line: it records the endpoint's path, schema names, errors and access.
 
 ## Measure a change
 
