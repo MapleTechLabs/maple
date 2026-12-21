@@ -40,13 +40,7 @@ export type {
 	PersistErrorTickWindowInput,
 	PersistErrorTickWindowResult,
 }
-export {
-	EarlyPromotionsPerDay,
-	PROMOTION_MIN_OCCURRENCES,
-	applyRegressions,
-	incidentReasonFor,
-	isRegression,
-}
+export { EarlyPromotionsPerDay, PROMOTION_MIN_OCCURRENCES, applyRegressions, incidentReasonFor, isRegression }
 
 /**
  * The evaluator no longer holds this org's cursor row. Only reachable when the

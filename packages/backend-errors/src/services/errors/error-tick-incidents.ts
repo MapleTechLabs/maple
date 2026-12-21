@@ -627,8 +627,7 @@ export const syncOpenIncidents = (
 							: []
 					const planned =
 						item.entry.row.count >= input.policy.minOccurrenceCount ? inScopePlanned : []
-					const deferredNotification =
-						openEventEnabled && hasDestinations && planned.length === 0
+					const deferredNotification = openEventEnabled && hasDestinations && planned.length === 0
 					return {
 						item,
 						triggeringObservations,
