@@ -63,6 +63,8 @@ export const DetailsDialogModel = Schema.Struct({
 	taxValue: Schema.String,
 	isMissingTaxValue: Schema.Boolean,
 	isAddingTax: Schema.Boolean,
+	/** Saved with a tax ID still typed: the dialog closes once that ID is added too. */
+	isClosingAfterTax: Schema.Boolean,
 	removingTax: Schema.NullOr(BillingTaxId),
 	isRemoveOpen: Schema.Boolean,
 	removingTaxIds: Schema.Array(Schema.String),
@@ -115,6 +117,7 @@ export const detailsFrom = (profile: BillingProfile): DetailsDialogModel => {
 		taxValue: "",
 		isMissingTaxValue: false,
 		isAddingTax: false,
+		isClosingAfterTax: false,
 		removingTax: null,
 		isRemoveOpen: false,
 		removingTaxIds: [],
@@ -235,10 +238,21 @@ const update: Impl["update"] = {
 		})
 		return $.evolve({ isSaving: true }).run(SaveBillingDetails.make({ payload }))
 	},
-	SavedDetails: ($) =>
-		$.evolve({ isSaving: false })
-			.emit(DetailsDialogEvents.Closed())
-			.run(toast("success", "Billing details saved")),
+	SavedDetails: ($) => {
+		const saved = toast("success", "Billing details saved")
+		const { isAddingTax, taxType } = $.model
+		const value = Str.trim($.model.taxValue)
+		if (value.length === 0 || !isTaxIdType(taxType))
+			return $.evolve({ isSaving: false }).emit(DetailsDialogEvents.Closed()).run(saved)
+		// An ID typed but not added yet is part of what Save was pressed for.
+		const next = $.evolve({ isSaving: false, isAddingTax: true, isClosingAfterTax: true })
+		return isAddingTax
+			? next.run(saved)
+			: next.run(
+					saved,
+					AddBillingTaxId.make({ payload: new AddBillingTaxIdRequest({ type: taxType, value }) }),
+				)
+	},
 	FailedSave: ($, { error }) =>
 		$.evolve({ isSaving: false }).run(toast("error", "Couldn't save billing details", error)),
 	PickedTaxType: ($, { value }) => $.evolve({ taxType: value }),
@@ -246,12 +260,17 @@ const update: Impl["update"] = {
 	// Inside the details form, Enter adds the ID instead of submitting the form.
 	PressedTaxKey: ($, { key }) => (key === "Enter" ? addTax($) : $.model),
 	ClickedAddTax: ($) => addTax($),
-	AddedTax: ($) =>
-		$.evolve({ isAddingTax: false, taxValue: "" }).run(
-			toast("success", "Tax ID added. Stripe is verifying it."),
-		),
+	AddedTax: ($) => {
+		const added = toast("success", "Tax ID added. Stripe is verifying it.")
+		const next = $.evolve({ isAddingTax: false, isClosingAfterTax: false, taxValue: "" })
+		return $.model.isClosingAfterTax
+			? next.emit(DetailsDialogEvents.Closed()).run(added)
+			: next.run(added)
+	},
 	FailedAddTax: ($, { error }) =>
-		$.evolve({ isAddingTax: false }).run(toast("error", "Couldn't add the tax ID", error)),
+		$.evolve({ isAddingTax: false, isClosingAfterTax: false }).run(
+			toast("error", "Couldn't add the tax ID", error),
+		),
 	ClickedRemoveTax: ($, { taxId }) => $.evolve({ removingTax: taxId, isRemoveOpen: true }),
 	ClosedRemove: ($) => $.evolve({ isRemoveOpen: false, removingTax: null }),
 	ClickedConfirmRemoveTax: ($) =>
@@ -466,7 +485,7 @@ const view: Impl["view"] = (h, model) => {
 		title: "Billing details",
 		onSubmit: Msg.SubmittedDetails(),
 		submitLabel: "Save details",
-		isPending: model.isSaving,
+		isPending: model.isSaving || model.isClosingAfterTax,
 		fields: [
 			TextField(h, {
 				id: "billing-name",
