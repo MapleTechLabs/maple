@@ -57,37 +57,60 @@ test("every relative link in the docs, README and root instructions resolves", (
 	expect(deadLinks(ROOT, files)).toEqual([])
 })
 
-test("link extraction skips URLs and code, and keeps line numbers", () => {
+test("link extraction skips URLs, code and comments", () => {
 	const markdown = [
 		"[a](./a.md#L3) and [url](https://example.com/x) and [mail](mailto:x@example.com)",
 		'`[code](nope.md)` ``[more ` code](nope.md)`` [titled](b.md "Title") [angle](<c d.md>)',
+		"",
 		"```md",
 		"[fenced](nope.md)",
 		"```",
-		"<!-- [hidden](nope.md) -->",
-		"[ref]: ./routes/(group)/page.ts",
-		"[parens](./routes/(group)/page.ts) ![image](img.png)",
+		"",
+		"    [indented](nope.md)",
+		"",
+		"- ```md",
+		"  [list fence](nope.md)",
+		"  ```",
+		"",
+		"  [list paragraph](list.md)",
+		"",
+		"<!--",
+		"```",
+		"[hidden](nope.md) -->",
+		"",
+		"```inline``` [after an inline span](after.md) [reference][ref] ![image](img.png)",
+		"",
+		"| cell |",
+		"| --- |",
+		"| [cell](cell.md) |",
+		"",
 		'<img src=".github/hero.png" alt="x">',
+		"",
+		"[ref]: ./routes/(group)/page.ts",
+		"",
 		"~~~",
 		"[unclosed fence](nope.md)",
 	].join("\n")
-	expect(docLinks(markdown).map(({ line, target }) => `${line} ${target}`)).toEqual([
-		"1 ./a.md#L3",
-		"2 b.md",
-		"2 c d.md",
-		"7 ./routes/(group)/page.ts",
-		"8 ./routes/(group)/page.ts",
-		"8 img.png",
-		"9 .github/hero.png",
+	expect(docLinks(markdown)).toEqual([
+		"./a.md#L3",
+		"b.md",
+		"c%20d.md",
+		"list.md",
+		"after.md",
+		"./routes/(group)/page.ts",
+		"img.png",
+		"cell.md",
+		".github/hero.png",
 	])
 })
 
 test("heading anchors follow GitHub's slugs", () => {
 	const markdown =
-		"# Route extraction & fallback\n## `--score` rule\n## Same\n## Same\n```\n# not one\n```\n"
-	expect([...headingAnchors(markdown)]).toEqual([
-		"route-extraction--fallback",
+		'# Route extraction & fallback\n## `--score` [rule](x.md)\n## Same\n## Same\n```\n# not one\n```\n<a id="API"></a>\n'
+	expect([...headingAnchors(markdown)].sort()).toEqual([
 		"--score-rule",
+		"api",
+		"route-extraction--fallback",
 		"same",
 		"same-1",
 	])
@@ -98,7 +121,7 @@ test("dead files, lines and headings are reported, live ones and directories are
 	try {
 		mkdirSync(join(root, "docs/dir"), { recursive: true })
 		writeFileSync(join(root, "docs/target.md"), "# Here\ntext\n")
-		writeFileSync(join(root, "code.ts"), "one\ntwo")
+		writeFileSync(join(root, "code.ts"), "one\ntwo\n")
 		const live = [
 			"target.md",
 			"target.md#here",
@@ -116,15 +139,15 @@ test("dead files, lines and headings are reported, live ones and directories are
 			"./dir#x",
 			"../../out.md",
 		]
-		const page = ["# Own", ...[...live, ...dead].map((target) => `[x](${target})`)].join("\n")
+		const page = ["# Own", ...[...live, ...dead].map((target) => `[x](${target})`)].join("\n\n")
 		writeFileSync(join(root, "docs/page.md"), page)
 		expect(deadLinks(root, ["docs/page.md"])).toEqual([
-			"docs/page.md:9 gone.md (missing target)",
-			"docs/page.md:10 target.md#gone (missing heading)",
-			"docs/page.md:11 ../code.ts#L3 (line past the end of the file)",
-			"docs/page.md:12 ../code.ts#L1-L9 (line past the end of the file)",
-			"docs/page.md:13 ./dir#x (directory has no anchors)",
-			"docs/page.md:14 ../../out.md (points outside the repository)",
+			"docs/page.md: gone.md (missing target)",
+			"docs/page.md: target.md#gone (missing heading)",
+			"docs/page.md: ../code.ts#L3 (line past the end of the file)",
+			"docs/page.md: ../code.ts#L1-L9 (line past the end of the file)",
+			"docs/page.md: ./dir#x (directory has no anchors)",
+			"docs/page.md: ../../out.md (points outside the repository)",
 		])
 	} finally {
 		rmSync(root, { recursive: true, force: true })

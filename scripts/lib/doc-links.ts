@@ -1,53 +1,34 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 
-export interface DocLink {
-	readonly target: string
-	readonly line: number
-}
+// Bun's parser decides what is code or a comment. Code is escaped in the output, so its links never match.
+const render = (markdown: string) => Bun.markdown.html(markdown).replace(/<!--[\s\S]*?-->/g, "")
 
-const blank = (text: string) => text.replace(/[^\n]/g, " ")
-
-/** Markdown with fenced blocks, comments and code spans blanked, so offsets and line numbers still hold. */
-const prose = (markdown: string) =>
-	markdown
-		.replace(/^([ \t>]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t>]*\2[`~]*[ \t]*$|$(?![\s\S]))/gm, blank)
-		.replace(/<!--[\s\S]*?-->/g, blank)
-		.replace(/(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?[^`])\1(?!`)/g, blank)
-
-const PATTERNS = [
-	// [text](path "title") and [text](<path>), with one level of parentheses inside the path.
-	/\]\(\s*(?:<([^>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g,
-	// [label]: path
-	/^ {0,3}\[[^\]\n]+\]:\s*(?:<([^>\n]+)>|(\S+))/gm,
-	/<(?:a|img|source)\b[^>]*?\s(?:href|src|srcset)="([^"\s]+)"/g,
-]
+const decodeEntities = (text: string) =>
+	text
+		.replaceAll("&lt;", "<")
+		.replaceAll("&gt;", ">")
+		.replaceAll("&quot;", '"')
+		.replaceAll("&#39;", "'")
+		.replaceAll("&amp;", "&")
 
 const isExternal = (target: string) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)
 
-/** The relative links of a Markdown file. External URLs are skipped. */
-export const docLinks = (markdown: string): ReadonlyArray<DocLink> => {
-	const text = prose(markdown)
-	return PATTERNS.flatMap((pattern) =>
-		[...text.matchAll(pattern)].map((match) => ({
-			target: match[1] ?? match[2] ?? "",
-			line: text.slice(0, match.index).split("\n").length,
-		})),
-	)
-		.filter(({ target }) => target !== "" && !isExternal(target))
-		.toSorted((a, b) => a.line - b.line)
-}
+/** The relative links and images of a Markdown file. External URLs are skipped. */
+export const docLinks = (markdown: string): ReadonlyArray<string> =>
+	[...render(markdown).matchAll(/<(?:a|img|source)\b[^>]*?\s(?:href|src|srcset)="([^"\s]+)"/g)]
+		.map(([, target = ""]) => decodeEntities(target))
+		.filter((target) => !isExternal(target))
 
 /** The fragment GitHub gives each heading, with `-1`, `-2` for repeats, plus explicit HTML ids. */
 export const headingAnchors = (markdown: string): ReadonlySet<string> => {
-	const anchors = new Set<string>()
-	const visible = prose(markdown).split("\n")
-	for (const [index, source] of markdown.split("\n").entries()) {
-		for (const [, id = ""] of (visible[index] ?? "").matchAll(/\s(?:id|name)="([^"]+)"/g)) anchors.add(id)
-		if (!/^ {0,3}#{1,6}\s/.test(visible[index] ?? "")) continue
-		const slug = source
-			.replace(/^ {0,3}#+\s+|\s+#*\s*$/g, "")
-			.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+	const html = render(markdown)
+	const anchors = new Set(
+		[...html.matchAll(/<[a-z][^>]*?\s(?:id|name)="([^"]+)"/g)].map(([, id = ""]) => id.toLowerCase()),
+	)
+	for (const [, heading = ""] of html.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/g)) {
+		const slug = decodeEntities(heading.replace(/<[^>]+>/g, ""))
+			.trim()
 			.toLowerCase()
 			.replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
 			.replaceAll(" ", "-")
@@ -57,6 +38,9 @@ export const headingAnchors = (markdown: string): ReadonlySet<string> => {
 	}
 	return anchors
 }
+
+// A trailing newline ends the last line, it does not start another.
+const lineCount = (text: string) => text.replace(/\n$/, "").split("\n").length
 
 /** Why a link in `file` (repo-relative) is dead, or `undefined` when it resolves. */
 const linkProblem = (root: string, file: string, target: string): string | undefined => {
@@ -75,7 +59,7 @@ const linkProblem = (root: string, file: string, target: string): string | undef
 	const text = readFileSync(absolute, "utf8")
 	const lines = /^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/.exec(fragment)
 	if (lines)
-		return Math.max(Number(lines[1]), Number(lines[2] ?? 0)) > text.split("\n").length
+		return Math.max(Number(lines[1]), Number(lines[2] ?? 0)) > lineCount(text)
 			? "line past the end of the file"
 			: undefined
 	if (!absolute.endsWith(".md")) return undefined
@@ -86,9 +70,9 @@ const linkProblem = (root: string, file: string, target: string): string | undef
 
 export const deadLinks = (root: string, files: ReadonlyArray<string>): ReadonlyArray<string> =>
 	files.flatMap((file) =>
-		docLinks(readFileSync(join(root, file), "utf8")).flatMap(({ target, line }) => {
+		docLinks(readFileSync(join(root, file), "utf8")).flatMap((target) => {
 			const problem = linkProblem(root, file, target)
-			return problem === undefined ? [] : [`${file}:${line} ${target} (${problem})`]
+			return problem === undefined ? [] : [`${file}: ${target} (${problem})`]
 		}),
 	)
 
