@@ -663,7 +663,7 @@ const HeaderActions = (h: H, props: TraceViewProps, queries: Queries, trace: Loa
 		? undefined
 		: HStack(h, { gap: "2" }).children(
 				LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
-				ReplayLink(h, valueOf(queries.replay)),
+				ReplayLink(h, valueOf(queries.replay), trace.traceStartTime),
 			)
 
 /** The route page: the dashboard frame around the trace. */
@@ -776,7 +776,7 @@ const PeekLoaded = (
 								onCopy: TraceViewMessage.ClickedCopyTraceId(),
 							}),
 							LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
-							ReplayLink(h, valueOf(queries.replay)),
+							ReplayLink(h, valueOf(queries.replay), trace.traceStartTime),
 						],
 						(link) => link !== null,
 					),

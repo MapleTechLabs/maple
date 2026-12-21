@@ -455,6 +455,219 @@ describe("replay detail", () => {
 			expect.soft(playerStatus(retried.model, session).status).not.toBe("error")
 		}
 	})
+
+	test("search.at seeks on load, clamps out-of-range timestamps, respects URL changes, and never re-seeks after scrub", () => {
+		const threeChunkManifest = spread([
+			{ seconds: 0, bytes: 4_000_000, isCheckpoint: true },
+			{ seconds: 60, bytes: 4_000_000, isCheckpoint: true },
+			{ seconds: 120, bytes: 4_000_000, isCheckpoint: true },
+		])
+		const openAt = (search: Model["search"], m: Manifest = threeChunkManifest) => {
+			const start = init({ sessionId: SESSION, search }, context)
+			const model = Arr.reduce(
+				[
+					Message.CompletedFetchDetail({
+						key: start.model.detail.key ?? "",
+						result: Result.succeed(session),
+					}),
+					Message.CompletedFetchManifest({
+						key: start.model.manifest.key ?? "",
+						result: Result.succeed(m),
+					}),
+				],
+				start.model,
+				(current, message) => pageUpdate(current, message).model,
+			)
+			return { start, model }
+		}
+
+		// 1. search.at alone does not set a partition window; search.t stays strictly for session-start windowing
+		{
+			const atOnly = init({ sessionId: SESSION, search: { at: "2026-10-01 12:30:00" } }, context)
+			const detailCmd = Arr.findFirst(
+				atOnly.commands ?? [],
+				(command) => command.name === FetchReplayDetail.key,
+			)
+			expect.soft(Option.getOrUndefined(detailCmd)?.args).not.toHaveProperty("windowStart")
+
+			const both = init(
+				{
+					sessionId: SESSION,
+					search: { t: "2026-10-01 11:18:00", at: "2026-10-01 12:30:00" },
+				},
+				context,
+			)
+			const bothDetailCmd = Arr.findFirst(
+				both.commands ?? [],
+				(command) => command.name === FetchReplayDetail.key,
+			)
+			expect.soft(Option.getOrUndefined(bothDetailCmd)?.args).toMatchObject({
+				windowStart: "2026-10-01 10:18:00",
+			})
+		}
+
+		// 2. Initial seek within the opening range positions the seed directly and never re-seeks after manual scrub
+		{
+			const { model } = openAt({ at: "2026-10-01 11:18:04.500" })
+			const committed = answerWith(model, chunkRows(0, 0)).model
+			expect.soft(committed.pendingSeekAt).toBeNull()
+			expect.soft(committed.loader.seek).toEqual({ targetMs: 4_500, isLoading: false })
+			expect.soft(committed.player.currentMs).toBe(4_500)
+
+			const ready = pageUpdate(
+				committed,
+				Message.ReadiedEngine({ seedVersion: committed.loader.seedVersion, totalMs: 1 }),
+			).model
+			expect.soft(playheadOf(ready).currentMs).toBe(4_500)
+			expect.soft(ready.player.playback._tag).toBe("Paused")
+
+			// User scrubs to ~10% (13_000 ms, still in chunk 0's range 0..60s) -> must not re-seek back to 4_500
+			const dragged = pageUpdate(ready, Message.StartedScrub({ ratio: 0.1 })).model
+			const scrubbed = pageUpdate(dragged, Message.CommittedScrub({ ratio: 0.05 })).model
+			expect.soft(playheadOf(scrubbed).currentMs).toBe(6_500)
+
+			// Subsequent background chunk arrival, engine tick, or same-URL ReadRoute must not re-seek
+			const afterBg = answerWith(scrubbed, chunkRows(1, 60)).model
+			expect.soft(playheadOf(afterBg).currentMs).toBe(6_500)
+			const afterSameRoute = pageUpdate(
+				afterBg,
+				Message.ReadRoute({ search: { at: "2026-10-01 11:18:04.500" } }),
+			).model
+			expect.soft(afterSameRoute).toBe(afterBg)
+
+			// A URL change to a new `at` seeks the ready player
+			const moved = pageUpdate(
+				afterBg,
+				Message.ReadRoute({ search: { at: "2026-10-01 11:19:05.000" } }),
+			).model
+			expect.soft(playheadOf(moved).currentMs).toBe(65_000)
+			expect.soft(moved.player.control).toContain("|pause|65000")
+		}
+
+		// 3. Initial seek outside the opening range triggers requestSeek rebuild to the target checkpoint
+		{
+			const { model } = openAt({ at: "2026-10-01 11:20:05.000" })
+			const rebuilt = answerWith(model, chunkRows(0, 0))
+			expect.soft(rebuilt.model.pendingSeekAt).toBeNull()
+			expect.soft(rebuilt.model.loader.originMs).toBe(epochAt(0))
+			expect.soft(rebuilt.model.loader.seek).toEqual({ targetMs: 125_000, isLoading: true })
+			expect.soft(rebuilt.model.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
+			expect.soft(names(rebuilt.commands)).toEqual([FetchReplayRange.key])
+
+			const loadedTarget = answerWith(rebuilt.model, chunkRows(2, 120)).model
+			expect.soft(loadedTarget.loader.seek).toEqual({ targetMs: 125_000, isLoading: false })
+			const ready = pageUpdate(
+				loadedTarget,
+				Message.ReadiedEngine({ seedVersion: loadedTarget.loader.seedVersion, totalMs: 1 }),
+			).model
+			expect.soft(playheadOf(ready).currentMs).toBe(125_000)
+			expect.soft(ready.player.playback._tag).toBe("Paused")
+		}
+
+		// 4. Out-of-range and unparseable timestamps clamp cleanly to [0, totalMs]
+		{
+			const before = answerWith(openAt({ at: "2026-10-01 11:17:00" }).model, chunkRows(0, 0)).model
+			const beforeReady = pageUpdate(
+				before,
+				Message.ReadiedEngine({ seedVersion: before.loader.seedVersion, totalMs: 1 }),
+			).model
+			expect.soft(playheadOf(beforeReady).currentMs).toBe(0)
+			expect.soft(beforeReady.player.playback._tag).toBe("Paused")
+
+			const after = answerWith(openAt({ at: "2026-10-01 11:25:00" }).model, chunkRows(0, 0)).model
+			expect.soft(after.loader.seek).toEqual({ targetMs: 130_000, isLoading: true })
+			expect.soft(after.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
+			const afterLoaded = answerWith(after, chunkRows(2, 120)).model
+			const afterReady = pageUpdate(
+				afterLoaded,
+				Message.ReadiedEngine({ seedVersion: afterLoaded.loader.seedVersion, totalMs: 1 }),
+			).model
+			expect.soft(playheadOf(afterReady).currentMs).toBe(130_000)
+			expect.soft(afterReady.player.playback._tag).toBe("Finished")
+
+			const invalid = answerWith(openAt({ at: "not-a-timestamp" }).model, chunkRows(0, 0)).model
+			expect.soft(invalid.pendingSeekAt).toBeNull()
+			expect.soft(invalid.loader.seek).toBeNull()
+			expect.soft(invalid.player.currentMs).toBe(0)
+		}
+
+		// 5. A multi-range seek rebuild whose first range hits rangeCache keeps draining instead of stalling
+		{
+			const multiRangeManifest: Manifest = {
+				...spread([
+					{ seconds: 0, bytes: 1_000_000, isCheckpoint: true },
+					{ seconds: 60, bytes: 1_000_000, isCheckpoint: false },
+					{ seconds: 120, bytes: 1_000_000, isCheckpoint: false },
+				]),
+				maxBytesPerRequest: 1_500_000,
+			}
+			// Opening seed requires both [0..0] and [1..1] (2 MB budget); chunk 2 has no newer checkpoint.
+			const { model } = openAt({ at: "2026-10-01 11:20:05.000" }, multiRangeManifest)
+			const after0 = answerWith(model, chunkRows(0, 0)).model
+			expect.soft(after0.loader.seedCount).toBe(0)
+			// Completing [1..1] cuts the opening seed, triggers requestSeek from checkpoint 0, and drains
+			// both cached ranges [0..0] and [1..1] synchronously before queueing [2..2].
+			const after1 = answerWith(after0, chunkRows(1, 60))
+			expect.soft(after1.model.pendingSeekAt).toBeNull()
+			expect.soft(after1.model.loader.seek).toEqual({ targetMs: 125_000, isLoading: false })
+			expect.soft(after1.model.loader.seedCount).toBe(2)
+			expect.soft(after1.model.loader.queue).toEqual([{ fromChunkSeq: 2, toChunkSeq: 2 }])
+			expect.soft(names(after1.commands)).toEqual([FetchReplayRange.key])
+		}
+
+		// 6. A buffered error-triggered replay whose chunks share receipt timestamps seeks to the real event offset
+		{
+			const bufferedManifest: Manifest = {
+				chunks: [
+					{
+						chunk_seq: 0,
+						timestamp: "2026-10-01T11:18:42.000Z",
+						duration_ms: 20_000,
+						event_count: 2,
+						byte_size: 1_000,
+						is_checkpoint: true,
+					},
+					{
+						chunk_seq: 1,
+						timestamp: "2026-10-01T11:18:42.050Z",
+						duration_ms: 12_000,
+						event_count: 2,
+						byte_size: 1_000,
+						is_checkpoint: true,
+					},
+				],
+				maxBytesPerRequest: 6_000_000,
+				maxChunksPerRequest: 16,
+			}
+			const { model } = openAt({ at: "2026-10-01 11:18:40.000" }, bufferedManifest)
+			expect.soft(model.player.totalMs).toBe(32_000)
+			const rows = [
+				{
+					chunk_seq: 0,
+					events: [
+						{ type: 4, timestamp: epochAt(0), data: {} },
+						{ type: 3, timestamp: epochAt(20), data: { source: 2, type: 2 } },
+					],
+				},
+				{
+					chunk_seq: 1,
+					events: [
+						{ type: 4, timestamp: epochAt(30), data: {} },
+						{ type: 3, timestamp: epochAt(42), data: { source: 2, type: 2 } },
+					],
+				},
+			]
+			const committed = answerWith(model, rows).model
+			expect.soft(committed.player.totalMs).toBe(42_000)
+			expect.soft(committed.player.currentMs).toBe(40_000)
+			const ready = pageUpdate(
+				committed,
+				Message.ReadiedEngine({ seedVersion: committed.loader.seedVersion, totalMs: 42_000 }),
+			).model
+			expect.soft(playheadOf(ready)).toEqual({ currentMs: 40_000, totalMs: 42_000 })
+			expect.soft(ready.player.playback._tag).toBe("Paused")
+		}
+	})
 })
 
 /** The key a pending read of `name` was asked under. */
@@ -532,6 +745,28 @@ describe("replay detail component", () => {
 
 					const switched = pageUpdate(opened, Message.PickedRailTab({ tab: "session" })).model
 					expect(switched.isEventLegendOpen).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	test("changing search.at on props re-keys the replay-route subscription without refetching entry reads", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(
+						ReplayDetailPageNoDeps,
+						replayDetailFixtureProps(SESSION, { at: "2026-10-01 11:18:05" }),
+					)
+					s.resolve(ResolveReplayClock, Message.CompletedResolveClock({ nowMs: 0 }))
+					s.keepPending(FetchReplayDetail)
+						.keepPending(FetchReplayManifest)
+						.keepPending(FetchReplayTranscript)
+					const before = s.subscriptions
+					s.props((props) => ({ ...props, search: { at: "2026-10-01 11:19:05" } }))
+					expect(s.subscriptions).not.toEqual(before)
+					// Still only the 3 initial entry reads — changing `at` alone does not re-fetch entry reads.
+					s.expectExact(FetchReplayDetail, FetchReplayManifest, FetchReplayTranscript)
+					settleAll(s)
 				}),
 			),
 		).resolves.toBeUndefined())

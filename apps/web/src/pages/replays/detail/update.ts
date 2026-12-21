@@ -28,6 +28,7 @@ import {
 	reportProgress,
 	requestSeek,
 	retryAt,
+	seedShiftMs,
 	skipFailed,
 	subscribedRange,
 } from "./loader"
@@ -151,9 +152,11 @@ const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Lo
 			loader: { ...model.loader, range: { key, data: AsyncData.Success({ data: cached }) } },
 		}
 		const advanced = withMeta(model, advance(answered, Option.some(cached)))
-		return rangeKey(subscribedRange(advanced)) === rangeKey(range)
-			? { model: advanced }
-			: syncRange(advanced, context)
+		const sought = applyPendingSeek(advanced, context)
+		if (sought.commands !== undefined) return sought
+		return rangeKey(subscribedRange(sought.model)) === rangeKey(range)
+			? sought
+			: syncRange(sought.model, context)
 	}
 	// A failed range is not asked again on every engine tick; the player's retry button refreshes it.
 	const failed = model.loader.range.key === key && AsyncData.isFailure(model.loader.range.data)
@@ -169,11 +172,22 @@ const syncRange = (model: Model, context: Context, mode: Keyed.RequestMode = "Lo
 	})
 }
 
-/** After a commit: the recording's markers and gaps, from every range loaded so far. */
+/** After a commit: the recording's markers, gaps and event-clock duration from every loaded range. */
 const withMeta = (before: Model, after: Model): Model => {
 	const { originMs, rangeMetas } = after.loader
 	if (rangeMetas === before.loader.rangeMetas || originMs === null) return after
-	return { ...after, meta: combineRangeMetas(originMs, rangeMetas) }
+	const meta = combineRangeMetas(originMs, rangeMetas)
+	// Batched error-triggered uploads share receipt timestamps, so manifest duration can underreport
+	// actual captured footage; expand totalMs when loaded events reach further on the recording clock.
+	const loadedEndMs = Arr.reduce(rangeMetas, 0, (max, range) =>
+		range.lastMs === null ? max : Num.ReducerMax.combine(max, range.lastMs),
+	)
+	const totalMs = Num.ReducerMax.combine(after.player.totalMs, loadedEndMs)
+	return {
+		...after,
+		meta,
+		player: totalMs === after.player.totalMs ? after.player : { ...after.player, totalMs },
+	}
 }
 
 const instruct = (
@@ -225,6 +239,7 @@ const seekTo = (model: Model, context: Context, offsetMs: number, replay = false
 	const play = !atEnd && (replay || player.playback._tag === "Playing")
 	const placed: Model = {
 		...model,
+		pendingSeekAt: null,
 		loader: { ...model.loader, playheadMs: currentMs, isStarved: false },
 		player: { ...player, currentMs, playback: atEnd ? FINISHED : play ? PLAYING : PAUSED },
 	}
@@ -234,6 +249,52 @@ const seekTo = (model: Model, context: Context, offsetMs: number, replay = false
 			model: replay ? instruct(placed, "replay") : instruct(placed, play ? "play" : "pause", currentMs),
 		}),
 	})
+}
+
+/**
+ * Consumes a pending URL `at` seek once the recording's origin and duration are known.
+ * Before the engine mounts (`Buffering`), positions the seed directly or rebuilds to the target
+ * checkpoint so the player never flashes `0:00` or mounts an unneeded opening engine.
+ * Once the engine is ready, seeks it in place (or rebuilds if outside the loaded span).
+ */
+const applyPendingSeek = (
+	model: Model,
+	context: Context,
+	options: { readonly allowZeroDuration?: boolean; readonly syncAfter?: boolean } = {},
+): Return => {
+	const at = model.pendingSeekAt
+	const finish = (next: Model): Return =>
+		options.syncAfter === true ? syncRange(next, context) : { model: next }
+	if (
+		at === null ||
+		model.loader.originMs === null ||
+		model.loader.seedCount === 0 ||
+		model.loader.seek?.isLoading === true
+	)
+		return finish(model)
+	if (model.player.totalMs <= 0 && options.allowZeroDuration !== true) return finish(model)
+	const cleared: Model = { ...model, pendingSeekAt: null }
+	const offset = realOffsetOf(cleared, at)
+	if (offset === undefined) return finish(cleared)
+	if (cleared.player.playback._tag === "Buffering") {
+		const resume = cleared.player.playback.resumeAfter
+		return Option.match(requestSeek(cleared, offset, resume), {
+			onSome: (rebuilt) => syncRange(rebuilt, context),
+			onNone: () =>
+				finish({
+					...cleared,
+					loader: {
+						...cleared.loader,
+						playheadMs: offset,
+						seek: { targetMs: offset, isLoading: false },
+						isStarved: false,
+					},
+					player: { ...cleared.player, currentMs: offset },
+				}),
+		})
+	}
+	if (cleared.player.totalMs <= 0) return finish(cleared)
+	return seekTo(cleared, context, offset)
 }
 
 const positionAt = (model: Model, ratio: number) =>
@@ -253,9 +314,10 @@ const startScrub = (model: Model, ratio: number): Model => {
 	)
 		return model
 	const playback: Playback = { _tag: "Scrubbing", previous, previewMs: positionAt(model, ratio) }
+	const cleared: Model = { ...model, pendingSeekAt: null }
 	return previous._tag === "Playing"
-		? instruct(model, "pause", undefined, { playback })
-		: { ...model, player: { ...model.player, playback } }
+		? instruct(cleared, "pause", undefined, { playback })
+		: { ...cleared, player: { ...cleared.player, playback } }
 }
 
 const endScrub = (model: Model, context: Context, ratio?: number): Return => {
@@ -270,6 +332,7 @@ export const init = (route: Route, context: Context): Return => {
 	const model: Model = {
 		sessionId: route.sessionId,
 		search: route.search,
+		pendingSeekAt: route.search.at ?? null,
 		nowMs: 0,
 		detail: Keyed.idle(),
 		manifest: Keyed.idle(),
@@ -289,9 +352,19 @@ export const init = (route: Route, context: Context): Return => {
 	return { model: entry.model, commands: [ResolveReplayClock.make({}), ...(entry.commands ?? [])] }
 }
 
-/** A new URL: `t` changes the partition window, and with it every key. */
-export const routeChanged = (model: Model, search: Model["search"], context: Context): Return =>
-	search.t === model.search.t ? { model } : requestEntry({ ...model, search }, context, "Load")
+/** A new URL: `t` changes the partition window (and every key); `at` seeks the player. */
+export const routeChanged = (model: Model, search: Model["search"], context: Context): Return => {
+	const tChanged = search.t !== model.search.t
+	const atChanged = search.at !== model.search.at
+	if (!tChanged && !atChanged) return { model }
+	const next: Model = {
+		...model,
+		search,
+		pendingSeekAt: atChanged ? (search.at ?? null) : model.pendingSeekAt,
+	}
+	if (tChanged) return requestEntry(next, context, "Load")
+	return applyPendingSeek(next, context)
+}
 
 const accept = (context: Context, next: Model): Return =>
 	detailOf(next) === undefined ? { model: next } : requestStudio(next, context)
@@ -348,7 +421,7 @@ export const update = (model: Model, message: Message, context: Context): Return
 			const kept = isHeld
 				? advanced
 				: { ...advanced, loader: { ...advanced.loader, rangeCache: model.loader.rangeCache } }
-			return syncRange(withMeta(model, kept), context)
+			return applyPendingSeek(withMeta(model, kept), context, { syncAfter: true })
 		},
 		CompletedFetchSpans: ({ traceId, result }) => ({
 			model: {
@@ -366,7 +439,10 @@ export const update = (model: Model, message: Message, context: Context): Return
 				return { model }
 			const startMs = model.loader.seek?.targetMs ?? 0
 			const { playback } = model.player
-			const duration = nonZeroOr(manifestTotalMs(model), totalMs)
+			const duration = Num.ReducerMax.combine(
+				nonZeroOr(manifestTotalMs(model), totalMs),
+				Num.ReducerMax.combine(model.player.totalMs, Num.sum(seedShiftMs(model.loader), totalMs)),
+			)
 			const ready: Model = {
 				...model,
 				player: {
@@ -376,6 +452,9 @@ export const update = (model: Model, message: Message, context: Context): Return
 					currentMs: startMs,
 					playback: duration > 0 && startMs >= duration ? FINISHED : PAUSED,
 				},
+			}
+			if (ready.pendingSeekAt !== null) {
+				return applyPendingSeek(ready, context, { allowZeroDuration: true })
 			}
 			// A seek or window slide that interrupted playback carries on in the new engine.
 			return {

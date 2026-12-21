@@ -96,13 +96,22 @@ export const LogsLink = <M>(h: Html.H<M>, traceId: string, trace: LoadedTrace, l
 					),
 	})
 
-/** "View session replay" when a browser session observed the trace. */
-export const ReplayLink = <M>(h: Html.H<M>, sessionId: string | null) =>
+/** "View session replay" when a browser session observed the trace, seeking to the trace's start. */
+export const ReplayLink = <M>(h: Html.H<M>, sessionId: string | null, at?: string) =>
 	sessionId === null
 		? null
 		: LinkButton(
 				h,
-				{ variant: "outline", size: "sm", href: hrefOf(AppRoute.Replay({ sessionId, search: {} })) },
+				{
+					variant: "outline",
+					size: "sm",
+					href: hrefOf(
+						AppRoute.Replay({
+							sessionId,
+							search: at !== undefined && at !== "" ? { at } : {},
+						}),
+					),
+				},
 				[Icon(h, "EyeIcon"), " View session replay"],
 			)
 

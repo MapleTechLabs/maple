@@ -544,7 +544,10 @@ export const ReleaseSearch = Schema.Struct({
 })
 
 export const ReplaySearch = Schema.Struct({
+	/** Session-start partition hint (`[t - 1h, t + MAX_SESSION_MS]`); only ever the session's startTime. */
 	t: StringParam,
+	/** Target warehouse timestamp to seek the player to once the recording loads. */
+	at: StringParam,
 })
 
 export const ServiceSearch = Schema.Struct({
