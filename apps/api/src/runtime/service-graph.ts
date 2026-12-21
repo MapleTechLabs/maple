@@ -1,6 +1,6 @@
 import { Layer } from "effect"
 import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
-import { Env } from "@maple/backend-platform/Env"
+import { ConfigLive } from "./config"
 import {
 	ApnsPrivateKey,
 	AutumnWebhookSecret,
@@ -102,5 +102,5 @@ export const HttpServicesLive = Layer.mergeAll(
 ).pipe(
 	Layer.provideMerge(CoreServicesLive),
 	Layer.provideMerge(CrossDomainPortsLive),
-	Layer.provideMerge(Layer.mergeAll(Env.layer, ApiSecretsLive, EdgeCacheServiceLive)),
+	Layer.provideMerge(Layer.mergeAll(ConfigLive, ApiSecretsLive, EdgeCacheServiceLive)),
 )

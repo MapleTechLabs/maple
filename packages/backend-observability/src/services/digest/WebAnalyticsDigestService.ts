@@ -39,6 +39,7 @@ import { EdgeCacheService } from "@maple/cache"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
 import { EmailService } from "@maple/backend-platform/EmailService"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { emailBrandOf, OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import {
@@ -115,12 +116,13 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 			const dbExecute = makeDbExecute(database, "WebAnalyticsDigestService", toPersistenceError)
 			const email = yield* EmailService
 			const env = yield* Env
+			const lookupKey = yield* CredentialLookupKey
 			const warehouse = yield* WarehouseQueryService
 			const edgeCache = yield* EdgeCacheService
 			const memberships = yield* OrgMembershipService
 			const orgProduct = yield* OrgProductService
 			const linkConfig = {
-				secret: Redacted.value(env.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
+				secret: Redacted.value(lookupKey.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
 				appBaseUrl: env.MAPLE_APP_BASE_URL,
 				apiBaseUrl: env.MAPLE_API_BASE_URL,
 			}

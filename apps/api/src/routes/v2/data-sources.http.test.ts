@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/data-sources"
 import { OrgId, UserId } from "@maple/domain/http"
 import { encodePublicId, MapleApiV2, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
@@ -129,7 +129,7 @@ const makeHarness = (
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig)), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(EnvTestLive.pipe(Layer.provideMerge(testConfig)), testDb.layer)))
 
 	// Only ClickHouse is served, so Clerk sources take the path a driver-less deploy has.
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.dataSources)).pipe(

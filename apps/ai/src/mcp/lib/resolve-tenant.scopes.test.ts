@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { OrgId, UserId } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES } from "@maple/domain/http/v2"
 import { ConfigProvider, Effect, Layer, Schema, Array as Arr } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { AuthService } from "@maple/backend-core/auth/AuthService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -28,7 +28,7 @@ const config = ConfigProvider.layer(
 )
 
 const makeLayer = () => {
-	const base = Layer.mergeAll(freshDb().layer, Env.layer.pipe(Layer.provide(config)))
+	const base = Layer.mergeAll(freshDb().layer, EnvTestLive.pipe(Layer.provide(config)))
 	return Layer.mergeAll(
 		ApiKeysService.layer.pipe(Layer.provide(base)),
 		AuthService.layer.pipe(Layer.provide(base)),

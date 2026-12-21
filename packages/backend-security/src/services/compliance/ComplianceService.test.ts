@@ -20,7 +20,7 @@ import { DependencyFindingId, DependencyScanId } from "@maple/domain/dependency-
 import { GitCommitSha, VcsInstallationId, VcsRepositoryId } from "@maple/domain/vcs"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { CloudSecurityStore } from "@maple/backend-security/cloud-security/CloudSecurityStore"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
 import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorService"
@@ -72,7 +72,7 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled, plan = fa
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseDown)),
 		Layer.provide(Layer.succeed(RuntimeReleaseCatalog, { releases: () => Effect.succeed({}) })),
 		Layer.provideMerge(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 	)

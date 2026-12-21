@@ -33,7 +33,8 @@ import {
 import { ingestKeyLookupHmacKey, type EncryptedValue } from "@maple/backend-platform/Crypto"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
-import { Env, type EnvApi } from "@maple/backend-platform/Env"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
+import { Env } from "@maple/backend-platform/Env"
 import { makeExpiringStore } from "@maple/backend-platform/expiring-store"
 import {
 	openSecret,
@@ -67,8 +68,9 @@ const decodeIsoDateTimeStringSync = Schema.decodeUnknownSync(IsoDateTimeString)
 // provides `SharedIngestKeysMemo`.
 const ORG_INGEST_KEYS_MEMO_TTL_MS = 300_000
 
-const parseLookupHmacKey = (env: EnvApi): Effect.Effect<string, IngestKeyEncryptionError> =>
-	ingestKeyLookupHmacKey(env, toEncryptionError)
+const readLookupHmacKey = Effect.flatMap(CredentialLookupKey, (key) =>
+	ingestKeyLookupHmacKey(key, toEncryptionError),
+)
 
 const encryptPrivateKey = (
 	keyring: SecretKeyring,
@@ -102,7 +104,7 @@ export class OrgIngestKeysService extends Context.Service<OrgIngestKeysService>(
 				(yield* SharedIngestKeysMemo) ?? (yield* makeExpiringStore<OrgIngestKeyRow>())
 			const env = yield* Env
 			const keyring = yield* secretKeyringFromEnv(env, toEncryptionError)
-			const lookupHmacKey = yield* parseLookupHmacKey(env)
+			const lookupHmacKey = yield* readLookupHmacKey
 
 			// One-way fingerprint of the configured HMAC key. Operators diff this
 			// against the ingest gateway's `maple.ingest.hmac_fingerprint` to detect

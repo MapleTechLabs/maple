@@ -5,7 +5,7 @@ import { HttpClient } from "effect/http"
 import { RoleName, type TenantContext, WarehouseUpstreamError } from "@maple/domain/http"
 import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { CH } from "@maple/query-engine"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
 	compiledQueryReading,
@@ -97,7 +97,7 @@ const makeWorld = (warehouse: Warehouse = "answers") => {
 		),
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseStub)),
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 	)

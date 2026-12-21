@@ -1,7 +1,8 @@
 import { assert, it } from "@effect/vitest"
 import { makeResolveTenant } from "@maple/auth"
 import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect"
-import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 
 // A session in org_123 that is not a member of the pinned org.
 const nonMemberSession = async () => ({
@@ -17,7 +18,7 @@ const nonMemberSession = async () => ({
 })
 
 const envWith = (extra: Record<string, string>) =>
-	Env.layer.pipe(
+	EnvTestLive.pipe(
 		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
@@ -39,7 +40,7 @@ const envWith = (extra: Record<string, string>) =>
 	)
 
 const resolvePinned = Effect.gen(function* () {
-	const env = yield* Env
+	const env = yield* SessionAuthConfig
 	return yield* makeResolveTenant(env, { authenticateClerkRequest: nonMemberSession })({
 		authorization: "Bearer test-token",
 	}).pipe(Effect.exit)

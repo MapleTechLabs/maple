@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws, type FakeAws } from "@maple/backend-integrations/aws/fake-aws"
@@ -29,7 +29,7 @@ const makeLayer = (testDb: TestDb, aws: FakeAws) =>
 	Layer.effect(AwsConnectionService, AwsConnectionService.make).pipe(
 		Layer.provide(testDb.layer),
 		Layer.provide(IntegrationSecurityLifecycleLive),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, aws.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(baseConfig))),
 	)

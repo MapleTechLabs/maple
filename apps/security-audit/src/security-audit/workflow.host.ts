@@ -36,7 +36,7 @@ const auditTelemetry = eventTelemetry({ serviceName: "maple-security-audit", flu
  * The run's services over the host Worker's env: database, store, credits, the org's OpenRouter key,
  * the repository sandbox and the execution sandbox.
  */
-const runServices = (env: Record<string, unknown>) => {
+export const runServices = (env: Record<string, unknown>) => {
 	const base = Layer.mergeAll(
 		DatabasePgLive,
 		Env.layer,

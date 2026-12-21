@@ -24,6 +24,7 @@ import { Array as Arr, Number as Num, Clock, Context, Effect, Layer, Option } fr
 import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import { NotificationDispatcher } from "@maple/backend-notifications/NotificationDispatcher"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
@@ -126,6 +127,7 @@ const make: Effect.Effect<
 	| OrgClickHouseRuntimeConfig
 	| EdgeCacheService
 	| Env
+	| WarehouseConfig
 	| NotificationDispatcher
 	| ErrorActorsService
 	| ErrorIssueWorkflowService

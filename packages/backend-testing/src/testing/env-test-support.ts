@@ -22,7 +22,10 @@ import {
 	SupabaseOAuthClientSecret,
 	SupportSlackBotToken,
 } from "@maple/infra/secrets"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
+import { SessionAuthConfig } from "@maple/backend-platform/SessionAuthConfig"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 
 const RuntimeSecretsTestLive = Layer.mergeAll(
 	ApnsPrivateKey.layer,
@@ -46,8 +49,14 @@ const RuntimeSecretsTestLive = Layer.mergeAll(
 	SupportSlackBotToken.layer,
 )
 
-/** `Env.layer` for tests, with every runtime secret service a Worker root provides beside it. */
-export const EnvTestLive = Layer.mergeAll(Env.layer, RuntimeSecretsTestLive)
+/** `Env` and every capability config for tests, with every runtime secret service a Worker root provides. */
+export const EnvTestLive = Layer.mergeAll(
+	Env.layer,
+	CredentialLookupKey.layer,
+	SessionAuthConfig.layer,
+	WarehouseConfig.layer,
+	RuntimeSecretsTestLive,
+)
 
 const DEFAULT_TEST_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64")
 

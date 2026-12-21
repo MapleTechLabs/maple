@@ -41,6 +41,7 @@ import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend-pla
 import { awsStreamSecretSlot } from "@maple/backend-platform/secret-slots"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { readAwsOidcConfig } from "./aws/config"
 import { ingestBaseUrl } from "@maple/backend-core/ingest/ingest-sender"
@@ -363,6 +364,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const env = yield* Env
+			const lookupKey = yield* CredentialLookupKey
 			const costLifecycle = yield* Effect.serviceOption(IntegrationCostLifecycle)
 			const securityLifecycle = yield* Effect.serviceOption(IntegrationSecurityLifecycle)
 			const httpClient = yield* HttpClient.HttpClient
@@ -370,7 +372,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 			const persistence = (message: string) => new IntegrationsPersistenceError({ message })
 			const keyring = yield* secretKeyringFromEnv(env, persistence)
 			// The ingest gateway hashes a delivery's access key with this and looks the row up by it.
-			const lookupHmacKey = yield* ingestKeyLookupHmacKey(env, persistence)
+			const lookupHmacKey = yield* ingestKeyLookupHmacKey(lookupKey, persistence)
 			const ingestBase = ingestBaseUrl(env)
 
 			/** A new stream secret as the four columns that hold it. */

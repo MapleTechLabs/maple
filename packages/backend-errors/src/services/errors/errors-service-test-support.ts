@@ -32,7 +32,7 @@ import {
 	type EdgeCacheBackend,
 } from "@maple/cache"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -185,7 +185,7 @@ export const makeErrorsLayer = (
 	pullRequest?: () => PullRequestSummary,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const databaseLive = testDb.layer
 	const errorActorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const errorIssueWorkflowLive = Layer.effect(
@@ -274,7 +274,7 @@ export const makeTickLayerOver = (
 		readonly readProvider?: string
 	} = {},
 ) => {
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig(extras.readProvider)))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig(extras.readProvider)))
 	const databaseLive = testDb.layer
 	const errorActorsLive = ErrorActorsService.layer.pipe(Layer.provide(databaseLive))
 	const errorIssueWorkflowLive = Layer.effect(

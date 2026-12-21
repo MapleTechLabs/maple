@@ -19,7 +19,7 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { ApiV2RateLimiter } from "@maple/backend-core/auth/ApiV2RateLimiter"
@@ -199,7 +199,7 @@ const makeHarness = (
 	regions?: Layer.Layer<OrganizationRegionService>,
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const base = Layer.mergeAll(envLive, testDb.layer, edgeCacheStub, AuditLogService.layerMemory)
 	const devices = DeviceCredentialsService.layer.pipe(
 		trustAnchor === undefined

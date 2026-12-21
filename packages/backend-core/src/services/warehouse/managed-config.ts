@@ -1,9 +1,9 @@
 import { Effect, Option, Redacted, String as Str } from "effect"
 import { WarehouseConfigError } from "@maple/domain/http"
-import type { EnvConfig } from "@maple/backend-platform/Env"
+import type { WarehouseConfigApi } from "@maple/backend-platform/WarehouseConfig"
 
 export type ManagedWarehouseEnv = Pick<
-	EnvConfig,
+	WarehouseConfigApi,
 	| "CLICKHOUSE_URL"
 	| "CLICKHOUSE_PROVIDER"
 	| "CLICKHOUSE_USER"

@@ -3,7 +3,7 @@ import { assert, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Number as Num, Schema, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { AwsAccountId, type AwsModule, OrgId, UserId } from "@maple/primitives"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
@@ -46,7 +46,7 @@ const makeWorld = (config: Record<string, string> = mapleAws) => {
 	).pipe(
 		Layer.provide(OrganizationFeatureFlagsService.allEnabled),
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, costExplorer.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...baseConfig, ...config }))),
 	)

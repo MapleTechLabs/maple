@@ -219,6 +219,37 @@ describe("AuditLogService (warehouse-backed)", () => {
 		}),
 	)
 
+	it.effect("records through the queue with no warehouse in the queue-only layer", () =>
+		Effect.gen(function* () {
+			const sent: unknown[] = []
+			const listed = yield* Effect.gen(function* () {
+				const audit = yield* AuditLogService
+				yield* audit.record({
+					orgId: ORG,
+					actor: { type: "user", userId: USER },
+					source: "dashboard",
+					action: "dashboard.created",
+				})
+				return yield* Effect.flip(audit.list(ORG, { limit: 10, offset: 0 }))
+			}).pipe(
+				Effect.provide(
+					AuditLogService.layerQueueOnly.pipe(
+						Layer.provide(
+							Layer.succeed(AuditEventsQueueProducer, {
+								sendBatch: (messages) =>
+									Effect.sync(() => Arr.forEach(messages, (m) => sent.push(m.body))),
+							}),
+						),
+					),
+				),
+			)
+			expect(sent).toHaveLength(1)
+			expect(sent[0]).toMatchObject({ orgId: ORG, action: "dashboard.created" })
+			// Reading fails loudly instead of answering with an empty log.
+			expect(listed._tag).toBe("@maple/http/errors/AuditLogPersistenceError")
+		}),
+	)
+
 	it.effect("sends the entry after the response when the request can defer it", () =>
 		Effect.gen(function* () {
 			const warehouse = recordingWarehouse()

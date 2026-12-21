@@ -15,7 +15,7 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { LIST_LIMIT_MAX, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -66,7 +66,7 @@ const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEAT
 		AuthService.layer,
 		DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.fixed(flags))),
 	).pipe(
-		Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provideMerge(testConfig)), freshDb().layer)),
+		Layer.provideMerge(Layer.mergeAll(EnvTestLive.pipe(Layer.provideMerge(testConfig)), freshDb().layer)),
 	)
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.deployments)).pipe(
 		Layer.provide(HttpV2DeploymentsLive),

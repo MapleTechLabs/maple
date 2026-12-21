@@ -5,7 +5,7 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { inMemoryObjectStore, sourceMapBucketLayer } from "@maple/backend-platform/bindings"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -42,7 +42,7 @@ const makeHarness = () => {
 	const servicesLive = Layer.mergeAll(ApiKeysService.layer, AuthService.layer, SourceMapService.layer).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
-				Env.layer.pipe(Layer.provideMerge(testConfig)),
+				EnvTestLive.pipe(Layer.provideMerge(testConfig)),
 				freshDb().layer,
 				sourceMapBucketLayer(inMemoryObjectStore(objects)),
 			),

@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/onboarding-checklist"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
-import { Env } from "@maple/backend-platform/Env"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
@@ -68,7 +68,7 @@ const report = (status: OnboardingChecklistEvaluation["status"]): OnboardingChec
 
 const makeHarness = (status: OnboardingChecklistEvaluation["status"]) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub({}))
 	const claims: Array<string> = []
 

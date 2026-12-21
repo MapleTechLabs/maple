@@ -7,19 +7,27 @@ import type { MapleDomains, MapleRegion, MapleStage } from "@maple/infra/cloudfl
 import {
 	cloudflareOAuthEnv,
 	configKeysEnv,
+	coreServerEnv,
+	credentialLookupEnv,
+	githubAppSourceEnv,
 	linearOAuthEnv,
-	mapleServerEnv,
 	merge,
 	optionalPlain,
 	planetScaleOAuthEnv,
 	searchConsoleOAuthEnv,
 	supabaseOAuthEnv,
+	warehouseEnv,
 } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
 export const pollersConfiguredEnv = (stage: MapleStage, region: MapleRegion, domains: MapleDomains) =>
 	merge(
-		mapleServerEnv(stage, region, domains),
+		coreServerEnv(stage, region, domains),
+		warehouseEnv,
+		// Connector credentials, and the digests' unsubscribe links.
+		credentialLookupEnv,
+		// Post-merge checks read the pull request.
+		githubAppSourceEnv,
 		searchConsoleOAuthEnv,
 		// "1" runs crons and cluster wakes on a non-prod stage (which otherwise skips them).
 		optionalPlain("MAPLE_POLLERS_ALLOW_NONPROD"),

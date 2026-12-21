@@ -1,5 +1,5 @@
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { Env, managedReadsAreTinybird } from "@maple/backend-platform/Env"
+import { managedReadsAreTinybird, WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import { type OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues, ErrorIssueStates, OrgClickHouseSettings, OrgIngestKeys } from "@maple/db/tables"
@@ -57,7 +57,7 @@ const make = Effect.gen(function* () {
 	const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
 	const { processNotificationOutbox } = yield* ErrorIssueNotifications
 	const warehouse = yield* WarehouseQueryService
-	const env = yield* Env
+	const env = yield* WarehouseConfig
 	// A separately configured gateway can point at a different workspace.
 	const sharedRollup =
 		managedReadsAreTinybird(env) &&

@@ -3,7 +3,7 @@
  * Holds only what `SecurityAuditWorkflow` and `/api/security-audit/*` writes/settings read.
  */
 import type { MapleDomains, MapleRegion, MapleStage } from "@maple/infra/cloudflare"
-import { mapleServerEnv, merge, optionalPlain } from "@maple/infra/env"
+import { coreServerEnv, githubAppSourceEnv, merge, optionalPlain, sessionEnv } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
 export const securityAuditConfiguredEnv = (input: {
@@ -14,7 +14,9 @@ export const securityAuditConfiguredEnv = (input: {
 	readonly sandbox: boolean
 }) =>
 	merge(
-		mapleServerEnv(input.stage, input.region, input.domains),
+		coreServerEnv(input.stage, input.region, input.domains),
+		sessionEnv,
+		githubAppSourceEnv,
 		optionalPlain("MAPLE_LLM_PROVIDER"),
 		optionalPlain("MAPLE_OPENROUTER_PROVIDER_ORDER"),
 		optionalPlain("MAPLE_AUDIT_DISCOVERY_MODEL_OPENROUTER"),

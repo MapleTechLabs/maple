@@ -8,11 +8,8 @@ const buildEnv = (overrides: Record<string, string>) =>
 			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
-						TINYBIRD_HOST: "https://api.tinybird.co",
-						TINYBIRD_TOKEN: "test-token",
 						MAPLE_DEFAULT_ORG_ID: "default",
 						MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
-						MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
 						...overrides,
 					}),
 				),
@@ -20,21 +17,15 @@ const buildEnv = (overrides: Record<string, string>) =>
 		),
 	).pipe(Effect.scoped)
 
-const ROOT_PASSWORD = "q3V9n0bS1xYp4LmK8rT2wZcA"
-
-const CLERK_DEPS = {
-	CLERK_SECRET_KEY: "sk_test_123",
-	TINYBIRD_SIGNING_KEY: "tb_signing_key",
-	TINYBIRD_WORKSPACE_ID: "ws_123",
-}
+const CLERK_DEPS = { CLERK_SECRET_KEY: "sk_test_123" }
 
 it.effect("Env MAPLE_AUTH_MODE validation", () =>
 	Effect.gen(function* () {
 		// defaults unset and blank MAPLE_AUTH_MODE to self_hosted
-		const unset = yield* buildEnv({ MAPLE_ROOT_PASSWORD: ROOT_PASSWORD })
+		const unset = yield* buildEnv({})
 		expect(Context.get(unset, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
 
-		const blank = yield* buildEnv({ MAPLE_AUTH_MODE: "   ", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD })
+		const blank = yield* buildEnv({ MAPLE_AUTH_MODE: "   " })
 		expect(Context.get(blank, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
 
 		// trims and normalises known auth modes at boot
@@ -43,20 +34,19 @@ it.effect("Env MAPLE_AUTH_MODE validation", () =>
 
 		const selfHosted = yield* buildEnv({
 			MAPLE_AUTH_MODE: " SELF_HOSTED ",
-			MAPLE_ROOT_PASSWORD: ROOT_PASSWORD,
 		})
 		expect(Context.get(selfHosted, Env).MAPLE_AUTH_MODE).toBe("self_hosted")
 
 		// refuses to boot on an unknown non-empty MAPLE_AUTH_MODE
-		const typo = yield* Effect.flip(
-			buildEnv({ MAPLE_AUTH_MODE: "clrek", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD, ...CLERK_DEPS }),
-		)
+		const typo = yield* Effect.flip(buildEnv({ MAPLE_AUTH_MODE: "clrek", ...CLERK_DEPS }))
 		expect(typo.message).toContain("MAPLE_AUTH_MODE")
 		expect(typo.message).toContain("clrek")
 
-		const hyphenated = yield* Effect.exit(
-			buildEnv({ MAPLE_AUTH_MODE: "self-hosted", MAPLE_ROOT_PASSWORD: ROOT_PASSWORD }),
-		)
+		// Clerk mode needs the directory's key in every Worker, session-serving or not
+		const keyless = yield* Effect.flip(buildEnv({ MAPLE_AUTH_MODE: "clerk" }))
+		expect(keyless.message).toContain("CLERK_SECRET_KEY is required")
+
+		const hyphenated = yield* Effect.exit(buildEnv({ MAPLE_AUTH_MODE: "self-hosted" }))
 		expect(Exit.isFailure(hyphenated)).toBe(true)
 	}),
 )

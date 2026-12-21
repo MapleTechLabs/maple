@@ -55,6 +55,7 @@ import { vercelTokenSlot } from "@maple/backend-platform/secret-slots"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
+import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { Env } from "@maple/backend-platform/Env"
 import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
 import {
@@ -284,11 +285,12 @@ export class VercelIntegrationService extends Context.Service<
 		const database = yield* Database
 		const costLifecycle = yield* Effect.serviceOption(IntegrationCostLifecycle)
 		const env = yield* Env
+		const lookupKey = yield* CredentialLookupKey
 		const httpClient = yield* HttpClient.HttpClient
 		const ingestKeys = yield* OrgIngestKeysService
 		const toConfigError = (message: string) => new IntegrationsPersistenceError({ message })
 		const keyring = yield* secretKeyringFromEnv(env, toConfigError)
-		const lookupHmacKey = yield* ingestKeyLookupHmacKey(env, toConfigError)
+		const lookupHmacKey = yield* ingestKeyLookupHmacKey(lookupKey, toConfigError)
 		const ingestUrl = Str.replace(/\/+$/, "")(env.MAPLE_INGEST_PUBLIC_URL)
 		const dbExecute = makeDbExecute(database, "VercelIntegrationService", toPersistenceError)
 

@@ -2,7 +2,7 @@ import { Effect, Option, Array as Arr } from "effect"
 import { WarehouseDataScopeError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { ExecutionTenant, RoutePurpose, RouteScope } from "@maple/query-engine/execution"
-import { orgScopedReadsApply } from "@maple/backend-platform/Env"
+import { orgScopedReadsApply } from "@maple/backend-platform/WarehouseConfig"
 import {
 	columnsNamed,
 	locatorExposed,
