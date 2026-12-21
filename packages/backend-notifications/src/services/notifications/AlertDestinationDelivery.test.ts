@@ -522,6 +522,19 @@ describe("AlertDestinationDelivery service", () => {
 			const transient = yield* Effect.flip(transientSender("ops@acme.test", "Subj", "<p>hi</p>"))
 			assert.instanceOf(transient, AlertDeliveryError)
 			assert.strictEqual(transient.error.retryable, true)
+
+			const unconfiguredSender = emailDeliverySender({
+				isConfigured: false,
+				send: () =>
+					Effect.fail(
+						new EmailDeliveryError({
+							message: "Email not configured: EMAIL binding is missing",
+						}),
+					),
+			})
+			const unconfigured = yield* Effect.flip(unconfiguredSender("ops@acme.test", "Subj", "<p>hi</p>"))
+			assert.instanceOf(unconfigured, AlertDeliveryError)
+			assert.strictEqual(unconfigured.error.retryable, true)
 		}),
 	)
 })

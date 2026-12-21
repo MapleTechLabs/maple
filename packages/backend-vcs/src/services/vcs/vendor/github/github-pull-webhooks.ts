@@ -1,6 +1,7 @@
 import {
 	mentionsReviewer,
 	mergeStepTickChanges,
+	parseReplyCommand,
 	PR_REVIEW_COMMENT_MARKER_PREFIX,
 	type VcsSyncJob,
 } from "@maple/domain/http"
@@ -318,6 +319,7 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				authorLogin: payload.comment.user.login,
 				authorAssociation: payload.comment.author_association ?? "NONE",
 				body: capQueueText(body, PULL_BODY_MAX_BYTES),
+				command: parseReplyCommand(body, reviewerMention).command,
 				url: payload.comment.html_url,
 			}
 			return [job]
@@ -348,6 +350,7 @@ export const makePullWebhooks = (reviewerMention: string, appBotLogin: string | 
 				authorLogin: payload.comment.user.login,
 				authorAssociation: payload.comment.author_association ?? "NONE",
 				body: capQueueText(body, PULL_BODY_MAX_BYTES),
+				command: parseReplyCommand(body, reviewerMention).command,
 				url: payload.comment.html_url,
 				...Option.match(Option.fromUndefinedOr(payload.comment.path), {
 					onNone: () => undefined,

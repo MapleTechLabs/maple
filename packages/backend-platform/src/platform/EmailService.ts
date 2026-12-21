@@ -6,7 +6,7 @@ export class EmailDeliveryError extends Schema.TaggedError<EmailDeliveryError>()
 	"@maple/backend/platform/EmailDeliveryError",
 	{
 		message: Schema.String,
-		/** True when retrying the same recipient cannot succeed (suppressed/bounced address or email disabled). */
+		/** True when the email provider rejected the recipient permanently (suppressed/bounced address). */
 		permanent: Schema.optionalKey(Schema.Boolean),
 	},
 ) {}
@@ -77,14 +77,12 @@ export class EmailService extends Context.Service<EmailService, EmailServiceApi>
 				if (Option.isNone(sender)) {
 					return yield* new EmailDeliveryError({
 						message: "Email not configured: EMAIL binding is missing",
-						permanent: true,
 					})
 				}
 
 				if (!emailAllowed) {
 					return yield* new EmailDeliveryError({
 						message: `Email suppressed: sends are disabled in ${env.MAPLE_ENVIRONMENT}`,
-						permanent: true,
 					})
 				}
 

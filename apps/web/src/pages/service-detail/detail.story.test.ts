@@ -502,6 +502,7 @@ describe("service detail tabs", () => {
 				})
 				s.expect(Locator.attr("title", "Estimated ×10 from 0.1 traced req/s")).toExist()
 				s.expect(Locator.attr("title", "Estimated ×10 from 0.2 traced req/s")).toExist()
+				s.expect(Locator.attr("aria-label", "Open ledger-svc, 2 req/s estimated")).toExist()
 			}),
 		)
 

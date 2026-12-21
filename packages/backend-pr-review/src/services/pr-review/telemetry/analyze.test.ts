@@ -126,6 +126,28 @@ it("analyzeTelemetry", () => {
 		)
 	}
 	{
+		// ignores closing parentheses inside quoted log messages so distinct calls do not cancel out
+		const telemetry = analyzeTelemetry({
+			files: [
+				file(
+					"src/routes/old.ts",
+					`@@ -1,4 +1,1 @@\n app.post("/checkout", handler)\n-yield* Effect.logInfo(\n-  "1) Checkout",\n-  { step: "old" },\n-)`,
+				),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,5 @@\n app.post("/checkout", handler)\n+yield* Effect.logInfo(\n+  "1) Checkout",\n+  { step: "new" },\n+)`,
+				),
+			],
+			catalog: { ...catalog, bytesPerLogRecord: 1_000 },
+			sources: [],
+			issues: [],
+		})
+		assert.deepStrictEqual(
+			Arr.map(telemetry.costNotes, (note) => [note.path, note.line]),
+			[["src/routes/checkout.ts", 2]],
+		)
+	}
+	{
 		// flags a span name built from a value
 		const telemetry = analyzeTelemetry({
 			files: [file("src/a.ts", "@@ -1,0 +1,1 @@\n+Effect.withSpan(`charge ${userId}`)")],

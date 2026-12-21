@@ -74,7 +74,7 @@ const sampledRate = (h: H, row: DependencyRow, serviceHref: string | undefined) 
 				.attrs({
 					href: serviceHref,
 					title,
-					"aria-label": `Open ${row.name}`,
+					"aria-label": `Open ${row.name}, ${formatRate(row.callsPerSec)} req/s estimated`,
 					tabindex: "-1",
 					class: "pointer-events-auto",
 				})

@@ -277,14 +277,18 @@ describe("GithubProvider.webhookToJobs", () => {
 				),
 			)
 
-			const hugeComment = `@maple please check\n${Str.repeat(200_000)("x")}`
+			const hugeComment = `\`\`\`\n@maple fix\n${Str.repeat(200_000)("x")}\n\`\`\`\n@maple review`
 			const issuePayload = commentBody("issue_comment", { body: hugeComment })
 			const issueJobs = yield* provider.webhookToJobs({
 				headers: { "x-github-event": "issue_comment", "x-hub-signature-256": sign(issuePayload) },
 				rawBody: issuePayload,
 			})
 			assert.strictEqual(issueJobs.length, 1)
-			assert.isTrue(Buffer.byteLength(JSON.stringify(nth(issueJobs, 0))) < QUEUE_MESSAGE_LIMIT_BYTES)
+			const issueJob = nth(issueJobs, 0)
+			assert.strictEqual(issueJob.kind, "pull-request-comment")
+			if (issueJob.kind !== "pull-request-comment") return
+			assert.isTrue(Buffer.byteLength(JSON.stringify(issueJob)) < QUEUE_MESSAGE_LIMIT_BYTES)
+			assert.strictEqual(issueJob.command, "review")
 
 			const reviewPayload = commentBody("pull_request_review_comment", { body: hugeComment })
 			const reviewJobs = yield* provider.webhookToJobs({
@@ -295,7 +299,11 @@ describe("GithubProvider.webhookToJobs", () => {
 				rawBody: reviewPayload,
 			})
 			assert.strictEqual(reviewJobs.length, 1)
-			assert.isTrue(Buffer.byteLength(JSON.stringify(nth(reviewJobs, 0))) < QUEUE_MESSAGE_LIMIT_BYTES)
+			const reviewJob = nth(reviewJobs, 0)
+			assert.strictEqual(reviewJob.kind, "pull-request-comment")
+			if (reviewJob.kind !== "pull-request-comment") return
+			assert.isTrue(Buffer.byteLength(JSON.stringify(reviewJob)) < QUEUE_MESSAGE_LIMIT_BYTES)
+			assert.strictEqual(reviewJob.command, "review")
 		}).pipe(Effect.provide(providerLayer())),
 	)
 
