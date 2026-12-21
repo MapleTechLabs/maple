@@ -90,18 +90,47 @@ const Warmup = (h: H, shadow: V2SmartAlertsShadow) => {
 	)
 }
 
+export type OpenIncidentsStatus =
+	| Readonly<{ _tag: "Loading" }>
+	| Readonly<{ _tag: "Unavailable" }>
+	| Readonly<{ _tag: "Ready"; count: number }>
+
 /** Where the AI engine stands: signature dithered summary bar with live status, active count, alerts and noise held. */
 export const StatusLine = (
 	h: H,
 	shadow: V2SmartAlertsShadow,
 	clock: Clock,
-	openIncidentsCount: number | null = 0,
+	openIncidents: OpenIncidentsStatus = { _tag: "Ready", count: 0 },
 ) => {
 	const counts = shadow.decision_counts
 	const realAlerts = Num.sum(counts.page, counts.warn)
 	const evaluated = Num.sum(realAlerts, counts.held)
 	const suppressedPct =
 		evaluated > 0 ? Num.round(Num.multiply(Num.divideUnsafe(counts.held, evaluated), 100), 0) : null
+	const activeStat =
+		openIncidents._tag === "Ready"
+			? openIncidents.count > 0
+				? {
+						value: String(openIncidents.count),
+						unit: pluralize(openIncidents.count, "incident"),
+						valueClassName: "text-severity-error",
+						caption: "Unified with Alerts Inbox",
+					}
+				: {
+						value: "Quiet",
+						unit: undefined,
+						valueClassName: "text-success",
+						caption: "All services within baseline",
+					}
+			: {
+					value: EMPTY_VALUE,
+					unit: undefined,
+					valueClassName: "text-muted-foreground",
+					caption:
+						openIncidents._tag === "Unavailable"
+							? "Live incidents unavailable"
+							: "Syncing live incidents…",
+				}
 
 	return h.div
 		.attrs({ role: "group", "aria-label": "Maple AI Alerts status" })
@@ -121,86 +150,70 @@ export const StatusLine = (
 				.class(
 					"pointer-events-none absolute inset-0 bg-linear-to-r from-card/65 via-card/90 to-card/95",
 				),
-			h.div
-				.class("relative z-10 grid grid-cols-2 gap-4 p-4 sm:p-5 lg:grid-cols-4")
-				.children(
-					VStack(h, { gap: "1.5", className: "min-w-0" }).children(
-						Eyebrow(h, { as: "span" }, ["Engine status"]),
-						HStack(h, { gap: "2", align: "center", wrap: true }).children(
-							ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
-							Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
-								STATUS_LABEL[shadow.status],
-							),
+			h.div.class("relative z-10 grid grid-cols-2 gap-4 p-4 sm:p-5 lg:grid-cols-4").children(
+				VStack(h, { gap: "1.5", className: "min-w-0" }).children(
+					Eyebrow(h, { as: "span" }, ["Engine status"]),
+					HStack(h, { gap: "2", align: "center", wrap: true }).children(
+						ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
+						Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
+							STATUS_LABEL[shadow.status],
 						),
-						shadow.status === "warming_up" && Warmup(h, shadow),
-						shadow.status === "stalled" &&
-							shadow.reported_at !== null &&
-							Since(h, "Last report", shadow.reported_at, clock),
-						shadow.processed_through !== null &&
-							Since(h, "Scored through", shadow.processed_through, clock),
 					),
-					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
-						StatFigure(h, {
-							label: "Active now",
-							value:
-								openIncidentsCount === null
-									? EMPTY_VALUE
-									: openIncidentsCount > 0
-										? String(openIncidentsCount)
-										: "Quiet",
-							unit:
-								openIncidentsCount !== null && openIncidentsCount > 0
-									? pluralize(openIncidentsCount, "incident")
-									: undefined,
-							size: "md",
-							valueClassName:
-								openIncidentsCount === null
-									? "text-muted-foreground"
-									: openIncidentsCount > 0
-										? "text-severity-error"
-										: "text-success",
-							caption:
-								openIncidentsCount === null
-									? "Syncing live incidents…"
-									: openIncidentsCount > 0
-										? "Unified with Alerts Inbox"
-										: "All services within baseline",
-						}),
-					),
-					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
-						StatFigure(h, {
-							label: "Real alerts · 30d",
-							value: formatNumber(realAlerts),
-							size: "md",
-							caption: `${formatNumber(counts.page)} ${pluralize(counts.page, "page")} · ${formatNumber(counts.warn)} ${pluralize(counts.warn, "warning")}`,
-						}),
-					),
-					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
-						StatFigure(h, {
-							label: "Noise held back · 30d",
-							value: formatNumber(counts.held),
-							unit: pluralize(counts.held, "spike"),
-							size: "md",
-							caption:
-								suppressedPct !== null
-									? `${suppressedPct}% of spikes suppressed`
-									: "Suppressed before waking anyone",
-						}),
-					),
+					shadow.status === "warming_up" && Warmup(h, shadow),
+					shadow.status === "stalled" &&
+						shadow.reported_at !== null &&
+						Since(h, "Last report", shadow.reported_at, clock),
+					shadow.processed_through !== null &&
+						Since(h, "Scored through", shadow.processed_through, clock),
 				),
+				VStack(h, {
+					gap: "1",
+					className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4",
+				}).children(
+					StatFigure(h, {
+						label: "Active now",
+						value: activeStat.value,
+						unit: activeStat.unit,
+						size: "md",
+						valueClassName: activeStat.valueClassName,
+						caption: activeStat.caption,
+					}),
+				),
+				VStack(h, {
+					gap: "1",
+					className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4",
+				}).children(
+					StatFigure(h, {
+						label: "Real alerts · 30d",
+						value: formatNumber(realAlerts),
+						size: "md",
+						caption: `${formatNumber(counts.page)} ${pluralize(counts.page, "page")} · ${formatNumber(counts.warn)} ${pluralize(counts.warn, "warning")}`,
+					}),
+				),
+				VStack(h, {
+					gap: "1",
+					className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4",
+				}).children(
+					StatFigure(h, {
+						label: "Noise held back · 30d",
+						value: formatNumber(counts.held),
+						unit: pluralize(counts.held, "spike"),
+						size: "md",
+						caption:
+							suppressedPct !== null
+								? `${suppressedPct}% of spikes suppressed`
+								: "Suppressed before waking anyone",
+					}),
+				),
+			),
 		)
 }
 
 /** The status line's place while the status is read. */
-export const StatusLineSkeleton = (h: H) =>
-	Skeleton(h, { className: "h-24 w-full rounded-xl" })
+export const StatusLineSkeleton = (h: H) => Skeleton(h, { className: "h-24 w-full rounded-xl" })
 
 /** Open Maple AI Alerts incidents, linking straight to their incident detail pages. */
-export const OpenIncidentsCard = (
-	h: H,
-	incidents: ReadonlyArray<AlertIncidentDocument>,
-	clock: Clock,
-) =>
+export const OpenIncidentsCard = (h: H, incidents: ReadonlyArray<AlertIncidentDocument>, clock: Clock) =>
 	VStack(h, { gap: "2", as: "section" }).children(
 		HStack(h, { gap: "2", align: "center" }).children(
 			StatusDot(h, {

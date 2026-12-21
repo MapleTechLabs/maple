@@ -57,6 +57,7 @@ import {
 	Legend,
 	LoadMore,
 	OpenIncidentsCard,
+	type OpenIncidentsStatus,
 	type Paging,
 	StatusLine,
 	StatusLineSkeleton,
@@ -436,6 +437,12 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 						(incident) => incident.signalType === "smart_alert" && incident.status === "open",
 					)
 				: null
+		const openIncidentsStatus: OpenIncidentsStatus =
+			openAiIncidents !== null
+				? { _tag: "Ready", count: openAiIncidents.length }
+				: liveIncidents?._tag === "Unavailable" || AsyncResult.isFailure(h.queries.incidents)
+					? { _tag: "Unavailable" }
+					: { _tag: "Loading" }
 		const filter = VStack(h, { gap: "2" }).children(
 			DecisionsHeading(h),
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
@@ -473,9 +480,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 								}),
 			})
 		const head = [
-			shadow === null
-				? StatusLineSkeleton(h)
-				: StatusLine(h, shadow, clock, openAiIncidents === null ? null : openAiIncidents.length),
+			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock, openIncidentsStatus),
 			...(openAiIncidents !== null && openAiIncidents.length > 0
 				? [OpenIncidentsCard(h, openAiIncidents, clock)]
 				: []),

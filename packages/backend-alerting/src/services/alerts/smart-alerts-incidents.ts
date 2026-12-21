@@ -121,7 +121,8 @@ const ensureSmartAlertRuleLocked = (
 							.limit(1),
 					)
 		const pageIds = destinations?.pageDestinationIds ?? settingsRows[0]?.pageDestinationIdsJson ?? []
-		const warnIds = destinations?.warningDestinationIds ?? settingsRows[0]?.warningDestinationIdsJson ?? []
+		const warnIds =
+			destinations?.warningDestinationIds ?? settingsRows[0]?.warningDestinationIdsJson ?? []
 		const thresholds = smartAlertThresholds(pageIds, warnIds)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		const existingRules = yield* db.run(
@@ -296,12 +297,7 @@ const findOpenServiceIncident = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId,
 		)
 		.pipe(Effect.map((rows) => rows[0] ?? null))
 
-const findLatestResolvedServiceIncident = (
-	db: MapleDb,
-	orgId: OrgId,
-	ruleId: AlertRuleId,
-	service: string,
-) =>
+const findLatestResolvedServiceIncident = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId, service: string) =>
 	db
 		.run(
 			PG.from(AlertIncidents)
@@ -411,7 +407,8 @@ export const syncReportIncidents = (
 					Effect.gen(function* () {
 						const service = sanitizeServiceText(event.service)
 						const reason = Str.trim(sanitizeServiceText(event.reason))
-						const labels: Record<string, string> = reason === "" ? { service } : { service, reason }
+						const labels: Record<string, string> =
+							reason === "" ? { service } : { service, reason }
 						const eventMinuteMs = Num.multiply(event.minute, 1000)
 						const sampleCount = event.evidence?.sampleCount ?? null
 						const isCritical = event.decision === "page" || event.decision === "update"
@@ -560,11 +557,7 @@ export const syncReportIncidents = (
 									silencedAt: null,
 									updatedAt: nowMs,
 								})
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(incident.id),
-									$.status.eq("open"),
-								])
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(incident.id), $.status.eq("open")])
 								.returning(),
 						)
 						const resolvedRow = closed[0]
@@ -687,19 +680,45 @@ export const recordSmartAlertDeliveryEvent = (
 ) =>
 	Effect.gen(function* () {
 		const key = `${input.deliveryKey}:${input.destinationId}`
-		const attemptNumber =
-			input.status === "silenced"
-				? 1
-				: yield* db
-						.run(
-							PG.from(AlertDeliveryEvents)
-								.select(() => ({ count: PG.count() }))
-								.where(($) => [$.orgId.eq(input.orgId), $.deliveryKey.eq(key)]),
-						)
-						.pipe(Effect.map((rows) => Num.sum(Number(rows[0]?.count ?? 0), 1)))
-		yield* db.run(
-			PG.insertInto(AlertDeliveryEvents)
-				.values({
+		if (input.status === "silenced") {
+			yield* db.run(
+				PG.insertInto(AlertDeliveryEvents)
+					.values({
+						...queuedDeliveryEventRow({
+							id: AlertDeliveryEventId.make(randomUUID()),
+							orgId: input.orgId,
+							incidentId: input.incidentId,
+							ruleId: input.ruleId,
+							destinationId: input.destinationId,
+							eventType: input.eventType,
+							payload: input.payload,
+							scheduledAt: input.nowMs,
+							deliveryKey: key,
+							attemptNumber: 1,
+							status: "silenced",
+							silenceId: input.silenceId ?? null,
+						}),
+						status: "silenced",
+						attemptedAt: null,
+						errorMessage: input.errorMessage ?? null,
+					})
+					.onConflictDoNothing(),
+			)
+			return
+		}
+		// Retry on a concurrent (deliveryKey, attemptNumber) race so a success row is never
+		// silently dropped and missed by resolve fan-out.
+		const tryInsert = (isFinal: boolean) =>
+			Effect.gen(function* () {
+				const existing = yield* db.run(
+					PG.from(AlertDeliveryEvents)
+						.select("attemptNumber", "status")
+						.where(($) => [$.orgId.eq(input.orgId), $.deliveryKey.eq(key)]),
+				)
+				if (input.status === "success" && Arr.some(existing, (row) => row.status === "success"))
+					return true
+				const maxAttempt = Arr.reduce(existing, 0, (max, row) => Num.max(max, row.attemptNumber))
+				const row = {
 					...queuedDeliveryEventRow({
 						id: AlertDeliveryEventId.make(randomUUID()),
 						orgId: input.orgId,
@@ -710,14 +729,24 @@ export const recordSmartAlertDeliveryEvent = (
 						payload: input.payload,
 						scheduledAt: input.nowMs,
 						deliveryKey: key,
-						attemptNumber,
-						status: input.status === "silenced" ? "silenced" : "queued",
+						attemptNumber: Num.increment(maxAttempt),
+						status: "queued",
 						silenceId: input.silenceId ?? null,
 					}),
 					status: input.status,
-					attemptedAt: input.status === "silenced" ? null : input.nowMs,
+					attemptedAt: input.nowMs,
 					errorMessage: input.errorMessage ?? null,
-				})
-				.onConflictDoNothing(),
-		)
+				}
+				if (isFinal) {
+					yield* db.run(PG.insertInto(AlertDeliveryEvents).values(row))
+					return true
+				}
+				const inserted = yield* db.run(
+					PG.insertInto(AlertDeliveryEvents).values(row).onConflictDoNothing().returning("id"),
+				)
+				return inserted.length > 0
+			})
+		if (!(yield* tryInsert(false)) && !(yield* tryInsert(false))) {
+			yield* tryInsert(true)
+		}
 	})

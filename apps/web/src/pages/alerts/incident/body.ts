@@ -166,10 +166,8 @@ export const IncidentBody = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => 
 	const smartAlert = inputs.smartAlert ?? null
 	return h.div.class("grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]").children(
 		h.div.class("min-w-0 space-y-8").children(
-			incident.signalType === "smart_alert"
-				? smartAlert !== null
-					? SmartAlertEvidenceSection(h, heading, smartAlert)
-					: null
+			incident.signalType === "smart_alert" && smartAlert !== null
+				? SmartAlertEvidenceSection(h, heading, smartAlert)
 				: incident.signalType === "anomaly" && anomaly !== null
 					? AnomalyEvidenceSection(h, heading, anomaly)
 					: h.section

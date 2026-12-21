@@ -421,10 +421,19 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				if (backingRuleId !== null) {
 					const results =
 						destResults.length > 0
-							? Arr.filter(destResults, (r) => r.skipped !== true && r.status !== "disabled" && r.status !== "missing")
+							? Arr.filter(
+									destResults,
+									(r) =>
+										r.skipped !== true &&
+										r.status !== "disabled" &&
+										r.status !== "missing",
+								)
 							: Arr.map(destinationIds, (destinationId, idx) => ({
 									destinationId,
-									status: idx < Num.subtract(delivered, skipped) ? ("delivered" as const) : ("failed" as const),
+									status:
+										idx < Num.subtract(delivered, skipped)
+											? ("delivered" as const)
+											: ("failed" as const),
 									error: null as string | null,
 								}))
 					if (results.length > 0) {
@@ -452,11 +461,6 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 									}),
 								{ discard: true },
 							),
-						).pipe(
-							Effect.ignore({
-								log: "Warn",
-								message: "Failed to record Maple AI Alerts delivery event",
-							}),
 						)
 					}
 				}
