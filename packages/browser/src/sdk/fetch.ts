@@ -81,9 +81,10 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 		const [input, init] = args
 		if (!enabled) return original.apply(this, args)
 		const url = parseUrl(input instanceof Request ? input.url : String(input)).href
-		const options: Request | RequestInit =
-			input instanceof Request ? (init != null ? new Request(input, init) : input) : (init ?? {})
 		if (isUrlIgnored(url, config.ignoreUrls)) return original.apply(this, args)
+		// Shallow-copy `init` so trace-header injection never mutates a frozen or reused caller object.
+		const options: Request | RequestInit =
+			input instanceof Request ? (init != null ? new Request(input, init) : input) : { ...init }
 		const method = methodAttributes(options.method || "GET")
 		const span = config.tracer.startSpan(method["http.request.method"] ?? "GET", {
 			kind: SpanKind.CLIENT,

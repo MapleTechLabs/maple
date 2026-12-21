@@ -220,4 +220,38 @@ describe("instrumentFetch", () => {
 		expect(await finished(0)).toEqual([])
 		expect(sent).toEqual([null])
 	})
+
+	it("leaves a caller's frozen or reused RequestInit untouched when injecting traceparent", async () => {
+		setup()
+		const init: RequestInit = Object.freeze({
+			method: "POST",
+			headers: { "x-app": "maple" },
+		})
+		const response = await fetch(`${location.origin}/api/frozen`, init)
+
+		expect(response.status).toBe(201)
+		expect(init.headers).toEqual({ "x-app": "maple" })
+		const [span] = await finished(1)
+		if (!span) throw new Error("no span")
+		expect(sent).toEqual([traceparentOf(span)])
+	})
+
+	it("does not consume a Request body when its URL is ignored", async () => {
+		let receivedBody: string | undefined
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			const req = input instanceof Request ? (init != null ? new Request(input, init) : input) : null
+			receivedBody = req ? await req.text() : undefined
+			return new Response("ok", { status: 201 })
+		})
+		setup({ ignore: [/\/v1\//] })
+		const request = new Request(`${location.origin}/v1/traces`, {
+			method: "POST",
+			body: '{"spans":[]}',
+		})
+		const response = await fetch(request, { headers: { "x-extra": "1" } })
+
+		expect(response.status).toBe(201)
+		expect(receivedBody).toBe('{"spans":[]}')
+		expect(await finished(0)).toEqual([])
+	})
 })
