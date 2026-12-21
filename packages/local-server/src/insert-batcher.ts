@@ -10,7 +10,7 @@
 // and the busier the server, the larger each insert.
 
 import { Number as Num, Effect, Option, Result, Schema, Array as Arr } from "effect"
-import type { Chdb } from "./chdb"
+import { ChdbClosedError, type Chdb } from "./chdb"
 import {
 	buildBatchedInsertStatements,
 	buildInsertStatements,
@@ -22,6 +22,12 @@ export interface InsertBatch {
 	readonly datasource: string
 	readonly ndjson: string
 }
+
+export const SERVER_SHUTTING_DOWN_CAUSE = "local server is shutting down"
+
+/** True when an insert failed only because the local server or chDB is shutting down. */
+export const isInsertShutdownError = (error: LocalInsertError): boolean =>
+	error.cause === SERVER_SHUTTING_DOWN_CAUSE || Schema.is(ChdbClosedError)(error.cause)
 
 /** An export's insert failed. Its rows before `datasource` are committed, its later ones are not. */
 export class LocalInsertError extends Schema.TaggedError<LocalInsertError>()("@maple/cli/LocalInsertError", {
@@ -99,9 +105,7 @@ export class InsertBatcher {
 		const first = batches[0]
 		if (this.#closed && first !== undefined)
 			return Promise.resolve(
-				Result.fail(
-					failed(0, { datasource: first.datasource, cause: "local server is shutting down" }),
-				),
+				Result.fail(failed(0, { datasource: first.datasource, cause: SERVER_SHUTTING_DOWN_CAUSE })),
 			)
 		const { promise, resolve } = Promise.withResolvers<Result.Result<number, LocalInsertError>>()
 		// Each export inserts its datasources in name order, the one order flush can keep

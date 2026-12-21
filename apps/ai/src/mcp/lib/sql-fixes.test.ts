@@ -236,6 +236,10 @@ it("addMissingOrgFilter", () => {
 			"SELECT count() FROM logs WHERE $__timeFilter(Timestamp) -- recent\nLIMIT 1",
 			"SELECT count() FROM logs WHERE $__orgFilter AND ($__timeFilter(Timestamp)) -- recent\nLIMIT 1",
 		],
+		[
+			"SELECT from_service, count() AS format FROM traces GROUP BY from_service",
+			"SELECT from_service, count() AS format FROM traces WHERE $__orgFilter GROUP BY from_service",
+		],
 	] as const) {
 		const fix = addMissingOrgFilter(sql)
 		expect.soft(fix?.sql, sql).toBe(fixed)

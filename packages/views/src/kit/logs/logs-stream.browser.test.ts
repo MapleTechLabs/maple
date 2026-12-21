@@ -215,4 +215,24 @@ describe("logs stream in the browser", () => {
 		target.dispatchEvent(new PointerEvent("pointerleave"))
 		await vi.waitFor(() => expect(portal()).toBeNull(), { timeout: 2000 })
 	})
+
+	test("ignores navigation keys while a dialog is open", async () => {
+		start()
+		await vi.waitFor(() => expect(rowItem(0)).not.toBeNull())
+		const dialog = document.createElement("div")
+		dialog.setAttribute("role", "dialog")
+		dialog.setAttribute("data-open", "")
+		document.body.append(dialog)
+		try {
+			const event = new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true })
+			document.dispatchEvent(event)
+			expect(event.defaultPrevented).toBe(false)
+			await new Promise((resolve) => requestAnimationFrame(resolve))
+			expect(rowItem(0)?.getAttribute("data-focused")).toBeNull()
+		} finally {
+			dialog.remove()
+		}
+		press("j")
+		await vi.waitFor(() => expect(rowItem(0)?.getAttribute("data-focused")).toBe("true"))
+	})
 })

@@ -217,6 +217,7 @@ export const Toolbar = (
 				size: "sm",
 				className: cn("max-w-sm", "w-52"),
 				placeholder: "Search issues…",
+				shortcutFocus: "search",
 				value: options.draft,
 				onInput: (value) => HubMessage.ChangedSearchDraft({ value }),
 				onClear: HubMessage.ChangedSearchDraft({ value: "" }),

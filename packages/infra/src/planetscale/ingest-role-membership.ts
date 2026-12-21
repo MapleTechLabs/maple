@@ -146,6 +146,15 @@ const grant = <E, R>(
 		}),
 	)
 
+/**
+ * PlanetScale logins are `<role>.<suffix>`: resolve the role as the grant SQL does.
+ * Cast both sides to `text` so Postgres deduces one parameter type for `$1` across
+ * `pg_roles.rolname` (`name`) and `split_part` (`text`).
+ */
+export const INGEST_ROLE_MEMBERSHIP_CHECK_SQL = `SELECT pg_has_role(rolname, $2::text, 'MEMBER') AS is_member FROM pg_roles
+WHERE rolname::text IN ($1::text, split_part($1::text, '.', 1))
+ORDER BY rolname::text = $1::text DESC LIMIT 1`
+
 const checkMembership = <E, R>(
 	olds: IngestRoleMembershipProps,
 	output: IngestRoleMembershipAttributes,
@@ -153,12 +162,7 @@ const checkMembership = <E, R>(
 	runAdminQuery: AdminQueryRunner<E, R>,
 ) =>
 	runAdminQuery({ database: olds.database, branch: olds.branch }, (executor) =>
-		// PlanetScale logins are `<role>.<suffix>`: resolve the role as the grant SQL does.
-		executor.query(
-			`SELECT pg_has_role(rolname, $2, 'MEMBER') AS is_member FROM pg_roles
-			WHERE rolname IN ($1, split_part($1, '.', 1)) ORDER BY rolname = $1 DESC LIMIT 1`,
-			[output.login, config.groupRole],
-		),
+		executor.query(INGEST_ROLE_MEMBERSHIP_CHECK_SQL, [output.login, config.groupRole]),
 	).pipe(
 		Effect.mapBoth({
 			onSuccess: (rows) => rows[0]?.["is_member"] === true,

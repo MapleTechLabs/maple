@@ -17,10 +17,12 @@ import {
 	Calculator,
 	CalculatorMessage,
 	type CalculatorProps,
+	FocusCompetitorTab,
 	PricingCalculator,
 	ReportCalculatorChange,
 	WaitForSliderSettle,
 } from "./PricingCalculator"
+import { PricingComparisonCalculator } from "./PricingComparisonCalculator"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -72,7 +74,41 @@ describe("pricing calculator island", () => {
 					}),
 				).expectExact(ReportCalculatorChange)
 				s.resolve(ReportCalculatorChange, Component.noop)
+				s.send(CalculatorMessage.PressedCompetitorTabKey({ competitor: "grafana" })).expectExact(
+					FocusCompetitorTab,
+				)
+				assert.strictEqual(s.model.competitor, "grafana")
+				s.resolve(FocusCompetitorTab, Component.noop)
+				// Navigating to the already-selected tab (e.g. Home/End on first/last) keeps slider edits intact.
+				s.send(CalculatorMessage.ChangedSlider({ key: "logsGb", value: 250 })).expectExact(
+					WaitForSliderSettle,
+				)
+				s.resolve(
+					WaitForSliderSettle,
+					CalculatorMessage.CompletedWaitForSliderSettle({
+						competitor: "grafana",
+						key: "logsGb",
+						value: 250,
+					}),
+				).expectExact(ReportCalculatorChange)
+				s.resolve(ReportCalculatorChange, Component.noop)
+				s.send(CalculatorMessage.PressedCompetitorTabKey({ competitor: "grafana" })).expectNone()
+				assert.strictEqual(s.model.competitor, "grafana")
+				assert.strictEqual(s.model.values["logsGb"], 250)
 			}),
 		)
+	})
+
+	it("renders linked tablist/tabpanel ARIA attributes and roving tabindex on the switcher", async () => {
+		const { html } = await renderer.renderToStaticMarkup(PricingComparisonCalculator, {
+			competitor: "datadog",
+		})
+		expect(html).toContain('role="tablist"')
+		expect(html).toContain('id="pricing-tab-datadog"')
+		expect(html).toContain('aria-controls="pricing-panel"')
+		expect(html).toContain('tabindex="0"')
+		expect(html).toContain('tabindex="-1"')
+		expect(html).toContain('role="tabpanel"')
+		expect(html).toContain('aria-labelledby="pricing-tab-datadog"')
 	})
 })

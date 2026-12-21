@@ -398,6 +398,7 @@ const toolbarSearch = (h: H, model: Model) =>
 			size: "sm",
 			className: "w-full max-w-sm",
 			placeholder: "Search metrics…",
+			shortcutFocus: "search",
 		},
 		onEmit: { ChangedSearch: ({ value }) => MetricsBrowseMessage.ChangedSearch({ value }) },
 	})

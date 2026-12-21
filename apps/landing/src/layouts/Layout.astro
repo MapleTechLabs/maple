@@ -156,9 +156,21 @@ const absoluteImage = image.startsWith("http")
         <script is:inline>
             (function () {
                 var KEY = 'chunk-reloaded';
+                function readFlag(key) {
+                    // oxlint-disable-next-line maple/no-try-catch -- inline browser script without Effect runtime
+                    try { return sessionStorage.getItem(key); } catch (e) { return null; }
+                }
+                function writeFlag(key, value) {
+                    // oxlint-disable-next-line maple/no-try-catch -- inline browser script without Effect runtime
+                    try { sessionStorage.setItem(key, value); return true; } catch (e) { return false; }
+                }
+                function clearFlag(key) {
+                    // oxlint-disable-next-line maple/no-try-catch -- inline browser script without Effect runtime
+                    try { sessionStorage.removeItem(key); } catch (e) {}
+                }
                 function recover() {
-                    if (sessionStorage.getItem(KEY)) return;
-                    sessionStorage.setItem(KEY, '1');
+                    if (readFlag(KEY)) return;
+                    if (!writeFlag(KEY, '1')) return;
                     window.location.reload();
                 }
                 document.addEventListener('astro:hydration-error', recover);
@@ -171,9 +183,9 @@ const absoluteImage = image.startsWith("http")
                 // A load that hydrated cleanly earns the next deploy its own retry.
                 window.addEventListener('load', function () {
                     setTimeout(function () {
-                        if (!sessionStorage.getItem(KEY)) return;
+                        if (!readFlag(KEY)) return;
                         if (!document.querySelector('astro-island[ssr][client="load"]')) {
-                            sessionStorage.removeItem(KEY);
+                            clearFlag(KEY);
                         }
                     }, 5000);
                 });
@@ -182,7 +194,8 @@ const absoluteImage = image.startsWith("http")
         <script is:inline>
             (function() {
                 if (/^\/(ja|ko)(\/|$)/.test(window.location.pathname)) return;
-                if (sessionStorage.getItem('locale-redirected')) return;
+                // oxlint-disable-next-line maple/no-try-catch -- inline browser script without Effect runtime
+                try { if (sessionStorage.getItem('locale-redirected')) return; } catch (e) { return; }
                 // Only visit real translations. English-only fallbacks redirect straight back here.
                 var langs = navigator.languages || [navigator.language];
                 for (var i = 0; i < langs.length; i++) {
@@ -190,7 +203,8 @@ const absoluteImage = image.startsWith("http")
                     if (lang !== 'ja' && lang !== 'ko') continue;
                     var translation = document.querySelector('link[rel="alternate"][hreflang="' + lang + '"]');
                     if (translation) {
-                        sessionStorage.setItem('locale-redirected', '1');
+                        // oxlint-disable-next-line maple/no-try-catch -- inline browser script without Effect runtime
+                        try { sessionStorage.setItem('locale-redirected', '1'); } catch (e) { return; }
                         window.location.replace(new URL(translation.href).pathname + window.location.search + window.location.hash);
                         return;
                     }

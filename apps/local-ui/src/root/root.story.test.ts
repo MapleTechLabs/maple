@@ -7,7 +7,15 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, it } from "vitest"
 import type { RootRequest } from "../requests"
 import { ProbeOutcome } from "../server/state"
-import { ApplyTheme, LoadExternal, NavigateHash, ProbeServer, SaveRange, WaitBeforeProbe } from "./commands"
+import {
+	ApplyTheme,
+	FocusMainContent,
+	LoadExternal,
+	NavigateHash,
+	ProbeServer,
+	SaveRange,
+	WaitBeforeProbe,
+} from "./commands"
 import { FRAME_ENV } from "./frame-fixtures"
 import { LocalRootNoDeps } from "./LocalRoot"
 import { RootMessage, type RootProps } from "./model"
@@ -123,6 +131,11 @@ it("local root", async () => {
 				isReplace: false,
 			})
 			s.resolve(NavigateHash, Component.noop)
+			// activating the skip link focuses main content without altering the hash route
+			s.send(RootMessage.ClickedSkipToMain())
+			assert.include(pendingNames(s), "local/FocusMainContent")
+			assert.notInclude(pendingNames(s), "local/NavigateHash")
+			s.resolve(FocusMainContent, Component.noop)
 			drained(s)
 		}),
 	)

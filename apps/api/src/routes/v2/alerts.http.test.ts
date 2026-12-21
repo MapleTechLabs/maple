@@ -1011,6 +1011,41 @@ describe("v2 alerts over HTTP", () => {
 		expect(echoed.body.breaches_out_of).toBe(5)
 		expect(echoed.body.destination_ids).toEqual(created.body.destination_ids)
 
+		// Single-tier hysteresis rule: editing threshold or comparator drops an invalidated recovery_value
+		// instead of returning a dead-end 400.
+		const single = await harness.request("POST", "/v2/alerts/rules", key.secret, {
+			name: "Single hysteresis",
+			signal_type: "error_rate",
+			comparator: "gt",
+			window_minutes: 5,
+			thresholds: [
+				{
+					severity: "critical",
+					value: 0.8,
+					upper: null,
+					recovery_value: 0.6,
+					destination_ids: [destination.body.id],
+					escalation_chain_id: null,
+				},
+			],
+		})
+		expect(single.status).toBe(200)
+		const lowered = await harness.request("PATCH", `/v2/alerts/rules/${single.body.id}`, key.secret, {
+			threshold: 0.5,
+		})
+		expect(lowered.status, JSON.stringify(lowered.body)).toBe(200)
+		expect(lowered.body.comparator).toBe("gt")
+		expect(lowered.body.threshold).toBe(0.5)
+		expect(lowered.body.thresholds[0]?.recovery_value).toBeNull()
+		const ruleUpdateAudit = Arr.findLast(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_rule.updated" && entry.resourceId === single.body.id,
+		)
+		expect(Option.isSome(ruleUpdateAudit)).toBe(true)
+		if (Option.isSome(ruleUpdateAudit)) {
+			expect(ruleUpdateAudit.value.changes?.fields).toContain("thresholds")
+		}
+
 		await harness.dispose()
 	})
 

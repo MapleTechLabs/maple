@@ -11,6 +11,7 @@ import { nextProbeDelayMs, nextServerState } from "../server/derive"
 import { LOGIN_PATH } from "../server/state"
 import {
 	ApplyTheme,
+	FocusMainContent,
 	FocusShortcutSearch,
 	GoBackInHistory,
 	LoadExternal,
@@ -130,6 +131,7 @@ export const LocalRootNoDeps = RootDef.make({
 			ClickedToggleSidebar: toggleSidebar,
 			PressedSidebarShortcut: toggleSidebar,
 			PressedFocusSearchKey: () => $.run(FocusShortcutSearch.make()),
+			ClickedSkipToMain: () => $.run(FocusMainContent.make()),
 			ChangedViewport: ({ isMobile }) => ({ ...model, isMobile, isSidebarOpenMobile: false }),
 			DismissedMobileNav: () => ({ ...model, isSidebarOpenMobile: false }),
 			ChangedConnectOpen: ({ open }) => ({ ...model, isConnectOpen: open }),
@@ -193,6 +195,7 @@ export const LocalRootNoDeps = RootDef.make({
 				onRetryConnection: RootMessage.ClickedRetryConnection(),
 				onRetryStaleData: RootMessage.ClickedRetryStaleData(),
 				onDismissMobileNav: RootMessage.DismissedMobileNav(),
+				onSkipToMain: RootMessage.ClickedSkipToMain(),
 			},
 			page,
 		)

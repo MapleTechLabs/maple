@@ -227,12 +227,13 @@ it("list_uptime_monitors sorts failing monitors first and filters by service", a
 	}
 
 	{
-		// filters by service
+		// filters by service and scopes status counts to that service
 		const output = decode(
 			ListUptimeMonitorsOutput,
 			await runToolDirect(member, "list_uptime_monitors", { service: "checkout" }),
 		)
 		expect(Arr.map(output.monitors, (monitor) => monitor.name)).toEqual(["checkout-api"])
+		expect(output.counts).toEqual({ up: 0, down: 0, pending: 1, paused: 0 })
 	}
 })
 
