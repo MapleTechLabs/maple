@@ -1,15 +1,17 @@
+import type { IssueKind } from "@maple/domain/http"
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 
 import { Story } from "effect/ui/testing"
 
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/testing/render"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { ErrorsSearch } from "../../route/search"
 
-import { listQueryOf } from "./hub-data"
+import { listKeyOf, listQueryOf, sortOf } from "./hub-data"
 import {
 	HUB_INVESTIGATIONS,
 	HUB_NOW,
@@ -28,6 +30,7 @@ import {
 	seededHubPage,
 } from "./hub-fixtures"
 import { HubMessage } from "./hub-messages"
+import { headlineOf } from "./hub-signal"
 import { canMergeSelection } from "./hub-view"
 import { ErrorsHubPageNoDeps } from "./HubPage"
 
@@ -53,7 +56,8 @@ const entered = (search: Search = {}, grants?: ReadonlyArray<Policy.Permission>)
 			.loaded("presence", { traces: { status: "present", lastSeenMs: null } })
 			.loaded("summary", HUB_SUMMARY)
 			.loaded("investigations", HUB_INVESTIGATIONS)
-		s.keepPending(search.sort === "volume" ? "ranking" : "pages")
+		s.keepPending("pages")
+		if (sortOf(search) === "volume") s.keepPending("busiest")
 		s.send(HubMessage.MountedFilterRail())
 		s.loaded("serviceCounts", HUB_SERVICE_COUNTS).loaded("environments", ["production"])
 		return s
@@ -61,14 +65,13 @@ const entered = (search: Search = {}, grants?: ReadonlyArray<Policy.Permission>)
 
 type Scene = Effect.Success<ReturnType<typeof entered>>
 
-const listArgs = (search: Search, ranked: ReadonlyArray<string> | null = null) => ({
-	orgId: HUB_ORG,
-	query: listQueryOf(search, ranked),
-})
+const listArgs = (search: Search) => ({ orgId: HUB_ORG, query: listQueryOf(search) })
 
-/** The first page answered with `rows`; their volume and trend stay out unless a test answers them. */
+/** The first page answered with `rows` and nothing ranked; their volume and trend stay out unless a test answers them. */
 const withRows = (s: Scene, rows: ReadonlyArray<V2ErrorIssue> = ROWS, search: Search = {}) => {
 	s.loaded("pages", listArgs(search), issuePage(rows))
+	if (sortOf(search) === "volume")
+		s.loaded("busiest", { listKey: listKeyOf(search), hashes: [], issues: [] })
 	s.keepPending("volume").keepPending("spark")
 	return s
 }
@@ -131,6 +134,56 @@ describe("errors hub selection and writes", () => {
 				expect(s.model.focusedId).toBeNull()
 			}),
 		))
+})
+
+/** The rows' ids in the order the page draws them. */
+const drawnIds = (html: string) =>
+	Arr.map(Arr.fromIterable(Str.matchAll(/data-issue-id="([^"]+)"/g)(html)), (match) => match[1])
+
+describe("errors hub by impact", () => {
+	const quiet = hubIssue(0, { last_seen_at: "2026-10-01T11:59:00.000Z" })
+	const busy = hubIssue(1, { last_seen_at: "2026-10-01T01:00:00.000Z" })
+	const fresh = hubIssue(2, { first_seen_at: "2026-10-01T09:00:00.000Z" })
+	const alert = hubIssue(3, { kind: "alert", last_seen_at: "2026-10-01T11:58:00.000Z" })
+	const page = () => Effect.succeed(issuePage([quiet, alert]))
+
+	it("lists new issues, then the busiest, then quiet ones, then alerts, each once", async () => {
+		const html = await htmlOf({ ...rowsAnswers(), page, busiest: Effect.succeed([busy, fresh, quiet]) })
+		expect(drawnIds(html)).toEqual([fresh.id, busy.id, quiet.id, alert.id])
+		expect(html).toContain("New or regressed")
+	})
+
+	it("falls back to last activity when the ranking fails", async () => {
+		const busiest = Effect.fail(toLoadFailure(new Error("warehouse down")))
+		const html = await htmlOf({ ...rowsAnswers([busy, quiet]), busiest })
+		expect(drawnIds(html)).toEqual([quiet.id, busy.id])
+	})
+
+	it("waits for the ranking instead of drawing rows that would move", async () => {
+		const html = await htmlOf({ ...rowsAnswers([quiet]), busiest: null })
+		expect(drawnIds(html)).toEqual([])
+	})
+})
+
+describe("row headline", () => {
+	const headline = (exceptionType: string, detail: string, kind: IssueKind = "error") =>
+		headlineOf({ detail, issue: { kind, exceptionType } })
+
+	it("names an exception by its message over its short type", () => {
+		expect(headline("@acme/http/PoolError", "\n  Timed out\n  at x")).toEqual({
+			title: "Timed out",
+			detail: "PoolError",
+		})
+		expect(headline("java.lang.IllegalStateException", "closed").detail).toBe(
+			"java.lang.IllegalStateException",
+		)
+	})
+
+	it("names one without a message by its type, and an alert by its rule", () => {
+		expect(headline("@acme/cli/StoreDirty", "")).toEqual({ title: "StoreDirty", detail: "@acme/cli" })
+		expect(headline("", "")).toEqual({ title: "Unknown error", detail: "" })
+		expect(headline("High 4xx/5xx", "rate gt 5", "alert").title).toBe("High 4xx/5xx")
+	})
 })
 
 describe("errors hub for an analyst", () => {

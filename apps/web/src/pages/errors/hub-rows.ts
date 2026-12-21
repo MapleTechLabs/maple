@@ -17,11 +17,10 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatExactCount } from "@maple/views/lib/locale"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { ErrorSignal } from "./model/kit/error-signal"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { AppRoute, hrefOf } from "../../route"
-import { ActorAvatar } from "../../kit/IssueActor"
 import {
 	SeverityPickerTrigger,
 	SeverityReadout,
@@ -32,10 +31,9 @@ import { PICKER_HOTKEY, severityPickItems, statePickItems } from "../../kit/issu
 import { QuickPick } from "../../kit/QuickPick"
 import { WorkflowRingIcon } from "../../kit/WorkflowRing"
 import {
-	ACTIVITY_SLOT,
 	formatLastSeen,
-	GENERIC_TYPES,
 	hasActivity,
+	headlineOf,
 	SignalActivity,
 	SignalSpark,
 	type SparkWindow,
@@ -50,17 +48,13 @@ export const LANE = {
 	select: "w-4 shrink-0",
 	severity: "w-6 shrink-0",
 	identity: "min-w-0 flex-1",
-	// Investigation, comments, PRs: a lane of its own so each mark lines up down the list.
-	// Its own lane only once the row has room; narrower, the same slots end the message line.
-	activity: "hidden shrink-0 items-center gap-2 @4xl/page:flex",
-	activityInline: "ml-auto flex shrink-0 items-center gap-2 pl-3 @4xl/page:hidden",
+	// Investigation, comments, PRs, assignee: they end the second line, so the title keeps the width.
+	activity: "ml-auto flex shrink-0 items-center gap-2 pl-3",
 	volume: "hidden w-[52px] shrink-0 items-center justify-end gap-2 @lg/page:flex @2xl/page:w-36",
 	spark: "hidden min-w-0 flex-1 @2xl/page:block",
 	count: "w-[52px] shrink-0 text-right",
 	// Inset so the right-aligned Events count and the left-aligned Service read as two columns.
-	service: "hidden w-28 shrink-0 pl-3 @xl/page:block",
-	state: "hidden w-28 shrink-0 @3xl/page:block",
-	actor: "w-5 shrink-0",
+	service: "hidden w-36 shrink-0 pl-3 @xl/page:block",
 	// "26m" or "Nov 12" fits a phone's narrower lane; the header says "Seen" there.
 	lastSeen: "w-14 shrink-0 whitespace-nowrap @lg/page:w-20",
 } as const
@@ -68,16 +62,6 @@ export const LANE = {
 const ROW_SHELL = "flex items-center gap-3 px-3"
 
 export type HeaderSelection = "none" | "some" | "all"
-
-/** The activity lane's slots, so the header and skeleton keep the rows' widths. */
-const ActivityHeader = (h: H, label = "") =>
-	h.span
-		.class(LANE.activity)
-		.children(
-			h.span.class(cn(ACTIVITY_SLOT.investigation, "whitespace-nowrap")).children(label),
-			h.span.class(ACTIVITY_SLOT.comments),
-			h.span.class(ACTIVITY_SLOT.prs),
-		)
 
 /** The column labels; the select lane carries the page-wide checkbox once rows exist. */
 export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
@@ -97,7 +81,6 @@ export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
 			),
 			h.span.class(LANE.severity),
 			h.span.class(LANE.identity).children("Issue"),
-			ActivityHeader(h, "Activity"),
 			h.span
 				.class(LANE.volume)
 				.children(
@@ -105,14 +88,6 @@ export const SignalHeader = (h: H, selection: HeaderSelection | null) =>
 					h.span.class(LANE.count).children("Events"),
 				),
 			h.span.class(LANE.service).children("Service"),
-			h.span.class(LANE.state).children("Status"),
-			// The avatar lane is narrower than its label: the label runs left into Status's spare width.
-			HStack(h, {
-				as: "span",
-				justify: "end",
-				align: "stretch",
-				className: cn(LANE.actor, "whitespace-nowrap"),
-			}).children(h.span.class("hidden @3xl/page:inline").children("Assignee")),
 			h.span
 				.class(cn(LANE.lastSeen, "text-right"))
 				.children(
@@ -142,7 +117,6 @@ export const SignalRowSkeleton = (h: H, index: number) =>
 					style: { width: SKELETON_WIDTHS[Num.remainder(Num.sum(index, 3), 6)] ?? "48%" },
 				}),
 			),
-			ActivityHeader(h),
 			h.span
 				.class(LANE.volume)
 				.children(
@@ -150,8 +124,6 @@ export const SignalRowSkeleton = (h: H, index: number) =>
 					h.span.class(LANE.count).children(Skeleton(h, { className: "ml-auto h-3 w-8" })),
 				),
 			h.span.class(LANE.service).children(Skeleton(h, { className: "h-3 w-16" })),
-			h.span.class(LANE.state).children(Skeleton(h, { className: "h-3 w-20" })),
-			h.span.class(LANE.actor).children(Skeleton(h, { className: "size-5 rounded-full" })),
 			HStack(h, { as: "span", justify: "end", align: "stretch", className: LANE.lastSeen }).children(
 				Skeleton(h, { className: "h-3 w-7" }),
 			),
@@ -365,10 +337,9 @@ const VolumeLane = (
 export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 	const href = hrefOf(AppRoute.ErrorIssue({ issueId: signal.id, search: {} }))
 	const { dense, isSurging, label } = sparkOf(signal, state.sparkWindow)
-	const messageLine = Str.trim(Arr.headNonEmpty(Str.split("\n")(signal.detail)))
-	const swap = GENERIC_TYPES.has(signal.title) && messageLine !== ""
-	const rowTitle = swap ? messageLine : signal.title
-	const rowDetail = swap ? signal.title : signal.detail
+	const { title, detail } = headlineOf(signal)
+	// Most open issues sit in Triage: a row names its status only once somebody moved it.
+	const isStateShown = signal.issue.workflowState !== "triage" || state.picker === "state"
 	const link = LaneLink(h, {
 		href,
 		isSelected: state.isSelected,
@@ -398,13 +369,29 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 				TruncatedText(
 					h,
 					{
-						text: swap ? signal.detail : rowTitle,
+						// The tooltip keeps what the row leaves out: the whole message, the full type.
+						text: Arr.join(
+							Arr.filter([signal.issue.exceptionType, signal.detail], (part) => part !== ""),
+							"\n",
+						),
 						className: typographyClass({ weight: "medium", tone: "foreground" }),
 					},
-					[rowTitle],
+					[title],
 				),
 				HStack(h, { as: "span", gap: "0", align: "center", className: "min-w-0" }).children(
-					rowDetail
+					isStateShown
+						? HStack(h, {
+								as: "span",
+								gap: "0",
+								align: "center",
+								className: "mr-2 shrink-0",
+							}).children(
+								state.canTriage
+									? StateLane(h, signal, state)
+									: StateReadout(h, signal.issue.workflowState),
+							)
+						: null,
+					detail
 						? // A line clamp, not `truncate`: the ellipsis follows the last glyph, never a space.
 							Typography(h, {
 								as: "span",
@@ -412,18 +399,17 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 								tone: "muted",
 								className: "line-clamp-1 min-w-0 flex-1 break-all",
 							})
-								.attr("title", rowDetail)
-								.children(rowDetail)
+								.attr("title", detail)
+								.children(detail)
 						: null,
-					// Inline, an untouched row keeps its whole message line.
+					// An untouched row keeps its whole second line.
 					hasActivity(signal)
-						? SignalActivity(h, signal, LANE.activityInline, (id) =>
+						? SignalActivity(h, signal, LANE.activity, (id) =>
 								HubMessage.ClickedInvestigation({ id }),
 							)
 						: null,
 				),
 			),
-			SignalActivity(h, signal, LANE.activity, (id) => HubMessage.ClickedInvestigation({ id })),
 			VolumeLane(h, signal, dense, isSurging, label),
 			ServiceLabel(h, {
 				serviceName: signal.serviceName,
@@ -432,16 +418,6 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 				tone: "muted",
 				className: cn(LANE.service, "@xl/page:flex"),
 			}),
-			h.span
-				.class(LANE.state)
-				.children(
-					state.canTriage
-						? StateLane(h, signal, state)
-						: StateReadout(h, signal.issue.workflowState),
-				),
-			h.span
-				.class(LANE.actor)
-				.children(signal.assignee === null ? [] : ActorAvatar(h, signal.assignee)),
 			Timestamp(h, {
 				value: signal.lastSeenAt,
 				timeZone: state.timeZone,

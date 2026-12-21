@@ -82,7 +82,7 @@ export const StatePickerTrigger = <M>(
 	Pressable(h, {
 		className: cn(
 			TRIGGER,
-			"-ml-1.5 inline-flex h-6 max-w-full items-center gap-1.5 px-1.5 text-2xs whitespace-nowrap text-muted-foreground hover:text-foreground active:text-foreground data-popup-open:text-foreground",
+			"-ml-1.5 inline-flex h-6 shrink-0 items-center gap-1.5 px-1.5 text-2xs whitespace-nowrap text-muted-foreground hover:text-foreground active:text-foreground data-popup-open:text-foreground",
 			options.className,
 		),
 	})

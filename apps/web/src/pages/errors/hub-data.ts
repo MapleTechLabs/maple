@@ -5,6 +5,7 @@ import {
 	V2ErrorIssue,
 	type V2ErrorIssueListQuery,
 } from "@maple/domain/http/v2"
+import { encodeJson } from "@maple/views/data/request-key"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Number as Num, Array as Arr, Order, Schema, String as Str } from "effect"
 import { errorIssueFromV2 } from "../../data/error-issues"
@@ -58,6 +59,14 @@ export const IssuePage = Schema.Struct({
 })
 export type IssuePage = typeof IssuePage.Type
 
+/** The window's busiest issues, `hashes` busiest first, for the list `listKey` names. */
+export const BusiestIssues = Schema.Struct({
+	listKey: Schema.String,
+	hashes: Schema.Array(Schema.String),
+	issues: Schema.Array(V2ErrorIssue),
+})
+export type BusiestIssues = typeof BusiestIssues.Type
+
 export type Search = typeof ErrorsSearch.Type
 export type ListQuery = typeof V2ErrorIssueListQuery.Type
 
@@ -67,7 +76,7 @@ export const ERRORS_WINDOW = "24h"
 export const SPARK_BUCKETS = 32
 /** Rows per page. */
 export const PAGE_LIMIT = 50
-/** How many fingerprints a volume-ranked list considers. */
+/** How many fingerprints the impact sort ranks; the issues API answers as many in one page. */
 export const VOLUME_RANK_LIMIT = 100
 export const INVESTIGATIONS_LIMIT = 100
 
@@ -85,7 +94,7 @@ export const warehouseFiltersOf = (orgId: string, search: Search, window: TimeWi
 })
 
 /** Every param a filter the issues API applies itself. */
-export const listQueryOf = (search: Search, rankedHashes: ReadonlyArray<string> | null): ListQuery => {
+export const listQueryOf = (search: Search): ListQuery => {
 	const view = viewOf(search)
 	const sort = sortOf(search)
 	const severity = severityOf(search)
@@ -103,9 +112,19 @@ export const listQueryOf = (search: Search, rankedHashes: ReadonlyArray<string> 
 				: { state: view }),
 		...(view === "open" ? undefined : { include_archived: "true" as const }),
 		...(search.q ? { search: Str.slice(0, ERROR_ISSUE_SEARCH_MAX_LENGTH)(search.q) } : undefined),
-		...(rankedHashes === null ? undefined : { fingerprint_hash: Arr.join(rankedHashes, ",") }),
 	}
 }
+
+/** Names the list a search asks for: its filters, not its window. */
+export const listKeyOf = (search: Search): string => encodeJson(listQueryOf(search))
+
+/** The impact sort's read of the window's busiest issues, under the list's own filters. */
+export const busiestArgsOf = (orgId: string, search: Search, window: TimeWindow) => ({
+	...warehouseFiltersOf(orgId, search, window),
+	listKey: listKeyOf(search),
+	limit: VOLUME_RANK_LIMIT,
+	query: listQueryOf(search),
+})
 
 const VIEW_STATES = {
 	open: ["triage", "regressed", "todo", "in_progress", "in_review"],
@@ -121,9 +140,56 @@ export const viewCovers = (view: HubView, state: WorkflowState): boolean => {
 /** Most occurrences in the window first; a signal without a count sorts last. */
 const byVolume = Order.flip(Order.mapInput(Order.Number, (signal: ErrorSignal) => signal.windowCount ?? -1))
 
-export const sortSignals = (signals: ReadonlyArray<ErrorSignal>, sort: HubSort): ReadonlyArray<ErrorSignal> =>
+/** The impact list's parts, in order. */
+export const HUB_SECTIONS = ["new", "earlier", "other"] as const
+export type HubSection = (typeof HUB_SECTIONS)[number]
+
+/** New or back since `sinceMs`; alerts and integrations count no events, so they never rank. */
+export const sectionOf = (signal: ErrorSignal, sinceMs: number): HubSection => {
+	const { issue } = signal
+	if (issue.kind !== "error") return "other"
+	const isBack =
+		issue.workflowState === "regressed" ||
+		(issue.lastRegressedAt !== null && toEpochMs(issue.lastRegressedAt) >= sinceMs)
+	return isBack || toEpochMs(issue.firstSeenAt) >= sinceMs ? "new" : "earlier"
+}
+
+/** Only the open issues by impact read in parts; a closed one is neither new nor back. */
+export const isSectioned = (search: Search): boolean =>
+	sortOf(search) === "volume" && viewOf(search) === "open"
+
+const byLastSeen = Order.flip(Order.mapInput(Order.String, (signal: ErrorSignal) => signal.lastSeenAt))
+
+export type ImpactOrder = Readonly<{
+	/** The ranked fingerprints: the order until the rows' own counts arrive. */
+	ranking: ReadonlyArray<string>
+	/** Where the "new" part starts; `null` keeps the list in one part. */
+	sinceMs: number | null
+}>
+
+const byImpact = (signals: ReadonlyArray<ErrorSignal>, { ranking, sinceMs }: ImpactOrder) => {
+	const ranks = new Map(Arr.map(ranking, (hash, index) => [hash, index]))
+	const rankOf = (signal: ErrorSignal) =>
+		Num.ReducerMin.combineAll(
+			Arr.map(signal.issue.fingerprintHashes, (hash) => ranks.get(hash) ?? ranking.length),
+		)
+	const isCounted = Arr.some(signals, (signal) => signal.windowCount !== null)
+	const byPart = Order.mapInput(Order.Number, (signal: ErrorSignal) =>
+		sinceMs === null ? 0 : HUB_SECTIONS.indexOf(sectionOf(signal, sinceMs)),
+	)
+	return Order.combine(
+		Order.combine(byPart, isCounted ? byVolume : Order.mapInput(Order.Number, rankOf)),
+		byLastSeen,
+	)
+}
+
+export const sortSignals = (
+	signals: ReadonlyArray<ErrorSignal>,
+	sort: HubSort,
+	impact: ImpactOrder,
+): ReadonlyArray<ErrorSignal> =>
 	sort === "volume"
-		? Arr.sort(signals, byVolume)
+		? Arr.sort(signals, byImpact(signals, impact))
 		: sort === "severity"
 			? Arr.sort(
 					signals,
@@ -195,11 +261,11 @@ export const sparkWindowOf = (window: TimeWindow | null) =>
 
 /** The loaded pages' issues, as documents, narrowed to the view. */
 export const issuesOf = (
-	pages: ReadonlyArray<IssuePage>,
+	pages: ReadonlyArray<ReadonlyArray<V2ErrorIssue>>,
 	search: Search,
 ): ReadonlyArray<ErrorIssueDocument> =>
 	uniqueIssues(
-		Arr.map(pages, (page) => Arr.map(page.data, errorIssueFromV2)),
+		Arr.map(pages, (page) => Arr.map(page, errorIssueFromV2)),
 		viewOf(search),
 	)
 
@@ -212,6 +278,7 @@ export const signalsOf = (
 		investigations: Parameters<typeof indexInvestigationsByIssue>[0]
 	}>,
 	search: Search,
+	impact: ImpactOrder,
 ): ReadonlyArray<ErrorSignal> =>
 	sortSignals(
 		buildErrorSignals({
@@ -221,4 +288,5 @@ export const signalsOf = (
 			investigations: indexInvestigationsByIssue(joined.investigations),
 		}),
 		sortOf(search),
+		impact,
 	)
