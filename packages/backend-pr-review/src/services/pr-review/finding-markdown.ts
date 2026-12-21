@@ -147,7 +147,8 @@ const renderTrace = (
 
 /** A sentence, which wraps as text; code, or a tag outside a code span, keeps its fence. */
 const isSentence = (text: string): boolean =>
-	/^[A-Z][a-z]+ [^\n]*$/.test(text) && !/<[a-z/!]/i.test(Str.replace(/`[^`]*`/g, "")(text))
+	/^(?:[AI]|[A-Z][a-z]+(?:-\w+)*|`[^`]+`) [^\n]*$/.test(text) &&
+	!/<[a-z/!]/i.test(Str.replace(/`[^`]*`/g, "")(text))
 
 const renderSuggestion = (suggestion: string, repositoryUrl: string): ReadonlyArray<string> =>
 	isSentence(suggestion)

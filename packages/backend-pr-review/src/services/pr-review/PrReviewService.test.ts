@@ -2195,6 +2195,13 @@ it("buildPublication", () => {
 				}).comments,
 				0,
 			).body
+		for (const sentence of [
+			"A null check belongs in `listKeys`.",
+			"Re-read the row after the write.",
+			"`listKeys` should filter by tenant.",
+		])
+			assert.include(body(sentence), `**Fix:** ${sentence}`)
+		assert.include(body("T = 1"), "```\nT = 1\n```")
 		assert.include(body("const a = 1"), "**Fix**\n\n```\nconst a = 1\n```")
 		assert.include(body("Return an Array<string> here"), "```\nReturn an Array<string> here\n```")
 	}
