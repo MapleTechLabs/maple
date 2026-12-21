@@ -13,13 +13,13 @@ import { Array as Arr } from "effect"
 const CROSSFADE_VARIANT = {
 	/** A glyph: the hidden one shrinks back a little (spinner into a check). */
 	glyph: {
-		layer: "transition-[opacity,scale] duration-240 ease-out",
-		hidden: "scale-[0.92] opacity-0",
+		layer: "transition-[opacity,scale] duration-240 ease-out motion-reduce:transition-opacity",
+		hidden: "motion-safe:scale-[0.92] opacity-0",
 	},
 	/** Text: the hidden one blurs out; a layer's `hiddenClassName` picks the way it leaves. */
 	text: {
-		layer: "transition-[opacity,translate,filter] duration-300 ease-out",
-		hidden: "opacity-0 blur-xs",
+		layer: "transition-[opacity,translate,filter] duration-300 ease-out motion-reduce:transition-opacity",
+		hidden: "opacity-0 motion-safe:blur-xs",
 	},
 } as const
 
@@ -49,7 +49,7 @@ export const Crossfade = <M>(
 			element
 				.attrs({
 					class: cn(
-						"col-start-1 row-start-1 motion-reduce:transition-opacity",
+						"col-start-1 row-start-1",
 						variant.layer,
 						layer.className,
 						!layer.isShown && cn("pointer-events-none", variant.hidden, layer.hiddenClassName),

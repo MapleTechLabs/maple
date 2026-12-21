@@ -61,7 +61,9 @@ export const DetailRailRow = <M>(h: Html.H<M>, options: DetailRailRowOptions) =>
 				"data-slot": "detail-rail-row",
 				title: options.title,
 				class: cn("grid min-h-8 items-center gap-x-3 py-0.5", options.className),
-				style: styleText({ "grid-template-columns": `${options.labelWidth ?? "88px"} 1fr` }),
+				style: styleText({
+					"grid-template-columns": `${options.labelWidth ?? "88px"} minmax(0, 1fr)`,
+				}),
 			})
 			.children(
 				h.span.class("flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground").children(

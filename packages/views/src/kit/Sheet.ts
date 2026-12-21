@@ -26,6 +26,7 @@ import {
 } from "./DialogView"
 import { FormDialogForm } from "./FormDialog"
 import { Icon } from "./Icon"
+import { FocusGuard } from "./presence"
 import { styleText } from "./style-text"
 // Side sheets (Effect UI), as `../ui/sheet`: the left nav sheet, drawn open by its caller, and the
 // right `SidePanelSheet` over the Dialog, sized by content. A sheet whose open state is in the URL
@@ -60,6 +61,7 @@ export const LeftSheet = <M>(h: Html.H<M>, options: SheetOptions<M>) =>
 		.attrs({
 			"aria-describedby": `${options.id}-description`,
 			"aria-labelledby": `${options.id}-title`,
+			"aria-modal": "true",
 			class: cn(sheetPopupStyles, sheetPopupLeftStyles, "pointer-events-auto", options.className),
 			"data-base-ui-focusable": "",
 			"data-open": "",
@@ -116,13 +118,15 @@ export const LeftSheet = <M>(h: Html.H<M>, options: SheetOptions<M>) =>
 						role: "presentation",
 					})
 					.children(
+						FocusGuard(h, "inside"),
 						popup.children(
 							Button(h, { size: "icon", variant: "ghost", className: sheetCloseStyles }, [
 								Icon(h, "XmarkIcon"),
 							])
-								.attrs({ "aria-label": "Close", tabindex: "0" })
+								.attrs({ "aria-label": "Close sheet", tabindex: "0" })
 								.on("click", options.onDismiss),
 						),
+						FocusGuard(h, "inside"),
 					),
 			),
 		)

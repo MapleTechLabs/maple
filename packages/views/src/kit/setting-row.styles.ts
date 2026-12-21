@@ -22,4 +22,4 @@ export const settingRowLabelSmStyles = "text-ui"
 
 export const settingRowDescriptionStyles = "text-xs text-muted-foreground"
 
-export const settingRowControlStyles = "ml-auto flex shrink-0 items-center gap-2"
+export const settingRowControlStyles = "ms-auto flex min-w-0 max-w-full flex-wrap items-center gap-2"

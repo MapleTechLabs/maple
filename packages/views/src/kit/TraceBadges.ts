@@ -30,7 +30,11 @@ export const TraceStatusBadge = <M>(
 	const redirect = tone === "neutral" && code >= 300
 	return Badge(h, {
 		variant: tone !== "neutral" ? tone : redirect ? "secondary" : "ok",
-		className: cn(redirect ? "bg-chart-p50/15 text-chart-p50" : undefined, options.className),
+		className: cn(
+			"tabular-nums",
+			redirect ? "bg-chart-p50/15 text-chart-p50" : undefined,
+			options.className,
+		),
 	}).children(String(code))
 }
 
@@ -85,7 +89,11 @@ export const TraceIdBadge = <M>(h: Html.H<M>, traceId: string, options: TraceIdB
 			"data-slot": "tooltip-trigger",
 			type: "button",
 		})
-		.attrs(options.onCopy === undefined ? {} : tooltipTrigger("Copy trace ID"))
+		.attrs(
+			options.onCopy === undefined
+				? tooltipTrigger(traceId)
+				: tooltipTrigger(`Copy trace ID: ${traceId}`),
+		)
 		.children(
 			Icon(h, "IdBadgeIcon", { className: "text-muted-foreground" }),
 			h.span.class("min-w-0 truncate").children(traceId),

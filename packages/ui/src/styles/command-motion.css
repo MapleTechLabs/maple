@@ -52,6 +52,8 @@
 }
 
 /* Only pointer moves slide; arrow keys snap, so a held key never trails the highlight. */
-[data-slot="command-list"][data-highlight-moving]::after {
-	transition: translate 100ms var(--ease-out);
+@media (prefers-reduced-motion: no-preference) {
+	[data-slot="command-list"][data-highlight-moving]::after {
+		transition: translate 100ms var(--ease-out);
+	}
 }

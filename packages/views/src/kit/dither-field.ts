@@ -76,7 +76,7 @@ const readReach = (canvas: HTMLCanvasElement): number => {
 export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 	const context = canvas.getContext("2d")
 	if (context === null) return () => undefined
-	const isStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+	const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
 	const color =
 		Str.trim(getComputedStyle(canvas).getPropertyValue("--primary")) || tokenFallback("--primary")
 	const state = { frame: 0, last: 0, seconds: 0, reach: readReach(canvas), width: 0, height: 0 }
@@ -127,6 +127,11 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 		// A hidden canvas (the preview column on a phone) has nothing to draw until it is shown.
 		if (state.width === 0 || state.height === 0) return
 		const target = readReach(canvas)
+		if (reducedMotion.matches) {
+			state.reach = target
+			draw()
+			return
+		}
 		const isSettled = Math.abs(Num.subtract(target, state.reach)) < 0.002
 		if (Num.subtract(now, state.last) >= FRAME_MS) {
 			// Time spent in a background tab is not counted, so the waves pick up where they left.
@@ -138,15 +143,27 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 			state.reach = isSettled
 				? target
 				: Num.sum(state.reach, Num.multiply(Num.subtract(target, state.reach), 0.08))
-			if (!isStill) state.seconds = Num.sum(state.seconds, Num.divideUnsafe(elapsed, 1000))
+			state.seconds = Num.sum(state.seconds, Num.divideUnsafe(elapsed, 1000))
 			draw()
 		}
-		if (!isStill || !isSettled) state.frame = requestAnimationFrame(tick)
+		state.frame = requestAnimationFrame(tick)
 	}
 
 	const run = () => {
+		if (reducedMotion.matches) {
+			cancelAnimationFrame(state.frame)
+			state.frame = 0
+			state.reach = readReach(canvas)
+			if (state.width > 0 && state.height > 0) draw()
+			return
+		}
 		if (state.frame === 0) state.frame = requestAnimationFrame(tick)
 	}
+
+	const onMotionChange = () => {
+		run()
+	}
+	reducedMotion.addEventListener("change", onMotionChange)
 
 	const resizes = new ResizeObserver(() => {
 		resize()
@@ -160,6 +177,7 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 	run()
 	return () => {
 		cancelAnimationFrame(state.frame)
+		reducedMotion.removeEventListener("change", onMotionChange)
 		resizes.disconnect()
 		reaches.disconnect()
 	}

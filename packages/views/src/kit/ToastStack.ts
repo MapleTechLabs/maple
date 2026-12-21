@@ -73,7 +73,10 @@ const withToast = (model: Model, toastId: string, f: (toast: Toast) => Toast): M
 
 /** `toastManager.add`: the new toast goes first and starts its enter transition. */
 export const addToast = (model: Model, options: AddOptions): ToastStep => {
-	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+	// Error notifications and action toasts stay visible until dismissed (WCAG 2.2.1).
+	const defaultTimeout =
+		options.type === "error" || options.actionLabel !== undefined ? 0 : DEFAULT_TIMEOUT_MS
+	const timeoutMs = options.timeoutMs ?? defaultTimeout
 	const toast: Toast = {
 		id: nextToastId(model),
 		type: options.type ?? "default",

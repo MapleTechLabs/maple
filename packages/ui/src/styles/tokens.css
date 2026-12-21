@@ -8,6 +8,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+	color-scheme: light;
 	--background: oklch(1 0 0);
 	--foreground: oklch(0.18 0.006 70);
 	--card: oklch(1 0 0);
@@ -23,7 +24,7 @@
 	   steps of the same hue (the `--text-color-*` block below). Each clears 4.5:1 on white and
 	   on its own `-a2` wash. In dark the fills read as type already, so the inks there are the
 	   fills (trace, error and fatal aside). */
-	--primary-ink: oklch(0.52 0.14 55);
+	--primary-ink: oklch(0.52 0.128 55);
 	--muted: oklch(0.96 0.002 80);
 	--secondary: var(--muted);
 	--secondary-foreground: var(--foreground);
@@ -37,16 +38,34 @@
 	--input: oklch(0.9 0.004 80);
 	--ring: oklch(0.62 0.01 75);
 	--chart-1: oklch(0.6 0.16 250);
-	--chart-2: oklch(0.62 0.14 185);
-	--chart-3: oklch(0.65 0.16 85);
+	--chart-2: oklch(0.62 0.109 185);
+	--chart-3: oklch(0.65 0.133 85);
 	--chart-4: oklch(0.58 0.16 310);
-	--chart-5: oklch(0.58 0.13 210);
+	--chart-5: oklch(0.58 0.1 210);
 	--chart-p99: oklch(0.55 0.2 30);
-	--chart-p95: oklch(0.62 0.17 65);
+	--chart-p95: oklch(0.62 0.139 65);
 	--chart-p50: oklch(0.62 0.14 250);
 	--chart-error: var(--destructive);
 	--chart-throughput: oklch(0.58 0.14 285);
-	--chart-apdex: oklch(0.6 0.17 155);
+	--chart-apdex: oklch(0.6 0.148 155);
+	/* Chart ink tokens: deeper in-sRGB steps of the same hues so chart utilities rendered as
+	   text (metric badges, AI/agent pills, token legends) clear 4.5:1 on white and /15 washes. */
+	--chart-1-ink: oklch(0.51 0.144 250);
+	--chart-2-ink: oklch(0.5 0.088 185);
+	--chart-3-ink: oklch(0.52 0.106 85);
+	--chart-4-ink: oklch(0.53 0.16 310);
+	--chart-5-ink: oklch(0.5 0.086 210);
+	--chart-p50-ink: oklch(0.51 0.14 250);
+	--chart-throughput-ink: oklch(0.52 0.14 285);
+	--chart-ai-ttft-ink: oklch(0.52 0.118 65);
+	--chart-ai-tool-ink: oklch(0.5 0.123 155);
+	--chart-ai-inference-ink: oklch(0.51 0.144 250);
+	--chart-ai-agent-ink: oklch(0.52 0.121 60);
+	--chart-tok-input-ink: oklch(0.51 0.131 246);
+	--chart-tok-cache-read-ink: oklch(0.5 0.095 174);
+	--chart-tok-cache-write-ink: oklch(0.51 0.106 102);
+	--chart-tok-output-ink: oklch(0.53 0.18 30);
+	--chart-tok-reasoning-ink: oklch(0.53 0.19 318);
 	/* Token usage buckets. A fixed set of five that is always drawn together, in
 	   one bar, at 6px tall — so they get designated hues 72° apart rather than
 	   chart-1..5 slots, whose spacing is tuned per theme and put input next to
@@ -63,13 +82,13 @@
 	   view draws a span beside a class of agent time, so its closeness to TTFT
 	   costs nothing — while a purple agent read as the reasoning tokens, which
 	   wear the same glyph two sections away. */
-	--chart-ai-ttft: oklch(0.64 0.16 65);
-	--chart-ai-tool: oklch(0.6 0.15 155);
+	--chart-ai-ttft: oklch(0.64 0.143 65);
+	--chart-ai-tool: oklch(0.6 0.148 155);
 	--chart-ai-inference: oklch(0.6 0.15 250);
-	--chart-ai-agent: oklch(0.63 0.16 60);
+	--chart-ai-agent: oklch(0.63 0.147 60);
 	--chart-tok-input: oklch(0.6 0.15 246);
-	--chart-tok-cache-read: oklch(0.62 0.13 174);
-	--chart-tok-cache-write: oklch(0.62 0.15 102);
+	--chart-tok-cache-read: oklch(0.62 0.117 174);
+	--chart-tok-cache-write: oklch(0.62 0.129 102);
 	--chart-tok-output: oklch(0.6 0.18 30);
 	--chart-tok-reasoning: oklch(0.6 0.19 318);
 	--radius: 8px;
@@ -159,9 +178,9 @@
 	--brand-email: #e8872a;
 	--brand-email-text: light-dark(#9a4e10, #e8872a);
 	--brand-chat: light-dark(#3f3a33, #d8d2c8);
-	--workflow-triage: oklch(0.72 0.17 55);
+	--workflow-triage: oklch(0.7 0.11 225);
 	--workflow-todo: oklch(0.6 0.02 286);
-	--workflow-in-progress: oklch(0.75 0.15 85);
+	--workflow-in-progress: oklch(0.7 0.14 248);
 	--workflow-in-review: oklch(0.65 0.16 290);
 	--workflow-verifying: oklch(0.68 0.13 190);
 	--workflow-cancelled: oklch(0.55 0.01 286);
@@ -239,16 +258,16 @@
 	--brand-pydantic: #e92063;
 	--brand-hugging-face: light-dark(#ba8e00, #ffd21e);
 	--brand-spring: light-dark(#5ea32d, #6db33f);
-	--drag-shade: 0 4px 14px rgba(0, 0, 0, 0.12);
+	--drag-shade: 0 4px 14px oklch(0 0 0 / 12%);
 
-	/* Three tiers of sixteen identity hues. Canvas fallbacks in lib/colors.ts match these slots. */
-	--identity-0: oklch(0.57 0.17 250);
-	--identity-1: oklch(0.57 0.17 185);
-	--identity-2: oklch(0.57 0.17 155);
+	/* Three tiers of sixteen identity hues, clamped to sRGB gamut per hue. Canvas fallbacks in lib/colors.ts match these slots. */
+	--identity-0: oklch(0.57 0.161 250);
+	--identity-1: oklch(0.57 0.1 185);
+	--identity-2: oklch(0.57 0.14 155);
 	--identity-3: oklch(0.65 0.17 130);
-	--identity-4: oklch(0.65 0.17 90);
-	--identity-5: oklch(0.57 0.17 60);
-	--identity-6: oklch(0.57 0.17 45);
+	--identity-4: oklch(0.65 0.132 90);
+	--identity-5: oklch(0.57 0.133 60);
+	--identity-6: oklch(0.57 0.162 45);
 	--identity-7: oklch(0.57 0.17 25);
 	--identity-8: oklch(0.57 0.17 0);
 	--identity-9: oklch(0.57 0.17 340);
@@ -256,14 +275,14 @@
 	--identity-11: oklch(0.57 0.17 290);
 	--identity-12: oklch(0.57 0.17 270);
 	--identity-13: oklch(0.57 0.17 260);
-	--identity-14: oklch(0.57 0.17 210);
-	--identity-15: oklch(0.57 0.17 230);
+	--identity-14: oklch(0.57 0.098 210);
+	--identity-15: oklch(0.57 0.113 230);
 	--identity-16: oklch(0.64 0.16 250);
-	--identity-17: oklch(0.64 0.16 185);
-	--identity-18: oklch(0.64 0.16 155);
+	--identity-17: oklch(0.64 0.112 185);
+	--identity-18: oklch(0.64 0.158 155);
 	--identity-19: oklch(0.72 0.16 130);
-	--identity-20: oklch(0.72 0.16 90);
-	--identity-21: oklch(0.64 0.16 60);
+	--identity-20: oklch(0.72 0.147 90);
+	--identity-21: oklch(0.64 0.15 60);
 	--identity-22: oklch(0.64 0.16 45);
 	--identity-23: oklch(0.64 0.16 25);
 	--identity-24: oklch(0.64 0.16 0);
@@ -272,10 +291,10 @@
 	--identity-27: oklch(0.64 0.16 290);
 	--identity-28: oklch(0.64 0.16 270);
 	--identity-29: oklch(0.64 0.16 260);
-	--identity-30: oklch(0.64 0.16 210);
-	--identity-31: oklch(0.64 0.16 230);
+	--identity-30: oklch(0.64 0.11 210);
+	--identity-31: oklch(0.64 0.127 230);
 	--identity-32: oklch(0.7 0.14 250);
-	--identity-33: oklch(0.7 0.14 185);
+	--identity-33: oklch(0.7 0.123 185);
 	--identity-34: oklch(0.7 0.14 155);
 	--identity-35: oklch(0.74 0.14 130);
 	--identity-36: oklch(0.74 0.14 90);
@@ -288,8 +307,8 @@
 	--identity-43: oklch(0.7 0.14 290);
 	--identity-44: oklch(0.7 0.14 270);
 	--identity-45: oklch(0.7 0.14 260);
-	--identity-46: oklch(0.7 0.14 210);
-	--identity-47: oklch(0.7 0.14 230);
+	--identity-46: oklch(0.7 0.121 210);
+	--identity-47: oklch(0.7 0.139 230);
 	/* macOS window-chrome dots (the replay player's browser frame), both themes. */
 	--window-dot-close: #ff5f57;
 	--window-dot-minimize: #febc2e;
@@ -307,21 +326,21 @@
 	--bubble-tinted: oklch(from var(--primary) 0.93 calc(c * 0.4) h);
 	--bubble-tinted-hover: oklch(from var(--primary) 0.88 calc(c * 0.5) h);
 	--severity-trace: oklch(0.552 0.016 70);
-	--severity-debug: oklch(0.623 0.214 259.815); /* blue-500 */
-	--severity-info: oklch(0.64 0.15 162);
+	--severity-debug: oklch(0.623 0.203 259.815); /* blue-500, sRGB-clamped */
+	--severity-info: oklch(0.64 0.14 162);
 	/* A yellow, well off the hue-60 primary: a WARN bar or dot must never read as a button,
 	   a link or the selected row. Its text is `--severity-warn-ink`. */
-	--severity-warn: oklch(0.665 0.165 80);
+	--severity-warn: oklch(0.665 0.137 80);
 	--severity-error: oklch(0.637 0.237 25.331); /* red-500 */
-	--severity-fatal: oklch(0.505 0.213 27.518); /* red-700 */
+	--severity-fatal: oklch(0.505 0.206 27.518); /* red-700, sRGB-clamped */
 	--severity-trace-ink: oklch(0.5 0.016 70);
 	--severity-debug-ink: oklch(0.52 0.2 260);
-	--severity-info-ink: oklch(0.51 0.13 160);
-	--severity-warn-ink: oklch(0.52 0.12 75);
-	--severity-error-ink: oklch(0.53 0.22 27);
+	--severity-info-ink: oklch(0.51 0.115 160);
+	--severity-warn-ink: oklch(0.52 0.109 75);
+	--severity-error-ink: oklch(0.53 0.215 27);
 	--severity-fatal-ink: var(--severity-fatal);
-	/* The urgent priority mark's square, the same in both themes. */
-	--priority-urgent: oklch(0.7 0.18 55);
+	/* The urgent priority mark's square: red-orange >=25° off primary amber, sRGB-safe. */
+	--priority-urgent: oklch(0.66 0.17 35);
 	--service-1: oklch(0.58 0.17 250); /* Blue */
 	--service-2: oklch(0.56 0.12 185); /* Teal */
 	--service-3: oklch(0.58 0.15 155); /* Green */
@@ -449,6 +468,7 @@
 }
 
 .dark {
+	color-scheme: dark;
 	--background: oklch(0.19 0.005 70);
 	--foreground: oklch(0.955 0.005 80);
 	--card: oklch(0.21 0.005 70);
@@ -471,7 +491,7 @@
 	--chart-1: var(--primary);
 	--chart-2: var(--severity-debug);
 	--chart-3: var(--severity-info);
-	--chart-4: oklch(0.65 0.14 185);
+	--chart-4: oklch(0.65 0.114 185);
 	--chart-5: oklch(0.7 0.12 310);
 	--chart-p99: var(--severity-error);
 	--chart-p95: var(--primary);
@@ -485,9 +505,25 @@
 	   override previously collapsed it onto the amber primary, which broke the
 	   tier-2 built-in signal chips on /alerts/create — the throughput chip
 	   was visually identical to the p95 chip. Restore the purple identity,
-	   tuned slightly lighter for the dark canvas. */
-	--chart-throughput: oklch(0.66 0.14 290);
+	   tuned light enough to clear 4.5:1 on /15 card washes (4.80:1). */
+	--chart-throughput: oklch(0.68 0.14 290);
 	--chart-apdex: var(--severity-info);
+	--chart-1-ink: var(--chart-1);
+	--chart-2-ink: var(--chart-2);
+	--chart-3-ink: var(--chart-3);
+	--chart-4-ink: var(--chart-4);
+	--chart-5-ink: var(--chart-5);
+	--chart-p50-ink: var(--chart-p50);
+	--chart-throughput-ink: var(--chart-throughput);
+	--chart-ai-ttft-ink: var(--chart-ai-ttft);
+	--chart-ai-tool-ink: var(--chart-ai-tool);
+	--chart-ai-inference-ink: var(--chart-ai-inference);
+	--chart-ai-agent-ink: var(--chart-ai-agent);
+	--chart-tok-input-ink: var(--chart-tok-input);
+	--chart-tok-cache-read-ink: var(--chart-tok-cache-read);
+	--chart-tok-cache-write-ink: var(--chart-tok-cache-write);
+	--chart-tok-output-ink: var(--chart-tok-output);
+	--chart-tok-reasoning-ink: var(--chart-tok-reasoning);
 	--chart-ai-ttft: oklch(0.73 0.15 65);
 	--chart-ai-tool: oklch(0.7 0.14 155);
 	--chart-ai-inference: oklch(0.69 0.15 250);
@@ -553,12 +589,12 @@
 	--heatmap-blues-1: oklch(0.45 0.08 252);
 	--heatmap-blues-2: oklch(0.58 0.12 250);
 	--heatmap-blues-3: oklch(0.71 0.15 248);
-	--heatmap-blues-4: oklch(0.85 0.11 238);
+	--heatmap-blues-4: oklch(0.85 0.084 238);
 	--heatmap-reds-0: oklch(0.32 0.045 28);
 	--heatmap-reds-1: oklch(0.45 0.09 28);
 	--heatmap-reds-2: oklch(0.58 0.14 28);
-	--heatmap-reds-3: oklch(0.71 0.185 30);
-	--heatmap-reds-4: oklch(0.85 0.135 45);
+	--heatmap-reds-3: oklch(0.71 0.183 30);
+	--heatmap-reds-4: oklch(0.85 0.087 45);
 	--heatmap-viridis-0: oklch(0.32 0.055 285);
 	--heatmap-viridis-1: oklch(0.45 0.095 265);
 	--heatmap-viridis-2: oklch(0.58 0.09 200);
@@ -677,6 +713,22 @@
 	--text-color-info: var(--severity-debug-ink);
 	--text-color-success: var(--severity-info-ink);
 	--text-color-warning: var(--severity-warn-ink);
+	--text-color-chart-1: var(--chart-1-ink);
+	--text-color-chart-2: var(--chart-2-ink);
+	--text-color-chart-3: var(--chart-3-ink);
+	--text-color-chart-4: var(--chart-4-ink);
+	--text-color-chart-5: var(--chart-5-ink);
+	--text-color-chart-p50: var(--chart-p50-ink);
+	--text-color-chart-throughput: var(--chart-throughput-ink);
+	--text-color-chart-ai-ttft: var(--chart-ai-ttft-ink);
+	--text-color-chart-ai-tool: var(--chart-ai-tool-ink);
+	--text-color-chart-ai-inference: var(--chart-ai-inference-ink);
+	--text-color-chart-ai-agent: var(--chart-ai-agent-ink);
+	--text-color-chart-tok-input: var(--chart-tok-input-ink);
+	--text-color-chart-tok-cache-read: var(--chart-tok-cache-read-ink);
+	--text-color-chart-tok-cache-write: var(--chart-tok-cache-write-ink);
+	--text-color-chart-tok-output: var(--chart-tok-output-ink);
+	--text-color-chart-tok-reasoning: var(--chart-tok-reasoning-ink);
 	--color-background: var(--background);
 	--color-service-1: var(--service-1);
 	--color-service-2: var(--service-2);
@@ -748,15 +800,21 @@
 	/* A filled button's top-edge light at rest, and its pressed-in shade. */
 	--inset-shadow-highlight: 0 1px oklch(1 0 0 / 16%);
 	--inset-shadow-pressed: 0 1px oklch(0 0 0 / 8%);
-	/* Dense sizes below text-xs. No line-height: they inherit, like the text-[Npx] they replaced. */
+	/* Dense sizes below text-xs with paired unitless line-heights. */
 	--text-2xs: 0.6875rem;
+	--text-2xs--line-height: 1.35;
 	--text-3xs: 0.625rem;
+	--text-3xs--line-height: 1.3;
 	--text-4xs: 0.5625rem;
+	--text-4xs--line-height: 1.25;
 	/* Dense body (13px) and sheet/detail titles (15px). */
 	--text-ui: 0.8125rem;
+	--text-ui--line-height: 1.385;
 	--text-title: 0.9375rem;
+	--text-title--line-height: 1.25;
 	/* The large stat figure (26px), between text-2xl and text-3xl. */
 	--text-figure: 1.625rem;
+	--text-figure--line-height: 1.1;
 	/* Inline code inside prose: a touch under the surrounding text, whatever its size. */
 	--text-code: 0.9em;
 	/* Tracking: `overline` and `caption` space the uppercase tags that remain (badges, log
@@ -961,6 +1019,9 @@
 			.text-foreground,
 			.text-card-foreground,
 			.text-popover-foreground,
+			.text-secondary-foreground,
+			.text-accent-foreground,
+			.text-sidebar-foreground,
 			.text-foreground-soft,
 			.text-muted-foreground
 		):not(
@@ -997,6 +1058,14 @@
 		text-decoration-thickness: 1px;
 		text-underline-offset: 2px;
 	}
+	button,
+	a,
+	[role="button"],
+	[role="switch"],
+	[role="checkbox"],
+	[role="tab"] {
+		-webkit-tap-highlight-color: transparent;
+	}
 	/* Grayscale smoothing: on macOS subpixel rendering thickens Geist, light-on-dark most of all. */
 	body {
 		@apply font-sans bg-background text-foreground antialiased;
@@ -1023,8 +1092,10 @@
 	fill: var(--foreground) !important;
 }
 
-.react-flow__controls-button:hover {
-	background: var(--accent) !important;
+@media (hover: hover) {
+	.react-flow__controls-button:hover {
+		background: var(--accent) !important;
+	}
 }
 
 .react-flow__controls-button:last-child {
@@ -1083,4 +1154,14 @@
 
 [role="status"].animate-spin {
 	animation: pixel-spin 1s steps(8, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.animate-spin,
+	[role="status"].animate-spin,
+	.animate-skeleton,
+	.animate-caret-blink,
+	.animate-tile-in {
+		animation: none;
+	}
 }

@@ -33,8 +33,8 @@ export const makeClientErrorBody = (definition: ClientErrorDefinition): AnyPubli
 export const NetworkErrorBody = makeClientErrorBody({
 	_tag: NetworkErrorTag,
 	code: "network_unreachable",
-	title: "Cannot reach Maple API",
-	message: "Maple's API is unreachable.",
+	title: "Couldn't reach Maple API",
+	message: "Maple's API is unreachable. Check your connection and try again.",
 	retryable: true,
 	recovery: "retry",
 })
@@ -60,10 +60,10 @@ const InvalidUrlError = makeClientErrorBody({
 const HttpRequestError = makeClientErrorBody({
 	_tag: "@maple/web/errors/HttpRequestError",
 	code: "http_request_failed",
-	title: "The request failed",
-	message: "Maple could not complete this request.",
+	title: "Couldn't complete request",
+	message: "Couldn't complete this request. Try again or reload the page.",
 	retryable: false,
-	recovery: "none",
+	recovery: "refresh",
 })
 
 const StaleChunkError = makeClientErrorBody({
@@ -78,8 +78,8 @@ const StaleChunkError = makeClientErrorBody({
 const UnexpectedError = makeClientErrorBody({
 	_tag: UnexpectedErrorTag,
 	code: "unexpected_error",
-	title: "Something went wrong",
-	message: "An unexpected error occurred. Try again or reload.",
+	title: "Couldn't complete request",
+	message: "Maple hit an unexpected error. Try again or reload the page.",
 	retryable: false,
 	recovery: "refresh",
 })

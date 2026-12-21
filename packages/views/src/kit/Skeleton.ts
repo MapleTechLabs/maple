@@ -43,7 +43,7 @@ export const SkeletonSlowNote = <M>(h: Html.H<M>, className?: string) =>
 			class: cn("skeleton-slow-note text-muted-foreground text-xs", className),
 			"data-slot": "skeleton-slow-note",
 		})
-		.children("Still loading. This is taking longer than usual.")
+		.children("Still loading… This is taking longer than usual.")
 
 /** The slow-load note in the gap under a busy block, so it takes no space until it shows. */
 export const SkeletonSlowNoteBelow = <M>(h: Html.H<M>) =>

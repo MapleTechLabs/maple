@@ -3,7 +3,8 @@ import { cn } from "@maple/ui/lib/utils"
 // `BareInput` (Effect UI): a text input with no box of its own, for a field whose box is drawn
 // around it (a tag editor's draft beside its chips), as `../ui/bare-input`.
 
-const BARE_INPUT_BASE = "min-w-0 bg-transparent outline-none placeholder:text-foreground-subtle"
+const BARE_INPUT_BASE =
+	"min-w-0 bg-transparent text-base outline-none placeholder:text-foreground-subtle sm:text-ui"
 
 export const BareInput = <M>(
 	h: Html.H<M>,

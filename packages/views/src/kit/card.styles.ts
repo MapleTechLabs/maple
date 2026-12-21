@@ -1,10 +1,10 @@
 export const cardStyles =
-	"relative flex flex-col rounded-md border bg-card not-dark:bg-clip-padding text-card-foreground shadow-raised before:pointer-events-none before:absolute before:inset-0 before:rounded-md-inset before:shadow-control"
+	"relative flex min-w-0 flex-col rounded-md border bg-card not-dark:bg-clip-padding text-card-foreground shadow-raised before:pointer-events-none before:absolute before:inset-0 before:rounded-md-inset before:shadow-control"
 
 export const cardHeaderStyles =
-	"grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 p-4 in-[[data-slot=card]:has(>[data-slot=card-panel])]:pb-3 has-data-[slot=card-action]:grid-cols-[1fr_auto]"
+	"grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 p-4 in-[[data-slot=card]:has(>[data-slot=card-panel])]:pb-3 has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto]"
 
-export const cardTitleStyles = "font-semibold text-title leading-none"
+export const cardTitleStyles = "font-semibold text-title leading-tight text-balance"
 
 export const cardDescriptionStyles = "text-muted-foreground text-sm"
 
