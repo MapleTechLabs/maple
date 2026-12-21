@@ -419,9 +419,7 @@ export function buildIncidentTimeline(input: {
 					: incident.signalType === "anomaly"
 						? "Maple detected an anomaly"
 						: incident.signalType === "smart_alert"
-							? incident.severity === "critical"
-								? "Maple AI Alerts paged"
-								: "Maple AI Alerts warned"
+							? "Maple AI Alerts detected an issue"
 							: `${signalTitle(incident.signalType)} ${conditionPhrase(incident)}`
 
 	const opened: IncidentTimelineEntry = {
@@ -475,16 +473,18 @@ export function buildIncidentTimeline(input: {
 			investigation: null,
 		})
 	} else if (incident.status === "open") {
+		const isSmartAlert = incident.signalType === "smart_alert"
 		// A spent budget reminds once a day whatever the rule's interval, and has no value to breach.
 		const reminder =
 			incident.acknowledgedAt != null
 				? "reminders paused while acknowledged"
-				: isBudget
-					? "one reminder a day while open"
-					: input.renotifyIntervalMinutes != null
-						? `reminders every ${input.renotifyIntervalMinutes}m while open`
-						: null
-		const isSmartAlert = incident.signalType === "smart_alert"
+				: isSmartAlert
+					? "updates sent when the service changes"
+					: isBudget
+						? "one reminder a day while open"
+						: input.renotifyIntervalMinutes != null
+							? `reminders every ${input.renotifyIntervalMinutes}m while open`
+							: null
 		events.push({
 			key: "breaching",
 			at: Date.parse(incident.lastTriggeredAt),

@@ -4,7 +4,7 @@ import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
-import { Number as Num, Clock, DateTime, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { AppRoute, hrefOf } from "../../../route"
@@ -216,15 +216,15 @@ export const IncidentDef = Html.component({
 			query: ListIncidentSmartAlertDecisions,
 			args: ($) =>
 				Option.getOrUndefined(
-					Option.flatMap(viewOf($), ({ incident, range }) => {
+					Option.flatMap(viewOf($), ({ incident }) => {
 						if (incident.signalType !== "smart_alert") return Option.none()
 						const service = incident.labels?.service ?? incident.groupLabel ?? incident.groupKey
 						if (service === null || service === "") return Option.none()
 						return Option.some({
 							orgId: $.props.context.orgId,
 							service,
-							since: DateTime.formatIso(DateTime.makeUnsafe(range.start)),
-							until: DateTime.formatIso(DateTime.makeUnsafe(range.end)),
+							since: incident.firstTriggeredAt,
+							until: incident.resolvedAt,
 							version: anomalyVersion(incident),
 						})
 					}),

@@ -25,7 +25,8 @@ import {
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { AlertingClusterWake } from "@maple/backend-platform/cluster-wake"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
-import { syncReportIncidents, syncSmartAlertRuleDestinations } from "./smart-alerts-incidents"
+import { lockOrgAlertRules } from "@maple/backend-notifications/alert-persistence"
+import { syncReportIncidents, syncSmartAlertRuleDestinationsLocked } from "./smart-alerts-incidents"
 
 /** How long a stored decision is kept, counted from the minute it is about. */
 export const SMART_ALERTS_SHADOW_RETENTION_MS = Duration.toMillis(Duration.days(30))
@@ -274,16 +275,34 @@ export class SmartAlertsShadowService extends Context.Service<
 				)
 				return { stored: 0 }
 			}
-			yield* dbExecute((db) => syncReportIncidents(db, orgId, report.through, report.events, now))
-			if (inserted.length > 0) {
-				const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
-				if (Option.isSome(alertingWake)) {
+			const resolvedDestinations = yield* dbExecute((db) =>
+				syncReportIncidents(db, orgId, report.through, report.events, now),
+			)
+			const alertingWake = yield* Effect.serviceOption(AlertingClusterWake)
+			if (Option.isSome(alertingWake)) {
+				if (inserted.length > 0) {
 					yield* alertingWake.value.trigger({ _tag: "SmartAlertsNotify", orgId }).pipe(
 						Effect.ignore({
 							log: "Warn",
 							message:
 								"Failed to wake SmartAlertsDeliveryEntity after storing shadow decisions",
 						}),
+					)
+				}
+				if (Arr.isReadonlyArrayNonEmpty(resolvedDestinations)) {
+					yield* Effect.forEach(
+						resolvedDestinations,
+						(destinationId) =>
+							alertingWake.value
+								.trigger({ _tag: "AlertDeliveryDestination", orgId, destinationId })
+								.pipe(
+									Effect.ignore({
+										log: "Warn",
+										message:
+											"Failed to wake AlertDeliveryDestinationEntity after Maple AI auto-resolve",
+									}),
+								),
+						{ concurrency: 4, discard: true },
 					)
 				}
 			}
@@ -468,17 +487,20 @@ export class SmartAlertsShadowService extends Context.Service<
 				updatedBy: userId,
 			}
 			yield* dbExecute((db) =>
-				db.run(
-					PG.insertInto(SmartAlertsSettings)
-						.values({ orgId, ...saved })
-						.onConflictDoUpdate({ target: ["orgId"], set: () => saved }),
+				db.transaction(
+					Effect.gen(function* () {
+						yield* lockOrgAlertRules(db, orgId)
+						yield* db.run(
+							PG.insertInto(SmartAlertsSettings)
+								.values({ orgId, ...saved })
+								.onConflictDoUpdate({ target: ["orgId"], set: () => saved }),
+						)
+						yield* syncSmartAlertRuleDestinationsLocked(db, orgId, userId, now, {
+							pageDestinationIds,
+							warningDestinationIds,
+						})
+					}),
 				),
-			)
-			yield* dbExecute((db) =>
-				syncSmartAlertRuleDestinations(db, orgId, userId, now, {
-					pageDestinationIds,
-					warningDestinationIds,
-				}),
 			)
 			return {
 				pageDestinationIds,

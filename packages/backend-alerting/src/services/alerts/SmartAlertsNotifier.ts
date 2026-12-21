@@ -179,9 +179,10 @@ export const smartAlertsNotification = (
 		signalType: "smart_alert",
 		signalDisplay: { label: "Maple AI Alerts", unit: "severity" },
 		severity,
+		ruleSeverities: ["warning", "critical"],
 		comparator: "gte",
 		threshold: kind === "warn" ? 1 : 2,
-		eventType: kind === "update" ? "renotify" : "trigger",
+		eventType: "trigger",
 		incidentId: incident?.id ?? null,
 		incidentStatus: incident?.status ?? "open",
 		dedupeKey:
@@ -311,41 +312,35 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 				if (matchedSilence !== null) {
 					yield* dbExecute((db) =>
 						Effect.gen(function* () {
-							if (incident !== null) {
-								yield* db.run(
-									PG.update(AlertIncidents)
-										.set({
+							if (backingRuleId !== null) {
+								yield* Effect.forEach(
+									destinationIds,
+									(destinationId) =>
+										recordSmartAlertDeliveryEvent(db, {
+											orgId,
+											incidentId: incident?.id ?? null,
+											ruleId: backingRuleId,
+											destinationId,
+											eventType: request.eventType,
+											deliveryKey: request.deliveryKey,
+											status: "silenced",
 											silenceId: matchedSilence.id,
-											silencedAt: claimedAt,
-											updatedAt: claimedAt,
-										})
-										.where(($) => [$.orgId.eq(orgId), $.id.eq(incident.id)]),
+											payload: {
+												eventType: request.eventType,
+												ruleName: request.ruleName,
+												detail: request.detail ?? null,
+												service: row.service,
+											},
+											nowMs: claimedAt,
+										}),
+									{ discard: true },
 								)
 							}
-							if (backingRuleId !== null) {
-								for (const destinationId of destinationIds) {
-									yield* recordSmartAlertDeliveryEvent(db, {
-										orgId,
-										incidentId: incident?.id ?? null,
-										ruleId: backingRuleId,
-										destinationId,
-										eventType: request.eventType,
-										deliveryKey: request.deliveryKey,
-										status: "silenced",
-										silenceId: matchedSilence.id,
-										payload: {
-											eventType: request.eventType,
-											ruleName: request.ruleName,
-											detail: request.detail ?? null,
-											service: row.service,
-										},
-										nowMs: claimedAt,
-									})
-								}
-							}
+							// Leave `notifiedAt` unset (and do not stamp `silencedAt` on the incident) so the
+							// decision log does not claim it was sent and a lifting silence within the window delivers it.
 							yield* db.run(
 								PG.update(SmartAlertsShadowDecisions)
-									.set({ notifiedAt: claimedAt, notifyClaimedAt: null })
+									.set({ notifyClaimedAt: null })
 									.where(($) => [
 										$.orgId.eq(orgId),
 										$.minute.eq(row.minute),
@@ -358,12 +353,12 @@ export class SmartAlertsNotifier extends Context.Service<SmartAlertsNotifier, Sm
 					)
 					return NOT_SENT
 				}
-				// Hold follow-up updates once someone has acknowledged the incident.
+				// Hold follow-up updates once someone has acknowledged the incident without marking them sent.
 				if (kind === "update" && incident !== null && incident.acknowledgedAt !== null) {
 					yield* dbExecute((db) =>
 						db.run(
 							PG.update(SmartAlertsShadowDecisions)
-								.set({ notifiedAt: claimedAt, notifyClaimedAt: null })
+								.set({ notifyClaimedAt: null })
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.minute.eq(row.minute),

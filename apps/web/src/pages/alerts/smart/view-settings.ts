@@ -302,7 +302,7 @@ const NoDestinations = (h: H, form: SettingsForm) =>
 			),
 		form.access === "manage" &&
 			HStack(h, { gap: "2", align: "center", wrap: true }).children(
-				Button(h, { size: "sm", variant: "default" }, [
+				Button(h, { size: "sm", variant: "default", isDisabled: form.isSaving }, [
 					Icon(h, "PlusIcon", { size: 14 }),
 					"Add a destination",
 				]).on("click", Msg.ClickedNewDestination({ target: null })),
@@ -386,7 +386,7 @@ export const Notifications = (h: H, state: SettingsState) => {
 			title: "Notifications",
 			description: ["Where Maple AI Alerts sends what it decides. A destination can be in both lists."],
 			actions: canCreate
-				? Button(h, { size: "sm", variant: "outline" }, [
+				? Button(h, { size: "sm", variant: "outline", isDisabled: state.form.isSaving }, [
 						Icon(h, "PlusIcon", { size: 14 }),
 						"New destination",
 					]).on("click", Msg.ClickedNewDestination({ target: null }))

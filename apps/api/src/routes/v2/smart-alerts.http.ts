@@ -9,6 +9,7 @@ import type {
 } from "@maple/domain/http/v2"
 import { SMART_ALERTS_SHADOW_WARMUP_MINUTES } from "@maple/domain/smart-alerts-shadow"
 import { Array as Arr, Clock, Duration, Effect, Number as Num, Option } from "effect"
+import { timestampMs } from "@maple/backend-platform/time"
 import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	SmartAlertsShadowService,
@@ -98,8 +99,12 @@ export const HttpV2SmartAlertsLive = HttpApiBuilder.group(MapleApiV2, "smartAler
 			.handle("listShadowDecisions", ({ query }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const sinceMs = query.since === undefined ? undefined : Date.parse(query.since)
-					const untilMs = query.until === undefined ? undefined : Date.parse(query.until)
+					const sinceMs = Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(query.since), timestampMs),
+					)
+					const untilMs = Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(query.until), timestampMs),
+					)
 					const page = yield* paginateOffsetQuery(query, (window) =>
 						shadow
 							.listDecisions(tenant.orgId, {

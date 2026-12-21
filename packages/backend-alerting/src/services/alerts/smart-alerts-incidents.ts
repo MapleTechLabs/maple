@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
+	AlertIncidentEvents,
 	AlertIncidents,
 	AlertRules,
 	SmartAlertsSettings,
@@ -10,6 +11,7 @@ import {
 import type { MapleDb } from "@maple/db/client"
 import {
 	AlertDeliveryEventId,
+	AlertIncidentEventId,
 	AlertIncidentId,
 	AlertRuleId,
 	type AlertDestinationId,
@@ -19,7 +21,20 @@ import {
 } from "@maple/primitives"
 import { alertThresholdLegacyFields, type AlertEventType, type AlertThresholds } from "@maple/domain/http"
 import type { SmartAlertsEvidence, SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
-import { Array as Arr, Duration, Effect, HashSet, Number as Num, Option, Order, Schema, String as Str } from "effect"
+import { makeAlertDeliveryKey, projectAlertLifecycleEvent } from "@maple/alerting-core"
+import {
+	Array as Arr,
+	DateTime,
+	Duration,
+	Effect,
+	HashSet,
+	Number as Num,
+	Option,
+	Order,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import { ALERTING_SYSTEM_USER_ID } from "@maple/backend-core/auth/system-tenant"
 import { lockOrgAlertRules } from "@maple/backend-notifications/alert-persistence"
 import { queuedDeliveryEventRow } from "@maple/backend-notifications/alert-delivery-rows"
@@ -82,6 +97,95 @@ export const findSmartAlertRule = (db: MapleDb, orgId: OrgId) =>
 		.pipe(Effect.map((rows) => rows[0] ?? null))
 
 /**
+ * Caller must already hold `lockOrgAlertRules(db, orgId)` inside a transaction.
+ */
+const ensureSmartAlertRuleLocked = (
+	db: MapleDb,
+	orgId: OrgId,
+	nowMs: number,
+	destinations?: {
+		readonly pageDestinationIds: ReadonlyArray<AlertDestinationId>
+		readonly warningDestinationIds: ReadonlyArray<AlertDestinationId>
+	},
+) =>
+	Effect.gen(function* () {
+		const inside = yield* findSmartAlertRule(db, orgId)
+		if (inside !== null) return inside
+		const settingsRows =
+			destinations !== undefined
+				? []
+				: yield* db.run(
+						PG.from(SmartAlertsSettings)
+							.select("pageDestinationIdsJson", "warningDestinationIdsJson")
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					)
+		const pageIds = destinations?.pageDestinationIds ?? settingsRows[0]?.pageDestinationIdsJson ?? []
+		const warnIds = destinations?.warningDestinationIds ?? settingsRows[0]?.warningDestinationIdsJson ?? []
+		const thresholds = smartAlertThresholds(pageIds, warnIds)
+		const legacy = alertThresholdLegacyFields(thresholds)
+		const existingRules = yield* db.run(
+			PG.from(AlertRules)
+				.select("name")
+				.where(($) => [$.orgId.eq(orgId)]),
+		)
+		const taken = HashSet.fromIterable(Arr.map(existingRules, (r) => r.name))
+		const name = Option.getOrElse(
+			Arr.findFirst(SMART_ALERT_RULE_NAMES, (candidate) => !HashSet.has(taken, candidate)),
+			() => `${SMART_ALERT_RULE_NAME} (${Str.slice(0, 8)(randomUUID())})`,
+		)
+		const id = AlertRuleId.make(randomUUID())
+		yield* db.run(
+			PG.insertInto(AlertRules).values({
+				id,
+				orgId,
+				name,
+				notes: null,
+				notificationTemplateJson: null,
+				enabled: true,
+				severity: legacy.severity,
+				serviceNamesJson: null,
+				excludeServiceNamesJson: null,
+				environmentsJson: null,
+				anomalySignalsJson: null,
+				auditFiltersJson: null,
+				auditCountFrom: null,
+				costBudgetJson: null,
+				tagsJson: null,
+				groupBy: null,
+				signalType: "smart_alert",
+				comparator: "gte",
+				threshold: legacy.threshold,
+				thresholdUpper: legacy.thresholdUpper,
+				thresholdsJson: thresholds,
+				windowMinutes: 1,
+				evaluationIntervalMinutes: 1,
+				slowedIntervalMinutes: null,
+				slowedAt: null,
+				minimumSampleCount: 0,
+				consecutiveBreachesRequired: 1,
+				breachesOutOf: null,
+				consecutiveHealthyRequired: 1,
+				renotifyIntervalMinutes: 30,
+				apdexThresholdMs: null,
+				queryBuilderDraftJson: null,
+				rawQuerySql: null,
+				destinationIdsJson: [...legacy.destinationIds],
+				querySpecJson: null,
+				reducer: "identity",
+				sampleCountStrategy: null,
+				noDataBehavior: "skip",
+				lastScheduledAt: null,
+				createdAt: nowMs,
+				updatedAt: nowMs,
+				createdBy: ALERTING_SYSTEM_USER_ID,
+				updatedBy: ALERTING_SYSTEM_USER_ID,
+			}),
+		)
+		return { id, name }
+	})
+
+/**
  * Ensure the org has its hidden backing `smart_alert` rule so Maple AI Alerts incidents have a
  * real rule row for ack, resolve, silences, delivery logs, and Electric sync.
  */
@@ -100,87 +204,16 @@ export const ensureSmartAlertRule = (
 		return yield* db.transaction(
 			Effect.gen(function* () {
 				yield* lockOrgAlertRules(db, orgId)
-				const inside = yield* findSmartAlertRule(db, orgId)
-				if (inside !== null) return inside
-				const settingsRows =
-					destinations !== undefined
-						? []
-						: yield* db.run(
-								PG.from(SmartAlertsSettings)
-									.select("pageDestinationIdsJson", "warningDestinationIdsJson")
-									.where(($) => [$.orgId.eq(orgId)])
-									.limit(1),
-							)
-				const pageIds = destinations?.pageDestinationIds ?? settingsRows[0]?.pageDestinationIdsJson ?? []
-				const warnIds =
-					destinations?.warningDestinationIds ?? settingsRows[0]?.warningDestinationIdsJson ?? []
-				const thresholds = smartAlertThresholds(pageIds, warnIds)
-				const legacy = alertThresholdLegacyFields(thresholds)
-				const existingRules = yield* db.run(
-					PG.from(AlertRules)
-						.select("name")
-						.where(($) => [$.orgId.eq(orgId)]),
-				)
-				const taken = HashSet.fromIterable(Arr.map(existingRules, (r) => r.name))
-				const name = Option.getOrElse(
-					Arr.findFirst(SMART_ALERT_RULE_NAMES, (candidate) => !HashSet.has(taken, candidate)),
-					() => `${SMART_ALERT_RULE_NAME} (${Str.slice(0, 8)(randomUUID())})`,
-				)
-				const id = AlertRuleId.make(randomUUID())
-				yield* db.run(
-					PG.insertInto(AlertRules).values({
-						id,
-						orgId,
-						name,
-						notes: null,
-						notificationTemplateJson: null,
-						enabled: true,
-						severity: legacy.severity,
-						serviceNamesJson: null,
-						excludeServiceNamesJson: null,
-						environmentsJson: null,
-						anomalySignalsJson: null,
-						auditFiltersJson: null,
-						auditCountFrom: null,
-						costBudgetJson: null,
-						tagsJson: null,
-						groupBy: null,
-						signalType: "smart_alert",
-						comparator: "gte",
-						threshold: legacy.threshold,
-						thresholdUpper: legacy.thresholdUpper,
-						thresholdsJson: thresholds,
-						windowMinutes: 1,
-						evaluationIntervalMinutes: 1,
-						slowedIntervalMinutes: null,
-						slowedAt: null,
-						minimumSampleCount: 0,
-						consecutiveBreachesRequired: 1,
-						breachesOutOf: null,
-						consecutiveHealthyRequired: 1,
-						renotifyIntervalMinutes: 30,
-						apdexThresholdMs: null,
-						queryBuilderDraftJson: null,
-						rawQuerySql: null,
-						destinationIdsJson: [...legacy.destinationIds],
-						querySpecJson: null,
-						reducer: "identity",
-						sampleCountStrategy: null,
-						noDataBehavior: "skip",
-						lastScheduledAt: null,
-						createdAt: nowMs,
-						updatedAt: nowMs,
-						createdBy: ALERTING_SYSTEM_USER_ID,
-						updatedBy: ALERTING_SYSTEM_USER_ID,
-					}),
-				)
-				return { id, name }
+				return yield* ensureSmartAlertRuleLocked(db, orgId, nowMs, destinations)
 			}),
 		)
 	})
 
-/** Keep the backing `smart_alert` rule's tier destinations in sync with SmartAlertsSettings. */
-export const syncSmartAlertRuleDestinations = (
+/**
+ * Keep the backing `smart_alert` rule's tier destinations in sync with SmartAlertsSettings.
+ * Caller must already hold `lockOrgAlertRules(db, orgId)` inside a transaction.
+ */
+export const syncSmartAlertRuleDestinationsLocked = (
 	db: MapleDb,
 	orgId: OrgId,
 	userId: UserId,
@@ -191,7 +224,7 @@ export const syncSmartAlertRuleDestinations = (
 	},
 ) =>
 	Effect.gen(function* () {
-		const rule = yield* ensureSmartAlertRule(db, orgId, nowMs, destinations)
+		const rule = yield* ensureSmartAlertRuleLocked(db, orgId, nowMs, destinations)
 		const thresholds = smartAlertThresholds(
 			destinations.pageDestinationIds,
 			destinations.warningDestinationIds,
@@ -212,6 +245,24 @@ export const syncSmartAlertRuleDestinations = (
 		)
 	})
 
+/** Keep the backing `smart_alert` rule's tier destinations in sync with SmartAlertsSettings. */
+export const syncSmartAlertRuleDestinations = (
+	db: MapleDb,
+	orgId: OrgId,
+	userId: UserId,
+	nowMs: number,
+	destinations: {
+		readonly pageDestinationIds: ReadonlyArray<AlertDestinationId>
+		readonly warningDestinationIds: ReadonlyArray<AlertDestinationId>
+	},
+) =>
+	db.transaction(
+		Effect.gen(function* () {
+			yield* lockOrgAlertRules(db, orgId)
+			yield* syncSmartAlertRuleDestinationsLocked(db, orgId, userId, nowMs, destinations)
+		}),
+	)
+
 export interface SyncReportEvent {
 	/** Start of the minute, epoch seconds. */
 	readonly minute: number
@@ -224,7 +275,7 @@ export interface SyncReportEvent {
 const eventKindRank = (decision: SmartAlertsShadowDecisionKind): number =>
 	decision === "page" ? 0 : decision === "update" ? 1 : 2
 
-const chronologicalEvents = Arr.sortBy(
+const eventOrder: Order.Order<SyncReportEvent> = Order.combine(
 	Order.mapInput(Order.Number, (event: SyncReportEvent) => event.minute),
 	Order.mapInput(Order.Number, (event: SyncReportEvent) => eventKindRank(event.decision)),
 )
@@ -245,9 +296,89 @@ const findOpenServiceIncident = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId,
 		)
 		.pipe(Effect.map((rows) => rows[0] ?? null))
 
+const findLatestResolvedServiceIncident = (
+	db: MapleDb,
+	orgId: OrgId,
+	ruleId: AlertRuleId,
+	service: string,
+) =>
+	db
+		.run(
+			PG.from(AlertIncidents)
+				.select()
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.ruleId.eq(ruleId),
+					$.groupKey.eq(service),
+					$.status.eq("resolved"),
+					$.flowId.isNull(),
+				])
+				.orderBy(["lastTriggeredAt", "desc"])
+				.limit(1),
+		)
+		.pipe(Effect.map((rows) => rows[0] ?? null))
+
+const AUTO_RESOLVE_DETAIL = "Auto-resolved after 60 minutes of quiet scoring."
+
+const buildSmartAlertResolvePayload = (
+	orgId: OrgId,
+	incident: AlertIncidentRow,
+	nowMs: number,
+): Record<string, unknown> => {
+	const severity = incident.severity === "critical" ? "critical" : "warning"
+	const event = Result.getSuccess(
+		projectAlertLifecycleEvent({
+			tenantId: orgId,
+			ruleId: incident.ruleId,
+			ruleName: incident.ruleName,
+			incidentId: incident.id,
+			eventType: "resolve",
+			incidentStatus: "resolved",
+			groupKey: incident.groupKey,
+			signalType: "smart_alert",
+			severity,
+			comparator: "gte",
+			threshold: incident.threshold,
+			thresholdUpper: null,
+			windowMinutes: 1,
+			value: null,
+			sampleCount: null,
+			occurredAtMs: nowMs,
+		}),
+	)
+	return {
+		...Option.match(event, {
+			onNone: () => undefined,
+			onSome: (value) => ({ event: value }),
+		}),
+		eventType: "resolve",
+		incidentId: incident.id,
+		incidentStatus: "resolved",
+		dedupeKey: incident.dedupeKey,
+		peakSeverity: incident.peakSeverity,
+		rule: {
+			id: incident.ruleId,
+			name: incident.ruleName,
+			signalType: "smart_alert",
+			severity,
+			groupKey: incident.groupKey,
+			comparator: "gte",
+			threshold: incident.threshold,
+			thresholdUpper: null,
+			windowMinutes: 1,
+		},
+		observed: { value: null, sampleCount: null, detail: AUTO_RESOLVE_DETAIL },
+		chart: null,
+		sentAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+	}
+}
+
 /**
  * Sync notifying report decisions (`page`, `update`, `warn`) into real `alert_incidents` rows and
- * auto-resolve open Maple AI Alerts incidents whose services have stayed quiet past the quiet window.
+ * auto-resolve open Maple AI Alerts incidents whose services have stayed quiet past the quiet window,
+ * queuing all-clear deliveries for any destination that was paged.
+ *
+ * Returns the deduplicated destination IDs that have queued resolve deliveries to wake.
  */
 export const syncReportIncidents = (
 	db: MapleDb,
@@ -256,144 +387,262 @@ export const syncReportIncidents = (
 	events: ReadonlyArray<SyncReportEvent>,
 	nowMs: number,
 ) =>
-	Effect.gen(function* () {
-		const notifying = chronologicalEvents(Arr.filter(events, (event) => isNotifyingKind(event.decision)))
-		const processedThroughMs = Num.multiply(throughSeconds, 1000)
+	db.transaction(
+		Effect.gen(function* () {
+			const notifying: ReadonlyArray<SyncReportEvent> = Arr.sort(
+				Arr.filter(events, (event): event is SyncReportEvent => isNotifyingKind(event.decision)),
+				eventOrder,
+			)
+			const processedThroughMs = Num.multiply(throughSeconds, 1000)
 
-		const rule =
-			notifying.length > 0
-				? yield* ensureSmartAlertRule(db, orgId, nowMs)
-				: yield* findSmartAlertRule(db, orgId)
+			yield* lockOrgAlertRules(db, orgId)
+			const rule =
+				notifying.length > 0
+					? yield* ensureSmartAlertRuleLocked(db, orgId, nowMs)
+					: yield* findSmartAlertRule(db, orgId)
 
-		if (rule === null) return
+			if (rule === null) return [] as ReadonlyArray<AlertDestinationId>
 
-		for (const event of notifying) {
-			const service = sanitizeServiceText(event.service)
-			const reason = Str.trim(sanitizeServiceText(event.reason))
-			const labels: Record<string, string> = reason === "" ? { service } : { service, reason }
-			const eventMinuteMs = Num.multiply(event.minute, 1000)
-			const sampleCount = event.evidence?.sampleCount ?? null
-			const isCritical = event.decision === "page" || event.decision === "update"
-			const open = yield* findOpenServiceIncident(db, orgId, rule.id, service)
+			const touchedIncidentIds = new Set<AlertIncidentId>()
 
-			if (open !== null) {
-				const shouldEscalate = isCritical && open.severity !== "critical"
-				const nextSeverity = shouldEscalate ? "critical" : open.severity
-				const nextPeak =
-					shouldEscalate || open.peakSeverity === "critical" ? "critical" : nextSeverity
-				const nextThreshold = nextSeverity === "critical" ? 2 : 1
-				const nextObserved = nextSeverity === "critical" ? 2 : 1
-				yield* db.run(
-					PG.update(AlertIncidents)
-						.set({
-							severity: nextSeverity,
-							peakSeverity: nextPeak,
-							threshold: nextThreshold,
-							lastObservedValue: nextObserved,
-							lastSampleCount: sampleCount ?? open.lastSampleCount,
-							...(reason !== "" ? { labelsJson: labels } : undefined),
-							lastTriggeredAt: Num.max(open.lastTriggeredAt, eventMinuteMs),
-							lastEvaluatedAt: Num.max(open.lastEvaluatedAt ?? 0, eventMinuteMs),
-							// Escalation from warning -> page clears acknowledgement so responders hear it.
-							...(shouldEscalate
-								? {
-										acknowledgedAt: null,
-										acknowledgedByUserId: null,
-										acknowledgedByName: null,
-										acknowledgedVia: null,
-									}
-								: undefined),
-							updatedAt: nowMs,
-						})
-						.where(($) => [$.orgId.eq(orgId), $.id.eq(open.id), $.status.eq("open")]),
-				)
-			} else {
-				const severity = isCritical ? "critical" : "warning"
-				const severityCode = isCritical ? 2 : 1
-				const dedupeKind = isCritical ? "page" : "warn"
-				yield* db.run(
-					PG.insertInto(AlertIncidents)
-						.values({
-							id: AlertIncidentId.make(randomUUID()),
+			yield* Effect.forEach(
+				notifying,
+				(event) =>
+					Effect.gen(function* () {
+						const service = sanitizeServiceText(event.service)
+						const reason = Str.trim(sanitizeServiceText(event.reason))
+						const labels: Record<string, string> = reason === "" ? { service } : { service, reason }
+						const eventMinuteMs = Num.multiply(event.minute, 1000)
+						const sampleCount = event.evidence?.sampleCount ?? null
+						const isCritical = event.decision === "page" || event.decision === "update"
+						const open = yield* findOpenServiceIncident(db, orgId, rule.id, service)
+
+						if (open !== null) {
+							const shouldEscalate = isCritical && open.severity !== "critical"
+							const nextSeverity = shouldEscalate ? "critical" : open.severity
+							const nextPeak =
+								shouldEscalate || open.peakSeverity === "critical" ? "critical" : nextSeverity
+							const nextThreshold = nextSeverity === "critical" ? 2 : 1
+							const nextObserved = nextSeverity === "critical" ? 2 : 1
+							yield* db.run(
+								PG.update(AlertIncidents)
+									.set({
+										severity: nextSeverity,
+										peakSeverity: nextPeak,
+										threshold: nextThreshold,
+										lastObservedValue: nextObserved,
+										lastSampleCount: sampleCount ?? open.lastSampleCount,
+										...(reason !== "" ? { labelsJson: labels } : undefined),
+										lastTriggeredAt: Num.max(open.lastTriggeredAt, eventMinuteMs),
+										lastEvaluatedAt: Num.max(open.lastEvaluatedAt ?? 0, eventMinuteMs),
+										// Escalation from warning -> page clears acknowledgement so responders hear it.
+										...(shouldEscalate
+											? {
+													acknowledgedAt: null,
+													acknowledgedByUserId: null,
+													acknowledgedByName: null,
+													acknowledgedVia: null,
+												}
+											: undefined),
+										updatedAt: nowMs,
+									})
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(open.id), $.status.eq("open")]),
+							)
+							touchedIncidentIds.add(open.id)
+							return
+						}
+
+						// Check the most recent resolved incident for this service so replays of an already-covered
+						// minute and scorer updates after a manual resolution do not reopen the same episode.
+						const latestResolved = yield* findLatestResolvedServiceIncident(
+							db,
 							orgId,
-							ruleId: rule.id,
-							// Deterministic per (org, service, minute) so retried reports never re-open a resolved incident.
-							incidentKey: `smart:${orgId}:${digest(service)}:${eventMinuteMs}`,
-							ruleName: rule.name,
-							groupKey: service,
-							groupLabel: service,
-							labelsJson: labels,
-							signalType: "smart_alert",
-							severity,
-							peakSeverity: severity,
-							status: "open",
-							comparator: "gte",
-							threshold: severityCode,
-							thresholdUpper: null,
-							firstTriggeredAt: eventMinuteMs,
-							lastTriggeredAt: eventMinuteMs,
-							resolvedAt: null,
-							lastObservedValue: severityCode,
-							lastSampleCount: sampleCount,
-							lastEvaluatedAt: eventMinuteMs,
-							dedupeKey: `smart:${orgId}:${dedupeKind}:${eventMinuteMs}:${digest(service)}`,
-							lastDeliveredEventType: null,
-							lastNotifiedAt: null,
-							holdReason: null,
-							heldSince: null,
-							acknowledgedAt: null,
-							acknowledgedByUserId: null,
-							acknowledgedByName: null,
-							acknowledgedVia: null,
-							firstAcknowledgedAt: null,
-							quietSince: null,
-							errorIssueId: null,
-							anomalyIncidentId: null,
-							silenceId: null,
-							silencedAt: null,
-							flowId: null,
-							flowRunId: null,
-							createdAt: nowMs,
-							updatedAt: nowMs,
-						})
-						.onConflictDoNothing(),
-				)
-			}
-		}
+							rule.id,
+							service,
+						)
+						if (latestResolved !== null) {
+							const coveredThrough = Num.max(
+								latestResolved.lastTriggeredAt,
+								latestResolved.resolvedAt ?? 0,
+							)
+							if (eventMinuteMs <= coveredThrough) return
+							if (event.decision === "update" && latestResolved.quietSince !== null) return
+						}
 
-		// Auto-resolve open Maple AI Alerts incidents whose services have been quiet for an hour of scoring.
-		const quietCutoff = Num.subtract(processedThroughMs, SMART_ALERT_AUTO_RESOLVE_QUIET_MS)
-		yield* db.run(
-			PG.update(AlertIncidents)
-				.set({
-					status: "resolved",
-					resolvedAt: processedThroughMs,
-					acknowledgedAt: null,
-					acknowledgedByUserId: null,
-					acknowledgedByName: null,
-					acknowledgedVia: null,
-					updatedAt: nowMs,
-				})
-				.where(($) => [
-					$.orgId.eq(orgId),
-					$.ruleId.eq(rule.id),
-					$.status.eq("open"),
-					$.flowId.isNull(),
-					$.lastTriggeredAt.lte(quietCutoff),
-				]),
-		)
-	})
+						const severity = isCritical ? "critical" : "warning"
+						const severityCode = isCritical ? 2 : 1
+						const dedupeKind = isCritical ? "page" : "warn"
+						const inserted = yield* db.run(
+							PG.insertInto(AlertIncidents)
+								.values({
+									id: AlertIncidentId.make(randomUUID()),
+									orgId,
+									ruleId: rule.id,
+									// Deterministic per (org, service, minute) so retried reports never re-open a resolved incident.
+									incidentKey: `smart:${orgId}:${digest(service)}:${eventMinuteMs}`,
+									ruleName: rule.name,
+									groupKey: service,
+									groupLabel: service,
+									labelsJson: labels,
+									signalType: "smart_alert",
+									severity,
+									peakSeverity: severity,
+									status: "open",
+									comparator: "gte",
+									threshold: severityCode,
+									thresholdUpper: null,
+									firstTriggeredAt: eventMinuteMs,
+									lastTriggeredAt: eventMinuteMs,
+									resolvedAt: null,
+									lastObservedValue: severityCode,
+									lastSampleCount: sampleCount,
+									lastEvaluatedAt: eventMinuteMs,
+									dedupeKey: `smart:${orgId}:${dedupeKind}:${eventMinuteMs}:${digest(service)}`,
+									lastDeliveredEventType: null,
+									lastNotifiedAt: null,
+									holdReason: null,
+									heldSince: null,
+									acknowledgedAt: null,
+									acknowledgedByUserId: null,
+									acknowledgedByName: null,
+									acknowledgedVia: null,
+									firstAcknowledgedAt: null,
+									quietSince: null,
+									errorIssueId: null,
+									anomalyIncidentId: null,
+									silenceId: null,
+									silencedAt: null,
+									flowId: null,
+									flowRunId: null,
+									createdAt: nowMs,
+									updatedAt: nowMs,
+								})
+								.onConflictDoNothing()
+								.returning("id"),
+						)
+						if (inserted[0] !== undefined) touchedIncidentIds.add(inserted[0].id)
+					}),
+				{ discard: true },
+			)
+
+			// Auto-resolve open Maple AI Alerts incidents whose services have been quiet for an hour of scoring,
+			// excluding any incident created or refreshed in this same report call.
+			const quietCutoff = Num.subtract(processedThroughMs, SMART_ALERT_AUTO_RESOLVE_QUIET_MS)
+			const quietOpen = yield* db.run(
+				PG.from(AlertIncidents)
+					.select()
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.ruleId.eq(rule.id),
+						$.status.eq("open"),
+						$.flowId.isNull(),
+						$.lastTriggeredAt.lte(quietCutoff),
+					]),
+			)
+			const toResolve = Arr.filter(quietOpen, (row) => !touchedIncidentIds.has(row.id))
+			if (!Arr.isReadonlyArrayNonEmpty(toResolve)) return [] as ReadonlyArray<AlertDestinationId>
+
+			const wakeDestinations = new Set<AlertDestinationId>()
+			yield* Effect.forEach(
+				toResolve,
+				(incident) =>
+					Effect.gen(function* () {
+						const resolvedAt = Num.max(processedThroughMs, incident.firstTriggeredAt)
+						const closed = yield* db.run(
+							PG.update(AlertIncidents)
+								.set({
+									status: "resolved",
+									resolvedAt,
+									acknowledgedAt: null,
+									acknowledgedByUserId: null,
+									acknowledgedByName: null,
+									acknowledgedVia: null,
+									silencedAt: null,
+									updatedAt: nowMs,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.id.eq(incident.id),
+									$.status.eq("open"),
+								])
+								.returning(),
+						)
+						const resolvedRow = closed[0]
+						if (resolvedRow === undefined) return
+
+						yield* db.run(
+							PG.insertInto(AlertIncidentEvents).values({
+								id: AlertIncidentEventId.make(randomUUID()),
+								orgId,
+								incidentId: resolvedRow.id,
+								type: "resolved",
+								actorUserId: null,
+								actorName: null,
+								source: null,
+								detail: AUTO_RESOLVE_DETAIL,
+								createdAt: nowMs,
+							}),
+						)
+
+						// Queue durable all-clear deliveries for every destination that received a page/warning
+						// so PagerDuty, incident.io, Slack, and Linear close the alert when Maple resolves it.
+						const paged = yield* db.run(
+							PG.from(AlertDeliveryEvents)
+								.select("destinationId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.incidentId.eq(resolvedRow.id),
+									$.eventType.in_("trigger", "renotify"),
+									$.status.in_("processing", "success"),
+								]),
+						)
+						const destinationIds = Arr.dedupe(Arr.map(paged, (row) => row.destinationId))
+						if (!Arr.isReadonlyArrayNonEmpty(destinationIds)) return
+
+						const payload = buildSmartAlertResolvePayload(orgId, resolvedRow, nowMs)
+						yield* db.run(
+							PG.insertInto(AlertDeliveryEvents)
+								.values(
+									Arr.map(destinationIds, (destinationId) =>
+										queuedDeliveryEventRow({
+											id: AlertDeliveryEventId.make(randomUUID()),
+											orgId,
+											incidentId: resolvedRow.id,
+											ruleId: resolvedRow.ruleId,
+											destinationId,
+											eventType: "resolve",
+											payload,
+											scheduledAt: nowMs,
+											deliveryKey: makeAlertDeliveryKey(
+												resolvedRow.id,
+												destinationId,
+												"resolve",
+												nowMs,
+											),
+											attemptNumber: 1,
+										}),
+									),
+								)
+								.onConflictDoNothing(),
+						)
+						for (const destinationId of destinationIds) wakeDestinations.add(destinationId)
+					}),
+				{ discard: true },
+			)
+			return [...wakeDestinations] as ReadonlyArray<AlertDestinationId>
+		}),
+	)
 
 /**
- * Find the Maple AI Alerts incident associated with a service decision: prefers an open incident,
- * else the most recent incident covering `minuteMs`.
+ * Find the Maple AI Alerts incident associated with a service decision: prefers an incident whose
+ * active window covers `minuteMs`, falling back to an open incident or the most recent one.
  */
 export const findSmartAlertIncidentForDecision = (
 	db: MapleDb,
 	orgId: OrgId,
 	service: string,
 	minuteMs: number,
-): Effect.Effect<AlertIncidentRow | null, unknown> =>
+) =>
 	Effect.gen(function* () {
 		const rows = yield* db.run(
 			PG.from(AlertIncidents)
@@ -407,14 +656,16 @@ export const findSmartAlertIncidentForDecision = (
 				.orderBy(["lastTriggeredAt", "desc"])
 				.limit(5),
 		)
-		const open = Arr.findFirst(rows, (row) => row.status === "open")
-		if (Option.isSome(open)) return open.value
-		const matching = Arr.findFirst(
+		const covering = Arr.findFirst(
 			rows,
 			(row) =>
-				row.firstTriggeredAt <= minuteMs && (row.resolvedAt === null || row.resolvedAt >= minuteMs),
+				row.firstTriggeredAt <= minuteMs &&
+				(row.status === "open" || (row.resolvedAt !== null && row.resolvedAt >= minuteMs)),
 		)
-		return Option.getOrElse(matching, () => rows[0] ?? null)
+		if (Option.isSome(covering)) return covering.value
+		const open = Arr.findFirst(rows, (row) => row.status === "open")
+		if (Option.isSome(open)) return open.value
+		return rows[0] ?? null
 	})
 
 /** Record a completed or silenced Smart Alerts delivery in `alert_delivery_events` for the delivery log & timeline. */
@@ -434,26 +685,39 @@ export const recordSmartAlertDeliveryEvent = (
 		readonly nowMs: number
 	},
 ) =>
-	db.run(
-		PG.insertInto(AlertDeliveryEvents)
-			.values({
-				...queuedDeliveryEventRow({
-					id: AlertDeliveryEventId.make(randomUUID()),
-					orgId: input.orgId,
-					incidentId: input.incidentId,
-					ruleId: input.ruleId,
-					destinationId: input.destinationId,
-					eventType: input.eventType,
-					payload: input.payload,
-					scheduledAt: input.nowMs,
-					deliveryKey: `${input.deliveryKey}:${input.destinationId}`,
-					attemptNumber: 1,
-					status: input.status === "silenced" ? "silenced" : "queued",
-					silenceId: input.silenceId ?? null,
-				}),
-				status: input.status,
-				attemptedAt: input.status === "silenced" ? null : input.nowMs,
-				errorMessage: input.errorMessage ?? null,
-			})
-			.onConflictDoNothing(),
-	)
+	Effect.gen(function* () {
+		const key = `${input.deliveryKey}:${input.destinationId}`
+		const attemptNumber =
+			input.status === "silenced"
+				? 1
+				: yield* db
+						.run(
+							PG.from(AlertDeliveryEvents)
+								.select(() => ({ count: PG.count() }))
+								.where(($) => [$.orgId.eq(input.orgId), $.deliveryKey.eq(key)]),
+						)
+						.pipe(Effect.map((rows) => Num.sum(Number(rows[0]?.count ?? 0), 1)))
+		yield* db.run(
+			PG.insertInto(AlertDeliveryEvents)
+				.values({
+					...queuedDeliveryEventRow({
+						id: AlertDeliveryEventId.make(randomUUID()),
+						orgId: input.orgId,
+						incidentId: input.incidentId,
+						ruleId: input.ruleId,
+						destinationId: input.destinationId,
+						eventType: input.eventType,
+						payload: input.payload,
+						scheduledAt: input.nowMs,
+						deliveryKey: key,
+						attemptNumber,
+						status: input.status === "silenced" ? "silenced" : "queued",
+						silenceId: input.silenceId ?? null,
+					}),
+					status: input.status,
+					attemptedAt: input.status === "silenced" ? null : input.nowMs,
+					errorMessage: input.errorMessage ?? null,
+				})
+				.onConflictDoNothing(),
+		)
+	})

@@ -10,7 +10,6 @@ import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
-import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { DividedList } from "@maple/views/kit/Rule"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"
@@ -20,7 +19,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import {
-	RowLink,
+	RowNameLink,
 	Table,
 	TableBody,
 	TableCell,
@@ -33,6 +32,7 @@ import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
+import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option } from "effect"
@@ -95,7 +95,7 @@ export const StatusLine = (
 	h: H,
 	shadow: V2SmartAlertsShadow,
 	clock: Clock,
-	openIncidentsCount = 0,
+	openIncidentsCount: number | null = 0,
 ) => {
 	const counts = shadow.decision_counts
 	const realAlerts = Num.sum(counts.page, counts.warn)
@@ -127,13 +127,7 @@ export const StatusLine = (
 					VStack(h, { gap: "1.5", className: "min-w-0" }).children(
 						Eyebrow(h, { as: "span" }, ["Engine status"]),
 						HStack(h, { gap: "2", align: "center", wrap: true }).children(
-							HStack(h, {
-								align: "center",
-								justify: "center",
-								as: "span",
-								className:
-									"size-6 shrink-0 rounded-md border border-primary-a4 bg-primary-a2 text-primary",
-							}).children(Icon(h, "MagicShieldIcon", { size: 15 })),
+							ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
 							Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(
 								STATUS_LABEL[shadow.status],
 							),
@@ -148,18 +142,29 @@ export const StatusLine = (
 					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
 						StatFigure(h, {
 							label: "Active now",
-							value: openIncidentsCount > 0 ? String(openIncidentsCount) : "Quiet",
+							value:
+								openIncidentsCount === null
+									? EMPTY_VALUE
+									: openIncidentsCount > 0
+										? String(openIncidentsCount)
+										: "Quiet",
 							unit:
-								openIncidentsCount > 0
+								openIncidentsCount !== null && openIncidentsCount > 0
 									? pluralize(openIncidentsCount, "incident")
 									: undefined,
 							size: "md",
 							valueClassName:
-								openIncidentsCount > 0 ? "text-severity-error" : "text-severity-ok",
+								openIncidentsCount === null
+									? "text-muted-foreground"
+									: openIncidentsCount > 0
+										? "text-severity-error"
+										: "text-severity-ok",
 							caption:
-								openIncidentsCount > 0
-									? "Unified with Alerts Inbox"
-									: "All services within baseline",
+								openIncidentsCount === null
+									? "Syncing live incidents…"
+									: openIncidentsCount > 0
+										? "Unified with Alerts Inbox"
+										: "All services within baseline",
 						}),
 					),
 					VStack(h, { gap: "1", className: "min-w-0 lg:border-l lg:border-border-subtle/80 lg:pl-4" }).children(
@@ -218,10 +223,10 @@ export const OpenIncidentsCard = (
 						.children(
 							HStack(h, { gap: "2", align: "center", className: "min-w-0 flex-1" }).children(
 								AlertSeverityBadge(h, incident.severity),
-								RowLink(h, {
+								RowNameLink(h, {
 									href: incidentHref(incident.id),
-									className: "min-w-0 truncate font-medium",
-								}).children(incidentTitle(incident)),
+									name: incidentTitle(incident),
+								}),
 							),
 							Since(h, "Opened", incident.firstTriggeredAt, clock),
 						),

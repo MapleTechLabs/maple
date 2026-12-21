@@ -390,6 +390,23 @@ describe("SmartAlertsShadowService", () => {
 				)
 				assert.strictEqual(rules.length, 1)
 				assert.strictEqual(rules[0]?.name, "Maple AI Alerts")
+				assert.deepStrictEqual(rules[0]?.destinationIdsJson, [CHANNEL, PAGER])
+				assert.deepStrictEqual(rules[0]?.thresholdsJson, [
+					{
+						severity: "warning",
+						value: 1,
+						upper: null,
+						recoveryValue: null,
+						destinationIds: [CHANNEL],
+					},
+					{
+						severity: "critical",
+						value: 2,
+						upper: null,
+						recoveryValue: null,
+						destinationIds: [PAGER],
+					},
+				])
 
 				// A warn decision opens a warning incident; a later page escalates it to critical.
 				yield* service.recordReport(
@@ -418,6 +435,20 @@ describe("SmartAlertsShadowService", () => {
 				assert.strictEqual(afterWarn[0]?.status, "open")
 				assert.strictEqual(afterWarn[0]?.groupKey, "checkout-api")
 
+				// Acknowledge the warning incident; escalating to critical must clear acknowledgement.
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(AlertIncidents)
+							.set({
+								acknowledgedAt: NOW_MS,
+								acknowledgedByUserId: USER,
+								acknowledgedByName: "Admin",
+								acknowledgedVia: "web",
+							})
+							.where(($) => [$.orgId.eq(ORG), $.id.eq(afterWarn[0]!.id)]),
+					),
+				)
+
 				yield* service.recordReport(
 					ORG,
 					report({
@@ -442,6 +473,7 @@ describe("SmartAlertsShadowService", () => {
 				assert.strictEqual(afterPage.length, 1)
 				assert.strictEqual(afterPage[0]?.severity, "critical")
 				assert.strictEqual(afterPage[0]?.peakSeverity, "critical")
+				assert.isNull(afterPage[0]?.acknowledgedAt)
 
 				// Service and time-window filters work on listDecisions.
 				const filtered = yield* service.listDecisions(ORG, {

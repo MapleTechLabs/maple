@@ -29,7 +29,7 @@ import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack } from "@maple/views/kit/Stack"
-import { RowLink } from "@maple/views/kit/Table"
+import { RowNameLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { blindSpotsList, fireStrip, headroomList } from "./view-inbox-sections"
 
@@ -212,9 +212,10 @@ const openIncidentRow = <M>(
 							"Maple AI",
 						)
 					: [],
-				RowLink(h, { href: incidentHref(incident.id), className: "min-w-0 truncate font-medium" })
-					.attr("title", incidentTitle(incident))
-					.children(isHeld ? `${incident.ruleName}: waiting on data` : incidentTitle(incident)),
+				RowNameLink(h, {
+					href: incidentHref(incident.id),
+					name: isHeld ? `${incident.ruleName}: waiting on data` : incidentTitle(incident),
+				}),
 			),
 			Typography(h, { size: "xs", tone: "muted", truncate: true, as: "p" }).children(
 				acked === null ? incidentSubline(incident) : `${acked} · ${incidentSubline(incident)}`,

@@ -17,6 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
+import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option } from "effect"
 import { alertsHref, incidentHref } from "../../../kit/alert-links"
@@ -39,34 +40,89 @@ const destinationsFor = (
 }
 
 const routingSummary = (
-	settings: V2SmartAlertsSettings | null,
+	settingsRead: Read<V2SmartAlertsSettings>,
 	destinations: ReadonlyArray<AlertDestinationDocument>,
+	isDestinationsLoaded: boolean,
 ) => {
-	if (settings === null)
+	if (settingsRead._tag === "Loading")
 		return {
 			isLoading: true,
+			isUnavailable: false,
 			isShadowOnly: false,
+			isDisabledOnly: false,
+			disabledCount: 0,
 			pages: [] as ReadonlyArray<AlertDestinationDocument>,
 			warnings: [] as ReadonlyArray<AlertDestinationDocument>,
 			text: "Loading destinations",
 		}
-	const pages = destinationsFor(settings.page_destination_ids, destinations)
-	const warnings = destinationsFor(settings.warning_destination_ids, destinations)
-	if (pages.length === 0 && warnings.length === 0)
+	if (settingsRead._tag === "Failed")
 		return {
 			isLoading: false,
+			isUnavailable: true,
+			isShadowOnly: false,
+			isDisabledOnly: false,
+			disabledCount: 0,
+			pages: [] as ReadonlyArray<AlertDestinationDocument>,
+			warnings: [] as ReadonlyArray<AlertDestinationDocument>,
+			text: "Routing settings unavailable",
+		}
+	const settings = settingsRead.value
+	const hasConfiguredIds =
+		settings.page_destination_ids.length > 0 || settings.warning_destination_ids.length > 0
+	if (hasConfiguredIds && !isDestinationsLoaded)
+		return {
+			isLoading: true,
+			isUnavailable: false,
+			isShadowOnly: false,
+			isDisabledOnly: false,
+			disabledCount: 0,
+			pages: [] as ReadonlyArray<AlertDestinationDocument>,
+			warnings: [] as ReadonlyArray<AlertDestinationDocument>,
+			text: "Loading destinations",
+		}
+	const allPages = destinationsFor(settings.page_destination_ids, destinations)
+	const allWarnings = destinationsFor(settings.warning_destination_ids, destinations)
+	const pages = Arr.filter(allPages, (d) => d.enabled)
+	const warnings = Arr.filter(allWarnings, (d) => d.enabled)
+	const disabledCount = Arr.dedupe(
+		Arr.map(
+			Arr.filter([...allPages, ...allWarnings], (d) => !d.enabled),
+			(d) => d.id,
+		),
+	).length
+	if (allPages.length === 0 && allWarnings.length === 0)
+		return {
+			isLoading: false,
+			isUnavailable: false,
 			isShadowOnly: true,
+			isDisabledOnly: false,
+			disabledCount: 0,
 			pages,
 			warnings,
 			text: "Shadow mode · no destinations set",
 		}
+	if (pages.length === 0 && warnings.length === 0)
+		return {
+			isLoading: false,
+			isUnavailable: false,
+			isShadowOnly: false,
+			isDisabledOnly: true,
+			disabledCount,
+			pages,
+			warnings,
+			text: `${countLabel(disabledCount, "destination")} disabled — alerts paused`,
+		}
 	const parts = [
 		...(pages.length > 0 ? [`Pages → ${Arr.join(Arr.map(pages, (d) => d.name), ", ")}`] : []),
 		...(warnings.length > 0 ? [`Warnings → ${Arr.join(Arr.map(warnings, (d) => d.name), ", ")}`] : []),
+		...(disabledCount > 0 ? [`${disabledCount} disabled`] : []),
 	]
 	return {
 		isLoading: false,
+		isUnavailable: false,
 		isShadowOnly: false,
+		isDisabledOnly: false,
+		disabledCount,
 		pages,
 		warnings,
 		text: Arr.join(parts, " · "),
@@ -80,9 +136,6 @@ const openAiIncidents = (s: HubState): ReadonlyArray<AlertIncidentDocument> =>
 	})
 
 const statusOf = (read: Read<V2SmartAlertsShadow>): V2SmartAlertsShadow | null =>
-	read._tag === "Loaded" ? read.value : null
-
-const settingsOf = (read: Read<V2SmartAlertsSettings>): V2SmartAlertsSettings | null =>
 	read._tag === "Loaded" ? read.value : null
 
 const WarmupMeter = <M>(h: Html.H<M>, shadow: V2SmartAlertsShadow) => {
@@ -172,11 +225,10 @@ const ActiveAiIncidentRow = <M>(
  */
 export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 	const shadow = statusOf(s.smartAlertsStatus)
-	const settings = settingsOf(s.smartAlertsSettings)
 	const open = openAiIncidents(s)
 	const criticalCount = Arr.filter(open, (i) => i.severity === "critical").length
 	const warningCount = Num.subtract(open.length, criticalCount)
-	const routing = routingSummary(settings, s.destinations)
+	const routing = routingSummary(s.smartAlertsSettings, s.destinations, s.isDestinationsLoaded)
 	const counts = shadow?.decision_counts ?? null
 	const totalEvaluatedDecisions =
 		counts === null ? 0 : Num.sum(Num.sum(counts.page, counts.warn), counts.held)
@@ -185,33 +237,45 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 			? Math.round(Num.multiply(Num.divideUnsafe(counts.held, totalEvaluatedDecisions), 100))
 			: null
 
+	const isStatusFailed = s.smartAlertsStatus._tag === "Failed"
+	const isStatusLoading = s.smartAlertsStatus._tag === "Loading"
 	const isWarming = shadow?.status === "warming_up"
 	const isWaiting = shadow?.status === "waiting"
 	const activeValue =
 		open.length > 0
 			? String(open.length)
-			: isWarming
-				? "Calibrating"
-				: isWaiting
-					? "Waiting"
-					: "Quiet"
+			: isStatusFailed
+				? "Unavailable"
+				: isStatusLoading
+					? "—"
+					: isWarming
+						? "Calibrating"
+						: isWaiting
+							? "Waiting"
+							: "Quiet"
 	const activeValueClass =
 		open.length > 0
 			? criticalCount > 0
 				? "text-severity-error"
 				: "text-severity-warn"
-			: isWarming || isWaiting
-				? "text-foreground"
-				: "text-severity-ok"
+			: isStatusFailed || isStatusLoading
+				? "text-muted-foreground"
+				: isWarming || isWaiting
+					? "text-foreground"
+					: "text-severity-ok"
 	const activeCaption =
 		open.length === 0
-			? isWarming && shadow !== null
-				? `Learning normal baselines (${formatNumber(shadow.warmup_minutes)}/${formatNumber(shadow.warmup_required_minutes)}m)`
-				: isWaiting
-					? "Send service telemetry to start baseline learning"
-					: shadow?.status === "stalled"
-						? "Scorer stalled — check telemetry"
-						: "All services within learned baselines"
+			? isStatusFailed
+				? "Couldn't read Maple AI Alerts status"
+				: isStatusLoading
+					? "Checking Maple AI Alerts status…"
+					: isWarming && shadow !== null
+						? `Learning normal baselines (${formatNumber(shadow.warmup_minutes)}/${formatNumber(shadow.warmup_required_minutes)}m)`
+						: isWaiting
+							? "Send service telemetry to start baseline learning"
+							: shadow?.status === "stalled"
+								? "Scorer stalled — check telemetry"
+								: "All services within learned baselines"
 			: Arr.join(
 					[
 						...(criticalCount > 0 ? [`${criticalCount} critical`] : []),
@@ -340,20 +404,37 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
 							Eyebrow(h, { as: "span" }, ["Alert routing"]),
 							routing.isLoading
 								? Skeleton(h, { className: "h-10 w-full" })
-								: routing.isShadowOnly
-									? VStack(h, { gap: "1" }).children(
-											Typography(h, { size: "sm", weight: "medium", tone: "warning" }).children(
-												"Shadow mode",
-											),
-											Typography(h, { size: "xs", tone: "muted" }).children(
-												"Recording decisions only — connect a destination to receive alerts.",
-											),
+								: routing.isUnavailable
+									? Typography(h, { size: "xs", tone: "muted" }).children(
+											"Couldn't load alert routing.",
 										)
-									: VStack(h, { gap: "1.5" }).children(
-											routing.pages.length > 0 && DestinationPills(h, "Pages", routing.pages),
-											routing.warnings.length > 0 &&
-												DestinationPills(h, "Warnings", routing.warnings),
-										),
+									: routing.isShadowOnly
+										? VStack(h, { gap: "1" }).children(
+												Typography(h, { size: "sm", weight: "medium", tone: "warning" }).children(
+													"Shadow mode",
+												),
+												Typography(h, { size: "xs", tone: "muted" }).children(
+													"Recording decisions only — connect a destination to receive alerts.",
+												),
+											)
+										: routing.isDisabledOnly
+											? VStack(h, { gap: "1" }).children(
+													Typography(h, { size: "sm", weight: "medium", tone: "warning" }).children(
+														"Destinations disabled",
+													),
+													Typography(h, { size: "xs", tone: "muted" }).children(
+														`${countLabel(routing.disabledCount, "configured destination")} disabled — enable one to receive alerts.`,
+													),
+												)
+											: VStack(h, { gap: "1.5" }).children(
+													routing.pages.length > 0 && DestinationPills(h, "Pages", routing.pages),
+													routing.warnings.length > 0 &&
+														DestinationPills(h, "Warnings", routing.warnings),
+													routing.disabledCount > 0 &&
+														Typography(h, { size: "xs", tone: "warning" }).children(
+															`${countLabel(routing.disabledCount, "destination")} disabled`,
+														),
+												),
 						),
 					),
 
@@ -390,8 +471,7 @@ export const MapleAiHeroCard = <M>(h: Html.H<M>, s: HubState) => {
  */
 export const MapleAiInboxStrip = <M>(h: Html.H<M>, s: HubState) => {
 	const shadow = statusOf(s.smartAlertsStatus)
-	const settings = settingsOf(s.smartAlertsSettings)
-	const routing = routingSummary(settings, s.destinations)
+	const routing = routingSummary(s.smartAlertsSettings, s.destinations, s.isDestinationsLoaded)
 	const counts = shadow?.decision_counts ?? null
 
 	return h.div
@@ -413,12 +493,7 @@ export const MapleAiInboxStrip = <M>(h: Html.H<M>, s: HubState) => {
 				className: "relative z-10",
 			}).children(
 				HStack(h, { gap: "2.5", align: "center", wrap: true, className: "min-w-0" }).children(
-					HStack(h, {
-						align: "center",
-						justify: "center",
-						as: "span",
-						className: "size-6 shrink-0 rounded-md border border-primary-a4 bg-primary-a2 text-primary",
-					}).children(Icon(h, "MagicShieldIcon", { size: 15 })),
+					ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
 					Typography(h, { size: "sm", weight: "semibold" }).children("Maple AI Alerts"),
 					shadow !== null
 						? Badge(h, { variant: STATUS_BADGE[shadow.status], size: "sm" }).children(

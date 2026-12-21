@@ -27,7 +27,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
-import { RowLink } from "@maple/views/kit/Table"
+import { RowNameLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<Message>
@@ -62,7 +62,8 @@ export const inboxFilters = (
 		hasAnomalies: boolean
 	}>,
 ): ReadonlyArray<View.Content<Message>> => {
-	const showAiChip = options.hasSmartAlerts && (options.signal === "smart_alert" || options.hasSmartAlertIncidents)
+	const showAiChip =
+		options.signal === "smart_alert" || (options.hasSmartAlerts && options.hasSmartAlertIncidents)
 	const showAnomalyChip = options.signal === "anomaly" || options.hasAnomalies
 	return showAiChip || showAnomalyChip ? [inboxFilterRow(h, { ...options, showAiChip, showAnomalyChip })] : []
 }
@@ -164,9 +165,10 @@ const resolvedRow = (h: H, incident: AlertIncidentDocument, now: number) =>
 		h.div.class("min-w-0 space-y-1").children(
 			HStack(h, { gap: "2", shrink: true }).children(
 				AlertSeverityBadge(h, incident.peakSeverity ?? incident.severity),
-				RowLink(h, { href: incidentHref(incident.id), className: "min-w-0 truncate font-medium" })
-					.attr("title", incidentTitle(incident))
-					.children(incidentTitle(incident)),
+				RowNameLink(h, {
+					href: incidentHref(incident.id),
+					name: incidentTitle(incident),
+				}),
 			),
 			Typography(h, { size: "xs", tone: "muted", truncate: true, as: "p" }).children(
 				incidentSubline(incident),

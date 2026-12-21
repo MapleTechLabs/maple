@@ -13,6 +13,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Timestamp } from "@maple/views/kit/Timestamp"
+import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -78,13 +79,7 @@ const LeadEvidence = <M>(h: Html.H<M>, decision: V2SmartAlertsShadowDecision) =>
 			VStack(h, { gap: "4", className: "p-4 sm:p-5" }).children(
 				HStack(h, { gap: "2.5", align: "center", justify: "between", wrap: true }).children(
 					HStack(h, { gap: "2", align: "center", wrap: true }).children(
-						HStack(h, {
-							align: "center",
-							justify: "center",
-							as: "span",
-							className:
-								"size-6 shrink-0 rounded-md border border-primary-a4 bg-primary-a2 text-primary",
-						}).children(Icon(h, "MagicShieldIcon", { size: 15 })),
+						ToneGlyph(h, { iconName: "MagicShieldIcon", tone: "live" }),
 						Badge(h, { variant: DECISION_BADGE[decision.decision], size: "sm" }).children(
 							decisionLabel(decision),
 						),

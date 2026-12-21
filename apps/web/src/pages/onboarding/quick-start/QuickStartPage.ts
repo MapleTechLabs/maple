@@ -501,6 +501,7 @@ export const QuickStartPage = QuickStartDef.make({
 			languageQuery: model.languageQuery,
 			orgName: props.orgName,
 			hasPlan,
+			hasSmartAlerts: props.connectContext?.hasSmartAlerts === true,
 			connect: model.connect,
 			keys,
 			live: model.live,

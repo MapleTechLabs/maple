@@ -46,6 +46,8 @@ export interface NotificationRequest {
 	readonly groupInTitle?: boolean
 	readonly signalType: AlertSignalType
 	readonly severity: AlertSeverity
+	/** All severities configured on the backing rule so multi-tier paging dedup keys stay distinct. */
+	readonly ruleSeverities?: ReadonlyArray<AlertSeverity>
 	readonly comparator: AlertComparator
 	readonly threshold: number
 	readonly thresholdUpper?: number | null
@@ -158,6 +160,10 @@ const make: Effect.Effect<NotificationDispatcherApi, never, Database | AlertDest
 				...(request.groupInTitle === true ? { groupInTitle: true } : undefined),
 				signalType: request.signalType,
 				severity: request.severity,
+				...Option.match(Option.fromUndefinedOr(request.ruleSeverities), {
+					onNone: () => undefined,
+					onSome: (ruleSeverities) => ({ ruleSeverities }),
+				}),
 				comparator: request.comparator,
 				threshold: request.threshold,
 				thresholdUpper: request.thresholdUpper ?? null,

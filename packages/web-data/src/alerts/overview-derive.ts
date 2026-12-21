@@ -68,16 +68,16 @@ export const sloNameOf = (ruleName: string): string => sloNameFromRuleName(ruleN
 export const isQueryIncident = (incident: Pick<AlertIncidentDocument, "signalType">) =>
 	incident.signalType === "raw_query" || incident.signalType === "builder_query"
 
-const SMART_REASON_TOKENS: Readonly<Record<string, string>> = {
-	severe_errors: "Severe errors",
-	robust_errors: "Sustained errors",
-	request_errors: "Request errors",
-	http_5xx: "HTTP 5xx",
-	diluted_5xx: "Elevated HTTP 5xx",
-	database_latency: "Database latency",
-	latency: "Latency spike",
-	errors: "Error spike",
-}
+const SMART_REASON_TOKENS = new Map<string, string>([
+	["severe_errors", "Severe errors"],
+	["robust_errors", "Sustained errors"],
+	["request_errors", "Request errors"],
+	["http_5xx", "HTTP 5xx"],
+	["diluted_5xx", "Elevated HTTP 5xx"],
+	["database_latency", "Database latency"],
+	["latency", "Latency spike"],
+	["errors", "Error spike"],
+])
 
 const formatSmartAlertReason = (raw: string | undefined): string | null => {
 	if (raw === undefined) return null
@@ -86,12 +86,10 @@ const formatSmartAlertReason = (raw: string | undefined): string | null => {
 		(part) => part !== "",
 	)
 	if (parts.length === 0) return null
-	const formatted = Arr.map(parts, (part) => {
-		const mapped = SMART_REASON_TOKENS[part]
-		if (mapped !== undefined) return mapped
-		const clean = Str.replaceAll("_", " ")(part)
-		return Str.capitalize(clean)
-	})
+	const formatted = Arr.map(
+		parts,
+		(part) => SMART_REASON_TOKENS.get(part) ?? Str.capitalize(Str.replaceAll("_", " ")(part)),
+	)
 	return Arr.join(formatted, ", ")
 }
 

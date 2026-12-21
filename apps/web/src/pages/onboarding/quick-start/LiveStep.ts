@@ -248,6 +248,8 @@ export type LiveInputs = Readonly<{
 	orgName: string
 	/** Invitations sent from the team step (or pending from before). */
 	invited: number
+	/** The org has Maple AI Alerts enabled (`smartAlertsShadow` rollout and `telemetry:read`). */
+	hasSmartAlerts: boolean
 }>
 
 export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boolean => {
@@ -266,7 +268,7 @@ export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boole
 }
 
 export const LiveStep = (h: H, inputs: LiveInputs) => {
-	const { connect, orgName, invited } = inputs
+	const { connect, orgName, invited, hasSmartAlerts } = inputs
 	const findings = AsyncData.getOrElse(inputs.live, (): LiveFindings | null => null)
 	const signals = Arr.map(SIGNALS, (entry) => ({
 		...entry,
@@ -322,7 +324,7 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 											Num.sum(arriving.length, connected.length),
 										).children(`${invited} ${invited === 1 ? "invite" : "invites"} sent`),
 									]),
-							...(isLive
+							...(isLive && hasSmartAlerts
 								? [
 										Chip(
 											h,
@@ -339,7 +341,7 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 			),
 			VStack(h, { gap: "3", as: "section" }).children(
 				Eyebrow(h, { variant: "label", as: "h2" }, ["Start with your own data"]),
-				MapleAiLiveBanner(h, findings, isLive),
+				hasSmartAlerts && MapleAiLiveBanner(h, findings, isLive),
 				h.ul
 					.class(
 						"grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3",
@@ -377,8 +379,12 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 				TextLink(h, {
 					size: "xs",
 					tone: "muted",
-					href: hrefOf(AppRoute.SmartAlerts({ search: {} })),
-				}).children("Or configure Maple AI Alerts"),
+					href: hrefOf(
+						hasSmartAlerts
+							? AppRoute.SmartAlerts({ search: {} })
+							: AppRoute.Alerts({ search: {} }),
+					),
+				}).children(hasSmartAlerts ? "Or configure Maple AI Alerts" : "Or set up an alert first"),
 			),
 		),
 	)

@@ -337,7 +337,7 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 			),
 		ClickedRemoveDestination: ($, { row, id }) => edit($, (draft) => withoutDestination(draft, row, id)),
 		ClickedNewDestination: ($, { target }) => {
-			if (accessOf($) !== "manage") return $.model
+			if (accessOf($) !== "manage" || $.model.isSaving) return $.model
 			const opening = Num.increment($.model.dialogOpenings)
 			return $.evolve({
 				destinationDialog: { target, opening },
@@ -353,16 +353,31 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 			const base = $.model.edits ?? stored ?? { pages: [], warnings: [] }
 			// If opened from a specific row, assign there; if opened from the zero-setup state
 			// (or with both lists empty), assign straight to Pages and Warnings and save immediately.
+			const withDefaultTarget = (): SettingsDraft => {
+				if (base.pages.length === 0 && base.warnings.length === 0) {
+					return withDestination(withDestination(base, "pages", id), "warnings", id)
+				}
+				const triedPages = withDestination(base, "pages", id)
+				if (triedPages !== base) return triedPages
+				return withDestination(base, "warnings", id)
+			}
 			const next: SettingsDraft =
 				dialog?.target === "pages"
 					? withDestination(base, "pages", id)
 					: dialog?.target === "warnings"
 						? withDestination(base, "warnings", id)
-						: base.pages.length === 0 && base.warnings.length === 0
-							? withDestination(withDestination(base, "pages", id), "warnings", id)
-							: withDestination(base, "pages", id)
+						: withDefaultTarget()
 			if (accessOf($) !== "manage" || $.model.isSaving) {
 				return $.evolve({ destinationDialog: null })
+			}
+			if (next === base) {
+				return $.evolve({ destinationDialog: null }).run(
+					toast(
+						"success",
+						"Destination created",
+						"Maple AI Alerts already has the maximum destinations attached — remove one to add this destination.",
+					),
+				)
 			}
 			return $.evolve({
 				destinationDialog: null,
@@ -420,17 +435,18 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 						rowsToAlertIncidentDocuments(liveIncidents.rows),
 						(incident) => incident.signalType === "smart_alert" && incident.status === "open",
 					)
-				: []
+				: null
 		const filter = VStack(h, { gap: "2" }).children(
 			DecisionsHeading(h),
 			DecisionFilter(h, selected, shadow?.decision_counts ?? null),
 			Legend(h, selected),
 		)
 		const dialog = model.destinationDialog
-		const grants =
-			h.props.context.requiresSession && AsyncResult.isSuccess(h.queries.grants) && h.queries.grants.value !== null
-				? h.queries.grants.value
-				: Policy.allPermissions
+		const grants = !h.props.context.requiresSession
+			? Policy.allPermissions
+			: AsyncResult.isSuccess(h.queries.grants)
+				? (h.queries.grants.value ?? [])
+				: []
 		const destinationDialogView =
 			dialog !== null &&
 			DestinationDialogNoDeps(h, {
@@ -457,8 +473,12 @@ export const smartAlertsPageImpl: SmartAlertsImpl = {
 								}),
 			})
 		const head = [
-			shadow === null ? StatusLineSkeleton(h) : StatusLine(h, shadow, clock, openAiIncidents.length),
-			...(openAiIncidents.length > 0 ? [OpenIncidentsCard(h, openAiIncidents, clock)] : []),
+			shadow === null
+				? StatusLineSkeleton(h)
+				: StatusLine(h, shadow, clock, openAiIncidents === null ? null : openAiIncidents.length),
+			...(openAiIncidents !== null && openAiIncidents.length > 0
+				? [OpenIncidentsCard(h, openAiIncidents, clock)]
+				: []),
 			Notifications(h, settingsStateOf(h.props, model, h.queries)),
 			destinationDialogView,
 		]
