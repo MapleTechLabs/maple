@@ -10,13 +10,14 @@ import { assert, expect, it } from "vitest"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { DbSummaryInput, MapInput } from "../../queries/service-map"
-import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
+import { NO_INPUTS, scopedRows, serviceHrefOf, sourceGraphOf, tracesHrefOf } from "./derive"
 
 import { RunElkLayout, WaitLayoutGrace } from "@maple/views/kit/service-map/MapCommands"
 import { CloudflareStatsBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
 import { FIXTURE_STORED, serviceMapFixtureProps } from "./fixtures"
 import { ServiceMapMessage as Msg } from "./messages"
 import { ServiceMapPageNoDeps } from "./ServiceMapPage"
+import { ALL_ENVIRONMENTS } from "./derive"
 import { DB_NODE, MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW } from "./states"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -156,4 +157,22 @@ it("service map reads", async () => {
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+it("the panel's links keep the map's range and environment", () => {
+	const paramsOf = (href: string) => [...new URL(href, "https://app.maple.dev").searchParams].sort()
+	const window = { timePreset: "7d" }
+	const staging = { window, environment: "staging" }
+	expect(paramsOf(serviceHrefOf(staging)("checkout"))).toEqual([
+		["environments", '["staging"]'],
+		["timePreset", "7d"],
+	])
+	expect(paramsOf(tracesHrefOf(staging, "checkout"))).toEqual([
+		["deploymentEnvs", '["staging"]'],
+		["rootOnly", "false"],
+		["services", '["checkout"]'],
+		["timePreset", "7d"],
+	])
+	const everywhere = { window, environment: ALL_ENVIRONMENTS }
+	expect(paramsOf(serviceHrefOf(everywhere)("checkout"))).toEqual([["timePreset", "7d"]])
 })
