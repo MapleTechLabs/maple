@@ -1,6 +1,11 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { checkboxIconStyles, checkboxIndicatorStyles, checkboxStyles } from "./checkbox.styles"
+import {
+	checkboxIconStyles,
+	checkboxIndicatorStyles,
+	checkboxPathStyles,
+	checkboxStyles,
+} from "./checkbox.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"
 // `Checkbox` (Effect UI): a checked, unchecked or indeterminate box, as `../ui/checkbox` draws it.
 // Controlled: the owner keeps `isChecked` and flips it on `onToggle` (a click or Space).
@@ -45,7 +50,13 @@ const Indicator = <M>(h: Html.H<M>, state: string, isIndeterminate: boolean) =>
 					width: "24",
 					xmlns: "http://www.w3.org/2000/svg",
 				})
-				.children(h.path.attr("d", indicatorPath(isIndeterminate))),
+				.children(
+					h.path.attrs({
+						class: checkboxPathStyles,
+						d: indicatorPath(isIndeterminate),
+						pathLength: "1",
+					}),
+				),
 		)
 
 /** The `role="checkbox"` span (chain on it) and Base UI's visually hidden native input. */

@@ -13,6 +13,7 @@ import {
 	tableHeadLabelStyles,
 	tableHeadStyles,
 	tableHeaderStickyStyles,
+	tableHeaderSurfaceStyles,
 	tableHeaderStyles,
 	tableRowLinkStyles,
 	tableRowNameLinkStyles,
@@ -67,10 +68,20 @@ export const Table = <M>(h: Html.H<M>, options: TableOptions = {}) =>
 
 export const TableHeader = <M>(
 	h: Html.H<M>,
-	options: Readonly<{ sticky?: boolean | undefined; className?: string | undefined }> = {},
+	options: Readonly<{
+		sticky?: boolean | undefined
+		/** What a sticky header sits on: the page, or a card. */
+		surface?: keyof typeof tableHeaderSurfaceStyles | undefined
+		className?: string | undefined
+	}> = {},
 ) =>
 	h.thead.attrs({
-		class: cn(tableHeaderStyles, options.sticky === true && tableHeaderStickyStyles, options.className),
+		class: cn(
+			tableHeaderStyles,
+			options.sticky === true && tableHeaderStickyStyles,
+			options.sticky === true && tableHeaderSurfaceStyles[options.surface ?? "background"],
+			options.className,
+		),
 		"data-slot": "table-header",
 	})
 

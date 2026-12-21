@@ -1,6 +1,7 @@
 export const meterStyles = "relative h-1 min-w-0 overflow-hidden rounded-full bg-surface-strong"
 
-export const meterFillStyles = "absolute inset-y-0 left-0 rounded-[inherit] transition-[width] duration-500"
+export const meterFillStyles =
+	"absolute inset-y-0 left-0 rounded-[inherit] transition-[width] duration-300 ease-out motion-reduce:transition-none"
 
 export const meterFillUntonedStyles = "bg-primary/60"
 
@@ -20,7 +21,8 @@ export const meterToneTrackStyles = {
 
 export const segmentedBarStyles = "flex h-1.5 min-w-0 overflow-hidden rounded-full bg-surface-strong"
 
-export const segmentedBarSegmentStyles = "h-full transition-[width] duration-500"
+export const segmentedBarSegmentStyles =
+	"h-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
 
 export const backdropBarStyles = "pointer-events-none absolute inset-y-1.5 rounded-sm"
 

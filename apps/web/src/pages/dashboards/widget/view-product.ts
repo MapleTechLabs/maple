@@ -3,7 +3,7 @@ import type { View } from "effect/ui"
 import { FUNNEL_SESSION_DIMENSION_LABEL, type FunnelPopulationFilterField } from "@maple/query-model"
 import { Button } from "@maple/views/kit/Button"
 import { FilterChip } from "@maple/views/kit/FilterChip"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import type { SelectOption } from "@maple/views/kit/Select"
@@ -78,7 +78,7 @@ export const panelShell = (
 								hasTooltip: false,
 								tone: "muted",
 							},
-							[Icon(h, isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon")],
+							[DisclosureChevron(h, { isOpen: !isCollapsed })],
 						).on("click", Msg.ToggledProductPanel()),
 						QueryBadge(h, 0, "A"),
 						...parts,

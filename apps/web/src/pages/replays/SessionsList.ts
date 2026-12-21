@@ -6,7 +6,7 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Spaced } from "@maple/views/kit/Spaced"
@@ -43,12 +43,6 @@ export const WatchListEnd = Mount.makeStream("WatchReplaysListEnd", {}, (element
 	),
 )
 
-const DisclosureChevron = <M>(h: Html.H<M>, isOpen: boolean, size: number) =>
-	Icon(h, "ChevronRightIcon", {
-		size,
-		className: cn("shrink-0 transition-transform", isOpen && "rotate-90"),
-	}).attr("aria-hidden", "true")
-
 /** Stands in for a run of low-signal sessions. */
 const QuietRunRow = <M>(h: Html.H<M>, item: Extract<SessionListItem, { kind: "quiet" }>, onToggle: M) =>
 	Pressable(h, {
@@ -77,7 +71,7 @@ const QuietRunRow = <M>(h: Html.H<M>, item: Extract<SessionListItem, { kind: "qu
 				),
 			HStack(h, { gap: "1", align: "center", as: "span", className: "ml-auto shrink-0" }).children(
 				item.expanded ? "Hide" : "Show",
-				DisclosureChevron(h, item.expanded, 14),
+				DisclosureChevron(h, { isOpen: item.expanded, size: 14 }),
 			),
 		)
 

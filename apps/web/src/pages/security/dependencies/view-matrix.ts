@@ -27,6 +27,7 @@ import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -98,7 +99,8 @@ const packageCell = (h: H, row: PackageRow, isExpanded: boolean) =>
 			.attr("aria-expanded", isExpanded ? "true" : "false")
 			.on("click", Message.ClickedPackage({ key: row.key }))
 			.children(
-				Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", {
+				DisclosureChevron(h, {
+					isOpen: isExpanded,
 					size: 12,
 					className: "shrink-0 text-muted-foreground",
 				}),

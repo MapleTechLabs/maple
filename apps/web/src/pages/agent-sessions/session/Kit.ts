@@ -1,26 +1,8 @@
-/** Small pieces the session views share: the disclosure chevron, the Failed tag, the filtered-out empty state. */
+/** Small pieces the session views share: the Failed tag, the filtered-out empty state. */
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
-import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { SessionMessage as Msg } from "./messages"
-
-/** `right` turns down when open, `down` flips up. */
-export const DisclosureChevron = <M>(
-	h: Html.H<M>,
-	options: Readonly<{ isOpen: boolean; direction?: "right" | "down"; size?: number; className?: string }>,
-) => {
-	const direction = options.direction ?? "right"
-	return Icon(h, direction === "right" ? "ChevronRightIcon" : "ChevronDownIcon", {
-		size: options.size,
-		className: cn(
-			"shrink-0 transition-transform",
-			options.isOpen && (direction === "right" ? "rotate-90" : "rotate-180"),
-			options.className,
-		),
-	}).attr("aria-hidden", "true")
-}
 
 export const FailedBadge = <M>(h: Html.H<M>, label: string = "Failed") =>
 	Badge(h, { variant: "tag", softTone: "crit" }).children(label)
