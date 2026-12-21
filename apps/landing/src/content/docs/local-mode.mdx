@@ -19,12 +19,12 @@ maple start
 
 ## What you get
 
-| Surface              | What it is                                                                                                                                                                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **OTLP/HTTP ingest** | `POST /v1/{traces,logs,metrics,profiles}` (and `/v1development/profiles`) on port `4318`, protobuf or JSON, gzip optional. Any OTel SDK works unchanged.                                                                                                         |
-| **Dashboard**        | Maple's services, service map, traces, logs, metrics, sessions, errors and SQL query pages, either auto-updating from `local.maple.dev` or bundled in the binary for offline use. Custom dashboards, infrastructure pages and alerting are only in hosted Maple. |
-| **CLI**              | `maple services`, `maple traces`, `maple errors` and the other query commands in the [CLI reference](/docs/reference/cli), printing JSON you can pipe into `jq` or an agent.                                                                                     |
-| **Raw SQL**          | `maple query "<sql>"` against the embedded store when the typed commands don't cover it.                                                                                                                                                                         |
+| Surface              | What it is                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **OTLP/HTTP ingest** | `POST /v1/{traces,logs,metrics,profiles}` (and `/v1development/profiles`) on port `4318`, protobuf or JSON, gzip optional. Any OTel SDK works unchanged.                                                                                                                  |
+| **Dashboard**        | Maple's services, service map, traces, logs, metrics, sessions, errors and SQL query pages, bundled in the binary by default (or auto-updating from `local.maple.dev` with `--hosted-ui`). Custom dashboards, infrastructure pages and alerting are only in hosted Maple. |
+| **CLI**              | `maple services`, `maple traces`, `maple errors` and the other query commands in the [CLI reference](/docs/reference/cli), printing JSON you can pipe into `jq` or an agent.                                                                                              |
+| **Raw SQL**          | `maple query "<sql>"` against the embedded store when the typed commands don't cover it.                                                                                                                                                                                  |
 
 Data lives in `~/.maple/data` and survives restarts. See [Your data](#your-data) for retention and restore points.
 
@@ -61,12 +61,12 @@ To install by hand, download a release bundle from [GitHub Releases](https://git
 ## 2. Start the server
 
 ```bash
-maple start            # ingest, store and query API on :4318
-maple start --offline  # also serve the dashboard from the binary
+maple start            # ingest, store, query API and bundled UI on :4318
+maple start --open     # start and open the dashboard in your browser
 maple start -d         # run detached; stop with `maple stop`
 ```
 
-`maple start` is the one long-lived process. It owns the embedded database and hosts ingest, the query API and, with `--offline`, the dashboard, all on a single port bound to loopback. The startup banner prints the addresses and a link to open. A detached server writes its output to `~/.maple/maple.log`.
+`maple start` is the one long-lived process. It owns the embedded database and hosts ingest, the query API and the bundled dashboard, all on a single port bound to loopback. The startup banner prints the addresses and a link to open. A detached server writes its output to `~/.maple/maple.log`.
 
 The flags you are likely to touch:
 
@@ -74,7 +74,8 @@ The flags you are likely to touch:
 | -------------------- | --------------- | --------------------------------------------------------------------- |
 | `--port <int>`       | `4318`          | Something else already listens on 4318                                |
 | `--data-dir <path>`  | `~/.maple/data` | You want a second, separate store                                     |
-| `--offline`          | off             | You have no internet, or want the UI same-origin                      |
+| `--open`             | off             | Open the local dashboard in your browser once ready                   |
+| `--hosted-ui`        | off             | Load the auto-updating UI from `local.maple.dev` instead of bundled   |
 | `--background`, `-d` | off             | You want it out of the way; `maple stop` ends it                      |
 | `--reset`            | off             | A new binary refuses an old store; wipes live data, keeps checkpoints |
 
@@ -116,14 +117,14 @@ The dashboard link appears under Vite's own URLs. Pass `import.meta.env.VITE_MAP
 
 The banner links to the dashboard. There are two ways to serve it:
 
-|                         | Default, from local.maple.dev                              | Offline                   |
-| ----------------------- | ---------------------------------------------------------- | ------------------------- |
-| Where the UI comes from | Hosted, always the latest build                            | Bundled inside the binary |
-| Talks to your data over | Loopback, from a public origin                             | Same origin               |
-| Needs internet          | Yes, to load the page                                      | No                        |
-| Browser prompt          | Chrome asks once to "access devices on your local network" | None                      |
+|                         | Default (bundled)         | Hosted (`--hosted-ui`)                                     |
+| ----------------------- | ------------------------- | ---------------------------------------------------------- |
+| Where the UI comes from | Bundled inside the binary | Hosted at `local.maple.dev`, always the latest build       |
+| Talks to your data over | Same origin               | Loopback, from a public origin                             |
+| Needs internet          | No                        | Yes, to load the page                                      |
+| Browser prompt          | None                      | Chrome asks once to "access devices on your local network" |
 
-Both read the same local store. Start with `--offline` when you are on a plane, behind a strict proxy, or would rather not see the prompt.
+Both read the same local store. The bundled UI is the default so the dashboard works offline and same-origin without browser network prompts (`--offline` is kept as a compatibility no-op).
 
 ### Reaching it from another machine
 
@@ -132,7 +133,7 @@ Bind to all interfaces with two secrets: an ingest key for OTLP and an access to
 ```bash
 export MAPLE_LOCAL_INGEST_KEY="$(openssl rand -hex 32)"
 export MAPLE_LOCAL_ACCESS_TOKEN="$(openssl rand -hex 32)"
-maple start --host 0.0.0.0 --offline
+maple start --host 0.0.0.0
 ```
 
 - Exporters send the ingest key as `Authorization: Bearer <key>`, for example `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<key>"`. The ingest key can write telemetry, never read it.
@@ -179,11 +180,10 @@ Most query commands share the same filters: `--since` (`30m`, `1h`, `24h`, `7d`)
 
 Your telemetry and query results stay on your machine. These calls go out by default:
 
-| Call                                  | When                                                   | Turn it off                                          |
-| ------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
-| CLI traces and metrics                | Every command, and every request `maple start` handles | `MAPLE_TELEMETRY=off`                                |
-| Release check on GitHub               | At most once a day, only in an interactive terminal    | `MAPLE_NO_UPDATE_CHECK=1` (Homebrew installs set it) |
-| Dashboard page from `local.maple.dev` | When you open the dashboard                            | `maple start --offline`                              |
+| Call                    | When                                                   | Turn it off                                          |
+| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
+| CLI traces and metrics  | Every command, and every request `maple start` handles | `MAPLE_TELEMETRY=off`                                |
+| Release check on GitHub | At most once a day, only in an interactive terminal    | `MAPLE_NO_UPDATE_CHECK=1` (Homebrew installs set it) |
 
 The CLI sends its own telemetry to `https://ingest.maple.dev` with an ingest key built into the binary. It describes the CLI, not your data: it reports the service name `maple-cli`, the command, its duration and errors.
 
