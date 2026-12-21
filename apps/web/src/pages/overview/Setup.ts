@@ -6,6 +6,7 @@ import { Card, CardPanel } from "@maple/views/kit/Card"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { ListRow } from "@maple/views/kit/ListRow"
@@ -307,7 +308,7 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 			}).on("click", OverviewMessage.ClickedToggleSetup()),
 			HStack(h, { gap: "1", className: "shrink-0" }).children(
 				IconButton(h, { size: "icon", label: isExpanded ? "Collapse" : "Expand" }, [
-					Icon(h, isExpanded ? "ChevronUpIcon" : "ChevronDownIcon", {}),
+					DisclosureChevron(h, { isOpen: isExpanded, direction: "down" }),
 				]).on("click", OverviewMessage.ClickedToggleSetup()),
 				IconButton(h, { size: "icon", label: "Dismiss setup checklist" }, [
 					Icon(h, "XmarkIcon", {}),

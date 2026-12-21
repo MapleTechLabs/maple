@@ -14,7 +14,7 @@ import { statusDotVariants } from "./status-dot.styles"
 // alone or as a ToggleGroup item, drawn as `../ui/filter-chip` draws it.
 
 /** `../ui/status-dot`'s decorative dot: only the filter chip draws one in this family. */
-const StatusDot = <M>(h: Html.H<M>, tone: Tone | "custom", className?: string) =>
+const StatusDot = <M>(h: Html.H<M>, tone: Tone, className?: string) =>
 	h.span.attrs({
 		"aria-hidden": "true",
 		class: cn(statusDotVariants({ tone }), className),
@@ -57,7 +57,7 @@ export const FilterChip = <M, const C extends View.Children<M>>(
 		.on("click", options.onClick)
 		.children(
 			options.hasDot === true &&
-				(options.isPressed ? StatusDot(h, tone) : StatusDot(h, "custom", filterChipDotOffStyles)),
+				StatusDot(h, tone, options.isPressed ? undefined : filterChipDotOffStyles),
 			children,
 			options.count !== undefined && h.span.class(filterChipCountStyles).children(options.count),
 		)

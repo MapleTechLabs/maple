@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -25,7 +25,7 @@ export const SqlPanelHeader = <M>(
 				hasTooltip: false,
 				className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
 			},
-			[Icon(h, options.isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon")],
+			[DisclosureChevron(h, { isOpen: !options.isCollapsed })],
 		).on("click", options.toggled),
 		Badge(h, {
 			variant: "outline",

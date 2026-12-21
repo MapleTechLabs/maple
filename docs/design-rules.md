@@ -141,6 +141,10 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
   even when the change comes from a parent (`group-hover:`), selection or focus. Bare `transition`
   and `transition-shadow` are banned on a string with `hover:` or `active:` (`maple/instant-state`).
 - Never `transition-all`; name what moves (`maple/no-transition-all`).
+- Anything that folds open uses the kit's `DisclosureChevron`: one glyph that turns, never a right and
+  a down chevron that swap.
+- A mark that draws itself in (a check, a radio dot) does so only under the user's own press
+  (`in-focus:starting:`), so a page or a scrolled list that mounts checked boxes stays still.
 - Every `hover:` has an `active:` twin in the same string, so a press on touch shows what a hover
   shows (`maple/hover-needs-active`).
 - UI entrances, exits and state transitions stay at or under 300ms (`maple/max-animation-duration`).
@@ -167,6 +171,7 @@ Depth comes from surfaces and the hairline. The only shadows are tokens, colour 
 | `shadow-boot-scan`                                        | Glow on the loading indicator                                         |
 | `shadow-air-control`, `shadow-air-hud`, `shadow-air-card` | Maple Air controls, instruments and end card                          |
 | `shadow-key`                                              | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
+| `shadow-thumb`                                            | The switch thumb standing on its track                                |
 | `inset-shadow-highlight` / `inset-shadow-pressed`         | A filled button at rest / pressed                                     |
 
 A filled button (`default`, `destructive`) carries `before:bg-sheen`: the `--fill-sheen` gradient,
@@ -214,6 +219,12 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
 - Hover outlines: a pickable card or chip hovers `border-border-strong`, a toned one its tone's
   `-a4` edge. `ring` is focus only, and `foreground` or a `/NN` tone is never a hover edge
   (`maple/hover-edge`).
+- A checked, mixed or on control is filled with `primary`; a mixed checkbox never looks unchecked. An
+  unchecked box or radio hovers `border-border-strong`. A switch draws `switch-track` and
+  `switch-thumb`, which dims to `switch-thumb-off` in dark.
+- A sticky table header paints the surface it sits on: `TableHeader`'s `surface` (`card` in a tile).
+- A photo carries a 1px `border-image` edge inside its bounds, pure black or white, never a tinted
+  hairline. A logo on its own surface goes without.
 - Disabled dims to `opacity-64`, the same on every control and menu item
   (`maple/disabled-opacity`).
 - Focus draws one ring: solid `ring-ring` (`ring-1` inset on a row, `ring-2` on a control), or an

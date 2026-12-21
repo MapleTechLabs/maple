@@ -8,6 +8,7 @@ import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { LaneLink } from "@maple/views/kit/LaneLink"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -267,7 +268,8 @@ export const FindingGroups = <M>(h: Html.H<M>, options: FindingGroupsOptions<M>)
 							.attr("aria-expanded", isCollapsed ? "false" : "true")
 							.on("click", options.onToggle(bucket))
 							.children(
-								Icon(h, isCollapsed ? "ChevronRightIcon" : "ChevronDownIcon", {
+								DisclosureChevron(h, {
+									isOpen: !isCollapsed,
 									size: 12,
 									className: "text-muted-foreground",
 								}),

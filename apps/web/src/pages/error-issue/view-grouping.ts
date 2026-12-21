@@ -26,7 +26,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Item, ItemContent, ItemDescription } from "@maple/views/kit/Item"
 import { Panel } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
@@ -224,9 +224,7 @@ const fingerprintRow = (h: H, view: GroupingView, fingerprint: Fingerprint) => {
 								triggerClassName: `${hstackClass({ gap: "1" })} ${typographyClass({ size: "xs", tone: "muted", hoverTone: "foreground" })}`,
 								panelClassName: "pt-1.5",
 								trigger: [
-									Icon(h, isSkippedOpen ? "ChevronDownIcon" : "ChevronRightIcon", {
-										size: 12,
-									}),
+									DisclosureChevron(h, { isOpen: isSkippedOpen, size: 12 }),
 									`${fingerprint.skippedFrames.length} skipped as library or runtime frames`,
 								],
 							},

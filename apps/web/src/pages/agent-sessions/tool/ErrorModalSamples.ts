@@ -19,6 +19,7 @@ import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -189,7 +190,8 @@ const sampleRow = (
 				Pressable(h, { label: `Sample at ${time}`, stretched: true })
 					.attr("aria-expanded", options.isOpen ? "true" : "false")
 					.on("click", Message.ClickedSample({ index: options.index })),
-				Icon(h, options.isOpen ? "ChevronDownIcon" : "ChevronRightIcon", {
+				DisclosureChevron(h, {
+					isOpen: options.isOpen,
 					size: 12,
 					className: "shrink-0 text-muted-foreground",
 				}).attr("aria-hidden", "true"),

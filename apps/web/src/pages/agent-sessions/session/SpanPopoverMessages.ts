@@ -6,7 +6,7 @@ import { tryParseJson } from "@maple/views/lib/display-text"
 import { SubtleSeparator } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Eyebrow, type EyebrowOptions } from "@maple/views/kit/Eyebrow"
-import { Icon } from "@maple/views/kit/Icon"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Panel } from "@maple/views/kit/Panel"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -238,10 +238,7 @@ const SystemMessageRow = (h: H, host: BodyHost, message: SpanMessage, key: strin
 			.attr("aria-expanded", isOpen ? "true" : "false")
 			.on("click", Msg.ToggledRow({ key }))
 			.children(
-				Icon(h, isOpen ? "ChevronDownIcon" : "ChevronRightIcon", {
-					size: 12,
-					className: "shrink-0 text-muted-foreground",
-				}),
+				DisclosureChevron(h, { isOpen, size: 12, className: "shrink-0 text-muted-foreground" }),
 				Eyebrow(h, { variant: "mono", className: "shrink-0" }, [message.role]),
 				!isOpen &&
 					Typography(h, {

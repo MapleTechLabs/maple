@@ -4,7 +4,7 @@ import type { StackFrame, StackFrameContext } from "@maple/domain/errors/js-stac
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Option } from "effect"
 import { highlightRuns } from "../lib/highlight"
-import { Icon } from "./Icon"
+import { DisclosureChevron } from "./DisclosureChevron"
 import { Typography } from "./Typography"
 // `StackFrameList` (Effect UI): a symbolicated stack trace as a frame list, as `../ui/stack-frames`.
 // Library runs fold, in-app frames open on their code. The owner's Model holds the flipped row keys.
@@ -79,8 +79,7 @@ export type StackFrameListOptions<M> = Readonly<{
 	className?: string | undefined
 }>
 
-const Chevron = <M>(h: Html.H<M>, isOpen: boolean) =>
-	Icon(h, isOpen ? "ChevronDownIcon" : "ChevronRightIcon", { size: 12, className: "shrink-0" })
+const Chevron = <M>(h: Html.H<M>, isOpen: boolean) => DisclosureChevron(h, { isOpen, size: 12 })
 
 const ChevronSpacer = <M>(h: Html.H<M>) => h.span.class("size-3 shrink-0")
 

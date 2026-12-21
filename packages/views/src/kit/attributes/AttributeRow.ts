@@ -6,7 +6,7 @@ import { Option, String as Str } from "effect"
 import { prettyJson, tryParseJson } from "../../lib/display-text"
 import { badgeVariants } from "../badge.styles"
 import { CopyButtonView } from "../CopyButton"
-import { Icon } from "../Icon"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { CappedCode } from "../logs/LogMessage"
 import { RedactedChip, RedactedText, RemovedChip } from "../RedactedValue"
 import {
@@ -86,10 +86,7 @@ const JsonValue = (h: H, model: AttributesPanelModel, id: string, value: string)
 			})
 			.on("click", AttributesPanelMessage.ToggledCollapsible({ key: `json:${id}`, defaultOpen: false }))
 			.children(
-				Icon(h, "ChevronRightIcon", {
-					size: 12,
-					className: cn("shrink-0 mt-0.5 transition-transform", isExpanded && "rotate-90"),
-				}),
+				DisclosureChevron(h, { isOpen: isExpanded, size: 12, className: "mt-0.5" }),
 				isExpanded
 					? h.span.class("text-muted-foreground").children("JSON")
 					: h.span.children(preview),
