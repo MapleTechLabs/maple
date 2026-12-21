@@ -482,7 +482,7 @@ export class ReadSpanLog extends Command.Service<ReadSpanLog>()("traces/ReadSpan
 			(context) =>
 				({ key, ...request }) =>
 					Effect.map(fetchSpanLogRecords(request), (logs) =>
-						Option.getOrNull(Arr.findFirst(logs, (log, index) => spanLogKey(log, index) === key)),
+						Option.getOrNull(Arr.findFirst(logs, (log) => spanLogKey(log) === key)),
 					).pipe(
 						Effect.orElseSucceed(() => null),
 						Effect.provideContext(context),

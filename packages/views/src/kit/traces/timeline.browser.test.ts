@@ -309,6 +309,34 @@ describe("trace timeline in the browser", () => {
 		const afterWheel = viewportOf()
 		const afterAnchorFrac = (anchorMs - afterWheel.startMs) / (afterWheel.endMs - afterWheel.startMs)
 		expect(afterAnchorFrac).toBeCloseTo(anchorFrac, 2)
+
+		// Dragging past the left edge of the lane clamps the zoom range to the lane edge (not before it).
+		const beforeClampedDrag = viewportOf()
+		scroller.dispatchEvent(pointer("pointerdown", laneLeft + laneWidth * 0.5, rect.top + 14))
+		window.dispatchEvent(pointer("pointermove", laneLeft - 200, rect.top + 14))
+		window.dispatchEvent(pointer("pointerup", laneLeft - 200, rect.top + 14))
+		await vi.waitFor(() => expect(viewportOf().endMs).toBeLessThan(beforeClampedDrag.endMs))
+		expect(viewportOf().startMs).toBeCloseTo(beforeClampedDrag.startMs, 1)
+
+		// Keyboard W zoom after panning without moving the pointer anchors to the new time under the cursor.
+		const element = timeline()
+		if (element === null) throw new Error("no timeline")
+		const hoverFrac = 0.25
+		scroller.dispatchEvent(pointer("pointermove", laneLeft + laneWidth * hoverFrac, rect.top + 14))
+		element.focus()
+		const beforePan = viewportOf()
+		press(element, "d")
+		await vi.waitFor(() => expect(viewportOf().startMs).toBeGreaterThan(beforePan.startMs))
+		const afterPan = viewportOf()
+		const currentCursorMs = afterPan.startMs + hoverFrac * (afterPan.endMs - afterPan.startMs)
+		press(element, "w")
+		await vi.waitFor(() =>
+			expect(viewportOf().endMs - viewportOf().startMs).toBeLessThan(afterPan.endMs - afterPan.startMs),
+		)
+		const afterKeyZoom = viewportOf()
+		const afterKeyFrac =
+			(currentCursorMs - afterKeyZoom.startMs) / (afterKeyZoom.endMs - afterKeyZoom.startMs)
+		expect(afterKeyFrac).toBeCloseTo(hoverFrac, 2)
 	})
 
 	test("sidebar divider drag-resizes and persists width, Alt+Arrow folds subtrees, external selection reveals collapsed spans, and tooltips appear", async () => {

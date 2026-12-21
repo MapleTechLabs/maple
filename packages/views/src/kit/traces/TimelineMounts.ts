@@ -91,13 +91,19 @@ export const TrackTimelineKeys = Mount.makeStream("TrackTimelineKeys", {}, (elem
 					if (event.target !== element || !TIMELINE_KEYS.has(Str.toLowerCase(event.key))) return
 					event.preventDefault()
 					const body = element.querySelector<HTMLElement>("[data-timeline-body]")
-					const cursorRaw = body?.dataset.cursorTimeMs
-					const parsed = cursorRaw === undefined ? Number.NaN : Number(cursorRaw)
+					const fracRaw = body?.dataset.cursorFrac
+					const frac = fracRaw === undefined ? Number.NaN : Number(fracRaw)
+					const vpStart = Number(body?.dataset.vpStart)
+					const vpEnd = Number(body?.dataset.vpEnd)
+					const cursorTimeMs =
+						Number.isFinite(frac) && Number.isFinite(vpStart) && Number.isFinite(vpEnd)
+							? Num.sum(vpStart, Num.multiply(frac, Num.subtract(vpEnd, vpStart)))
+							: null
 					Queue.offerUnsafe(queue, {
 						key: event.key,
 						isShift: event.shiftKey,
 						isAlt: event.altKey,
-						cursorTimeMs: Number.isFinite(parsed) ? parsed : null,
+						cursorTimeMs,
 					})
 				}
 				element.addEventListener("keydown", onKeyDown)
@@ -578,7 +584,10 @@ export const TrackTimelineInteractions = Mount.makeStream(
 						if (!d.moved) return
 						state.suppressClick = true
 						if (d.mode === "zoom") {
-							const px = Num.subtract(event.clientX, d.bodyLeft)
+							const px = Num.clamp(Num.subtract(event.clientX, d.bodyLeft), {
+								minimum: d.timelineLeft,
+								maximum: Num.sum(d.timelineLeft, d.timelineWidth),
+							})
 							const a = pxToMs(
 								d.startX,
 								d.timelineLeft,
@@ -639,6 +648,9 @@ export const TrackTimelineInteractions = Mount.makeStream(
 						const rect = scroller.getBoundingClientRect()
 						const x = Num.subtract(event.clientX, rect.left)
 						if (Num.between(x, { minimum: coords.sidebarWidth, maximum: scroller.clientWidth })) {
+							const frac = clamp01(
+								Num.divideUnsafe(Num.subtract(x, coords.sidebarWidth), coords.timelineWidth),
+							)
 							const cursorMs = pxToMs(
 								x,
 								coords.sidebarWidth,
@@ -646,7 +658,7 @@ export const TrackTimelineInteractions = Mount.makeStream(
 								coords.vpStart,
 								coords.vpEnd,
 							)
-							body.dataset.cursorTimeMs = String(cursorMs)
+							body.dataset.cursorFrac = String(frac)
 							updateGuide(
 								crosshair(),
 								x,
@@ -654,14 +666,14 @@ export const TrackTimelineInteractions = Mount.makeStream(
 								Num.subtract(cursorMs, coords.traceStart),
 							)
 						} else {
-							delete body.dataset.cursorTimeMs
+							delete body.dataset.cursorFrac
 							hideElement(crosshair())
 						}
 					}
 
 					const onPointerLeave = () => {
 						if (state.drag !== null) return
-						delete body.dataset.cursorTimeMs
+						delete body.dataset.cursorFrac
 						hideElement(crosshair())
 					}
 

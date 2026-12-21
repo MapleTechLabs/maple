@@ -22,7 +22,12 @@ import {
 } from "./fixtures"
 import type { Search } from "./list-derive"
 import { withClause, withSpanSearch } from "./list-edits"
-import { TracesListMessage, TracesListPageNoDeps, WaitSpanCountDebounce } from "./TracesListPage"
+import {
+	hasOtherOpenDialog,
+	TracesListMessage,
+	TracesListPageNoDeps,
+	WaitSpanCountDebounce,
+} from "./TracesListPage"
 import { DESKTOP_MEDIA } from "../../context"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -355,5 +360,11 @@ describe("traces list: below md", () => {
 		])
 		assert.include(desktop, 'data-slot="sheet-popup"')
 		assert.notInclude(phone, 'data-slot="sheet-popup"')
+	})
+
+	it("blocks peek list shortcuts while a nested dialog such as the log sheet is open", () => {
+		assert.isFalse(hasOtherOpenDialog("traces-peek", ["traces-peek-popup"]))
+		assert.isTrue(hasOtherOpenDialog("traces-peek", ["traces-peek-popup", "peek-span-log-sheet-popup"]))
+		assert.isFalse(hasOtherOpenDialog("traces-peek", []))
 	})
 })

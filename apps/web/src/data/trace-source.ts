@@ -49,9 +49,19 @@ export const fetchSpanProfile = (request: SpanProfileRequest) =>
 		}))
 	})
 
-/** Stable key for one log row inside a span's Logs list. */
-export const spanLogKey = (log: Readonly<{ timestamp: string }>, index: number): string =>
-	`${index}:${log.timestamp}`
+/** Stable key for one log row inside a span's Logs list (independent of row index). */
+export const spanLogKey = (
+	log: Readonly<{
+		exactTimestamp: string
+		recordIdentity?: string | undefined
+		serviceName: string
+		severityText: string
+		body: string
+	}>,
+): string =>
+	log.recordIdentity !== undefined && log.recordIdentity !== ""
+		? `${log.exactTimestamp}|${log.recordIdentity}`
+		: `${log.exactTimestamp}|${log.serviceName}|${log.severityText}|${log.body}`
 
 /**
  * The logs emitted within one span, newest first, read in the span's own window padded an hour
@@ -79,8 +89,8 @@ export const fetchSpanLogRecords = ({ traceId, spanId, limit, startTime, duratio
  */
 export const fetchSpanLogs = (request: SpanLogsRequest) =>
 	Effect.map(fetchSpanLogRecords(request), (logs) =>
-		Arr.map(logs, (log, index) => ({
-			key: spanLogKey(log, index),
+		Arr.map(logs, (log) => ({
+			key: spanLogKey(log),
 			timestamp: log.timestamp,
 			severityText: log.severityText,
 			body: log.body,

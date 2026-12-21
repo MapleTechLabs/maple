@@ -16,6 +16,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from 
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
+import { spanLogKey } from "../../data/trace-source"
 import { ReadSpanLog } from "../../queries/traces"
 
 import {
@@ -244,6 +245,22 @@ describe("trace", () => {
 			body: "retrying pool acquire",
 		}
 
+		const LOG_KEY = spanLogKey(LOG)
+
+		// spanLogKey stays stable when a newer same-millisecond log sorts ahead of the displayed row.
+		const NEWER_SAME_MS: LogRecord = {
+			...LOG,
+			exactTimestamp: "2026-10-01 11:43:32.450999000",
+			recordIdentity: "log-db-newer",
+			body: "later event in same millisecond",
+		}
+		assert.notStrictEqual(spanLogKey(NEWER_SAME_MS), LOG_KEY)
+		assert.strictEqual(
+			Option.getOrUndefined(Arr.findFirst([NEWER_SAME_MS, LOG], (row) => spanLogKey(row) === LOG_KEY))
+				?.body,
+			"connection pool exhausted",
+		)
+
 		// Emitting RequestedLog from SpanPanel runs ReadSpanLog and renders the LogSheet with the log body.
 		await story(
 			Effect.gen(function* () {
@@ -262,7 +279,7 @@ describe("trace", () => {
 					.childEmit(
 						SpanPanel,
 						`span-panel:${FIXTURE_DB.spanId}`,
-						SpanPanelEvents.RequestedLog({ key: "0:2026-10-01 11:43:32.450" }),
+						SpanPanelEvents.RequestedLog({ key: LOG_KEY }),
 					)
 				const args = Option.getOrUndefined(
 					Arr.findFirst(s.pending, (run) => run.command.name === ReadSpanLog.key),
@@ -273,7 +290,7 @@ describe("trace", () => {
 					startTime: FIXTURE_DB.startTime,
 					durationMs: FIXTURE_DB.durationMs,
 					limit: LOG_LIMIT,
-					key: "0:2026-10-01 11:43:32.450",
+					key: LOG_KEY,
 				})
 				// Resolving ReadSpanLog mounts LogSheet with key "span-log-sheet" and wires its events.
 				s.resolve(ReadSpanLog, LOG)
