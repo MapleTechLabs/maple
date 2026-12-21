@@ -10,7 +10,7 @@ export const COVERAGE_BASELINE: CoverageBaseline = {
 		},
 		{
 			id: "packages/backend-errors/src/services/errors/error-org-evaluation.ts#makeErrorOrgEvaluation",
-			lines: 1042,
+			lines: 1036,
 			reason: "One org's whole errors tick in a single generator behind ErrorTick.",
 		},
 		{
@@ -135,30 +135,6 @@ export const COVERAGE_BASELINE: CoverageBaseline = {
 		},
 	],
 	optionalReads: [
-		{
-			service: "IntegrationCostLifecycle",
-			from: "packages/backend-integrations",
-			reads: 4,
-			reason: "Cost hooks inside a connection change.",
-		},
-		{
-			service: "IntegrationSecurityLifecycle",
-			from: "packages/backend-integrations",
-			reads: 2,
-			reason: "Security hooks inside a connection change.",
-		},
-		{
-			service: "DetectedIssueWriter",
-			from: "packages/backend-integrations",
-			reads: 1,
-			reason: "Issues raised from vendor webhooks.",
-		},
-		{
-			service: "InvestigationAlertHooks",
-			from: "packages/backend-errors",
-			reads: 2,
-			reason: "Flow wakes and escalation cleanup after a diagnosis.",
-		},
 		{
 			service: "CostBudgetSource",
 			from: "packages/backend-alerting",

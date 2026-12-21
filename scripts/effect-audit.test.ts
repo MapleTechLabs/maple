@@ -2948,7 +2948,9 @@ test("the coverage ratchet fails new or grown offenders and only reports improve
 	expect(
 		reviewCoverage({ factories: [factory("makeKnown", 800)], accesses: [] }, baseline).improvements[0],
 	).toContain("down from 900 to 800")
-	expect(reviewCoverage({ accesses: [] }, baseline).factoriesScanned).toBe(false)
+	const old = reviewCoverage({ accesses: [] }, baseline)
+	expect(old.factoriesScanned).toBe(false)
+	expect(old.failures).toEqual([expect.stringContaining("large factories were not checked")])
 })
 
 test("optional reads of platform bindings, cluster wakes and libraries are not domain reads", () => {
@@ -2987,6 +2989,11 @@ test("offenders outside the score turn stop into review without changing the sco
 		{ factories: [], reviewedOptionalReads: [], optionalReads: [] },
 	)
 	expect(withCoverage(report, clean).action).toBe("stop")
+	const unchecked = reviewCoverage(
+		{ accesses: [] },
+		{ factories: [], reviewedOptionalReads: [], optionalReads: [] },
+	)
+	expect(withCoverage(report, unchecked).action).toBe("review")
 	const open = withCoverage(report, { ...clean, offenders: ["large factory: makeKnown"] })
 	expect(open.action).toBe("review")
 	expect(open.scores).toEqual(report.scores)

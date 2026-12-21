@@ -133,6 +133,9 @@ const reviewOptionalReads = (reads: ReadonlyArray<OptionalRead>, baseline: Cover
 	return { offenders, failures, improvements }
 }
 
+const UNCHECKED_FACTORIES =
+	"large factories were not checked: this snapshot predates them. Save a new one with --json."
+
 export const reviewCoverage = (
 	input: {
 		readonly factories?: ReadonlyArray<Factory> | undefined
@@ -140,10 +143,10 @@ export const reviewCoverage = (
 	},
 	baseline: CoverageBaseline,
 ): CoverageReport => {
-	// A snapshot saved before factories were collected says nothing about them.
+	// A snapshot saved before factories were collected says nothing about them, so it cannot pass.
 	const factories =
 		input.factories === undefined
-			? { offenders: [], failures: [], improvements: [] }
+			? { offenders: [], failures: [UNCHECKED_FACTORIES], improvements: [] }
 			: reviewFactories(input.factories, baseline.factories)
 	const reads = reviewOptionalReads(optionalDomainReads(input.accesses), baseline)
 	return {
@@ -163,11 +166,8 @@ export const formatCoverage = (report: CoverageReport): string => {
 		items.length === 0 ? [] : [`${title} (${items.length}):`, ...items.map((item) => `  ${item}`)]
 	return [
 		SCOPE,
-		...(report.factoriesScanned
-			? []
-			: ["Large factories were not checked: this snapshot predates them."]),
 		...list("Known offenders outside the score", report.offenders),
-		...list("New or grown offenders", report.failures),
+		...list("New, grown or unchecked", report.failures),
 		...list("Improved since the baseline (never fails)", report.improvements),
 	].join("\n")
 }
