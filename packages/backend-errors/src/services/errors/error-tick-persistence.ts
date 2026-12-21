@@ -43,7 +43,6 @@ import {
 	EMPTY_ERROR_NOTIFICATION_SCOPE,
 	extractTriggeringScopes,
 	filterRegressingEnvironments,
-	hasAnyNotificationScope,
 	hasAnyPolicyDestinations,
 	mergeEnvironmentObservations,
 	mergeTriggeringScopes,
@@ -978,10 +977,12 @@ const openNotificationsEnabled = (
 	policy: ErrorNotificationPolicyRow,
 	reason: ErrorIncidentReason,
 	count: number,
+	allowDeferredReopened = false,
 ): boolean =>
 	policy.enabled &&
 	count >= policy.minOccurrenceCount &&
-	((reason === "first_seen" && policy.notifyOnFirstSeen) ||
+	(((reason === "first_seen" || (allowDeferredReopened && reason === "reopened")) &&
+		policy.notifyOnFirstSeen) ||
 		(reason === "regression" && policy.notifyOnRegression))
 
 const buildPlannedNotificationRows = (
@@ -1475,11 +1476,10 @@ export const persistErrorTickWindow = (
 			const notificationScope = input.notificationScope ?? EMPTY_ERROR_NOTIFICATION_SCOPE
 			const environmentRoutes = input.environmentRoutes ?? []
 			const hasDestinations = hasAnyPolicyDestinations(input.destinationIds, environmentRoutes)
-			const hasScope = hasAnyNotificationScope(notificationScope)
 
-			// An incident that opened outside the policy's environment/service scope (e.g. QA)
-			// stays eligible to send its first notification if an in-scope occurrence (e.g. prod)
-			// arrives while the incident is still open.
+			// An incident whose open notification was deferred (e.g. opened outside the policy's
+			// environment/service scope or below `min_occurrence_count`) stays eligible to send
+			// its first notification if a qualifying occurrence arrives while the incident is open.
 			if (refreshing.length > 0 && input.policy.enabled && hasDestinations) {
 				const pendingOpenIncidents = yield* inChunks(
 					Arr.dedupe(Arr.map(refreshing, (item) => item.incidentId)),
@@ -1510,7 +1510,8 @@ export const persistErrorTickWindow = (
 					for (const item of refreshing) {
 						const incident = pendingById.get(item.incidentId)
 						if (incident === undefined) continue
-						if (!openNotificationsEnabled(input.policy, incident.reason, item.row.count)) continue
+						if (!openNotificationsEnabled(input.policy, incident.reason, item.row.count, true))
+							continue
 						const rawObservations = item.row.environmentObservations ?? []
 						const triggeringObservations =
 							incident.reason === "regression"
@@ -1617,6 +1618,48 @@ export const persistErrorTickWindow = (
 				)
 
 				if (opened.length > 0) {
+					// If an issue's initial `first_seen` incident was deferred (below
+					// `min_occurrence_count` or outside notification scope) and auto-resolved
+					// without ever notifying, let its first qualifying `reopened` flare-up
+					// deliver that deferred first-seen alert once. Existing issues that
+					// already notified (or predate deferred tracking) never re-alert.
+					const reopenedIssueIds = Arr.dedupe(
+						Arr.flatMap(opened, (item) =>
+							item.reason === "reopened" ? [item.entry.issueId] : [],
+						),
+					)
+					const unalertedReopenedIssueIds =
+						reopenedIssueIds.length > 0 &&
+						input.policy.enabled &&
+						input.policy.notifyOnFirstSeen &&
+						hasDestinations
+							? yield* inChunks(reopenedIssueIds, (chunk) =>
+									tx.run(
+										PG.from(ErrorIncidents)
+											.select("issueId", "reason", "notificationDispatched")
+											.where(($) => [$.orgId.eq(input.orgId), $.issueId.in_(...chunk)]),
+									),
+								).pipe(
+									Effect.map((priorRows) => {
+										const hasDeferred = new Set<ErrorIssueId>()
+										const hasDispatched = new Set<ErrorIssueId>()
+										for (const row of priorRows) {
+											if (row.notificationDispatched) {
+												hasDispatched.add(row.issueId)
+											} else if (
+												row.reason === "first_seen" ||
+												row.reason === "reopened"
+											) {
+												hasDeferred.add(row.issueId)
+											}
+										}
+										return new Set(
+											Arr.filter([...hasDeferred], (id) => !hasDispatched.has(id)),
+										)
+									}),
+								)
+							: new Set<ErrorIssueId>()
+
 					const openedWithPlans = Arr.map(opened, (item) => {
 						const rawObservations = item.entry.row.environmentObservations ?? []
 						const triggeringObservations =
@@ -1628,7 +1671,10 @@ export const persistErrorTickWindow = (
 								: mergeEnvironmentObservations(rawObservations, [])
 						const openEventEnabled =
 							input.policy.enabled &&
-							((item.reason === "first_seen" && input.policy.notifyOnFirstSeen) ||
+							(((item.reason === "first_seen" ||
+								(item.reason === "reopened" &&
+									unalertedReopenedIssueIds.has(item.entry.issueId))) &&
+								input.policy.notifyOnFirstSeen) ||
 								(item.reason === "regression" && input.policy.notifyOnRegression))
 						const inScopePlanned =
 							openEventEnabled && hasDestinations
@@ -1645,13 +1691,13 @@ export const persistErrorTickWindow = (
 								: []
 						const planned =
 							item.entry.row.count >= input.policy.minOccurrenceCount ? inScopePlanned : []
-						const suppressedByScope =
-							openEventEnabled && hasDestinations && hasScope && inScopePlanned.length === 0
+						const deferredNotification =
+							openEventEnabled && hasDestinations && planned.length === 0
 						return {
 							item,
 							triggeringObservations,
 							planned,
-							notificationDispatched: !suppressedByScope,
+							notificationDispatched: !deferredNotification,
 						}
 					})
 

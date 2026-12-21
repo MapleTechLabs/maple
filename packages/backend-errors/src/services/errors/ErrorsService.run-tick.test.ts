@@ -605,8 +605,8 @@ describe("ErrorsService.runTick", () => {
 				1,
 			)
 
-			// Errors return on the unresolved issue: two OVERLAPPING ticks race the
-			// reopen. The state-row CAS lets exactly one insert the `reopened`
+			// Errors return on the unresolved issue: two overlapping `runTick` calls
+			// serialize on the cursor claim so exactly one inserts the `reopened`
 			// incident, and it does NOT fire a duplicate `first_seen` notification.
 			const reopenMs = TICK_MS + 32 * 60_000
 			rows = [
@@ -645,9 +645,9 @@ describe("ErrorsService.runTick", () => {
 			)
 			assert.strictEqual(states[0]?.openIncidentId, reopenedIncident?.id)
 
-			// Mark done and backdate past regression grace: two OVERLAPPING ticks
-			// race the regression, inserting one `regression` incident and dispatching
-			// its open notification exactly once.
+			// Mark done and backdate past regression grace: two overlapping `runTick`
+			// calls serialize on the cursor claim so exactly one inserts the `regression`
+			// incident and dispatches its open notification once.
 			const actorService = yield* ErrorActorsService
 			const actor = yield* actorService.ensureUserActor(ORG, USER)
 			yield* errors.transitionIssue(ORG, actor.id, issue.id, "done")

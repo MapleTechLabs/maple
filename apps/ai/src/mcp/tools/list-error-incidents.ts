@@ -18,7 +18,7 @@ export function registerListErrorIncidentsTool(server: McpToolRegistrar) {
 		name: TOOL,
 		title: "List Error Incidents",
 		description:
-			"Error incidents: flare-ups of an error issue (alert-rule breaches are list_alert_incidents). An issue gets a 'first_seen' incident when it is created, a 'regression' incident when it fires after being resolved, and a 'reopened' incident when an existing unresolved issue flares up again after a prior incident auto-resolved (~30 min of silence). No time window: without issue_id or issue_ids, every currently open incident in the org; with them, those issues' incidents, open and resolved, newest first. Polling many issues? Pass them all as issue_ids in one call.",
+			"Error incidents: flare-ups of an error issue (alert-rule breaches are list_alert_incidents). An issue gets a 'first_seen' incident when it is created, a 'regression' incident when it fires after being resolved, and a 'reopened' incident when an existing unresolved issue fires with no open incident; incidents auto-resolve after ~30 min of silence. No time window: without issue_id or issue_ids, every currently open incident in the org; with them, those issues' incidents, open and resolved, newest first. Polling many issues? Pass them all as issue_ids in one call.",
 		parameters: Schema.Struct({
 			issue_id: Schema.optional(
 				issueIdParam(

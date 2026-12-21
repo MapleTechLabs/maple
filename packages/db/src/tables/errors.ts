@@ -378,7 +378,7 @@ export const ErrorIncidents = PG.table("error_incidents", {
 			name: "triggering_scopes_json",
 			default: [],
 		}),
-		/** False only when an incident opened outside the org's notification scope, keeping it eligible to alert on its first later in-scope occurrence. */
+		/** False when an incident's open notification was deferred (out of scope or below min_occurrence_count), keeping it eligible to alert on its first qualifying occurrence. */
 		notificationDispatched: PG.column(PG.bool, {
 			name: "notification_dispatched",
 			default: true,

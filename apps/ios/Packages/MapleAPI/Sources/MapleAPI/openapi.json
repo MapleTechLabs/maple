@@ -4363,11 +4363,13 @@
           "occurrence_count": {
             "type": "number"
           },
+          "open_reason": {
+            "type": "string"
+          },
           "reason": {
             "enum": [
               "first_seen",
               "regression",
-              "reopened",
               "manual"
             ],
             "type": "string"

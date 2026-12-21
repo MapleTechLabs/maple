@@ -17,6 +17,7 @@ import {
 	asIssueId,
 	backdateResolution,
 	createdDbs,
+	loadIncidentsForIssue,
 	makeErrorsLayer,
 	ORG,
 	runTicksUntilCaughtUp,
@@ -678,6 +679,8 @@ describe("Error tick environment routing", () => {
 				// Open tick: noisy-worker alias is suppressed even though its surviving issue is checkout-api;
 				// payments alias notifies even though its surviving issue is noisy-cron.
 				yield* errors.runTick
+				const excludedOwnerIncidents = yield* loadIncidentsForIssue(excludedOwnerIssueId)
+				expect(Arr.map(excludedOwnerIncidents, (row) => row.reason)).toEqual(["regression"])
 				assert.lengthOf(sent, 1)
 				expect(sent[0]?.request.eventType).toBe("trigger")
 				expect(sent[0]?.request.ruleName).toBe("[PRODUCTION] RangeError in noisy-cron")

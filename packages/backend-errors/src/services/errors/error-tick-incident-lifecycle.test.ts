@@ -28,13 +28,19 @@ import {
 	runTicksUntilCaughtUp,
 	SCAN_FINGERPRINT,
 	scanRow,
+	seedIngestKey,
 	seedIssue,
 	setResolvedVersions,
 	TICK_MS,
+	tickEnvironments,
 	USER,
 } from "./errors-service-test-support"
 
-afterEach(() => cleanupTestDbs(createdDbs))
+afterEach(async () => {
+	tickEnvironments.rows = []
+	tickEnvironments.onQuery = undefined
+	await cleanupTestDbs(createdDbs)
+})
 
 const DEST = asDestinationId("7d31c9e1-0000-4000-8000-000000000001")
 
@@ -343,6 +349,195 @@ describe("error tick incident lifecycle reasons", () => {
 				assert.lengthOf(afterRegress, 3)
 				assert.strictEqual(regressOpen?.reason, "regression")
 				assert.lengthOf(sent, 2)
+			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+		},
+	)
+
+	it.effect(
+		"delivers a deferred first_seen notification once on the first loud reopened flare-up after min_occurrence_count suppression",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let rows: ReadonlyArray<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					count: 1,
+					firstSeen: formatWarehouseDateTime(TICK_MS - 120_000),
+					lastSeen: formatWarehouseDateTime(TICK_MS - 61_000),
+				}),
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							destinationIdsJson: [DEST],
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: false,
+							minOccurrenceCount: 5,
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// 1. Brand-new issue opens below min_occurrence_count (1 < 5): no notification yet.
+				yield* errors.runTick
+				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(issue)
+				assert.lengthOf(sent, 0)
+
+				// 2. Silence auto-resolves the unalerted first_seen incident.
+				rows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				// 3. First loud flare-up (>= 5) opens a `reopened` incident and alerts ONCE.
+				const loudMs = TICK_MS + 40 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						count: 6,
+						firstSeen: formatWarehouseDateTime(loudMs - 120_000),
+						lastSeen: formatWarehouseDateTime(loudMs - 61_000),
+					}),
+				]
+				yield* TestClock.setTime(loudMs)
+				yield* runTicksUntilCaughtUp()
+
+				const afterLoud = yield* loadIncidentsForIssue(issue.id)
+				const loudOpen = Option.getOrUndefined(Arr.findFirst(afterLoud, (i) => i.status === "open"))
+				assert.strictEqual(loudOpen?.reason, "reopened")
+				assert.lengthOf(sent, 1)
+
+				// 4. Subsequent quiet period + loud flare-up stays `reopened` and does NOT re-alert.
+				rows = []
+				yield* TestClock.setTime(loudMs + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const laterMs = loudMs + 40 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						count: 10,
+						firstSeen: formatWarehouseDateTime(laterMs - 120_000),
+						lastSeen: formatWarehouseDateTime(laterMs - 61_000),
+					}),
+				]
+				yield* TestClock.setTime(laterMs)
+				yield* runTicksUntilCaughtUp()
+
+				assert.lengthOf(sent, 1)
+			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
+		},
+	)
+
+	it.effect(
+		"delivers a deferred first_seen notification once when an out-of-scope QA issue auto-resolves and later hits production",
+		() => {
+			const { sent, dispatcher } = makeRecordingDispatcher()
+			let rows: ReadonlyArray<Record<string, unknown>> = [
+				scanRow({
+					fingerprintHash: SCAN_FINGERPRINT,
+					count: 2,
+					firstSeen: formatWarehouseDateTime(TICK_MS - 120_000),
+					lastSeen: formatWarehouseDateTime(TICK_MS - 61_000),
+				}),
+			]
+			tickEnvironments.rows = [
+				{ fingerprintHash: SCAN_FINGERPRINT, deploymentEnv: "qa", serviceVersions: [], count: 2 },
+			]
+			return Effect.gen(function* () {
+				const errors = yield* ErrorsService
+				const database = yield* Database
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedIngestKey(ORG)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(ErrorNotificationPolicies).values({
+							orgId: ORG,
+							enabled: true,
+							destinationIdsJson: [DEST],
+							environmentsJson: ["production"],
+							notifyOnFirstSeen: true,
+							notifyOnRegression: true,
+							notifyOnResolve: false,
+							updatedAt: TICK_MS,
+							updatedBy: "test",
+						}),
+					),
+				)
+
+				// 1. Opens in QA (out of scope) -> silent.
+				yield* errors.runTick
+				const issue = (yield* loadIssuesByFingerprint(SCAN_FINGERPRINT))[0]
+				assert.isDefined(issue)
+				assert.lengthOf(sent, 0)
+
+				// 2. Silence auto-resolves the QA incident.
+				rows = []
+				tickEnvironments.rows = []
+				yield* TestClock.setTime(TICK_MS + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				// 3. Reaches production for the first time -> opens `reopened` and notifies ONCE.
+				const prodMs = TICK_MS + 40 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						count: 2,
+						firstSeen: formatWarehouseDateTime(prodMs - 120_000),
+						lastSeen: formatWarehouseDateTime(prodMs - 61_000),
+					}),
+				]
+				tickEnvironments.rows = [
+					{
+						fingerprintHash: SCAN_FINGERPRINT,
+						deploymentEnv: "production",
+						serviceVersions: [],
+						count: 2,
+					},
+				]
+				yield* TestClock.setTime(prodMs)
+				yield* runTicksUntilCaughtUp()
+
+				const afterProd = yield* loadIncidentsForIssue(issue.id)
+				const prodOpen = Option.getOrUndefined(Arr.findFirst(afterProd, (i) => i.status === "open"))
+				assert.strictEqual(prodOpen?.reason, "reopened")
+				assert.lengthOf(sent, 1)
+
+				// 4. Another silence + production flare-up stays silent.
+				rows = []
+				tickEnvironments.rows = []
+				yield* TestClock.setTime(prodMs + 35 * 60_000)
+				yield* runTicksUntilCaughtUp()
+
+				const secondProdMs = prodMs + 40 * 60_000
+				rows = [
+					scanRow({
+						fingerprintHash: SCAN_FINGERPRINT,
+						count: 3,
+						firstSeen: formatWarehouseDateTime(secondProdMs - 120_000),
+						lastSeen: formatWarehouseDateTime(secondProdMs - 61_000),
+					}),
+				]
+				tickEnvironments.rows = [
+					{
+						fingerprintHash: SCAN_FINGERPRINT,
+						deploymentEnv: "production",
+						serviceVersions: [],
+						count: 3,
+					},
+				]
+				yield* TestClock.setTime(secondProdMs)
+				yield* runTicksUntilCaughtUp()
+
+				assert.lengthOf(sent, 1)
 			}).pipe(Effect.provide(makeErrorsLayer(() => rows, undefined, undefined, undefined, dispatcher)))
 		},
 	)
