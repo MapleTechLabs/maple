@@ -25,6 +25,9 @@ vi.mock("rrweb", () => {
 
 vi.mock("../session/session", () => ({
 	markActivity: vi.fn(),
+}))
+
+vi.mock("../session/replay-session-state", () => ({
 	isReplayHalted: vi.fn(() => false),
 	markReplayHalted: vi.fn(),
 	nextChunkSeq: vi.fn(() => 1),
@@ -45,7 +48,7 @@ const posted: PostedChunk[] = []
 // What the mocked ingest answers the next uploads with; defaults to accepted.
 const outcomes: Array<"accepted" | "rejected" | "exhausted" | "failed"> = []
 
-vi.mock("../platform/transport", () => ({
+vi.mock("./blob-transport", () => ({
 	// Identity "gzip" so tests can read the serialized payload directly.
 	gzip: vi.fn(async (bytes: Uint8Array) => bytes),
 	gzipStored: vi.fn((bytes: Uint8Array) => bytes),
@@ -55,6 +58,9 @@ vi.mock("../platform/transport", () => ({
 			return outcomes.shift() ?? "accepted"
 		},
 	),
+}))
+
+vi.mock("../platform/transport", () => ({
 	// The shared keepalive budget has room unless a test says otherwise.
 	reserveKeepalive: vi.fn((): (() => void) | undefined => () => {}),
 	warnDropped: vi.fn(),
@@ -62,8 +68,9 @@ vi.mock("../platform/transport", () => ({
 
 const { startBufferedRecording, startRecording } = await import("./record")
 const { clearPendingChunk } = await import("../session/pending-chunk")
-const { nextChunkSeq } = await import("../session/session")
-const { gzip, reserveKeepalive, warnDropped } = await import("../platform/transport")
+const { nextChunkSeq } = await import("../session/replay-session-state")
+const { gzip, postSessionBlob } = await import("./blob-transport")
+const { reserveKeepalive, warnDropped } = await import("../platform/transport")
 
 const CONFIG = {
 	endpoint: "https://ingest.example",
@@ -389,7 +396,7 @@ describe("canvas capture", () => {
 })
 
 const session = await import("../session/session")
-const { postSessionBlob } = await import("../platform/transport")
+const replayState = await import("../session/replay-session-state")
 
 describe("startRecording stream integrity", () => {
 	const types = (chunk: PostedChunk | undefined) =>
@@ -401,7 +408,7 @@ describe("startRecording stream integrity", () => {
 		stopFn.mockClear()
 		takeFullSnapshot.mockReset()
 		vi.mocked(session.markActivity).mockClear()
-		vi.mocked(session.markReplayHalted).mockClear()
+		vi.mocked(replayState.markReplayHalted).mockClear()
 		vi.useFakeTimers()
 	})
 
@@ -410,7 +417,7 @@ describe("startRecording stream integrity", () => {
 		vi.unstubAllGlobals()
 		vi.mocked(postSessionBlob).mockReset()
 		vi.mocked(session.markActivity).mockReset()
-		vi.mocked(session.isReplayHalted).mockReturnValue(false)
+		vi.mocked(replayState.isReplayHalted).mockReturnValue(false)
 	})
 
 	it.each(["failed", "rejected"] as const)(
@@ -633,8 +640,8 @@ describe("startRecording stream integrity", () => {
 		const recorder = startRecording(CONFIG, "session-1")
 		snapshot(2_000)
 		await drained
-		expect(session.markReplayHalted).toHaveBeenCalledWith("session-1")
-		vi.mocked(session.isReplayHalted).mockReturnValue(true)
+		expect(replayState.markReplayHalted).toHaveBeenCalledWith("session-1")
+		vi.mocked(replayState.isReplayHalted).mockReturnValue(true)
 		await recorder.flush(true)
 		expect(posted).toHaveLength(1)
 		expect(stopFn).toHaveBeenCalledTimes(2)
@@ -648,7 +655,7 @@ describe("startRecording stream integrity", () => {
 		)
 		snapshot(1_000)
 		const pending = recorder.flush()
-		vi.mocked(session.isReplayHalted).mockReturnValue(true)
+		vi.mocked(replayState.isReplayHalted).mockReturnValue(true)
 		finish()
 		await pending
 		expect(posted).toEqual([])
@@ -662,7 +669,7 @@ describe("startRecording stream integrity", () => {
 		const sent = recorder.flush(true)
 		recorder.stop()
 		await sent
-		expect(session.markReplayHalted).toHaveBeenCalledWith("session-1")
+		expect(replayState.markReplayHalted).toHaveBeenCalledWith("session-1")
 		expect(stopFn).toHaveBeenCalledTimes(1)
 	})
 
@@ -672,7 +679,7 @@ describe("startRecording stream integrity", () => {
 		outcomes.push("rejected")
 		await recorder.flush(true)
 		await vi.advanceTimersByTimeAsync(30_000)
-		expect(session.markReplayHalted).not.toHaveBeenCalled()
+		expect(replayState.markReplayHalted).not.toHaveBeenCalled()
 		expect(takeFullSnapshot).not.toHaveBeenCalled()
 		expect(posted).toHaveLength(1)
 		snapshot(2_000)
@@ -693,7 +700,7 @@ describe("startRecording stream integrity", () => {
 			}
 			expect(posted).toEqual([])
 			expect(takeFullSnapshot).not.toHaveBeenCalled()
-			expect(session.markReplayHalted).not.toHaveBeenCalled()
+			expect(replayState.markReplayHalted).not.toHaveBeenCalled()
 			expect(stopFn).not.toHaveBeenCalled()
 			snapshot(5_000)
 			emitRef!(incremental(6_000))
@@ -736,7 +743,7 @@ describe("startRecording stream integrity", () => {
 			expect(stopFn).not.toHaveBeenCalled()
 			largeSnapshot(3_000, 5)
 			expect(stopFn).toHaveBeenCalledTimes(1)
-			expect(session.markReplayHalted).toHaveBeenCalledWith("session-1")
+			expect(replayState.markReplayHalted).toHaveBeenCalledWith("session-1")
 			expect(
 				warn.mock.calls.filter(([message]) => String(message).includes("DOM snapshot")),
 			).toHaveLength(1)
@@ -759,7 +766,7 @@ describe("startRecording stream integrity", () => {
 		await recorder.flush()
 		expect(posted).toHaveLength(1)
 		expect(stopFn).toHaveBeenCalledTimes(1)
-		expect(session.markReplayHalted).toHaveBeenCalledWith("session-1")
+		expect(replayState.markReplayHalted).toHaveBeenCalledWith("session-1")
 		expect(takeFullSnapshot).not.toHaveBeenCalled()
 	})
 

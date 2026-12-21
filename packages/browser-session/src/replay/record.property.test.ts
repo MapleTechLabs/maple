@@ -24,6 +24,9 @@ vi.mock("rrweb", () => {
 let nextSeq = 0
 vi.mock("../session/session", () => ({
 	markActivity: vi.fn(),
+}))
+
+vi.mock("../session/replay-session-state", () => ({
 	isReplayHalted: vi.fn(() => false),
 	markReplayHalted: vi.fn(),
 	nextChunkSeq: vi.fn(() => nextSeq++),
@@ -43,7 +46,7 @@ let posted: Posted[] = []
 let outcomes: Outcome[] = []
 let nextOutcome: Outcome = "accepted"
 
-vi.mock("../platform/transport", () => ({
+vi.mock("./blob-transport", () => ({
 	gzip: vi.fn(async (bytes: Uint8Array) => {
 		nextOutcome = outcomes.shift() ?? "accepted"
 		if (nextOutcome === "gzip-error") {
@@ -77,6 +80,9 @@ vi.mock("../platform/transport", () => ({
 			return nextOutcome
 		},
 	),
+}))
+
+vi.mock("../platform/transport", () => ({
 	reserveKeepalive: vi.fn(() => () => {}),
 	warnDropped: vi.fn(),
 }))

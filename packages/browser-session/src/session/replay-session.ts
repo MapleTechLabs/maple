@@ -21,7 +21,7 @@ import {
 	postSessionMeta,
 } from "../platform/transport"
 import { type SessionLifecycleHandle, type SessionLifecycleOptions, startSessionLifecycle } from "./lifecycle"
-import { markReplayTriggered } from "./session"
+import { markReplayTriggered } from "./replay-session-state"
 import { getObservedTraceIds, publishSessionSink } from "./sink"
 
 export { setActiveTraceIdProvider } from "../events/events-sink"

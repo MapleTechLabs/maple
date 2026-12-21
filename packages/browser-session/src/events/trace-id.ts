@@ -27,29 +27,14 @@ export function activeTraceId(): string | undefined {
 // the next fetch, and the first span started inside it (reported through
 // `recordTraceId`) fills the slot.
 /** One open capture window: the first span started inside it, if any. */
-interface TraceSlot {
+export interface TraceSlot {
 	traceId: string | undefined
 }
 
-const slots: Array<TraceSlot> = []
+export const slots: Array<TraceSlot> = []
 
 /** Report a span that just started. Fills the innermost open slot, first span wins. */
 export function noteStartedTraceId(traceId: string): void {
 	const slot = slots.at(-1)
 	if (slot && slot.traceId === undefined && traceId !== ZERO_TRACE_ID) slot.traceId = traceId
-}
-
-/** Run `fn`, returning its result and the trace id of the first span started during it. */
-export function withStartedTraceId<T>(fn: () => T): {
-	readonly result: T
-	readonly traceId: string | undefined
-} {
-	const slot: TraceSlot = { traceId: undefined }
-	slots.push(slot)
-	try {
-		return { result: fn(), traceId: slot.traceId }
-	} finally {
-		const index = slots.lastIndexOf(slot)
-		if (index !== -1) slots.splice(index, 1)
-	}
 }

@@ -4,7 +4,8 @@
 // levels as logs straight away (`logs.captureConsole`).
 import { onSessionEvent, scrubUrl, type SessionEvent } from "@maple/browser-session"
 import { installConsoleCapture } from "@maple/browser-session/console"
-import { type EmitLog, Severity, severityOf, type SpanLink } from "../log-record"
+import { type EmitLog, Severity, type SpanLink } from "../log-record"
+import { severityOf } from "../severity"
 import type { ConsoleLevel } from "../options"
 
 const MAX_CRUMBS = 50

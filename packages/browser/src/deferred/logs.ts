@@ -5,7 +5,7 @@ import { ConsentExporter } from "../consent"
 import { attachLogSink, detachLogSink } from "../logs"
 import { newestFirstOnExit, OtlpExporter } from "../otlp"
 import { BatchLogRecordProcessor, LoggerProvider, type ReadableLogRecord } from "../sdk/logs"
-import { JsonLogsSerializer } from "../sdk/otlp-json"
+import { JsonLogsSerializer } from "../sdk/otlp-json-logs"
 import { resourceAttributes } from "../tracing"
 import { SDK_NAME, SDK_VERSION } from "../version"
 
@@ -13,13 +13,12 @@ import { SDK_NAME, SDK_VERSION } from "../version"
 export function startLogs(
 	config: ResolvedConfig,
 	stashOffline?: (logs: ReadableLogRecord[]) => void,
+	headers: Record<string, string> = ingestHeaders({
+		ingestKey: config.ingestKey,
+		sdk: sdkHint(SDK_NAME, SDK_VERSION),
+	}),
 ): () => Promise<void> {
-	const otlp = new OtlpExporter(
-		`${config.endpoint}/v1/logs`,
-		ingestHeaders({ ingestKey: config.ingestKey, sdk: sdkHint(SDK_NAME, SDK_VERSION) }),
-		JsonLogsSerializer,
-		stashOffline,
-	)
+	const otlp = new OtlpExporter(`${config.endpoint}/v1/logs`, headers, JsonLogsSerializer, stashOffline)
 	// Set from `pagehide` until that flush settles: the processor exports a few
 	// microtasks after the event, so the unload has to be remembered for it.
 	let leaving = false

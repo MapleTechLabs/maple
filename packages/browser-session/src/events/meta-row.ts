@@ -10,12 +10,7 @@ import { COOKIELESS_VISITOR_ID } from "../identity/row-visitor"
 
 /** ClickHouse-style `YYYY-MM-DD HH:MM:SS.mmm` in UTC (matches the ingest gateway). */
 export function formatCHDateTime(date: Date): string {
-	const pad = (n: number, width = 2) => String(n).padStart(width, "0")
-	return (
-		`${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
-		`${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}.` +
-		pad(date.getUTCMilliseconds(), 3)
-	)
+	return date.toISOString().replace("T", " ").slice(0, 23)
 }
 
 export interface SessionMetaRowInput {

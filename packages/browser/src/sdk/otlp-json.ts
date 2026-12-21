@@ -2,7 +2,6 @@
 // otlp-transformer wrote them: ids as hex, times as decimal nanosecond strings.
 // `otlp-wire.test.ts` holds this to goldens captured from that serializer.
 import type { AnyValue, Attributes, Link } from "@opentelemetry/api"
-import type { ReadableLogRecord } from "./logs"
 import type { InstrumentationScope, ReadableSpan, Resource, TimedEvent } from "./span"
 import { hrTimeToNanosString } from "./time"
 
@@ -10,13 +9,20 @@ export interface Serializer<T> {
 	serializeRequest(items: T[]): Uint8Array | undefined
 }
 
-type Json = string | number | boolean | null | undefined | readonly Json[] | { readonly [key: string]: Json }
+export type Json =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| readonly Json[]
+	| { readonly [key: string]: Json }
 
 function base64(bytes: Uint8Array): string {
 	return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
 }
 
-function anyValue(value: AnyValue): Json {
+export function anyValue(value: AnyValue): Json {
 	if (typeof value === "string") return { stringValue: value }
 	if (typeof value === "number")
 		return Number.isInteger(value) ? { intValue: value } : { doubleValue: value }
@@ -33,7 +39,7 @@ function anyValue(value: AnyValue): Json {
 	return {}
 }
 
-const attributes = (input: Attributes): Json[] =>
+export const attributes = (input: Attributes): Json[] =>
 	Object.keys(input).map((key) => ({ key, value: anyValue(input[key]) }))
 
 const resourceOf = (resource: Resource): Json => ({
@@ -106,55 +112,40 @@ function grouped<T, K>(
 
 const encode = (request: Json): Uint8Array => new TextEncoder().encode(JSON.stringify(request))
 
+/** Build an OTLP resource/scope envelope (identical key order for traces and logs). */
+export function serializeEnvelope<
+	T extends { readonly resource: Resource; readonly instrumentationScope: InstrumentationScope },
+	K,
+>(
+	resourceKey: string,
+	scopeKey: string,
+	itemsKey: string,
+	items: T[],
+	groupScope: (item: T) => K,
+	mapItem: (item: T) => Json,
+): Uint8Array {
+	return encode({
+		[resourceKey]: grouped(items, (item) => item.resource, groupScope).map(([resource, scopes]) => ({
+			resource: resourceOf(resource),
+			[scopeKey]: scopes.map((list) => ({
+				scope: scopeOf(list[0]?.instrumentationScope ?? { name: "" }),
+				[itemsKey]: list.map(mapItem),
+				schemaUrl: list[0]?.instrumentationScope.schemaUrl,
+			})),
+			schemaUrl: undefined,
+		})),
+	})
+}
+
 export const JsonTraceSerializer: Serializer<ReadableSpan> = {
 	serializeRequest: (spans) =>
-		encode({
-			resourceSpans: grouped(
-				spans,
-				(item) => item.resource,
-				({ instrumentationScope: scope }) =>
-					`${scope.name}@${scope.version || ""}:${scope.schemaUrl || ""}`,
-			).map(([resource, scopes]) => ({
-				resource: resourceOf(resource),
-				scopeSpans: scopes.map((list) => ({
-					scope: scopeOf(list[0]?.instrumentationScope ?? { name: "" }),
-					spans: list.map(span),
-					schemaUrl: list[0]?.instrumentationScope.schemaUrl,
-				})),
-				schemaUrl: undefined,
-			})),
-		}),
+		serializeEnvelope(
+			"resourceSpans",
+			"scopeSpans",
+			"spans",
+			spans,
+			({ instrumentationScope: scope }) =>
+				`${scope.name}@${scope.version || ""}:${scope.schemaUrl || ""}`,
+			span,
+		),
 }
-
-export const JsonLogsSerializer: Serializer<ReadableLogRecord> = {
-	serializeRequest: (logs) =>
-		encode({
-			resourceLogs: grouped(
-				logs,
-				(item) => item.resource,
-				(item) => item.instrumentationScope,
-			).map(([resource, scopes]) => ({
-				resource: resourceOf(resource),
-				scopeLogs: scopes.map((list) => ({
-					scope: scopeOf(list[0]?.instrumentationScope ?? { name: "" }),
-					logRecords: list.map(logRecord),
-					schemaUrl: list[0]?.instrumentationScope.schemaUrl,
-				})),
-				schemaUrl: undefined,
-			})),
-		}),
-}
-
-const logRecord = (log: ReadableLogRecord): Json => ({
-	timeUnixNano: hrTimeToNanosString(log.hrTime),
-	observedTimeUnixNano: hrTimeToNanosString(log.hrTimeObserved),
-	severityNumber: log.severityNumber,
-	severityText: log.severityText,
-	body: anyValue(log.body),
-	eventName: log.eventName,
-	attributes: attributes(log.attributes),
-	droppedAttributesCount: log.droppedAttributesCount,
-	flags: log.spanContext?.traceFlags,
-	traceId: log.spanContext?.traceId,
-	spanId: log.spanContext?.spanId,
-})

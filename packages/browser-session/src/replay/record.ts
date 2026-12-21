@@ -3,20 +3,13 @@ import { consentRevokedAt } from "../identity/consent"
 import { BLOCK_SELECTOR } from "../privacy-markers"
 import { clearPendingChunk, PENDING_CHUNK_KEY } from "../session/pending-chunk"
 import { onceTeardown } from "../session/teardown"
-import { isReplayHalted, markActivity, markReplayHalted, nextChunkSeq } from "../session/session"
+import { isReplayHalted, markReplayHalted, nextChunkSeq } from "../session/replay-session-state"
+import { markActivity } from "../session/session"
 import { isJsonObject } from "../platform/json"
 import { mayUseStorage } from "../platform/persistence"
-import type { IngestConfig } from "../platform/transport"
-import {
-	type BlobPostOutcome,
-	gzip,
-	gzipStored,
-	postSessionBlob,
-	reserveKeepalive,
-	warnDropped,
-	type ChunkMeta,
-} from "../platform/transport"
+import { type IngestConfig, reserveKeepalive, warnDropped } from "../platform/transport"
 import { scrubUrl } from "../platform/url-privacy"
+import { type BlobPostOutcome, type ChunkMeta, gzip, gzipStored, postSessionBlob } from "./blob-transport"
 import { isPageThrow, watchPageThrows } from "./page-throws"
 
 // rrweb event shape, read through a guard rather than typed against

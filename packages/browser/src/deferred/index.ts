@@ -14,7 +14,8 @@ import type { ResolvedConfig } from "../config"
 import { emitLog } from "../logs"
 import { navigationSpanAt, onDocumentPageload } from "../navigation"
 import { attachSpanStash } from "../offline"
-import { JsonLogsSerializer, JsonTraceSerializer } from "../sdk/otlp-json"
+import { JsonTraceSerializer, type Serializer } from "../sdk/otlp-json"
+import { JsonLogsSerializer } from "../sdk/otlp-json-logs"
 import { liveMapleTracer } from "../tracing"
 import { SDK_NAME, SDK_VERSION } from "../version"
 import { startLogs } from "./logs"
@@ -34,8 +35,8 @@ function leaseSignals(wanted: Record<PageSignal, boolean>): {
 	readonly release: () => void
 } {
 	const releases = new Map<PageSignal, () => void>()
-	for (const signal of PAGE_SIGNALS) {
-		const release = wanted[signal] ? claimPageSignal(signal) : undefined
+	for (const [signal, enabled] of Object.entries(wanted) as Array<[PageSignal, boolean]>) {
+		const release = enabled ? claimPageSignal(signal) : undefined
 		if (release) releases.set(signal, release)
 	}
 	return {
@@ -45,16 +46,6 @@ function leaseSignals(wanted: Record<PageSignal, boolean>): {
 		},
 	}
 }
-
-const PAGE_SIGNALS: ReadonlyArray<PageSignal> = [
-	"breadcrumbs",
-	"browserReports",
-	"console",
-	"csp",
-	"longFrames",
-	"slowInteractions",
-	"webVitals",
-]
 
 export function startDeferred(config: ResolvedConfig): () => Promise<void> {
 	let pageload: SpanLink | undefined
@@ -96,27 +87,18 @@ export function startDeferred(config: ResolvedConfig): () => Promise<void> {
 		longFrames: leased.has("longFrames"),
 		slowInteractions: leased.has("slowInteractions"),
 	})
+	const headers = ingestHeaders({ ingestKey: config.ingestKey, sdk: sdkHint(SDK_NAME, SDK_VERSION) })
 	const offline = config.offlineQueue
-		? startOfflineQueue({
-				endpoint: config.endpoint,
-				headers: ingestHeaders({ ingestKey: config.ingestKey, sdk: sdkHint(SDK_NAME, SDK_VERSION) }),
-			})
+		? startOfflineQueue({ endpoint: config.endpoint, headers })
 		: undefined
-	attachSpanStash(
+	const stashFor = <T>(signal: "traces" | "logs", serializer: Serializer<T>) =>
 		offline &&
-			((spans) => {
-				const body = spans.length > 0 ? JsonTraceSerializer.serializeRequest(spans) : undefined
-				if (body) offline.stash("traces", body)
-			}),
-	)
-	const stopLogs = startLogs(
-		config,
-		offline &&
-			((logs) => {
-				const body = logs.length > 0 ? JsonLogsSerializer.serializeRequest(logs) : undefined
-				if (body) offline.stash("logs", body)
-			}),
-	)
+		((items: T[]) => {
+			const body = items.length > 0 ? serializer.serializeRequest(items) : undefined
+			if (body) offline.stash(signal, body)
+		})
+	attachSpanStash(stashFor("traces", JsonTraceSerializer))
+	const stopLogs = startLogs(config, stashFor("logs", JsonLogsSerializer), headers)
 	return async () => {
 		stopVitals()
 		onDocumentPageload(undefined)

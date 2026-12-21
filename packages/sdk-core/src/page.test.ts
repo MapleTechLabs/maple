@@ -1,13 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
-import {
-	claimPageSignal,
-	markReported,
-	notifyErrorRecorded,
-	onErrorRecorded,
-	pageSignalLeasesForTests,
-	resetPageForTests,
-	wasReported,
-} from "./page"
+import { markReported, notifyErrorRecorded, onErrorRecorded, resetPageForTests, wasReported } from "./page"
+import { claimPageSignal, pageSignalLeasesForTests } from "./page-signal"
 
 afterEach(() => resetPageForTests())
 

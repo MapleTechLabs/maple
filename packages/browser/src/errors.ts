@@ -76,12 +76,15 @@ interface RecordOptions {
 	readonly normalized?: Error | undefined
 	/** When it happened, for an error queued before `init()`. */
 	readonly startTime?: number | undefined
+	/** When false, notify replay listeners only without opening an error span. */
+	readonly span?: boolean | undefined
 }
 
 /**
  * Record `error` on a one-off span, exported whatever the session's trace
- * sampling, unless the app's error filters drop it. Without tracing there is no
- * span, but a buffered replay still keeps itself for the error.
+ * sampling, unless the app's error filters drop it. Without tracing (or when
+ * `record.span` is false) there is no span, but a buffered replay still keeps
+ * itself for the error.
  */
 function recordException(error: unknown, options: CaptureExceptionOptions, record: RecordOptions): void {
 	if (!hasConsent()) return
@@ -93,7 +96,7 @@ function recordException(error: unknown, options: CaptureExceptionOptions, recor
 		return
 	}
 	// Maple's own provider only: before `init()` the global one may be the host app's.
-	const tracer = liveMapleTracer(SDK_NAME, SDK_VERSION)
+	const tracer = record.span === false ? undefined : liveMapleTracer(SDK_NAME, SDK_VERSION)
 	if (!tracer) {
 		// Not claimed: another Maple SDK on the page may still span it.
 		notifyErrorRecorded(INVALID_SPAN_CONTEXT)
@@ -181,8 +184,7 @@ export function setupErrorCapture(record = true): () => void {
 		return () => {}
 	}
 	const handle = (error: unknown, options: CaptureExceptionOptions, recordOptions: RecordOptions): void => {
-		if (record) recordException(error, options, recordOptions)
-		else notifyUnrecorded(error, recordOptions)
+		recordException(error, options, { ...recordOptions, span: record })
 	}
 
 	// One error must not become two issues. The same throw can reach both
@@ -291,14 +293,6 @@ const FETCH_FAILURE_MESSAGES = new Set([
 function mayBeCancelledRequest(reason: unknown): boolean {
 	if (reason instanceof DOMException) return reason.name === "AbortError"
 	return reason instanceof TypeError && FETCH_FAILURE_MESSAGES.has(reason.message)
-}
-
-/** An error the app wants no span for still keeps a buffered replay, if the filters keep it. */
-function notifyUnrecorded(error: unknown, record: RecordOptions): void {
-	if (!hasConsent()) return
-	const normalized = record.normalized ?? asError(error)
-	if (!shouldCapture(normalized, { source: record.source, originalError: error }, record.filename)) return
-	notifyErrorRecorded(INVALID_SPAN_CONTEXT)
 }
 
 /**
