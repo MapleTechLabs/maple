@@ -174,7 +174,7 @@ export const features: Feature[] = [
 
 	{
 		slug: "product-events",
-		// No engraving yet: the prompt is in public/art/features/product-events-prompt.md.
+		// No engraving yet: the prompt is in art/features/product-events-prompt.md.
 		navLabel: m.nav_product_events,
 		navDesc: m.nav_desc_product_events,
 		seoTitle: m.feat_pe_seo_title,

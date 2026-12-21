@@ -527,6 +527,18 @@ describe("v2 api_keys over HTTP", () => {
 			]
 			expect(statuses).toEqual([403, 403, 403, 403, 403, 403])
 
+			const delegated = await harness.bootstrapKey([
+				"api_keys:write",
+				"probe_reports~checkout~prod:write",
+			])
+			const issue = (scope: string) =>
+				harness.request("POST", "/v2/api_keys", {
+					token: delegated.secret,
+					body: { name: "SDK", scopes: [scope] },
+				})
+			expect((await issue("probe_reports~checkout~prod:write")).status).toBe(200)
+			expect((await issue("probe_reports~checkout~staging:write")).status).toBe(403)
+			expect((await issue("probe_reports:write")).status).toBe(400)
 			const narrower = await request("POST", "/v2/api_keys", {
 				name: "narrow",
 				scopes: ["api_keys:read"],

@@ -71,7 +71,7 @@ export const ChatComposer = Html.component({
 			placeholder: h.props.placeholder,
 			status: h.props.status,
 			onStop: h.props.canStop ? Msg.ClickedStop() : undefined,
-			isDisabled: false,
+			isDisabled: !h.props.canSend && !h.props.canStop,
 			onInput: (text) => Msg.ChangedDraft({ text }),
 			onSubmit: Msg.Submitted(),
 		}),

@@ -175,6 +175,12 @@ jobs:
                       product-scenarios:
                         - *base
                         - 'apps/ai/src/mcp/**'
+                        - 'apps/ai/src/chat/probe-follow-up.ts'
+                        - 'packages/probes/**'
+                        - 'packages/backend-core/src/services/org/ProbeService.ts'
+                        - 'packages/domain/src/http/probes.ts'
+                        - 'packages/local-server/src/otlp/**'
+                        - 'packages/local-server/src/inserts.ts'
                         - 'apps/ai/src/evals/**'
                         - 'packages/backend-testing/src/testing/telemetry-workload.ts'
                         - 'packages/query-engine/**'
@@ -641,6 +647,7 @@ jobs:
                         bun run --filter=@maple/backend-core test -- --maxWorkers=3 \
                           src/services/warehouse/WarehouseQueryService.clickhouse.e2e.test.ts \
                           src/services/warehouse/alert-window-alignment.clickhouse.e2e.test.ts \
+                          src/services/warehouse/audit-log.clickhouse.e2e.test.ts \
                           src/services/warehouse/web-analytics-parity.clickhouse.e2e.test.ts \
                           src/services/warehouse/trace-facets-hourly-materialization.clickhouse.e2e.test.ts \
                           src/services/warehouse/ci-runs.clickhouse.e2e.test.ts \
@@ -702,6 +709,7 @@ jobs:
                   src/evals/product/golden.test.ts
                   src/evals/product/telemetry.test.ts
                   src/evals/product/trace-inspect.test.ts
+                  src/evals/probes/golden.test.ts
 
     # Org isolation and metamorphic laws for the query engine on a real ClickHouse engine (chDB).
     query-oracle:
@@ -729,6 +737,7 @@ jobs:
                   MAPLE_TELEMETRY: off
               run: >-
                   bunx vitest run
+                  src/ch/queries/audit-log.chdb.e2e.test.ts
                   src/runtime/org-isolation.effect-oracle.chdb.e2e.test.ts
                   src/runtime/query-metamorphic.effect-oracle.chdb.e2e.test.ts
 
@@ -776,7 +785,7 @@ jobs:
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by span-detail-fields span-log-fidelity
-                    trace-span-signals cookieless-visits trace-index-reads
+                    trace-span-signals cookieless-visits trace-index-reads probe-delivery
                     metric-catalog-unit metric-catalog-rollups
                     errors-spanless-readers
                     dependency-edges

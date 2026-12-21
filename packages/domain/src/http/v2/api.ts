@@ -20,6 +20,7 @@ import { V2DataSourcesApiGroup } from "./data-sources"
 import { V2DeviceCredentialsApiGroup, V2DeviceTokensApiGroup } from "./device-credentials"
 import { V2IngestKeysApiGroup } from "./ingest-keys"
 import { V2IngestRulesApiGroup } from "./ingest-rules"
+import { V2ProbesApiGroup, V2ProbeReportsApiGroup } from "./probes"
 import { V2SourcesApiGroup } from "./sources"
 import { V2ChatIntegrationsApiGroup } from "./integrations-chat"
 import { V2AwsIntegrationsApiGroup } from "./integrations-aws"
@@ -129,6 +130,8 @@ const v2Groups = HttpApi.make("MapleApiV2")
 	.add(V2DeploymentsApiGroup)
 	.add(V2DataSourcesApiGroup)
 	.add(V2IngestRulesApiGroup)
+	.add(V2ProbesApiGroup)
+	.add(V2ProbeReportsApiGroup)
 	.add(V2AuditLogApiGroup)
 	.add(V2ScrapeTargetsApiGroup)
 	.add(V2UptimeMonitorsApiGroup)

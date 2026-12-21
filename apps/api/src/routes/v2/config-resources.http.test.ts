@@ -15,6 +15,7 @@ import { OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
 import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
 
+import { ApiV2RateLimiter, type RateLimiterApi } from "@maple/backend-core/auth/ApiV2RateLimiter"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend-platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
@@ -36,6 +37,8 @@ import {
 	makeWarehouseServiceStub,
 	Phase1ResourceStubsLayer,
 } from "./v2-test-support"
+import { ProbeService } from "@maple/backend-core/org/ProbeService"
+import { HttpV2ProbesLive, HttpV2ProbeReportsLive } from "./probes.http"
 import { IngestRuleService } from "@maple/backend-core/org/IngestRuleService"
 import { IngestRulePreviewService } from "@maple/backend-core/org/IngestRulePreviewService"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
@@ -108,7 +111,10 @@ const planetScaleStubs = Layer.mergeAll(
 	}),
 )
 
-const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: ScrapeTargetId) => void }) => {
+const makeHarness = (options?: {
+	readonly rateLimiter?: RateLimiterApi
+	readonly onProbe?: (orgId: OrgId, targetId: ScrapeTargetId) => void
+}) => {
 	const testDb = freshDb()
 	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provideMerge(testConfig()))
@@ -136,6 +142,7 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 		SharedDashboardService.layer,
 		IngestAttributeMappingService.layer,
 		OrgIngestKeysService.layer,
+		ProbeService.layer,
 		Layer.effect(RecommendationIssueService, RecommendationIssueService.make).pipe(
 			Layer.provide(warehouseLive),
 		),
@@ -148,6 +155,8 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 			MapleApiV2.groups.attributeMappings,
 			MapleApiV2.groups.ingestKeys,
 			MapleApiV2.groups.ingestRules,
+			MapleApiV2.groups.probes,
+			MapleApiV2.groups.probeReports,
 			MapleApiV2.groups.instrumentationRecommendations,
 			MapleApiV2.groups.organization,
 			MapleApiV2.groups.scrapeTargets,
@@ -160,6 +169,8 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 				HttpV2InstrumentationRecommendationsLive,
 				HttpV2OrganizationLive,
 				HttpV2ScrapeTargetsLive,
+				HttpV2ProbesLive,
+				HttpV2ProbeReportsLive,
 				HttpV2IngestRulesLive.pipe(
 					Layer.provide(
 						Layer.mergeAll(
@@ -178,7 +189,11 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 		Layer.provide(Phase1ResourceStubsLayer),
 		Layer.provideMerge(ApiAuthorizationV2Live),
 		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
-		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
+		Layer.provideMerge(
+			options?.rateLimiter
+				? Layer.succeed(ApiV2RateLimiter, options.rateLimiter)
+				: ApiV2RateLimiterAllowAllLayer,
+		),
 		Layer.provideMerge(servicesLive),
 	)
 
@@ -209,7 +224,11 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 			Context.empty(),
 		)
 		const text = await response.text()
-		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
+		return {
+			status: response.status,
+			cache: response.headers.get("cache-control"),
+			body: text.length > 0 ? JSON.parse(text) : null,
+		}
 	}
 
 	const ORG = Schema.decodeSync(OrgId)("org_config_e2e")
@@ -277,6 +296,33 @@ const makeHarness = (options?: { readonly onProbe?: (orgId: OrgId, targetId: Scr
 	return {
 		request,
 		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
+		targets: () =>
+			runtime.runPromise(
+				Effect.gen(function* () {
+					const service = yield* ProbeService
+					return yield* service.listTargets(ORG, { service: "checkout", environment: "prod" })
+				}),
+			),
+		publishProbe: () =>
+			runtime.runPromise(
+				Effect.gen(function* () {
+					const service = yield* ProbeService
+					return yield* service.publish(ORG, USER, {
+						service: "checkout",
+						environment: "prod",
+						target: "charge",
+						span_name: "payments.charge",
+						root_operation: "POST /private",
+						trace_id: "0123456789abcdef0123456789abcdef",
+						question: "Which provider was called?",
+						if_supported: "Check latency.",
+						if_refuted: "Check retries.",
+						parameter: "provider",
+						max_events: 3,
+						duration_seconds: 60,
+					})
+				}),
+			),
 		bootstrapKey,
 		bootstrapOtherOrgKey,
 		bootstrapMemberKey,
@@ -1052,6 +1098,121 @@ describe("v2 unexpected-error envelope", () => {
 			},
 		})
 		expect(JSON.stringify(response.body)).not.toContain("not available in this test harness")
+		await harness.dispose()
+	})
+})
+
+describe("v2 probe configuration over HTTP", () => {
+	it("applies the v2 key limit before storing a process report", async () => {
+		const keys: string[] = []
+		const harness = makeHarness({
+			rateLimiter: {
+				check: (key) => {
+					keys.push(key)
+					return Effect.succeed("limited")
+				},
+			},
+		})
+		try {
+			const key = await harness.bootstrapKey(["probe_reports~checkout~prod:write"])
+			const response = await harness.request("POST", "/v2/probe_reports", {
+				token: key.secret,
+				body: {
+					service: "checkout",
+					environment: "prod",
+					revision: 0,
+					instance: "2580ee4e-d011-4c62-9eb3-3c568c0de9f0",
+					targets: [{ target: "charge", parameters: ["provider"], bound: true }],
+				},
+			})
+			expect(response.status).toBe(429)
+			expect(keys).toEqual([expect.stringMatching(/^v2:.+/)])
+			expect((await harness.targets()).instances).toBe(0)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("accepts bounded reports only from authorized SDKs and isolates processes by organization", async () => {
+		const harness = makeHarness()
+		const path = "/v2/probe_reports"
+		const body = {
+			service: "checkout",
+			environment: "prod",
+			revision: 0,
+			instance: "2580ee4e-d011-4c62-9eb3-3c568c0de9f0",
+			targets: [
+				{ target: "charge", span_name: "payments.charge", parameters: ["provider"], bound: true },
+			],
+		}
+		const read = await harness.bootstrapKey(["probes:read"])
+		const member = await harness.bootstrapMemberKey()
+		for (const key of [read, member])
+			expect((await harness.request("POST", path, { token: key.secret, body })).status).toBe(403)
+		const other = await harness.bootstrapOtherOrgKey()
+		expect((await harness.request("POST", path, { token: other.secret, body })).status).toBe(200)
+		expect((await harness.targets()).instances).toBe(0)
+		const { secret: token } = await harness.bootstrapKey([
+			"probes:read",
+			"probe_reports~checkout~prod:write",
+		])
+		for (const change of [{ service: "other" }, { environment: "dev" }])
+			expect(
+				(await harness.request("POST", path, { token, body: { ...body, ...change } })).status,
+			).toBe(403)
+		const bad = { ...body, targets: [{ target: "charge", parameters: ["invalid.name"], bound: true }] }
+		expect((await harness.request("POST", path, { token, body: bad })).status).toBe(400)
+		expect((await harness.request("POST", path, { token, body })).status).toBe(200)
+		expect((await harness.targets()).targets).toEqual([
+			{
+				target: "charge",
+				parameter: "provider",
+				span_name: "payments.charge",
+				configured_instances: 1,
+				bound_instances: 1,
+			},
+		])
+		const duplicate = { ...body, targets: [...body.targets, { ...body.targets[0]!, span_name: "other" }] }
+		expect((await harness.request("POST", path, { token, body: duplicate })).status).toBe(400)
+		const conflicting = {
+			...body,
+			instance: "2580ee4e-d011-4c62-9eb3-3c568c0de9f1",
+			targets: [{ target: "charge", parameters: ["provider"], bound: true, span_name: "other" }],
+		}
+		expect((await harness.request("POST", path, { token, body: conflicting })).status).toBe(200)
+		expect((await harness.targets()).targets).toEqual([
+			{ target: "charge", parameter: "provider", configured_instances: 2, bound_instances: 2 },
+		])
+		await harness.dispose()
+	})
+	it("requires the probe scope and permission, isolates orgs and environments, and forbids caching", async () => {
+		const harness = makeHarness()
+		const config = await harness.publishProbe()
+		const { secret: token } = await harness.bootstrapKey(["probes:read"])
+		const path = "/v2/probes/config?service=checkout&environment=prod"
+		const response = await harness.request("GET", path, { token })
+		expect(response.status).toBe(200)
+		expect(response.cache).toBe("no-store")
+		expect(config.snapshot).toHaveProperty("root_operation")
+		expect(response.body.snapshot).not.toHaveProperty("root_operation")
+		expect(response.body).toEqual({
+			...config,
+			snapshot: { ...config.snapshot, root_operation: undefined },
+		})
+		const other = await harness.bootstrapOtherOrgKey()
+		const off = { revision: 0, target: null }
+		expect((await harness.request("GET", path, { token: other.secret })).body.snapshot).toEqual(off)
+		expect(
+			(await harness.request("GET", "/v2/probes/config?service=checkout&environment=test", { token }))
+				.body.snapshot,
+		).toEqual(off)
+		const wrong = await harness.bootstrapKey(["traces:read"])
+		const member = await harness.bootstrapMemberKey()
+		for (const key of [wrong, member])
+			expect((await harness.request("GET", path, { token: key.secret })).status).toBe(403)
+		expect((await harness.request("GET", "/v2/probes/config?service=checkout", { token })).status).toBe(
+			400,
+		)
 		await harness.dispose()
 	})
 })

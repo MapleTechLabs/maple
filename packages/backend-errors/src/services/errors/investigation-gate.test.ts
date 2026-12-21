@@ -64,6 +64,12 @@ describe("evaluateIssueGate", () => {
 			})
 			// An inconclusive report is still an answer.
 			assert.strictEqual(open({ latest: diagnosed(1000, "inconclusive") }).kind, "skip")
+			// A reopened flare-up on an already-diagnosed issue stays gated like first_seen.
+			assert.deepStrictEqual(open({ reason: "reopened", latest: diagnosed(3 * 60 * 60 * 1000) }), {
+				kind: "skip",
+				reason: "recently_diagnosed",
+				priorInvestigationId: PRIOR,
+			})
 		}
 		{
 			// treats a regression as a new question

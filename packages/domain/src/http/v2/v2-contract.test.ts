@@ -28,7 +28,8 @@ import {
 	V2Scope,
 } from "./auth"
 import { ScopedTelemetry, type CalledEndpoint } from "../endpoint-access"
-import { SCOPED_READ } from "../../policy"
+import { isProbeReportScope, probeReportScope, SCOPED_READ } from "../../policy"
+import { ProbeScope } from "../probes"
 import {
 	V2PlanetScaleIntegration,
 	V2PlanetScaleMetricsTokenRequest,
@@ -780,6 +781,29 @@ describe("v2 error envelope", () => {
 
 describe("scopes", () => {
 	const check = Schema.decodeUnknownSync(V2Scope)
+
+	it("uses the same exact labels for probes and deployment report credentials", () => {
+		for (const [label, valid] of [
+			["_", true],
+			["checkout/api.v2:prod@us-east", true],
+			[Str.repeat(128)("a"), true],
+			["", false],
+			["-checkout", false],
+			[Str.repeat(129)("a"), false],
+			["api~other", false],
+			["a b", false],
+		] as const) {
+			for (const [service, environment] of [
+				[label, "prod"],
+				["api", label],
+			] as const) {
+				const scope = probeReportScope(service, environment)
+				expect(Schema.is(ProbeScope)({ service, environment })).toBe(valid)
+				expect(Schema.is(V2Scope)(scope)).toBe(valid)
+				expect(isProbeReportScope(scope)).toBe(valid)
+			}
+		}
+	})
 
 	it("accepts valid scope strings and rejects invalid ones", () => {
 		expect(check("dashboards:read")).toBe("dashboards:read")

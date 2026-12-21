@@ -40,6 +40,7 @@ type Clock = Readonly<{ nowMs: number; timeZone: string }>
 const REASON_LABEL = {
 	first_seen: "First seen",
 	regression: "Regression",
+	reopened: "Reopened",
 	manual: "Manual",
 } satisfies Record<ErrorIncidentDocument["reason"], string>
 
@@ -88,7 +89,9 @@ export const IncidentsTable = <M>(
 		? Empty(h).children(
 				EmptyHeader(h).children(
 					EmptyTitle(h).children("No incidents yet"),
-					EmptyDescription(h).children("Incidents open on first-seen or regression events."),
+					EmptyDescription(h).children(
+						"Incidents open on first-seen, regression, or reopened flare-ups.",
+					),
 				),
 				DocsLink(h, docsUrl("errors")),
 			)

@@ -1,0 +1,60 @@
+{
+	"name": "@maple-dev/probes",
+	"version": "0.1.0-pilot.7",
+	"private": true,
+	"description": "Experimental load-time probes for Node.js and Bun services with OpenTelemetry",
+	"files": [
+		"dist",
+		"README.md"
+	],
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./effect": {
+			"types": "./dist/effect.d.ts",
+			"import": "./dist/effect.js"
+		}
+	},
+	"scripts": {
+		"typecheck": "tsrs --noEmit",
+		"test": "vitest run",
+		"demo": "node demo/run.ts",
+		"demo:bun": "bun demo/run.ts",
+		"bench": "node bench/disabled.ts",
+		"build": "tsc -p tsconfig.build.json",
+		"prepack": "npm run build",
+		"test:packed": "npm run build && bun run --cwd ../effect-sdk build && node test/packed.mjs"
+	},
+	"dependencies": {
+		"@opentelemetry/api": "1.9.0",
+		"@opentelemetry/core": "2.12.0",
+		"magic-string": "1.5.1",
+		"oxc-parser": "0.163.0"
+	},
+	"devDependencies": {
+		"@opentelemetry/context-async-hooks": "2.12.0",
+		"@opentelemetry/otlp-transformer": "0.223.0",
+		"@opentelemetry/resources": "2.12.0",
+		"@opentelemetry/sdk-trace": "2.12.0",
+		"@types/bun": "^1.4.5",
+		"@types/node": "catalog:tooling",
+		"effect": "catalog:effect",
+		"typescript": "catalog:tooling",
+		"vitest": "catalog:"
+	},
+	"peerDependencies": {
+		"effect": "^4.2.1"
+	},
+	"peerDependenciesMeta": {
+		"effect": {
+			"optional": true
+		}
+	},
+	"engines": {
+		"bun": ">=1.4.5",
+		"node": ">=24"
+	}
+}

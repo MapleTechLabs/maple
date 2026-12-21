@@ -211,6 +211,19 @@ const accessField = (h: H, model: CreateKeyModel, props: CreateKeyProps) => {
 							key === "Enter" ? CreateKeyMessage.PressedScopeFilterEnter() : undefined,
 						{ preventDefault: true },
 					),
+					...(model.scopeLevels.probe_reports === "write"
+						? Arr.map(["probeService", "probeEnvironment"] as const, (field) =>
+								textField(h, {
+									name: field,
+									label: [field === "probeService" ? "Probe service" : "Probe environment"],
+									placeholder: field === "probeService" ? "checkout" : "staging",
+									model: model[field],
+									onInput: (value) => CreateKeyMessage.ChangedProbeScope({ field, value }),
+									onFocus: CreateKeyMessage.FocusedProbeScope({ field }),
+									onBlur: CreateKeyMessage.BlurredProbeScope({ field }),
+								}),
+							)
+						: []),
 					...scopeRows(h, model, props),
 					FieldDescription(h, { ids: fieldIds, state: IDLE }).children(
 						"Write includes read. Scopes are fixed at creation; roll the key to change access.",

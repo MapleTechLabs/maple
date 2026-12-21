@@ -151,6 +151,8 @@ export interface TenantContext {
 				readonly roles: ReadonlyArray<RoleName>
 				readonly permissions?: ReadonlyArray<Permission>
 		  }
+	/** Durable session and tool call identity, supplied only during approval. */
+	readonly probeApprovalId?: string
 	/** Which Maple agent ran the chat-engine turn (investigation, code review, ...), so the audit log can name it. */
 	readonly chatMode?: ChatMode
 }

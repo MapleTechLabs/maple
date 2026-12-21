@@ -20,6 +20,12 @@ import type {
 export const CHAT_ABORT_REASONS = ["user", "superseded", "stale", "evicted", "erased"] as const
 export type ChatAbortReason = (typeof CHAT_ABORT_REASONS)[number]
 
+/** The route supplies the permission. The browser supplies only the turn it is displaying. */
+export interface ChatAbortTarget {
+	readonly messageId: string | null
+	readonly mayStopProbe: boolean
+}
+
 export const isChatAbortReason = (value: unknown): value is ChatAbortReason =>
 	Arr.some(CHAT_ABORT_REASONS, (reason) => reason === value)
 
@@ -33,6 +39,12 @@ export interface ChatSessionStub {
 	readonly cursor: () => Promise<number>
 	readonly running: () => Promise<boolean>
 	readonly history: () => Promise<ReadonlyArray<ChatMessage>>
+	/** Read these in one synchronous step so an append cannot advance the cursor past the transcript. */
+	readonly historySnapshot: () => Promise<{
+		readonly messages: ReadonlyArray<ChatMessage>
+		readonly cursor: number
+		readonly running: boolean
+	}>
 	readonly since: (cursor: number) => Promise<ReadonlyArray<ChatEvent>>
 	/**
 	 * Replay from `cursor` then stay open, as pre-framed SSE bytes.
@@ -88,7 +100,10 @@ export interface ChatSessionStub {
 	readonly holdsTurn: (messageId: string) => Promise<boolean>
 	readonly endTurn: (messageId: string) => Promise<void>
 	/** Abort the running turn; `reason` defaults to `"user"`. */
-	readonly abort: (reason?: ChatAbortReason) => Promise<void>
+	readonly abort: (
+		reason?: ChatAbortReason,
+		target?: ChatAbortTarget,
+	) => Promise<void | "forbidden" | "stale">
 	/**
 	 * Stop the running turn and wipe the object's storage and alarm, for a deleted organization.
 	 * Refused (`false`) unless `orgId` is the session's org; erasing an empty object is a no-op.
@@ -188,6 +203,7 @@ const subscription = <E>(body: ReadableStream<Uint8Array> | Stream.Stream<Uint8A
 export const chatSessionClient = <E>(rpc: ChatSessionRpc<E>): ChatSessionClient => ({
 	cursor: () => rpc.cursor().pipe(Effect.mapError(callFailed("cursor"))),
 	running: () => rpc.running().pipe(Effect.mapError(callFailed("running"))),
+	historySnapshot: () => rpc.historySnapshot().pipe(Effect.mapError(callFailed("historySnapshot"))),
 	history: () => rpc.history().pipe(Effect.mapError(callFailed("history"))),
 	since: (cursor) => rpc.since(cursor).pipe(Effect.mapError(callFailed("since"))),
 	subscribe: (cursor) =>
@@ -199,7 +215,7 @@ export const chatSessionClient = <E>(rpc: ChatSessionRpc<E>): ChatSessionClient 
 	settleProposal: (input) => rpc.settleProposal(input).pipe(Effect.mapError(callFailed("settleProposal"))),
 	holdsTurn: (messageId) => rpc.holdsTurn(messageId).pipe(Effect.mapError(callFailed("holdsTurn"))),
 	endTurn: (messageId) => rpc.endTurn(messageId).pipe(Effect.mapError(callFailed("endTurn"))),
-	abort: (reason) => rpc.abort(reason).pipe(Effect.mapError(callFailed("abort"))),
+	abort: (reason, target) => rpc.abort(reason, target).pipe(Effect.mapError(callFailed("abort"))),
 	erase: (input) => rpc.erase(input).pipe(Effect.mapError(callFailed("erase"))),
 })
 
@@ -212,6 +228,7 @@ export const chatSessionClientFromStub = (stub: ChatSessionStub): ChatSessionCli
 	return {
 		cursor: call("cursor", () => stub.cursor()),
 		running: call("running", () => stub.running()),
+		historySnapshot: call("historySnapshot", () => stub.historySnapshot()),
 		history: call("history", () => stub.history()),
 		since: call("since", (cursor: number) => stub.since(cursor)),
 		subscribe: call("subscribe", (cursor: number) => stub.subscribe(cursor)),
@@ -222,7 +239,9 @@ export const chatSessionClientFromStub = (stub: ChatSessionStub): ChatSessionCli
 		settleProposal: call("settleProposal", (input: ChatProposalSettlement) => stub.settleProposal(input)),
 		holdsTurn: call("holdsTurn", (messageId: string) => stub.holdsTurn(messageId)),
 		endTurn: call("endTurn", (messageId: string) => stub.endTurn(messageId)),
-		abort: call("abort", (reason?: ChatAbortReason) => stub.abort(reason)),
+		abort: call("abort", (reason?: ChatAbortReason, target?: ChatAbortTarget) =>
+			stub.abort(reason, target),
+		),
 		erase: call("erase", (input: Parameters<ChatSessionStub["erase"]>[0]) => stub.erase(input)),
 	}
 }

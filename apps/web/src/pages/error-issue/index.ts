@@ -15,6 +15,7 @@ import {
 	ListIssueVerifications,
 	ListSimilarIssues,
 	ListVcsPullRequests,
+	ParseIssueMarkdown,
 	ReadAlertDestinations,
 	ResolveIssueWindow,
 } from "../../queries/error-issue"
@@ -55,6 +56,7 @@ export const errorIssueQueryLayers = [
 	GetIssueGrouping.layer,
 	ListSimilarIssues.layer,
 	ReadAlertDestinations.layer,
+	ParseIssueMarkdown.layer,
 	LoadChartRuntime.layer,
 	ReadThemeColors.layer,
 ] as const

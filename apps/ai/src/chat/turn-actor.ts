@@ -14,12 +14,15 @@ import {
 import { type OrgId, UserId } from "@maple/primitives"
 import { chatConnectorAgentName } from "@maple/domain/system-agents"
 import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { StopProbe } from "@maple/domain/http/probes"
 import type { ActorDocument, TenantContext } from "@maple/domain/http"
 import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import * as Policy from "@maple/domain/policy"
 import { RoleName } from "@maple/primitives"
 import { Array as Arr, Cause, Effect, Option, Schema } from "effect"
+import type { McpToolExecutorApi } from "../mcp/dispatcher"
+import { probeApprovalDenial } from "./approval-permission"
 
 /**
  * Decode the wire projection back into the `apps/api` tenant type.
@@ -146,6 +149,86 @@ export const linkedUserTenant = Effect.fn("ChatTurnActor.linkedUserTenant")(func
 	} satisfies TenantContext
 })
 
+// An eviction can separate approval from the evidence read. Check every start,
+// including recovery, without widening the permissions recorded at approval.
+export const probeFollowUpTenant = Effect.fn("ChatTurnActor.probeFollowUpTenant")(function* (
+	tenant: TenantContext,
+	origin: ChatTurnOrigin,
+) {
+	if (origin.kind !== "app")
+		return yield* new LinkedUserNotPermitted({
+			reason: "not_permitted",
+			message: "Probe follow-ups require an app approval.",
+		})
+	const denial = probeApprovalDenial(tenant.permissions, tenant.namespaces)
+	if (denial) return yield* new LinkedUserNotPermitted({ reason: "not_permitted", message: denial })
+	const memberships = yield* OrgMembershipService
+	let permissions = tenant.permissions
+	if (memberships.directory !== "none") {
+		// The cached verification can outlive an entire probe. Read current grants.
+		const current = yield* memberships.currentMembership(tenant.userId, tenant.orgId).pipe(
+			Effect.mapError(
+				(cause) =>
+					new LinkedUserNotPermitted({
+						reason: "unavailable",
+						message: "Maple could not verify access to this probe.",
+						cause,
+					}),
+			),
+		)
+		if (Option.isNone(current))
+			return yield* new LinkedUserNotPermitted({
+				reason: "not_a_member",
+				message: "This account is no longer in the organization.",
+			})
+		permissions = Arr.intersection(permissions, current.value.grants)
+		const revoked = probeApprovalDenial(permissions, current.value.namespaces)
+		if (revoked) return yield* new LinkedUserNotPermitted({ reason: "not_permitted", message: revoked })
+	}
+	return { ...tenant, permissions }
+})
+
+// Keep the directory service, never its answer. The polling loop and the
+// follow-up agent both execute reads through this boundary. Only compensation
+// for the already approved revision survives loss of read authority.
+export const probeFollowUpExecute = Effect.fnUntraced(function* (
+	execute: McpToolExecutorApi["execute"],
+	origin: ChatTurnOrigin,
+	approved: StopProbe,
+) {
+	const directory = yield* OrgMembershipService
+	const checked: McpToolExecutorApi["execute"] = (tenant, name, input, surface) => {
+		if (name === "stop_probe") {
+			const stop = Schema.decodeUnknownOption(StopProbe)(input)
+			if (
+				Option.isSome(stop) &&
+				stop.value.service === approved.service &&
+				stop.value.environment === approved.environment &&
+				stop.value.revision === approved.revision
+			)
+				return execute(tenant, name, stop.value, surface)
+			return Effect.succeed({
+				isError: true,
+				failureCategory: "permission",
+				content: [{ type: "text", text: "Cleanup can only stop the approved probe revision." }],
+			})
+		}
+		return probeFollowUpTenant(tenant, origin).pipe(
+			Effect.provideService(OrgMembershipService, directory),
+			Effect.matchEffect({
+				onSuccess: (current) => execute(current, name, input, surface),
+				onFailure: (refusal) =>
+					Effect.succeed({
+						isError: true,
+						failureCategory: refusal.reason === "unavailable" ? "unavailable" : "permission",
+						content: [{ type: "text" as const, text: refusal.message }],
+					}),
+			}),
+		)
+	}
+	return checked
+})
+
 const decodeUserId = Schema.decodeUnknownOption(UserId)
 const decodeRoles = Schema.decodeUnknownOption(Schema.Array(RoleName))
 const decodePermissions = Schema.decodeUnknownOption(Schema.Array(Policy.PermissionName))
@@ -165,12 +248,16 @@ const NOBODY = { kind: "person", roles: [], permissions: [] } as const satisfies
 export const turnStarterOf = Effect.fn("ChatTurnActor.turnStarterOf")(function* (
 	orgId: OrgId,
 	origin: AutonomousOrigin,
+	family: "data_sources" | "probes" = "data_sources",
 ) {
 	const startedBy = origin.startedBy
 	if (startedBy?.kind === "producer") return { kind: "producer" } as const
-	// What the starter's permissions gate here is a query on a data source, so a credential whose
-	// scopes did not reach them answers as nobody, whatever it held.
-	if (startedBy?.mayReadDataSources !== true) return NOBODY
+	// Never let a scope on one family stand in for access to the other.
+	if (
+		!startedBy ||
+		(family === "data_sources" ? startedBy.mayReadDataSources : startedBy.mayReadProbes) !== true
+	)
+		return NOBODY
 	const roles = decodeRoles(startedBy.roles)
 	if (Option.isNone(roles)) return NOBODY
 	// A start recorded before permissions holds what its roles grant, never more.
@@ -211,6 +298,7 @@ export const turnStarterOf = Effect.fn("ChatTurnActor.turnStarterOf")(function* 
 export const turnTenant = Effect.fn("ChatTurnActor.turnTenant")(function* (
 	tenant: TenantContext,
 	origin: ChatTurnOrigin,
+	investigation = false,
 ) {
 	if (origin.kind === "connector" && origin.actingUserId !== undefined) {
 		// The origin crosses the Durable Object hop in its encoded form, so the brand is re-checked
@@ -234,6 +322,23 @@ export const turnTenant = Effect.fn("ChatTurnActor.turnTenant")(function* (
 	}
 	if (origin.kind === "autonomous") {
 		const turnStarter = yield* turnStarterOf(tenant.orgId, origin)
+		if (investigation) {
+			const starter = origin.startedBy
+			const reader =
+				starter?.kind === "producer"
+					? turnStarter
+					: starter?.mayReadProbes !== true
+						? NOBODY
+						: starter.mayReadDataSources === true
+							? turnStarter
+							: yield* turnStarterOf(tenant.orgId, origin, "probes")
+			if (reader.kind === "producer" || Policy.can(reader.permissions ?? [], "probes:read"))
+				return {
+					...tenant,
+					turnStarter,
+					permissions: [...tenant.permissions, "probes:read"],
+				} satisfies TenantContext
+		}
 		return { ...tenant, turnStarter } satisfies TenantContext
 	}
 	return yield* withConnectorActor(tenant, origin)

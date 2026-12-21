@@ -307,6 +307,11 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 		case "ClickedKeyboardShortcuts":
 		case "ClickedSupportChannel":
 			return stayShell(closeMenu(model))
+		case "ChangedLastApiTrace":
+			return forOrg(model, message.orgId, (current) => ({
+				...current,
+				lastApiTrace: message.trace,
+			}))
 		case "Completed":
 			return stayShell(model)
 	}

@@ -12,7 +12,7 @@ vi.hoisted(() =>
 
 import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { AppRoute } from "../route"
-import { ClerkPhase, type RootModel, Session } from "./model"
+import { ClerkPhase, PageChunkLoad, type RootModel, Session } from "./model"
 import { initPreload } from "./preload"
 import { initShell } from "./shell/state"
 
@@ -35,6 +35,7 @@ const modelAt = (route: AppRoute, session: RootModel["session"]): RootModel => (
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	pageChunkLoad: PageChunkLoad.Idle(),
 	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,

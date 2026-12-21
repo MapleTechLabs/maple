@@ -80,6 +80,18 @@ const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: Num.subtrac
 const USER_ANALYTICS_PARAMS = { orgId: ORG_ID }
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
+const REFERENCE_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+const PROBE = {
+	service: "checkout",
+	environment: "production",
+	target: "checkout.charge",
+	parameter: "provider",
+	span_name: "payments.charge",
+	root_operation: "POST /checkout",
+	revision: 1,
+	start: DateTime.toEpochMillis(START_UTC),
+	end: DateTime.toEpochMillis(DateTime.add(START_UTC, { minutes: 1 })),
+}
 const SPAN_ID = "b7ad6b7169203331"
 const FINGERPRINT = "11640393269246331608"
 
@@ -1568,6 +1580,39 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		module: "probes",
+		name: "probeBasisQuery",
+		label: "affected-and-reference",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.probeBasisQuery({
+					...PROBE,
+					trace_id: TRACE_ID,
+					reference_trace_id: REFERENCE_TRACE_ID,
+				}),
+				window,
+			),
+	},
+	{
+		module: "probes",
+		name: "probeDeliveryQuery",
+		label: "one-event",
+		compile: () => CH.compileUnsafe(CH.probeDeliveryQuery(PROBE), window),
+	},
+	{
+		module: "probes",
+		name: "probeSamplesQuery",
+		label: "argument-groups",
+		compile: () => CH.compileUnsafe(CH.probeSamplesQuery(PROBE, { kind: "error" }), window),
+	},
+	{
+		module: "probes",
+		name: "probeSamplesQuery",
+		label: "latency",
+		compile: () =>
+			CH.compileUnsafe(CH.probeSamplesQuery(PROBE, { kind: "latency", threshold_ms: 100 }), window),
+	},
+	{
 		module: "traces",
 		name: "traceRootFacetQuery",
 		label: "default",
@@ -2051,6 +2096,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					until: END_TIME,
 				},
 			),
+	},
+	{
+		module: "audit-log",
+		name: "auditLogEntriesQuery",
+		label: "cursor",
+		compile: () =>
+			CH.compileUnsafe(CH.auditLogEntriesQuery({ before: true, limit: 51, offset: 0 }), {
+				orgId: ORG_ID,
+				beforeOccurredAt: END_TIME,
+				beforeId: "entry_1",
+			}),
 	},
 	// Audit trail listing (packages/backend/src/services/audit-trail/AuditTrailService.ts `list`).
 	{

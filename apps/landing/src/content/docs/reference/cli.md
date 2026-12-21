@@ -17,6 +17,7 @@ If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkth
 | Command                                                                                                                                                                                          | What it does                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | [`maple start`](#maple-start) · [`stop`](#maple-stop) · [`reset`](#maple-reset)                                                                                                                  | Run the local server, stop it, or clear its live data                                 |
+| [`maple status`](#maple-status) · [`doctor`](#maple-doctor) · [`send-test`](#maple-send-test) · [`run`](#maple-run-command)                                                                      | Check local and remote status, diagnose setup, send a test trace, or run an app       |
 | [`maple checkpoint`](#maple-checkpoint) · [`restore`](#maple-restore)                                                                                                                            | Take a restore point of the local store, or roll back to one                          |
 | [`maple archive …`](#maple-archive)                                                                                                                                                              | Export sealed days to Parquet and manage those archives                               |
 | [`maple delete`](#maple-delete)                                                                                                                                                                  | Delete one service's or namespace's local telemetry                                   |
@@ -32,6 +33,8 @@ If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkth
 | [`maple tables`](#maple-tables-table) · [`freshness`](#maple-freshness)                                                                                                                          | What SQL can read, and whether each signal is still arriving                          |
 | [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                                                         | Run PromQL over metrics, list the names it can select                                 |
 | [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                                                        | Your apps' end users and product events (remote mode)                                 |
+| [`maple mcp`](#maple-mcp) · [`mcp overview`](#maple-mcp-overview-service)                                                                                                                        | Monitor MCP servers, tools, clients and failures (remote mode)                        |
+| [`maple deployments …`](#maple-deployments)                                                                                                                                                      | Record deploys from CI and inspect what each one changed (remote mode)                |
 | [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                                                          | Bucketed metrics, top-N breakdowns, two windows side by side                          |
 | [`maple auth …`](#maple-auth-login) · [`whoami`](#maple-whoami) · [`use`](#maple-use-localremoteauto)                                                                                            | Sign in to a workspace, see the resolved backend, pin one                             |
 | [`maple onboarding …`](#maple-onboarding)                                                                                                                                                        | Report a coding agent's Maple setup to the onboarding run                             |
@@ -72,9 +75,11 @@ Start the local ingest and query server.
 | -------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--host <address>`                           | `127.0.0.1`     | Bind address. Off loopback, set `MAPLE_LOCAL_INGEST_KEY` and `MAPLE_LOCAL_ACCESS_TOKEN`, or the UI, OTLP ingest and raw SQL are open to the network (see [Server endpoints](#server-endpoints))                        |
 | `--advertise-host <host>`                    |                 | Hostname printed for clients and used by the bundled UI. Defaults to the bind address (`--host`)                                                                                                                       |
-| `--port <int>`                               | `4318`          | Port for OTLP ingest, the query API and the bundled UI                                                                                                                                                                 |
+| `--port <int>`                               | `4318`          | Port for OTLP ingest, the query API and the bundled UI (auto-falls back to a free port when `4318` is busy unless passed explicitly)                                                                                   |
 | `--data-dir <path>`                          | `~/.maple/data` | Embedded ClickHouse data directory                                                                                                                                                                                     |
-| `--offline`                                  | `false`         | Serve the UI bundled in the binary instead of linking to `local.maple.dev`                                                                                                                                             |
+| `--hosted-ui`                                | `false`         | Point the dashboard banner at the auto-updating hosted UI at `local.maple.dev` instead of serving the bundled same-origin UI                                                                                           |
+| `--open`                                     | `false`         | Open the local dashboard in your browser once ready                                                                                                                                                                    |
+| `--offline`                                  | `false`         | Deprecated compatibility flag (the bundled same-origin UI is now the default; passing `--offline` overrides `--hosted-ui`)                                                                                             |
 | `--background`, `-d`                         | `false`         | Run detached, logging to `~/.maple/maple.log`; stop with `maple stop`                                                                                                                                                  |
 | `--reset`                                    | `false`         | Wipe live data before starting, keeping checkpoints. For an incompatible upgrade                                                                                                                                       |
 | `--checkpoint-interval <dur>`                | `30m`           | How often to refresh the restore point while running (`45s`, `2h`, or `off`)                                                                                                                                           |
@@ -85,11 +90,12 @@ Start the local ingest and query server.
 | `--projector-module <path>`                  |                 | Load a trusted local projector `.mjs` module. Repeatable. The module runs with Maple's permissions                                                                                                                     |
 
 ```bash
-maple start                    # foreground, UI from local.maple.dev
-maple start --offline          # foreground, bundled UI, no internet needed
+maple start                    # foreground, bundled same-origin UI on :4318
+maple start --open             # start and open the bundled UI in your browser
+maple start --hosted-ui        # link to the hosted local.maple.dev UI instead
 maple start -d --port 4400     # detached on a custom port
 maple start --in-memory        # throwaway store, deleted on exit
-maple start --host 0.0.0.0 --advertise-host maple.home.arpa --offline
+maple start --host 0.0.0.0 --advertise-host maple.home.arpa
 ```
 
 The default recovery policy is `fail`, so an unclean shutdown never silently deletes telemetry. What each policy does, and how reset and restore protect the store, is on [Checkpoints and archives](/docs/local-mode/checkpoints-and-archives).
@@ -101,6 +107,46 @@ Stop a running server. Reads the PID file beside the data directory.
 | Flag                | Default         | Description                          |
 | ------------------- | --------------- | ------------------------------------ |
 | `--data-dir <path>` | `~/.maple/data` | Data directory of the server to stop |
+
+### `maple status`
+
+Show the configured default mode (`auto`, `local` or `remote`), whether a local server is running (using `MAPLE_LOCAL_URL` or live discovery), and whether a hosted Maple workspace is signed in. Text by default; pass `--format json` for JSON.
+
+### `maple doctor`
+
+Diagnose your local and OpenTelemetry setup: checks for `libchdb` (via `MAPLE_LIBCHDB`, beside the binary, or in `~/.maple/bin`), probes the local server, verifies remote API reachability if signed in, and audits shell `OTEL_EXPORTER_OTLP_*` variables (flagging unencoded spaces in `Authorization=Bearer ...` headers and missing `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` when targeting loopback). Text by default; pass `--format json` for JSON.
+
+### `maple send-test`
+
+Send a synthetic 2-span OTLP/HTTP JSON test trace (`GET /test` with a child `SELECT healthcheck` span) to `<endpoint>/v1/traces` to verify ingest end-to-end. Exits non-zero on a non-2xx response. Text by default; pass `--format json` for JSON.
+
+| Flag               | Alias | Default      | Description                                                                                                                        |
+| ------------------ | ----- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `--endpoint <url>` |       | _(resolved)_ | OTLP/HTTP base URL. Defaults to the running local server, or `https://ingest.maple.dev` when `--key` or `MAPLE_INGEST_KEY` is set  |
+| `--key <key>`      |       |              | Maple ingest key sent as `x-maple-ingest-key` (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local) |
+| `--service <name>` | `-s`  | `maple-test` | Service name for the synthetic trace                                                                                               |
+
+```bash
+maple send-test                                           # send to the running local server
+maple send-test --key "$MAPLE_INGEST_KEY" -s checkout-api # send to Maple Cloud
+```
+
+### `maple run <command...>`
+
+Run a command with Maple OpenTelemetry environment variables pre-configured (`MAPLE_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_SERVICE_NAME`, plus `MAPLE_INGEST_KEY` and `OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=<key>` when an ingest key is resolved). Clears conflicting per-signal `OTEL_EXPORTER_OTLP_{TRACES,LOGS,METRICS}_{ENDPOINT,PROTOCOL,HEADERS}` overrides in the child environment and forwards the child's exit code.
+
+- **`<command...>`**: command and arguments to run (place `--` before flags intended for the child command)
+
+| Flag               | Alias | Default      | Description                                                                                                                                   |
+| ------------------ | ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--service <name>` | `-s`  | _(inferred)_ | `OTEL_SERVICE_NAME` (defaults to inferring from `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, or the directory name)              |
+| `--endpoint <url>` |       | _(resolved)_ | `OTEL_EXPORTER_OTLP_ENDPOINT` (defaults to the running local server, or `https://ingest.maple.dev` when `--key` or `MAPLE_INGEST_KEY` is set) |
+| `--key <key>`      |       |              | Maple ingest key (falls back to `MAPLE_INGEST_KEY`, or `MAPLE_LOCAL_INGEST_KEY` when targeting local)                                         |
+
+```bash
+maple run -- bun run dev
+maple run -s checkout-api --key "$MAPLE_INGEST_KEY" -- node server.js
+```
 
 ### `maple reset`
 
@@ -495,6 +541,73 @@ Product event names (`track()`, server-side events, page views) with how often e
 maple events --kind custom --format table
 ```
 
+## MCP servers
+
+Monitor MCP servers reporting OpenTelemetry MCP spans. Remote mode only (requires `maple auth login`). Both commands default to `--since 24h` and accept `--start` / `--end`.
+
+### `maple mcp`
+
+List active MCP servers with their protocol version, tool call count, failure rate, P95 latency, tool count and top client.
+
+```bash
+maple mcp --format table
+```
+
+### `maple mcp overview <service>`
+
+Inspect one MCP server's tools, clients (with P50/P95 latency) and error groups, or drill into a single tool.
+
+- **`<service>`**: MCP server service name (from `maple mcp`)
+
+| Flag              | Description                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| `--tool <name>`   | Drill into one tool (`gen_ai.tool.name`), with error groups and sample failed or slowest calls |
+| `--client <name>` | Filter by client family, for example `Claude Code` or `Cursor`                                 |
+| `--kind <kind>`   | Filter by client kind: `agent`, `script`, `internal` or `unknown`                              |
+| `--errors`        | Only failed tool calls (`error.type` set)                                                      |
+
+Plus `--since` (default `24h`) / `--start` / `--end`.
+
+```bash
+maple mcp overview maple-ai --format table
+maple mcp overview maple-ai --tool run_sql --errors --since 6h
+```
+
+## Deployments
+
+### `maple deployments`
+
+Record deploys from CI and inspect what each one changed. Remote mode only (`--local` is refused; requires `maple auth login` or `MAPLE_API_URL` and `MAPLE_API_TOKEN`). For an Alchemy stack's resource graph, wrap its state store with `recordDeploys` from `@maple/alchemy`.
+
+| Subcommand              | What it does                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `deployments record`    | Record a deploy in the logged-in workspace: its release, outcome and the services shipped |
+| `deployments list`      | List recorded deploys, newest first                                                       |
+| `deployments show <id>` | Show one recorded deploy (`depl_…`), its runtime wiring and diff from the previous deploy |
+
+`record` flags:
+
+| Flag                            | Default      | Description                                                                    |
+| ------------------------------- | ------------ | ------------------------------------------------------------------------------ |
+| `--stack <name>`                | _(required)_ | What was deployed: the app, stack or service                                   |
+| `--stage <name>`                | _(required)_ | The stage deployed, for example `prd`                                          |
+| `--service <name>`              | _(required)_ | OTel `service.name` shipped by this deploy (repeatable; at least one required) |
+| `--release <sha>`               |              | Commit shipped; defaults to `GITHUB_SHA` in GitHub Actions                     |
+| `--environment <name>`          |              | `deployment.environment.name` the deploy targets                               |
+| `--outcome <succeeded\|failed>` | `succeeded`  | How the deploy ended; record failed deploys too                                |
+| `--idempotency-key <key>`       |              | Retry key; defaults to the GitHub Actions run id and attempt                   |
+| `--dry-run`                     | `false`      | Print the JSON payload that would be uploaded without uploading anything       |
+
+`list` flags: `--stack <name>`, `--stage <name>`, `--limit <n>` (`1` to `100`, default `20`), `--cursor <token>` (pagination cursor from a previous page).
+
+`show <id>` flags: `--all` includes deploy-time dependency edges (`depends_on`), which are hidden by default.
+
+```bash
+maple deployments record --stack api --stage prd --service api --service worker
+maple deployments list --stack api --stage prd --format table
+maple deployments show depl_0123456789abcdef --all
+```
+
 ## Analytics
 
 ### `maple timeseries`
@@ -659,7 +772,7 @@ maple api delete /v2/dashboards/dash_…
 | `POST`    | `/local/query`                                                                                                | Access token         | Run SQL: `{ "sql": "..." }` in, a bare JSON array of rows out                           |
 | `GET`     | `/local/status`                                                                                               | Access token         | Server identity, version and last ingest time. Used by mode auto-detect                 |
 | `GET`     | `/login`, `POST /local/auth/login`                                                                            | None                 | Sign-in page; exchanges the access token for a session cookie                           |
-| `GET`     | any other path                                                                                                | Access token         | The bundled UI, with `--offline` only. Signed-out page loads go to `/login`             |
+| `GET`     | any other path                                                                                                | Access token         | The bundled UI (served by default). Signed-out page loads go to `/login`                |
 | `OPTIONS` | `*`                                                                                                           | None                 | CORS and private-network preflight, for the configured hosted UI origin only            |
 | `POST`    | `/local/checkpoint/backup`                                                                                    | Maintenance token    | Take a checkpoint. `maple checkpoint` calls this                                        |
 | `POST`    | `/local/maintenance/delete`                                                                                   | Maintenance token    | Delete one service's or namespace's telemetry. `maple delete` calls this                |
@@ -709,7 +822,7 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 | `MAPLE_LOCAL_INGEST_KEY`     |                           | Required on OTLP ingest (`/v1/*`) when set. At least 16 characters                                                                                             |
 | `MAPLE_LOCAL_ACCESS_TOKEN`   |                           | Required on the dashboard and query API when set, and sent by CLI commands. At least 16 characters                                                             |
 | `MAPLE_LOCAL_HEADERS`        |                           | Comma-separated `name=value` headers the CLI sends to the `MAPLE_LOCAL_URL` origin, for a proxy in front of the server                                         |
-| `MAPLE_LOCAL_UI_URL`         | `https://local.maple.dev` | The hosted UI origin `maple start` links to and allows through CORS                                                                                            |
+| `MAPLE_LOCAL_UI_URL`         | `https://local.maple.dev` | The hosted UI origin `maple start --hosted-ui` links to and allows through CORS                                                                                |
 | `MAPLE_LIBCHDB`              | _(auto)_                  | Explicit path to `libchdb`. Otherwise resolved beside the binary, then `~/.maple/bin/libchdb.{so,dylib}`                                                       |
 | `MAPLE_API_URL`              | `https://api.maple.dev`   | Remote API base URL                                                                                                                                            |
 | `MAPLE_API_TOKEN`            |                           | Remote bearer token; overrides the stored credential                                                                                                           |
@@ -752,7 +865,7 @@ When `MAPLE_LOCAL_URL` is https on another host and `MAPLE_LOCAL_HEADERS` carrie
 
 **Store was not cleanly closed.** The default `--on-dirty-store fail` stops rather than guess. Restart with `--on-dirty-store restore-checkpoint` to roll back to the last good checkpoint, or `wipe` to discard live data. Neither touches checkpoints.
 
-**Browser asks to "access devices on your local network", or CORS errors.** The default dashboard at `local.maple.dev` is a public origin reaching your loopback server, which trips Chrome's private network gate. Run `maple start --offline` to serve the dashboard same-origin. For a wildcard LAN bind, also set `--advertise-host` to the hostname the browser will use; other hosts and origins are rejected.
+**Browser asks to "access devices on your local network", or CORS errors.** Using `--hosted-ui` loads the dashboard from `local.maple.dev`, a public origin reaching your loopback server, which trips Chrome's private network gate. Drop `--hosted-ui` so `maple start` serves the bundled dashboard same-origin (the default). For a wildcard LAN bind, also set `--advertise-host` to the hostname the browser will use; other hosts and origins are rejected.
 
 **Authentication proxy blocks the bundled UI.** The UI works behind TLS with browser-managed authentication such as a session cookie or HTTP auth. It does not inject a bearer token or copy an entry-page query parameter into its `/local/query` and OTLP requests.
 

@@ -18,16 +18,20 @@ import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
 import { Icon } from "@maple/views/kit/Icon"
 import { ManifestGlyph } from "@maple/views/kit/ManifestGlyph"
+import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
 import { ServiceDot } from "@maple/views/kit/Values"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { LastApiTrace, RecordLastApiTrace } from "../platform/last-api-trace"
 import { NavAudience } from "../root/shell/nav"
 import {
 	type Glyph,
 	groupEntries,
 	PaletteAction,
 	type PaletteEntry,
+	type PaletteEntryMeta,
 	paletteEntries,
 } from "../root/shell/palette-entries"
 import { PALETTE_ID } from "../root/shell/palette"
@@ -44,7 +48,10 @@ const FacetValues = Schema.Struct({
 const SERVICES_INPUT = { data: { facet: "service" as const } }
 
 /** The services facet, through the app's query cache under the Foldkit palette's key. */
-const paletteServicesRead = () => Effect.mapError(getTracesFacetValues(SERVICES_INPUT), toLoadFailure)
+const paletteServicesRead = () =>
+	Effect.mapError(getTracesFacetValues(SERVICES_INPUT), toLoadFailure).pipe(
+		Effect.provideService(RecordLastApiTrace, false),
+	)
 
 /** `getTracesFacetValuesResultAtom({ data: { facet: "service" } })`. */
 export class ReadPaletteServices extends Query.Service<ReadPaletteServices>()("shell/ReadPaletteServices", {
@@ -78,6 +85,8 @@ export const PaletteProps = Schema.Struct({
 	/** The flagged nav rows the org shows (`FLAGGED_HREFS`). */
 	visibleFlagged: Schema.Array(Schema.String),
 	audience: NavAudience,
+	/** Most recent API request trace for this org; exposes a one-click jump to its trace detail. */
+	lastApiTrace: Schema.optional(Schema.NullOr(LastApiTrace)),
 	/** Starts with this query typed (a lab state). */
 	initialQuery: Schema.optional(Schema.String),
 })
@@ -96,6 +105,35 @@ const GlyphView = <M>(h: Html.H<M>, value: Glyph) => {
 	}
 }
 
+const MetaView = <M>(h: Html.H<M>, meta: PaletteEntryMeta) =>
+	HStack(h, {
+		as: "span",
+		gap: "1.5",
+		align: "center",
+		shrink: true,
+		className: "ms-auto max-w-60",
+	}).children(
+		Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(meta.path),
+		Typography(h, { size: "xs", tone: "faint", className: "shrink-0" }).children("·"),
+		...(meta.status !== null && meta.status >= 400
+			? [
+					Typography(h, {
+						size: "xs",
+						tone: meta.status >= 500 ? "error" : "warning",
+						numeric: true,
+						className: "shrink-0",
+					}).children(String(meta.status)),
+					Typography(h, { size: "xs", tone: "faint", className: "shrink-0" }).children("·"),
+				]
+			: []),
+		Typography(h, {
+			size: "xs",
+			tone: "muted",
+			numeric: true,
+			className: "shrink-0",
+		}).children(meta.duration),
+	)
+
 /** The shown entries as the list's groups, each row valued by its entry id. */
 export const paletteGroups = <M>(
 	h: Html.H<M>,
@@ -107,6 +145,10 @@ export const paletteGroups = <M>(
 			title: entry.title,
 			value: entry.id,
 			leading: GlyphView(h, entry.glyph),
+			...Option.match(Option.fromUndefinedOr(entry.meta), {
+				onNone: () => undefined,
+				onSome: (meta) => ({ trailing: MetaView(h, meta) }),
+			}),
 			...Option.match(Option.fromUndefinedOr(entry.shortcut), {
 				onNone: () => undefined,
 				onSome: (shortcut) => ({ shortcut }),
@@ -177,6 +219,7 @@ const contextOf = (props: PaletteProps): Context => ({
 	dashboards: props.dashboards,
 	favorites: props.favorites,
 	theme: props.theme,
+	lastApiTrace: props.lastApiTrace ?? null,
 })
 
 const entryOf = (props: PaletteProps, serviceNames: ReadonlyArray<string>, id: string) =>

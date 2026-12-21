@@ -50,7 +50,7 @@ Requests are scoped to the organization the key belongs to, or the one chosen at
 
 The server exposes the tools below. Read-only tools are marked **read**; the rest change data in your organization. `tools/list` returns the current set with full parameter schemas.
 
-**Tool categories:** [Services & discovery](#services-and-discovery) · [Traces, logs & queries](#traces-logs-and-queries) · [Errors](#errors) · [Alerting](#alerting) · [SLOs & uptime](#slos-and-uptime-monitors) · [Status pages](#status-pages) · [Dashboards](#dashboards) · [Replays & product events](#session-replays-and-product-events) · [Agent sessions](#agent-sessions) · [Setup](#setup) · [Ingest rules](#ingest-rules) · [Data sources](#data-sources) · [Infrastructure](#infrastructure) · [Security](#security) · [Integrations](#integrations) · [Search Console](#search-console) · [Feedback](#feedback)
+**Tool categories:** [Services & discovery](#services-and-discovery) · [Traces, logs & queries](#traces-logs-and-queries) · [Dynamic probes](#dynamic-probes) · [Errors](#errors) · [Alerting](#alerting) · [SLOs & uptime](#slos-and-uptime-monitors) · [Status pages](#status-pages) · [Dashboards](#dashboards) · [Replays & product events](#session-replays-and-product-events) · [Agent sessions](#agent-sessions) · [Setup](#setup) · [Ingest rules](#ingest-rules) · [Data sources](#data-sources) · [Infrastructure](#infrastructure) · [Security](#security) · [Integrations](#integrations) · [Search Console](#search-console) · [Feedback](#feedback)
 
 A `manage_…` tool holds one resource's writes: it takes an `action` (such as `create`, `update` or `delete`) and that action's parameters. The tool names that the `manage_…` tools replaced, such as `create_slo`, still run.
 
@@ -91,6 +91,20 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 | `query_data`           | read   | Aggregate traces, logs, metrics or product events into a time series or top-N breakdown                                                              |
 | `query_promql`         | read   | Run a PromQL query over your metrics, over a window or at one instant. Returns up to 20 series; see the [Prometheus API](/docs/reference/prometheus) |
 | `run_sql`              | read   | Run one read-only ClickHouse `SELECT`. The model sees the first 100 rows and the full row count; see the [SQL reference](/docs/reference/sql)        |
+
+### Dynamic probes
+
+In the private pilot, a trusted MCP client can run a short capture without starting an investigation. First [configure the service](/docs/sdks/effect-server#dynamic-probes-for-effect). Use a Maple admin or a role with `probes:manage` and `telemetry:read`. For scoped keys, writes need `probes:write` and write access to every baseline MCP family. Keep the service's reporting key separate.
+
+| Tool                 | Access | What it does                                                                    |
+| -------------------- | ------ | ------------------------------------------------------------------------------- |
+| `list_probe_targets` | read   | Find approved arguments and recently bound processes by service and environment |
+| `get_probe`          | read   | Check whether a capture is already running                                      |
+| `create_probe`       | write  | Activate one argument for a limited time and number of events per process       |
+| `verify_probe`       | read   | Check the revision for stored evidence and return trace and span IDs            |
+| `stop_probe`         | write  | Stop the specified revision on the next successful SDK poll                     |
+
+Manual captures skip investigation evidence checks. Have your client ask for confirmation before `create_probe`, check for `delivered` before using `inspect_span`, and call `stop_probe` with the returned revision on completion or cancellation. The SDK enforces expiry locally if the client disconnects.
 
 ### Errors
 

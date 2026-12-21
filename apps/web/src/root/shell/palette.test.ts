@@ -1,0 +1,131 @@
+import { Array as Arr } from "effect"
+import { describe, expect, test } from "vitest"
+import type { LastApiTrace } from "../../platform/last-api-trace"
+import { shownFor, type ShownInputs } from "./palette"
+
+const SAMPLE_TRACE: LastApiTrace = {
+	traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+	method: "POST",
+	path: "/internal/query-engine/execute-batch",
+	durationMs: 1420,
+	status: 200,
+}
+
+const DASHBOARD_ID = "018f2b3c-4d5e-6f70-8192-a3b4c5d6e7f8"
+const DOGFOOD_SERVICES = ["maple-api", "maple-web"] as const
+
+const inputs = (overrides: Partial<ShownInputs> = {}): ShownInputs => ({
+	query: "",
+	serviceNames: DOGFOOD_SERVICES,
+	dashboards: [],
+	favorites: [],
+	theme: "dark",
+	visibleFlagged: [],
+	audience: "operator",
+	lastApiTrace: null,
+	...overrides,
+})
+
+const idsOf = (overrides: Partial<ShownInputs> = {}): ReadonlyArray<string> =>
+	Arr.map(shownFor(inputs(overrides)).entries, (entry) => entry.id)
+
+describe("command palette: last API request trace action", () => {
+	test("shows the action only when a trace is recorded and the org ingests Maple self-telemetry", () => {
+		expect.soft(idsOf({ lastApiTrace: null })).not.toContain("action:inspect-last-api-trace")
+		// Customer orgs do not ingest maple-api / maple-web spans, so linking to them would 404.
+		expect
+			.soft(idsOf({ lastApiTrace: SAMPLE_TRACE, serviceNames: ["checkout", "orders"] }))
+			.not.toContain("action:inspect-last-api-trace")
+		expect
+			.soft(idsOf({ lastApiTrace: SAMPLE_TRACE, serviceNames: [] }))
+			.not.toContain("action:inspect-last-api-trace")
+
+		const shown = shownFor(inputs({ lastApiTrace: SAMPLE_TRACE }))
+		const entry = Arr.findFirst(shown.entries, (item) => item.id === "action:inspect-last-api-trace")
+		expect.soft(entry._tag).toBe("Some")
+		if (entry._tag === "Some") {
+			expect.soft(entry.value.title).toBe("Inspect trace for last API request")
+			expect.soft(entry.value.group).toBe("Actions")
+			expect.soft(entry.value.target).toEqual({
+				_tag: "Href",
+				href: `/traces/${SAMPLE_TRACE.traceId}`,
+			})
+			expect.soft(entry.value.meta).toEqual({
+				path: "/internal/query-engine/execute-batch",
+				duration: "1.42s",
+				status: 200,
+			})
+		}
+	})
+
+	test("invalidates the shownFor memo cache when lastApiTrace changes or clears", () => {
+		const first = shownFor(inputs({ lastApiTrace: SAMPLE_TRACE }))
+		const updatedTrace: LastApiTrace = {
+			...SAMPLE_TRACE,
+			traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			durationMs: 85,
+		}
+		const second = shownFor(inputs({ lastApiTrace: updatedTrace }))
+		const cleared = shownFor(inputs({ lastApiTrace: null }))
+
+		expect.soft(first).not.toBe(second)
+		expect
+			.soft(Arr.findFirst(second.entries, (item) => item.id === "action:inspect-last-api-trace"))
+			.toMatchObject({
+				value: { target: { _tag: "Href", href: "/traces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+			})
+		expect
+			.soft(Arr.some(cleared.entries, (item) => item.id === "action:inspect-last-api-trace"))
+			.toBe(false)
+	})
+})
+
+describe("command palette: keyword and title ranking", () => {
+	test("searching 'trace' surfaces both Traces and Inspect trace for last API request", () => {
+		const ids = idsOf({ query: "trace", lastApiTrace: SAMPLE_TRACE })
+		expect.soft(ids).toContain("nav:Explore:Traces")
+		expect.soft(ids).toContain("action:inspect-last-api-trace")
+		expect
+			.soft(ids.indexOf("nav:Explore:Traces"))
+			.toBeLessThan(ids.indexOf("action:inspect-last-api-trace"))
+	})
+
+	test("keyword matches stay visible even when another entry matches by title word-start", () => {
+		const ids = idsOf({
+			query: "slow",
+			lastApiTrace: SAMPLE_TRACE,
+			dashboards: [{ id: DASHBOARD_ID, name: "Slow queries", updated_at: "2026-10-01T00:00:00Z" }],
+			serviceNames: [...DOGFOOD_SERVICES, "slow-worker"],
+		})
+		expect.soft(ids).toContain(`dashboard:${DASHBOARD_ID}`)
+		expect.soft(ids).toContain("service:slow-worker")
+		expect.soft(ids).toContain("action:inspect-last-api-trace")
+
+		// Theme toggle in dark mode has title "Switch to light mode" and keyword "dark".
+		const darkIds = idsOf({
+			query: "dark",
+			theme: "dark",
+			serviceNames: ["dark-canary"],
+		})
+		expect.soft(darkIds).toContain("service:dark-canary")
+		expect.soft(darkIds).toContain("action:toggle-theme")
+	})
+
+	test("mixed-field queries spanning title and endpoint keywords find the trace action", () => {
+		// "trace" & "for" come from title; "execute" & "batch" come from endpoint path keywords.
+		expect
+			.soft(idsOf({ query: "trace for execute batch", lastApiTrace: SAMPLE_TRACE }))
+			.toContain("action:inspect-last-api-trace")
+		expect
+			.soft(idsOf({ query: "last trace", lastApiTrace: SAMPLE_TRACE }))
+			.toContain("action:inspect-last-api-trace")
+
+		const servIds = idsOf({ query: "serv", serviceNames: [] })
+		expect.soft(servIds).toContain("nav:Services:All services")
+		expect.soft(servIds).toContain("nav:Services:Map")
+		expect.soft(servIds).not.toContain("nav:Overview")
+
+		// Typo falls back to fuzzy results when no word-start hits exist.
+		expect.soft(idsOf({ query: "trcaes", serviceNames: [] })).toContain("nav:Explore:Traces")
+	})
+})

@@ -95,7 +95,9 @@ export const investigationFixtureData = (answers: InvestigationAnswers) =>
 					),
 		),
 		PostChatMessage.toLayer(() => Effect.never),
-		AbortChatTurn.toLayer(() => Effect.void),
+		AbortChatTurn.toLayer(({ generation }) =>
+			Effect.succeed(ChatMessage.CompletedAbort({ generation, error: null })),
+		),
 		DecideChatApproval.toLayer(() => Effect.never),
 	)
 

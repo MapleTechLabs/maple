@@ -73,6 +73,13 @@ const lenientList = <T, E>(item: Schema.Codec<T, E>, fromText: (text: string) =>
 const lenientStrings = lenientList(Schema.String, (text) => text)
 
 export const AiTriageSubmission = Schema.Struct({
+	// Decode separately. A malformed suggestion must never discard a completed diagnosis.
+	probe: Schema.optionalKey(
+		Schema.Unknown.annotate({
+			description:
+				"Optional single probe proposal {service, environment, target, parameter, span_name, root_operation, trace_id, question, if_supported, if_refuted, comparison?, reference_trace_id?}. Include the affected trace_id and, for comparisons, reference_trace_id. Use the exact SDK span_name and request root_operation. State different actions for the two outcomes. Keep question to one sentence under 320 characters without trace IDs or background. For comparisons use {kind: error} or {kind: latency, threshold_ms: integer}. Only for a missing observation and an exact bound pair from list_probe_targets. Requires human approval.",
+		}),
+	),
 	headline: Schema.optionalKey(Schema.String),
 	summary: Schema.optionalKey(Schema.String),
 	suspectedCause: Schema.optionalKey(Schema.String),

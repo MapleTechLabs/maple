@@ -141,6 +141,7 @@ const session = (options?: {
 }): ChatSessionStub => {
 	const log = options?.empty === true ? [] : options?.running === true ? turn.slice(0, 3) : turn
 	return {
+		historySnapshot: () => Promise.resolve({ messages: [], cursor: 0, running: false }),
 		cursor: () => Promise.resolve(0),
 		running: () =>
 			options?.gone === true

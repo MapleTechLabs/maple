@@ -265,6 +265,7 @@ const ActivityTab = (h: H, view: IssueView, detail: Detail) => {
 					escalationsOf(view),
 					clockOf(view),
 					view.model.isShowingEarlier,
+					view.markdown,
 				),
 		}),
 		CommentComposer(h, {
@@ -272,6 +273,7 @@ const ActivityTab = (h: H, view: IssueView, detail: Detail) => {
 			isPosting: view.model.isCommenting,
 			participants,
 			canComment: canTriage(view),
+			platform: view.platform,
 		}),
 	])
 }

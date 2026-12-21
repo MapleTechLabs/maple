@@ -161,8 +161,11 @@ struct DecodingTests {
 			   {"trace_id":null,"span_id":null,"service_name":"maple-api",
 			   "timestamp":"2026-08-17T00:00:00.000Z","exception_message":"boom","duration_micros":0}],
 			 "incidents":[{"id":"einc_1","object":"error_incident","issue_id":"iss_2xK9","status":"open",
-			   "reason":"regression","first_triggered_at":"2026-08-16T00:00:00.000Z",
-			   "last_triggered_at":"2026-08-17T00:00:00.000Z","resolved_at":null,"occurrence_count":12}],
+			   "reason":"regression","open_reason":"regression","first_triggered_at":"2026-08-16T00:00:00.000Z",
+			   "last_triggered_at":"2026-08-17T00:00:00.000Z","resolved_at":null,"occurrence_count":12},
+			   {"id":"einc_2","object":"error_incident","issue_id":"iss_2xK9","status":"resolved",
+			   "reason":"first_seen","open_reason":"reopened","first_triggered_at":"2026-08-15T00:00:00.000Z",
+			   "last_triggered_at":"2026-08-15T00:10:00.000Z","resolved_at":"2026-08-15T00:40:00.000Z","occurrence_count":4}],
 			 "environments":[{"name":"production","count":405},{"name":"staging","count":12}]}
 			""".utf8
 		)
@@ -178,7 +181,11 @@ struct DecodingTests {
 		#expect(detail.sampleTraces.last?.spanId == nil)
 		#expect(detail.incidents.first?.status == .open)
 		#expect(detail.incidents.first?.reason == .regression)
+		#expect(detail.incidents.first?.openReason == "regression")
 		#expect(detail.incidents.first?.resolvedAt == nil)
+		// Reopened incidents keep `reason` within the pre-change closed enum and expose `reopened` via `open_reason`.
+		#expect(detail.incidents.last?.reason == .firstSeen)
+		#expect(detail.incidents.last?.openReason == "reopened")
 		#expect(detail.environments.map(\.name) == ["production", "staging"])
 	}
 

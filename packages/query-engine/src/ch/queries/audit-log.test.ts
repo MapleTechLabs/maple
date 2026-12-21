@@ -64,15 +64,24 @@ it.effect("auditLogEntriesQuery", () =>
 			expect(plain.sql).not.toContain("endsWith")
 		}
 		{
-			// deduplicates ReplacingMergeTree rows in SQL and supports keyset cursors
-			const compiled = yield* compile(auditLogEntriesQuery({ before: true, limit: 21, offset: 0 }), {
+			// deduplicates ReplacingMergeTree rows via two-phase DISTINCT ON in primary-key order (no GROUP BY hashing) and supports keyset cursors
+			const compiled = yield* compile(auditLogEntriesQuery({ before: true, limit: 21, offset: 5 }), {
 				orgId: OrgId.make("org_1"),
 				beforeOccurredAt: DateTime.makeUnsafe("2026-10-01T10:00:00.041Z"),
 				beforeId: "entry_1",
 			})
-			expect(compiled.sql).toContain("max(audit_log.RecordedAt) AS recordedAt")
-			expect(compiled.sql).toContain("argMax(audit_log.Action, audit_log.RecordedAt) AS action")
-			expect(compiled.sql).toMatch(/GROUP BY occurredAt, id\s+ORDER BY occurredAt DESC, id DESC/)
+			expect(compiled.tenantScope).toBe("single-tenant")
+			expect(compiled.route).toBe("ingest")
+			expect(compiled.sql).not.toContain("GROUP BY")
+			expect(compiled.sql).not.toContain("argMax(")
+			expect(compiled.sql).toContain("SELECT DISTINCT ON (occurredAt, id)")
+			expect(compiled.sql).toContain(
+				"(audit_log.OccurredAt, audit_log.Id) IN (SELECT DISTINCT ON (occurredAt, id)",
+			)
+			expect(compiled.sql).toMatch(/ORDER BY occurredAt DESC, id DESC\s+LIMIT 21\s+OFFSET 5\)/)
+			expect(compiled.sql).toMatch(
+				/ORDER BY occurredAt DESC, id DESC, recordedAt DESC\s+LIMIT 21\s+FORMAT JSON/,
+			)
 			expect(compiled.sql).toContain(
 				"(audit_log.OccurredAt < '2026-10-01 10:00:00.041' OR (audit_log.OccurredAt = '2026-10-01 10:00:00.041' AND audit_log.Id < 'entry_1'))",
 			)

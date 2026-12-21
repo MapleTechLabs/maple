@@ -8,7 +8,7 @@
 import { OrgId, UserId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
 import { prReplySessionId } from "@maple/domain/chat-session"
-import { Cause, Effect, Exit, Layer, Schema, Stream, Array as Arr } from "effect"
+import { Cause, Effect, Exit, Layer, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { LanguageModel } from "effect/ai"
 import type { Prompt, Response } from "effect/ai"
 import * as AiModel from "effect/ai/Model"
@@ -78,12 +78,15 @@ const scriptedModel = (script: ReadonlyArray<ReadonlyArray<Response.StreamPartEn
 	return { model, prompts }
 }
 
-const run = (model: ResolvedModel, executor: McpToolExecutorApi) => {
+const run = (model: ResolvedModel, executor: McpToolExecutorApi, tenant: TenantContext = TENANT) => {
 	const events: Array<ChatTurnEvent> = []
 	const effect = runChatTurn({
-		sessionId: "org_test:tab-1",
+		sessionId:
+			tenant.chatMode === "investigate"
+				? "org_test:inv-2580ee4e-d011-4c62-9eb3-3c568c0de9f0"
+				: "org_test:tab-1",
 		messageId: "msg-1",
-		tenant: TENANT,
+		tenant,
 		origin: { kind: "app" },
 		toolExecutor: executor,
 		model,
@@ -136,6 +139,62 @@ describe("runChatTurn tool failures", () => {
 		)
 		assert.deepEqual(events.at(-1), { type: "turn-end", messageId: "msg-1", reason: "stop" })
 	})
+
+	it.each([true, false])(
+		"shows a live probe approval only after a positive assessment (eligible=%s)",
+		async (eligible) => {
+			const proposal = {
+				service: "checkout",
+				environment: "test",
+				target: "charge",
+				parameter: "provider",
+				span_name: "payments.charge",
+				root_operation: "POST /checkout",
+				trace_id: "0123456789abcdef0123456789abcdef",
+				question: "Is one provider failing?",
+				if_supported: "Check the affected provider.",
+				if_refuted: "Review connection pooling.",
+			}
+			const { model } = scriptedModel([callTool("investigate_probe", proposal)])
+			const calls: string[] = []
+			const { effect, events } = run(
+				model,
+				{
+					...noRepositoryWarmup,
+					execute: (_tenant, name, input) => {
+						calls.push(name)
+						assert.deepEqual(input, proposal)
+						return Effect.succeed({
+							content: [],
+							structuredContent: { eligible, reason: "Insufficient evidence." },
+						})
+					},
+				},
+				{
+					...TENANT,
+					chatMode: "investigate",
+					turnOrigin: { kind: "app" },
+					permissions: ["telemetry:read", "probes:read", "ai:act", "probes:manage"],
+				},
+			)
+			const exit = await Effect.runPromiseExit(effect.pipe(Effect.provide(llmClients)))
+			assert.isTrue(Exit.isSuccess(exit), String(exit))
+			assert.deepEqual(calls, ["assess_probe"])
+			assert.equal(
+				Arr.some(events, (event) => event.type === "tool-call" && event.proposed === true),
+				eligible,
+			)
+			assert.equal(
+				Arr.some(
+					events,
+					(event) =>
+						event.type === "text-delta" && Str.includes("Insufficient evidence")(event.text),
+				),
+				!eligible,
+			)
+			assert.deepEqual(events.at(-1), { type: "turn-end", messageId: "msg-1", reason: "stop" })
+		},
+	)
 })
 
 it("runChatTurn diagnosis rejections", async () => {

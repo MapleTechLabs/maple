@@ -75,6 +75,11 @@ export const buildChatToolkit = (
 		// call afterwards, and it is free — an unoffered tool cannot be called.
 		include: (name) =>
 			evaluatePermission(ruleset, name) !== "deny" &&
+			// The manual MCP tool has no investigation evidence or automatic cleanup.
+			name !== "create_probe" &&
+			name !== "assess_probe" &&
+			(name !== "investigate_probe" ||
+				(tenant.chatMode === "investigate" && tenant.turnOrigin?.kind === "app")) &&
 			!(pullRequest === "unreadable" && namesRepository(name)),
 		gate: (name) => evaluatePermission(ruleset, name) === "ask",
 	})

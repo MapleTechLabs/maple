@@ -4363,6 +4363,9 @@
           "occurrence_count": {
             "type": "number"
           },
+          "open_reason": {
+            "type": "string"
+          },
           "reason": {
             "enum": [
               "first_seen",
@@ -15624,6 +15627,14 @@
     {
       "description": "Drop, parse or redact telemetry before Maple stores or bills it. Dropped data is not metered; parsing and redaction happen before anything is written to disk.",
       "name": "Ingest Rules"
+    },
+    {
+      "description": "Temporary instrumentation for opted-in services.",
+      "name": "Probes"
+    },
+    {
+      "description": "SDK target discovery and binding status.",
+      "name": "Probe reports"
     },
     {
       "description": "The organization's append-only audit trail — allowed and denied actions performed through the dashboard, the public API, MCP, and any linked chat platform, attributed to the user, API key, or agent that performed them, with before/after diffs for updates. Reading it requires organization-administrator access (or the `audit_log:read` scope for API keys).",
