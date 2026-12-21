@@ -189,7 +189,7 @@ curl -X POST https://api.maple.dev/v2/alerts/rules \
   }'
 ```
 
-Error rate thresholds are 0 to 1 ratios in the API (`0.05` is 5%). `destination_ids` must name at least one existing destination.
+Error rate thresholds are 0 to 1 ratios in the API (`0.05` is 5%). `destination_ids` must name at least one existing destination, unless the rule has an escalation chain.
 
 For a warning and a critical tier, send `thresholds` in place of `severity`, `threshold` and `destination_ids`. Tiers go lowest first, at most one of each severity:
 

@@ -43,7 +43,7 @@ You need the engineer or admin role in the organization.
 | ----------- | ------------------------------ | --------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Check every | `interval_seconds`             | 30 s to 15 min in the app; 30 to 3600 seconds in the API, MCP and Terraform | 60                                                        |
 | Down after  | `failures_to_down`             | 1 to 10 failed checks in a row                                              | 2                                                         |
-| Timeout     | `config.timeout_ms`            | 1000 to 30000 milliseconds                                                  | 10000                                                     |
+| Timeout     | `config.timeout_ms`            | 1000 to 30000 milliseconds                                                  | 20000                                                     |
 | Method      | `config.method`                | `GET`, `HEAD`, `POST`                                                       | `GET`                                                     |
 | Record type | `config.record_type`           | `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`                                     | `A` in the app and MCP; required in the API and Terraform |
 | Expected    | `config.expected`              | Any text                                                                    | None: resolving is enough                                 |

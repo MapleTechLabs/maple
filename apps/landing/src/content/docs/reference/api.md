@@ -63,10 +63,13 @@ These are the families offered when you create a restricted key under **Settings
 | `service_map`           | Service dependency edges                                                                                                                                         |
 | `session_replays`       | Search replays, the replays for a trace, one replay's manifest, events and transcript                                                                            |
 | `source_maps`           | JavaScript source maps used to map error stack traces: upload, list and delete                                                                                   |
-| `data_sources`          | External databases and APIs connected for querying in place: create, update, test, and their catalog                                                             |
+| `deployments`           | Recorded deploys: record one, list them, one deploy. Rolling out: contact support to turn it on                                                                  |
+| `data_sources`          | External databases and APIs connected for querying in place: create, update, test, and their catalog. Rolling out: contact support to turn data sources on       |
 | `scrape_targets`        | Prometheus scrape targets, their checks, and a test probe                                                                                                        |
 | `ingest_rules`          | Rules that drop or redact telemetry at ingest, their order, and per-rule stats                                                                                   |
 | `uptime_monitors`       | Hosted HTTP, TCP and DNS checks and heartbeats, and a test probe                                                                                                 |
+| `probes`                | The probe config a running service polls for                                                                                                                     |
+| `probe_reports`         | Write only: a running service reports on its probes                                                                                                              |
 | `slos`                  | SLOs, their current status, and their history                                                                                                                    |
 | `status_pages`          | Status pages, their components and config, publishing, and preview                                                                                               |
 | `status_page_incidents` | Incidents and maintenance on a status page, and their updates                                                                                                    |
